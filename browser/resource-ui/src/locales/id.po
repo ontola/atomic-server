@@ -14038,4 +14038,4 @@ msgstr "Mengirim judul halaman dan teks utamanya (maksimal 8.000 karakter) ke Op
 
 #: ../data-browser/src/views/Drive/AppIdentityList.tsx
 msgid "App identities"
-msgstr ""
+msgstr "Identitas aplikasi"

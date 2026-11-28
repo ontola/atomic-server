@@ -14043,4 +14043,4 @@ msgstr "Envía el título de la página y su texto principal (máximo 8.000 cara
 
 #: ../data-browser/src/views/Drive/AppIdentityList.tsx
 msgid "App identities"
-msgstr ""
+msgstr "Identidades de apps"

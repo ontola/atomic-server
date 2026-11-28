@@ -14046,4 +14046,4 @@ msgstr "Sendet den Seitentitel und den Haupttext (höchstens 8.000 Zeichen) an O
 
 #: ../data-browser/src/views/Drive/AppIdentityList.tsx
 msgid "App identities"
-msgstr ""
+msgstr "App-Identitäten"
