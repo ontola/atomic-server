@@ -14055,3 +14055,7 @@ msgstr "Verwijder uit mijn drives"
 #: ../data-browser/src/helpers/managed/useVaultBackup.ts
 msgid "This backup does not contain the drive itself ({0} {1} restored), so it cannot be opened from it. Back it up again from a device that has the drive, then try again."
 msgstr "Deze backup bevat de drive zelf niet ({0} {1} hersteld), dus de drive kan er niet uit worden geopend. Maak opnieuw een backup vanaf een apparaat dat de drive heeft en probeer het dan opnieuw."
+
+#: ../data-browser/src/views/Drive/AppIdentityList.tsx
+msgid "App identities"
+msgstr "App-identiteiten"

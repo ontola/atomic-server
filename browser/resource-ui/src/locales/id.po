@@ -14044,3 +14044,7 @@ msgstr "Hapus dari drive saya"
 #: ../data-browser/src/helpers/managed/useVaultBackup.ts
 msgid "This backup does not contain the drive itself ({0} {1} restored), so it cannot be opened from it. Back it up again from a device that has the drive, then try again."
 msgstr "Cadangan ini tidak berisi drive itu sendiri ({0} {1} dipulihkan), sehingga drive tidak dapat dibuka darinya. Cadangkan lagi dari perangkat yang memiliki drive, lalu coba lagi."
+
+#: ../data-browser/src/views/Drive/AppIdentityList.tsx
+msgid "App identities"
+msgstr "Identitas aplikasi"

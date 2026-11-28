@@ -64,6 +64,7 @@ import { commits } from './ontologies/commits.js';
 import { core } from './ontologies/core.js';
 import { dataBrowser } from './ontologies/dataBrowser.js';
 import * as trashOps from './trash.js';
+import { DEFAULT_ONTOLOGY_DESCRIPTION } from './drive-location.js';
 import { server, type Server } from './ontologies/server.js';
 import { notifications } from './ontologies/notifications.js';
 import { contacts } from './ontologies/contacts.js';
@@ -3780,9 +3781,7 @@ export class Store {
     // properties created inside the drive (e.g. table Row classes), so they
     // don't pile up directly under the drive itself. Skip if a previous
     // device already created one — two random ontology DIDs would fork.
-    if (!drive.get(server.properties.defaultOntology)) {
-      await this.createDefaultOntology(drive);
-    }
+    await this.ensureDefaultOntology(drive);
 
     return drive;
   }
@@ -4004,6 +4003,47 @@ export class Store {
     }
   }
 
+  private readonly defaultOntologyRequests = new Map<string, Promise<void>>();
+
+  /**
+   * Creates the default Ontology unless the drive has one. Single-flight per
+   * drive, and a connected store asks the server first: a device that has not
+   * synced the drive yet sees no pointer and would add an Ontology (and move
+   * the pointer) on every login.
+   */
+  private ensureDefaultOntology(drive: Resource): Promise<void> {
+    const key = drive.subject;
+    const pending = this.defaultOntologyRequests.get(key);
+
+    if (pending) return pending;
+
+    const request = (async () => {
+      const prop = server.properties.defaultOntology;
+
+      if (
+        !drive.get(prop) &&
+        this.serverConnected &&
+        !this.isLocalOnlySubject(key)
+      ) {
+        try {
+          const fresh = await this.fetchResourceFromServer(key);
+          const pointer = fresh.get(prop) as string | undefined;
+
+          if (pointer) await drive.set(prop, pointer, false);
+        } catch {
+          // Offline or not found: fall through to the local answer.
+        }
+      }
+
+      if (!drive.get(prop)) await this.createDefaultOntology(drive);
+    })();
+    const forget = () => this.defaultOntologyRequests.delete(key);
+    this.defaultOntologyRequests.set(key, request);
+    request.then(forget, forget);
+
+    return request;
+  }
+
   /**
    * Creates the drive's default Ontology (titled "Ontology"), links it via
    * `defaultOntology`, and saves the drive. New classes/properties created in
@@ -4017,8 +4057,7 @@ export class Store {
       propVals: {
         [core.properties.shortname]: 'ontology',
         [core.properties.name]: 'Ontology',
-        [core.properties.description]:
-          'The default ontology of this drive. Classes and properties created in this drive are organized here.',
+        [core.properties.description]: DEFAULT_ONTOLOGY_DESCRIPTION,
         [core.properties.classes]: [],
         [core.properties.properties]: [],
         [core.properties.instances]: [],
