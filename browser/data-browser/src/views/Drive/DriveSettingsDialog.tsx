@@ -23,6 +23,7 @@ import { constructOpenURL } from '../../helpers/navigation';
 import { useNavigateWithTransition } from '../../hooks/useNavigateWithTransition';
 import { PluginList } from './PluginList';
 import { ExternalAppList } from './ExternalAppList';
+import { AppIdentityList } from './AppIdentityList';
 
 const NewPluginButton = lazy(() => import('@chunks/Plugins/NewPluginButton'));
 
@@ -96,6 +97,7 @@ function DriveSettingsBody({
         </Column>
       </SettingsSection>
       <ExternalAppList drive={drive.subject} />
+      <AppIdentityList drive={drive.subject} />
       <SettingsSection label='Apps' initialState>
         <Column gap='1rem'>
           <PluginList drive={drive} />

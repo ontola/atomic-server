@@ -13,6 +13,7 @@ import {
 } from '@tomic/react';
 import { canonicalizeScheme } from '@tomic/lib';
 import { useEffect, useMemo, useState } from 'react';
+import { useAppIdentitiesFolder } from './useAppIdentitiesFolder';
 import {
   isDuplicateStandardLocation,
   isHiddenFromChildLists,
@@ -28,7 +29,7 @@ import {
  * settings and class/property links), the Comments folder (comments are reached
  * through the Comments panel), the AI Chats folder (chats re-open through the AI
  * sidebar) the Inbox (opens from Notifications in the app menu) and the Trash folder
- * (reached from the account menu at the bottom of the sidebar).
+ * (reached from the account menu at the bottom of the sidebar) and the App identities folder (listed in Drive settings).
  * Ontologies the user creates themselves still show. AI chats are hidden by
  * class, and agent notes (a PlainText `about` an agent) are hidden too,
  * wherever they sit (the AI sidebar and the agent's page reach them), which
@@ -82,7 +83,8 @@ export function useVisibleDriveChildren(
 
 /**
  * The standard locations a drive page leaves out (canonical subjects): the
- * default ontology, Comments folder, AI Chats folder, Inbox and Trash.
+ * default ontology, Comments folder, AI Chats folder, Inbox, Trash and the
+ * app identities folder (listed in Drive settings).
  */
 export function useHiddenDriveSubjects(drive: string): Set<string> {
   const driveResource = useResource(drive);
@@ -100,15 +102,30 @@ export function useHiddenDriveSubjects(drive: string): Set<string> {
     driveResource,
     dataBrowser.properties.trashFolder,
   );
+  const appIdentities = useAppIdentitiesFolder(drive);
 
   return useMemo(
     () =>
       new Set(
-        [defaultOntology, commentsFolder, aiChatsFolder, inbox, trashFolder]
+        [
+          defaultOntology,
+          commentsFolder,
+          aiChatsFolder,
+          inbox,
+          trashFolder,
+          appIdentities,
+        ]
           .filter((subject): subject is string => !!subject)
           .map(canonicalizeScheme),
       ),
-    [defaultOntology, commentsFolder, aiChatsFolder, inbox, trashFolder],
+    [
+      defaultOntology,
+      commentsFolder,
+      aiChatsFolder,
+      inbox,
+      trashFolder,
+      appIdentities,
+    ],
   );
 }
 
