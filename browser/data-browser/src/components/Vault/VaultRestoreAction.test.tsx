@@ -15,6 +15,13 @@ const mocks = vi.hoisted(() => ({
   setDrive: vi.fn(),
   navigate: vi.fn(),
   privateDrive: 'did:ad:private' as string | undefined,
+  hasManagedApi: true,
+  managedFetch: vi.fn(),
+}));
+
+vi.mock('../../helpers/managed/api', () => ({
+  hasManagedApi: () => mocks.hasManagedApi,
+  managedFetch: (...args: unknown[]) => mocks.managedFetch(...args),
 }));
 
 vi.mock('@tomic/react', async importOriginal => ({
@@ -74,6 +81,9 @@ afterEach(() => {
   mocks.unhistory.mockReset();
   mocks.setDrive.mockReset();
   mocks.navigate.mockReset();
+  mocks.hasManagedApi = true;
+  mocks.managedFetch.mockReset();
+  mocks.managedFetch.mockResolvedValue({ ok: true });
 });
 
 describe('VaultRestoreAction', () => {
@@ -187,6 +197,51 @@ describe('VaultRestoreAction', () => {
 
       expect(mocks.unsave).not.toHaveBeenCalled();
       expect(mocks.unhistory).toHaveBeenCalledWith('atomic:drive1');
+    });
+
+    it('also marks the drive removed for the account, never deleting the backup', () => {
+      setVault({ error: missing });
+      show('atomic:drive1');
+
+      fireEvent.click(
+        screen.getByRole('button', { name: /Remove from my drives/ }),
+      );
+
+      expect(mocks.managedFetch).toHaveBeenCalledTimes(1);
+      const [path, init] = mocks.managedFetch.mock.calls[0];
+      expect(path).toBe('/drives/remove');
+      expect(init.method).toBe('POST');
+      expect(JSON.parse(init.body)).toEqual({
+        drive_subject: 'atomic:drive1',
+        forget_only: true,
+      });
+    });
+
+    it('still forgets locally and navigates when the request fails', async () => {
+      setVault({ error: missing });
+      mocks.managedFetch.mockRejectedValue(new Error('offline'));
+      show('atomic:drive1');
+
+      fireEvent.click(
+        screen.getByRole('button', { name: /Remove from my drives/ }),
+      );
+      await Promise.resolve();
+
+      expect(mocks.unhistory).toHaveBeenCalledWith('atomic:drive1');
+      expect(mocks.navigate).toHaveBeenCalledTimes(1);
+    });
+
+    it('sends no request without a managed API', () => {
+      setVault({ error: missing });
+      mocks.hasManagedApi = false;
+      show('atomic:drive1');
+
+      fireEvent.click(
+        screen.getByRole('button', { name: /Remove from my drives/ }),
+      );
+
+      expect(mocks.managedFetch).not.toHaveBeenCalled();
+      expect(mocks.navigate).toHaveBeenCalledTimes(1);
     });
 
     it('is not offered for other errors', () => {

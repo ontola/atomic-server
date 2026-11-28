@@ -9,6 +9,7 @@ import {
   RESTORE_MISSING_DRIVE,
   type UseVaultBackup,
 } from '../../helpers/managed/useVaultBackup';
+import { hasManagedApi, managedFetch } from '../../helpers/managed/api';
 import { useSettings } from '../../helpers/AppSettings';
 import { constructOpenURL } from '../../helpers/navigation';
 import { useDriveHistory } from '../../hooks/useDriveHistory';
@@ -120,6 +121,31 @@ export function VaultRestoreAction({
 }
 
 /**
+ * Tells the account service to stop listing `subject`, so the drive does not
+ * return through the account catalog. `forget_only` is load-bearing: without it
+ * the endpoint deletes the Cloud Vault backup. Best effort, never awaited by
+ * the caller: the local forgetting stays the source of truth, and the catalog
+ * refresh (30 s, focus) picks the removal up.
+ */
+function forgetOnAccount(subject: string): void {
+  if (!hasManagedApi()) return;
+
+  void managedFetch('/drives/remove', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ drive_subject: subject, forget_only: true }),
+  })
+    .then(response => {
+      if (!response.ok) {
+        console.warn(
+          `Could not remove drive from account (${response.status})`,
+        );
+      }
+    })
+    .catch(error => console.warn('Could not remove drive from account', error));
+}
+
+/**
  * Forgets `subject` in this client's lists (saved drives, recently visited)
  * and opens the private drive. Leaves the backup and every resource alone.
  */
@@ -138,6 +164,7 @@ function useForgetDrive(subject: string): () => void {
     if (saved) unsaveDrive(saved);
 
     removeFromHistory(subject);
+    forgetOnAccount(subject);
 
     if (!privateDrive) return;
 
