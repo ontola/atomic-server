@@ -40,16 +40,27 @@ export function isHiddenFromChildLists(
   );
 }
 
+const STANDARD_FOLDER_NAMES = ['Trash', 'AI Chats', 'Comments'];
+
+/** A Folder named like a standard location: a copy only if it is empty. */
+export const isStandardNamedFolder = (child: Resource): boolean =>
+  child.hasClasses(dataBrowser.classes.folder) &&
+  STANDARD_FOLDER_NAMES.includes(child.get(core.properties.name) as string);
+
 /**
  * A leftover copy of a standard location, not the one the drive points to
  * (older clients created one per device or race). Only copies that cannot hold
- * anything a person made: an Inbox (a system class), and the default ontology
+ * anything a person made: an Inbox (a system class), the default ontology
  * (its exact name and description) while it has no classes, properties or
- * instances. Folders named "Trash" and the like are kept visible: a copy may
- * hold trashed items, and a person may have made a folder with that name.
+ * instances, and a Folder named "Trash", "AI Chats" or "Comments" while it has
+ * no children (`childCount` 0; unknown, `undefined`, keeps it visible).
  */
-export function isDuplicateStandardLocation(child: Resource): boolean {
+export function isDuplicateStandardLocation(
+  child: Resource,
+  childCount?: number,
+): boolean {
   if (child.hasClasses(notifications.classes.inbox)) return true;
+  if (isStandardNamedFolder(child)) return childCount === 0;
 
   return (
     child.hasClasses(core.classes.ontology) &&

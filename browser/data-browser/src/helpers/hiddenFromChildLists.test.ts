@@ -95,3 +95,29 @@ describe('isDuplicateStandardLocation', () => {
     ).toBe(false);
   });
 });
+
+describe('isDuplicateStandardLocation, standard-named folders', () => {
+  const folder = (name: string) =>
+    ({
+      hasClasses: (c: string) => c === dataBrowser.classes.folder,
+      get: (p: string) => (p === core.properties.name ? name : undefined),
+    }) as unknown as Resource;
+
+  it('hides an empty duplicate Trash, AI Chats and Comments', () => {
+    for (const name of ['Trash', 'AI Chats', 'Comments']) {
+      expect(isDuplicateStandardLocation(folder(name), 0)).toBe(true);
+    }
+  });
+
+  it('keeps a duplicate Trash that holds items', () => {
+    expect(isDuplicateStandardLocation(folder('Trash'), 3)).toBe(false);
+  });
+
+  it('keeps a Trash whose count is unknown (loading)', () => {
+    expect(isDuplicateStandardLocation(folder('Trash'))).toBe(false);
+  });
+
+  it('keeps an empty folder with another name', () => {
+    expect(isDuplicateStandardLocation(folder('Notes'), 0)).toBe(false);
+  });
+});

@@ -1,18 +1,22 @@
 import {
   ai,
+  CollectionBuilder,
+  core,
   dataBrowser,
   notifications,
   server,
   useChildren,
   useResource,
   useResources,
+  useStore,
   useString,
 } from '@tomic/react';
 import { canonicalizeScheme } from '@tomic/lib';
-import { useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   isDuplicateStandardLocation,
   isHiddenFromChildLists,
+  isStandardNamedFolder,
 } from '../helpers/hiddenFromChildLists';
 
 /**
@@ -40,6 +44,17 @@ export function useVisibleDriveChildren(
   const { subjects: allSubjects, loading, total } = useChildren(drive, options);
   const hidden = useHiddenDriveSubjects(drive);
   const children = useResources(allSubjects);
+  const emptyFolders = useEmptyFolders(
+    allSubjects.filter(subject => {
+      const child = children.get(subject);
+
+      return (
+        !hidden.has(canonicalizeScheme(subject)) &&
+        !!child &&
+        isStandardNamedFolder(child)
+      );
+    }),
+  );
   const subjects = useMemo(
     () =>
       allSubjects.filter(subject => {
@@ -53,10 +68,13 @@ export function useVisibleDriveChildren(
             child.getClasses(),
             child.get(dataBrowser.properties.about) as string | undefined,
           ) ||
-            isDuplicateStandardLocation(child))
+            isDuplicateStandardLocation(
+              child,
+              emptyFolders.has(subject) ? 0 : undefined,
+            ))
         );
       }),
-    [allSubjects, children, hidden],
+    [allSubjects, children, hidden, emptyFolders],
   );
 
   return { subjects, allSubjects, loading, total };
@@ -92,4 +110,44 @@ export function useHiddenDriveSubjects(drive: string): Set<string> {
       ),
     [defaultOntology, commentsFolder, aiChatsFolder, inbox, trashFolder],
   );
+}
+
+/**
+ * Which of these folders have no children. Candidates are rare (a standard
+ * name that is not the drive's pointer), so one page-size-1 query each is
+ * cheap. A folder is only in the set once its count is known to be zero.
+ */
+function useEmptyFolders(folders: string[]): Set<string> {
+  const store = useStore();
+  const [empty, setEmpty] = useState<Set<string>>(new Set());
+  const key = folders.join(' ');
+
+  useEffect(() => {
+    let cancelled = false;
+
+    Promise.all(
+      key
+        .split(' ')
+        .filter(Boolean)
+        .map(async folder => {
+          const collection = await new CollectionBuilder(store)
+            .setProperty(core.properties.parent)
+            .setValue(folder)
+            .setPageSize(1)
+            .buildAndFetch();
+
+          return collection.totalMembers === 0 ? folder : undefined;
+        }),
+    )
+      .then(found => {
+        if (!cancelled) setEmpty(new Set(found.filter(f => f !== undefined)));
+      })
+      .catch(() => {});
+
+    return () => {
+      cancelled = true;
+    };
+  }, [key, store]);
+
+  return empty;
 }
