@@ -2,6 +2,8 @@ import { describe, it, expect } from 'vitest';
 import {
   describeMissingVaultInputs,
   assertRestoredDriveReadable,
+  RESTORE_MISSING_DRIVE,
+  RestoreMissingDriveError,
 } from './useVaultBackup';
 
 const ready = {
@@ -100,7 +102,8 @@ describe('assertRestoredDriveReadable', () => {
       e => e,
     )) as Error;
 
-    expect(error).toBeInstanceOf(Error);
+    expect(error).toBeInstanceOf(RestoreMissingDriveError);
+    expect(error.message.startsWith(RESTORE_MISSING_DRIVE)).toBe(true);
     expect(error.message).toMatch(/does not contain the drive itself/);
     expect(error.message).toMatch(/6 resources/);
     // VaultRestoreAction rewrites anything mentioning ClientDb.

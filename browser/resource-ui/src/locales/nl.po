@@ -13988,6 +13988,7 @@ msgstr "<0/> App-instellingen"
 #: ../data-browser/src/routes/IntegrationStore.tsx
 msgid "Describe what you want and the assistant builds it in your drive. Share it, host your own marketplace, or submit it to the community marketplace."
 msgstr "Beschrijf wat je wilt en de assistent bouwt het in je drive. Deel het, host je eigen marktplaats of dien het in bij de community-marktplaats."
+
 #: ../data-browser/src/views/Importer/WebImport.tsx
 msgid "Back to the plain link"
 msgstr "Terug naar de gewone link"
@@ -14045,3 +14046,12 @@ msgstr "Stuurt de paginatitel en de hoofdtekst (maximaal 8.000 tekens) naar je O
 #: ../data-browser/src/views/Importer/WebImport.tsx
 msgid "Sends the page title and its main text (at most 8,000 characters) to OpenRouter. You review the result before anything is saved."
 msgstr "Stuurt de paginatitel en de hoofdtekst (maximaal 8.000 tekens) naar OpenRouter. Je bekijkt het resultaat voordat er iets wordt opgeslagen."
+
+#: ../data-browser/src/components/Vault/VaultRestoreAction.tsx
+msgid "Remove from my drives"
+msgstr ""
+
+#. 0: n; 1: n === 1 ? 'resource' \\: 'resources'
+#: ../data-browser/src/helpers/managed/useVaultBackup.ts
+msgid "This backup does not contain the drive itself ({0} {1} restored), so it cannot be opened from it. Back it up again from a device that has the drive, then try again."
+msgstr ""

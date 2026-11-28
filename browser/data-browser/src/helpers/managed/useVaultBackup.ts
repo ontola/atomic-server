@@ -135,6 +135,24 @@ export function describeMissingVaultInputs(inputs: {
  * The wording avoids "ClientDb": VaultRestoreAction rewrites any error that
  * mentions it into a storage-busy hint.
  */
+export const RESTORE_MISSING_DRIVE =
+  'This backup does not contain the drive itself';
+
+/**
+ * The restore worked but the drive resource is not in the backup. `run()` keeps
+ * only the message, so callers recognise it by {@link RESTORE_MISSING_DRIVE}.
+ */
+export class RestoreMissingDriveError extends Error {
+  constructor(resourcesRestored: number) {
+    const n = resourcesRestored;
+
+    super(
+      `This backup does not contain the drive itself (${n} ${n === 1 ? 'resource' : 'resources'} restored), so it cannot be opened from it. Back it up again from a device that has the drive, then try again.`,
+    );
+    this.name = /* @wc-ignore */ 'RestoreMissingDriveError';
+  }
+}
+
 export async function assertRestoredDriveReadable(
   db: Pick<VaultCapableDb, 'getResourceWithSnapshot'>,
   drive: string,
@@ -146,11 +164,7 @@ export async function assertRestoredDriveReadable(
 
   if (jsonAd) return;
 
-  const n = outcome.resourcesRestored;
-
-  throw new Error(
-    `This backup does not contain the drive itself (${n} ${n === 1 ? 'resource' : 'resources'} restored), so it cannot be opened from it. Back it up again from a device that has the drive, then try again.`,
-  );
+  throw new RestoreMissingDriveError(outcome.resourcesRestored);
 }
 
 /**

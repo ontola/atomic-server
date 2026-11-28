@@ -1,10 +1,20 @@
 import { FaRotateLeft } from 'react-icons/fa6';
+import { canonicalizeScheme } from '@tomic/lib';
 import { styled } from 'styled-components';
 import { Button } from '@tomic/ui/components/Button';
 import { useEffect } from 'react';
 import { useStore } from '@tomic/react';
 import { useDriveVault } from '../../helpers/managed/useDriveVault';
-import type { UseVaultBackup } from '../../helpers/managed/useVaultBackup';
+import {
+  RESTORE_MISSING_DRIVE,
+  type UseVaultBackup,
+} from '../../helpers/managed/useVaultBackup';
+import { useSettings } from '../../helpers/AppSettings';
+import { constructOpenURL } from '../../helpers/navigation';
+import { useDriveHistory } from '../../hooks/useDriveHistory';
+import { useNavigateWithTransition } from '../../hooks/useNavigateWithTransition';
+import { usePrivateDrive } from '../../hooks/usePrivateDrive';
+import { useSavedDrives } from '../../hooks/useSavedDrives';
 
 import type { JSX } from 'react';
 
@@ -55,6 +65,8 @@ export function VaultRestoreAction({
   const canRestore = canRestoreFromVault(vault);
   const signedIn = !!store.getAgent();
   const { busy, error, restore } = vault;
+  const missingDrive = !!error && error.startsWith(RESTORE_MISSING_DRIVE);
+  const forget = useForgetDrive(subject);
 
   // Someone who lands on a drive with a backup wants the drive, not a choice.
   // Once per subject: after a failure the button below offers the retry, so a
@@ -98,8 +110,40 @@ export function VaultRestoreAction({
           <FaRotateLeft /> {failed ? 'Try again' : 'Restore from Cloud Vault'}
         </Button>
       )}
+      {failed && missingDrive && (
+        <Button subtle data-testid='vault-forget-drive' onClick={forget}>
+          Remove from my drives
+        </Button>
+      )}
     </Offer>
   );
+}
+
+/**
+ * Forgets `subject` in this client's lists (saved drives, recently visited)
+ * and opens the private drive. Leaves the backup and every resource alone.
+ */
+function useForgetDrive(subject: string): () => void {
+  const { setDrive } = useSettings();
+  const navigate = useNavigateWithTransition();
+  const { privateDrive } = usePrivateDrive();
+  const [savedDrives, , unsaveDrive] = useSavedDrives();
+  const [, , removeFromHistory] = useDriveHistory();
+
+  return () => {
+    // One drive can be stored as `did:ad:` or `atomic:`; match any spelling.
+    const key = canonicalizeScheme(subject);
+    const saved = savedDrives.find(d => canonicalizeScheme(d) === key);
+
+    if (saved) unsaveDrive(saved);
+
+    removeFromHistory(subject);
+
+    if (!privateDrive) return;
+
+    setDrive(privateDrive);
+    navigate(constructOpenURL(privateDrive));
+  };
 }
 
 /** True when the vault holds a backup this device can restore. */
