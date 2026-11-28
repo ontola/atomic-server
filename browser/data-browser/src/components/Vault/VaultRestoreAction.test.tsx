@@ -110,4 +110,14 @@ describe('VaultRestoreAction', () => {
     fireEvent.click(screen.getByRole('button', { name: /Try again/ }));
     expect(restore).toHaveBeenCalledTimes(1);
   });
+
+  it('keeps the missing-drive error visible after an automatic restore', () => {
+    const message =
+      'This backup does not contain the drive itself (2 resources restored).';
+    setVault({ error: message });
+    show();
+
+    expect(restore).not.toHaveBeenCalled();
+    expect(screen.getByRole('alert').textContent).toBe(message);
+  });
 });

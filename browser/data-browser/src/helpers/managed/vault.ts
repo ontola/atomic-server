@@ -324,6 +324,10 @@ export type VaultBlobPlan = {
 };
 
 export type VaultCapableDb = Partial<VaultBlobDb> & {
+  /** Present on the browser ClientDb; lets a restore check what landed. */
+  getResourceWithSnapshot?(
+    subject: string,
+  ): Promise<{ jsonAd: string | null; snapshot: Uint8Array | null }>;
   vaultExport(
     driveSubject: string,
     key: Uint8Array,
