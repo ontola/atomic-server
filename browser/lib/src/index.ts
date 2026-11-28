@@ -98,7 +98,10 @@ export * from './forks.js';
 export * from './copy.js';
 export * from './store.js';
 export * from './property-identity.js';
-export { getOrCreateDriveLocation } from './drive-location.js';
+export {
+  getOrCreateDriveLocation,
+  DEFAULT_ONTOLOGY_DESCRIPTION,
+} from './drive-location.js';
 export { readTrashFolder, type IsTrashedOptions } from './trash.js';
 export * from './lens.js';
 export * from './lens-ensure.js';
