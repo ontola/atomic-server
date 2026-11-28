@@ -14049,4 +14049,4 @@ msgstr "Stuurt de paginatitel en de hoofdtekst (maximaal 8.000 tekens) naar Open
 
 #: ../data-browser/src/views/Drive/AppIdentityList.tsx
 msgid "App identities"
-msgstr ""
+msgstr "App-identiteiten"
