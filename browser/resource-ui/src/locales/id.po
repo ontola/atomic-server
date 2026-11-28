@@ -14038,9 +14038,9 @@ msgstr "Mengirim judul halaman dan teks utamanya (maksimal 8.000 karakter) ke Op
 
 #: ../data-browser/src/components/Vault/VaultRestoreAction.tsx
 msgid "Remove from my drives"
-msgstr ""
+msgstr "Hapus dari drive saya"
 
 #. 0: n; 1: n === 1 ? 'resource' \\: 'resources'
 #: ../data-browser/src/helpers/managed/useVaultBackup.ts
 msgid "This backup does not contain the drive itself ({0} {1} restored), so it cannot be opened from it. Back it up again from a device that has the drive, then try again."
-msgstr ""
+msgstr "Cadangan ini tidak berisi drive itu sendiri ({0} {1} dipulihkan), sehingga drive tidak dapat dibuka darinya. Cadangkan lagi dari perangkat yang memiliki drive, lalu coba lagi."

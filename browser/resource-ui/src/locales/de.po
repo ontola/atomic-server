@@ -14046,9 +14046,9 @@ msgstr "Sendet den Seitentitel und den Haupttext (höchstens 8.000 Zeichen) an O
 
 #: ../data-browser/src/components/Vault/VaultRestoreAction.tsx
 msgid "Remove from my drives"
-msgstr ""
+msgstr "Aus meinen Drives entfernen"
 
 #. 0: n; 1: n === 1 ? 'resource' \\: 'resources'
 #: ../data-browser/src/helpers/managed/useVaultBackup.ts
 msgid "This backup does not contain the drive itself ({0} {1} restored), so it cannot be opened from it. Back it up again from a device that has the drive, then try again."
-msgstr ""
+msgstr "Dieses Backup enthält das Drive selbst nicht ({0} {1} wiederhergestellt), daher lässt es sich daraus nicht öffnen. Sichere es erneut von einem Gerät, das das Drive hat, und versuche es dann noch einmal."
