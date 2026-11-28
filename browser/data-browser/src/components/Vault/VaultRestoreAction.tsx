@@ -67,7 +67,6 @@ export function VaultRestoreAction({
   const signedIn = !!store.getAgent();
   const { busy, error, restore } = vault;
   const missingDrive = !!error && error.startsWith(RESTORE_MISSING_DRIVE);
-  const forget = useForgetDrive(subject);
 
   // Someone who lands on a drive with a backup wants the drive, not a choice.
   // Once per subject: after a failure the button below offers the retry, so a
@@ -111,11 +110,7 @@ export function VaultRestoreAction({
           <FaRotateLeft /> {failed ? 'Try again' : 'Restore from Cloud Vault'}
         </Button>
       )}
-      {failed && missingDrive && (
-        <Button subtle data-testid='vault-forget-drive' onClick={forget}>
-          Remove from my drives
-        </Button>
-      )}
+      {failed && missingDrive && <ForgetDriveButton subject={subject} />}
     </Offer>
   );
 }
@@ -143,6 +138,21 @@ function forgetOnAccount(subject: string): void {
       }
     })
     .catch(error => console.warn('Could not remove drive from account', error));
+}
+
+/**
+ * Its own component so the hooks below (private drive lookup, navigation) only
+ * run once the button is shown: every other unavailable drive, including a
+ * second device that is still signed out, must not pay for them.
+ */
+function ForgetDriveButton({ subject }: { subject: string }): JSX.Element {
+  const forget = useForgetDrive(subject);
+
+  return (
+    <Button subtle data-testid='vault-forget-drive' onClick={forget}>
+      Remove from my drives
+    </Button>
+  );
 }
 
 /**
