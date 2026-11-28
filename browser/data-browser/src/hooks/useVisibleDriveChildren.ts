@@ -10,7 +10,10 @@ import {
 } from '@tomic/react';
 import { canonicalizeScheme } from '@tomic/lib';
 import { useMemo } from 'react';
-import { isHiddenFromChildLists } from '../helpers/hiddenFromChildLists';
+import {
+  isDuplicateStandardLocation,
+  isHiddenFromChildLists,
+} from '../helpers/hiddenFromChildLists';
 
 /**
  * The children of a drive minus its schema plumbing, shared by the sidebar and
@@ -46,10 +49,11 @@ export function useVisibleDriveChildren(
 
         return !(
           child &&
-          isHiddenFromChildLists(
+          (isHiddenFromChildLists(
             child.getClasses(),
             child.get(dataBrowser.properties.about) as string | undefined,
-          )
+          ) ||
+            isDuplicateStandardLocation(child))
         );
       }),
     [allSubjects, children, hidden],

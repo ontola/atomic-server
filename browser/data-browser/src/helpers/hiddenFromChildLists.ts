@@ -1,4 +1,13 @@
-import { ai, dataBrowser, isAgentSubject, server } from '@tomic/lib';
+import {
+  ai,
+  core,
+  dataBrowser,
+  DEFAULT_ONTOLOGY_DESCRIPTION,
+  isAgentSubject,
+  notifications,
+  type Resource,
+  server,
+} from '@tomic/lib';
 
 /**
  * Classes kept out of child lists (the AI sidebar reaches them), with the
@@ -28,5 +37,27 @@ export function isHiddenFromChildLists(
     !!about &&
     isAgentSubject(about) &&
     classes.includes(dataBrowser.classes.plainText)
+  );
+}
+
+/**
+ * A leftover copy of a standard location, not the one the drive points to
+ * (older clients created one per device or race). Only copies that cannot hold
+ * anything a person made: an Inbox (a system class), and the default ontology
+ * (its exact name and description) while it has no classes, properties or
+ * instances. Folders named "Trash" and the like are kept visible: a copy may
+ * hold trashed items, and a person may have made a folder with that name.
+ */
+export function isDuplicateStandardLocation(child: Resource): boolean {
+  if (child.hasClasses(notifications.classes.inbox)) return true;
+
+  return (
+    child.hasClasses(core.classes.ontology) &&
+    child.get(core.properties.description) === DEFAULT_ONTOLOGY_DESCRIPTION &&
+    [
+      core.properties.classes,
+      core.properties.properties,
+      core.properties.instances,
+    ].every(p => ((child.get(p) as unknown[] | undefined) ?? []).length === 0)
   );
 }

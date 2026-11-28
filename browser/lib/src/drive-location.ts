@@ -11,12 +11,43 @@ import type { Store } from './store.js';
  * pointer: read the property, or create the resource and set the pointer.
  *
  * Creation is client-side and signed by the current agent (requires write on
- * the drive). Two clients racing on first use can each create a resource and
- * LWW decides which pointer wins — harmless as long as the standard location
- * is a container/anchor rather than the source of truth (e.g. comments are
- * found via their `about` property, not by enumerating the Comments folder).
+ * the drive). Calls in one store are single-flight. Two devices racing on
+ * first use can still each create a resource and LWW decides which pointer
+ * wins; the loser stays a child (the child lists hide such copies).
  */
-export async function getOrCreateDriveLocation(
+export function getOrCreateDriveLocation(
+  store: Store,
+  driveSubject: string,
+  pointerProperty: string,
+  create: { isA: string; name: string },
+): Promise<string> {
+  // Single-flight per (drive, pointer): callers in one tab (a menu, a panel and
+  // a drop handler at once) would otherwise each find no pointer, each create
+  // a folder and each overwrite the pointer, leaving duplicate children.
+  let requests = inflight.get(store);
+
+  if (!requests) {
+    requests = new Map();
+    inflight.set(store, requests);
+  }
+
+  const key = `${driveSubject}\n${pointerProperty}`;
+  const pending = requests.get(key);
+
+  if (pending) return pending;
+
+  const request = findOrCreate(store, driveSubject, pointerProperty, create);
+  requests.set(key, request);
+  // Settled either way: a later call re-reads the (now set) pointer, or retries.
+  const forget = () => requests.delete(key);
+  request.then(forget, forget);
+
+  return request;
+}
+
+const inflight = new WeakMap<Store, Map<string, Promise<string>>>();
+
+async function findOrCreate(
   store: Store,
   driveSubject: string,
   pointerProperty: string,
@@ -83,3 +114,7 @@ async function refetched<T extends Resource>(
     return fallback;
   }
 }
+
+/** Description of the auto-created default ontology; marks it as not user-made. */
+export const DEFAULT_ONTOLOGY_DESCRIPTION =
+  'The default ontology of this drive. Classes and properties created in this drive are organized here.';
