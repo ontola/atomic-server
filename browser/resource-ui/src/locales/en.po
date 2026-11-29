@@ -14059,3 +14059,7 @@ msgstr "This backup does not contain the drive itself ({0} {1} restored), so it 
 #: ../data-browser/src/views/Drive/AppIdentityList.tsx
 msgid "App identities"
 msgstr "App identities"
+
+#: ../data-browser/src/components/AI/AISettings.tsx
+msgid "Sign in to use Included AI, or add your own OpenRouter key or Ollama server below."
+msgstr "Sign in to use Included AI, or add your own OpenRouter key or Ollama server below."

@@ -14048,3 +14048,7 @@ msgstr "Cadangan ini tidak berisi drive itu sendiri ({0} {1} dipulihkan), sehing
 #: ../data-browser/src/views/Drive/AppIdentityList.tsx
 msgid "App identities"
 msgstr "Identitas aplikasi"
+
+#: ../data-browser/src/components/AI/AISettings.tsx
+msgid "Sign in to use Included AI, or add your own OpenRouter key or Ollama server below."
+msgstr ""

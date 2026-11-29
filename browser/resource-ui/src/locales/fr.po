@@ -14053,3 +14053,7 @@ msgstr "Cette sauvegarde ne contient pas le drive lui-même ({0} {1} restauré),
 #: ../data-browser/src/views/Drive/AppIdentityList.tsx
 msgid "App identities"
 msgstr "Identités des applications"
+
+#: ../data-browser/src/components/AI/AISettings.tsx
+msgid "Sign in to use Included AI, or add your own OpenRouter key or Ollama server below."
+msgstr ""

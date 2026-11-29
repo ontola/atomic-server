@@ -14053,3 +14053,7 @@ msgstr "Esta copia de seguridad no contiene el drive en sí ({0} {1} restaurado)
 #: ../data-browser/src/views/Drive/AppIdentityList.tsx
 msgid "App identities"
 msgstr "Identidades de apps"
+
+#: ../data-browser/src/components/AI/AISettings.tsx
+msgid "Sign in to use Included AI, or add your own OpenRouter key or Ollama server below."
+msgstr ""
