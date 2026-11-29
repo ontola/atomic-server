@@ -2,8 +2,9 @@
 //! window showing the app's Cmd+K search palette (`/app/launcher`). Picking a
 //! result hands it to the main window and hides the launcher again.
 //!
-//! The launcher is a second webview of the same app, created hidden at startup
-//! so showing it is instant. It hides itself on Escape (the page calls
+//! The launcher is a second webview of the same app, created on the first
+//! shortcut press (so the main window boots and takes the local database
+//! first) and kept hidden afterwards so reopening is instant. It hides itself on Escape (the page calls
 //! `launcher_hide`), on losing focus, and after a result is chosen.
 use tauri::{
   AppHandle, LogicalPosition, LogicalSize, Manager, WebviewUrl, WebviewWindow,
@@ -20,14 +21,9 @@ fn shortcut() -> Shortcut {
   Shortcut::new(Some(Modifiers::ALT), Code::KeyA)
 }
 
-/// Registers the shortcut and creates the hidden window. Never fails startup:
-/// a shortcut another app already owns is only logged.
+/// Registers the shortcut. The window is created on the first press. Never
+/// fails startup: a shortcut another app already owns is only logged.
 pub fn setup(app: &AppHandle) {
-  if let Err(e) = create_window(app) {
-    eprintln!("[launcher] could not create the window: {e}");
-    return;
-  }
-
   let plugin = tauri_plugin_global_shortcut::Builder::new()
     .with_handler(|app, _shortcut, event| {
       if event.state == ShortcutState::Pressed {
@@ -46,7 +42,7 @@ pub fn setup(app: &AppHandle) {
   }
 }
 
-fn create_window(app: &AppHandle) -> tauri::Result<()> {
+fn create_window(app: &AppHandle) -> tauri::Result<WebviewWindow> {
   let window = WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App("app/launcher".into()))
     .title("atomic.place launcher")
     .inner_size(WIDTH, HEIGHT)
@@ -68,7 +64,7 @@ fn create_window(app: &AppHandle) -> tauri::Result<()> {
     }
   });
 
-  Ok(())
+  Ok(window)
 }
 
 /// Top third of the screen the pointer is on, horizontally centered.
@@ -93,8 +89,15 @@ fn place(app: &AppHandle, window: &WebviewWindow) {
 }
 
 fn toggle(app: &AppHandle) {
-  let Some(window) = app.get_webview_window(LABEL) else {
-    return;
+  let window = match app.get_webview_window(LABEL) {
+    Some(window) => window,
+    None => match create_window(app) {
+      Ok(window) => window,
+      Err(e) => {
+        eprintln!("[launcher] could not create the window: {e}");
+        return;
+      }
+    },
   };
 
   if window.is_visible().unwrap_or(false) {
