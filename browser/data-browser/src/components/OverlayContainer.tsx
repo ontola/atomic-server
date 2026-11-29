@@ -50,6 +50,15 @@ import { useQueryScopeHandler } from '../hooks/useQueryScope';
 import { Column, Row } from '@tomic/ui/components/Row';
 import { ErrorBoundary } from '../views/ErrorPage';
 import { ErrorLook } from './ErrorLook';
+import { useSavedDrives } from '../hooks/useSavedDrives';
+import { useAccountDriveCatalog } from '../hooks/useAccountDriveCatalog';
+import { useOtherDriveSearch } from '../hooks/useOtherDriveSearch';
+import { driveDisplayName } from '../helpers/driveDisplayName';
+import {
+  mergeRecents,
+  mergeSearchHits,
+  otherDrives,
+} from '../helpers/crossDriveSearch';
 
 import { InlineFormattedResourceList } from '@tomic/resource-ui/components/InlineFormattedResourceList';
 import { FaMagnifyingGlass, FaComments } from 'react-icons/fa6';
@@ -71,6 +80,7 @@ import {
 } from './overlayState';
 import {
   getRecentResources,
+  getAllRecentResources,
   removeRecentResource,
 } from '@tomic/resource-ui/helpers/recentResources';
 import { withoutUnavailable } from '@tomic/resource-ui/helpers/unavailableResources';
@@ -440,7 +450,7 @@ function SearchOverlay({
   const filterIsEmpty = Object.keys(filters).length === 0;
   const tags = tagSubjects;
 
-  const { results, error } = useServerSearch(searchQuery, {
+  const { results: driveResults, error } = useServerSearch(searchQuery, {
     debounce: 0,
     parents: scope || drive,
     include: true,
@@ -449,16 +459,49 @@ function SearchOverlay({
     allowEmptyQuery: !filterIsEmpty,
   });
 
+  // Without a scope the palette covers every drive in the switcher: the
+  // current drive first, then the others, each result labelled with its drive.
+  // Tags belong to one drive, so a tag filter keeps the search in this one.
+  const [savedDrives] = useSavedDrives();
+  const catalog = useAccountDriveCatalog(
+    privateDrive ? [privateDrive, ...savedDrives] : savedDrives,
+  );
+  const acrossDrives = !scope && filterIsEmpty;
+  const otherDriveList = otherDrives(drive, [
+    privateDrive,
+    ...catalog.subjects,
+  ]);
+  const otherHits = useOtherDriveSearch(
+    searchQuery,
+    otherDriveList,
+    acrossDrives,
+  );
+  const hits = mergeSearchHits({ drive, subjects: driveResults }, otherHits);
+  const results = hits.map(hit => hit.subject);
+  const driveOf = new Map(hits.map(hit => [hit.subject, hit.drive]));
+
   // Nothing typed yet: offer what was opened recently, most recent first,
   // minus the page already open.
   const showRecent = !query.trim() && filterIsEmpty && !scope;
+  const agentSubject = store.getAgent()?.subject;
+  const recents = mergeRecents(
+    { drive, subjects: getRecentResources(agentSubject, drive) },
+    getAllRecentResources(agentSubject).filter(other =>
+      otherDriveList.includes(other.drive),
+    ),
+  );
+
+  if (showRecent) {
+    recents.forEach(recent => driveOf.set(recent.subject, recent.drive));
+  }
+
   // DMs and AI chats are not in the drive, so the server cannot find them.
   const chatMatches = useChatMatches(searchQuery, !scope && filterIsEmpty);
   const chatSubjects = new Set(chatMatches.map(match => match.subject));
   const candidates = showRecent
-    ? getRecentResources(store.getAgent()?.subject, drive).filter(
-        subject => subject !== currentSubject,
-      )
+    ? recents
+        .map(recent => recent.subject)
+        .filter(subject => subject !== currentSubject)
     : results.filter(subject => !chatSubjects.has(subject));
   // Deleted or trashed resources (possibly from an earlier session or another
   // device) are hidden, and forgotten when they were only a recent.
@@ -478,7 +521,11 @@ function SearchOverlay({
       goneKey
         .split('\n')
         .forEach(subject =>
-          removeRecentResource(store.getAgent()?.subject, drive, subject),
+          removeRecentResource(
+            store.getAgent()?.subject,
+            driveOf.get(subject) ?? drive,
+            subject,
+          ),
         );
     }
   }, [store, drive, goneKey]);
@@ -757,6 +804,11 @@ function SearchOverlay({
                         key={subject}
                         query={searchQuery}
                         subject={subject}
+                        otherDrive={
+                          driveOf.get(subject) !== drive
+                            ? driveOf.get(subject)
+                            : undefined
+                        }
                         index={index}
                         selected={index === selectedIndex}
                         onSelect={() => {
@@ -851,6 +903,8 @@ function SearchOverlay({
 
 interface ResultCardProps {
   subject: string;
+  /** Set when the result lives in another drive than the current one. */
+  otherDrive?: string;
   query: string;
   index: number;
   selected: boolean;
@@ -938,8 +992,20 @@ function SearchResultHint({
   );
 }
 
+function DriveName({ drive }: { drive: string }): JSX.Element {
+  const resource = useResource(drive);
+  const [name] = useString(resource, core.properties.name);
+
+  return (
+    <ResultHintLine data-testid='search-result-drive'>
+      {driveDisplayName(name, drive)}
+    </ResultHintLine>
+  );
+}
+
 const ResultCard: React.FC<ResultCardProps> = ({
   subject,
+  otherDrive,
   query,
   index,
   selected,
@@ -948,6 +1014,7 @@ const ResultCard: React.FC<ResultCardProps> = ({
   <ResultRowWrapper data-index={index} onClick={onSelect} $selected={selected}>
     <ResourceRow subject={subject} clickable />
     <SearchResultHint subject={subject} query={query} />
+    {otherDrive && <DriveName drive={otherDrive} />}
   </ResultRowWrapper>
 );
 
