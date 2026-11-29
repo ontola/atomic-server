@@ -60,6 +60,35 @@ const TOUCH_WORKSPACE_SOURCES = [
 const RUN_STAMP = new Date().toISOString();
 
 /**
+ * Resolves and pulls an image, or fails after `minutes`. On 28 and 29 Nov 2026
+ * the Mancave engine sat on `Container.from(FLUTTER_IMAGE)` for over 90
+ * minutes without any output, so two full develop runs only ended at the job
+ * timeout. A pull that is still not done after this long will not finish;
+ * failing names the cause and frees the runner.
+ */
+async function pullWithin(image: string, minutes: number): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const deadline = new Promise<never>((_, reject) => {
+    timer = setTimeout(
+      () =>
+        reject(
+          new Error(
+            `Pulling ${image} did not finish within ${minutes} minutes. ` +
+              'The Dagger engine is probably stuck on the registry; restart the engine and rerun.',
+          ),
+        ),
+      minutes * 60_000,
+    );
+  });
+
+  try {
+    await Promise.race([dag.container().from(image).sync(), deadline]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
  * Runs the touch above on every pipeline run. A `withExec` is a cached layer
  * keyed on its inputs, and the Rust sources are the same bytes across many
  * commits, so the touch was replayed from cache with its old mtimes. Any
@@ -877,6 +906,8 @@ export class AtomicServer {
    */
   @func()
   async flutterTest(): Promise<string> {
+    await pullWithin(FLUTTER_IMAGE, 15);
+
     // Dedicated registry volume — do NOT share the main `cargo` volume used
     // by the rust/wasm lanes. A Locked mount here used to serialize pub get /
     // analyze / dart test behind the rust pipeline (~10+ min of lock wait on
