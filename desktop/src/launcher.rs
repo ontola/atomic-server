@@ -16,6 +16,12 @@ pub const LABEL: &str = "launcher";
 const WIDTH: f64 = 680.0;
 const HEIGHT: f64 = 460.0;
 
+/// When the launcher was last shown. macOS hands focus back and forth between
+/// the app that was in front and ours for a few frames while it activates us,
+/// so a blur right after showing is not the person clicking away.
+static SHOWN_AT: std::sync::Mutex<Option<std::time::Instant>> = std::sync::Mutex::new(None);
+const BLUR_GRACE: std::time::Duration = std::time::Duration::from_millis(400);
+
 /// Option+A on macOS, Alt+A on Windows and Linux.
 fn shortcut() -> Shortcut {
   Shortcut::new(Some(Modifiers::ALT), Code::KeyA)
@@ -60,7 +66,17 @@ fn create_window(app: &AppHandle) -> tauri::Result<WebviewWindow> {
   let handle = window.clone();
   window.on_window_event(move |event| {
     if let WindowEvent::Focused(false) = event {
-      let _ = handle.hide();
+      let just_shown = SHOWN_AT
+        .lock()
+        .ok()
+        .and_then(|at| *at)
+        .is_some_and(|at| at.elapsed() < BLUR_GRACE);
+      if just_shown {
+        // Take the focus back instead of hiding.
+        let _ = handle.set_focus();
+      } else {
+        let _ = handle.hide();
+      }
     }
   });
 
@@ -106,6 +122,9 @@ fn toggle(app: &AppHandle) {
   }
 
   place(app, &window);
+  if let Ok(mut at) = SHOWN_AT.lock() {
+    *at = Some(std::time::Instant::now());
+  }
   let _ = window.show();
   let _ = window.set_focus();
   // Tells the page to clear the query and focus the input.
