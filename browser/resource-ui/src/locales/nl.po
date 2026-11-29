@@ -123,6 +123,7 @@ msgstr "AI-agenten"
 #: ../data-browser/src/components/HostUI/hostUIDialogs.tsx
 #: ../data-browser/src/components/MoveResourceDialog.tsx
 #: ../data-browser/src/components/ParentPicker/ParentPickerDialog.tsx
+#: ../data-browser/src/components/Settings/GuestSignOutConfirm.tsx
 #: ../data-browser/src/components/Share/ShareDialog.tsx
 #: ../data-browser/src/components/forms/NewForm/CustomCreateActions/CustomForms/NewArticleDialog.tsx
 #: ../data-browser/src/components/forms/NewForm/CustomCreateActions/CustomForms/NewCollectionDialog.tsx
@@ -14059,3 +14060,32 @@ msgstr "Deze backup bevat de drive zelf niet ({0} {1} hersteld), dus de drive ka
 #: ../data-browser/src/views/Drive/AppIdentityList.tsx
 msgid "App identities"
 msgstr "App-identiteiten"
+
+#: ../data-browser/src/components/Settings/GuestSignOutConfirm.tsx
+msgid "Sign out and lose your key?"
+msgstr "Uitloggen en je sleutel kwijtraken?"
+
+#: ../data-browser/src/components/Settings/GuestSignOutConfirm.tsx
+msgid "Your key exists only on this device. If you sign out without saving it, you lose access to this identity and its drives for good."
+msgstr "Je sleutel bestaat alleen op dit apparaat. Als je uitlogt zonder hem op te slaan, raak je de toegang tot deze identiteit en haar drives voorgoed kwijt."
+
+#: ../data-browser/src/components/Settings/GuestSignOutConfirm.tsx
+msgid "Sign out anyway"
+msgstr "Toch uitloggen"
+
+#: ../data-browser/src/components/Settings/GuestSignOutConfirm.tsx
+msgid "Save my work first"
+msgstr "Eerst mijn werk opslaan"
+
+#. 0: savedDrives.length + 1
+#: ../data-browser/src/hooks/useCreateDrive.ts
+msgid "My drive {0}"
+msgstr "Mijn drive {0}"
+
+#: ../data-browser/src/views/Document/DocumentV2FullPage.tsx
+msgid "Export to PDF"
+msgstr "Exporteren naar PDF"
+
+#: ../data-browser/src/views/Document/DocumentV2FullPage.tsx
+msgid "Print this document to a PDF file"
+msgstr "Dit document afdrukken naar een PDF-bestand"

@@ -123,6 +123,7 @@ msgstr "AI Agents"
 #: ../data-browser/src/components/HostUI/hostUIDialogs.tsx
 #: ../data-browser/src/components/MoveResourceDialog.tsx
 #: ../data-browser/src/components/ParentPicker/ParentPickerDialog.tsx
+#: ../data-browser/src/components/Settings/GuestSignOutConfirm.tsx
 #: ../data-browser/src/components/Share/ShareDialog.tsx
 #: ../data-browser/src/components/forms/NewForm/CustomCreateActions/CustomForms/NewArticleDialog.tsx
 #: ../data-browser/src/components/forms/NewForm/CustomCreateActions/CustomForms/NewCollectionDialog.tsx
@@ -14059,3 +14060,32 @@ msgstr "This backup does not contain the drive itself ({0} {1} restored), so it 
 #: ../data-browser/src/views/Drive/AppIdentityList.tsx
 msgid "App identities"
 msgstr "App identities"
+
+#: ../data-browser/src/components/Settings/GuestSignOutConfirm.tsx
+msgid "Sign out and lose your key?"
+msgstr "Sign out and lose your key?"
+
+#: ../data-browser/src/components/Settings/GuestSignOutConfirm.tsx
+msgid "Your key exists only on this device. If you sign out without saving it, you lose access to this identity and its drives for good."
+msgstr "Your key exists only on this device. If you sign out without saving it, you lose access to this identity and its drives for good."
+
+#: ../data-browser/src/components/Settings/GuestSignOutConfirm.tsx
+msgid "Sign out anyway"
+msgstr "Sign out anyway"
+
+#: ../data-browser/src/components/Settings/GuestSignOutConfirm.tsx
+msgid "Save my work first"
+msgstr "Save my work first"
+
+#. 0: savedDrives.length + 1
+#: ../data-browser/src/hooks/useCreateDrive.ts
+msgid "My drive {0}"
+msgstr "My drive {0}"
+
+#: ../data-browser/src/views/Document/DocumentV2FullPage.tsx
+msgid "Export to PDF"
+msgstr "Export to PDF"
+
+#: ../data-browser/src/views/Document/DocumentV2FullPage.tsx
+msgid "Print this document to a PDF file"
+msgstr "Print this document to a PDF file"
