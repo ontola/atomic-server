@@ -1,10 +1,10 @@
 // @wc-ignore-file
-import { describe, expect, it } from "vitest";
-import { appFrameDocument } from "./appFrameDocument";
+import { describe, expect, it } from 'vitest';
+import { appFrameDocument } from './appFrameDocument';
 
-describe("appFrameDocument", () => {
-  it("carries the CSP and no connect-src", () => {
-    const html = appFrameDocument({ source: "x", client: "y", nonce: "N1" });
+describe('appFrameDocument', () => {
+  it('carries the CSP and no connect-src', () => {
+    const html = appFrameDocument({ source: 'x', client: 'y', nonce: 'N1' });
 
     expect(html).toContain('http-equiv="Content-Security-Policy"');
     expect(html).toContain("connect-src 'none'");
@@ -12,47 +12,47 @@ describe("appFrameDocument", () => {
     expect(html).toContain('<script type="module" nonce="N1">');
   });
 
-  it("keeps a </script> in the source from closing the data block", () => {
+  it('keeps a </script> in the source from closing the data block', () => {
     const source =
       'export const view = () => "</script><script>alert(1)</script>";';
-    const html = appFrameDocument({ source, client: "c", nonce: "N" });
+    const html = appFrameDocument({ source, client: 'c', nonce: 'N' });
     const block = html.match(
       /<script type="application\/json" id="__atomic_sources">([\s\S]*?)<\/script>/,
     )![1];
 
-    expect(block).not.toContain("<");
-    expect(JSON.parse(block)).toEqual({ source, client: "c" });
+    expect(block).not.toContain('<');
+    expect(JSON.parse(block)).toEqual({ source, client: 'c' });
   });
 });
 
-describe("desktop CSP", () => {
+describe('desktop CSP', () => {
   // The frame is a `srcdoc`, so it inherits the page's CSP. In the desktop app
   // that is `desktop/tauri.conf.json`, which has no nonce for the frame's two
   // inline scripts: without their hashes (and `blob:` for the imports) every
   // app on a local-only drive is a blank pane. Fails when the shell changes;
   // update the hashes in tauri.conf.json with the ones printed here.
   it("allows the frame's inline scripts and blob: imports in script-src", async () => {
-    const { createHash } = await import("node:crypto");
-    const { readFileSync } = await import("node:fs");
+    const { createHash } = await import('node:crypto');
+    const { readFileSync } = await import('node:fs');
     const conf = JSON.parse(
       readFileSync(
-        new URL("../../../../../desktop/tauri.conf.json", import.meta.url),
-        "utf8",
+        new URL('../../../../../desktop/tauri.conf.json', import.meta.url),
+        'utf8',
       ),
     );
-    const scriptSrc: string = conf.app.security.csp["script-src"];
-    const html = appFrameDocument({ source: "x", client: "y", nonce: "N" });
+    const scriptSrc: string = conf.app.security.csp['script-src'];
+    const html = appFrameDocument({ source: 'x', client: 'y', nonce: 'N' });
     const inline = [
       ...html.matchAll(
         /<script (?!type="application\/json")[^>]*>([\s\S]*?)<\/script>/g,
       ),
-    ].map((m) => m[1]);
+    ].map(m => m[1]);
 
     expect(inline).toHaveLength(2);
-    expect(scriptSrc).toContain("blob:");
+    expect(scriptSrc).toContain('blob:');
 
     for (const text of inline) {
-      const hash = createHash("sha256").update(text).digest("base64");
+      const hash = createHash('sha256').update(text).digest('base64');
 
       expect(scriptSrc, `missing 'sha256-${hash}'`).toContain(
         `'sha256-${hash}'`,

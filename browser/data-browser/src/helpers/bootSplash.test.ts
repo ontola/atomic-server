@@ -1,15 +1,15 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { afterNextPaint } from "./bootSplash";
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterNextPaint } from './bootSplash';
 
-describe("afterNextPaint", () => {
+describe('afterNextPaint', () => {
   afterEach(() => {
     vi.useRealTimers();
     vi.unstubAllGlobals();
   });
 
-  it("resolves after the timeout when animation frames never fire", async () => {
+  it('resolves after the timeout when animation frames never fire', async () => {
     vi.useFakeTimers();
-    vi.stubGlobal("requestAnimationFrame", () => 0);
+    vi.stubGlobal('requestAnimationFrame', () => 0);
 
     let done = false;
     void afterNextPaint(500).then(() => {
@@ -22,8 +22,8 @@ describe("afterNextPaint", () => {
     expect(done).toBe(true);
   });
 
-  it("resolves on the second frame when frames fire", async () => {
-    vi.stubGlobal("requestAnimationFrame", (cb: () => void) => {
+  it('resolves on the second frame when frames fire', async () => {
+    vi.stubGlobal('requestAnimationFrame', (cb: () => void) => {
       queueMicrotask(cb);
 
       return 0;

@@ -4,11 +4,11 @@
 // Pages drop it once the app has shown no loader of its own for a moment (see
 // index.tsx), so the one splash covers the whole wait.
 
-const SPLASH_ID = "boot-splash";
-const LEAVING = "boot-splash-leaving";
+const SPLASH_ID = 'boot-splash';
+const LEAVING = 'boot-splash-leaving';
 
 function splash(): HTMLElement | null {
-  return typeof document === "undefined"
+  return typeof document === 'undefined'
     ? null
     : document.getElementById(SPLASH_ID);
 }
@@ -80,7 +80,7 @@ export function hideBootSplashWhenSettled({
  *  `requestAnimationFrame`, and the splash, which waits on this, then covered
  *  a fully loaded app with a blank white page. */
 export function afterNextPaint(fallbackMs = 1_000): Promise<void> {
-  return new Promise((resolve) => {
+  return new Promise(resolve => {
     const timer = setTimeout(resolve, fallbackMs);
 
     requestAnimationFrame(() =>
