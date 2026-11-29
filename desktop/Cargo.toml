@@ -28,6 +28,9 @@ serde_json = "1.0"
 tauri = { version = "2", features = ["tray-icon", "image-png"] }
 tauri-plugin-deep-link = "2"
 tauri-plugin-process = "2"
+# Option+K (Alt+K) opens the launcher window from any app, see `launcher.rs`.
+# Pinned to 2.3: 2.4 needs a newer tauri than the lockfile has.
+tauri-plugin-global-shortcut = "~2.3"
 # OS notifications for new messages and comments. Its init script replaces
 # `window.Notification` in the webview with one backed by the OS, so the
 # data-browser uses the same Notification API in the app as on the web.

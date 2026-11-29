@@ -68,8 +68,13 @@ export function NavWrapper({ children }: NavWrapperProps): JSX.Element {
   const signedOutHosted = isHostedDistribution() && !agent;
   // The Flutter app's embedded renderer shows the page alone.
   const embedded = isEmbedded();
+  // The desktop launcher window shows the search palette and nothing else, and
+  // must not repeat what the main window already does (notifications, update
+  // notice, the Cmd+K handler).
+  const launcher = pathname === paths.launcher;
   const hideGlobalChrome =
     embedded ||
+    launcher ||
     rootWelcomeChromeHidden ||
     onboardingOrChild ||
     welcomeOrChild ||
@@ -105,9 +110,9 @@ export function NavWrapper({ children }: NavWrapperProps): JSX.Element {
             {/* Toasts new meeting messages when the meeting panel isn't open. */}
             {!hideGlobalChrome && <MeetingMessageToaster />}
             {/* New chat messages, comments and replies: toast or OS notification. */}
-            <MessageNotifier />
+            {!launcher && <MessageNotifier />}
             {/* The desktop app has a newer version: offer the restart. */}
-            <DesktopUpdateNotice />
+            {!launcher && <DesktopUpdateNotice />}
             {!hideGlobalChrome && (
               <TopBar subject={contextualSubject} top={navbarTop} />
             )}
@@ -135,8 +140,10 @@ export function NavWrapper({ children }: NavWrapperProps): JSX.Element {
                 </HideInPrint>
               )}
             </SideBarWrapper>
-            {hideGlobalChrome && !embedded && <OnboardingFeedback />}
-            <OverlayContainer />
+            {hideGlobalChrome && !embedded && !launcher && (
+              <OnboardingFeedback />
+            )}
+            {!launcher && <OverlayContainer />}
             <ShareDialogHost />
             <SaveWorkDialogHost />
           </AppSetupProvider>

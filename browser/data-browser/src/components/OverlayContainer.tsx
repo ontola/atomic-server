@@ -76,6 +76,7 @@ import {
 import { withoutUnavailable } from '@tomic/resource-ui/helpers/unavailableResources';
 import { useDocumentText } from '../hooks/useDocumentText';
 import { getSearchResultHint } from '../helpers/searchResultHint';
+import { LAUNCHER_SHOW_EVENT, type LauncherHandlers } from './LauncherBridge';
 
 export { closeOverlay, openSearchOverlay, openShortcutsOverlay };
 
@@ -115,7 +116,7 @@ const OverlayBackdrop = styled.div`
   }
 `;
 
-const OverlayPanel = styled.div`
+const OverlayPanel = styled.div<{ $fill?: boolean }>`
   position: fixed;
   top: 15vh;
   left: 50%;
@@ -132,6 +133,20 @@ const OverlayPanel = styled.div`
   box-shadow: ${p => p.theme.boxShadow};
   animation: slideIn 100ms ease-out;
   overflow: visible;
+
+  /* The desktop launcher window is the palette: fill it. */
+  ${p =>
+    p.$fill &&
+    `
+    inset: 0;
+    transform: none;
+    max-width: none;
+    height: auto;
+    border: none;
+    border-radius: 0;
+    box-shadow: none;
+    animation: none;
+  `}
 
   @keyframes slideIn {
     from {
@@ -353,7 +368,12 @@ type PaletteRow =
   | { kind: 'result'; subject: string }
   | { kind: 'aiChat' };
 
-function SearchOverlay(): JSX.Element {
+function SearchOverlay({
+  launcher,
+}: {
+  /** Set in the desktop launcher window: results open in the main window. */
+  launcher?: LauncherHandlers;
+}): JSX.Element {
   const inputRef = useRef<HTMLInputElement | null>(null);
   const { drive } = useSettings();
   const { privateDrive } = usePrivateDrive();
@@ -365,7 +385,9 @@ function SearchOverlay(): JSX.Element {
   );
   const scope = scopeOverride ?? urlScope;
   const scopeResource = useResource(scope || undefined);
-  const navigate = useNavigateWithTransition();
+  const routerNavigate = useNavigateWithTransition();
+  const navigate = launcher ? launcher.open : routerNavigate;
+  const close = launcher ? launcher.close : closeOverlay;
   const store = useStore();
   const [currentSubject] = useCurrentSubject();
   const actionCtx = useActionContext(currentSubject ?? '');
@@ -461,15 +483,16 @@ function SearchOverlay(): JSX.Element {
     }
   }, [store, drive, goneKey]);
 
-  const actionHits = currentSubject
-    ? matchActionsForPalette(query, resourceActions, actionCtx)
-    : [];
+  const actionHits =
+    currentSubject && !launcher
+      ? matchActionsForPalette(query, resourceActions, actionCtx)
+      : [];
   // The app's own places and starts (Settings, Switch drive, New resource…),
   // the same ones the More menu lists, so Cmd+K reaches them from any page.
   const appMenu = useAppMenuItems();
   const placeNeedle = query.trim().toLowerCase();
   const placeHits =
-    placeNeedle.length >= PALETTE_MIN_QUERY_LENGTH
+    placeNeedle.length >= PALETTE_MIN_QUERY_LENGTH && !launcher
       ? [...appMenu.create, ...appMenu.find].filter(
           (item): item is MenuItemMinimial =>
             isItem(item) &&
@@ -518,13 +541,13 @@ function SearchOverlay(): JSX.Element {
       }
 
       runAction(row.action, actionCtx);
-      closeOverlay();
+      close();
 
       return;
     }
 
     if (row.kind === 'place') {
-      closeOverlay();
+      close();
       row.item.onClick();
 
       return;
@@ -532,14 +555,14 @@ function SearchOverlay(): JSX.Element {
 
     if (row.kind === 'result' || row.kind === 'chat') {
       navigate(constructOpenURL(row.subject));
-      closeOverlay();
+      close();
 
       return;
     }
 
     if (privateDrive) {
       await handleStartAIChat(query, store, privateDrive, navigate);
-      closeOverlay();
+      close();
     }
   };
 
@@ -559,7 +582,7 @@ function SearchOverlay(): JSX.Element {
         break;
       case 'Escape':
         e.preventDefault();
-        closeOverlay();
+        close();
         break;
     }
   };
@@ -576,7 +599,7 @@ function SearchOverlay(): JSX.Element {
 
       void (async () => {
         await handleStartAIChat(query, store, privateDrive, navigate);
-        closeOverlay();
+        close();
       })();
     },
     { enableOnFormTags: ['INPUT'] },
@@ -618,7 +641,7 @@ function SearchOverlay(): JSX.Element {
           autoCapitalize='off'
           spellCheck={false}
         />
-        <ShortcutHint onClick={closeOverlay}>esc</ShortcutHint>
+        <ShortcutHint onClick={close}>esc</ShortcutHint>
       </OverlayInputWrapper>
 
       {scope && (
@@ -760,7 +783,7 @@ function SearchOverlay(): JSX.Element {
                           privateDrive,
                           navigate,
                         );
-                        closeOverlay();
+                        close();
                       }}
                     >
                       <FaComments size={16} />
@@ -806,7 +829,7 @@ function SearchOverlay(): JSX.Element {
         onConfirm={() => {
           if (confirmingAction) {
             runAction(confirmingAction, actionCtx);
-            closeOverlay();
+            close();
           }
         }}
       >
@@ -1031,6 +1054,33 @@ const NoShortcutsFound = styled.div`
 `;
 
 // ─── OverlayContainer ──────────────────────────────────────────────────────────
+
+/**
+ * The Cmd+K palette alone, filling the window: the desktop launcher
+ * (`/app/launcher`, opened with Option/Alt+K from any app). The window is
+ * hidden rather than closed, so each time it is shown the palette starts over.
+ */
+export function LauncherPalette({
+  handlers,
+}: {
+  handlers: LauncherHandlers;
+}): JSX.Element {
+  const [session, setSession] = useState(0);
+
+  useEffect(() => {
+    const reset = () => setSession(n => n + 1);
+
+    window.addEventListener(LAUNCHER_SHOW_EVENT, reset);
+
+    return () => window.removeEventListener(LAUNCHER_SHOW_EVENT, reset);
+  }, []);
+
+  return (
+    <OverlayPanel $fill>
+      <SearchOverlay key={session} launcher={handlers} />
+    </OverlayPanel>
+  );
+}
 
 export function OverlayContainer(): JSX.Element | null {
   const [overlay, setOverlayState] = useState<OverlayType>(null);

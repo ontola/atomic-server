@@ -1,3 +1,4 @@
+mod launcher;
 mod menu;
 mod system_tray;
 mod updates;
@@ -542,7 +543,9 @@ pub fn run() {
       virtual_drive_status,
       virtual_drive_open,
       updates::pending_update,
-      updates::install_update
+      updates::install_update,
+      launcher::launcher_open,
+      launcher::launcher_hide
     ]);
   #[cfg(not(unix))]
   let builder = builder.invoke_handler(tauri::generate_handler![
@@ -553,7 +556,9 @@ pub fn run() {
     vault_commit_segment,
     vault_import,
     updates::pending_update,
-    updates::install_update
+    updates::install_update,
+    launcher::launcher_open,
+    launcher::launcher_hide
   ]);
 
   builder
@@ -647,6 +652,7 @@ pub fn run() {
         .handle()
         .on_menu_event(|app, event| crate::menu::on_event(app, event.id().as_ref()));
       system_tray::setup(app, &config)?;
+      launcher::setup(app.handle());
 
       Ok(())
     })

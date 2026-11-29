@@ -1,0 +1,139 @@
+//! The launcher: Option+K (Alt+K elsewhere) from any app opens a small frameless
+//! window showing the app's Cmd+K search palette (`/app/launcher`). Picking a
+//! result hands it to the main window and hides the launcher again.
+//!
+//! The launcher is a second webview of the same app, created hidden at startup
+//! so showing it is instant. It hides itself on Escape (the page calls
+//! `launcher_hide`), on losing focus, and after a result is chosen.
+use tauri::{
+  AppHandle, LogicalPosition, LogicalSize, Manager, WebviewUrl, WebviewWindow,
+  WebviewWindowBuilder, WindowEvent,
+};
+use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
+
+pub const LABEL: &str = "launcher";
+const WIDTH: f64 = 680.0;
+const HEIGHT: f64 = 460.0;
+
+/// Option+K on macOS, Alt+K on Windows and Linux.
+fn shortcut() -> Shortcut {
+  Shortcut::new(Some(Modifiers::ALT), Code::KeyK)
+}
+
+/// Registers the shortcut and creates the hidden window. Never fails startup:
+/// a shortcut another app already owns is only logged.
+pub fn setup(app: &AppHandle) {
+  if let Err(e) = create_window(app) {
+    eprintln!("[launcher] could not create the window: {e}");
+    return;
+  }
+
+  let plugin = tauri_plugin_global_shortcut::Builder::new()
+    .with_handler(|app, _shortcut, event| {
+      if event.state == ShortcutState::Pressed {
+        toggle(app);
+      }
+    })
+    .build();
+
+  if let Err(e) = app.plugin(plugin) {
+    eprintln!("[launcher] global shortcut plugin failed: {e}");
+    return;
+  }
+
+  if let Err(e) = app.global_shortcut().register(shortcut()) {
+    eprintln!("[launcher] could not register Option/Alt+K (already taken?): {e}");
+  }
+}
+
+fn create_window(app: &AppHandle) -> tauri::Result<()> {
+  let window = WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App("app/launcher".into()))
+    .title("atomic.place launcher")
+    .inner_size(WIDTH, HEIGHT)
+    .resizable(false)
+    .decorations(false)
+    .always_on_top(true)
+    .skip_taskbar(true)
+    // Appears on whichever Space is current (macOS) instead of dragging the
+    // person to the Space the main window lives on.
+    .visible_on_all_workspaces(true)
+    .visible(false)
+    .focused(false)
+    .build()?;
+
+  let handle = window.clone();
+  window.on_window_event(move |event| {
+    if let WindowEvent::Focused(false) = event {
+      let _ = handle.hide();
+    }
+  });
+
+  Ok(())
+}
+
+/// Top third of the screen the pointer is on, horizontally centered.
+fn place(app: &AppHandle, window: &WebviewWindow) {
+  let monitor = app
+    .cursor_position()
+    .ok()
+    .and_then(|p| app.monitor_from_point(p.x, p.y).ok().flatten())
+    .or_else(|| app.primary_monitor().ok().flatten());
+
+  let Some(monitor) = monitor else {
+    let _ = window.center();
+    return;
+  };
+
+  let scale = monitor.scale_factor();
+  let origin = monitor.position().to_logical::<f64>(scale);
+  let size: LogicalSize<f64> = monitor.size().to_logical(scale);
+  let x = origin.x + (size.width - WIDTH) / 2.0;
+  let y = origin.y + size.height * 0.18;
+  let _ = window.set_position(LogicalPosition::new(x, y));
+}
+
+fn toggle(app: &AppHandle) {
+  let Some(window) = app.get_webview_window(LABEL) else {
+    return;
+  };
+
+  if window.is_visible().unwrap_or(false) {
+    let _ = window.hide();
+    return;
+  }
+
+  place(app, &window);
+  let _ = window.show();
+  let _ = window.set_focus();
+  // Tells the page to clear the query and focus the input.
+  let _ = window.eval("window.dispatchEvent(new CustomEvent('atomic-launcher-show'));");
+}
+
+#[tauri::command]
+pub fn launcher_hide(app: AppHandle) {
+  if let Some(window) = app.get_webview_window(LABEL) {
+    let _ = window.hide();
+  }
+}
+
+/// Opens an in-app path (`/app/show?...`) in the main window and hides the
+/// launcher.
+#[tauri::command]
+pub fn launcher_open(app: AppHandle, path: String) {
+  if let Some(window) = app.get_webview_window(LABEL) {
+    let _ = window.hide();
+  }
+
+  let Some(main) = app.get_webview_window("main") else {
+    return;
+  };
+
+  let _ = main.show();
+  let _ = main.unminimize();
+  let _ = main.set_focus();
+  let js = format!(
+    "window.dispatchEvent(new CustomEvent('atomic-launcher-open', {{ detail: {} }}));",
+    serde_json::to_string(&path).expect("a string always serializes")
+  );
+  let _ = main.eval(&js);
+}
