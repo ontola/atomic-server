@@ -3,6 +3,10 @@ import { invoke } from '@tauri-apps/api/core';
 import { useNavigateWithTransition } from '../hooks/useNavigateWithTransition';
 import { isRunningInTauri } from '../helpers/tauri';
 import { useAppMenuItems } from '../actions/appMenuItems';
+import { useStore } from '@tomic/react';
+import { get } from 'idb-keyval';
+import { AGENT_FALLBACK_KEY, AGENT_IDB_KEY } from '../helpers/agentStorage';
+import { serverURLStorage } from '../helpers/serverURLStorage';
 import { isItem } from '@tomic/resource-ui/components/Dropdown/index';
 
 // The desktop launcher (Option/Alt+A from any app, `desktop/src/launcher.rs`)
@@ -101,4 +105,67 @@ export function LauncherRunListener(): JSX.Element | null {
   }, []);
 
   return null;
+}
+
+/** The agent the main window has stored, without touching the stored copy. */
+async function storedAgentSubject(): Promise<string | undefined> {
+  try {
+    const stored = ((await get(AGENT_IDB_KEY)) ??
+      (await get(AGENT_FALLBACK_KEY))) as { subject?: string } | undefined;
+
+    return stored?.subject;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Whether this window runs on another identity or server than the main one
+ * has stored since. Both are read once at boot, so the hidden launcher must
+ * start over; drives and other settings follow `storage` events instead.
+ */
+export function launcherIsStale(
+  current: { server?: string; agent?: string },
+  stored: { server?: string; agent?: string },
+): boolean {
+  return (
+    (!!stored.server && stored.server !== current.server) ||
+    (!!stored.agent && stored.agent !== current.agent)
+  );
+}
+
+/**
+ * Launcher window: each time it is shown, adopt the main window's state. The
+ * window lives hidden between uses, so what it loaded can be old. A changed
+ * agent or server reloads the page; with no local database leader yet, ask
+ * for one again.
+ */
+export function useLauncherSync(): void {
+  const store = useStore();
+
+  useEffect(() => {
+    const sync = async () => {
+      const stale = launcherIsStale(
+        { server: store.getServerUrl(), agent: store.getAgent()?.subject },
+        {
+          server: serverURLStorage.get(),
+          agent: await storedAgentSubject(),
+        },
+      );
+
+      if (stale) {
+        window.location.reload();
+
+        return;
+      }
+
+      store.getClientDb()?.reconnectLeader();
+    };
+
+    const onShow = () => void sync();
+
+    window.addEventListener(LAUNCHER_SHOW_EVENT, onShow);
+
+    return () => window.removeEventListener(LAUNCHER_SHOW_EVENT, onShow);
+  }, [store]);
 }

@@ -647,6 +647,16 @@ export class ClientDbWorker {
   }
 
   /**
+   * Ask for a leader again when we have none: a `followerOnly` instance that
+   * booted before the leader answered would otherwise wait for the next
+   * unprompted announce. The announce handler does the recovery.
+   */
+  reconnectLeader(): void {
+    if (this.destroyed || this.role === 'leader') return;
+    this.bc?.postMessage({ type: 'leader-ping' } satisfies BroadcastMessage);
+  }
+
+  /**
    * `followerOnly` init: ping for a leader and wait for its announce. Without
    * one, park in the same degraded state as a failed open; a leader that
    * announces later recovers it (see `leader-announce`).

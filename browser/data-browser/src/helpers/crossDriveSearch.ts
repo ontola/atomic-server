@@ -21,6 +21,7 @@ export const MAX_SEARCHED_DRIVES = 10;
 export function otherDrives(
   current: string,
   drives: (string | undefined)[],
+  limit = MAX_SEARCHED_DRIVES,
 ): string[] {
   const seen = new Set([canonicalizeScheme(current)]);
   const result: string[] = [];
@@ -32,7 +33,7 @@ export function otherDrives(
     result.push(drive);
   }
 
-  return result.slice(0, MAX_SEARCHED_DRIVES);
+  return result.slice(0, limit);
 }
 
 /**
