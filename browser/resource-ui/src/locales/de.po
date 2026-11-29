@@ -14062,3 +14062,7 @@ msgstr "App-Identitäten"
 #: ../data-browser/src/components/SideBar/SideBarDrive.tsx
 msgid "This drive is not synced to your other devices. Open the sync settings."
 msgstr "Dieses Laufwerk wird nicht mit deinen anderen Geräten synchronisiert. Öffne die Synchronisierungseinstellungen."
+
+#: ../data-browser/src/components/AI/AISettings.tsx
+msgid "Sign in to use Included AI, or add your own OpenRouter key or Ollama server below."
+msgstr "Melde dich an, um die enthaltene KI zu nutzen, oder füge unten deinen eigenen OpenRouter-Schlüssel oder Ollama-Server hinzu."
