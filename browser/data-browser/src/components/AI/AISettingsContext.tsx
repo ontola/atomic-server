@@ -70,6 +70,10 @@ interface AISettingsContextType {
   enableIncludedAI: () => Promise<void>;
   /** Enable all AI features in the app */
   enableAI: boolean;
+  /** The saved switch, even when a guest in a hosted build cannot use AI yet */
+  enableAISetting: boolean;
+  /** Hosted build, not signed in and no provider of their own: AI waits for one of those */
+  needsAccountForAI: boolean;
   setEnableAI: (b: boolean) => void;
   openRouterZdr: boolean;
   setOpenRouterZdr: (enabled: boolean) => void;
@@ -129,6 +133,8 @@ const initialState: AISettingsContextType = {
   microphoneId: '',
   setMicrophoneId: () => undefined,
   enableAI: true,
+  enableAISetting: true,
+  needsAccountForAI: false,
   setEnableAI: () => undefined,
   mcpServers: defaultMCPServers,
   setMcpServers: () => undefined,
@@ -310,6 +316,8 @@ export const AISettingsContextProvider = (
     mcpServers,
     setMcpServers,
     enableAI,
+    enableAISetting,
+    needsAccountForAI: guestInHostedBuild,
     setEnableAI,
     showTokenUsage,
     setShowTokenUsage,
