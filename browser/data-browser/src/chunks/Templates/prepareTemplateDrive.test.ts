@@ -4,6 +4,7 @@ import { prepareTemplateDrive } from './prepareTemplateDrive';
 import { fetchManagedInfo } from '../../helpers/managedServer';
 import { getManagedEnrollments } from '../../helpers/managed/enrollmentApi';
 import { getManagedAccount } from '../../helpers/managed/session';
+import { rememberOriginWithoutNode } from '../../helpers/originNode';
 import { readManagedAccountBinding } from '../../helpers/managed/binding';
 
 vi.mock('../../helpers/managedServer', () => ({
@@ -143,5 +144,29 @@ describe('template drive preparation', () => {
     );
     await expect(prepareTemplateDrive(store)).rejects.toThrow('Sign in');
     expect(store.makeDriveLocal).not.toHaveBeenCalled();
+  });
+
+  it('lets an open node host a new drive, even in a build that names an account service', async () => {
+    vi.mocked(fetchManagedInfo).mockResolvedValue({
+      managed: false,
+      portalUrl: null,
+    });
+    await expect(prepareTemplateDrive(fixture())).resolves.toBe(false);
+  });
+
+  it('keeps a new drive local on a managed node and on an origin without a node', async () => {
+    await expect(prepareTemplateDrive(fixture())).resolves.toBe(true);
+
+    vi.mocked(fetchManagedInfo).mockResolvedValue({
+      managed: false,
+      portalUrl: null,
+    });
+    rememberOriginWithoutNode(node);
+
+    try {
+      await expect(prepareTemplateDrive(fixture())).resolves.toBe(true);
+    } finally {
+      rememberOriginWithoutNode(undefined);
+    }
   });
 });

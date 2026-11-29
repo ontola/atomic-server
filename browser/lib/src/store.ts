@@ -114,6 +114,7 @@ import {
   isPropertySubject,
   commitSubject,
   blobSubject,
+  ATOMIC_AGENT_PREFIX,
 } from './subject.js';
 import { propertyId } from './property-identity.js';
 import {
@@ -721,6 +722,17 @@ async function readDriveVersionVectors(
   }
 
   return all;
+}
+
+/** A readable reason for a caught value; an Error logs as `{}` otherwise. */
+function describeError(e: unknown): string {
+  if (e instanceof Error) return e.message;
+
+  try {
+    return typeof e === 'string' ? e : (JSON.stringify(e) ?? String(e));
+  } catch {
+    return String(e);
+  }
 }
 
 /** How long a refused-drive lookup that found nothing is trusted. */
@@ -6921,7 +6933,9 @@ export class Store {
    *
    * So the path is what carries over, not the origin: `/agents/{pubkey}` on
    * *this* server is tried first. The original is kept as a fallback for the
-   * case the secret really does describe another, still-live server.
+   * case the secret really does describe another, still-live server. An
+   * account whose Agent now lives at `atomic:agent:{pubkey}` has no resource
+   * at the old path at all, so that subject is a candidate too.
    */
   /** Agents whose legacy migration has already been started — see
    *  `adoptLegacyAgentIdentity`. */
@@ -6935,10 +6949,14 @@ export class Store {
       this.serverUrl,
     );
 
-    const candidates =
-      onThisServer === legacySubject
-        ? [legacySubject]
-        : [onThisServer, legacySubject];
+    const pubkey = /\/agents\/([^/?#]+)$/.exec(legacySubject)?.[1];
+    const candidates = [
+      ...new Set([
+        onThisServer,
+        ...(pubkey ? [`${ATOMIC_AGENT_PREFIX}${pubkey}`] : []),
+        legacySubject,
+      ]),
+    ];
 
     for (const candidate of candidates) {
       try {
@@ -6958,8 +6976,10 @@ export class Store {
             resource ? '' : ' (timed out)'
           }.`,
         );
-      } catch {
-        // Try the next candidate.
+      } catch (e) {
+        console.warn(
+          `[atomic] Previous account not readable at '${candidate}': ${describeError(e)}`,
+        );
       }
     }
 
@@ -7048,7 +7068,9 @@ export class Store {
       // profile — bad, but not as bad as failing the sign-in itself. Say so:
       // an empty profile with no explanation reads as "migration is broken"
       // when it is usually one unreachable server.
-      console.warn('[atomic] Migrating the previous account failed:', e);
+      console.warn(
+        `[atomic] Migrating the previous account failed: ${describeError(e)}`,
+      );
     }
   }
 
