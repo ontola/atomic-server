@@ -75,6 +75,7 @@ import {
   openShortcutsOverlay,
   setOverlay,
   subscribeOverlay,
+  getOverlay,
   pendingSearchOverlayQuery,
   pendingSearchOverlayScope,
   type OverlayType,
@@ -1175,7 +1176,7 @@ export function LauncherPalette({
 }
 
 export function OverlayContainer(): JSX.Element | null {
-  const [overlay, setOverlayState] = useState<OverlayType>(null);
+  const [overlay, setOverlayState] = useState<OverlayType>(getOverlay);
   const [, setPreviewState] = useState({
     results: [] as string[],
     index: 0,
