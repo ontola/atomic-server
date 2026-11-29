@@ -14056,4 +14056,4 @@ msgstr "Identidades de apps"
 
 #: ../data-browser/src/components/AI/AISettings.tsx
 msgid "Sign in to use Included AI, or add your own OpenRouter key or Ollama server below."
-msgstr ""
+msgstr "Inicia sesión para usar la IA incluida, o añade abajo tu propia clave de OpenRouter o servidor Ollama."

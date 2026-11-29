@@ -14051,4 +14051,4 @@ msgstr "Identitas aplikasi"
 
 #: ../data-browser/src/components/AI/AISettings.tsx
 msgid "Sign in to use Included AI, or add your own OpenRouter key or Ollama server below."
-msgstr ""
+msgstr "Masuk untuk memakai AI bawaan, atau tambahkan kunci OpenRouter atau server Ollama milikmu sendiri di bawah."
