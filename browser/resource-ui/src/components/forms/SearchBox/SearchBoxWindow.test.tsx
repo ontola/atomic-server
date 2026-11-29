@@ -136,7 +136,7 @@ describe('searchLoadedExternal', () => {
     expect(find('nothing-like-it')).toEqual([]);
   });
 
-  it('leaves out subjects the server search already covers', () => {
+  it('leaves out own-server and local subjects, but keeps built-in classes', () => {
     const store = newStore();
 
     for (const subject of [
@@ -154,7 +154,7 @@ describe('searchLoadedExternal', () => {
 
     expect(
       searchLoadedExternal(store.resources, 'time', core.classes.class, SERVER),
-    ).toEqual([]);
+    ).toEqual(['https://atomicdata.dev/classes/Timeline']);
   });
 });
 

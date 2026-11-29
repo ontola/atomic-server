@@ -862,3 +862,26 @@ async fn trashed_items_are_hidden_from_filter_only_search_too() {
     let hits = subjects(&query(&store, "", &opts).unwrap());
     assert!(hits.contains(&keep) && hits.contains(&gone), "{hits:?}");
 }
+
+#[tokio::test]
+#[timeout(120000)]
+async fn built_in_classes_are_found_when_scoped_to_drive_and_atomicdata_dev() {
+    // The class picker searches `[drive, "https://atomicdata.dev"]`; the base
+    // classes (Agent, Drive, ...) must show up there.
+    let (store, drive) = setup_store("builtin_classes").await;
+    let opts = SearchOpts {
+        parents: Some(vec![drive, "https://atomicdata.dev".to_string()]),
+        filters: Some(HashMap::from([(
+            urls::IS_A.to_string(),
+            urls::CLASS.to_string(),
+        )])),
+        limit: Some(30),
+        ..Default::default()
+    };
+    let hits = query(&store, "agent", &opts).unwrap();
+    assert!(
+        subjects(&hits).contains(&urls::AGENT.to_string()),
+        "Agent class missing from {:?}",
+        subjects(&hits)
+    );
+}
