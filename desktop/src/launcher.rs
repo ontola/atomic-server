@@ -6,21 +6,20 @@
 //! shortcut press (so the main window boots and takes the local database
 //! first) and kept hidden afterwards so reopening is instant. It hides itself on Escape (the page calls
 //! `launcher_hide`), on losing focus, and after a result is chosen.
-use tauri::{
-  AppHandle, LogicalPosition, LogicalSize, Manager, WebviewUrl, WebviewWindow,
-  WebviewWindowBuilder, WindowEvent,
-};
+//!
+//! On macOS the window is a non-activating `NSPanel` (via `tauri-nspanel`), like
+//! Spotlight: it takes keyboard focus without activating this app, so the app in
+//! front (even a full-screen one) stays in front and the launcher floats over
+//! it on every Space. A plain window cannot do that: macOS hands focus straight
+//! back to the previous app and the blur handler would hide it again.
+use tauri::{AppHandle, LogicalPosition, LogicalSize, Manager, WebviewWindow};
+#[cfg(not(target_os = "macos"))]
+use tauri::{WebviewUrl, WebviewWindowBuilder, WindowEvent};
 use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
 
 pub const LABEL: &str = "launcher";
 const WIDTH: f64 = 680.0;
 const HEIGHT: f64 = 460.0;
-
-/// When the launcher was last shown. macOS hands focus back and forth between
-/// the app that was in front and ours for a few frames while it activates us,
-/// so a blur right after showing is not the person clicking away.
-static SHOWN_AT: std::sync::Mutex<Option<std::time::Instant>> = std::sync::Mutex::new(None);
-const BLUR_GRACE: std::time::Duration = std::time::Duration::from_millis(400);
 
 /// Option+A on macOS, Alt+A on Windows and Linux.
 fn shortcut() -> Shortcut {
@@ -33,7 +32,10 @@ pub fn setup(app: &AppHandle) {
   let plugin = tauri_plugin_global_shortcut::Builder::new()
     .with_handler(|app, _shortcut, event| {
       if event.state == ShortcutState::Pressed {
-        toggle(app);
+        // AppKit windows are only touched on the main thread.
+        let app = app.clone();
+        let handle = app.clone();
+        let _ = handle.run_on_main_thread(move || toggle(&app));
       }
     })
     .build();
@@ -48,6 +50,82 @@ pub fn setup(app: &AppHandle) {
   }
 }
 
+#[cfg(target_os = "macos")]
+mod panel {
+  use super::{HEIGHT, LABEL, WIDTH};
+  use tauri::{AppHandle, LogicalSize, Size, WebviewUrl};
+  use tauri_nspanel::{
+    tauri_panel, CollectionBehavior, ManagerExt, PanelBuilder, PanelLevel, StyleMask,
+  };
+
+  tauri_panel! {
+    // Can become key (so the search input gets typing) without the app
+    // becoming active.
+    panel!(LauncherPanel {
+      config: {
+        can_become_key_window: true,
+        is_floating_panel: true
+      }
+    })
+
+    panel_event!(LauncherPanelEvents {
+      window_did_resign_key(notification: &NSNotification) -> ()
+    })
+  }
+
+  pub fn create(app: &AppHandle) -> tauri::Result<()> {
+    let panel = PanelBuilder::<_, LauncherPanel>::new(app, LABEL)
+      .url(WebviewUrl::App("app/launcher".into()))
+      .title("atomic.place launcher")
+      .size(Size::Logical(LogicalSize::new(WIDTH, HEIGHT)))
+      .resizable(false)
+      // Above normal windows and full-screen apps' content.
+      .level(PanelLevel::Status)
+      .add_style_mask(StyleMask::empty().nonactivating_panel())
+      // On every Space, also on top of full-screen apps.
+      .collection_behavior(
+        CollectionBehavior::new()
+          .can_join_all_spaces()
+          .full_screen_auxiliary(),
+      )
+      .with_window(|w| w.decorations(false).skip_taskbar(true).visible(false).focused(false))
+      .build()?;
+
+    // Clicking another window or app resigns key: hide, like Spotlight.
+    let weak = std::sync::Arc::downgrade(&panel);
+    let events = LauncherPanelEvents::new();
+    events.window_did_resign_key(move |_| {
+      if let Some(panel) = weak.upgrade() {
+        panel.hide();
+      }
+    });
+    // The panel retains the handler.
+    panel.set_event_handler(Some(events.as_ref()));
+    Ok(())
+  }
+
+  pub fn show(app: &AppHandle) {
+    if let Ok(panel) = app.get_webview_panel(LABEL) {
+      panel.show_and_make_key();
+    }
+  }
+
+  pub fn hide(app: &AppHandle) {
+    if let Ok(panel) = app.get_webview_panel(LABEL) {
+      panel.hide();
+    }
+  }
+}
+
+#[cfg(target_os = "macos")]
+fn create_window(app: &AppHandle) -> tauri::Result<WebviewWindow> {
+  panel::create(app)?;
+  app
+    .get_webview_window(LABEL)
+    .ok_or(tauri::Error::WindowNotFound)
+}
+
+#[cfg(not(target_os = "macos"))]
 fn create_window(app: &AppHandle) -> tauri::Result<WebviewWindow> {
   let window = WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App("app/launcher".into()))
     .title("atomic.place launcher")
@@ -56,9 +134,6 @@ fn create_window(app: &AppHandle) -> tauri::Result<WebviewWindow> {
     .decorations(false)
     .always_on_top(true)
     .skip_taskbar(true)
-    // Appears on whichever Space is current (macOS) instead of dragging the
-    // person to the Space the main window lives on.
-    .visible_on_all_workspaces(true)
     .visible(false)
     .focused(false)
     .build()?;
@@ -66,17 +141,7 @@ fn create_window(app: &AppHandle) -> tauri::Result<WebviewWindow> {
   let handle = window.clone();
   window.on_window_event(move |event| {
     if let WindowEvent::Focused(false) = event {
-      let just_shown = SHOWN_AT
-        .lock()
-        .ok()
-        .and_then(|at| *at)
-        .is_some_and(|at| at.elapsed() < BLUR_GRACE);
-      if just_shown {
-        // Take the focus back instead of hiding.
-        let _ = handle.set_focus();
-      } else {
-        let _ = handle.hide();
-      }
+      let _ = handle.hide();
     }
   });
 
@@ -117,24 +182,47 @@ fn toggle(app: &AppHandle) {
   };
 
   if window.is_visible().unwrap_or(false) {
-    let _ = window.hide();
+    hide(app, &window);
     return;
   }
 
   place(app, &window);
-  if let Ok(mut at) = SHOWN_AT.lock() {
-    *at = Some(std::time::Instant::now());
-  }
-  let _ = window.show();
-  let _ = window.set_focus();
+  show(app, &window);
   // Tells the page to clear the query and focus the input.
   let _ = window.eval("window.dispatchEvent(new CustomEvent('atomic-launcher-show'));");
+}
+
+fn show(app: &AppHandle, window: &WebviewWindow) {
+  #[cfg(target_os = "macos")]
+  {
+    let _ = window;
+    panel::show(app);
+  }
+  #[cfg(not(target_os = "macos"))]
+  {
+    let _ = app;
+    let _ = window.show();
+    let _ = window.set_focus();
+  }
+}
+
+fn hide(app: &AppHandle, window: &WebviewWindow) {
+  #[cfg(target_os = "macos")]
+  {
+    let _ = window;
+    panel::hide(app);
+  }
+  #[cfg(not(target_os = "macos"))]
+  {
+    let _ = app;
+    let _ = window.hide();
+  }
 }
 
 #[tauri::command]
 pub fn launcher_hide(app: AppHandle) {
   if let Some(window) = app.get_webview_window(LABEL) {
-    let _ = window.hide();
+    hide(&app, &window);
   }
 }
 
@@ -143,7 +231,7 @@ pub fn launcher_hide(app: AppHandle) {
 #[tauri::command]
 pub fn launcher_open(app: AppHandle, path: String) {
   if let Some(window) = app.get_webview_window(LABEL) {
-    let _ = window.hide();
+    hide(&app, &window);
   }
 
   let Some(main) = app.get_webview_window("main") else {

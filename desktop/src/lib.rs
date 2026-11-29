@@ -504,6 +504,10 @@ pub fn run() {
     .plugin(tauri_plugin_notification::init())
     .plugin(tauri_plugin_opener::init());
 
+  // The launcher window is an NSPanel (see `launcher.rs`).
+  #[cfg(target_os = "macos")]
+  let builder = builder.plugin(tauri_nspanel::init());
+
   // Lets an agent drive this window over a WebSocket — open a document, type,
   // read back the DOM — so collaborative editing can be tested end to end
   // without a person at the keyboard. Debug and local acceptance builds only.
