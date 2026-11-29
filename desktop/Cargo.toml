@@ -45,6 +45,8 @@ tauri-plugin-opener = "2"
 # (see `lib.rs`), so it is compiled but inert in release builds.
 tauri-plugin-mcp-bridge = "0.13"
 tokio = { version = "1", features = ["rt", "sync", "time"] }
+# `~/.codex/config.toml` for the MCP server import (src/mcp_import.rs).
+toml = "0.8"
 
 # Unix-only: the NFS "virtual drive" mount. `nfsserve` reaches for
 # `std::os::unix::fs::{MetadataExt, PermissionsExt}` in fs_util.rs, so it does

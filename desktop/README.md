@@ -55,6 +55,29 @@ Until the secret exists the workflow builds as before and ships no updater.
 GitHub's `releases/latest` skips pre-releases, so betas do not update existing
 installs; a stable `vX.Y.Z` release does.
 
+## MCP: the assistant's own servers, and other agents
+
+- **Local MCP servers for the AI chat.** Settings, AI, MCP can add a server of
+  the kind "Command on this computer" (`command`, `args`, `env`, like
+  Claude Desktop's `mcpServers`), and "Import from other apps" lists the ones
+  found in Claude Desktop, Claude Code, Cursor and Codex configs. The webview
+  speaks MCP; `src/mcp_stdio.rs` only spawns the child and moves lines
+  (`mcp_stdio_start/send/stop`, events `mcp-stdio-line` and `mcp-stdio-exit`),
+  with the login shell's `PATH` so `npx` and `uvx` are found. Children are
+  killed on stop and when the app exits; stderr goes to the app log as
+  `[mcp:<id>:<run>]`. A command server is arbitrary code execution, so it is
+  only created from that settings screen by the person, which shows the exact
+  command. `src/mcp_import.rs` reads the other apps' configs (parsers have unit
+  tests). The browser build does not offer any of this.
+- **Other agents using Atomic.** The embedded node serves `POST /mcp`
+  (OAuth 2.1, see `planning/mcp-endpoint.md`) on `http://localhost:9883`.
+  Settings, AI shows copy buttons for Codex, Claude Code and an `mcpServers`
+  snippet using `@tomic/mcp` (`browser/mcp/README.md`). Use `localhost`, not
+  `127.0.0.1`: the approval page only trusts the origin the app itself uses.
+  The browser a client opens on the same machine has no identity, so
+  `/app/authorize-mcp` there offers "Open in Atomic", which hands the request
+  to the app through the `atomic://authorize-mcp` deep link.
+
 ## Running in development
 
 `cargo tauri dev` starts the front-end for you — `beforeDevCommand` in `tauri.conf.json` runs `pnpm -C browser/data-browser dev:tauri`, and the app points at `localhost:6747` (`devUrl`).

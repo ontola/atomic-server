@@ -1,3 +1,5 @@
+mod mcp_import;
+mod mcp_stdio;
 mod menu;
 mod system_tray;
 mod updates;
@@ -523,7 +525,13 @@ pub fn run() {
   let node = std::sync::Arc::new(EmbeddedNode::default());
   let node_for_server = node.clone();
 
-  let builder = builder.manage(PairLinks::default()).manage(node);
+  let mcp_stdio = std::sync::Arc::new(mcp_stdio::McpStdio::default());
+  let mcp_stdio_for_exit = mcp_stdio.clone();
+
+  let builder = builder
+    .manage(PairLinks::default())
+    .manage(node)
+    .manage(mcp_stdio);
 
   // The virtual-drive NFS mount is unix-only; register its state + commands
   // only there.
@@ -541,6 +549,10 @@ pub fn run() {
       virtual_drive_stop,
       virtual_drive_status,
       virtual_drive_open,
+      mcp_stdio::mcp_stdio_start,
+      mcp_stdio::mcp_stdio_send,
+      mcp_stdio::mcp_stdio_stop,
+      mcp_stdio::mcp_import_candidates,
       updates::pending_update,
       updates::install_update
     ]);
@@ -552,6 +564,10 @@ pub fn run() {
     vault_export,
     vault_commit_segment,
     vault_import,
+    mcp_stdio::mcp_stdio_start,
+    mcp_stdio::mcp_stdio_send,
+    mcp_stdio::mcp_stdio_stop,
+    mcp_stdio::mcp_import_candidates,
     updates::pending_update,
     updates::install_update
   ]);
@@ -650,6 +666,12 @@ pub fn run() {
 
       Ok(())
     })
-    .run(tauri::generate_context!())
-    .expect("Tauri Error.");
+    .build(tauri::generate_context!())
+    .expect("Tauri Error.")
+    .run(move |_app, event| {
+      // Local MCP servers must not outlive the app.
+      if let tauri::RunEvent::Exit = event {
+        mcp_stdio_for_exit.kill_all();
+      }
+    });
 }
