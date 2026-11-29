@@ -1,5 +1,6 @@
 // @wc-ignore-file
 import { describe, expect, it } from 'vitest';
+import { existsSync, readFileSync } from 'node:fs';
 import { appFrameDocument } from './appFrameDocument';
 
 describe('appFrameDocument', () => {
@@ -25,38 +26,42 @@ describe('appFrameDocument', () => {
   });
 });
 
+const tauriConf = new URL(
+  '../../../../../desktop/tauri.conf.json',
+  import.meta.url,
+);
+
 describe('desktop CSP', () => {
   // The frame is a `srcdoc`, so it inherits the page's CSP. In the desktop app
   // that is `desktop/tauri.conf.json`, which has no nonce for the frame's two
   // inline scripts: without their hashes (and `blob:` for the imports) every
   // app on a local-only drive is a blank pane. Fails when the shell changes;
-  // update the hashes in tauri.conf.json with the ones printed here.
-  it("allows the frame's inline scripts and blob: imports in script-src", async () => {
-    const { createHash } = await import('node:crypto');
-    const { readFileSync } = await import('node:fs');
-    const conf = JSON.parse(
-      readFileSync(
-        new URL('../../../../../desktop/tauri.conf.json', import.meta.url),
-        'utf8',
-      ),
-    );
-    const scriptSrc: string = conf.app.security.csp['script-src'];
-    const html = appFrameDocument({ source: 'x', client: 'y', nonce: 'N' });
-    const inline = [
-      ...html.matchAll(
-        /<script (?!type="application\/json")[^>]*>([\s\S]*?)<\/script>/g,
-      ),
-    ].map(m => m[1]);
+  // update the hashes in tauri.conf.json with the ones printed here. Skipped
+  // where the checkout has no `desktop/` (the CI test container only mounts
+  // the browser workspace), so it guards local runs and agent sessions.
+  it.skipIf(!existsSync(tauriConf))(
+    "allows the frame's inline scripts and blob: imports in script-src",
+    async () => {
+      const { createHash } = await import('node:crypto');
+      const conf = JSON.parse(readFileSync(tauriConf, 'utf8'));
+      const scriptSrc: string = conf.app.security.csp['script-src'];
+      const html = appFrameDocument({ source: 'x', client: 'y', nonce: 'N' });
+      const inline = [
+        ...html.matchAll(
+          /<script (?!type="application\/json")[^>]*>([\s\S]*?)<\/script>/g,
+        ),
+      ].map(m => m[1]);
 
-    expect(inline).toHaveLength(2);
-    expect(scriptSrc).toContain('blob:');
+      expect(inline).toHaveLength(2);
+      expect(scriptSrc).toContain('blob:');
 
-    for (const text of inline) {
-      const hash = createHash('sha256').update(text).digest('base64');
+      for (const text of inline) {
+        const hash = createHash('sha256').update(text).digest('base64');
 
-      expect(scriptSrc, `missing 'sha256-${hash}'`).toContain(
-        `'sha256-${hash}'`,
-      );
-    }
-  });
+        expect(scriptSrc, `missing 'sha256-${hash}'`).toContain(
+          `'sha256-${hash}'`,
+        );
+      }
+    },
+  );
 });
