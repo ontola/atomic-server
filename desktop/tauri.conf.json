@@ -24,7 +24,7 @@
     "security": {
       "csp": {
         "default-src": "'self'",
-        "script-src": "'self' 'wasm-unsafe-eval'",
+        "script-src": "'self' 'wasm-unsafe-eval' blob: 'sha256-yCzEw8ty9FcXnSMidRDaXfc9ZDcSCfj0kY5zXyJiyiE=' 'sha256-1jwRd5JX4uMJIWEttsFLFHJCEqgUywJE1wrf+stZV98='",
         "style-src": "'self' 'unsafe-inline' https://fonts.googleapis.com",
         "font-src": "'self' data: https://fonts.gstatic.com",
         "img-src": "'self' data: blob: http: https:",
