@@ -7827,7 +7827,9 @@ export class Store {
     );
   }
 
-  private emitSyncStatus(): void {
+  /** Tell subscribers the status changed, for state `getSyncStatus` derives
+   *  from resources (a save finishing) that the store holds no event for. */
+  public emitSyncStatus(): void {
     this.eventManager.emit(StoreEvents.SyncStatusChanged, this.getSyncStatus());
   }
 
