@@ -1269,6 +1269,7 @@ msgstr "Document"
 #: ../data-browser/src/chunks/PluginRuns/IntegrationConnection.tsx
 #: ../data-browser/src/chunks/PluginRuns/PluginPage.tsx
 #: ../data-browser/src/components/SideBar/AccountMenu.tsx
+#: ../data-browser/src/components/SideBar/SideBarDrive.tsx
 msgid "Sync"
 msgstr "Sync"
 
@@ -3967,6 +3968,7 @@ msgid "Connecting…"
 msgstr "Connecting…"
 
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
+#: ../data-browser/src/components/SideBar/SideBarDrive.tsx
 msgid "Only on this device"
 msgstr "Only on this device"
 
@@ -14059,3 +14061,7 @@ msgstr "This backup does not contain the drive itself ({0} {1} restored), so it 
 #: ../data-browser/src/views/Drive/AppIdentityList.tsx
 msgid "App identities"
 msgstr "App identities"
+
+#: ../data-browser/src/components/SideBar/SideBarDrive.tsx
+msgid "This drive is not synced to your other devices. Open the sync settings."
+msgstr "This drive is not synced to your other devices. Open the sync settings."
