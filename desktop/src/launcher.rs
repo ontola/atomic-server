@@ -247,3 +247,26 @@ pub fn launcher_open(app: AppHandle, path: String) {
   );
   let _ = main.eval(&js);
 }
+
+/// Runs an app-menu item (New resource, Settings, …) by its id in the main
+/// window, which owns the dialogs and routes they open, and hides the
+/// launcher.
+#[tauri::command]
+pub fn launcher_run(app: AppHandle, item_id: String) {
+  if let Some(window) = app.get_webview_window(LABEL) {
+    hide(&app, &window);
+  }
+
+  let Some(main) = app.get_webview_window("main") else {
+    return;
+  };
+
+  let _ = main.show();
+  let _ = main.unminimize();
+  let _ = main.set_focus();
+  let js = format!(
+    "window.dispatchEvent(new CustomEvent('atomic-launcher-run', {{ detail: {} }}));",
+    serde_json::to_string(&item_id).expect("a string always serializes")
+  );
+  let _ = main.eval(&js);
+}

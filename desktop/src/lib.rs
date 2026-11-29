@@ -549,6 +549,7 @@ pub fn run() {
       updates::pending_update,
       updates::install_update,
       launcher::launcher_open,
+      launcher::launcher_run,
       launcher::launcher_hide
     ]);
   #[cfg(not(unix))]
@@ -562,6 +563,7 @@ pub fn run() {
     updates::pending_update,
     updates::install_update,
     launcher::launcher_open,
+    launcher::launcher_run,
     launcher::launcher_hide
   ]);
 

@@ -1,3 +1,4 @@
+import { LauncherRunListener } from './LauncherBridge';
 import { AppVerifierProvider } from '@chunks/AppPage/AppVerifierContext';
 import { AppSetupProvider } from './AppSetup/AppSetupProvider';
 import * as React from 'react';
@@ -144,6 +145,9 @@ export function NavWrapper({ children }: NavWrapperProps): JSX.Element {
               <OnboardingFeedback />
             )}
             {!launcher && <OverlayContainer />}
+            {/* Runs what the desktop launcher picked from the app menu; here
+             * because its items need the AI-sidebar and dialog contexts. */}
+            {!launcher && <LauncherRunListener />}
             <ShareDialogHost />
             <SaveWorkDialogHost />
           </AppSetupProvider>

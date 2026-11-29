@@ -556,7 +556,7 @@ function SearchOverlay({
   const appMenu = useAppMenuItems();
   const placeNeedle = query.trim().toLowerCase();
   const placeHits =
-    placeNeedle.length >= PALETTE_MIN_QUERY_LENGTH && !launcher
+    placeNeedle.length >= PALETTE_MIN_QUERY_LENGTH
       ? [...appMenu.create, ...appMenu.find].filter(
           (item): item is MenuItemMinimial =>
             isItem(item) &&
@@ -611,6 +611,14 @@ function SearchOverlay({
     }
 
     if (row.kind === 'place') {
+      // Places open dialogs and routes of the main window: the launcher only
+      // names the item, the main window runs it.
+      if (launcher) {
+        launcher.run(row.item.id);
+
+        return;
+      }
+
       close();
       row.item.onClick();
 
