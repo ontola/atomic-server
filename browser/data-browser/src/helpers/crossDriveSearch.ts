@@ -11,6 +11,7 @@ export interface DriveHits {
   subjects: string[];
 }
 
+/** The current drive's share of the list. */
 export const MAX_HITS_PER_DRIVE = 10;
 export const MAX_HITS_TOTAL = 15;
 /** Searching asks every drive's server, so only this many drives are asked. */
@@ -35,28 +36,35 @@ export function otherDrives(
 }
 
 /**
- * Search hits from the current drive first, then the other drives in the order
- * given. Each drive gives at most `perDrive`, the list at most `total`, and a
- * subject is listed once.
+ * Search hits from the current drive first, then those of the other drives
+ * (found by one search over all of them, so in one list). The current drive
+ * gives at most `perDrive`, the list at most `total`, and a subject is listed
+ * once. The drive of a hit from the others is not known here; see
+ * `matchOtherDrive`.
  */
 export function mergeSearchHits(
-  current: DriveHits,
-  others: DriveHits[],
+  current: string[],
+  others: string[],
   { perDrive = MAX_HITS_PER_DRIVE, total = MAX_HITS_TOTAL } = {},
-): DriveHit[] {
-  const seen = new Set<string>();
-  const hits: DriveHit[] = [];
+): string[] {
+  return [...new Set([...current.slice(0, perDrive), ...others])].slice(
+    0,
+    total,
+  );
+}
 
-  for (const { drive, subjects } of [current, ...others]) {
-    for (const subject of subjects.slice(0, perDrive)) {
-      if (seen.has(subject)) continue;
+/**
+ * Which of `drives` a resource belongs to, given the drive its parent chain
+ * ends in (as far as the store has it loaded), or undefined when that is none
+ * of them.
+ */
+export function matchOtherDrive(
+  chainRoot: string,
+  drives: string[],
+): string | undefined {
+  const root = canonicalizeScheme(chainRoot);
 
-      seen.add(subject);
-      hits.push({ subject, drive });
-    }
-  }
-
-  return hits.slice(0, total);
+  return drives.find(drive => canonicalizeScheme(drive) === root);
 }
 
 /**

@@ -56,6 +56,7 @@ import { useOtherDriveSearch } from '../hooks/useOtherDriveSearch';
 import { driveDisplayName } from '../helpers/driveDisplayName';
 import {
   mergeRecents,
+  matchOtherDrive,
   mergeSearchHits,
   otherDrives,
 } from '../helpers/crossDriveSearch';
@@ -476,9 +477,10 @@ function SearchOverlay({
     otherDriveList,
     acrossDrives,
   );
-  const hits = mergeSearchHits({ drive, subjects: driveResults }, otherHits);
-  const results = hits.map(hit => hit.subject);
-  const driveOf = new Map(hits.map(hit => [hit.subject, hit.drive]));
+  const results = mergeSearchHits(driveResults, otherHits);
+  // Which drive a hit is in is only worked out for the rows that are shown,
+  // from the parent chain the store has loaded (see `otherDriveOf` below).
+  const driveOf = new Map<string, string>();
 
   // Nothing typed yet: offer what was opened recently, most recent first,
   // minus the page already open.
@@ -512,6 +514,21 @@ function SearchOverlay({
     useResources(candidates),
   );
   const listed = showRecent ? available.slice(0, 8) : available;
+  const driveHits = new Set(driveResults);
+
+  if (!showRecent) {
+    for (const subject of listed) {
+      if (driveHits.has(subject)) continue;
+
+      const found = matchOtherDrive(
+        store.driveOfSubject(subject),
+        otherDriveList,
+      );
+
+      if (found) driveOf.set(subject, found);
+    }
+  }
+
   // `gone` is a new array every render; this key keeps the effect from
   // re-running until the set of gone recents actually changes.
   const goneKey = showRecent ? gone.join('\n') : '';

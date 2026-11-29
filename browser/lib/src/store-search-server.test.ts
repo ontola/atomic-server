@@ -89,3 +89,28 @@ it('still returns server results when the local search fails', async () => {
 
   expect(await store.search('hello')).toEqual(['did:ad:server']);
 });
+
+it('searches every parent locally and sends them as one hosted request', async () => {
+  const store = new Store({ serverUrl: 'https://example.com' });
+  store.setServerConnected(true);
+  const localSearch = vi.fn(async () => ['did:ad:local']);
+  setLocal(store, localSearch);
+  const fetch = vi
+    .spyOn(store, 'fetchResourceFromServer')
+    .mockResolvedValue(await makeResponse(['did:ad:server']));
+
+  const result = await store.search('hello', {
+    parents: ['did:ad:one', 'did:ad:two'],
+  });
+
+  expect(result).toEqual(['did:ad:local', 'did:ad:server']);
+  expect(localSearch).toHaveBeenCalledTimes(1);
+  expect(localSearch).toHaveBeenCalledWith(
+    'hello',
+    expect.objectContaining({ parents: ['did:ad:one', 'did:ad:two'] }),
+  );
+  expect(fetch).toHaveBeenCalledTimes(1);
+  expect(
+    new URL(fetch.mock.calls[0][0] as string).searchParams.get('parents'),
+  ).toBe('did:ad:one,did:ad:two');
+});

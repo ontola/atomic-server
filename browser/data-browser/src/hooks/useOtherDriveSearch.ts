@@ -1,55 +1,51 @@
 import { useEffect, useState } from 'react';
 import { useStore } from '@tomic/react';
-import {
-  MAX_HITS_PER_DRIVE,
-  type DriveHits,
-} from '../helpers/crossDriveSearch';
+import { MAX_HITS_TOTAL } from '../helpers/crossDriveSearch';
 
 const DEBOUNCE_MS = 150;
+const NONE: string[] = [];
 
 /**
- * Searches `drives` for `query`, one search per drive: drives can live on
- * different servers, so one request with several parents would not work.
- * `store.search` asks the local index (which holds every drive this device
- * has synced) and the store's server. A drive whose server cannot answer
- * keeps the local hits it already reported; it never fails the others.
+ * Searches all of `drives` for `query` with one `store.search`: one pass over
+ * the local index (which holds every drive this device has synced) and one
+ * request to the store's server, which answers for the drives it hosts. When
+ * the server cannot answer, the local hits already reported stay.
  */
 export function useOtherDriveSearch(
   query: string,
   drives: string[],
   enabled: boolean,
-): DriveHits[] {
+): string[] {
   const store = useStore();
-  const [hits, setHits] = useState<Record<string, string[]>>({});
+  const [hits, setHits] = useState<string[]>(NONE);
   const drivesKey = drives.join('\n');
-  const active = enabled && !!query;
+  const active = enabled && !!query && drives.length > 0;
 
   useEffect(() => {
     if (!active) {
-      setHits({});
+      setHits(NONE);
 
       return;
     }
 
     let cancelled = false;
-    const timer = setTimeout(() => {
-      for (const drive of drivesKey.split('\n').filter(Boolean)) {
-        const report = (subjects: string[]) => {
-          if (!cancelled) {
-            setHits(prev => ({ ...prev, [drive]: subjects }));
-          }
-        };
 
-        store
-          .search(query, {
-            parents: drive,
-            include: true,
-            limit: MAX_HITS_PER_DRIVE,
-            onPartial: report,
-          })
-          .then(report)
-          .catch(() => undefined);
+    const report = (subjects: string[]) => {
+      if (!cancelled) {
+        setHits(subjects);
       }
+    };
+
+    const timer = setTimeout(() => {
+      store
+        .search(query, {
+          parents: drivesKey.split('\n'),
+          include: true,
+          limit: MAX_HITS_TOTAL,
+          onPartial: report,
+        })
+        .then(report)
+        .catch(() => undefined);
     }, DEBOUNCE_MS);
 
     return () => {
@@ -58,7 +54,5 @@ export function useOtherDriveSearch(
     };
   }, [store, query, drivesKey, active]);
 
-  return active
-    ? drives.map(drive => ({ drive, subjects: hits[drive] ?? [] }))
-    : [];
+  return active ? hits : NONE;
 }

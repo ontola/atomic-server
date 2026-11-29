@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { mergeRecents, mergeSearchHits, otherDrives } from './crossDriveSearch';
+import {
+  matchOtherDrive,
+  mergeRecents,
+  mergeSearchHits,
+  otherDrives,
+} from './crossDriveSearch';
 
 describe('otherDrives', () => {
   it('drops the current drive, duplicates and empty entries', () => {
@@ -16,40 +21,39 @@ describe('otherDrives', () => {
 });
 
 describe('mergeSearchHits', () => {
-  it('lists the current drive first and tags every hit with its drive', () => {
-    expect(
-      mergeSearchHits({ drive: 'A', subjects: ['a1', 'a2'] }, [
-        { drive: 'B', subjects: ['b1'] },
-        { drive: 'C', subjects: ['c1'] },
-      ]),
-    ).toEqual([
-      { subject: 'a1', drive: 'A' },
-      { subject: 'a2', drive: 'A' },
-      { subject: 'b1', drive: 'B' },
-      { subject: 'c1', drive: 'C' },
+  it('lists the current drive first, then the others', () => {
+    expect(mergeSearchHits(['a1', 'a2'], ['b1', 'c1'])).toEqual([
+      'a1',
+      'a2',
+      'b1',
+      'c1',
     ]);
   });
 
-  it('caps each drive and the total, and lists a subject once', () => {
+  it('caps the current drive and the total, and lists a subject once', () => {
     const many = (p: string, n: number) =>
       Array.from({ length: n }, (_, i) => `${p}${i}`);
-    const hits = mergeSearchHits({ drive: 'A', subjects: many('a', 20) }, [
-      { drive: 'B', subjects: [...many('b', 20), 'a0'] },
-      { drive: 'C', subjects: many('c', 20) },
-    ]);
+    const hits = mergeSearchHits(many('a', 20), [...many('b', 20), 'a0']);
 
     expect(hits).toHaveLength(15);
-    expect(hits.filter(h => h.drive === 'A')).toHaveLength(10);
-    expect(hits.filter(h => h.drive === 'B')).toHaveLength(5);
-    expect(new Set(hits.map(h => h.subject)).size).toBe(15);
+    expect(hits.filter(h => h.startsWith('a'))).toHaveLength(10);
+    expect(new Set(hits).size).toBe(15);
   });
 
   it('works when the other drives found nothing', () => {
-    expect(
-      mergeSearchHits({ drive: 'A', subjects: ['a1'] }, [
-        { drive: 'B', subjects: [] },
-      ]),
-    ).toEqual([{ subject: 'a1', drive: 'A' }]);
+    expect(mergeSearchHits(['a1'], [])).toEqual(['a1']);
+  });
+});
+
+describe('matchOtherDrive', () => {
+  it('finds the other drive a chain ends in', () => {
+    expect(matchOtherDrive('did:ad:b', ['did:ad:a', 'did:ad:b'])).toBe(
+      'did:ad:b',
+    );
+  });
+
+  it('is undefined for a chain that ends elsewhere', () => {
+    expect(matchOtherDrive('did:ad:folder', ['did:ad:a'])).toBeUndefined();
   });
 });
 

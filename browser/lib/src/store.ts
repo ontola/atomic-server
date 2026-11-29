@@ -4133,9 +4133,9 @@ export class Store {
   }
 
   public async search(query: string, opts: SearchOpts = {}): Promise<string[]> {
-    const parentScope = Array.isArray(opts.parents)
-      ? opts.parents[0]
-      : opts.parents;
+    // Every parent is searched, locally and on the server (`/search?parents=`
+    // takes a comma-joined list).
+    const parentScope = opts.parents;
     const hasFilters = Object.keys(opts.filters ?? {}).length > 0;
     searchDebug('[search] search()', {
       query,
