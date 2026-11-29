@@ -33,6 +33,8 @@ import { ResourceGlyph } from '../ResourceGlyph';
 import { UiHint } from '../UiHint';
 import { useIsPrivateDrive } from '../../hooks/useIsPrivateDrive';
 import { useVisibleDriveChildren } from '../../hooks/useVisibleDriveChildren';
+import { paths } from '../../routes/paths';
+import { useSyncStatus } from './syncStatus';
 
 interface SideBarDriveProps {
   onItemClick: () => unknown;
@@ -59,6 +61,11 @@ export function SideBarDrive({ onItemClick }: SideBarDriveProps): JSX.Element {
   // One array for the whole render: a fresh `[drive]` per render defeats the
   // memo on every top-level row, and with it the rows below.
   const driveHierarchy = useMemo(() => [drive], [drive]);
+  const navigate = useNavigateWithTransition();
+  // Read through the status so the label follows sync turning on or off.
+  const syncStatus = useSyncStatus();
+  const onlyOnThisDevice =
+    !!syncStatus.drive && store.isLocalOnlyDrive(syncStatus.drive);
 
   useEffect(() => {
     store.getResourceAncestry(currentResource.stable).then(result => {
@@ -79,6 +86,20 @@ export function SideBarDrive({ onItemClick }: SideBarDriveProps): JSX.Element {
           </div>
         </UiHint>
       </SideBarHeader>
+      {onlyOnThisDevice && (
+        <LocalOnlyNote
+          clean
+          data-testid='sidebar-local-only'
+          title='This drive is not synced to your other devices. Open the sync settings.'
+          onClick={() => {
+            onItemClick();
+            navigate(`${paths.sync}&drive=${encodeURIComponent(drive)}`);
+          }}
+        >
+          <span>Only on this device</span>
+          <u>Sync</u>
+        </LocalOnlyNote>
+      )}
       <SidebarSelectionProvider current={currentSubject} ancestry={ancestry}>
         <StyledScrollArea>
           <ListWrapper>
@@ -149,6 +170,17 @@ export function SideBarDrive({ onItemClick }: SideBarDriveProps): JSX.Element {
     </>
   );
 }
+
+const LocalOnlyNote = styled(Button)`
+  display: flex;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-inline: ${p => p.theme.margin}rem;
+  padding: 0.2rem 0.5rem;
+  font-size: 0.75rem;
+  color: ${p => p.theme.colors.textLight};
+  text-align: left;
+`;
 
 const DriveGlyph = styled.span`
   display: inline-flex;

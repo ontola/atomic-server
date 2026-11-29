@@ -1,6 +1,5 @@
 import { useStore, type Resource } from '@tomic/react';
 import { useSettings } from '../helpers/AppSettings';
-import { getManagedPortalUrl } from '../helpers/managed/cloudSync';
 import { constructOpenURL } from '../helpers/navigation';
 import { prepareTemplateDrive } from '../chunks/Templates/prepareTemplateDrive';
 import { showUiHint } from './uiHint';
@@ -24,10 +23,10 @@ export function useCreateDrive(): (options?: {
   return options => {
     inFlight ??= (async () => {
       try {
-        await prepareTemplateDrive(store);
+        const localOnly = await prepareTemplateDrive(store);
         const resource = await store.createDrive('My drive', {
           personal: false,
-          localOnly: !!getManagedPortalUrl(),
+          localOnly,
         });
         await store.notifyResourceManuallyCreated(resource);
         // Only worth pointing at the switcher when there is a drive to go back to.
