@@ -114,3 +114,30 @@ it('searches every parent locally and sends them as one hosted request', async (
     new URL(fetch.mock.calls[0][0] as string).searchParams.get('parents'),
   ).toBe('did:ad:one,did:ad:two');
 });
+
+it('keeps the local hits when the hosted search fails', async () => {
+  const store = new Store({ serverUrl: 'https://example.com' });
+  store.setServerConnected(true);
+  setLocal(store, () => ['did:ad:todo-joep']);
+  vi.spyOn(store, 'fetchResourceFromServer').mockRejectedValue(
+    new Error('404 not found'),
+  );
+
+  expect(await store.search('todo')).toEqual(['did:ad:todo-joep']);
+});
+
+it('does not ask the host about a local-only drive', async () => {
+  const drive = 'did:ad:drive:local';
+  const store = new Store({ serverUrl: 'https://example.com' });
+  store.setServerConnected(true);
+  store.registerLocalOnlyDrive(drive);
+  setLocal(store, () => ['did:ad:todo-joep']);
+  const fetch = vi
+    .spyOn(store, 'fetchResourceFromServer')
+    .mockRejectedValue(new Error('404 not found'));
+
+  expect(await store.search('todo', { parents: drive })).toEqual([
+    'did:ad:todo-joep',
+  ]);
+  expect(fetch).not.toHaveBeenCalled();
+});
