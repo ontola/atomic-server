@@ -11,8 +11,14 @@ import { Input, TextAreaStyled } from '@tomic/ui/components/forms/InputStyles';
 import Field from '@tomic/resource-ui/components/forms/Field';
 import { useAISettings } from '@components/AI/AISettingsContext';
 import { Checkbox, CheckboxLabel } from '@tomic/ui/components/forms/Checkbox';
+import toast from 'react-hot-toast';
 import { isRunningInTauri } from '../../helpers/tauri';
-import type { MCPServer } from './types';
+import {
+  addStdioServer,
+  addStdioServers,
+  removeStdioServer,
+} from '../../helpers/mcpStdio';
+import type { MCPRemoteServer, MCPServer } from './types';
 import {
   candidateToServer,
   commandLine,
@@ -55,7 +61,7 @@ const toDraft = (server: MCPServer): ServerDraft =>
         transport: 'stdio',
         command: server.command,
         args: (server.args ?? []).join('\n'),
-        env: server.env,
+        env: Object.fromEntries((server.envNames ?? []).map(n => [n, ''])),
       }
     : {
         ...emptyDraft(server.id),
@@ -71,36 +77,31 @@ const draftArgs = (draft: ServerDraft) =>
     .map(a => a.trim())
     .filter(Boolean);
 
-const toServer = (draft: ServerDraft): MCPServer => {
+const toServer = (draft: ServerDraft): MCPRemoteServer => {
   const name = draft.name.trim();
   const headers = rowsToHeaders(
     Object.entries(draft.headers ?? {}).map(([key, value]) => ({ key, value })),
   );
 
-  if (draft.transport === 'stdio') {
-    const args = draftArgs(draft);
-    const env = rowsToHeaders(
-      Object.entries(draft.env ?? {}).map(([key, value]) => ({ key, value })),
-    );
-
-    return {
-      id: draft.id,
-      name,
-      transport: 'stdio',
-      command: draft.command.trim(),
-      ...(args.length > 0 ? { args } : {}),
-      ...(env ? { env } : {}),
-    };
-  }
-
   return {
     id: draft.id,
     name,
-    transport: draft.transport,
+    transport: draft.transport as MCPRemoteServer['transport'],
     url: draft.url.trim(),
     ...(headers ? { headers } : {}),
   };
 };
+
+/** What the app is asked to add: it shows the person this command and only stores it on Allow. */
+const toStdioRequest = (draft: ServerDraft, isNew: boolean) => ({
+  ...(isNew ? {} : { id: draft.id }),
+  name: draft.name.trim(),
+  command: draft.command.trim(),
+  args: draftArgs(draft),
+  env: Object.fromEntries(
+    Object.entries(draft.env ?? {}).filter(([key]) => key.trim()),
+  ),
+});
 
 const canSaveDraft = (draft: ServerDraft | null) =>
   !!draft &&
@@ -140,7 +141,7 @@ const rowsToHeaders = (
 };
 
 export const MCPConfigTab = () => {
-  const { mcpServers, setMcpServers } = useAISettings();
+  const { mcpServers, setMcpServers, refreshStdioServers } = useAISettings();
   const [editingServer, setEditingServer] = useState<ServerDraft | null>(null);
   const [isCreating, setIsCreating] = useState(false);
   const [importList, setImportList] = useState<McpImportCandidate[] | null>(
@@ -149,16 +150,30 @@ export const MCPConfigTab = () => {
   const [importPicked, setImportPicked] = useState<number[]>([]);
   const desktop = isRunningInTauri();
 
-  const handleSaveServer = () => {
+  const fail = (e: unknown) =>
+    toast.error(e instanceof Error ? e.message : `${e}`);
+
+  const handleSaveServer = async () => {
     if (!editingServer || !canSaveDraft(editingServer)) return;
 
+    if (editingServer.transport === 'stdio') {
+      // The desktop app asks the person in its own dialog and stores nothing
+      // on Cancel.
+      await addStdioServer(toStdioRequest(editingServer, isCreating))
+        .then(refreshStdioServers)
+        .catch(fail);
+
+      return;
+    }
+
     const serverToSave = toServer(editingServer);
+    const remote = mcpServers.filter(s => s.transport !== 'stdio');
 
-    const newServers = isCreating
-      ? [...mcpServers, serverToSave]
-      : mcpServers.map(s => (s.id === serverToSave.id ? serverToSave : s));
-
-    setMcpServers(newServers);
+    setMcpServers(
+      isCreating
+        ? [...remote, serverToSave]
+        : remote.map(s => (s.id === serverToSave.id ? serverToSave : s)),
+    );
   };
 
   const handleOpenImport = async () => {
@@ -170,19 +185,42 @@ export const MCPConfigTab = () => {
     setImportList(list);
   };
 
-  const handleImport = () => {
+  const handleImport = async () => {
     const chosen = (importList ?? []).filter((_, i) =>
       importPicked.includes(i),
     );
+    const remote = chosen.filter(c => c.url).map(c => candidateToServer(c));
+    const commands = chosen.filter(c => !c.url);
 
-    setMcpServers([
-      ...mcpServers,
-      ...chosen.map(c => candidateToServer(c, generateId())),
-    ]);
+    if (remote.length > 0) {
+      setMcpServers([...mcpServers, ...remote]);
+    }
+
+    if (commands.length > 0) {
+      // One native confirmation lists every command.
+      await addStdioServers(
+        commands.map(c => ({
+          name: c.name,
+          command: c.command,
+          args: c.args,
+          env: c.env,
+        })),
+      )
+        .then(refreshStdioServers)
+        .catch(fail);
+    }
   };
 
   const handleDeleteServer = (serverToDelete: MCPServer) => {
     if (getDefaultMCPServer(serverToDelete.id)) {
+      return;
+    }
+
+    if (serverToDelete.transport === 'stdio') {
+      removeStdioServer(serverToDelete.id)
+        .then(refreshStdioServers)
+        .catch(fail);
+
       return;
     }
 
@@ -424,7 +462,8 @@ const ServerForm = ({ server, onChange }: ServerFormProps) => {
           </Field>
           <KeyValueField
             label='Environment'
-            helper='Optional environment variables for the program'
+            helper='Optional. Saved values are never shown; leave a value empty to keep the saved one.'
+            keepEmpty
             emptyText='No environment variables configured.'
             rowLabel='Environment variable'
             addLabel='Add variable'
@@ -483,6 +522,8 @@ interface KeyValueFieldProps {
   emptyText: string;
   rowLabel: string;
   addLabel: string;
+  /** Keep rows whose value is empty (an environment variable with a saved value). */
+  keepEmpty?: boolean;
   value: Pairs;
   onChange: (value: Pairs) => void;
 }
@@ -494,6 +535,7 @@ const KeyValueField = ({
   emptyText,
   rowLabel,
   addLabel,
+  keepEmpty,
   value,
   onChange,
 }: KeyValueFieldProps) => {
@@ -501,7 +543,13 @@ const KeyValueField = ({
 
   const update = (next: MCPHeaderRow[]) => {
     setRows(next);
-    onChange(rowsToHeaders(next));
+    onChange(
+      keepEmpty
+        ? Object.fromEntries(
+            next.filter(r => r.key.trim()).map(r => [r.key.trim(), r.value]),
+          )
+        : rowsToHeaders(next),
+    );
   };
 
   const handleChange = (rowId: string, field: 'key' | 'value', text: string) =>

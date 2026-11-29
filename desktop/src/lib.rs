@@ -1,5 +1,6 @@
 mod mcp_import;
 mod mcp_stdio;
+mod mcp_store;
 mod menu;
 mod system_tray;
 mod updates;
@@ -503,7 +504,10 @@ pub fn run() {
     .plugin(tauri_plugin_deep_link::init())
     .plugin(tauri_plugin_process::init())
     .plugin(tauri_plugin_notification::init())
-    .plugin(tauri_plugin_opener::init());
+    .plugin(tauri_plugin_opener::init())
+    // Only the Rust side draws dialogs (the MCP server confirmation). The
+    // capability file grants the webview no `dialog:*` permission on purpose.
+    .plugin(tauri_plugin_dialog::init());
 
   // Lets an agent drive this window over a WebSocket — open a document, type,
   // read back the DOM — so collaborative editing can be tested end to end
@@ -549,7 +553,15 @@ pub fn run() {
       virtual_drive_stop,
       virtual_drive_status,
       virtual_drive_open,
-      mcp_stdio::mcp_stdio_start,
+      mcp_stdio::mcp_stdio_list,
+      mcp_stdio::mcp_stdio_add,
+      mcp_stdio::mcp_stdio_add_many,
+      mcp_stdio::mcp_stdio_remove,
+      mcp_stdio::mcp_stdio_list,
+    mcp_stdio::mcp_stdio_add,
+    mcp_stdio::mcp_stdio_add_many,
+    mcp_stdio::mcp_stdio_remove,
+    mcp_stdio::mcp_stdio_start,
       mcp_stdio::mcp_stdio_send,
       mcp_stdio::mcp_stdio_stop,
       mcp_stdio::mcp_import_candidates,
@@ -564,6 +576,10 @@ pub fn run() {
     vault_export,
     vault_commit_segment,
     vault_import,
+    mcp_stdio::mcp_stdio_list,
+    mcp_stdio::mcp_stdio_add,
+    mcp_stdio::mcp_stdio_add_many,
+    mcp_stdio::mcp_stdio_remove,
     mcp_stdio::mcp_stdio_start,
     mcp_stdio::mcp_stdio_send,
     mcp_stdio::mcp_stdio_stop,

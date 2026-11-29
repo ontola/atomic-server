@@ -12,7 +12,7 @@ const server = {
   transport: 'stdio' as const,
   command: 'npx',
   args: ['-y', 'x'],
-  env: { A: 'b' },
+  envNames: ['A'],
 };
 
 function fakeBackend() {
@@ -67,10 +67,13 @@ describe('StdioClientTransport', () => {
     transport.onmessage = m => received.push(m);
     await transport.start();
 
-    const [runId, command, args, env] = vi.mocked(backend.start).mock.calls[0];
+    const startArgs = vi.mocked(backend.start).mock.calls[0];
+    const runId = startArgs[1];
 
+    // Only the id of a saved server: the page cannot hand over a command.
+    expect(startArgs).toHaveLength(2);
+    expect(startArgs[0]).toBe('s1');
     expect(runId.startsWith('s1:')).toBe(true);
-    expect([command, args, env]).toEqual(['npx', ['-y', 'x'], { A: 'b' }]);
 
     await transport.send(ping);
     expect(backend.send).toHaveBeenCalledWith(runId, JSON.stringify(ping));
@@ -88,7 +91,7 @@ describe('StdioClientTransport', () => {
 
     transport.onerror = onerror;
     await transport.start();
-    line(vi.mocked(backend.start).mock.calls[0][0], 'not json');
+    line(vi.mocked(backend.start).mock.calls[0][1], 'not json');
     expect(onerror).toHaveBeenCalledOnce();
   });
 
@@ -99,7 +102,7 @@ describe('StdioClientTransport', () => {
 
     transport.onclose = onclose;
     await transport.start();
-    exit(vi.mocked(backend.start).mock.calls[0][0]);
+    exit(vi.mocked(backend.start).mock.calls[0][1]);
     expect(onclose).toHaveBeenCalledOnce();
 
     const again = new StdioClientTransport(server, backend);

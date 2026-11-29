@@ -11,34 +11,34 @@ import type { MCPStdioServer } from '../../../chunks/AI/types';
  * back one line per event, and a line sent is written to its stdin.
  */
 export interface StdioBackend {
-  start(
-    id: string,
-    command: string,
-    args: string[],
-    env: Record<string, string>,
-  ): Promise<void>;
-  send(id: string, line: string): Promise<void>;
-  stop(id: string): Promise<void>;
+  /**
+   * Starts a server that is already in the app's list. There is deliberately no
+   * way to pass a command: the app only runs what the person confirmed.
+   * `run` labels this process so its events can be told from an older one's.
+   */
+  start(id: string, run: string): Promise<void>;
+  send(run: string, line: string): Promise<void>;
+  stop(run: string): Promise<void>;
   onLine(handler: (id: string, line: string) => void): Promise<() => void>;
   onExit(handler: (id: string) => void): Promise<() => void>;
 }
 
 /** The Tauri implementation. The API is imported when first used. */
 export const tauriStdioBackend: StdioBackend = {
-  async start(id, command, args, env) {
+  async start(id, run) {
     const { invoke } = await import('@tauri-apps/api/core');
 
-    await invoke('mcp_stdio_start', { id, command, args, env });
+    await invoke('mcp_stdio_start', { id, run });
   },
-  async send(id, line) {
+  async send(run, line) {
     const { invoke } = await import('@tauri-apps/api/core');
 
-    await invoke('mcp_stdio_send', { id, line });
+    await invoke('mcp_stdio_send', { run, line });
   },
-  async stop(id) {
+  async stop(run) {
     const { invoke } = await import('@tauri-apps/api/core');
 
-    await invoke('mcp_stdio_stop', { id });
+    await invoke('mcp_stdio_stop', { run });
   },
   async onLine(handler) {
     const { listen } = await import('@tauri-apps/api/event');
@@ -63,7 +63,7 @@ export const parseStdioLine = (line: string): JSONRPCMessage | undefined => {
   return JSONRPCMessageSchema.parse(JSON.parse(line));
 };
 
-/** Speaks MCP with a local program through the desktop app. */
+/** Speaks MCP with a local program from the app's list, through the desktop app. */
 export class StdioClientTransport implements Transport {
   onclose?: () => void;
   onerror?: (error: Error) => void;
@@ -78,7 +78,7 @@ export class StdioClientTransport implements Transport {
   private closed = false;
 
   constructor(
-    private readonly server: MCPStdioServer,
+    private readonly server: Pick<MCPStdioServer, 'id'>,
     private readonly backend: StdioBackend = tauriStdioBackend,
   ) {
     this.runId = `${server.id}:${crypto.randomUUID()}`;
@@ -93,12 +93,7 @@ export class StdioClientTransport implements Transport {
     ]);
 
     try {
-      await this.backend.start(
-        this.runId,
-        this.server.command,
-        this.server.args ?? [],
-        this.server.env ?? {},
-      );
+      await this.backend.start(this.server.id, this.runId);
     } catch (error) {
       this.release();
       throw error instanceof Error ? error : new Error(String(error));

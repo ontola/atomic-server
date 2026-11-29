@@ -27,6 +27,8 @@ serde_json = "1.0"
 # the `devtools` feature below when a release build needs one.
 tauri = { version = "2", features = ["tray-icon", "image-png"] }
 tauri-plugin-deep-link = "2"
+# Native confirmation before a local MCP server is added (src/mcp_stdio.rs).
+tauri-plugin-dialog = "2"
 tauri-plugin-process = "2"
 # OS notifications for new messages and comments. Its init script replaces
 # `window.Notification` in the webview with one backed by the OS, so the

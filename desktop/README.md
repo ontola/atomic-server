@@ -60,15 +60,24 @@ installs; a stable `vX.Y.Z` release does.
 - **Local MCP servers for the AI chat.** Settings, AI, MCP can add a server of
   the kind "Command on this computer" (`command`, `args`, `env`, like
   Claude Desktop's `mcpServers`), and "Import from other apps" lists the ones
-  found in Claude Desktop, Claude Code, Cursor and Codex configs. The webview
-  speaks MCP; `src/mcp_stdio.rs` only spawns the child and moves lines
-  (`mcp_stdio_start/send/stop`, events `mcp-stdio-line` and `mcp-stdio-exit`),
-  with the login shell's `PATH` so `npx` and `uvx` are found. Children are
-  killed on stop and when the app exits; stderr goes to the app log as
-  `[mcp:<id>:<run>]`. A command server is arbitrary code execution, so it is
-  only created from that settings screen by the person, which shows the exact
-  command. `src/mcp_import.rs` reads the other apps' configs (parsers have unit
-  tests). The browser build does not offer any of this.
+  found in Claude Desktop, Claude Code, Cursor and Codex configs
+  (`src/mcp_import.rs`, parsers have unit tests). A command server is arbitrary
+  code execution, so no script in the webview may start one:
+  - The list lives in Rust, in `mcp_servers.json` in the app data dir (mode
+    0600, it holds env values; `src/mcp_store.rs`). It is not in the page's
+    `atomic.ai.mcpServers` storage, and the page only sees id, name, command,
+    args and env *names*.
+  - `mcp_stdio_add` / `mcp_stdio_add_many` (editing is an add with an existing
+    id; import is one batch) show a **native dialog** from Rust with the exact
+    command lines, and store nothing on Cancel. The capability file grants the
+    webview no `dialog:*` permission, so the page cannot draw or answer it.
+  - `mcp_stdio_start(id, run)` only starts an entry already in the list; it
+    takes no command, arguments or environment (`run` just labels the process).
+  - `src/mcp_stdio.rs` then only moves lines (`mcp_stdio_send`/`stop`, events
+    `mcp-stdio-line` and `mcp-stdio-exit`), with the login shell's `PATH` so
+    `npx` and `uvx` are found. Children die on stop, on removal of their entry
+    and when the app exits; stderr goes to the app log as `[mcp:<id>]`.
+  The browser build does not offer any of this.
 - **Other agents using Atomic.** The embedded node serves `POST /mcp`
   (OAuth 2.1, see `planning/mcp-endpoint.md`) on `http://localhost:9883`.
   Settings, AI shows copy buttons for Codex, Claude Code and an `mcpServers`

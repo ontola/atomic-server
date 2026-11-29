@@ -14124,10 +14124,6 @@ msgid "Environment"
 msgstr ""
 
 #: ../data-browser/src/chunks/AI/MCPConfigTab.tsx
-msgid "Optional environment variables for the program"
-msgstr ""
-
-#: ../data-browser/src/chunks/AI/MCPConfigTab.tsx
 msgid "No environment variables configured."
 msgstr ""
 
@@ -14159,4 +14155,8 @@ msgstr ""
 #. 0: rowLabel; 1: index + 1
 #: ../data-browser/src/chunks/AI/MCPConfigTab.tsx
 msgid "{0} {1} value"
+msgstr ""
+
+#: ../data-browser/src/chunks/AI/MCPConfigTab.tsx
+msgid "Optional. Saved values are never shown; leave a value empty to keep the saved one."
 msgstr ""

@@ -49,17 +49,6 @@ describe('importableCandidates', () => {
 });
 
 describe('candidateToServer', () => {
-  it('makes a stdio server and keeps the environment', () => {
-    expect(candidateToServer(fs, 'id1')).toEqual({
-      id: 'id1',
-      name: 'fs',
-      transport: 'stdio',
-      command: 'npx',
-      args: ['-y', 'fs'],
-      env: { TOKEN: 'secret' },
-    });
-  });
-
   it('makes an http server from a url', () => {
     expect(candidateToServer(remote, 'id2')).toEqual({
       id: 'id2',
@@ -72,6 +61,14 @@ describe('candidateToServer', () => {
 
 describe('describeServer', () => {
   it('shows the exact command for stdio', () => {
-    expect(describeServer(candidateToServer(fs, 'x'))).toBe('npx -y fs');
+    expect(
+      describeServer({
+        id: 'x',
+        name: 'fs',
+        transport: 'stdio',
+        command: 'npx',
+        args: ['-y', 'fs'],
+      }),
+    ).toBe('npx -y fs');
   });
 });

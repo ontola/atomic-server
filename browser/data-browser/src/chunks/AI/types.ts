@@ -15,14 +15,16 @@ export interface MCPRemoteServer extends MCPServerBase {
 
 /**
  * A program on this computer that speaks MCP over stdin/stdout, like the
- * `mcpServers` of Claude Desktop. Desktop app only, and only ever created from
- * the settings screen by the person: it is arbitrary command execution.
+ * `mcpServers` of Claude Desktop. The desktop app keeps the list and runs the
+ * commands; the page only holds what it needs to show (never env values) and
+ * starts one by id. It is arbitrary command execution, so only the app can add
+ * one, after asking the person in a native dialog.
  */
 export interface MCPStdioServer extends MCPServerBase {
   transport: 'stdio';
   command: string;
   args?: string[];
-  env?: Record<string, string>;
+  envNames?: string[];
 }
 
 export type MCPServer = MCPRemoteServer | MCPStdioServer;

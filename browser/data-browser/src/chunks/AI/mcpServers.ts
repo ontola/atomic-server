@@ -1,4 +1,4 @@
-import type { MCPServer } from './types';
+import type { MCPRemoteServer, MCPServer } from './types';
 
 /** A server found in another local agent's config (see `mcp_import_candidates`). */
 export interface McpImportCandidate {
@@ -46,17 +46,13 @@ export const importableCandidates = (
       !existing.some(server => sameServer(server, c)),
   );
 
+/** A candidate that is reached by URL. Command ones go through the desktop app instead. */
 export const candidateToServer = (
   c: McpImportCandidate,
-  id: string,
-): MCPServer =>
-  c.url
-    ? { id, name: c.name, url: c.url, transport: 'http' }
-    : {
-        id,
-        name: c.name,
-        transport: 'stdio',
-        command: c.command,
-        ...(c.args.length > 0 ? { args: c.args } : {}),
-        ...(Object.keys(c.env).length > 0 ? { env: c.env } : {}),
-      };
+  id: string = crypto.randomUUID(),
+): MCPRemoteServer => ({
+  id,
+  name: c.name,
+  url: c.url ?? '',
+  transport: 'http',
+});
