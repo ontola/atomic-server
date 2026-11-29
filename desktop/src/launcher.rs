@@ -1,4 +1,4 @@
-//! The launcher: Option+K (Alt+K elsewhere) from any app opens a small frameless
+//! The launcher: Option+A (Alt+A elsewhere) from any app opens a small frameless
 //! window showing the app's Cmd+K search palette (`/app/launcher`). Picking a
 //! result hands it to the main window and hides the launcher again.
 //!
@@ -15,9 +15,9 @@ pub const LABEL: &str = "launcher";
 const WIDTH: f64 = 680.0;
 const HEIGHT: f64 = 460.0;
 
-/// Option+K on macOS, Alt+K on Windows and Linux.
+/// Option+A on macOS, Alt+A on Windows and Linux.
 fn shortcut() -> Shortcut {
-  Shortcut::new(Some(Modifiers::ALT), Code::KeyK)
+  Shortcut::new(Some(Modifiers::ALT), Code::KeyA)
 }
 
 /// Registers the shortcut and creates the hidden window. Never fails startup:
@@ -42,7 +42,7 @@ pub fn setup(app: &AppHandle) {
   }
 
   if let Err(e) = app.global_shortcut().register(shortcut()) {
-    eprintln!("[launcher] could not register Option/Alt+K (already taken?): {e}");
+    eprintln!("[launcher] could not register Option/Alt+A (already taken?): {e}");
   }
 }
 

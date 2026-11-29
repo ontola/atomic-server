@@ -3,7 +3,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { useNavigateWithTransition } from '../hooks/useNavigateWithTransition';
 import { isRunningInTauri } from '../helpers/tauri';
 
-// The desktop launcher (Option/Alt+K from any app, `desktop/src/launcher.rs`)
+// The desktop launcher (Option/Alt+A from any app, `desktop/src/launcher.rs`)
 // is a second window running this same app at `/app/launcher`. The shell tells
 // it to start over by dispatching LAUNCHER_SHOW_EVENT, and hands what was
 // picked to the main window as LAUNCHER_OPEN_EVENT (detail: an app path).

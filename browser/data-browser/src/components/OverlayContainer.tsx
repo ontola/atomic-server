@@ -1057,7 +1057,7 @@ const NoShortcutsFound = styled.div`
 
 /**
  * The Cmd+K palette alone, filling the window: the desktop launcher
- * (`/app/launcher`, opened with Option/Alt+K from any app). The window is
+ * (`/app/launcher`, opened with Option/Alt+A from any app). The window is
  * hidden rather than closed, so each time it is shown the palette starts over.
  */
 export function LauncherPalette({
