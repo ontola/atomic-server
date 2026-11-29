@@ -451,37 +451,34 @@ function SearchOverlay({
   const filterIsEmpty = Object.keys(filters).length === 0;
   const tags = tagSubjects;
 
-  // The launcher has no current drive: every drive is searched the same way,
-  // in the one cross-drive search below.
+  // The launcher searches every drive: the current drive with its own search
+  // (as the in-app palette does), the others in the cross-drive search below.
   const acrossDrives = !scope && filterIsEmpty;
   const allDrivesEqual = !!launcher && acrossDrives;
-  const { results: driveResults, error } = useServerSearch(
-    allDrivesEqual ? '' : searchQuery,
-    {
-      debounce: 0,
-      parents: scope || drive,
-      include: true,
-      filters,
-      limit: 10,
-      allowEmptyQuery: !filterIsEmpty,
-    },
-  );
+  const { results: driveResults, error } = useServerSearch(searchQuery, {
+    debounce: 0,
+    parents: scope || drive,
+    include: true,
+    filters,
+    limit: 10,
+    allowEmptyQuery: !filterIsEmpty,
+  });
 
   // Without a scope the palette covers every drive in the switcher: the
   // current drive first, then the others, each result labelled with its drive.
   // Tags belong to one drive, so a tag filter keeps the search in this one.
   const allDrives = useAllDrives();
-  const otherDriveList = allDrivesEqual
-    ? otherDrives('', allDrives, Infinity)
-    : otherDrives(drive, allDrives);
+  const otherDriveList = otherDrives(
+    drive,
+    allDrives,
+    allDrivesEqual ? Infinity : undefined,
+  );
   const otherHits = useOtherDriveSearch(
     searchQuery,
     otherDriveList,
     acrossDrives,
   );
-  const results = allDrivesEqual
-    ? otherHits
-    : mergeSearchHits(driveResults, otherHits);
+  const results = mergeSearchHits(driveResults, otherHits);
   // Which drive a hit is in is only worked out for the rows that are shown,
   // from the parent chain the store has loaded (see `otherDriveOf` below).
   const driveOf = new Map<string, string>();
@@ -525,11 +522,12 @@ function SearchOverlay({
 
   if (!showRecent) {
     for (const subject of listed) {
-      if (driveHits.has(subject)) continue;
+      if (!allDrivesEqual && driveHits.has(subject)) continue;
 
+      // The launcher labels every row, the current drive's too.
       const found = matchOtherDrive(
         store.driveOfSubject(subject),
-        otherDriveList,
+        allDrivesEqual ? [drive, ...otherDriveList] : otherDriveList,
       );
 
       if (found) driveOf.set(subject, found);

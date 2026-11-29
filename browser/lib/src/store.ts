@@ -4194,6 +4194,10 @@ export class Store {
       return this.withoutDestroyed(kvResults);
     }
 
+    if (opts.localOnly) {
+      return this.withoutDestroyed(await localSearch);
+    }
+
     // A local-only drive is unknown to the host: asking it can only fail or
     // come back empty, and the local index already has everything.
     const scoped = [parentScope ?? []].flat();

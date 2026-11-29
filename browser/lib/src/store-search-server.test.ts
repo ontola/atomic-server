@@ -141,3 +141,25 @@ it('does not ask the host about a local-only drive', async () => {
   ]);
   expect(fetch).not.toHaveBeenCalled();
 });
+
+it('localOnly search over many drives passes every parent to the index and never asks the server', async () => {
+  const store = new Store({ serverUrl: 'https://example.com' });
+  store.setServerConnected(true);
+  const drives = Array.from({ length: 74 }, (_, i) => `did:ad:drive${i}`);
+  const localSearch = vi.fn(async () => ['did:ad:hit']);
+  setLocal(store, localSearch);
+  const fetch = vi.spyOn(store, 'fetchResourceFromServer');
+
+  const result = await store.search('todo', {
+    parents: drives,
+    limit: 15,
+    localOnly: true,
+  });
+
+  expect(result).toEqual(['did:ad:hit']);
+  expect(localSearch).toHaveBeenCalledWith(
+    'todo',
+    expect.objectContaining({ parents: drives, limit: 15 }),
+  );
+  expect(fetch).not.toHaveBeenCalled();
+});

@@ -255,6 +255,28 @@ async fn parent_scope_excludes_siblings() {
 
 #[tokio::test]
 #[timeout(120000)]
+async fn several_parents_match_any_of_them() {
+    let (store, drive) = setup_store("multi").await;
+    let folder_a = note(&store, &drive, "FolderA").await;
+    let folder_b = note(&store, &drive, "FolderB").await;
+    let folder_c = note(&store, &drive, "FolderC").await;
+    let child_a = note(&store, &folder_a, "MultiScopeTodo").await;
+    let child_b = note(&store, &folder_b, "MultiScopeTodo").await;
+    let child_c = note(&store, &folder_c, "MultiScopeTodo").await;
+
+    let opts = SearchOpts {
+        parents: Some(vec![folder_a.clone(), folder_b.clone()]),
+        limit: Some(15),
+        ..Default::default()
+    };
+    let ids = subjects(&query(&store, "MultiScopeTodo", &opts).unwrap());
+    assert!(ids.contains(&child_a), "first parent missing: {ids:?}");
+    assert!(ids.contains(&child_b), "second parent missing: {ids:?}");
+    assert!(!ids.contains(&child_c), "unlisted parent leaked: {ids:?}");
+}
+
+#[tokio::test]
+#[timeout(120000)]
 async fn indexes_loro_document_body() {
     let (store, drive) = setup_store("body").await;
     let doc = crate::loro::AtomicLoroDoc::new();
