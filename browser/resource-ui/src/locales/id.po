@@ -13678,8 +13678,8 @@ msgid "Collect answers from anyone with a link"
 msgstr "Kumpulkan jawaban dari siapa saja lewat tautan"
 
 #: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
-msgid "Make a form here"
-msgstr "Buat formulir di sini"
+msgid "Click New, then choose Form"
+msgstr "Klik Baru, lalu pilih Formulir"
 
 #: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
 #: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
