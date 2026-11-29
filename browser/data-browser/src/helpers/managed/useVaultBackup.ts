@@ -157,12 +157,19 @@ export async function assertRestoredDriveReadable(
   db: Pick<VaultCapableDb, 'getResourceWithSnapshot'>,
   drive: string,
   outcome: Pick<RestoreOutcome, 'resourcesRestored'>,
+  driveReadable?: (drive: string) => Promise<boolean>,
 ): Promise<void> {
-  if (!db.getResourceWithSnapshot) return;
+  let readable: boolean;
 
-  const { jsonAd } = await db.getResourceWithSnapshot(drive);
+  if (driveReadable) {
+    readable = await driveReadable(drive);
+  } else if (db.getResourceWithSnapshot) {
+    readable = Boolean((await db.getResourceWithSnapshot(drive)).jsonAd);
+  } else {
+    return;
+  }
 
-  if (jsonAd) return;
+  if (readable) return;
 
   throw new RestoreMissingDriveError(outcome.resourcesRestored);
 }
@@ -186,7 +193,14 @@ export function useVaultBackup({
   devicePubkey,
   getDisplayMetadata,
   store,
+  driveReadable,
 }: {
+  /**
+   * Whether the drive resource can be read after a cloud restore. For a db
+   * that has no resource reader of its own (the node on the desktop and
+   * Android apps); used instead of the db's reader when given.
+   */
+  driveReadable?: (drive: string) => Promise<boolean>;
   /** Needed to restore a snapshot: the overwrite goes through its resources. */
   store?: Store;
   db: VaultCapableDb | null;
@@ -536,6 +550,7 @@ export function useVaultBackup({
               db!,
               store?.normalizeSubject(driveSubject) ?? driveSubject,
               outcome,
+              driveReadable,
             );
           }
 
@@ -545,7 +560,17 @@ export function useVaultBackup({
         }
       });
     },
-    [run, status, ensureKey, db, devicePubkey, store, driveSubject, keys],
+    [
+      run,
+      status,
+      ensureKey,
+      db,
+      devicePubkey,
+      store,
+      driveSubject,
+      keys,
+      driveReadable,
+    ],
   );
 
   const downloadBackup = useCallback(async () => {
