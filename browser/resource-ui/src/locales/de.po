@@ -14044,6 +14044,15 @@ msgstr "Sendet den Seitentitel und den Haupttext (höchstens 8.000 Zeichen) an d
 msgid "Sends the page title and its main text (at most 8,000 characters) to OpenRouter. You review the result before anything is saved."
 msgstr "Sendet den Seitentitel und den Haupttext (höchstens 8.000 Zeichen) an OpenRouter. Du prüfst das Ergebnis, bevor etwas gespeichert wird."
 
+#: ../data-browser/src/components/Vault/VaultRestoreAction.tsx
+msgid "Remove from my drives"
+msgstr "Aus meinen Drives entfernen"
+
+#. 0: n; 1: n === 1 ? 'resource' \\: 'resources'
+#: ../data-browser/src/helpers/managed/useVaultBackup.ts
+msgid "This backup does not contain the drive itself ({0} {1} restored), so it cannot be opened from it. Back it up again from a device that has the drive, then try again."
+msgstr "Dieses Backup enthält das Drive selbst nicht ({0} {1} wiederhergestellt), daher lässt es sich daraus nicht öffnen. Sichere es erneut von einem Gerät, das das Drive hat, und versuche es dann noch einmal."
+
 #: ../data-browser/src/views/Drive/AppIdentityList.tsx
 msgid "App identities"
 msgstr "App-Identitäten"

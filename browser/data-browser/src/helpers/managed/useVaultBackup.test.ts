@@ -1,5 +1,10 @@
 import { describe, it, expect } from 'vitest';
-import { describeMissingVaultInputs } from './useVaultBackup';
+import {
+  describeMissingVaultInputs,
+  assertRestoredDriveReadable,
+  RESTORE_MISSING_DRIVE,
+  RestoreMissingDriveError,
+} from './useVaultBackup';
 
 const ready = {
   db: {},
@@ -67,5 +72,47 @@ describe('describeMissingVaultInputs', () => {
     expect(missing).toHaveLength(5);
     expect(missing.join(', ')).toContain('no local database');
     expect(missing.join(', ')).toContain('this device has no identity yet');
+  });
+});
+
+/**
+ * A restore that imports resources but not the drive itself used to look like
+ * success: the page fell straight back to the offer with nothing on screen.
+ */
+describe('assertRestoredDriveReadable', () => {
+  const outcome = { resourcesRestored: 6 };
+  const drive = 'atomic:Xlqr5S';
+  const dbWith = (jsonAd: string | null) => ({
+    getResourceWithSnapshot: async () => ({ jsonAd, snapshot: null }),
+  });
+
+  it('passes when the drive is in the local database', async () => {
+    await expect(
+      assertRestoredDriveReadable(dbWith('{}'), drive, outcome),
+    ).resolves.toBeUndefined();
+  });
+
+  it('throws a readable message when the drive itself is missing', async () => {
+    const error = (await assertRestoredDriveReadable(
+      dbWith(null),
+      drive,
+      outcome,
+    ).then(
+      () => null,
+      e => e,
+    )) as Error;
+
+    expect(error).toBeInstanceOf(RestoreMissingDriveError);
+    expect(error.message.startsWith(RESTORE_MISSING_DRIVE)).toBe(true);
+    expect(error.message).toMatch(/does not contain the drive itself/);
+    expect(error.message).toMatch(/6 resources/);
+    // VaultRestoreAction rewrites anything mentioning ClientDb.
+    expect(error.message).not.toMatch(/ClientDb/);
+  });
+
+  it('cannot check a db without a reader, so it does not block', async () => {
+    await expect(
+      assertRestoredDriveReadable({}, drive, outcome),
+    ).resolves.toBeUndefined();
   });
 });

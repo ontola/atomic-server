@@ -125,6 +125,49 @@ export function describeMissingVaultInputs(inputs: {
 }
 
 /**
+ * After a cloud restore, make sure the drive resource itself arrived.
+ *
+ * A backup can hold the drive's contents without the drive (the device that
+ * wrote it never held the drive resource). The import then "succeeds", the
+ * page falls back to the offer and the button seems to do nothing. Throwing
+ * lets `run` show the reason. A db that cannot read resources is not checked.
+ *
+ * The wording avoids "ClientDb": VaultRestoreAction rewrites any error that
+ * mentions it into a storage-busy hint.
+ */
+export const RESTORE_MISSING_DRIVE =
+  'This backup does not contain the drive itself';
+
+/**
+ * The restore worked but the drive resource is not in the backup. `run()` keeps
+ * only the message, so callers recognise it by {@link RESTORE_MISSING_DRIVE}.
+ */
+export class RestoreMissingDriveError extends Error {
+  constructor(resourcesRestored: number) {
+    const n = resourcesRestored;
+
+    super(
+      `This backup does not contain the drive itself (${n} ${n === 1 ? 'resource' : 'resources'} restored), so it cannot be opened from it. Back it up again from a device that has the drive, then try again.`,
+    );
+    this.name = /* @wc-ignore */ 'RestoreMissingDriveError';
+  }
+}
+
+export async function assertRestoredDriveReadable(
+  db: Pick<VaultCapableDb, 'getResourceWithSnapshot'>,
+  drive: string,
+  outcome: Pick<RestoreOutcome, 'resourcesRestored'>,
+): Promise<void> {
+  if (!db.getResourceWithSnapshot) return;
+
+  const { jsonAd } = await db.getResourceWithSnapshot(drive);
+
+  if (jsonAd) return;
+
+  throw new RestoreMissingDriveError(outcome.resourcesRestored);
+}
+
+/**
  * How long the inputs get to arrive before the panel says so instead.
  *
  * Generous: the wasm bundle and the device id are async on a cold load, and a
@@ -471,7 +514,7 @@ export function useVaultBackup({
             });
           }
 
-          return await restoreDrive({
+          const outcome = await restoreDrive({
             db: db!,
             driveSubject: driveSubject ?? undefined,
             drivePseudonym: status.enrollment.drive_pseudonym,
@@ -487,6 +530,16 @@ export function useVaultBackup({
             onProgress: (done, total) =>
               setRestoreProgress(total === 0 ? 1 : done / total),
           });
+
+          if (driveSubject) {
+            await assertRestoredDriveReadable(
+              db!,
+              store?.normalizeSubject(driveSubject) ?? driveSubject,
+              outcome,
+            );
+          }
+
+          return outcome;
         } finally {
           setRestoreProgress(null);
         }
