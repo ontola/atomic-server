@@ -13686,8 +13686,8 @@ msgid "Collect answers from anyone with a link"
 msgstr "Antworten von allen mit einem Link sammeln"
 
 #: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
-msgid "Make a form here"
-msgstr "Hier ein Formular erstellen"
+msgid "Click New, then choose Form"
+msgstr "Klicke auf Neu und wähle Formular"
 
 #: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
 #: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx

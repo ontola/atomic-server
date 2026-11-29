@@ -192,7 +192,7 @@ function Steps({
     form: {
       title: 'Make a form',
       hint: 'Collect answers from anyone with a link',
-      pointer: 'Make a form here',
+      pointer: 'Click New, then choose Form',
       target: 'new-row',
       run: () => {
         closeDrawer('new-row');
