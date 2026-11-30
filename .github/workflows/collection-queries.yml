@@ -60,7 +60,7 @@ jobs:
         working-directory: browser/lib
         run: |
           pnpm typecheck
-          pnpm exec vitest run src/collection --maxWorkers=2
+          pnpm exec vitest run src/collection src/store.trash.test.ts --maxWorkers=2
       - name: Build the local query engine
         run: |
           rustup target add wasm32-unknown-unknown
