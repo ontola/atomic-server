@@ -4000,15 +4000,15 @@ msgstr "Gerät wird gekoppelt"
 
 #: ../data-browser/src/chunks/AI/RealAIChat.tsx
 #: ../data-browser/src/chunks/PluginRuns/WorkspaceControls.tsx
-#: ../data-browser/src/components/SaveWork/SaveWorkDialog.tsx
-#: ../data-browser/src/components/SyncProblemBanner.tsx
-#: ../data-browser/src/components/Vault/VaultRestoreAction.tsx
-#: ../data-browser/src/components/pairing/PairingFlowProvider.tsx
-#: ../data-browser/src/routes/NewDriveRoute.tsx
+#: ../data-browser/src/components/SaveWork/SaveWorkContent.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 #: ../data-browser/src/components/SyncProblemBanner.tsx
+#: ../data-browser/src/components/SyncProblemBanner.tsx
+#: ../data-browser/src/components/Vault/VaultRestoreAction.tsx
 #: ../data-browser/src/components/Vault/VaultRestoreAction.tsx
 #: ../data-browser/src/components/pairing/PairingFlowProvider.tsx
+#: ../data-browser/src/components/pairing/PairingFlowProvider.tsx
+#: ../data-browser/src/routes/NewDriveRoute.tsx
 msgid "Try again"
 msgstr "Erneut versuchen"
 
@@ -13079,11 +13079,11 @@ msgid "Creating your drive…"
 msgstr "Dein Laufwerk wird erstellt…"
 
 #. 0: email
-#: ../data-browser/src/components/SaveWork/SaveWorkDialog.tsx
+#: ../data-browser/src/components/SaveWork/SaveWorkContent.tsx
 msgid "Saved as {0}"
 msgstr "Gespeichert als {0}"
 
-#: ../data-browser/src/components/SaveWork/SaveWorkDialog.tsx
+#: ../data-browser/src/components/SaveWork/SaveWorkContent.tsx
 msgid "Saving your work to your account…"
 msgstr "Deine Arbeit wird in deinem Konto gespeichert…"
 
@@ -13132,7 +13132,7 @@ msgstr "Dein Konto"
 msgid "Only saved on this device"
 msgstr "Nur auf diesem Gerät gespeichert"
 
-#: ../data-browser/src/components/SaveWork/SaveWorkDialog.tsx
+#: ../data-browser/src/components/SaveWork/SaveWorkContent.tsx
 msgid "You are signed in, but saving your work to your account did not finish. Check your connection and try again."
 msgstr "Du bist angemeldet, aber das Speichern deiner Arbeit in deinem Konto wurde nicht abgeschlossen. Prüfe deine Verbindung und versuche es erneut."
 
@@ -13391,7 +13391,7 @@ msgstr "Die kostenlose Browser-Synchronisierung ist für kleine Gruppen mit bis 
 msgid "For more people, use a Cloud Server"
 msgstr "Für mehr Personen nutze einen Cloud Server"
 
-#: ../data-browser/src/components/SaveWork/SaveWorkDialog.tsx
+#: ../data-browser/src/components/SaveWork/SaveWorkContent.tsx
 msgid "Only this browser can open your work. Sign in or register with your email, or connect another device, so you can open it elsewhere and don't lose access."
 msgstr "Nur dieser Browser kann deine Arbeit öffnen. Melde dich an oder registriere dich mit deiner E-Mail, oder verbinde ein anderes Gerät, damit du sie anderswo öffnen kannst und den Zugriff nicht verlierst."
 
@@ -13400,7 +13400,7 @@ msgid "Register your email or connect a device to open it elsewhere"
 msgstr "Registriere deine E-Mail oder verbinde ein Gerät, um sie anderswo zu öffnen"
 
 #. 0: host
-#: ../data-browser/src/components/SaveWork/SaveWorkDialog.tsx
+#: ../data-browser/src/components/SaveWork/SaveWorkContent.tsx
 msgid "Your email and an encrypted backup of your identity go to {0}."
 msgstr "Deine E-Mail und ein verschlüsseltes Backup deiner Identität gehen an {0}."
 
@@ -13729,7 +13729,7 @@ msgstr "Klicken, um {0} festzulegen"
 msgid "Sign in to {0} to use included AI, or add an OpenRouter API key or a local Ollama model — you can keep typing in the meantime."
 msgstr "Melde dich bei {0} an, um die enthaltene KI zu nutzen, oder füge einen OpenRouter-API-Schlüssel oder ein lokales Ollama-Modell hinzu. Du kannst währenddessen weitertippen."
 
-#: ../data-browser/src/components/SaveWork/SaveWorkDialog.tsx
+#: ../data-browser/src/components/SaveWork/SaveWorkContent.tsx
 msgid "Only this device can open your work. Sign in or register with your email, or connect another device, so you can open it elsewhere and don't lose access."
 msgstr "Nur dieses Gerät kann deine Arbeit öffnen. Melde dich an oder registriere dich mit deiner E-Mail, oder verbinde ein anderes Gerät, damit du sie anderswo öffnen kannst und den Zugriff nicht verlierst."
 

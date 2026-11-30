@@ -25,7 +25,7 @@ vi.mock('../../views/getting-started/AccountSignInPanel', () => ({
   ),
 }));
 
-import { SAVE_ADOPT_TIMEOUT_MS, SaveWorkContent } from './SaveWorkDialog';
+import { SAVE_ADOPT_TIMEOUT_MS, SaveWorkContent } from './SaveWorkContent';
 import {
   clearManagedAccountBinding,
   writeManagedAccountBinding,
