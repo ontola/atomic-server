@@ -235,7 +235,12 @@ export function SearchBox({
         </TriggerButtonWrapper>
       </RadixPopover.Anchor>
       <RadixPopover.Portal container={containerRef.current}>
-        <RadixPopover.Content align='start' avoidCollisions>
+        {/* Above the trigger, which raises itself to 1000 on focus and would show through the window. */}
+        <RadixPopover.Content
+          align='start'
+          avoidCollisions
+          style={{ zIndex: 1001 }}
+        >
           {open && (
             <SearchBoxWindow
               searchValue={inputValue}
