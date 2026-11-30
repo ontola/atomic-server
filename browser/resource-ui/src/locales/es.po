@@ -3996,15 +3996,15 @@ msgstr "Vinculando dispositivo"
 
 #: ../data-browser/src/chunks/AI/RealAIChat.tsx
 #: ../data-browser/src/chunks/PluginRuns/WorkspaceControls.tsx
-#: ../data-browser/src/components/SaveWork/SaveWorkDialog.tsx
-#: ../data-browser/src/components/SyncProblemBanner.tsx
-#: ../data-browser/src/components/Vault/VaultRestoreAction.tsx
-#: ../data-browser/src/components/pairing/PairingFlowProvider.tsx
-#: ../data-browser/src/routes/NewDriveRoute.tsx
+#: ../data-browser/src/components/SaveWork/SaveWorkContent.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 #: ../data-browser/src/components/SyncProblemBanner.tsx
+#: ../data-browser/src/components/SyncProblemBanner.tsx
+#: ../data-browser/src/components/Vault/VaultRestoreAction.tsx
 #: ../data-browser/src/components/Vault/VaultRestoreAction.tsx
 #: ../data-browser/src/components/pairing/PairingFlowProvider.tsx
+#: ../data-browser/src/components/pairing/PairingFlowProvider.tsx
+#: ../data-browser/src/routes/NewDriveRoute.tsx
 msgid "Try again"
 msgstr "Volver a intentarlo"
 
@@ -13074,11 +13074,11 @@ msgid "Creating your drive…"
 msgstr "Creando tu unidad…"
 
 #. 0: email
-#: ../data-browser/src/components/SaveWork/SaveWorkDialog.tsx
+#: ../data-browser/src/components/SaveWork/SaveWorkContent.tsx
 msgid "Saved as {0}"
 msgstr "Guardado como {0}"
 
-#: ../data-browser/src/components/SaveWork/SaveWorkDialog.tsx
+#: ../data-browser/src/components/SaveWork/SaveWorkContent.tsx
 msgid "Saving your work to your account…"
 msgstr "Guardando tu trabajo en tu cuenta…"
 
@@ -13127,7 +13127,7 @@ msgstr "Tu cuenta"
 msgid "Only saved on this device"
 msgstr "Solo guardado en este dispositivo"
 
-#: ../data-browser/src/components/SaveWork/SaveWorkDialog.tsx
+#: ../data-browser/src/components/SaveWork/SaveWorkContent.tsx
 msgid "You are signed in, but saving your work to your account did not finish. Check your connection and try again."
 msgstr "Has iniciado sesión, pero no se terminó de guardar tu trabajo en tu cuenta. Comprueba tu conexión e inténtalo de nuevo."
 
@@ -13386,7 +13386,7 @@ msgstr "La sincronización gratuita del navegador está pensada para grupos pequ
 msgid "For more people, use a Cloud Server"
 msgstr "Para más personas, usa un Cloud Server"
 
-#: ../data-browser/src/components/SaveWork/SaveWorkDialog.tsx
+#: ../data-browser/src/components/SaveWork/SaveWorkContent.tsx
 msgid "Only this browser can open your work. Sign in or register with your email, or connect another device, so you can open it elsewhere and don't lose access."
 msgstr "Solo este navegador puede abrir tu trabajo. Inicia sesión o regístrate con tu correo, o conecta otro dispositivo, para poder abrirlo en otro lugar y no perder el acceso."
 
@@ -13395,7 +13395,7 @@ msgid "Register your email or connect a device to open it elsewhere"
 msgstr "Registra tu correo o conecta un dispositivo para abrirlo en otro lugar"
 
 #. 0: host
-#: ../data-browser/src/components/SaveWork/SaveWorkDialog.tsx
+#: ../data-browser/src/components/SaveWork/SaveWorkContent.tsx
 msgid "Your email and an encrypted backup of your identity go to {0}."
 msgstr "Tu correo y una copia de seguridad cifrada de tu identidad van a {0}."
 
@@ -13724,7 +13724,7 @@ msgstr "Haz clic para establecer {0}"
 msgid "Sign in to {0} to use included AI, or add an OpenRouter API key or a local Ollama model — you can keep typing in the meantime."
 msgstr "Inicia sesión en {0} para usar la IA incluida, o añade una clave de API de OpenRouter o un modelo local de Ollama. Mientras tanto puedes seguir escribiendo."
 
-#: ../data-browser/src/components/SaveWork/SaveWorkDialog.tsx
+#: ../data-browser/src/components/SaveWork/SaveWorkContent.tsx
 msgid "Only this device can open your work. Sign in or register with your email, or connect another device, so you can open it elsewhere and don't lose access."
 msgstr "Solo este dispositivo puede abrir tu trabajo. Inicia sesión o regístrate con tu correo, o conecta otro dispositivo, para poder abrirlo en otro lugar y no perder el acceso."
 
