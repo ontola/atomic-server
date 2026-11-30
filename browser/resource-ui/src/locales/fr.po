@@ -5976,10 +5976,6 @@ msgid "Colorful mode"
 msgstr "Mode coloré"
 
 #: ../data-browser/src/routes/AppSettings.tsx
-msgid "Enable Ontology panel"
-msgstr "Activer le panneau d'ontologie"
-
-#: ../data-browser/src/routes/AppSettings.tsx
 msgid "Hide templates on new resource page"
 msgstr "Masquer les modèles sur la nouvelle page de ressources"
 
@@ -8140,11 +8136,6 @@ msgstr "Paramètres de l’IA…"
 #: ../data-browser/src/actions/appActions.ts
 msgid "User"
 msgstr "Utilisateur"
-
-#: ../data-browser/src/components/AI/AISettings.tsx
-#: ../data-browser/src/routes/AppSettings.tsx
-msgid "Enable AI Chats panel"
-msgstr "Activer le panneau des discussions avec l’IA"
 
 #: ../data-browser/src/helpers/syncPresentation.ts
 msgid "This workspace could not be read on this device. Try opening it again."
@@ -11678,15 +11669,15 @@ msgstr "La synchronisation de certaines modifications échoue toujours"
 
 #: ../data-browser/src/routes/AppSettings.tsx
 msgid "Show Messages panel"
-msgstr "Afficher le panneau Messages"
+msgstr "Afficher le panneau « Messages »"
 
 #: ../data-browser/src/routes/AppSettings.tsx
 msgid "Show Favorites panel"
-msgstr "Afficher le panneau Favoris"
+msgstr "Afficher le panneau « Favoris »"
 
 #: ../data-browser/src/routes/AppSettings.tsx
 msgid "Show Shared with me panel"
-msgstr "Afficher le panneau Partagés avec moi"
+msgstr "Afficher le panneau « Partagés avec moi »"
 
 #: ../data-browser/src/routes/AuthorizeMcpRoute.tsx
 #: ../data-browser/src/routes/ConnectAgentRoute.tsx
@@ -12735,6 +12726,7 @@ msgstr "Inviter quelqu’un"
 #: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
 #: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
 #: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+#: ../data-browser/src/components/SideBar/usePanelList.ts
 msgid "Getting started"
 msgstr "Premiers pas"
 
@@ -13416,7 +13408,7 @@ msgstr "Exécutez cette app et vérifiez ce qu'elle propose avant que quoi que c
 
 #: ../data-browser/src/routes/AppSettings.tsx
 msgid "Show Apps panel"
-msgstr "Afficher le panneau Apps"
+msgstr "Afficher le panneau « Applications »"
 
 #: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
 #: ../data-browser/src/routes/IntegrationStore.tsx
@@ -14096,6 +14088,19 @@ msgstr "Ce drive n’est pas synchronisé avec vos autres appareils. Ouvrez les 
 #: ../data-browser/src/components/AI/AISettings.tsx
 msgid "Sign in to use Included AI, or add your own OpenRouter key or Ollama server below."
 msgstr "Connectez-vous pour utiliser l'IA incluse, ou ajoutez ci-dessous votre propre clé OpenRouter ou serveur Ollama."
+
+#: ../data-browser/src/routes/AppSettings.tsx
+msgid "Show Getting started panel"
+msgstr "Afficher le panneau « Premiers pas »"
+
+#: ../data-browser/src/routes/AppSettings.tsx
+msgid "Show Ontologies panel"
+msgstr "Afficher le panneau « Ontologies »"
+
+#: ../data-browser/src/components/AI/AISettings.tsx
+#: ../data-browser/src/routes/AppSettings.tsx
+msgid "Show AI Chats panel"
+msgstr "Afficher le panneau « Conversations IA »"
 
 #: ../data-browser/src/chunks/AI/ModelSelect/ModelSelect.tsx
 msgid "OpenRouter API key is not configured. Add it in the OpenRouter section below."

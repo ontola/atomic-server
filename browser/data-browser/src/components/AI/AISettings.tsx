@@ -132,7 +132,7 @@ const AISettings: React.FC = () => {
             checked ? enablePanel(Panel.AIChats) : disablePanel(Panel.AIChats)
           }
         >
-          Enable AI Chats panel
+          Show AI Chats panel
         </SettingCheckbox>
         <ConditionalSettings
           enabled={enableAI || needsAccountForAI}

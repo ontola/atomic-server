@@ -2,6 +2,7 @@ import { useCallback, useMemo } from 'react';
 import { useLocalStorage } from '../../hooks/useLocalStorage';
 
 export enum Panel {
+  GettingStarted = 'gettingstarted',
   Ontologies = 'ontologies',
   AIChats = 'aichats',
   Messages = 'messages',
@@ -15,6 +16,7 @@ const OPT_IN: Panel[] = [Panel.Ontologies, Panel.AIChats];
 
 /** Panels that are visible until someone hides them. */
 const OPT_OUT: Panel[] = [
+  Panel.GettingStarted,
   Panel.Messages,
   Panel.Favorites,
   Panel.SharedWithMe,
@@ -74,6 +76,8 @@ export const usePanelList = (): {
 /** The name each panel shows in its header and in the panel menu. */
 export const panelTitle = (panel: Panel): string => {
   switch (panel) {
+    case Panel.GettingStarted:
+      return 'Getting started';
     case Panel.Ontologies:
       return 'Ontologies';
     case Panel.AIChats:
