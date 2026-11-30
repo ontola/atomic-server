@@ -1,3 +1,5 @@
+import { lazy, Suspense } from 'react';
+import type { BugsnagErrorBoundary } from '@bugsnag/plugin-react';
 import { AtomicResourceUIHost } from './AtomicResourceUIHost';
 import { StyleSheetManager, type ShouldForwardProp } from 'styled-components';
 import { DatabaseUpgradeNotice } from './components/DatabaseUpgradeNotice';
@@ -15,7 +17,6 @@ import { ControlLockProvider } from '@tomic/ui/hooks/useControlLock';
 import { useKeyboardInset } from './hooks/useKeyboardInset';
 import { ThemeWrapper, GlobalStyle } from './styling';
 import isPropValid from '@emotion/is-prop-valid';
-import { initBugsnag } from './helpers/loggingHandlers';
 import { ErrorBoundary } from './views/ErrorPage';
 import CrashPage from './views/CrashPage';
 import { AppSettingsContextProvider } from './helpers/AppSettings';
@@ -37,7 +38,25 @@ import { isRunningInTauri } from './helpers/tauri';
 // Setup bugsnag for error handling, but only if there's an API key
 const bugsnagApiKey =
   typeof window === 'undefined' ? undefined : window.bugsnagApiKey;
-const ErrBoundary = bugsnagApiKey ? initBugsnag(bugsnagApiKey) : ErrorBoundary;
+
+type BugsnagBoundaryProps = React.ComponentProps<BugsnagErrorBoundary>;
+
+// The SDK loads only when a key is set, so the app does not carry it otherwise.
+const BugsnagBoundary = lazy(() =>
+  import('./helpers/bugsnag').then(m => ({
+    default: m.initBugsnag(
+      bugsnagApiKey!,
+    ) as unknown as React.ComponentType<BugsnagBoundaryProps>,
+  })),
+);
+
+const BugsnagErrBoundary: React.FC<BugsnagBoundaryProps> = props => (
+  <Suspense fallback={null}>
+    <BugsnagBoundary {...props} />
+  </Suspense>
+);
+
+const ErrBoundary = bugsnagApiKey ? BugsnagErrBoundary : ErrorBoundary;
 
 const VALID_PROPS = ['popover', 'closedby'];
 
