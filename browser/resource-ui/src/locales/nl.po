@@ -1270,6 +1270,7 @@ msgstr "Document"
 #: ../data-browser/src/chunks/PluginRuns/IntegrationConnection.tsx
 #: ../data-browser/src/chunks/PluginRuns/PluginPage.tsx
 #: ../data-browser/src/components/SideBar/AccountMenu.tsx
+#: ../data-browser/src/components/SideBar/SideBarDrive.tsx
 msgid "Sync"
 msgstr "Synchroniseren"
 
@@ -3968,6 +3969,7 @@ msgid "Connecting…"
 msgstr "Verbinden…"
 
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
+#: ../data-browser/src/components/SideBar/SideBarDrive.tsx
 msgid "Only on this device"
 msgstr "Alleen op dit apparaat"
 
@@ -6418,6 +6420,7 @@ msgstr "Vraag AI"
 msgid "<0/> Loading"
 msgstr "<0/> Laden"
 
+#: ../data-browser/src/hooks/useCreateDrive.ts
 #: ../data-browser/src/hooks/useCreateDrive.ts
 msgid "My drive"
 msgstr "Mijn schijf"
@@ -13690,8 +13693,8 @@ msgid "Collect answers from anyone with a link"
 msgstr "Verzamel antwoorden van iedereen met een link"
 
 #: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
-msgid "Make a form here"
-msgstr "Maak hier een formulier"
+msgid "Click New, then choose Form"
+msgstr "Klik op Nieuw en kies Formulier"
 
 #: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
 #: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
@@ -14077,7 +14080,9 @@ msgstr "Toch uitloggen"
 msgid "Save my work first"
 msgstr "Eerst mijn werk opslaan"
 
-#. 0: savedDrives.length + 1
+#. 0: n
+#. 0: n
+#: ../data-browser/src/hooks/useCreateDrive.ts
 #: ../data-browser/src/hooks/useCreateDrive.ts
 msgid "My drive {0}"
 msgstr "Mijn drive {0}"
@@ -14089,3 +14094,11 @@ msgstr "Exporteren naar PDF"
 #: ../data-browser/src/views/Document/DocumentV2FullPage.tsx
 msgid "Print this document to a PDF file"
 msgstr "Dit document afdrukken naar een PDF-bestand"
+
+#: ../data-browser/src/components/SideBar/SideBarDrive.tsx
+msgid "This drive is not synced to your other devices. Open the sync settings."
+msgstr "Deze drive wordt niet gesynchroniseerd met je andere apparaten. Open de synchronisatie-instellingen."
+
+#: ../data-browser/src/components/AI/AISettings.tsx
+msgid "Sign in to use Included AI, or add your own OpenRouter key or Ollama server below."
+msgstr "Log in om de meegeleverde AI te gebruiken, of voeg hieronder je eigen OpenRouter-sleutel of Ollama-server toe."

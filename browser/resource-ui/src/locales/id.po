@@ -1270,6 +1270,7 @@ msgstr "Dokumen"
 #: ../data-browser/src/chunks/PluginRuns/IntegrationConnection.tsx
 #: ../data-browser/src/chunks/PluginRuns/PluginPage.tsx
 #: ../data-browser/src/components/SideBar/AccountMenu.tsx
+#: ../data-browser/src/components/SideBar/SideBarDrive.tsx
 msgid "Sync"
 msgstr "Sinkronisasi"
 
@@ -3966,6 +3967,7 @@ msgid "Connecting…"
 msgstr "Menghubungkan…"
 
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
+#: ../data-browser/src/components/SideBar/SideBarDrive.tsx
 msgid "Only on this device"
 msgstr "Hanya di perangkat ini"
 
@@ -6416,6 +6418,7 @@ msgstr "Tanya AI"
 msgid "<0/> Loading"
 msgstr "<0/> Memuat"
 
+#: ../data-browser/src/hooks/useCreateDrive.ts
 #: ../data-browser/src/hooks/useCreateDrive.ts
 msgid "My drive"
 msgstr "Drive saya"
@@ -13679,8 +13682,8 @@ msgid "Collect answers from anyone with a link"
 msgstr "Kumpulkan jawaban dari siapa saja lewat tautan"
 
 #: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
-msgid "Make a form here"
-msgstr "Buat formulir di sini"
+msgid "Click New, then choose Form"
+msgstr "Klik Baru, lalu pilih Formulir"
 
 #: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
 #: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
@@ -14066,7 +14069,9 @@ msgstr ""
 msgid "Save my work first"
 msgstr ""
 
-#. 0: savedDrives.length + 1
+#. 0: n
+#. 0: n
+#: ../data-browser/src/hooks/useCreateDrive.ts
 #: ../data-browser/src/hooks/useCreateDrive.ts
 msgid "My drive {0}"
 msgstr ""
@@ -14078,3 +14083,11 @@ msgstr ""
 #: ../data-browser/src/views/Document/DocumentV2FullPage.tsx
 msgid "Print this document to a PDF file"
 msgstr ""
+
+#: ../data-browser/src/components/SideBar/SideBarDrive.tsx
+msgid "This drive is not synced to your other devices. Open the sync settings."
+msgstr "Drive ini tidak disinkronkan ke perangkat Anda yang lain. Buka pengaturan sinkronisasi."
+
+#: ../data-browser/src/components/AI/AISettings.tsx
+msgid "Sign in to use Included AI, or add your own OpenRouter key or Ollama server below."
+msgstr "Masuk untuk memakai AI bawaan, atau tambahkan kunci OpenRouter atau server Ollama milikmu sendiri di bawah."

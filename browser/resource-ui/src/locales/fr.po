@@ -1270,6 +1270,7 @@ msgstr "Document"
 #: ../data-browser/src/chunks/PluginRuns/IntegrationConnection.tsx
 #: ../data-browser/src/chunks/PluginRuns/PluginPage.tsx
 #: ../data-browser/src/components/SideBar/AccountMenu.tsx
+#: ../data-browser/src/components/SideBar/SideBarDrive.tsx
 msgid "Sync"
 msgstr "Synchroniser"
 
@@ -3962,6 +3963,7 @@ msgid "Connecting…"
 msgstr "Connexion…"
 
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
+#: ../data-browser/src/components/SideBar/SideBarDrive.tsx
 msgid "Only on this device"
 msgstr "Uniquement sur cet appareil"
 
@@ -6412,6 +6414,7 @@ msgstr "Demander à l’IA"
 msgid "<0/> Loading"
 msgstr "<0/> Chargement"
 
+#: ../data-browser/src/hooks/useCreateDrive.ts
 #: ../data-browser/src/hooks/useCreateDrive.ts
 msgid "My drive"
 msgstr "Mon lecteur"
@@ -13684,8 +13687,8 @@ msgid "Collect answers from anyone with a link"
 msgstr "Recueillez des réponses de tous avec un lien"
 
 #: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
-msgid "Make a form here"
-msgstr "Créez un formulaire ici"
+msgid "Click New, then choose Form"
+msgstr "Cliquez sur Nouveau, puis choisissez Formulaire"
 
 #: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
 #: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
@@ -14071,7 +14074,9 @@ msgstr ""
 msgid "Save my work first"
 msgstr ""
 
-#. 0: savedDrives.length + 1
+#. 0: n
+#. 0: n
+#: ../data-browser/src/hooks/useCreateDrive.ts
 #: ../data-browser/src/hooks/useCreateDrive.ts
 msgid "My drive {0}"
 msgstr ""
@@ -14083,3 +14088,11 @@ msgstr ""
 #: ../data-browser/src/views/Document/DocumentV2FullPage.tsx
 msgid "Print this document to a PDF file"
 msgstr ""
+
+#: ../data-browser/src/components/SideBar/SideBarDrive.tsx
+msgid "This drive is not synced to your other devices. Open the sync settings."
+msgstr "Ce drive n’est pas synchronisé avec vos autres appareils. Ouvrez les réglages de synchronisation."
+
+#: ../data-browser/src/components/AI/AISettings.tsx
+msgid "Sign in to use Included AI, or add your own OpenRouter key or Ollama server below."
+msgstr "Connectez-vous pour utiliser l'IA incluse, ou ajoutez ci-dessous votre propre clé OpenRouter ou serveur Ollama."

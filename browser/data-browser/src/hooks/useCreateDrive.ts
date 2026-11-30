@@ -1,6 +1,5 @@
 import { core, useResources, useStore, type Resource } from "@tomic/react";
 import { useSettings } from "../helpers/AppSettings";
-import { getManagedPortalUrl } from "../helpers/managed/cloudSync";
 import { constructOpenURL } from "../helpers/navigation";
 import { prepareTemplateDrive } from "../chunks/Templates/prepareTemplateDrive";
 import { showUiHint } from "./uiHint";
@@ -43,7 +42,7 @@ export function useCreateDrive(): (options?: {
   return (options) => {
     inFlight ??= (async () => {
       try {
-        await prepareTemplateDrive(store);
+        const localOnly = await prepareTemplateDrive(store);
         const resource = await store.createDrive(
           nextDriveName(
             savedDrives.map(
@@ -55,7 +54,7 @@ export function useCreateDrive(): (options?: {
           ),
           {
             personal: false,
-            localOnly: !!getManagedPortalUrl(),
+            localOnly,
           },
         );
         await store.notifyResourceManuallyCreated(resource);

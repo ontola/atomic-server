@@ -115,4 +115,45 @@ describe('assertRestoredDriveReadable', () => {
       assertRestoredDriveReadable({}, drive, outcome),
     ).resolves.toBeUndefined();
   });
+
+  describe('with a driveReadable check', () => {
+    it('throws the same message when it says the drive is not readable', async () => {
+      const error = (await assertRestoredDriveReadable(
+        {},
+        drive,
+        outcome,
+        async () => false,
+      ).then(
+        () => null,
+        e => e,
+      )) as Error;
+
+      expect(error).toBeInstanceOf(RestoreMissingDriveError);
+      expect(error.message).toMatch(/does not contain the drive itself/);
+      expect(error.message).toMatch(/6 resources/);
+    });
+
+    it('passes when it says the drive is readable', async () => {
+      await expect(
+        assertRestoredDriveReadable({}, drive, outcome, async () => true),
+      ).resolves.toBeUndefined();
+    });
+
+    it('is used instead of the db reader', async () => {
+      await expect(
+        assertRestoredDriveReadable(
+          dbWith('{}'),
+          drive,
+          outcome,
+          async () => false,
+        ),
+      ).rejects.toBeInstanceOf(RestoreMissingDriveError);
+    });
+
+    it('leaves the db reader in charge when absent', async () => {
+      await expect(
+        assertRestoredDriveReadable(dbWith(null), drive, outcome, undefined),
+      ).rejects.toBeInstanceOf(RestoreMissingDriveError);
+    });
+  });
 });
