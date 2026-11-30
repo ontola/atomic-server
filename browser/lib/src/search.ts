@@ -5,6 +5,9 @@ export interface SearchOpts {
    * Use after server-side writes whose local replication may still be pending.
    */
   serverOnly?: boolean;
+  /** Search only the local index: no request to the store's server. For
+   * searches over many parents, where one hosted URL would grow too long. */
+  localOnly?: boolean;
   /** Fetch full resources instead of subjects */
   include?: boolean;
   /** Max of how many results to return */
