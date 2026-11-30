@@ -296,3 +296,42 @@ it('takes the database over from a leader that holds the lock but answers nothin
   expect(error).toBeUndefined();
   expect(result).toEqual(new Uint8Array([1, 2, 3]));
 });
+
+it('never bids for or steals the leader lock when followerOnly', async () => {
+  const request = vi.spyOn(navigator.locks, 'request');
+  const leader = await openTab();
+  request.mockClear();
+
+  const follower = new ClientDbWorker('wasm-url', 'worker-url', {
+    followerOnly: true,
+  });
+  clients.push(follower);
+  const init = follower.init('https://example.com');
+  await vi.advanceTimersByTimeAsync(100);
+  await init;
+  expect(follower.initError).toBeUndefined();
+
+  // A silent leader must not make it take over either.
+  workers[0].heldType = 'allSubjects';
+  void follower.allSubjects().catch(() => {});
+  leader.destroy();
+  await vi.advanceTimersByTimeAsync(5_000);
+
+  expect(request).not.toHaveBeenCalled();
+  expect(workers).toHaveLength(1);
+});
+
+it('degrades without a local database when no leader answers for followerOnly', async () => {
+  const request = vi.spyOn(navigator.locks, 'request');
+  const follower = new ClientDbWorker('wasm-url', 'worker-url', {
+    followerOnly: true,
+  });
+  clients.push(follower);
+  const init = follower.init('https://example.com');
+  await vi.advanceTimersByTimeAsync(5_000);
+  await init;
+
+  expect(follower.initError).toBeDefined();
+  expect(request).not.toHaveBeenCalled();
+  expect(workers).toHaveLength(0);
+});

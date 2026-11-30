@@ -15,6 +15,7 @@ import { DeviceLockWatcher } from '../components/DeviceLockWatcher';
 import { CloudVaultWatcher } from '../components/CloudVaultWatcher';
 import { EncryptionKeyPublisher } from '../components/EncryptionKeyPublisher';
 import { PairingLinkHandler } from '../components/PairingLinkHandler';
+import { LauncherOpenListener } from '../components/LauncherBridge';
 import { PairingFlowProvider } from '../components/pairing/PairingFlowProvider';
 import ResourcePage from '../views/ResourcePage';
 import { useSettings } from '../helpers/AppSettings';
@@ -59,6 +60,8 @@ export const rootRoute = createRootRoute({
         </IdentityReconcileGate>
         {/* Consumes scanned/tapped atomic://pair deep links (QR pairing). */}
         <PairingLinkHandler />
+        {/* Desktop: where the Option/Alt+K launcher window sends what was picked. */}
+        <LauncherOpenListener />
         {/* Keeps the device-lock heartbeat alive and enforces idle policies
             while the app is open (no-op unless a policy is set). */}
         <DeviceLockWatcher />

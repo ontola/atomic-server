@@ -47,6 +47,15 @@ export function getRecentResources(
   return Array.isArray(list) ? list : [];
 }
 
+/** Recents of every drive, as `{ drive, subjects }`, in storage order. */
+export function getAllRecentResources(
+  agent: string | undefined,
+): { drive: string; subjects: string[] }[] {
+  return Object.entries(read(agent)).flatMap(([drive, subjects]) =>
+    Array.isArray(subjects) ? [{ drive, subjects }] : [],
+  );
+}
+
 const listeners = new Set<() => void>();
 
 /** Calls `cb` whenever a recent list changes in this tab. */
