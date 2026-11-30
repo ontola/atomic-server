@@ -42,9 +42,17 @@ function asText(value: unknown): string {
   return typeof value === 'string' ? value.toLowerCase() : '';
 }
 
+/** Http(s) subjects outside the user's own server, built-in ontologies included. */
+function isRemote(subject: string, serverUrl: string): boolean {
+  const origin = /^https?:/.test(subject) ? originOf(subject) : undefined;
+
+  return !!origin && origin !== originOf(serverUrl);
+}
+
 /**
- * Finds external resources of class `isA` that the store has already fetched,
- * matching `query` on their shortname, name and description. The server's
+ * Finds remote resources of class `isA` that the store has already fetched
+ * (the built-in Atomic classes like Agent and Drive too, so they stay
+ * selectable when the server index lacks them), matching `query` on their shortname, name and description. The server's
  * full-text search never sees these, because they live outside the drive.
  * Matches on shortname or name come before matches on the description.
  *
@@ -69,7 +77,7 @@ export function searchLoadedExternal(
   for (const resource of resources.values()) {
     if (
       !resource.isReady() ||
-      !externalOrigin(resource.subject, serverUrl) ||
+      !isRemote(resource.subject, serverUrl) ||
       !resource.hasClasses(isA)
     ) {
       continue;
