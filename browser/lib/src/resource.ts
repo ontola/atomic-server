@@ -3859,6 +3859,9 @@ export class Resource<C extends OptionalClass = any> {
       closeSave();
       this._saveDepth--;
       this.eventManager.emit(ResourceEvents.SaveStateChange);
+      // `getSyncStatus().syncInProgress` counts this save; without this the
+      // navbar indicator never hears that it ended.
+      this._store?.emitSyncStatus();
     }
   }
 

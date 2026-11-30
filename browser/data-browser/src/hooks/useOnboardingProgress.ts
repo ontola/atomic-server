@@ -72,7 +72,7 @@ export function isDefaultDriveName(name: string | undefined): boolean {
   return (
     !name ||
     name === welcomeDriveTitle() ||
-    /^(Welcome to Atomic|My drive|.+'s Drive)$/.test(name)
+    /^(Welcome to Atomic|My drive( \d+)?|.+'s Drive)$/.test(name)
   );
 }
 
