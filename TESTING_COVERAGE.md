@@ -2552,7 +2552,9 @@ Onboarding dialog feedback: the authorization/invite and chatroom cases in
   members.
 - SDK collection tests check the pinned Drive, ancestor moves into Trash,
   off-page updates and removals, and refreshed HTTP snapshots that replace the
-  members and totals together. Ordinary resource snapshots still merge their
+  members and totals together. An uncached ancestor leaves HTTP query membership
+  undecided, and hydration or a later move to Trash invalidates it without a
+  resource fetch from the collection’s change handler. Ordinary resource snapshots still merge their
   CRDT state.
 - The local WASM integration test populates two Drives and uses the SDK to look
   up shared property and local ID values in each Drive without an HTTP query.
