@@ -21,7 +21,7 @@ export const shortcuts = {
   /** Open command palette / search */
   search: osCtrl('k'),
   /** Open resource menu */
-  menu: osCtrl('m'),
+  menu: osCtrl('j'),
   /** Go to the parent of the current resource */
   parent: osCtrl('up'),
   /** Locks the sidebar menu */

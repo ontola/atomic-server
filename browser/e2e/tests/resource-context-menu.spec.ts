@@ -206,7 +206,7 @@ test.describe('resource context menu', () => {
     ]);
   });
 
-  test('cmd+m opens searchable action menu; cmd+up goes to parent', async ({
+  test('cmd+j opens searchable action menu; cmd+up goes to parent', async ({
     page,
   }: {
     page: Page;
@@ -246,8 +246,8 @@ test.describe('resource context menu', () => {
     // focus (`pressShortcut` also blurs whatever is left).
     await page.keyboard.press('Escape');
 
-    // cmd+m opens the main resource menu with a focused filter input.
-    await pressShortcut(page, 'm');
+    // cmd+j opens the main resource menu with a focused filter input.
+    await pressShortcut(page, 'j');
     const menu = page.getByRole('menu');
     await expect(menu).toBeVisible();
     const filter = page.getByPlaceholder(/Filter actions/);

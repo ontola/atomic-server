@@ -650,6 +650,30 @@ pub fn run() {
 
       Ok(())
     })
-    .run(tauri::generate_context!())
-    .expect("Tauri Error.");
+    // macOS convention: the red button hides the window and the app (embedded
+    // server, sync) keeps running. Cmd+Q still quits.
+    .on_window_event(|window, event| {
+      #[cfg(target_os = "macos")]
+      if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+        api.prevent_close();
+        let _ = window.hide();
+      }
+      #[cfg(not(target_os = "macos"))]
+      let _ = (window, event);
+    })
+    .build(tauri::generate_context!())
+    .expect("Tauri Error.")
+    .run(|app, event| {
+      // Clicking the Dock icon brings the hidden window back.
+      #[cfg(target_os = "macos")]
+      if let tauri::RunEvent::Reopen { .. } = event {
+        use tauri::Manager;
+        if let Some(window) = app.get_webview_window("main") {
+          let _ = window.show();
+          let _ = window.set_focus();
+        }
+      }
+      #[cfg(not(target_os = "macos"))]
+      let _ = (app, event);
+    });
 }
