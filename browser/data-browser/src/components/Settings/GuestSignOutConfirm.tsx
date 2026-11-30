@@ -1,7 +1,7 @@
-import type { JSX } from "react";
-import styled from "styled-components";
-import { Dialog } from "../Dialog";
-import { Button } from "../Button";
+import type { JSX } from 'react';
+import styled from 'styled-components';
+import { Dialog } from '../Dialog';
+import { Button } from '../Button';
 
 /**
  * Asked before a guest signs out: their key exists only on this device, so
@@ -22,7 +22,7 @@ export function GuestSignOutConfirm({
         <h1>Sign out and lose your key?</h1>
       </Dialog.Title>
       <Dialog.Content>
-        <p data-testid="guest-sign-out-warning">
+        <p data-testid='guest-sign-out-warning'>
           Your key exists only on this device. If you sign out without saving
           it, you lose access to this identity and its drives for good.
         </p>
@@ -31,7 +31,7 @@ export function GuestSignOutConfirm({
         <Button subtle onClick={onCancel}>
           Cancel
         </Button>
-        <Button subtle alert onClick={onConfirm} data-test="sign-out-anyway">
+        <Button subtle alert onClick={onConfirm} data-test='sign-out-anyway'>
           Sign out anyway
         </Button>
         <Button onClick={onSaveFirst}>Save my work first</Button>

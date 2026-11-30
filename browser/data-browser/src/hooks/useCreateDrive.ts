@@ -1,10 +1,10 @@
-import { core, useResources, useStore, type Resource } from "@tomic/react";
-import { useSettings } from "../helpers/AppSettings";
-import { constructOpenURL } from "../helpers/navigation";
-import { prepareTemplateDrive } from "../chunks/Templates/prepareTemplateDrive";
-import { showUiHint } from "./uiHint";
-import { useSavedDrives } from "./useSavedDrives";
-import { useNavigateWithTransition } from "./useNavigateWithTransition";
+import { core, useResources, useStore, type Resource } from '@tomic/react';
+import { useSettings } from '../helpers/AppSettings';
+import { constructOpenURL } from '../helpers/navigation';
+import { prepareTemplateDrive } from '../chunks/Templates/prepareTemplateDrive';
+import { showUiHint } from './uiHint';
+import { useSavedDrives } from './useSavedDrives';
+import { useNavigateWithTransition } from './useNavigateWithTransition';
 
 /** One creation at a time, so a double click or a StrictMode re-run shares it. */
 let inFlight: Promise<Resource> | undefined;
@@ -16,7 +16,7 @@ let inFlight: Promise<Resource> | undefined;
  */
 export function nextDriveName(existing: Iterable<string | undefined>): string {
   const taken = new Set(existing);
-  if (!taken.has("My drive")) return "My drive";
+  if (!taken.has('My drive')) return 'My drive';
 
   let n = 2;
   while (taken.has(`My drive ${n}`)) n++;
@@ -39,14 +39,14 @@ export function useCreateDrive(): (options?: {
   const [savedDrives] = useSavedDrives();
   const savedResources = useResources(savedDrives);
 
-  return (options) => {
+  return options => {
     inFlight ??= (async () => {
       try {
         const localOnly = await prepareTemplateDrive(store);
         const resource = await store.createDrive(
           nextDriveName(
             savedDrives.map(
-              (subject) =>
+              subject =>
                 savedResources.get(subject)?.get(core.properties.name) as
                   | string
                   | undefined,
@@ -61,8 +61,8 @@ export function useCreateDrive(): (options?: {
         // Only worth pointing at the switcher when there is a drive to go back to.
         if (previousDrive && previousDrive !== resource.subject)
           showUiHint(
-            "drive-switcher",
-            "Switch back to your previous drive here",
+            'drive-switcher',
+            'Switch back to your previous drive here',
             {
               force: true,
             },
@@ -75,7 +75,7 @@ export function useCreateDrive(): (options?: {
       }
     })();
 
-    return inFlight.then((resource) => {
+    return inFlight.then(resource => {
       if (!options?.skipNavigation)
         navigate(constructOpenURL(resource.subject));
 
