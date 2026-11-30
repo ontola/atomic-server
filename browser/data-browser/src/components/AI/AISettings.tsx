@@ -168,6 +168,7 @@ const AISettings: React.FC = () => {
                   <span>Provider</span>
                   <Suspense>
                     <ModelSelect
+                      inSettings
                       defaultModel={genFeaturesModel}
                       onSelect={setGenFeaturesModel}
                     />

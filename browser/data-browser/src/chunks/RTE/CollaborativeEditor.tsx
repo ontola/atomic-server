@@ -9,11 +9,7 @@ import {
   type LoroDocType,
 } from 'loro-prosemirror';
 import { TaskList, TaskItem } from '@tiptap/extension-list';
-import {
-  TextStyle,
-  Color,
-  BackgroundColor,
-} from '@tiptap/extension-text-style';
+import { TextStyle } from '@tiptap/extension-text-style';
 import { TableKit } from '@tiptap/extension-table';
 import {
   ResourceNode,
@@ -270,8 +266,6 @@ export default function CollaborativeEditor({
         }),
         TextStyle,
         TableKit,
-        Color,
-        BackgroundColor,
         FileHandler.configure({
           allowedMimeTypes: Array.from(supportedImageTypes),
           onDrop: (currentEditor, files, pos) => {

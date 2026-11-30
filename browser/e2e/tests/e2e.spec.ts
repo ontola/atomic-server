@@ -12,6 +12,7 @@ import {
   FRONTEND_URL,
   spaUrl,
   before,
+  clickSignOut,
   changeDrive,
   contextMenu,
   contextMenuClick,
@@ -79,7 +80,7 @@ test.describe('data-browser', async () => {
       });
 
       await openAgentPage(page);
-      await page.click('[data-test="sign-out"]');
+      await clickSignOut(page);
       await expect(page).toHaveURL(
         url =>
           url.pathname === '/app/welcome' && !url.searchParams.has('return_to'),

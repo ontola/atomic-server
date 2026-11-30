@@ -255,6 +255,28 @@ async fn parent_scope_excludes_siblings() {
 
 #[tokio::test]
 #[timeout(120000)]
+async fn several_parents_match_any_of_them() {
+    let (store, drive) = setup_store("multi").await;
+    let folder_a = note(&store, &drive, "FolderA").await;
+    let folder_b = note(&store, &drive, "FolderB").await;
+    let folder_c = note(&store, &drive, "FolderC").await;
+    let child_a = note(&store, &folder_a, "MultiScopeTodo").await;
+    let child_b = note(&store, &folder_b, "MultiScopeTodo").await;
+    let child_c = note(&store, &folder_c, "MultiScopeTodo").await;
+
+    let opts = SearchOpts {
+        parents: Some(vec![folder_a.clone(), folder_b.clone()]),
+        limit: Some(15),
+        ..Default::default()
+    };
+    let ids = subjects(&query(&store, "MultiScopeTodo", &opts).unwrap());
+    assert!(ids.contains(&child_a), "first parent missing: {ids:?}");
+    assert!(ids.contains(&child_b), "second parent missing: {ids:?}");
+    assert!(!ids.contains(&child_c), "unlisted parent leaked: {ids:?}");
+}
+
+#[tokio::test]
+#[timeout(120000)]
 async fn indexes_loro_document_body() {
     let (store, drive) = setup_store("body").await;
     let doc = crate::loro::AtomicLoroDoc::new();
@@ -861,4 +883,27 @@ async fn trashed_items_are_hidden_from_filter_only_search_too() {
     opts.include_trashed = true;
     let hits = subjects(&query(&store, "", &opts).unwrap());
     assert!(hits.contains(&keep) && hits.contains(&gone), "{hits:?}");
+}
+
+#[tokio::test]
+#[timeout(120000)]
+async fn built_in_classes_are_found_when_scoped_to_drive_and_atomicdata_dev() {
+    // The class picker searches `[drive, "https://atomicdata.dev"]`; the base
+    // classes (Agent, Drive, ...) must show up there.
+    let (store, drive) = setup_store("builtin_classes").await;
+    let opts = SearchOpts {
+        parents: Some(vec![drive, "https://atomicdata.dev".to_string()]),
+        filters: Some(HashMap::from([(
+            urls::IS_A.to_string(),
+            urls::CLASS.to_string(),
+        )])),
+        limit: Some(30),
+        ..Default::default()
+    };
+    let hits = query(&store, "agent", &opts).unwrap();
+    assert!(
+        subjects(&hits).contains(&urls::AGENT.to_string()),
+        "Agent class missing from {:?}",
+        subjects(&hits)
+    );
 }
