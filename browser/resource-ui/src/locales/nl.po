@@ -14069,3 +14069,11 @@ msgstr "Deze drive wordt niet gesynchroniseerd met je andere apparaten. Open de 
 #: ../data-browser/src/components/AI/AISettings.tsx
 msgid "Sign in to use Included AI, or add your own OpenRouter key or Ollama server below."
 msgstr "Log in om de meegeleverde AI te gebruiken, of voeg hieronder je eigen OpenRouter-sleutel of Ollama-server toe."
+
+#: ../data-browser/src/chunks/AI/ModelSelect/ModelSelect.tsx
+msgid "OpenRouter API key is not configured. Add it in the OpenRouter section below."
+msgstr "OpenRouter-sleutel is niet ingesteld. Voeg hem hieronder toe bij OpenRouter."
+
+#: ../data-browser/src/chunks/AI/ModelSelect/ModelSelect.tsx
+msgid "Ollama URL is not configured. Add it in the Ollama section below."
+msgstr "Ollama-URL is niet ingesteld. Voeg hem hieronder toe bij Ollama."

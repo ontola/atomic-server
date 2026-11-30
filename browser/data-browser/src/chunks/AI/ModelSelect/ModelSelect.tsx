@@ -13,6 +13,8 @@ interface ModelSelectProps {
   onSelect?: (model: AIModelIdentifier) => void;
   defaultModel: AIModelIdentifier;
   enforceToolSupport?: boolean;
+  /** Rendered on the settings page itself, where the provider fields are below */
+  inSettings?: boolean;
 }
 
 const PROVIDERS = [
@@ -30,6 +32,7 @@ export const ModelSelect = ({
   onSelect,
   defaultModel,
   enforceToolSupport = false,
+  inSettings = false,
 }: ModelSelectProps) => {
   const { openRouterApiKey, ollamaUrl, hostedAI } = useAISettings();
 
@@ -78,10 +81,17 @@ export const ModelSelect = ({
             />
           ) : (
             <Column>
-              <span>
-                OpenRouter API key is not configured. Go to{' '}
-                <Link to='/app/settings'>Settings</Link>.
-              </span>
+              {inSettings ? (
+                <span>
+                  OpenRouter API key is not configured. Add it in the OpenRouter
+                  section below.
+                </span>
+              ) : (
+                <span>
+                  OpenRouter API key is not configured. Go to{' '}
+                  <Link to='/app/settings'>Settings</Link>.
+                </span>
+              )}
             </Column>
           )}
         </>
@@ -97,10 +107,17 @@ export const ModelSelect = ({
             />
           ) : (
             <Column>
-              <span>
-                Ollama URL is not configured. Go to{' '}
-                <Link to='/app/settings'>Settings</Link>.
-              </span>
+              {inSettings ? (
+                <span>
+                  Ollama URL is not configured. Add it in the Ollama section
+                  below.
+                </span>
+              ) : (
+                <span>
+                  Ollama URL is not configured. Go to{' '}
+                  <Link to='/app/settings'>Settings</Link>.
+                </span>
+              )}
             </Column>
           )}
         </>

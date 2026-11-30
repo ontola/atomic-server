@@ -14069,3 +14069,11 @@ msgstr "This drive is not synced to your other devices. Open the sync settings."
 #: ../data-browser/src/components/AI/AISettings.tsx
 msgid "Sign in to use Included AI, or add your own OpenRouter key or Ollama server below."
 msgstr "Sign in to use Included AI, or add your own OpenRouter key or Ollama server below."
+
+#: ../data-browser/src/chunks/AI/ModelSelect/ModelSelect.tsx
+msgid "OpenRouter API key is not configured. Add it in the OpenRouter section below."
+msgstr "OpenRouter API key is not configured. Add it in the OpenRouter section below."
+
+#: ../data-browser/src/chunks/AI/ModelSelect/ModelSelect.tsx
+msgid "Ollama URL is not configured. Add it in the Ollama section below."
+msgstr "Ollama URL is not configured. Add it in the Ollama section below."

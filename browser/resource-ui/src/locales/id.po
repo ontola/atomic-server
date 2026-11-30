@@ -14058,3 +14058,11 @@ msgstr "Drive ini tidak disinkronkan ke perangkat Anda yang lain. Buka pengatura
 #: ../data-browser/src/components/AI/AISettings.tsx
 msgid "Sign in to use Included AI, or add your own OpenRouter key or Ollama server below."
 msgstr "Masuk untuk memakai AI bawaan, atau tambahkan kunci OpenRouter atau server Ollama milikmu sendiri di bawah."
+
+#: ../data-browser/src/chunks/AI/ModelSelect/ModelSelect.tsx
+msgid "OpenRouter API key is not configured. Add it in the OpenRouter section below."
+msgstr "Kunci OpenRouter belum diatur. Tambahkan di bagian OpenRouter di bawah."
+
+#: ../data-browser/src/chunks/AI/ModelSelect/ModelSelect.tsx
+msgid "Ollama URL is not configured. Add it in the Ollama section below."
+msgstr "URL Ollama belum diatur. Tambahkan di bagian Ollama di bawah."
