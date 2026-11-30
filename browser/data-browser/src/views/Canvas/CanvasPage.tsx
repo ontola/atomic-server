@@ -3395,10 +3395,14 @@ const BottomToolbar = styled.div<{ $lift: number }>`
   border-radius: 32px;
   box-shadow: 0 4px 16px rgba(0, 0, 0, 0.18);
 
-  /* Phones: a flat bar attached to the bottom and both sides. */
+  /* Phones: a flat bar attached to the bottom and both sides, in two rows of
+     seven comfortable buttons instead of one cramped row. */
   @media (max-width: 900px) {
-    --canvas-button-size: 36px;
-    gap: 2px;
+    --canvas-button-size: 40px;
+    display: grid;
+    grid-template-columns: repeat(7, 1fr);
+    justify-items: center;
+    gap: 2px 0;
     left: 0;
     right: 0;
     transform: none;
@@ -3408,15 +3412,7 @@ const BottomToolbar = styled.div<{ $lift: number }>`
     border-radius: 0;
     border-width: 1px 0 0;
     box-shadow: 0 -2px 10px rgba(0, 0, 0, 0.12);
-    padding-bottom: calc(6px + env(safe-area-inset-bottom, 0px));
-  }
-
-  /* Narrow phones: all thirteen buttons must fit without sideways scrolling. */
-  @media (max-width: 480px) {
-    --canvas-button-size: 28px;
-    gap: 0;
-    padding-left: 2px;
-    padding-right: 2px;
+    padding: 6px 4px calc(6px + env(safe-area-inset-bottom, 0px));
   }
 `;
 
