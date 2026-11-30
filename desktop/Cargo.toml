@@ -55,6 +55,9 @@ tokio = { version = "1", features = ["rt", "sync", "time"] }
 # full-screen apps and take focus without activating this app (`launcher.rs`).
 [target.'cfg(target_os = "macos")'.dependencies]
 tauri-nspanel = "=2.1.1"
+# Same version tauri-nspanel already pulls in: remember the frontmost app when
+# the launcher opens and reactivate it on dismissal.
+objc2-app-kit = { version = "=0.3.2", default-features = false, features = ["std", "NSRunningApplication", "NSWorkspace"] }
 
 # Unix-only: the NFS "virtual drive" mount. `nfsserve` reaches for
 # `std::os::unix::fs::{MetadataExt, PermissionsExt}` in fs_util.rs, so it does

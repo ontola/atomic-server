@@ -53,6 +53,8 @@ pub fn setup(app: &AppHandle) {
 #[cfg(target_os = "macos")]
 mod panel {
   use super::{HEIGHT, LABEL, WIDTH};
+  use objc2_app_kit::{NSApplicationActivationOptions, NSRunningApplication, NSWorkspace};
+  use std::sync::Mutex;
   use tauri::{AppHandle, LogicalSize, Size, WebviewUrl};
   use tauri_nspanel::{
     tauri_panel, CollectionBehavior, ManagerExt, PanelBuilder, PanelLevel, StyleMask,
@@ -104,7 +106,34 @@ mod panel {
     Ok(())
   }
 
+  /// pid of the app that was in front when the launcher opened.
+  static PREVIOUS_APP: Mutex<Option<i32>> = Mutex::new(None);
+
+  /// Remembers the frontmost app (unless it is this one) so a dismissal can
+  /// give focus back to it. Main thread only.
+  fn remember_frontmost() {
+    let pid = NSWorkspace::sharedWorkspace()
+      .frontmostApplication()
+      .map(|app| app.processIdentifier())
+      .filter(|pid| *pid != std::process::id() as i32);
+    *PREVIOUS_APP.lock().unwrap_or_else(|e| e.into_inner()) = pid;
+  }
+
+  /// Brings the remembered app forward again, once. Main thread only.
+  pub fn reactivate_previous() {
+    let pid = PREVIOUS_APP.lock().unwrap_or_else(|e| e.into_inner()).take();
+    let Some(pid) = pid else { return };
+    if let Some(app) = NSRunningApplication::runningApplicationWithProcessIdentifier(pid) {
+      // Deprecated since macOS 14 (a no-op there), but still the call that
+      // works for an app that is not active itself.
+      #[allow(deprecated)]
+      let options = NSApplicationActivationOptions::ActivateIgnoringOtherApps;
+      let _ = app.activateWithOptions(options);
+    }
+  }
+
   pub fn show(app: &AppHandle) {
+    remember_frontmost();
     if let Ok(panel) = app.get_webview_panel(LABEL) {
       panel.show_and_make_key();
     }
@@ -182,7 +211,7 @@ fn toggle(app: &AppHandle) {
   };
 
   if window.is_visible().unwrap_or(false) {
-    hide(app, &window);
+    dismiss(app, &window);
     return;
   }
 
@@ -219,11 +248,23 @@ fn hide(app: &AppHandle, window: &WebviewWindow) {
   }
 }
 
+/// Hides the launcher without a pick and returns to the app the person was in
+/// (macOS; elsewhere the window manager already does).
+fn dismiss(app: &AppHandle, window: &WebviewWindow) {
+  hide(app, window);
+  #[cfg(target_os = "macos")]
+  panel::reactivate_previous();
+}
+
 #[tauri::command]
 pub fn launcher_hide(app: AppHandle) {
-  if let Some(window) = app.get_webview_window(LABEL) {
-    hide(&app, &window);
-  }
+  // AppKit calls belong on the main thread; commands run elsewhere.
+  let handle = app.clone();
+  let _ = handle.run_on_main_thread(move || {
+    if let Some(window) = app.get_webview_window(LABEL) {
+      dismiss(&app, &window);
+    }
+  });
 }
 
 /// Opens an in-app path (`/app/show?...`) in the main window and hides the
