@@ -45,6 +45,7 @@
   - [Remote peers](atomic-sync/remote-peers.md)
   - [Self-hosting with AtomicServer](atomic-server.md)
     - [Installation](atomicserver/installation.md)
+    - [Upgrading to 0.41](atomicserver/upgrade-0.41.md)
     - [When (not) to use it](atomicserver/when-to-use.md)
     - [API](atomicserver/API.md)
     - [FAQ & troubleshooting](atomicserver/faq.md)
