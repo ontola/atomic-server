@@ -2,11 +2,7 @@ import type { Extensions } from '@tiptap/core';
 import { Link } from './Link.js';
 import { TaskList, TaskItem } from '@tiptap/extension-list';
 import TextAlign from '@tiptap/extension-text-align';
-import {
-  TextStyle,
-  Color,
-  BackgroundColor,
-} from '@tiptap/extension-text-style';
+import { TextStyle } from '@tiptap/extension-text-style';
 import Typography from '@tiptap/extension-typography';
 import { StarterKit } from '@tiptap/starter-kit';
 import { TableKit } from '@tiptap/extension-table';
@@ -76,7 +72,7 @@ export function getDocumentCollaborationCoreExtensions(
   ];
 }
 
-/** Resource nodes + alignment, lists, table, colors — follows slash/resource commands in the UI editor. */
+/** Resource nodes + alignment, lists, table — follows slash/resource commands in the UI editor. */
 export function getDocumentCollaborationResourceAndFormattingExtensions(
   store: Store,
 ): Extensions {
@@ -96,8 +92,6 @@ export function getDocumentCollaborationResourceAndFormattingExtensions(
     }),
     TextStyle,
     TableKit,
-    Color,
-    BackgroundColor,
   ];
 }
 
