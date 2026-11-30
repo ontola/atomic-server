@@ -236,6 +236,7 @@ class WebViewEmbedPage implements WarmPage {
         }
       } catch (_) {}
     }
+    _fail('the page never said it is up');
   }
 
   @override
@@ -382,8 +383,12 @@ class _FullscreenHostState extends State<FullscreenHost> {
 /// - [take] hands it over when it is ready and starts the next one, so there
 ///   is always one spare and never more than one (memory). A page that is not
 ///   ready yet is left alone and [take] returns null: the caller opens cold.
-/// - The spare is dropped when the app has been in the background for
-///   [backgroundGrace] and warmed again on return.
+/// - The spare stays through the background. On return it is checked alive
+///   ([livenessTimeout]; Android may have killed its renderer) and replaced
+///   when it is not; until proven, [take] gives null (cold).
+/// - On memory pressure the spare is dropped and warmed again after
+///   [recoverDelay], which is also the wait before the one retry of a failed
+///   start. Whenever there is no spare, one is on its way ([ensureSpare]).
 ///
 /// Until it is taken the pool answers the page's own calls (the agent, the
 /// store's init) from [api].
@@ -392,7 +397,8 @@ class WarmResourceWebView with WidgetsBindingObserver, ChangeNotifier {
     required this.api,
     WarmPageBuilder? builder,
     this.rewarmDelay = const Duration(milliseconds: 600),
-    this.backgroundGrace = const Duration(minutes: 5),
+    this.recoverDelay = const Duration(seconds: 5),
+    this.livenessTimeout = const Duration(milliseconds: 500),
   }) : _customBuilder = builder {
     WidgetsBinding.instance.addObserver(this);
   }
@@ -411,15 +417,22 @@ class WarmResourceWebView with WidgetsBindingObserver, ChangeNotifier {
   /// open animation of the resource is not competing with a 13 MB load.
   final Duration rewarmDelay;
 
-  /// How long the app may stay in the background before the spare goes.
-  final Duration backgroundGrace;
+  /// Wait before a spare is started again after memory pressure or a failed
+  /// start (so a pressure event costs one reload, not every later open).
+  final Duration recoverDelay;
+
+  /// How long a resumed spare gets to answer before it counts as dead.
+  final Duration livenessTimeout;
 
   WarmPage? _warm;
   bool _starting = false;
   bool _disposed = false;
   int _generation = 0;
   Timer? _rewarm;
-  Timer? _trim;
+  bool _retried = false;
+
+  /// The spare whose web view is being checked: not ready until it answers.
+  WarmPage? _unproven;
 
   /// Spares started over the pool's life, and failures (for tests and logs).
   int started = 0;
@@ -439,11 +452,18 @@ class WarmResourceWebView with WidgetsBindingObserver, ChangeNotifier {
   bool get hasSpare => _warm != null || _starting;
 
   /// The spare is loaded and can be taken.
-  bool get isReady => _warm?.isReady ?? false;
+  bool get isReady {
+    final page = _warm;
+    return page != null && page.isReady && !identical(page, _unproven);
+  }
 
-  /// The ready spare, for [WarmPageSlot] to keep in the tree; null when there
-  /// is none, it is still loading, or it was taken.
-  WarmPage? get attached => isReady ? _warm : null;
+  /// The ready spare, for [WarmPageSlot] to keep in the tree (also while it
+  /// is being checked); null when there is none, it is still loading, or it
+  /// was taken.
+  WarmPage? get attached {
+    final page = _warm;
+    return page != null && page.isReady ? page : null;
+  }
 
   /// The app's light or dark mode (`light`/`dark`), set by the shell: a new
   /// spare paints its first frame in it (`?scheme=`) and a spare is told when
@@ -512,6 +532,7 @@ class WarmResourceWebView with WidgetsBindingObserver, ChangeNotifier {
         _warm = page;
         _starting = false;
         await page.whenReady;
+        _retried = false;
         debugPrint('[warm] spare ready after ${clock.elapsedMilliseconds} ms');
         Perf.once('warm ready');
         if (_disposed || !identical(_warm, page)) return;
@@ -527,6 +548,11 @@ class WarmResourceWebView with WidgetsBindingObserver, ChangeNotifier {
           if (identical(_warm, page)) {
             _warm = null;
             _changed();
+          }
+          // One retry, later; after that the next take or close starts one.
+          if (!_retried) {
+            _retried = true;
+            _later(recoverDelay);
           }
         }
         page?.release();
@@ -567,7 +593,7 @@ class WarmResourceWebView with WidgetsBindingObserver, ChangeNotifier {
   /// Starts the next spare.
   WarmPage? take() {
     final page = _warm;
-    if (_disposed || page == null || !page.isReady) {
+    if (_disposed || page == null || !isReady) {
       debugPrint('[warm] not ready (spare: ${page != null}), opening cold');
       return null;
     }
@@ -592,7 +618,10 @@ class WarmResourceWebView with WidgetsBindingObserver, ChangeNotifier {
   /// [take] hands it over in reverse. The web view is attached again there:
   /// that costs the attach, not a page load.
   bool giveBack(WarmPage page, {String? subject}) {
-    if (_disposed || !page.isReady) return false;
+    if (_disposed || !page.isReady) {
+      ensureSpare();
+      return false;
+    }
     if (isReady) {
       debugPrint('[warm] page given back, spare already ready: released');
       return false;
@@ -615,13 +644,43 @@ class WarmResourceWebView with WidgetsBindingObserver, ChangeNotifier {
     return true;
   }
 
-  void _scheduleRewarm() {
+  void _scheduleRewarm() => _later(rewarmDelay);
+
+  void _later(Duration delay) {
     _rewarm?.cancel();
-    if (rewarmDelay == Duration.zero) {
+    if (delay == Duration.zero) {
       warmUp();
     } else {
-      _rewarm = Timer(rewarmDelay, warmUp);
+      _rewarm = Timer(delay, warmUp);
     }
+  }
+
+  /// Makes sure a spare is loading or on its way, for whoever just saw the
+  /// pool without one (a page closed, a page was not given back).
+  void ensureSpare() {
+    if (_disposed || hasSpare || (_rewarm?.isActive ?? false)) return;
+    _scheduleRewarm();
+  }
+
+  /// Checks the spare's web view still runs the page (the OS may have killed
+  /// its renderer in the background). It is not ready until it answers; a
+  /// dead one is dropped and replaced.
+  Future<void> _verify() async {
+    final page = _warm;
+    if (page == null || !page.isReady || identical(page, _unproven)) return;
+    _unproven = page;
+    var alive = false;
+    try {
+      final r = await page
+          .runJavaScriptReturningResult('typeof window.atomicEmbed')
+          .timeout(livenessTimeout);
+      alive = '$r'.contains('object');
+    } catch (_) {}
+    if (identical(_unproven, page)) _unproven = null;
+    if (_disposed || !identical(_warm, page) || alive) return;
+    debugPrint('[warm] spare is dead, replacing it');
+    release();
+    warmUp();
   }
 
   /// The read of a resource started when a finger went down on its row
@@ -718,7 +777,6 @@ class WarmResourceWebView with WidgetsBindingObserver, ChangeNotifier {
   @override
   void dispose() {
     if (_disposed) return;
-    _trim?.cancel();
     release();
     _disposed = true;
     WidgetsBinding.instance.removeObserver(this);
@@ -727,23 +785,17 @@ class WarmResourceWebView with WidgetsBindingObserver, ChangeNotifier {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.paused ||
-        state == AppLifecycleState.hidden) {
-      _trim ??= Timer(backgroundGrace, () {
-        _trim = null;
-        debugPrint('[warm] long in the background, dropping the spare');
-        release();
-      });
-    } else if (state == AppLifecycleState.resumed) {
-      _trim?.cancel();
-      _trim = null;
+    if (state == AppLifecycleState.resumed) {
       warmUp();
+      unawaited(_verify());
     }
   }
 
   @override
   void didHaveMemoryPressure() {
-    if (!_disposed) release();
+    if (_disposed) return;
+    release();
+    _later(recoverDelay);
   }
 
   /// A call from the spare while nobody holds it: read through the API like
