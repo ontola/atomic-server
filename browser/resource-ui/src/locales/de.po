@@ -14063,34 +14063,34 @@ msgstr "App-Identitäten"
 
 #: ../data-browser/src/components/Settings/GuestSignOutConfirm.tsx
 msgid "Sign out and lose your key?"
-msgstr ""
+msgstr "Abmelden und Schlüssel verlieren?"
 
 #: ../data-browser/src/components/Settings/GuestSignOutConfirm.tsx
 msgid "Your key exists only on this device. If you sign out without saving it, you lose access to this identity and its drives for good."
-msgstr ""
+msgstr "Dein Schlüssel existiert nur auf diesem Gerät. Wenn du dich abmeldest, ohne ihn zu speichern, verlierst du für immer den Zugriff auf diese Identität und ihre Laufwerke."
 
 #: ../data-browser/src/components/Settings/GuestSignOutConfirm.tsx
 msgid "Sign out anyway"
-msgstr ""
+msgstr "Trotzdem abmelden"
 
 #: ../data-browser/src/components/Settings/GuestSignOutConfirm.tsx
 msgid "Save my work first"
-msgstr ""
+msgstr "Erst meine Arbeit speichern"
 
 #. 0: n
 #. 0: n
 #: ../data-browser/src/hooks/useCreateDrive.ts
 #: ../data-browser/src/hooks/useCreateDrive.ts
 msgid "My drive {0}"
-msgstr ""
+msgstr "Mein Laufwerk {0}"
 
 #: ../data-browser/src/views/Document/DocumentV2FullPage.tsx
 msgid "Export to PDF"
-msgstr ""
+msgstr "Als PDF exportieren"
 
 #: ../data-browser/src/views/Document/DocumentV2FullPage.tsx
 msgid "Print this document to a PDF file"
-msgstr ""
+msgstr "Dieses Dokument in eine PDF-Datei drucken"
 
 #: ../data-browser/src/components/SideBar/SideBarDrive.tsx
 msgid "This drive is not synced to your other devices. Open the sync settings."

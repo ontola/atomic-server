@@ -14055,34 +14055,34 @@ msgstr "Identitas aplikasi"
 
 #: ../data-browser/src/components/Settings/GuestSignOutConfirm.tsx
 msgid "Sign out and lose your key?"
-msgstr ""
+msgstr "Keluar dan kehilangan kunci Anda?"
 
 #: ../data-browser/src/components/Settings/GuestSignOutConfirm.tsx
 msgid "Your key exists only on this device. If you sign out without saving it, you lose access to this identity and its drives for good."
-msgstr ""
+msgstr "Kunci Anda hanya ada di perangkat ini. Jika Anda keluar tanpa menyimpannya, Anda akan kehilangan akses ke identitas ini dan drive-nya untuk selamanya."
 
 #: ../data-browser/src/components/Settings/GuestSignOutConfirm.tsx
 msgid "Sign out anyway"
-msgstr ""
+msgstr "Tetap keluar"
 
 #: ../data-browser/src/components/Settings/GuestSignOutConfirm.tsx
 msgid "Save my work first"
-msgstr ""
+msgstr "Simpan pekerjaan saya dulu"
 
 #. 0: n
 #. 0: n
 #: ../data-browser/src/hooks/useCreateDrive.ts
 #: ../data-browser/src/hooks/useCreateDrive.ts
 msgid "My drive {0}"
-msgstr ""
+msgstr "Drive saya {0}"
 
 #: ../data-browser/src/views/Document/DocumentV2FullPage.tsx
 msgid "Export to PDF"
-msgstr ""
+msgstr "Ekspor ke PDF"
 
 #: ../data-browser/src/views/Document/DocumentV2FullPage.tsx
 msgid "Print this document to a PDF file"
-msgstr ""
+msgstr "Cetak dokumen ini ke file PDF"
 
 #: ../data-browser/src/components/SideBar/SideBarDrive.tsx
 msgid "This drive is not synced to your other devices. Open the sync settings."
