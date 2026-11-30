@@ -229,6 +229,12 @@ export interface ClientDbOptions {
    *  index.html), and a compiled module crosses into the worker for free. A
    *  rejection, or none, falls back to the worker fetching it itself. */
   wasmModule?: Promise<WebAssembly.Module | undefined>;
+  /** When true, this instance never leads: it does not bid for the leader lock
+   *  and never steals it, so it never opens OPFS. It only forwards to a leader
+   *  tab over the BroadcastChannel and, with no leader, runs without a local
+   *  database. For windows that may be suspended while hidden (the desktop
+   *  launcher): a suspended leader stalls every other window. */
+  followerOnly?: boolean;
   /** Called when a request to the leader times out, so the person sees
    *  that the local database stopped answering. */
   onLeaderTimeout?: (error: Error) => void;
@@ -504,6 +510,12 @@ export class ClientDbWorker {
     this.bc.onmessage = (event: MessageEvent<BroadcastMessage>) =>
       this.handleBroadcast(event.data);
 
+    if (this.opts.followerOnly) {
+      await this.followLeader();
+
+      return;
+    }
+
     // Bid for leadership. Normal queue request — callback fires when we own
     // the lock (immediately if no leader, or after the current one closes).
     this.requestLeaderLock(baseUrl, false);
@@ -635,6 +647,51 @@ export class ClientDbWorker {
   }
 
   /**
+   * Ask for a leader again when we have none: a `followerOnly` instance that
+   * booted before the leader answered would otherwise wait for the next
+   * unprompted announce. The announce handler does the recovery.
+   */
+  reconnectLeader(): void {
+    if (this.destroyed || this.role === 'leader') return;
+    this.bc?.postMessage({ type: 'leader-ping' } satisfies BroadcastMessage);
+  }
+
+  /**
+   * `followerOnly` init: ping for a leader and wait for its announce. Without
+   * one, park in the same degraded state as a failed open; a leader that
+   * announces later recovers it (see `leader-announce`).
+   */
+  private async followLeader(): Promise<void> {
+    this.bc?.postMessage({ type: 'leader-ping' } satisfies BroadcastMessage);
+
+    const winner = await Promise.race([
+      this.leaderObserved.then(() => 'follower' as const),
+      new Promise<'timeout'>(resolve =>
+        setTimeout(() => resolve('timeout'), LEADER_ELECTION_WAIT_MS),
+      ),
+    ]);
+
+    if (this.destroyed) return;
+
+    if (winner === 'timeout') {
+      this.role = 'failed';
+      this.openIsSlow = true;
+      this._initError = new Error(
+        'ClientDb is running without its local cache: no tab leads the local ' +
+          'database yet. The app works normally meanwhile (reading from the ' +
+          'server directly).',
+      );
+      console.info('[ClientDb]', this._initError.message);
+
+      return;
+    }
+
+    this.ready = true;
+    this.openIsSlow = false;
+    this.settleOpenWaiters(true);
+  }
+
+  /**
    * Bid for the db-scoped leader lock. Detached from the await chain — the callback's
    * "hold forever" promise (line below) is what keeps the lock owned
    * until tab close. `steal: true` is used by the recovery path in
@@ -646,6 +703,8 @@ export class ClientDbWorker {
    * fires after we already stole is harmless.
    */
   private requestLeaderLock(baseUrl: string | undefined, steal: boolean): void {
+    if (this.opts.followerOnly) return;
+
     // `steal` and `signal` are mutually exclusive in the Web Locks spec, so
     // the abort path only applies to the normal queued request (the
     // Chromium-only steal recovery doesn't need it).
@@ -1659,6 +1718,7 @@ export class ClientDbWorker {
    * fails the rest with a retryable error, through `resumeAfterLeaderChange`.
    */
   private async reclaimFromSilentLeader(): Promise<void> {
+    if (this.opts.followerOnly) return;
     if (this.probingLeader || this.role !== 'follower' || !this.bc) return;
 
     this.probingLeader = true;
