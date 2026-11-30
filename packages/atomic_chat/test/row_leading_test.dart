@@ -56,6 +56,23 @@ void main() {
     expect(tester.getSize(find.byType(RowLeading)), const Size(32, 32));
   });
 
+  testWidgets('a bare glyph at the slot edge is not clipped by the circle',
+      (tester) async {
+    await tester.pumpWidget(_host(const RowLeading(
+        fallbackIcon: Icons.chat_bubble_outline,
+        shape: RowShape.circle,
+        alignGlyphStart: true)));
+    final clip = tester.widget<ClipRRect>(find.byType(ClipRRect));
+    expect(clip.clipBehavior, Clip.none);
+
+    await tester.pumpWidget(_host(RowLeading(
+        image: ImageSource(bytes: _png),
+        fallbackIcon: Icons.chat_bubble_outline,
+        shape: RowShape.circle)));
+    expect(tester.widget<ClipRRect>(find.byType(ClipRRect)).clipBehavior,
+        Clip.antiAlias);
+  });
+
   testWidgets('a File is read lazily, once, and kept', (tester) async {
     var reads = 0;
     RowPictures.loader = (file) async {
