@@ -25,8 +25,25 @@ const store = {
 };
 
 vi.mock('@tomic/react', () => ({ useStore: () => store }));
+const vaultInputs = vi.hoisted(() => ({
+  last: undefined as
+    | { driveReadable?: (d: string) => Promise<boolean> }
+    | undefined,
+  tauri: false,
+  hasData: vi.fn(async () => true),
+}));
+
 vi.mock('./useVaultBackup', () => ({
-  useVaultBackup: () => ({ restore: async () => restoreOutcome }),
+  useVaultBackup: (input: typeof vaultInputs.last) => {
+    vaultInputs.last = input;
+
+    return { restore: async () => restoreOutcome };
+  },
+}));
+vi.mock('../tauri', () => ({ isRunningInTauri: () => vaultInputs.tauri }));
+vi.mock('../driveData', async importOriginal => ({
+  ...(await importOriginal<typeof import('../driveData')>()),
+  deviceHasDriveData: vaultInputs.hasData,
 }));
 vi.mock('./vaultKeyOps', () => ({
   loadVaultKeyOps: async () => {
@@ -88,5 +105,36 @@ describe('useDriveVault restore', () => {
     vi.mocked(getManagedEnrollments).mockRejectedValue(new Error('offline'));
     await restore();
     expect(store.registerLocalOnlyDrive).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * The desktop and Android apps keep the drive in the node, whose db has no
+ * resource reader, so the restore's "is the drive in the backup" check needs
+ * the store's own answer. The browser keeps its db reader.
+ */
+describe('useDriveVault restored-drive check', () => {
+  beforeEach(() => {
+    vaultInputs.hasData.mockClear();
+  });
+
+  it('gives the Tauri apps a check that reloads the drive', async () => {
+    vaultInputs.tauri = true;
+    renderHook(() => useDriveVault(DRIVE));
+
+    const check = vaultInputs.last?.driveReadable;
+
+    expect(check).toBeTypeOf('function');
+    vaultInputs.hasData.mockResolvedValueOnce(false);
+    await expect(check!(DRIVE)).resolves.toBe(false);
+    expect(vaultInputs.hasData).toHaveBeenCalledWith(store, DRIVE, {
+      refresh: true,
+    });
+  });
+
+  it('gives the browser none', () => {
+    vaultInputs.tauri = false;
+    renderHook(() => useDriveVault(DRIVE));
+    expect(vaultInputs.last?.driveReadable).toBeUndefined();
   });
 });
