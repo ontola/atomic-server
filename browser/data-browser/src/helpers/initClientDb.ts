@@ -213,7 +213,9 @@ async function startForIdentity(
     wasmModule: compiledAtomicWasm(),
     // The desktop launcher is a hidden window the OS may suspend. If it led,
     // the main window would see a dead leader and fail to open OPFS.
-    followerOnly: window.location.pathname === paths.launcher,
+    followerOnly:
+      typeof window !== 'undefined' &&
+      window.location.pathname === paths.launcher,
     onLeaderTimeout: e => store.notifyErrorOnce('db-leader-timeout', e),
   });
   currentWorker = clientDb;
