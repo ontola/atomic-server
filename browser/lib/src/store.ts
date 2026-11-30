@@ -4145,9 +4145,9 @@ export class Store {
   }
 
   public async search(query: string, opts: SearchOpts = {}): Promise<string[]> {
-    const parentScope = Array.isArray(opts.parents)
-      ? opts.parents[0]
-      : opts.parents;
+    // Every parent is searched, locally and on the server (`/search?parents=`
+    // takes a comma-joined list).
+    const parentScope = opts.parents;
     const hasFilters = Object.keys(opts.filters ?? {}).length > 0;
     searchDebug('[search] search()', {
       query,
@@ -4206,6 +4206,18 @@ export class Store {
       return this.withoutDestroyed(kvResults);
     }
 
+    if (opts.localOnly) {
+      return this.withoutDestroyed(await localSearch);
+    }
+
+    // A local-only drive is unknown to the host: asking it can only fail or
+    // come back empty, and the local index already has everything.
+    const scoped = [parentScope ?? []].flat();
+
+    if (scoped.length > 0 && scoped.every(p => this.isLocalOnlyDrive(p))) {
+      return this.withoutDestroyed(await localSearch);
+    }
+
     // Merge with hosted `/search` (same KV engine) so OPFS lag still
     // picks up hits the server already indexed.
     const searchSubject = buildSearchSubject(this.serverUrl, query, opts);
@@ -4224,8 +4236,20 @@ export class Store {
     serverSearch.catch(() => undefined);
 
     const kvResults = await localSearch;
-    const searchResource = await serverSearch;
-    const results = searchResource.get(server.properties.results) ?? [];
+    let results: string[];
+
+    try {
+      const searchResource = await serverSearch;
+      results = searchResource.get(server.properties.results) ?? [];
+    } catch (e) {
+      // The host failing (404/401/500, unreachable) must not discard what the
+      // local index found.
+      if (kvResults.length === 0) throw e;
+
+      searchDebug('[search] server search failed, using local hits', e);
+      results = [];
+    }
+
     searchDebug('[search] server search returned', results.length);
 
     return this.withoutDestroyed([

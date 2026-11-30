@@ -50,6 +50,15 @@ import { useQueryScopeHandler } from '../hooks/useQueryScope';
 import { Column, Row } from '@tomic/ui/components/Row';
 import { ErrorBoundary } from '../views/ErrorPage';
 import { ErrorLook } from './ErrorLook';
+import { useAllDrives } from '../hooks/useAllDrives';
+import { useOtherDriveSearch } from '../hooks/useOtherDriveSearch';
+import { driveDisplayName } from '../helpers/driveDisplayName';
+import {
+  mergeRecents,
+  matchOtherDrive,
+  mergeSearchHits,
+  otherDrives,
+} from '../helpers/crossDriveSearch';
 
 import { InlineFormattedResourceList } from '@tomic/resource-ui/components/InlineFormattedResourceList';
 import { FaMagnifyingGlass, FaComments } from 'react-icons/fa6';
@@ -65,17 +74,20 @@ import {
   openShortcutsOverlay,
   setOverlay,
   subscribeOverlay,
+  getOverlay,
   pendingSearchOverlayQuery,
   pendingSearchOverlayScope,
   type OverlayType,
 } from './overlayState';
 import {
   getRecentResources,
+  getAllRecentResources,
   removeRecentResource,
 } from '@tomic/resource-ui/helpers/recentResources';
 import { withoutUnavailable } from '@tomic/resource-ui/helpers/unavailableResources';
 import { useDocumentText } from '../hooks/useDocumentText';
 import { getSearchResultHint } from '../helpers/searchResultHint';
+import { LAUNCHER_SHOW_EVENT, type LauncherHandlers } from './LauncherBridge';
 
 export { closeOverlay, openSearchOverlay, openShortcutsOverlay };
 
@@ -115,7 +127,7 @@ const OverlayBackdrop = styled.div`
   }
 `;
 
-const OverlayPanel = styled.div`
+const OverlayPanel = styled.div<{ $fill?: boolean }>`
   position: fixed;
   top: 15vh;
   left: 50%;
@@ -132,6 +144,20 @@ const OverlayPanel = styled.div`
   box-shadow: ${p => p.theme.boxShadow};
   animation: slideIn 100ms ease-out;
   overflow: visible;
+
+  /* The desktop launcher window is the palette: fill it. */
+  ${p =>
+    p.$fill &&
+    `
+    inset: 0;
+    transform: none;
+    max-width: none;
+    height: auto;
+    border: none;
+    border-radius: 0;
+    box-shadow: none;
+    animation: none;
+  `}
 
   @keyframes slideIn {
     from {
@@ -353,7 +379,12 @@ type PaletteRow =
   | { kind: 'result'; subject: string }
   | { kind: 'aiChat' };
 
-function SearchOverlay(): JSX.Element {
+function SearchOverlay({
+  launcher,
+}: {
+  /** Set in the desktop launcher window: results open in the main window. */
+  launcher?: LauncherHandlers;
+}): JSX.Element {
   const inputRef = useRef<HTMLInputElement | null>(null);
   const { drive } = useSettings();
   const { privateDrive } = usePrivateDrive();
@@ -365,7 +396,9 @@ function SearchOverlay(): JSX.Element {
   );
   const scope = scopeOverride ?? urlScope;
   const scopeResource = useResource(scope || undefined);
-  const navigate = useNavigateWithTransition();
+  const routerNavigate = useNavigateWithTransition();
+  const navigate = launcher ? launcher.open : routerNavigate;
+  const close = launcher ? launcher.close : closeOverlay;
   const store = useStore();
   const [currentSubject] = useCurrentSubject();
   const actionCtx = useActionContext(currentSubject ?? '');
@@ -418,7 +451,11 @@ function SearchOverlay(): JSX.Element {
   const filterIsEmpty = Object.keys(filters).length === 0;
   const tags = tagSubjects;
 
-  const { results, error } = useServerSearch(searchQuery, {
+  // The launcher searches every drive: the current drive with its own search
+  // (as the in-app palette does), the others in the cross-drive search below.
+  const acrossDrives = !scope && filterIsEmpty;
+  const allDrivesEqual = !!launcher && acrossDrives;
+  const { results: driveResults, error } = useServerSearch(searchQuery, {
     debounce: 0,
     parents: scope || drive,
     include: true,
@@ -427,16 +464,50 @@ function SearchOverlay(): JSX.Element {
     allowEmptyQuery: !filterIsEmpty,
   });
 
+  // Without a scope the palette covers every drive in the switcher: the
+  // current drive first, then the others, each result labelled with its drive.
+  // Tags belong to one drive, so a tag filter keeps the search in this one.
+  const allDrives = useAllDrives();
+  const otherDriveList = otherDrives(
+    drive,
+    allDrives,
+    allDrivesEqual ? Infinity : undefined,
+  );
+  const otherHits = useOtherDriveSearch(
+    searchQuery,
+    otherDriveList,
+    acrossDrives,
+  );
+  const results = mergeSearchHits(driveResults, otherHits);
+  // Which drive a hit is in is only worked out for the rows that are shown,
+  // from the parent chain the store has loaded (see `otherDriveOf` below).
+  const driveOf = new Map<string, string>();
+
   // Nothing typed yet: offer what was opened recently, most recent first,
   // minus the page already open.
   const showRecent = !query.trim() && filterIsEmpty && !scope;
+  const agentSubject = store.getAgent()?.subject;
+  const recents = mergeRecents(
+    {
+      drive,
+      subjects: allDrivesEqual ? [] : getRecentResources(agentSubject, drive),
+    },
+    getAllRecentResources(agentSubject).filter(other =>
+      otherDriveList.includes(other.drive),
+    ),
+  );
+
+  if (showRecent) {
+    recents.forEach(recent => driveOf.set(recent.subject, recent.drive));
+  }
+
   // DMs and AI chats are not in the drive, so the server cannot find them.
   const chatMatches = useChatMatches(searchQuery, !scope && filterIsEmpty);
   const chatSubjects = new Set(chatMatches.map(match => match.subject));
   const candidates = showRecent
-    ? getRecentResources(store.getAgent()?.subject, drive).filter(
-        subject => subject !== currentSubject,
-      )
+    ? recents
+        .map(recent => recent.subject)
+        .filter(subject => subject !== currentSubject)
     : results.filter(subject => !chatSubjects.has(subject));
   // Deleted or trashed resources (possibly from an earlier session or another
   // device) are hidden, and forgotten when they were only a recent.
@@ -447,6 +518,22 @@ function SearchOverlay(): JSX.Element {
     useResources(candidates),
   );
   const listed = showRecent ? available.slice(0, 8) : available;
+  const driveHits = new Set(driveResults);
+
+  if (!showRecent) {
+    for (const subject of listed) {
+      if (!allDrivesEqual && driveHits.has(subject)) continue;
+
+      // The launcher labels every row, the current drive's too.
+      const found = matchOtherDrive(
+        store.driveOfSubject(subject),
+        allDrivesEqual ? [drive, ...otherDriveList] : otherDriveList,
+      );
+
+      if (found) driveOf.set(subject, found);
+    }
+  }
+
   // `gone` is a new array every render; this key keeps the effect from
   // re-running until the set of gone recents actually changes.
   const goneKey = showRecent ? gone.join('\n') : '';
@@ -456,14 +543,19 @@ function SearchOverlay(): JSX.Element {
       goneKey
         .split('\n')
         .forEach(subject =>
-          removeRecentResource(store.getAgent()?.subject, drive, subject),
+          removeRecentResource(
+            store.getAgent()?.subject,
+            driveOf.get(subject) ?? drive,
+            subject,
+          ),
         );
     }
   }, [store, drive, goneKey]);
 
-  const actionHits = currentSubject
-    ? matchActionsForPalette(query, resourceActions, actionCtx)
-    : [];
+  const actionHits =
+    currentSubject && !launcher
+      ? matchActionsForPalette(query, resourceActions, actionCtx)
+      : [];
   // The app's own places and starts (Settings, Switch drive, New resource…),
   // the same ones the More menu lists, so Cmd+K reaches them from any page.
   const appMenu = useAppMenuItems();
@@ -518,13 +610,21 @@ function SearchOverlay(): JSX.Element {
       }
 
       runAction(row.action, actionCtx);
-      closeOverlay();
+      close();
 
       return;
     }
 
     if (row.kind === 'place') {
-      closeOverlay();
+      // Places open dialogs and routes of the main window: the launcher only
+      // names the item, the main window runs it.
+      if (launcher) {
+        launcher.run(row.item.id);
+
+        return;
+      }
+
+      close();
       row.item.onClick();
 
       return;
@@ -532,14 +632,14 @@ function SearchOverlay(): JSX.Element {
 
     if (row.kind === 'result' || row.kind === 'chat') {
       navigate(constructOpenURL(row.subject));
-      closeOverlay();
+      close();
 
       return;
     }
 
     if (privateDrive) {
       await handleStartAIChat(query, store, privateDrive, navigate);
-      closeOverlay();
+      close();
     }
   };
 
@@ -559,7 +659,7 @@ function SearchOverlay(): JSX.Element {
         break;
       case 'Escape':
         e.preventDefault();
-        closeOverlay();
+        close();
         break;
     }
   };
@@ -576,7 +676,7 @@ function SearchOverlay(): JSX.Element {
 
       void (async () => {
         await handleStartAIChat(query, store, privateDrive, navigate);
-        closeOverlay();
+        close();
       })();
     },
     { enableOnFormTags: ['INPUT'] },
@@ -618,7 +718,7 @@ function SearchOverlay(): JSX.Element {
           autoCapitalize='off'
           spellCheck={false}
         />
-        <ShortcutHint onClick={closeOverlay}>esc</ShortcutHint>
+        <ShortcutHint onClick={close}>esc</ShortcutHint>
       </OverlayInputWrapper>
 
       {scope && (
@@ -734,6 +834,11 @@ function SearchOverlay(): JSX.Element {
                         key={subject}
                         query={searchQuery}
                         subject={subject}
+                        otherDrive={
+                          allDrivesEqual || driveOf.get(subject) !== drive
+                            ? driveOf.get(subject)
+                            : undefined
+                        }
                         index={index}
                         selected={index === selectedIndex}
                         onSelect={() => {
@@ -760,7 +865,7 @@ function SearchOverlay(): JSX.Element {
                           privateDrive,
                           navigate,
                         );
-                        closeOverlay();
+                        close();
                       }}
                     >
                       <FaComments size={16} />
@@ -806,7 +911,7 @@ function SearchOverlay(): JSX.Element {
         onConfirm={() => {
           if (confirmingAction) {
             runAction(confirmingAction, actionCtx);
-            closeOverlay();
+            close();
           }
         }}
       >
@@ -828,6 +933,8 @@ function SearchOverlay(): JSX.Element {
 
 interface ResultCardProps {
   subject: string;
+  /** Set when the result lives in another drive than the current one. */
+  otherDrive?: string;
   query: string;
   index: number;
   selected: boolean;
@@ -915,8 +1022,20 @@ function SearchResultHint({
   );
 }
 
+function DriveName({ drive }: { drive: string }): JSX.Element {
+  const resource = useResource(drive);
+  const [name] = useString(resource, core.properties.name);
+
+  return (
+    <ResultHintLine data-testid='search-result-drive'>
+      {driveDisplayName(name, drive)}
+    </ResultHintLine>
+  );
+}
+
 const ResultCard: React.FC<ResultCardProps> = ({
   subject,
+  otherDrive,
   query,
   index,
   selected,
@@ -925,6 +1044,7 @@ const ResultCard: React.FC<ResultCardProps> = ({
   <ResultRowWrapper data-index={index} onClick={onSelect} $selected={selected}>
     <ResourceRow subject={subject} clickable />
     <SearchResultHint subject={subject} query={query} />
+    {otherDrive && <DriveName drive={otherDrive} />}
   </ResultRowWrapper>
 );
 
@@ -1032,8 +1152,35 @@ const NoShortcutsFound = styled.div`
 
 // ─── OverlayContainer ──────────────────────────────────────────────────────────
 
+/**
+ * The Cmd+K palette alone, filling the window: the desktop launcher
+ * (`/app/launcher`, opened with Option/Alt+A from any app). The window is
+ * hidden rather than closed, so each time it is shown the palette starts over.
+ */
+export function LauncherPalette({
+  handlers,
+}: {
+  handlers: LauncherHandlers;
+}): JSX.Element {
+  const [session, setSession] = useState(0);
+
+  useEffect(() => {
+    const reset = () => setSession(n => n + 1);
+
+    window.addEventListener(LAUNCHER_SHOW_EVENT, reset);
+
+    return () => window.removeEventListener(LAUNCHER_SHOW_EVENT, reset);
+  }, []);
+
+  return (
+    <OverlayPanel $fill>
+      <SearchOverlay key={session} launcher={handlers} />
+    </OverlayPanel>
+  );
+}
+
 export function OverlayContainer(): JSX.Element | null {
-  const [overlay, setOverlayState] = useState<OverlayType>(null);
+  const [overlay, setOverlayState] = useState<OverlayType>(getOverlay);
   const [, setPreviewState] = useState({
     results: [] as string[],
     index: 0,
