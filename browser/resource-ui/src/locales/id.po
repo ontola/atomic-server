@@ -1269,6 +1269,7 @@ msgstr "Dokumen"
 #: ../data-browser/src/chunks/PluginRuns/IntegrationConnection.tsx
 #: ../data-browser/src/chunks/PluginRuns/PluginPage.tsx
 #: ../data-browser/src/components/SideBar/AccountMenu.tsx
+#: ../data-browser/src/components/SideBar/SideBarDrive.tsx
 msgid "Sync"
 msgstr "Sinkronisasi"
 
@@ -3965,6 +3966,7 @@ msgid "Connecting…"
 msgstr "Menghubungkan…"
 
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
+#: ../data-browser/src/components/SideBar/SideBarDrive.tsx
 msgid "Only on this device"
 msgstr "Hanya di perangkat ini"
 
@@ -13678,8 +13680,8 @@ msgid "Collect answers from anyone with a link"
 msgstr "Kumpulkan jawaban dari siapa saja lewat tautan"
 
 #: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
-msgid "Make a form here"
-msgstr "Buat formulir di sini"
+msgid "Click New, then choose Form"
+msgstr "Klik Baru, lalu pilih Formulir"
 
 #: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
 #: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
@@ -14048,6 +14050,10 @@ msgstr "Cadangan ini tidak berisi drive itu sendiri ({0} {1} dipulihkan), sehing
 #: ../data-browser/src/views/Drive/AppIdentityList.tsx
 msgid "App identities"
 msgstr "Identitas aplikasi"
+
+#: ../data-browser/src/components/SideBar/SideBarDrive.tsx
+msgid "This drive is not synced to your other devices. Open the sync settings."
+msgstr "Drive ini tidak disinkronkan ke perangkat Anda yang lain. Buka pengaturan sinkronisasi."
 
 #: ../data-browser/src/components/AI/AISettings.tsx
 msgid "Sign in to use Included AI, or add your own OpenRouter key or Ollama server below."

@@ -886,11 +886,18 @@ export class AtomicServer {
   }
 
   private jsTestPrepared(prepared: Container): Promise<string> {
-    const unitTests = this.testExec(prepared.withWorkdir('/app'), [
-      'pnpm',
-      'run',
-      'test',
-    ]);
+    // appFrameDocument.test.ts checks the desktop CSP in `desktop/tauri.conf.json`
+    // with a plain `readFileSync`, which resolves to `/desktop/` from
+    // `/app/data-browser`; mount that one file so the test runs here too.
+    const unitTests = this.testExec(
+      prepared
+        .withFile(
+          '/desktop/tauri.conf.json',
+          this.source.file('desktop/tauri.conf.json'),
+        )
+        .withWorkdir('/app'),
+      ['pnpm', 'run', 'test'],
+    );
 
     return this.testExec(unitTests, [
       'node',

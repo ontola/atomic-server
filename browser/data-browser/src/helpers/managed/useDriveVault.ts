@@ -1,7 +1,11 @@
 import { driveDisplayMetadata } from './driveDisplayMetadata';
 import { useCallback, useEffect, useState } from 'react';
 import { useStore } from '@tomic/react';
-import { keepUnhostedRestoreLocal, reopenRestoredDrive } from '../driveData';
+import {
+  deviceHasDriveData,
+  keepUnhostedRestoreLocal,
+  reopenRestoredDrive,
+} from '../driveData';
 import { loadVaultKeyOps } from './vaultKeyOps';
 import { vaultLaneId, type VaultKeyOps } from './vault';
 import { getOrCreateDeviceId } from './devices';
@@ -63,6 +67,11 @@ export function useDriveVault(driveSubject: string | null): UseVaultBackup {
     [store, driveSubject],
   );
 
+  const checkDriveReadable = useCallback(
+    (drive: string) => deviceHasDriveData(store, drive, { refresh: true }),
+    [store],
+  );
+
   const vault = useVaultBackup({
     store,
     getDisplayMetadata,
@@ -79,6 +88,9 @@ export function useDriveVault(driveSubject: string | null): UseVaultBackup {
     signer: agent ?? null,
     proofMessage,
     devicePubkey: laneId,
+    // The node's db cannot read a resource back, so the restore asks the store
+    // whether the drive loads (it reloads it from the node first).
+    driveReadable: isRunningInTauri() ? checkDriveReadable : undefined,
   });
 
   // A restore writes to the local database, which the store does not watch.
