@@ -90,7 +90,12 @@ mod panel {
           .can_join_all_spaces()
           .full_screen_auxiliary(),
       )
-      .with_window(|w| w.decorations(false).skip_taskbar(true).visible(false).focused(false))
+      .with_window(|w| {
+        w.decorations(false)
+          .skip_taskbar(true)
+          .visible(false)
+          .focused(false)
+      })
       .build()?;
 
     // Clicking another window or app resigns key: hide, like Spotlight.
@@ -121,7 +126,10 @@ mod panel {
 
   /// Brings the remembered app forward again, once. Main thread only.
   pub fn reactivate_previous() {
-    let pid = PREVIOUS_APP.lock().unwrap_or_else(|e| e.into_inner()).take();
+    let pid = PREVIOUS_APP
+      .lock()
+      .unwrap_or_else(|e| e.into_inner())
+      .take();
     let Some(pid) = pid else { return };
     if let Some(app) = NSRunningApplication::runningApplicationWithProcessIdentifier(pid) {
       // Deprecated since macOS 14 (a no-op there), but still the call that
