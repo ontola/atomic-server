@@ -287,6 +287,12 @@ const AppSettings: React.FunctionComponent = () => {
                       {show('panels') && (
                         <>
                           <SettingCheckbox
+                            checked={enabledPanels.has(Panel.GettingStarted)}
+                            onChange={changePanelPref(Panel.GettingStarted)}
+                          >
+                            Show Getting started panel
+                          </SettingCheckbox>
+                          <SettingCheckbox
                             checked={enabledPanels.has(Panel.Messages)}
                             onChange={changePanelPref(Panel.Messages)}
                           >
@@ -314,13 +320,13 @@ const AppSettings: React.FunctionComponent = () => {
                             checked={enabledPanels.has(Panel.Ontologies)}
                             onChange={changePanelPref(Panel.Ontologies)}
                           >
-                            Enable Ontology panel
+                            Show Ontologies panel
                           </SettingCheckbox>
                           <SettingCheckbox
                             checked={enabledPanels.has(Panel.AIChats)}
                             onChange={changePanelPref(Panel.AIChats)}
                           >
-                            Enable AI Chats panel
+                            Show AI Chats panel
                           </SettingCheckbox>
                         </>
                       )}

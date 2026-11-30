@@ -70,6 +70,13 @@ vi.mock('@views/Conversation/NewMessageDialog', () => ({
 vi.mock('../UiHint', () => ({
   UiHint: ({ children }: { children: React.ReactNode }) => <>{children}</>,
 }));
+let panelEnabled = true;
+vi.mock('./usePanelList', () => ({
+  Panel: { GettingStarted: 'gettingstarted' },
+  usePanelList: () => ({
+    enabledPanels: new Set(panelEnabled ? ['gettingstarted'] : []),
+  }),
+}));
 vi.mock('./SideBarPanel', () => ({
   SideBarPanel: ({
     children,
@@ -116,9 +123,16 @@ beforeEach(() => {
   writers = ['did:ad:agent:me'];
   isPrivate = false;
   canEdit = true;
+  panelEnabled = true;
 });
 
 describe('GettingStartedPanel', () => {
+  it('can be hidden from the sidebar, but stays on the drive page', () => {
+    panelEnabled = false;
+    expect(render()).toBe('');
+    expect(render('page')).toContain('getting-started-page');
+  });
+
   it('shows the count and every step, as rows, without a blocked row', () => {
     steps[0].done = true;
     const html = render();
