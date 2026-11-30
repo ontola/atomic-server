@@ -5979,10 +5979,6 @@ msgid "Colorful mode"
 msgstr "Mode penuh warna"
 
 #: ../data-browser/src/routes/AppSettings.tsx
-msgid "Enable Ontology panel"
-msgstr "Aktifkan panel ontologi"
-
-#: ../data-browser/src/routes/AppSettings.tsx
 msgid "Hide templates on new resource page"
 msgstr "Sembunyikan templat di halaman sumber daya baru"
 
@@ -8142,11 +8138,6 @@ msgstr "Pengaturan AI…"
 #: ../data-browser/src/actions/appActions.ts
 msgid "User"
 msgstr "Pengguna"
-
-#: ../data-browser/src/components/AI/AISettings.tsx
-#: ../data-browser/src/routes/AppSettings.tsx
-msgid "Enable AI Chats panel"
-msgstr "Aktifkan panel obrolan AI"
 
 #: ../data-browser/src/helpers/syncPresentation.ts
 msgid "This workspace could not be read on this device. Try opening it again."
@@ -11679,15 +11670,15 @@ msgstr "Beberapa perubahan terus gagal disinkronkan"
 
 #: ../data-browser/src/routes/AppSettings.tsx
 msgid "Show Messages panel"
-msgstr "Tampilkan panel Pesan"
+msgstr "Tampilkan panel ‘Pesan’"
 
 #: ../data-browser/src/routes/AppSettings.tsx
 msgid "Show Favorites panel"
-msgstr "Tampilkan panel Favorit"
+msgstr "Tampilkan panel ‘Favorit’"
 
 #: ../data-browser/src/routes/AppSettings.tsx
 msgid "Show Shared with me panel"
-msgstr "Tampilkan panel Dibagikan kepada saya"
+msgstr "Tampilkan panel ‘Dibagikan kepada saya’"
 
 #: ../data-browser/src/routes/AuthorizeMcpRoute.tsx
 #: ../data-browser/src/routes/ConnectAgentRoute.tsx
@@ -12736,6 +12727,7 @@ msgstr "Undang seseorang"
 #: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
 #: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
 #: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+#: ../data-browser/src/components/SideBar/usePanelList.ts
 msgid "Getting started"
 msgstr "Memulai"
 
@@ -13409,7 +13401,7 @@ msgstr "Jalankan aplikasi ini dan tinjau apa yang diusulkannya sebelum ada yang 
 
 #: ../data-browser/src/routes/AppSettings.tsx
 msgid "Show Apps panel"
-msgstr "Tampilkan panel Aplikasi"
+msgstr "Tampilkan panel ‘Aplikasi’"
 
 #: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
 #: ../data-browser/src/routes/IntegrationStore.tsx
@@ -14058,3 +14050,16 @@ msgstr "Drive ini tidak disinkronkan ke perangkat Anda yang lain. Buka pengatura
 #: ../data-browser/src/components/AI/AISettings.tsx
 msgid "Sign in to use Included AI, or add your own OpenRouter key or Ollama server below."
 msgstr "Masuk untuk memakai AI bawaan, atau tambahkan kunci OpenRouter atau server Ollama milikmu sendiri di bawah."
+
+#: ../data-browser/src/routes/AppSettings.tsx
+msgid "Show Getting started panel"
+msgstr "Tampilkan panel ‘Memulai’"
+
+#: ../data-browser/src/routes/AppSettings.tsx
+msgid "Show Ontologies panel"
+msgstr "Tampilkan panel ‘Ontologi’"
+
+#: ../data-browser/src/components/AI/AISettings.tsx
+#: ../data-browser/src/routes/AppSettings.tsx
+msgid "Show AI Chats panel"
+msgstr "Tampilkan panel ‘Obrolan AI’"

@@ -29,6 +29,7 @@ import {
 } from './SideBarMenuItem';
 import { userSettingProps, useUserSetting } from '@hooks/useUserSetting';
 import { SideBarPanel } from './SideBarPanel';
+import { Panel, usePanelList } from './usePanelList';
 import { hideHoverUiHint, showUiHint, type UiHintTarget } from '@hooks/uiHint';
 import { Dialog, useDialog } from '../Dialog';
 import { NewMessageDialogBody } from '@views/Conversation/NewMessageDialog';
@@ -84,6 +85,7 @@ function Steps({
   const advanced = progress.doneCount === progress.steps.length;
   const steps = advanced ? progress.advancedSteps : progress.steps;
   const doneCount = advanced ? progress.advancedDoneCount : progress.doneCount;
+  const { enabledPanels } = usePanelList();
   const [panelOpen, setPanelOpen] = useUserSetting<boolean>(
     userSettingProps.onboardingPanelOpen,
     'gettingStartedPanelHeight.open',
@@ -105,6 +107,9 @@ function Steps({
   };
 
   if (doneCount === steps.length) return null;
+  // Hidden from the sidebar by choice; the drive page section stays.
+  if (placement === 'sidebar' && !enabledPanels.has(Panel.GettingStarted))
+    return null;
 
   const copy: Record<
     OnboardingStep['id'],
@@ -342,6 +347,7 @@ function Steps({
   return (
     <SideBarPanel
       title={advanced ? 'Next steps' : 'Getting started'}
+      panel={Panel.GettingStarted}
       heightStorageKey='gettingStartedPanelHeight'
       initialHeight={280}
       open={panelOpen}

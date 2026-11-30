@@ -5978,10 +5978,6 @@ msgid "Colorful mode"
 msgstr "Bunter Modus"
 
 #: ../data-browser/src/routes/AppSettings.tsx
-msgid "Enable Ontology panel"
-msgstr "Ontologie-Bereich aktivieren"
-
-#: ../data-browser/src/routes/AppSettings.tsx
 msgid "Hide templates on new resource page"
 msgstr "Vorlagen auf der Seite für neue Ressourcen ausblenden"
 
@@ -8141,11 +8137,6 @@ msgstr "KI-Einstellungen …"
 #: ../data-browser/src/actions/appActions.ts
 msgid "User"
 msgstr "Benutzer"
-
-#: ../data-browser/src/components/AI/AISettings.tsx
-#: ../data-browser/src/routes/AppSettings.tsx
-msgid "Enable AI Chats panel"
-msgstr "KI-Chats-Bereich aktivieren"
 
 #: ../data-browser/src/helpers/syncPresentation.ts
 msgid "This workspace could not be read on this device. Try opening it again."
@@ -11679,11 +11670,11 @@ msgstr "Einige Änderungen scheitern wiederholt bei der Synchronisierung"
 
 #: ../data-browser/src/routes/AppSettings.tsx
 msgid "Show Messages panel"
-msgstr "Nachrichtenbereich anzeigen"
+msgstr "Bereich „Nachrichten“ anzeigen"
 
 #: ../data-browser/src/routes/AppSettings.tsx
 msgid "Show Favorites panel"
-msgstr "Favoritenbereich anzeigen"
+msgstr "Bereich „Favoriten“ anzeigen"
 
 #: ../data-browser/src/routes/AppSettings.tsx
 msgid "Show Shared with me panel"
@@ -12736,6 +12727,7 @@ msgstr "Jemanden einladen"
 #: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
 #: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
 #: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+#: ../data-browser/src/components/SideBar/usePanelList.ts
 msgid "Getting started"
 msgstr "Erste Schritte"
 
@@ -13417,7 +13409,7 @@ msgstr "Führe diese App aus und prüfe ihre Vorschläge, bevor etwas geschriebe
 
 #: ../data-browser/src/routes/AppSettings.tsx
 msgid "Show Apps panel"
-msgstr "Apps-Bereich anzeigen"
+msgstr "Bereich „Apps“ anzeigen"
 
 #: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
 #: ../data-browser/src/routes/IntegrationStore.tsx
@@ -14066,3 +14058,16 @@ msgstr "Dieses Laufwerk wird nicht mit deinen anderen Geräten synchronisiert. �
 #: ../data-browser/src/components/AI/AISettings.tsx
 msgid "Sign in to use Included AI, or add your own OpenRouter key or Ollama server below."
 msgstr "Melde dich an, um die enthaltene KI zu nutzen, oder füge unten deinen eigenen OpenRouter-Schlüssel oder Ollama-Server hinzu."
+
+#: ../data-browser/src/routes/AppSettings.tsx
+msgid "Show Getting started panel"
+msgstr "Bereich „Erste Schritte“ anzeigen"
+
+#: ../data-browser/src/routes/AppSettings.tsx
+msgid "Show Ontologies panel"
+msgstr "Bereich „Ontologien“ anzeigen"
+
+#: ../data-browser/src/components/AI/AISettings.tsx
+#: ../data-browser/src/routes/AppSettings.tsx
+msgid "Show AI Chats panel"
+msgstr "Bereich „KI-Chats“ anzeigen"
