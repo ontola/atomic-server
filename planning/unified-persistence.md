@@ -1,10 +1,10 @@
 # Unified persistence and copy evidence
 
-Status: draft PR #2621, integrated with develop
-`2d096d0bdd62df28741a15092dec8efb6704d66d` on 27 November 2026 and the CI runner
-from #2685. The PR includes the persistence prerequisites and unified evidence
-refactor. Source PR branches remain intact. The merger has user authorization
-to merge only after complete validation and an unchanged develop tip.
+Status: draft PR #2621, rebased on develop
+`c3aa8b02984d4e45e4ef1b2c98ba812e13ca4210` on 30 November 2026. The PR includes
+the persistence prerequisites and unified evidence refactor. The supplemental
+CI runner is now in develop. The merger has user authorization to merge only after
+complete validation and an unchanged develop tip.
 
 ## Contract
 
@@ -283,3 +283,20 @@ the paired `atomic-saas` source. It requires executed browser Vault backup and
 clean-profile restore, native peer and Vault recovery, Iroh/WebRTC renderer
 checks, and private workspace and managed-node checks. The separate Atomic
 Flutter package workflow covers the `atomic_store_flutter` Dart tests.
+
+## Develop rebase, 28 November 2026
+
+The rebase preserves develop's ontology installation API and the receipt API.
+The pinned Flutter bridge generator regenerated the combined bindings, and
+Wuchale regenerated the six web catalogs after merging their translations.
+The consolidated persistence change and two copy API review commits are
+replayed on develop. Canvas loads on demand to keep ordinary Flutter resource
+views within the first-use bundle budget.
+
+## Develop rebase, 30 November 2026
+
+The rebase keeps the Vault check that a restored drive actually exists and
+develop’s newer CI evidence handling. The supplemental build keeps the
+workspace dependency closure and the native runtime-closure test. The
+regenerated Flutter bridge and its Rust inputs are unchanged from the previous
+rebase.
