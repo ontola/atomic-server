@@ -3322,3 +3322,14 @@ an invalid response. These browser journeys still require matching-build CI.
 The moved `table-page/src/TablePage/TableCell.test.tsx` fixture supplies edited
 column and creation-timestamp metadata locally and rejects every HTTP request;
 the real date commit still updates the value and records its creation timestamp.
+
+Flutter embed startup loading: `src/embed/settings.test.tsx` checks that merely
+importing Settings evaluates none of the four optional section modules, Flutter
+Appearance keeps them unloaded, and the web still renders all available sections
+while respecting Virtual drive capability checks. `src/views/ResourcePage.lazy.test.tsx`
+executes the actual resource dispatcher: an ordinary resource leaves Canvas
+unloaded, selecting Canvas shows the existing spinner then receives the correct
+resource, and navigating away preserves normal dispatch and the loaded module.
+These unit fixtures test loading boundaries, not a native WebView or persisted
+Canvas edits. The unchanged `flutter/scripts/check_embed_size.sh` measures the
+production embed's initial static JavaScript graph and complete packaged assets.

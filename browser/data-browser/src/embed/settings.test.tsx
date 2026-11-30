@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // @wc-ignore-file
 import React from 'react';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 import { cleanup, render, screen } from '@testing-library/react';
 import { ThemeProvider } from 'styled-components';
 import { buildTheme } from '../styling';
@@ -14,6 +14,9 @@ import {
   type SettingsSectionId,
 } from './settings';
 import * as embedMode from '../helpers/embedMode';
+import * as virtualDrive from '../helpers/virtualDrive';
+
+const optionalSettings = vi.hoisted(() => ({ evaluated: [] as string[] }));
 
 vi.mock('@tanstack/react-router', () => ({
   createRoute: (options: object) => ({ ...options, useSearch: () => ({}) }),
@@ -107,20 +110,28 @@ vi.mock('@components/Settings/DriveSettings', () => ({
 vi.mock('@components/Settings/SyncSettings', () => ({
   SyncSettings: () => null,
 }));
-vi.mock('@components/Settings/IntegrationSettings', () => ({
-  IntegrationSettings: () => <section aria-label='Integration' />,
-}));
-vi.mock('@components/Settings/NotificationSettings', () => ({
-  NotificationSettings: () => <p>notification settings</p>,
-}));
-vi.mock('@components/Settings/VirtualDriveSettings', () => ({
-  VirtualDriveSettings: () => null,
-}));
-vi.mock('@components/AI/AISettings', () => ({
-  default: () => <section aria-label='AI' />,
-}));
+vi.mock('@components/Settings/IntegrationSettings', () => {
+  optionalSettings.evaluated.push('apps');
+
+  return { IntegrationSettings: () => <section aria-label='Integration' /> };
+});
+vi.mock('@components/Settings/NotificationSettings', () => {
+  optionalSettings.evaluated.push('notifications');
+
+  return { NotificationSettings: () => <p>notification settings</p> };
+});
+vi.mock('@components/Settings/VirtualDriveSettings', () => {
+  optionalSettings.evaluated.push('virtualDrive');
+
+  return { VirtualDriveSettings: () => <p>virtual drive settings</p> };
+});
+vi.mock('@components/AI/AISettings', () => {
+  optionalSettings.evaluated.push('ai');
+
+  return { default: () => <section aria-label='AI' /> };
+});
 vi.mock('../helpers/virtualDrive', () => ({
-  isVirtualDriveAvailable: () => false,
+  isVirtualDriveAvailable: () => true,
 }));
 
 const { AppSettingsRoute } = await import('../routes/AppSettings');
@@ -136,10 +147,25 @@ const renderPage = () => {
   );
 };
 
+beforeAll(() => {
+  // Check the import boundary before any test can render a web-only section.
+  expect(optionalSettings.evaluated).toEqual([]);
+});
 beforeEach(() => localStorage.clear());
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
+});
+
+it('does not evaluate web-only modules when rendering Flutter Appearance', async () => {
+  const evaluatedBefore = [...optionalSettings.evaluated];
+  vi.spyOn(embedMode, 'isEmbedded').mockReturnValue(true);
+  renderPage();
+  await vi.dynamicImportSettled();
+
+  expect(screen.getByLabelText('Appearance')).toBeTruthy();
+  expect(screen.getByText('Theme')).toBeTruthy();
+  expect(optionalSettings.evaluated).toEqual(evaluatedBefore);
 });
 
 it('shows every section outside the embed', () => {
@@ -189,9 +215,19 @@ it('shows only the allow-listed sections and options in the embed', () => {
 it('renders the full page outside the embed', async () => {
   renderPage();
 
-  // Account and Drive load lazily, out of the embed's bundle.
+  // Web-only sections load lazily, out of the embed's first-use bundle.
   expect(await screen.findByLabelText('Account & security')).toBeTruthy();
   expect(await screen.findByLabelText('Drive')).toBeTruthy();
+  expect(await screen.findByLabelText('AI')).toBeTruthy();
+  expect(await screen.findByLabelText('Integration')).toBeTruthy();
+  expect(await screen.findByText('notification settings')).toBeTruthy();
+  expect(await screen.findByText('virtual drive settings')).toBeTruthy();
+  expect([...optionalSettings.evaluated].sort()).toEqual([
+    'ai',
+    'apps',
+    'notifications',
+    'virtualDrive',
+  ]);
 
   for (const label of [
     'Account & security',
@@ -200,6 +236,7 @@ it('renders the full page outside the embed', async () => {
     'Appearance',
     'Accessibility',
     'Notifications',
+    'Virtual drive',
     'AI',
   ]) {
     expect(screen.getByLabelText(label)).toBeTruthy();
@@ -210,6 +247,14 @@ it('renders the full page outside the embed', async () => {
   expect(screen.getByRole('heading', { name: 'Settings' })).toBeTruthy();
   expect(screen.getByLabelText('Search settings')).toBeTruthy();
   expect(screen.getByText('NavBar position')).toBeTruthy();
+});
+
+it('keeps the virtual drive section unavailable when its host capability is absent', () => {
+  vi.spyOn(virtualDrive, 'isVirtualDriveAvailable').mockReturnValue(false);
+  renderPage();
+
+  expect(screen.queryByLabelText('Virtual drive')).toBeNull();
+  expect(screen.queryByText('virtual drive settings')).toBeNull();
 });
 
 it('renders only Appearance, without the chrome options, in the embed', () => {

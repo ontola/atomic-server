@@ -45,7 +45,6 @@ import { OntologyPage } from './OntologyPage';
 import { TagPage } from './TagPage/TagPage';
 import { AIChatPage } from '@views/AIChat/AIChatPage';
 import { DocumentV2FullPage } from './Document/DocumentV2FullPage';
-import { CanvasPage } from './Canvas/CanvasPage';
 import { canvas } from '@tomic/lib';
 import { InstallationPage } from '@views/Installation/InstallationPage';
 import { useCustomViews } from '@components/CustomViewProvider';
@@ -58,6 +57,10 @@ const TablePage = lazy(() =>
   import('@tomic/table-page/TablePage/index').then(m => ({
     default: m.TablePage,
   })),
+);
+
+const CanvasPage = lazy(() =>
+  import('./Canvas/CanvasPage').then(m => ({ default: m.CanvasPage })),
 );
 
 const DashboardPage = lazy(() =>

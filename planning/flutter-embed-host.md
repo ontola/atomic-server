@@ -150,6 +150,14 @@ Each step ships on its own and has a test that fails without it.
 
 ## Settings in the embed
 
+Settings sections load on demand inside their existing visibility and capability
+gates. AI, Integration, Virtual drive and Notifications remain available on the
+web, while opening Flutter's Appearance settings does not import their modules.
+Canvas also loads only when `ResourcePage` selects a canvas resource, using its
+existing loading indicator and error boundary. These boundaries reduce startup
+JavaScript; the deferred assets still ship with the app. Both embed size budgets
+remain unchanged.
+
 The app's bottom bar opens the web settings page (`?path=/app/settings`). It
 persists in the page's own `localStorage` (same keys as the web app: `darkMode`,
 `mainColor`, `atomic.locale`, `hideTemplates`; the host keeps one stable origin so
