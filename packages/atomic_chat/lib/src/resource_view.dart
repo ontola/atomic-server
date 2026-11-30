@@ -313,7 +313,7 @@ class _ResourceViewState extends State<ResourceView>
     unawaited(_page
         ?.runJavaScript('(function(){var s=$subject,n=$title,t=Date.now(),'
             'why="";function done(){requestAnimationFrame(function(){'
-            'requestAnimationFrame(function(){AtomicFlutter.postMessage('
+            'requestAnimationFrame(function(){window.atomicEmbed.post('
             'JSON.stringify({method:"revealed",ms:Date.now()-t,why:why}))})})}'
             'function c(){var all=document.querySelectorAll("main"),m=null;'
             'for(var i=0;i<all.length;i++)if(all[i].getAttribute("about")===s)'
@@ -432,7 +432,7 @@ class _ResourceViewState extends State<ResourceView>
             'var m=document.querySelector("main");'
             'if(m&&m.innerText.indexOf($title)>=0){requestAnimationFrame('
             'function(){requestAnimationFrame(function(){'
-            'AtomicFlutter.postMessage(JSON.stringify({method:"painted",'
+            'window.atomicEmbed.post(JSON.stringify({method:"painted",'
             'ms:Date.now()-t0}))})});return}'
             'if(Date.now()-s<20000)setTimeout(c,16)}c()})()')
         .catchError((_) {}));
@@ -874,7 +874,7 @@ class _ResourceViewState extends State<ResourceView>
     final id = ++_flushes;
     final done = Completer<void>();
     _flushed[id] = done;
-    final reply = "AtomicFlutter.postMessage(JSON.stringify("
+    final reply = "window.atomicEmbed&&window.atomicEmbed.post(JSON.stringify("
         "{method:'flushed',flush:$id}))";
     page
         .runJavaScript('Promise.resolve(window.atomicEmbed && '
