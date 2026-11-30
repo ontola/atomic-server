@@ -236,9 +236,11 @@ test('Creating a new drive leaves exactly one Getting started panel', async ({
 
   await sideBarDriveSwitcher(page).click();
   await page.getByTestId('menu-item-new-drive').click();
-  await expect(page.getByTestId('current-drive-title')).toHaveText('My drive', {
-    timeout: 30_000,
-  });
+  // Get started made the personal drive "My drive", so the new one is numbered.
+  await expect(page.getByTestId('current-drive-title')).toHaveText(
+    'My drive 2',
+    { timeout: 30_000 },
+  );
   // A one-time hint points at the switcher, and closes on its X.
   const hint = page.getByTestId('ui-hint-drive-switcher');
   await expect(hint).toBeVisible({ timeout: 30_000 });
