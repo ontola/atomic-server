@@ -14066,3 +14066,11 @@ msgstr "Dieses Laufwerk wird nicht mit deinen anderen Ger채ten synchronisiert. �
 #: ../data-browser/src/components/AI/AISettings.tsx
 msgid "Sign in to use Included AI, or add your own OpenRouter key or Ollama server below."
 msgstr "Melde dich an, um die enthaltene KI zu nutzen, oder f체ge unten deinen eigenen OpenRouter-Schl체ssel oder Ollama-Server hinzu."
+
+#: ../data-browser/src/chunks/AI/ModelSelect/ModelSelect.tsx
+msgid "OpenRouter API key is not configured. Add it in the OpenRouter section below."
+msgstr "Der OpenRouter-Schl체ssel ist nicht eingerichtet. F체ge ihn unten im Abschnitt OpenRouter hinzu."
+
+#: ../data-browser/src/chunks/AI/ModelSelect/ModelSelect.tsx
+msgid "Ollama URL is not configured. Add it in the Ollama section below."
+msgstr "Die Ollama-URL ist nicht eingerichtet. F체ge sie unten im Abschnitt Ollama hinzu."
