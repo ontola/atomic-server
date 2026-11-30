@@ -1,12 +1,12 @@
+import { LauncherRunListener } from './LauncherBridge';
 import { AppVerifierProvider } from '@chunks/AppPage/AppVerifierContext';
 import { AppSetupProvider } from './AppSetup/AppSetupProvider';
 import * as React from 'react';
-import { type JSX, useMemo, useRef } from 'react';
+import { type JSX, lazy, Suspense, useEffect, useMemo, useRef } from 'react';
 import { styled } from 'styled-components';
 
 import { OnboardingFeedback } from './OnboardingFeedback';
 import { SideBar } from './SideBar';
-import { OverlayContainer } from './OverlayContainer';
 import { ShareDialogHost } from './Share/ShareDialogHost';
 import { SaveWorkDialogHost } from './SaveWork/SaveWorkDialog';
 import { CalculatedPageHeight } from '@tomic/ui/globalCssVars';
@@ -68,8 +68,13 @@ export function NavWrapper({ children }: NavWrapperProps): JSX.Element {
   const signedOutHosted = isHostedDistribution() && !agent;
   // The Flutter app's embedded renderer shows the page alone.
   const embedded = isEmbedded();
+  // The desktop launcher window shows the search palette and nothing else, and
+  // must not repeat what the main window already does (notifications, update
+  // notice, the Cmd+K handler).
+  const launcher = pathname === paths.launcher;
   const hideGlobalChrome =
     embedded ||
+    launcher ||
     rootWelcomeChromeHidden ||
     onboardingOrChild ||
     welcomeOrChild ||
@@ -105,9 +110,9 @@ export function NavWrapper({ children }: NavWrapperProps): JSX.Element {
             {/* Toasts new meeting messages when the meeting panel isn't open. */}
             {!hideGlobalChrome && <MeetingMessageToaster />}
             {/* New chat messages, comments and replies: toast or OS notification. */}
-            <MessageNotifier />
+            {!launcher && <MessageNotifier />}
             {/* The desktop app has a newer version: offer the restart. */}
-            <DesktopUpdateNotice />
+            {!launcher && <DesktopUpdateNotice />}
             {!hideGlobalChrome && (
               <TopBar subject={contextualSubject} top={navbarTop} />
             )}
@@ -135,14 +140,43 @@ export function NavWrapper({ children }: NavWrapperProps): JSX.Element {
                 </HideInPrint>
               )}
             </SideBarWrapper>
-            {hideGlobalChrome && !embedded && <OnboardingFeedback />}
-            <OverlayContainer />
+            {hideGlobalChrome && !embedded && !launcher && (
+              <OnboardingFeedback />
+            )}
+            {!launcher && <LazyOverlayContainer />}
+            {/* Runs what the desktop launcher picked from the app menu; here
+             * because its items need the AI-sidebar and dialog contexts. */}
+            {!launcher && <LauncherRunListener />}
             <ShareDialogHost />
             <SaveWorkDialogHost />
           </AppSetupProvider>
         </AppVerifierProvider>
       </AISidebarContextProvider>
     </RightPanelProvider>
+  );
+}
+
+// The palette (and its search, preview and cross-drive code) loads on its own:
+// the embed and the first paint of the app don't need it. Preloaded on idle so
+// the first Cmd+K opens at once; one opened before it mounts is picked up from
+// `getOverlay`.
+const loadOverlayContainer = () => import('./OverlayContainer');
+const OverlayContainer = lazy(() =>
+  loadOverlayContainer().then(m => ({ default: m.OverlayContainer })),
+);
+
+function LazyOverlayContainer(): JSX.Element {
+  useEffect(() => {
+    const idle =
+      window.requestIdleCallback ?? ((cb: () => void) => setTimeout(cb, 2000));
+
+    idle(() => void loadOverlayContainer());
+  }, []);
+
+  return (
+    <Suspense fallback={null}>
+      <OverlayContainer />
+    </Suspense>
   );
 }
 

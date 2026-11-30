@@ -10,6 +10,7 @@ import {
   hasWrappedDbKey,
   waitForSessionDbKey,
 } from './localDbKey';
+import { paths } from '../routes/paths';
 import { compiledAtomicWasm, wasmJsUrl } from './wasmUrls';
 
 // Track the current worker so we can terminate it on HMR reload and on
@@ -210,6 +211,11 @@ async function startForIdentity(
     discardUndecryptable,
     // Fetched and compiled once for the whole page, starting in index.html.
     wasmModule: compiledAtomicWasm(),
+    // The desktop launcher is a hidden window the OS may suspend. If it led,
+    // the main window would see a dead leader and fail to open OPFS.
+    followerOnly:
+      typeof window !== 'undefined' &&
+      window.location.pathname === paths.launcher,
     onLeaderTimeout: e => store.notifyErrorOnce('db-leader-timeout', e),
   });
   currentWorker = clientDb;
