@@ -7,7 +7,7 @@ import type {
   ClientDbQueryResult,
   ClientDbWorker,
 } from './client-db.js';
-import { core, dataBrowser } from './index.js';
+import { collections, core, dataBrowser } from './index.js';
 import { Resource } from './resource.js';
 
 const DRIVE = 'atomic:query-drive';
@@ -182,16 +182,58 @@ describe('include_trashed', () => {
     );
   });
 
-  it('does not fetch missing ancestry or react to unrelated ancestor fields', async ({
+  it('rechecks missing ancestry through the query when an ancestor hydrates or moves', async ({
     expect,
   }) => {
-    const { collection, app, row, store } = await liveCollection();
+    const { collection, app, row, store, node } = await liveCollection();
+    store.setClientDb(undefined);
+    store.setServerConnected(true);
+    let members: string[] = [];
+    vi.spyOn(store, 'fetchResourceFromServer').mockImplementation(
+      async subject => {
+        const page = new Resource(subject);
+        page.applyHydratedValues([
+          [collections.properties.members, members],
+          [collections.properties.totalMembers, members.length],
+        ]);
+        page.loading = false;
+
+        return page;
+      },
+    );
+    await collection.refresh();
+
     const fetch = vi.spyOn(store, 'getResourceLoading');
+
+    const applyChange = (resource: Resource) => {
+      fetch.mockClear();
+      const result = collection.applyResourceChange(resource.subject, resource);
+      expect(fetch).not.toHaveBeenCalled();
+
+      return result;
+    };
+
     app.applyHydratedValues([[core.properties.name, 'Renamed']]);
-    expect(collection.applyResourceChange(APP, app)).toBe('unchanged');
+    expect(applyChange(app)).toBe('unchanged');
     store.resources.delete(store.normalizeSubject(APP));
-    collection.applyResourceChange(ROW, row);
-    expect(fetch).not.toHaveBeenCalled();
+    expect(applyChange(row)).toBe('membership-stale');
+    expect(collection.totalMembers).toBe(0);
+    await collection.refresh();
+    expect(await collection.getAllMembers()).toEqual([]);
+
+    const hydrated = node(APP, { [core.properties.parent]: DRIVE });
+    members = [ROW];
+    expect(applyChange(hydrated)).toBe('membership-stale');
+    expect(collection.totalMembers).toBe(0);
+    await collection.refresh();
+    expect(await collection.getAllMembers()).toEqual([ROW]);
+
+    hydrated.applyHydratedValues([[core.properties.parent, TRASH]]);
+    members = [];
+    expect(applyChange(hydrated)).toBe('membership-stale');
+    await collection.refresh();
+    expect(await collection.getAllMembers()).toEqual([]);
+    expect(collection.totalMembers).toBe(0);
   });
 
   it('does not merge a now-hidden optimistic row back into a refreshed empty page', async ({

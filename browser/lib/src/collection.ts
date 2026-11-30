@@ -12,6 +12,7 @@ import { isCommitSubject } from './commit.js';
 import { canonicalizeScheme } from './subject.js';
 import { core } from './ontologies/core.js';
 import { withDeadline } from './withDeadline.js';
+import { findAncestor, peekCachedResource } from './trash.js';
 
 /**
  * Strips `did:ad:commit:` subjects from a member list. Commit resources don't
@@ -46,6 +47,7 @@ function filterIndexLeakage(subjects: string[]): string[] {
  * gives the socket a few lines down.
  */
 const LOCAL_DB_READY_GRACE_MS = 3000;
+const MAX_VISIBILITY_DEPTH = 64;
 
 /**
  * How a {@link PropVal} compares the resource's value to the filter value.
@@ -330,10 +332,7 @@ export class Collection {
   private _visibilityAuthority = { local: false };
 
   private cachedResource(subject: string): Resource | undefined {
-    return (
-      this.store.resources.get(this.store.normalizeSubject(subject)) ??
-      this.store.resources.get(subject)
-    );
+    return peekCachedResource(this.store, subject);
   }
 
   private visibilityStamp(resource: Resource | undefined): string | undefined {
@@ -361,19 +360,15 @@ export class Collection {
           constraint.operator !== 'eq')
       )
         continue;
-      let parent: string | undefined = constraint.value;
-      const seen = new Set<string>();
-
-      while (parent && seen.size < 64) {
-        const subject = normalize(parent);
-        if (subject === expectedTrash) return true;
-        if (seen.has(subject)) break;
-        seen.add(subject);
-        const ancestor = this.cachedResource(parent);
-        if (!ancestor || ancestor.error || ancestor.loading) break;
-        const next = ancestor.get(core.properties.parent);
-        parent = typeof next === 'string' ? next : undefined;
-      }
+      if (
+        findAncestor(
+          this.store,
+          constraint.value,
+          subject => (subject === expectedTrash ? true : undefined),
+          { includeSelf: true, maxDepth: MAX_VISIBILITY_DEPTH - 1 },
+        )
+      )
+        return true;
     }
 
     return false;
@@ -407,38 +402,35 @@ export class Collection {
     const trash = driveResource.get(dataBrowser.properties.trashFolder);
     if (!this.params.include_trashed && typeof trash !== 'string')
       return undefined;
-    const listsTrash =
-      typeof trash === 'string' && this.listsTrashedFolder(trash);
-    const seen = new Set<string>();
-    let current: Resource | undefined = resource;
+    if (resource.loading || resource.error) return undefined;
+    if (normalize(resource.subject) === expectedDrive) return true;
+    const excludedTrash =
+      !this.params.include_trashed &&
+      typeof trash === 'string' &&
+      !this.listsTrashedFolder(trash)
+        ? normalize(trash)
+        : undefined;
 
-    while (current && !current.error && !current.loading && seen.size < 64) {
-      const subject = normalize(current.subject);
-      if (remember)
-        this._visibilityAncestors.set(subject, this.visibilityStamp(current));
-      if (subject === expectedDrive) return true;
-      if (seen.has(subject)) return undefined;
-      seen.add(subject);
-      const parent = current.get(core.properties.parent);
-      if (typeof parent !== 'string') return undefined;
-      const normalizedParent = normalize(parent);
-      if (
-        !this.params.include_trashed &&
-        !listsTrash &&
-        typeof trash === 'string' &&
-        normalizedParent === normalize(trash)
-      )
-        return false;
-      if (normalizedParent === expectedDrive) return true;
-      current = this.cachedResource(parent);
-      if (remember)
-        this._visibilityAncestors.set(
-          normalizedParent,
-          this.visibilityStamp(current),
-        );
-    }
+    return findAncestor(
+      this.store,
+      resource,
+      subject => {
+        if (subject === excludedTrash) return false;
+        if (subject === expectedDrive) return true;
 
-    return undefined;
+        return undefined;
+      },
+      {
+        maxDepth: MAX_VISIBILITY_DEPTH,
+        observe: remember
+          ? (subject, ancestor) =>
+              this._visibilityAncestors.set(
+                subject,
+                this.visibilityStamp(ancestor),
+              )
+          : undefined,
+      },
+    );
   }
 
   private rememberVisibility(): void {
