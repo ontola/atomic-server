@@ -123,6 +123,7 @@ msgstr "Agen AI"
 #: ../data-browser/src/components/HostUI/hostUIDialogs.tsx
 #: ../data-browser/src/components/MoveResourceDialog.tsx
 #: ../data-browser/src/components/ParentPicker/ParentPickerDialog.tsx
+#: ../data-browser/src/components/Settings/GuestSignOutConfirm.tsx
 #: ../data-browser/src/components/Share/ShareDialog.tsx
 #: ../data-browser/src/components/forms/NewForm/CustomCreateActions/CustomForms/NewArticleDialog.tsx
 #: ../data-browser/src/components/forms/NewForm/CustomCreateActions/CustomForms/NewCollectionDialog.tsx
@@ -6417,6 +6418,7 @@ msgstr "Tanya AI"
 msgid "<0/> Loading"
 msgstr "<0/> Memuat"
 
+#: ../data-browser/src/hooks/useCreateDrive.ts
 #: ../data-browser/src/hooks/useCreateDrive.ts
 msgid "My drive"
 msgstr "Drive saya"
@@ -14050,6 +14052,37 @@ msgstr "Cadangan ini tidak berisi drive itu sendiri ({0} {1} dipulihkan), sehing
 #: ../data-browser/src/views/Drive/AppIdentityList.tsx
 msgid "App identities"
 msgstr "Identitas aplikasi"
+
+#: ../data-browser/src/components/Settings/GuestSignOutConfirm.tsx
+msgid "Sign out and lose your key?"
+msgstr ""
+
+#: ../data-browser/src/components/Settings/GuestSignOutConfirm.tsx
+msgid "Your key exists only on this device. If you sign out without saving it, you lose access to this identity and its drives for good."
+msgstr ""
+
+#: ../data-browser/src/components/Settings/GuestSignOutConfirm.tsx
+msgid "Sign out anyway"
+msgstr ""
+
+#: ../data-browser/src/components/Settings/GuestSignOutConfirm.tsx
+msgid "Save my work first"
+msgstr ""
+
+#. 0: n
+#. 0: n
+#: ../data-browser/src/hooks/useCreateDrive.ts
+#: ../data-browser/src/hooks/useCreateDrive.ts
+msgid "My drive {0}"
+msgstr ""
+
+#: ../data-browser/src/views/Document/DocumentV2FullPage.tsx
+msgid "Export to PDF"
+msgstr ""
+
+#: ../data-browser/src/views/Document/DocumentV2FullPage.tsx
+msgid "Print this document to a PDF file"
+msgstr ""
 
 #: ../data-browser/src/components/SideBar/SideBarDrive.tsx
 msgid "This drive is not synced to your other devices. Open the sync settings."
