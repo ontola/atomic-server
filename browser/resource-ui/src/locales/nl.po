@@ -5982,10 +5982,6 @@ msgid "Colorful mode"
 msgstr "Kleurrijke modus"
 
 #: ../data-browser/src/routes/AppSettings.tsx
-msgid "Enable Ontology panel"
-msgstr "Ontologiepaneel inschakelen"
-
-#: ../data-browser/src/routes/AppSettings.tsx
 msgid "Hide templates on new resource page"
 msgstr "Sjablonen verbergen op de pagina voor nieuwe resources"
 
@@ -8146,11 +8142,6 @@ msgstr "AI-instellingen…"
 #: ../data-browser/src/actions/appActions.ts
 msgid "User"
 msgstr "Gebruiker"
-
-#: ../data-browser/src/components/AI/AISettings.tsx
-#: ../data-browser/src/routes/AppSettings.tsx
-msgid "Enable AI Chats panel"
-msgstr "AI-chatpaneel inschakelen"
 
 #: ../data-browser/src/helpers/syncPresentation.ts
 msgid "This workspace could not be read on this device. Try opening it again."
@@ -11684,15 +11675,15 @@ msgstr "Sommige wijzigingen blijven mislukken bij synchronisatie"
 
 #: ../data-browser/src/routes/AppSettings.tsx
 msgid "Show Messages panel"
-msgstr "Berichtenpaneel tonen"
+msgstr "Paneel ‘Berichten’ tonen"
 
 #: ../data-browser/src/routes/AppSettings.tsx
 msgid "Show Favorites panel"
-msgstr "Favorietenpaneel tonen"
+msgstr "Paneel ‘Favorieten’ tonen"
 
 #: ../data-browser/src/routes/AppSettings.tsx
 msgid "Show Shared with me panel"
-msgstr "Paneel Met mij gedeeld tonen"
+msgstr "Paneel ‘Met mij gedeeld’ tonen"
 
 #: ../data-browser/src/routes/AuthorizeMcpRoute.tsx
 #: ../data-browser/src/routes/ConnectAgentRoute.tsx
@@ -12741,6 +12732,7 @@ msgstr "Iemand uitnodigen"
 #: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
 #: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
 #: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+#: ../data-browser/src/components/SideBar/usePanelList.ts
 msgid "Getting started"
 msgstr "Aan de slag"
 
@@ -13422,7 +13414,7 @@ msgstr "Voer deze app uit en beoordeel de voorstellen voordat er iets wordt gesc
 
 #: ../data-browser/src/routes/AppSettings.tsx
 msgid "Show Apps panel"
-msgstr "Toon Apps-paneel"
+msgstr "Paneel ‘Apps’ tonen"
 
 #: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
 #: ../data-browser/src/routes/IntegrationStore.tsx
@@ -14110,3 +14102,16 @@ msgstr "OpenRouter-sleutel is niet ingesteld. Voeg hem hieronder toe bij OpenRou
 #: ../data-browser/src/chunks/AI/ModelSelect/ModelSelect.tsx
 msgid "Ollama URL is not configured. Add it in the Ollama section below."
 msgstr "Ollama-URL is niet ingesteld. Voeg hem hieronder toe bij Ollama."
+
+#: ../data-browser/src/routes/AppSettings.tsx
+msgid "Show Getting started panel"
+msgstr "Paneel ‘Aan de slag’ tonen"
+
+#: ../data-browser/src/routes/AppSettings.tsx
+msgid "Show Ontologies panel"
+msgstr "Paneel ‘Ontologieën’ tonen"
+
+#: ../data-browser/src/components/AI/AISettings.tsx
+#: ../data-browser/src/routes/AppSettings.tsx
+msgid "Show AI Chats panel"
+msgstr "Paneel ‘AI-chats’ tonen"
