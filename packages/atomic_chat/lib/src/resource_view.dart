@@ -858,6 +858,7 @@ class _ResourceViewState extends State<ResourceView>
         pool.giveBack(page, subject: widget.subject)) {
       return;
     }
+    pool?.ensureSpare();
     final releasable = page is ReleasablePage ? page as ReleasablePage : null;
     if (releasable == null) return;
     Future<void>.delayed(ResourceView.releaseDelay, releasable.release);
