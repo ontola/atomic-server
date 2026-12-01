@@ -466,6 +466,8 @@ export class Collection {
   private _aggregates: AggregateOutcome[] = [];
 
   private _waitForReady: Promise<void>;
+  private _awaitingConnection = false;
+  private _connectionRetry: Promise<void> | undefined;
   /** One in-flight fetch per page. A virtualized list mounts several rows from
    * the same missing page in one render; without sharing this promise, every
    * row starts the same local query and the competing hydrations can leave the
@@ -579,6 +581,22 @@ export class Collection {
 
   public waitForReady(): Promise<void> {
     return this._waitForReady;
+  }
+
+  /** Resume only a first page that ran out of time waiting for connection.
+   * Mounted consumers can await the same retry that the store starts. */
+  public resumeAfterConnection(): Promise<void> | undefined {
+    if (!this.store.serverConnected) return;
+    if (this._connectionRetry) return this._connectionRetry;
+    if (!this._awaitingConnection) return;
+    this._awaitingConnection = false;
+    if (this.pages.has(0)) return;
+
+    this._connectionRetry = this.refresh().finally(() => {
+      this._connectionRetry = undefined;
+    });
+
+    return this._connectionRetry;
   }
 
   public async getMemberWithIndex(index: number): Promise<string | undefined> {
@@ -1168,6 +1186,8 @@ export class Collection {
   }
 
   private async fetchPage(page: number): Promise<void> {
+    if (page === 0) this._awaitingConnection = false;
+
     // No-op when there's nothing to filter by. Without this, callers who
     // pass an undefined `value` (e.g. `useChildren(undefined)` for tables
     // and chatrooms that render children in their own UI) would fall
@@ -1259,29 +1279,20 @@ export class Collection {
       return;
     }
 
-    if (this.store.serverConnected) {
-      await this.fetchPageFromServer(page).catch(() => undefined);
-      this.retryAfterDriveSync();
+    // Local data cannot answer. Wait briefly for an authenticated socket,
+    // then let the offline render settle. A later connection will give this
+    // unanswered query another chance without polling or requiring a reload.
+    if (!this.store.serverConnected)
+      await this.store.waitForServerConnected(3000);
+
+    if (!this.store.serverConnected) {
+      if (page === 0 && !this.pages.has(0)) this._awaitingConnection = true;
 
       return;
     }
 
-    // The local DB couldn't answer and the socket isn't up yet — the cold-load
-    // window. This wait used to be reserved for stores with no OPFS at all,
-    // which left the far more common case (OPFS present, index not populated
-    // for this parent) falling off the end of this method: no fetch, no retry,
-    // and `_waitForReady` resolving anyway, so the UI rendered "no members"
-    // with neither a loader nor an error and nothing ever asked again. A
-    // signed-in session loses this race by design — `serverConnected` only
-    // flips after AUTH_OK — which is why the sidebar came up empty when signed
-    // in and full when signed out. Being offline for real costs one bounded
-    // wait, and the page still ends up empty, which is the truth then.
-    await this.store.waitForServerConnected(3000);
-
-    if (this.store.serverConnected) {
-      await this.fetchPageFromServer(page).catch(() => undefined);
-      this.retryAfterDriveSync();
-    }
+    await this.fetchPageFromServer(page).catch(() => undefined);
+    this.retryAfterDriveSync();
   }
 
   /**

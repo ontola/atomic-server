@@ -33,8 +33,10 @@ import {
   REPOSITORY,
   RETAINED_ISSUE_TITLE,
   UPDATED_ISSUE_TITLE,
+  finishConsent,
   issue,
   mockIntegrationProxy,
+  openPublicFromChooser,
   publicIssueUrl,
 } from './fixtures/syncablesProxy';
 
@@ -51,15 +53,6 @@ async function openConsent(
   await expect(
     page.getByRole('heading', { name: 'Authorize GitHub' }),
   ).toBeVisible();
-}
-
-async function finishConsent(page: Page, appName = 'GitHub · michiel') {
-  await page.getByRole('link', { name: 'Authorize', exact: true }).click();
-  await expect(
-    page.getByRole('heading', { name: appName, exact: true }),
-  ).toBeVisible({ timeout: 45_000 });
-
-  return getCurrentSubject(page);
 }
 
 async function sourceState(
@@ -2371,8 +2364,7 @@ test.describe('catalog-driven built-in Syncables', () => {
     });
     await expect(publicChoice).toBeVisible({ timeout: 45_000 });
     const managerSubject = await getCurrentSubject(page);
-    await publicChoice.click();
-    await expect.poll(() => getCurrentSubject(page)).not.toBe(managerSubject);
+    expect(await openPublicFromChooser(page, iframe)).not.toBe(managerSubject);
     await browse(page);
     const original = await principalApps(page);
     expect(original).toHaveLength(1);
@@ -2450,8 +2442,7 @@ test.describe('catalog-driven built-in Syncables', () => {
       .click();
     expect(await getCurrentSubject(page)).toBe(managerSubject);
     await expect(publicChoice).toBeVisible({ timeout: 45_000 });
-    await publicChoice.click();
-    await expect.poll(() => getCurrentSubject(page)).not.toBe(managerSubject);
+    expect(await openPublicFromChooser(page, iframe)).not.toBe(managerSubject);
     await browse(page);
 
     const replacement = await principalApps(page);
@@ -2521,9 +2512,7 @@ test.describe('catalog-driven built-in Syncables', () => {
     await clickAccountMenuItem(page, 'Apps');
     await page.getByRole('button', { name: 'Add GitHub to drive' }).click();
     const iframe = page.locator('iframe[title="App"]:visible').contentFrame();
-    await iframe
-      .getByRole('button', { name: 'Public', exact: true })
-      .click({ timeout: 45_000 });
+    await openPublicFromChooser(page, iframe);
     await selectView(page, SYNCABLE_COLLECTIONS_TAB);
     await openRow(page, 'Issues and pull requests');
     const table = await getCurrentSubject(page);
@@ -2662,8 +2651,7 @@ test.describe('catalog-driven built-in Syncables', () => {
     ).toHaveCount(1, { timeout: 45_000 });
     const appUrl = page.url();
     const appBeforePublic = await getCurrentSubject(page);
-    await iframe.getByRole('button', { name: 'Public', exact: true }).click();
-    await expect.poll(() => getCurrentSubject(page)).not.toBe(appBeforePublic);
+    expect(await openPublicFromChooser(page, iframe)).not.toBe(appBeforePublic);
     await browse(page);
     const publicSubject = await getCurrentSubject(page);
     const publicUrl = page.url();
@@ -3005,9 +2993,12 @@ test.describe('catalog-driven built-in Syncables', () => {
       iframe.getByRole('button', { name: 'Public', exact: true }),
     ).toBeVisible({ timeout: 45_000 });
     const appBeforePublic = await getCurrentSubject(page);
-    await iframe.getByRole('button', { name: 'Public', exact: true }).click();
-    await expect.poll(() => getCurrentSubject(page)).not.toBe(appBeforePublic);
-    const notebookSubject = await getCurrentSubject(page);
+    const notebookSubject = await openPublicFromChooser(
+      page,
+      iframe,
+      'Notebook · Public',
+    );
+    expect(notebookSubject).not.toBe(appBeforePublic);
     await browse(page);
     const notebookApps = await principalApps(page, 'notebook');
     expect(notebookApps).toHaveLength(1);

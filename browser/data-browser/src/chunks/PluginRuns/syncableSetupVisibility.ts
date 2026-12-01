@@ -8,6 +8,7 @@ import {
   pluginSchema,
   subjectsReferToSameResource,
   type Resource,
+  type SchemaStore,
   type Store,
 } from '@tomic/lib';
 import { platformLocalId, syncablePlatformSchema } from './syncablePlatform';
@@ -111,12 +112,25 @@ export function hiddenSyncableSetups(
 }
 
 export async function syncableSetupVisibilityTerms(
-  store: Store,
+  store: SchemaStore,
   drive: string,
 ): Promise<SetupVisibilityTerms> {
+  const appSpec = pluginSchema();
   const [platform, app] = await Promise.all([
-    resolveSyncableSchema(store, drive, syncablePlatformSchema()),
-    findSchema(store, drive, pluginSchema()),
+    resolveSyncableSchema(store, drive, syncablePlatformSchema(), {
+      recoverUnlinked: false,
+    }),
+    findSchema(
+      store,
+      drive,
+      {
+        properties: appSpec.properties.filter(
+          term => term.shortname === 'app-data',
+        ),
+        classes: appSpec.classes.filter(term => term.shortname === 'app'),
+      },
+      { validateLinked: true },
+    ),
   ]);
 
   return {

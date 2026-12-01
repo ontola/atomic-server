@@ -1731,6 +1731,11 @@ This does not yet prove restoration of the user's private staging workspace.
   `BuiltinSyncablesApp.test.ts` holds unrelated adoption/legacy scans pending:
   canonical collection controls still prepare, with and without a saved filter,
   while worker preparation continues to wait for the complete migration proof.
+  The platform chooser opens before catalog schema creation and migration.
+  Host and frame tests cover shared preparation, cancellation, and the
+  prerequisite catalog and adoption checks for new principal Apps. The browser
+  journeys wait for the exact installed App after choosing Public or authorizing
+  an account.
 - The native GitHub journey covers the OAuth return opening the new drive
   sidebar App, the first empty Organizations Table triggering its eligible
   saved filter, and the Sync tab selecting that filter. Frame tests cover the
@@ -3686,10 +3691,24 @@ the real server-only browser journey.
 
 Syncables vocabulary: `syncableSchema.test.ts` checks identical embedded metadata
 identities in fresh drives, read-only recovery of existing bindings and retained
-values, and rejection of incompatible legacy terms. `plugin-ontology-adoption.test.ts`
+values, and rejection of incompatible legacy terms. `syncableSetupVisibility.test.ts`
+checks that a fresh drive's sidebar avoids authoritative vocabulary queries,
+honors valid linked legacy terms, retains unlinked setup rows in navigation,
+and rejects malformed bindings. `plugin-ontology-adoption.test.ts`
 checks App-owned provider definitions and explicit adoption of existing terms
 without reparenting or rewriting their identities. Matching full server/WASM
 and browser validation is required for the embedded defaults and API bindings.
+
+Table browser fixtures: the localized-text journey follows a named row through
+draft materialization, reload and language-column changes, checking the stored
+language map on that row. The TablePage filter fixture confirms all three seeded
+row IDs are in the drive-scoped local index before flushing and navigating.
+If the first row is missing after navigation, it attaches the new page's indexed
+IDs and sync state while preserving the original assertion failure.
+The Collection SDK and React hook regressions hold WebSocket authentication
+past the initial wait. They verify that no remote query runs while disconnected,
+then the missing page is fetched once and an already-mounted hook renders all
+three rows after authentication.
 
 Principal App promotion: controlled mutation-boundary tests allow concurrent
 table-view initialization and retain the newer view references. The same boundary

@@ -80,7 +80,10 @@ including after reload, a new OAuth slot, renaming and same-drive moves. The
 OAuth return opens and installs the exact newly connected account in the
 selected drive. App binding changes revoke old workers; child sync inherits
 the verified current slot. Opening the chooser independently leaves account
-selection to the user.
+selection to the user. The chooser lists registered principals before preparing
+the provider schema. Creating Public or provisioning a connected principal
+waits for the native catalog and adoption checks. Registered Public Apps can
+be reopened without preparing a new catalog schema or reading the provider.
 Existing conflicting data is preserved and reported rather than merged.
 Reinstalling after permanent deletion requires a signed server Not Found for
 the former App plus a complete drive-scoped identity check that includes

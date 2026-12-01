@@ -61,7 +61,10 @@ export interface AppFrameProfile extends HostStoreProfile {
   /** Called after the existing native Connect dialog receives consent. */
   connect?: (platform: string, connectionId?: string) => Promise<string>;
   /** Native setup step before the existing host navigation operation. */
-  prepareOpenResource?: (subject: string) => Promise<string>;
+  prepareOpenResource?: (
+    subject: string,
+    assertCurrent: () => void,
+  ) => Promise<string>;
 }
 
 /** Source authority comes from the native mount, confined to its own node. */
@@ -362,13 +365,25 @@ function AppFrameSession({
 
       const prepareOpenResource = profile?.prepareOpenResource;
 
+      const assertFrameCurrent = () => {
+        assertHostProfile(selected);
+        if (!session.isActive())
+          throw new DOMException(
+            /* @wc-ignore */ 'The app frame is no longer current.',
+            'AbortError',
+          );
+      };
+
       if (data.op === 'openResource' && prepareOpenResource) {
         void (async () => {
-          assertHostProfile(selected);
+          assertFrameCurrent();
           if (typeof data.subject !== 'string' || !data.subject)
             throw new Error('A resource subject is required');
-          const subject = await prepareOpenResource(data.subject);
-          assertHostProfile(selected);
+          const subject = await prepareOpenResource(
+            data.subject,
+            assertFrameCurrent,
+          );
+          assertFrameCurrent();
           if (typeof subject !== 'string' || !subject)
             throw new Error('The prepared resource is unavailable');
           handleUI(
@@ -525,6 +540,13 @@ function AppFrameSession({
         return;
       }
 
+      const requestProfile =
+        selected && data.op === 'context' && data.prepare === true
+          ? {
+              ...selected,
+              access: { ...selected.access, assertCurrent: assertFrameCurrent },
+            }
+          : selected;
       void answer(
         store,
         app,
@@ -533,7 +555,7 @@ function AppFrameSession({
         data,
         session.post,
         changes,
-        selected,
+        requestProfile,
         profile?.proxy,
       );
     });

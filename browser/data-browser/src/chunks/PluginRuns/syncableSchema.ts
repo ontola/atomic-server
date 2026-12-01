@@ -13,9 +13,11 @@ export async function resolveSyncableSchema(
   store: SchemaStore,
   drive: string,
   spec: SchemaSpec,
+  { recoverUnlinked = true }: { recoverUnlinked?: boolean } = {},
 ): Promise<EnsuredSchema> {
   const legacy = await findSchema(store, drive, spec, {
-    recoverUnlinked: true,
+    recoverUnlinked,
+    validateLinked: true,
   });
   const result: EnsuredSchema = { properties: {}, classes: {} };
 

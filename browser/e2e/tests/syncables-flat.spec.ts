@@ -8,7 +8,10 @@ import {
   waitForSynced,
 } from './test-utils';
 import { enableIntegrationDiscovery } from './integration-settings-utils';
-import { mockIntegrationProxy } from './fixtures/syncablesProxy';
+import {
+  mockIntegrationProxy,
+  openPublicFromChooser,
+} from './fixtures/syncablesProxy';
 
 async function selectView(page: Page, name: string) {
   const tab = page.getByRole('tab', { name, exact: true });
@@ -246,8 +249,9 @@ test('imports a typed saved filter through the public catalog and applies sync i
     iframe.getByRole('button', { name: 'Public', exact: true }),
   ).toBeVisible({ timeout: 45_000 });
   const appBeforePublic = await getCurrentSubject(page);
-  await iframe.getByRole('button', { name: 'Public', exact: true }).click();
-  await expect.poll(() => getCurrentSubject(page)).not.toBe(appBeforePublic);
+  expect(
+    await openPublicFromChooser(page, iframe, 'Notebook · Public'),
+  ).not.toBe(appBeforePublic);
   const form = await publicForm(page, 'entries');
   await form.getByLabel('Workspace name', { exact: true }).fill('research');
   expect(reads).toEqual([]);

@@ -256,13 +256,9 @@ export async function findOntologyTerms(
   );
   if (!ontology) return legacy;
   assertOntologyResource(ontology, parent, input.shortname);
-  const own = await readOntologyTerms(
-    store,
-    drive,
-    ontology.subject,
-    spec,
-    legacy,
-  );
+  const own = await readOntologyTerms(store, drive, ontology.subject, spec, {
+    references: legacy,
+  });
 
   return {
     ontology: ontology.subject,
@@ -290,13 +286,16 @@ async function legacyOntologyTerms(
   return readOntologyTerms(store, drive, options.legacyOntology, spec);
 }
 
-/** Includes interrupted list-link writes, but never guesses ambiguous bindings. */
+/** Validates listed terms and, by default, recovers interrupted list-link writes. */
 async function readOntologyTerms(
   store: SchemaStore,
   drive: string,
   ontologySubject: string,
   spec: SchemaSpec,
-  references: EnsuredSchema = { properties: {}, classes: {} },
+  {
+    references = { properties: {}, classes: {} },
+    recoverUnlinked = true,
+  }: { references?: EnsuredSchema; recoverUnlinked?: boolean } = {},
 ): Promise<EnsuredSchema> {
   const ontology = await store.getResource(ontologySubject);
 
@@ -315,11 +314,13 @@ async function readOntologyTerms(
     );
     const entries = await inParallel(specs, async term => {
       if (term.subject) return [term.shortname, term.subject] as const;
-      const orphan = await store.findByLocalId(
-        drive,
-        ontologySubject,
-        localIdFor(list, term.shortname),
-      );
+      const orphan = recoverUnlinked
+        ? await store.findByLocalId(
+            drive,
+            ontologySubject,
+            localIdFor(list, term.shortname),
+          )
+        : undefined;
       const linked = found.get(term.shortname);
       if (linked && orphan && !sameSubject(linked, orphan.subject))
         throw new Error(`ambiguous schema shortname: ${term.shortname}`);
@@ -537,7 +538,11 @@ export async function findSchema(
   store: SchemaStore,
   drive: string,
   spec: SchemaSpec,
-  options: { recoverUnlinked?: boolean } = {},
+  options: {
+    recoverUnlinked?: boolean;
+    /** Check the type, parent and datatype of listed terms. */
+    validateLinked?: boolean;
+  } = {},
 ): Promise<Partial<EnsuredSchema>> {
   const driveResource = await store.getResource(drive);
   const ontologySubject = driveResource.get(server.properties.defaultOntology);
@@ -546,8 +551,10 @@ export async function findSchema(
     return {};
   }
 
-  if (options.recoverUnlinked)
-    return readOntologyTerms(store, drive, ontologySubject, spec);
+  if (options.recoverUnlinked || options.validateLinked)
+    return readOntologyTerms(store, drive, ontologySubject, spec, {
+      recoverUnlinked: options.recoverUnlinked ?? false,
+    });
 
   const ontology = await store.getResource(ontologySubject);
 

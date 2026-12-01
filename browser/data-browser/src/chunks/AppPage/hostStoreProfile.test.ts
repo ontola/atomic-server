@@ -312,6 +312,29 @@ describe('host-selected view authority', () => {
     expect(scoped).toHaveBeenCalledWith(DRIVE);
   });
 
+  it('uses only a native profile to prepare additional context and preserves host identity', async () => {
+    const ctx = setup();
+    await expect(ctx.request('context', { prepare: true })).rejects.toThrow(
+      'cannot prepare additional context',
+    );
+    const prepareContext = vi.fn(async (assertCurrent: () => void) => {
+      assertCurrent();
+
+      return { kind: 'prepared', subject: OUTSIDE, agent: 'forged' };
+    });
+    Object.assign(ctx.profile, { prepareContext });
+    await expect(ctx.request('context', { prepare: 'yes' })).rejects.toThrow(
+      'cannot prepare additional context',
+    );
+    expect(prepareContext).not.toHaveBeenCalled();
+    await expect(ctx.request('context', { prepare: true })).resolves.toEqual({
+      kind: 'prepared',
+      subject: ROOT,
+      agent: ctx.store.getAgent()?.subject,
+    });
+    expect(prepareContext).toHaveBeenCalledOnce();
+  });
+
   it('uses a complete hosted identity query instead of a stale empty cache under the mounting drive', async () => {
     const ctx = setup();
     Object.assign(ctx.profile, { authoritativeQueries: true });

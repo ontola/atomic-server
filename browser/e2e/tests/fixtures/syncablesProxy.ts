@@ -567,9 +567,28 @@ export async function openConsent(
 
 export async function finishConsent(page: Page, appName = 'GitHub · michiel') {
   await page.getByRole('link', { name: 'Authorize', exact: true }).click();
-  await expect(
-    page.getByRole('heading', { name: appName, exact: true }),
-  ).toBeVisible({ timeout: 45_000 });
+
+  return waitForInstalledPrincipal(page, appName);
+}
+
+export async function openPublicFromChooser(
+  page: Page,
+  iframe: FrameLocator,
+  appName = 'GitHub · Public',
+) {
+  await iframe
+    .getByRole('button', { name: 'Public', exact: true })
+    .click({ timeout: 45_000 });
+
+  return waitForInstalledPrincipal(page, appName);
+}
+
+async function waitForInstalledPrincipal(page: Page, appName: string) {
+  // First use installs the catalog schema and saves the native App. The
+  // chooser's own readiness assertion and the test's total deadline still apply.
+  await page
+    .getByRole('heading', { name: appName, exact: true })
+    .waitFor({ state: 'visible', timeout: 0 });
 
   return getCurrentSubject(page);
 }

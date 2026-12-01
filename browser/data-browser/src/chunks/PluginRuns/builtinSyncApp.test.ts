@@ -375,7 +375,10 @@ function setup(
             : [{ id: 'task-1', name: 'A task' }]) as unknown,
   }));
   const store = {
-    getContext: vi.fn(async () => context),
+    getContext: vi.fn(
+      async (_options?: { prepare: true }): Promise<SyncAppViewContext> =>
+        context,
+    ),
     getResource: vi.fn(async (subject: string) => resource(subject)),
     getMany: vi.fn(async (subjects: string[]) => subjects.map(resource)),
     query: vi.fn(
@@ -757,14 +760,14 @@ describe('catalog-driven Sync through the shared app bridge', () => {
     },
   );
 
-  it('populates newly connected principals on App entry using identity reads only', async () => {
+  it('discovers connected principals using identity reads and leaves Public for explicit opening', async () => {
     const set = setup('platform');
     const element = document.createElement('div');
     await view({ root: element, store: set.store });
     expect(set.request.mock.calls.map(([call]) => call.path)).toEqual([
       'v2/session',
     ]);
-    expect(nodes(set.data, 'principal')).toHaveLength(2);
+    expect(nodes(set.data, 'principal')).toHaveLength(1);
     expect(
       [...element.querySelectorAll('button')].filter(
         button => button.textContent === 'Public',
@@ -773,6 +776,49 @@ describe('catalog-driven Sync through the shared app bridge', () => {
     expect(nodes(set.data, 'record')).toHaveLength(0);
     expect(set.store.ui.openResource).not.toHaveBeenCalled();
     expect(set.store.execution).not.toHaveBeenCalledWith('start');
+  });
+
+  it('shows the chooser before schema preparation and waits before writing the Public App', async () => {
+    const set = setup('platform');
+    set.store.proxy.connections.mockResolvedValue([]);
+    const initial = {
+      ...set.context,
+      apiSchema: undefined,
+      collectionsNeedPreparation: true,
+    };
+    const prepared = Promise.withResolvers<SyncAppViewContext>();
+    set.store.getContext.mockImplementation(options =>
+      options?.prepare ? prepared.promise : Promise.resolve(initial),
+    );
+    const element = document.createElement('div');
+
+    await view({ root: element, store: set.store });
+
+    expect(element.querySelector('h3')?.textContent).toBe(
+      'Connected principals',
+    );
+    expect(set.store.getContext.mock.calls).toEqual([[]]);
+    const publicButton = [...element.querySelectorAll('button')].find(
+      button => button.textContent === 'Public',
+    )!;
+    publicButton.click();
+    await vi.waitFor(() =>
+      expect(set.store.getContext).toHaveBeenCalledWith({ prepare: true }),
+    );
+    expect(publicButton.disabled).toBe(true);
+    expect(set.store.newResource).not.toHaveBeenCalled();
+    expect(set.store.ui.openResource).not.toHaveBeenCalled();
+
+    prepared.resolve(set.context);
+
+    await vi.waitFor(() =>
+      expect(set.store.ui.openResource).toHaveBeenCalledOnce(),
+    );
+    expect(nodes(set.data, 'principal')).toHaveLength(1);
+    expect(config(nodes(set.data, 'principal')[0][1]).principal).toEqual({
+      kind: 'public',
+    });
+    expect(set.request).not.toHaveBeenCalled();
   });
 
   it('opens only the account connected in the OAuth handoff', async () => {

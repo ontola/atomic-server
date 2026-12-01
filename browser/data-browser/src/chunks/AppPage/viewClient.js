@@ -138,19 +138,23 @@ function send(op, payload) {
   const id = ++nextId;
 
   return new Promise((resolve, reject) => {
+    // Catalog preparation is owned by this frame's host session. Let its
+    // guarded saves finish or fail rather than dropping a still-running reply.
+    const preparesCatalog = op === 'context' && payload.prepare === true;
     // A host that never answers would otherwise leave the plugin waiting
     // forever. Allow the host's 30s database-leader / websocket recovery to
     // finish before abandoning a cold-start query after a page reload.
     //
     // Not for a question the person answers: they may take as long as they
     // like, and a confirm that rejected while still on screen would be a lie.
-    const timer = ASKS_THE_PERSON.has(op)
-      ? undefined
-      : setTimeout(() => {
-          if (pending.delete(id)) {
-            reject(new Error(`The host did not answer ${op} in time.`));
-          }
-        }, 60000);
+    const timer =
+      ASKS_THE_PERSON.has(op) || preparesCatalog
+        ? undefined
+        : setTimeout(() => {
+            if (pending.delete(id)) {
+              reject(new Error(`The host did not answer ${op} in time.`));
+            }
+          }, 60000);
     pending.set(id, { resolve, reject, timer });
     window.parent.postMessage(
       { type: 'atomic.view.request', version: 1, id, op, args: payload },
@@ -272,8 +276,8 @@ export const store = {
   },
 
   /** `{ subject, agent }`: what this view shows, and who is looking. */
-  async getContext() {
-    const context = await send('context', {});
+  async getContext({ prepare } = {}) {
+    const context = await send('context', prepare === true ? { prepare } : {});
     proxyTransport = context?.proxyTransport;
 
     return context;

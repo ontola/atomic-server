@@ -13,6 +13,7 @@ import {
   finishConsent,
   mockIntegrationProxy,
   openConsent,
+  openPublicFromChooser,
 } from './fixtures/syncablesProxy';
 
 const appFrame = (page: Page) => page.locator('iframe[title="App"]:visible');
@@ -95,11 +96,7 @@ test('installs a separate Public App and reopens it without OAuth or provider re
   const setupUrl = page.url();
   const setup = await getCurrentSubject(page);
   const name = { name: 'GitHub · Public', exact: true };
-  await accountChooser(page)
-    .getByRole('button', { name: 'Public', exact: true })
-    .click();
-  await expect(page.getByRole('heading', name)).toBeVisible();
-  const subject = await getCurrentSubject(page);
+  const subject = await openPublicFromChooser(page, accountChooser(page));
   expect(subject).not.toBe(setup);
   await expect(sidebar(page).getByRole('button', name)).toHaveCount(1);
 

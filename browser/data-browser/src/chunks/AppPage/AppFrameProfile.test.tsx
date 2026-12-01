@@ -173,31 +173,40 @@ it('opens native consent before invoking the host-selected account flow', async 
   page.fetch.mockRestore();
 });
 
-async function openResource(
+async function frameMessage(
   page: Awaited<ReturnType<typeof mount>>,
-  subject: string,
+  data: Record<string, unknown>,
 ) {
   await act(async () => {
     window.dispatchEvent(
       new MessageEvent('message', {
         source: page.iframe.contentWindow,
-        data: {
-          type: 'atomic.view.request',
-          version: 1,
-          id: 'open',
-          op: 'openResource',
-          args: { subject },
-        },
+        data,
       }),
     );
   });
 }
 
+const openResource = (
+  page: Awaited<ReturnType<typeof mount>>,
+  subject: string,
+) =>
+  frameMessage(page, {
+    type: 'atomic.view.request',
+    version: 1,
+    id: 'open',
+    op: 'openResource',
+    args: { subject },
+  });
+
 it('prepares host-selected navigation through the existing openResource operation', async () => {
   const prepare = vi.fn(async () => 'https://node.test/principal-app');
   const page = await mount(profile({ prepareOpenResource: prepare }));
   await openResource(page, 'https://node.test/principal');
-  expect(prepare).toHaveBeenCalledWith('https://node.test/principal');
+  expect(prepare).toHaveBeenCalledWith(
+    'https://node.test/principal',
+    expect.any(Function),
+  );
   expect(fixture.handleUI).toHaveBeenCalledWith(
     expect.objectContaining({
       op: 'openResource',
@@ -232,6 +241,64 @@ it('does not navigate after preparation loses its selected authority', async () 
       error: expect.stringContaining('Source changed'),
     }),
     '*',
+  );
+});
+
+it.each([
+  ['openResource', 'unmounted'],
+  ['openResource', 'reloaded'],
+  ['context', 'unmounted'],
+  ['context', 'reloaded'],
+])('revokes %s preparation when its frame is %s', async (op, change) => {
+  const preparing = Promise.withResolvers<void>();
+  const closed = Promise.withResolvers<void>();
+  const authority = Promise.withResolvers<unknown>();
+
+  const validate = async (assertCurrent: () => void) => {
+    preparing.resolve();
+    await closed.promise;
+
+    try {
+      assertCurrent();
+      authority.resolve(undefined);
+    } catch (error) {
+      authority.resolve(error);
+      throw error;
+    }
+  };
+
+  const page = await mount(
+    profile({
+      prepareOpenResource: async (_subject, assertCurrent) => {
+        await validate(assertCurrent);
+
+        return 'https://node.test/principal-app';
+      },
+      prepareContext: async assertCurrent => {
+        await validate(assertCurrent);
+
+        return {};
+      },
+    }),
+  );
+  await frameMessage(page, {
+    type: 'atomic.view.request',
+    version: 1,
+    id: 'prepare',
+    op,
+    args:
+      op === 'context'
+        ? { prepare: true }
+        : { subject: 'https://node.test/principal' },
+  });
+  await preparing.promise;
+  if (change === 'unmounted') page.unmount();
+  else await frameMessage(page, { type: '__atomic_plugin_ready' });
+  closed.resolve();
+  expect(await authority.promise).toMatchObject({ name: 'AbortError' });
+  expect(fixture.handleUI).not.toHaveBeenCalledWith(
+    expect.objectContaining({ op: 'openResource' }),
+    expect.any(Function),
   );
 });
 

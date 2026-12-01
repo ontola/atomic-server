@@ -35,6 +35,10 @@ export interface HostStoreProfile {
   /** False requires proven foreign Drive ancestry; unresolved membership must throw. */
   queryMemberInScope?: (subject: string) => Promise<boolean>;
   context?: Record<string, unknown>;
+  /** Optional built-in setup, scoped and guarded by the mounting host. */
+  prepareContext?: (
+    assertCurrent: () => void,
+  ) => Promise<Record<string, unknown>>;
   access: {
     root: string;
     signal?: AbortSignal;
@@ -282,6 +286,8 @@ export interface HostRequest {
   /** Presentation hint from a built-in worker. It grants no read authority. */
   readProgress?: 'page';
   action?: unknown;
+  /** Requests a built-in view's deferred context from its mounting host. */
+  prepare?: unknown;
 }
 
 /**
@@ -543,12 +549,24 @@ async function handleOperation(
         parseViewSearch(request as unknown as Record<string, unknown>),
       );
 
-    case 'context':
+    case 'context': {
+      let prepared: Record<string, unknown> | undefined;
+
+      if (request.prepare !== undefined) {
+        if (request.prepare !== true || !profile?.prepareContext)
+          throw new Error('This view cannot prepare additional context');
+        prepared = await profile.prepareContext(() =>
+          assertHostProfile(profile),
+        );
+      }
+
       return {
         ...profile?.context,
+        ...prepared,
         subject: table ?? app,
         agent: store.getAgent()?.subject,
       };
+    }
 
     case 'create': {
       // Defaulting the parent to the app is not a convenience: it is the one

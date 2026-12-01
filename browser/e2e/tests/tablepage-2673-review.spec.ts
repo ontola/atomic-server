@@ -9,6 +9,37 @@ import {
 const propertyPrefix = 'https://atomicdata.dev/properties/';
 const classPrefix = 'https://atomicdata.dev/classes/';
 
+/** Read the same parent and class constraint as the table, without a server fallback. */
+async function readFixtureIndex({
+  drive,
+  table,
+  rowClass,
+  P,
+}: {
+  drive: string;
+  table: string;
+  rowClass: string;
+  P: string;
+}) {
+  const store = window.store;
+  const sync = store?.getSyncStatus();
+  const result = sync?.clientDbReady
+    ? await store.queryLocalDb({
+        drive,
+        property: `${P}parent`,
+        value: table,
+        filters: [{ property: `${P}isA`, value: rowClass }],
+      })
+    : null;
+
+  return {
+    indexedRows: result?.subjects.sort() ?? null,
+    clientDbReady: sync?.clientDbReady,
+    serverConnected: sync?.serverConnected,
+    lastDriveSync: sync?.lastDriveSync,
+  };
+}
+
 /** Seed data, not the interactions being reviewed. Every case owns one drive. */
 async function seedTable(page: Page, withTimer = false) {
   await page.waitForFunction(
@@ -19,8 +50,10 @@ async function seedTable(page: Page, withTimer = false) {
   const fixture = await page.evaluate(
     async ({ P, C, timer }) => {
       const store = window.store;
+      const drive = store.getDrive();
+      if (!drive) throw new Error('Missing drive for TablePage fixture');
       const rowClass = await store.newResource({
-        parent: store.getDrive(),
+        parent: drive,
         isA: `${C}Class`,
         propVals: {
           [`${P}shortname`]: 'review-entry',
@@ -63,7 +96,7 @@ async function seedTable(page: Page, withTimer = false) {
       ]);
       await rowClass.save();
       const table = await store.newResource({
-        parent: store.getDrive(),
+        parent: drive,
         isA: `${C}Table`,
         propVals: {
           [`${P}name`]: 'TablePage review',
@@ -97,6 +130,7 @@ async function seedTable(page: Page, withTimer = false) {
       }
 
       return {
+        drive,
         table: table.subject,
         rowClass: rowClass.subject,
         age,
@@ -106,6 +140,21 @@ async function seedTable(page: Page, withTimer = false) {
     },
     { P: propertyPrefix, C: classPrefix, timer: withTimer },
   );
+  // Save acknowledgements can precede local indexing. Check exact membership
+  // before flushing it to disk and replacing this page's worker.
+  await expect
+    .poll(
+      async () => {
+        const index = await page.evaluate(readFixtureIndex, {
+          ...fixture,
+          P: propertyPrefix,
+        });
+
+        return index.indexedRows;
+      },
+      { message: 'the local index must contain the three seeded table rows' },
+    )
+    .toEqual([...fixture.rows].sort());
   await waitForRowsMaterialized(page);
 
   return fixture;
@@ -148,9 +197,35 @@ test.describe('TablePage integration acceptance review', () => {
   }, testInfo) => {
     const fixture = await seedTable(page);
     await open(page, fixture.table);
-    await expect(
-      page.getByRole('gridcell', { name: 'Alice', exact: true }),
-    ).toBeVisible();
+
+    try {
+      await expect(
+        page.getByRole('gridcell', { name: 'Alice', exact: true }),
+      ).toBeVisible();
+    } catch (error) {
+      // Leave the cold navigation and assertion intact. On failure, compare
+      // indexed rows in this document with the fixture and the WS frame log.
+      const handle = await page
+        .waitForFunction(
+          readFixtureIndex,
+          { ...fixture, P: propertyPrefix },
+          { timeout: 1_000 },
+        )
+        .catch(() => undefined);
+      const index = await handle?.jsonValue().catch(() => undefined);
+      await handle?.dispose().catch(() => undefined);
+      await testInfo
+        .attach('cold-table-index', {
+          body: JSON.stringify({
+            expectedRows: fixture.rows,
+            index: index ?? null,
+          }),
+          contentType: 'application/json',
+        })
+        .catch(() => undefined);
+      throw error;
+    }
+
     await page.getByTitle('Filter', { exact: true }).click();
     await page.getByRole('menuitem', { name: 'Age', exact: true }).click();
     await page.getByLabel('Filter operator').selectOption('gt');

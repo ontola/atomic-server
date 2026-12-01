@@ -109,7 +109,7 @@ export interface SyncAppStore {
   getResource(subject: string): Promise<AppResource>;
   getMany(subjects: string[]): Promise<(AppResource | AppResourceFailure)[]>;
   newResource(args: CreateResource): Promise<AppResource>;
-  getContext(): Promise<SyncAppViewContext>;
+  getContext(options?: { prepare: true }): Promise<SyncAppViewContext>;
   subscribe?(subject: string, callback: () => void): () => void;
   execution(action: 'start' | 'state' | 'cancel'): Promise<ExecutionState>;
   proxy: {
@@ -132,6 +132,7 @@ export interface SyncAppStore {
 
 export interface SyncAppViewContext extends SyncAppContext {
   document?: OpenApiDocument;
+  collectionsNeedPreparation?: boolean;
   preferredConnectionId?: string;
   principalApps?: readonly SyncablePrincipalAppRef[];
   adoptionWarnings?: readonly string[];
@@ -240,6 +241,31 @@ export function createSyncApp(
   context: SyncAppViewContext,
 ) {
   const root = context.subject;
+  let preparingCollections: Promise<void> | undefined;
+
+  function prepareCollections() {
+    if (!context.collectionsNeedPreparation) return;
+
+    return (preparingCollections ??= store
+      .getContext({ prepare: true })
+      .then(prepared => {
+        if (prepared.collectionsNeedPreparation || !prepared.apiSchema)
+          throw new Error('The catalog row schema is unavailable');
+
+        Object.assign(context, {
+          apiSchema: prepared.apiSchema,
+          flatIdentityAliases: prepared.flatIdentityAliases,
+          flatMigrationBlocks: prepared.flatMigrationBlocks,
+          flatAdoptionRules: prepared.flatAdoptionRules,
+          adoptionWarnings: prepared.adoptionWarnings,
+          collectionsNeedPreparation: false,
+        });
+      })
+      .catch(error => {
+        preparingCollections = undefined;
+        throw error;
+      }));
+  }
 
   const property = (name: string) => {
     const subject = context.schema?.properties[name];
@@ -949,6 +975,7 @@ export function createSyncApp(
     principal: SyncablePrincipal,
     connectionId?: string,
   ) {
+    await prepareCollections();
     const created = [];
 
     const errors = [];
@@ -1035,6 +1062,28 @@ export function createSyncApp(
     return row;
   }
 
+  async function openInstalledPrincipal(principal: SyncablePrincipal) {
+    const row = await installedPrincipal(principal);
+    if (!row)
+      throw new Error('The saved principal App changed; reopen this service');
+
+    await store.ui.openResource(row.subject);
+  }
+
+  const draftWrites = new Map<string, Promise<unknown>>();
+
+  async function withPrincipalDraft<T>(key: string, write: () => Promise<T>) {
+    const previous = draftWrites.get(key);
+    const current = previous ? previous.then(write, write) : write();
+    draftWrites.set(key, current);
+
+    try {
+      return await current;
+    } finally {
+      if (draftWrites.get(key) === current) draftWrites.delete(key);
+    }
+  }
+
   async function openPrincipal(connectionId: string, navigate = true) {
     const principal = await resolveAuthenticatedPrincipal(readDocument(), {
       clientContext: context.clientContext,
@@ -1051,34 +1100,38 @@ export function createSyncApp(
     }
 
     const key = identity({ kind: 'principal', principal: durable });
-    const row = await ensureNode({
-      key,
-      kind: 'principal',
-      parent: root,
-      name: principal.claims.name ?? String(principal.subject),
-      isA: [tableClass, klass('syncable-principal')],
-      values: {
-        [core.classtype]: tableClass,
-        [property('syncable-source-config')]: {
-          version: 2,
-          proxyOrigin: context.proxyOrigin,
-          platform: context.platform,
-          principal: durable,
-          connectionId,
-        },
-        [property('syncable-collection-view')]: {
-          version: 1,
-          rowClass: tableClass,
-          title: 'Collections',
-          columns: [{ property: core.name, label: 'Name' }],
-        },
-      },
-    });
-    if (await withinRoot(row.subject))
-      await discoverCollections(row, durable, connectionId);
-    if (navigate) await store.ui.openResource(row.subject);
 
-    return row;
+    return withPrincipalDraft(key, async () => {
+      await prepareCollections();
+      const row = await ensureNode({
+        key,
+        kind: 'principal',
+        parent: root,
+        name: principal.claims.name ?? String(principal.subject),
+        isA: [tableClass, klass('syncable-principal')],
+        values: {
+          [core.classtype]: tableClass,
+          [property('syncable-source-config')]: {
+            version: 2,
+            proxyOrigin: context.proxyOrigin,
+            platform: context.platform,
+            principal: durable,
+            connectionId,
+          },
+          [property('syncable-collection-view')]: {
+            version: 1,
+            rowClass: tableClass,
+            title: 'Collections',
+            columns: [{ property: core.name, label: 'Name' }],
+          },
+        },
+      });
+      if (await withinRoot(row.subject))
+        await discoverCollections(row, durable, connectionId);
+      if (navigate) await store.ui.openResource(row.subject);
+
+      return row;
+    });
   }
 
   async function openPublic(navigate = true) {
@@ -1091,6 +1144,7 @@ export function createSyncApp(
       return installed;
     }
 
+    await prepareCollections();
     const row = await ensureNode({
       key: identity({ kind: 'principal', principal }),
       kind: 'principal',
@@ -1818,13 +1872,20 @@ export function createSyncApp(
         continue;
 
       try {
-        await findNode(
-          identity({ kind: 'principal', principal: config.principal }),
-          tableClass,
-          'principal',
-        );
-        if (await withinRoot(row.subject))
-          await discoverCollections(row, config.principal, config.connectionId);
+        const currentPrincipal = config.principal;
+        const key = identity({
+          kind: 'principal',
+          principal: currentPrincipal,
+        });
+        await withPrincipalDraft(key, async () => {
+          await findNode(key, tableClass, 'principal');
+          if (await withinRoot(row.subject))
+            await discoverCollections(
+              row,
+              currentPrincipal,
+              config.connectionId,
+            );
+        });
       } catch (error) {
         errors.push(error);
       }
@@ -1851,6 +1912,7 @@ export function createSyncApp(
     saveStatus,
     openPrincipal,
     openPublic,
+    openInstalledPrincipal,
     createCollection,
     createPickerCollection,
     pickerRows,
@@ -2138,9 +2200,25 @@ export async function view({
       | undefined;
     const errors = [];
 
-    if (context.preferredConnectionId) {
+    const opening = async (label: string, action: () => Promise<unknown>) => {
+      const status = el('p', label, 'muted');
+      status.setAttribute('role', 'status');
+      root.append(status);
+
       try {
-        await app.openPrincipal(context.preferredConnectionId);
+        await action();
+      } finally {
+        status.remove();
+      }
+    };
+
+    if (context.preferredConnectionId) {
+      const preferred = context.preferredConnectionId;
+
+      try {
+        await opening('Opening connected account…', () =>
+          app.openPrincipal(preferred),
+        );
 
         return;
       } catch (error) {
@@ -2148,27 +2226,8 @@ export async function view({
       }
     }
 
-    try {
-      discovery = await app.discoverPrincipals();
-      errors.push(...discovery.errors);
-    } catch (error) {
-      errors.push(error);
-    }
-
-    try {
-      await app.openPublic(false);
-    } catch (error) {
-      errors.push(error);
-    }
-
-    const principals = await app.storedPrincipals();
-    const hasPublic = principals.some(
-      principal =>
-        stored<SyncableSourceConfig>(
-          principal,
-          context.schema.properties['syncable-source-config'],
-        )?.principal?.kind === 'public',
-    );
+    const registered = context.principalApps ?? [];
+    const discovering = app.discoverPrincipals();
 
     const connect = async (connectionId?: string) => {
       const result = await store.proxy.connect({
@@ -2181,23 +2240,55 @@ export async function view({
 
     root.append(el('h3', 'Connected principals'));
     controls.append(button('Connect account', () => connect()));
-    if (!hasPublic) controls.append(button('Public', () => app.openPublic()));
-    root.append(controls);
-    for (const principal of principals)
-      root.append(
-        button(principal.get(core.name), () =>
-          store.ui.openResource(principal.subject),
+    if (!registered.some(ref => ref.principal.kind === 'public'))
+      controls.append(
+        button('Public', () =>
+          opening('Opening Public…', () => app.openPublic()),
         ),
       );
+    root.append(controls);
+
+    for (const ref of registered) {
+      root.append(
+        button(ref.name, () => app.openInstalledPrincipal(ref.principal)),
+      );
+    }
+
+    try {
+      discovery = await discovering;
+      errors.push(...discovery.errors);
+    } catch (error) {
+      errors.push(error);
+    }
+
+    let principals: Awaited<ReturnType<typeof app.storedPrincipals>> = [];
+
+    try {
+      principals = await app.storedPrincipals();
+    } catch (error) {
+      errors.push(error);
+    }
+
+    const sourceProperty = context.schema.properties['syncable-source-config'];
+    const principalOf = (row: AppResource) =>
+      stored<SyncableSourceConfig>(row, sourceProperty)?.principal;
+
+    for (const principal of principals)
+      if (
+        principalOf(principal)?.kind !== 'public' &&
+        !registered.some(ref => ref.subject === principal.subject)
+      )
+        root.append(
+          button(principal.get(core.name), () =>
+            store.ui.openResource(principal.subject),
+          ),
+        );
     if (
       discovery?.connections.length === 0 &&
       principals.every(
-        principal =>
-          stored<SyncableSourceConfig>(
-            principal,
-            context.schema.properties['syncable-source-config'],
-          )?.principal?.kind === 'public',
-      )
+        principal => principalOf(principal)?.kind === 'public',
+      ) &&
+      registered.every(ref => ref.principal.kind === 'public')
     )
       root.append(el('p', 'No accounts connected yet.', 'muted'));
 

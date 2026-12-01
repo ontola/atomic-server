@@ -2,6 +2,11 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { Store } from '@tomic/lib';
 import { AppExecutionRegistry } from '@chunks/AppPage/AppExecutionRuntime';
 import {
+  bindHostProfile,
+  handleRequest,
+  type HostStoreProfile,
+} from '@chunks/AppPage/hostStore';
+import {
   appProfile,
   prepareSyncablePrincipalAppOpen,
 } from './BuiltinSyncablesApp';
@@ -239,6 +244,17 @@ const open = (
     undefined,
     ruleSubject,
   );
+const requestContext = (profile: HostStoreProfile, prepare?: true) =>
+  handleRequest(
+    store,
+    'atomic:source',
+    'drive',
+    { __atomic: true, id: 1, op: 'context', ...(prepare ? { prepare } : {}) },
+    'atomic:source',
+    undefined,
+    undefined,
+    profile,
+  );
 beforeEach(() => {
   vi.clearAllMocks();
   state.invalidateOrigins = undefined;
@@ -314,6 +330,128 @@ it('passes the scoped OAuth return to the platform chooser', async () => {
     preferredConnectionId: connectionId,
   });
   expect(state.proxy.consumePreferredKeyedConnection).not.toHaveBeenCalled();
+});
+
+it('opens the chooser before saving catalog schema and shares guarded preparation through migration', async () => {
+  const saving = Promise.withResolvers<void>();
+  const saved = Promise.withResolvers<void>();
+  const migrating = Promise.withResolvers<void>();
+  const migrated = Promise.withResolvers<void>();
+  const apiSchema = { classes: { event: 'atomic:event' }, properties: {} };
+  vi.mocked(syncableApiSchema).mockImplementationOnce(async () => {
+    saving.resolve();
+    await saved.promise;
+
+    return apiSchema;
+  });
+  vi.mocked(migrateSyncableApiViews).mockImplementationOnce(async () => {
+    migrating.resolve();
+    await migrated.promise;
+  });
+  const opening = open();
+  const prepared: Promise<unknown>[] = [];
+
+  try {
+    const opened = await Promise.race([saving.promise, opening]);
+    expect(
+      opened,
+      'Schema saving must wait for an explicit request',
+    ).toBeDefined();
+    const profile = bindHostProfile(store, opened!.profile);
+    const initial = await requestContext(profile);
+    expect(initial).toMatchObject({
+      kind: 'platform',
+      subject: 'atomic:source',
+      collectionsNeedPreparation: true,
+    });
+    expect(initial).not.toHaveProperty('apiSchema');
+    expect(collectSyncableFlatAdoption).not.toHaveBeenCalled();
+    expect(syncableApiSchema).not.toHaveBeenCalled();
+
+    const ready = vi.fn((result: unknown) => result);
+    prepared.push(
+      requestContext(profile, true).then(ready),
+      requestContext(profile, true).then(ready),
+    );
+    await saving.promise;
+    expect(collectSyncableFlatAdoption).toHaveBeenCalledOnce();
+    expect(syncableApiSchema).toHaveBeenCalledOnce();
+    expect(syncableApiSchema).toHaveBeenCalledWith(
+      store,
+      'drive',
+      'atomic:installation',
+      'https://proxy.example',
+      'calendar-service',
+      state.document,
+      true,
+      expect.any(Function),
+    );
+    expect(ready).not.toHaveBeenCalled();
+    expect(migrateSyncableApiViews).not.toHaveBeenCalled();
+
+    saved.resolve();
+    await migrating.promise;
+    expect(await requestContext(profile)).toEqual(initial);
+    expect(ready).not.toHaveBeenCalled();
+    expect(migrateSyncableApiViews).toHaveBeenCalledExactlyOnceWith(
+      store,
+      'drive',
+      apiSchema,
+      expect.any(Function),
+    );
+
+    migrated.resolve();
+    const results = await Promise.all(prepared);
+    expect(results[1]).toEqual(results[0]);
+    expect(results[0]).toMatchObject({
+      ...(initial as Record<string, unknown>),
+      apiSchema,
+      collectionsNeedPreparation: false,
+    });
+    expect(await requestContext(profile, true)).toEqual(results[0]);
+    expect(syncableApiSchema).toHaveBeenCalledOnce();
+  } finally {
+    saved.resolve();
+    migrated.resolve();
+    await opening;
+    await Promise.allSettled(prepared);
+  }
+});
+
+it('revokes pending catalog preparation and lets a replacement frame prepare after it settles', async () => {
+  const saving = Promise.withResolvers<void>();
+  const saved = Promise.withResolvers<void>();
+  const write = vi.fn();
+  vi.mocked(syncableApiSchema).mockImplementationOnce(async (...args) => {
+    saving.resolve();
+    await saved.promise;
+    args[7]?.();
+    write();
+
+    return { classes: {}, properties: {} };
+  });
+  const { profile } = await open();
+  const frame = new AbortController();
+  const pending = requestContext(
+    bindHostProfile(store, profile, frame.signal),
+    true,
+  );
+  const failure = expect(pending).rejects.toThrow('Chooser frame closed');
+  await saving.promise;
+  frame.abort(new Error('Chooser frame closed'));
+  const replacement = requestContext(bindHostProfile(store, profile), true);
+  const replacementResult = expect(replacement).resolves.toMatchObject({
+    kind: 'platform',
+    collectionsNeedPreparation: false,
+  });
+  expect(syncableApiSchema).toHaveBeenCalledOnce();
+
+  saved.resolve();
+  await failure;
+  expect(write).not.toHaveBeenCalled();
+  await replacementResult;
+  expect(syncableApiSchema).toHaveBeenCalledTimes(2);
+  expect(migrateSyncableApiViews).toHaveBeenCalledOnce();
 });
 
 it('keeps the OAuth return out of a collection profile', async () => {
@@ -405,7 +543,7 @@ it('passes catalog adoption warnings and exact resource blocks into the scoped h
     rules: [],
   });
   const spec = await open();
-  expect(spec.profile.context).toMatchObject({
+  expect(await requestContext(spec.profile, true)).toMatchObject({
     adoptionWarnings: [block.message],
     flatMigrationBlocks: [block],
   });
@@ -792,6 +930,7 @@ function principalPreparation(
         ],
       ]),
       principalApps: [] as SyncablePrincipalAppRef[],
+      prepareCollections: vi.fn(async () => undefined),
       assertCurrent: vi.fn(),
     },
   };
@@ -811,6 +950,42 @@ it('promotes only the catalog-verified typed principal through native preparatio
       providerName: 'Fixture',
     }),
   );
+});
+
+it('waits for catalog preparation before registering a previously unregistered principal', async () => {
+  const { options } = principalPreparation();
+  const preparing = Promise.withResolvers<void>();
+  const prepared = Promise.withResolvers<void>();
+  options.prepareCollections.mockImplementationOnce(async () => {
+    preparing.resolve();
+    await prepared.promise;
+
+    return undefined;
+  });
+  const promotion = prepareSyncablePrincipalAppOpen(options, 'atomic:chosen');
+
+  try {
+    const first = await Promise.race([preparing.promise, promotion]);
+    expect(first, 'Native promotion must await the catalog').toBeUndefined();
+    expect(state.promote).not.toHaveBeenCalled();
+  } finally {
+    prepared.resolve();
+    await promotion;
+  }
+
+  await expect(promotion).resolves.toBe('atomic:principal-app');
+});
+
+it('does not register a principal after catalog preparation fails', async () => {
+  const { options } = principalPreparation();
+  options.prepareCollections.mockRejectedValueOnce(
+    new Error('Catalog migration failed'),
+  );
+
+  await expect(
+    prepareSyncablePrincipalAppOpen(options, 'atomic:chosen'),
+  ).rejects.toThrow('Catalog migration failed');
+  expect(state.promote).not.toHaveBeenCalled();
 });
 
 it('rejects a forged principal even when its editable key and config agree', async () => {
@@ -845,22 +1020,51 @@ it('can promote a historical principal using host-held typed proof without a pro
   );
 });
 
-it('opens an existing registered principal App without refreshing or changing its connection', async () => {
-  const { options } = principalPreparation();
-  options.verified.clear();
-  const ref = {
-    subject: 'atomic:chosen',
-    principal: chosenPrincipal,
-    name: 'Custom App',
-  };
-  options.principalApps = [ref];
-  state.principalApps = [ref];
-  await expect(
-    prepareSyncablePrincipalAppOpen(options, 'atomic:chosen'),
-  ).resolves.toBe('atomic:chosen');
-  expect(state.promote).not.toHaveBeenCalled();
-  expect(state.proxy.keyedPrincipalProvenance).not.toHaveBeenCalled();
-});
+it.each([chosenPrincipal, { kind: 'public' } as const])(
+  'opens a registered $kind principal App without preparing or refreshing its catalog',
+  async principal => {
+    const { options } = principalPreparation(principal);
+    options.verified.clear();
+    const ref = {
+      subject: 'atomic:chosen',
+      principal,
+      name: 'Custom App',
+    };
+    options.principalApps = [ref];
+    state.principalApps = [ref];
+    await expect(
+      prepareSyncablePrincipalAppOpen(options, 'atomic:chosen'),
+    ).resolves.toBe('atomic:chosen');
+    expect(options.prepareCollections).not.toHaveBeenCalled();
+    expect(state.promote).not.toHaveBeenCalled();
+    expect(state.proxy.keyedPrincipalProvenance).not.toHaveBeenCalled();
+  },
+);
+
+it.each(['atomic:source-key', 'atomic:source-config'])(
+  'rejects a stale registered principal after %s is removed',
+  async removed => {
+    const { options, row } = principalPreparation();
+    options.principalApps = [
+      {
+        subject: row.subject,
+        principal: chosenPrincipal,
+        name: 'Custom App',
+      },
+    ];
+    vi.mocked(store.getResource).mockResolvedValue({
+      ...row,
+      get: (property: string) =>
+        property === removed ? undefined : row.get(property),
+    } as never);
+
+    await expect(
+      prepareSyncablePrincipalAppOpen(options, row.subject),
+    ).rejects.toThrow();
+    expect(options.prepareCollections).not.toHaveBeenCalled();
+    expect(state.promote).not.toHaveBeenCalled();
+  },
+);
 
 it('does not install a Public App for a catalog without anonymous reads', async () => {
   const { options } = principalPreparation({ kind: 'public' });

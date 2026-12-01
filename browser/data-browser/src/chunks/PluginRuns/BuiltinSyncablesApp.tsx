@@ -91,6 +91,7 @@ export async function prepareSyncablePrincipalAppOpen(
     proxy,
     verified,
     principalApps,
+    prepareCollections,
     assertCurrent,
   }: {
     store: Store;
@@ -101,6 +102,7 @@ export async function prepareSyncablePrincipalAppOpen(
     proxy: ProxyConnections;
     verified: Map<string, VerifiedSyncablePrincipal>;
     principalApps: readonly SyncablePrincipalAppRef[];
+    prepareCollections: () => Promise<unknown>;
     assertCurrent: () => void;
   },
   subject: string,
@@ -122,9 +124,18 @@ export async function prepareSyncablePrincipalAppOpen(
   assertCurrent();
   const p = context.schema.properties;
   const raw = row.get(p['syncable-source-key']);
-  if (raw === undefined) return subject;
-  const key = parseSyncableSourceKey(raw);
-  if (key.version !== 2 || key.kind !== 'principal') return subject;
+  const registered = principalApps.find(ref =>
+    subjectsReferToSameResource(ref.subject, subject),
+  );
+  const key = raw === undefined ? undefined : parseSyncableSourceKey(raw);
+
+  if (key?.version !== 2 || key.kind !== 'principal') {
+    if (registered)
+      throw new Error('The saved principal App changed; reopen this service');
+
+    return subject;
+  }
+
   const config = parseSyncableSourceConfig(
     row.get(p['syncable-source-config']),
   );
@@ -138,6 +149,14 @@ export async function prepareSyncablePrincipalAppOpen(
     throw new Error('The chosen principal does not belong to this integration');
   const same = (a: unknown, b: unknown) =>
     JSON.stringify(canonicalValue(a)) === JSON.stringify(canonicalValue(b));
+  if (registered && !same(registered.principal, config.principal))
+    throw new Error('The saved principal App changed; reopen this service');
+
+  if (!registered) {
+    await prepareCollections();
+    assertCurrent();
+  }
+
   const preferred = await proxy.preferredKeyedConnection(
     { drive, app: setup },
     context.platform,
@@ -152,14 +171,9 @@ export async function prepareSyncablePrincipalAppOpen(
         : undefined;
   if (observed && !same(observed.principal, config.principal))
     throw new Error('The observed connection belongs to a different principal');
-  const existing = principalApps.find(
-    ref =>
-      subjectsReferToSameResource(ref.subject, subject) &&
-      same(ref.principal, config.principal),
-  );
 
   if (
-    existing &&
+    registered &&
     !(preferredProof && same(preferredProof.principal, config.principal))
   ) {
     // Already installed resources may be browsed from cached data, without OAuth
@@ -555,36 +569,86 @@ export async function appProfile(
   // Worker preparation still gathers all migration evidence before any writes.
   const canonicalControls =
     !worker && context.kind === 'collection' && context.resource !== undefined;
-  const flatAdoption = canonicalControls
-    ? { aliases: [], blocks: [], warnings: [], rules: [] }
-    : await collectSyncableFlatAdoption(store, {
-        drive,
-        app: installationApp,
-        proxyOrigin: context.proxyOrigin,
-        platform: context.platform,
-        document,
-        querySelection: trusted.querySelection,
-        properties: p,
-        referenceClass: context.schema.classes['syncable-reference'],
-        assertCurrent,
-      });
-  assertCurrent();
-  const apiSchema = await syncableApiSchema(
-    store,
-    drive,
-    installationApp,
-    context.proxyOrigin,
-    context.platform,
-    metadata.document,
-    !worker,
-    assertCurrent,
-  );
-  assertCurrent();
+  // Registered principals can be reopened while the chooser has only its
+  // platform terms. Creating their collections needs the full catalog schema.
+  const platformChooser = !worker && context.kind === 'platform';
 
-  if (!worker && !canonicalControls) {
-    await migrateSyncableApiViews(store, drive, apiSchema, assertCurrent);
-    assertCurrent();
-  }
+  const prepareCatalog = async (check: () => void) => {
+    check();
+    const flatAdoption = canonicalControls
+      ? { aliases: [], blocks: [], warnings: [], rules: [] }
+      : await collectSyncableFlatAdoption(store, {
+          drive,
+          app: installationApp,
+          proxyOrigin: context.proxyOrigin,
+          platform: context.platform,
+          document,
+          querySelection: trusted.querySelection,
+          properties: p,
+          referenceClass: context.schema.classes['syncable-reference'],
+          assertCurrent: check,
+        });
+    check();
+    const apiSchema = await syncableApiSchema(
+      store,
+      drive,
+      installationApp,
+      context.proxyOrigin,
+      context.platform,
+      metadata.document,
+      !worker,
+      check,
+    );
+    check();
+
+    if (!worker && !canonicalControls) {
+      await migrateSyncableApiViews(store, drive, apiSchema, check);
+      check();
+    }
+
+    return {
+      apiSchema,
+      adoptionWarnings: flatAdoption.warnings,
+      flatIdentityAliases: flatAdoption.aliases,
+      flatMigrationBlocks: flatAdoption.blocks,
+      flatAdoptionRules: flatAdoption.rules,
+    };
+  };
+
+  const catalog = platformChooser
+    ? undefined
+    : await prepareCatalog(assertCurrent);
+  let preparingCatalog:
+    | { check: () => void; result: ReturnType<typeof prepareCatalog> }
+    | undefined;
+
+  const prepareChooserContext = async (check: () => void) => {
+    check();
+    const earlier = preparingCatalog;
+
+    if (earlier) {
+      try {
+        earlier.check();
+      } catch {
+        // A replaced frame cannot finish its guarded writes. Let that
+        // request settle before the new frame resumes its preparation.
+        await earlier.result.catch(() => undefined);
+        check();
+      }
+    }
+
+    preparingCatalog ??= {
+      check,
+      result: prepareCatalog(check).catch(error => {
+        preparingCatalog = undefined;
+        throw error;
+      }),
+    };
+    const prepared = await preparingCatalog.result;
+    check();
+
+    return { ...prepared, collectionsNeedPreparation: false };
+  };
 
   if (worker) {
     if (context.resource && !context.rule)
@@ -685,24 +749,24 @@ export async function appProfile(
     await statusResource.save();
   };
 
-  const preferredConnectionId =
-    !worker && context.kind === 'platform'
-      ? await proxy.preferredKeyedConnection(
-          { drive, app: table },
-          context.platform,
-        )
-      : undefined;
+  const preferredConnectionId = platformChooser
+    ? await proxy.preferredKeyedConnection(
+        { drive, app: table },
+        context.platform,
+      )
+    : undefined;
   assertCurrent();
-  const pickerSources = worker
-    ? []
-    : await resolveSyncablePickerSources(
-        store,
-        context,
-        document,
-        apiSchema,
-        assertCurrent,
-        trusted.querySelection,
-      );
+  const pickerSources =
+    !worker && catalog
+      ? await resolveSyncablePickerSources(
+          store,
+          context,
+          document,
+          catalog.apiSchema,
+          assertCurrent,
+          trusted.querySelection,
+        )
+      : [];
   const warmSources = new Map<string, string>();
   for (const source of pickerSources)
     for (const { table: sibling, ruleSubjects } of [
@@ -784,13 +848,31 @@ export async function appProfile(
       ...(pickerSources.length ? { pickerSources } : {}),
       document,
       querySelection: trusted.querySelection,
-      apiSchema,
-      adoptionWarnings: flatAdoption.warnings,
-      flatIdentityAliases: flatAdoption.aliases,
-      flatMigrationBlocks: flatAdoption.blocks,
-      flatAdoptionRules: flatAdoption.rules,
+      ...(catalog ?? { collectionsNeedPreparation: true }),
       worker,
     } satisfies SyncAppViewContext,
+    ...(platformChooser
+      ? {
+          prepareContext: prepareChooserContext,
+          prepareOpenResource: (subject, assertFrameCurrent) =>
+            prepareSyncablePrincipalAppOpen(
+              {
+                store,
+                drive,
+                setup: table,
+                context,
+                trusted,
+                proxy,
+                verified: verifiedPrincipals,
+                principalApps,
+                prepareCollections: () =>
+                  prepareChooserContext(assertFrameCurrent),
+                assertCurrent: assertFrameCurrent,
+              },
+              subject,
+            ),
+        }
+      : {}),
     access: { root: table, signal, assertCurrent },
     proxy: syncProxyTransport(
       proxy,
@@ -805,26 +887,27 @@ export async function appProfile(
         assertCurrent();
         verifiedPrincipals.set(proof.connectionId, proof);
       },
-      async observations => {
-        if (!worker) return;
-        assertQueuedAuthority();
-        if (!context.principal || !context.principalApp)
-          throw new Error('The linked record principal App is unavailable');
-        await materializeSyncableReferences(
-          store,
-          {
-            ...context,
-            principal: context.principal,
-            principalApp: context.principalApp,
-            document: trusted.document,
-            apiSchema,
-            readonlyOriginEntityKeys: syncAppOriginEntityKeys(context),
-          },
-          observations,
-          assertQueuedAuthority,
-        );
-        assertQueuedAuthority();
-      },
+      worker && catalog
+        ? async observations => {
+            assertQueuedAuthority();
+            if (!context.principal || !context.principalApp)
+              throw new Error('The linked record principal App is unavailable');
+            await materializeSyncableReferences(
+              store,
+              {
+                ...context,
+                principal: context.principal,
+                principalApp: context.principalApp,
+                document: trusted.document,
+                apiSchema: catalog.apiSchema,
+                readonlyOriginEntityKeys: syncAppOriginEntityKeys(context),
+              },
+              observations,
+              assertQueuedAuthority,
+            );
+            assertQueuedAuthority();
+          }
+        : undefined,
       worker && context.rule
         ? (request, response) => {
             if (!response) page++;
@@ -844,25 +927,6 @@ export async function appProfile(
           }
         : undefined,
     ),
-    ...(!worker && context.kind === 'platform'
-      ? {
-          prepareOpenResource: (subject: string) =>
-            prepareSyncablePrincipalAppOpen(
-              {
-                store,
-                drive,
-                setup: table,
-                context,
-                trusted,
-                proxy,
-                verified: verifiedPrincipals,
-                principalApps,
-                assertCurrent,
-              },
-              subject,
-            ),
-        }
-      : {}),
     execution: async action => {
       assertCurrent();
 
