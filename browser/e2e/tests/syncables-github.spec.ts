@@ -1965,7 +1965,13 @@ test.describe('catalog-driven built-in Syncables', () => {
     ).toBeVisible({ timeout: 45_000 });
     const managerB = await getCurrentSubject(page);
     expect(managerB).not.toBe(managerA);
-    await iframe.getByRole('button', { name: 'michiel', exact: true }).click();
+    // The heading appears before asynchronous principal discovery completes.
+    const principalChoice = iframe.getByRole('button', {
+      name: 'michiel',
+      exact: true,
+    });
+    await expect(principalChoice).toBeVisible({ timeout: 45_000 });
+    await principalChoice.click();
     await expect.poll(() => getCurrentSubject(page)).not.toBe(managerB);
     await browse(page);
     const appsB = await principalApps(page);

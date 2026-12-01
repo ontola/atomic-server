@@ -125,7 +125,9 @@ jobs:
         working-directory: browser
     env:
       CARGO_BUILD_JOBS: '4'
-      ATOMIC_E2E_CARGO_PROFILE: dev
+      # Use the normal E2E server: debug commits can exhaust browser budgets.
+      # This profile retains debug assertions and overflow checks.
+      ATOMIC_E2E_CARGO_PROFILE: e2e
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@1.98.1
@@ -133,7 +135,7 @@ jobs:
           targets: wasm32-unknown-unknown,wasm32-wasip2
       - uses: Swatinem/rust-cache@v2
         with:
-          key: syncables-playwright
+          key: syncables-playwright-e2e
       - uses: pnpm/action-setup@v4
         with:
           package_json_file: browser/package.json

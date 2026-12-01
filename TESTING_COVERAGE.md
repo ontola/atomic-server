@@ -3602,6 +3602,12 @@ validation, the scoped iframe bridge, OAuth handoffs, and drive-local App
 registration, including known moved identities and retained Trash conflicts.
 `pnpm test-e2e:local tests/syncables-apps.spec.ts` runs the chooser and repeat
 installation journeys through the real server and a signed proxy fixture.
+The scoped browser job uses the normal optimized `e2e` Cargo profile, including
+debug assertions and overflow checks, matching the native launcher and full
+Dagger browser gate. The two-drive journey waits for the
+exact expected principal after the chooser heading appears; principal discovery
+finishes asynchronously. Its ordinary click bound and drive/identity assertions
+remain unchanged.
 
 
 ## Flat Syncables collections
