@@ -1,6 +1,7 @@
 # GitGuardian / ggshield settings.
 # These test files use the repo's fixed test agent key
-# (CapMWIhFUT…, also in lib/src/agents.rs and lib/src/commit.rs test modules).
+# (CapMWIhFUT…). In source files with test modules (lib/src/agents.rs,
+# lib/src/commit.rs) the key's lines carry a `// ggignore` comment instead.
 # It is a public test identity, never used for a real agent, so it is not a secret.
 # Keep this list to test files only; don't ignore source files wholesale.
 version: 2
