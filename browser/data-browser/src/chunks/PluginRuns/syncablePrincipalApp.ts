@@ -708,6 +708,9 @@ async function promote(
       parent: ontology.subject,
       isA: [t.c['syncable-principal-app-registration']],
       propVals: {
+        // Match the server's genesis creator grant before delayed hydration
+        // reaches this pinned claim; WRITE changes must still fail the guard.
+        [core.properties.write]: [actor],
         [core.properties.localId]: claimId,
         [core.properties.name]:
           `${input.providerName} · ${String(row.get(core.properties.name) ?? (principal.kind === 'public' ? 'Public' : principal.subject))}`.slice(

@@ -3756,3 +3756,11 @@ post-trash redirect to the original drive before opening Trash. Pending commit
 completion alone does not establish that the asynchronous navigation finished.
 The original Trash row, permanent-deletion and replacement-identity assertions
 retain their ordinary budgets.
+
+Principal registration creator grant: the actual SDK Resource/signed Store
+regression delays server materialization of a new claim's WRITE=[creator] until
+after the create acknowledgement and claim pin. Promotion seeds the same server
+genesis grant and tolerates that matching acknowledgement. A foreign WRITE change
+on a new or reused claim still rejects before changing the principal's identity
+or source configuration. The browser source-change diagnostic identified this
+claim/WRITE boundary; matching-build full browser validation remains required.

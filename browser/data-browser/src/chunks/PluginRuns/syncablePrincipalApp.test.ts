@@ -290,6 +290,54 @@ async function fixture() {
   };
 }
 
+async function resourceFixture() {
+  const f = await fixture();
+  const existing = await f.add();
+  const host = await testStore({ serverUrl: f.actor.server, connect: false });
+
+  for (const [subject, values] of f.resources) {
+    const row = new HostResource(subject);
+    row.applyHydratedValues(Object.entries(values));
+    host.store.addResource(row);
+    vi.spyOn(row, 'canWrite').mockResolvedValue([true, undefined]);
+  }
+
+  const vocabulary = [
+    'default_base_models',
+    'default_store',
+    'vocabularies',
+  ].flatMap(
+    file =>
+      JSON.parse(
+        readFileSync(
+          new URL(`../../../../../lib/defaults/${file}.json`, import.meta.url),
+          'utf8',
+        ),
+      ) as Array<Record<string, JSONValue>>,
+  );
+
+  for (const { '@id': subject, ...values } of vocabulary) {
+    const definition = new HostResource(subject as string);
+    definition.applyHydratedValues(Object.entries(values));
+    host.store.addResource(definition);
+  }
+
+  vi.spyOn(host.store, 'findByLocalId').mockImplementation(
+    async (_drive, parent, id) =>
+      [...host.store.resources.values()].find(
+        row =>
+          row.get(core.properties.parent) === parent &&
+          row.get(core.properties.localId) === id,
+      ),
+  );
+  vi.spyOn(host.store, 'fetchResourceFromServer').mockImplementation(
+    f.query as never,
+  );
+  const row = await host.store.getResource(existing.subject);
+
+  return { f, host, row };
+}
+
 describe('one native Syncables App per typed principal', () => {
   it('keeps the generic guard rejection when diagnostic logging throws', async () => {
     const f = await fixture();
@@ -382,52 +430,7 @@ describe('one native Syncables App per typed principal', () => {
   );
 
   it('preserves view initialization during actual Resource validation and signed Store saves', async () => {
-    const f = await fixture();
-    const existing = await f.add();
-    const host = await testStore({ serverUrl: f.actor.server, connect: false });
-
-    for (const [subject, values] of f.resources) {
-      const row = new HostResource(subject);
-      row.applyHydratedValues(Object.entries(values));
-      host.store.addResource(row);
-      vi.spyOn(row, 'canWrite').mockResolvedValue([true, undefined]);
-    }
-
-    const vocabulary = [
-      'default_base_models',
-      'default_store',
-      'vocabularies',
-    ].flatMap(
-      file =>
-        JSON.parse(
-          readFileSync(
-            new URL(
-              `../../../../../lib/defaults/${file}.json`,
-              import.meta.url,
-            ),
-            'utf8',
-          ),
-        ) as Array<Record<string, JSONValue>>,
-    );
-
-    for (const { '@id': subject, ...values } of vocabulary) {
-      const definition = new HostResource(subject as string);
-      definition.applyHydratedValues(Object.entries(values));
-      host.store.addResource(definition);
-    }
-
-    vi.spyOn(host.store, 'findByLocalId').mockImplementation(
-      async (_drive, parent, id) =>
-        [...host.store.resources.values()].find(
-          row =>
-            row.get(core.properties.parent) === parent &&
-            row.get(core.properties.localId) === id,
-        ),
-    );
-    vi.spyOn(host.store, 'fetchResourceFromServer').mockImplementation(
-      f.query as never,
-    );
-    const row = await host.store.getResource(existing.subject);
+    const { f, host, row } = await resourceFixture();
     const originalKey = row.get(f.h.properties['syncable-source-key']);
     const originalConfig = row.get(f.h.properties['syncable-source-config']);
     vi.mocked(host.store.getProperty).mockRestore();
@@ -475,6 +478,103 @@ describe('one native Syncables App per typed principal', () => {
     expect(row.get(core.properties.parent)).toBe(drive);
     expect(row.get(core.properties.isA)).toContain(f.app.classes!.app);
     expect(host.posted.length).toBeGreaterThan(0);
+  });
+
+  it.each(['creator', 'foreign'] as const)(
+    'checks delayed claim WRITE hydration against the pinned creator grant: %s',
+    async writer => {
+      const { f, host, row } = await resourceFixture();
+      vi.mocked(host.store.getProperty).mockRestore();
+      const validate = host.store.getProperty.bind(host.store);
+      let hydrated = false;
+      let claimSubject: string | undefined;
+      vi.spyOn(host.store, 'getProperty').mockImplementation(async property => {
+        if (!hydrated && property === f.p['builtin-app']) {
+          const claim = [...host.store.resources.values()].find(resource =>
+            String(resource.get(core.properties.localId)).startsWith(
+              'syncables:principal-app:',
+            ),
+          );
+          expect(claim).toBeDefined();
+          claimSubject = claim!.subject;
+          expect(
+            host.posted.some(commit => commit.subject === claimSubject),
+          ).toBe(true);
+          // The server adds the genesis signer to WRITE. Its authoritative
+          // materialization can arrive after the create acknowledgement.
+          claim!.applyHydratedValues([
+            [
+              core.properties.write,
+              [writer === 'creator' ? host.agentDID : 'foreign:actor'],
+            ],
+          ]);
+          hydrated = true;
+        }
+
+        return validate(property);
+      });
+
+      const promoting = ensureSyncablePrincipalApp(host.store, {
+        ...scope,
+        setup: f.setup,
+        subject: row.subject,
+        principal,
+        providerName: 'Calendar',
+        assertCurrent: () => {},
+      });
+
+      if (writer === 'foreign') {
+        await expect(promoting).rejects.toThrow(
+          'The principal App source or destination changed; reopen it',
+        );
+        expect(row.get(core.properties.parent)).toBe(f.setup);
+        expect(row.get(core.properties.isA)).not.toContain(f.app.classes!.app);
+      } else {
+        await expect(promoting).resolves.toBe(row.subject);
+        expect(row.get(core.properties.parent)).toBe(drive);
+        expect(row.get(core.properties.isA)).toContain(f.app.classes!.app);
+      }
+
+      expect(hydrated).toBe(true);
+      const genesis = host.posted.find(
+        commit => commit.subject === claimSubject && commit.isGenesis,
+      );
+      expect(genesis?.loroUpdate).toBeDefined();
+      const signedClaim = new HostLoroLoader.Loro.LoroDoc();
+      signedClaim.import(genesis!.loroUpdate!);
+      expect(
+        signedClaim.getMap('properties').toJSON()[core.properties.write],
+      ).toEqual([host.agentDID]);
+      const claim = host.store.resources.get(claimSubject!)!;
+      expect(claim.get(core.properties.write)).toEqual([
+        writer === 'creator' ? host.agentDID : 'foreign:actor',
+      ]);
+    },
+  );
+
+  it('still rejects a changed WRITE grant on a reused registration claim', async () => {
+    const f = await fixture();
+    const row = await f.add();
+    await f.promote(row.subject);
+    const claim = [...f.resources.values()].find(
+      values => values[f.p['syncable-principal-app-key']],
+    )!;
+    const source = structuredClone(
+      row.get(f.h.properties['syncable-source-config']),
+    );
+
+    f.actor.beforeSet = () => {
+      f.actor.beforeSet = undefined;
+      claim[core.properties.write] = ['foreign:actor'];
+    };
+
+    await expect(
+      f.promote(row.subject, principal, { connectionId: 'b'.repeat(43) }),
+    ).rejects.toThrow(
+      'The principal App source or destination changed; reopen it',
+    );
+    expect(row.get(f.h.properties['syncable-source-config'])).toEqual(source);
+    expect(claim[core.properties.write]).toEqual(['foreign:actor']);
   });
 
   it.each<[string, JSONValue]>([
