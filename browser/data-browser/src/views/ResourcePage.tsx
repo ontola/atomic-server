@@ -57,10 +57,6 @@ const TablePage = lazy(() =>
   })),
 );
 
-const CanvasPage = lazy(() =>
-  import('./Canvas/CanvasPage').then(m => ({ default: m.CanvasPage })),
-);
-
 const DashboardPage = lazy(() =>
   import('@tomic/table-page/DashboardPage/index').then(m => ({
     default: m.DashboardPage,
