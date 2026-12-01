@@ -1329,6 +1329,18 @@ native clients.
   continuation frames is joined and applied. Chromium sends any message over
   ~128 KB this way; the handler used to drop the socket (`1006`).
 
+- `browser/lib/src/outbox-client-db.test.ts` verifies the snapshot and replay
+  cursor are stored before an online POST, and checks that unfinished ancestor
+  chains survive reload as private drafts. It also checks failed disk writes
+  and cyclic ancestry.
+- `browser/lib/src/resource-copies.test.ts` distinguishes server acceptance
+  from a stored copy and checks stale evidence after a change of account or server.
+- `browser/lib/src/client-db.test.ts` checks that server-only mode still saves
+  when the browser withholds Web Locks.
+- `browser/e2e/tests/offline-persistence.spec.ts` interrupts a connected save
+  before delivery, reopens the same OPFS database while disconnected, and checks
+  replay of both a pending create and an edit after reconnecting.
+
 - `scripts/owned-process.node.mjs` exercises the template runner process lifecycle,
   including independent ephemeral ports and descendant cleanup. The superseded
   template-process helper and its standalone Playwright regression were removed.

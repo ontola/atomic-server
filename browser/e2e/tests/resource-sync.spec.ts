@@ -42,11 +42,22 @@ test('resource copies distinguish an acknowledged save from a later offline edit
 
   try {
     await expect(
-      panel.getByText('Latest changes saved', { exact: true }),
+      panel.getByText('Copy not confirmed', { exact: true }),
     ).toBeVisible();
     await expect(
       panel.getByText('Saved on this device', { exact: true }),
     ).toBeVisible();
+    await expect
+      .poll(() =>
+        page.evaluate(resourceSubject => {
+          const store = window.store;
+
+          return store.getResourceCopies(
+            store.getResourceLoading(resourceSubject),
+          ).server.accepted.state;
+        }, subject),
+      )
+      .toBe('confirmed');
   } catch (error) {
     const diagnostics = await page.evaluate(resourceSubject => {
       const store = window.store;
@@ -104,9 +115,6 @@ test('resource copies distinguish an acknowledged save from a later offline edit
 
   await expect(panel.getByRole('status')).toHaveText('Changes waiting to sync');
   await expect(
-    panel.getByText('Latest changes saved', { exact: true }),
-  ).toHaveCount(0);
-  await expect(
     panel.getByText('Saved on this device', { exact: true }),
   ).toBeVisible();
 
@@ -142,7 +150,7 @@ test('resource copies distinguish an acknowledged save from a later offline edit
   expect(page.url()).toBe(listUrl);
 });
 
-test('resource confirmations survive offline reloads without confirming a newer offline edit', async ({
+test('server acceptance survives offline reloads without covering a newer offline edit', async ({
   page,
   context,
   browserDiagnostics,
@@ -209,16 +217,16 @@ test('resource confirmations survive offline reloads without confirming a newer 
     panel.getByText('Saved on this device', { exact: true }),
   ).toBeVisible();
   await expect(
-    panel.getByText('Latest changes saved', { exact: true }),
+    panel.getByText('Copy not confirmed', { exact: true }),
   ).toBeVisible();
-  // Ordinary sync readiness includes persisting the server receipt.
+  // Ordinary sync readiness includes persisting the acknowledgement.
   await waitForSynced(page);
-  const serverConfirmedAt = await page.evaluate(resourceSubject => {
+  const serverAcceptedAt = await page.evaluate(resourceSubject => {
     const resource = window.store.getResourceLoading(resourceSubject);
 
-    return window.store.getResourceCopies(resource).server.confirmedAt;
+    return window.store.getResourceCopies(resource).server.accepted.confirmedAt;
   }, subject);
-  expect(serverConfirmedAt).toEqual(expect.any(Number));
+  expect(serverAcceptedAt).toEqual(expect.any(Number));
 
   await page.evaluate(() => window.store.disconnect());
   await expect
@@ -235,16 +243,18 @@ test('resource confirmations survive offline reloads without confirming a newer 
     panel.getByText('Saved on this device', { exact: true }),
   ).toBeVisible();
   await expect(
-    panel.getByText('Latest changes saved', { exact: true }),
+    panel.getByText('Copy not confirmed', { exact: true }),
   ).toBeVisible();
   expect(await page.evaluate(() => navigator.onLine)).toBe(false);
-  expect(
-    await page.evaluate(resourceSubject => {
-      const resource = window.store.getResourceLoading(resourceSubject);
+  await expect
+    .poll(() =>
+      page.evaluate(resourceSubject => {
+        const resource = window.store.getResourceLoading(resourceSubject);
 
-      return window.store.getResourceCopies(resource).server.confirmedAt;
-    }, subject),
-  ).toBe(serverConfirmedAt);
+        return window.store.getResourceCopies(resource).server.accepted;
+      }, subject),
+    )
+    .toMatchObject({ state: 'confirmed', confirmedAt: serverAcceptedAt });
   await page.screenshot({
     path: test.info().outputPath('resource-sync-offline-reload.png'),
     fullPage: true,
@@ -275,20 +285,22 @@ test('resource confirmations survive offline reloads without confirming a newer 
   await expect(
     panel.getByText('Saved on this device', { exact: true }),
   ).toBeVisible();
-  await expect(
-    panel.getByText('Latest changes saved', { exact: true }),
-  ).toHaveCount(0);
   expect(await page.evaluate(() => navigator.onLine)).toBe(false);
-  expect(
-    await page.evaluate(resourceSubject => {
-      const resource = window.store.getResourceLoading(resourceSubject);
+  await expect
+    .poll(() =>
+      page.evaluate(resourceSubject => {
+        const resource = window.store.getResourceLoading(resourceSubject);
 
-      return window.store.getResourceCopies(resource);
-    }, subject),
-  ).toMatchObject({
-    local: { state: 'confirmed' },
-    server: { state: 'pending', confirmedAt: serverConfirmedAt },
-  });
+        return window.store.getResourceCopies(resource);
+      }, subject),
+    )
+    .toMatchObject({
+      local: { state: 'confirmed' },
+      server: {
+        state: 'unknown',
+        accepted: { state: 'pending', confirmedAt: serverAcceptedAt },
+      },
+    });
   await page.screenshot({
     path: test.info().outputPath('resource-sync-offline-edit-reload.png'),
     fullPage: true,

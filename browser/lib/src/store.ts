@@ -111,7 +111,7 @@ const LOCAL_READ_DEADLINE_DURING_SYNC_MS = 150;
 import { BLOB, endpoints, INTERNAL_ID } from './urls.js';
 import { SERVER_MANAGED_PROPS } from './server-managed-props.js';
 import { initOntologies } from './ontologies/index.js';
-import { decodeB64, encodeB64Url } from './base64.js';
+import { decodeB64, encodeB64, encodeB64Url } from './base64.js';
 import {
   canonicalizeScheme,
   isAgentSubject,
@@ -153,6 +153,7 @@ import {
 import { perfMark, perfSpan } from './perf-trace.js';
 import {
   LocalOutbox,
+  type DraftCheckpoint,
   isPendingDepsCommitErrorMessage,
   isOutboxDatabase,
   isSettledDestroyErrorMessage,
@@ -1128,6 +1129,7 @@ export class Store {
    * or a newer database overtook stops.
    */
   private async bindOutboxDatabase(): Promise<void> {
+    const generation = this.peerSyncGeneration;
     const agent = this.agent?.subject;
     const attached = await this.waitForClientDb(CLIENT_DB_ATTACH_GRACE);
 
@@ -1146,7 +1148,7 @@ export class Store {
 
     const ready = await db.waitForInit();
 
-    if (this.agent?.subject !== agent || this.clientDb !== db) return;
+    if (generation !== this.peerSyncGeneration || this.clientDb !== db) return;
 
     if (!ready) {
       this.outbox.databaseUnavailable(agent);
@@ -1156,9 +1158,69 @@ export class Store {
 
     const added = await this.outbox.attachDatabase(agent, db);
 
-    for (const entry of added) this.hydrateCommitLogFromOutbox(entry);
+    if (generation !== this.peerSyncGeneration || this.clientDb !== db) return;
+
+    // Restore every private row before rebuilding the links between them.
+    const drafts: Resource[] = [];
+
+    for (const entry of added) {
+      if (entry.draft) {
+        const restored = this.restoreResourceDraft(entry);
+        if (restored && entry.draft.waitingForParent) drafts.push(restored);
+      } else {
+        this.hydrateCommitLogFromOutbox(entry);
+      }
+    }
+
+    for (const draft of drafts) this.batchResource(draft.subject);
 
     this.scheduleOutboxDrain();
+  }
+
+  private restoreResourceDraft(entry: OutboxEntry): Resource | undefined {
+    if (!entry.draft || this.isDestroyed(entry.subject)) return;
+    const resource =
+      this.resources.get(entry.subject) ?? new Resource(entry.subject);
+    resource.setStore(this);
+
+    try {
+      const snapshot = decodeB64(entry.draft.snapshot);
+      if (!resource.importLoroUpdate(snapshot, !resource.hasLoroDoc()).complete)
+        return;
+    } catch {
+      return;
+    }
+
+    if (entry.draft.baseVersion)
+      resource.restoreSaveCursor(entry.draft.baseVersion);
+    if (entry.signedGenesis) resource.stashGenesis(entry.signedGenesis);
+    resource.new = !entry.signedGenesis;
+    resource.loading = false;
+    this.resources.set(entry.subject, resource);
+    this.notifyResourceUpdated(resource);
+
+    return resource;
+  }
+
+  /** @internal Cross the database's durable barrier for private draft bytes. */
+  public async persistResourceDraft(
+    subject: string,
+    snapshot: Uint8Array,
+    draft: DraftCheckpoint,
+    genesis?: Commit,
+  ): Promise<void> {
+    const settle = this.copies.localWrite(
+      this.normalizeSubject(subject),
+      snapshot,
+    );
+
+    try {
+      await this.outbox.recordDraft(subject, draft, genesis);
+      settle();
+    } catch (error) {
+      settle(error);
+      throw error;
+    }
   }
 
   /**
@@ -1777,7 +1839,10 @@ export class Store {
       // Children may call syncDirtyResources themselves. Start them only after
       // the parent's drain has completed, never from inside its drain callback.
       for (const parent of [...this.batchedResources.keys()]) {
-        if (this.resources.get(parent)?.getLastCommitForChain()) {
+        if (
+          this.resources.get(parent)?.getLastCommitForChain() &&
+          !this.outbox.getEntry(parent)?.signedGenesis
+        ) {
           await this.saveBatchForParent(parent);
         }
       }
@@ -1933,6 +1998,18 @@ export class Store {
   private drainOutboxSubject = async (subject: string): Promise<void> => {
     let entry = this.outbox.getEntry(subject);
     if (!entry) return;
+    const epoch = this.resourceSyncEpoch;
+
+    const assertCurrent = () => {
+      if (
+        epoch !== this.resourceSyncEpoch ||
+        entry !== this.outbox.getEntry(subject) ||
+        entry?.signedDestroy
+      )
+        throw new RequestCancelledError(
+          'Save queue or destination changed during delivery',
+        );
+    };
 
     // A `_new:` subject has no derived DID yet — it must be sign-genesis'd
     // (which renames it to `did:ad:<sig>`) before it can be POSTed. The
@@ -1963,6 +2040,38 @@ export class Store {
       return;
     }
 
+    const db = this.clientDb;
+    const durable = db?.supportsDurablePersistence === true;
+    let offlineSnapshotLoaded = false;
+
+    // Merge any queued snapshot before exporting or writing another. An edit
+    // or a server reply may have reached the live document during the read.
+    if (db && (entry.baseVersion || (durable && entry.signedGenesis))) {
+      const opened = durable ? await db.waitForInit() : db.isReady;
+      assertCurrent();
+      if (!opened)
+        throw db.initError ?? new Error('Queued local storage is unavailable');
+
+      const { jsonAd, snapshot } = await db.getResourceWithSnapshot(subject);
+      assertCurrent();
+
+      if (snapshot?.length) {
+        if (!this.resources.has(subject) && jsonAd)
+          this.hydrateResourceFromJson(subject, JSON.parse(jsonAd));
+        const resource =
+          this.resources.get(subject) ?? (await this.getResource(subject));
+        assertCurrent();
+        offlineSnapshotLoaded = resource.importLoroUpdate(
+          snapshot,
+          !resource.hasLoroDoc(),
+        ).complete;
+        if (!offlineSnapshotLoaded)
+          throw new Error('Could not recover the queued local snapshot');
+      } else if (entry.baseVersion) {
+        throw new Error('Queued local snapshot is unavailable');
+      }
+    }
+
     // Step 1: POST the pre-signed genesis if present. The genesis
     // commit's `loroUpdate` was captured in `signChanges` at sign
     // time; `_loroVersionAtLastSave` was advanced THERE to the same
@@ -1976,6 +2085,35 @@ export class Store {
     if (entry.signedGenesis) {
       const genesis = entry.signedGenesis;
 
+      if (durable) {
+        let resource = this.resources.get(subject);
+
+        // Older queues can have a signed genesis with no accompanying row.
+        if ((!resource || resource.loading) && genesis.loroUpdate) {
+          resource ??= new Resource(subject);
+          resource.setStore(this);
+          if (!resource.importLoroUpdate(genesis.loroUpdate).complete)
+            throw new Error('Could not restore the queued genesis');
+          resource.loading = false;
+          this.resources.set(subject, resource);
+        }
+
+        if (!resource || resource.error)
+          throw new Error('Queued genesis is unavailable');
+        await resource.checkpointPendingSave();
+        assertCurrent();
+      } else if (!entry.baseVersion && genesis.loroUpdate) {
+        this.outbox.setBaseVersion(
+          subject,
+          encodeB64(
+            LoroLoader.Loro.decodeImportBlobMeta(
+              genesis.loroUpdate,
+              false,
+            ).partialEndVersionVector.encode(),
+          ),
+        );
+      }
+
       // Ours, from before the POST: the echo can land before the ack and
       // must be recognised either way (see `applyIncoming`).
       if (genesis.signature) {
@@ -1985,6 +2123,7 @@ export class Store {
       }
 
       const created = await this.postCommit(genesis, endpoint);
+      assertCurrent();
       // Publish the acknowledgement before ResourceSaved listeners decide
       // whether this new resource can be subscribed on the server.
       this.outbox.clearGenesis(subject);
@@ -2042,6 +2181,7 @@ export class Store {
       // OPFS-first, then server. Throws on hard failure (offline DID,
       // network error) — the outbox failure/backoff machinery takes over.
       resource = await this.getResource(subject);
+      assertCurrent();
 
       if (resource.error) {
         throw resource.error;
@@ -2083,67 +2223,7 @@ export class Store {
       return;
     }
 
-    // Offline-edit recovery: if this subject went dirty while offline, the
-    // outbox holds the last-synced version, and the ops past it live ONLY in
-    // the OPFS snapshot until the ClientDb hydration lands. That makes two
-    // rules absolute here:
-    //
-    //  1. Do not drain before the ClientDb is ready. A reconnect reload can
-    //     hydrate this resource from the SERVER first (the WS GET wins the
-    //     race against OPFS on a fast boot) — a doc with Loro state, so the
-    //     cold-drain guard above doesn't catch it, but WITHOUT the offline
-    //     ops. Exporting from it re-encodes ops the server already has; the
-    //     server acks the no-op, `caughtUp` clears the dirty bit, and the
-    //     offline edit is silently orphaned in OPFS — the CI-traced shape of
-    //     sync.spec's "offline edits sync to server" failure (a fresh device
-    //     kept reading the pre-offline title while every gate showed green).
-    //  2. Once ready, import the OPFS snapshot BEFORE the first export — not
-    //     only after an empty one. The poisoned export above is NOT empty,
-    //     so an empty-export fallback never runs for it.
-    //
-    // Then rewind the cursor to the synced baseline so the export emits the
-    // offline delta. No-op during normal online operation (`baseVersion` is
-    // only set on the offline path).
-    let offlineSnapshotLoaded = false;
-
-    if (entry.baseVersion) {
-      if (this.clientDb && !this.clientDb.isReady) {
-        this.emitSyncStatus();
-
-        return;
-      }
-
-      if (this.clientDb?.isReady) {
-        try {
-          const { jsonAd, snapshot } =
-            await this.clientDb.getResourceWithSnapshot(subject);
-
-          if (jsonAd) {
-            this.hydrateResourceFromJson(subject, JSON.parse(jsonAd));
-          }
-
-          const refreshed = this.resources.get(subject);
-
-          if (refreshed && snapshot && snapshot.length > 0) {
-            // OPFS stores a full snapshot — replace any server-hydrated doc
-            // that raced ahead of the offline local state.
-            offlineSnapshotLoaded = refreshed.importLoroUpdate(
-              snapshot,
-              true,
-            ).complete;
-          }
-
-          if (refreshed) resource = refreshed;
-        } catch (e) {
-          console.warn(
-            `[Outbox] OPFS rehydrate before offline drain failed for ${subject}:`,
-            e,
-          );
-        }
-      }
-
-      resource.restoreSaveCursor(entry.baseVersion);
-    }
+    if (entry.baseVersion) resource.restoreSaveCursor(entry.baseVersion);
 
     const lastCommit = resource.getLastCommitForChain();
     const isFirstCommit = !lastCommit;
@@ -2195,9 +2275,16 @@ export class Store {
     }
 
     const { bytes: delta, versionAfterExport } = exported;
+
+    if (durable) {
+      await resource.checkpointPendingSave();
+      assertCurrent();
+    }
+
     const builder = new CommitBuilder(subject);
     builder.setLoroUpdate(delta);
     const commit = await builder.sign(agent);
+    assertCurrent();
 
     // Registered before the POST, not after the ack: the server echoes the
     // commit to this connection too, and under load that echo lands before
@@ -2219,13 +2306,18 @@ export class Store {
       // drain attempt (scheduled by the outbox backoff) exports a
       // self-contained snapshot, which the server can always merge; that
       // re-delivers the lost range too.
+      assertCurrent();
+
       if (e instanceof Error && isPendingDepsCommitErrorMessage(e.message)) {
         resource.clearLoroSaveCursor();
+        if (durable) await resource.checkpointPendingSave(true);
+        else this.outbox.clearBaseVersion(subject);
       }
 
       throw e;
     }
 
+    assertCurrent();
     const commitId = commitIdOf(created);
 
     if (commitId) {
@@ -6068,6 +6160,13 @@ export class Store {
     },
   );
 
+  private identityGeneration = 0;
+
+  /** @internal Fences saves across identity changes, including A → B → A. */
+  public getIdentityGeneration(): number {
+    return this.identityGeneration;
+  }
+
   private peerSyncGeneration = 0;
   private resourceCopyWatchers = new Map<Resource, number>();
   private nativePeerReadTokens = new Map<string, object>();
@@ -6394,7 +6493,10 @@ export class Store {
 
     batch.entries.set(subject, {
       token,
-      restore: this.copies.restore(subject),
+      restore: this.copies.restore(
+        subject,
+        db.supportsDurablePersistence === true,
+      ),
     });
   }
 
@@ -6461,7 +6563,7 @@ export class Store {
   private queueResourceSyncReceipt(subject: string): void {
     const db = this.clientDb;
     const scope = this.resourceSyncScope();
-    const proof = this.copies.receipt('server', subject);
+    const proof = this.copies.receipt('server:accepted', subject);
     const receipt: SerializedReceipt | undefined =
       proof?.confirmedAt === undefined
         ? undefined
@@ -6521,7 +6623,7 @@ export class Store {
   ): () => void {
     const subject = this.normalizeSubject(subjectRaw);
     const epoch = this.resourceSyncEpoch;
-    const fence = this.copies.fence('server', subject);
+    const fence = this.copies.fence('server:accepted', subject);
     const version = carriedVersion(bytes);
 
     return () => {
@@ -6529,7 +6631,12 @@ export class Store {
         version &&
         epoch === this.resourceSyncEpoch &&
         this.copies.acknowledge(
-          { destination: 'server', subject, version, confirmedAt: Date.now() },
+          {
+            destination: 'server:accepted',
+            subject,
+            version,
+            confirmedAt: Date.now(),
+          },
           fence,
         )
       )
@@ -6840,10 +6947,7 @@ export class Store {
       // scheduled and already saving/outboxed — harmless for the "=== 0
       // means synced" contract this number exists for.
       pendingDirtyCount:
-        this.outbox.size -
-        this.outbox.blockedCount +
-        inFlightSaves +
-        this._scheduledSaves,
+        this.outbox.pendingCount + inFlightSaves + this._scheduledSaves,
       blockedCount: this.outbox.blockedCount,
       serverUrl: this.serverUrl,
       drive: this.drive,
@@ -7136,12 +7240,27 @@ export class Store {
     // The current drive is an account context, not a server preference. Clear
     // it before reauthenticating, so the next identity never subscribes or
     // reconciles the previous identity's private workspace.
-    if (this.agent && this.agent.subject !== agent?.subject) this.setDrive('');
-    const changed = this.agent?.subject !== agent?.subject;
+    if (this.agent?.subject !== agent?.subject) {
+      if (this.agent) this.setDrive('');
+
+      for (const entry of this.outbox.pending()) {
+        if (!entry.draft) continue;
+        this.evictResource(entry.subject);
+        if (entry.draft.waitingForParent)
+          this.batchedResources
+            .get(entry.draft.waitingForParent)
+            ?.delete(entry.subject);
+      }
+    }
+
     const peerChanged = this.agent !== agent;
+    if (peerChanged) this.identityGeneration++;
     this.agent = agent;
-    if (peerChanged) this.resetPeerSyncEvidence();
-    if (changed) this.resetResourceSyncEvidence();
+
+    if (peerChanged) {
+      this.resetPeerSyncEvidence();
+      this.resetResourceSyncEvidence();
+    }
 
     // The outbox is identity-scoped: rebind to this agent's own queue so a new
     // identity never drains a previous agent's commits (whose `did:ad:<sig>`
@@ -9010,7 +9129,7 @@ export class Store {
     };
     const receiptEpoch = this.resourceSyncEpoch;
     const settle =
-      db === this.clientDb
+      db === this.clientDb && db.supportsDurablePersistence === true
         ? this.copies.localWrite(this.normalizeSubject(subject), snapshot)
         : undefined;
     entry.done = db

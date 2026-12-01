@@ -62,8 +62,17 @@ export function isOutboxDatabase(db: unknown): db is OutboxDatabase {
   );
 }
 
+/** Private checkpoint, never a graph row or a publish request while held. */
+export interface DraftCheckpoint {
+  snapshot: string;
+  baseVersion?: string;
+  waitingForParent?: string;
+  held: boolean;
+}
+
 export interface OutboxEntry {
   subject: string;
+  draft?: DraftCheckpoint;
   /** When this subject first became dirty since the last successful drain.
    *  Used for ordering and stale-entry detection. */
   enqueuedAt: number;
@@ -497,6 +506,7 @@ function parseStoredEntries(raw: string | null): PersistedEntry[] {
 }
 
 interface PersistedEntry {
+  draft?: DraftCheckpoint;
   subject: string;
   enqueuedAt: number;
   signedGenesis?: unknown;
@@ -676,6 +686,7 @@ export class LocalOutbox {
         live.signedGenesis ??= stored.signedGenesis;
         live.signedDestroy ??= stored.signedDestroy;
         live.baseVersion ??= stored.baseVersion;
+        live.draft ??= stored.draft;
       } else {
         this.entries.set(stored.subject, stored);
         added.push(stored);
@@ -766,17 +777,25 @@ export class LocalOutbox {
    */
   async recordOfflineSave(
     subject: string,
-    opts: { baseVersion?: string; dirty: boolean },
+    opts: {
+      baseVersion?: string;
+      replaceBaseVersion?: boolean;
+      dirty: boolean;
+    },
     persist: (outbox: ClientDbOutboxWrite | undefined) => Promise<boolean>,
   ): Promise<void> {
     const existing = this.entries.get(subject);
+    const generation = this.bindGeneration;
     const willExist =
       !isCommitSubject(subject) &&
       (!!existing || opts.dirty || opts.baseVersion !== undefined);
     const staged: OutboxEntry | undefined = willExist
       ? {
           ...(existing ?? { subject, enqueuedAt: Date.now() }),
-          baseVersion: existing?.baseVersion ?? opts.baseVersion,
+          baseVersion: opts.replaceBaseVersion
+            ? opts.baseVersion
+            : (existing?.baseVersion ?? opts.baseVersion),
+          draft: undefined,
         }
       : undefined;
     const db = this.database;
@@ -787,6 +806,13 @@ export class LocalOutbox {
         : undefined;
 
     const wrote = await persist(write);
+    if (
+      generation !== this.bindGeneration ||
+      db !== this.database ||
+      (existing && this.entries.get(subject) !== existing) ||
+      this.entries.get(subject)?.signedDestroy !== staged?.signedDestroy
+    )
+      throw new RequestCancelledError('Save queue changed during persistence');
 
     // Apply through the public mutators, so a wrapped `markDirty` (the AI
     // review hold) still decides whether the subject is queued.
@@ -798,8 +824,13 @@ export class LocalOutbox {
       this.entries.set(subject, { subject, enqueuedAt: staged.enqueuedAt });
     }
 
-    if (opts.baseVersion !== undefined) {
-      this.setBaseVersion(subject, opts.baseVersion);
+    const live = this.entries.get(subject);
+
+    if (live) {
+      if (opts.replaceBaseVersion) live.baseVersion = opts.baseVersion;
+      else if (opts.baseVersion !== undefined)
+        this.setBaseVersion(subject, opts.baseVersion);
+      live.draft = undefined;
     }
 
     if (opts.dirty) this.markDirty(subject);
@@ -807,6 +838,44 @@ export class LocalOutbox {
     if (wrote && value !== undefined && this.database === db) {
       this.written.set(subject, value);
     }
+  }
+
+  async recordDraft(
+    subject: string,
+    draft: DraftCheckpoint,
+    genesis?: Commit,
+  ): Promise<void> {
+    const db = this.database;
+    const generation = this.bindGeneration;
+    if (!db) throw new Error('Draft storage is unavailable');
+    const previous = this.entries.get(subject);
+    if (previous && !previous.draft)
+      throw new Error('A published item cannot become a draft');
+    const entry: OutboxEntry = {
+      subject,
+      enqueuedAt: previous?.enqueuedAt ?? Date.now(),
+      signedGenesis: genesis ?? previous?.signedGenesis,
+      draft,
+    };
+    this.entries.set(subject, entry);
+    this.changed(subject);
+
+    try {
+      await this.flush();
+    } catch (error) {
+      if (
+        generation === this.bindGeneration &&
+        this.entries.get(subject) === entry
+      ) {
+        if (previous) this.entries.set(subject, previous);
+        else this.entries.delete(subject);
+      }
+
+      throw error;
+    }
+
+    if (this.database !== db || generation !== this.bindGeneration)
+      throw new RequestCancelledError('Draft storage changed during save');
   }
 
   /** Mark a subject as having local Loro edits that need to drain.
@@ -930,6 +999,7 @@ export class LocalOutbox {
       enqueuedAt: Date.now(),
     };
     entry.signedDestroy = commit;
+    entry.draft = undefined;
     entry.baseVersion = undefined;
 
     if (entry.blocked) {
@@ -999,6 +1069,17 @@ export class LocalOutbox {
     return this.entries.size;
   }
 
+  /** Work waiting for delivery. Private draft checkpoints never enter it. */
+  get pendingCount(): number {
+    let count = 0;
+
+    for (const entry of this.entries.values()) {
+      if (!entry.draft && !entry.blocked) count++;
+    }
+
+    return count;
+  }
+
   /** Count of entries parked as {@link OutboxEntry.blocked} — unrecoverable by
    *  retry (e.g. `401`), kept only for visibility. `size - blockedCount` is the
    *  number still actively draining. */
@@ -1035,7 +1116,7 @@ export class LocalOutbox {
       // Blocked entries never become due on their own — they wait for a fresh
       // `markDirty`. Excluding them lets `nextDueAt` return undefined when
       // nothing is drainable, so the scheduler doesn't arm a no-op timer.
-      if (e.blocked) continue;
+      if (e.blocked || e.draft) continue;
 
       const due = this.dueAtOf(e, now);
 
@@ -1211,7 +1292,7 @@ export class LocalOutbox {
 
       // Blocked: an unrecoverable failure (e.g. 401) parked this entry. It
       // waits for a fresh `markDirty` to re-arm — never retried on its own.
-      if (live.blocked) return;
+      if (live.blocked || live.draft) return;
 
       // Not due yet: still inside its post-failure backoff, a BUSY wait, or
       // the commit pace since this subject's last commit. The next drain
@@ -1232,8 +1313,9 @@ export class LocalOutbox {
         // already removed by `drainSubject`; this handles the genesis-acked-
         // but-still-dirty leftover case.
         const stillLive = this.entries.get(entry.subject);
-        if (stillLive) stillLive.failures = 0;
+        if (stillLive === live) stillLive.failures = 0;
       } catch (e) {
+        if (this.entries.get(entry.subject) !== live) return;
         // "Busy, come back in N ms": the server did not look at the commit.
         // Wait, keep every edit queued, and do not count a failure or
         // report it. The node is overloaded, so also slow the other
@@ -1522,8 +1604,10 @@ export class LocalOutbox {
 
 /** The stored form of an entry: the fields a reload needs. Failure counts
  *  and backoff are per session. */
-function toPersisted(e: OutboxEntry): PersistedEntry {
-  return {
+function toPersisted(
+  e: OutboxEntry,
+): PersistedEntry | { privateDraftV1: PersistedEntry } {
+  const row: PersistedEntry = {
     subject: e.subject,
     enqueuedAt: e.enqueuedAt,
     signedGenesis: e.signedGenesis
@@ -1533,7 +1617,12 @@ function toPersisted(e: OutboxEntry): PersistedEntry {
       ? commitToJsonADObject(e.signedDestroy)
       : undefined,
     baseVersion: e.baseVersion,
+    draft: e.draft,
   };
+
+  // Old clients reject rows without a top-level subject, so a rollback cannot
+  // mistake a private checkpoint for permission to publish.
+  return e.draft ? { privateDraftV1: row } : row;
 }
 
 /** One database row: the same shape as an element of the localStorage blob,
@@ -1545,10 +1634,42 @@ function serializeEntry(e: OutboxEntry): string {
 /** An entry from its stored form; `undefined` for garbage. */
 function parseEntry(p: unknown): OutboxEntry | undefined {
   if (typeof p !== 'object' || p === null) return undefined;
-  const obj = p as Record<string, unknown>;
+  const outer = p as Record<string, unknown>;
+  const obj =
+    outer.privateDraftV1 === undefined
+      ? outer
+      : (outer.privateDraftV1 as Record<string, unknown>);
+  if (
+    !obj ||
+    typeof obj !== 'object' ||
+    (outer.privateDraftV1 !== undefined && !obj.draft)
+  )
+    return undefined;
   if (typeof obj.subject !== 'string') return undefined;
   // Queued by an older build that let commit pages mark themselves dirty.
   if (isCommitSubject(obj.subject)) return undefined;
+
+  let draft: DraftCheckpoint | undefined;
+
+  if (obj.draft !== undefined) {
+    const d = obj.draft as Partial<DraftCheckpoint>;
+    if (
+      !d ||
+      typeof d.snapshot !== 'string' ||
+      !d.snapshot ||
+      typeof d.held !== 'boolean' ||
+      (d.baseVersion !== undefined && typeof d.baseVersion !== 'string') ||
+      (d.waitingForParent !== undefined &&
+        typeof d.waitingForParent !== 'string')
+    )
+      return;
+    draft = {
+      snapshot: d.snapshot,
+      baseVersion: d.baseVersion,
+      waitingForParent: d.waitingForParent,
+      held: d.held,
+    };
+  }
 
   let signedGenesis: Commit | undefined;
 
@@ -1584,6 +1705,7 @@ function parseEntry(p: unknown): OutboxEntry | undefined {
   return {
     subject: obj.subject,
     enqueuedAt,
+    draft,
     signedGenesis,
     signedDestroy,
     baseVersion:

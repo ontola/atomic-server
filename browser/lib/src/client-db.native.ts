@@ -64,6 +64,8 @@ const bytes = (b64: unknown): Uint8Array | null =>
   typeof b64 === 'string' && b64 !== '' ? decodeB64(b64) : null;
 
 export class NativeClientDb {
+  /** Whether snapshot writes provide a reload-durable storage barrier. */
+  readonly supportsDurablePersistence: boolean = false;
   /** Set when the host answered `init` with an error. */
   initError: Error | undefined;
   private ready = false;

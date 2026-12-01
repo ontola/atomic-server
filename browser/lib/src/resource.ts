@@ -294,6 +294,8 @@ export class Resource<C extends OptionalClass = any> {
    *  creates on mount — is never POSTed: it's just GC'd when discarded.
    *  `save()` moves it into the outbox to drain. See sign-at-drain. */
   private _pendingGenesis?: Commit;
+  /** Signed local-only commits awaiting their snapshot write. */
+  private _pendingLocalCommits: Commit[] = [];
 
   /** Loro CRDT document backing this resource. Lazily initialized. */
   private _loroDoc?: LoroDoc;
@@ -568,11 +570,13 @@ export class Resource<C extends OptionalClass = any> {
       // If the resource has a persisted Loro snapshot, import it.
       const stored = Resource.decodeStoredSnapshot(this._loroSnapshotBytes);
       const initializedFromSnapshot = !!stored;
+      let acknowledgedVersion = this._loroDoc.oplogVersion();
 
       if (stored) {
         const doc = this._loroDoc;
 
         loroCall('import', doc, () => doc.import(stored), stored.length);
+        acknowledgedVersion = doc.oplogVersion();
       } else {
         for (const [key, value] of Object.entries(this.#cache)) {
           if (!isDerivedByServer(key)) {
@@ -623,11 +627,11 @@ export class Resource<C extends OptionalClass = any> {
 
         // The heal writes above are HYDRATION, not user edits — they copy
         // propvals the server already sent alongside this very snapshot.
-        // Flush them now, tagged with the system origin, for two reasons:
-        // the dirty-marking subscriber below ignores that origin (so merely
-        // OPENING someone else's resource can't enqueue a write we have no
-        // rights to make), and committing before the save cursor is read
-        // keeps them out of the next delta export. Guarded on pending ops
+        // Flush them now, tagged with the system origin, so merely OPENING
+        // someone else's resource cannot enqueue a write we have no rights
+        // to make. Their Loro ops are still client-authored: the next genuine
+        // edit must export them too, or its delta depends on a base the server
+        // never received. Guarded on pending ops
         // because `setRecordTimestamp(true)` makes even an empty commit
         // write a commit-point op and advance `oplogVersion`.
         if (this._loroDoc.getPendingTxnLength() > 0) {
@@ -646,16 +650,16 @@ export class Resource<C extends OptionalClass = any> {
       //     (offline-edit-then-reload case). Leave the cursor
       //     undefined so the next drain exports a full snapshot —
       //     server idempotently replays the ops it already has.
-      //   - Otherwise (clean hydrate from clientDb, or an existing
-      //     resource that wasn't dirty), set the cursor to current
-      //     oplogVersion so subsequent edits export as deltas from
-      //     this point.
+      //   - Otherwise use only the imported snapshot's version, before any
+      //     client-authored hydration/heal ops. JSON-AD alone acknowledges no
+      //     Loro ops, so its cursor stays empty. A later real edit then sends
+      //     its whole dependency chain instead of an unappliable delta.
       const outboxKnowsThisSubjectIsDirty =
         this._store?.outbox.hasPending(this.subject) ?? false;
       this._loroVersionAtLastSave =
         !outboxKnowsThisSubjectIsDirty &&
         (initializedFromSnapshot || (!this.new && !this._dirty))
-          ? this._loroDoc.oplogVersion()
+          ? acknowledgedVersion
           : undefined;
 
       // Drained the buffer — `loading` getter now returns false (assuming
@@ -721,6 +725,8 @@ export class Resource<C extends OptionalClass = any> {
     return batch => owner.deref()?.onLoroLocalChange(batch);
   }
 
+  private automaticLocalSaveScheduled = false;
+
   private onLoroLocalChange(batch: LoroEventBatch): void {
     // Only genuine local edits enqueue. `import` (a peer's ops) and
     // `checkout` (history scrub) are not writes of ours, and anything
@@ -737,7 +743,7 @@ export class Resource<C extends OptionalClass = any> {
     // would enqueue a phantom incremental commit alongside the genesis.
     // Keyed on `new` (cleared once the genesis is signed), NOT on a subject
     // scheme — the resource carries its real `did:ad:` from birth.
-    if (this.new) return;
+    if (this.new || this._pendingGenesis) return;
     // `_new:` placeholders (created by older builds, before every caller
     // moved to `store.newResource()`, which mints the real DID up front)
     // can only be synced by first deriving their real subject via
@@ -751,20 +757,38 @@ export class Resource<C extends OptionalClass = any> {
     // `new` again, and the next local edit repeats the cycle.
     if (this.subject.startsWith('_new:')) return;
     if (!this._store.isOwnedSubject(this.subject)) return;
-    // Local-only drives never drain — their saves persist to
-    // clientDb directly (see `saveLocalOnly`). Marking dirty here
-    // would strand an entry the drain can only fail on.
-    if (this._store.isLocalOnlySubject(this.subject)) return;
-    // Skip when offline: `pendingDirtyCount > 0` is the canonical
-    // "edit is durable" signal. Marking dirty here while offline
-    // would race the async `saveOffline` clientDb write — a
-    // page reload between this synchronous `markDirty` and the
-    // OPFS persist landing would lose the edit. `_saveInner`'s
-    // offline branch awaits `saveOffline` and only then calls
-    // `markDirty`, so the count rising correctly implies the
-    // edit is in clientDb. (A store with a commit transport is not
-    // offline: its commits go to the transport, like to a server.)
-    if (!this._store.canCommit) return;
+
+    // Local storage is independent of connectivity. Coalesce a committed edit
+    // into the same serialized save pipeline; new drafts still need an explicit
+    // save before any delivery intent exists.
+    if (
+      this._store.isLocalOnlySubject(this.subject) ||
+      !this._store.canCommit
+    ) {
+      if (
+        this._saveDepth ||
+        this.automaticLocalSaveScheduled ||
+        this._store.getClientDb()?.supportsDurablePersistence !== true
+      )
+        return;
+      this.automaticLocalSaveScheduled = true;
+      const store = this._store;
+      const generation = store.getPeerSyncGeneration();
+      queueMicrotask(() => {
+        this.automaticLocalSaveScheduled = false;
+        if (
+          this._store !== store ||
+          generation !== store.getPeerSyncGeneration()
+        )
+          return;
+        void this.save({ background: true }).catch(() => {
+          // saveOnce exposes the error through the ordinary save/status UI.
+        });
+      });
+
+      return;
+    }
+
     this._store.outbox.markDirty(this.subject);
   }
 
@@ -3754,18 +3778,24 @@ export class Resource<C extends OptionalClass = any> {
    * are spaced to the pace like the outbox's own drains.
    */
   public async save(opts: { background?: boolean } = {}): Promise<SaveResult> {
+    const generation = this.store.getIdentityGeneration();
     const release = opts.background
       ? undefined
       : this.store.outbox.holdExplicit(this.subject);
 
     try {
-      return await this.saveSerialized();
+      return await this.saveSerialized(generation);
     } finally {
       release?.();
     }
   }
 
-  private async saveSerialized(): Promise<SaveResult> {
+  private assertSaveIdentity(generation: number): void {
+    if (this.store.getIdentityGeneration() !== generation)
+      throw new RequestCancelledError('Identity changed during save');
+  }
+
+  private async saveSerialized(generation: number): Promise<SaveResult> {
     // Two saves running at once each sign their own commit from the same
     // state. For a draft that is two genesis certificates, so two subjects
     // for one resource: the second rename evicts the first, and every alias
@@ -3774,20 +3804,27 @@ export class Resource<C extends OptionalClass = any> {
     if (this._inflightSave) {
       await this._inflightSave.catch(() => undefined);
 
-      return this.saveSerialized();
+      return this.saveSerialized(generation);
     }
 
-    this._inflightSave = this.saveOnce();
+    this.assertSaveIdentity(generation);
+    this._inflightSave = this.saveOnce(generation);
 
     try {
-      return await this._inflightSave;
+      const result = await this._inflightSave;
+      this.assertSaveIdentity(generation);
+
+      return result;
     } finally {
       this._inflightSave = undefined;
     }
   }
 
-  private async saveOnce(): Promise<SaveResult> {
-    const hasChanges = this.hasUnsavedChanges();
+  private async saveOnce(generation: number): Promise<SaveResult> {
+    const hasChanges =
+      this.hasUnsavedChanges() ||
+      this._pendingLocalCommits.length > 0 ||
+      !!this.store.outbox.getEntry(this.subject)?.draft;
 
     if (
       !hasChanges &&
@@ -3804,7 +3841,10 @@ export class Resource<C extends OptionalClass = any> {
     const closeSave = perfSpan('resource.save');
 
     try {
-      return await this._saveInner(hasChanges);
+      return await this._saveInner(hasChanges, generation);
+    } catch (error) {
+      if (!(error instanceof RequestCancelledError)) this.commitError = error;
+      throw error;
     } finally {
       closeSave();
       this._saveDepth--;
@@ -3812,7 +3852,10 @@ export class Resource<C extends OptionalClass = any> {
     }
   }
 
-  private async _saveInner(hasChanges: boolean): Promise<SaveResult> {
+  private async _saveInner(
+    hasChanges: boolean,
+    generation: number,
+  ): Promise<SaveResult> {
     const agent = this.store.getAgent();
 
     if (!agent) {
@@ -3843,7 +3886,9 @@ export class Resource<C extends OptionalClass = any> {
 
     // If the parent of this resource is new we can't save yet so we add it to a batched that gets saved when the parent does.
     if (this.isParentNew()) {
-      this.store.batchResource(this.subject);
+      if (this.store.getClientDb()?.supportsDurablePersistence === true)
+        await this.persistDraft();
+      else this.store.batchResource(this.subject);
 
       return 'offline';
     }
@@ -3853,7 +3898,21 @@ export class Resource<C extends OptionalClass = any> {
     // identically), but the commit is materialized locally instead of
     // POSTed — these subjects never reach a server.
     if (this.store.isLocalOnlySubject(this.subject)) {
-      return this.saveLocalOnly(agent, hasChanges);
+      if (
+        this.store.outbox.getEntry(this.subject)?.draft &&
+        this.store.getClientDb()?.supportsDurablePersistence !== true
+      )
+        throw new Error('Draft storage is unavailable');
+      const result = await this.saveLocalOnly(agent, hasChanges, generation);
+
+      if (this.store.outbox.getEntry(this.subject)?.draft) {
+        this.store.outbox.discard(this.subject);
+        await this.store.outbox.flush();
+      }
+
+      await this.store.saveBatchForParent(this.subject);
+
+      return result;
     }
 
     try {
@@ -3867,6 +3926,7 @@ export class Resource<C extends OptionalClass = any> {
         this._pendingGenesis = undefined;
       } else if (
         hasChanges &&
+        !this.store.outbox.getEntry(this.subject)?.signedGenesis &&
         (this.subject.startsWith('_new:') ||
           (this.new &&
             isAtomicIdentifier(this.subject) &&
@@ -3886,6 +3946,7 @@ export class Resource<C extends OptionalClass = any> {
         // parse string as URL") and retries forever.
         try {
           const genesis = await this.signChanges(agent);
+          this.assertSaveIdentity(generation);
           this.store.outbox.setGenesisCommit(this.subject, genesis);
         } catch (e) {
           if (
@@ -3901,10 +3962,13 @@ export class Resource<C extends OptionalClass = any> {
 
       if (!this.store.canCommit) {
         // Offline: the snapshot and the outbox entry are written together.
-        await this.saveOffline(hasChanges);
+        await this.saveOffline();
 
         return 'offline';
       }
+
+      if (this.store.outbox.getEntry(this.subject)?.draft)
+        await this.checkpointPendingSave();
 
       if (hasChanges) {
         // Online non-genesis: mark dirty. The store-level drain
@@ -3923,6 +3987,7 @@ export class Resource<C extends OptionalClass = any> {
       const entry = this.store.outbox.getEntry(this.subject);
       const savingVersion = this._loroDoc?.oplogVersion().toJSON();
       await this.store.syncDirtyResources();
+      this.assertSaveIdentity(generation);
 
       if (entry?.lastAttemptFailure) {
         throw entry.lastAttemptFailure.cause;
@@ -3994,8 +4059,9 @@ export class Resource<C extends OptionalClass = any> {
   private async saveLocalOnly(
     agent: Agent,
     hasChanges: boolean,
+    generation: number,
   ): Promise<SaveResult> {
-    const settled: Commit[] = [];
+    const settled = this._pendingLocalCommits;
     const genesis = this._pendingGenesis;
     this._pendingGenesis = undefined;
 
@@ -4008,7 +4074,9 @@ export class Resource<C extends OptionalClass = any> {
 
     if (hasChanges) {
       try {
-        settled.push(await this.signChanges(agent));
+        const commit = await this.signChanges(agent);
+        this.assertSaveIdentity(generation);
+        settled.push(commit);
       } catch (e) {
         if (e instanceof Error && e.message.startsWith('No changes to sign')) {
           if (settled.length === 0) return 'noop';
@@ -4026,11 +4094,17 @@ export class Resource<C extends OptionalClass = any> {
 
     for (const commit of settled) {
       this.setLastCommitValue(commitSubject(commit.signature));
-      this.store.logLocalOnlyCommitSettled(commit);
     }
 
     await this.persistToClientDb();
-    for (const commit of settled) this.store.publishPeerCommit(commit);
+    this.assertSaveIdentity(generation);
+
+    while (settled.length > 0) {
+      const commit = settled[0];
+      this.store.logLocalOnlyCommitSettled(commit);
+      this.store.publishPeerCommit(commit);
+      settled.shift();
+    }
 
     this.commitError = undefined;
     this.loading = false;
@@ -4055,7 +4129,7 @@ export class Resource<C extends OptionalClass = any> {
    *    both or neither. The entry changes in memory only after that write,
    *    so `pendingDirtyCount > 0` still means the edit is durable.
    */
-  private async saveOffline(markDirty = false): Promise<void> {
+  private async saveOffline(): Promise<void> {
     // Server sets createdAt on apply; we need it locally for sort.
     if (this.get(commits.properties.createdAt) === undefined) {
       this.setCreatedAtValue(Date.now());
@@ -4069,32 +4143,106 @@ export class Resource<C extends OptionalClass = any> {
       this.setLastCommitValue(commitSubject(signedGenesis.signature));
     }
 
-    // Capture the last-synced Loro version so a reload can rewind the save
-    // cursor here and re-emit this offline delta. `_loroVersionAtLastSave`
-    // still points at the last server-acked version (the offline ops are
-    // past it — that's why the subject is dirty), so this is exactly the
-    // baseline the reconnect drain must export from. `setBaseVersion` keeps
-    // only the first offline baseline, so a run of offline edits all rebase
-    // on the same synced version.
-    //
-    // Skip when the only commit is an unposted genesis. `signChanges` already
-    // advanced the local cursor to that snapshot; treating it as a rewind
-    // baseline makes the post-genesis empty export look like "OPFS not ready"
-    // and the drain retries forever (`offline-create-then-online`).
-    const baseVersion = signedGenesis
-      ? undefined
-      : this.getEncodedSaveCursor() || undefined;
-
-    await this.store.outbox.recordOfflineSave(
-      this.subject,
-      { baseVersion, dirty: markDirty },
-      outbox => this.persistToClientDb(outbox),
-    );
+    await this.checkpointPendingSave();
 
     this.commitError = undefined;
     this.loading = false;
     this.applyToStore('offline-replay');
     this.store.notifyResourceSaved(this);
+  }
+
+  /** Checkpoint the unfinished ancestry before this resource, without delivery. */
+  private async persistDraft(
+    ancestors: ReadonlySet<string> = new Set(),
+  ): Promise<void> {
+    if (ancestors.has(this.subject))
+      throw new Error('Cannot checkpoint a cyclic draft parent chain');
+
+    const store = this.store;
+    const db = store.getClientDb();
+    const scope = store.getPeerSyncGeneration();
+    const current = () =>
+      this.store === store &&
+      store.getClientDb() === db &&
+      store.getPeerSyncGeneration() === scope;
+    await store.outbox.whenHydrated();
+    if (
+      !current() ||
+      !db?.supportsDurablePersistence ||
+      !store.outbox.isStoredIn(db)
+    )
+      throw new Error('Draft storage is unavailable');
+
+    const waitingForParent = this.isParentNew()
+      ? (this.get(core.properties.parent) as string)
+      : undefined;
+
+    if (waitingForParent) {
+      const parent = store.getResourceLoading(waitingForParent);
+      await parent.persistDraft(new Set([...ancestors, this.subject]));
+    }
+
+    if (
+      !current() ||
+      (waitingForParent &&
+        this.get(core.properties.parent) !== waitingForParent)
+    )
+      throw new RequestCancelledError('Draft scope changed during save');
+
+    this.sealPendingEdits();
+    const doc = this.getLoroDoc();
+    if (!doc) throw new Error('Draft document is unavailable');
+    const snapshot = doc.export({ mode: 'snapshot' });
+
+    await store.persistResourceDraft(
+      this.subject,
+      snapshot,
+      {
+        snapshot: encodeB64(snapshot),
+        baseVersion: this.getEncodedSaveCursor(),
+        waitingForParent,
+        held: true,
+      },
+      this._pendingGenesis,
+    );
+    if (!current())
+      throw new RequestCancelledError('Draft scope changed during save');
+    if (waitingForParent) store.batchResource(this.subject);
+  }
+
+  /** Persist the snapshot and its replay cursor together before delivery. */
+  public async checkpointPendingSave(
+    replaceBaseVersion = false,
+  ): Promise<void> {
+    const generation = this.store.getIdentityGeneration();
+    if (!this.store.outbox.hydrated) await this.store.outbox.whenHydrated();
+    this.assertSaveIdentity(generation);
+    const entry = this.store.outbox.getEntry(this.subject);
+    const genesis = entry?.signedGenesis;
+    const requiresDatabase =
+      this.store.getClientDb()?.supportsDurablePersistence === true;
+    const baseVersion =
+      replaceBaseVersion || !genesis
+        ? this.getEncodedSaveCursor()
+        : requiresDatabase && genesis.loroUpdate
+          ? encodeB64(
+              LoroLoader.Loro.decodeImportBlobMeta(
+                genesis.loroUpdate,
+                false,
+              ).partialEndVersionVector.encode(),
+            )
+          : undefined;
+
+    await this.store.outbox.recordOfflineSave(
+      this.subject,
+      { baseVersion, replaceBaseVersion, dirty: true },
+      async outbox => {
+        if (requiresDatabase && !outbox)
+          throw new Error('The save queue is unavailable in local storage');
+
+        return this.persistToClientDb(outbox);
+      },
+    );
   }
 
   /**
@@ -4119,8 +4267,11 @@ export class Resource<C extends OptionalClass = any> {
   ): Promise<boolean> {
     // The identity database can be between workers while its key is derived.
     // A save must not resolve in that gap without writing its snapshot.
-    const identity = this.store.getAgent()?.subject;
-    await this.store.waitForClientDb(10_000);
+    const store = this.store;
+    const identity = store.getIdentityGeneration();
+    const attached = store.getClientDb();
+    const scope = store.getPeerSyncGeneration();
+    await store.waitForClientDb(10_000);
 
     const opening = this.store.getClientDb();
 
@@ -4135,11 +4286,17 @@ export class Resource<C extends OptionalClass = any> {
       await opening.whenOpen(LOCAL_COPY_OPEN_WAIT_MS);
     }
 
-    if (this.store.getAgent()?.subject !== identity) {
-      throw new Error('Identity changed before local persistence');
-    }
+    const clientDb = store.getClientDb();
+    const generation = store.getPeerSyncGeneration();
+    if (
+      this.store !== store ||
+      store.getIdentityGeneration() !== identity ||
+      (attached && (clientDb !== attached || generation !== scope))
+    )
+      throw new RequestCancelledError(
+        'Identity or database changed before persistence',
+      );
 
-    const clientDb = this.store.getClientDb();
     if (!clientDb || clientDb.unsupportedEnvironment) return false;
 
     // Rows for the queue's own database only; otherwise the outbox writes
@@ -4172,6 +4329,14 @@ export class Resource<C extends OptionalClass = any> {
         exact: true,
         outbox: withOutbox,
       });
+      if (
+        this.store !== store ||
+        store.getClientDb() !== clientDb ||
+        store.getPeerSyncGeneration() !== generation
+      )
+        throw new RequestCancelledError(
+          'Identity or database changed during persistence',
+        );
       closePersist();
 
       return !!withOutbox;
@@ -4474,7 +4639,11 @@ export class Resource<C extends OptionalClass = any> {
 
     const parent = this.store.getResourceLoading(parentSubject);
 
-    return parent.new;
+    return (
+      parent.new ||
+      !!parent._pendingGenesis ||
+      !!this.store.outbox.getEntry(parentSubject)?.draft
+    );
   }
 }
 

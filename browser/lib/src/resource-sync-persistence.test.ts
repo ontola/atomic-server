@@ -106,8 +106,15 @@ function memoryDb() {
   );
   const db = {
     isReady: true,
+    supportsDurablePersistence: true,
     isInitialized: true,
     waitForInit: async () => true,
+    getResourceWithSnapshot: async (subject: string) => ({
+      jsonAd: null,
+      snapshot: snapshots.get(subject) ?? null,
+    }),
+    outboxEntries: async () => [],
+    outboxWrite: async () => {},
     putResourceWithSnapshot,
     getResourceReceipts,
     putResourceReceipts,
@@ -161,7 +168,7 @@ describe('resource sync proof recovery', () => {
     expect(store.getResourceCopies(two).local.state).toBe('confirmed');
     expect(memory.getResourceReceipts).toHaveBeenCalledTimes(1);
     expect(store.getResourceCopies(one).local.confirmedAt).toBeUndefined();
-    expect(store.getResourceCopies(one).server.state).toBe('unknown');
+    expect(store.getResourceCopies(one).server.accepted.state).toBe('unknown');
     unsubscribe.forEach(stop => stop());
   });
 
@@ -180,7 +187,8 @@ describe('resource sync proof recovery', () => {
     await vi.waitFor(() =>
       expect(first.getSyncStatus().pendingDirtyCount).toBe(0),
     );
-    const originalAt = first.getResourceCopies(resource).server.confirmedAt;
+    const originalAt =
+      first.getResourceCopies(resource).server.accepted.confirmedAt;
     expect(memory.receipts.size).toBeGreaterThan(0);
     const second = await scopedStore();
     second.setAgent(first.getAgent());
@@ -192,15 +200,19 @@ describe('resource sync proof recovery', () => {
     );
     const stop = second.subscribeResourceCopies(restored, vi.fn());
     await vi.waitFor(() =>
-      expect(second.getResourceCopies(restored).server.state).toBe('confirmed'),
+      expect(second.getResourceCopies(restored).server.accepted.state).toBe(
+        'confirmed',
+      ),
     );
-    expect(second.getResourceCopies(restored).server.confirmedAt).toBe(
+    expect(second.getResourceCopies(restored).server.accepted.confirmedAt).toBe(
       originalAt,
     );
     expect(second.getResourceCopies(restored).local.state).toBe('confirmed');
     await restored.set(core.properties.name, 'Offline edit', false);
     await persist(second, memory.db, restored);
-    expect(second.getResourceCopies(restored).server.state).toBe('pending');
+    expect(second.getResourceCopies(restored).server.accepted.state).toBe(
+      'pending',
+    );
     expect(second.getResourceCopies(restored).local.state).toBe('confirmed');
     stop();
   });
@@ -225,7 +237,9 @@ describe('resource sync proof recovery', () => {
     await vi.waitFor(() =>
       expect(store.getSyncStatus().pendingDirtyCount).toBe(0),
     );
-    expect(store.getResourceCopies(resource).server.state).toBe('confirmed');
+    expect(store.getResourceCopies(resource).server.accepted.state).toBe(
+      'confirmed',
+    );
     memory.putResourceReceipts.mockClear();
     memory.putResourceReceipts.mockResolvedValue(true);
     await store.persistState(
@@ -262,12 +276,14 @@ describe('resource sync proof recovery', () => {
     await store.postCommit(commit, 'https://example.com/commit');
     read.resolve([previous]);
     await vi.waitFor(() =>
-      expect(store.getResourceCopies(resource).server.state).toBe('confirmed'),
+      expect(store.getResourceCopies(resource).server.accepted.state).toBe(
+        'confirmed',
+      ),
     );
     await Promise.resolve();
     expect(store.getResourceCopies(resource).local.state).toBe('confirmed');
     expect(
-      store.getResourceCopies(resource).server.confirmedAt,
+      store.getResourceCopies(resource).server.accepted.confirmedAt,
     ).toBeGreaterThan(123);
     stop();
   });
@@ -308,7 +324,7 @@ describe('resource sync proof recovery', () => {
         });
       });
       await vi.waitFor(() =>
-        expect(store.getResourceCopies(resource).server.state).toBe(
+        expect(store.getResourceCopies(resource).server.accepted.state).toBe(
           'confirmed',
         ),
       );
@@ -348,7 +364,9 @@ describe('resource sync proof recovery', () => {
             value.serverUrl === expectedUrl,
         ),
       ).toBe(true);
-      expect(store.getResourceCopies(resource).server.state).toBe('unknown');
+      expect(store.getResourceCopies(resource).server.accepted.state).toBe(
+        'unknown',
+      );
       stop();
       reentrantStop?.();
     },
@@ -385,7 +403,9 @@ describe('resource sync proof recovery', () => {
       read.resolve([row]);
       await Promise.resolve();
       await Promise.resolve();
-      expect(store.getResourceCopies(resource).server.state).toBe('unknown');
+      expect(store.getResourceCopies(resource).server.accepted.state).toBe(
+        'unknown',
+      );
       expect(store.getResourceCopies(resource).local.state).toBe('unknown');
     },
   );
@@ -440,7 +460,9 @@ describe('resource sync proof recovery', () => {
     );
     await Promise.resolve();
     expect(store.getResourceCopies(resource).local.state).toBe('unknown');
-    expect(store.getResourceCopies(resource).server.state).toBe('unknown');
+    expect(store.getResourceCopies(resource).server.accepted.state).toBe(
+      'unknown',
+    );
     stop();
   });
 
@@ -459,15 +481,21 @@ describe('resource sync proof recovery', () => {
     ]);
     const stop = store.subscribeResourceCopies(resource, vi.fn());
     await vi.waitFor(() =>
-      expect(store.getResourceCopies(resource).server.state).toBe('confirmed'),
+      expect(store.getResourceCopies(resource).server.accepted.state).toBe(
+        'confirmed',
+      ),
     );
     stop();
     store.evictResource(resource.subject);
-    expect(store.getResourceCopies(resource).server.state).toBe('unknown');
+    expect(store.getResourceCopies(resource).server.accepted.state).toBe(
+      'unknown',
+    );
     const restored = loadedResource(store, resource.subject, bytes);
     const stopAgain = store.subscribeResourceCopies(restored, vi.fn());
     await vi.waitFor(() =>
-      expect(store.getResourceCopies(restored).server.state).toBe('confirmed'),
+      expect(store.getResourceCopies(restored).server.accepted.state).toBe(
+        'confirmed',
+      ),
     );
     expect(memory.getResourceReceipts).toHaveBeenCalledTimes(2);
     stopAgain();
@@ -483,7 +511,9 @@ describe('resource sync proof recovery', () => {
     await vi.waitFor(() =>
       expect(store.getResourceCopies(resource).local.state).toBe('error'),
     );
-    expect(store.getResourceCopies(resource).server.state).toBe('unknown');
+    expect(store.getResourceCopies(resource).server.accepted.state).toBe(
+      'unknown',
+    );
     await persist(store, memory.db, resource);
     expect(store.getResourceCopies(resource).local.state).toBe('confirmed');
     stop();
@@ -513,8 +543,8 @@ describe('resource sync proof recovery', () => {
     await vi.waitFor(() =>
       expect(store.getResourceCopies(one).local.state).toBe('confirmed'),
     );
-    expect(store.getResourceCopies(one).server.state).toBe('unknown');
-    expect(store.getResourceCopies(two).server.state).toBe('unknown');
+    expect(store.getResourceCopies(one).server.accepted.state).toBe('unknown');
+    expect(store.getResourceCopies(two).server.accepted.state).toBe('unknown');
     const scope = memory.getResourceReceipts.mock.calls[0][1];
     expect(scope && 'server' in scope && scope.server.agent).toBe(
       store.getAgent()?.subject.replace(/^did:ad:/, 'atomic:'),

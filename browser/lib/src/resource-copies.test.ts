@@ -39,6 +39,7 @@ function snapshot(resource: Resource) {
 function database(put = vi.fn(async () => {})) {
   return {
     isReady: true,
+    supportsDurablePersistence: true,
     waitForInit: async () => true,
     putResourceWithSnapshot: put,
   } as unknown as ClientDbWorker;
@@ -96,7 +97,7 @@ describe('resource copy evidence', () => {
 
     const status = store.getResourceCopies(resource);
     expect(status.local.state).toBe('unavailable');
-    expect(status.server.state).toBe('unknown');
+    expect(status.server.accepted.state).toBe('unknown');
     expect(store.getResourceCopies(resource)).toBe(status);
   });
 
@@ -107,15 +108,22 @@ describe('resource copy evidence', () => {
       noParent: true,
     });
     await resource.save();
-    expect(store.getResourceCopies(resource).server.state).toBe('confirmed');
-    store.setServerConnected(false);
-    expect(store.getResourceCopies(resource).server.state).toBe('confirmed');
-    expect(store.getResourceCopies(localResource(store)).server.state).toBe(
-      'unknown',
+    expect(store.getResourceCopies(resource).server.accepted.state).toBe(
+      'confirmed',
     );
+    expect(store.getResourceCopies(resource).server.state).toBe('unknown');
+    store.setServerConnected(false);
+    expect(store.getResourceCopies(resource).server.accepted.state).toBe(
+      'confirmed',
+    );
+    expect(
+      store.getResourceCopies(localResource(store)).server.accepted.state,
+    ).toBe('unknown');
 
     await resource.set(core.properties.name, 'New edit', false);
-    expect(store.getResourceCopies(resource).server.state).toBe('pending');
+    expect(store.getResourceCopies(resource).server.accepted.state).toBe(
+      'pending',
+    );
   });
 
   it('an acknowledgement arriving during an edit does not confirm the newer edit', async () => {
@@ -133,7 +141,9 @@ describe('resource copy evidence', () => {
     await resource.set(core.properties.name, 'Typed during send', false);
     response.resolve(commit);
     await sending;
-    expect(store.getResourceCopies(resource).server.state).toBe('pending');
+    expect(store.getResourceCopies(resource).server.accepted.state).toBe(
+      'pending',
+    );
     store.setServerConnected(false);
   });
 
@@ -148,17 +158,23 @@ describe('resource copy evidence', () => {
     await expect(
       store.postCommit(commit, 'https://example.com/commit'),
     ).rejects.toThrow('Refused');
-    expect(store.getResourceCopies(resource).server.state).toBe('unknown');
+    expect(store.getResourceCopies(resource).server.accepted.state).toBe(
+      'unknown',
+    );
     await store.postCommit(commit, 'https://other.example/commit');
-    expect(store.getResourceCopies(resource).server.state).toBe('unknown');
+    expect(store.getResourceCopies(resource).server.accepted.state).toBe(
+      'unknown',
+    );
     store.setServerConnected(false);
     store.setCommitTransport(async value => value);
     await store.postCommit(commit, 'https://example.com/commit');
-    expect(store.getResourceCopies(resource).server.state).toBe(
+    expect(store.getResourceCopies(resource).server.accepted.state).toBe(
       'not-configured',
     );
     store.setCommitTransport(undefined);
-    expect(store.getResourceCopies(resource).server.state).toBe('unknown');
+    expect(store.getResourceCopies(resource).server.accepted.state).toBe(
+      'unknown',
+    );
   });
 
   it('does not reuse receipts or delayed acknowledgements after a destination or identity change', async () => {
@@ -169,7 +185,7 @@ describe('resource copy evidence', () => {
     });
     await resource.save();
     const receipt = store.getResourceCopies(resource);
-    expect(receipt.server.state).toBe('confirmed');
+    expect(receipt.server.accepted.state).toBe('confirmed');
     await resource.set(core.properties.name, 'Waiting', false);
     const commit = await resource.signChanges(store.getAgent()!);
     const response = deferred<Commit>();
@@ -179,12 +195,18 @@ describe('resource copy evidence', () => {
     store.setServerUrl('https://example.com', { connect: false });
     response.resolve(commit);
     await sending;
-    expect(store.getResourceCopies(resource).server.state).toBe('unknown');
+    expect(store.getResourceCopies(resource).server.accepted.state).toBe(
+      'unknown',
+    );
 
     await store.postCommit(commit, 'https://example.com/commit');
-    expect(store.getResourceCopies(resource).server.state).toBe('confirmed');
+    expect(store.getResourceCopies(resource).server.accepted.state).toBe(
+      'confirmed',
+    );
     store.setAgent(undefined);
-    expect(store.getResourceCopies(resource).server.state).toBe('unknown');
+    expect(store.getResourceCopies(resource).server.accepted.state).toBe(
+      'unknown',
+    );
     store.setServerConnected(false);
   });
 
@@ -205,7 +227,7 @@ describe('resource copy evidence', () => {
     expect(observed[0].local.state).toBe('unknown');
     observed.length = 0;
     store.setCommitTransport(async commit => commit);
-    expect(observed[0].server.state).toBe('not-configured');
+    expect(observed[0].server.accepted.state).toBe('not-configured');
     observed.length = 0;
     // The database reports initialization success/failure by mutating and
     // reattaching the same worker. This must notify without clearing receipts.
@@ -372,7 +394,9 @@ describe('resource copy evidence', () => {
     store.evictResource(resource.subject);
     response.resolve(commit);
     await sending;
-    expect(store.getResourceCopies(resource).server.state).toBe('unknown');
+    expect(store.getResourceCopies(resource).server.accepted.state).toBe(
+      'unknown',
+    );
     store.setServerConnected(false);
   });
 });

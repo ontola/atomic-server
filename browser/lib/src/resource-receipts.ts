@@ -167,7 +167,7 @@ export interface ResourceAttachmentEvidenceProvider {
  * resource's own document.
  */
 export interface Receipt {
-  /** `local`, `server`, `vault:<drive>`, `peer:<id>` (browser) or `native:<id>`. */
+  /** `local`, `server`, `server:accepted`, `vault:<drive>`, `peer:<id>` (browser) or `native:<id>`. */
   destination: string;
   subject: string;
   version: Record<string, number>;

@@ -42,7 +42,11 @@ export interface ResourceCopies {
   readonly required: boolean;
   readonly manifest?: AttachmentManifest;
   readonly local: DestinationCopy;
-  readonly server: DestinationCopy & { readonly url?: string };
+  readonly server: DestinationCopy & {
+    readonly url?: string;
+    /** Whether the server accepted or supplied this version. */
+    readonly accepted: Copy;
+  };
   readonly vault: DestinationCopy;
   readonly peers: Readonly<{
     state: 'unknown' | 'pending' | 'confirmed';
@@ -408,10 +412,13 @@ export class ResourceCopiesTracker {
    * The database provides proof only after its flush barrier. Reading an old
    * snapshot must not replace a newer completed local write or its error.
    */
-  restore(subject: string): (row?: ResourceReceipts, error?: unknown) => void {
+  restore(
+    subject: string,
+    durableLocal: boolean,
+  ): (row?: ResourceReceipts, error?: unknown) => void {
     const fences = () => [
       this.fence('local', subject),
-      this.fence('server', subject),
+      this.fence('server:accepted', subject),
     ];
     const bound = fences().join();
     let writes = this.writes.get(subject);
@@ -423,7 +430,11 @@ export class ResourceCopiesTracker {
       if (fences().join() !== bound) return;
       const version = carriedVersion(row?.snapshot ?? undefined);
 
-      if (sequence === writes.sequence && writes.pending === 0) {
+      if (
+        durableLocal &&
+        sequence === writes.sequence &&
+        writes.pending === 0
+      ) {
         if (error !== undefined) {
           writes.error = message(error);
         } else if (version) {
@@ -437,7 +448,7 @@ export class ResourceCopiesTracker {
       for (const stored of version ? (row?.receipts ?? []) : []) {
         const receipt = parseSerializedReceipt(stored);
         if (receipt?.subject === subject)
-          this.acknowledge({ ...receipt, destination: 'server' });
+          this.acknowledge({ ...receipt, destination: 'server:accepted' });
       }
 
       this.changed(subject);
@@ -475,6 +486,7 @@ export class ResourceCopiesTracker {
     const localError = input.localError ?? writes?.error;
     const unconfigured: Copy = { state: 'not-configured' };
     const serverCopy = copy(slot('server'));
+    const accepted = slot('server:accepted')?.resource;
     let connectedCount = 0;
     const best = new Map<string, PeerCopy>();
 
@@ -535,12 +547,20 @@ export class ResourceCopiesTracker {
           : { state: 'unavailable' },
       },
       server: input.serverUrl
-        ? { ...serverCopy, url: input.serverUrl }
+        ? {
+            ...serverCopy,
+            url: input.serverUrl,
+            accepted: {
+              state: state(accepted),
+              confirmedAt: accepted?.confirmedAt,
+            },
+          }
         : {
             ...serverCopy,
             state: 'not-configured',
             url: undefined,
             contents: unconfigured,
+            accepted: unconfigured,
           },
       vault: copy(drive ? slot(`vault:${drive}`) : undefined),
       peers: Object.freeze({

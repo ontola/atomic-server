@@ -13,7 +13,7 @@ export type PeerPart = Partial<PeerCopy> & { connectionId: string };
  */
 export type CopiesParts = {
   local?: Part;
-  server?: Part & { url?: string };
+  server?: Part & { url?: string; accepted?: Part };
   vault?: Part;
   peers?: {
     state?: ResourceCopies['peers']['state'];
@@ -42,7 +42,11 @@ export function copiesOf({
   return {
     required: contents?.required ?? false,
     local: { ...local, contents: contents?.local ?? unknown },
-    server: { ...server, contents: contents?.server ?? unknown },
+    server: {
+      ...server,
+      accepted: server.accepted ?? unknown,
+      contents: contents?.server ?? unknown,
+    },
     vault: { ...vault, contents: contents?.vault ?? unknown },
     peers: {
       state: 'unknown',

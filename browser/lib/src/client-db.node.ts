@@ -46,6 +46,8 @@ export interface NodeClientDbOptions {
 }
 
 export class NodeClientDb {
+  /** Whether snapshot writes provide a reload-durable storage barrier. */
+  readonly supportsDurablePersistence: boolean = false;
   private db: WasmModule | null = null;
   private wasm: WasmModule | null = null;
   private opts: NodeClientDbOptions;

@@ -20,6 +20,7 @@ afterEach(() => {
  */
 class FakeClientDb {
   isReady = true;
+  supportsDurablePersistence = true;
   /** False while the database is still opening: writes reject until
    *  {@link finishOpening}, as the real one does once it is parked. */
   isOpen = true;
@@ -143,6 +144,180 @@ async function newAgent(): Promise<Agent> {
 }
 
 describe('the outbox in the client database', () => {
+  it.each([false, true])(
+    'keeps private drafts across reload (local-only: %s)',
+    async localOnly => {
+      const agent = await newAgent();
+      const db = new FakeClientDb();
+      const first = await tab(agent, db, true);
+      const parent = await first.store.newResource({
+        isA: server.classes.drive,
+        noParent: true,
+        propVals: { [core.properties.name]: 'Unsaved parent' },
+      });
+      if (localOnly) first.store.registerLocalOnlyDrive(parent.subject);
+      const child = await first.store.newResource({
+        parent: parent.subject,
+        propVals: { [core.properties.name]: 'Saved child' },
+      });
+      await child.save();
+      const privateRow = db
+        .queued(agent.subject!)
+        .find(
+          row =>
+            (row.privateDraftV1 as { subject?: string } | undefined)
+              ?.subject === child.subject,
+        );
+      expect(privateRow?.subject).toBeUndefined();
+      expect(
+        (privateRow?.privateDraftV1 as { draft?: unknown })?.draft,
+      ).toBeDefined();
+      expect(db.rows.has(child.subject)).toBe(false);
+      await first.store.syncDirtyResources();
+      expect(first.posted).toHaveLength(0);
+      first.store.setServerConnected(false);
+      const second = await tab(agent, db, false);
+      if (localOnly) second.store.registerLocalOnlyDrive(parent.subject);
+      const restored = await second.store.getResource(parent.subject);
+      expect(restored.get(core.properties.name)).toBe('Unsaved parent');
+      second.store.setServerConnected(true);
+      await second.store.syncDirtyResources();
+      expect(second.posted).toHaveLength(0);
+      await restored.save();
+      if (localOnly) {
+        expect(second.posted).toHaveLength(0);
+        expect(db.rows.has(child.subject)).toBe(true);
+      } else
+        expect(
+          second.posted.some(commit => commit.subject === child.subject),
+        ).toBe(true);
+      expect(second.store.outbox.hasPending(child.subject)).toBe(false);
+      second.store.setServerConnected(false);
+    },
+  );
+
+  it.each([
+    [false, false],
+    [false, true],
+    [true, false],
+    [true, true],
+  ])(
+    'recovers nested drafts (local-only: %s, parent already saved: %s)',
+    async (localOnly, saveParentFirst) => {
+      const agent = await newAgent();
+      const db = new FakeClientDb();
+      const first = await tab(agent, db, false);
+      const grandparent = await first.store.newResource({
+        isA: server.classes.drive,
+        noParent: true,
+        deferGenesis: true,
+        propVals: { [core.properties.name]: 'Grandparent draft' },
+      });
+      if (localOnly) first.store.registerLocalOnlyDrive(grandparent.subject);
+      const parent = await first.store.newResource({
+        parent: grandparent.subject,
+        deferGenesis: true,
+      });
+      if (saveParentFirst) await parent.save();
+      const child = await first.store.newResource({
+        parent: parent.subject,
+        deferGenesis: true,
+      });
+      await child.save();
+      expect(
+        first.store.outbox.getEntry(parent.subject)?.draft?.waitingForParent,
+      ).toBe(grandparent.subject);
+      expect(
+        first.store.outbox.getEntry(grandparent.subject)?.draft?.held,
+      ).toBe(true);
+      expect(first.posted).toHaveLength(0);
+      const second = await tab(agent, db, false);
+      if (localOnly) second.store.registerLocalOnlyDrive(grandparent.subject);
+      const restored = await second.store.getResource(grandparent.subject);
+      expect(restored.get(core.properties.name)).toBe('Grandparent draft');
+      second.store.setServerConnected(true);
+      await second.store.syncDirtyResources();
+      expect(second.posted).toHaveLength(0);
+      await restored.save();
+
+      for (const subject of [parent.subject, child.subject]) {
+        expect(second.store.outbox.hasPending(subject)).toBe(false);
+        if (localOnly) expect(db.rows.has(subject)).toBe(true);
+        else
+          expect(second.posted.some(commit => commit.subject === subject)).toBe(
+            true,
+          );
+      }
+
+      second.store.setServerConnected(false);
+    },
+  );
+
+  it('does not confirm a child when its ancestor checkpoint fails', async () => {
+    const agent = await newAgent();
+    const db = new FakeClientDb();
+    const { store } = await tab(agent, db, false);
+    const parent = await store.newResource({
+      isA: server.classes.drive,
+      noParent: true,
+      deferGenesis: true,
+    });
+    const child = await store.newResource({
+      parent: parent.subject,
+      deferGenesis: true,
+    });
+    const write = vi
+      .spyOn(db, 'outboxWrite')
+      .mockRejectedValue(new Error('Disk full'));
+    await expect(child.save()).rejects.toThrow('Disk full');
+    expect(store.outbox.getEntry(child.subject)).toBeUndefined();
+    write.mockRestore();
+    await child.save();
+    expect(store.outbox.getEntry(child.subject)?.draft).toBeDefined();
+  });
+
+  it('rejects cyclic draft ancestry without writing or publishing it', async () => {
+    const agent = await newAgent();
+    const db = new FakeClientDb();
+    const { store, posted } = await tab(agent, db, false);
+    const parent = await store.newResource({
+      isA: server.classes.drive,
+      noParent: true,
+      deferGenesis: true,
+    });
+    const child = await store.newResource({
+      parent: parent.subject,
+      deferGenesis: true,
+    });
+    await parent.set(core.properties.parent, child.subject, false);
+    await expect(child.save()).rejects.toThrow('cyclic draft parent chain');
+    expect(db.queued(agent.subject!)).toEqual([]);
+    expect(posted).toEqual([]);
+  });
+
+  it('stores the snapshot and replay cursor before the first online POST', async () => {
+    const agent = await newAgent();
+    const db = new FakeClientDb();
+    const { store, postCommitSpy } = await tab(agent, db, true);
+    const resource = await store.newResource({
+      isA: server.classes.drive,
+      noParent: true,
+      propVals: { [core.properties.name]: 'Online edit' },
+    });
+    postCommitSpy.mockImplementation(async commit => {
+      expect(db.rows.get(resource.subject)?.snapshot).toBeDefined();
+      expect(
+        db.queued(agent.subject!).find(row => row.subject === resource.subject)
+          ?.baseVersion,
+      ).toBeDefined();
+
+      return commit;
+    });
+    await resource.save();
+    expect(postCommitSpy).toHaveBeenCalled();
+    store.setServerConnected(false);
+  });
+
   it('an offline edit survives a reload and drains on reconnect', async () => {
     const agent = await newAgent();
     const db = new FakeClientDb();

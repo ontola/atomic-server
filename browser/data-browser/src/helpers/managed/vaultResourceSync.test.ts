@@ -7,6 +7,7 @@ import {
   Store,
   core,
   type ClientDbWorker,
+  type ReceiptScope,
   type VaultSyncScope,
   type ResourceReceipts,
   type SerializedReceipt,
@@ -98,10 +99,17 @@ async function fixture(existingDb?: ReturnType<typeof database>) {
 function database() {
   let generation = 0;
   const receipts = new Map<string, SerializedReceipt>();
+  const readVaultReceipts = vi.fn(async (): Promise<ResourceReceipts[]> => []);
   const db = {
     isReady: true,
+    isInitialized: true,
+    waitForInit: async () => true,
+    getResourcesWithSnapshots: async (subjects: string[]) =>
+      subjects.map(() => ({ jsonAd: null, snapshot: null })),
     getResourceVaultGeneration: vi.fn(async () => generation),
-    getResourceReceipts: vi.fn(async (): Promise<ResourceReceipts[]> => []),
+    getResourceReceipts: async (_subjects: string[], scope?: ReceiptScope) =>
+      scope && 'vault' in scope ? readVaultReceipts() : [],
+    readVaultReceipts,
     putResourceReceipts: vi.fn(
       async (
         _scope: { vault: VaultSyncScope },
@@ -164,7 +172,7 @@ describe('resource Vault proof', () => {
   it('keeps getters pure and confirms only the exported version after accepted durable proof', async () => {
     const { store, db, resource, scope } = await fixture();
     expect(store.getResourceCopies(resource).vault.state).toBe('unknown');
-    expect(db.getResourceReceipts).not.toHaveBeenCalled();
+    expect(db.readVaultReceipts).not.toHaveBeenCalled();
     const capture = captureResourceVaultBackup(store, db, scope);
     expect(await capture.isCurrent()).toBe(true);
     const exported = proof(resource);
@@ -178,10 +186,10 @@ describe('resource Vault proof', () => {
 
   it('hydrates valid persisted proof only after the known scope is bound', async () => {
     const { store, db, resource, scope } = await fixture();
-    db.getResourceReceipts.mockResolvedValue([stored(resource)]);
+    db.readVaultReceipts.mockResolvedValue([stored(resource)]);
     const stop = subscribeResourceCopiesWithVault(store, resource, vi.fn());
     expect(store.getResourceCopies(resource).vault.state).toBe('unknown');
-    expect(db.getResourceReceipts).not.toHaveBeenCalled();
+    expect(db.readVaultReceipts).not.toHaveBeenCalled();
     bindResourceVaultScope(store, db, scope);
     await vi.waitFor(() =>
       expect(store.getResourceCopies(resource).vault.state).toBe('confirmed'),
@@ -247,7 +255,7 @@ describe('resource Vault proof', () => {
     const stop = subscribeResourceCopiesWithVault(store, unrelated, vi.fn());
     await Promise.resolve();
     expect(store.getResourceCopies(unrelated).vault.state).toBe('unknown');
-    expect(db.getResourceReceipts).not.toHaveBeenCalled();
+    expect(db.readVaultReceipts).not.toHaveBeenCalled();
     stop();
   });
 
@@ -255,13 +263,15 @@ describe('resource Vault proof', () => {
     const { store, db, resource, scope } = await fixture();
     const read = deferred<ResourceReceipts[]>();
     // Each watch reads the contents proof first, then the document proof.
-    db.getResourceReceipts
+    db.readVaultReceipts
       .mockResolvedValueOnce([])
       .mockReturnValueOnce(read.promise)
       .mockResolvedValue([]);
     bindResourceVaultScope(store, db, scope);
     const stop = subscribeResourceCopiesWithVault(store, resource, vi.fn());
-    await vi.waitFor(() => expect(db.getResourceReceipts).toHaveBeenCalled());
+    await vi.waitFor(() =>
+      expect(db.readVaultReceipts).toHaveBeenCalledTimes(2),
+    );
     store.evictResource(resource.subject);
     stop();
     store.resources.set(resource.subject, resource);
@@ -272,12 +282,12 @@ describe('resource Vault proof', () => {
     );
     read.resolve([stored(resource)]);
     await vi.waitFor(() =>
-      expect(db.getResourceReceipts).toHaveBeenCalledTimes(4),
+      expect(db.readVaultReceipts).toHaveBeenCalledTimes(4),
     );
     expect(store.getResourceCopies(resource).vault.state).toBe('unknown');
     stopAgain();
     clearResourceVaultScopes(store);
-    db.getResourceReceipts.mockResolvedValue([
+    db.readVaultReceipts.mockResolvedValue([
       { ...stored(resource), snapshot: new Uint8Array([1, 2, 3]) },
     ]);
     bindResourceVaultScope(store, db, scope);
@@ -287,7 +297,7 @@ describe('resource Vault proof', () => {
       vi.fn(),
     );
     await vi.waitFor(() =>
-      expect(db.getResourceReceipts).toHaveBeenCalledTimes(6),
+      expect(db.readVaultReceipts).toHaveBeenCalledTimes(6),
     );
     expect(store.getResourceCopies(resource).vault.state).toBe('unknown');
     stopCorrupt();
@@ -427,7 +437,7 @@ describe('Vault file content confirmations', () => {
   });
   it('hydrates accepted manifests under the established account scope with original time', async () => {
     const f = await attachmentFixture();
-    f.db.getResourceReceipts.mockResolvedValue([
+    f.db.readVaultReceipts.mockResolvedValue([
       {
         subject: f.resource.subject,
         snapshot: null,

@@ -216,6 +216,7 @@ describe('exact resource attachment evidence', () => {
   it('never treats saved metadata as evidence of missing or corrupt bytes', async () => {
     const h = await fixture();
     h.respond([{ subject: SUBJECT, state: 'unknown' }]);
+    Object.assign(h.db, { supportsDurablePersistence: true });
     await h.store.persistState(
       h.db as unknown as ClientDbWorker,
       SUBJECT,

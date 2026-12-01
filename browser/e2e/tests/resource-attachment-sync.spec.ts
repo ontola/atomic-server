@@ -143,7 +143,7 @@ test('resource details can sync before exact attachment bytes, and replacement i
         subject =>
           window.store.getResourceCopies(
             window.store.getResourceLoading(subject),
-          ).server.state,
+          ).server.accepted.state,
         target.subject,
       ),
     )
