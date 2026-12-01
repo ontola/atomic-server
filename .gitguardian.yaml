@@ -1,0 +1,13 @@
+# GitGuardian / ggshield settings.
+# These test files use the repo's fixed test agent key
+# (CapMWIhFUT…, also in lib/src/agents.rs and lib/src/commit.rs test modules).
+# It is a public test identity, never used for a real agent, so it is not a secret.
+# Keep this list to test files only; don't ignore source files wholesale.
+version: 2
+secret:
+  ignored_paths:
+    - "lib/src/db/test.rs"
+    - "browser/lib/src/agent.test.ts"
+    - "browser/lib/src/invites.test.ts"
+    - "browser/lib/src/sign.test.ts"
+    - "browser/data-browser/src/helpers/managed/enrollment.test.ts"
