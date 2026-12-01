@@ -2230,7 +2230,7 @@ mod test {
     async fn signature_matches() {
         let store = Store::init().await.unwrap();
         store.set_base_url("http://localhost:9883");
-        let private_key = "CapMWIhFUT+w7ANv9oCPqrHrwZpkP2JhzF9JnyT6WcI=";
+        let private_key = "CapMWIhFUT+w7ANv9oCPqrHrwZpkP2JhzF9JnyT6WcI="; // ggignore
         let agent = Agent::new_from_private_key(None, private_key).unwrap();
         assert_eq!(
             agent.subject,
@@ -2273,7 +2273,7 @@ mod test {
 
     #[test]
     fn signature_basics() {
-        let private_key = "CapMWIhFUT+w7ANv9oCPqrHrwZpkP2JhzF9JnyT6WcI=";
+        let private_key = "CapMWIhFUT+w7ANv9oCPqrHrwZpkP2JhzF9JnyT6WcI="; // ggignore
         let public_key = "7LsjMW5gOfDdJzK/atgjQ1t20J/rw8MjVg6xwqm+h8U=";
         // base64url (URL_SAFE_NO_PAD) — `sign_message` emits this form.
         let signature_expected = "YtDR_xo0272LHNBQtDer4LekzdkfUANFTI0eHxZhITXnbC3j0LCqDWhr6itNvo4tFnep6DCbev5OKAHH89-TDA";
@@ -2340,7 +2340,7 @@ mod test {
         let store = Store::init().await.unwrap();
         store.set_base_url("http://localhost:9883");
         store.populate().await.unwrap();
-        let private_key = "CapMWIhFUT+w7ANv9oCPqrHrwZpkP2JhzF9JnyT6WcI=";
+        let private_key = "CapMWIhFUT+w7ANv9oCPqrHrwZpkP2JhzF9JnyT6WcI="; // ggignore
         let agent = Agent::new_from_private_key(None, private_key).unwrap();
         store
             .add_resource(&agent.to_resource().unwrap())

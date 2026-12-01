@@ -907,3 +907,103 @@ async fn built_in_classes_are_found_when_scoped_to_drive_and_atomicdata_dev() {
         subjects(&hits)
     );
 }
+
+/// A store whose rows arrived through a migration (sled → redb) has no search
+/// index. `maybe_rebuild_search_index` only rebuilt when the index was empty,
+/// and ran after `bootstrap` and the message migrations, which index what they
+/// add; so the index was never empty there and never rebuilt, and search on a
+/// migrated store found nothing but the defaults.
+///
+/// Also covers a store that already went through that once (marked ready, a
+/// few entries): the snapshot backfill flags it for one rebuild.
+#[tokio::test]
+#[timeout(120000)]
+async fn a_migrated_store_gets_its_search_index_built_on_open() {
+    use crate::db::trees::Tree;
+
+    let dir = ".temp/db/search_rebuild_after_migration";
+    let uploads = format!("{dir}/uploads");
+    let _ = std::fs::remove_dir_all(dir);
+    std::fs::create_dir_all(&uploads).unwrap();
+    let open = || {
+        Db::init_redb_file(
+            std::path::Path::new(dir),
+            Some("https://localhost".into()),
+            std::path::Path::new(&uploads),
+        )
+    };
+    let subject = crate::Subject::from_raw(
+        "https://localhost/migrated-searchable",
+        Some("https://localhost"),
+    );
+    let hits = |store: &Db| {
+        query(store, "QuetzalMigratedUnique", &SearchOpts::default())
+            .unwrap()
+            .len()
+    };
+
+    // Leave the store as `migrate_from_sled` would: rows only, no snapshot,
+    // no search index, and no marker of either; the defaults must be
+    // seeded again, as on a store that never saw this build.
+    let forget_everything_but_the_rows = |store: &Db, keep_search_marker: bool| {
+        for tree in super::keys::search_trees() {
+            store.kv.clear_tree(tree).unwrap();
+        }
+        let mut meta: Vec<&[u8]> = vec![
+            b"defaults_fingerprint",
+            crate::db::snapshot_backfill::SNAPSHOT_BACKFILL_KEY,
+        ];
+        if !keep_search_marker {
+            meta.push(super::keys::SEARCH_INDEX_VERSION_KEY);
+        }
+        for key in meta {
+            store.kv.remove(Tree::PluginMeta, key).unwrap();
+        }
+        store
+            .kv
+            .remove(Tree::LoroSnapshots, subject.pure_id().as_bytes())
+            .unwrap();
+        store.kv.flush().unwrap();
+    };
+
+    {
+        let store = open().await.unwrap();
+        let mut resource = Resource::new(subject.to_string());
+        resource
+            .set_unsafe(
+                urls::NAME.into(),
+                Value::String("QuetzalMigratedUnique".into()),
+            )
+            .unwrap();
+        store.add_resource(&resource).await.unwrap();
+        assert_eq!(hits(&store), 1, "precondition: indexed on write");
+        forget_everything_but_the_rows(&store, false);
+        assert_eq!(hits(&store), 0);
+    }
+
+    let reopened = open().await.unwrap();
+    assert_eq!(
+        hits(&reopened),
+        1,
+        "a migrated store must be indexed on open, though bootstrap adds entries"
+    );
+
+    // A store that went through the old open already: marked ready, and
+    // holding only what bootstrap indexed.
+    forget_everything_but_the_rows(&reopened, true);
+    drop(reopened);
+    let reopened = open().await.unwrap();
+    assert_eq!(
+        hits(&reopened),
+        1,
+        "the backfill must flag a store it filled for one search rebuild"
+    );
+    assert!(reopened
+        .kv
+        .get(
+            Tree::PluginMeta,
+            crate::db::snapshot_backfill::SEARCH_REBUILD_PENDING_KEY
+        )
+        .unwrap()
+        .is_none());
+}

@@ -366,9 +366,21 @@ ordered steps:
 
 ### Phase 4 — migration
 
-- [ ] Startup pass: every CRDT resource has a faithful snapshot; backfill from
-      propvals via the Phase 1 conversion.
+- [x] Startup pass: every CRDT resource has a faithful snapshot; backfill from
+      propvals via the Phase 1 conversion. `Db::backfill_loro_snapshots_if_needed`
+      (`lib/src/db/snapshot_backfill.rs`), run from `Db::open` once per store
+      (marker `loro_snapshot_backfill_v1` in `Tree::PluginMeta`). Commits and
+      rows with only derived values are skipped. The snapshot is the
+      deterministic seed (`Resource::seed_state_doc_from_propvals`: content-hash
+      peer, sorted props, timestamp 0, no `lastCommit`), so it equals what a
+      reader was served before the backfill. A store it filled is flagged
+      (`search_rebuild_pending`) for one full-text rebuild.
 - [ ] `migrate_from_sled` updated to normalize snapshot keys to `pure_id()`.
+      Moot for 0.40 stores (they have no snapshots); only matters for a sled
+      store written by a local-first build.
+- [ ] Seeded values keep their stored spelling (`internal:/…` for this
+      server's own resources). Normalizing `internal:/` vs `http://<origin>/`
+      in values is a separate pass over rows and snapshots alike.
 
 ### Phase 5 — Flutter
 
