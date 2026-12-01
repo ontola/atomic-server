@@ -36,6 +36,35 @@ pub struct Resource {
 /// Maps Property URLs to their values
 pub type PropVals = HashMap<String, Value>;
 
+/// Propvals a seed doc leaves out ([`Resource::seed_state_doc_from_propvals`]).
+/// `loroUpdate` is the persisted state itself, and `lastCommit` is derived
+/// (the newest retained commit's id, see `Resource::set_derived_last_commit`)
+/// and never written into a doc.
+pub const SEED_EXCLUDED: [&str; 2] = [urls::LORO_UPDATE, urls::LAST_COMMIT];
+
+/// The peer that writes a seed of `entries` (sorted, excluded props removed):
+/// a hash of the content, so equal content gives equal op ids and different
+/// content gives different ones.
+fn seed_peer_id(entries: &[(&String, &Value)]) -> u64 {
+    let mut hasher = blake3::Hasher::new();
+    hasher.update(b"atomic-loro-seed-v1\0");
+    for (prop, value) in entries {
+        hasher.update(prop.as_bytes());
+        hasher.update(b"\0");
+        hasher.update(crate::loro::datatype_tag(value).unwrap_or("").as_bytes());
+        hasher.update(b"\0");
+        hasher.update(value.datatype().to_string().as_bytes());
+        hasher.update(b"\0");
+        hasher.update(value.to_string().as_bytes());
+        hasher.update(b"\n");
+    }
+    let bytes: [u8; 8] = hasher.finalize().as_bytes()[..8]
+        .try_into()
+        .expect("8 bytes");
+    // Loro reserves `u64::MAX`.
+    u64::from_le_bytes(bytes).min(u64::MAX - 1)
+}
+
 impl Clone for Resource {
     fn clone(&self) -> Self {
         let loro = self.loro.as_ref().map(|doc| {
@@ -88,21 +117,45 @@ impl Resource {
         Ok(())
     }
 
-    /// Builds a versioned state doc from propvals. Skips the persisted `loroUpdate`
-    /// snapshot; other entries become property ops on a fresh doc.
+    /// Builds a versioned state doc from propvals, for a resource that has
+    /// no Loro state yet (a row migrated from a pre-local-first store).
+    ///
+    /// The seed is deterministic: the same propvals give byte-identical
+    /// snapshots on every call, process and node. A seed that is only served
+    /// (WS `GET`, an HTTP read) or rebuilt to apply a commit is not persisted,
+    /// so the ops a client builds on and the ops `apply_changes` rebuilds must
+    /// be the same ops. A random seed made each of them its own lineage: the
+    /// client's first delta was parked as pending (`PENDING_DEPS`), and every
+    /// recovery left another copy of the properties in history.
+    ///
+    /// - The ops are written by [`seed_peer_id`] of the content, so a seed of
+    ///   other propvals (an extended response, a later row) never shares op
+    ///   ids with this one while disagreeing about their values. Seeds of
+    ///   different content are concurrent, as random ones always were.
+    /// - Properties go in sorted order, in one change with timestamp 0.
+    /// - Derived values stay out: [`SEED_EXCLUDED`].
+    ///
+    /// The returned doc already writes as a fresh random peer, so no edit on
+    /// it is ever authored by the seed peer. (A doc imported from its
+    /// snapshot gets a random peer of its own anyway.)
     pub fn seed_state_doc_from_propvals(
-        doc: &crate::loro::AtomicLoroDoc,
         propvals: &PropVals,
-    ) -> AtomicResult<()> {
-        for (prop, val) in propvals {
-            if prop == urls::LORO_UPDATE {
-                continue;
-            }
+    ) -> AtomicResult<crate::loro::AtomicLoroDoc> {
+        let mut entries: Vec<(&String, &Value)> = propvals
+            .iter()
+            .filter(|(prop, _)| !SEED_EXCLUDED.contains(&prop.as_str()))
+            .collect();
+        entries.sort_by(|a, b| a.0.cmp(b.0));
 
+        let doc = crate::loro::AtomicLoroDoc::new();
+        doc.set_peer_id(seed_peer_id(&entries))?;
+        for (prop, val) in &entries {
             doc.set_property(prop, val)?;
         }
-
-        Ok(())
+        doc.doc()
+            .commit_with(loro::CommitOptions::new().timestamp(0));
+        doc.use_fresh_peer()?;
+        Ok(doc)
     }
 
     fn materialize_propvals_from_loro_doc(doc: &crate::loro::AtomicLoroDoc) -> PropVals {
@@ -313,9 +366,7 @@ impl Resource {
             }
         }
 
-        let doc = crate::loro::AtomicLoroDoc::new();
-        Self::seed_state_doc_from_propvals(&doc, &self.propvals)?;
-        Ok(doc)
+        Self::seed_state_doc_from_propvals(&self.propvals)
     }
 
     /// Every op the live doc gained since `since`, or `None` when this
