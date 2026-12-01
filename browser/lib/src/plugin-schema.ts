@@ -80,74 +80,6 @@ export interface SchemaStore {
   }): Promise<SchemaResource>;
 }
 
-/** Carry source/session revocation down to individual schema writes, including
- * Resource.set's validation await, rather than checking only a whole operation. */
-export function guardSchemaStore(
-  store: SchemaStore,
-  check: () => void,
-): SchemaStore {
-  const wrap = (resource: SchemaResource): SchemaResource => ({
-    get subject() {
-      return resource.subject;
-    },
-    get: resource.get.bind(resource),
-    getPropVals: resource.getPropVals?.bind(resource),
-    set: async (property, value) => {
-      check();
-      const guarded = resource as SchemaResource & {
-        set(
-          property: string,
-          value: JSONValue,
-          validate: boolean,
-          datatype: undefined,
-          guard: () => void,
-        ): Promise<void>;
-      };
-      await guarded.set(property, value, true, undefined, check);
-      check();
-    },
-    save: async () => {
-      check();
-      const result = await resource.save();
-      check();
-
-      return result;
-    },
-    ...(resource.pushListItem
-      ? {
-          pushListItem: (property: string, value: JSONValue) => {
-            check();
-            resource.pushListItem!(property, value);
-          },
-        }
-      : {}),
-  });
-
-  return {
-    getResource: async subject => {
-      check();
-      const result = await store.getResource(subject);
-      check();
-
-      return wrap(result);
-    },
-    findByLocalId: async (...args) => {
-      check();
-      const result = await store.findByLocalId(...args);
-      check();
-
-      return result ? wrap(result) : undefined;
-    },
-    newResource: async options => {
-      check();
-      const result = await store.newResource(options);
-      check();
-
-      return wrap(result);
-    },
-  };
-}
-
 /**
  * Makes a spec real in a drive, reusing anything already there.
  *
@@ -172,17 +104,10 @@ export async function ensureSchema(
 }
 
 const DRIVE_PROPERTY = 'https://atomicdata.dev/properties/drive';
-const sameSubject = (a: unknown, b: unknown): boolean =>
-  typeof a === 'string' &&
-  typeof b === 'string' &&
-  canonicalizeScheme(a) === canonicalizeScheme(b);
 
 export interface EnsureOntologyOptions {
   /** The drive `parent` lives in. Defaults to the parent's own `drive`, or the parent. */
   drive?: string;
-  /** Explicit migration source: this drive's former default ontology. Existing
-   * terms keep their identities and parents; the new ontology references them. */
-  legacyOntology?: string;
 }
 
 export interface EnsuredOntology extends EnsuredSchema {
@@ -222,169 +147,19 @@ export async function ensureOntology(
       ? (parentResource.get(DRIVE_PROPERTY) as string)
       : parent);
 
-  const spec = { properties: plan.properties, classes: plan.classes };
-  const legacy = await legacyOntologyTerms(store, drive, spec, options);
-
   const ontology = await ensureOntologyResource(store, drive, parent, input);
-  const terms = await ensureTerms(store, drive, ontology, spec, legacy);
+  const terms = await ensureTerms(store, drive, ontology, {
+    properties: plan.properties,
+    classes: plan.classes,
+  });
 
   await ensureConstraints(store, plan, terms);
 
   return { ontology, ...terms };
 }
 
-/** Read an App's ontology (and explicit legacy bindings) without writing it. */
-export async function findOntologyTerms(
-  store: SchemaStore,
-  parent: string,
-  input: OntologyInput,
-  options: EnsureOntologyOptions = {},
-): Promise<Partial<EnsuredOntology>> {
-  const plan = planOntology(input);
-  const root = await store.getResource(parent);
-  const drive =
-    options.drive ??
-    (typeof root.get(DRIVE_PROPERTY) === 'string'
-      ? (root.get(DRIVE_PROPERTY) as string)
-      : parent);
-  const spec = { properties: plan.properties, classes: plan.classes };
-  const legacy = await legacyOntologyTerms(store, drive, spec, options);
-  const ontology = await store.findByLocalId(
-    drive,
-    parent,
-    ontologyLocalId(input.shortname),
-  );
-  if (!ontology) return legacy;
-  assertOntologyResource(ontology, parent, input.shortname);
-  const own = await readOntologyTerms(store, drive, ontology.subject, spec, {
-    references: legacy,
-  });
-
-  return {
-    ontology: ontology.subject,
-    properties: { ...legacy.properties, ...own.properties },
-    classes: { ...legacy.classes, ...own.classes },
-  };
-}
-
-async function legacyOntologyTerms(
-  store: SchemaStore,
-  drive: string,
-  spec: SchemaSpec,
-  options: EnsureOntologyOptions,
-): Promise<EnsuredSchema> {
-  if (!options.legacyOntology) return { properties: {}, classes: {} };
-  const root = await store.getResource(drive);
-  if (
-    !sameSubject(
-      root.get(server.properties.defaultOntology),
-      options.legacyOntology,
-    )
-  )
-    throw new Error("Legacy ontology is not this drive's default ontology");
-
-  return readOntologyTerms(store, drive, options.legacyOntology, spec);
-}
-
-/** Validates listed terms and, by default, recovers interrupted list-link writes. */
-async function readOntologyTerms(
-  store: SchemaStore,
-  drive: string,
-  ontologySubject: string,
-  spec: SchemaSpec,
-  {
-    references = { properties: {}, classes: {} },
-    recoverUnlinked = true,
-  }: { references?: EnsuredSchema; recoverUnlinked?: boolean } = {},
-): Promise<EnsuredSchema> {
-  const ontology = await store.getResource(ontologySubject);
-
-  const read = async (
-    kind: 'property' | 'class',
-    specs: Array<PropertySpec | ClassSpec>,
-  ) => {
-    const list =
-      kind === 'property'
-        ? core.properties.properties
-        : core.properties.classes;
-    const found = await byShortname(
-      store,
-      asList(ontology.get(list)),
-      new Set(specs.map(s => s.shortname)),
-    );
-    const entries = await inParallel(specs, async term => {
-      if (term.subject) return [term.shortname, term.subject] as const;
-      const orphan = recoverUnlinked
-        ? await store.findByLocalId(
-            drive,
-            ontologySubject,
-            localIdFor(list, term.shortname),
-          )
-        : undefined;
-      const linked = found.get(term.shortname);
-      if (linked && orphan && !sameSubject(linked, orphan.subject))
-        throw new Error(`ambiguous schema shortname: ${term.shortname}`);
-      const subject = linked ?? orphan?.subject;
-      if (!subject) return undefined;
-      const resource = await store.getResource(subject);
-      const adopted = sameSubject(
-        (kind === 'property' ? references.properties : references.classes)[
-          term.shortname
-        ],
-        subject,
-      );
-      if (
-        (!adopted &&
-          !sameSubject(
-            resource.get(core.properties.parent),
-            ontologySubject,
-          )) ||
-        !asList(resource.get(core.properties.isA)).includes(
-          kind === 'property' ? core.classes.property : core.classes.class,
-        )
-      )
-        throw new Error(`incompatible schema binding: ${subject}`);
-      if (
-        'datatype' in term &&
-        resource.get(core.properties.datatype) !== term.datatype
-      )
-        throw new Error(
-          `incompatible recovered schema datatype: ${term.shortname}`,
-        );
-
-      return [term.shortname, subject] as const;
-    });
-
-    return Object.fromEntries(
-      entries.filter(
-        (entry): entry is readonly [string, string] => entry !== undefined,
-      ),
-    );
-  };
-
-  return {
-    properties: await read('property', spec.properties),
-    classes: await read('class', spec.classes),
-  };
-}
-
 const ontologyLocalId = (shortname: string): string =>
   `schema:ontology:${shortname}`;
-
-function assertOntologyResource(
-  resource: SchemaResource,
-  parent: string,
-  shortname: string,
-): void {
-  if (
-    !sameSubject(resource.get(core.properties.parent), parent) ||
-    !asList(resource.get(core.properties.isA)).includes(
-      core.classes.ontology,
-    ) ||
-    resource.get(core.properties.localId) !== ontologyLocalId(shortname)
-  )
-    throw new Error('Incompatible App ontology binding');
-}
 
 async function ensureOntologyResource(
   store: SchemaStore,
@@ -395,11 +170,7 @@ async function ensureOntologyResource(
   const localId = ontologyLocalId(input.shortname);
   const existing = await store.findByLocalId(drive, parent, localId);
 
-  if (existing) {
-    assertOntologyResource(existing, parent, input.shortname);
-
-    return existing.subject;
-  }
+  if (existing) return existing.subject;
 
   const name = input.name ?? input.shortname;
   const created = await store.newResource({
@@ -419,8 +190,6 @@ async function ensureOntologyResource(
     const winner = await store.findByLocalId(drive, parent, localId);
 
     if (!winner) throw error;
-
-    assertOntologyResource(winner, parent, input.shortname);
 
     return winner.subject;
   }
@@ -476,7 +245,6 @@ async function ensureTerms(
   drive: string,
   ontologySubject: string,
   spec: SchemaSpec,
-  legacy: EnsuredSchema = { properties: {}, classes: {} },
 ): Promise<EnsuredSchema> {
   const ontology = await store.getResource(ontologySubject);
 
@@ -498,7 +266,6 @@ async function ensureTerms(
           : {}),
       },
     }),
-    legacy.properties,
   );
 
   const classes = await ensureAll(
@@ -521,7 +288,6 @@ async function ensureTerms(
         ),
       },
     }),
-    legacy.classes,
   );
 
   return { properties, classes };
@@ -538,11 +304,6 @@ export async function findSchema(
   store: SchemaStore,
   drive: string,
   spec: SchemaSpec,
-  options: {
-    recoverUnlinked?: boolean;
-    /** Check the type, parent and datatype of listed terms. */
-    validateLinked?: boolean;
-  } = {},
 ): Promise<Partial<EnsuredSchema>> {
   const driveResource = await store.getResource(drive);
   const ontologySubject = driveResource.get(server.properties.defaultOntology);
@@ -550,11 +311,6 @@ export async function findSchema(
   if (typeof ontologySubject !== 'string' || ontologySubject.length === 0) {
     return {};
   }
-
-  if (options.recoverUnlinked || options.validateLinked)
-    return readOntologyTerms(store, drive, ontologySubject, spec, {
-      recoverUnlinked: options.recoverUnlinked ?? false,
-    });
 
   const ontology = await store.getResource(ontologySubject);
 
@@ -647,7 +403,6 @@ async function ensureAll<T extends { shortname: string; subject?: string }>(
   listProperty: string,
   specs: T[],
   build: (spec: T) => { isA: string[]; propVals: Record<string, JSONValue> },
-  legacy: Record<string, string> = {},
 ): Promise<Record<string, string>> {
   const existing = asList(ontology.get(listProperty));
   const found = await byShortname(
@@ -655,8 +410,6 @@ async function ensureAll<T extends { shortname: string; subject?: string }>(
     existing,
     new Set(specs.map(spec => spec.shortname)),
   );
-  for (const [key, subject] of Object.entries(legacy))
-    if (!found.has(key)) found.set(key, subject);
 
   // Every term is checked before any is written. A shared or recovered term
   // bound to the wrong class or datatype refuses the whole schema, and it must
@@ -884,9 +637,9 @@ async function byShortname(
 
   for (const [shortname, subject] of entries) {
     if (!shortname || !interesting.has(shortname)) continue;
-    if (result.has(shortname) && !sameSubject(result.get(shortname), subject))
+    if (result.has(shortname) && result.get(shortname) !== subject)
       throw new Error(`ambiguous schema shortname: ${shortname}`);
-    if (!result.has(shortname)) result.set(shortname, subject);
+    result.set(shortname, subject);
   }
 
   return result;

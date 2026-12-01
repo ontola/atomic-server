@@ -1,10 +1,10 @@
 import {
   core,
   Resource,
-  useArray,
   useCreatedBy,
   useCreatedAt,
   useResource,
+  useString,
   useTitle,
 } from '@tomic/react';
 
@@ -12,7 +12,7 @@ import { styled } from 'styled-components';
 import { AtomicLink } from '@tomic/resource-ui/components/AtomicLink';
 import { CommitDetail } from '../../components/CommitDetail';
 import { ViewProps } from './FolderDisplayStyle';
-import { ResourceGlyph } from '../../components/ResourceGlyph';
+import { getIconForClass } from '../../helpers/iconMap';
 import { QuickCreateRow } from '../../components/NewInstanceButton';
 import { CommentCountBadge } from '../../components/CommentCountBadge';
 
@@ -71,11 +71,13 @@ interface CellProps {
 
 function Title({ resource }: CellProps): JSX.Element {
   const [title] = useTitle(resource);
+  const [classType] = useString(resource, core.properties.isA);
+  const Icon = getIconForClass(classType ?? '');
 
   return (
     <TitleWrapper>
       <IconWrapper>
-        <ResourceGlyph resource={resource} />
+        <Icon />
       </IconWrapper>
       <AtomicLink subject={resource.subject}>{title}</AtomicLink>
       <CommentCountBadge subject={resource.subject} />
@@ -95,11 +97,11 @@ function Created({ resource }: CellProps): JSX.Element {
 }
 
 function ClassType({ resource }: CellProps): JSX.Element {
-  const [[classType]] = useArray(resource, core.properties.isA);
+  const [classType] = useString(resource, core.properties.isA);
   const classTypeResource = useResource(classType);
   const [title] = useTitle(classTypeResource);
 
-  if (resource.loading || !classType) {
+  if (resource.loading) {
     return <LinkWrapper></LinkWrapper>;
   }
 

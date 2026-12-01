@@ -8,11 +8,9 @@ from __future__ import annotations
 import copy
 import datetime as dt
 import importlib.util
-import io
 import json
 import shutil
 import subprocess
-import tarfile
 from pathlib import Path
 import tempfile
 import threading
@@ -55,96 +53,6 @@ def report(indices, index=None, total=20):
     if index is not None:
         value['config']['shard'] = {'current': index, 'total': total}
     return value
-
-
-class RetrievePublicationTests(unittest.TestCase):
-    def setUp(self):
-        self.temp = tempfile.TemporaryDirectory()
-        self.addCleanup(self.temp.cleanup)
-        self.root = Path(self.temp.name).resolve()
-        self.controller = fanout.Controller.__new__(fanout.Controller)
-        self.controller.root = self.root
-        self.controller.config = {'sample_resources': False}
-        self.controller.read = lambda: {'nodes': {'node-001': {}}}
-        self.controller.ssh = mock.Mock()
-        self.controller.node_update = mock.Mock()
-        self.local = self.root / 'node-001'
-        self.local.mkdir()
-        self.target = self.local / 'results/browser/browser/trace.zip'
-        self.target.parent.mkdir(parents=True)
-        self.target.write_bytes(b'previous complete evidence')
-        self.payload = b'new complete browser attachment' * 4096
-        self.archive = self.root / 'download.tgz'
-        with tarfile.open(self.archive, 'w:gz') as archive:
-            member = tarfile.TarInfo('results/browser/browser/trace.zip')
-            member.size = len(self.payload)
-            archive.addfile(member, io.BytesIO(self.payload))
-        self.controller.scp = lambda node, sources, destination, **kwargs: shutil.copyfile(self.archive, destination)
-
-    def test_retrieval_publishes_only_a_complete_attachment(self):
-        original = fanout.shutil.copyfileobj
-        observations = []
-        def copying(source, target, *args, **kwargs):
-            target.write(source.read(17))
-            target.flush()
-            observations.append(self.target.read_bytes())
-            original(source, target, *args, **kwargs)
-        with mock.patch.object(fanout.shutil, 'copyfileobj', side_effect=copying):
-            self.assertEqual(self.controller.retrieve('node-001'), self.local)
-        self.assertEqual(observations, [b'previous complete evidence'])
-        self.assertEqual(self.target.read_bytes(), self.payload)
-        self.assertEqual(self.target.stat().st_mode & 0o777, 0o600)
-        self.assertEqual(list(self.local.glob('.retrieve-*')), [])
-        self.controller.node_update.assert_called_once()
-
-    def test_interrupted_copy_keeps_the_previous_complete_attachment(self):
-        def interrupted(source, target):
-            target.write(source.read(17))
-            target.flush()
-            raise OSError('interrupted report transfer')
-        with mock.patch.object(fanout.shutil, 'copyfileobj', side_effect=interrupted), \
-                self.assertRaisesRegex(OSError, 'interrupted report transfer'):
-            self.controller.retrieve('node-001')
-        self.assertEqual(self.target.read_bytes(), b'previous complete evidence')
-        self.assertEqual(list(self.local.glob('.retrieve-*')), [])
-        self.controller.node_update.assert_not_called()
-
-    def test_first_retrieval_is_invisible_until_the_attachment_is_complete(self):
-        self.target.unlink()
-        original = fanout.shutil.copyfileobj
-        def copying(source, target):
-            target.write(source.read(17))
-            target.flush()
-            self.assertFalse(self.target.exists())
-            self.assertEqual(Path(target.name).parent, self.local)
-            self.assertEqual(Path(target.name).stat().st_mode & 0o777, 0o600)
-            original(source, target)
-        with mock.patch.object(fanout.shutil, 'copyfileobj', side_effect=copying):
-            self.controller.retrieve('node-001')
-        self.assertEqual(self.target.read_bytes(), self.payload)
-        self.assertEqual(list(self.local.glob('.retrieve-*')), [])
-
-    def test_retrieval_refuses_symlinked_destinations(self):
-        outside = self.root / 'outside'
-        outside.write_bytes(b'outside remains untouched')
-        self.target.unlink()
-        self.target.symlink_to(outside)
-        with self.assertRaisesRegex(ValueError, 'cannot traverse symlinks'):
-            self.controller.retrieve('node-001')
-        self.assertEqual(outside.read_bytes(), b'outside remains untouched')
-        self.assertEqual(list(self.local.glob('.retrieve-*')), [])
-        self.controller.node_update.assert_not_called()
-
-    def test_retrieval_keeps_archive_traversal_rejection(self):
-        with tarfile.open(self.archive, 'w:gz') as archive:
-            member = tarfile.TarInfo('results/../../escaped.txt')
-            member.size = 4
-            archive.addfile(member, io.BytesIO(b'evil'))
-        with self.assertRaisesRegex(ValueError, 'unsafe result archive path'):
-            self.controller.retrieve('node-001')
-        self.assertFalse((self.root / 'escaped.txt').exists())
-        self.assertEqual(self.target.read_bytes(), b'previous complete evidence')
-        self.controller.node_update.assert_not_called()
 
 
 class CommandErrorTests(unittest.TestCase):

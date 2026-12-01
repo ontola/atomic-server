@@ -81,10 +81,6 @@ def validate_config(config):
         raise ValueError('positive prices and a total ceiling at most $7.50 are required')
     if 'cloud_cache_min_free_gib' in config and (type(config['cloud_cache_min_free_gib']) is not int or config['cloud_cache_min_free_gib'] != 4):
         raise ValueError('cloud_cache_min_free_gib must be the explicit 4 GiB reserve')
-    if 'cloud_cache_allow_last_nonmatching_eviction' in config:
-        if (type(config['cloud_cache_allow_last_nonmatching_eviction']) is not bool
-                or config.get('cloud_cache_min_free_gib') != 4):
-            raise ValueError('last nonmatching eviction requires an explicit boolean and the 4 GiB reserve')
     mode = config.setdefault('cloud_worker_mode', 'cold')
     if mode not in ('cold', 'warm'):
         raise ValueError('cloud_worker_mode must be cold or warm')
@@ -302,7 +298,7 @@ class CloudLauncher:
             raise ValueError('controller name already exists; refusing a second fleet')
         sizes = self.api.call(self.account, ['compute', 'size', 'list'])
         for slug, expected, cores, region in ((self.config['size'], self.config['expected_hourly_rate'],
-                                      BASE.WORKER_PROFILES.get(self.config['worker_profile'], {}).get('vcpus'),
+                                      BASE.WORKER_PROFILES.get(self.config['worker_profile'], {}).get('vcpus', 64),
                                       self.config['region']),
                                       (self.config['cloud_controller_size'], self.config['expected_controller_hourly_rate'], None, self.config['cloud_controller_region'])):
             item = next((value for value in sizes if value['slug'] == slug), None)
@@ -343,8 +339,6 @@ class CloudLauncher:
                  if self.config.get('check_only') else {})
         if 'cloud_cache_min_free_gib' in self.config:
             scope['cloud_cache_min_free_gib'] = self.config['cloud_cache_min_free_gib']
-        if 'cloud_cache_allow_last_nonmatching_eviction' in self.config:
-            scope['cloud_cache_allow_last_nonmatching_eviction'] = self.config['cloud_cache_allow_last_nonmatching_eviction']
         if self.config.get('cold_scratch_gib'):
             scope['storage_mode'] = 'cold-scratch'
         if self.config.get('supplemental_profile'):
@@ -548,8 +542,6 @@ class CloudLauncher:
             fanout['private_input'] = private_input_helper().remote_descriptor(self.config['private_input'], ROOT)
         maintenance = ({'cloud_cache_min_free_gib': self.config['cloud_cache_min_free_gib']}
                        if 'cloud_cache_min_free_gib' in self.config else {})
-        if 'cloud_cache_allow_last_nonmatching_eviction' in self.config:
-            maintenance['cloud_cache_allow_last_nonmatching_eviction'] = self.config['cloud_cache_allow_last_nonmatching_eviction']
         return {**maintenance, 'account': {key:self.account[key] for key in ('context','expected_uuid')}, 'batch_key': self.config['batch_key'], 'source_commit': self.config['source_commit'],
                 'deadline': state['deadline'], 'campaign_started_at': state['campaign_started_at'],
                 'root': ROOT, 'repo': '/opt/atomic-ci-control/repo', 'credentials': ROOT + '/doctl.json',
