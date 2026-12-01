@@ -889,22 +889,21 @@ export class AtomicServer {
     // appFrameDocument.test.ts checks the desktop CSP in `desktop/tauri.conf.json`
     // with a plain `readFileSync`, which resolves to `/desktop/` from
     // `/app/data-browser`; mount that one file so the test runs here too.
-    return this.testExec(
+    const unitTests = this.testExec(
       prepared
         .withFile(
           '/desktop/tauri.conf.json',
           this.source.file('desktop/tauri.conf.json'),
         )
         .withWorkdir('/app'),
-      [
-        'sh',
-        '-c',
-        // Independent packages and MCP tests all run; any failure fails the gate.
-        'status=0; pnpm --recursive --no-bail run test || status=1; ' +
-          'node --test data-browser/scripts/integration-mcp.test.mjs || status=1; ' +
-          'exit "$status"',
-      ],
-    ).stdout();
+      ['pnpm', 'run', 'test'],
+    );
+
+    return this.testExec(unitTests, [
+      'node',
+      '--test',
+      'data-browser/scripts/integration-mcp.test.mjs',
+    ]).stdout();
   }
 
   /**
@@ -2571,14 +2570,6 @@ export class AtomicServer {
         .withFile(
           '/app/data-browser/src/chunks/AppPage/viewClient.js',
           this.source.file('browser/data-browser/src/chunks/AppPage/viewClient.js'),
-        )
-        // Syncables shares the composed catalog, selection and logo fixtures
-        // with browser unit tests. Playwright reads them directly from disk.
-        .withDirectory(
-          '/app/data-browser/src/chunks/PluginRuns/fixtures',
-          this.source.directory(
-            'browser/data-browser/src/chunks/PluginRuns/fixtures',
-          ),
         )
         .withWorkdir('/app/e2e')
         .withMountedCache('/app/.pnpm-store', dag.cacheVolume('pnpm-store'))

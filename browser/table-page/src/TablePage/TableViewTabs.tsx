@@ -63,7 +63,6 @@ import { usePropertyTitles } from './helpers/usePropertyTitles.js';
 import { ColumnFilterDropdown } from './ColumnFilterDropdown.js';
 import {
   normalizeViewKind,
-  isDefaultSyncableCollectionName,
   VIEW_KINDS,
   VIEW_KIND_LABELS,
   VIEW_KIND_ICONS,
@@ -80,17 +79,10 @@ import { QuickFilterField } from './QuickFilterField.js';
 
 /** Tabs sit in a row: a dragged one must not wander off it. */
 const keepHorizontal: Modifier = ({ transform }) => ({ ...transform, y: 0 });
-const defaultKinds = VIEW_KINDS.filter(
-  kind => kind !== 'syncables' && kind !== 'syncable-collection',
-);
 
 interface TableViewTabsProps {
-  /** Owning drive, for a table opened independently of the active drive. */
-  drive?: string;
   /** The class of this table's rows, which decides what apps can show it. */
   rowClass: string;
-  builtinKinds?: ViewKind[];
-  refreshViews?: () => void;
   views: string[];
   activeView: string | undefined;
   setActiveView: (subject: string) => void;
@@ -141,7 +133,7 @@ export function TableViewTabs(props: TableViewTabsProps): JSX.Element {
   const { DriveApps: Apps } = useResourceUIHost();
 
   return (
-    <Apps drive={props.drive}>
+    <Apps>
       {driveApps => <TableViewTabsContent {...props} driveApps={driveApps} />}
     </Apps>
   );
@@ -150,8 +142,6 @@ export function TableViewTabs(props: TableViewTabsProps): JSX.Element {
 function TableViewTabsContent({
   rowClass,
   driveApps,
-  builtinKinds = defaultKinds,
-  refreshViews,
   views,
   activeView,
   setActiveView,
@@ -176,12 +166,6 @@ function TableViewTabsContent({
 }: TableViewTabsProps & { driveApps: DriveApps }): JSX.Element {
   // A table with no saved views yet still shows one implicit "Default View" tab.
   const tabs = views.length > 0 ? views : [undefined];
-
-  const refreshApps = () => {
-    driveApps.refresh();
-    refreshViews?.();
-  };
-
   const apps = appsForClass(driveApps.apps, rowClass);
   const typesBySubject = useViewTypes(views);
 
@@ -232,8 +216,7 @@ function TableViewTabsContent({
                 }
                 canDelete={!subject || canDeleteView(subject, typesBySubject)}
                 apps={apps}
-                builtinKinds={builtinKinds}
-                refreshApps={refreshApps}
+                refreshApps={driveApps.refresh}
                 duplicateView={duplicateView}
                 deleteView={deleteView}
                 classProperties={allColumns}
@@ -245,8 +228,7 @@ function TableViewTabsContent({
               <AddViewMenu
                 createView={createView}
                 apps={apps}
-                builtinKinds={builtinKinds}
-                refreshApps={refreshApps}
+                refreshApps={driveApps.refresh}
               />
             )}
           </Tabs>
@@ -307,18 +289,16 @@ const AddViewTrigger = buildDefaultTrigger(<FaPlus />, () => 'Add view');
 function AddViewMenu({
   createView,
   apps,
-  builtinKinds,
   refreshApps,
 }: {
   createView: (kind?: ViewKind | string, label?: string) => void;
   apps: DriveApp[];
-  builtinKinds: ViewKind[];
   /** Asks the drive for its apps again; called as the menu opens. */
   refreshApps: () => void;
 }): JSX.Element {
   const items = useMemo(
     (): DropdownItem[] => [
-      ...builtinKinds.map(kind => {
+      ...VIEW_KINDS.map(kind => {
         const Icon = VIEW_KIND_ICONS[kind];
 
         return {
@@ -337,7 +317,7 @@ function AddViewMenu({
         onClick: () => createView(app.subject, app.name),
       })),
     ],
-    [createView, apps, builtinKinds],
+    [createView, apps],
   );
 
   return (
@@ -447,7 +427,6 @@ function ViewTab({
   canChangeType,
   canDelete,
   apps,
-  builtinKinds,
   refreshApps,
   duplicateView,
   deleteView,
@@ -473,7 +452,6 @@ function ViewTab({
   canDelete: boolean;
   /** Resolved once by the tab bar rather than once per tab. */
   apps: DriveApp[];
-  builtinKinds: ViewKind[];
   /** Asks the drive for its apps again; called as the menu opens. */
   refreshApps: () => void;
   duplicateView: (subject: string) => void;
@@ -487,14 +465,7 @@ function ViewTab({
   const [storedKind] = useString(resource, dataBrowser.properties.viewKind);
   const currentKind = normalizeViewKind(storedKind);
   const ownType = viewTypeKey(storedKind);
-  const storedName = subject
-    ? title || 'Untitled view'
-    : (fallbackName ?? 'View');
-  const name =
-    currentKind === 'syncable-collection' &&
-    isDefaultSyncableCollectionName(storedName)
-      ? 'Syncable Collections'
-      : storedName;
+  const name = subject ? title || 'Untitled view' : (fallbackName ?? 'View');
   const ViewKindIcon = VIEW_KIND_ICONS[currentKind];
 
   const [editing, setEditing] = useState(false);
@@ -583,7 +554,7 @@ function ViewTab({
           header: true,
           onClick: () => undefined,
         },
-        ...builtinKinds.map(kind => {
+        ...VIEW_KINDS.map(kind => {
           const Icon = VIEW_KIND_ICONS[kind];
 
           return {
@@ -610,18 +581,16 @@ function ViewTab({
                 header: true,
                 onClick: () => undefined,
               },
-              ...builtinKinds
-                .filter(kind => kind !== ownType)
-                .map(kind => {
-                  const Icon = VIEW_KIND_ICONS[kind];
+              ...VIEW_KINDS.filter(kind => kind !== ownType).map(kind => {
+                const Icon = VIEW_KIND_ICONS[kind];
 
-                  return {
-                    id: `kind-${kind}`,
-                    label: VIEW_KIND_LABELS[kind],
-                    icon: <Icon />,
-                    onClick: () => setViewKind(subject, kind),
-                  };
-                }),
+                return {
+                  id: `kind-${kind}`,
+                  label: VIEW_KIND_LABELS[kind],
+                  icon: <Icon />,
+                  onClick: () => setViewKind(subject, kind),
+                };
+              }),
               ...apps
                 .filter(app => app.subject !== ownType)
                 .map(app => ({

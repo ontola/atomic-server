@@ -21,7 +21,6 @@ import {
   getCurrentSubject,
   newResource,
   reloadReconnected,
-  waitForSynced,
 } from './test-utils';
 
 const COMMENTS = ['First comment!', 'Second comment!'] as const;
@@ -75,10 +74,6 @@ test.describe('discussion comments', () => {
         timeout: 10000,
       });
     }
-
-    // Visible local comments can precede their acknowledgement. Finish the
-    // pending writes before this full navigation discards the current Store.
-    await waitForSynced(page);
 
     // The folder view shows the count badge, fed by a collection query on
     // `about` — this asserts the comments were persisted and indexed.

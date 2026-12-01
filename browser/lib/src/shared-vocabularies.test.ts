@@ -9,7 +9,6 @@ import {
   sharedVocabularyOntologies,
   sharedVocabularyProperties,
   websiteSchema,
-  syncablesSchema,
   workSchema,
 } from './shared-vocabularies.js';
 import { isEmbeddedVocabulary } from './store.js';
@@ -30,8 +29,7 @@ it('defines each shared property once, under its own versioned vocabulary', () =
       Object.keys(pipelineSchema.properties).length +
       Object.keys(moneySchema.properties).length +
       Object.keys(preferencesSchema.properties).length +
-      Object.keys(websiteSchema.properties).length +
-      Object.keys(syncablesSchema.properties).length,
+      Object.keys(websiteSchema.properties).length,
   );
 
   for (const id of sharedVocabularyProperties) {
@@ -50,8 +48,7 @@ it('defines each shared property once, under its own versioned vocabulary', () =
 
 it('defines each shared class under its vocabulary, requiring only shared properties', () => {
   expect(sharedVocabularyClasses.length).toBe(
-    Object.keys(websiteSchema.classes).length +
-      Object.keys(syncablesSchema.classes).length,
+    Object.keys(websiteSchema.classes).length,
   );
 
   for (const id of sharedVocabularyClasses) {
