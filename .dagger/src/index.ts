@@ -156,6 +156,14 @@ const PLAYWRIGHT_PACKAGE_VERSION = '1.63.0';
 const PLAYWRIGHT_VERSION = `v${PLAYWRIGHT_PACKAGE_VERSION}-noble`;
 // Keep in sync with `flutter/.mise.toml` (`[tools].flutter`).
 const FLUTTER_IMAGE = 'ghcr.io/cirruslabs/flutter:3.44.0';
+/** cargo-nextest, a prebuilt musl binary, so it does not depend on the
+ *  toolchain. Pinned so a CI run never meets a release on the day it ships;
+ *  the GitHub asset first, get.nexte.st as the fallback host. */
+const NEXTEST_VERSION = '0.9.152';
+const NEXTEST_URLS = [
+  `https://github.com/nextest-rs/nextest/releases/download/cargo-nextest-${NEXTEST_VERSION}/cargo-nextest-${NEXTEST_VERSION}-x86_64-unknown-linux-musl.tar.gz`,
+  `https://get.nexte.st/${NEXTEST_VERSION}/linux-musl`,
+];
 // GitHub-hosted builders cannot reliably reach the primary Ubuntu HTTP mirrors.
 // Keep Ubuntu's existing archive signatures and TLS verification on its Azure mirror.
 const APT_UPDATE =
@@ -2135,7 +2143,16 @@ export class AtomicServer {
           'BIN_DIR=/opt/cargo-bin/bin && mkdir -p "$BIN_DIR" && ' +
           'if [ ! -x "$BIN_DIR/cargo-nextest" ]; then ' +
           'STAGE=$(mktemp -d "$BIN_DIR/.nextest-XXXXXX") && ' +
-          'curl -LsSf https://get.nexte.st/latest/linux-musl | tar zxf - -C "$STAGE" && ' +
+          // Download to a file first, with retries, and try a second host:
+          // piping straight into tar turned one bad response (HTTP 618 on
+          // the Mancave, 1 Dec) into a gzip error that failed all of ci().
+          // A plain loop rather than `--retry-all-errors`, which the
+          // musl-cross image's curl may predate.
+          'got=0; for attempt in 1 2 3; do ' +
+          `for url in ${NEXTEST_URLS.join(' ')}; do ` +
+          'curl -LsSf -o "$STAGE/nextest.tar.gz" "$url" && got=1 && break 2; ' +
+          'done; sleep 5; done; [ "$got" = 1 ] && ' +
+          'tar zxf "$STAGE/nextest.tar.gz" -C "$STAGE" && ' +
           'mv -f "$STAGE/cargo-nextest" "$BIN_DIR/cargo-nextest" && ' +
           'rm -rf "$STAGE"; fi && ' +
           'cargo nextest run --no-fail-fast --locked --workspace --exclude atomic-server-tauri ' +
