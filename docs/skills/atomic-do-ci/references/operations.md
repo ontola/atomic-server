@@ -70,7 +70,10 @@ Example cold-fleet configuration (replace identities and paths):
 ```
 
 The rate above is a historical example; use the actual planned rate. `workers`
-is the browser width per shard/server. `retries` is 0 or 1 final retry round, not
+is the browser width per shard/server. An empty `worker_profile` uses the chosen
+provider size with explicit `build_jobs`, `workers` and `server_workers`;
+`32-core` and `64-core` profiles additionally require matching provider vCPU
+counts. An empty profile does not infer a 64-vCPU machine. `retries` is 0 or 1 final retry round, not
 an additional immediate retry budget. A fresh `test_run_key` changes test
 execution after reusable build/setup. Preserve a stable `cache_namespace` when
 deliberately restoring the same engine's compilation caches. A different

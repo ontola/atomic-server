@@ -302,7 +302,7 @@ class CloudLauncher:
             raise ValueError('controller name already exists; refusing a second fleet')
         sizes = self.api.call(self.account, ['compute', 'size', 'list'])
         for slug, expected, cores, region in ((self.config['size'], self.config['expected_hourly_rate'],
-                                      BASE.WORKER_PROFILES.get(self.config['worker_profile'], {}).get('vcpus', 64),
+                                      BASE.WORKER_PROFILES.get(self.config['worker_profile'], {}).get('vcpus'),
                                       self.config['region']),
                                       (self.config['cloud_controller_size'], self.config['expected_controller_hourly_rate'], None, self.config['cloud_controller_region'])):
             item = next((value for value in sizes if value['slug'] == slug), None)

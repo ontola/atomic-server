@@ -1433,6 +1433,7 @@ class LauncherAPI:
         self.calls, self.creates = [], []
         self.volumes, self.droplets, self.keys = [], [], []
         self.on_create = None
+        self.worker_vcpus = 64
 
     def identity(self, account):
         if account['expected_uuid'] != ACCOUNT:
@@ -1449,7 +1450,7 @@ class LauncherAPI:
         if args == ['compute', 'ssh-key', 'list']:
             return copy.deepcopy(self.keys)
         if args == ['compute', 'size', 'list']:
-            return [{'slug': self.config['size'], 'vcpus': 64, 'available': True,
+            return [{'slug': self.config['size'], 'vcpus': self.worker_vcpus, 'available': True,
                      'regions': [self.config['region']], 'price_hourly': 1.5},
                     {'slug': self.config['cloud_controller_size'], 'vcpus': 2, 'available': True,
                      'regions': [self.config.get('cloud_controller_region', self.config['region'])], 'price_hourly': .04}]
@@ -1610,6 +1611,34 @@ class LauncherTests(unittest.TestCase):
         self.assertEqual(remote_configs[0]['fanout_config']['check_only'], 'flutter-test')
         self.assertEqual(remote_configs[0]['fanout_config']['accounts'][0]['nodes'], 3)
         self.assertEqual(self.api.creates, [])
+
+    def test_empty_worker_profile_accepts_selected_16_cpu_machine_without_provisioning(self):
+        config = dict(self.config, size='g5-16vcpu-32gb-80gb', worker_profile='',
+                      workers=4, server_workers=8, build_jobs=8)
+        api = LauncherAPI(config)
+        api.worker_vcpus = 16
+        controller = launch.CloudLauncher(config, api=api, run=self.run_command, now=lambda: self.clock)
+        with self.source_plan(), mock.patch.object(launch.BASE.Controller, 'plan', return_value=self.worker_plan):
+            plan = controller.plan()
+        self.assertEqual(plan['worker_budget'], {'profile': '', 'profile_vcpus': None,
+                         'playwright_workers_per_host': 4, 'http_workers_requested': 8})
+        self.assertIn(['compute', 'size', 'list'], api.calls)
+        self.assertEqual(api.creates, [])
+        self.assertFalse(Path(config['runtime_dir']).exists())
+
+    def test_explicit_worker_profiles_reject_selected_16_cpu_machine_without_provisioning(self):
+        for profile in ('32-core', '64-core'):
+            with self.subTest(profile=profile):
+                config = dict(self.config, size='g5-16vcpu-32gb-80gb', worker_profile=profile,
+                              workers=4, server_workers=8, build_jobs=8)
+                api = LauncherAPI(config)
+                api.worker_vcpus = 16
+                controller = launch.CloudLauncher(config, api=api, run=self.run_command, now=lambda: self.clock)
+                with self.source_plan(), mock.patch.object(launch.BASE.Controller, 'plan', return_value=self.worker_plan), \
+                        self.assertRaisesRegex(ValueError, 'machine size'):
+                    controller.plan()
+                self.assertEqual(api.creates, [])
+                self.assertFalse(Path(config['runtime_dir']).exists())
 
     def test_core_profile_is_frozen_into_remote_config_and_public_plan(self):
         self.config['worker_profile'] = '64-core'

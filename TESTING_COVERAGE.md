@@ -3707,7 +3707,12 @@ and browser validation is required for the embedded defaults and API bindings.
 
 Table browser fixtures: the localized-text journey follows a named row through
 draft materialization, reload and language-column changes, checking the stored
-language map on that row. The TablePage filter fixture confirms all three seeded
+language map on that row. `localized-map.node.mjs` executes that exact helper
+against the real offline SDK Store: a retained column-form draft and a same-name
+row from another table cannot replace the current table class's registered
+LocalizedText property or its own row. These zero-network controls do not replace
+the real language switching/reload browser journey.
+The TablePage filter fixture confirms all three seeded
 row IDs are in the drive-scoped local index before flushing and navigating.
 If the first row is missing after navigation, it attaches the new page's indexed
 IDs and sync state while preserving the original assertion failure.
@@ -3740,3 +3745,14 @@ reports and original archive metadata, strict boolean configuration and matching
 launcher/controller/fanout propagation. The Actix regression script separately
 tests an unchanged temporary crate outside Atomic's ancestor workspace, including
 failure exit-code preservation and temporary-directory cleanup.
+
+Cloud size selection: fake-provider cloud tests allow an explicitly configured
+16-vCPU machine with the empty legacy worker profile, while named 32/64-core
+profiles still reject mismatched provider sizes. Browser/server/build widths
+remain explicit configuration; the tests create no paid resources.
+
+Public App deletion fixture: the reinstall journey observes the completed
+post-trash redirect to the original drive before opening Trash. Pending commit
+completion alone does not establish that the asynchronous navigation finished.
+The original Trash row, permanent-deletion and replacement-identity assertions
+retain their ordinary budgets.

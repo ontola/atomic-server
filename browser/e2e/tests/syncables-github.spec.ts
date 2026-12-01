@@ -2377,6 +2377,11 @@ test.describe('catalog-driven built-in Syncables', () => {
     expect(original[0].config).toMatchObject({ principal: { kind: 'public' } });
 
     await contextMenuClick('trash', page);
+    // Trashing the open App redirects asynchronously to its parent drive.
+    await expect(page.getByRole('main')).toHaveAttribute(
+      'about',
+      original[0].drive,
+    );
     await waitForSynced(page);
     await clickAccountMenuItem(page, 'Trash');
     const trashedAppName = { name: 'GitHub · Public', exact: true };

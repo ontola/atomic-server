@@ -13,6 +13,10 @@ const LOCALIZED_TEXT_DATATYPE =
   'https://atomicdata.dev/datatypes/localizedText';
 const DATATYPE_PROP = 'https://atomicdata.dev/properties/datatype';
 const NAME_PROP = 'https://atomicdata.dev/properties/name';
+const CLASS_TYPE_PROP = 'https://atomicdata.dev/properties/classtype';
+const PARENT_PROP = 'https://atomicdata.dev/properties/parent';
+const REQUIRES_PROP = 'https://atomicdata.dev/properties/requires';
+const RECOMMENDS_PROP = 'https://atomicdata.dev/properties/recommends';
 
 /** The header language chip of a LocalizedText column (not the navbar select). */
 const chips = (page: Page) => page.locator('button[title="Content language"]');
@@ -101,18 +105,47 @@ async function declareLanguages(page: Page, tags: string[]) {
 
 /**
  * Reads the row's LocalizedText map straight from the store — the ground
- * truth for "no other language was clobbered". Finds the property by its
- * datatype, the row by its name.
+ * truth for "no other language was clobbered". Only inspect the current
+ * table's registered columns and rows: the store also retains column-form
+ * drafts and can contain same-name rows from other tables.
  */
 const localizedMapOf = (page: Page, rowName: string) =>
   page.evaluate(
-    ([rowNameInner, nameProp, datatypeProp, localizedDatatype]) => {
+    ([
+      rowNameInner,
+      nameProp,
+      datatypeProp,
+      localizedDatatype,
+      classTypeProp,
+      parentProp,
+      requiresProp,
+      recommendsProp,
+    ]) => {
+      const tableSubject = new URL(location.href).searchParams.get('subject');
+      const table = window.store.resources.get(tableSubject ?? '');
+      const classSubject = table?.get(classTypeProp);
+      const tableClass =
+        typeof classSubject === 'string'
+          ? window.store.resources.get(classSubject)
+          : undefined;
+
+      if (!tableClass) {
+        return undefined;
+      }
+
+      const property = [
+        ...tableClass.getSubjects(requiresProp),
+        ...tableClass.getSubjects(recommendsProp),
+      ]
+        .map(subject => window.store.resources.get(subject))
+        .find(r => r?.get(datatypeProp) === localizedDatatype);
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       const resources = Array.from(window.store.resources.values()) as any[];
-      const property = resources.find(
-        r => r.get?.(datatypeProp) === localizedDatatype,
+      const row = resources.find(
+        r =>
+          r.get?.(parentProp) === tableSubject &&
+          r.get?.(nameProp) === rowNameInner,
       );
-      const row = resources.find(r => r.get?.(nameProp) === rowNameInner);
 
       if (!property || !row) {
         return undefined;
@@ -120,7 +153,16 @@ const localizedMapOf = (page: Page, rowName: string) =>
 
       return row.get(property.subject);
     },
-    [rowName, NAME_PROP, DATATYPE_PROP, LOCALIZED_TEXT_DATATYPE],
+    [
+      rowName,
+      NAME_PROP,
+      DATATYPE_PROP,
+      LOCALIZED_TEXT_DATATYPE,
+      CLASS_TYPE_PROP,
+      PARENT_PROP,
+      REQUIRES_PROP,
+      RECOMMENDS_PROP,
+    ],
   );
 
 test.describe('LocalizedText table columns', () => {
