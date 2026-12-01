@@ -147,6 +147,101 @@ async function newAgent(): Promise<Agent> {
 }
 
 describe('the outbox in the client database', () => {
+  it.each([false, true])(
+    'checkpoints a save before delivery and restores it on restart (existing: %s)',
+    async existing => {
+      const agent = await newAgent();
+      const db = new FakeClientDb();
+      Object.assign(db, { supportsDurablePersistence: true });
+      const first = await tab(agent, db, true);
+      const name = core.properties.name;
+      const title = 'Recovered change';
+      const resource = await first.store.newResource({
+        isA: server.classes.drive,
+        noParent: true,
+        propVals: { [name]: existing ? 'Original' : title },
+      });
+      if (existing) await resource.save();
+      const prior = db.rows.get(resource.subject)?.snapshot;
+      if (existing) await resource.set(name, title, false);
+      first.postCommitSpy.mockImplementation(async () => {
+        expect(db.rows.get(resource.subject)?.snapshot).toBeDefined();
+        expect(db.rows.get(resource.subject)?.snapshot).not.toEqual(prior);
+        expect(
+          db
+            .queued(agent.subject!)
+            .find(row => row.subject === resource.subject)?.baseVersion,
+        ).toBeDefined();
+
+        // Leave the transport unresolved so the restarted Store has no ack.
+        return new Promise<never>(() => {});
+      });
+      const interrupted = resource.save();
+      // Surface an early rejection while independently observing delivery.
+      const delivered = vi.waitFor(() =>
+        expect(first.postCommitSpy).toHaveBeenCalledTimes(existing ? 2 : 1),
+      );
+      await Promise.race([interrupted, delivered]);
+      first.store.setServerConnected(false);
+
+      const restarted = await tab(agent, db, false);
+      const restored = await restarted.store.getResource(resource.subject);
+      expect(restored.title).toBe(title);
+      expect(restarted.store.outbox.hasPending(resource.subject)).toBe(true);
+      restarted.store.setServerConnected(true);
+      await restarted.store.syncDirtyResources();
+      expect(restarted.posted.map(commit => commit.subject)).toContain(
+        resource.subject,
+      );
+      expect(restarted.store.outbox.hasPending(resource.subject)).toBe(false);
+      restarted.store.setServerConnected(false);
+    },
+  );
+
+  it('reports server acceptance separately from a local checkpoint', async () => {
+    const agent = await newAgent();
+    const db = Object.assign(new FakeClientDb(), {
+      supportsDurablePersistence: true,
+    });
+    const { store } = await tab(agent, db, true);
+    const resource = await store.newResource({
+      isA: server.classes.drive,
+      noParent: true,
+    });
+    await expect(resource.saveWithReceipt()).resolves.toEqual({
+      status: 'persisted',
+      boundary: 'server-accepted',
+    });
+    await expect(resource.saveWithReceipt()).resolves.toEqual({
+      status: 'noop',
+      boundary: 'none',
+    });
+    store.setServerConnected(false);
+    await resource.set(core.properties.name, 'Offline', false);
+    await expect(resource.saveWithReceipt()).resolves.toEqual({
+      status: 'offline',
+      boundary: 'local-checkpoint',
+    });
+  });
+
+  it('leaves the save queued without sending if its checkpoint fails', async () => {
+    const agent = await newAgent();
+    const db = Object.assign(new FakeClientDb(), {
+      supportsDurablePersistence: true,
+    });
+    const { store, posted } = await tab(agent, db, true);
+    const resource = await store.newResource({
+      isA: server.classes.drive,
+      noParent: true,
+    });
+    vi.spyOn(db, 'putLoroSnapshot').mockRejectedValue(new Error('Disk full'));
+
+    await expect(resource.saveWithReceipt()).rejects.toThrow('Disk full');
+    expect(posted).toHaveLength(0);
+    expect(store.outbox.hasPending(resource.subject)).toBe(true);
+    store.setServerConnected(false);
+  });
+
   it('an offline edit survives a reload and drains on reconnect', async () => {
     const agent = await newAgent();
     const db = new FakeClientDb();

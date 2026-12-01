@@ -730,17 +730,24 @@ export class LocalOutbox {
    */
   async recordOfflineSave(
     subject: string,
-    opts: { baseVersion?: string; dirty: boolean },
+    opts: {
+      baseVersion?: string;
+      replaceBaseVersion?: boolean;
+      dirty: boolean;
+    },
     persist: (outbox: ClientDbOutboxWrite | undefined) => Promise<boolean>,
   ): Promise<void> {
     const existing = this.entries.get(subject);
+    const generation = this.bindGeneration;
     const willExist =
       !isCommitSubject(subject) &&
       (!!existing || opts.dirty || opts.baseVersion !== undefined);
     const staged: OutboxEntry | undefined = willExist
       ? {
           ...(existing ?? { subject, enqueuedAt: Date.now() }),
-          baseVersion: existing?.baseVersion ?? opts.baseVersion,
+          baseVersion: opts.replaceBaseVersion
+            ? opts.baseVersion
+            : (existing?.baseVersion ?? opts.baseVersion),
         }
       : undefined;
     const db = this.database;
@@ -752,6 +759,15 @@ export class LocalOutbox {
 
     const wrote = await persist(write);
 
+    if (
+      generation !== this.bindGeneration ||
+      db !== this.database ||
+      (existing && this.entries.get(subject) !== existing) ||
+      this.entries.get(subject)?.signedDestroy !== staged?.signedDestroy
+    ) {
+      throw new RequestCancelledError('Save queue changed during persistence');
+    }
+
     // Apply through the public mutators, so a wrapped `markDirty` (the AI
     // review hold) still decides whether the subject is queued.
     if (
@@ -760,6 +776,10 @@ export class LocalOutbox {
       opts.baseVersion !== undefined
     ) {
       this.entries.set(subject, { subject, enqueuedAt: staged.enqueuedAt });
+    }
+
+    if (opts.replaceBaseVersion) {
+      this.clearBaseVersion(subject);
     }
 
     if (opts.baseVersion !== undefined) {

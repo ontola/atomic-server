@@ -1,5 +1,10 @@
 import { test, expect } from './fixtures';
-import { before } from './test-utils';
+import {
+  before,
+  waitForClientDbReady,
+  waitForServerConnected,
+  waitForSynced,
+} from './test-utils';
 
 /**
  * Regressions for the two ways a locally-cached drive has been lost across an
@@ -142,3 +147,94 @@ test('cached drive survives reload while offline', async ({ page }) => {
         : 'The drive is NOT in OPFS, so the write did not survive the reload.'),
   ).toBeGreaterThan(0);
 });
+
+for (const existing of [false, true]) {
+  test(`replays a ${existing ? 'pending edit' : 'pending create'} from OPFS after navigation interrupts delivery`, async ({
+    page,
+  }) => {
+    await before({ page });
+    await waitForClientDbReady(page);
+    await waitForServerConnected(page);
+    await waitForSynced(page);
+
+    const title = 'Save interrupted before delivery';
+    const subject = await page.evaluate(
+      async ({ existing: update, title: recoveredTitle }) => {
+        const store = window.store;
+        const name = 'https://atomicdata.dev/properties/name';
+        const resource = await store.newResource({
+          parent: store.getDrive(),
+          isA: 'https://atomicdata.dev/classes/Folder',
+          propVals: { [name]: update ? 'Original title' : recoveredTitle },
+        });
+        if (update) await resource.save();
+
+        const postCommit = store.postCommit.bind(store);
+        const sending = new Promise<void>(started => {
+          store.postCommit = (commit, endpoint) => {
+            if (commit.subject !== resource.subject)
+              return postCommit(commit, endpoint);
+            started();
+
+            return new Promise<never>(() => {});
+          };
+        });
+        if (update) await resource.set(name, recoveredTitle, false);
+        // Capture early failures while leaving the in-flight send suspended.
+        const stopped = resource.save().then(() => {
+          throw new Error('Save finished before the checkpoint was tested');
+        });
+        await Promise.race([sending, stopped]);
+        localStorage.setItem('ws-disconnected', '1');
+
+        return resource.subject;
+      },
+      { existing, title },
+    );
+
+    // Reopening while disconnected forces the snapshot and queue to come from
+    // OPFS. No test-driven flush runs after reaching the delivery boundary.
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await waitForClientDbReady(page);
+    await expect
+      .poll(() =>
+        page.evaluate(async resourceSubject => {
+          const store = window.store;
+          const resource = await store.getResource(resourceSubject);
+
+          return {
+            title: resource.title,
+            pending: store.outbox.hasPending(resourceSubject),
+            connected: store.getSyncStatus().serverConnected,
+          };
+        }, subject),
+      )
+      .toEqual({ title, pending: true, connected: false });
+
+    await page.evaluate(() => localStorage.removeItem('ws-disconnected'));
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await waitForServerConnected(page);
+    await waitForSynced(page);
+    await expect
+      .poll(() =>
+        page.evaluate(async resourceSubject => {
+          const store = window.store;
+          const resource = await store.getResource(resourceSubject);
+
+          return {
+            title: resource.title,
+            pending: store.outbox.hasPending(resourceSubject),
+            accepted: store
+              .getCommitLog()
+              .some(
+                entry =>
+                  entry.subject === resourceSubject &&
+                  entry.direction === 'outgoing' &&
+                  entry.status === 'sent',
+              ),
+          };
+        }, subject),
+      )
+      .toEqual({ title, pending: false, accepted: true });
+  });
+}
