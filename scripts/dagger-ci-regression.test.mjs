@@ -8,9 +8,11 @@ import {
   rmSync,
   writeFileSync,
 } from 'node:fs';
+import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
-import nodePath from 'node:path';
-import { execFileSync } from 'node:child_process';
+import nodePath, { dirname, posix, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { makeChain, recordedCalls, resetCalls } from './dagger-test-sdk.mjs';
 
 const { AtomicServer } = await import(
@@ -23,6 +25,62 @@ function source() {
     file: () => makeChain('source-file'),
   };
 }
+
+test('JS unit and MCP groups both run and retain either failure', async () => {
+  resetCalls();
+  await new AtomicServer(source(), '', 0, 0, 'aggregate-probe').jsTest();
+  const calls = recordedCalls();
+  const marker = calls.findIndex(
+    ([name, variable]) =>
+      name === 'withEnvVariable' && variable === 'ATOMIC_CI_TEST_RUN_KEY',
+  );
+  assert.notEqual(marker, -1);
+  assert.equal(calls[marker + 1][0], 'withExec');
+  const command = calls[marker + 1][1];
+  const root = mkdtempSync(nodePath.join(tmpdir(), 'atomic-js-test-groups-'));
+
+  try {
+    const bin = nodePath.join(root, 'bin');
+    mkdirSync(bin);
+    for (const [program, group, status] of [
+      ['pnpm', 'unit', 'UNIT_EXIT'],
+      ['node', 'mcp', 'MCP_EXIT'],
+    ]) {
+      const stub = nodePath.join(bin, program);
+      writeFileSync(
+        stub,
+        `#!/bin/sh\nprintf '%s\\n' '${group}' >> "$TEST_LOG"\nexit "$${status}"\n`,
+      );
+      chmodSync(stub, 0o755);
+    }
+
+    for (const [unit, mcp] of [
+      [7, 0],
+      [0, 9],
+      [0, 0],
+    ]) {
+      const log = nodePath.join(root, 'groups.log');
+      writeFileSync(log, '');
+      const result = spawnSync(command[0], command.slice(1), {
+        cwd: root,
+        env: {
+          ...process.env,
+          PATH: `${bin}:${process.env.PATH}`,
+          TEST_LOG: log,
+          UNIT_EXIT: String(unit),
+          MCP_EXIT: String(mcp),
+        },
+        encoding: 'utf8',
+      });
+      assert.ifError(result.error);
+      assert.equal(result.signal, null);
+      assert.equal(readFileSync(log, 'utf8'), 'unit\nmcp\n');
+      assert.equal(result.status === 0, unit === 0 && mcp === 0);
+    }
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
 
 test('Flutter repairs official Ubuntu mirrors in both APT source formats', async () => {
   resetCalls();
@@ -198,6 +256,94 @@ test('end-to-end applies overrides to the actual shard run and clone setting', a
   });
 });
 
+test('the fresh Playwright image can read every shared Syncables fixture imported by the proxy fixture', () => {
+  const repository = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+  const directory = (path, excluded = []) => ({
+    repositoryPath: resolve(repository, path),
+    excluded,
+    directory: child => directory(posix.join(path, child)),
+    file: child => ({ repositoryPath: resolve(repository, path, child) }),
+    withoutDirectory: child => directory(path, [...excluded, child]),
+  });
+  const pipeline = new AtomicServer(directory('.'));
+  // Build output supplies workspace packages, but this image receives source
+  // fixtures only through e2eBaseContainer's real directory/file mounts.
+  pipeline.jsBuild = () => makeChain('built-browser');
+  resetCalls();
+  pipeline.e2eBaseContainer();
+  const mounts = recordedCalls().filter(
+    ([method, , input]) =>
+      ['withFile', 'withDirectory'].includes(method) &&
+      typeof input?.repositoryPath === 'string',
+  );
+
+  const readMountedFile = path => {
+    for (const [method, target, input] of [...mounts].reverse()) {
+      const relative = posix.relative(target, path);
+      if (
+        relative === '..' ||
+        relative.startsWith('../') ||
+        (method === 'withFile' && relative !== '') ||
+        input.excluded?.some(
+          excluded =>
+            relative === excluded || relative.startsWith(excluded + '/'),
+        )
+      )
+        continue;
+
+      return readFileSync(resolve(input.repositoryPath, relative));
+    }
+
+    assert.fail(`The Playwright image is missing the imported file ${path}`);
+  };
+
+  const specPath = '/app/e2e/tests/fixtures/syncablesProxy.ts';
+  const ts = createRequire(new URL('../.dagger/package.json', import.meta.url))(
+    'typescript',
+  );
+  const spec = ts.createSourceFile(
+    specPath,
+    readMountedFile(specPath).toString(),
+    ts.ScriptTarget.Latest,
+    true,
+  );
+  const fixturePaths = [];
+
+  const visit = node => {
+    if (
+      ts.isCallExpression(node) &&
+      node.expression.getText(spec) === 'readFileSync' &&
+      ts.isCallExpression(node.arguments[0]) &&
+      node.arguments[0].expression.getText(spec) === 'resolvePath'
+    ) {
+      const [base, ...segments] = node.arguments[0].arguments;
+      assert.equal(base.getText(spec), '__dirname');
+      assert.ok(segments.every(ts.isStringLiteral));
+      fixturePaths.push(
+        posix.resolve(
+          dirname(specPath),
+          ...segments.map(segment => segment.text),
+        ),
+      );
+    }
+
+    ts.forEachChild(node, visit);
+  };
+
+  visit(spec);
+  assert.ok(fixturePaths.some(path => path.endsWith('.svg')));
+  assert.ok(fixturePaths.filter(path => path.endsWith('.json')).length >= 2);
+
+  for (const path of fixturePaths) {
+    const expected = resolve(
+      repository,
+      'browser',
+      posix.relative('/app', path),
+    );
+    assert.deepEqual(readMountedFile(path), readFileSync(expected), path);
+  }
+});
+
 test('musl builds select headers for their target without changing nested WASI builds', () => {
   for (const target of [
     'x86_64-unknown-linux-musl',
@@ -313,7 +459,7 @@ test('warm-clone keys rerun only test execs after reusable setup', async () => {
             call[0] === 'withEnvVariable' &&
             call[1] === 'ATOMIC_CI_TEST_RUN_KEY',
         );
-      const expected = ['jsTest', 'flutterTest'].includes(method) ? 2 : 1;
+      const expected = method === 'flutterTest' ? 2 : 1;
       assert.equal(markers.length, key ? expected : 0);
       for (const { call, index } of markers) {
         assert.equal(call[2], key);

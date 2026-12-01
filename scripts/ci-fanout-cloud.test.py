@@ -173,11 +173,14 @@ class CloudTests(unittest.TestCase):
                 module.prune_cache = prune
             else:
                 module.validate_archive = sentinel
-        def prune(root, source, reserve, validator, check):
+        def prune(root, source, reserve, validator, check, **options):
             self.assertEqual(root, Path('/mnt/atomic-ci/browser-bundles'))
             self.assertEqual(source, SHA)
             self.assertEqual(reserve, 4*1024**3)
             self.assertIs(validator, sentinel)
+            expected = ({'allow_last_nonmatching_eviction': config['cloud_cache_allow_last_nonmatching_eviction']}
+                        if 'cloud_cache_allow_last_nonmatching_eviction' in config else {})
+            self.assertEqual(options, expected)
             check()
             return receipt
         def spec(name, path):
@@ -191,9 +194,12 @@ class CloudTests(unittest.TestCase):
                 mock.patch.object(importlib.util, 'module_from_spec', side_effect=lambda value: mock.Mock()), \
                 mock.patch.object(cloud, 'guard_deadline') as guard:
             self.assertEqual(cloud.maintain_build_cache(config), receipt)
+            for allow in (False, True):
+                config['cloud_cache_allow_last_nonmatching_eviction'] = allow
+                self.assertEqual(cloud.maintain_build_cache(config), receipt)
         self.assertEqual(paths, [str(Path(config['repo'])/'scripts/ci-cache-prune.py'),
-                                 str(Path(config['repo'])/'scripts/ci-fanout.py')])
-        self.assertGreaterEqual(guard.call_count,3)
+                                 str(Path(config['repo'])/'scripts/ci-fanout.py')] * 3)
+        self.assertGreaterEqual(guard.call_count,9)
         self.assertEqual(cloud.read_json(Path(config['root'])/'cache-maintenance.json'), receipt)
         with mock.patch.object(cloud, 'verify_mount', return_value=Path(config['volume']['mount_path'])), \
                 mock.patch.object(cloud, 'validate_cached_bundles', return_value=[]):
@@ -219,6 +225,29 @@ class CloudTests(unittest.TestCase):
         config['fanout_config'].pop('cloud_cache_min_free_gib')
         with self.assertRaises(ValueError):
             cloud.validate_config(config)
+
+    def test_remote_last_nonmatching_eviction_requires_matching_explicit_opt_in(self):
+        field = 'cloud_cache_allow_last_nonmatching_eviction'
+        base = copy.deepcopy(self.config)
+        base['cloud_cache_min_free_gib'] = 4
+        base['fanout_config']['cloud_cache_min_free_gib'] = 4
+        base['volume']['mount_path'] = '/mnt/atomic-ci'
+        base['fanout_config']['artifact_archive_dir'] = '/mnt/atomic-ci/browser-bundles'
+        for value in (False, True):
+            config = copy.deepcopy(base)
+            config[field] = config['fanout_config'][field] = value
+            self.assertIs(cloud.validate_config(config)[field], value)
+            config['fanout_config'][field] = not value
+            with self.assertRaises(ValueError):cloud.validate_config(config)
+            config['fanout_config'].pop(field)
+            with self.assertRaises(ValueError):cloud.validate_config(config)
+        for value in (None, 0, 1, 'true', [], {}):
+            config = copy.deepcopy(base)
+            config[field] = config['fanout_config'][field] = value
+            with self.subTest(value=value), self.assertRaises(ValueError):cloud.validate_config(config)
+        config = copy.deepcopy(self.config)
+        config[field] = config['fanout_config'][field] = True
+        with self.assertRaises(ValueError):cloud.validate_config(config)
 
     def test_selected_check_scope_is_projected_without_claiming_browser_or_full_ci(self):
         self.config['fanout_config']['check_only'] = 'flutter-test'
@@ -668,6 +697,129 @@ class CloudTests(unittest.TestCase):
         self.assertNotIsInstance(failure.exception, cloud.SourceEvidenceChanged)
         self.assertEqual(len(changes), 1)
         self.assertEqual(passes.call_count, 1)
+
+    def test_live_report_transfer_is_pending_then_requires_stable_final_evidence(self):
+        sources, targets, _ = self.attachment_sources()
+        self.write_state({})
+        runtime = Path(self.config['fanout_config']['runtime_dir'])
+        status = Path(self.config['root']) / 'cloud-status.json'
+        destination = Path(self.config['volume']['mount_path']) / 'runs' / self.config['batch_key']
+        changes, opening = self.replacing_attachment_reader(sources[1], 3)
+        observed = []
+        def finish_transfer(seconds):
+            self.assertEqual(seconds, 10)
+            observed.append(cloud.read_json(status))
+            self.assertFalse((destination / 'evidence.json').exists())
+            self.assertFalse((destination / 'cloud-summary.json').exists())
+            state = cloud.read_json(runtime / 'state.json')
+            state.update(finished_at=NOW.isoformat(), status='passed')
+            cloud.write_json(runtime / 'state.json', state)
+        with mock.patch.object(cloud, 'verify_mount', return_value=Path(self.config['volume']['mount_path'])), \
+                mock.patch.object(Path, 'open', opening), \
+                mock.patch.object(cloud, 'command', return_value=subprocess.CompletedProcess([], 0)), \
+                mock.patch.object(cloud.time, 'sleep', side_effect=finish_transfer):
+            state = cloud.monitor_fanout(self.config, status)
+        self.assertEqual(len(changes), 3)
+        self.assertEqual(len(observed), 1)
+        self.assertEqual(observed[0]['phase'], 'running')
+        self.assertEqual(observed[0]['evidence_status'], 'pending-source-write')
+        self.assertIn(str(sources[1]), observed[0]['evidence_error'])
+        self.assertEqual(state['status'], 'passed')
+        self.assertEqual(cloud.read_json(status)['phase'], 'complete')
+        self.assertTrue((destination / 'evidence.json').is_file())
+        self.assertEqual(cloud.read_json(destination / 'evidence.json')['preservation_scope'], 'final')
+        self.assertEqual(cloud.read_json(destination / 'cloud-summary.json')['preservation_scope'], 'final')
+        self.assertEqual(cloud.read_json(destination / 'cloud-status.json')['phase'], 'running')
+        self.assertEqual(targets[1].read_bytes(), sources[1].read_bytes())
+
+    def test_final_preservation_failure_never_marks_supervisor_complete(self):
+        self.write_state({})
+        runtime = Path(self.config['fanout_config']['runtime_dir'])
+        state = cloud.read_json(runtime / 'state.json')
+        state.update(finished_at=NOW.isoformat(), status='passed')
+        cloud.write_json(runtime / 'state.json', state)
+        status = Path(self.config['root']) / 'cloud-status.json'
+        cloud.write_json(status, {'phase': 'running'})
+        def preserve(config, final=False):
+            if final:
+                raise cloud.SourceEvidenceChanged('still changing immutable final report')
+            return {'cache_preserved_for_source': False}
+        with mock.patch.object(cloud, 'persist_evidence', side_effect=preserve), \
+                self.assertRaises(cloud.SourceEvidenceChanged):
+            cloud.monitor_fanout(self.config, status)
+        self.assertEqual(cloud.read_json(status)['phase'], 'running')
+
+    def test_fanout_finishing_during_live_preservation_requires_final_proof(self):
+        for changed in (False, True):
+            with self.subTest(source_changed=changed):
+                self.write_state({})
+                runtime = Path(self.config['fanout_config']['runtime_dir'])
+                status = Path(self.config['root']) / 'cloud-status.json'
+                cloud.write_json(status, {'phase': 'running'})
+                calls = []
+                def preserve(config, final=False):
+                    calls.append(final)
+                    self.assertNotEqual(cloud.read_json(status)['phase'], 'complete')
+                    if not final:
+                        state = cloud.read_json(runtime / 'state.json')
+                        state.update(finished_at=NOW.isoformat(), status='passed')
+                        cloud.write_json(runtime / 'state.json', state)
+                        if changed:
+                            raise cloud.SourceEvidenceChanged('last attachment was published')
+                    return {'cache_preserved_for_source': False}
+                with mock.patch.object(cloud, 'persist_evidence', side_effect=preserve), \
+                        mock.patch.object(cloud, 'command', return_value=subprocess.CompletedProcess([], 1)), \
+                        mock.patch.object(cloud.time, 'sleep', side_effect=AssertionError('finished means final proof now')):
+                    result = cloud.monitor_fanout(self.config, status)
+                self.assertEqual(calls, [False, True])
+                self.assertEqual(result['status'], 'passed')
+                self.assertEqual(cloud.read_json(status)['phase'], 'complete')
+
+    def test_unstable_evidence_cannot_be_deferred_after_finish_or_service_exit(self):
+        self.write_state({})
+        runtime = Path(self.config['fanout_config']['runtime_dir'])
+        status = Path(self.config['root']) / 'cloud-status.json'
+        for finished, active in ((False, 1), (True, 0)):
+            with self.subTest(finished=finished, active=active):
+                cloud.write_json(status, {'phase': 'running'})
+                def preserve(config, final=False):
+                    if finished:
+                        state = cloud.read_json(runtime / 'state.json')
+                        state.update(finished_at=NOW.isoformat())
+                        cloud.write_json(runtime / 'state.json', state)
+                    raise cloud.SourceEvidenceChanged('unstable final attachment')
+                with mock.patch.object(cloud, 'persist_evidence', side_effect=preserve), \
+                        mock.patch.object(cloud, 'command', return_value=subprocess.CompletedProcess([], active)), \
+                        mock.patch.object(cloud.time, 'sleep', side_effect=AssertionError('cannot defer final evidence')), \
+                        self.assertRaises(cloud.SourceEvidenceChanged):
+                    cloud.monitor_fanout(self.config, status)
+                self.assertNotIn('evidence_status', cloud.read_json(status))
+
+    def test_live_evidence_integrity_error_is_not_deferred(self):
+        self.write_state({})
+        status = Path(self.config['root']) / 'cloud-status.json'
+        with mock.patch.object(cloud, 'persist_evidence', side_effect=ValueError('source content mismatch')), \
+                mock.patch.object(cloud, 'command', side_effect=AssertionError('integrity is fatal')), \
+                self.assertRaisesRegex(ValueError, '^source content mismatch$'):
+            cloud.monitor_fanout(self.config, status)
+
+    def test_pending_evidence_uses_the_original_work_deadline(self):
+        self.write_state({})
+        status = Path(self.config['root']) / 'cloud-status.json'
+        def deadline(seconds):
+            clock.return_value = DEADLINE
+        with mock.patch.object(cloud, 'utcnow', return_value=NOW) as clock, \
+                mock.patch.object(cloud, 'persist_evidence', side_effect=cloud.SourceEvidenceChanged('still being retrieved')) as preserve, \
+                mock.patch.object(cloud, 'command', return_value=subprocess.CompletedProcess([], 0)), \
+                mock.patch.object(cloud.time, 'sleep', side_effect=deadline), \
+                self.assertRaises(TimeoutError):
+            cloud.monitor_fanout(self.config, status)
+        self.assertEqual(preserve.call_count, 1)
+        self.assertEqual(self.config['deadline'], DEADLINE.isoformat())
+
+    def test_unpublished_retrieval_staging_is_outside_evidence_allowlist(self):
+        self.assertFalse(cloud.evidence_allowed(Path('node-001/.retrieve-abc123')))
+        self.assertTrue(cloud.evidence_allowed(Path('node-001/results/browser/browser/trace.zip')))
 
     def test_ordinary_integrity_error_is_not_retried(self):
         self.attachment_sources()
@@ -1398,6 +1550,30 @@ class LauncherTests(unittest.TestCase):
                 controller.plan()
             identity.assert_not_called()
         self.assertEqual(self.api.creates,[])
+
+    def test_last_nonmatching_eviction_is_strict_and_projects_operator_choice(self):
+        field = 'cloud_cache_allow_last_nonmatching_eviction'
+        for value in (None, 0, 1, 'true', [], {}):
+            with self.subTest(value=value), mock.patch.object(self.api, 'identity') as identity:
+                with self.assertRaises(ValueError):
+                    launch.CloudLauncher(dict(self.config, cloud_cache_min_free_gib=4, **{field:value}), api=self.api)
+                identity.assert_not_called()
+        with self.assertRaises(ValueError):
+            launch.CloudLauncher(dict(self.config, **{field:True}), api=self.api)
+        for value in (False, True):
+            config = dict(self.config, cloud_cache_min_free_gib=4, **{field:value})
+            controller = launch.CloudLauncher(config, api=self.api, run=self.run_command, now=lambda:self.clock)
+            captured = []
+            remote = controller.remote_config
+            def record(state):
+                result = remote(state); captured.append(result); return result
+            with self.source_plan(), mock.patch.object(launch.BASE.Controller, 'plan', return_value=self.worker_plan), \
+                    mock.patch.object(controller, 'remote_config', side_effect=record):
+                plan = controller.plan()
+            self.assertIs(plan[field], value)
+            self.assertIs(captured[0][field], value)
+            self.assertIs(captured[0]['fanout_config'][field], value)
+        self.assertEqual(self.api.creates, [])
 
     def test_readonly_plan_includes_control_storage_cleanup_and_egress(self):
         with self.source_plan(), mock.patch.object(launch.BASE.Controller, 'plan', return_value=self.worker_plan):

@@ -26,6 +26,7 @@ import signal
 import subprocess
 import sys
 import tarfile
+import tempfile
 import threading
 import time
 import uuid
@@ -1665,6 +1666,8 @@ systemctl reload ssh
     def retrieve(self, node_id):
         node = self.read()['nodes'][node_id]
         local = self.root / node_id
+        if local.is_symlink() or any(parent.is_symlink() for parent in local.parents):
+            raise ValueError('result destination cannot traverse symlinks')
         command = 'tar -C /opt/atomic-ci -czf /tmp/atomic-ci-results.tgz results'
         if self.config['sample_resources']:
             command = 'flock -s /opt/atomic-ci/results/telemetry/resources.jsonl.lock ' + command
@@ -1677,9 +1680,21 @@ systemctl reload ssh
                     raise ValueError('unsafe result archive path')
                 if member.isfile():
                     path = local / member.name
+                    if path.is_symlink() or any(parent.is_symlink() for parent in path.parents):
+                        raise ValueError('result destination cannot traverse symlinks')
                     path.parent.mkdir(parents=True, exist_ok=True)
-                    with archive.extractfile(member) as source, path.open('wb') as target:
-                        shutil.copyfileobj(source, target)
+                    temporary = None
+                    try:
+                        # Node-root staging is outside the evidence allowlist.
+                        # Readers see the old complete file until this one is ready.
+                        with archive.extractfile(member) as source, tempfile.NamedTemporaryFile(
+                                dir=local, prefix='.retrieve-', delete=False) as target:
+                            temporary = Path(target.name)
+                            shutil.copyfileobj(source, target)
+                        temporary.replace(path)
+                    finally:
+                        if temporary is not None:
+                            temporary.unlink(missing_ok=True)
         self.node_update(node_id, artifact_sha256=file_sha256(local / 'results.tgz'),
                          artifacts_retrieved_at=stamp())
         return local

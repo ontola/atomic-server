@@ -862,8 +862,13 @@ test('builder shares one WASM graph while exporting separate complete production
 test('verified imported workspaces execute every unit, type and TypeDoc check without rebuilding or installing', async () => {
   const expected = {
     'js-test': [
-      ['pnpm', 'run', 'test'],
-      ['node', '--test', 'data-browser/scripts/integration-mcp.test.mjs'],
+      [
+        'sh',
+        '-c',
+        'status=0; pnpm --recursive --no-bail run test || status=1; ' +
+          'node --test data-browser/scripts/integration-mcp.test.mjs || status=1; ' +
+          'exit "$status"',
+      ],
     ],
     'js-typecheck': [
       [

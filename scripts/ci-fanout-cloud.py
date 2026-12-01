@@ -115,6 +115,11 @@ def validate_config(config):
         if (type(reserve) is not int or reserve != 4 or fanout.get('cloud_cache_min_free_gib') != reserve
                 or mount != Path('/mnt/atomic-ci')):
             raise ValueError('cache maintenance requires the explicit 4 GiB reserve on the verified fixed mount')
+    eviction_field = 'cloud_cache_allow_last_nonmatching_eviction'
+    if eviction_field in config or eviction_field in fanout:
+        if (type(config.get(eviction_field)) is not bool or type(fanout.get(eviction_field)) is not bool
+                or config[eviction_field] is not fanout[eviction_field] or reserve != 4):
+            raise ValueError('last nonmatching eviction requires matching explicit booleans and the 4 GiB reserve')
     profile = fanout.get('supplemental_profile')
     if profile is not None and (profile != 'pr2621-native-private-v1' or fanout.get('cold_scratch_gib') != 200 or not isinstance(fanout.get('private_input'), dict)):
         raise ValueError('invalid supplemental native/private profile')
@@ -416,8 +421,10 @@ def maintain_build_cache(config):
         spec.loader.exec_module(module)
         return module
     helper, base = load('ci-cache-prune'), load('ci-fanout')
+    options = ({'allow_last_nonmatching_eviction': config['cloud_cache_allow_last_nonmatching_eviction']}
+               if 'cloud_cache_allow_last_nonmatching_eviction' in config else {})
     receipt = helper.prune_cache(mount / 'browser-bundles', config['source_commit'],
-        config['cloud_cache_min_free_gib'] * 1024**3, base.validate_archive, lambda: guard_deadline(config))
+        config['cloud_cache_min_free_gib'] * 1024**3, base.validate_archive, lambda: guard_deadline(config), **options)
     guard_deadline(config)
     write_json(Path(config['root']) / 'cache-maintenance.json', receipt)
     return receipt
@@ -475,9 +482,10 @@ def scan_evidence(path, private, output=None, *, retry_source_change=False):
                 output.write(chunk)
             tail = block[-max(map(len, private)):]
     owned_evidence_file(path)
-    if evidence_signature(path) != before:
+    after = evidence_signature(path)
+    if after != before:
         error = SourceEvidenceChanged if retry_source_change else ValueError
-        raise error('evidence changed during verified read')
+        raise error(f'evidence changed during verified read: {path} (size {before[2]} -> {after[2]})')
     return digest.hexdigest()
 
 
@@ -659,13 +667,15 @@ def _persist_evidence_locked(config, final=False, retrying=False):
         value = read_json(Path(config['root']) / name)
         if value is not None:
             write_json(destination / name, value)
-    receipt = {'source_commit': config['source_commit'], 'copied_files': copied, 'excluded_private_files': excluded,
+    receipt = {'source_commit': config['source_commit'], 'preservation_scope': 'final' if final else 'live',
+               'copied_files': copied, 'excluded_private_files': excluded,
                'validated_caches': caches, 'cache_preserved_for_source': any(item['source_commit'] == config['source_commit'] for item in caches),
                'preserved_at': utcnow().isoformat(), 'retained_volume_id': config['volume']['id']}
     write_json(destination / 'evidence.json', receipt)
     state = read_json(runtime / 'state.json', {})
     cloud = read_json(Path(config['root']) / 'cloud-status.json', {})
-    summary = {'source_commit': config['source_commit'], 'ci_status': state.get('status', cloud.get('ci_status')),
+    summary = {'source_commit': config['source_commit'], 'preservation_scope': receipt['preservation_scope'],
+               'ci_status': state.get('status', cloud.get('ci_status')),
                'validation_passed_at': state.get('validation_passed_at'),
                'cache_preserved_for_source': receipt['cache_preserved_for_source'], 'validated_caches': caches,
                'backup_attempts': [{key: node.get(key) for key in ('id', 'bundle_backup_status', 'bundle_backup_error', 'bundle_archive_path')}
@@ -1102,25 +1112,61 @@ def bootstrap_run(config, api=None, metadata=None):
                  '--setenv=PATH=/usr/local/bin:/usr/bin:/bin', sys.executable,
                  str(repo / 'scripts' / fanout_driver(config)), '--config', str(path), 'run'])
         write_json(status_path, {'phase': 'running', 'source_commit': config['source_commit'], 'started_at': utcnow().isoformat()})
-        while True:
-            guard_deadline(config)
-            receipt = persist_evidence(config)
-            state = read_json(Path(config['fanout_config']['runtime_dir']) / 'state.json', {})
-            scratch_done = (not config['fanout_config'].get('cold_scratch_gib') or
-                            read_json(Path(config['fanout_config']['runtime_dir']) / 'scratch-cleanup.json', {}).get('all_deleted') is True)
-            if state.get('finished_at') and scratch_done:
-                write_json(status_path, {'phase': 'complete', 'source_commit': config['source_commit'],
-                    'ci_status': state.get('status'), 'cache_preserved_for_source': receipt['cache_preserved_for_source'],
-                    'finished_at': utcnow().isoformat()})
-                persist_evidence(config, final=True)
-                return state
-            result = command(['systemctl', 'is-active', '--quiet', unit(config, 'fanout')], check=False)
-            if result.returncode:
-                raise RuntimeError('fanout service exited before verified cleanup')
-            time.sleep(10)
+        return monitor_fanout(config, status_path)
     except BaseException as error:
         write_json(status_path, {'phase': 'failed', 'source_commit': config['source_commit'], 'error': type(error).__name__ + ': ' + str(error)})
         raise
+
+
+def finished_fanout_state(config):
+    runtime = Path(config['fanout_config']['runtime_dir'])
+    state = read_json(runtime / 'state.json', {})
+    scratch_done = (not config['fanout_config'].get('cold_scratch_gib') or
+                    read_json(runtime / 'scratch-cleanup.json', {}).get('all_deleted') is True)
+    return state if state.get('finished_at') and scratch_done else None
+
+
+def monitor_fanout(config, status_path):
+    while True:
+        guard_deadline(config)
+        state = finished_fanout_state(config)
+        if state is not None:
+            receipt = persist_evidence(config, final=True)
+            # The retained controller-status file is the pre-completion snapshot;
+            # final evidence/summary and finished runtime state carry the proof.
+            write_json(status_path, {'phase': 'complete', 'source_commit': config['source_commit'],
+                'ci_status': state.get('status'), 'cache_preserved_for_source': receipt['cache_preserved_for_source'],
+                'finished_at': utcnow().isoformat()})
+            return state
+        try:
+            persist_evidence(config)
+        except SourceEvidenceChanged as error:
+            # Retrieval can atomically replace an attachment while it is read.
+            # A live pass may remain pending, but never certify unstable bytes.
+            guard_deadline(config)
+            if finished_fanout_state(config) is not None:
+                # Completion raced this live pass: the next iteration must
+                # prove final stable evidence, outside this transient handler.
+                continue
+            current = read_json(Path(config['fanout_config']['runtime_dir']) / 'state.json', {})
+            if current.get('finished_at'):
+                raise
+            active = command(['systemctl', 'is-active', '--quiet', unit(config, 'fanout')], check=False)
+            if active.returncode:
+                if finished_fanout_state(config) is not None:
+                    continue
+                raise
+            status = read_json(status_path, {})
+            status.update(phase='running', source_commit=config['source_commit'],
+                          evidence_status='pending-source-write', evidence_error=str(error),
+                          evidence_observed_at=utcnow().isoformat())
+            write_json(status_path, status)
+        result = command(['systemctl', 'is-active', '--quiet', unit(config, 'fanout')], check=False)
+        if result.returncode:
+            if finished_fanout_state(config) is not None:
+                continue
+            raise RuntimeError('fanout service exited before verified cleanup')
+        time.sleep(10)
 
 
 def status_snapshot(config):

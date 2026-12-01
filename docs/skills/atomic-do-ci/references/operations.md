@@ -301,6 +301,17 @@ round; first-pass successes, intentional skips and expected-failure cases are
 not rerun. A recovered case remains flaky in `browser-merged.json`. Read raw
 reports under `node-*/results/browser` and `browser-retry` for traces and errors.
 
+Downloaded report files become visible atomically after each complete transfer.
+If a live observation still encounters an attachment replacement, only that
+typed source-change error may remain explicitly pending while the owned fanout
+is active. It produces no new preservation receipt. Final source/hash/privacy
+validation must succeed before the controller records completion; an inactive
+unfinished job or an unstable final report remains a failure. Deadlines and the
+cleanup reserve do not change. A retained `cloud-status.json` is a snapshot taken
+before completion was published: use the finished runtime state and
+`preservation_scope: final` in `evidence.json` and `cloud-summary.json` for the
+final preservation outcome, separately from whether CI itself passed.
+
 CI wall time is `validation_completed_at - first_creation_at`; cleanup ends at
 independently verified deletion, including clone volumes. Report its additional
 duration separately. The older `ci_elapsed_seconds` state field is computed
@@ -448,3 +459,14 @@ old entry while retaining its manifest, inventory, build receipt and provenance.
 Reports, snapshots and volume size remain intact. `cache-maintenance.json` records
 the decision. If protected/unknown contents prevent the reserve, setup fails
 before expensive worker allocation.
+
+When a new candidate needs room and the last remaining verified build belongs to
+a different commit, the operator may explicitly set
+`cloud_cache_allow_last_nonmatching_eviction: true` alongside the 4-GiB reserve.
+This permits rotating that final nonmatching build's three regenerable payloads;
+it never permits removing a current-source build, raw reports, receipts,
+inventory, manifests, provenance, partial exports or unknown files. Default
+newest-build protection remains unchanged. The launcher plan and maintenance
+receipt record the option, and the controller/fanout settings must agree. Use
+this bounded cache policy rather than deleting old test evidence or silently
+increasing recurring storage.

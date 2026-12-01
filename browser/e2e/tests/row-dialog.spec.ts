@@ -15,7 +15,9 @@ import { createTableFromDialog, waitForGridInteractive } from './test-utils';
 test.describe('row dialog', () => {
   test.beforeEach(before);
 
-  test('labels fields by name and names the checkbox', async ({ page }) => {
+  test('labels fields by name and names the checkbox', async ({
+    page,
+  }, testInfo) => {
     await createTableFromDialog(page, {
       template: /Grocery list/,
       name: 'Groceries',
@@ -27,9 +29,16 @@ test.describe('row dialog', () => {
     await add.fill('Milk');
     await add.press('Enter');
 
-    const rowHeader = page
-      .locator('[role="rowheader"]')
-      .filter({ hasText: /^1$/ });
+    // Quick-add is asynchronous; row 1 already exists as an empty draft.
+    // Open the created item, not whichever resource had that position earlier.
+    const row = page
+      .getByRole('grid')
+      .getByRole('row')
+      .filter({
+        has: page.getByRole('gridcell', { name: 'Milk', exact: true }),
+      });
+    await expect(row).toBeVisible();
+    const rowHeader = row.getByRole('rowheader');
     await rowHeader.hover();
     await rowHeader.getByTitle('Open resource').click();
 
@@ -66,5 +75,10 @@ test.describe('row dialog', () => {
       .withRules(['label', 'link-name'])
       .analyze();
     expect(violations.map(v => `${v.id}: ${v.nodes.length}`)).toEqual([]);
+
+    await testInfo.attach('expanded-row', {
+      body: await page.screenshot(),
+      contentType: 'image/png',
+    });
   });
 });

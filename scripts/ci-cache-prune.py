@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Free retained build-cache space before workers start; preserve all receipts.
 
-Only complete, validated public build archives are candidates. The newest and
-current-source builds, partial exports and unknown files remain untouched.
+Only complete, validated public build archives are candidates. The newest is
+protected by default; explicit opt-in may evict it only for a different source.
+Current-source builds, partial exports and unknown files remain untouched.
 Eviction hides the old entry, removes three regenerable payloads, and retains
 its manifest, test inventory, original build receipt and provenance.
 """
@@ -30,11 +31,13 @@ def _identity(path, directory=False):
     return (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns)
 
 
-def prune_cache(root, source_commit, minimum_free_bytes, validate_archive, check=lambda: None):
+def prune_cache(root, source_commit, minimum_free_bytes, validate_archive, check=lambda: None,
+                *, allow_last_nonmatching_eviction=False):
     root = Path(root)
     if (not root.is_absolute() or any(p.is_symlink() for p in (root, *root.parents))
             or not re.fullmatch(r'[a-f0-9]{40}', source_commit)
-            or type(minimum_free_bytes) is not int or not 0 < minimum_free_bytes <= 8 * 1024**3):
+            or type(minimum_free_bytes) is not int or not 0 < minimum_free_bytes <= 8 * 1024**3
+            or type(allow_last_nonmatching_eviction) is not bool):
         raise ValueError('invalid bounded cache maintenance request')
     root.mkdir(mode=0o700, exist_ok=True)
     root_device = _identity(root, directory=True)[0]
@@ -56,6 +59,8 @@ def prune_cache(root, source_commit, minimum_free_bytes, validate_archive, check
         result = {'version': 1, 'status': 'enough-space', 'source_commit': source_commit,
                   'minimum_free_bytes': minimum_free_bytes, 'free_before_bytes': before,
                   'free_after_bytes': before, 'evictions': []}
+        if allow_last_nonmatching_eviction:
+            result['allow_last_nonmatching_eviction'] = True
         if before >= minimum_free_bytes:
             return result
         candidates = []
@@ -95,12 +100,14 @@ def prune_cache(root, source_commit, minimum_free_bytes, validate_archive, check
                 continue
         if not candidates:
             raise OSError('retained cache lacks enough space and no safe disposable build exists')
-        newest = max(candidates, key=lambda item: (item['at'], item['path'].name))['path']
-        result['protected_newest_archive'] = newest.name
+        newest_item = max(candidates, key=lambda item: (item['at'], item['path'].name))
+        newest = newest_item['path']
+        protect_newest = not allow_last_nonmatching_eviction or newest_item['source'] == source_commit
+        result['protected_newest_archive'] = newest.name if protect_newest else None
         for item in sorted(candidates, key=lambda item: (item['at'], item['path'].name)):
             check()
             path = item['path']
-            if path == newest or item['source'] == source_commit:
+            if (path == newest and protect_newest) or item['source'] == source_commit:
                 continue
             if (_identity(path, directory=True) != item['directory']
                     or _identity(path / 'bundle', directory=True) != item['bundle']):
