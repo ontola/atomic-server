@@ -119,7 +119,9 @@ jobs:
 
   catalog-playwright:
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    # A cold optimized build can take 28 minutes on the hosted runner.
+    # Leave room for all browser cases without changing their own deadlines.
+    timeout-minutes: 60
     defaults:
       run:
         working-directory: browser
