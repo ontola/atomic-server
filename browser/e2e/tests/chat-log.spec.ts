@@ -134,10 +134,6 @@ test.describe('chat log', () => {
       origin: new URL(FRONTEND_URL).origin,
     });
     await topBarShareButton(page).click();
-    await page.getByLabel('Full name', { exact: true }).fill('Chat Owner');
-    await page
-      .getByRole('button', { name: 'Save and continue', exact: true })
-      .click();
     await page
       .getByRole('radiogroup', {
         name: 'Role for people who join with the link',

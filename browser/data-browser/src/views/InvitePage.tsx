@@ -1,5 +1,6 @@
 import { fetchManagedInfo } from '../helpers/managedServer';
 import { inviteSignupUrl } from '../helpers/inviteSignup';
+import { hasProfile } from '../components/Share/profileReviewed';
 import { TeamProfileStep } from '../components/TeamProfileStep';
 import { SecretStep } from '../components/NewIdentitySection';
 import {
@@ -482,7 +483,12 @@ function InvitePage({ resource }: ResourcePageProps): JSX.Element {
                   data-test='accept-existing'
                   disabled={!agentReady}
                   onClick={() => {
-                    if (agentResource.get(dataBrowser.properties.icon)) {
+                    if (
+                      hasProfile(
+                        agentResource.get(dataBrowser.properties.icon),
+                        agentResource.get(core.properties.name),
+                      )
+                    ) {
                       void handleAccept().catch(error =>
                         store.notifyError(error),
                       );
