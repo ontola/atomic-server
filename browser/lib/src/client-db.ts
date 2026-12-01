@@ -419,8 +419,6 @@ type BroadcastMessage =
     };
 
 export class ClientDbWorker {
-  /** Whether completed writes include a reload-durable storage flush. */
-  readonly supportsDurablePersistence: boolean = true;
   private worker: Worker | null = null;
   private bc: BroadcastChannel | null = null;
   private role: Role = 'initializing';
@@ -455,6 +453,12 @@ export class ClientDbWorker {
   get unsupportedEnvironment(): boolean {
     return this._unsupportedEnvironment;
   }
+
+  /** Whether snapshot writes can use the browser's durable storage barrier. */
+  get supportsDurablePersistence(): boolean {
+    return !this.unsupportedEnvironment;
+  }
+
   /** Resolves the leader lock's "hold forever" promise so `destroy()` can
    *  release the lock instead of leaking it until tab unload — otherwise an
    *  HMR cycle (which calls `destroy()` but keeps the page alive) leaves a
