@@ -1532,6 +1532,169 @@ class LifecycleTests(unittest.TestCase):
             prepare('node-001')
         upload.assert_not_called()
 
+    def test_late_cold_browser_prepares_api_before_source_fingerprint(self):
+        ctl = self.late_browser_controller()
+        calls = []
+        def ssh(key, command, **kwargs):
+            if command.endswith('dagger functions'):
+                calls.append('api')
+                return 'API functions'
+            self.assertTrue(command.endswith('dagger call browser-source-inputs'))
+            if 'api' not in calls:
+                raise subprocess.TimeoutExpired(command, kwargs['timeout'])
+            calls.append('fingerprint')
+            return json.dumps({'fingerprintVersion': 2, 'fingerprint': 'a' * 64,
+                               'files': [], 'directories': []})
+        with mock.patch.object(ctl, 'ssh', side_effect=ssh), mock.patch.object(fanout, 'execute'):
+            fanout.Controller.browser(ctl, 'node-004', 'node-001')
+        self.assertEqual(calls, ['api', 'fingerprint'])
+        self.assertEqual(ctl.read()['nodes']['node-004']['phase'], 'browser')
+
+    def late_browser_controller(self):
+        self.initialize()
+        ctl = self.controller
+        ctl.create('node-004')
+        ctl.node_update('node-004', ip='192.0.2.4')
+        (ctl.root / 'node-004').mkdir()
+        ctl.update(lambda state: state.update(bundle={'manifest_sha256': 'b' * 64}))
+        ctl.prepare_dagger_api = lambda key: fanout.Controller.prepare_dagger_api(ctl, key)
+        ctl.source_inputs = lambda keys: fanout.Controller.source_inputs(ctl, keys)
+        return ctl
+
+    def test_api_proof_reuse_still_recomputes_source_and_rejects_later_byte_change(self):
+        ctl = self.late_browser_controller()
+        original = {'fingerprintVersion': 2, 'fingerprint': 'a' * 64,
+                    'files': [['source.ts', 'file', 0, 'original']], 'directories': []}
+        changed = dict(original, fingerprint='b' * 64,
+                       files=[['source.ts', 'file', 0, 'changed']])
+        fingerprints = iter((original, original, changed))
+        calls = []
+        def ssh(key, command, **kwargs):
+            if command.endswith('dagger functions'):
+                calls.append('api')
+                return 'API functions'
+            self.assertTrue(command.endswith('dagger call browser-source-inputs'))
+            calls.append('fingerprint')
+            return json.dumps(next(fingerprints))
+        with mock.patch.object(ctl, 'ssh', side_effect=ssh), mock.patch.object(fanout, 'execute') as upload:
+            ctl.source_inputs(['node-004'])
+            ctl.source_inputs(['node-004'])
+            with self.assertRaisesRegex(ValueError, 'source.ts'):
+                fanout.Controller.browser(ctl, 'node-004', 'node-001')
+        self.assertEqual(upload.call_count, 1)
+        self.assertEqual(calls, ['api', 'fingerprint', 'fingerprint', 'fingerprint'])
+        node = ctl.read()['nodes']['node-004']
+        self.assertEqual(node['source_input_differences'], ['source.ts'])
+        self.assertNotIn('browser', node['phase_results'])
+        reference = json.loads((ctl.root / 'source-input-reference.json').read_text())
+        observed = json.loads((ctl.root / 'node-004/source-inputs.json').read_text())
+        self.assertEqual(reference, original)
+        self.assertEqual(observed, changed)
+
+    def test_failed_late_api_preparation_never_records_proof_or_launches_browser(self):
+        ctl = self.late_browser_controller()
+        for stage in ('upload', 'module'):
+            with self.subTest(stage=stage):
+                failure = (RuntimeError('fixture upload failed') if stage == 'upload' else
+                           subprocess.TimeoutExpired('dagger functions', 300))
+                with mock.patch.object(fanout, 'execute', side_effect=failure if stage == 'upload' else None), \
+                     mock.patch.object(ctl, 'ssh', side_effect=failure) as remote:
+                    with self.assertRaises(type(failure)):
+                        fanout.Controller.browser(ctl, 'node-004', 'node-001')
+                node = ctl.read()['nodes']['node-004']
+                self.assertNotIn('dagger_api_prepared', node)
+                self.assertNotIn('source_input_fingerprint', node)
+                self.assertNotIn('browser', node['phase_results'])
+                if stage == 'upload':
+                    remote.assert_not_called()
+                else:
+                    self.assertTrue(remote.call_args.args[1].endswith('dagger functions'))
+
+    def test_late_source_guard_rejects_api_proof_for_another_node_or_source(self):
+        ctl = self.late_browser_controller()
+        for proof in ({'node_id': 'node-003', 'source_commit': SHA},
+                      {'node_id': 'node-004', 'source_commit': 'b' * 40}):
+            with self.subTest(proof=proof):
+                ctl.node_update('node-004', dagger_api_prepared=proof)
+                with mock.patch.object(fanout, 'execute') as upload, mock.patch.object(ctl, 'ssh') as remote:
+                    with self.assertRaisesRegex(ValueError, 'different node or source'):
+                        fanout.Controller.browser(ctl, 'node-004', 'node-001')
+                upload.assert_not_called()
+                remote.assert_not_called()
+                self.assertNotIn('browser', ctl.read()['nodes']['node-004']['phase_results'])
+
+    def test_cold_preparation_and_fingerprint_share_the_original_remaining_deadline(self):
+        ctl = self.late_browser_controller()
+        began = fanout.utcnow()
+        deadline = (began + dt.timedelta(seconds=30)).isoformat()
+        ctl.update(lambda state: state.update(deadline=deadline))
+        clock = [began]
+        timeouts = []
+        def upload(*args, **kwargs):
+            timeouts.append(('upload', kwargs['timeout']))
+            clock[0] += dt.timedelta(seconds=10)
+        def ssh(key, command, **kwargs):
+            if command.endswith('dagger functions'):
+                timeouts.append(('api', kwargs['timeout']))
+                clock[0] += dt.timedelta(seconds=10)
+                return 'API functions'
+            timeouts.append(('fingerprint', kwargs['timeout']))
+            clock[0] += dt.timedelta(seconds=5)
+            return json.dumps({'fingerprintVersion': 2, 'fingerprint': 'a' * 64,
+                               'files': [], 'directories': []})
+        with mock.patch.object(fanout, 'utcnow', side_effect=lambda: clock[0]), \
+             mock.patch.object(fanout, 'execute', side_effect=upload), \
+             mock.patch.object(ctl, 'ssh', side_effect=ssh):
+            fanout.Controller.browser(ctl, 'node-004', 'node-001')
+        self.assertEqual(timeouts, [('upload', 30), ('api', 20), ('fingerprint', 10)])
+        self.assertEqual(ctl.read()['deadline'], deadline)
+        self.assertIn('browser', ctl.read()['nodes']['node-004']['phase_results'])
+
+    def test_late_api_return_after_deadline_cannot_publish_prepared_proof(self):
+        ctl = self.late_browser_controller()
+        began = fanout.utcnow()
+        expires = began + dt.timedelta(seconds=30)
+        ctl.update(lambda state: state.update(deadline=expires.isoformat()))
+        clock = [began]
+        def ssh(key, command, **kwargs):
+            self.assertTrue(command.endswith('dagger functions'))
+            self.assertEqual(kwargs['timeout'], 30)
+            clock[0] = expires
+            return 'API functions'
+        with mock.patch.object(fanout, 'utcnow', side_effect=lambda: clock[0]), \
+             mock.patch.object(fanout, 'execute'), mock.patch.object(ctl, 'ssh', side_effect=ssh):
+            with self.assertRaisesRegex(TimeoutError, 'limit reached'):
+                fanout.Controller.browser(ctl, 'node-004', 'node-001')
+        node = ctl.read()['nodes']['node-004']
+        self.assertNotIn('dagger_api_prepared', node)
+        self.assertNotIn('source_input_fingerprint', node)
+        self.assertNotIn('browser', node['phase_results'])
+        self.assertEqual(ctl.read()['deadline'], expires.isoformat())
+
+    def test_late_fingerprint_return_after_deadline_cannot_publish_source_proof(self):
+        ctl = self.late_browser_controller()
+        began = fanout.utcnow()
+        expires = began + dt.timedelta(seconds=30)
+        ctl.update(lambda state: state.update(deadline=expires.isoformat()))
+        clock = [began]
+        def ssh(key, command, **kwargs):
+            if command.endswith('dagger functions'):
+                return 'API functions'
+            self.assertTrue(command.endswith('dagger call browser-source-inputs'))
+            clock[0] = expires
+            return json.dumps({'fingerprintVersion': 2, 'fingerprint': 'a' * 64,
+                               'files': [], 'directories': []})
+        with mock.patch.object(fanout, 'utcnow', side_effect=lambda: clock[0]), \
+             mock.patch.object(fanout, 'execute'), mock.patch.object(ctl, 'ssh', side_effect=ssh):
+            with self.assertRaisesRegex(TimeoutError, 'limit reached'):
+                fanout.Controller.browser(ctl, 'node-004', 'node-001')
+        node = ctl.read()['nodes']['node-004']
+        self.assertIn('dagger_api_prepared', node)
+        self.assertNotIn('source_input_fingerprint', node)
+        self.assertNotIn('browser', node['phase_results'])
+        self.assertFalse((ctl.root / 'node-004/source-inputs.json').exists())
+        self.assertEqual(ctl.read()['deadline'], expires.isoformat())
+
     def test_plan_separates_initial_allocation_from_preflight_and_later_browser_canary(self):
         ctl = self.three_node_controller()
         call = self.api.call

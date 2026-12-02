@@ -228,6 +228,15 @@ one final failed-only retry. Fatal source, global-report or transport failures
 stop further allocation. The quota must fit the maximum fleet plus controller,
 not just the initial three.
 
+Each node prepares its pinned Dagger API before its source-fingerprint check,
+including workers added after the canary. API startup has its own bounded
+allowance; it is not evidence that the source or imported bundle matches.
+Every fingerprint comparison still runs. Startup, upload and fingerprint waits
+are clipped to the original campaign deadline, with a final deadline check
+before recording successful preparation or source validation. Image downloads
+can still affect fingerprint timing; inspect the startup and source logs before
+attributing a timeout to the application tests.
+
 For a four-core account, use `worker_profile: "4-core"` with the matching size
 and actual price. It selects two Playwright workers and four HTTP workers per
 host unless explicitly overridden. The controller may be smaller, but cannot

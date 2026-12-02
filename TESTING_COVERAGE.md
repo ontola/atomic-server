@@ -797,6 +797,14 @@ resources. Existing three-node 64-core cold and warm plans remain covered,
 including their worker widths and clone-storage accounting. These are fake
 provider checks, not a measured four-core full-CI result.
 
+Cold-worker preparation regressions distinguish Dagger API startup from the
+mandatory source-fingerprint guard. They cover late workers, reuse of
+source-bound API preparation while recomputing fingerprints, startup failure,
+fingerprint mismatch, and expiration before successful proof publication.
+Upload, startup and source-command timeouts retain the original campaign
+deadline. These fixtures do not establish that a real cold image pull will
+finish within its allowance.
+
 `scripts/ci-fanout-warm.test.py` checks the reusable warm wrapper with fake
 provider responses: read-only snapshot/budget planning, ledger-before-create,
 lost creation/deletion responses, account drift, foreign/attached volume
