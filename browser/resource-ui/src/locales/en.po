@@ -14115,3 +14115,31 @@ msgstr "OpenRouter API key is not configured. Add it in the OpenRouter section b
 #: ../data-browser/src/chunks/AI/ModelSelect/ModelSelect.tsx
 msgid "Ollama URL is not configured. Add it in the Ollama section below."
 msgstr "Ollama URL is not configured. Add it in the Ollama section below."
+
+#: ../data-browser/src/components/HostUI/hostUI.tsx
+msgid "No installed app context"
+msgstr "No installed app context"
+
+#: ../data-browser/src/components/HostUI/hostUI.tsx
+msgid "No installed app and account context"
+msgstr "No installed app and account context"
+
+#: ../data-browser/src/components/HostUI/hostUIDialogs.tsx
+msgid "Open external link"
+msgstr "Open external link"
+
+#: ../data-browser/src/components/HostUI/hostUIDialogs.tsx
+msgid "Open link"
+msgstr "Open link"
+
+#: ../data-browser/src/components/HostUI/hostUIDialogs.tsx
+msgid "Import from a website"
+msgstr "Import from a website"
+
+#: ../data-browser/src/components/HostUI/hostUIDialogs.tsx
+msgid "Fetch page"
+msgstr "Fetch page"
+
+#: ../data-browser/src/components/HostUI/hostUIDialogs.tsx
+msgid "Download a file"
+msgstr "Download a file"

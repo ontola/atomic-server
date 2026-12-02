@@ -4,6 +4,7 @@ import { HostError, toHostErrorCode } from '@tomic/plugin';
 import type { ProxyHost } from '@helpers/proxyConnections';
 import { parseViewQuery, runViewQuery } from '@helpers/extensions/viewQuery';
 import { noServerHost } from './noServer';
+import { appUploadFile, readViewFile } from './viewFiles';
 import { ViewChanges } from '@helpers/extensions/viewApply';
 import { parseViewSearch, runViewSearch } from '@helpers/extensions/viewSearch';
 import {
@@ -32,6 +33,7 @@ export interface HostRequest {
   id: number | string;
   op: string;
   subject?: string;
+  file?: unknown;
   property?: string;
   value?: string;
   parent?: string;
@@ -159,6 +161,28 @@ export async function handleRequest(
 
     case 'get':
       return readForApp(store, required(request.subject, 'subject'));
+
+    case 'readFile': {
+      const actor = store.getAgent();
+      const server = store.getServerUrl();
+
+      const current = () => {
+        if (store.getAgent() !== actor || store.getServerUrl() !== server)
+          throw new Error('This view session is no longer current');
+      };
+
+      return readViewFile(store, required(request.subject, 'subject'), current);
+    }
+
+    case 'uploadFile': {
+      const file = appUploadFile(request.file);
+      const actor = store.getAgent();
+      if (!actor) throw new Error('Sign in before uploading a file');
+      const [subject] = await store.uploadFiles([file], app);
+      if (!subject) throw new Error('The upload did not create a file');
+
+      return subject;
+    }
 
     // Many `get`s in one round trip: each subject is read exactly as `get`
     // reads it, through this person's store, so it sees what they see and

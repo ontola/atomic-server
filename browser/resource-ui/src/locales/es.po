@@ -14109,3 +14109,31 @@ msgstr "La clave de OpenRouter no está configurada. Añádela abajo en la secci
 #: ../data-browser/src/chunks/AI/ModelSelect/ModelSelect.tsx
 msgid "Ollama URL is not configured. Add it in the Ollama section below."
 msgstr "La URL de Ollama no está configurada. Añádela abajo en la sección Ollama."
+
+#: ../data-browser/src/components/HostUI/hostUI.tsx
+msgid "No installed app context"
+msgstr "No hay contexto de una aplicación instalada"
+
+#: ../data-browser/src/components/HostUI/hostUI.tsx
+msgid "No installed app and account context"
+msgstr "No hay contexto de aplicación instalada y cuenta"
+
+#: ../data-browser/src/components/HostUI/hostUIDialogs.tsx
+msgid "Open external link"
+msgstr "Abrir enlace externo"
+
+#: ../data-browser/src/components/HostUI/hostUIDialogs.tsx
+msgid "Open link"
+msgstr "Abrir enlace"
+
+#: ../data-browser/src/components/HostUI/hostUIDialogs.tsx
+msgid "Import from a website"
+msgstr "Importar desde un sitio web"
+
+#: ../data-browser/src/components/HostUI/hostUIDialogs.tsx
+msgid "Fetch page"
+msgstr "Obtener página"
+
+#: ../data-browser/src/components/HostUI/hostUIDialogs.tsx
+msgid "Download a file"
+msgstr "Descargar un archivo"

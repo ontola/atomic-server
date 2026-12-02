@@ -369,6 +369,116 @@ test.describe('apps', () => {
     await expect(said).toHaveText('file null');
   });
 
+  test('an app confirms external links and restores local preferences', async ({
+    page,
+  }, testInfo) => {
+    await newApp(page);
+    await setAppSource(page, HOST_UI_APP);
+    await page.reload();
+
+    const app = page.frameLocator('iframe[title="App"]');
+    const status = app.getByRole('status');
+    await expect(
+      app.getByRole('button', { name: 'External link' }),
+    ).toBeVisible({
+      timeout: 60_000,
+    });
+    await app.getByRole('button', { name: 'Save preference' }).click();
+    await expect(status).toHaveText('saved');
+    await page.reload();
+    await expect(status).toHaveText('compact');
+
+    await page.evaluate(() => {
+      window.open = (url, target, features) => {
+        document.documentElement.dataset.openedLink = `${url} ${target} ${features}`;
+
+        return null;
+      };
+    });
+    const open = app.getByRole('button', { name: 'External link' });
+    const dialog = page.getByRole('dialog').filter({
+      has: page.getByRole('heading', { name: 'Open external link' }),
+    });
+    await open.click();
+    await expect(dialog).toContainText('https://example.com/bookmarks');
+    await expect(dialog).toContainText('Asked by');
+    await testInfo.attach('Atomic external link confirmation', {
+      body: await page.screenshot(),
+      contentType: 'image/png',
+    });
+    await dialog.getByRole('button', { name: 'Cancel' }).click();
+    await expect(status).toHaveText('kept');
+    await expect(page.locator('html')).not.toHaveAttribute('data-opened-link');
+
+    await open.click();
+    await dialog.getByRole('button', { name: 'Open link' }).click();
+    await expect(status).toHaveText('opened');
+    await expect(page.locator('html')).toHaveAttribute(
+      'data-opened-link',
+      'https://example.com/bookmarks _blank noopener,noreferrer',
+    );
+  });
+
+  test('an app uploads a file and reads its original bytes', async ({
+    page,
+  }) => {
+    await newApp(page);
+    await setAppSource(page, FILE_APP);
+    await page.reload();
+
+    const app = page.frameLocator('iframe[title="App"]');
+    const input = app.getByLabel('Choose a file');
+    await expect(input).toBeVisible({ timeout: 60_000 });
+    await input.setInputFiles({
+      name: 'atomic-app-file.txt',
+      mimeType: 'text/plain',
+      buffer: Buffer.from('file contents'),
+    });
+    await expect(app.getByRole('status')).toHaveText('file contents');
+  });
+
+  test('an app imports a page and exports a file through host confirmation', async ({
+    page,
+  }) => {
+    await newApp(page);
+    await setAppSource(page, HOST_UI_APP);
+    let requests = 0;
+    await page.route('**/app-public-document', async route => {
+      requests++;
+      expect(route.request().postDataJSON()).toEqual({
+        url: 'https://example.com/recipe',
+      });
+      await route.fulfill({
+        json: { text: 'recipe', url: 'https://example.com/recipe' },
+      });
+    });
+    await page.reload();
+
+    const app = page.frameLocator('iframe[title="App"]');
+    const status = app.getByRole('status');
+    const importPage = app.getByRole('button', { name: 'Import website' });
+    await expect(importPage).toBeVisible({ timeout: 60_000 });
+    await importPage.click();
+    const dialog = page.getByRole('dialog');
+    await expect(dialog).toContainText('https://example.com/recipe');
+    await dialog.getByRole('button', { name: 'Cancel' }).click();
+    await expect(status).toHaveText('cancelled');
+    expect(requests).toBe(0);
+
+    await importPage.click();
+    await dialog.getByRole('button', { name: 'Fetch page' }).click();
+    await expect(status).toHaveText('recipe');
+    expect(requests).toBe(1);
+
+    await app.getByRole('button', { name: 'Export file' }).click();
+    await expect(dialog).toContainText('export.txt');
+    const [download] = await Promise.all([
+      page.waitForEvent('download'),
+      dialog.getByRole('button', { name: 'Download' }).click(),
+    ]);
+    expect(download.suggestedFilename()).toBe('export.txt');
+  });
+
   test('an app makes several writes as one change, and undoes it', async ({
     page,
   }) => {
@@ -533,7 +643,38 @@ const HOST_UI_APP = `export async function view({ root, store }) {
     });
     said.textContent = 'chose ' + id;
   });
+  button('External link', async () => {
+    const opened = await store.ui.openExternal('https://example.com/bookmarks');
+    said.textContent = opened ? 'opened' : 'kept';
+  });
+  button('Save preference', async () => {
+    await store.ui.setPreference('layout', 'compact');
+    said.textContent = 'saved';
+  });
+  button('Import website', async () => {
+    const document = await store.ui.fetchPublicDocument('https://example.com/recipe');
+    said.textContent = document?.text ?? 'cancelled';
+  });
+  button('Export file', () => store.ui.download(new Blob(['exported data']), 'export.txt'));
   root.append(said);
+  const preferences = await store.ui.getPreferences();
+  said.textContent = preferences.layout ?? '';
+}`;
+
+const FILE_APP = `export async function view({ root, store }) {
+  const label = document.createElement('label');
+  label.textContent = 'Choose a file';
+  const input = document.createElement('input');
+  input.type = 'file';
+  label.append(input);
+  const status = document.createElement('p');
+  status.setAttribute('role', 'status');
+  root.append(label, status);
+  input.addEventListener('change', async () => {
+    const subject = await store.files.upload(input.files[0]);
+    const file = await store.files.read(subject);
+    status.textContent = await file.text();
+  });
 }`;
 
 const PICKERS_APP = `export async function view({ root, store }) {

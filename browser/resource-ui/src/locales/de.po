@@ -14112,3 +14112,31 @@ msgstr "Der OpenRouter-Schlüssel ist nicht eingerichtet. Füge ihn unten im Abs
 #: ../data-browser/src/chunks/AI/ModelSelect/ModelSelect.tsx
 msgid "Ollama URL is not configured. Add it in the Ollama section below."
 msgstr "Die Ollama-URL ist nicht eingerichtet. Füge sie unten im Abschnitt Ollama hinzu."
+
+#: ../data-browser/src/components/HostUI/hostUI.tsx
+msgid "No installed app context"
+msgstr "Kein Kontext einer installierten App"
+
+#: ../data-browser/src/components/HostUI/hostUI.tsx
+msgid "No installed app and account context"
+msgstr "Kein Kontext für eine installierte App und ein Konto"
+
+#: ../data-browser/src/components/HostUI/hostUIDialogs.tsx
+msgid "Open external link"
+msgstr "Externen Link öffnen"
+
+#: ../data-browser/src/components/HostUI/hostUIDialogs.tsx
+msgid "Open link"
+msgstr "Link öffnen"
+
+#: ../data-browser/src/components/HostUI/hostUIDialogs.tsx
+msgid "Import from a website"
+msgstr "Von einer Website importieren"
+
+#: ../data-browser/src/components/HostUI/hostUIDialogs.tsx
+msgid "Fetch page"
+msgstr "Seite abrufen"
+
+#: ../data-browser/src/components/HostUI/hostUIDialogs.tsx
+msgid "Download a file"
+msgstr "Datei herunterladen"

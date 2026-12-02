@@ -67,6 +67,9 @@ const ASKS_THE_PERSON: ReadonlySet<ViewOperation> = new Set([
   'pickResource',
   'pickFile',
   'form',
+  'openExternal',
+  'fetchPublicDocument',
+  'download',
   'proxyConnect',
 ]);
 
@@ -259,6 +262,14 @@ export class ViewStore {
     };
   }
 
+  public readonly files = {
+    /** Upload a selected file under this view's write root. */
+    upload: (file: File): Promise<string> => this.call('uploadFile', { file }),
+    /** Read a File through this view's normal resource permissions. */
+    read: (subject: string): Promise<Blob | undefined> =>
+      this.call('readFile', { subject }),
+  };
+
   /**
    * Host UI. The page around this frame draws these with Atomic's own
    * components, names this view to the person, and can reach past the
@@ -295,6 +306,44 @@ export class ViewStore {
 
     /** Atomic's share dialog. Resolves once it is closed. */
     share: (subject: string): Promise<true> => this.call('share', { subject }),
+
+    /** Ask the host to confirm opening an HTTP(S) link in another tab. */
+    openExternal: (url: string): Promise<boolean> =>
+      this.call('openExternal', { url }),
+
+    /** Request a public HTML page after a host confirmation. */
+    fetchPublicDocument: (
+      url: string,
+    ): Promise<{ text: string; url: string } | null> =>
+      this.call('fetchPublicDocument', { url }),
+
+    /** Ask the host to save a locally generated file. */
+    download: async (blob: Blob, name: string): Promise<void> => {
+      await this.call('download', { blob, name });
+    },
+
+    /** The installed app's host URL, with allowlisted launch inputs. */
+    getAppLaunchInfo: (): Promise<{
+      url: string;
+      query: Record<string, string>;
+    }> => this.call('getAppLaunchInfo', {}),
+
+    /** Replace the installed app URL's note link. Pass null to clear it. */
+    replaceAppRoute: async ({
+      note,
+    }: {
+      note: string | null;
+    }): Promise<void> => {
+      await this.call('replaceAppRoute', { note });
+    },
+
+    /** Preferences stored on this browser for this app and account. */
+    getPreferences: (): Promise<Record<string, string>> =>
+      this.call('getPreferences', {}),
+
+    /** Save one browser preference, or remove it with null. */
+    setPreference: (key: string, value: string | null): Promise<void> =>
+      this.call('setPreference', { key, value }),
 
     /** Opens `subject` in the host, leaving this view. */
     openResource: (subject: string): Promise<true> =>
