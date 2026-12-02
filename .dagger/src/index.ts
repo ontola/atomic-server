@@ -1395,6 +1395,11 @@ export class AtomicServer {
     prod = false,
   ): Promise<string> {
     const target = prod ? '--prod' : '';
+    // A live publish without a token must fail: on 1 Dec 2026 the 0.41.0
+    // docs silently never went live because NETLIFY_TOKEN was empty.
+    const missingToken = prod
+      ? `echo 'NETLIFY_AUTH_TOKEN not set, cannot publish ${siteName}'; exit 1`
+      : `echo 'NETLIFY_AUTH_TOKEN not set — skipping ${siteName} deploy'; exit 0`;
 
     return this.netlifyCliContainer()
       .withDirectory('/deploy', directory)
@@ -1406,7 +1411,7 @@ export class AtomicServer {
         // Skip silently when no auth token is configured (PR builds from
         // forks, branches without secret access). Netlify CLI 23+ rejects
         // empty `--auth ""` instead of treating it as missing.
-        `if [ -z "$NETLIFY_AUTH_TOKEN" ]; then echo 'NETLIFY_AUTH_TOKEN not set — skipping ${siteName} deploy'; exit 0; fi; for i in $(seq 1 5); do netlify link --name ${siteName} --auth "$NETLIFY_AUTH_TOKEN" && break || sleep 2; done && netlify deploy --dir . ${target} --auth "$NETLIFY_AUTH_TOKEN"`,
+        `if [ -z "$NETLIFY_AUTH_TOKEN" ]; then ${missingToken}; fi; for i in $(seq 1 5); do netlify link --name ${siteName} --auth "$NETLIFY_AUTH_TOKEN" && break || sleep 2; done && netlify deploy --dir . ${target} --auth "$NETLIFY_AUTH_TOKEN"`,
       ])
       .stdout();
   }
