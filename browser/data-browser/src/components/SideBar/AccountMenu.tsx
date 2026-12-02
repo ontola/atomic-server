@@ -403,7 +403,7 @@ const Row = styled.div`
   display: flex;
   min-height: ${SIDEBAR_BAR_HEIGHT};
   align-items: center;
-  gap: 0.25rem;
+  gap: 0;
   box-sizing: border-box;
   width: 100%;
   min-width: 0;
@@ -431,8 +431,16 @@ const TriggerButton = styled(SideBarMenuRow)`
   font: inherit;
   cursor: pointer;
   gap: 0.25rem;
-  padding-inline-end: 0.5rem;
+  padding-inline-end: 0.25rem;
   min-height: ${SIDEBAR_BAR_HEIGHT};
+
+  /* Narrow windows: the three icon buttons leave little room, so drop the
+   * chevron to keep the name from truncating to "Gu…". */
+  @media (max-width: 900px) {
+    & > svg:last-child {
+      display: none;
+    }
+  }
 
   @media (pointer: coarse) {
     min-height: ${SIDEBAR_BAR_HEIGHT_TOUCH};

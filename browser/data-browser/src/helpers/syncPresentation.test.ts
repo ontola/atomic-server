@@ -25,10 +25,15 @@ describe('drive-specific sync presentation', () => {
       'Cloud Vault is on',
     );
   });
-  it('keeps legacy server sync visible without claiming paid hosting', () => {
-    expect(syncSummary({ ...base, serverSync: true })).toContain(
-      'hosting has not been confirmed',
-    );
+  it('says an unhosted drive on a managed node is not stored on a server', () => {
+    const summary = syncSummary({
+      ...base,
+      serverSync: true,
+      managed: true,
+      hosting: false,
+    });
+    expect(summary).toContain('not stored on a server');
+    expect(summary).not.toMatch(/still syncing with a server/);
     expect(showSavedServer({ managed: true, activeForDrive: true })).toBe(true);
   });
   it('hides unrelated saved servers in SaaS but preserves standalone connections', () => {

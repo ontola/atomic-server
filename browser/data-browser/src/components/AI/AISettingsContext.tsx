@@ -2,6 +2,7 @@ import {
   createContext,
   ReactNode,
   useContext,
+  useCallback,
   useEffect,
   useMemo,
   useState,
@@ -11,6 +12,8 @@ import { useLocalNetworkBlocked } from '@helpers/localNetworkAccess';
 import { useLocalStorage } from '../../hooks/useLocalStorage';
 import { AIProvider } from './aiContstants';
 import type { AIModelIdentifier, MCPServer } from '@chunks/AI/types';
+import { isRunningInTauri } from '@helpers/tauri';
+import { listStdioServers } from '@helpers/mcpStdio';
 import {
   defaultMCPServers,
   mergeDefaultMCPServers,
@@ -84,10 +87,12 @@ interface AISettingsContextType {
   /** Device id of the microphone used for voice input, empty for the system default */
   microphoneId: string;
   setMicrophoneId: (id: string) => void;
-  /** List of MCP servers */
+  /** List of MCP servers, including the local ones kept by the desktop app */
   mcpServers: MCPServer[];
-  /** Update the list of MCP servers */
+  /** Update the list of MCP servers. Local (stdio) ones are not stored here. */
   setMcpServers: (servers: MCPServer[]) => void;
+  /** Reload the local MCP servers after the desktop app changed its list */
+  refreshStdioServers: () => Promise<void>;
   /** Whether to show the token usage in AI chats */
   showTokenUsage: boolean;
   setShowTokenUsage: (b: boolean) => void;
@@ -138,6 +143,7 @@ const initialState: AISettingsContextType = {
   setEnableAI: () => undefined,
   mcpServers: defaultMCPServers,
   setMcpServers: () => undefined,
+  refreshStdioServers: async () => undefined,
   showTokenUsage: true,
   setShowTokenUsage: () => undefined,
   defaultChatModel: DEFAULT_CHAT_MODEL,
@@ -163,12 +169,13 @@ const initialState: AISettingsContextType = {
   setGenFeaturesModel: () => undefined,
 };
 
+const isStored = (server: MCPServer) => server.transport !== 'stdio';
+
 /**
  * The context must be provided by wrapping a high level React element in
  * <AISettingsContext.Provider value={new AISettingsContextType}>
  */
-export const AISettingsContext =
-  createContext<AISettingsContextType>(initialState);
+const AISettingsContext = createContext<AISettingsContextType>(initialState);
 
 /** Create a provider for AI settings */
 export const AISettingsContextProvider = (
@@ -296,9 +303,27 @@ export const AISettingsContextProvider = (
     hostedAvailable,
   );
 
-  const mcpServers = mergeDefaultMCPServers(storedMcpServers);
+  const [stdioServers, setStdioServers] = useState<MCPServer[]>([]);
+  const refreshStdioServers = useCallback(async () => {
+    setStdioServers(isRunningInTauri() ? await listStdioServers() : []);
+  }, []);
+
+  useEffect(() => {
+    refreshStdioServers().catch(() => setStdioServers([]));
+  }, [refreshStdioServers]);
+
+  // A command to run is never read from page storage, whatever it holds.
+  // Stable between renders: a change reconnects every server, and a local one
+  // is a process.
+  const mcpServers = useMemo(
+    () => [
+      ...mergeDefaultMCPServers(storedMcpServers.filter(isStored)),
+      ...stdioServers,
+    ],
+    [storedMcpServers, stdioServers],
+  );
   const setMcpServers = (servers: MCPServer[]) =>
-    setStoredMcpServers(mergeDefaultMCPServers(servers));
+    setStoredMcpServers(mergeDefaultMCPServers(servers.filter(isStored)));
 
   const context = {
     hostedAI,
@@ -315,6 +340,7 @@ export const AISettingsContextProvider = (
     setOpenRouterApiKey,
     mcpServers,
     setMcpServers,
+    refreshStdioServers,
     enableAI,
     enableAISetting,
     needsAccountForAI: guestInHostedBuild,

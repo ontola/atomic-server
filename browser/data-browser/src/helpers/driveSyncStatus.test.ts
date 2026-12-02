@@ -5,6 +5,7 @@ import {
   currentDriveSync,
   currentDriveValue,
   driveHostedByNode,
+  driveUnhostedOnProvider,
   hasHostedDriveConnection,
   shouldAutoEnroll,
 } from './driveSyncStatus';
@@ -151,5 +152,35 @@ describe('shouldAutoEnroll', () => {
     ).toBe(true);
     expect(shouldAutoEnroll({ ...base, accountEnrolled: false })).toBe(false);
     expect(shouldAutoEnroll({ ...base, accountEnrolled: null })).toBe(false);
+  });
+});
+
+describe('a drive the provider node does not host', () => {
+  const base = { managed: true, refusedByServer: false, cloudEnrolled: null };
+
+  it('is one the node refuses, or the account does not enroll', () => {
+    expect(driveUnhostedOnProvider({ ...base, refusedByServer: true })).toBe(
+      true,
+    );
+    expect(driveUnhostedOnProvider({ ...base, cloudEnrolled: false })).toBe(
+      true,
+    );
+  });
+
+  it('is not guessed while the enrollment is unknown, nor for a hosted drive', () => {
+    expect(driveUnhostedOnProvider(base)).toBe(false);
+    expect(driveUnhostedOnProvider({ ...base, cloudEnrolled: true })).toBe(
+      false,
+    );
+  });
+
+  it('never applies to a self-hosted server', () => {
+    expect(
+      driveUnhostedOnProvider({
+        managed: false,
+        refusedByServer: true,
+        cloudEnrolled: false,
+      }),
+    ).toBe(false);
   });
 });

@@ -194,7 +194,7 @@ Delivery/discovery is deliberately unresolved — see Open questions.
 ## UI
 
 Lands in the actions registry (`browser/data-browser/src/actions/`, `planning/actions.md`),
-so each verb appears in the context menu, ⌘K, ⌘M and the AI/MCP surface for free.
+so each verb appears in the context menu, ⌘K, ⌘J and the AI/MCP surface for free.
 
 - **Edit as fork** — forks the resource. `available: canWrite`.
 - **Suggest an edit** — the same fork, authored on your own drive. `available: !canWrite`.

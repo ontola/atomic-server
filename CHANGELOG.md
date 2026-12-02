@@ -11,6 +11,7 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 - Desktop release: the linuxdeploy build tools are no longer attached to the GitHub release as if they were installers.
 - npm releases: `@tomic/form-renderer` and `@tomic/mcp` follow the release version (0.41.0 had them at a beta version), `bump-version.mjs --check` fails on a published package it does not bump, and the npm job publishes every package that already exists before it fails on the ones that need a first publish.
 - CI: publishing the live docs fails when the Netlify token is missing, instead of skipping silently, and Netlify deploys upload the prebuilt sites (`--no-build`) instead of running a Netlify build.
+- Fix: plain `application/json` and JSON-LD responses for collections (e.g. `/classes`, `/properties`) returned `"@id": "internal:/classes"` instead of the public URL. The `@id` is now resolved against the server origin, like in JSON-AD.
 - `atomic-server` publishes to crates.io again: the WIT files its plugin host is generated from are vendored into `server/wit/` (they lay outside the crate, so the packaged crate did not compile since v0.41.0-beta.8). A test fails when the copies drift from `atomic-host/wit` and `plugin-runtime/wit`.
 - The Windows desktop build works again: the `browser` `prepare` script no longer uses POSIX shell syntax.
 - Releases: a weekly **Prepare release** workflow opens a release PR with the version bump, lockfiles and changelog (`CONTRIBUTING.md`).
