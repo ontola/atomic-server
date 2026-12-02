@@ -13,17 +13,31 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## [v0.41.0] - 2026-11-30
 
-0.41.0 is the first stable release of 0.41, after the beta series (beta.0 to beta.9), and the biggest change Atomic has had: **Atomic is now local-first.** Your data lives on your device, and a server is one more device that never sleeps.
+0.41.0 is the first feature release in more than two years (0.40.0 came out in October 2024), and the biggest change Atomic has had. **Atomic is now local-first:** your data lives on your device, works offline, and syncs between your devices. A server is one more device that never sleeps. Around that, almost everything you see in the app is new.
 
 **Read [What changed in 0.41, and how to upgrade](https://docs.atomicdata.dev/atomicserver/upgrade-0.41.html) before upgrading a server.** The first start migrates the store (sled to redb) and can take a while, needs about twice the store size in free disk, and cannot be rolled back without a backup.
 
-Highlights:
+### New in the app
 
-- Local-first: the web, desktop and phone apps keep their own database and work offline. Identities are Ed25519 keys (`atomic:agent:...`), new resources get location-independent `atomic:` names (`did:ad:` stays valid), and every commit is a signed [Loro](https://loro.dev) CRDT delta.
-- Sync between your own devices over WebSockets, Iroh peer connections and WebRTC. A drive's signed pkarr record tells a new device where its data is hosted.
-- Private drives for every Agent, with invites for sharing.
+- **Local-first and offline.** The web app keeps its own database in the browser, the desktop and phone apps keep one on disk. Nothing waits on the network, and edits made apart merge without conflicts. Sync your own devices by pairing them, no server needed.
+- **Desktop and phone apps.** A desktop app for macOS, Windows and Linux that updates itself, and a new app for Android and iOS.
+- **A new onboarding.** Start without an account: you get your own private drive, a Welcome drive with a short Start here guide, templates to begin from, and a Getting started checklist. Back up your account with a passkey and restore it on a new device.
+- **Tables, kanban, calendar and timer views.** Tables got filters, sorting, totals, derived columns, decimal columns, comments on rows, bulk delete and linkable views. The same rows show as a kanban board, a calendar or a time tracker, and eleven table templates (Expenses, Deals, Time tracker, Issue tracker, Guest list and more) get you going.
+- **Dashboards.** Pages built from blocks over your data: numbers, charts, embedded tables, notes and create buttons.
+- **AI assistant.** Chat with your data, pick your model, use slash commands and speech. The assistant can create and change tables, dashboards and documents for you. Chats are saved in your private drive.
+- **Forms (beta).** Build a form or survey, share a link, and guests fill it in without an account. Every answer becomes a row in a table.
+- **Comments and chat on everything.** Every resource has its own chatroom, with notifications and an Inbox, also in the desktop and Android apps.
+- **Sharing.** One Share dialog for inviting people and managing who has access, private drives for every account, and things shared with you that update live.
+- **Apps.** Install WASM apps (views, tables, forms, integrations) from the app catalog in [atomic-plugins](https://github.com/ontola/atomic-plugins).
+- **Everything else.** A new navigation bar (at the bottom on phones), a search overlay that works like a command bar, tags, a redesigned settings page with search, history that shows who signed each version, a formatting toolbar in documents, and dark mode from the first screen.
+- **Connect Claude and other AI tools.** Every server is an MCP server (`POST /mcp`, with OAuth): you approve in the app which drives a tool may read or edit. `@tomic/mcp` does the same for local tools.
+
+### Under the hood
+
+- Identities are Ed25519 keys (`atomic:agent:...`), new resources get location-independent `atomic:` names (`did:ad:` stays valid), and every commit is a signed [Loro](https://loro.dev) CRDT delta.
+- Sync over WebSockets, Iroh peer connections and WebRTC. A drive's signed pkarr record tells a new device where its data is hosted, so signing in with your secret finds your data.
 - Schemas are ordinary ontologies: `atomic-cli schema push | lock | check | diff`, content-addressed properties, class constraints and lenses.
-- WASM apps, a self-updating desktop app (macOS, Windows, Linux) and a Flutter app for Android and iOS.
+- A new storage engine (redb), local full-text search in every app, and a much faster query layer.
 - Breaking: commits with `set` / `remove` / `push` are rejected, `/version` and `/all-versions` are removed, vector search is opt-in, and `/` needs `ATOMIC_HOME_DRIVE` to show a drive. Upgrade `@tomic/lib`, `@tomic/react`, `atomic_lib` and `atomic-cli` together with the server.
 
 Changes since beta.9 (the betas below list everything else):
