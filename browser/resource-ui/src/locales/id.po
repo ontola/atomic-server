@@ -5919,6 +5919,7 @@ msgstr "Tidak dapat menyiapkan file. Pilih lagi untuk mencoba kembali."
 #: ../data-browser/src/actions/resourceActions.tsx
 #: ../data-browser/src/components/Vault/VaultPanel.tsx
 #: ../data-browser/src/components/Vault/VaultRestoreDialog.tsx
+#: ../table/src/QuickAddBar.tsx
 msgid "Restore"
 msgstr "Pulihkan"
 

@@ -20,6 +20,7 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
   SDK callers can use `saveWithReceipt()` to distinguish a local checkpoint,
   a local write, server or host acceptance, and a save that reached no new
   boundary. Existing `save()` result values are unchanged.
+- Quick-add keeps failed entries available to restore while you stay in the same table view (#2550).
 
 ## [v0.41.0] - 2026-11-30
 
