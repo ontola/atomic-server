@@ -37,7 +37,16 @@ use crate::{
 mod ssrf_guard {
     use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, ToSocketAddrs};
 
+    #[cfg(test)]
+    thread_local! {
+        pub static TEST_ALLOW_PRIVATE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    }
+
     pub fn allow_private_fetch() -> bool {
+        #[cfg(test)]
+        if TEST_ALLOW_PRIVATE.with(|c| c.get()) {
+            return true;
+        }
         static ALLOW: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
         *ALLOW.get_or_init(|| {
             matches!(
@@ -307,6 +316,29 @@ pub async fn fetch_resource(
     store: &impl Storelike,
     client_agent: Option<&Agent>,
 ) -> AtomicResult<ResourceResponse> {
+    fetch_resource_opts(subject, store, client_agent, false).await
+}
+
+/// Like [`fetch_resource`], for a subject that may have come from a caller:
+/// the request goes through the address guard (public addresses only, checked
+/// again on every redirect hop; `ATOMIC_ALLOW_PRIVATE_FETCH` lifts it) and the
+/// body is size-capped. DID subjects are routed to our own server and are not
+/// guarded.
+#[tracing::instrument(skip_all)]
+pub async fn fetch_resource_guarded(
+    subject: &str,
+    store: &impl Storelike,
+    client_agent: Option<&Agent>,
+) -> AtomicResult<ResourceResponse> {
+    fetch_resource_opts(subject, store, client_agent, true).await
+}
+
+async fn fetch_resource_opts(
+    subject: &str,
+    store: &impl Storelike,
+    client_agent: Option<&Agent>,
+    guarded: bool,
+) -> AtomicResult<ResourceResponse> {
     let subject_obj = Subject::from_raw(subject, store.get_base_domain().as_deref());
     let url = if subject_obj.is_did() {
         // Route DID requests through the server's normal resource endpoint.
@@ -332,7 +364,11 @@ pub async fn fetch_resource(
         _ => client_agent,
     };
 
-    let body = fetch_body(&url, crate::parse::JSON_AD_MIME, effective_agent).await?;
+    let body = if guarded && !subject_obj.is_did() {
+        fetch_body_guarded(&url, crate::parse::JSON_AD_MIME, effective_agent).await?
+    } else {
+        fetch_body(&url, crate::parse::JSON_AD_MIME, effective_agent).await?
+    };
     let resources = Box::pin(parse_json_ad_string(&body, store, &ParseOpts::default()))
         .await
         .map_err(|e| format!("Error parsing body of {}. {}", subject, e))?;
@@ -444,6 +480,38 @@ pub async fn fetch_body(
         .map_err(|e| format!("Could not build HTTP client: {}", e))?;
 
     fetch_body_with_client(&client, url, content_type, client_agent, None).await
+}
+
+/// Test helper: lets the current thread fetch from loopback servers, for tests
+/// that stand up a local HTTP server (current-thread runtimes only).
+#[cfg(all(test, not(target_arch = "wasm32")))]
+pub(crate) fn allow_private_fetch_on_this_thread() {
+    ssrf_guard::TEST_ALLOW_PRIVATE.with(|c| c.set(true));
+}
+
+/// [`fetch_body`] through the address guard and with a size cap.
+async fn fetch_body_guarded(
+    url: &str,
+    content_type: &str,
+    client_agent: Option<&Agent>,
+) -> AtomicResult<String> {
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let client = untrusted_client_for(url)?;
+        fetch_body_with_client(
+            &client,
+            url,
+            content_type,
+            client_agent,
+            Some(UNTRUSTED_BODY_MAX_BYTES),
+        )
+        .await
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    {
+        fetch_body(url, content_type, client_agent).await
+    }
 }
 
 /// Bytes from a URL the system itself determined (a server it is connected
@@ -1059,6 +1127,24 @@ mod ssrf_guard_tests {
     async fn fetch_body_untrusted_blocks_bad_scheme() {
         let result = super::fetch_body_untrusted("file:///etc/passwd", "text/html").await;
         assert!(result.is_err());
+    }
+
+    #[tokio::test]
+    async fn fetch_body_guarded_blocks_private_addresses() {
+        for url in [
+            "http://127.0.0.1:1/x",
+            "http://169.254.169.254/latest/meta-data",
+            "http://10.0.0.1/x",
+            "http://[::1]:1/x",
+        ] {
+            let err = super::fetch_body_guarded(url, "application/ad+json", None)
+                .await
+                .unwrap_err();
+            assert!(
+                !err.to_string().contains("Error when fetching"),
+                "{url} must be refused before any request: {err}"
+            );
+        }
     }
 
     #[tokio::test]

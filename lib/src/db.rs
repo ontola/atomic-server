@@ -5824,10 +5824,20 @@ impl Storelike for Db {
                 )));
             }
 
-            match self
-                .fetch_resource(&resolved_url, self.get_default_agent().ok().as_ref())
-                .await
+            // The subject may come straight from a caller, so the fetch goes
+            // through the address guard (public hosts only).
+            let agent = self.get_default_agent().ok();
+            let fetched = match crate::client::helpers::fetch_resource_guarded(
+                &resolved_url,
+                self,
+                agent.as_ref(),
+            )
+            .await
             {
+                Ok(response) => self.store_fetched_response(&resolved_url, response).await,
+                Err(e) => Err(e),
+            };
+            match fetched {
                 Ok(resource) => {
                     // If the resource is external, it's not present in the store.
                     // However, we did fetch it (because the user probably requested it).
@@ -6688,6 +6698,7 @@ mod remote_not_found_tests {
 
     #[tokio::test]
     async fn a_404_property_is_fetched_once() {
+        crate::client::helpers::allow_private_fetch_on_this_thread();
         let db = Db::init_temp("remote_not_found_404").await.unwrap();
         let (server, hits) = serve("404 Not Found");
         let property = format!("{server}/properties/demo/speaker");
@@ -6701,6 +6712,7 @@ mod remote_not_found_tests {
 
     #[tokio::test]
     async fn an_expired_404_is_fetched_again() {
+        crate::client::helpers::allow_private_fetch_on_this_thread();
         let db = Db::init_temp("remote_not_found_expiry").await.unwrap();
         let (server, hits) = serve("404 Not Found");
         let property = format!("{server}/properties/demo/speaker");
@@ -6721,6 +6733,7 @@ mod remote_not_found_tests {
 
     #[tokio::test]
     async fn a_server_error_is_retried() {
+        crate::client::helpers::allow_private_fetch_on_this_thread();
         let db = Db::init_temp("remote_not_found_500").await.unwrap();
         let (server, hits) = serve("500 Internal Server Error");
         let property = format!("{server}/properties/demo/speaker");

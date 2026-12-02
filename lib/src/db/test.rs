@@ -7030,3 +7030,26 @@ async fn measure_snapshot_backfill() {
         elapsed / report.filled.max(1) as u32
     );
 }
+
+/// A subject on a private or loopback address is refused before any request
+/// is made, so a caller cannot make the store fetch from its own network.
+#[tokio::test]
+#[timeout(30000)]
+async fn get_resource_refuses_non_public_external_subjects() {
+    let db = Db::init_temp("get_resource_refuses_private_fetch")
+        .await
+        .unwrap();
+    for url in [
+        "http://127.0.0.1:1/x",
+        "http://169.254.169.254/latest/meta-data",
+        "http://10.1.2.3/x",
+        "http://[::1]:1/x",
+    ] {
+        let err = db.get_resource(&url.into()).await.unwrap_err();
+        let msg = err.to_string();
+        assert!(
+            !msg.contains("Error when fetching"),
+            "{url} must be refused without an outbound request: {msg}"
+        );
+    }
+}
