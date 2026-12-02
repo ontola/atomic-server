@@ -12,6 +12,7 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
   to a different resource, and opening an empty draft row no longer crashes.
 - External ontology references resolve against their original host, so plugin
   forms retain their resource pickers instead of fetching properties locally.
+- Table row actions preserve unfinished numeric input and prevent saving a removed tag (#2552).
 - `atomic-server` publishes to crates.io again: the WIT files its plugin host is generated from are vendored into `server/wit/` (they lay outside the crate, so the packaged crate did not compile since v0.41.0-beta.8). A test fails when the copies drift from `atomic-host/wit` and `plugin-runtime/wit`.
 - The Windows desktop build works again: the `browser` `prepare` script no longer uses POSIX shell syntax.
 - Releases: a weekly **Prepare release** workflow opens a release PR with the version bump, lockfiles and changelog (`CONTRIBUTING.md`).

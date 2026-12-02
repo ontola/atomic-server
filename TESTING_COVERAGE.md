@@ -1,3 +1,5 @@
+Row actions (#2552): `ConfiguredViewDialogs.test.tsx` verifies that removing the last tag disables Save and restoring the tag recovers the open draft. `RowActionFields.test.tsx` covers raw numeric input and unrestricted literals.
+
 Grid extraction and shared helpers: `browser/table/src` retains the existing grid,
 keyboard, selection and primitive-editor tests. The SDK's EventManager and civil
 calendar tests move with their implementations to `browser/utils/src` (nine

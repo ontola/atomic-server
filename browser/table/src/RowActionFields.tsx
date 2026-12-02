@@ -19,7 +19,7 @@ export interface TableRowActionFieldsProps {
   property: string;
   label: string;
   value: string;
-  values: readonly { key: string; option: ReactNode }[];
+  values?: readonly { key: string; option: ReactNode }[];
   onKindChange: (kind: RowActionKind) => void;
   onPropertyChange: (property: string) => void;
   onValueChange: (value: string) => void;
@@ -51,7 +51,6 @@ export function TableRowActionFields({
 }: TableRowActionFieldsProps) {
   const id = 'row-action';
   const action = kinds.find(candidate => candidate.kind === kind);
-  const target = { values };
   const numeric = action?.valueField?.input === 'number';
   const text = {
     kind: 'Does what',
@@ -97,7 +96,7 @@ export function TableRowActionFields({
       {action?.valueField && (
         <Field>
           <label htmlFor={`${id}-value`}>{action.valueField.label}</label>
-          {target?.values?.length ? (
+          {values !== undefined ? (
             <Select
               id={`${id}-value`}
               data-testid='action-config-value'
@@ -105,13 +104,14 @@ export function TableRowActionFields({
               onChange={event => onValueChange(event.target.value)}
             >
               <option value=''>{text.pickOption}</option>
-              {target.values.map(option => option.option)}
+              {values.map(option => option.option)}
             </Select>
           ) : (
             <Input
               id={`${id}-value`}
               data-testid='action-config-value'
-              type={numeric ? 'number' : 'text'}
+              type='text'
+              inputMode={numeric ? 'decimal' : undefined}
               value={value}
               onChange={event => onValueChange(event.target.value)}
             />
