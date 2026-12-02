@@ -168,9 +168,14 @@ mod tests {
         let store = Db::init_temp("setup_endpoint_reset_denied").await.unwrap();
         let (agent, drive) = store.setup("Setup Tester").await.unwrap();
         let owner = ForAgent::AgentSubject(agent.subject.clone());
-        call(&store, "http://example.com/bind-drive", bind_body(&drive), &owner)
-            .await
-            .unwrap();
+        call(
+            &store,
+            "http://example.com/bind-drive",
+            bind_body(&drive),
+            &owner,
+        )
+        .await
+        .unwrap();
 
         // A second agent without rights on the drive, and the Public agent.
         let other = atomic_lib::agents::Agent::new(None).unwrap();
@@ -181,7 +186,10 @@ mod tests {
             "http://example.com/a/../bind-drive?reset=true",
         ] {
             for who in [&ForAgent::Public, &other] {
-                assert!(call(&store, url, Vec::new(), who).await.is_err(), "{url} as {who}");
+                assert!(
+                    call(&store, url, Vec::new(), who).await.is_err(),
+                    "{url} as {who}"
+                );
                 let bound = store.get_drive_did("example.com").await.unwrap().unwrap();
                 assert_eq!(bound.as_str(), drive);
             }
