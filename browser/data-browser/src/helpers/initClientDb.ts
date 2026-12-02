@@ -352,8 +352,36 @@ async function startForIdentity(
   // After WASM is ready, seed the DB from the Store's in-memory map
   // so tables/queries work even without OPFS persistence.
   const endClientDbInit = perfSpan('clientdb.init');
-  const initPromise = clientDb.init(store.getServerUrl()).then(async () => {
+  let reportedInitError: Error | undefined;
+
+  const reportInitError = () => {
+    if (
+      currentWorker !== clientDb ||
+      store.getAgent()?.subject !== agentSubject
+    )
+      return;
+
+    // Real OPFS/ghost-leader failures retain their short-deadline diagnostics;
+    // merely waiting on our own worker is not an error toast.
+    if (
+      clientDb.initError &&
+      clientDb.initError !== reportedInitError &&
+      !clientDb.unsupportedEnvironment &&
+      !clientDb.isOpeningInBackground
+    ) {
+      reportedInitError = clientDb.initError;
+      store.notifyError(clientDb.initError);
+    }
+  };
+
+  const initialized = clientDb.init(store.getServerUrl());
+  void initialized.then(reportInitError, () => {});
+  const initPromise = initialized.then(async () => {
     endClientDbInit();
+    // init's short read fallback can settle while our own worker is still
+    // opening. Seeding and storage-error reporting belong to actual open or
+    // terminal failure, not that read deadline.
+    if (!(await clientDb.whenOpenSettled())) return;
 
     // The memory seed may ONLY run on the very first start of this page
     // load. On an identity switch, `store.resources` still holds the
@@ -530,15 +558,7 @@ async function startForIdentity(
       // init window queued automatically. The reseed was paying ~1s
       // of wasm-bindgen crossings every cold load for zero new state.
       store.setClientDb(clientDb);
-
-      // init() resolves even when the local DB parked in a degraded,
-      // server-only mode (insecure context with no Web Locks/OPFS, or a
-      // ghost-leader lock it couldn't reclaim). Surface that to the user —
-      // otherwise the app silently renders empty, unpersisted resources with
-      // no explanation of why local caching/offline isn't working.
-      if (clientDb.initError && !clientDb.unsupportedEnvironment) {
-        store.notifyError(clientDb.initError);
-      }
+      reportInitError();
     })
     .catch(err => {
       if (

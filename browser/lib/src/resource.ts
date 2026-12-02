@@ -538,7 +538,29 @@ export class Resource<C extends OptionalClass = any> {
     // origin to resolve `internal:` subjects against, and nothing rebuilt it
     // afterwards. A migrated drive's rows then read `parent` as
     // `internal:/<table>`, and a table dropped each one as it loaded.
-    if (attaching) this.localizeCachedSubjects(store.getServerUrl());
+    if (attaching) {
+      this.localizeCachedSubjects(
+        this.internalSubjectOrigin() ?? store.getServerUrl(),
+      );
+    }
+  }
+
+  /**
+   * An HTTP resource's internal references belong to its own host, including
+   * an external ontology fetched through this Store. Atomic identifiers and
+   * local drafts have no HTTP origin, so retain the configured server fallback;
+   * a drive hint routes requests but does not rename their stored references.
+   */
+  private internalSubjectOrigin(): string | undefined {
+    if (/^https?:\/\//i.test(this._subject)) {
+      try {
+        return new URL(this._subject).origin;
+      } catch {
+        // An invalid HTTP subject cannot supply an origin.
+      }
+    }
+
+    return this._store?.getServerUrl();
   }
 
   /** Resolve `internal:` subjects already in the read cache. See
@@ -947,9 +969,9 @@ export class Resource<C extends OptionalClass = any> {
     // server's `internal:` storage form — see `localizeInternalSubject`. This
     // is the single point where doc values become propvals, so it is the one
     // place that has to resolve them.
-    // The `store` getter throws when unset (a bare `new Resource()` in tests,
-    // or a resource built before it's attached), so read the field directly.
-    const origin = this._store?.getServerUrl();
+    // The origin helper also handles an unattached HTTP resource; its optional
+    // Store fallback never calls the throwing `store` getter.
+    const origin = this.internalSubjectOrigin();
 
     if (json && typeof json === 'object') {
       for (const [key, value] of Object.entries(json)) {
@@ -4651,7 +4673,7 @@ export class Resource<C extends OptionalClass = any> {
 const INTERNAL_SUBJECT = /^internal:(?:\/|[A-Za-z0-9-]+:\/)\S*$/;
 
 /**
- * Resolves an `internal:` subject against this server's origin — the client
+ * Resolves an `internal:` subject against its source server's origin — the client
  * side of what {@link https://docs.atomicdata.dev | serialize.rs} does for
  * HTTP responses.
  *

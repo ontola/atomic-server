@@ -154,6 +154,8 @@ describe('ClientDbWorker cold initialization', () => {
       expect(warn).not.toHaveBeenCalledWith(
         expect.stringContaining('stealing OPFS lock'),
       );
+      expect(warn).not.toHaveBeenCalled();
+      expect(db.isOpeningInBackground).toBe(true);
       expect(db.initError?.message).toMatch(/has not finished opening/i);
       expect(db.initError?.message).not.toMatch(/another tab/i);
 
@@ -224,6 +226,72 @@ describe('ClientDbWorker cold initialization', () => {
       vi.useRealTimers();
     }
   });
+
+  it.each(['open', 'failure', 'destroy'] as const)(
+    'reports actual open lifecycle (%s), independently of write timeouts and pending seeding',
+    async result => {
+      vi.useFakeTimers();
+      vi.stubGlobal('navigator', {
+        locks: { request: vi.fn((_name, _opts, callback) => callback()) },
+      });
+      vi.stubGlobal(
+        'BroadcastChannel',
+        class {
+          postMessage() {}
+          close() {}
+        },
+      );
+      vi.stubGlobal(
+        'Worker',
+        class {
+          onmessage?: (event: unknown) => void;
+          postMessage(message: { id: string; type: string }) {
+            if (message.type !== 'init') return;
+            setTimeout(
+              () =>
+                this.onmessage?.({
+                  data: {
+                    id: message.id,
+                    type: result === 'failure' ? 'error' : 'result',
+                    message: 'OPFS failed',
+                  },
+                }),
+              40_000,
+            );
+          }
+          terminate() {}
+        },
+      );
+      vi.spyOn(console, 'warn').mockImplementation(() => {});
+      const db = new ClientDbWorker('wasm-url', 'worker-url');
+
+      try {
+        void db.init('https://example.com');
+        const changed = vi.fn();
+        db.onOpenStateChange(changed);
+        const lifetime = db.whenOpenSettled();
+        // A seed waiting for actual open must not extend read fallback.
+        db.setSeedPromise(lifetime.then(() => {}));
+        const read = db.waitForReady();
+        const shortWrite = db.whenOpen(500);
+        await vi.advanceTimersByTimeAsync(500);
+        await expect(shortWrite).resolves.toBe(false);
+        expect(changed).not.toHaveBeenCalled();
+        await vi.advanceTimersByTimeAsync(17_000);
+        await expect(read).resolves.toBe(false);
+        if (result === 'destroy') db.destroy();
+        else await vi.advanceTimersByTimeAsync(23_000);
+        await expect(lifetime).resolves.toBe(result === 'open');
+        expect(changed).toHaveBeenCalledWith(result === 'open');
+        await expect(db.whenOpen(500)).resolves.toBe(result === 'open');
+      } finally {
+        db.destroy();
+        vi.restoreAllMocks();
+        vi.unstubAllGlobals();
+        vi.useRealTimers();
+      }
+    },
+  );
 
   it('still names a real holder when the lock had to be stolen', async () => {
     vi.useFakeTimers();

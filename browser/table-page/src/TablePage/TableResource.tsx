@@ -36,6 +36,7 @@ import {
 } from './tablePageContext.js';
 import { TableNewRow, TableRow } from './TableRow.js';
 import { hasUserContent, isSavedDraft, isUnsavedDraft } from './draftRow.js';
+import { resolveRowSubject } from './resolveRowSubject.js';
 import type { TableColumn } from './useTableColumns.js';
 import { useTableData } from './useTableData.js';
 import {
@@ -1077,13 +1078,31 @@ export const TableResource: React.FC<TableResourceProps> = ({
   const [showExpandedRowDialog, setShowExpandedRowDialog] = useState(false);
   const [expandedRowSubject, setExpandedRowSubject] = useState<string>();
 
+  // Resolve the mapping the grid actually drew, including its session drafts.
+  const subjectAtRow = useCallback(
+    (index: number) => resolveRowSubject(rowSource(index)),
+    [rowSource],
+  );
+
   const handleRowExpand = useCallback(
     async (index: number) => {
-      const row = await rowCollection.getMemberWithIndex(index);
-      setExpandedRowSubject(row);
-      setShowExpandedRowDialog(true);
+      try {
+        const subject = await subjectAtRow(index);
+
+        if (!subject) return;
+        const row = store.getResourceLoading(subject);
+
+        // The empty entry row is visible before a quick-add finishes. It has
+        // no row to inspect yet, and is not collection member zero.
+        if (isUnsavedDraft(row) && !hasUserContent(row)) return;
+
+        setExpandedRowSubject(subject);
+        setShowExpandedRowDialog(true);
+      } catch (error) {
+        reportError(error);
+      }
     },
-    [rowCollection],
+    [subjectAtRow, store, reportError],
   );
 
   const { selectedRows, toggleRowSelected, clearRowSelection, canActOnRows } =
@@ -1149,16 +1168,6 @@ export const TableResource: React.FC<TableResourceProps> = ({
   const deleteSelectedRows = useCallback(
     () => deleteRowSubjects([...selectedRows]),
     [deleteRowSubjects, selectedRows],
-  );
-
-  // The subject of the row at a grid index: a collection member, or a row
-  // added this session.
-  const subjectAtRow = useCallback(
-    async (index: number): Promise<string | undefined> =>
-      index < gridMemberCount
-        ? await rowCollection.getMemberWithIndex(index)
-        : gridNewRowSubjects[index - gridMemberCount],
-    [rowCollection, gridMemberCount, gridNewRowSubjects],
   );
 
   const { openResourceMenu } = useResourceContextMenu();

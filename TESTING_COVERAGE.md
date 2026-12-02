@@ -1516,6 +1516,29 @@ native clients.
   saves against browser OPFS and checks acceptance after reconnecting.
   `client-db.test.ts` covers online saves when Web Locks are unavailable.
   The interrupted-save scenarios do not exercise leader handoff.
+- Slow database startup: `client-db.test.ts`, `outbox-client-db.test.ts`, and
+  `local-outbox-database.test.ts` distinguish the short read fallback from write
+  readiness. Parked-worker regressions cover 20/40-second opening, no send or
+  acceptance before an atomic checkpoint, offline saves, permanent failure,
+  destruction, identity cancellation, bounded waits and recovery after a
+  60-second late open. `initClientDb.seed.test.ts` and
+  `initClientDb.handoff.test.ts` check late seeding without delaying reads or
+  hiding real storage failures. These are SDK/helper tests with a simulated
+  worker boundary; they do not prove real OPFS timing under browser contention.
+- Table editor identity: `TableEditor.keyboard.test.tsx` preserves draft, focus
+  and input identity across new render callbacks and appended rows, uses the
+  latest commit callback, and resets a replaced logical row. `TableCell.test.tsx`
+  tests the real TableRow/Store boundary: an A-to-B replacement at the same
+  index cannot write A's draft into B, while refreshing A preserves its draft.
+  `resolveRowSubject.test.ts` covers empty/session rows, stale bounds and a
+  collection shrinking during async pagination; the Collection's strict index
+  contract is unchanged. The live row-dialog test waits for Milk before opening
+  that row, rather than clicking its preceding empty draft slot.
+- External reference origins: `resource-origin.test.ts` uses real Loro snapshots
+  and Store/Property lookup to resolve a remote class's internal recommendations
+  and allowed values against its own HTTP origin, without changing signed data.
+  It covers late Store attachment, HTTP query/fragment/port handling, already
+  external URLs, and the unchanged server fallback for Atomic/DID/draft subjects.
 - `issue-access-agent.test.ts` ("an issued agent queued while offline"): an
   app agent queued together with the folder it lives in (the drive-app install
   after a socket drop, ontola/atomic-plugins#171) drains after that folder, not

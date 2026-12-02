@@ -21,6 +21,9 @@ vi.mock('@tomic/lib', () => ({
     init() {
       return this.ready.promise;
     }
+    whenOpenSettled() {
+      return this.ready.promise.then(() => true);
+    }
     setSeedPromise() {}
     waitForReady() {
       return this.ready.promise.then(() => true);

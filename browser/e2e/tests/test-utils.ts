@@ -21,6 +21,14 @@ import type { DiagnosticCollector } from './diagnostic-collector';
 /** Playwright tag for the light CI gate (`pnpm test-e2e:light` / `--grep @smoke`). */
 export const smoke = { tag: '@smoke' } as const;
 
+/** Cold WASM/storage startup has its own budget, before the normal click. */
+export async function clickGetStartedWhenReady(page: Page): Promise<void> {
+  const start = page.getByRole('button', { name: 'Get started' });
+  await expect(start).toBeVisible({ timeout: 30_000 });
+  await expect(start).toBeEnabled({ timeout: 30_000 });
+  await start.click();
+}
+
 /**
  * A secret signed in on a server that has none of its data makes the app ask
  * the pkarr relay which server hosts the drive. The relay answers 404 when no
