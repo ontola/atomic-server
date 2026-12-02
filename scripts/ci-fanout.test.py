@@ -241,7 +241,8 @@ class FakeController(fanout.Controller):
         (self.root / 'operator-key.pub').write_text('ssh-ed25519 FIXTURE')
 
     def plan(self):
-        return {'nodes': sum(item['nodes'] for item in self.config['accounts']), 'dagger_version': '0.21.7'}
+        return {'nodes': sum(item['nodes'] for item in self.config['accounts']),
+                'initial_nodes': self.config['initial_nodes'], 'dagger_version': '0.21.7'}
 
     def prepare(self, node_id):
         self.node_update(node_id, status='ready')
@@ -826,7 +827,7 @@ class CoreWorkerProfileTests(unittest.TestCase):
             original = config(Path(temp), 4)
             self.assertEqual(original['server_workers'], 0)
             self.assertEqual(original['worker_profile'], '')
-            for profile, expected in [('64-core', (24, 32)), ('32-core', (12, 16))]:
+            for profile, expected in [('64-core', (24, 32)), ('32-core', (12, 16)), ('4-core', (2, 4))]:
                 raw = {key: value for key, value in original.items()
                        if key not in ('workers', 'server_workers', 'worker_profile')}
                 settings = fanout.validate_config(dict(raw, worker_profile=profile))
@@ -846,23 +847,44 @@ class CoreWorkerProfileTests(unittest.TestCase):
 
     def test_profile_requires_matching_provider_hardware_before_any_mutation(self):
         with tempfile.TemporaryDirectory() as temp:
-            settings = config(Path(temp), 4)
-            settings.update(worker_profile='64-core', workers=24, server_workers=32)
-            for vcpus in (32, 64):
-                api = mock.Mock()
-                api.identity.return_value = {'droplet_limit': 100}
-                api.call.side_effect = lambda account, args: ([] if args[1] == 'droplet' else [{
-                    'slug': settings['size'], 'available': True, 'regions': [settings['region']],
-                    'price_hourly': settings['expected_hourly_rate'], 'vcpus': vcpus}])
-                with mock.patch.object(fanout, 'execute', side_effect=[SHA, '', json.dumps({'engineVersion': '0.21.7'})]):
-                    if vcpus == 64:
-                        plan = fanout.Controller(settings, api).plan()
-                        self.assertEqual(plan['worker_budget'], {'profile': '64-core', 'profile_vcpus': 64,
-                            'playwright_workers_per_host': 24, 'http_workers_requested': 32})
-                    else:
-                        with self.assertRaisesRegex(ValueError, 'vCPUs'):
-                            fanout.Controller(settings, api).plan()
-                self.assertFalse(Path(settings['runtime_dir']).exists())
+            for profile in ('4-core', '32-core', '64-core'):
+                settings = config(Path(temp), 4)
+                widths = fanout.WORKER_PROFILES[profile]
+                settings.update(worker_profile=profile, workers=widths['workers'], server_workers=widths['server_workers'])
+                for vcpus in (None, 2, 4, 8, 32, 64):
+                    with self.subTest(profile=profile, provider_vcpus=vcpus):
+                        api = mock.Mock()
+                        api.identity.return_value = {'droplet_limit': 100}
+                        api.call.side_effect = lambda account, args: ([] if args[1] == 'droplet' else [{
+                            'slug': settings['size'], 'available': True, 'regions': [settings['region']],
+                            'price_hourly': settings['expected_hourly_rate'], 'vcpus': vcpus}])
+                        with mock.patch.object(fanout, 'execute', side_effect=[SHA, '', json.dumps({'engineVersion': '0.21.7'})]):
+                            if vcpus == widths['vcpus']:
+                                plan = fanout.Controller(settings, api).plan()
+                                self.assertEqual(plan['worker_budget'], {'profile': profile, 'profile_vcpus': vcpus,
+                                    'playwright_workers_per_host': widths['workers'], 'http_workers_requested': widths['server_workers']})
+                            else:
+                                with self.assertRaisesRegex(ValueError, 'vCPUs'):
+                                    fanout.Controller(settings, api).plan()
+                        self.assertFalse(Path(settings['runtime_dir']).exists())
+
+
+class InitialNodeConfigTests(unittest.TestCase):
+    def test_initial_count_defaults_to_checks_plus_builder_and_is_idempotent(self):
+        with tempfile.TemporaryDirectory() as temp:
+            for total in (2, 4, 20, 128):
+                settings = config(Path(temp), total)
+                self.assertEqual(settings['initial_nodes'], min(total, len(fanout.CHECKS) + 1))
+                self.assertEqual(fanout.validate_config(dict(settings)), settings)
+
+    def test_initial_count_requires_an_integer_within_the_total_fleet(self):
+        with tempfile.TemporaryDirectory() as temp:
+            settings = config(Path(temp), 20)
+            for value in (None, True, False, 0, 1, 21, 3.0, '3', float('nan'), float('inf')):
+                with self.subTest(initial_nodes=value), self.assertRaisesRegex(ValueError, 'initial_nodes'):
+                    fanout.validate_config(dict(settings, initial_nodes=value))
+            for value in (2, 3, 20):
+                self.assertEqual(fanout.validate_config(dict(settings, initial_nodes=value))['initial_nodes'], value)
 
 
 class ResourceConfigTests(unittest.TestCase):
@@ -1135,6 +1157,7 @@ class SelectedCheckTests(unittest.TestCase):
         self.api = FakeAPI()
         settings = dict(config(self.root, 2), check_only='flutter-test')
         settings['accounts'] = [dict(settings['accounts'][0], nodes=3)]
+        settings.pop('initial_nodes')
         self.controller = FakeController(settings, self.api)
         # Test the real initialization to retain immutable deadline/scope state;
         # all provider, remote preparation, process and SSH effects remain fake.
@@ -1287,8 +1310,93 @@ class LifecycleTests(unittest.TestCase):
     def three_node_controller(self):
         settings = config(self.root, 4)
         settings['accounts'] = [dict(settings['accounts'][0], nodes=3)]
+        settings.pop('initial_nodes')
         self.controller = FakeController(settings, self.api)
         return self.controller
+
+    def staged_controller(self):
+        settings = config(self.root, 30)
+        settings['accounts'] = [dict(settings['accounts'][0], nodes=29)]
+        settings['initial_nodes'] = 3
+        self.controller = FakeController(settings, self.api)
+        return self.controller
+
+    def test_three_initial_nodes_gate_later_fleet_and_cover_all_twenty_nine_shards(self):
+        ctl = self.staged_controller()
+        parallel = ctl._parallel_create
+        def create_remaining(keys):
+            state = ctl.read()
+            self.assertEqual(len([node for node in state['nodes'].values() if node.get('droplet_id')]), 3)
+            self.assertEqual(keys, ['node-' + str(index).zfill(3) for index in range(4, 30)])
+            self.assertTrue(state['nodes']['node-002']['browser_verified_at'])
+            self.assertEqual(len(fanout.report_identities(state['bundle']['inventory'])), 29)
+            parallel(keys)
+        with mock.patch.object(ctl, '_parallel_create', side_effect=create_remaining), \
+             mock.patch.object(fanout.subprocess, 'Popen') as process:
+            process.return_value.poll.return_value = 0
+            process.return_value.pid = 12345
+            ctl.run()
+        state = ctl.read()
+        self.assertEqual(state['status'], 'passed')
+        self.assertEqual(state['plan']['initial_nodes'], 3)
+        self.assertEqual(state['full_browser_test_count'], 29)
+        self.assertEqual(state['browser_result_stats'], dict(expected=29, flaky=0, unexpected=0, skipped=0))
+        checks = [phase for node in state['nodes'].values() for phase in node['phase_results'] if phase.startswith('check-')]
+        self.assertEqual(sorted(checks), sorted('check-' + name for name, _ in fanout.CHECKS))
+        self.assertTrue(all('browser' in node['phase_results'] and node.get('deletion_verified') for node in state['nodes'].values()))
+        self.assertEqual(sum(map(len, self.api.droplets.values())), 0)
+
+    def test_three_initial_nodes_with_ordinary_canary_failure_complete_all_shards_before_retry(self):
+        ctl = self.staged_controller()
+        ctl.fail_browser_nodes = {'node-002'}
+        parallel = ctl._parallel_create
+        def create_remaining(keys):
+            canary = ctl.read()['nodes']['node-002']
+            self.assertEqual(canary['phase_results']['browser']['status'], 'failed')
+            self.assertTrue(canary['browser_verified_at'])
+            self.assertNotIn('browser-retry', canary['phase_results'])
+            self.assertEqual(keys, ['node-' + str(index).zfill(3) for index in range(4, 30)])
+            parallel(keys)
+        with mock.patch.object(ctl, '_parallel_create', side_effect=create_remaining) as allocate, \
+             mock.patch.object(fanout.subprocess, 'Popen') as process:
+            process.return_value.poll.return_value = 0
+            process.return_value.pid = 12345
+            ctl.run()
+        allocate.assert_called_once()
+        state = ctl.read()
+        self.assertEqual(state['status'], 'passed')
+        self.assertEqual(state['full_browser_test_count'], 29)
+        self.assertEqual(state['browser_result_stats'], dict(expected=28, flaky=1, unexpected=0, skipped=0))
+        self.assertEqual(state['browser_retry_nodes'], ['node-002'])
+        self.assertEqual(len(state['browser_flaky_identities']), 1)
+        self.assertEqual(state['unresolved_ci_failures'], [])
+        self.assertEqual([(failure['node_id'], failure['phase']) for failure in state['ci_failures']],
+                         [('node-002', 'browser')])
+        self.assertEqual([event for event in ctl.events if isinstance(event, tuple) and event[0] == 'retry-barrier'],
+                         [('retry-barrier', 29)])
+        self.assertEqual([event for event in ctl.events if isinstance(event, tuple) and event[1] == 'browser-retry'],
+                         [('node-002', 'browser-retry')])
+        checks = [phase for node in state['nodes'].values() for phase in node['phase_results'] if phase.startswith('check-')]
+        self.assertEqual(sorted(checks), sorted('check-' + name for name, _ in fanout.CHECKS))
+        self.assertTrue(all('browser' in node['phase_results'] and node.get('deletion_verified') for node in state['nodes'].values()))
+        created = [args for _, args in self.api.mutations if args[:3] == ['compute', 'droplet', 'create']]
+        self.assertEqual(len(created), 29)
+        self.assertEqual(sum(map(len, self.api.droplets.values())), 0)
+
+    def test_three_initial_nodes_with_failed_canary_never_allocate_remaining_twenty_six(self):
+        ctl = self.staged_controller()
+        ctl.fail_canary = True
+        with mock.patch.object(ctl, '_parallel_create') as allocate, \
+             mock.patch.object(fanout.subprocess, 'Popen') as process:
+            process.return_value.poll.return_value = 0
+            process.return_value.pid = 12345
+            with self.assertRaisesRegex(ValueError, 'canary'):
+                ctl.run()
+        allocate.assert_not_called()
+        created = [args for _, args in self.api.mutations if args[:3] == ['compute', 'droplet', 'create']]
+        self.assertEqual(len(created), 3)
+        self.assertEqual(sum(map(len, self.api.droplets.values())), 0)
+        self.assertEqual(ctl.read()['status'], 'stopped')
 
     def test_initial_bootstrap_overlaps_builder_api_and_preserves_both_build_gates(self):
         ctl = self.three_node_controller()
@@ -1441,6 +1549,20 @@ class LifecycleTests(unittest.TestCase):
         self.assertTrue(plan['builder_ready_before_parallel_initial_nodes'])
         self.assertTrue(plan['two_machine_preflight_before_real_build'])
         self.assertTrue(plan['browser_canary_before_additional_shards'])
+
+    def test_plan_reports_explicit_initial_three_separately_from_full_inventory(self):
+        ctl = self.staged_controller()
+        call = self.api.call
+        def provider(account, args):
+            if args == ['compute', 'size', 'list']:
+                return [{'slug': ctl.config['size'], 'available': True, 'regions': [ctl.config['region']],
+                         'price_hourly': ctl.config['expected_hourly_rate']}]
+            return call(account, args)
+        with mock.patch.object(self.api, 'call', side_effect=provider), \
+             mock.patch.object(fanout, 'execute', side_effect=[SHA, '', json.dumps({'engineVersion': '0.21.7'})]):
+            plan = fanout.Controller.plan(ctl)
+        self.assertEqual((plan['nodes'], plan['initial_nodes'], plan['browser_shards']), (29, 3, 29))
+        self.assertEqual(plan['check_jobs'], [name for name, _ in fanout.CHECKS])
 
     def test_artifact_transfer_cap_does_not_extend_deadline_or_bypass_normal_stop(self):
         self.initialize()

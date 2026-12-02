@@ -291,7 +291,12 @@ Required keys are `batch_key`, `source_commit`, `worktree`, `runtime_dir` and
 `accounts`; each account supplies `context`, `expected_uuid` and `nodes`.
 Optional `region`, `size`, `expected_hourly_rate`, `max_hours`, `workers` and
 `retries` set the budget. The default is a four-vCPU Amsterdam machine and a
-four-hour deadline. `build_jobs` (default 4, range 1–128) sets the explicit
+four-hour deadline. Optional `initial_nodes` (2 through the configured total)
+limits the initial builder/check fleet; its default remains `min(total, 11)`.
+All final shard identities remain fixed before provisioning. Set it to 3 to
+start one builder and two check queues, then add browser machines after the
+canary's receipt and source have been verified. Ordinary failed tests do not
+block those independent shards. `build_jobs` (default 4, range 1–128) sets the explicit
 Cargo compilation width for the build and independent checks;
 `rust_test_threads` (default 0, range 0–128) overrides Rust test execution
 threads only when nonzero. `workers` accepts 1–64 Playwright workers per
@@ -311,13 +316,16 @@ to the custom OCI probe module. Standalone Dagger calls use constructor
 `ATOMIC_HTTP_WORKERS=N` (positive values only).
 
 An optional `"worker_profile": "64-core"` chooses 32 HTTP workers and 24
-Playwright workers per host; `"32-core"` chooses 16 and 12. These are opt-in
+Playwright workers per host; `"32-core"` chooses 16 and 12, and `"4-core"`
+chooses 4 HTTP workers and 2 Playwright workers. These are opt-in
 measurement profiles, not demonstrated fastest settings. Explicit `workers` or
 `server_workers` values override their respective profile defaults, including
 `workers: 1` and `server_workers: 0`. Without a profile the existing defaults
 stay unchanged. Specify the matching machine `size` and rate: the read-only
 provider plan rejects a profile whose vCPU count differs from that size. The
-cloud launcher otherwise retains its existing 64-vCPU worker requirement.
+cloud launcher otherwise retains its existing 64-vCPU worker requirement;
+select the explicit four-core profile for smaller workers. Its controller must
+also have at most four vCPUs when using that profile.
 Plans, phase results and retained summaries identify requested runtime widths;
 server startup logs report the effective HTTP width after descriptor capping.
 Browser receipts bind the requested widths to the scheduled source and shard.
@@ -366,7 +374,7 @@ time or 24-browser-worker stability has yet been established.
 
 For a focused Flutter refresh, optional `"check_only": "flutter-test"` runs
 only the standalone Flutter check on one worker. The configured fleet size and
-price ceiling remain conservative (the cloud launcher still plans three), but
+price ceiling remain conservative (the cloud launcher still prices the complete configured fleet), but
 the other planned workers are never created. The plan explicitly reports
 `validation_scope: selected-check`, one initial worker, `check_jobs:
 [flutter-test]` and zero browser shards. This mode skips the browser build,
@@ -451,11 +459,16 @@ the eventual bandwidth bill depends on that account's monthly usage and
 allowance. See [DigitalOcean bandwidth billing](https://docs.digitalocean.com/platform/billing/bandwidth/).
 
 For laptop-independent orchestration, use `scripts/ci-fanout-cloud-launch.py`.
-Its read-only `plan` checks the three test machines plus a small separate
-controller, a regional 10-GiB volume and the complete time/cost bound. Only
+Its read-only `plan` checks the configured 2–35 test machines plus a small
+separate controller, a regional 10-GiB volume and the complete time/cost bound.
+The account quota must fit the maximum fleet and controller, even when only
+three test machines start initially. An explicit budget up to $10 is supported;
+the default remains $7.50. Select a finite `max_hours` (at most four) from that
+budget and the full-fleet rate, including cleanup and transfer reserves. Only
 `launch` provisions resources. Cloud-init starts separate supervisor and
 reaper services before tool installation, so closing the monitoring connection
-does not stop CI. The absolute deadline includes controller bootstrap time.
+does not stop CI. The absolute deadline starts before the first paid volume allocation and
+includes controller bootstrap time. Retries and recovery cannot extend it.
 Credentials and the live runtime stay on the temporary controller boot disk;
 only allowlisted evidence and verified build archives are copied to the
 explicitly retained volume. `collect` retrieves reports, never the large build

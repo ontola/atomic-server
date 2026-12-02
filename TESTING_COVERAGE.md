@@ -750,8 +750,8 @@ and pure protocol tests: actual Docker/WebKitGTK/MinIO/Vault execution and nativ
 renderer acceptance are still required before claiming the supplemental matrix
 passed. Public `CHECKS` retains all ten lanes.
 
-Core-aware worker regressions exercise opt-in 64-core (32 HTTP/24 Playwright)
-and 32-core (16/12) profiles, independent explicit overrides, invalid widths,
+Core-aware worker regressions exercise opt-in 64-core (32 HTTP/24 Playwright),
+32-core (16/12) and 4-core (4/2) profiles, independent explicit overrides, invalid widths,
 provider-vCPU mismatch before provisioning, and transport into remote commands,
 phase receipts, public plans and retained summaries. Recording-SDK tests execute
 both imported browser rounds and the separate native JS integration fixture
@@ -786,6 +786,16 @@ evidence preservation, verified bundle completion and independent reaper
 cleanup. The launcher plan includes its extra control machine and retained
 volume in the cost bound. A real disconnected-monitoring run remains necessary
 to establish end-to-end cloud-init/volume behavior; fake tests do not prove it.
+
+Staged four-core regressions start three nodes against a frozen 29-shard
+inventory, gate later allocation on verified browser receipts, finish all
+independent work after ordinary failures, and retry only failed browser cases.
+Cloud fixtures account for all workers plus the controller, reject insufficient
+quota or mismatched CPU sizes, retain the original deadline from before volume
+allocation, and clean owned node numbers beyond 003 while preserving foreign
+resources. Existing three-node 64-core cold and warm plans remain covered,
+including their worker widths and clone-storage accounting. These are fake
+provider checks, not a measured four-core full-CI result.
 
 `scripts/ci-fanout-warm.test.py` checks the reusable warm wrapper with fake
 provider responses: read-only snapshot/budget planning, ledger-before-create,
