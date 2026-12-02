@@ -7053,3 +7053,58 @@ async fn get_resource_refuses_non_public_external_subjects() {
         );
     }
 }
+
+/// A query total only counts members the requesting agent may read, also for
+/// members outside the returned page.
+#[tokio::test]
+async fn query_total_counts_only_readable_members() {
+    let store = Db::init_temp("query_total_readable").await.unwrap();
+    let (agent, drive) = store.setup("Count owner").await.unwrap();
+    for i in 0..3 {
+        let mut resource = Resource::new(format!("https://private.example/count-{i}"));
+        resource
+            .set(
+                urls::PARENT.into(),
+                Value::AtomicUrl(drive.clone().into()),
+                &store,
+            )
+            .await
+            .unwrap();
+        resource
+            .set(
+                urls::DESCRIPTION.into(),
+                Value::Markdown("count-marker".into()),
+                &store,
+            )
+            .await
+            .unwrap();
+        store
+            .add_resource_opts(&resource, true, true, true)
+            .await
+            .unwrap();
+    }
+
+    for sort_by in [None, Some(urls::DESCRIPTION.to_string())] {
+        let mut query = Query {
+            property: Some(urls::DESCRIPTION.into()),
+            value: Some(Value::Markdown("count-marker".into())),
+            include_external: true,
+            limit: Some(1),
+            sort_by,
+            drive: Some(Subject::from(drive.clone())),
+            for_agent: ForAgent::Public,
+            ..Query::default()
+        };
+        let public = store.query(&query).await.unwrap();
+        assert!(public.subjects.is_empty());
+        assert_eq!(public.count, 0, "public total must not count private rows");
+
+        query.for_agent = ForAgent::AgentSubject(agent.subject.clone());
+        let owner = store.query(&query).await.unwrap();
+        assert_eq!(owner.subjects.len(), 1);
+        assert_eq!(owner.count, 3);
+
+        query.for_agent = ForAgent::Sudo;
+        assert_eq!(store.query(&query).await.unwrap().count, 3);
+    }
+}
