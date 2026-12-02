@@ -566,7 +566,6 @@ pub fn run() {
       mcp_stdio::mcp_stdio_send,
       mcp_stdio::mcp_stdio_stop,
       mcp_stdio::mcp_import_candidates,
-    mcp_stdio::mcp_import,
       mcp_stdio::mcp_import,
       updates::pending_update,
       updates::install_update,
