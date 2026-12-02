@@ -7,6 +7,7 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+- The app page's content security policy also restricts `base-uri` and `object-src`.
 - Form pages escape their embedded definition and only run their own scripts.
 - Collection totals only count members the requester can read.
 - Fetching a resource by an external URL refuses non-public addresses unless `ATOMIC_ALLOW_PRIVATE_FETCH` is set.
