@@ -52,7 +52,11 @@ const kinds: TableRowActionKind[] = [
     ],
   },
 ];
-it('keeps the native numeric field and delegates the existing value and kind changes', () => {
+it.each([
+  { values: undefined },
+  { values: [] },
+  { values: kinds[1].targets[0].values },
+])('preserves numeric drafts with supplied options %j', ({ values }) => {
   const value = vi.fn(),
     kind = vi.fn();
   render(
@@ -62,17 +66,20 @@ it('keeps the native numeric field and delegates the existing value and kind cha
       property='count'
       label='Count'
       value='1'
-      values={[]}
+      values={values}
       onKindChange={kind}
       onPropertyChange={() => {}}
       onValueChange={value}
       onLabelChange={() => {}}
     />,
   );
-  fireEvent.change(screen.getByRole('spinbutton', { name: 'By' }), {
-    target: { value: '0' },
+  const input = screen.getByRole<HTMLInputElement>('textbox', { name: 'By' });
+  expect(input.type).toBe('text');
+  expect(input.inputMode).toBe('decimal');
+  fireEvent.change(input, {
+    target: { value: '-' },
   });
-  expect(value).toHaveBeenCalledExactlyOnceWith('0');
+  expect(value).toHaveBeenCalledExactlyOnceWith('-');
   fireEvent.change(screen.getByLabelText('Does what'), {
     target: { value: 'setValue' },
   });
@@ -112,7 +119,6 @@ it('keeps the existing free-text fallback when the host provides no tag options'
       property='status'
       label='Finish'
       value='stored-tag'
-      values={[]}
       onKindChange={() => {}}
       onPropertyChange={() => {}}
       onValueChange={onValueChange}

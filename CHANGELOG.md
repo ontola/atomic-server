@@ -36,6 +36,7 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 - npm releases build `@tomic/form-renderer` and the `atomic-mcp` executable before publishing. The public packages identify `ontola/atomic-server` as their source for npm provenance. The template CLI prints usage with `--help`.
 - Quick-add keeps failed entries available to restore while you stay in the same table view (#2550).
+- Table row actions preserve unfinished numeric input and prevent saving a removed tag (#2552).
 - Assistant: text-like files (csv, md, json, yaml, code, ...) can be attached or dropped onto the chat with every model, including included AI, and are sent as text. Mention a CSV or TSV file with `@` and ask for a table: the assistant imports it client-side (quoted fields, `;` and tab delimiters, typed columns, up to 1000 rows) and never sends the file's rows to the model. The `@` search in the chat composer now searches the drive you are in instead of the one it was opened in.
 - Saving a table's first view no longer replaces an in-progress row editor
   when the filters and sort remain unchanged. #2748
