@@ -198,6 +198,32 @@ describe('the outbox in the client database', () => {
     },
   );
 
+  it('reports server acceptance separately from a local checkpoint', async () => {
+    const agent = await newAgent();
+    const db = Object.assign(new FakeClientDb(), {
+      supportsDurablePersistence: true,
+    });
+    const { store } = await tab(agent, db, true);
+    const resource = await store.newResource({
+      isA: server.classes.drive,
+      noParent: true,
+    });
+    await expect(resource.saveWithReceipt()).resolves.toEqual({
+      status: 'persisted',
+      boundary: 'server-accepted',
+    });
+    await expect(resource.saveWithReceipt()).resolves.toEqual({
+      status: 'noop',
+      boundary: 'none',
+    });
+    store.setServerConnected(false);
+    await resource.set(core.properties.name, 'Offline', false);
+    await expect(resource.saveWithReceipt()).resolves.toEqual({
+      status: 'offline',
+      boundary: 'local-checkpoint',
+    });
+  });
+
   it('leaves the save queued without sending if its checkpoint fails', async () => {
     const agent = await newAgent();
     const db = Object.assign(new FakeClientDb(), {
@@ -210,7 +236,7 @@ describe('the outbox in the client database', () => {
     });
     vi.spyOn(db, 'putLoroSnapshot').mockRejectedValue(new Error('Disk full'));
 
-    await expect(resource.save()).rejects.toThrow('Disk full');
+    await expect(resource.saveWithReceipt()).rejects.toThrow('Disk full');
     expect(posted).toHaveLength(0);
     expect(store.outbox.hasPending(resource.subject)).toBe(true);
     store.setServerConnected(false);
