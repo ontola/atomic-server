@@ -1411,7 +1411,7 @@ export class AtomicServer {
         // Skip silently when no auth token is configured (PR builds from
         // forks, branches without secret access). Netlify CLI 23+ rejects
         // empty `--auth ""` instead of treating it as missing.
-        `if [ -z "$NETLIFY_AUTH_TOKEN" ]; then ${missingToken}; fi; for i in $(seq 1 5); do netlify link --name ${siteName} --auth "$NETLIFY_AUTH_TOKEN" && break || sleep 2; done && netlify deploy --dir . ${target} --auth "$NETLIFY_AUTH_TOKEN"`,
+        `if [ -z "$NETLIFY_AUTH_TOKEN" ]; then ${missingToken}; fi; for i in $(seq 1 5); do netlify link --name ${siteName} --auth "$NETLIFY_AUTH_TOKEN" && break || sleep 2; done && netlify deploy --no-build --dir . ${target} --auth "$NETLIFY_AUTH_TOKEN"`,
       ])
       .stdout();
   }
