@@ -14084,20 +14084,20 @@ msgstr "Die Ollama-URL ist nicht eingerichtet. Füge sie unten im Abschnitt Olla
 
 #: ../data-browser/src/helpers/syncPresentation.ts
 msgid "This drive syncs between your devices. It is not stored on a server."
-msgstr ""
+msgstr "Dieses Laufwerk wird zwischen deinen Geräten synchronisiert. Es wird nicht auf einem Server gespeichert."
 
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "This drive syncs between your devices. It is not stored on this server."
-msgstr ""
+msgstr "Dieses Laufwerk wird zwischen deinen Geräten synchronisiert. Es wird nicht auf diesem Server gespeichert."
 
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "This server doesn’t host this drive, so it refuses its changes. Set up Cloud Server to sync it here, or turn off sync to keep it on this device only."
-msgstr ""
+msgstr "Dieser Server hostet dieses Laufwerk nicht und lehnt deshalb seine Änderungen ab. Richte Cloud Server ein, um es hier zu synchronisieren, oder deaktiviere die Synchronisierung, um es nur auf diesem Gerät zu behalten."
 
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "Not hosted here"
-msgstr ""
+msgstr "Hier nicht gehostet"
 
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "Not used here"
-msgstr ""
+msgstr "Hier nicht verwendet"

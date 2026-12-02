@@ -14095,11 +14095,11 @@ msgstr "Deze schijf synchroniseert tussen je apparaten. Hij wordt niet op deze s
 
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "This server doesn’t host this drive, so it refuses its changes. Set up Cloud Server to sync it here, or turn off sync to keep it on this device only."
-msgstr ""
+msgstr "Deze server host deze schijf niet en weigert daarom de wijzigingen. Stel Cloud Server in om deze hier te synchroniseren, of schakel synchronisatie uit om deze alleen op dit apparaat te bewaren."
 
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "Not hosted here"
-msgstr ""
+msgstr "Hier niet gehost"
 
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "Not used here"

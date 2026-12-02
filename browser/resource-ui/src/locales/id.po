@@ -14076,20 +14076,20 @@ msgstr "URL Ollama belum diatur. Tambahkan di bagian Ollama di bawah."
 
 #: ../data-browser/src/helpers/syncPresentation.ts
 msgid "This drive syncs between your devices. It is not stored on a server."
-msgstr ""
+msgstr "Drive ini disinkronkan antarperangkat Anda. Drive ini tidak disimpan di server."
 
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "This drive syncs between your devices. It is not stored on this server."
-msgstr ""
+msgstr "Drive ini disinkronkan antarperangkat Anda. Drive ini tidak disimpan di server ini."
 
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "This server doesn’t host this drive, so it refuses its changes. Set up Cloud Server to sync it here, or turn off sync to keep it on this device only."
-msgstr ""
+msgstr "Server ini tidak menghosting drive ini, sehingga menolak perubahannya. Siapkan Cloud Server untuk menyinkronkannya di sini, atau nonaktifkan sinkronisasi agar drive hanya tersimpan di perangkat ini."
 
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "Not hosted here"
-msgstr ""
+msgstr "Tidak dihosting di sini"
 
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "Not used here"
-msgstr ""
+msgstr "Tidak digunakan di sini"
