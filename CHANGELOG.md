@@ -7,6 +7,11 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+- Browser saves wait for a slowly opening local database without losing their
+  durable checkpoint; table drafts survive row refreshes and cannot carry over
+  to a different resource, and opening an empty draft row no longer crashes.
+- External ontology references resolve against their original host, so plugin
+  forms retain their resource pickers instead of fetching properties locally.
 - Checkpoint pending browser creates and edits in local storage before sending
   them, so an interrupted save can resume after reopening the page.
   SDK callers can use `saveWithReceipt()` to distinguish a local checkpoint,

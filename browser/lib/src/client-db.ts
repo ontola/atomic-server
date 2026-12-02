@@ -414,7 +414,9 @@ export class ClientDbWorker {
    *  is taking long (see `OWN_BOOT_SETTLE_WAIT_MS`), as opposed to having
    *  failed for good. The open is still running and may yet finish. */
   private openIsSlow = false;
+  private ownBootIsSlow = false;
   private openWaiters = new Set<(open: boolean) => void>();
+  private openStateListeners = new Set<(open: boolean) => void>();
 
   /** Set by `destroy()`. An in-flight `doInit` (the election waits span
    *  seconds) checks this after every await so a superseded instance goes
@@ -449,6 +451,11 @@ export class ClientDbWorker {
   /** Resolved when we observe an announce from another leader tab. */
   private onObservedLeader!: () => void;
   private leaderObserved: Promise<void>;
+
+  /** Our own worker is still opening after reads have fallen back. */
+  get isOpeningInBackground(): boolean {
+    return this.openIsSlow && this.ownBootIsSlow;
+  }
 
   get initError(): Error | undefined {
     return this._initError;
@@ -508,6 +515,7 @@ export class ClientDbWorker {
           'over HTTPS (or open it via localhost).',
       );
       console.info('[ClientDb]', this._initError.message);
+      this.settleOpenWaiters(false);
 
       return;
     }
@@ -617,6 +625,7 @@ export class ClientDbWorker {
         // Parked, not dead: the message below says it recovers by itself, and
         // `whenOpen` callers are waiting for exactly that.
         this.openIsSlow = true;
+        this.ownBootIsSlow = !stealing;
         this._initError = stealing
           ? // Either the engine ignored `steal` (the request queued behind the
             // ghost) or the steal callback hasn't run.
@@ -639,7 +648,9 @@ export class ClientDbWorker {
                 'meanwhile (reading from the server directly), and starts ' +
                 'using the cache as soon as the database is open.',
             );
-        console.warn('[ClientDb]', this._initError.message);
+        // A slow worker we own is pending, not a storage failure.
+        if (stealing) console.warn('[ClientDb]', this._initError.message);
+        else console.info('[ClientDb]', this._initError.message);
 
         return;
       }
@@ -1566,8 +1577,37 @@ export class ClientDbWorker {
     });
   }
 
+  /** Observe actual open/recovery or terminal failure, never an individual
+   * write's timeout. Unsubscribe when replacing this database. */
+  onOpenStateChange(listener: (open: boolean) => void): () => void {
+    this.openStateListeners.add(listener);
+
+    return () => this.openStateListeners.delete(listener);
+  }
+
+  /** Background startup/seed lifecycle. Reads use the shorter waitForInit;
+   * individual writes must use whenOpen with a finite timeout. */
+  whenOpenSettled(): Promise<boolean> {
+    if (this.ready) return Promise.resolve(true);
+    if (
+      this.destroyed ||
+      this._unsupportedEnvironment ||
+      (this.role === 'failed' && !this.openIsSlow)
+    )
+      return Promise.resolve(false);
+
+    return new Promise(resolve => {
+      const unsubscribe = this.onOpenStateChange(open => {
+        unsubscribe();
+        resolve(open);
+      });
+    });
+  }
+
   private settleOpenWaiters(open: boolean): void {
     for (const settle of [...this.openWaiters]) settle(open);
+    for (const listener of [...this.openStateListeners]) listener(open);
+    if (this.destroyed) this.openStateListeners.clear();
   }
 
   /** True once the WASM worker is initialized — independent of the
@@ -1607,6 +1647,8 @@ export class ClientDbWorker {
 
     try {
       await this.initPromise;
+      // A background seed can wait for a late open; reads must still fall back.
+      if (!this.ready) return false;
       if (this.seedPromise) await this.seedPromise;
 
       return this.ready && this.seeded;
@@ -1617,6 +1659,7 @@ export class ClientDbWorker {
 
   destroy(): void {
     this.destroyed = true;
+    this.ready = false;
     this.settleOpenWaiters(false);
     // Release the leader lock FIRST. If we're the leader, resolving the hold
     // frees the `navigator.locks` lease; if we're still queued, abort the

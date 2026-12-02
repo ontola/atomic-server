@@ -1,4 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
+import { Agent } from './agent.js';
+import { JSCryptoProvider } from './CryptoProvider.js';
 import { Resource } from './resource.js';
 import { Store } from './store.js';
 import { core } from './ontologies/core.js';
@@ -79,6 +81,41 @@ describe('writing a server copy to the local database', () => {
 
     expect(put).toHaveBeenCalledOnce();
     expect(put.mock.calls[0][0]).toBe(subject);
+  });
+
+  it('keeps deferred server copies away from the outgoing database during an identity switch', async () => {
+    const keys = await Agent.generateKeyPair();
+    const store = new Store({ serverUrl: 'https://example.com' });
+    store.setServerConnected(false);
+    store.setAgent(
+      new Agent(
+        new JSCryptoProvider(keys.privateKey),
+        `did:ad:agent:${keys.publicKey}`,
+      ),
+    );
+    store.expectClientDb();
+    const put = vi.fn(async () => undefined);
+    const worker = {
+      isReady: false,
+      waitForInit: () => new Promise<boolean>(() => {}),
+      outboxEntries: () => new Promise<string[]>(() => {}),
+      outboxWrite: vi.fn(),
+      putLoroSnapshot: put,
+    } as unknown as ClientDbWorker;
+    store.setClientDb(worker);
+    const subject = store.normalizeSubject(
+      'did:ad:resource:deferred-before-signout',
+    );
+    store.addResource(makeResource(subject, store));
+    expect(store.outbox.hydrated).toBe(false);
+    expect(put).not.toHaveBeenCalled();
+
+    // AgentChanged detaches the old worker only AFTER outbox.rebind. Rebind
+    // must not briefly declare its still-unknown queue complete in that gap.
+    store.setAgent(undefined);
+    expect(store.outbox.hydrated).toBe(false);
+    expect(put).not.toHaveBeenCalled();
+    store.setClientDb(undefined);
   });
 
   it('writes at once when nothing is pending', async () => {

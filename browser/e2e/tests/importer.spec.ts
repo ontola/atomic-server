@@ -38,6 +38,9 @@ test.describe('importer', () => {
 
     // Nothing exists yet; Save creates the Bookmark and opens it.
     await page.locator('[data-test="save"]').click();
+    // The preview already contains the recipe text. Wait for save acceptance
+    // and navigation before reopening, rather than abandoning the pending save.
+    await expect(page).toHaveURL(url => url.pathname === '/app/show');
     await expect(page.getByText('Prep time: 10 min')).toBeVisible();
 
     await open();

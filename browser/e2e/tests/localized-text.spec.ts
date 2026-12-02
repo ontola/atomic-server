@@ -178,6 +178,10 @@ test.describe('LocalizedText table columns', () => {
     await expect
       .poll(() => localizedMapOf(page, 'r1'), { timeout: 15000 })
       .toEqual({ en: 'Hello' });
+    await test.info().attach('localized-table-after-reload', {
+      body: await page.screenshot(),
+      contentType: 'image/png',
+    });
   });
 
   test('declare languages, switch, split columns, and never clobber another language', async ({

@@ -664,6 +664,7 @@ interface LocalHydrationRequest {
  * was actually announced (see `Store.expectClientDb`).
  */
 const CLIENT_DB_ATTACH_GRACE = 5000;
+const OUTBOX_DATABASE_OPEN_WAIT_MS = 30_000;
 
 /**
  * Cheap equality for commit-log property values. Strict `===` would always
@@ -857,6 +858,7 @@ export class Store {
 
   /** Optional WASM-backed client-side database running in a Web Worker. */
   private clientDb?: ClientDbWorker;
+  private unsubscribeClientDbOpen?: () => void;
   /** Whether one is on its way — see {@link expectClientDb}. */
   private clientDbExpected = false;
   /** Callbacks parked in {@link waitForClientDb} until the attach happens. */
@@ -1162,12 +1164,21 @@ export class Store {
       return;
     }
 
-    const ready = await db.waitForInit();
+    // Reads can fall back after the short init budget; a save still needs
+    // its atomic resource+queue checkpoint, so give the ongoing open time.
+    let ready = await db.waitForInit();
+
+    if (!ready && typeof db.whenOpen === 'function') {
+      ready = await db.whenOpen(OUTBOX_DATABASE_OPEN_WAIT_MS);
+    }
 
     if (this.agent?.subject !== agent || this.clientDb !== db) return;
 
     if (!ready) {
-      this.outbox.databaseUnavailable(agent);
+      this.outbox.databaseUnavailable(
+        agent,
+        new Error('The save queue is unavailable in local storage'),
+      );
 
       return;
     }
@@ -1216,6 +1227,32 @@ export class Store {
     // first call introduces a new worker; the others just want
     // `emitSyncStatus`.
     const attached = !!clientDb && clientDb !== this.clientDb;
+
+    if (clientDb !== this.clientDb) {
+      this.unsubscribeClientDbOpen?.();
+      this.unsubscribeClientDbOpen = undefined;
+
+      if (clientDb && typeof clientDb.onOpenStateChange === 'function') {
+        this.unsubscribeClientDbOpen = clientDb.onOpenStateChange(open => {
+          if (this.clientDb !== clientDb) return;
+
+          if (open) {
+            // Even an open after a write timed out must recover the queue.
+            // Mark it incomplete before releasing any asynchronous readers.
+            this.outbox.expectDatabase();
+            void this.bindOutboxDatabase();
+          } else {
+            this.outbox.databaseUnavailable(
+              this.agent?.subject,
+              new Error('The save queue is unavailable in local storage'),
+            );
+          }
+
+          this.emitSyncStatus();
+        });
+      }
+    }
+
     this.clientDb = clientDb;
 
     if (isOutboxDatabase(clientDb)) this.outbox.expectDatabase();

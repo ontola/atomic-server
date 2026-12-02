@@ -117,6 +117,13 @@ test.describe('Plugins', () => {
 
     await page.getByLabel('name').fill('Duck');
 
+    await expect(
+      page.getByTestId('input-characteristics-add-resource'),
+    ).toBeVisible();
+    await test.info().attach('external-ontology-plugin-form', {
+      body: await page.screenshot(),
+      contentType: 'image/png',
+    });
     await page.getByTestId('input-characteristics-add-resource').click();
 
     {

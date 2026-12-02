@@ -1,6 +1,7 @@
 import { resourceTheme } from '@tomic/resource-ui/theme';
 import {
   memo,
+  Fragment,
   useCallback,
   useEffect,
   useEffectEvent,
@@ -127,7 +128,10 @@ export function TableRow({
   }
 
   return (
-    <>
+    // Collection members keep an indexed grid slot when the query changes.
+    // Once that slot resolves to another resource, discard the previous row's
+    // local editor draft before its change callback can target the new row.
+    <Fragment key={displaySubject}>
       {columns.map((column, cIndex) =>
         column.property ? (
           <TableCellMemo
@@ -148,7 +152,7 @@ export function TableRow({
           />
         ) : null,
       )}
-    </>
+    </Fragment>
   );
 }
 
