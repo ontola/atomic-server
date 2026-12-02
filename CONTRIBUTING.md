@@ -580,7 +580,7 @@ We believe AI can be useful for improving software while also recognizing that i
 
 ## Releases, Versioning and Tagging
 
-Releasing is one PR plus one tag. Every user-facing PR adds a line under `## UNRELEASED` in `CHANGELOG.md` (and `browser/CHANGELOG.md` for JS changes). The **Prepare release** workflow (`.github/workflows/prepare-release.yml`) runs every Tuesday 07:00 UTC, and on demand (Actions, "Prepare release", optional `version`, default the next patch). It does steps 4 to 7 below and opens a `Release vX.Y.Z` PR against `develop`: the version bump, regenerated lockfiles, and the changelog with `UNRELEASED` moved into a dated section plus a list of merged PRs the changelog did not mention. Edit the changelog on that branch if needed, merge when green, then tag the merge commit (step 8). The scheduled run does nothing when `develop` has no commits since the last tag or a `release/v*` PR is open. Pull requests opened with `GITHUB_TOKEN` do not start CI by themselves; dispatch CI on the release branch as for any PR (see `AGENT_WORKFLOW.md`). For a minor or major version, dispatch it with `version`. The manual steps below remain the fallback.
+Releasing is one PR plus one tag. Every user-facing PR adds a line under `## UNRELEASED` in `CHANGELOG.md` (and `browser/CHANGELOG.md` for JS changes). The **Prepare release** workflow (`.github/workflows/prepare-release.yml`) runs every Tuesday 07:00 UTC, and on demand (Actions, "Prepare release", optional `version`, default the next patch). It does steps 4 to 7 below and opens a `Release vX.Y.Z` PR against `develop`: the version bump, regenerated lockfiles, and the changelog with `UNRELEASED` moved into a dated section plus a list of merged PRs the changelog did not mention. Edit the changelog on that branch if needed and merge when green. The **Tag release** workflow (`.github/workflows/tag-release.yml`) then waits for the owner to approve the `release` environment in GitHub (web or mobile app), waits for the develop pipeline on the merge commit to pass, and pushes the tag (step 8). The scheduled run does nothing when `develop` has no commits since the last tag or a `release/v*` PR is open. Pull requests opened with `GITHUB_TOKEN` do not start CI by themselves; dispatch CI on the release branch as for any PR (see `AGENT_WORKFLOW.md`). For a minor or major version, dispatch it with `version`. The manual steps below remain the fallback.
 
 1. Commit changes
 1. Make sure all tests run properly
@@ -612,7 +612,7 @@ Releasing is one PR plus one tag. Every user-facing PR adds a line under `## UNR
    for a version you are actually about to tag — a section for a release that
    never shipped is worse than no section, see the `[v0.40.2]` entry for how
    confusing that gets.
-1. Tag `v<version>` and push it. Only the owner pushes release tags. CI
+1. Tag `v<version>` and push it. Nothing is tagged without the owner's approval: `tag-release.yml` does it after the owner approves, or the owner tags by hand. CI
    publishes crates.io, npm, Docker, GitHub release assets and desktop
    installers. It does not deploy: production already runs the commit, because
    it followed `develop`. The tag marks which build goes to the App Store and
