@@ -46,15 +46,6 @@ pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
     ],
   )?;
 
-  // Close Window (Cmd+W) closes the window, which on macOS only hides it (see
-  // `run` in lib.rs). Quit stays in the app menu.
-  let file_menu = Submenu::with_items(
-    app,
-    "File",
-    true,
-    &[&PredefinedMenuItem::close_window(app, None)?],
-  )?;
-
   let view_menu = Submenu::with_items(
     app,
     "View",
@@ -106,12 +97,9 @@ pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
         &PredefinedMenuItem::quit(app, None)?,
       ],
     )?;
-    return Menu::with_items(
-      app,
-      &[&app_menu, &file_menu, &edit_menu, &view_menu, &window_menu],
-    );
+    return Menu::with_items(app, &[&app_menu, &edit_menu, &view_menu, &window_menu]);
   }
 
   #[cfg(not(target_os = "macos"))]
-  Menu::with_items(app, &[&file_menu, &edit_menu, &view_menu, &window_menu])
+  Menu::with_items(app, &[&edit_menu, &view_menu, &window_menu])
 }
