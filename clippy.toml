@@ -1,0 +1,14 @@
+# Workspace clippy configuration. CI runs `cargo clippy --all-targets -- -D warnings`.
+#
+# Outbound HTTP to an address that a caller influenced must go through the
+# guarded helpers in `atomic_lib::client::helpers` (`fetch_resource_guarded`,
+# `fetch_body_guarded`), which refuse private and link-local destinations on
+# every redirect hop and DNS answer. Building a client by hand skips that.
+# Legitimate call sites (the helpers, fixed first-party endpoints) opt out with
+# `#[allow(clippy::disallowed_methods)]` and a one-line justification.
+disallowed-methods = [
+  { path = "reqwest::Client::new", reason = "use the guarded fetch helpers in atomic_lib::client::helpers; allow with a justification only for system-determined URLs" },
+  { path = "reqwest::Client::builder", reason = "use the guarded fetch helpers in atomic_lib::client::helpers; allow with a justification only for system-determined URLs" },
+  { path = "reqwest::get", reason = "use the guarded fetch helpers in atomic_lib::client::helpers; allow with a justification only for system-determined URLs" },
+  { path = "atomic_lib::client::helpers::http_client_builder", reason = "the plain builder does not check destination addresses; use fetch_resource_guarded or fetch_body_guarded for externally influenced URLs" },
+]

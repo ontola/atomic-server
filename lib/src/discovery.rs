@@ -383,6 +383,8 @@ async fn fetch_packet_from(
     public_key: &pkarr::PublicKey,
 ) -> AtomicResult<Option<pkarr::SignedPacket>> {
     let url = format!("{relay}/{}", public_key.to_z32());
+    #[allow(clippy::disallowed_methods)]
+    // pkarr relays come from the configured relay list, not from callers
     let client = crate::client::helpers::http_client_builder()
         .build()
         .map_err(|e| format!("pkarr relay client: {e}"))?;

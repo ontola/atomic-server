@@ -228,6 +228,7 @@ fn android_roots() -> &'static [reqwest::Certificate] {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
+#[allow(clippy::disallowed_methods)] // the one place the plain client is built; callers choose guarded or trusted use
 pub(crate) fn http_client_builder() -> reqwest::ClientBuilder {
     super::install_default_crypto_provider();
     let builder = reqwest::Client::builder().timeout(std::time::Duration::from_secs(10));
@@ -237,6 +238,7 @@ pub(crate) fn http_client_builder() -> reqwest::ClientBuilder {
 }
 
 #[cfg(target_arch = "wasm32")]
+#[allow(clippy::disallowed_methods)] // wasm: the browser enforces its own network policy
 pub(crate) fn http_client_builder() -> reqwest::ClientBuilder {
     reqwest::Client::builder()
 }
@@ -245,6 +247,7 @@ pub(crate) fn http_client_builder() -> reqwest::ClientBuilder {
 /// fetching URLs that came from an unauthenticated, external caller (see
 /// `fetch_body_untrusted`).
 #[cfg(not(target_arch = "wasm32"))]
+#[allow(clippy::disallowed_methods)] // this is the guarded builder: it adds the destination-address check
 fn untrusted_http_client_builder() -> reqwest::ClientBuilder {
     let redirect_policy = reqwest::redirect::Policy::custom(|attempt| {
         if attempt.previous().len() >= 10 {
@@ -287,6 +290,7 @@ pub fn notification_post(
             && o.password().is_none()
     });
     ssrf_guard::preflight(&url, allow_private).map_err(|_| "Push endpoint is not allowed")?;
+    #[allow(clippy::disallowed_methods)] // endpoint was checked by ssrf_guard::preflight just above
     let client = http_client_builder()
         .no_proxy()
         .redirect(reqwest::redirect::Policy::none())
@@ -475,6 +479,8 @@ pub async fn fetch_body(
         return Err(format!("Could not fetch url '{}', must start with http.", url).into());
     }
 
+    #[allow(clippy::disallowed_methods)]
+    // for system-determined or trusted URLs; untrusted input uses fetch_body_guarded
     let client = http_client_builder()
         .build()
         .map_err(|e| format!("Could not build HTTP client: {}", e))?;
@@ -536,6 +542,8 @@ pub async fn fetch_bytes(
     if !url.starts_with("http") {
         return Err(format!("Could not fetch url '{}', must start with http.", url).into());
     }
+    #[allow(clippy::disallowed_methods)]
+    // for system-determined or trusted URLs; untrusted input uses fetch_body_guarded
     let client = http_client_builder()
         .build()
         .map_err(|e| format!("Could not build HTTP client: {}", e))?;
@@ -617,6 +625,7 @@ pub async fn fetch_bytes_untrusted(url: &str, max_bytes: usize) -> AtomicResult<
     #[cfg(not(target_arch = "wasm32"))]
     let client = untrusted_client_for(url)?;
     #[cfg(target_arch = "wasm32")]
+    #[allow(clippy::disallowed_methods)] // wasm: the browser enforces its own network policy
     let client = http_client_builder()
         .build()
         .map_err(|e| format!("Could not build HTTP client: {}", e))?;
@@ -838,6 +847,7 @@ pub async fn accept_invite_at_server(origin: &str, token: &str, agent: &Agent) -
     let mut url = url::Url::parse(&origin).map_err(|_| "Invalid invitation server")?;
     url.set_path("/invites");
     url.query_pairs_mut().append_pair("token", token);
+    #[allow(clippy::disallowed_methods)] // invitation server comes from a signed invitation token
     let mut client = http_client_builder()
         .redirect(reqwest::redirect::Policy::none())
         .no_proxy();
@@ -882,6 +892,8 @@ async fn post_commit_custom_endpoint(
 ) -> AtomicResult<()> {
     let json = commit_to_wire_json(commit, store).await?;
 
+    #[allow(clippy::disallowed_methods)]
+    // the endpoint is the configured server of the resource being synced
     let client = http_client_builder()
         .build()
         .map_err(|e| format!("Could not build HTTP client: {}", e))?;
@@ -1181,6 +1193,7 @@ mod bounded_body_tests {
     }
 
     async fn fetch(url: &str, max_bytes: usize) -> crate::errors::AtomicResult<Vec<u8>> {
+        #[allow(clippy::disallowed_methods)] // test client for a local listener
         let client = super::http_client_builder().build().unwrap();
         let resp = client.get(url).send().await.unwrap();
         super::read_body_bounded(resp, url, max_bytes).await
@@ -1307,6 +1320,7 @@ mod content_type_tests {
     }
 
     #[tokio::test]
+    #[allow(clippy::disallowed_methods)] // test against a local listener
     async fn a_host_that_does_not_answer_is_typed_as_unreachable() {
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
