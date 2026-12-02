@@ -17,6 +17,13 @@ import uuid
 
 sys.dont_write_bytecode = True
 VOLUME_GIB = 200
+CLEANUP_OBSERVATION_SECONDS = 30
+CLEANUP_RESERVE_SECONDS = 120
+PENDING_CLEANUP_ERRORS = (
+    'scratch volume ledger is still locked', 'scratch worker/attachment is still present',
+    'scratch deletion absence not verified', 'scratch fleet absence is not verified',
+    'scratch creation/absence is still reconciling',
+)
 
 
 def load(name):
@@ -297,17 +304,9 @@ def controller_class(base, api_factory=None):
             local=self.root/node_id; local.mkdir(exist_ok=True); write_json(local/'scratch-startup.json',proof)
             self.node_update(node_id,scratch_startup_proof=proof)
             super().prepare(node_id)
-        def cleanup(self,reason='manual cleanup',successful=False):
-            try: super().cleanup(reason,successful)
-            finally:
-                try:
-                    done=cleanup_volumes(self.config,base,self.api.backend)
-                except BaseException:
-                    self.update(lambda state:state.update(status='cleanup_failed',finished_at=None,cleanup_errors=[*state.get('cleanup_errors',[]),'scratch cleanup unavailable']))
-                    raise
-                if not done:
-                    self.update(lambda state:state.update(status='cleanup_failed',finished_at=None,cleanup_errors=[*state.get('cleanup_errors',[]),'scratch cleanup pending']))
-                    raise RuntimeError('scratch cleanup pending; inspect scratch-cleanup.json')
+        def cleanup_storage(self):
+            if not cleanup_volumes(self.config,base,self.api.backend):
+                raise RuntimeError('scratch cleanup pending; inspect scratch-cleanup.json')
     return ScratchController
 
 
@@ -322,11 +321,42 @@ def cleanup_volumes(config,base,api=None):
         def volumes(self): return api.call(account,['compute','volume','list'])
         def volume(self,ident): return next((v for v in self.volumes() if v.get('id')==ident),None)
         def droplet(self,ident): return next((v for v in api.call(account,['compute','droplet','list']) if v.get('id')==ident),None)
-        def delete_volume(self,ident): return api.call(account,['compute','volume','delete',ident,'--force','--http-retry-max','0'])
+        def delete_volume(self,ident):
+            try:
+                return api.call(account,['compute','volume','delete',ident,'--force','--http-retry-max','0'])
+            except subprocess.TimeoutExpired as error:
+                # DELETE may have succeeded, including through the independent
+                # reaper. Only subsequent provider absence can approve cleanup.
+                raise RuntimeError('scratch deletion response timed out') from error
     wrapper={'fanout_config':config,'batch_key':config['batch_key'],'source_commit':config['source_commit'],
         'region':config['region'],'account':account,'volume':{'id':config.get('cloud_volume_id')},
         'expected_scratch_volume_hourly_rate':config['expected_scratch_volume_hourly_rate']}
-    return cloud.reap_scratch_volumes(wrapper,Adapter(),state,base.utcnow())['all_deleted']
+    started = base.utcnow()
+    monotonic_cutoff = time.monotonic() + CLEANUP_OBSERVATION_SECONDS
+    cutoff = min(started + dt.timedelta(seconds=CLEANUP_OBSERVATION_SECONDS),
+                 dt.datetime.fromisoformat(state['deadline'].replace('Z','+00:00')) +
+                 dt.timedelta(seconds=CLEANUP_RESERVE_SECONDS)) if state.get('deadline') else started
+    first_observation = True
+    while True:
+        if not first_observation and (base.utcnow() >= cutoff or time.monotonic() >= monotonic_cutoff):
+            return False
+        first_observation = False
+        state = json.loads((root/'state.json').read_text()) if (root/'state.json').exists() else {'nodes':{}}
+        result = cloud.reap_scratch_volumes(wrapper,Adapter(),state,base.utcnow())
+        if result['all_deleted']:
+            return True
+        errors = result.get('errors', [])
+        if not errors or any(not error.endswith(PENDING_CLEANUP_ERRORS) for error in errors):
+            return False
+        # A genuinely live/failed worker is not an asynchronous volume delete.
+        # A verified removed worker can still have a stale provider attachment.
+        if (any(error.endswith('scratch worker/attachment is still present') for error in errors)
+                and any(node.get('droplet_id') and not node.get('deletion_verified') for node in state['nodes'].values())):
+            return False
+        remaining = min((cutoff - base.utcnow()).total_seconds(), monotonic_cutoff - time.monotonic())
+        if remaining <= 0:
+            return False
+        time.sleep(min(1, remaining))
 
 
 def main():
