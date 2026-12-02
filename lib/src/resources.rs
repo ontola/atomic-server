@@ -1858,7 +1858,10 @@ impl Resource {
         let propvals = self.propvals_for_serialization();
         let obj = crate::serialize::propvals_to_json_ld(
             &propvals,
-            Some(self.get_subject().to_string()),
+            Some(
+                self.get_subject()
+                    .resolve(origin.unwrap_or("http://localhost")),
+            ),
             store,
             false,
             origin,
@@ -1877,7 +1880,10 @@ impl Resource {
         let propvals = self.propvals_for_serialization();
         let obj = crate::serialize::propvals_to_json_ld(
             &propvals,
-            Some(self.get_subject().to_string()),
+            Some(
+                self.get_subject()
+                    .resolve(origin.unwrap_or("http://localhost")),
+            ),
             store,
             true,
             origin,
