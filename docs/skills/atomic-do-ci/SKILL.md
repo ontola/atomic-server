@@ -35,6 +35,13 @@ disk, and collect reports without downloading the build cache. Retained storage
 requires its own explicit authorization; a successful test run does not prove a
 build archive was completed. Read the operator guide before provisioning.
 
+For a four-core fleet, use the matching `4-core` profile and `initial_nodes: 3`.
+The remaining fixed browser shards start after the canary receipt is verified;
+plan the complete fleet plus controller against the real account quota. Cloud
+launch supports 2–35 workers and an explicit budget up to $10 (default $7.50).
+Derive the finite work window, at most four hours, from full-fleet costs and
+cleanup/transfer reserves; freeze it before the first paid volume operation.
+
 Set a finite deadline, explicit account identities/prices and an external runtime
 directory. Stay with the run until results and cleanup are verified. Independent
 completed test failures are collected; source, transport, global-report and

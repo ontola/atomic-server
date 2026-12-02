@@ -263,6 +263,85 @@ class CloudTests(unittest.TestCase):
         self.assertEqual(result['fanout_config']['absolute_deadline'], self.config['deadline'])
         self.assertEqual(sum(a['nodes'] for a in result['fanout_config']['accounts']), 3)
 
+    def scaled_configuration(self, hours=3.4):
+        config = copy.deepcopy(self.config)
+        config.update(deadline=(START + dt.timedelta(hours=hours)).isoformat(), max_total_usd=10)
+        config['fanout_config'].update(max_hours=hours, absolute_deadline=config['deadline'],
+                                       expected_hourly_rate=.09524, max_total_usd=10, initial_nodes=3)
+        config['fanout_config']['accounts'][0]['nodes'] = 29
+        return config
+
+    def test_scaled_campaign_accepts_budget_backstop_beyond_one_hour_without_moving_it(self):
+        config = self.scaled_configuration()
+        frozen = cloud.validate_config(config)
+        self.assertEqual(frozen['deadline'], config['deadline'])
+        self.assertEqual(frozen['fanout_config']['absolute_deadline'], config['deadline'])
+        self.assertEqual(len(cloud.worker_names(frozen)), 29)
+        cloud.guard_deadline(frozen, now=START + dt.timedelta(hours=3))
+        with self.assertRaises(TimeoutError):
+            cloud.guard_deadline(frozen, now=cloud.timestamp(config['deadline']))
+        self.assertEqual(cloud.validate_config(frozen)['deadline'], config['deadline'])
+        with self.assertRaisesRegex(ValueError, 'budget'):
+            cloud.validate_config(dict(config, max_total_usd=7.5))
+
+    def test_scaled_campaign_accepts_explicit_bandwidth_and_uncertainty_reserve(self):
+        config = self.scaled_configuration(hours=3.1)
+        config['cloud_egress_reserve_usd'] = 1.25
+        config['controller']['expected_hourly_rate'] = .00893
+        result = cloud.validate_config(config)
+        self.assertEqual(result['cloud_egress_reserve_usd'], 1.25)
+        self.assertEqual(result['deadline'], (START + dt.timedelta(hours=3.1)).isoformat())
+        self.assertEqual(result['fanout_config']['accounts'][0]['nodes'], 29)
+
+    def test_campaign_reserve_and_budget_validation_rejects_bad_values_without_effects(self):
+        cases = [('cloud_egress_reserve_usd', value) for value in
+                 (None, True, False, '1.25', float('nan'), float('inf'), -1, 10.01)]
+        cases.extend(('max_total_usd', value) for value in
+                     (None, True, '10', float('nan'), float('inf'), -1, 10.01))
+        for field, value in cases:
+            config = self.scaled_configuration(hours=3.1)
+            config[field] = value
+            with self.subTest(field=field, value=value), \
+                    mock.patch.object(cloud, 'CloudAPI') as provider, \
+                    mock.patch.object(cloud, 'command') as command:
+                with self.assertRaises(ValueError):
+                    cloud.bootstrap_run(config)
+                provider.assert_not_called()
+                command.assert_not_called()
+
+    def test_scaled_campaign_rejects_invalid_count_time_or_budget(self):
+        changes = [lambda c, value=value:c['fanout_config']['accounts'][0].update(nodes=value)
+                   for value in (True, 1, 36, 29.0)]
+        changes.extend(lambda c, value=value:c['fanout_config'].update(max_hours=value)
+                       for value in (True, float('nan'), float('inf'), 0, 4.01, 3))
+        changes.extend([lambda c:c.update(max_total_usd=10.01),
+                        lambda c:c.update(deadline=(START + dt.timedelta(hours=5)).isoformat())])
+        for change in changes:
+            config = self.scaled_configuration()
+            change(config)
+            with self.subTest(config=config), self.assertRaises(ValueError):
+                cloud.validate_config(config)
+
+    def test_scaled_campaign_storage_bound_prices_every_worker_disk(self):
+        for mode in ('warm', 'scratch'):
+            config = self.scaled_configuration(hours=2.5)
+            if mode == 'warm':
+                warm = warm_configuration(self.root)
+                config.update(cloud_worker_mode='warm', expected_cache_volume_hourly_rate=.03,
+                              expected_volume_hourly_rate=.0015, region='atl1', cloud_controller_region='mem1')
+                for key in ('region', 'cache_namespace', 'expected_volume_hourly_rate',
+                            'artifact_cache_dir', 'source_snapshots'):
+                    config['fanout_config'][key] = warm['fanout_config'][key]
+            else:
+                config['expected_scratch_volume_hourly_rate'] = .03
+                config['fanout_config'].update(cold_scratch_gib=200, expected_scratch_volume_hourly_rate=.03,
+                                               authorization='scaled scratch fixture')
+            with self.subTest(mode=mode):
+                cloud.validate_config(config)
+                # Nine dollars fits the compute, but cannot cover all 29 disks.
+                with self.assertRaisesRegex(ValueError, 'budget'):
+                    cloud.validate_config(dict(config, max_total_usd=9))
+
     def test_invalid_time_and_provenance_never_reach_bootstrap(self):
         mutations = [
             lambda c: c.update(deadline=(START + dt.timedelta(hours=2)).isoformat()),
@@ -405,6 +484,27 @@ class CloudTests(unittest.TestCase):
         self.assertEqual(result['worker_ids_deleted'], [201])
         self.assertEqual(self.api.deleted, [('droplet', 201), ('key', 123), ('droplet', 99)])
         self.assertEqual(self.api.volume_record['id'], VOLUME)
+
+    def test_scaled_reaper_cleans_worker_029_with_exact_ownership(self):
+        self.config = cloud.validate_config(self.scaled_configuration())
+        worker = self.worker(name='fixture-cloud-node-029')
+        worker['id'] = 'node-029'
+        self.write_state({'node-029': worker})
+        result = self.reap(now=cloud.timestamp(self.config['deadline']))
+        self.assertTrue(result['cleanup_complete'])
+        self.assertEqual(result['worker_ids_deleted'], [201])
+        self.assertIn(('droplet', 99), self.api.deleted)
+
+    def test_scaled_reaper_refuses_worker_outside_the_frozen_fleet(self):
+        self.config = cloud.validate_config(self.scaled_configuration())
+        worker = self.worker(name='fixture-cloud-node-030')
+        worker['id'] = 'node-030'
+        self.write_state({'node-030': worker})
+        result = self.reap(now=cloud.timestamp(self.config['deadline']))
+        self.assertFalse(result['cleanup_complete'])
+        self.assertEqual(self.api.deleted, [('key', 123)])
+        self.assertIn(201, self.api.records)
+        self.assertIn(99, self.api.records)
 
     def test_independent_reaper_retains_controller_when_scratch_cleanup_is_incomplete(self):
         self.config['fanout_config'].update(cold_scratch_gib=200, expected_scratch_volume_hourly_rate=.03,
@@ -1062,6 +1162,24 @@ class WarmCloudTests(unittest.TestCase):
         self.assertEqual(cloud.fanout_driver({'cloud_worker_mode':'cold'}),'ci-fanout.py')
         self.assertEqual(cloud.fanout_driver({}),'ci-fanout.py')
 
+    def test_scaled_reaper_cleans_clone_029_using_the_same_ownership_guards(self):
+        self.config['fanout_config']['accounts'][0]['nodes'] = 29
+        self.config['fanout_config']['expected_hourly_rate'] = .09524
+        self.config = cloud.validate_config(self.config)
+        state = self.state()
+        node = state['nodes'].pop('node-001')
+        node.update(id='node-029', name='fixture-cloud-node-029')
+        self.write_state({'node-029': node})
+        entry = self.clone()
+        entry.update(name='fixture-cloud-node-029-cache', node_id='node-029')
+        self.api.cache_volumes[CACHE_VOLUME]['name'] = entry['name']
+        runtime = Path(self.config['fanout_config']['runtime_dir'])
+        (runtime / 'warm-volumes.json').write_text(json.dumps({entry['name']: entry}))
+        result = self.cleanup_clones()
+        self.assertTrue(result['all_deleted'])
+        self.assertEqual(result['cache_volume_ids_deleted'], [CACHE_VOLUME])
+        self.assertEqual(self.api.volume_record['id'], VOLUME)
+
     def test_expired_warm_bootstrap_does_not_contact_provider_or_install_anything(self):
         config=copy.deepcopy(self.config)
         config['campaign_started_at']=(START-dt.timedelta(hours=2)).isoformat()
@@ -1281,11 +1399,14 @@ class LauncherAPI:
         self.calls, self.creates = [], []
         self.volumes, self.droplets, self.keys = [], [], []
         self.on_create = None
+        self.droplet_limit = 10
+        self.worker_vcpus = 64
+        self.controller_vcpus = 2
 
     def identity(self, account):
         if account['expected_uuid'] != ACCOUNT:
             raise ValueError('wrong account')
-        return {'uuid': ACCOUNT, 'droplet_limit': 10}
+        return {'uuid': ACCOUNT, 'droplet_limit': self.droplet_limit}
 
     def call(self, account, args):
         self.identity(account)
@@ -1297,10 +1418,11 @@ class LauncherAPI:
         if args == ['compute', 'ssh-key', 'list']:
             return copy.deepcopy(self.keys)
         if args == ['compute', 'size', 'list']:
-            return [{'slug': self.config['size'], 'vcpus': 64, 'available': True,
-                     'regions': [self.config['region']], 'price_hourly': 1.5},
-                    {'slug': self.config['cloud_controller_size'], 'vcpus': 2, 'available': True,
-                     'regions': [self.config.get('cloud_controller_region', self.config['region'])], 'price_hourly': .04}]
+            return [{'slug': self.config['size'], 'vcpus': self.worker_vcpus, 'available': True,
+                     'regions': [self.config['region']], 'price_hourly': self.config['expected_hourly_rate']},
+                    {'slug': self.config['cloud_controller_size'], 'vcpus': self.controller_vcpus, 'available': True,
+                     'regions': [self.config.get('cloud_controller_region', self.config['region'])],
+                     'price_hourly': self.config['expected_controller_hourly_rate']}]
         if args[:3] == ['compute', 'snapshot', 'get']:
             return [{'id':SNAPSHOT,'name':'reviewed-seed','resource_type':'volume','resource_id':'seed-volume','regions':['atl1'],'min_disk_size':200}]
         if args[:3] == ['compute', 'volume', 'get']:
@@ -1320,6 +1442,9 @@ class LauncherAPI:
                       'fingerprint': ':'.join(raw[i:i+2] for i in range(0, 32, 2))}
             self.keys.append(record)
             return [copy.deepcopy(record)]
+        if args[:3] == ['compute', 'ssh-key', 'delete']:
+            self.keys = [key for key in self.keys if key['id'] != int(args[3])]
+            return []
         if args[:3] == ['compute', 'droplet', 'create']:
             self.creates.append(list(args))
             if self.on_create:
@@ -1410,6 +1535,72 @@ class LauncherTests(unittest.TestCase):
         self.assertEqual(self.api.creates, [])
         self.assertFalse(Path(self.config['runtime_dir']).exists())
 
+    def scaled_launcher(self, nodes=29, **overrides):
+        settings = copy.deepcopy(self.config)
+        settings.update(worker_profile='4-core', size='s-4vcpu-8gb-240gb-intel', initial_nodes=3,
+                        expected_hourly_rate=.09524, max_hours=3.4, max_total_usd=10)
+        settings.update(overrides)
+        settings['accounts'][0]['nodes'] = nodes
+        self.api = LauncherAPI(settings)
+        self.api.droplet_limit = 30
+        self.api.worker_vcpus = 4
+        return launch.CloudLauncher(settings, api=self.api, run=self.run_command, now=lambda:self.clock)
+
+    def test_scaled_plan_fits_29_workers_and_controller_in_30_quota(self):
+        controller = self.scaled_launcher()
+        with self.source_plan(), mock.patch.object(launch.BASE.Controller, 'plan', return_value=self.worker_plan):
+            plan = controller.plan()
+        self.assertEqual((plan['test_nodes'], plan['initial_nodes'], plan['browser_shards']), (29, 3, 29))
+        self.assertEqual(plan['worker_budget'], {'profile':'4-core', 'profile_vcpus':4,
+                         'playwright_workers_per_host':2, 'http_workers_requested':4})
+        hourly = 29 * .09524 + .04 + .0015
+        self.assertAlmostEqual(plan['hourly_usd'], hourly)
+        self.assertAlmostEqual(plan['maximum_estimated_usd'], hourly * (3.4 + 120 / 3600) + .15)
+        self.assertLessEqual(plan['maximum_estimated_usd'], 10)
+        self.assertEqual(self.api.creates, [])
+        self.assertFalse(Path(controller.config['runtime_dir']).exists())
+
+    def test_scaled_plan_projects_larger_reserve_through_remote_contract(self):
+        controller = self.scaled_launcher(max_hours=3.1, cloud_egress_reserve_usd=1.25,
+                                         expected_controller_hourly_rate=.00893)
+        self.api.controller_vcpus = 1
+        remote_configs = []
+        remote = controller.remote_config
+        def capture(state=None):
+            value = remote(state)
+            remote_configs.append(value)
+            return value
+        with self.source_plan(), mock.patch.object(launch.BASE.Controller, 'plan', return_value=self.worker_plan), \
+                mock.patch.object(controller, 'remote_config', side_effect=capture):
+            plan = controller.plan()
+        hourly = 29 * .09524 + .00893 + .0015
+        self.assertAlmostEqual(plan['maximum_estimated_usd'], hourly * (3.1 + 120 / 3600) + 1.25)
+        self.assertLessEqual(plan['maximum_estimated_usd'], 10)
+        self.assertEqual(cloud.validate_config(remote_configs[0])['cloud_egress_reserve_usd'], 1.25)
+        self.assertEqual(self.api.creates, [])
+        self.assertFalse(Path(controller.config['runtime_dir']).exists())
+
+    def test_scaled_quota_counts_controller_and_existing_machines_before_paid_create(self):
+        for nodes, existing in ((30, []), (29, [{'id':888, 'name':'foreign-machine'}])):
+            with self.subTest(nodes=nodes, existing=existing):
+                controller = self.scaled_launcher(nodes)
+                self.api.droplets = existing
+                with self.source_plan(), mock.patch.object(launch.BASE.Controller, 'plan', return_value=self.worker_plan):
+                    with self.assertRaisesRegex(ValueError, 'quota'):
+                        controller.launch()
+                self.assertEqual(self.api.creates, [])
+                self.assertFalse(Path(controller.config['runtime_dir']).exists())
+
+    def test_scaled_plan_refuses_larger_worker_or_controller(self):
+        for worker_cores, controller_cores in ((8, 2), (4, 8)):
+            with self.subTest(worker_cores=worker_cores, controller_cores=controller_cores):
+                controller = self.scaled_launcher()
+                self.api.worker_vcpus, self.api.controller_vcpus = worker_cores, controller_cores
+                with self.source_plan(), mock.patch.object(launch.BASE.Controller, 'plan', return_value=self.worker_plan):
+                    with self.assertRaisesRegex(ValueError, 'machine size|controller'):
+                        controller.plan()
+                self.assertEqual(self.api.creates, [])
+
     def test_selected_check_cloud_plan_and_remote_config_preserve_scope_and_price_ceiling(self):
         self.config['check_only'] = 'flutter-test'
         self.controller = launch.CloudLauncher(self.config, api=self.api, run=self.run_command, now=lambda: self.clock)
@@ -1471,6 +1662,30 @@ class LauncherTests(unittest.TestCase):
         self.assertAlmostEqual(plan['hourly_usd'], 4.6315)
         self.assertEqual(self.api.creates, [])
         self.assertFalse(Path(self.config['runtime_dir']).exists())
+
+    def test_existing_three_node_64_core_cold_plan_keeps_widths_and_larger_controller(self):
+        settings = dict(self.config, worker_profile='64-core')
+        for field in ('initial_nodes', 'workers', 'server_workers'):
+            settings.pop(field, None)
+        self.api.controller_vcpus = 8
+        controller = launch.CloudLauncher(settings, api=self.api, run=self.run_command, now=lambda:NOW)
+        remote_configs = []
+        remote = controller.remote_config
+        def capture(state=None):
+            value = remote(state)
+            remote_configs.append(value)
+            return value
+        with self.source_plan(), mock.patch.object(launch.BASE.Controller, 'plan', return_value=self.worker_plan), \
+                mock.patch.object(controller, 'remote_config', side_effect=capture):
+            plan = controller.plan()
+        self.assertEqual((plan['test_nodes'], plan['initial_nodes'], plan['browser_shards']), (3, 3, 3))
+        self.assertEqual(plan['worker_budget'], {'profile':'64-core', 'profile_vcpus':64,
+                         'playwright_workers_per_host':24, 'http_workers_requested':32})
+        fanout = remote_configs[0]['fanout_config']
+        self.assertEqual((fanout['accounts'][0]['nodes'], fanout['initial_nodes'],
+                          fanout['workers'], fanout['server_workers']), (3, 3, 24, 32))
+        self.assertEqual(self.api.creates, [])
+        self.assertFalse(Path(settings['runtime_dir']).exists())
 
     def test_invalid_scratch_combination_is_rejected_before_provider_access(self):
         for changed in ({'cold_scratch_gib': True}, {'cold_scratch_gib': 201},
@@ -1618,7 +1833,7 @@ class LauncherTests(unittest.TestCase):
         self.assertNotIn('ssh ', supervisor + reaper)
         self.assertEqual(files['/root/atomic-ci-control/ci-fanout-cloud.py'], 'fixture stdlib supervisor')
 
-    def test_controller_first_request_freezes_deadline_and_relaunch_cannot_extend_it(self):
+    def test_first_paid_request_freezes_deadline_and_relaunch_cannot_extend_it(self):
         observed = {}
         def on_create(args):
             state = json.loads(self.controller.path.read_text())
@@ -1639,6 +1854,62 @@ class LauncherTests(unittest.TestCase):
         self.assertNotIn('--tag', argv)
         self.assertTrue('--tag-names' in argv or '--tag-name' in argv)
         self.assertNotIn('dop_v1_OTHER_ACCOUNT', (self.controller.root / 'doctl-selected.json').read_text())
+
+    def test_volume_setup_time_consumes_the_original_controller_window(self):
+        provider = self.api.call
+        def delayed(account, args):
+            values = provider(account, args)
+            if args[:3] == ['compute', 'volume', 'create']:
+                frozen = self.controller.read()
+                self.assertEqual(frozen['campaign_started_at'], NOW.isoformat())
+                self.clock += dt.timedelta(minutes=7)
+            elif args[:3] == ['compute', 'droplet', 'create']:
+                self.api.droplets[0]['created_at'] = self.clock.isoformat()
+                values[0]['created_at'] = self.clock.isoformat()
+            return values
+        with self.source_plan(), mock.patch.object(launch.BASE.Controller, 'plan', return_value=self.worker_plan), \
+                mock.patch.object(self.api, 'call', side_effect=delayed):
+            self.controller.launch()
+        state = self.controller.read()
+        self.assertEqual(state['deadline'], (NOW + dt.timedelta(hours=1)).isoformat())
+        self.assertEqual(state['controller']['creation_intent_at'], (NOW + dt.timedelta(minutes=7)).isoformat())
+        self.assertEqual(self.controller.remote_config()['campaign_started_at'], NOW.isoformat())
+
+    def test_expired_volume_setup_prevents_controller_creation_and_cleans_owned_key(self):
+        provider = self.api.call
+        def delayed(account, args):
+            values = provider(account, args)
+            if args[:3] == ['compute', 'volume', 'create']:
+                self.clock += dt.timedelta(minutes=61)
+            return values
+        with self.source_plan(), mock.patch.object(launch.BASE.Controller, 'plan', return_value=self.worker_plan), \
+                mock.patch.object(self.api, 'call', side_effect=delayed):
+            with self.assertRaisesRegex(TimeoutError, 'deadline'):
+                self.controller.launch()
+        self.assertFalse(any(args[:3] == ['compute', 'droplet', 'create'] for args in self.api.creates))
+        self.assertEqual(self.api.keys, [])
+        self.assertTrue(self.controller.read()['ssh_key']['deletion_verified'])
+        self.assertEqual(self.controller.read()['deadline'], (NOW + dt.timedelta(hours=1)).isoformat())
+
+    def test_lost_volume_response_retains_ownership_and_original_deadline(self):
+        provider = self.api.call
+        def lost(account, args):
+            values = provider(account, args)
+            if args[:3] == ['compute', 'volume', 'create']:
+                self.clock += dt.timedelta(minutes=7)
+                raise RuntimeError('lost volume response')
+            return values
+        with self.source_plan(), mock.patch.object(launch.BASE.Controller, 'plan', return_value=self.worker_plan), \
+                mock.patch.object(self.api, 'call', side_effect=lost):
+            with self.assertRaisesRegex(RuntimeError, 'lost volume response'):
+                self.controller.launch()
+        state = self.controller.read()
+        self.assertEqual(state['volume']['id'], VOLUME)
+        self.assertEqual(state['deadline'], (NOW + dt.timedelta(hours=1)).isoformat())
+        self.assertEqual(len(self.api.creates), 1)
+        with self.assertRaises(ValueError):
+            self.controller.launch()
+        self.assertEqual(self.controller.read()['deadline'], state['deadline'])
 
     def report_archive(self, members):
         path = self.root / 'reports.tar'
@@ -1696,6 +1967,32 @@ class WarmLauncherTests(unittest.TestCase):
         self.assertTrue(any(args[:3]==['compute','snapshot','get'] for args in self.api.calls))
         self.assertEqual(self.api.creates,[])
         self.assertFalse(Path(self.config['runtime_dir']).exists())
+
+    def test_existing_three_node_64_core_warm_plan_keeps_widths_and_larger_controller(self):
+        settings = dict(self.config, worker_profile='64-core')
+        for field in ('initial_nodes', 'workers', 'server_workers'):
+            settings.pop(field, None)
+        self.api.controller_vcpus = 8
+        controller = launch.CloudLauncher(settings, api=self.api, run=self.run_command, now=lambda:NOW)
+        remote_configs = []
+        remote = controller.remote_config
+        def capture(state=None):
+            value = remote(state)
+            remote_configs.append(value)
+            return value
+        with self.source_plan(), mock.patch.object(launch.BASE.Controller, 'plan', return_value=self.worker_plan), \
+                mock.patch.object(controller, 'remote_config', side_effect=capture):
+            plan = controller.plan()
+        self.assertEqual(plan['cloud_worker_mode'], 'warm')
+        self.assertEqual((plan['test_nodes'], plan['initial_nodes'], plan['browser_shards']), (3, 3, 3))
+        self.assertEqual(plan['worker_budget'], {'profile':'64-core', 'profile_vcpus':64,
+                         'playwright_workers_per_host':24, 'http_workers_requested':32})
+        fanout = remote_configs[0]['fanout_config']
+        self.assertEqual((fanout['accounts'][0]['nodes'], fanout['initial_nodes'],
+                          fanout['workers'], fanout['server_workers']), (3, 3, 24, 32))
+        self.assertAlmostEqual(plan['cache_storage_hourly_usd_estimate'], .09)
+        self.assertEqual(self.api.creates, [])
+        self.assertFalse(Path(settings['runtime_dir']).exists())
 
     def test_warm_snapshot_companion_and_reuse_guards_run_before_any_paid_create(self):
         mutations=[

@@ -49,13 +49,19 @@ def slug(value):
     return isinstance(value, str) and re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_.-]{0,80}', value)
 
 
+def worker_names(config):
+    """Names permitted by the immutable, validated single-account fleet."""
+    total = config['fanout_config']['accounts'][0]['nodes']
+    return {config['batch_key'] + '-node-' + str(index).zfill(3) for index in range(1, total + 1)}
+
+
 def validate_config(config):
     config = dict(config)
     if not slug(config.get('batch_key')) or not re.fullmatch(r'[a-f0-9]{40}', config.get('source_commit', '')):
         raise ValueError('invalid batch or source identity')
     began, deadline = timestamp(config['campaign_started_at']), timestamp(config['deadline'])
-    if not 0 < (deadline - began).total_seconds() <= 3600:
-        raise ValueError('campaign deadline must be within the authorized one hour')
+    if not 0 < (deadline - began).total_seconds() <= 4 * 3600:
+        raise ValueError('campaign deadline must be finite and within four hours')
     account, controller, volume, fanout = (config[key] for key in ('account', 'controller', 'volume', 'fanout_config'))
     if not slug(account.get('context')) or not re.fullmatch(r'[a-f0-9-]{36}', account.get('expected_uuid', '')):
         raise ValueError('account identity must be pinned')
@@ -79,8 +85,13 @@ def validate_config(config):
         raise ValueError('invalid private/retained filesystem layout')
     if Path(config['root']).is_relative_to(mount) or Path(config['credentials']).is_relative_to(mount) or Path(config['repo']).is_relative_to(mount):
         raise ValueError('credentials, runtime and source must stay on the boot disk')
-    expected = dict(account, nodes=3)
-    if fanout.get('accounts') != [expected] or fanout.get('batch_key') != config['batch_key'] or fanout.get('source_commit') != config['source_commit']:
+    accounts = fanout.get('accounts')
+    if (not isinstance(accounts, list) or len(accounts) != 1 or not isinstance(accounts[0], dict)
+            or type(accounts[0].get('nodes')) is not int or not 2 <= accounts[0]['nodes'] <= 35):
+        raise ValueError('fanout requires one account and between two and 35 test machines')
+    total = accounts[0]['nodes']
+    expected = dict(account, nodes=total)
+    if accounts != [expected] or fanout.get('batch_key') != config['batch_key'] or fanout.get('source_commit') != config['source_commit']:
         raise ValueError('fanout account, fleet or source differs from the authorized campaign')
     config.setdefault('cloud_worker_mode', 'cold')
     config.setdefault('region', fanout.get('region'))
@@ -128,7 +139,10 @@ def validate_config(config):
             raise ValueError('invalid cold scratch storage contract')
     elif rate != 0:
         raise ValueError('scratch price requires cold scratch mode')
-    if timestamp(fanout.get('absolute_deadline')) != deadline or not 0 < fanout.get('max_hours', 0) <= 1:
+    max_hours = fanout.get('max_hours')
+    if (isinstance(max_hours, bool) or not isinstance(max_hours, (int, float)) or not math.isfinite(max_hours)
+            or not 0 < max_hours <= 4 or timestamp(fanout.get('absolute_deadline')) != deadline
+            or (deadline - began).total_seconds() > max_hours * 3600 + .000001):
         raise ValueError('fanout cannot extend the original deadline')
     if (fanout.get('worktree') != config['repo'] or fanout.get('runtime_dir') != str(Path(config['root']) / 'runtime')
             or fanout.get('doctl_config') != config['credentials']
@@ -138,14 +152,18 @@ def validate_config(config):
     config.setdefault('expected_volume_hourly_rate', .0015)
     config.setdefault('cloud_egress_reserve_usd', .15)
     config.setdefault('cleanup_reserve_seconds', 120)
-    if type(config['cleanup_reserve_seconds']) is not int or config['cleanup_reserve_seconds'] < 120 or isinstance(config['cloud_egress_reserve_usd'], bool) or not isinstance(config['cloud_egress_reserve_usd'], (int, float)) or not math.isfinite(config['cloud_egress_reserve_usd']) or not 0 <= config['cloud_egress_reserve_usd'] <= .15:
-        raise ValueError('invalid cleanup or egress reserve')
+    if type(config['cleanup_reserve_seconds']) is not int or config['cleanup_reserve_seconds'] < 120:
+        raise ValueError('invalid cleanup reserve')
     rates = (controller.get('expected_hourly_rate'), fanout.get('expected_hourly_rate'), config['expected_volume_hourly_rate'], config['max_total_usd'])
     if any(isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value <= 0 for value in rates):
         raise ValueError('explicit positive prices and budget are required')
-    hourly = rates[0] + 3 * rates[1] + rates[2] + (3 * rate if scratch is not None else 0) + 3 * clone_rate
+    reserve = config['cloud_egress_reserve_usd']
+    if (isinstance(reserve, bool) or not isinstance(reserve, (int, float)) or not math.isfinite(reserve)
+            or not 0 <= reserve <= config['max_total_usd']):
+        raise ValueError('invalid egress reserve within the campaign budget')
+    hourly = rates[0] + total * rates[1] + rates[2] + (total * rate if scratch is not None else 0) + total * clone_rate
     # Reserve two minutes of cleanup at the full rate, without extending work.
-    if hourly * ((deadline - began).total_seconds() + config['cleanup_reserve_seconds']) / 3600 + config['cloud_egress_reserve_usd'] > config['max_total_usd'] or config['max_total_usd'] > 7.50:
+    if hourly * ((deadline - began).total_seconds() + config['cleanup_reserve_seconds']) / 3600 + config['cloud_egress_reserve_usd'] > config['max_total_usd'] or config['max_total_usd'] > 10:
         raise ValueError('controller, fleet, volume and cleanup reserve exceed the authorized budget')
     return config
 
@@ -719,7 +737,7 @@ def reap_cache_volumes(config, api, state, now):
     root = Path(config['fanout_config']['runtime_dir'])
     path = root / 'warm-volumes.json'
     result = {'errors': [], 'cache_volume_ids_deleted': [], 'all_deleted': False, 'estimated_storage_usd': 0}
-    expected = {config['batch_key'] + '-node-' + str(index).zfill(3) + '-cache' for index in range(1, 4)}
+    expected = {name + '-cache' for name in worker_names(config)}
     account = config['account']
     selected = config['fanout_config']['source_snapshots'][account['context']]
     with (root / 'warm-volumes.lock').open('a') as lock:
@@ -805,7 +823,7 @@ def reap_scratch_volumes(config, api, state, now):
     runtime = Path(config['fanout_config']['runtime_dir'])
     runtime.mkdir(parents=True, exist_ok=True)
     result = {'errors': [], 'scratch_volume_ids_deleted': [], 'all_deleted': False, 'estimated_storage_usd': 0}
-    expected = {config['batch_key'] + '-node-' + str(i).zfill(3) + '-scratch' for i in range(1, 4)}
+    expected = {name + '-scratch' for name in worker_names(config)}
     path = runtime / 'scratch-volumes.json'
     with (runtime / 'scratch-volumes.lock').open('a') as lock:
         try:
@@ -907,7 +925,7 @@ def reap_once(config, api=None, now=None, metadata=None):
     state = update_runtime(config, lambda value: value.update(stop_requested=True))
     existing = api.droplets()
     nodes = state.get('nodes', {})
-    expected_names = {config['batch_key'] + '-node-' + str(index).zfill(3) for index in range(1, 4)}
+    expected_names = worker_names(config)
     recorded = {node.get('name') for node in nodes.values()}
     for item in existing:
         if item.get('name') in expected_names - recorded:
