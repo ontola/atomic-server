@@ -1,5 +1,6 @@
 import { managedDriveTest as test, expect } from './deployment-fixtures';
 import { FRONTEND_URL } from './test-utils';
+import { mockManagedNode } from './managed-test-utils';
 
 for (const localOnly of [true, false]) {
   test(`managed sync keeps server state honest (localOnly=${localOnly})`, async ({
@@ -133,7 +134,7 @@ for (const localOnly of [true, false]) {
       await page.goto(`${FRONTEND_URL}/app/settings?section=sync`);
       await expect(
         page.getByText(
-          'This drive is still syncing with a server, but Cloud Server hosting has not been confirmed.',
+          'This drive syncs between your devices. It is not stored on a server.',
           { exact: true },
         ),
       ).toBeVisible();
@@ -240,3 +241,43 @@ for (const localOnly of [true, false]) {
     }
   });
 }
+
+test('a drive the managed node does not host is shown as device-only, not as a server problem', async ({
+  page,
+}) => {
+  await page.route('**/api/me', route =>
+    route.fulfill({ json: { email: 'free@example.com' } }),
+  );
+  await page.route('**/api/sync-enrollments', route =>
+    route.fulfill({ json: [] }),
+  );
+  await page.route('**/api/recovery-secret', route =>
+    route.fulfill({ status: 204 }),
+  );
+  // The node says it does not admit this drive (what node1 answers for a
+  // free account's non-personal drive).
+  await page.route('**/drive-usage?*', route =>
+    route.fulfill({
+      json: {
+        name: 'Dev drive',
+        resourceCount: 3,
+        blobBytes: 0,
+        loroBytes: 0,
+        enrolled: false,
+      },
+    }),
+  );
+  await mockManagedNode(page);
+
+  await page.goto(`${FRONTEND_URL}/app/settings?section=sync`);
+  await expect(
+    page.getByText('It is not stored on this server.', { exact: false }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole('checkbox', { name: 'Sync this drive with this server' }),
+  ).toHaveCount(0);
+  await expect(
+    page.getByText('This server does not have this drive'),
+  ).toHaveCount(0);
+  await expect(page.getByText('Not hosted here')).toHaveCount(0);
+});

@@ -36,6 +36,7 @@ pub mod recovery;
 pub mod redb_store;
 #[cfg(feature = "db")]
 pub mod snapshot_backend;
+pub mod snapshot_backfill;
 pub mod website;
 pub mod write_log;
 /// The set of drives [`Db::migrate_messages_step`] may write chat log pages
@@ -651,6 +652,18 @@ impl Db {
         }
         self.populate_watched_queries_cache()?;
 
+        // Rows migrated from a pre-local-first store have no Loro snapshot,
+        // so sync skips them. Once per store; a failure is logged, never
+        // fatal (each row still reads, and serves its deterministic seed).
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Err(e) = self.backfill_loro_snapshots_if_needed() {
+            tracing::error!("Loro snapshot backfill failed: {e}");
+        }
+        // Before anything below writes: `bootstrap` and the message
+        // migrations index what they add, and an index that is no longer
+        // empty used to hide that a migrated store had never been indexed.
+        crate::search::maybe_rebuild_search_index(&self)?;
+
         // Runs on every open, but only writes when the embedded defaults
         // (`lib/defaults/*.json` + base models) changed since this store was
         // last seeded: `bootstrap` compares a fingerprint of them against the
@@ -666,7 +679,6 @@ impl Db {
         self.migrate_messages().await?;
         #[cfg(not(target_arch = "wasm32"))]
         self.migrate_ai_chats().await?;
-        crate::search::maybe_rebuild_search_index(&self)?;
         self.load_lenses().await;
         Ok(self)
     }
@@ -5916,8 +5928,22 @@ impl Storelike for Db {
             // op poisoned every doc hydrated from an HTTP GET. Whatever the
             // extender does to the doc, the response carries the persisted
             // snapshot.
+            // A resource without a stored snapshot (a row migrated from a
+            // pre-local-first store, before the backfill reached it) has no
+            // persisted state to fall back to. Its deterministic seed is the
+            // state `apply_changes` rebuilds, so serve that, taken before an
+            // extender adds ops on top of it.
             let persisted_snapshot = match resource.get(crate::urls::LORO_UPDATE) {
                 Ok(crate::Value::LoroDoc(bytes)) => Some(bytes.clone()),
+                _ if !resource.is_native()
+                    && resource.loaded_state_doc().is_none()
+                    && self.has_stored_resource(resource.get_subject()) =>
+                {
+                    resource
+                        .build_state_doc()
+                        .ok()
+                        .map(|doc| doc.export_snapshot())
+                }
                 _ => None,
             };
             let served_id = resource.get_subject().pure_id();

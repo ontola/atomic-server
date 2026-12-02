@@ -611,6 +611,22 @@ a running app at its configured test URL. They are not wired into CI yet.
 Still uncovered: two physical devices, forced TURN, full Firefox drive sync,
 public deployment, and interactive rich-text editor/cursor acceptance.
 
+Drives a managed node does not host (a free account's non-personal drive, 2026-12-02):
+`helpers/managed/refusedDrive.test.ts` covers the refusal healing, including a failed or
+rate limited (429) enrollment lookup and a drive not readable yet on the first refusal
+(retried on a backoff, once at a time, stopped on unregister, never for a drive an enrollment hosts).
+`browserPeerSync.test.ts` keeps the automatic WebRTC room of a refused or node-unenrolled drive
+open and closes it only for a drive the node hosts, so a phone can reach the browser.
+`Settings/SyncSettings.serverCard.test.tsx` renders the server card: no sync checkbox, "Not hosted here"
+badge or refusal text for an unhosted drive on a managed node, which says it lives on the devices and shows the hosting hint;
+a self-hosted server keeps them. `syncProblem.test.ts`, `driveSyncStatus.test.ts` and `syncPresentation.test.ts`
+cover the problem block, the predicate and the summary line. `managed-sync-presentation.spec.ts`
+(Playwright) checks the same page against a real server. `browser/lib/src/store.refused-drive.test.ts` covers that a refusal is not thrown from `save()`, toasted or sent to Sentry
+while the app decides, and that the person is told once, by drive name, only when the app leaves the drive alone.
+`managed-sync-presentation.spec.ts` also checks a managed node that says it does not admit the drive (mocked `/drive-usage`) against a real server.
+Not covered: a real 429 from the account
+service end to end, and a phone (Flutter) meeting the browser for such a drive.
+
 ## How to read this
 
 ### Interface translations
@@ -907,6 +923,29 @@ Two things worth knowing about the runners:
 | Remote update merge, drive-spoof rejection, tombstones | `lib/src/sync/ws_apply.rs`, `tombstones.rs` |
 | `DbEvent::Destroyed` for a removed resource and its cascade-deleted children arrives only after the removal is applied (the store no longer holds them when a listener hears), each subject announced exactly once | `lib/src/db/test.rs` (`destroyed_events_follow_the_applied_removal`) |
 | Pairing envelope encode/decode | `browser/lib/src/pairing.test.ts` |
+
+### Migrated pre-local-first (0.40) stores
+
+A 0.40 store, after the v2→v3 migration, has flat `internal:/<ulid>` resources
+hung under an HTTP drive through `parent`, and no Loro snapshots. These close
+the gaps a real 61k-resource migration hit.
+
+| Flow | Where |
+|---|---|
+| Drive sync walks `parent` for an HTTP drive: both parent spellings (`internal:/…` and this server's absolute URL), grandchildren, prefix-nested subjects, a parent cycle, a neighbouring drive kept out | `lib/src/sync/tests.rs` (`collect_drive_subjects_walks_parents_of_http_drive`) |
+| Startup backfill gives snapshot-less rows the snapshot of their deterministic seed (byte-equal to what readers were served), skips commits and derived-only rows, runs once (marker), flags a search rebuild; the rows then enter the drive inventory and the server pushes them to an empty client's `SYNC` | `lib/src/sync/tests.rs` (`snapshot_backfill_puts_migrated_rows_in_the_drive_inventory`) |
+| A commit naming the migrated http URL lands on the stored `internal:` resource, on its existing Loro state; a foreign host stays refused | `lib/src/sync/tests.rs` (`commit_for_migrated_http_subject_applies_to_internal_resource`) |
+| The first edit of a snapshot-less resource applies as a delta (deterministic seed, no `PENDING_DEPS`) | `lib/src/db/test.rs` (`first_edit_of_a_snapshotless_resource_applies_as_a_delta`); `measure_snapshot_backfill` (ignored) times the backfill |
+| A migrated store gets its search index built on open | `lib/src/search/tests.rs` (`a_migrated_store_gets_its_search_index_built_on_open`) |
+| `PRESENCE_SUBSCRIBE` / `LORO_SYNC_SUBSCRIBE` for an http subject of this server are treated as own, and relay | `server/tests/it/drive_presence.rs` (`presence_and_loro_sync_relay_for_migrated_http_drive`) |
+| A synced drive's empty local answer is trusted: no `/query` per table row for its comments (`about=<row>`), none for an empty table | `browser/lib/src/collection-empty-synced.test.ts` |
+| A row that notifies while loading (or errored) does not leave the collection; a loaded row that no longer matches still does | `browser/lib/src/collection-loading-member.test.ts` |
+| Cached `internal:` subjects are resolved against the server when a resource attaches to a store | `browser/lib/src/hydrate-internal-subject.test.ts` |
+
+Not covered: a browser end to end against a migrated store (the real-world
+run was checked by hand); mixed `internal:`/http value spellings in the
+client's local index (not normalized); the legacy
+`atomic:class-extender/host@0.1.0` plugin (not migrated).
 
 ### Cross-process — covered since 2026-07
 

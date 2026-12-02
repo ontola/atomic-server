@@ -1,3 +1,4 @@
+mod launcher;
 mod mcp_import;
 mod mcp_stdio;
 mod mcp_store;
@@ -509,6 +510,10 @@ pub fn run() {
     // capability file grants the webview no `dialog:*` permission on purpose.
     .plugin(tauri_plugin_dialog::init());
 
+  // The launcher window is an NSPanel (see `launcher.rs`).
+  #[cfg(target_os = "macos")]
+  let builder = builder.plugin(tauri_nspanel::init());
+
   // Lets an agent drive this window over a WebSocket — open a document, type,
   // read back the DOM — so collaborative editing can be tested end to end
   // without a person at the keyboard. Debug and local acceptance builds only.
@@ -557,16 +562,15 @@ pub fn run() {
       mcp_stdio::mcp_stdio_add,
       mcp_stdio::mcp_stdio_add_many,
       mcp_stdio::mcp_stdio_remove,
-      mcp_stdio::mcp_stdio_list,
-    mcp_stdio::mcp_stdio_add,
-    mcp_stdio::mcp_stdio_add_many,
-    mcp_stdio::mcp_stdio_remove,
-    mcp_stdio::mcp_stdio_start,
+      mcp_stdio::mcp_stdio_start,
       mcp_stdio::mcp_stdio_send,
       mcp_stdio::mcp_stdio_stop,
       mcp_stdio::mcp_import_candidates,
       updates::pending_update,
-      updates::install_update
+      updates::install_update,
+      launcher::launcher_open,
+      launcher::launcher_run,
+      launcher::launcher_hide
     ]);
   #[cfg(not(unix))]
   let builder = builder.invoke_handler(tauri::generate_handler![
@@ -585,7 +589,10 @@ pub fn run() {
     mcp_stdio::mcp_stdio_stop,
     mcp_stdio::mcp_import_candidates,
     updates::pending_update,
-    updates::install_update
+    updates::install_update,
+    launcher::launcher_open,
+    launcher::launcher_run,
+    launcher::launcher_hide
   ]);
 
   builder
@@ -679,6 +686,7 @@ pub fn run() {
         .handle()
         .on_menu_event(|app, event| crate::menu::on_event(app, event.id().as_ref()));
       system_tray::setup(app, &config)?;
+      launcher::setup(app.handle());
 
       Ok(())
     })

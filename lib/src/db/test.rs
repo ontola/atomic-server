@@ -6839,3 +6839,194 @@ async fn loro_only_put_types_untagged_strings_from_their_property() {
         );
     }
 }
+
+/// Stores a resource the way the sled migration leaves one from a 0.40
+/// (pre-local-first) store: a `Tree::Resources` row and no Loro snapshot.
+pub(crate) async fn add_snapshotless_resource(
+    store: &Db,
+    path: &str,
+    extra: &[(&str, Value)],
+) -> Subject {
+    let subject = Subject::from_raw(
+        &format!("https://localhost/{path}"),
+        store.get_base_domain().as_deref(),
+    );
+    let mut resource = crate::Resource::new(subject.to_string());
+    resource
+        .set_unsafe(urls::NAME.into(), Value::String(path.into()))
+        .unwrap();
+    resource
+        .set_unsafe(
+            urls::DESCRIPTION.into(),
+            Value::Markdown(format!("about {path}")),
+        )
+        .unwrap();
+    for (prop, value) in extra {
+        resource.set_unsafe((*prop).into(), value.clone()).unwrap();
+    }
+    store
+        .add_resource_opts(&resource, false, true, true)
+        .await
+        .unwrap();
+    let key = subject.pure_id();
+    store
+        .kv
+        .remove(Tree::LoroSnapshots, key.as_bytes())
+        .unwrap();
+    // The 0.40 row carries the last commit's URL as a plain propval.
+    let mut propvals = store.get_propvals(&key).unwrap();
+    propvals.insert(
+        urls::LAST_COMMIT.into(),
+        Value::AtomicUrl("https://localhost/commits/old".into()),
+    );
+    store
+        .kv
+        .insert(
+            Tree::Resources,
+            key.as_bytes(),
+            &encode_propvals(&propvals).unwrap(),
+        )
+        .unwrap();
+    assert!(store.get_loro_snapshot_bytes(&key).is_none());
+    subject
+}
+
+/// A resource migrated from a 0.40 store has propvals and no Loro snapshot.
+/// Whatever the server serves as its state (WS `GET` → `build_state_doc`) must
+/// be the same doc `apply_changes` rebuilds for the first commit, or the
+/// client's delta depends on ops the server never had and is rejected with
+/// `PENDING_DEPS`.
+#[tokio::test]
+async fn first_edit_of_a_snapshotless_resource_applies_as_a_delta() {
+    use crate::agents::Agent;
+    use crate::commit::{CommitBuilder, CommitOpts};
+
+    let store = Db::init_temp("snapshotless_first_edit").await.unwrap();
+    store.populate().await.unwrap();
+    let private_key = "CapMWIhFUT+w7ANv9oCPqrHrwZpkP2JhzF9JnyT6WcI=";
+    let agent = Agent::new_from_private_key(None, private_key).unwrap();
+    store
+        .add_resource(&agent.to_resource().unwrap())
+        .await
+        .unwrap();
+
+    let subject = add_snapshotless_resource(
+        &store,
+        "migrated-row",
+        &[
+            (
+                urls::WRITE,
+                Value::ResourceArray(vec![agent.subject.to_string().into()]),
+            ),
+            (
+                urls::READ,
+                Value::ResourceArray(vec![
+                    agent.subject.to_string().into(),
+                    urls::PUBLIC_AGENT.into(),
+                ]),
+            ),
+        ],
+    )
+    .await;
+
+    // What the WS `GET` handler serves for a resource without state.
+    let served = store.get_resource(&subject).await.unwrap();
+    let seed = served.build_state_doc().unwrap().export_snapshot();
+    let again = store
+        .get_resource(&subject)
+        .await
+        .unwrap()
+        .build_state_doc()
+        .unwrap()
+        .export_snapshot();
+    assert_eq!(
+        seed, again,
+        "two seeds of the same propvals must be identical"
+    );
+
+    let seeded = crate::loro::AtomicLoroDoc::from_snapshot(&seed).unwrap();
+    assert!(
+        !seeded.get_all_properties().contains_key(urls::LAST_COMMIT),
+        "lastCommit is derived and must not be written into the doc"
+    );
+
+    // The client: boots from the served snapshot, edits, sends only the delta.
+    let client = crate::loro::AtomicLoroDoc::from_snapshot(&seed).unwrap();
+    let acknowledged = client.oplog_vv();
+    client
+        .set_property(urls::NAME, &Value::String("edited".into()))
+        .unwrap();
+    client.commit();
+    let delta = client.export_updates_since(&acknowledged);
+
+    let mut builder = CommitBuilder::new(subject.clone());
+    builder.set_loro_update(delta);
+    let commit = builder.sign(&agent, &store, &served).await.unwrap();
+    let opts = CommitOpts {
+        validate_signature: true,
+        validate_timestamp: false,
+        validate_loro_causality: true,
+        validate_rights: true,
+        validate_schema: true,
+        validate_constraints: true,
+        update_index: true,
+        validate_for_agent: Some(agent.subject.to_string()),
+        source_id: None,
+    };
+    store
+        .apply_commit(commit, &opts)
+        .await
+        .expect("the first delta on a snapshot-less resource must apply");
+
+    let after = store.get_resource(&subject).await.unwrap();
+    assert_eq!(after.get(urls::NAME).unwrap().to_string(), "edited");
+    assert_eq!(
+        after.get(urls::DESCRIPTION).unwrap().to_string(),
+        "about migrated-row"
+    );
+}
+
+/// Diagnostic only: how long the snapshot backfill takes per row. Run with
+/// `cargo test -p atomic_lib --features db-redb --lib
+/// db::test::measure_snapshot_backfill -- --ignored --nocapture`.
+#[tokio::test]
+#[ignore]
+async fn measure_snapshot_backfill() {
+    let store = Db::init_temp("measure_snapshot_backfill").await.unwrap();
+    let n = 5_000;
+    for i in 0..n {
+        let mut propvals = crate::resources::PropVals::new();
+        propvals.insert(urls::NAME.into(), Value::String(format!("row {i}")));
+        propvals.insert(
+            urls::DESCRIPTION.into(),
+            Value::Markdown(format!("A migrated row, number {i}, with some text.")),
+        );
+        propvals.insert(
+            urls::PARENT.into(),
+            Value::AtomicUrl("internal:/some-table".into()),
+        );
+        propvals.insert(
+            urls::IS_A.into(),
+            Value::ResourceArray(vec!["internal:/some-class".into()]),
+        );
+        propvals.insert(
+            urls::LAST_COMMIT.into(),
+            Value::AtomicUrl(format!("internal:/commits/{i}").into()),
+        );
+        store
+            .kv
+            .insert(
+                Tree::Resources,
+                format!("internal:/row-{i:06}").as_bytes(),
+                &encode_propvals(&propvals).unwrap(),
+            )
+            .unwrap();
+    }
+    let started = std::time::Instant::now();
+    let report = store.backfill_loro_snapshots().unwrap();
+    let elapsed = started.elapsed();
+    println!(
+        "{report:?} in {elapsed:?}, {:?} per row",
+        elapsed / report.filled.max(1) as u32
+    );
+}

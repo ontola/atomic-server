@@ -520,7 +520,25 @@ export class Resource<C extends OptionalClass = any> {
 
   /** @internal */
   public setStore(store: Store): void {
+    const attaching = this._store !== store;
     this._store = store;
+
+    // A resource built before it had a store (hydrated from the local
+    // database, or parsed off the wire) filled its read cache without an
+    // origin to resolve `internal:` subjects against, and nothing rebuilt it
+    // afterwards. A migrated drive's rows then read `parent` as
+    // `internal:/<table>`, and a table dropped each one as it loaded.
+    if (attaching) this.localizeCachedSubjects(store.getServerUrl());
+  }
+
+  /** Resolve `internal:` subjects already in the read cache. See
+   *  {@link localizeInternalSubject}. */
+  private localizeCachedSubjects(origin: string): void {
+    for (const [key, value] of Object.entries(this.#cache)) {
+      const localized = localizeInternalSubjects(value, origin);
+
+      if (localized !== value) this.#cache[key] = localized;
+    }
   }
 
   /** Funnel `this` through the store's unified ingress.
@@ -3859,6 +3877,9 @@ export class Resource<C extends OptionalClass = any> {
       closeSave();
       this._saveDepth--;
       this.eventManager.emit(ResourceEvents.SaveStateChange);
+      // `getSyncStatus().syncInProgress` counts this save; without this the
+      // navbar indicator never hears that it ended.
+      this._store?.emitSyncStatus();
     }
   }
 
@@ -3976,6 +3997,13 @@ export class Resource<C extends OptionalClass = any> {
       await this.store.syncDirtyResources();
 
       if (entry?.lastAttemptFailure) {
+        // A drive the node does not host is being moved to this device by the
+        // app (or the person is told, by name, if it cannot): the edit is
+        // queued, not a failure to throw at the caller.
+        if (this.store.isRefusalHandledByApp(entry.lastAttemptFailure.cause)) {
+          throw new SaveQueuedError();
+        }
+
         throw entry.lastAttemptFailure.cause;
       }
 

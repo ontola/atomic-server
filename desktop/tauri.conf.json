@@ -10,6 +10,7 @@
     "beforeBuildCommand": "pnpm -C browser/data-browser build:tauri"
   },
   "app": {
+    "macOSPrivateApi": true,
     "windows": [
       {
         "title": "atomic.place",

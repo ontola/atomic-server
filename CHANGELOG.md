@@ -7,9 +7,26 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
-## [v0.41.0] - 2026-11-26
+- `atomic-server` publishes to crates.io again: the WIT files its plugin host is generated from are vendored into `server/wit/` (they lay outside the crate, so the packaged crate did not compile since v0.41.0-beta.8). A test fails when the copies drift from `atomic-host/wit` and `plugin-runtime/wit`.
+- The Windows desktop build works again: the `browser` `prepare` script no longer uses POSIX shell syntax.
+- Releases: a weekly **Prepare release** workflow opens a release PR with the version bump, lockfiles and changelog (`CONTRIBUTING.md`).
 
-0.41.0 is the first stable release of 0.41, after the beta series (beta.0 to beta.9).
+## [v0.41.0] - 2026-11-30
+
+0.41.0 is the first stable release of 0.41, after the beta series (beta.0 to beta.9), and the biggest change Atomic has had: **Atomic is now local-first.** Your data lives on your device, and a server is one more device that never sleeps.
+
+**Read [What changed in 0.41, and how to upgrade](https://docs.atomicdata.dev/atomicserver/upgrade-0.41.html) before upgrading a server.** The first start migrates the store (sled to redb) and can take a while, needs about twice the store size in free disk, and cannot be rolled back without a backup.
+
+Highlights:
+
+- Local-first: the web, desktop and phone apps keep their own database and work offline. Identities are Ed25519 keys (`atomic:agent:...`), new resources get location-independent `atomic:` names (`did:ad:` stays valid), and every commit is a signed [Loro](https://loro.dev) CRDT delta.
+- Sync between your own devices over WebSockets, Iroh peer connections and WebRTC. A drive's signed pkarr record tells a new device where its data is hosted.
+- Private drives for every Agent, with invites for sharing.
+- Schemas are ordinary ontologies: `atomic-cli schema push | lock | check | diff`, content-addressed properties, class constraints and lenses.
+- WASM apps, a self-updating desktop app (macOS, Windows, Linux) and a Flutter app for Android and iOS.
+- Breaking: commits with `set` / `remove` / `push` are rejected, `/version` and `/all-versions` are removed, vector search is opt-in, and `/` needs `ATOMIC_HOME_DRIVE` to show a drive. Upgrade `@tomic/lib`, `@tomic/react`, `atomic_lib` and `atomic-cli` together with the server.
+
+Changes since beta.9 (the betas below list everything else):
 
 - `atomic-cli schema diff <file> [--against <old file>]` lists how a schema differs from the ontology on the server (or an older file) as compatible, tightening or breaking changes, and fails on breaking ones. `schema push` refuses breaking changes unless you pass `--allow-breaking`. The schema lockfile gets an optional `fingerprint` (`atomic_lib::schema::compat`) that `schema check` compares; older lockfiles keep working.
 - `schema push` no longer needs `--accept-changes` to add a property that the lockfile does not list yet (`atomic-cli` and `@tomic/cli`; `schema check` still fails on it). Pushing a property whose datatype changed no longer fails with "Import identity already exists": the new property is made, and the old one stays under a `schema:property:<shortname>:superseded:<subject>` localId.

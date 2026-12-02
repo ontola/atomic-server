@@ -123,6 +123,7 @@ msgstr "AI Agents"
 #: ../data-browser/src/components/HostUI/hostUIDialogs.tsx
 #: ../data-browser/src/components/MoveResourceDialog.tsx
 #: ../data-browser/src/components/ParentPicker/ParentPickerDialog.tsx
+#: ../data-browser/src/components/Settings/GuestSignOutConfirm.tsx
 #: ../data-browser/src/components/Share/ShareDialog.tsx
 #: ../data-browser/src/components/forms/NewForm/CustomCreateActions/CustomForms/NewArticleDialog.tsx
 #: ../data-browser/src/components/forms/NewForm/CustomCreateActions/CustomForms/NewCollectionDialog.tsx
@@ -1249,6 +1250,7 @@ msgstr "Document"
 #: ../data-browser/src/chunks/PluginRuns/IntegrationConnection.tsx
 #: ../data-browser/src/chunks/PluginRuns/PluginPage.tsx
 #: ../data-browser/src/components/SideBar/AccountMenu.tsx
+#: ../data-browser/src/components/SideBar/SideBarDrive.tsx
 msgid "Sync"
 msgstr "Sync"
 
@@ -2912,14 +2914,6 @@ msgstr "Type '/' for options"
 msgid "Edit raw markdown"
 msgstr "Edit raw markdown"
 
-#: ../data-browser/src/chunks/RTE/ColorMenu.tsx
-msgid "Edit text color"
-msgstr "Edit text color"
-
-#: ../data-browser/src/chunks/RTE/ColorMenu.tsx
-msgid "Edit background color"
-msgstr "Edit background color"
-
 #: src/chunks/RTE/NodeSelectMenu.tsx
 #: src/chunks/RTE/SlashMenu/CommandsExtension.ts
 msgid "Paragraph"
@@ -3948,6 +3942,7 @@ msgid "Connecting…"
 msgstr "Connecting…"
 
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
+#: ../data-browser/src/components/SideBar/SideBarDrive.tsx
 msgid "Only on this device"
 msgstr "Only on this device"
 
@@ -3981,15 +3976,12 @@ msgstr "Pairing device"
 
 #: ../data-browser/src/chunks/AI/RealAIChat.tsx
 #: ../data-browser/src/chunks/PluginRuns/WorkspaceControls.tsx
-#: ../data-browser/src/components/SaveWork/SaveWorkDialog.tsx
-#: ../data-browser/src/components/SyncProblemBanner.tsx
-#: ../data-browser/src/components/Vault/VaultRestoreAction.tsx
-#: ../data-browser/src/components/pairing/PairingFlowProvider.tsx
-#: ../data-browser/src/routes/NewDriveRoute.tsx
+#: ../data-browser/src/components/SaveWork/SaveWorkContent.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 #: ../data-browser/src/components/SyncProblemBanner.tsx
 #: ../data-browser/src/components/Vault/VaultRestoreAction.tsx
 #: ../data-browser/src/components/pairing/PairingFlowProvider.tsx
+#: ../data-browser/src/routes/NewDriveRoute.tsx
 msgid "Try again"
 msgstr "Try again"
 
@@ -5961,10 +5953,6 @@ msgid "Colorful mode"
 msgstr "Colorful mode"
 
 #: ../data-browser/src/routes/AppSettings.tsx
-msgid "Enable Ontology panel"
-msgstr "Enable Ontology panel"
-
-#: ../data-browser/src/routes/AppSettings.tsx
 msgid "Hide templates on new resource page"
 msgstr "Hide templates on new resource page"
 
@@ -6294,10 +6282,6 @@ msgid "Enter your recovery code to unlock your backup. Your existing recovery co
 msgstr "Enter your recovery code to unlock your backup. Your existing recovery code will keep working."
 
 #: ../data-browser/src/helpers/syncPresentation.ts
-msgid "This drive is still syncing with a server, but Cloud Server hosting has not been confirmed."
-msgstr "This drive is still syncing with a server, but Cloud Server hosting has not been confirmed."
-
-#: ../data-browser/src/helpers/syncPresentation.ts
 msgid "Your data lives on this device. Cloud Vault is on; browser sync connects your open devices."
 msgstr "Your data lives on this device. Cloud Vault is on; browser sync connects your open devices."
 
@@ -6399,6 +6383,7 @@ msgstr "Ask AI"
 msgid "<0/> Loading"
 msgstr "<0/> Loading"
 
+#: ../data-browser/src/hooks/useCreateDrive.ts
 #: ../data-browser/src/hooks/useCreateDrive.ts
 msgid "My drive"
 msgstr "My drive"
@@ -8125,11 +8110,6 @@ msgstr "AI settings…"
 msgid "User"
 msgstr "User"
 
-#: ../data-browser/src/components/AI/AISettings.tsx
-#: ../data-browser/src/routes/AppSettings.tsx
-msgid "Enable AI Chats panel"
-msgstr "Enable AI Chats panel"
-
 #: ../data-browser/src/helpers/syncPresentation.ts
 msgid "This workspace could not be read on this device. Try opening it again."
 msgstr "This workspace could not be read on this device. Try opening it again."
@@ -8730,10 +8710,6 @@ msgstr "Choose a template"
 #: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
 msgid "Name your drive"
 msgstr "Name your drive"
-
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "Not hosted here"
-msgstr "Not hosted here"
 
 #: ../table-page/src/TablePage/ColumnFilterDropdown.tsx
 msgid "Find a column…"
@@ -12354,10 +12330,6 @@ msgid "Could not change drive sync."
 msgstr "Could not change drive sync."
 
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "This server doesn’t host this drive, so it refuses its changes. Set up Cloud Server to sync it here, or turn off sync to keep it on this device only."
-msgstr "This server doesn’t host this drive, so it refuses its changes. Set up Cloud Server to sync it here, or turn off sync to keep it on this device only."
-
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "Sync this drive with this server"
 msgstr "Sync this drive with this server"
 
@@ -12697,14 +12669,6 @@ msgstr "<0/> Leave a redirect at the old location"
 msgid "All drives"
 msgstr "All drives"
 
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "Cloud Server isn’t on for this drive. This server only accepts it for a short while; after that it stops syncing. Set up Cloud Server to keep it here, or turn off sync to keep it on this device only."
-msgstr "Cloud Server isn’t on for this drive. This server only accepts it for a short while; after that it stops syncing. Set up Cloud Server to keep it here, or turn off sync to keep it on this device only."
-
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "Not hosted yet"
-msgstr "Not hosted yet"
-
 #: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
 msgid "Talk to the AI"
 msgstr "Talk to the AI"
@@ -12720,6 +12684,7 @@ msgstr "Invite someone"
 #: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
 #: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
 #: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+#: ../data-browser/src/components/SideBar/usePanelList.ts
 msgid "Getting started"
 msgstr "Getting started"
 
@@ -13061,11 +13026,11 @@ msgid "Creating your drive…"
 msgstr "Creating your drive…"
 
 #. 0: email
-#: ../data-browser/src/components/SaveWork/SaveWorkDialog.tsx
+#: ../data-browser/src/components/SaveWork/SaveWorkContent.tsx
 msgid "Saved as {0}"
 msgstr "Saved as {0}"
 
-#: ../data-browser/src/components/SaveWork/SaveWorkDialog.tsx
+#: ../data-browser/src/components/SaveWork/SaveWorkContent.tsx
 msgid "Saving your work to your account…"
 msgstr "Saving your work to your account…"
 
@@ -13114,7 +13079,7 @@ msgstr "Your account"
 msgid "Only saved on this device"
 msgstr "Only saved on this device"
 
-#: ../data-browser/src/components/SaveWork/SaveWorkDialog.tsx
+#: ../data-browser/src/components/SaveWork/SaveWorkContent.tsx
 msgid "You are signed in, but saving your work to your account did not finish. Check your connection and try again."
 msgstr "You are signed in, but saving your work to your account did not finish. Check your connection and try again."
 
@@ -13374,7 +13339,7 @@ msgstr "Free browser sync is meant for small groups of up to 4 people."
 msgid "For more people, use a Cloud Server"
 msgstr "For more people, use a Cloud Server"
 
-#: ../data-browser/src/components/SaveWork/SaveWorkDialog.tsx
+#: ../data-browser/src/components/SaveWork/SaveWorkContent.tsx
 msgid "Only this browser can open your work. Sign in or register with your email, or connect another device, so you can open it elsewhere and don't lose access."
 msgstr "Only this browser can open your work. Sign in or register with your email, or connect another device, so you can open it elsewhere and don't lose access."
 
@@ -13383,7 +13348,7 @@ msgid "Register your email or connect a device to open it elsewhere"
 msgstr "Register your email or connect a device to open it elsewhere"
 
 #. 0: host
-#: ../data-browser/src/components/SaveWork/SaveWorkDialog.tsx
+#: ../data-browser/src/components/SaveWork/SaveWorkContent.tsx
 msgid "Your email and an encrypted backup of your identity go to {0}."
 msgstr "Your email and an encrypted backup of your identity go to {0}."
 
@@ -13673,8 +13638,8 @@ msgid "Collect answers from anyone with a link"
 msgstr "Collect answers from anyone with a link"
 
 #: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
-msgid "Make a form here"
-msgstr "Make a form here"
+msgid "Click New, then choose Form"
+msgstr "Click New, then choose Form"
 
 #: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
 #: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
@@ -13712,7 +13677,7 @@ msgstr "Click to set {0}"
 msgid "Sign in to {0} to use included AI, or add an OpenRouter API key or a local Ollama model — you can keep typing in the meantime."
 msgstr "Sign in to {0} to use included AI, or add an OpenRouter API key or a local Ollama model — you can keep typing in the meantime."
 
-#: ../data-browser/src/components/SaveWork/SaveWorkDialog.tsx
+#: ../data-browser/src/components/SaveWork/SaveWorkContent.tsx
 msgid "Only this device can open your work. Sign in or register with your email, or connect another device, so you can open it elsewhere and don't lose access."
 msgstr "Only this device can open your work. Sign in or register with your email, or connect another device, so you can open it elsewhere and don't lose access."
 
@@ -14044,38 +14009,85 @@ msgstr "This backup does not contain the drive itself ({0} {1} restored), so it 
 msgid "App identities"
 msgstr "App identities"
 
-#: ../data-browser/src/routes/AuthorizeMcpRoute.tsx
-msgid "<0/> asks to connect to Atomic on this computer. Approve it in the Atomic desktop app, where you are signed in."
-msgstr "<0/> asks to connect to Atomic on this computer. Approve it in the Atomic desktop app, where you are signed in."
+#: ../data-browser/src/components/Settings/GuestSignOutConfirm.tsx
+msgid "Sign out and lose your key?"
+msgstr "Sign out and lose your key?"
 
-#: ../data-browser/src/routes/AuthorizeMcpRoute.tsx
-msgid "Open in Atomic"
-msgstr "Open in Atomic"
+#: ../data-browser/src/components/Settings/GuestSignOutConfirm.tsx
+msgid "Your key exists only on this device. If you sign out without saving it, you lose access to this identity and its drives for good."
+msgstr "Your key exists only on this device. If you sign out without saving it, you lose access to this identity and its drives for good."
 
-#: ../data-browser/src/chunks/AI/AIConfigurationSections.tsx
-msgid "Let other agents use Atomic"
-msgstr "Let other agents use Atomic"
+#: ../data-browser/src/components/Settings/GuestSignOutConfirm.tsx
+msgid "Sign out anyway"
+msgstr "Sign out anyway"
 
-#: ../data-browser/src/chunks/AI/LetAgentsUseAtomic.tsx
-msgid "Could not copy. Select the text and copy it by hand."
-msgstr "Could not copy. Select the text and copy it by hand."
+#: ../data-browser/src/components/Settings/GuestSignOutConfirm.tsx
+msgid "Save my work first"
+msgstr "Save my work first"
 
-#: ../data-browser/src/chunks/AI/LetAgentsUseAtomic.tsx
-msgid "Codex"
-msgstr "Codex"
+#. 0: n
+#. 0: n
+#: ../data-browser/src/hooks/useCreateDrive.ts
+#: ../data-browser/src/hooks/useCreateDrive.ts
+msgid "My drive {0}"
+msgstr "My drive {0}"
 
-#: ../data-browser/src/chunks/AI/LetAgentsUseAtomic.tsx
-msgid "Claude Code"
-msgstr "Claude Code"
+#: ../data-browser/src/views/Document/DocumentV2FullPage.tsx
+msgid "Export to PDF"
+msgstr "Export to PDF"
 
-#: ../data-browser/src/chunks/AI/LetAgentsUseAtomic.tsx
-msgid "Cursor and Claude Desktop (mcpServers)"
-msgstr "Cursor and Claude Desktop (mcpServers)"
+#: ../data-browser/src/views/Document/DocumentV2FullPage.tsx
+msgid "Print this document to a PDF file"
+msgstr "Print this document to a PDF file"
 
-#. 0: ' '; 1: ' '
-#: ../data-browser/src/chunks/AI/LetAgentsUseAtomic.tsx
-msgid "Other agents on this computer can read your drives through Atomic at{0} <0/>. The first time one connects, an approval screen opens in this app where you pick which drives it may reach and whether it may only read or also edit. You can revoke it at any time under Connected apps in your account settings.{1} <1>How it works</1>"
-msgstr "Other agents on this computer can read your drives through Atomic at{0} <0/>. The first time one connects, an approval screen opens in this app where you pick which drives it may reach and whether it may only read or also edit. You can revoke it at any time under Connected apps in your account settings.{1} <1>How it works</1>"
+#: ../data-browser/src/components/SideBar/SideBarDrive.tsx
+msgid "This drive is not synced to your other devices. Open the sync settings."
+msgstr "This drive is not synced to your other devices. Open the sync settings."
+
+#: ../data-browser/src/components/AI/AISettings.tsx
+msgid "Sign in to use Included AI, or add your own OpenRouter key or Ollama server below."
+msgstr "Sign in to use Included AI, or add your own OpenRouter key or Ollama server below."
+
+#: ../data-browser/src/routes/AppSettings.tsx
+msgid "Show Getting started panel"
+msgstr "Show Getting started panel"
+
+#: ../data-browser/src/routes/AppSettings.tsx
+msgid "Show Ontologies panel"
+msgstr "Show Ontologies panel"
+
+#: ../data-browser/src/components/AI/AISettings.tsx
+#: ../data-browser/src/routes/AppSettings.tsx
+msgid "Show AI Chats panel"
+msgstr "Show AI Chats panel"
+
+#: ../data-browser/src/chunks/AI/ModelSelect/ModelSelect.tsx
+msgid "OpenRouter API key is not configured. Add it in the OpenRouter section below."
+msgstr "OpenRouter API key is not configured. Add it in the OpenRouter section below."
+
+#: ../data-browser/src/chunks/AI/ModelSelect/ModelSelect.tsx
+msgid "Ollama URL is not configured. Add it in the Ollama section below."
+msgstr "Ollama URL is not configured. Add it in the Ollama section below."
+
+#: ../data-browser/src/helpers/syncPresentation.ts
+msgid "This drive syncs between your devices. It is not stored on a server."
+msgstr "This drive syncs between your devices. It is not stored on a server."
+
+#: ../data-browser/src/components/Settings/SyncSettings.tsx
+msgid "This drive syncs between your devices. It is not stored on this server."
+msgstr "This drive syncs between your devices. It is not stored on this server."
+
+#: ../data-browser/src/components/Settings/SyncSettings.tsx
+msgid "This server doesn’t host this drive, so it refuses its changes. Set up Cloud Server to sync it here, or turn off sync to keep it on this device only."
+msgstr "This server doesn’t host this drive, so it refuses its changes. Set up Cloud Server to sync it here, or turn off sync to keep it on this device only."
+
+#: ../data-browser/src/components/Settings/SyncSettings.tsx
+msgid "Not hosted here"
+msgstr "Not hosted here"
+
+#: ../data-browser/src/components/Settings/SyncSettings.tsx
+msgid "Not used here"
+msgstr "Not used here"
 
 #: ../data-browser/src/chunks/AI/MCPConfigTab.tsx
 msgid "Import from other apps"
@@ -14127,6 +14139,10 @@ msgid "Environment"
 msgstr "Environment"
 
 #: ../data-browser/src/chunks/AI/MCPConfigTab.tsx
+msgid "Optional. Saved values are never shown; leave a value empty to keep the saved one."
+msgstr "Optional. Saved values are never shown; leave a value empty to keep the saved one."
+
+#: ../data-browser/src/chunks/AI/MCPConfigTab.tsx
 msgid "No environment variables configured."
 msgstr "No environment variables configured."
 
@@ -14160,6 +14176,35 @@ msgstr "{0} {1} key"
 msgid "{0} {1} value"
 msgstr "{0} {1} value"
 
-#: ../data-browser/src/chunks/AI/MCPConfigTab.tsx
-msgid "Optional. Saved values are never shown; leave a value empty to keep the saved one."
-msgstr "Optional. Saved values are never shown; leave a value empty to keep the saved one."
+#: ../data-browser/src/chunks/AI/AIConfigurationSections.tsx
+msgid "Let other agents use Atomic"
+msgstr "Let other agents use Atomic"
+
+#: ../data-browser/src/chunks/AI/LetAgentsUseAtomic.tsx
+msgid "Could not copy. Select the text and copy it by hand."
+msgstr "Could not copy. Select the text and copy it by hand."
+
+#: ../data-browser/src/chunks/AI/LetAgentsUseAtomic.tsx
+msgid "Codex"
+msgstr "Codex"
+
+#: ../data-browser/src/chunks/AI/LetAgentsUseAtomic.tsx
+msgid "Claude Code"
+msgstr "Claude Code"
+
+#: ../data-browser/src/chunks/AI/LetAgentsUseAtomic.tsx
+msgid "Cursor and Claude Desktop (mcpServers)"
+msgstr "Cursor and Claude Desktop (mcpServers)"
+
+#. 0: ' '; 1: ' '
+#: ../data-browser/src/chunks/AI/LetAgentsUseAtomic.tsx
+msgid "Other agents on this computer can read your drives through Atomic at{0} <0/>. The first time one connects, an approval screen opens in this app where you pick which drives it may reach and whether it may only read or also edit. You can revoke it at any time under Connected apps in your account settings.{1} <1>How it works</1>"
+msgstr "Other agents on this computer can read your drives through Atomic at{0} <0/>. The first time one connects, an approval screen opens in this app where you pick which drives it may reach and whether it may only read or also edit. You can revoke it at any time under Connected apps in your account settings.{1} <1>How it works</1>"
+
+#: ../data-browser/src/routes/AuthorizeMcpRoute.tsx
+msgid "<0/> asks to connect to Atomic on this computer. Approve it in the Atomic desktop app, where you are signed in."
+msgstr "<0/> asks to connect to Atomic on this computer. Approve it in the Atomic desktop app, where you are signed in."
+
+#: ../data-browser/src/routes/AuthorizeMcpRoute.tsx
+msgid "Open in Atomic"
+msgstr "Open in Atomic"

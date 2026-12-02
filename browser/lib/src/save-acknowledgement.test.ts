@@ -442,4 +442,22 @@ describe('terminal drops are classified by error code, not message text', () => 
     expect(pending).toBe(false);
     expect(notified).toBe(1);
   });
+
+  it('announces the end of a save so sync status does not stay in progress', async () => {
+    const { store } = await testStore();
+    const doc = await store.newResource({
+      isA: 'https://atomicdata.dev/classes/Drive',
+      noParent: true,
+    });
+    const statuses: boolean[] = [];
+    store.on(StoreEvents.SyncStatusChanged, s =>
+      statuses.push(s.syncInProgress),
+    );
+
+    await doc.save();
+
+    expect(statuses.at(-1)).toBe(false);
+    expect(store.getSyncStatus().syncInProgress).toBe(false);
+    store.setServerConnected(false);
+  });
 });

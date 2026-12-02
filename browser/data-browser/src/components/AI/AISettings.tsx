@@ -54,6 +54,8 @@ const AISettings: React.FC = () => {
   const { enabledPanels, enablePanel, disablePanel } = usePanelList();
   const {
     enableAI,
+    enableAISetting,
+    needsAccountForAI,
     setEnableAI,
     openRouterApiKey,
     setOpenRouterApiKey,
@@ -110,24 +112,38 @@ const AISettings: React.FC = () => {
       childSearchKeywords={settingsKeywords.ai}
     >
       <Column gap='0.75rem'>
-        <SettingCheckbox checked={enableAI} onChange={setEnableAI}>
+        <SettingCheckbox
+          checked={needsAccountForAI ? enableAISetting : enableAI}
+          onChange={setEnableAI}
+        >
           Enable AI Features
         </SettingCheckbox>
+        {needsAccountForAI && (
+          <WarningBlock>
+            <WarningBlock.Title>
+              Sign in to use Included AI, or add your own OpenRouter key or
+              Ollama server below.
+            </WarningBlock.Title>
+          </WarningBlock>
+        )}
         <SettingCheckbox
           checked={enabledPanels.has(Panel.AIChats)}
           onChange={checked =>
             checked ? enablePanel(Panel.AIChats) : disablePanel(Panel.AIChats)
           }
         >
-          Enable AI Chats panel
+          Show AI Chats panel
         </SettingCheckbox>
-        <ConditionalSettings enabled={enableAI} inert={!enableAI}>
+        <ConditionalSettings
+          enabled={enableAI || needsAccountForAI}
+          inert={!enableAI && !needsAccountForAI}
+        >
           <SubGroup>
             <SettingsSection
               label='Generative features'
               childSearchKeywords='generative features generate chat titles model show token usage chats'
             >
-              {genFeaturesUnavailable && (
+              {genFeaturesUnavailable && !needsAccountForAI && (
                 <WarningBlock>
                   <WarningBlock.Title>
                     The generative features model uses a provider that is not
@@ -152,6 +168,7 @@ const AISettings: React.FC = () => {
                   <span>Provider</span>
                   <Suspense>
                     <ModelSelect
+                      inSettings
                       defaultModel={genFeaturesModel}
                       onSelect={setGenFeaturesModel}
                     />

@@ -20,6 +20,10 @@ import { useSignOut } from '../../hooks/useSignOut';
 import { clearHeartbeat } from '../../helpers/deviceLock';
 import toast from 'react-hot-toast';
 import { saveAgentToIDB } from '@helpers/agentStorage';
+import { Dialog, useDialog } from '../Dialog';
+import { useIsLinkedToAccount } from '../../hooks/useIsLinkedToAccount';
+import { openSaveWorkDialog } from '../SaveWork/saveWorkDialogState';
+import { GuestSignOutConfirm } from './GuestSignOutConfirm';
 import { SettingsSection } from './SettingsSection';
 import { useSettingsSearch } from './SettingsSearch';
 import { SyncSettings } from './SyncSettings';
@@ -59,6 +63,10 @@ export function AccountSettings() {
   const navigate = useNavigateWithTransition();
   const leavingAccount = useRef(false);
   const signOut = useSignOut();
+  const linked = useIsLinkedToAccount();
+  const [confirmProps, showConfirm, closeConfirm, confirmOpen] = useDialog();
+  // The options of the sign-out the guest was asked to confirm.
+  const [pendingSignOut, setPendingSignOut] = useState<{ forget?: boolean }>();
   const { section } = useSettingsSearch();
 
   const { privateDrive, loading: privateDriveLoading } = usePrivateDrive();
@@ -105,6 +113,13 @@ export function AccountSettings() {
    * recovery code) rather than just a fingerprint. For shared or borrowed
    * machines.
    */
+  function requestSignOut(options: { forget?: boolean } = {}) {
+    // A guest's key lives only here; signing out would delete it for good.
+    if (linked) return void handleSignOut(options);
+    setPendingSignOut(options);
+    showConfirm();
+  }
+
   async function handleSignOut({ forget = false } = {}) {
     const currentDrive = drive;
     // Finish clearing the cookie before a subsequent sign-in can set a new one.
@@ -192,7 +207,7 @@ export function AccountSettings() {
             <Button
               subtle
               title='Sign out of this device.'
-              onClick={() => void handleSignOut()}
+              onClick={() => requestSignOut()}
               data-test='sign-out'
             >
               Sign out
@@ -200,6 +215,21 @@ export function AccountSettings() {
           </Row>
         </Column>
       </SettingsSection>
+      <Dialog {...confirmProps} width='30rem'>
+        {confirmOpen && (
+          <GuestSignOutConfirm
+            onCancel={closeConfirm}
+            onSaveFirst={() => {
+              closeConfirm();
+              openSaveWorkDialog();
+            }}
+            onConfirm={() => {
+              closeConfirm();
+              void handleSignOut(pendingSignOut);
+            }}
+          />
+        )}
+      </Dialog>
       <SettingsSection
         label='Account & security'
         id='account'
@@ -249,7 +279,7 @@ export function AccountSettings() {
               <Button
                 subtle
                 title='Sign out and remove this device’s copy of your encrypted backup'
-                onClick={() => void handleSignOut({ forget: true })}
+                onClick={() => requestSignOut({ forget: true })}
                 data-test='sign-out-forget'
               >
                 Sign out &amp; forget this device

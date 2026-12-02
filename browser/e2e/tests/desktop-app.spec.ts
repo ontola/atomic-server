@@ -28,8 +28,9 @@ test.describe('desktop app without a browser database', () => {
 
     await sideBarDriveSwitcher(page).click();
     await page.getByTestId('menu-item-new-drive').click();
+    // Get started made the personal drive "My drive", so the new one is numbered.
     await expect(page.getByTestId('current-drive-title')).toHaveText(
-      'My drive',
+      'My drive 2',
       { timeout: 30_000 },
     );
     await expect(page.getByText('needs local storage')).toHaveCount(0);
