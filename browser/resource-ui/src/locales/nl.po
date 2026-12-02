@@ -5903,6 +5903,7 @@ msgstr "Kan bestand niet voorbereiden. Selecteer het opnieuw om het nogmaals te 
 #: ../data-browser/src/actions/resourceActions.tsx
 #: ../data-browser/src/components/Vault/VaultPanel.tsx
 #: ../data-browser/src/components/Vault/VaultRestoreDialog.tsx
+#: ../table/src/QuickAddBar.tsx
 msgid "Restore"
 msgstr "Herstellen"
 
