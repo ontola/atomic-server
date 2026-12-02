@@ -14088,120 +14088,120 @@ msgstr "Hier nicht verwendet"
 
 #: ../data-browser/src/chunks/AI/MCPConfigTab.tsx
 msgid "Import from other apps"
-msgstr ""
+msgstr "Aus anderen Apps importieren"
 
 #: ../data-browser/src/chunks/AI/MCPConfigTab.tsx
 msgid "No new servers found in Claude Desktop, Claude Code, Cursor or Codex."
-msgstr ""
+msgstr "Keine neuen Server in Claude Desktop, Claude Code, Cursor oder Codex gefunden."
 
 #. 0: c.env_names.join(', ')
 #: ../data-browser/src/chunks/AI/MCPConfigTab.tsx
 msgid "Environment variables: {0}"
-msgstr ""
+msgstr "Umgebungsvariablen: {0}"
 
 #: ../data-browser/src/chunks/AI/MCPConfigTab.tsx
 msgid "A command server runs on this computer with your permissions. Only import ones you trust."
-msgstr ""
+msgstr "Ein Befehlsserver läuft mit deinen Berechtigungen auf diesem Computer. Importiere nur Server, denen du vertraust."
 
 #: ../data-browser/src/chunks/AI/MCPConfigTab.tsx
 msgid "Import MCP servers"
-msgstr ""
+msgstr "MCP-Server importieren"
 
 #: ../data-browser/src/chunks/AI/MCPConfigTab.tsx
 msgid "Import selected"
-msgstr ""
+msgstr "Auswahl importieren"
 
 #: ../data-browser/src/chunks/AI/MCPConfigTab.tsx
 msgid "Command on this computer"
-msgstr ""
+msgstr "Befehl auf diesem Computer"
 
 #: ../data-browser/src/chunks/AI/MCPConfigTab.tsx
 msgid "Command"
-msgstr ""
+msgstr "Befehl"
 
 #: ../data-browser/src/chunks/AI/MCPConfigTab.tsx
 msgid "The program to start, e.g. npx or uvx"
-msgstr ""
+msgstr "Das zu startende Programm, z. B. npx oder uvx"
 
 #: ../data-browser/src/chunks/AI/MCPConfigTab.tsx
 msgid "Arguments"
-msgstr ""
+msgstr "Argumente"
 
 #: ../data-browser/src/chunks/AI/MCPConfigTab.tsx
 msgid "One argument per line"
-msgstr ""
+msgstr "Ein Argument pro Zeile"
 
 #: ../data-browser/src/chunks/AI/MCPConfigTab.tsx
 msgid "Environment"
-msgstr ""
+msgstr "Umgebung"
 
 #: ../data-browser/src/chunks/AI/MCPConfigTab.tsx
 msgid "Optional. Saved values are never shown; leave a value empty to keep the saved one."
-msgstr ""
+msgstr "Optional. Gespeicherte Werte werden nie angezeigt; lass einen Wert leer, um den gespeicherten zu behalten."
 
 #: ../data-browser/src/chunks/AI/MCPConfigTab.tsx
 msgid "No environment variables configured."
-msgstr ""
+msgstr "Keine Umgebungsvariablen konfiguriert."
 
 #: ../data-browser/src/chunks/AI/MCPConfigTab.tsx
 msgid "Environment variable"
-msgstr ""
+msgstr "Umgebungsvariable"
 
 #: ../data-browser/src/chunks/AI/MCPConfigTab.tsx
 msgid "Add variable"
-msgstr ""
+msgstr "Variable hinzufügen"
 
 #: ../data-browser/src/chunks/AI/MCPConfigTab.tsx
 msgid "Will run: <0/>"
-msgstr ""
+msgstr "Wird ausgeführt: <0/>"
 
 #: ../data-browser/src/chunks/AI/MCPConfigTab.tsx
 msgid "This runs a program on your computer with your permissions. Only add commands you trust."
-msgstr ""
+msgstr "Dadurch wird ein Programm mit deinen Berechtigungen auf deinem Computer ausgeführt. Füge nur Befehle hinzu, denen du vertraust."
 
 #: ../data-browser/src/chunks/AI/MCPConfigTab.tsx
 msgid "Header"
-msgstr ""
+msgstr "Header"
 
 #. 0: rowLabel; 1: index + 1
 #: ../data-browser/src/chunks/AI/MCPConfigTab.tsx
 msgid "{0} {1} key"
-msgstr ""
+msgstr "{0} {1} Name"
 
 #. 0: rowLabel; 1: index + 1
 #: ../data-browser/src/chunks/AI/MCPConfigTab.tsx
 msgid "{0} {1} value"
-msgstr ""
+msgstr "{0} {1} Wert"
 
 #: ../data-browser/src/chunks/AI/AIConfigurationSections.tsx
 msgid "Let other agents use Atomic"
-msgstr ""
+msgstr "Andere Agenten Atomic nutzen lassen"
 
 #: ../data-browser/src/chunks/AI/LetAgentsUseAtomic.tsx
 msgid "Could not copy. Select the text and copy it by hand."
-msgstr ""
+msgstr "Kopieren nicht möglich. Markiere den Text und kopiere ihn von Hand."
 
 #: ../data-browser/src/chunks/AI/LetAgentsUseAtomic.tsx
 msgid "Codex"
-msgstr ""
+msgstr "Codex"
 
 #: ../data-browser/src/chunks/AI/LetAgentsUseAtomic.tsx
 msgid "Claude Code"
-msgstr ""
+msgstr "Claude Code"
 
 #: ../data-browser/src/chunks/AI/LetAgentsUseAtomic.tsx
 msgid "Cursor and Claude Desktop (mcpServers)"
-msgstr ""
+msgstr "Cursor und Claude Desktop (mcpServers)"
 
 #. 0: ' '; 1: ' '
 #: ../data-browser/src/chunks/AI/LetAgentsUseAtomic.tsx
 msgid "Other agents on this computer can read your drives through Atomic at{0} <0/>. The first time one connects, an approval screen opens in this app where you pick which drives it may reach and whether it may only read or also edit. You can revoke it at any time under Connected apps in your account settings.{1} <1>How it works</1>"
-msgstr ""
+msgstr "Andere Agenten auf diesem Computer können deine Drives über Atomic unter{0} <0/> lesen. Beim ersten Verbinden öffnet sich in dieser App ein Genehmigungsbildschirm, in dem du auswählst, auf welche Drives der Agent zugreifen darf und ob er nur lesen oder auch bearbeiten darf. Du kannst den Zugriff jederzeit unter „Verbundene Apps“ in deinen Kontoeinstellungen widerrufen.{1} <1>So funktioniert es</1>"
 
 #: ../data-browser/src/routes/AuthorizeMcpRoute.tsx
 msgid "<0/> asks to connect to Atomic on this computer. Approve it in the Atomic desktop app, where you are signed in."
-msgstr ""
+msgstr "<0/> möchte sich mit Atomic auf diesem Computer verbinden. Genehmige das in der Atomic-Desktop-App, in der du angemeldet bist."
 
 #: ../data-browser/src/routes/AuthorizeMcpRoute.tsx
 msgid "Open in Atomic"
-msgstr ""
+msgstr "In Atomic öffnen"
