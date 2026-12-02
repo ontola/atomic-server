@@ -42,7 +42,7 @@
 >   cover above it.
 > - **Menu actions** `setEmoji` / `setCover` in the action registry, hidden by
 >   default via a new `searchOnly` flag on `ActionDefinition`/`DropdownItem` —
->   they only surface in the searchable ⌘M menu when the filter matches
+>   they only surface in the searchable ⌘J menu when the filter matches
 >   (keywords: emoji/icon/glyph, cover/banner/image…). Labels flip between
 >   Add/Change based on current state. They open `EmojiPickerDialog` (emoji
 >   picker in a dialog, lazily mounted) and `CoverPickerDialog`, both provided
