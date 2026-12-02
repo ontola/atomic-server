@@ -68,8 +68,14 @@ installs; a stable `vX.Y.Z` release does.
     `atomic.ai.mcpServers` storage, and the page only sees id, name, command,
     args and env *names*.
   - `mcp_stdio_add` / `mcp_stdio_add_many` (editing is an add with an existing
-    id; import is one batch) show a **native dialog** from Rust with the exact
-    command lines, and store nothing on Cancel. The capability file grants the
+    id) show a **native dialog** from Rust with the exact command lines, and
+    store nothing on Cancel.
+  - Import never passes secrets through the page: `mcp_import_candidates`
+    returns an opaque id, command, args and env *names* only, and
+    `mcp_import(candidate_ids)` re-reads the other apps' configs in Rust and
+    stores the chosen ones through the same confirmation (one dialog for the
+    batch). Servers that are only a URL carry no env and are imported by the
+    page. The capability file grants the
     webview no `dialog:*` permission, so the page cannot draw or answer it.
   - `mcp_stdio_start(id, run)` only starts an entry already in the list; it
     takes no command, arguments or environment (`run` just labels the process).

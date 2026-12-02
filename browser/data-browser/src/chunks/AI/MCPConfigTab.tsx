@@ -15,7 +15,7 @@ import toast from 'react-hot-toast';
 import { isRunningInTauri } from '../../helpers/tauri';
 import {
   addStdioServer,
-  addStdioServers,
+  importStdioServers,
   removeStdioServer,
 } from '../../helpers/mcpStdio';
 import type { MCPRemoteServer, MCPServer } from './types';
@@ -197,15 +197,10 @@ export const MCPConfigTab = () => {
     }
 
     if (commands.length > 0) {
-      // One native confirmation lists every command.
-      await addStdioServers(
-        commands.map(c => ({
-          name: c.name,
-          command: c.command,
-          args: c.args,
-          env: c.env,
-        })),
-      )
+      // The app re-reads those configs itself and shows one native
+      // confirmation listing every command; no command or env value passes
+      // through here.
+      await importStdioServers(commands.map(c => c.id))
         .then(refreshStdioServers)
         .catch(fail);
     }
@@ -349,9 +344,9 @@ export const MCPConfigTab = () => {
                 <SubtleText>
                   {c.source}: {c.url ?? commandLine(c)}
                 </SubtleText>
-                {Object.keys(c.env).length > 0 && (
+                {c.env_names.length > 0 && (
                   <SubtleText>
-                    Environment variables: {Object.keys(c.env).join(', ')}
+                    Environment variables: {c.env_names.join(', ')}
                   </SubtleText>
                 )}
               </Column>

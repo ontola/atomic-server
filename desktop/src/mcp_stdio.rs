@@ -421,9 +421,42 @@ pub fn mcp_stdio_stop(state: tauri::State<'_, Arc<McpStdio>>, run: String) {
   state.stop(&run);
 }
 
+/// Servers found in other agents' configs, without their environment values.
 #[tauri::command]
-pub fn mcp_import_candidates() -> Vec<crate::mcp_import::ImportCandidate> {
+pub fn mcp_import_candidates() -> Vec<crate::mcp_import::ImportCandidateView> {
   crate::mcp_import::find_candidates()
+    .iter()
+    .map(|c| c.view())
+    .collect()
+}
+
+/// Imports the chosen command servers. The configs are read again here and the
+/// page never sees or sends a command or env value for them; one native dialog
+/// lists every command, like `mcp_stdio_add_many`.
+#[tauri::command]
+pub async fn mcp_import(
+  app: tauri::AppHandle,
+  state: tauri::State<'_, Arc<McpStdio>>,
+  candidate_ids: Vec<String>,
+) -> Result<Vec<StdioServerView>, String> {
+  let state = state.inner().clone();
+
+  tauri::async_runtime::spawn_blocking(move || {
+    let existing = {
+      let _guard = state.store.lock().unwrap();
+
+      mcp_store::load(&store_path(&app)?)?
+    };
+    let requests = crate::mcp_import::select_new(
+      &crate::mcp_import::find_candidates(),
+      &candidate_ids,
+      &existing,
+    );
+
+    add_confirmed(&app, &state, requests)
+  })
+  .await
+  .map_err(|e| e.to_string())?
 }
 
 #[cfg(test)]

@@ -8,18 +8,20 @@ import {
 } from './mcpServers';
 
 const fs: McpImportCandidate = {
+  id: 'Claude Desktop:fs',
   source: 'Claude Desktop',
   name: 'fs',
   command: 'npx',
   args: ['-y', 'fs'],
-  env: { TOKEN: 'secret' },
+  env_names: ['TOKEN'],
 };
 const remote: McpImportCandidate = {
+  id: 'Codex:docs',
   source: 'Codex',
   name: 'docs',
   command: '',
   args: [],
-  env: {},
+  env_names: [],
   url: 'https://example.com/mcp',
 };
 

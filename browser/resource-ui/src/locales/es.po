@@ -14091,7 +14091,7 @@ msgstr ""
 msgid "No new servers found in Claude Desktop, Claude Code, Cursor or Codex."
 msgstr ""
 
-#. 0: Object.keys(c.env).join(', ')
+#. 0: c.env_names.join(', ')
 #: ../data-browser/src/chunks/AI/MCPConfigTab.tsx
 msgid "Environment variables: {0}"
 msgstr ""

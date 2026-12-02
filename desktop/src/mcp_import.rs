@@ -1,15 +1,17 @@
 //! Finds MCP servers the person already configured for other agents, so the
 //! app's assistant can use them too (Settings, AI, MCP, "Import").
 //!
-//! Read-only and pure apart from reading the files: nothing here starts a
-//! process. Environment values travel to the UI because importing needs them,
-//! but the picker only shows their names.
+//! Nothing here starts a process. Environment values are secrets and never
+//! leave Rust: the picker gets `ImportCandidateView` (env names only, an opaque
+//! id), and importing re-reads the files here and stores the chosen ones
+//! through the native confirmation of `mcp_stdio.rs`.
 
+use crate::mcp_store::{NewServer, StdioServer};
 use serde::Serialize;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct ImportCandidate {
   /// Which tool's config it came from, e.g. "Claude Desktop".
   pub source: String,
@@ -19,6 +21,62 @@ pub struct ImportCandidate {
   pub args: Vec<String>,
   pub env: BTreeMap<String, String>,
   pub url: Option<String>,
+}
+
+/// What the picker may see: no environment values.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct ImportCandidateView {
+  /// Opaque to the page: only handed back to `mcp_import`.
+  pub id: String,
+  pub source: String,
+  pub name: String,
+  pub command: String,
+  pub args: Vec<String>,
+  pub env_names: Vec<String>,
+  pub url: Option<String>,
+}
+
+impl ImportCandidate {
+  pub fn id(&self) -> String {
+    format!("{}:{}", self.source, self.name)
+  }
+
+  pub fn view(&self) -> ImportCandidateView {
+    ImportCandidateView {
+      id: self.id(),
+      source: self.source.clone(),
+      name: self.name.clone(),
+      command: self.command.clone(),
+      args: self.args.clone(),
+      env_names: self.env.keys().cloned().collect(),
+      url: self.url.clone(),
+    }
+  }
+}
+
+/// The chosen command servers as add requests, skipping ones already in the
+/// list. URL servers carry no env and are imported by the page, not here.
+pub fn select_new(
+  candidates: &[ImportCandidate],
+  ids: &[String],
+  existing: &[StdioServer],
+) -> Vec<NewServer> {
+  candidates
+    .iter()
+    .filter(|c| ids.contains(&c.id()) && c.url.is_none() && !c.command.is_empty())
+    .filter(|c| {
+      !existing
+        .iter()
+        .any(|s| s.command == c.command && s.args == c.args)
+    })
+    .map(|c| NewServer {
+      id: None,
+      name: c.name.clone(),
+      command: c.command.clone(),
+      args: c.args.clone(),
+      env: c.env.clone(),
+    })
+    .collect()
 }
 
 fn strings(value: Option<&serde_json::Value>) -> Vec<String> {
@@ -247,6 +305,50 @@ url = "https://example.com/mcp"
     assert_eq!(found[0].args, ["docs-mcp", "--flag"]);
     assert_eq!(found[0].env.get("API_KEY").map(String::as_str), Some("k"));
     assert_eq!(found[1].url.as_deref(), Some("https://example.com/mcp"));
+  }
+
+  #[test]
+  fn the_view_has_env_names_but_no_values() {
+    let found = parse_json_servers(
+      "Cursor",
+      r#"{ "mcpServers": { "fs": { "command": "npx", "env": { "TOKEN": "s3cret" } } } }"#,
+    );
+    let view = found[0].view();
+    let json = serde_json::to_string(&view).unwrap();
+
+    assert_eq!(view.id, "Cursor:fs");
+    assert_eq!(view.env_names, ["TOKEN"]);
+    assert!(!json.contains("s3cret"));
+  }
+
+  #[test]
+  fn select_new_resolves_ids_in_rust_and_skips_known_and_url_servers() {
+    let found = parse_json_servers(
+      "Cursor",
+      r#"{ "mcpServers": {
+        "a": { "command": "npx", "args": ["a"], "env": { "K": "v" } },
+        "b": { "command": "npx", "args": ["b"] },
+        "c": { "url": "https://example.com/mcp" },
+        "d": { "command": "uvx" }
+      } }"#,
+    );
+    let known = StdioServer {
+      id: "x".into(),
+      name: "b".into(),
+      command: "npx".into(),
+      args: vec!["b".into()],
+      env: Default::default(),
+    };
+    let ids: Vec<String> = ["Cursor:a", "Cursor:b", "Cursor:c", "Nope:d"]
+      .iter()
+      .map(|s| s.to_string())
+      .collect();
+    let picked = select_new(&found, &ids, &[known]);
+
+    assert_eq!(picked.len(), 1);
+    assert_eq!(picked[0].name, "a");
+    assert_eq!(picked[0].env.get("K").map(String::as_str), Some("v"));
+    assert!(picked[0].id.is_none());
   }
 
   #[test]

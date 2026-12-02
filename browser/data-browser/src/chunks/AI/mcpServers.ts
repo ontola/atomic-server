@@ -1,14 +1,19 @@
 import type { MCPRemoteServer, MCPServer } from './types';
 
-/** A server found in another local agent's config (see `mcp_import_candidates`). */
+/**
+ * A server found in another local agent's config (see `mcp_import_candidates`).
+ * Env values are secrets and stay in the app: only their names come here.
+ */
 export interface McpImportCandidate {
+  /** Opaque: handed back to `mcp_import`. */
+  id: string;
   /** Which app's config it came from, e.g. "Claude Desktop". */
   source: string;
   name: string;
   /** Empty for a server that is reached by `url`. */
   command: string;
   args: string[];
-  env: Record<string, string>;
+  env_names: string[];
   url?: string | null;
 }
 

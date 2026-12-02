@@ -16,7 +16,8 @@
 > The desktop app (Tauri) works both ways: its assistant can run the person's
 > own stdio MCP servers (the list is kept in Rust and an add or edit needs a native
 > confirmation showing the exact command, `desktop/src/mcp_stdio.rs`; the webview
-> can only start a listed entry, never pass a command), and Settings shows how to point Codex,
+> can only start a listed entry, never pass a command; importing from other apps
+> is done in Rust too, so their env secrets never reach the page), and Settings shows how to point Codex,
 > Claude Code and Cursor at the embedded node's `/mcp`. A browser on the same
 > machine has no identity, so `/app/authorize-mcp` there hands the request to the
 > app with the `atomic://authorize-mcp` deep link. Not done: `semantic_search` on `/mcp`, `format=compact`

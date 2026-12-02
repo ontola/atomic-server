@@ -56,13 +56,19 @@ export const addStdioServer = async (
   return added ? toServer(added) : undefined;
 };
 
-/** One confirmation for all of them. Empty when the person declines. */
-export const addStdioServers = async (
-  servers: NewStdioServer[],
-): Promise<MCPStdioServer[]> =>
-  (await call<StdioServerInfo[]>('mcp_stdio_add_many', { servers })).map(
-    toServer,
-  );
-
 export const removeStdioServer = (id: string): Promise<void> =>
   call('mcp_stdio_remove', { id });
+
+/**
+ * Imports command servers found in other agents' configs. The app reads those
+ * files itself: no command or env value passes through the page. One native
+ * confirmation lists every command; empty when the person declines.
+ */
+export const importStdioServers = async (
+  candidateIds: string[],
+): Promise<MCPStdioServer[]> =>
+  (
+    await call<StdioServerInfo[]>('mcp_import', {
+      candidateIds,
+    })
+  ).map(toServer);
