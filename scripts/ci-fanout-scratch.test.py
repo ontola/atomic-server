@@ -78,6 +78,174 @@ class ScratchTests(unittest.TestCase):
         proof=json.loads((self.ctl.root/'scratch-cleanup.json').read_text())
         self.assertTrue(proof['all_deleted']); self.assertGreater(proof['estimated_storage_usd'],0)
         self.assertTrue(next(iter(json.loads((self.ctl.root/'scratch-volumes.json').read_text()).values()))['deletion_verified'])
+    def clock(self, value=None):
+        clock = {'now': value or base.utcnow(), 'sleeps': []}
+        def sleep(seconds):
+            clock['sleeps'].append(seconds)
+            clock['now'] += dt.timedelta(seconds=seconds)
+        return clock, sleep
+
+    def test_async_delete_waits_for_verified_absence_before_publishing_success(self):
+        self.ctl.create('node-001')
+        deadline = self.ctl.read()['deadline']
+        original = self.api.raw
+        pending = {'id': None, 'reads': 0}
+        def delayed(account, args):
+            if args[:3] == ['compute', 'volume', 'delete']:
+                self.assertIsNone(self.ctl.read().get('finished_at'))
+                self.api.deleted_volumes.append(args[3])
+                pending['id'] = args[3]
+                return None
+            if args == ['compute', 'volume', 'list'] and pending['id']:
+                pending['reads'] += 1
+                if pending['reads'] == 3:
+                    self.api.volumes[:] = [v for v in self.api.volumes if v['id'] != pending['id']]
+            return original(account, args)
+        clock, sleep = self.clock()
+        with mock.patch.object(self.api, 'raw', side_effect=delayed), \
+                mock.patch.object(base, 'utcnow', side_effect=lambda: clock['now']), \
+                mock.patch.object(scratch.time, 'sleep', side_effect=sleep):
+            self.ctl.cleanup('completed validation', successful=True)
+        state = self.ctl.read()
+        self.assertEqual(state['status'], 'passed')
+        self.assertIsNotNone(state['finished_at'])
+        self.assertEqual(state['deadline'], deadline)
+        self.assertEqual(state['cleanup_errors'], [])
+        self.assertEqual(len(self.api.deleted_volumes), 1)
+        self.assertTrue(clock['sleeps'])
+        self.assertTrue(json.loads((self.ctl.root/'scratch-cleanup.json').read_text())['all_deleted'])
+
+    def test_partial_fleet_stale_attachment_waits_without_counting_uncreated_nodes_as_live(self):
+        self.ctl.create('node-001')
+        original = self.api.raw
+        worker = self.ctl.read()['nodes']['node-001']['droplet_id']
+        observed = {'reads': 0}
+        def stale_attachment(account, args):
+            value = original(account, args)
+            if (args == ['compute', 'volume', 'list']
+                    and self.ctl.read()['nodes']['node-001'].get('deletion_verified')):
+                observed['reads'] += 1
+                if observed['reads'] <= 2 and value:
+                    value[0]['droplet_ids'] = [worker]
+            return value
+        clock, sleep = self.clock()
+        with mock.patch.object(self.api, 'raw', side_effect=stale_attachment), \
+                mock.patch.object(base, 'utcnow', side_effect=lambda: clock['now']), \
+                mock.patch.object(scratch.time, 'sleep', side_effect=sleep):
+            self.ctl.cleanup('completed validation', successful=True)
+        state = self.ctl.read()
+        self.assertEqual(state['status'], 'passed')
+        self.assertTrue(clock['sleeps'])
+        self.assertTrue(state['nodes']['node-001']['deletion_verified'])
+        self.assertFalse(state['nodes']['node-002'].get('droplet_id'))
+        self.assertFalse(state['nodes']['node-003'].get('droplet_id'))
+        self.assertEqual(len(self.api.deleted_volumes), 1)
+
+    def test_lost_delete_response_reconciles_reaper_already_removed_volume(self):
+        self.ctl.create('node-001')
+        original = self.api.raw
+        def lost(account, args):
+            result = original(account, args)
+            if args[:3] == ['compute', 'volume', 'delete']:
+                raise subprocess.TimeoutExpired(['doctl', 'volume', 'delete'], 1)
+            return result
+        with mock.patch.object(self.api, 'raw', side_effect=lost):
+            self.ctl.cleanup('completed validation', successful=True)
+        self.assertEqual(self.ctl.read()['status'], 'passed')
+        self.assertEqual(len(self.api.deleted_volumes), 1)
+        self.assertFalse(self.api.volumes)
+        entry = next(iter(json.loads((self.ctl.root/'scratch-volumes.json').read_text()).values()))
+        self.assertTrue(entry['deletion_verified'])
+        self.assertIn('delete_response_error', entry)
+
+    def test_pending_storage_cannot_wait_past_original_cleanup_reserve(self):
+        self.ctl.create('node-001')
+        self.ctl.remove('node-001')
+        original = self.api.raw
+        def pending(account, args):
+            if args[:3] == ['compute', 'volume', 'delete']:
+                self.api.deleted_volumes.append(args[3])
+                return None
+            return original(account, args)
+        deadline = base.utcnow() - dt.timedelta(seconds=119.5)
+        self.ctl.update(lambda state: state.update(deadline=deadline.isoformat(), validation_error='application failed'))
+        clock, sleep = self.clock()
+        with mock.patch.object(self.api, 'raw', side_effect=pending), \
+                mock.patch.object(base, 'utcnow', side_effect=lambda: clock['now']), \
+                mock.patch.object(scratch.time, 'sleep', side_effect=sleep):
+            with self.assertRaises(RuntimeError):
+                self.ctl.cleanup('failed validation')
+        state = self.ctl.read()
+        self.assertEqual(state['status'], 'cleanup_failed')
+        self.assertIsNone(state['finished_at'])
+        self.assertEqual(state['validation_error'], 'application failed')
+        self.assertEqual(state['deadline'], deadline.isoformat())
+        self.assertLessEqual(clock['now'], deadline + dt.timedelta(seconds=120))
+        self.assertLessEqual(sum(clock['sleeps']), .5)
+        self.assertEqual(len(self.api.deleted_volumes), 1)
+
+    def test_pending_storage_observation_stops_after_thirty_seconds(self):
+        self.ctl.create('node-001')
+        original = self.api.raw
+        def pending(account, args):
+            if args[:3] == ['compute', 'volume', 'delete']:
+                self.api.deleted_volumes.append(args[3])
+                return None
+            return original(account, args)
+        clock, sleep = self.clock()
+        started = clock['now']
+        deadline = self.ctl.read()['deadline']
+        with mock.patch.object(self.api, 'raw', side_effect=pending), \
+                mock.patch.object(base, 'utcnow', side_effect=lambda: clock['now']), \
+                mock.patch.object(scratch.time, 'sleep', side_effect=sleep):
+            with self.assertRaises(RuntimeError):
+                self.ctl.cleanup('completed validation', successful=True)
+        state = self.ctl.read()
+        self.assertEqual((clock['now'] - started).total_seconds(), 30)
+        self.assertEqual(state['deadline'], deadline)
+        self.assertEqual(state['status'], 'cleanup_failed')
+        self.assertIsNone(state['finished_at'])
+        self.assertEqual(len(self.api.deleted_volumes), 1)
+
+    def test_reconciled_pending_storage_does_not_hide_existing_validation_failure(self):
+        self.ctl.create('node-001')
+        self.ctl.update(lambda state: state.update(validation_error='original application failure'))
+        original = self.api.raw
+        pending = {'id': None, 'reads': 0}
+        def delayed(account, args):
+            if args[:3] == ['compute', 'volume', 'delete']:
+                self.assertIsNone(self.ctl.read().get('finished_at'))
+                self.api.deleted_volumes.append(args[3])
+                pending['id'] = args[3]
+                return None
+            if args == ['compute', 'volume', 'list'] and pending['id']:
+                pending['reads'] += 1
+                if pending['reads'] == 3:
+                    self.api.volumes[:] = [v for v in self.api.volumes if v['id'] != pending['id']]
+            return original(account, args)
+        clock, sleep = self.clock()
+        with mock.patch.object(self.api, 'raw', side_effect=delayed), \
+                mock.patch.object(base, 'utcnow', side_effect=lambda: clock['now']), \
+                mock.patch.object(scratch.time, 'sleep', side_effect=sleep):
+            self.ctl.cleanup('failed validation', successful=False)
+        state = self.ctl.read()
+        self.assertEqual(state['validation_error'], 'original application failure')
+        self.assertEqual(state['status'], 'stopped')
+        self.assertIsNotNone(state['finished_at'])
+        self.assertNotIn('validation_passed_at', state)
+        self.assertEqual(state['cleanup_errors'], [])
+        self.assertTrue(clock['sleeps'])
+
+    def test_foreign_storage_is_not_retried_or_reclassified_as_success(self):
+        self.ctl.create('node-001')
+        self.api.volumes[0]['description'] = 'foreign'
+        with mock.patch.object(scratch.time, 'sleep') as sleep, self.assertRaises(RuntimeError):
+            self.ctl.cleanup('completed validation', successful=True)
+        self.assertEqual(self.api.deleted_volumes, [])
+        self.assertEqual(self.ctl.read()['status'], 'cleanup_failed')
+        self.assertIsNone(self.ctl.read()['finished_at'])
+        sleep.assert_not_called()
+
     def test_lost_volume_response_is_reconciled_without_second_creation(self):
         self.api.lose_volume=True
         with self.assertRaises(TimeoutError): self.ctl.create('node-001')
@@ -118,7 +286,9 @@ class ScratchTests(unittest.TestCase):
             with self.subTest(key=key),self.assertRaises(ValueError): scratch.validate_startup(entry,node,dict(proof,**{key:value}))
     def test_reaper_refuses_attached_foreign_and_retained_disks(self):
         self.ctl.create('node-001')
-        self.assertFalse(scratch.cleanup_volumes(self.config,base,self.api))
+        with mock.patch.object(scratch.time, 'sleep') as sleep:
+            self.assertFalse(scratch.cleanup_volumes(self.config,base,self.api))
+        sleep.assert_not_called()
         self.assertEqual(self.api.deleted_volumes,[])
         self.api.volumes[0]['description']='foreign'
         self.ctl.remove('node-001')
