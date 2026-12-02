@@ -365,12 +365,14 @@ jobs:
           mkdir -p dist-artifacts
           # Bundle layout differs per platform and per tauri version, so match on
           # extension rather than hardcoding paths. -print0/-d '' survives the
-          # name "atomic.place_0.41.0_x64.dmg".
+          # name "atomic.place_0.41.0_x64.dmg". linuxdeploy's own AppImages
+          # sit in the bundle dir too and are build tools, not installers.
           find target -type d -name bundle -print0 | while IFS= read -r -d '' bundle; do
             find "$bundle" -type f \
               \( -name '*.dmg' -o -name '*.app.tar.gz' -o -name '*.sig' \
               -o -name '*.deb' -o -name '*.rpm' -o -name '*.AppImage' \
-              -o -name '*.msi' -o -name '*.exe' \) -print0 \
+              -o -name '*.msi' -o -name '*.exe' \) \
+              ! -name 'linuxdeploy*' -print0 \
             | while IFS= read -r -d '' f; do cp "$f" dist-artifacts/; done
           done
 
