@@ -34,25 +34,28 @@ fn handle_bind_drive_request<'a>(
 
         let host = subject.host_str().unwrap_or("localhost");
 
-        // ?reset clears the drive mapping for this host. Intended for development use only.
+        // Changing or removing a host's mapping always needs write rights on the
+        // drive the host is currently bound to (reset included).
+        if let Some(current_drive) = store.get_drive_did(host).await? {
+            let drive_resource = store.get_resource(&current_drive).await?;
+            check_write(store, &drive_resource, for_agent).await.map_err(|_| {
+                "This host is already bound to a drive. Only agents with write access to the current drive can rebind it."
+            })?;
+        }
+
+        // ?reset clears the drive mapping for this host. Never for anonymous callers.
         let is_reset = subject.query_pairs().any(|(k, _)| k == "reset");
 
         if is_reset {
+            if matches!(for_agent, atomic_lib::agents::ForAgent::Public) {
+                return Err("Resetting a drive mapping requires authentication.".into());
+            }
             store.remove_drive_mapping(host)?;
             let root = store
                 .get_resource(&"internal:/".into())
                 .await
                 .unwrap_or_else(|_| Resource::new("internal:/".into()));
             return Ok(root.into());
-        }
-
-        // If the host is already bound, only allow rebinding if the caller has
-        // write rights on the current drive.
-        if let Some(current_drive) = store.get_drive_did(host).await? {
-            let drive_resource = store.get_resource(&current_drive).await?;
-            check_write(store, &drive_resource, for_agent).await.map_err(|_| {
-                "This host is already bound to a drive. Only agents with write access to the current drive can rebind it."
-            })?;
         }
 
         let request: BindDriveRequest =
@@ -158,5 +161,30 @@ mod tests {
         .await
         .unwrap();
         assert!(store.get_drive_did("example.com").await.unwrap().is_none());
+    }
+
+    #[tokio::test]
+    async fn reset_is_refused_without_write_access() {
+        let store = Db::init_temp("setup_endpoint_reset_denied").await.unwrap();
+        let (agent, drive) = store.setup("Setup Tester").await.unwrap();
+        let owner = ForAgent::AgentSubject(agent.subject.clone());
+        call(&store, "http://example.com/bind-drive", bind_body(&drive), &owner)
+            .await
+            .unwrap();
+
+        // A second agent without rights on the drive, and the Public agent.
+        let other = atomic_lib::agents::Agent::new(None).unwrap();
+        let other = ForAgent::AgentSubject(other.subject.clone());
+        for url in [
+            "http://example.com/bind-drive?reset=true",
+            "http://example.com/bind-drive?reset",
+            "http://example.com/a/../bind-drive?reset=true",
+        ] {
+            for who in [&ForAgent::Public, &other] {
+                assert!(call(&store, url, Vec::new(), who).await.is_err(), "{url} as {who}");
+                let bound = store.get_drive_did("example.com").await.unwrap().unwrap();
+                assert_eq!(bound.as_str(), drive);
+            }
+        }
     }
 }
