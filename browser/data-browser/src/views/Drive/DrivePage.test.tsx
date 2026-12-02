@@ -1,12 +1,16 @@
 // @wc-ignore-file
+// @vitest-environment jsdom
 import { describe, expect, it, vi } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
+import { createRoot } from 'react-dom/client';
+import { act } from 'react';
 import type { DefaultTheme } from 'styled-components';
 import { ThemeProvider } from '../../../../resource-ui/test/providers.js';
 import DrivePage from './DrivePage';
 
 const state = vi.hoisted(() => ({
   drop: undefined as ((files: File[]) => Promise<void>) | undefined,
+  settings: { drive: 'did:ad:settings-drive', setDrive: vi.fn() },
   store: {
     getResourceAncestry: vi.fn(),
     uploadFiles: vi.fn(),
@@ -39,7 +43,7 @@ vi.mock('@tomic/ui/components/Button', () => ({
   ),
 }));
 vi.mock('@helpers/AppSettings', () => ({
-  useSettings: () => ({ drive: 'did:ad:settings-drive', setDrive: vi.fn() }),
+  useSettings: () => state.settings,
 }));
 vi.mock('@tomic/resource-ui/components/EditableTitle', () => ({
   EditableTitle: () => <h1>Drive title</h1>,
@@ -149,4 +153,43 @@ describe('drive root file drops', () => {
       );
     },
   );
+});
+
+describe('adopting the viewed drive', () => {
+  const view = () => (
+    <ThemeProvider theme={theme}>
+      <DrivePage resource={{ subject: 'did:ad:viewed-drive' } as never} />
+    </ThemeProvider>
+  );
+
+  it('does not set the drive while rendering', () => {
+    state.settings = { drive: '', setDrive: vi.fn() };
+
+    renderToStaticMarkup(view());
+
+    // Setting it in render updates AppSettingsContextProvider mid-render.
+    expect(state.settings.setDrive).not.toHaveBeenCalled();
+  });
+
+  it('sets the viewed drive after mounting when none is set', async () => {
+    state.settings = { drive: '', setDrive: vi.fn() };
+    const root = createRoot(document.createElement('div'));
+
+    await act(async () => root.render(view()));
+
+    expect(state.settings.setDrive).toHaveBeenCalledWith('did:ad:viewed-drive');
+
+    await act(async () => root.unmount());
+  });
+
+  it('leaves a drive that is already set alone', async () => {
+    state.settings = { drive: 'did:ad:settings-drive', setDrive: vi.fn() };
+    const root = createRoot(document.createElement('div'));
+
+    await act(async () => root.render(view()));
+
+    expect(state.settings.setDrive).not.toHaveBeenCalled();
+
+    await act(async () => root.unmount());
+  });
 });
