@@ -2,6 +2,8 @@ import { describe, it, expect, vi } from 'vitest';
 
 import { ClientDbWorker } from './client-db.js';
 import { RequestCancelledError } from './error.js';
+import { core } from './ontologies/core.js';
+import { testStore } from './test-store.js';
 
 /** The 2s leader election plus the 15s a steal gets to settle, and a tick. */
 const LEADER_ELECTION_AND_STEAL_MS = 17_500;
@@ -32,6 +34,31 @@ describe('ClientDbWorker without a secure context', () => {
     ).resolves.toBeUndefined();
     expect(db.initError).toBeInstanceOf(Error);
     expect(db.initError?.message).toMatch(/insecure connection/i);
+  });
+
+  it('can still save a new resource to the server', async () => {
+    vi.stubGlobal('navigator', {});
+    const db = new ClientDbWorker('wasm-url', 'worker-url');
+    const { store, posted } = await testStore();
+
+    try {
+      await db.init('http://homeassistant.local:9883');
+      store.setClientDb(db);
+      const resource = await store.newResource({
+        isA: core.classes.Drive,
+        noParent: true,
+      });
+
+      await resource.save();
+      expect(posted).toHaveLength(1);
+      expect(db.supportsDurablePersistence).toBe(false);
+    } finally {
+      store.setServerConnected(false);
+      store.setClientDb(undefined);
+      db.destroy();
+      vi.unstubAllGlobals();
+      vi.restoreAllMocks();
+    }
   });
 });
 

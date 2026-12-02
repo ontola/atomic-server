@@ -430,6 +430,12 @@ export class ClientDbWorker {
   get unsupportedEnvironment(): boolean {
     return this._unsupportedEnvironment;
   }
+
+  /** Whether a snapshot write can use the browser's durable storage. */
+  get supportsDurablePersistence(): boolean {
+    return !this.unsupportedEnvironment;
+  }
+
   /** Resolves the leader lock's "hold forever" promise so `destroy()` can
    *  release the lock instead of leaking it until tab unload — otherwise an
    *  HMR cycle (which calls `destroy()` but keeps the page alive) leaves a
