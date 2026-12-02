@@ -6,6 +6,8 @@ packed-consumer checks verify the grid uses the host's UI module instance.
 TableCell's local fixture seeds createdAt metadata to avoid external HTTP reads
 while asserting cell commits. These changes do not introduce new state policies.
 
+`QuickAddBar.test.tsx` covers failed input in #2550. The value stays available for a retry without replacing newer input or appearing in a different view.
+
 TablePage saved-view browser journeys capture actual computed-column identities
 and assert the same column/value after renaming and reloading, then removal
 without losing the other column or row. Row-action journeys use the accessible
