@@ -686,7 +686,7 @@ class CloudTests(unittest.TestCase):
         self.assertTrue(all(record['destination']==cloud.evidence_signature(path)
                             for record,path in zip(state.values(),targets)))
 
-    def replacing_attachment_reader(self, path, limit):
+    def replacing_attachment_reader(self, path, limit, in_place=False):
         """Replace a real source after bytes are read, without timing or threads."""
         original_open = Path.open
         changes = []
@@ -705,9 +705,15 @@ class CloudTests(unittest.TestCase):
                 data = self.handle.read(size)
                 if data and not self.changed and (limit is None or len(changes) < limit):
                     self.changed = True
-                    replacement = path.with_name(path.name + '.replacement')
-                    replacement.write_bytes(data + b' replacement ' + str(len(changes)).encode())
-                    replacement.replace(path)
+                    changed = data + b' replacement ' + str(len(changes)).encode()
+                    if in_place:
+                        # Fanout.retrieve extracts the next archive into existing
+                        # report paths with open('wb'), not atomic replacement.
+                        path.write_bytes(changed)
+                    else:
+                        replacement = path.with_name(path.name + '.replacement')
+                        replacement.write_bytes(changed)
+                        replacement.replace(path)
                     changes.append(path.stat().st_ino)
                 return data
 
@@ -732,6 +738,86 @@ class CloudTests(unittest.TestCase):
         self.assertEqual(len(receipt['copied_files']), 2)
         destination = Path(self.config['volume']['mount_path']) / 'runs' / self.config['batch_key']
         self.assertFalse(list(destination.rglob('*.tmp')))
+
+    def test_monitor_waits_for_final_retrieval_to_settle_before_verified_completion(self):
+        sources, targets, _ = self.attachment_sources()
+        self.write_state({})
+        runtime = Path(self.config['fanout_config']['runtime_dir'])
+        cloud.update_runtime(self.config, lambda state: state.update(finished_at=NOW.isoformat(), status='failed'))
+        status = Path(self.config['root']) / 'cloud-status.json'
+        cloud.write_json(status, {'phase': 'running', 'source_commit': SHA})
+        changes, opening = self.replacing_attachment_reader(sources[1], 3, in_place=True)
+        def pending_tick(seconds):
+            self.assertEqual(cloud.read_json(status)['phase'], 'running')
+            self.assertTrue(cloud.read_json(status)['evidence_pending'])
+            destination = Path(self.config['volume']['mount_path']) / 'runs' / self.config['batch_key']
+            self.assertFalse((destination / 'evidence.json').exists())
+        with mock.patch.object(cloud, 'verify_mount', return_value=Path(self.config['volume']['mount_path'])), \
+                mock.patch.object(Path, 'open', opening), \
+                mock.patch.object(cloud.time, 'sleep', side_effect=pending_tick) as sleep, \
+                mock.patch.object(cloud, 'command', return_value=subprocess.CompletedProcess([], 0)):
+            result = cloud.monitor_fanout(self.config)
+        self.assertEqual(len(changes), 3)
+        sleep.assert_called_once_with(10)
+        self.assertEqual(result['status'], 'failed')
+        self.assertEqual(targets[1].read_bytes(), sources[1].read_bytes())
+        self.assertEqual(cloud.read_json(status)['phase'], 'complete')
+        destination = Path(self.config['volume']['mount_path']) / 'runs' / self.config['batch_key']
+        self.assertEqual(cloud.read_json(destination / 'cloud-status.json')['phase'], 'complete')
+        self.assertTrue((destination / 'evidence.json').is_file())
+        self.assertFalse(list(destination.rglob('*.tmp')))
+
+    def test_completion_cannot_override_the_source_or_finished_runtime_result(self):
+        self.write_state({})
+        path = Path(self.config['fanout_config']['runtime_dir']) / 'state.json'
+        original = cloud.read_json(path)
+        original.update(finished_at=NOW.isoformat(), status='failed')
+        completed = {'phase': 'complete', 'source_commit': SHA, 'ci_status': 'failed'}
+        for change in ({'source_commit': 'b' * 40}, {'batch_key': 'foreign'}, {'finished_at': None}, {'status': 'passed'}):
+            with self.subTest(change=change), \
+                    mock.patch.object(cloud, 'verify_mount', return_value=Path(self.config['volume']['mount_path'])), \
+                    self.assertRaisesRegex(ValueError, 'finished source-bound runtime ledger'):
+                cloud.write_json(path, dict(original, **change))
+                cloud.persist_evidence(self.config, final=True, completed_status=completed)
+        destination = Path(self.config['volume']['mount_path']) / 'runs' / self.config['batch_key']
+        self.assertFalse((destination / 'evidence.json').exists())
+        self.assertFalse((destination / 'cloud-status.json').exists())
+
+    def test_monitor_source_churn_never_extends_the_original_deadline(self):
+        self.write_state({})
+        status = Path(self.config['root']) / 'cloud-status.json'
+        cloud.write_json(status, {'phase': 'running', 'source_commit': SHA})
+        with mock.patch.object(cloud, 'utcnow', return_value=NOW) as clock, \
+                mock.patch.object(cloud, 'persist_evidence', side_effect=cloud.SourceEvidenceChanged('changing')), \
+                mock.patch.object(cloud, 'command', return_value=subprocess.CompletedProcess([], 0)), \
+                mock.patch.object(cloud.time, 'sleep', side_effect=lambda seconds: setattr(clock, 'return_value', DEADLINE)) as sleep, \
+                self.assertRaisesRegex(TimeoutError, 'original campaign deadline'):
+            cloud.monitor_fanout(self.config)
+        sleep.assert_called_once_with(10)
+        self.assertEqual(cloud.read_json(status)['phase'], 'running')
+        self.assertEqual(self.config['deadline'], DEADLINE.isoformat())
+
+    def test_monitor_preservation_integrity_errors_remain_fatal(self):
+        self.write_state({})
+        with mock.patch.object(cloud, 'persist_evidence', side_effect=ValueError('source pin differs')), \
+                mock.patch.object(cloud.time, 'sleep') as sleep, \
+                self.assertRaisesRegex(ValueError, 'source pin differs'):
+            cloud.monitor_fanout(self.config)
+        sleep.assert_not_called()
+
+    def test_monitor_handles_fanout_finishing_during_preservation(self):
+        self.write_state({})
+        body = cloud.persist_evidence
+        def preserve(config, *args, **kwargs):
+            if not kwargs.get('final'):
+                cloud.update_runtime(config, lambda state: state.update(finished_at=NOW.isoformat(), status='passed'))
+            return body(config, *args, **kwargs)
+        with mock.patch.object(cloud, 'verify_mount', return_value=Path(self.config['volume']['mount_path'])), \
+                mock.patch.object(cloud, 'persist_evidence', side_effect=preserve), \
+                mock.patch.object(cloud.time, 'sleep'), \
+                mock.patch.object(cloud, 'command', return_value=subprocess.CompletedProcess([], 1)) as command:
+            self.assertEqual(cloud.monitor_fanout(self.config)['status'], 'passed')
+        command.assert_not_called()
 
     def test_persistently_replaced_source_stops_after_three_passes_without_receipts(self):
         sources, targets, _ = self.attachment_sources()
@@ -875,7 +961,7 @@ class CloudTests(unittest.TestCase):
             if threading.current_thread().name == 'evidence-second':
                 second_attempted.set()
             return original_flock(fd, operation)
-        def body(config, final):
+        def body(config, final, **kwargs):
             calls.append(threading.current_thread().name)
             if len(calls) == 1:
                 first_entered.set()
