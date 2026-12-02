@@ -1070,6 +1070,15 @@ pub async fn ingest_commit(
         });
 
         if !is_internal && !is_did && !owned_by_host {
+            // The refusal text is matched verbatim by clients and tests, so
+            // the subject goes to the log instead: without it a client stuck
+            // retrying one queued commit cannot be told apart from a bug.
+            tracing::warn!(
+                subject,
+                base_domain = ?store.get_base_domain(),
+                response_origin = ?opts.response_origin,
+                "refused commit for a subject this store does not own"
+            );
             return Err(
                 "Subject of commit should be sent to other domain - this store can not own this resource."
                     .into(),
@@ -1156,33 +1165,61 @@ async fn apply_peer_commit(store: &Db, commit_json: &str) -> crate::errors::Atom
     ingest_commit_json(store, commit_json, &CommitIngestOpts::peer()).await
 }
 
-/// Collects all resource subjects belonging to a drive via BFS on parent relationships.
-/// Returns pure_id() strings (no query params/drive hints) to match LoroSnapshot keys.
+/// Collects all resource subjects belonging to a drive: the drive, everything
+/// hanging under it through `parent` (any depth), and, for an HTTP-URL drive,
+/// every subject nested under the drive's URL path. Returns pure_id() strings
+/// (no query params/drive hints) to match LoroSnapshot keys.
+///
+/// The walk follows the parent index for every kind of drive. HTTP-URL drives
+/// used to be collected by URL prefix only, which misses the flat
+/// `http://host/<ulid>` resources a pre-local-first (0.40) server created and
+/// the v2→v3 migration keeps (as `internal:/<ulid>`): they belong to the drive
+/// through `parent` alone. A migrated drive of ~47k resources synced 51.
 pub async fn collect_drive_subjects(
     store: &Db,
     drive_subject: &crate::Subject,
 ) -> std::collections::HashSet<String> {
+    let drive_subject = store.normalize_subject(drive_subject);
     let drive_str = drive_subject.pure_id();
     let mut result = std::collections::HashSet::new();
     result.insert(drive_str.clone());
+    let mut queue = vec![drive_str.clone()];
 
-    if drive_subject.is_did() {
-        // BFS through the parent-index. Querying
-        // `property=parent value=current` hits the same index used by
-        // `useChildren` / `/query` and returns only the subjects that
-        // actually point at `current` — no full-store scan, no commits
-        // touched (commits have no `parent` propval, so they're absent
-        // from the index by construction). Cost drops from
-        // O(total `Tree::Resources` rows, including every commit ever
-        // signed) to O(drive subjects) — see the
-        // `collect_drive_subjects_scales_with_target_drive_only`
-        // regression test in `sync/tests.rs`.
-        let mut queue = vec![drive_str];
+    if !drive_subject.is_did() {
+        // Subjects nested under the drive's URL path (`/drive/tag/x`) belong
+        // to it even without a `parent`. A key range over `Tree::Resources`
+        // (keyed by `pure_id`), not a scan of the whole store; the trailing
+        // slash keeps a sibling drive whose id merely extends this one's out.
+        let prefix = format!("{drive_str}/");
+        for (key, _) in store
+            .kv
+            .scan_prefix(crate::db::trees::Tree::Resources, prefix.as_bytes())
+            .flatten()
+        {
+            if let Ok(key) = String::from_utf8(key) {
+                let pure = crate::Subject::from_raw(&key, None).pure_id();
+                if result.insert(pure.clone()) {
+                    queue.push(pure);
+                }
+            }
+        }
+    }
 
-        while let Some(current) = queue.pop() {
+    // BFS through the parent-index. Querying `property=parent value=current`
+    // hits the same index used by `useChildren` / `/query` and returns only
+    // the subjects that actually point at `current` — no full-store scan, no
+    // commits touched (commits have no `parent` propval, so they're absent
+    // from the index by construction). Cost is O(drive subjects), not
+    // O(total `Tree::Resources` rows) — see the
+    // `collect_drive_subjects_scales_with_target_drive_only` regression test
+    // in `sync/tests.rs`. `result` doubles as the visited set, so a parent
+    // cycle ends the walk instead of looping.
+    let origin = store.get_base_domain();
+    while let Some(current) = queue.pop() {
+        for value in parent_index_spellings(&current, origin.as_deref()) {
             let q = crate::storelike::Query {
                 property: Some(crate::urls::PARENT.into()),
-                value: Some(crate::Value::AtomicUrl(current.clone().into())),
+                value: Some(crate::Value::AtomicUrl(value)),
                 filters: Vec::new(),
                 limit: None,
                 start_val: None,
@@ -1208,29 +1245,67 @@ pub async fn collect_drive_subjects(
 
             if let Ok(qr) = store.query(&q).await {
                 for child in qr.subjects {
-                    let child_str = child.pure_id();
+                    let child_str = store.normalize_subject(&child).pure_id();
                     if result.insert(child_str.clone()) {
                         queue.push(child_str);
                     }
                 }
             }
         }
-    } else {
-        // Non-DID (HTTP-URL) drive: subjects start with the drive
-        // origin. We keep the legacy full-scan here — there's no
-        // parent-index entry for the drive root itself in the
-        // HTTP-URL case, and DID drives are the hot path for the
-        // SUB → SYNC_DIFF latency we're targeting.
-        let drive_pure = drive_subject.pure_id();
-        for resource in store.all_resources(false) {
-            let subject = resource.get_subject();
-            if subject.pure_id().starts_with(&drive_pure) {
-                result.insert(subject.pure_id());
-            }
-        }
     }
 
     result
+}
+
+/// How far up the `parent` chain [`drive_owner_chain`] looks.
+const DRIVE_OWNER_WALK_LIMIT: usize = 32;
+
+/// `owner` and, for an HTTP-URL (non-DID) subject, its `parent` ancestors:
+/// what a drive-wide fan-out tests with [`crate::Subject::is_within_drive`].
+/// A DID resource names its drive in its `drive` stamp, so a DID `owner` is
+/// returned alone. An HTTP-URL resource of a pre-local-first server has no
+/// stamp and lives flat (`http://host/<ulid>`), not under its drive's path,
+/// so only its `parent` chain says which drive it is in, the same chain
+/// [`collect_drive_subjects`] walks down. Synchronous (shallow reads) so the
+/// commit monitor's actor can call it. Stops at a cycle or after
+/// `DRIVE_OWNER_WALK_LIMIT` steps.
+pub fn drive_owner_chain(store: &Db, owner: &crate::Subject) -> Vec<crate::Subject> {
+    let mut chain = vec![owner.clone()];
+    if owner.is_did() {
+        return chain;
+    }
+    let mut seen = std::collections::HashSet::from([store.normalize_subject(owner).pure_id()]);
+    let mut current = owner.clone();
+    for _ in 0..DRIVE_OWNER_WALK_LIMIT {
+        let Ok(resource) = store.get_resource_shallow(&current) else {
+            break;
+        };
+        let Ok(parent) = resource.get(crate::urls::PARENT) else {
+            break;
+        };
+        let parent = store.normalize_subject(&crate::Subject::from(parent.to_string()));
+        if !seen.insert(parent.pure_id()) {
+            break;
+        }
+        chain.push(parent.clone());
+        current = parent;
+    }
+    chain
+}
+
+/// The spellings a `parent` value pointing at `subject` (a `pure_id`) can be
+/// indexed under. The index keys a reference by its stored text, unnormalized:
+/// a resource of this server is stored as `internal:/x` (what the v2→v3
+/// migration and normalized writes produce), but a value written as this
+/// server's absolute URL (`http://host/x`) stays that, so both are looked up.
+fn parent_index_spellings(subject: &str, origin: Option<&str>) -> Vec<crate::Subject> {
+    let subject = crate::Subject::from_raw(subject, None);
+    let mut spellings = Vec::with_capacity(2);
+    if let (crate::Subject::Internal { .. }, Some(origin)) = (&subject, origin) {
+        spellings.push(crate::Subject::from_raw(&subject.resolve(origin), None));
+    }
+    spellings.push(subject);
+    spellings
 }
 
 /// Drive hash, version 2: independent of how many peers the drive has.
@@ -1535,8 +1610,9 @@ pub async fn drive_sync_hash_for_wire_version(
         .hash)
 }
 
-/// The cache key of a probe, for DID drives only: the HTTP-URL walk is a
-/// prefix scan the cache's parent test can't mirror.
+/// The cache key of a probe, for DID drives only: the HTTP-URL walk also
+/// takes subjects nested under the drive's URL path, membership the cache's
+/// parent test can't mirror.
 fn probe_key(
     store: &Db,
     drive: &str,

@@ -21,7 +21,12 @@ members = [
   "tools/cargo-bin",
   "tools/loadtest",
 ]
-exclude = ["packages/atomic_store_flutter/rust"]
+exclude = ["packages/atomic_store_flutter/rust", "server/vendor/actix-http"]
+
+[patch.crates-io]
+# Keep CI and repository-built binaries on the reviewed HTTP/1 timeout fix.
+# See server/vendor/README.md for provenance and downstream workspace setup.
+actix-http = { path = "server/vendor/actix-http" }
 
 # Debuginfo dominates target/ size: with ~1460 deps (tauri, actix, iroh) the
 # default `debug = true` produces a multi-GB tree per build flavor, and this

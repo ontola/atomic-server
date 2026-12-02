@@ -580,6 +580,8 @@ We believe AI can be useful for improving software while also recognizing that i
 
 ## Releases, Versioning and Tagging
 
+Releasing is one PR plus one tag. Every user-facing PR adds a line under `## UNRELEASED` in `CHANGELOG.md` (and `browser/CHANGELOG.md` for JS changes). The **Prepare release** workflow (`.github/workflows/prepare-release.yml`) runs every Tuesday 07:00 UTC, and on demand (Actions, "Prepare release", optional `version`, default the next patch). It does steps 4 to 7 below and opens a `Release vX.Y.Z` PR against `develop`: the version bump, regenerated lockfiles, and the changelog with `UNRELEASED` moved into a dated section plus a list of merged PRs the changelog did not mention. Edit the changelog on that branch if needed, merge when green, then tag the merge commit (step 8). The scheduled run does nothing when `develop` has no commits since the last tag or a `release/v*` PR is open. Pull requests opened with `GITHUB_TOKEN` do not start CI by themselves; dispatch CI on the release branch as for any PR (see `AGENT_WORKFLOW.md`). For a minor or major version, dispatch it with `version`. The manual steps below remain the fallback.
+
 1. Commit changes
 1. Make sure all tests run properly
 1. Pick one version for the release, a plain `X.Y.Z`. We do not use pre-release suffixes (`-beta.N`, `-rc.N`): the code is already running in production and on testers' phones before it is tagged.

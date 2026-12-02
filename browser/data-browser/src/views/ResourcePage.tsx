@@ -41,11 +41,8 @@ import { ArticlePage } from './Article';
 import { ForkBar } from '../components/ForkBar';
 import { PendingForks } from '../components/PendingForks';
 import { Main } from '../components/Main';
-import { OntologyPage } from './OntologyPage';
 import { TagPage } from './TagPage/TagPage';
-import { AIChatPage } from '@views/AIChat/AIChatPage';
 import { DocumentV2FullPage } from './Document/DocumentV2FullPage';
-import { CanvasPage } from './Canvas/CanvasPage';
 import { canvas } from '@tomic/lib';
 import { InstallationPage } from '@views/Installation/InstallationPage';
 import { useCustomViews } from '@components/CustomViewProvider';
@@ -85,6 +82,18 @@ const ImportResolutionNotice = lazy(() =>
   import('@chunks/PluginRuns/ImportResolutionNotice').then(m => ({
     default: m.ImportResolutionNotice,
   })),
+);
+
+const OntologyPage = lazy(() =>
+  import('./OntologyPage').then(m => ({ default: m.OntologyPage })),
+);
+
+const AIChatPage = lazy(() =>
+  import('@views/AIChat/AIChatPage').then(m => ({ default: m.AIChatPage })),
+);
+
+const CanvasPage = lazy(() =>
+  import('./Canvas/CanvasPage').then(m => ({ default: m.CanvasPage })),
 );
 
 const AppPage = lazy(() =>

@@ -123,6 +123,7 @@ msgstr "AI-agenten"
 #: ../data-browser/src/components/HostUI/hostUIDialogs.tsx
 #: ../data-browser/src/components/MoveResourceDialog.tsx
 #: ../data-browser/src/components/ParentPicker/ParentPickerDialog.tsx
+#: ../data-browser/src/components/Settings/GuestSignOutConfirm.tsx
 #: ../data-browser/src/components/Share/ShareDialog.tsx
 #: ../data-browser/src/components/forms/NewForm/CustomCreateActions/CustomForms/NewArticleDialog.tsx
 #: ../data-browser/src/components/forms/NewForm/CustomCreateActions/CustomForms/NewCollectionDialog.tsx
@@ -2932,14 +2933,6 @@ msgstr "Typ '/' voor opties"
 msgid "Edit raw markdown"
 msgstr "Ruwe Markdown bewerken"
 
-#: ../data-browser/src/chunks/RTE/ColorMenu.tsx
-msgid "Edit text color"
-msgstr "Tekstkleur bewerken"
-
-#: ../data-browser/src/chunks/RTE/ColorMenu.tsx
-msgid "Edit background color"
-msgstr "Achtergrondkleur bewerken"
-
 #: src/chunks/RTE/NodeSelectMenu.tsx
 #: src/chunks/RTE/SlashMenu/CommandsExtension.ts
 msgid "Paragraph"
@@ -4002,15 +3995,12 @@ msgstr "Apparaat koppelen"
 
 #: ../data-browser/src/chunks/AI/RealAIChat.tsx
 #: ../data-browser/src/chunks/PluginRuns/WorkspaceControls.tsx
-#: ../data-browser/src/components/SaveWork/SaveWorkDialog.tsx
-#: ../data-browser/src/components/SyncProblemBanner.tsx
-#: ../data-browser/src/components/Vault/VaultRestoreAction.tsx
-#: ../data-browser/src/components/pairing/PairingFlowProvider.tsx
-#: ../data-browser/src/routes/NewDriveRoute.tsx
+#: ../data-browser/src/components/SaveWork/SaveWorkContent.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 #: ../data-browser/src/components/SyncProblemBanner.tsx
 #: ../data-browser/src/components/Vault/VaultRestoreAction.tsx
 #: ../data-browser/src/components/pairing/PairingFlowProvider.tsx
+#: ../data-browser/src/routes/NewDriveRoute.tsx
 msgid "Try again"
 msgstr "Opnieuw proberen"
 
@@ -5981,10 +5971,6 @@ msgid "Colorful mode"
 msgstr "Kleurrijke modus"
 
 #: ../data-browser/src/routes/AppSettings.tsx
-msgid "Enable Ontology panel"
-msgstr "Ontologiepaneel inschakelen"
-
-#: ../data-browser/src/routes/AppSettings.tsx
 msgid "Hide templates on new resource page"
 msgstr "Sjablonen verbergen op de pagina voor nieuwe resources"
 
@@ -6314,10 +6300,6 @@ msgid "Enter your recovery code to unlock your backup. Your existing recovery co
 msgstr "Voer je herstelcode in om je back-up te ontgrendelen. Je bestaande herstelcode blijft werken."
 
 #: ../data-browser/src/helpers/syncPresentation.ts
-msgid "This drive is still syncing with a server, but Cloud Server hosting has not been confirmed."
-msgstr "Deze schijf synchroniseert nog met een server, maar Cloud Server-hosting is niet bevestigd."
-
-#: ../data-browser/src/helpers/syncPresentation.ts
 msgid "Your data lives on this device. Cloud Vault is on; browser sync connects your open devices."
 msgstr "Je gegevens staan op dit apparaat. Cloud Vault is ingeschakeld; browsersynchronisatie verbindt je geopende apparaten."
 
@@ -6419,6 +6401,7 @@ msgstr "Vraag AI"
 msgid "<0/> Loading"
 msgstr "<0/> Laden"
 
+#: ../data-browser/src/hooks/useCreateDrive.ts
 #: ../data-browser/src/hooks/useCreateDrive.ts
 msgid "My drive"
 msgstr "Mijn schijf"
@@ -8145,11 +8128,6 @@ msgstr "AI-instellingen…"
 msgid "User"
 msgstr "Gebruiker"
 
-#: ../data-browser/src/components/AI/AISettings.tsx
-#: ../data-browser/src/routes/AppSettings.tsx
-msgid "Enable AI Chats panel"
-msgstr "AI-chatpaneel inschakelen"
-
 #: ../data-browser/src/helpers/syncPresentation.ts
 msgid "This workspace could not be read on this device. Try opening it again."
 msgstr "Deze werkruimte kon niet worden gelezen op dit apparaat. Probeer deze opnieuw te openen."
@@ -8750,10 +8728,6 @@ msgstr "Kies een sjabloon"
 #: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
 msgid "Name your drive"
 msgstr "Geef je schijf een naam"
-
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "Not hosted here"
-msgstr "Hier niet gehost"
 
 #: ../table-page/src/TablePage/ColumnFilterDropdown.tsx
 msgid "Find a column…"
@@ -11682,15 +11656,15 @@ msgstr "Sommige wijzigingen blijven mislukken bij synchronisatie"
 
 #: ../data-browser/src/routes/AppSettings.tsx
 msgid "Show Messages panel"
-msgstr "Berichtenpaneel tonen"
+msgstr "Paneel ‘Berichten’ tonen"
 
 #: ../data-browser/src/routes/AppSettings.tsx
 msgid "Show Favorites panel"
-msgstr "Favorietenpaneel tonen"
+msgstr "Paneel ‘Favorieten’ tonen"
 
 #: ../data-browser/src/routes/AppSettings.tsx
 msgid "Show Shared with me panel"
-msgstr "Paneel Met mij gedeeld tonen"
+msgstr "Paneel ‘Met mij gedeeld’ tonen"
 
 #: ../data-browser/src/routes/AuthorizeMcpRoute.tsx
 #: ../data-browser/src/routes/ConnectAgentRoute.tsx
@@ -12373,10 +12347,6 @@ msgid "Could not change drive sync."
 msgstr "Kan schijfsynchronisatie niet wijzigen."
 
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "This server doesn’t host this drive, so it refuses its changes. Set up Cloud Server to sync it here, or turn off sync to keep it on this device only."
-msgstr "Deze server host deze schijf niet en weigert daarom de wijzigingen. Stel Cloud Server in om deze hier te synchroniseren, of schakel synchronisatie uit om deze alleen op dit apparaat te bewaren."
-
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "Sync this drive with this server"
 msgstr "Deze schijf synchroniseren met deze server"
 
@@ -12716,14 +12686,6 @@ msgstr "<0/> Een doorverwijzing achterlaten op de oude locatie"
 msgid "All drives"
 msgstr "Alle schijven"
 
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "Cloud Server isn’t on for this drive. This server only accepts it for a short while; after that it stops syncing. Set up Cloud Server to keep it here, or turn off sync to keep it on this device only."
-msgstr "Cloud Server staat niet aan voor deze schijf. Deze server accepteert de schijf maar tijdelijk; daarna stopt synchronisatie. Stel Cloud Server in om de schijf hier te bewaren, of schakel synchronisatie uit om deze alleen op dit apparaat te bewaren."
-
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "Not hosted yet"
-msgstr "Nog niet gehost"
-
 #: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
 msgid "Talk to the AI"
 msgstr "Praat met de AI"
@@ -12739,6 +12701,7 @@ msgstr "Iemand uitnodigen"
 #: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
 #: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
 #: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+#: ../data-browser/src/components/SideBar/usePanelList.ts
 msgid "Getting started"
 msgstr "Aan de slag"
 
@@ -13080,11 +13043,11 @@ msgid "Creating your drive…"
 msgstr "Je schijf wordt gemaakt…"
 
 #. 0: email
-#: ../data-browser/src/components/SaveWork/SaveWorkDialog.tsx
+#: ../data-browser/src/components/SaveWork/SaveWorkContent.tsx
 msgid "Saved as {0}"
 msgstr "Opgeslagen als {0}"
 
-#: ../data-browser/src/components/SaveWork/SaveWorkDialog.tsx
+#: ../data-browser/src/components/SaveWork/SaveWorkContent.tsx
 msgid "Saving your work to your account…"
 msgstr "Je werk wordt opgeslagen in je account…"
 
@@ -13133,7 +13096,7 @@ msgstr "Je account"
 msgid "Only saved on this device"
 msgstr "Alleen op dit apparaat opgeslagen"
 
-#: ../data-browser/src/components/SaveWork/SaveWorkDialog.tsx
+#: ../data-browser/src/components/SaveWork/SaveWorkContent.tsx
 msgid "You are signed in, but saving your work to your account did not finish. Check your connection and try again."
 msgstr "Je bent ingelogd, maar het opslaan van je werk in je account is niet gelukt. Controleer je verbinding en probeer het opnieuw."
 
@@ -13392,7 +13355,7 @@ msgstr "Gratis browsersynchronisatie is bedoeld voor kleine groepen tot 4 mensen
 msgid "For more people, use a Cloud Server"
 msgstr "Gebruik voor meer mensen een Cloud Server"
 
-#: ../data-browser/src/components/SaveWork/SaveWorkDialog.tsx
+#: ../data-browser/src/components/SaveWork/SaveWorkContent.tsx
 msgid "Only this browser can open your work. Sign in or register with your email, or connect another device, so you can open it elsewhere and don't lose access."
 msgstr "Alleen deze browser kan je werk openen. Log in of registreer met je e-mailadres, of koppel een ander apparaat, zodat je het elders kunt openen en de toegang niet kwijtraakt."
 
@@ -13401,7 +13364,7 @@ msgid "Register your email or connect a device to open it elsewhere"
 msgstr "Registreer je e-mailadres of koppel een apparaat om het elders te openen"
 
 #. 0: host
-#: ../data-browser/src/components/SaveWork/SaveWorkDialog.tsx
+#: ../data-browser/src/components/SaveWork/SaveWorkContent.tsx
 msgid "Your email and an encrypted backup of your identity go to {0}."
 msgstr "Je e-mailadres en een versleutelde back-up van je identiteit gaan naar {0}."
 
@@ -13420,7 +13383,7 @@ msgstr "Voer deze app uit en beoordeel de voorstellen voordat er iets wordt gesc
 
 #: ../data-browser/src/routes/AppSettings.tsx
 msgid "Show Apps panel"
-msgstr "Toon Apps-paneel"
+msgstr "Paneel ‘Apps’ tonen"
 
 #: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
 #: ../data-browser/src/routes/IntegrationStore.tsx
@@ -13730,7 +13693,7 @@ msgstr "Klik om {0} in te stellen"
 msgid "Sign in to {0} to use included AI, or add an OpenRouter API key or a local Ollama model — you can keep typing in the meantime."
 msgstr "Log in bij {0} om ingebouwde AI te gebruiken, of voeg een OpenRouter API-sleutel of een lokaal Ollama-model toe. Je kunt intussen gewoon blijven typen."
 
-#: ../data-browser/src/components/SaveWork/SaveWorkDialog.tsx
+#: ../data-browser/src/components/SaveWork/SaveWorkContent.tsx
 msgid "Only this device can open your work. Sign in or register with your email, or connect another device, so you can open it elsewhere and don't lose access."
 msgstr "Alleen dit apparaat kan je werk openen. Log in of registreer met je e-mailadres, of koppel een ander apparaat, zodat je het elders kunt openen en de toegang niet kwijtraakt."
 
@@ -14062,6 +14025,37 @@ msgstr "Deze backup bevat de drive zelf niet ({0} {1} hersteld), dus de drive ka
 msgid "App identities"
 msgstr "App-identiteiten"
 
+#: ../data-browser/src/components/Settings/GuestSignOutConfirm.tsx
+msgid "Sign out and lose your key?"
+msgstr "Uitloggen en je sleutel kwijtraken?"
+
+#: ../data-browser/src/components/Settings/GuestSignOutConfirm.tsx
+msgid "Your key exists only on this device. If you sign out without saving it, you lose access to this identity and its drives for good."
+msgstr "Je sleutel bestaat alleen op dit apparaat. Als je uitlogt zonder hem op te slaan, raak je de toegang tot deze identiteit en haar drives voorgoed kwijt."
+
+#: ../data-browser/src/components/Settings/GuestSignOutConfirm.tsx
+msgid "Sign out anyway"
+msgstr "Toch uitloggen"
+
+#: ../data-browser/src/components/Settings/GuestSignOutConfirm.tsx
+msgid "Save my work first"
+msgstr "Eerst mijn werk opslaan"
+
+#. 0: n
+#. 0: n
+#: ../data-browser/src/hooks/useCreateDrive.ts
+#: ../data-browser/src/hooks/useCreateDrive.ts
+msgid "My drive {0}"
+msgstr "Mijn drive {0}"
+
+#: ../data-browser/src/views/Document/DocumentV2FullPage.tsx
+msgid "Export to PDF"
+msgstr "Exporteren naar PDF"
+
+#: ../data-browser/src/views/Document/DocumentV2FullPage.tsx
+msgid "Print this document to a PDF file"
+msgstr "Dit document afdrukken naar een PDF-bestand"
+
 #: ../data-browser/src/components/SideBar/SideBarDrive.tsx
 msgid "This drive is not synced to your other devices. Open the sync settings."
 msgstr "Deze drive wordt niet gesynchroniseerd met je andere apparaten. Open de synchronisatie-instellingen."
@@ -14069,3 +14063,44 @@ msgstr "Deze drive wordt niet gesynchroniseerd met je andere apparaten. Open de 
 #: ../data-browser/src/components/AI/AISettings.tsx
 msgid "Sign in to use Included AI, or add your own OpenRouter key or Ollama server below."
 msgstr "Log in om de meegeleverde AI te gebruiken, of voeg hieronder je eigen OpenRouter-sleutel of Ollama-server toe."
+
+#: ../data-browser/src/routes/AppSettings.tsx
+msgid "Show Getting started panel"
+msgstr "Paneel ‘Aan de slag’ tonen"
+
+#: ../data-browser/src/routes/AppSettings.tsx
+msgid "Show Ontologies panel"
+msgstr "Paneel ‘Ontologieën’ tonen"
+
+#: ../data-browser/src/components/AI/AISettings.tsx
+#: ../data-browser/src/routes/AppSettings.tsx
+msgid "Show AI Chats panel"
+msgstr "Paneel ‘AI-chats’ tonen"
+
+#: ../data-browser/src/chunks/AI/ModelSelect/ModelSelect.tsx
+msgid "OpenRouter API key is not configured. Add it in the OpenRouter section below."
+msgstr "OpenRouter-sleutel is niet ingesteld. Voeg hem hieronder toe bij OpenRouter."
+
+#: ../data-browser/src/chunks/AI/ModelSelect/ModelSelect.tsx
+msgid "Ollama URL is not configured. Add it in the Ollama section below."
+msgstr "Ollama-URL is niet ingesteld. Voeg hem hieronder toe bij Ollama."
+
+#: ../data-browser/src/helpers/syncPresentation.ts
+msgid "This drive syncs between your devices. It is not stored on a server."
+msgstr "Deze schijf synchroniseert tussen je apparaten. Hij wordt niet op een server opgeslagen."
+
+#: ../data-browser/src/components/Settings/SyncSettings.tsx
+msgid "This drive syncs between your devices. It is not stored on this server."
+msgstr "Deze schijf synchroniseert tussen je apparaten. Hij wordt niet op deze server opgeslagen."
+
+#: ../data-browser/src/components/Settings/SyncSettings.tsx
+msgid "This server doesn’t host this drive, so it refuses its changes. Set up Cloud Server to sync it here, or turn off sync to keep it on this device only."
+msgstr "Deze server host deze schijf niet en weigert daarom de wijzigingen. Stel Cloud Server in om deze hier te synchroniseren, of schakel synchronisatie uit om deze alleen op dit apparaat te bewaren."
+
+#: ../data-browser/src/components/Settings/SyncSettings.tsx
+msgid "Not hosted here"
+msgstr "Hier niet gehost"
+
+#: ../data-browser/src/components/Settings/SyncSettings.tsx
+msgid "Not used here"
+msgstr "Hier niet in gebruik"

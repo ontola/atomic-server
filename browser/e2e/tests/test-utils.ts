@@ -2188,6 +2188,18 @@ export async function clickAccountMenuItem(page: Page, name: string) {
   await menu.getByRole('menuitem', { name: new RegExp(`^${name}\\b`) }).click();
 }
 
+/**
+ * Click the "Sign out" button on the profile page. A guest who has not saved
+ * their key first gets the "Sign out and lose your key?" dialog; confirm it.
+ * Signed-in accounts and saved guests sign out straight away.
+ */
+export async function clickSignOut(page: Page) {
+  await page.click('[data-test="sign-out"]');
+  const anyway = page.locator('[data-test="sign-out-anyway"]');
+
+  await anyway.click({ timeout: 3000 }).catch(() => {});
+}
+
 export async function clickSidebarItem(text: string, page: Page) {
   await page.getByTestId('sidebar').getByRole('link', { name: text }).click();
 }

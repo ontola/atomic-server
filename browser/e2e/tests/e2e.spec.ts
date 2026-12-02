@@ -12,6 +12,7 @@ import {
   FRONTEND_URL,
   spaUrl,
   before,
+  clickSignOut,
   changeDrive,
   contextMenu,
   contextMenuClick,
@@ -79,7 +80,7 @@ test.describe('data-browser', async () => {
       });
 
       await openAgentPage(page);
-      await page.click('[data-test="sign-out"]');
+      await clickSignOut(page);
       await expect(page).toHaveURL(
         url =>
           url.pathname === '/app/welcome' && !url.searchParams.has('return_to'),
@@ -141,7 +142,15 @@ test.describe('data-browser', async () => {
       ).toBeVisible({ timeout: 15000 });
 
       // Create invite: the Share action opens the dialog, which starts with
-      // the profile step.
+      // the profile step for an agent that has no name yet. The signed-in
+      // agent has one, so take it off first.
+      await page.evaluate(async () => {
+        const profile = await window.store!.getResource(
+          window.store!.getAgent()!.subject!,
+        );
+        await profile.remove('https://atomicdata.dev/properties/name');
+        await profile.save();
+      });
       await contextMenuClick('share', page);
       await page.getByLabel('Full name', { exact: true }).fill('Drive Owner');
       const pickerOpened = page.waitForEvent('filechooser');
@@ -252,12 +261,6 @@ test.describe('data-browser', async () => {
         `${FRONTEND_URL}${invitePath.pathname}${invitePath.search}`,
       );
       await page2.locator('[data-test="accept-existing"]').click();
-      await page2
-        .getByLabel('Full name', { exact: true })
-        .fill('Existing Colleague');
-      await page2
-        .getByRole('button', { name: 'Save and continue', exact: true })
-        .click();
       await expect(page2.getByTestId('current-drive-title')).toHaveText(
         driveTitle,
       );
@@ -394,15 +397,8 @@ test.describe('data-browser', async () => {
     context.grantPermissions(['clipboard-read', 'clipboard-write'], {
       origin: new URL(FRONTEND_URL).origin,
     });
-    // Share opens straight on the invite, starting with the profile step.
+    // Share opens straight on the invite; the agent already has a name.
     await topBarShareButton(page).click();
-    await expect(page.getByLabel('Full name', { exact: true })).toBeVisible({
-      timeout: 10000,
-    });
-    await page.getByLabel('Full name', { exact: true }).fill('Chat Owner');
-    await page
-      .getByRole('button', { name: 'Save and continue', exact: true })
-      .click();
     await page
       .getByRole('radiogroup', {
         name: 'Role for people who join with the link',

@@ -7,14 +7,26 @@ use tauri::{
 
 /// Id of the View > Reload item.
 pub const RELOAD_ID: &str = "reload";
+/// Ids of the View > Back and Forward items.
+pub const BACK_ID: &str = "back";
+pub const FORWARD_ID: &str = "forward";
 
-/// Reload the webview, as a browser would. Handy when the app gets stuck.
 pub fn on_event<R: Runtime>(app: &AppHandle<R>, id: &str) {
-  if id != RELOAD_ID {
-    return;
-  }
-  for window in app.webview_windows().values() {
-    let _ = window.eval("location.reload()");
+  match id {
+    // Reload the webview, as a browser would. Handy when the app gets stuck.
+    RELOAD_ID => {
+      for window in app.webview_windows().values() {
+        let _ = window.eval("location.reload()");
+      }
+    }
+    // Cmd+[ and Cmd+], as in Safari and Finder: the app's own page history.
+    BACK_ID | FORWARD_ID => {
+      if let Some(main) = app.get_webview_window("main") {
+        let step = if id == BACK_ID { "back" } else { "forward" };
+        let _ = main.eval(&format!("history.{step}()"));
+      }
+    }
+    _ => {}
   }
 }
 
@@ -48,6 +60,9 @@ pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
     "View",
     true,
     &[
+      &MenuItem::with_id(app, BACK_ID, "Back", true, Some("CmdOrCtrl+["))?,
+      &MenuItem::with_id(app, FORWARD_ID, "Forward", true, Some("CmdOrCtrl+]"))?,
+      &PredefinedMenuItem::separator(app)?,
       &MenuItem::with_id(app, RELOAD_ID, "Reload", true, Some("CmdOrCtrl+R"))?,
       &PredefinedMenuItem::fullscreen(app, None)?,
     ],

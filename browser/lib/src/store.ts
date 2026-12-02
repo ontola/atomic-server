@@ -154,6 +154,7 @@ import {
   isUnrecoverableCommitError,
   isBenignTerminalCommitError,
   isMissingParentRefusal,
+  isNotEnrolledError,
   isNotEnrolledRefusal,
   type OutboxEntry,
 } from './local-outbox.js';
@@ -211,13 +212,16 @@ type RepeatedCommitFailureCallback = (failure: RepeatedCommitFailure) => void;
  * Lets the app deal with a drive the server refuses as "not enrolled" before
  * the store reports it. `drive` is the drive the refusal names. Resolve `true`
  * when the drive was handled (for instance switched to browser-only), so
- * there is nothing left to report. Resolve `false`, or reject, to leave the
- * report as it is. Called at most once per drive per session.
+ * there is nothing left to report. Resolve `'pending'` when the app could not
+ * decide yet and keeps trying: nothing is reported now, and the app calls
+ * {@link Store.refusedDriveUnresolved} if it ends up leaving the drive alone.
+ * Resolve `false`, or reject, to leave the report as it is. Called at most
+ * once per drive per session (again after a `false`).
  */
 export type RefusedDriveHandler = (
   drive: string,
   message: string,
-) => boolean | Promise<boolean>;
+) => boolean | 'pending' | Promise<boolean | 'pending'>;
 
 type ServerURLCallback = (serverURL: string) => void;
 type DriveCallback = (drive: string) => void;
@@ -1862,9 +1866,7 @@ export class Store {
           // A refusal the app resolves (the drive moves to browser-only) is
           // not a failure worth reporting: nothing keeps failing afterwards.
           if (refused && this.refusedDriveHandler) {
-            void this.healRefusedDrive(refused, error.message).then(healed => {
-              if (!healed) report();
-            });
+            this.settleRefusedDrive(refused, error.message, report);
 
             return;
           }
@@ -4145,9 +4147,9 @@ export class Store {
   }
 
   public async search(query: string, opts: SearchOpts = {}): Promise<string[]> {
-    const parentScope = Array.isArray(opts.parents)
-      ? opts.parents[0]
-      : opts.parents;
+    // Every parent is searched, locally and on the server (`/search?parents=`
+    // takes a comma-joined list).
+    const parentScope = opts.parents;
     const hasFilters = Object.keys(opts.filters ?? {}).length > 0;
     searchDebug('[search] search()', {
       query,
@@ -4206,6 +4208,18 @@ export class Store {
       return this.withoutDestroyed(kvResults);
     }
 
+    if (opts.localOnly) {
+      return this.withoutDestroyed(await localSearch);
+    }
+
+    // A local-only drive is unknown to the host: asking it can only fail or
+    // come back empty, and the local index already has everything.
+    const scoped = [parentScope ?? []].flat();
+
+    if (scoped.length > 0 && scoped.every(p => this.isLocalOnlyDrive(p))) {
+      return this.withoutDestroyed(await localSearch);
+    }
+
     // Merge with hosted `/search` (same KV engine) so OPFS lag still
     // picks up hits the server already indexed.
     const searchSubject = buildSearchSubject(this.serverUrl, query, opts);
@@ -4224,8 +4238,20 @@ export class Store {
     serverSearch.catch(() => undefined);
 
     const kvResults = await localSearch;
-    const searchResource = await serverSearch;
-    const results = searchResource.get(server.properties.results) ?? [];
+    let results: string[];
+
+    try {
+      const searchResource = await serverSearch;
+      results = searchResource.get(server.properties.results) ?? [];
+    } catch (e) {
+      // The host failing (404/401/500, unreachable) must not discard what the
+      // local index found.
+      if (kvResults.length === 0) throw e;
+
+      searchDebug('[search] server search failed, using local hits', e);
+      results = [];
+    }
+
     searchDebug('[search] server search returned', results.length);
 
     return this.withoutDestroyed([
@@ -5942,7 +5968,7 @@ export class Store {
    *  {@link REFUSED_DRIVE_RETRY_MS}, so a later refusal asks again. */
   private _refusedDriveAttempts = new Map<
     string,
-    { promise: Promise<boolean>; resolvedFalseAt?: number }
+    { promise: Promise<boolean | 'pending'>; resolvedFalseAt?: number }
   >();
 
   /**
@@ -5974,7 +6000,10 @@ export class Store {
 
   /** Ask the registered handler about a refused drive, once per drive. A
    *  handler that throws counts as not resolved. */
-  private healRefusedDrive(drive: string, message: string): Promise<boolean> {
+  private healRefusedDrive(
+    drive: string,
+    message: string,
+  ): Promise<boolean | 'pending'> {
     const key = this.normalizeSubject(drive);
     const existing = this._refusedDriveAttempts.get(key);
 
@@ -5987,14 +6016,18 @@ export class Store {
     }
 
     const handler = this.refusedDriveHandler;
-    const entry: { promise: Promise<boolean>; resolvedFalseAt?: number } = {
+    const entry: {
+      promise: Promise<boolean | 'pending'>;
+      resolvedFalseAt?: number;
+    } = {
       promise: Promise.resolve(false),
     };
     entry.promise = (async () => {
-      let healed = false;
+      let healed: boolean | 'pending' = false;
 
       try {
-        healed = !!(await handler?.(drive, message));
+        const answer = await handler?.(drive, message);
+        healed = answer === 'pending' ? 'pending' : !!answer;
       } catch (e) {
         console.warn('[Store] refused drive handler failed:', e);
       }
@@ -6006,6 +6039,58 @@ export class Store {
     this._refusedDriveAttempts.set(key, entry);
 
     return entry.promise;
+  }
+
+  /** What the person is told when the app leaves a refused drive alone,
+   *  kept for a drive the handler is still deciding about. */
+  private _pendingRefusalActs = new Map<string, () => void>();
+
+  /**
+   * Ask the app about a refused drive, then run `act` (the report) only when
+   * it leaves the drive alone. While the app is still deciding (`'pending'`)
+   * nothing is reported; {@link refusedDriveUnresolved} runs `act` if the app
+   * gives up.
+   */
+  private settleRefusedDrive(
+    drive: string,
+    message: string,
+    act: () => void,
+  ): void {
+    void this.healRefusedDrive(drive, message)
+      .then(healed => {
+        if (healed === 'pending') {
+          this._pendingRefusalActs.set(this.normalizeSubject(drive), act);
+        } else if (!healed) {
+          act();
+        }
+      })
+      .catch(e => console.warn('[Store] could not report refusal:', e));
+  }
+
+  /** The app decided it cannot move a refused drive it earlier answered
+   *  `'pending'` for: report it now, once. */
+  public refusedDriveUnresolved(drive: string): void {
+    const key = this.normalizeSubject(drive);
+    const act = this._pendingRefusalActs.get(key);
+    this._pendingRefusalActs.delete(key);
+    act?.();
+  }
+
+  /** Whether `error` is a "not enrolled" refusal the app resolves for the
+   *  person, so a save that hit it is queued, not failed. */
+  public isRefusalHandledByApp(error: unknown): boolean {
+    return !!this.refusedDriveHandler && isNotEnrolledError(error);
+  }
+
+  /** A drive as the person knows it: its name, else a short form. */
+  private driveLabel(drive: string): string {
+    const name = this.resources
+      .get(this.normalizeSubject(drive))
+      ?.get(core.properties.name);
+
+    return typeof name === 'string' && name.trim()
+      ? `"${name.trim()}"`
+      : `${drive.slice(0, 12)}…`;
   }
 
   /** " from 15 Oct" for an outbox entry queued over an hour ago, else "". */
@@ -6067,7 +6152,7 @@ export class Store {
       const toast = () =>
         this.notifyError(
           new Error(
-            `This server does not host this drive (${message.trim()}) ` +
+            `This server does not host this drive (${this.driveLabel(drive)}). ` +
               `Your changes are kept on this device and are not being sent. ` +
               `Ask the server's operator to enrol the drive, or turn on ` +
               `browser-only sync for it in the sync settings.`,
@@ -6077,11 +6162,7 @@ export class Store {
       // The app may resolve the drive first (it moves to browser-only); only
       // a drive it leaves alone is reported.
       if (named && this.refusedDriveHandler) {
-        void this.healRefusedDrive(named, message)
-          .then(healed => {
-            if (!healed) toast();
-          })
-          .catch(e => console.warn('[Store] could not report refusal:', e));
+        this.settleRefusedDrive(named, message, toast);
 
         return false;
       }
@@ -7849,7 +7930,9 @@ export class Store {
     );
   }
 
-  private emitSyncStatus(): void {
+  /** Tell subscribers the status changed, for state `getSyncStatus` derives
+   *  from resources (a save finishing) that the store holds no event for. */
+  public emitSyncStatus(): void {
     this.eventManager.emit(StoreEvents.SyncStatusChanged, this.getSyncStatus());
   }
 

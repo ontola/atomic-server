@@ -1,10 +1,18 @@
 import { build } from 'esbuild';
 import { execFileSync } from 'node:child_process';
+import { createRequire } from 'node:module';
 import { rmSync } from 'node:fs';
 rmSync('dist', { recursive: true, force: true });
-execFileSync('pnpm', ['exec', 'tsc', '--emitDeclarationOnly'], {
-  stdio: 'inherit',
-});
+// Run tsc through node, not `pnpm exec`: execFileSync does not use a shell,
+// so `pnpm` (pnpm.cmd) is not found on Windows.
+execFileSync(
+  process.execPath,
+  [
+    createRequire(import.meta.url).resolve('typescript/bin/tsc'),
+    '--emitDeclarationOnly',
+  ],
+  { stdio: 'inherit' },
+);
 await build({
   entryPoints: ['src/index.ts'],
   outfile: 'dist/index.js',
