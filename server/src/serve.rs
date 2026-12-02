@@ -570,6 +570,9 @@ where
             .wrap(middleware::DefaultHeaders::new().add((SERVER_VERSION_HEADER, SERVER_VERSION)))
             .wrap(tracing_actix_web::TracingLogger::<AtomicRootSpanBuilder>::new())
             .wrap(middleware::Compress::default())
+            // Outermost: a path with dot segments is refused before any
+            // route (dedicated or catch-all) reads it.
+            .wrap(middleware::from_fn(crate::path_guard::reject_dot_segments))
             .configure(crate::handlers::website::content_routes)
             // Here are the actual handlers / endpoints
             .configure(crate::routes::config_routes)
