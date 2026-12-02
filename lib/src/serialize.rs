@@ -223,41 +223,32 @@ pub async fn atoms_to_ntriples(
     atoms: Vec<crate::Atom>,
     store: &impl Storelike,
 ) -> AtomicResult<String> {
-    use rio_api::formatter::TriplesFormatter;
-    use rio_api::model::{Literal, NamedNode, Term, Triple};
-    use rio_turtle::NTriplesFormatter;
+    use oxrdf::{Literal, NamedNode, Term, Triple};
+    use std::fmt::Write;
 
-    let mut formatter = NTriplesFormatter::new(Vec::default());
+    // Rio accepted any string as an IRI without validating. We keep that
+    // behaviour with `new_unchecked`, so internal subjects such as
+    // `internal:/...` keep serializing instead of failing.
+    let mut out = String::new();
     for atom in atoms {
-        let subject = NamedNode {
-            iri: atom.subject.as_str(),
-        }
-        .into();
-        let predicate = NamedNode {
-            iri: &atom.property,
-        };
+        let subject = NamedNode::new_unchecked(atom.subject.as_str());
+        let predicate = NamedNode::new_unchecked(atom.property.as_str());
         let datatype = store.get_property(&atom.property).await?.data_type;
-        let value = &atom.value.to_string();
-        let datatype_url = datatype.to_string();
+        let value = atom.value.to_string();
         let object: Term = match &datatype {
-            DataType::AtomicUrl => NamedNode { iri: value }.into(),
+            DataType::AtomicUrl => NamedNode::new_unchecked(value).into(),
             // Maybe these should be converted to RDF collections / lists?
             // DataType::ResourceArray => {}
-            DataType::String => Literal::Simple { value }.into(),
-            _dt => Literal::Typed {
-                value,
-                datatype: NamedNode { iri: &datatype_url },
+            DataType::String => Literal::new_simple_literal(value).into(),
+            _dt => {
+                Literal::new_typed_literal(value, NamedNode::new_unchecked(datatype.to_string()))
+                    .into()
             }
-            .into(),
         };
 
-        formatter.format(&Triple {
-            subject,
-            predicate,
-            object,
-        })?
+        let triple = Triple::new(subject, predicate, object);
+        writeln!(out, "{triple} .").map_err(|e| format!("Could not write N-Triples: {e}"))?;
     }
-    let out = String::from_utf8(formatter.finish()?)?;
     Ok(out)
 }
 
@@ -441,5 +432,40 @@ mod test {
         assert!(serialized.contains(r#""description"^^<https://atomicdata.dev/datatypes/slug>"#));
         // This could fail when the `description` resource changes
         assert!(serialized.lines().count() == 5);
+    }
+
+    #[tokio::test]
+    #[cfg(feature = "rdf")]
+    async fn serialize_ntriples_exact() {
+        use crate::{Storelike, Value};
+        let store = crate::Store::init().await.unwrap();
+        store.populate().await.unwrap();
+        let subject = crate::Subject::from("https://example.com/thing");
+        let atoms = vec![
+            crate::Atom::new(
+                subject.clone(),
+                crate::urls::SHORTNAME.into(),
+                Value::Slug("thing".into()),
+            ),
+            crate::Atom::new(
+                subject.clone(),
+                crate::urls::NAME.into(),
+                Value::String("A \"quoted\" name".into()),
+            ),
+            crate::Atom::new(
+                subject.clone(),
+                crate::urls::PARENT.into(),
+                Value::AtomicUrl("https://example.com/parent".into()),
+            ),
+            crate::Atom::new(subject, crate::urls::CREATED_AT.into(), Value::Integer(42)),
+        ];
+        let out = atoms_to_ntriples(atoms, &store).await.unwrap();
+        let expected = concat!(
+            "<https://example.com/thing> <https://atomicdata.dev/properties/shortname> \"thing\"^^<https://atomicdata.dev/datatypes/slug> .\n",
+            "<https://example.com/thing> <https://atomicdata.dev/properties/name> \"A \\\"quoted\\\" name\" .\n",
+            "<https://example.com/thing> <https://atomicdata.dev/properties/parent> <https://example.com/parent> .\n",
+            "<https://example.com/thing> <https://atomicdata.dev/properties/createdAt> \"42\"^^<https://atomicdata.dev/datatypes/timestamp> .\n",
+        );
+        assert_eq!(out, expected);
     }
 }

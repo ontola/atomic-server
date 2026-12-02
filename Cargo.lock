@@ -1326,8 +1326,6 @@ dependencies = [
  "regex",
  "reqwest 0.13.3",
  "ring",
- "rio_api",
- "rio_turtle",
  "rustls",
  "rustls-pemfile",
  "sanitize-filename",
@@ -1444,14 +1442,13 @@ dependencies = [
  "miniz_oxide",
  "ntest",
  "opentelemetry",
+ "oxrdf",
  "pkarr",
  "rand 0.8.6",
  "redb",
  "regex",
  "reqwest 0.13.3",
  "ring",
- "rio_api",
- "rio_turtle",
  "rmp-serde",
  "rustls",
  "rustls-native-certs",
@@ -10152,6 +10149,18 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "54b4ed3a7192fa19f5f48f99871f2755047fabefd7f222f12a1df1773796a102"
 
 [[package]]
+name = "oxrdf"
+version = "0.3.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "08037a3c3cf580d065caec6a864cf97f51be219862d95c691a48c7543406d675"
+dependencies = [
+ "oxilangtag",
+ "oxiri",
+ "rand 0.9.4",
+ "thiserror 2.0.18",
+]
+
+[[package]]
 name = "page_size"
 version = "0.6.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -11921,23 +11930,6 @@ dependencies = [
  "libc",
  "untrusted 0.9.0",
  "windows-sys 0.52.0",
-]
-
-[[package]]
-name = "rio_api"
-version = "0.8.6"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "cb24af4f2e3226a44cb6f31f547bba67710ddaf7104af89f254ede509b8f26a4"
-
-[[package]]
-name = "rio_turtle"
-version = "0.8.6"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a3f3dc0af61ab4b8e03bbe987dffeadd35eb7233c6e38314679da3a382428838"
-dependencies = [
- "oxilangtag",
- "oxiri",
- "rio_api",
 ]
 
 [[package]]
