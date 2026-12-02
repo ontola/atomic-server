@@ -510,8 +510,8 @@ export function DropdownMenu({
       handleToggle();
       setUseKeys(true);
     },
-    // Also while typing: Cmd/Ctrl+M means nothing to a text field, and left to
-    // the browser it minimized the window on a Mac mid-sentence in a document.
+    // Also while typing: Cmd/Ctrl+J means nothing to a text field, so the menu
+    // opens from a text field too (Cmd/Ctrl+M minimized the window on a Mac).
     {
       enabled: !!isMainMenu,
       enableOnContentEditable: true,

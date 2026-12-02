@@ -552,7 +552,7 @@ export function IconPickerDialog({
   );
 }
 
-/** Cover pick-or-upload dialog, for surfaces without an anchor (the ⌘M menu). */
+/** Cover pick-or-upload dialog, for surfaces without an anchor (the ⌘J menu). */
 export function CoverPickerDialog({
   resource,
   show,

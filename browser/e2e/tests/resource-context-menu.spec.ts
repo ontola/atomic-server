@@ -24,7 +24,7 @@ import {
  * Desktop Chrome profile Playwright runs does not report a Mac platform, so
  * the app listens for Ctrl there even on a Mac host. Playwright's
  * `ControlOrMeta` picks the modifier from the host instead, which is how this
- * spec pressed Meta+M at an app waiting for Ctrl+M. Hotkeys are also ignored
+ * spec pressed Meta+J at an app waiting for Ctrl+J. Hotkeys are also ignored
  * while an input has focus, so first make sure nothing does.
  */
 async function pressShortcut(page: Page, key: string) {
