@@ -14094,13 +14094,13 @@ msgid "This drive syncs between your devices. It is not stored on this server."
 msgstr "This drive syncs between your devices. It is not stored on this server."
 
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "Not used for this drive"
-msgstr "Not used for this drive"
-
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "This server doesn’t host this drive, so it refuses its changes. Set up Cloud Server to sync it here, or turn off sync to keep it on this device only."
 msgstr "This server doesn’t host this drive, so it refuses its changes. Set up Cloud Server to sync it here, or turn off sync to keep it on this device only."
 
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "Not hosted here"
 msgstr "Not hosted here"
+
+#: ../data-browser/src/components/Settings/SyncSettings.tsx
+msgid "Not used here"
+msgstr "Not used here"

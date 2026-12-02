@@ -146,29 +146,38 @@ export function registerRefusedDriveHealing(
   const retrying = new Map<string, ReturnType<typeof setTimeout>>();
   let stopped = false;
 
-  const attempt = async (drive: string, step: number): Promise<boolean> => {
+  /** `first`: the answer to the store's own question. Later attempts run in
+   *  the background, so a drive left alone is reported through the store. */
+  const attempt = async (
+    drive: string,
+    step: number,
+  ): Promise<boolean | 'pending'> => {
     const outcome = await decideRefusedDrive(store, drive, lookup);
+    const delay = REFUSED_DRIVE_BACKOFF_MS[step];
 
-    if (outcome === 'retry' && !stopped) {
-      const delay = REFUSED_DRIVE_BACKOFF_MS[step];
+    if (outcome === 'retry' && !stopped && delay !== undefined) {
+      // Nothing is reported while this is undecided: the drive is not known
+      // to be hosted, and is moved to this device once the lookup answers.
+      retrying.set(
+        drive,
+        setTimeout(() => void attempt(drive, step + 1), delay),
+      );
 
-      if (delay !== undefined) {
-        retrying.set(
-          drive,
-          setTimeout(() => void attempt(drive, step + 1), delay),
-        );
-
-        return false;
-      }
+      return 'pending';
     }
 
     retrying.delete(drive);
 
-    return outcome === 'healed';
+    if (outcome === 'healed') return true;
+    // Hosted by an enrollment, a conversation with others, or out of retries:
+    // the person is told once, by the store.
+    if (step > 0) store.refusedDriveUnresolved(drive);
+
+    return false;
   };
 
   const unregister = store.setRefusedDriveHandler(drive =>
-    retrying.has(drive) ? Promise.resolve(false) : attempt(drive, 0),
+    retrying.has(drive) ? 'pending' : attempt(drive, 0),
   );
 
   return () => {

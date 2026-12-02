@@ -417,7 +417,7 @@ export function ServerCard({
         localOnlyDrive
           ? { tone: 'unknown', label: 'Drive sync off' }
           : unhostedOnProvider
-            ? { tone: 'unknown', label: 'Not used for this drive' }
+            ? { tone: 'unknown', label: 'Not used here' }
             : refusedByServer
               ? { tone: 'offline', label: 'Not hosted here' }
               : isActive
@@ -470,7 +470,7 @@ export function ServerCard({
                 .join(' · ')
           : 'Always-on device'
       }
-      facts={isActive ? facts : undefined}
+      facts={isActive && !unhostedOnProvider ? facts : undefined}
       // A node id identifies this server's node, so it belongs on the server —
       // not buried in Developer.
       nodeId={
