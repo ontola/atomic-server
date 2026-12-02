@@ -29,6 +29,8 @@ serde_json = "1.0"
 # tauri.conf.json sets `macOSPrivateApi` to match.
 tauri = { version = "2", features = ["tray-icon", "image-png", "macos-private-api"] }
 tauri-plugin-deep-link = "2"
+# Native confirmation before a local MCP server is added (src/mcp_stdio.rs).
+tauri-plugin-dialog = "2"
 tauri-plugin-process = "2"
 # Option+A (Alt+A) opens the launcher window from any app, see `launcher.rs`.
 # Pinned to 2.3: 2.4 needs a newer tauri than the lockfile has.
@@ -50,6 +52,8 @@ tauri-plugin-opener = "2"
 # (see `lib.rs`), so it is compiled but inert in release builds.
 tauri-plugin-mcp-bridge = "0.13"
 tokio = { version = "1", features = ["rt", "sync", "time"] }
+# `~/.codex/config.toml` for the MCP server import (src/mcp_import.rs).
+toml = "0.8"
 
 # macOS only: the launcher is a non-activating NSPanel so it can float over
 # full-screen apps and take focus without activating this app (`launcher.rs`).
