@@ -495,7 +495,7 @@ def scan_evidence(path, private, output=None, *, retry_source_change=False):
     owned_evidence_file(path)
     if evidence_signature(path) != before:
         error = SourceEvidenceChanged if retry_source_change else ValueError
-        raise error('evidence changed during verified read')
+        raise error('evidence changed during verified read: ' + str(path))
     return digest.hexdigest()
 
 
@@ -507,8 +507,11 @@ def large_browser_attachment(relative, size):
             and 'browser' in parts[3:-1])
 
 
-def persist_evidence(config, final=False):
+def persist_evidence(config, final=False, completed_status=None):
     """One writer owns copy state and aliases, including independent reapers."""
+    if completed_status is not None and (not final or completed_status.get('phase') != 'complete'
+            or completed_status.get('source_commit') != config['source_commit']):
+        raise ValueError('completion status must describe the final source-bound evidence pass')
     root = Path(config['root'])
     if root.is_symlink() or any(parent.is_symlink() for parent in root.parents):
         raise ValueError('evidence lock root cannot traverse symlinks')
@@ -526,8 +529,8 @@ def persist_evidence(config, final=False):
             try:
                 if attempt:
                     guard_evidence_retry_deadline(config)
-                    return _persist_evidence_locked(config, final, retrying=True)
-                return _persist_evidence_locked(config, final)
+                    return _persist_evidence_locked(config, final, retrying=True, completed_status=completed_status)
+                return _persist_evidence_locked(config, final, completed_status=completed_status)
             except SourceEvidenceChanged:
                 if attempt == 2:
                     raise
@@ -541,7 +544,7 @@ def guard_evidence_retry_deadline(config):
         raise TimeoutError('original evidence cleanup window reached')
 
 
-def _persist_evidence_locked(config, final=False, retrying=False):
+def _persist_evidence_locked(config, final=False, retrying=False, completed_status=None):
     mount = verify_mount(config)
     destination = mount / 'runs' / config['batch_key']
     if any(path.is_symlink() for path in (destination, destination.parent, mount)):
@@ -554,6 +557,11 @@ def _persist_evidence_locked(config, final=False, retrying=False):
     runtime = Path(config['fanout_config']['runtime_dir'])
     if runtime.is_symlink():
         raise ValueError('runtime evidence root cannot be a symlink')
+    if completed_status is not None:
+        state = read_json(runtime / 'state.json', {})
+        if (state.get('batch_key') != config['batch_key'] or state.get('source_commit') != config['source_commit']
+                or not state.get('finished_at') or completed_status.get('ci_status') != state.get('status')):
+            raise ValueError('completion differs from the finished source-bound runtime ledger')
     copy_path = Path(config['root']) / 'evidence-copy-state.json'
     if copy_path.is_symlink():
         raise ValueError('evidence copy state cannot be a symlink')
@@ -674,6 +682,8 @@ def _persist_evidence_locked(config, final=False, retrying=False):
         guard_evidence_retry_deadline(config)
     write_json(copy_path, copy_state)
     for name in ('cloud-status.json', 'cleanup-proof.json'):
+        if name == 'cloud-status.json' and completed_status is not None:
+            continue
         value = read_json(Path(config['root']) / name)
         if value is not None:
             write_json(destination / name, value)
@@ -703,6 +713,12 @@ def _persist_evidence_locked(config, final=False, retrying=False):
         summary.update(storage_mode='cold-scratch', scratch_storage_hourly_usd_estimate=config['expected_scratch_volume_hourly_rate'],
                        scratch_cleanup=read_json(runtime / 'scratch-cleanup.json'))
     write_json(destination / 'cloud-summary.json', summary)
+    if completed_status is not None:
+        completed_status = dict(completed_status, cache_preserved_for_source=receipt['cache_preserved_for_source'])
+        # Publish completion only after all bytes/privacy/cache proofs and
+        # retained receipts succeeded, never while a source is still moving.
+        write_json(destination / 'cloud-status.json', completed_status)
+        write_json(Path(config['root']) / 'cloud-status.json', completed_status)
     return receipt
 
 
@@ -1046,6 +1062,49 @@ def reap_once(config, api=None, now=None, metadata=None):
     return report
 
 
+def monitor_fanout(config):
+    status_path = Path(config['root']) / 'cloud-status.json'
+    while True:
+        guard_deadline(config)
+        state = read_json(Path(config['fanout_config']['runtime_dir']) / 'state.json', {})
+        scratch_done = (not config['fanout_config'].get('cold_scratch_gib') or
+                        read_json(Path(config['fanout_config']['runtime_dir']) / 'scratch-cleanup.json', {}).get('all_deleted') is True)
+        finished = bool(state.get('finished_at') and scratch_done)
+        try:
+            if finished:
+                completed = {'phase': 'complete', 'source_commit': config['source_commit'],
+                    'ci_status': state.get('status'), 'finished_at': utcnow().isoformat()}
+                persist_evidence(config, final=True, completed_status=completed)
+                return state
+            persist_evidence(config)
+            status = read_json(status_path, {})
+            if status.pop('evidence_pending', None):
+                status.pop('evidence_error', None)
+                write_json(status_path, status)
+        except SourceEvidenceChanged as error:
+            # Final retrieval rewrites reports/traces while the supervisor is
+            # scanning. Exhausting three immediate stable-read attempts means
+            # preservation is pending, not that tests or source proof failed.
+            # Wait for the next tick within the SAME deadline; every later pass
+            # still verifies all bytes and ordinary integrity errors stay fatal.
+            status = read_json(status_path, {})
+            status.update(evidence_pending=True, evidence_error=str(error))
+            write_json(status_path, status)
+        if not finished:
+            # Cleanup may have completed while reports were being copied. A
+            # stopped service with that verified ledger needs a final pass,
+            # not a false 'exited before cleanup' failure.
+            latest = read_json(Path(config['fanout_config']['runtime_dir']) / 'state.json', {})
+            scratch_done = (not config['fanout_config'].get('cold_scratch_gib') or
+                            read_json(Path(config['fanout_config']['runtime_dir']) / 'scratch-cleanup.json', {}).get('all_deleted') is True)
+            finished = bool(latest.get('finished_at') and scratch_done)
+        if not finished:
+            result = command(['systemctl', 'is-active', '--quiet', unit(config, 'fanout')], check=False)
+            if result.returncode:
+                raise RuntimeError('fanout service exited before verified cleanup')
+        time.sleep(10)
+
+
 def bootstrap_run(config, api=None, metadata=None):
     config = validate_config(config)
     guard_deadline(config)
@@ -1120,22 +1179,7 @@ def bootstrap_run(config, api=None, metadata=None):
                  '--setenv=PATH=/usr/local/bin:/usr/bin:/bin', sys.executable,
                  str(repo / 'scripts' / fanout_driver(config)), '--config', str(path), 'run'])
         write_json(status_path, {'phase': 'running', 'source_commit': config['source_commit'], 'started_at': utcnow().isoformat()})
-        while True:
-            guard_deadline(config)
-            receipt = persist_evidence(config)
-            state = read_json(Path(config['fanout_config']['runtime_dir']) / 'state.json', {})
-            scratch_done = (not config['fanout_config'].get('cold_scratch_gib') or
-                            read_json(Path(config['fanout_config']['runtime_dir']) / 'scratch-cleanup.json', {}).get('all_deleted') is True)
-            if state.get('finished_at') and scratch_done:
-                write_json(status_path, {'phase': 'complete', 'source_commit': config['source_commit'],
-                    'ci_status': state.get('status'), 'cache_preserved_for_source': receipt['cache_preserved_for_source'],
-                    'finished_at': utcnow().isoformat()})
-                persist_evidence(config, final=True)
-                return state
-            result = command(['systemctl', 'is-active', '--quiet', unit(config, 'fanout')], check=False)
-            if result.returncode:
-                raise RuntimeError('fanout service exited before verified cleanup')
-            time.sleep(10)
+        return monitor_fanout(config)
     except BaseException as error:
         write_json(status_path, {'phase': 'failed', 'source_commit': config['source_commit'], 'error': type(error).__name__ + ': ' + str(error)})
         raise
