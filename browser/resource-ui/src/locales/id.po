@@ -2932,14 +2932,6 @@ msgstr "Ketik '/' untuk opsi"
 msgid "Edit raw markdown"
 msgstr "Sunting Markdown mentah"
 
-#: ../data-browser/src/chunks/RTE/ColorMenu.tsx
-msgid "Edit text color"
-msgstr "Sunting warna teks"
-
-#: ../data-browser/src/chunks/RTE/ColorMenu.tsx
-msgid "Edit background color"
-msgstr "Sunting warna latar belakang"
-
 #: src/chunks/RTE/NodeSelectMenu.tsx
 #: src/chunks/RTE/SlashMenu/CommandsExtension.ts
 msgid "Paragraph"
@@ -4004,10 +3996,7 @@ msgstr "Memasangkan perangkat"
 #: ../data-browser/src/components/SaveWork/SaveWorkContent.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 #: ../data-browser/src/components/SyncProblemBanner.tsx
-#: ../data-browser/src/components/SyncProblemBanner.tsx
 #: ../data-browser/src/components/Vault/VaultRestoreAction.tsx
-#: ../data-browser/src/components/Vault/VaultRestoreAction.tsx
-#: ../data-browser/src/components/pairing/PairingFlowProvider.tsx
 #: ../data-browser/src/components/pairing/PairingFlowProvider.tsx
 #: ../data-browser/src/routes/NewDriveRoute.tsx
 msgid "Try again"
@@ -6307,10 +6296,6 @@ msgstr "Browser ini tidak menyediakan dukungan kunci sandi. Buka situs ini langs
 #: ../data-browser/src/components/AccountRecoveryCard.tsx
 msgid "Enter your recovery code to unlock your backup. Your existing recovery code will keep working."
 msgstr "Masukkan kode pemulihan untuk membuka cadangan Anda. Kode pemulihan yang ada tetap berfungsi."
-
-#: ../data-browser/src/helpers/syncPresentation.ts
-msgid "This drive is still syncing with a server, but Cloud Server hosting has not been confirmed."
-msgstr "Drive ini masih disinkronkan dengan server, tetapi hosting Cloud Server belum dikonfirmasi."
 
 #: ../data-browser/src/helpers/syncPresentation.ts
 msgid "Your data lives on this device. Cloud Vault is on; browser sync connects your open devices."
@@ -8740,10 +8725,6 @@ msgstr "Pilih templat"
 #: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
 msgid "Name your drive"
 msgstr "Beri nama drive Anda"
-
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "Not hosted here"
-msgstr "Tidak dihosting di sini"
 
 #: ../table-page/src/TablePage/ColumnFilterDropdown.tsx
 msgid "Find a column…"
@@ -12363,10 +12344,6 @@ msgid "Could not change drive sync."
 msgstr "Tidak dapat mengubah sinkronisasi drive."
 
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "This server doesn’t host this drive, so it refuses its changes. Set up Cloud Server to sync it here, or turn off sync to keep it on this device only."
-msgstr "Server ini tidak menghosting drive ini, sehingga menolak perubahannya. Siapkan Cloud Server untuk menyinkronkannya di sini, atau nonaktifkan sinkronisasi agar drive hanya tersimpan di perangkat ini."
-
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "Sync this drive with this server"
 msgstr "Sinkronkan drive ini dengan server ini"
 
@@ -12705,14 +12682,6 @@ msgstr "<0/> Tinggalkan pengalihan di lokasi lama"
 #: ../data-browser/src/components/ConnectDrivePicker.tsx
 msgid "All drives"
 msgstr "Semua drive"
-
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "Cloud Server isn’t on for this drive. This server only accepts it for a short while; after that it stops syncing. Set up Cloud Server to keep it here, or turn off sync to keep it on this device only."
-msgstr "Cloud Server belum aktif untuk drive ini. Server ini hanya menerimanya untuk waktu singkat; setelah itu sinkronisasi berhenti. Siapkan Cloud Server untuk menyimpannya di sini, atau nonaktifkan sinkronisasi agar drive hanya tersimpan di perangkat ini."
-
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "Not hosted yet"
-msgstr "Belum dihosting"
 
 #: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
 msgid "Talk to the AI"
@@ -14104,3 +14073,23 @@ msgstr "Kunci OpenRouter belum diatur. Tambahkan di bagian OpenRouter di bawah."
 #: ../data-browser/src/chunks/AI/ModelSelect/ModelSelect.tsx
 msgid "Ollama URL is not configured. Add it in the Ollama section below."
 msgstr "URL Ollama belum diatur. Tambahkan di bagian Ollama di bawah."
+
+#: ../data-browser/src/helpers/syncPresentation.ts
+msgid "This drive syncs between your devices. It is not stored on a server."
+msgstr ""
+
+#: ../data-browser/src/components/Settings/SyncSettings.tsx
+msgid "This drive syncs between your devices. It is not stored on this server."
+msgstr ""
+
+#: ../data-browser/src/components/Settings/SyncSettings.tsx
+msgid "Not used for this drive"
+msgstr ""
+
+#: ../data-browser/src/components/Settings/SyncSettings.tsx
+msgid "This server doesn’t host this drive, so it refuses its changes. Set up Cloud Server to sync it here, or turn off sync to keep it on this device only."
+msgstr ""
+
+#: ../data-browser/src/components/Settings/SyncSettings.tsx
+msgid "Not hosted here"
+msgstr ""

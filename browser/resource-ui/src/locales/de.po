@@ -2933,14 +2933,6 @@ msgstr "Tippe '/' für Optionen"
 msgid "Edit raw markdown"
 msgstr "Markdown-Quelltext bearbeiten"
 
-#: ../data-browser/src/chunks/RTE/ColorMenu.tsx
-msgid "Edit text color"
-msgstr "Textfarbe bearbeiten"
-
-#: ../data-browser/src/chunks/RTE/ColorMenu.tsx
-msgid "Edit background color"
-msgstr "Hintergrundfarbe bearbeiten"
-
 #: src/chunks/RTE/NodeSelectMenu.tsx
 #: src/chunks/RTE/SlashMenu/CommandsExtension.ts
 msgid "Paragraph"
@@ -4003,10 +3995,7 @@ msgstr "Gerät wird gekoppelt"
 #: ../data-browser/src/components/SaveWork/SaveWorkContent.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 #: ../data-browser/src/components/SyncProblemBanner.tsx
-#: ../data-browser/src/components/SyncProblemBanner.tsx
 #: ../data-browser/src/components/Vault/VaultRestoreAction.tsx
-#: ../data-browser/src/components/Vault/VaultRestoreAction.tsx
-#: ../data-browser/src/components/pairing/PairingFlowProvider.tsx
 #: ../data-browser/src/components/pairing/PairingFlowProvider.tsx
 #: ../data-browser/src/routes/NewDriveRoute.tsx
 msgid "Try again"
@@ -6306,10 +6295,6 @@ msgstr "Dieser Browser stellt keine Passkey-Unterstützung bereit. Öffne diese 
 #: ../data-browser/src/components/AccountRecoveryCard.tsx
 msgid "Enter your recovery code to unlock your backup. Your existing recovery code will keep working."
 msgstr "Gib deinen Wiederherstellungscode ein, um deine Sicherung zu entsperren. Dein bestehender Wiederherstellungscode bleibt gültig."
-
-#: ../data-browser/src/helpers/syncPresentation.ts
-msgid "This drive is still syncing with a server, but Cloud Server hosting has not been confirmed."
-msgstr "Dieses Laufwerk synchronisiert noch mit einem Server, aber Cloud-Server-Hosting wurde nicht bestätigt."
 
 #: ../data-browser/src/helpers/syncPresentation.ts
 msgid "Your data lives on this device. Cloud Vault is on; browser sync connects your open devices."
@@ -8740,10 +8725,6 @@ msgstr "Vorlage auswählen"
 #: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
 msgid "Name your drive"
 msgstr "Dein Laufwerk benennen"
-
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "Not hosted here"
-msgstr "Hier nicht gehostet"
 
 #: ../table-page/src/TablePage/ColumnFilterDropdown.tsx
 msgid "Find a column…"
@@ -12363,10 +12344,6 @@ msgid "Could not change drive sync."
 msgstr "Laufwerksynchronisierung konnte nicht geändert werden."
 
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "This server doesn’t host this drive, so it refuses its changes. Set up Cloud Server to sync it here, or turn off sync to keep it on this device only."
-msgstr "Dieser Server hostet dieses Laufwerk nicht und lehnt deshalb seine Änderungen ab. Richte Cloud Server ein, um es hier zu synchronisieren, oder deaktiviere die Synchronisierung, um es nur auf diesem Gerät zu behalten."
-
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "Sync this drive with this server"
 msgstr "Dieses Laufwerk mit diesem Server synchronisieren"
 
@@ -12705,14 +12682,6 @@ msgstr "<0/> Weiterleitung am alten Ort hinterlassen"
 #: ../data-browser/src/components/ConnectDrivePicker.tsx
 msgid "All drives"
 msgstr "Alle Laufwerke"
-
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "Cloud Server isn’t on for this drive. This server only accepts it for a short while; after that it stops syncing. Set up Cloud Server to keep it here, or turn off sync to keep it on this device only."
-msgstr "Cloud Server ist für dieses Laufwerk nicht aktiviert. Dieser Server akzeptiert es nur kurzzeitig, danach stoppt die Synchronisierung. Richte Cloud Server ein, um es hier zu behalten, oder deaktiviere die Synchronisierung, um es nur auf diesem Gerät zu behalten."
-
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "Not hosted yet"
-msgstr "Noch nicht gehostet"
 
 #: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
 msgid "Talk to the AI"
@@ -14112,3 +14081,23 @@ msgstr "Der OpenRouter-Schlüssel ist nicht eingerichtet. Füge ihn unten im Abs
 #: ../data-browser/src/chunks/AI/ModelSelect/ModelSelect.tsx
 msgid "Ollama URL is not configured. Add it in the Ollama section below."
 msgstr "Die Ollama-URL ist nicht eingerichtet. Füge sie unten im Abschnitt Ollama hinzu."
+
+#: ../data-browser/src/helpers/syncPresentation.ts
+msgid "This drive syncs between your devices. It is not stored on a server."
+msgstr ""
+
+#: ../data-browser/src/components/Settings/SyncSettings.tsx
+msgid "This drive syncs between your devices. It is not stored on this server."
+msgstr ""
+
+#: ../data-browser/src/components/Settings/SyncSettings.tsx
+msgid "Not used for this drive"
+msgstr ""
+
+#: ../data-browser/src/components/Settings/SyncSettings.tsx
+msgid "This server doesn’t host this drive, so it refuses its changes. Set up Cloud Server to sync it here, or turn off sync to keep it on this device only."
+msgstr ""
+
+#: ../data-browser/src/components/Settings/SyncSettings.tsx
+msgid "Not hosted here"
+msgstr ""

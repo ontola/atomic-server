@@ -22,6 +22,7 @@ import {
   shouldAutoEnroll,
   type ScopedDriveValue,
   type NodeStatus,
+  driveUnhostedOnProvider,
 } from '../../helpers/driveSyncStatus';
 import { BrowserPeerPanel } from '../../components/BrowserPeerPanel';
 import { HostingHint } from '../../components/HostingHint';
@@ -254,7 +255,7 @@ function externalLinkProps(url: string) {
  * updating it — which for this card means throwing away a live connection's
  * DOM on every keystroke elsewhere on the page.
  */
-function ServerCard({
+export function ServerCard({
   server,
   status,
   managedInfo,
@@ -288,27 +289,27 @@ function ServerCard({
   // turn sync off even though the server will not answer.
   const refusedByServer =
     isSelectedServer && store.isDriveRefusedByServer(status.drive);
+  // On the provider's node such a drive is not "refused": it is a drive that
+  // lives on the person's devices. No sync switch, no problem, no hosting
+  // warning; the card says so and points at Cloud Server.
+  const unhostedOnProvider =
+    isActive &&
+    driveUnhostedOnProvider({
+      managed: managedInfo.managed,
+      refusedByServer,
+      cloudEnrolled,
+    });
   const showWorkspaceSyncToggle =
     isSelectedServer &&
     !isRunningInTauri() &&
     !isOriginWithoutNode(server) &&
+    !managedInfo.managed &&
     (refusedByServer || cloudEnrolled === false);
   const isCloud = isActive && cloudHosted;
   // Any drive on the provider's node is the provider's, paid or not: an account
   // always has its personal drive hosted there. It reads blue like the rest of
   // the account, and says whose server it is instead of a bare hostname.
   const onProvider = isCloud || (isActive && managedInfo.managed);
-  // A managed node admits a drive it does not host for a short bootstrap window,
-  // so first sync can finish while the enrollment propagates. In that window
-  // the connection looks healthy ("In sync") for a drive the node will refuse
-  // minutes later. The node says so itself via `/drive-usage`.
-  const hostingPending =
-    isActive &&
-    !isCloud &&
-    !refusedByServer &&
-    managedInfo.managed &&
-    cloudEnrolled === false &&
-    nodeUsage?.enrolled === false;
   const serverHostname = status.serverUrl
     ? new URL(status.serverUrl).hostname
     : undefined;
@@ -415,10 +416,10 @@ function ServerCard({
       status={
         localOnlyDrive
           ? { tone: 'unknown', label: 'Drive sync off' }
-          : refusedByServer
-            ? { tone: 'offline', label: 'Not hosted here' }
-            : hostingPending
-              ? { tone: 'unsynced', label: 'Not hosted yet' }
+          : unhostedOnProvider
+            ? { tone: 'unknown', label: 'Not used for this drive' }
+            : refusedByServer
+              ? { tone: 'offline', label: 'Not hosted here' }
               : isActive
                 ? {
                     tone: serverStatus,
@@ -462,8 +463,8 @@ function ServerCard({
             ? serverHostname
             : [
                 onProvider ? serverHostname : null,
-                'Always-on · in use',
-                hostingPending ? null : syncedFact,
+                unhostedOnProvider ? null : 'Always-on · in use',
+                unhostedOnProvider ? null : syncedFact,
               ]
                 .filter(Boolean)
                 .join(' · ')
@@ -486,7 +487,7 @@ function ServerCard({
         ) : undefined
       }
     >
-      {refusedByServer && (
+      {refusedByServer && !unhostedOnProvider && (
         <ConnError role='alert'>
           <FaCircleExclamation aria-hidden />
           <span>
@@ -496,15 +497,17 @@ function ServerCard({
           </span>
         </ConnError>
       )}
-      {hostingPending && (
-        <ConnError role='status'>
-          <FaCircleExclamation aria-hidden />
-          <span>
-            Cloud Server isn’t on for this drive. This server only accepts it
-            for a short while; after that it stops syncing. Set up Cloud Server
-            to keep it here, or turn off sync to keep it on this device only.
-          </span>
-        </ConnError>
+      {unhostedOnProvider && (
+        <>
+          <ConnMeta>
+            This drive syncs between your devices. It is not stored on this
+            server.
+          </ConnMeta>
+          <HostingHint
+            reason='no-always-on-device'
+            drive={status.drive ?? undefined}
+          />
+        </>
       )}
       {showWorkspaceSyncToggle && (
         <WorkspaceSyncRow>
@@ -1927,9 +1930,15 @@ export function SyncSettings({
 
   // Why this drive is not syncing, if it is not. A local-only drive is
   // not supposed to be, so it has nothing to explain.
+  const refusedByServer = store.isDriveRefusedByServer(status.drive);
   const syncProblemInput = {
     status,
-    refusedByServer: store.isDriveRefusedByServer(status.drive),
+    refusedByServer,
+    unhostedOnProvider: driveUnhostedOnProvider({
+      managed: managedInfo.managed,
+      refusedByServer,
+      cloudEnrolled,
+    }),
     entries: store.outbox.pending(),
     serverName: serverLabel(status.serverUrl ?? ''),
     driveOf: (subject: string) => store.driveOfSubject(subject),

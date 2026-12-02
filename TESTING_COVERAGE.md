@@ -611,6 +611,19 @@ a running app at its configured test URL. They are not wired into CI yet.
 Still uncovered: two physical devices, forced TURN, full Firefox drive sync,
 public deployment, and interactive rich-text editor/cursor acceptance.
 
+Drives a managed node does not host (a free account's non-personal drive, 2026-12-02):
+`helpers/managed/refusedDrive.test.ts` covers the refusal healing, including a failed or
+rate limited (429) enrollment lookup and a drive not readable yet on the first refusal
+(retried on a backoff, once at a time, stopped on unregister, never for a drive an enrollment hosts).
+`browserPeerSync.test.ts` keeps the automatic WebRTC room of a refused or node-unenrolled drive
+open and closes it only for a drive the node hosts, so a phone can reach the browser.
+`Settings/SyncSettings.serverCard.test.tsx` renders the server card: no sync checkbox, "Not hosted here"
+badge or refusal text for an unhosted drive on a managed node, which says it lives on the devices and shows the hosting hint;
+a self-hosted server keeps them. `syncProblem.test.ts`, `driveSyncStatus.test.ts` and `syncPresentation.test.ts`
+cover the problem block, the predicate and the summary line. `managed-sync-presentation.spec.ts`
+(Playwright) checks the same page against a real server. Not covered: a real 429 from the account
+service end to end, and a phone (Flutter) meeting the browser for such a drive.
+
 ## How to read this
 
 ### Interface translations

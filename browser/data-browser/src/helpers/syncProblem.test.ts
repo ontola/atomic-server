@@ -37,6 +37,30 @@ describe('describeSyncProblem', () => {
     expect(problem?.actions).toEqual(['connect-device', 'review-sync']);
   });
 
+  it('has no problem to report for a drive the provider node does not host', () => {
+    expect(
+      describeSyncProblem({
+        ...base,
+        refusedByServer: true,
+        unhostedOnProvider: true,
+      }),
+    ).toBeNull();
+    expect(
+      describeSyncProblem({
+        ...base,
+        unhostedOnProvider: true,
+        entries: [
+          {
+            subject: 'did:ad:drive/x',
+            blocked: true,
+            lastAttemptError:
+              'Drive did:ad:drive is not enrolled for sync on this node',
+          },
+        ],
+      }),
+    ).toBeNull();
+  });
+
   it('calls a connection error a state, with a way to retry', () => {
     const problem = describeSyncProblem({
       ...base,

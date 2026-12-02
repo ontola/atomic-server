@@ -39,6 +39,9 @@ export type SyncProblemInput = {
   status: StoreSyncStatus;
   /** `store.isDriveRefusedByServer(drive)`. */
   refusedByServer: boolean;
+  /** A drive the provider's node does not host (`driveUnhostedOnProvider`):
+   *  it lives on the person's devices, so the node's refusal is no problem. */
+  unhostedOnProvider?: boolean;
   /** `store.outbox.pending()`. */
   entries: readonly Pick<
     OutboxEntry,
@@ -190,6 +193,8 @@ export function describeSyncProblem(
   input: SyncProblemInput,
 ): SyncProblem | null {
   const { status, refusedByServer, serverName } = input;
+
+  if (input.unhostedOnProvider) return null;
   // Only this drive: problems of others show once you open them.
   const entries = input.entries.filter(e => isViewed(input, e));
 

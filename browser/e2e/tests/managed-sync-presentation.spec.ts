@@ -133,7 +133,7 @@ for (const localOnly of [true, false]) {
       await page.goto(`${FRONTEND_URL}/app/settings?section=sync`);
       await expect(
         page.getByText(
-          'This drive is still syncing with a server, but Cloud Server hosting has not been confirmed.',
+          'This drive syncs between your devices. It is not stored on a server.',
           { exact: true },
         ),
       ).toBeVisible();
@@ -178,15 +178,26 @@ for (const localOnly of [true, false]) {
           exact: true,
         }),
       ).toHaveCount(0);
-      const workspaceSync = page.getByRole('checkbox', {
-        name: 'Sync this drive with this server',
-      });
-      await expect(workspaceSync).toBeChecked();
-      await workspaceSync.click();
+      // A drive the managed node does not host is not offered as a server
+      // sync to switch off, and nothing says the server refuses it.
+      await expect(
+        page.getByRole('checkbox', {
+          name: 'Sync this drive with this server',
+        }),
+      ).toHaveCount(0);
+      await expect(
+        page.getByText('This server does not have this drive'),
+      ).toHaveCount(0);
+      await expect(
+        page.getByText('It is not stored on this server.', { exact: false }),
+      ).toBeVisible();
+      // What the refusal healing does for such a drive.
+      await page.evaluate(() =>
+        window.store.makeDriveLocal(window.store.getDrive()!),
+      );
       await page.waitForFunction(() =>
         window.store.isLocalOnlyDrive(window.store.getDrive()!),
       );
-      await expect(workspaceSync).not.toBeChecked();
       switched = true;
       await page.evaluate(async () => {
         const store = window.store;
