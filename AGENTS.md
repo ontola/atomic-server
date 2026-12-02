@@ -97,6 +97,8 @@ or add a job that fast-forwards `main` when a tag is pushed. Hotfixes are fixed
 on `develop` and reach production with the next green run; roll back by
 dispatching `deploy_production.yml` with an older sha. See `CONTRIBUTING.md`.
 
+Every user-facing PR adds a line under `## UNRELEASED` in `CHANGELOG.md` (JS changes also in `browser/CHANGELOG.md`); the weekly `prepare-release.yml` PR turns it into the release notes.
+
 Short-lived agent sessions: read [`AGENT_WORKFLOW.md`](./AGENT_WORKFLOW.md)
 first. It covers dispatching CI on a PR branch, the paired atomic-saas branch,
 plugin pin candidates, build and check gotchas, and decisions already made.

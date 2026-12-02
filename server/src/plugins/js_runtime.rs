@@ -22,7 +22,7 @@ use super::host_core::{self, FetchRequest, HostCore, ResourceGrants, Runtime};
 
 mod bindings {
     wasmtime::component::bindgen!({
-        path: "../plugin-runtime/wit/plugin-runtime.wit",
+        path: "wit/plugin-runtime/plugin-runtime.wit",
         world: "plugin-runtime",
         imports: { default: async },
         exports: { default: async },
