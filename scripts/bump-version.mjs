@@ -63,6 +63,8 @@ const JS_PACKAGE_FILES = [
   'browser/utils/package.json',
   'browser/table/package.json',
   'browser/edit-mode/package.json',
+  'browser/form-renderer/package.json',
+  'browser/mcp/package.json',
   'browser/e2e/package.json',
 ];
 
@@ -117,6 +119,18 @@ function runCheck(expected) {
 
     for (const [, dep, ver] of content.matchAll(/"(@tomic\/[a-z-]+)":\s*"\^?([^"]+)"/g)) {
       if (ver !== expected) mismatches.push(`  ${file}: ${dep} -> ${ver}`);
+    }
+  }
+
+  // A published package missing from JS_PACKAGE_FILES keeps its old version
+  // and goes to npm as `latest` (0.41.0 shipped form-renderer at beta.0 and
+  // mcp at beta.7 that way).
+  for (const dir of fs.readdirSync(path.join(ROOT, 'browser'))) {
+    const file = `browser/${dir}/package.json`;
+    if (!fs.existsSync(path.join(ROOT, file))) continue;
+    const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, file), 'utf8'));
+    if (!pkg.private && !JS_PACKAGE_FILES.includes(file)) {
+      mismatches.push(`  ${file}: published package not listed in JS_PACKAGE_FILES`);
     }
   }
 
