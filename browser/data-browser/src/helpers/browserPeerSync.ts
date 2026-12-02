@@ -1,6 +1,6 @@
 import { isLoopbackHost } from '@tomic/lib';
 import { paths } from '../routes/paths';
-import { fetchManagedInfo } from './managedServer';
+import { fetchManagedInfo, fetchNodeDriveUsage } from './managedServer';
 import {
   BrowserPeerSync,
   randomPeerToken,
@@ -264,19 +264,59 @@ export async function automaticPeerRoom(drive: string): Promise<string> {
 const discovering = new WeakSet<Store>();
 const managedByOrigin = new Map<string, Promise<boolean>>();
 
+const DRIVE_HOSTING_TTL_MS = 60_000;
+const hostingByDrive = new Map<
+  string,
+  { at: number; hosted: Promise<boolean> }
+>();
+
+/**
+ * Does the managed node really host this drive? The node answers for itself
+ * (`/drive-usage`); a node that does not say, or cannot be asked, counts as
+ * hosting, as before. A drive it explicitly does not admit is not hosted.
+ */
+function nodeHostsDrive(
+  store: Store,
+  serverUrl: string,
+  drive: string,
+  agent: NonNullable<ReturnType<Store['getAgent']>>,
+): Promise<boolean> {
+  const cacheKey = `${serverUrl} ${drive}`;
+  const cached = hostingByDrive.get(cacheKey);
+
+  if (cached && Date.now() - cached.at < DRIVE_HOSTING_TTL_MS) {
+    return cached.hosted;
+  }
+
+  const hosted = fetchNodeDriveUsage(serverUrl, drive, agent).then(
+    usage => usage?.enrolled !== false,
+  );
+  hostingByDrive.set(cacheKey, { at: Date.now(), hosted });
+
+  return hosted;
+}
+
 /**
  * Does this drive sync through a Cloud Server? Such a drive reaches every member
  * through the node, so peers add nothing and only spend the shared budget of
  * peer sessions: a member with many drives hit "Too many peer sessions" while
  * their data was already on the server. Answered per server, once.
+ *
+ * Only a drive the node actually hosts counts. A drive that is live-synced to
+ * a managed node that refuses it ("not enrolled", a free account's
+ * non-personal drive) reaches no one through the node, so its automatic peer
+ * room has to stay open: a phone joins every drive's room and would otherwise
+ * never meet this browser.
  */
 export async function driveUsesCloudServer(
   store: Store,
   drive: string,
 ): Promise<boolean> {
   const serverUrl = store.getServerUrl();
+  const agent = store.getAgent();
 
   if (!serverUrl || !store.isLiveSyncedDrive(drive)) return false;
+  if (store.isDriveRefusedByServer(drive)) return false;
 
   let managed = managedByOrigin.get(serverUrl);
 
@@ -285,7 +325,9 @@ export async function driveUsesCloudServer(
     managedByOrigin.set(serverUrl, managed);
   }
 
-  return managed;
+  if (!(await managed)) return false;
+
+  return agent ? nodeHostsDrive(store, serverUrl, drive, agent) : true;
 }
 
 export async function discoverPeerDrives(store: Store): Promise<void> {
