@@ -130,7 +130,7 @@ jobs:
             echo
             echo "---"
             echo
-            echo "After merging, tag the merge commit: \`git tag v$NEW <sha> && git push origin v$NEW\`. Only the owner pushes release tags."
+            echo "After merging, tag the merge commit: \`git fetch origin && git tag -a v$NEW <sha> -m v$NEW && git push origin v$NEW\`. Only the owner pushes release tags."
           } > body.md
 
           gh api "repos/${GITHUB_REPOSITORY}/pulls" \
