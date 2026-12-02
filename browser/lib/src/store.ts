@@ -1730,6 +1730,16 @@ export class Store {
     );
   }
 
+  private saveAcceptances = new WeakMap<
+    Resource,
+    { boundary: 'server-accepted' | 'host-accepted' }
+  >();
+
+  /** @internal Only updated when a transport actually accepts a save. */
+  public getSaveAcceptance(resource: Resource) {
+    return this.saveAcceptances.get(resource.__internalObject);
+  }
+
   /** Returns the ClientDbWorker if one has been set (may still be initializing). */
   public getClientDb(): ClientDbWorker | undefined {
     return this.clientDb;
@@ -2091,6 +2101,7 @@ export class Store {
     const db = this.clientDb;
     const agentAtStart = this.getAgent();
     const transportAtStart = this.commitTransport;
+    const boundary = transportAtStart ? 'host-accepted' : 'server-accepted';
     const durable = db?.supportsDurablePersistence === true;
 
     const assertCurrent = () => {
@@ -2184,6 +2195,9 @@ export class Store {
       this.outbox.clearGenesis(subject);
       const commitId = commitIdOf(created);
       const resource = this.resources.get(subject);
+
+      if (resource)
+        this.saveAcceptances.set(resource.__internalObject, { boundary });
 
       if (resource && commitId) {
         resource.setLastCommitValue(commitId);
@@ -2354,6 +2368,7 @@ export class Store {
     try {
       created = await this.postCommit(commit, endpoint);
       assertCurrent();
+      this.saveAcceptances.set(resource.__internalObject, { boundary });
     } catch (e) {
       // Pending-deps rejection: the delta we just sent starts past ops the
       // server never received (an earlier commit was lost after the save

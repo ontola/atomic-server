@@ -125,6 +125,16 @@ export const unknownSubject = 'unknown-subject';
  */
 export type SaveResult = 'persisted' | 'offline' | 'queued' | 'noop';
 
+/** The boundary reached by this save call. Server acceptance does not attest
+ * to durable server storage. A receipt is not a reusable replica proof. */
+export type SaveReceipt =
+  | {
+      status: 'persisted';
+      boundary: 'server-accepted' | 'host-accepted' | 'local-write' | 'none';
+    }
+  | { status: 'offline'; boundary: 'local-checkpoint' | 'local-write' }
+  | { status: 'queued' | 'noop'; boundary: 'none' };
+
 /**
  * Origin tag attached to Loro commits the runtime writes for housekeeping
  * (datatype-tag mirroring, post-save bookkeeping, etc.). Commits with this
@@ -3812,7 +3822,7 @@ export class Resource<C extends OptionalClass = any> {
   }
 
   /** The save currently running, so a concurrent `save()` waits for it. */
-  private _inflightSave?: Promise<SaveResult>;
+  private _inflightSave?: Promise<SaveReceipt>;
 
   /**
    * Save now. A direct call is an explicit user action (Create, dialog
@@ -3822,6 +3832,13 @@ export class Resource<C extends OptionalClass = any> {
    * are spaced to the pace like the outbox's own drains.
    */
   public async save(opts: { background?: boolean } = {}): Promise<SaveResult> {
+    return (await this.saveWithReceipt(opts)).status;
+  }
+
+  /** Save using the normal queue and report the boundary reached. */
+  public async saveWithReceipt(
+    opts: { background?: boolean } = {},
+  ): Promise<SaveReceipt> {
     const release = opts.background
       ? undefined
       : this.store.outbox.holdExplicit(this.subject);
@@ -3833,7 +3850,7 @@ export class Resource<C extends OptionalClass = any> {
     }
   }
 
-  private async saveSerialized(): Promise<SaveResult> {
+  private async saveSerialized(): Promise<SaveReceipt> {
     // Two saves running at once each sign their own commit from the same
     // state. For a draft that is two genesis certificates, so two subjects
     // for one resource: the second rename evicts the first, and every alias
@@ -3854,7 +3871,7 @@ export class Resource<C extends OptionalClass = any> {
     }
   }
 
-  private async saveOnce(): Promise<SaveResult> {
+  private async saveOnce(): Promise<SaveReceipt> {
     const hasChanges = this.hasUnsavedChanges();
 
     if (
@@ -3864,7 +3881,7 @@ export class Resource<C extends OptionalClass = any> {
     ) {
       // Save called on a clean resource (typical on blur with no edits) — not
       // an error worth surfacing to the console.
-      return 'noop';
+      return { status: 'noop', boundary: 'none' };
     }
 
     this._saveDepth++;
@@ -3890,7 +3907,7 @@ export class Resource<C extends OptionalClass = any> {
     }
   }
 
-  private async _saveInner(hasChanges: boolean): Promise<SaveResult> {
+  private async _saveInner(hasChanges: boolean): Promise<SaveReceipt> {
     const agent = this.store.getAgent();
 
     if (!agent) {
@@ -3924,7 +3941,7 @@ export class Resource<C extends OptionalClass = any> {
     if (this.isParentNew()) {
       this.store.batchResource(this.subject);
 
-      return 'queued';
+      return { status: 'queued', boundary: 'none' };
     }
 
     // Local-only drives: sign-at-save. Same signing pipeline as the
@@ -3932,7 +3949,11 @@ export class Resource<C extends OptionalClass = any> {
     // identically), but the commit is materialized locally instead of
     // POSTed — these subjects never reach a server.
     if (this.store.isLocalOnlySubject(this.subject)) {
-      return this.saveLocalOnly(agent, hasChanges);
+      const status = await this.saveLocalOnly(agent, hasChanges);
+
+      return status === 'noop'
+        ? { status, boundary: 'none' }
+        : { status, boundary: 'local-write' };
     }
 
     try {
@@ -3971,7 +3992,7 @@ export class Resource<C extends OptionalClass = any> {
             e instanceof Error &&
             e.message.startsWith('No changes to sign')
           ) {
-            return 'noop';
+            return { status: 'noop', boundary: 'none' };
           }
 
           throw e;
@@ -3980,9 +4001,12 @@ export class Resource<C extends OptionalClass = any> {
 
       if (!this.store.canCommit) {
         // Offline: the snapshot and the outbox entry are written together.
-        await this.saveOffline(hasChanges);
+        const checkpointed = await this.saveOffline(hasChanges);
 
-        return 'offline';
+        return {
+          status: 'offline',
+          boundary: checkpointed ? 'local-checkpoint' : 'local-write',
+        };
       }
 
       if (hasChanges) {
@@ -4000,6 +4024,7 @@ export class Resource<C extends OptionalClass = any> {
       // which must never be mistaken for acknowledgement. Capture this save's
       // version too; edits made during the POST may legitimately remain queued.
       const entry = this.store.outbox.getEntry(this.subject);
+      const previousAcceptance = this.store.getSaveAcceptance(this);
       const savingVersion = this._loroDoc?.oplogVersion().toJSON();
       await this.store.syncDirtyResources();
 
@@ -4029,6 +4054,12 @@ export class Resource<C extends OptionalClass = any> {
         }
       }
 
+      const acceptance = this.store.getSaveAcceptance(this);
+      const boundary =
+        acceptance && acceptance !== previousAcceptance
+          ? acceptance.boundary
+          : 'none';
+
       // The server acknowledgement does not make the OPFS cache durable.
       // Explicit saves must survive an immediate reload for existing resources
       // too (for example a dashboard block renamed in its config dialog).
@@ -4044,7 +4075,7 @@ export class Resource<C extends OptionalClass = any> {
       );
       this.commitError = undefined;
 
-      return 'persisted';
+      return { status: 'persisted', boundary };
     } catch (e) {
       if (isNetworkError(e)) {
         this.store.setServerConnected(false);
@@ -4057,9 +4088,12 @@ export class Resource<C extends OptionalClass = any> {
           );
         }
 
-        await this.saveOffline();
+        const checkpointed = await this.saveOffline();
 
-        return 'offline';
+        return {
+          status: 'offline',
+          boundary: checkpointed ? 'local-checkpoint' : 'local-write',
+        };
       }
 
       throw e;
@@ -4078,7 +4112,7 @@ export class Resource<C extends OptionalClass = any> {
   private async saveLocalOnly(
     agent: Agent,
     hasChanges: boolean,
-  ): Promise<SaveResult> {
+  ): Promise<'persisted' | 'noop'> {
     const settled = this._pendingLocalCommits;
     const genesis = this._pendingGenesis;
     this._pendingGenesis = undefined;
@@ -4146,7 +4180,7 @@ export class Resource<C extends OptionalClass = any> {
    *    both or neither. The entry changes in memory only after that write,
    *    so `pendingDirtyCount > 0` still means the edit is durable.
    */
-  private async saveOffline(markDirty = false): Promise<void> {
+  private async saveOffline(markDirty = false): Promise<boolean> {
     // Server sets createdAt on apply; we need it locally for sort.
     if (this.get(commits.properties.createdAt) === undefined) {
       this.setCreatedAtValue(Date.now());
@@ -4176,16 +4210,28 @@ export class Resource<C extends OptionalClass = any> {
       ? undefined
       : this.getEncodedSaveCursor() || undefined;
 
+    let checkpointed = false;
     await this.store.outbox.recordOfflineSave(
       this.subject,
       { baseVersion, dirty: markDirty },
-      outbox => this.persistToClientDb(outbox, { required: true }),
+      async outbox => {
+        const db = this.store.getClientDb();
+        const wrote = await this.persistToClientDb(outbox, { required: true });
+        checkpointed =
+          wrote &&
+          db?.supportsDurablePersistence === true &&
+          db === this.store.getClientDb();
+
+        return wrote;
+      },
     );
 
     this.commitError = undefined;
     this.loading = false;
     this.applyToStore('offline-replay');
     this.store.notifyResourceSaved(this);
+
+    return checkpointed;
   }
 
   /** @internal Checkpoint the pending save before the outbox sends it. */

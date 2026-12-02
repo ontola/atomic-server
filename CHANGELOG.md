@@ -9,6 +9,9 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 - Checkpoint pending browser creates and edits in local storage before sending
   them, so an interrupted save can resume after reopening the page.
+  SDK callers can use `saveWithReceipt()` to distinguish a local checkpoint,
+  a local write, server or host acceptance, and a save that reached no new
+  boundary. Existing `save()` result values are unchanged.
 
 ## [v0.41.2] - 2026-12-04
 

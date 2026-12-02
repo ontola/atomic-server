@@ -49,7 +49,10 @@ describe('ClientDbWorker without a secure context', () => {
         noParent: true,
       });
 
-      await resource.save();
+      await expect(resource.saveWithReceipt()).resolves.toEqual({
+        status: 'persisted',
+        boundary: 'server-accepted',
+      });
       expect(posted).toHaveLength(1);
       expect(db.supportsDurablePersistence).toBe(false);
     } finally {

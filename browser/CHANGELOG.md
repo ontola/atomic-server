@@ -4,6 +4,7 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 ## UNRELEASED
 
+- SDK callers can use `saveWithReceipt()` to see which persistence boundary accepted a save. #2742
 - Pending browser creates and edits are saved locally before delivery so they can resume after reopening the page. #2741
 
 ## [v0.41.2] - 2026-12-04
