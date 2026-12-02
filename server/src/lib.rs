@@ -35,6 +35,8 @@ pub mod vector_search;
 pub mod write_load;
 // #[cfg(feature = "search")]
 #[cfg(test)]
+mod route_matrix_tests;
+#[cfg(test)]
 mod tests;
 mod trace;
 // Force rebuild for blake3
