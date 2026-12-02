@@ -190,3 +190,62 @@ it('does not treat a blank increment field as zero', async () => {
   });
   expect(submit.disabled).toBe(false);
 });
+
+it('blocks saving a row action when its last tag is removed and keeps the draft', async () => {
+  const save = vi.fn();
+  const tag = 'https://example.com/tags/done';
+
+  function Fixture({ allowsOnly }: { allowsOnly: string[] }) {
+    return (
+      <ThemeProvider theme={buildTheme()}>
+        <DialogGlobalContextProvider>
+          <RowActionDialog
+            open
+            bindShow={() => undefined}
+            onSave={save}
+            classProperties={[
+              {
+                subject: 'status',
+                datatype: Datatype.RESOURCEARRAY,
+                shortname: 'status',
+                description: '',
+                allowsOnly,
+              },
+            ]}
+            editing={{
+              id: 'mark',
+              kind: 'setValue',
+              label: 'Mark done',
+              property: 'status',
+              value: tag,
+            }}
+          />
+        </DialogGlobalContextProvider>
+      </ThemeProvider>
+    );
+  }
+
+  const { rerender } = render(<Fixture allowsOnly={[tag]} />);
+  const submit = await screen.findByRole<HTMLButtonElement>('button', {
+    name: 'Save',
+  });
+  expect(submit.disabled).toBe(false);
+
+  rerender(<Fixture allowsOnly={[]} />);
+  expect(submit.disabled).toBe(true);
+  expect(screen.getByRole('combobox', { name: 'To' })).toBeTruthy();
+
+  rerender(<Fixture allowsOnly={[tag]} />);
+  expect(submit.disabled).toBe(false);
+  expect(
+    screen.getByRole<HTMLSelectElement>('combobox', { name: 'To' }).value,
+  ).toBe(tag);
+  fireEvent.click(submit);
+  expect(save).toHaveBeenCalledExactlyOnceWith({
+    id: 'mark',
+    kind: 'setValue',
+    label: 'Mark done',
+    property: 'status',
+    value: tag,
+  });
+});
