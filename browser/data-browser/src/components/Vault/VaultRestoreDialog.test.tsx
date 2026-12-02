@@ -74,6 +74,12 @@ function show(v = vault()) {
   return v;
 }
 
+// The first test of the file also pays for the dialog's first render, and on
+// a loaded CI runner that ran past waitFor's default 1 s (2 Dec, a
+// GitHub-hosted run of #2723). The test timeout is 30 s, so waiting longer
+// costs nothing when it opens fast.
+const OPEN_WAIT = { timeout: 10_000 };
+
 /**
  * Wait for the restore dialog, then read its radios.
  *
@@ -84,9 +90,10 @@ function show(v = vault()) {
  * is a plain selector, and the radios are then read from that small subtree.
  */
 async function openRadios() {
-  await waitFor(() => expect(usageMock).toHaveBeenCalled());
-  await waitFor(() =>
-    expect(document.querySelector('dialog[open]')).toBeTruthy(),
+  await waitFor(() => expect(usageMock).toHaveBeenCalled(), OPEN_WAIT);
+  await waitFor(
+    () => expect(document.querySelector('dialog[open]')).toBeTruthy(),
+    OPEN_WAIT,
   );
 
   return dialog().queryAllByRole('radio') as HTMLInputElement[];
