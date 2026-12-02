@@ -4181,6 +4181,32 @@ export class Resource<C extends OptionalClass = any> {
     this.store.notifyResourceSaved(this);
   }
 
+  /** @internal Checkpoint the pending save before the outbox sends it. */
+  public async checkpointPendingSave(
+    baseVersion = this.getEncodedSaveCursor(),
+    replaceBaseVersion = false,
+  ) {
+    await this.store.outbox.recordOfflineSave(
+      this.subject,
+      {
+        baseVersion:
+          baseVersion ??
+          encodeB64(new LoroLoader.Loro.VersionVector(new Map()).encode()),
+        replaceBaseVersion,
+        dirty: true,
+      },
+      async outbox => {
+        if (
+          !outbox ||
+          !(await this.persistToClientDb(outbox, { required: true }))
+        )
+          throw new Error('The save queue is unavailable in local storage');
+
+        return true;
+      },
+    );
+  }
+
   /**
    * Mirror this resource's full state (JSON-AD propvals + Loro snapshot)
    * into clientDb (OPFS) so a reload can read it locally. `saveOffline`

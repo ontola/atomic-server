@@ -102,7 +102,7 @@ const LOCAL_READ_DEADLINE_DURING_SYNC_MS = 150;
 import { BLOB, endpoints, INTERNAL_ID } from './urls.js';
 import { SERVER_MANAGED_PROPS } from './server-managed-props.js';
 import { initOntologies } from './ontologies/index.js';
-import { decodeB64, encodeB64Url } from './base64.js';
+import { decodeB64, encodeB64, encodeB64Url } from './base64.js';
 import {
   canonicalizeScheme,
   isAgentSubject,
@@ -2088,6 +2088,51 @@ export class Store {
       return;
     }
 
+    const db = this.clientDb;
+    const agentAtStart = this.getAgent();
+    const transportAtStart = this.commitTransport;
+    const durable = db?.supportsDurablePersistence === true;
+
+    const assertCurrent = () => {
+      if (
+        db !== this.clientDb ||
+        agentAtStart !== this.getAgent() ||
+        transportAtStart !== this.commitTransport ||
+        endpoint !== new URL('/commit', this.serverUrl).toString() ||
+        entry !== this.outbox.getEntry(subject) ||
+        entry?.signedDestroy
+      ) {
+        throw new RequestCancelledError('Save queue changed during delivery');
+      }
+    };
+
+    let offlineSnapshotLoaded = false;
+
+    // Restore queued edits before exporting a delta or overwriting its row.
+    // Merge into the live document to retain edits made during the DB read.
+    if (db && (entry.baseVersion || (durable && entry.signedGenesis))) {
+      if (!(durable ? await db.waitForInit() : db.isReady)) return;
+      assertCurrent();
+      const { jsonAd, snapshot } = await db.getResourceWithSnapshot(subject);
+      assertCurrent();
+
+      if (snapshot?.length) {
+        if (!this.resources.has(subject) && jsonAd)
+          this.hydrateResourceFromJson(subject, JSON.parse(jsonAd));
+        const resource =
+          this.resources.get(subject) ?? (await this.getResource(subject));
+        assertCurrent();
+        offlineSnapshotLoaded = resource.importLoroUpdate(
+          snapshot,
+          !resource.hasLoroDoc(),
+        ).complete;
+        if (!offlineSnapshotLoaded)
+          throw new Error('Could not recover the queued local snapshot');
+      } else if (durable && entry.baseVersion) {
+        throw new Error('Queued local snapshot is unavailable');
+      }
+    }
+
     // Step 1: POST the pre-signed genesis if present. The genesis
     // commit's `loroUpdate` was captured in `signChanges` at sign
     // time; `_loroVersionAtLastSave` was advanced THERE to the same
@@ -2101,6 +2146,29 @@ export class Store {
     if (entry.signedGenesis) {
       const genesis = entry.signedGenesis;
 
+      if (durable && genesis.loroUpdate) {
+        let resource = this.resources.get(subject);
+
+        // Older outboxes can have a signed genesis without a snapshot row.
+        if (!resource || resource.loading) {
+          resource ??= new Resource(subject);
+          resource.setStore(this);
+          if (!resource.importLoroUpdate(genesis.loroUpdate).complete)
+            throw new Error('Could not restore the queued genesis');
+          resource.loading = false;
+          this.resources.set(subject, resource);
+        }
+
+        const genesisVersion = LoroLoader.Loro.decodeImportBlobMeta(
+          genesis.loroUpdate,
+          false,
+        ).partialEndVersionVector;
+        await resource.checkpointPendingSave(
+          encodeB64(genesisVersion.encode()),
+        );
+        assertCurrent();
+      }
+
       // Ours, from before the POST: the echo can land before the ack and
       // must be recognised either way (see `applyIncoming`).
       if (genesis.signature) {
@@ -2110,6 +2178,7 @@ export class Store {
       }
 
       const created = await this.postCommit(genesis, endpoint);
+      assertCurrent();
       // Publish the acknowledgement before ResourceSaved listeners decide
       // whether this new resource can be subscribed on the server.
       this.outbox.clearGenesis(subject);
@@ -2167,6 +2236,7 @@ export class Store {
       // OPFS-first, then server. Throws on hard failure (offline DID,
       // network error) — the outbox failure/backoff machinery takes over.
       resource = await this.getResource(subject);
+      assertCurrent();
 
       if (resource.error) {
         throw resource.error;
@@ -2208,67 +2278,7 @@ export class Store {
       return;
     }
 
-    // Offline-edit recovery: if this subject went dirty while offline, the
-    // outbox holds the last-synced version, and the ops past it live ONLY in
-    // the OPFS snapshot until the ClientDb hydration lands. That makes two
-    // rules absolute here:
-    //
-    //  1. Do not drain before the ClientDb is ready. A reconnect reload can
-    //     hydrate this resource from the SERVER first (the WS GET wins the
-    //     race against OPFS on a fast boot) — a doc with Loro state, so the
-    //     cold-drain guard above doesn't catch it, but WITHOUT the offline
-    //     ops. Exporting from it re-encodes ops the server already has; the
-    //     server acks the no-op, `caughtUp` clears the dirty bit, and the
-    //     offline edit is silently orphaned in OPFS — the CI-traced shape of
-    //     sync.spec's "offline edits sync to server" failure (a fresh device
-    //     kept reading the pre-offline title while every gate showed green).
-    //  2. Once ready, import the OPFS snapshot BEFORE the first export — not
-    //     only after an empty one. The poisoned export above is NOT empty,
-    //     so an empty-export fallback never runs for it.
-    //
-    // Then rewind the cursor to the synced baseline so the export emits the
-    // offline delta. No-op during normal online operation (`baseVersion` is
-    // only set on the offline path).
-    let offlineSnapshotLoaded = false;
-
-    if (entry.baseVersion) {
-      if (this.clientDb && !this.clientDb.isReady) {
-        this.emitSyncStatus();
-
-        return;
-      }
-
-      if (this.clientDb?.isReady) {
-        try {
-          const { jsonAd, snapshot } =
-            await this.clientDb.getResourceWithSnapshot(subject);
-
-          if (jsonAd) {
-            this.hydrateResourceFromJson(subject, JSON.parse(jsonAd));
-          }
-
-          const refreshed = this.resources.get(subject);
-
-          if (refreshed && snapshot && snapshot.length > 0) {
-            // OPFS stores a full snapshot — replace any server-hydrated doc
-            // that raced ahead of the offline local state.
-            offlineSnapshotLoaded = refreshed.importLoroUpdate(
-              snapshot,
-              true,
-            ).complete;
-          }
-
-          if (refreshed) resource = refreshed;
-        } catch (e) {
-          console.warn(
-            `[Outbox] OPFS rehydrate before offline drain failed for ${subject}:`,
-            e,
-          );
-        }
-      }
-
-      resource.restoreSaveCursor(entry.baseVersion);
-    }
+    if (entry.baseVersion) resource.restoreSaveCursor(entry.baseVersion);
 
     const lastCommit = resource.getLastCommitForChain();
     const isFirstCommit = !lastCommit;
@@ -2320,9 +2330,16 @@ export class Store {
     }
 
     const { bytes: delta, versionAfterExport } = exported;
+
+    if (durable) {
+      await resource.checkpointPendingSave();
+      assertCurrent();
+    }
+
     const builder = new CommitBuilder(subject);
     builder.setLoroUpdate(delta);
     const commit = await builder.sign(agent);
+    assertCurrent();
 
     // Registered before the POST, not after the ack: the server echoes the
     // commit to this connection too, and under load that echo lands before
@@ -2336,6 +2353,7 @@ export class Store {
 
     try {
       created = await this.postCommit(commit, endpoint);
+      assertCurrent();
     } catch (e) {
       // Pending-deps rejection: the delta we just sent starts past ops the
       // server never received (an earlier commit was lost after the save
@@ -2351,7 +2369,10 @@ export class Store {
           e instanceof AtomicError ? e.code : undefined,
         )
       ) {
+        assertCurrent();
         resource.clearLoroSaveCursor();
+        if (durable) await resource.checkpointPendingSave(undefined, true);
+        else this.outbox.clearBaseVersion(subject);
       }
 
       throw e;

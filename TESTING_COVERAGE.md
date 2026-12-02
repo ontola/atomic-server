@@ -1491,8 +1491,13 @@ native clients.
   reload (a second `Store` on the same database) and the reconnect drain.
   `tests/outbox-client-db.integration.test.ts` repeats those against the real
   WASM database in Node, plus per-agent isolation. `client-db-durable-put.test.ts`
-  checks the worker writes the row with the snapshot under one flush. Not
-  covered: the OPFS worker and leader handoff in a real browser (Playwright).
+  checks the worker writes the row with the snapshot under one flush.
+  `outbox-client-db.test.ts` also covers checkpointing before online delivery,
+  restart recovery of an interrupted create or edit, and refusal to send when
+  a checkpoint fails. `offline-persistence.spec.ts` exercises both interrupted
+  saves against browser OPFS and checks acceptance after reconnecting.
+  `client-db.test.ts` covers online saves when Web Locks are unavailable.
+  The interrupted-save scenarios do not exercise leader handoff.
 - `issue-access-agent.test.ts` ("an issued agent queued while offline"): an
   app agent queued together with the folder it lives in (the drive-app install
   after a socket drop, ontola/atomic-plugins#171) drains after that folder, not
