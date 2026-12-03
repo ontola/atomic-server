@@ -374,21 +374,38 @@ export interface PreviousIdentity {
   unhostedDrives: string[];
 }
 
+/**
+ * The stored record keeps the historical field name `localOnlyDrives`: a tab
+ * still on an older build, or a rollback, spreads it, and would throw on a
+ * record without it. Only these two functions translate to and from the
+ * `unhostedDrives` the rest of the app uses.
+ */
+type StoredPreviousIdentity = Omit<PreviousIdentity, 'unhostedDrives'> & {
+  localOnlyDrives: string[];
+};
+
+const fromStored = ({
+  localOnlyDrives,
+  ...entry
+}: StoredPreviousIdentity): PreviousIdentity => ({
+  ...entry,
+  unhostedDrives: localOnlyDrives ?? [],
+});
+
+const toStored = ({
+  unhostedDrives,
+  ...entry
+}: PreviousIdentity): StoredPreviousIdentity => ({
+  ...entry,
+  localOnlyDrives: unhostedDrives,
+});
+
 export async function readPreviousIdentities(): Promise<PreviousIdentity[]> {
-  // Records written before the rename list their drives as `localOnlyDrives`.
   const list = (await get(PREVIOUS_IDENTITIES_KEY)) as
-    | (Omit<PreviousIdentity, 'unhostedDrives'> & {
-        unhostedDrives?: string[];
-        localOnlyDrives?: string[];
-      })[]
+    | StoredPreviousIdentity[]
     | undefined;
 
-  return Array.isArray(list)
-    ? list.map(({ localOnlyDrives, ...entry }) => ({
-        ...entry,
-        unhostedDrives: entry.unhostedDrives ?? localOnlyDrives ?? [],
-      }))
-    : [];
+  return Array.isArray(list) ? list.map(fromStored) : [];
 }
 
 /**
@@ -417,7 +434,7 @@ export async function archiveStoredAgent(
     existing.unhostedDrives = [
       ...new Set([...existing.unhostedDrives, ...unhostedDrives]),
     ];
-    await set(PREVIOUS_IDENTITIES_KEY, list);
+    await set(PREVIOUS_IDENTITIES_KEY, list.map(toStored));
 
     return;
   }
@@ -451,5 +468,5 @@ export async function archiveStoredAgent(
         : undefined,
     unhostedDrives: [...new Set(unhostedDrives)],
   });
-  await set(PREVIOUS_IDENTITIES_KEY, list);
+  await set(PREVIOUS_IDENTITIES_KEY, list.map(toStored));
 }

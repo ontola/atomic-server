@@ -152,7 +152,7 @@ removed. Decisions (Joep, 2026-10-09):
      the bootstrap, logged (`Db::migrate_messages`; the AI chats follow in `Db::migrate_ai_chats`, see step 3).
    - Browser worker: `ClientDb` init, after the index rebuild, with progress on
      the existing upgrade notice (`phase: 'messages'`). The page passes the
-     unhosted drives (`atomic.unhostedDrives`, the
+     unhosted drives (`atomic.localOnlyDrives`, a historical name that stays, the
      registry `Store.registerUnhostedDrive` keeps); only for those the worker
      writes pages. For every other drive (hosted by a server) the server makes
      the pages and the worker only deletes cached `Message` rows whose key is

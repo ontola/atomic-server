@@ -1,6 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
-  LEGACY_UNHOSTED_DRIVES_KEY,
   UNHOSTED_DRIVES_KEY,
   readStoredUnhostedDrives,
   writeStoredUnhostedDrives,
@@ -18,46 +17,43 @@ describe('persisted unhosted drives', () => {
     vi.unstubAllGlobals();
   });
 
-  it('reads the legacy key and migrates it to the new one', () => {
-    localStorage.setItem(LEGACY_UNHOSTED_DRIVES_KEY, JSON.stringify([DRIVE]));
-
-    expect(readStoredUnhostedDrives()).toEqual([DRIVE]);
-    expect(localStorage.getItem(UNHOSTED_DRIVES_KEY)).toBe(
-      JSON.stringify([DRIVE]),
-    );
-    expect(localStorage.getItem(LEGACY_UNHOSTED_DRIVES_KEY)).toBeNull();
+  it('keeps the historical key that older builds and rollbacks read', () => {
+    expect(UNHOSTED_DRIVES_KEY).toBe('atomic.localOnlyDrives');
   });
 
-  it('prefers the new key over a stale legacy one', () => {
-    localStorage.setItem(UNHOSTED_DRIVES_KEY, JSON.stringify(['did:ad:new']));
-    localStorage.setItem(LEGACY_UNHOSTED_DRIVES_KEY, JSON.stringify([DRIVE]));
-
-    expect(readStoredUnhostedDrives()).toEqual(['did:ad:new']);
-  });
-
-  it('counts corrupt values as none', () => {
+  it('counts a corrupt value as none', () => {
     localStorage.setItem(UNHOSTED_DRIVES_KEY, '{nope');
 
     expect(readStoredUnhostedDrives()).toEqual([]);
   });
 
-  it('writes the new key and removes the legacy one', () => {
-    localStorage.setItem(LEGACY_UNHOSTED_DRIVES_KEY, JSON.stringify([DRIVE]));
-    writeStoredUnhostedDrives(['did:ad:x']);
+  it('writes under the historical key', () => {
+    writeStoredUnhostedDrives([DRIVE]);
 
-    expect(localStorage.getItem(UNHOSTED_DRIVES_KEY)).toBe(
-      JSON.stringify(['did:ad:x']),
+    expect(localStorage.getItem('atomic.localOnlyDrives')).toBe(
+      JSON.stringify([DRIVE]),
     );
-    expect(localStorage.getItem(LEGACY_UNHOSTED_DRIVES_KEY)).toBeNull();
   });
 
-  it('a new Store still treats a drive stored by an older build as unhosted', () => {
+  it('a new Store honours a value written by an older build', () => {
     // The store only reads the stored set where there is a `window`.
     vi.stubGlobal('window', new EventTarget());
-    localStorage.setItem(LEGACY_UNHOSTED_DRIVES_KEY, JSON.stringify([DRIVE]));
+    localStorage.setItem('atomic.localOnlyDrives', JSON.stringify([DRIVE]));
     const store = new Store({ serverUrl: 'https://example.com' });
 
     expect(store.isUnhostedDrive(DRIVE)).toBe(true);
-    expect(localStorage.getItem(UNHOSTED_DRIVES_KEY)).toContain(DRIVE);
+  });
+
+  it('an older build reads what a new Store registers', () => {
+    vi.stubGlobal('window', new EventTarget());
+    const store = new Store({ serverUrl: 'https://example.com' });
+    store.registerUnhostedDrive(DRIVE);
+
+    const stored = JSON.parse(
+      localStorage.getItem('atomic.localOnlyDrives') ?? '[]',
+    ) as string[];
+
+    expect(stored).toHaveLength(1);
+    expect(store.isUnhostedDrive(stored[0])).toBe(true);
   });
 });
