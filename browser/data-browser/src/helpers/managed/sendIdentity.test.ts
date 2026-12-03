@@ -111,3 +111,78 @@ describe('unlockBackup with a pasted secret', () => {
     ).rejects.toThrow();
   });
 });
+
+describe('unlockForSend and sendIdentity', () => {
+  async function secretOf() {
+    const { Agent, agentSubject } = await import('@tomic/react');
+    const { privateKey } = await Agent.generateKeyPair();
+    const agent = await Agent.fromSecret(
+      Agent.buildSecret(privateKey, 'did:ad:agent:x'),
+    );
+    const subject = agentSubject(await agent.getPublicKey());
+
+    return { secret: Agent.buildSecret(privateKey, subject), subject };
+  }
+
+  it('accepts the linked agent although the backup names another', async () => {
+    const { unlockForSend } = await import('./sendIdentity');
+    const mine = await secretOf();
+
+    managedFetch.mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({ agent_subject: mine.subject, linked_at: 1 }),
+      ),
+    );
+    expect(
+      await unlockForSend(backup(['recovery-code']), 'secret', mine.secret),
+    ).toBe(mine.secret);
+  });
+
+  it('rejects an unrelated agent and names both', async () => {
+    const { unlockForSend } = await import('./sendIdentity');
+    const other = await secretOf();
+
+    managedFetch.mockResolvedValueOnce(new Response('null'));
+    await expect(
+      unlockForSend(backup(['recovery-code']), 'secret', other.secret),
+    ).rejects.toThrow(/a@example\.com.*did:ad:agent:x/);
+    await expect(
+      unlockForSend(backup(['recovery-code']), 'secret', 'nope'),
+    ).rejects.toThrow(/not a valid secret/);
+  });
+
+  it('accepts the agent signed in here', async () => {
+    const { unlockForSend } = await import('./sendIdentity');
+    const mine = await secretOf();
+
+    expect(
+      await unlockForSend(
+        backup(['recovery-code']),
+        'secret',
+        mine.secret,
+        mine.subject,
+      ),
+    ).toBe(mine.secret);
+  });
+
+  it('deposits the subject of the secret actually sent', async () => {
+    const { sendIdentity } = await import('./sendIdentity');
+    const mine = await secretOf();
+    const sealIdentity = vi.spyOn(
+      await import('./identityHandback'),
+      'sealIdentity',
+    );
+
+    managedFetch.mockResolvedValueOnce(new Response('{}'));
+    await sendIdentity(
+      'ABCD-1234',
+      { deviceName: 'P', alreadyApproved: false, appKey: KEY },
+      backup(['recovery-code']),
+      mine.secret,
+    );
+    expect(sealIdentity.mock.calls[0][1]).toMatchObject({
+      secret: mine.secret,
+      subject: mine.subject,
+    });
+  });
+});
