@@ -2022,14 +2022,10 @@ pub async fn handle_sync_vv_reconcile(
                         remove_commits.insert(subject.clone(), json);
                     }
                 }
-            } else if store
-                .kv
-                .get(Tree::LoroSnapshots, subject.as_bytes())
-                .is_ok_and(|s| s.is_some())
-            {
-                // Held here, but outside this drive (an agent kept in its own
-                // drive): the import refuses it, so asking for it only makes
-                // every reconcile differ again, forever.
+            } else if held_in_another_drive(store, subject, drive) {
+                // Held here, but stamped with another drive (an agent kept in
+                // its own drive): the import refuses it, so asking for it only
+                // makes every reconcile differ again, forever.
                 tracing::debug!(
                     "SYNC: drive {} — not asking for {}: kept in another drive here",
                     drive,
@@ -2251,6 +2247,35 @@ pub(crate) fn admit_unknown_drive(
 
 /// Every staged resource has already been scoped to this drive. Walking
 /// stops as soon as it reaches one, including on an unstamped parent chain.
+/// Whether `subject` is stored here with a drive other than `drive`, so
+/// `import_sync_push` would skip it. Uses the same rule as the import: the
+/// explicit drive stamp, else the drive of the parent chain. A resource without
+/// either (or one only re-parented) is left to be pulled.
+fn held_in_another_drive(store: &Db, subject: &str, drive: &str) -> bool {
+    let base = store.get_base_domain();
+    let normalize = |s: &str| crate::Subject::from_raw(s, base.as_deref()).pure_id();
+    let Ok(resource) =
+        store.get_resource_shallow(&crate::Subject::from_raw(subject, base.as_deref()))
+    else {
+        return false;
+    };
+    let stored = if let Ok(d) = resource.get(crate::urls::DRIVE_PROP) {
+        d.to_string()
+    } else if let Ok(parent) = resource.get(crate::urls::PARENT) {
+        let none = std::collections::HashMap::new();
+        staged_parent_drive(
+            store,
+            &crate::Subject::from(parent.to_string()),
+            &normalize(drive),
+            &none,
+        )
+        .unwrap_or_else(|| resource.get_subject().to_string())
+    } else {
+        resource.get_subject().to_string()
+    };
+    normalize(&stored) != normalize(drive)
+}
+
 fn staged_parent_drive(
     store: &Db,
     parent: &crate::Subject,
