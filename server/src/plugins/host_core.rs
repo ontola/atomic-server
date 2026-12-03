@@ -650,6 +650,8 @@ impl HostCore {
         let addresses = egress::checked_addresses(&authorized.url).await?;
         let headers = self.substitute_secrets(&authorized.origin, authorized.headers)?;
 
+        #[allow(clippy::disallowed_methods)]
+        // addresses were checked by egress::checked_addresses and are pinned below
         let client = reqwest::Client::builder()
             // Only the checked addresses, and never through a proxy that would
             // resolve again.

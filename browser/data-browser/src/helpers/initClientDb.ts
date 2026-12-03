@@ -10,6 +10,7 @@ import {
   hasWrappedDbKey,
   waitForSessionDbKey,
 } from './localDbKey';
+import { paths } from '../routes/paths';
 import { compiledAtomicWasm, wasmJsUrl } from './wasmUrls';
 
 // Track the current worker so we can terminate it on HMR reload and on
@@ -164,7 +165,17 @@ async function startForIdentity(
     // Finish queued writes and fsync before releasing this identity's OPFS
     // lock. Abrupt termination rejected writes and could discard recent edits.
     try {
-      if (await previous.waitForReady()) await previous.flush();
+      if (previous.isFollower) {
+        // Another tab leads this database and owns its OPFS handle; there is
+        // nothing to release here. Waiting on its queue (a seed, a flush)
+        // stalled the new identity for as long as the leader stayed busy,
+        // while the sign-up that triggered the switch sat on "Creating your
+        // private drive". Writes already sent are applied by the leader
+        // regardless of this tab.
+        previous.sendBufferedWrites();
+      } else if (await previous.waitForReady()) {
+        await previous.flush();
+      }
     } catch (error) {
       store.notifyError(error);
     } finally {
@@ -210,6 +221,11 @@ async function startForIdentity(
     discardUndecryptable,
     // Fetched and compiled once for the whole page, starting in index.html.
     wasmModule: compiledAtomicWasm(),
+    // The desktop launcher is a hidden window the OS may suspend. If it led,
+    // the main window would see a dead leader and fail to open OPFS.
+    followerOnly:
+      typeof window !== 'undefined' &&
+      window.location.pathname === paths.launcher,
     onLeaderTimeout: e => store.notifyErrorOnce('db-leader-timeout', e),
   });
   currentWorker = clientDb;
@@ -266,6 +282,9 @@ async function startForIdentity(
    *  batch; each one with a history is written with its snapshot. Returns
    *  how many were written. */
   const seed = async (subjects: string[]): Promise<number> => {
+    // Superseded by an identity switch: stop feeding a database being left.
+    if (currentWorker !== clientDb) return 0;
+
     const plain: string[] = [];
     const withHistory: {
       subject: string;
@@ -289,6 +308,7 @@ async function startForIdentity(
     await clientDb.putResources(plain).catch(() => {});
 
     for (const { subject, jsonAd, snapshot } of withHistory) {
+      if (currentWorker !== clientDb) break;
       await clientDb
         .putResourceWithSnapshot(subject, jsonAd, snapshot)
         .catch(() => {});

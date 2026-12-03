@@ -25,6 +25,7 @@
  * ```
  */
 
+import { randomUUID } from './uuid.js';
 import {
   publishIndexMigration,
   type IndexMigrationProgress,
@@ -45,6 +46,8 @@ import type {
   RpcReq,
   RpcRes,
   RpcType,
+  VaultBlobPlan,
+  VaultBlobRestoreResult,
   VaultExportResult,
   VaultImportSummary,
   WorkerRequest,
@@ -170,6 +173,34 @@ export interface ClientDbQueryOpts {
   includeTrashed?: boolean;
 }
 
+/** What a tab writes to the local database for one resource. A resource with
+ *  a Loro doc is written as that doc (`loro`): the database derives the row.
+ *  `jsonAd` is the row as text, for the resources that have no Loro state of
+ *  their own to derive it from (a Commit, or a page without Loro loaded). */
+export type ClientDbRow =
+  | { kind: 'loro'; snapshot: Uint8Array; lastCommit?: string }
+  | { kind: 'jsonAd'; jsonAd: string; snapshot?: Uint8Array };
+
+type PendingPutItem =
+  | {
+      kind: 'jsonAd';
+      jsonAd: string;
+      snapshot?: Uint8Array;
+      outbox?: ClientDbOutboxWrite;
+    }
+  | {
+      kind: 'loro';
+      subject: string;
+      snapshot: Uint8Array;
+      lastCommit?: string;
+      outbox?: ClientDbOutboxWrite;
+    };
+
+type PendingPut = PendingPutItem & {
+  resolve: () => void;
+  reject: (e: unknown) => void;
+};
+
 /** Outbox rows to store (`puts`) and subjects whose row goes (`deletes`),
  *  for one agent's queue. Values are opaque JSON owned by `LocalOutbox`. */
 export interface ClientDbOutboxWrite {
@@ -198,6 +229,12 @@ export interface ClientDbOptions {
    *  index.html), and a compiled module crosses into the worker for free. A
    *  rejection, or none, falls back to the worker fetching it itself. */
   wasmModule?: Promise<WebAssembly.Module | undefined>;
+  /** When true, this instance never leads: it does not bid for the leader lock
+   *  and never steals it, so it never opens OPFS. It only forwards to a leader
+   *  tab over the BroadcastChannel and, with no leader, runs without a local
+   *  database. For windows that may be suspended while hidden (the desktop
+   *  launcher): a suspended leader stalls every other window. */
+  followerOnly?: boolean;
   /** Called when a request to the leader times out, so the person sees
    *  that the local database stopped answering. */
   onLeaderTimeout?: (error: Error) => void;
@@ -362,9 +399,7 @@ export class ClientDbWorker {
   private worker: Worker | null = null;
   private bc: BroadcastChannel | null = null;
   private role: Role = 'initializing';
-  private tabId = (crypto as Crypto & { randomUUID?: () => string }).randomUUID
-    ? crypto.randomUUID()
-    : Math.random().toString(36).slice(2);
+  private tabId = randomUUID();
   private nextId = 1;
   private pending = new Map<string, PendingRequest>();
   private observedLeader: string | undefined;
@@ -474,6 +509,12 @@ export class ClientDbWorker {
     this.bc = new BroadcastChannel(this.rpcChannelName);
     this.bc.onmessage = (event: MessageEvent<BroadcastMessage>) =>
       this.handleBroadcast(event.data);
+
+    if (this.opts.followerOnly) {
+      await this.followLeader();
+
+      return;
+    }
 
     // Bid for leadership. Normal queue request — callback fires when we own
     // the lock (immediately if no leader, or after the current one closes).
@@ -606,6 +647,51 @@ export class ClientDbWorker {
   }
 
   /**
+   * Ask for a leader again when we have none: a `followerOnly` instance that
+   * booted before the leader answered would otherwise wait for the next
+   * unprompted announce. The announce handler does the recovery.
+   */
+  reconnectLeader(): void {
+    if (this.destroyed || this.role === 'leader') return;
+    this.bc?.postMessage({ type: 'leader-ping' } satisfies BroadcastMessage);
+  }
+
+  /**
+   * `followerOnly` init: ping for a leader and wait for its announce. Without
+   * one, park in the same degraded state as a failed open; a leader that
+   * announces later recovers it (see `leader-announce`).
+   */
+  private async followLeader(): Promise<void> {
+    this.bc?.postMessage({ type: 'leader-ping' } satisfies BroadcastMessage);
+
+    const winner = await Promise.race([
+      this.leaderObserved.then(() => 'follower' as const),
+      new Promise<'timeout'>(resolve =>
+        setTimeout(() => resolve('timeout'), LEADER_ELECTION_WAIT_MS),
+      ),
+    ]);
+
+    if (this.destroyed) return;
+
+    if (winner === 'timeout') {
+      this.role = 'failed';
+      this.openIsSlow = true;
+      this._initError = new Error(
+        'ClientDb is running without its local cache: no tab leads the local ' +
+          'database yet. The app works normally meanwhile (reading from the ' +
+          'server directly).',
+      );
+      console.info('[ClientDb]', this._initError.message);
+
+      return;
+    }
+
+    this.ready = true;
+    this.openIsSlow = false;
+    this.settleOpenWaiters(true);
+  }
+
+  /**
    * Bid for the db-scoped leader lock. Detached from the await chain — the callback's
    * "hold forever" promise (line below) is what keeps the lock owned
    * until tab close. `steal: true` is used by the recovery path in
@@ -617,6 +703,8 @@ export class ClientDbWorker {
    * fires after we already stole is harmless.
    */
   private requestLeaderLock(baseUrl: string | undefined, steal: boolean): void {
+    if (this.opts.followerOnly) return;
+
     // `steal` and `signal` are mutually exclusive in the Web Locks spec, so
     // the abort path only applies to the normal queued request (the
     // Chromium-only steal recovery doesn't need it).
@@ -952,11 +1040,37 @@ export class ClientDbWorker {
     snapshot?: Uint8Array,
     outbox?: ClientDbOutboxWrite,
   ): Promise<void> {
-    // Writes made in the same tick leave as one message: a chunk of pushed
-    // resources is applied in a loop, and one transaction per resource made a
-    // 1200-folder first sync keep the worker busy for minutes.
+    return this.queuePut({ kind: 'jsonAd', jsonAd, snapshot, outbox });
+  }
+
+  /**
+   * Persist `subject` from its Loro snapshot alone: the WASM side derives the
+   * row and the indexes from that doc, in one transaction, then flushes like
+   * {@link putResourceWithSnapshot}. `lastCommit` is the one value no doc
+   * holds (it is derived from the newest envelope). Rejects when the snapshot
+   * does not import; there is no fallback to a JSON-AD row.
+   */
+  putLoroSnapshot(
+    subject: string,
+    snapshot: Uint8Array,
+    lastCommit?: string,
+    outbox?: ClientDbOutboxWrite,
+  ): Promise<void> {
+    return this.queuePut({
+      kind: 'loro',
+      subject,
+      snapshot,
+      lastCommit,
+      outbox,
+    });
+  }
+
+  // Writes made in the same tick leave as one message: a chunk of pushed
+  // resources is applied in a loop, and one transaction per resource made a
+  // 1200-folder first sync keep the worker busy for minutes.
+  private queuePut(item: PendingPutItem): Promise<void> {
     return new Promise<void>((resolve, reject) => {
-      this.pendingPuts.push({ jsonAd, snapshot, outbox, resolve, reject });
+      this.pendingPuts.push({ ...item, resolve, reject });
 
       if (this.pendingPuts.length === 1) {
         queueMicrotask(() => this.flushPendingPuts());
@@ -964,17 +1078,12 @@ export class ClientDbWorker {
     });
   }
 
-  private pendingPuts: {
-    jsonAd: string;
-    snapshot?: Uint8Array;
-    outbox?: ClientDbOutboxWrite;
-    resolve: () => void;
-    reject: (e: unknown) => void;
-  }[] = [];
+  private pendingPuts: PendingPut[] = [];
 
-  /** Send the writes queued by {@link putResourceWithSnapshot}. Called before
-   *  any other message too, so the worker sees them in the order they were
-   *  made. */
+  /** Send the writes queued by {@link putResourceWithSnapshot} and
+   *  {@link putLoroSnapshot}. Called before any other message too, so the
+   *  worker sees them in the order they were made: a run of one kind is one
+   *  message, and the runs go out in order. */
   private flushPendingPuts(): void {
     const batch = this.pendingPuts;
 
@@ -982,26 +1091,70 @@ export class ClientDbWorker {
 
     this.pendingPuts = [];
 
-    const message =
-      batch.length === 1
-        ? {
-            type: 'putResourceWithSnapshot',
-            jsonAd: batch[0].jsonAd,
-            snapshot: batch[0].snapshot,
-            outbox: batch[0].outbox,
-          }
-        : {
-            type: 'putResourcesWithSnapshots',
-            items: batch.map(({ jsonAd, snapshot, outbox }) => ({
-              jsonAd,
-              snapshot,
-              outbox,
-            })),
-          };
+    for (let start = 0; start < batch.length; ) {
+      let end = start + 1;
+
+      while (end < batch.length && batch[end].kind === batch[start].kind) {
+        end++;
+      }
+
+      this.sendPutRun(batch.slice(start, end));
+      start = end;
+    }
+  }
+
+  private sendPutRun(run: PendingPut[]): void {
+    const first = run[0];
+    let message: Record<string, unknown>;
+
+    if (first.kind === 'loro') {
+      const items = run.filter(
+        (item): item is PendingPut & { kind: 'loro' } => item.kind === 'loro',
+      );
+      message =
+        items.length === 1
+          ? {
+              type: 'putLoroSnapshot',
+              subject: first.subject,
+              snapshot: first.snapshot,
+              lastCommit: first.lastCommit,
+              outbox: first.outbox,
+            }
+          : {
+              type: 'putLoroSnapshots',
+              items: items.map(({ subject, snapshot, lastCommit, outbox }) => ({
+                subject,
+                snapshot,
+                lastCommit,
+                outbox,
+              })),
+            };
+    } else {
+      const items = run.filter(
+        (item): item is PendingPut & { kind: 'jsonAd' } =>
+          item.kind === 'jsonAd',
+      );
+      message =
+        items.length === 1
+          ? {
+              type: 'putResourceWithSnapshot',
+              jsonAd: first.jsonAd,
+              snapshot: first.snapshot,
+              outbox: first.outbox,
+            }
+          : {
+              type: 'putResourcesWithSnapshots',
+              items: items.map(({ jsonAd, snapshot, outbox }) => ({
+                jsonAd,
+                snapshot,
+                outbox,
+              })),
+            };
+    }
 
     this.send(message, true).then(
-      () => batch.forEach(item => item.resolve()),
-      e => batch.forEach(item => item.reject(e)),
+      () => run.forEach(item => item.resolve()),
+      e => run.forEach(item => item.reject(e)),
     );
   }
 
@@ -1291,6 +1444,63 @@ export class ClientDbWorker {
     });
   }
 
+  /** Hashes of the files this drive's File resources reference. */
+  vaultFileHashes(driveSubject: string): Promise<string[]> {
+    return this.call('vaultFileHashes', { driveSubject });
+  }
+
+  /** Whether this device holds the bytes for a file hash. */
+  vaultBlobPresent(hash: string): Promise<boolean> {
+    return this.call('vaultBlobPresent', { hash });
+  }
+
+  /**
+   * Load one local file, verified against its hash, derive its id in this
+   * vault and get its chunk layout. The worker keeps that one file until
+   * `vaultBlobClose` or the next open.
+   */
+  vaultBlobOpen(
+    hash: string,
+    key: Uint8Array,
+    keyEpoch: number,
+  ): Promise<VaultBlobPlan> {
+    return this.call('vaultBlobOpen', { hash, key, keyEpoch });
+  }
+
+  /** One chunk of the file opened with {@link vaultBlobOpen}, sealed. */
+  vaultBlobChunk(
+    hash: string,
+    key: Uint8Array,
+    keyEpoch: number,
+    index: number,
+  ): Promise<Uint8Array> {
+    return this.call('vaultBlobChunk', { hash, key, keyEpoch, index });
+  }
+
+  vaultBlobClose(): Promise<void> {
+    return this.call('vaultBlobClose');
+  }
+
+  /**
+   * Open one stored file from its sealed chunks and store it if one of the
+   * `wanted` hashes (plain BLAKE3) names it.
+   */
+  vaultBlobRestore(
+    key: Uint8Array,
+    keyEpoch: number,
+    blobId: string,
+    chunks: Uint8Array[],
+    wanted: string[],
+  ): Promise<VaultBlobRestoreResult> {
+    return this.call('vaultBlobRestore', {
+      key,
+      keyEpoch,
+      blobId,
+      chunks,
+      wanted,
+    });
+  }
+
   get isReady(): boolean {
     return this.ready && this.seeded;
   }
@@ -1299,6 +1509,19 @@ export class ClientDbWorker {
    *  or not the bootstrap seed has finished. */
   get isOpen(): boolean {
     return this.ready;
+  }
+
+  /** True while another tab owns the database and this worker only forwards
+   *  calls to it. Such a worker holds no file handle, so releasing it needs
+   *  no wait for the leader's queue. */
+  get isFollower(): boolean {
+    return this.role === 'follower';
+  }
+
+  /** Hand writes still buffered in this tab to the leader (or the worker)
+   *  without waiting for them to be applied. */
+  sendBufferedWrites(): void {
+    this.flushPendingPuts();
   }
 
   /**
@@ -1508,6 +1731,7 @@ export class ClientDbWorker {
    * fails the rest with a retryable error, through `resumeAfterLeaderChange`.
    */
   private async reclaimFromSilentLeader(): Promise<void> {
+    if (this.opts.followerOnly) return;
     if (this.probingLeader || this.role !== 'follower' || !this.bc) return;
 
     this.probingLeader = true;

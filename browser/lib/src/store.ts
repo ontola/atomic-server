@@ -1,3 +1,8 @@
+import {
+  installOntologyBundle,
+  type InstallOntologyReport,
+} from './ontology-bundle.js';
+import { randomUUID } from './uuid.js';
 import type { ScheduledSave, ResourceSaveState } from './scheduled-save.js';
 import { SaveStatusCoordinator } from './save-status-coordinator.js';
 import { verifyLocalDriveCopy } from './local-drive-copy.js';
@@ -6,12 +11,14 @@ import {
   encodeEphemeral as encodePeerEphemeral,
   decodeEphemeral as decodePeerEphemeral,
   EphemeralKind as PeerEphemeralKind,
+  ErrorCode,
 } from './ws-v2.js';
 import { serializeDeterministically as serializePeerCommit } from './commit.js';
 import { taskSchema } from './task-schema.js';
 import {
   sharedVocabularyOntologies,
   sharedVocabularyProperties,
+  sharedVocabularyClasses,
 } from './shared-vocabularies.js';
 import {
   mergeHistoryAttributions,
@@ -44,6 +51,7 @@ import {
   RequestCancelledError,
   ErrorType,
   isTransportError,
+  isUnreachableLoopbackSubject,
   LOCAL_ONLY_NOT_FOUND_MESSAGE,
   notInHostStoreMessage,
   NOT_AVAILABLE_LOCALLY_MESSAGE,
@@ -54,7 +62,9 @@ import { hasBrowserAPI } from './hasBrowserAPI.js';
 import { collections } from './ontologies/collections.js';
 import { commits } from './ontologies/commits.js';
 import { core } from './ontologies/core.js';
+import { dataBrowser } from './ontologies/dataBrowser.js';
 import * as trashOps from './trash.js';
+import { DEFAULT_ONTOLOGY_DESCRIPTION } from './drive-location.js';
 import { server, type Server } from './ontologies/server.js';
 import { notifications } from './ontologies/notifications.js';
 import { contacts } from './ontologies/contacts.js';
@@ -77,7 +87,6 @@ import { stringToSlug } from './stringToSlug.js';
 import { bytesToHex, hexToBytes, type JSONValue } from './value.js';
 import { WSClient } from './websockets.js';
 import { LoroLoader } from './loro-loader.js';
-import { loroCall } from './loro-context.js';
 import { withDeadline } from './withDeadline.js';
 
 /** How long a connected store waits on its local database before asking the server. */
@@ -105,6 +114,7 @@ import {
   isPropertySubject,
   commitSubject,
   blobSubject,
+  ATOMIC_AGENT_PREFIX,
 } from './subject.js';
 import { propertyId } from './property-identity.js';
 import {
@@ -124,6 +134,7 @@ import {
 import type {
   ClientDbWorker,
   ClientDbOutboxWrite,
+  ClientDbRow,
   ClientDbQueryOpts,
   ClientDbQueryResult,
 } from './client-db.js';
@@ -135,14 +146,16 @@ import {
 import { perfMark, perfSpan } from './perf-trace.js';
 import {
   LocalOutbox,
-  isPendingDepsCommitErrorMessage,
+  isPendingDepsRefusal,
+  refusalCode,
   isOutboxDatabase,
-  isSettledDestroyErrorMessage,
+  isSettledDestroyRefusal,
   isTerminalCommitError,
   isUnrecoverableCommitError,
   isBenignTerminalCommitError,
-  isMissingParentMessage,
-  isNotEnrolledMessage,
+  isMissingParentRefusal,
+  isNotEnrolledError,
+  isNotEnrolledRefusal,
   type OutboxEntry,
 } from './local-outbox.js';
 
@@ -199,13 +212,16 @@ type RepeatedCommitFailureCallback = (failure: RepeatedCommitFailure) => void;
  * Lets the app deal with a drive the server refuses as "not enrolled" before
  * the store reports it. `drive` is the drive the refusal names. Resolve `true`
  * when the drive was handled (for instance switched to browser-only), so
- * there is nothing left to report. Resolve `false`, or reject, to leave the
- * report as it is. Called at most once per drive per session.
+ * there is nothing left to report. Resolve `'pending'` when the app could not
+ * decide yet and keeps trying: nothing is reported now, and the app calls
+ * {@link Store.refusedDriveUnresolved} if it ends up leaving the drive alone.
+ * Resolve `false`, or reject, to leave the report as it is. Called at most
+ * once per drive per session (again after a `false`).
  */
 export type RefusedDriveHandler = (
   drive: string,
   message: string,
-) => boolean | Promise<boolean>;
+) => boolean | 'pending' | Promise<boolean | 'pending'>;
 
 type ServerURLCallback = (serverURL: string) => void;
 type DriveCallback = (drive: string) => void;
@@ -338,6 +354,7 @@ export interface StoreSyncStatus {
   lastDriveSyncError?: {
     drive: string;
     message: string;
+    code?: number;
     timestamp: number;
   };
 }
@@ -549,6 +566,9 @@ export interface IncomingChange {
 
 /** Returns True if the client has WebSocket support */
 const supportsWebSockets = () => typeof WebSocket !== 'undefined';
+/** These endpoints build a new result document for each request. */
+const isComputedResult = (subject: string) =>
+  /^https?:\/\/[^?#]+\/(?:query|search)\?/.test(subject);
 /** Subjects per GET_MANY frame; keeps one answer well under a single large frame. */
 const GET_MANY_CHUNK = 200;
 /** Subjects per local-database read. The worker walks the list serially and a
@@ -593,6 +613,7 @@ const embeddedVocabulary = new Set<string>([
   ...Object.values(taskSchema.properties),
   ...Object.values(taskSchema.tags),
   ...sharedVocabularyProperties,
+  ...sharedVocabularyClasses,
   // These classes ship in lib/defaults/plugins.json on every host. Their
   // public atomicdata.dev URLs are not published on the catalog yet.
   server.classes.plugin,
@@ -603,6 +624,13 @@ const embeddedVocabulary = new Set<string>([
   server.properties.homepage,
   server.properties.openUrlTemplate,
   server.properties.handlesClasses,
+  // Endpoint responses and issued app keys use these fixed terms during
+  // bootstrap. They ship in default_store.json; a catalog outage must not
+  // stall creating an app or flushing the local database.
+  server.classes.endpointResponse,
+  server.properties.responseMessage,
+  server.properties.status,
+  dataBrowser.properties.resources,
   core.properties.importBaseline,
   core.properties.importResolution,
   core.properties.importReferenceReview,
@@ -700,6 +728,17 @@ async function readDriveVersionVectors(
   return all;
 }
 
+/** A readable reason for a caught value; an Error logs as `{}` otherwise. */
+function describeError(e: unknown): string {
+  if (e instanceof Error) return e.message;
+
+  try {
+    return typeof e === 'string' ? e : (JSON.stringify(e) ?? String(e));
+  } catch {
+    return String(e);
+  }
+}
+
 /** How long a refused-drive lookup that found nothing is trusted. */
 const REFUSED_DRIVE_RETRY_MS = 30_000;
 
@@ -718,7 +757,7 @@ export class Store {
   private presenceManagers: Map<string, DrivePresenceManager> = new Map();
   private localPresenceListeners = new Set<LocalPresenceListener>();
   /** This tab's presence session, shared by every channel it announces in. */
-  public readonly presenceSessionId: string = crypto.randomUUID();
+  public readonly presenceSessionId: string = randomUUID();
   private injectedFetch: Fetch;
   /** The base URL of an Atomic Server. Where commits, search, and
    *  new-instance requests are sent. */
@@ -774,10 +813,11 @@ export class Store {
    *
    * Two consequences. It must not be written back to the local database,
    * where it would replace the real history the query read the values from.
-   * And a delta that arrives for it is replayed on that local history before
-   * anything asks the server.
+   * A delta is replayed on the local history before anything asks the server.
+   * Opening a query projection reads its stored snapshot. A legacy stored row
+   * that itself has no snapshot does not need a second lookup.
    */
-  private _withoutLoroHistory: Set<string> = new Set();
+  private _withoutLoroHistory = new Map<string, 'projection' | 'stored'>();
 
   /** Agent subjects already re-checked against the server this session — see
    *  the agent branch in {@link fetchResourceWithLocalFallback}. */
@@ -911,6 +951,7 @@ export class Store {
   private _lastDriveSyncError?: {
     drive: string;
     message: string;
+    code?: number;
     timestamp: number;
   };
   private _lastDriveSync?: {
@@ -1252,7 +1293,10 @@ export class Store {
 
     if (
       this._lastDriveSyncError?.drive === drive &&
-      isNotEnrolledMessage(this._lastDriveSyncError.message)
+      isNotEnrolledRefusal(
+        this._lastDriveSyncError.message,
+        this._lastDriveSyncError.code,
+      )
     ) {
       return true;
     }
@@ -1263,7 +1307,7 @@ export class Store {
       .pending()
       .some(
         entry =>
-          isNotEnrolledMessage(entry.lastAttemptError) &&
+          isNotEnrolledRefusal(entry.lastAttemptError, entry.lastAttemptCode) &&
           this.driveOf(this.normalizeSubject(entry.subject)) === normalized,
       );
   }
@@ -1348,6 +1392,31 @@ export class Store {
         'Connect to a server before disconnecting this drive.',
         ErrorType.Server,
       );
+
+    // A drive opened during bootstrap can already have a reconciliation in
+    // flight. Let it settle before taking either inventory. A changed identity,
+    // blocked edit or new write during verification still fails the checks.
+    if (this.getSyncStatus().syncInProgress) {
+      await new Promise<void>(resolve => {
+        const finish = () => {
+          off();
+          clearTimeout(timer);
+          resolve();
+        };
+
+        const off = this.on(StoreEvents.SyncStatusChanged, status => {
+          if (
+            !status.syncInProgress ||
+            status.blockedCount ||
+            this.getAgent() !== agent ||
+            this.getClientDb() !== db ||
+            this.serverUrl !== serverUrl
+          )
+            finish();
+        });
+        const timer = setTimeout(finish, 10_000);
+      });
+    }
 
     const current = () => {
       const status = this.getSyncStatus();
@@ -1477,6 +1546,76 @@ export class Store {
   }
 
   /**
+   * Put the signed-in agent's profile (name, picture) on the server that hosts
+   * their personal drive.
+   *
+   * Onboarding without a node keeps the agent resource local-only next to the
+   * drive. When that drive is later hosted, only the drive is promoted, so the
+   * agent stayed behind: the node held a bare agent it made itself, and other
+   * devices and collaborators saw no name. Once the personal drive is no
+   * longer local-only the agent resource is lifted too, merged with whatever
+   * the node holds (Loro merges the two documents; neither replaces the
+   * other) and pushed. Safe to call repeatedly: it does nothing unless the
+   * agent is still registered local-only while its drive is hosted.
+   */
+  public async publishAgentProfile(): Promise<void> {
+    const agent = this.getAgent();
+    if (!agent?.subject || this.noServer || !this._serverConnected) return;
+
+    const subject = this.normalizeSubject(agent.subject);
+    if (!this.localOnlyDrives.has(subject)) return;
+
+    const personal = await this.resolvePrivateDriveSubject(agent);
+    if (this.isLocalOnlyDrive(personal)) return;
+    if (this.getAgent()?.subject !== agent.subject) return;
+
+    // Lifted for the duration of the push only: `save()` skips the server for
+    // a local-only subject. Registered again unless the push went through, so
+    // a profile that was not loaded yet, or a node that could not be reached,
+    // is tried again on the next connection instead of being given up on.
+    this.unregisterLocalOnlyDrive(subject);
+    let published = false;
+
+    try {
+      if (this.resources.get(subject)?.isReady()) {
+        // Merge in the node's copy first, so the push builds on its history.
+        await this.fetchResourceFromServer(subject, { noWebSocket: true });
+        const profile = this.resources.get(subject);
+
+        if (profile?.isReady() && this.getAgent()?.subject === agent.subject) {
+          // A commit carrying the whole document: everything signed so far
+          // stayed on this device, and the node's own bare agent has none of
+          // those ops.
+          profile.clearLoroSaveCursor();
+          profile.markDirty();
+          await profile.save();
+          published = true;
+
+          // Files made while the profile was local-only (the picture, with
+          // the profile as parent) were never queued: send them too.
+          for (const child of [...this.resources.values()]) {
+            if (
+              child.isReady() &&
+              child.subject !== subject &&
+              this.normalizeSubject(
+                String(child.get(core.properties.parent)),
+              ) === subject
+            ) {
+              child.clearLoroSaveCursor();
+              child.markDirty();
+              await child.save();
+            }
+          }
+        }
+      }
+    } catch (e) {
+      console.warn('[Store] could not publish the agent profile:', e);
+    }
+
+    if (!published) this.registerLocalOnlyDrive(subject);
+  }
+
+  /**
    * Reconcile `drive` with the connected server and wait until that server's
    * inventory covers everything held locally (the drive root included).
    * Unlike `promoteLocalDrive`, which only kicks the reconcile off, this
@@ -1506,6 +1645,7 @@ export class Store {
 
     this.unregisterLocalOnlyDrive(normalized);
     this.subscribeWebSocket(normalized);
+    void this.publishAgentProfile();
 
     const deadline = Date.now() + timeoutMs;
     let lastProblem = 'The server has not received this drive yet.';
@@ -1718,14 +1858,15 @@ export class Store {
               isGenesis: entry.signedGenesis !== undefined,
               rearmedAfterResync: entry.rearmedAfterResync === true,
             });
-          const refused = this.refusedDriveOf(error.message);
+          const refused = this.refusedDriveOf(
+            error.message,
+            e instanceof AtomicError ? e.code : undefined,
+          );
 
           // A refusal the app resolves (the drive moves to browser-only) is
           // not a failure worth reporting: nothing keeps failing afterwards.
           if (refused && this.refusedDriveHandler) {
-            void this.healRefusedDrive(refused, error.message).then(healed => {
-              if (!healed) report();
-            });
+            this.settleRefusedDrive(refused, error.message, report);
 
             return;
           }
@@ -1733,10 +1874,17 @@ export class Store {
           report();
         },
         onBlocked: (entry, e) => {
-          this.notifyBlockedSync(
+          const announced = this.notifyBlockedSync(
             entry.subject,
             e instanceof Error ? e.message : String(e),
+            entry.blockedNotified === true,
+            e instanceof AtomicError ? e.code : undefined,
+            entry.enqueuedAt,
           );
+
+          // Remembered across reloads (persisted with the entry), so a write
+          // that stays blocked is announced once, not on every page load.
+          if (announced) entry.blockedNotified = true;
         },
       });
 
@@ -1911,6 +2059,17 @@ export class Store {
     if (subject.startsWith('_new:')) {
       this.outbox.clearGenesis(subject);
       this.outbox.clearDirty(subject);
+      this.emitSyncStatus();
+
+      return;
+    }
+
+    // A drive can become local-only (the server refused it) after edits to
+    // it were queued. Those entries must not reach the server: it would
+    // refuse every one and the drain would retry forever. The data itself
+    // already lives in the local database.
+    if (this.isLocalOnlySubject(subject)) {
+      this.outbox.discard(subject);
       this.emitSyncStatus();
 
       return;
@@ -2185,7 +2344,13 @@ export class Store {
       // drain attempt (scheduled by the outbox backoff) exports a
       // self-contained snapshot, which the server can always merge; that
       // re-delivers the lost range too.
-      if (e instanceof Error && isPendingDepsCommitErrorMessage(e.message)) {
+      if (
+        e instanceof Error &&
+        isPendingDepsRefusal(
+          e.message,
+          e instanceof AtomicError ? e.code : undefined,
+        )
+      ) {
         resource.clearLoroSaveCursor();
       }
 
@@ -2254,7 +2419,7 @@ export class Store {
    * drop the entry, make sure the local copy is gone.
    *
    * A server answer that says the resource is already gone (see
-   * {@link isSettledDestroyErrorMessage}) counts as an ack: the goal of the
+   * {@link isSettledDestroyRefusal}) counts as an ack: the goal of the
    * delete is met. Every other failure is rethrown so the outbox applies
    * its usual backoff / terminal / blocking classification and
    * `Resource.destroy()` can surface it to the caller.
@@ -2279,7 +2444,14 @@ export class Store {
       } catch (e) {
         const msg = e instanceof Error ? e.message : String(e);
 
-        if (!isSettledDestroyErrorMessage(msg)) throw e;
+        if (
+          !isSettledDestroyRefusal(
+            msg,
+            e instanceof AtomicError ? e.code : undefined,
+          )
+        ) {
+          throw e;
+        }
 
         console.debug(
           `[Outbox] destroy of ${subject} already settled on the server: ${msg}`,
@@ -2349,6 +2521,11 @@ export class Store {
 
       if (subject !== drive && parent !== drive) continue;
 
+      // A draft nobody has saved (the new-resource form's) is not ours to
+      // announce: the server would ask for it and the drive would gain a
+      // resource the user never created. It joins the drive on `save()`.
+      if (resource.new) continue;
+
       const doc = resource.getLoroDoc?.();
 
       if (!doc) continue;
@@ -2378,7 +2555,7 @@ export class Store {
       // an empty VV so the server knows we have it (even if we can't diff).
       // This happens when Loro state was clobbered by a merge from server
       // JSON-AD that doesn't include the snapshot.
-      if (!allVVs[subject] && !resource.new) {
+      if (!allVVs[subject]) {
         allVVs[subject] = {};
       }
     }
@@ -2488,6 +2665,7 @@ export class Store {
    */
   private async fetchResourceFromClientDb(
     subject: string,
+    opts: { replace?: boolean } = {},
   ): Promise<Resource | null> {
     if (!this.clientDb) return null;
 
@@ -2506,7 +2684,8 @@ export class Store {
         this.hydrateOfflineReplay(
           subject,
           JSON.parse(jsonAd),
-          snapshot ?? undefined,
+          snapshot ?? null,
+          opts.replace,
         ) ?? null
       );
     } catch {
@@ -2522,13 +2701,39 @@ export class Store {
    *  Returns the store's own copy, or `undefined` when the ingress refused
    *  the state (the subject was destroyed in this session). Never the
    *  Resource built here when it was refused: that one has no store, so a
-   *  caller that edits and saves it fails with "Resource has no store". */
+   *  caller that edits and saves it fails with "Resource has no store".
+   *
+   *  `replace` is an explicit re-read (a forced refresh): the JSON is newer
+   *  than the cached copy, so it is applied even when no snapshot came with
+   *  it. Without it, a ready resource with no snapshot is left alone. */
   private hydrateOfflineReplay(
     subject: string,
     parsed: Record<string, unknown>,
-    snapshot?: Uint8Array,
+    snapshot?: Uint8Array | null,
+    replace = false,
   ): Resource | undefined {
     const existing = this.getResolved(subject);
+    const normalized = this.normalizeSubject(subject);
+    const withoutHistory = this._withoutLoroHistory.has(normalized);
+
+    if (!snapshot?.length && existing?.isReady() && !replace) {
+      if (snapshot === null && withoutHistory) {
+        this._withoutLoroHistory.set(normalized, 'stored');
+      }
+
+      // A query's projection contains no causal history. Importing it as a new
+      // peer makes subsequent edits depend on operations the server never saw.
+      if (
+        this.clientDb?.isInitialized &&
+        existing.get(commits.properties.lastCommit) !==
+          parsed[commits.properties.lastCommit]
+      ) {
+        void this.hydrateFromLocalDb(normalized).catch(() => undefined);
+      }
+
+      return existing;
+    }
+
     const resource = new Resource(subject);
     resource.applyHydratedValues(
       Object.entries(parsed).filter(([key]) => key !== '@id') as [
@@ -2549,7 +2754,10 @@ export class Store {
       // Only when nothing with real history is here to merge into: a
       // placeholder, or nothing at all.
       if (!existing || existing.loading) {
-        this._withoutLoroHistory.add(this.normalizeSubject(subject));
+        this._withoutLoroHistory.set(
+          normalized,
+          snapshot === undefined ? 'projection' : 'stored',
+        );
       }
     }
 
@@ -2558,6 +2766,8 @@ export class Store {
       subject: resource.subject,
       resource,
       source: 'offline-replay',
+      replaceLoroDocsFromRemote:
+        !!snapshot?.length && withoutHistory && !existing?.hasUnsavedChanges(),
     });
 
     return outcome === 'applied' ? this.getResolved(subject) : undefined;
@@ -2909,7 +3119,11 @@ export class Store {
       this.addResource(change.resource, {
         skipCommitCompare: true,
         alias,
-        replaceLoroDocsFromRemote: change.replaceLoroDocsFromRemote,
+        replaceLoroDocsFromRemote:
+          change.replaceLoroDocsFromRemote ||
+          (change.source === 'http-fetch' &&
+            !change.resource.error &&
+            isComputedResult(change.resource.subject)),
       });
 
       return 'applied';
@@ -2919,6 +3133,12 @@ export class Store {
 
     const subject = this.normalizeSubject(change.subject);
     const existing = this.resources.get(this.aliases.get(subject) ?? subject);
+    // A query's definition can have the same commit on successive GETs.
+    // The answers have independent Loro histories and can contain different rows.
+    const freshResult =
+      change.source === 'ws-pending-get' &&
+      !!change.replaceLoroDocsFromRemote &&
+      isComputedResult(subject);
 
     // Echo dedup ⇒ no notify. Two ways to recognise our own commit: the
     // cached `lastCommit` matches (the ack already landed), or the id's
@@ -2944,6 +3164,7 @@ export class Store {
 
     if (
       !change.forceNotify &&
+      !freshResult &&
       existing &&
       !existing.loading &&
       !existing.error &&
@@ -2990,7 +3211,17 @@ export class Store {
       !!change.replaceLoroDocsFromRemote &&
       !isCommitSubject(subject) &&
       !resource.hasUnsavedChanges() &&
-      !this.outbox.mayHavePending(subject);
+      !this.outbox.mayHavePending(subject) &&
+      // A doc with real history of its own is merged into, never swapped for
+      // the sender's document. A node answers for an agent it made itself (a
+      // bare stub under its own peer) with a full snapshot; replacing the
+      // local profile with it threw away the name and its history, and the
+      // two documents could no longer be merged afterwards. Replacing is for
+      // a placeholder or a doc rebuilt without history (see
+      // `replayOnLocalBase`, which makes the same call).
+      (freshResult ||
+        this._withoutLoroHistory.has(subject) ||
+        !this.hasRenderableContent(resource));
     const { complete } = resource.importLoroUpdate(change.loroBytes, replace);
 
     // Full state: the doc holds the real history now, merged or replaced.
@@ -3252,33 +3483,23 @@ export class Store {
     const clientDb = this.clientDb;
 
     try {
-      const jsonAd = resource.toClientDbJsonAd();
+      const row = resource.toClientDbRow();
 
-      if (!jsonAd) return;
-
-      const doc = resource.getLoroDoc?.();
-      // A snapshot export commits pending ops, untagged; keep a mid-edit
-      // persist from stripping the edit's history token.
-      resource.sealPendingEdits();
-      const snapshot = doc
-        ? loroCall('export', doc, () => doc.export({ mode: 'snapshot' }))
-        : undefined;
+      if (!row) return;
 
       // Skipped when this exact state is already written there: a table
       // built from a template used to do 64 writes for 15 resources.
-      this.persistState(clientDb, resource.subject, jsonAd, snapshot).catch(
-        e => {
-          // A follower's in-flight write is deliberately cancelled on leader
-          // handoff; the next attempt retries it. That is not a storage fault
-          // to report as an error.
-          if (!(e instanceof RequestCancelledError)) {
-            console.error(
-              `[ClientDb] put failed for ${resource.subject.slice(0, 60)}:`,
-              e,
-            );
-          }
-        },
-      );
+      this.persistState(clientDb, resource.subject, row).catch(e => {
+        // A follower's in-flight write is deliberately cancelled on leader
+        // handoff; the next attempt retries it. That is not a storage fault
+        // to report as an error.
+        if (!(e instanceof RequestCancelledError)) {
+          console.error(
+            `[ClientDb] put failed for ${resource.subject.slice(0, 60)}:`,
+            e,
+          );
+        }
+      });
     } catch (e) {
       console.error(
         `[ClientDb] put serialization threw for ${resource.subject.slice(0, 60)}:`,
@@ -3574,9 +3795,7 @@ export class Store {
     // properties created inside the drive (e.g. table Row classes), so they
     // don't pile up directly under the drive itself. Skip if a previous
     // device already created one — two random ontology DIDs would fork.
-    if (!drive.get(server.properties.defaultOntology)) {
-      await this.createDefaultOntology(drive);
-    }
+    await this.ensureDefaultOntology(drive);
 
     return drive;
   }
@@ -3798,6 +4017,47 @@ export class Store {
     }
   }
 
+  private readonly defaultOntologyRequests = new Map<string, Promise<void>>();
+
+  /**
+   * Creates the default Ontology unless the drive has one. Single-flight per
+   * drive, and a connected store asks the server first: a device that has not
+   * synced the drive yet sees no pointer and would add an Ontology (and move
+   * the pointer) on every login.
+   */
+  private ensureDefaultOntology(drive: Resource): Promise<void> {
+    const key = drive.subject;
+    const pending = this.defaultOntologyRequests.get(key);
+
+    if (pending) return pending;
+
+    const request = (async () => {
+      const prop = server.properties.defaultOntology;
+
+      if (
+        !drive.get(prop) &&
+        this.serverConnected &&
+        !this.isLocalOnlySubject(key)
+      ) {
+        try {
+          const fresh = await this.fetchResourceFromServer(key);
+          const pointer = fresh.get(prop) as string | undefined;
+
+          if (pointer) await drive.set(prop, pointer, false);
+        } catch {
+          // Offline or not found: fall through to the local answer.
+        }
+      }
+
+      if (!drive.get(prop)) await this.createDefaultOntology(drive);
+    })();
+    const forget = () => this.defaultOntologyRequests.delete(key);
+    this.defaultOntologyRequests.set(key, request);
+    request.then(forget, forget);
+
+    return request;
+  }
+
   /**
    * Creates the drive's default Ontology (titled "Ontology"), links it via
    * `defaultOntology`, and saves the drive. New classes/properties created in
@@ -3811,8 +4071,7 @@ export class Store {
       propVals: {
         [core.properties.shortname]: 'ontology',
         [core.properties.name]: 'Ontology',
-        [core.properties.description]:
-          'The default ontology of this drive. Classes and properties created in this drive are organized here.',
+        [core.properties.description]: DEFAULT_ONTOLOGY_DESCRIPTION,
         [core.properties.classes]: [],
         [core.properties.properties]: [],
         [core.properties.instances]: [],
@@ -3888,9 +4147,9 @@ export class Store {
   }
 
   public async search(query: string, opts: SearchOpts = {}): Promise<string[]> {
-    const parentScope = Array.isArray(opts.parents)
-      ? opts.parents[0]
-      : opts.parents;
+    // Every parent is searched, locally and on the server (`/search?parents=`
+    // takes a comma-joined list).
+    const parentScope = opts.parents;
     const hasFilters = Object.keys(opts.filters ?? {}).length > 0;
     searchDebug('[search] search()', {
       query,
@@ -3949,6 +4208,18 @@ export class Store {
       return this.withoutDestroyed(kvResults);
     }
 
+    if (opts.localOnly) {
+      return this.withoutDestroyed(await localSearch);
+    }
+
+    // A local-only drive is unknown to the host: asking it can only fail or
+    // come back empty, and the local index already has everything.
+    const scoped = [parentScope ?? []].flat();
+
+    if (scoped.length > 0 && scoped.every(p => this.isLocalOnlyDrive(p))) {
+      return this.withoutDestroyed(await localSearch);
+    }
+
     // Merge with hosted `/search` (same KV engine) so OPFS lag still
     // picks up hits the server already indexed.
     const searchSubject = buildSearchSubject(this.serverUrl, query, opts);
@@ -3967,8 +4238,20 @@ export class Store {
     serverSearch.catch(() => undefined);
 
     const kvResults = await localSearch;
-    const searchResource = await serverSearch;
-    const results = searchResource.get(server.properties.results) ?? [];
+    let results: string[];
+
+    try {
+      const searchResource = await serverSearch;
+      results = searchResource.get(server.properties.results) ?? [];
+    } catch (e) {
+      // The host failing (404/401/500, unreachable) must not discard what the
+      // local index found.
+      if (kvResults.length === 0) throw e;
+
+      searchDebug('[search] server search failed, using local hits', e);
+      results = [];
+    }
+
     searchDebug('[search] server search returned', results.length);
 
     return this.withoutDestroyed([
@@ -4421,7 +4704,7 @@ export class Store {
         hasLocalData = this.hydrateResourceFromJson(
           subject,
           JSON.parse(jsonAd),
-          snapshot ?? undefined,
+          snapshot ?? null,
         );
       } catch (e) {
         console.warn(`[ClientDb] OPFS lookup failed for "${subject}":`, e);
@@ -4719,7 +5002,7 @@ export class Store {
   private hydrateResourceFromJson(
     subject: string,
     parsed: Record<string, unknown>,
-    snapshot?: Uint8Array,
+    snapshot?: Uint8Array | null,
   ): boolean {
     // `removeResource` tombstoned this subject in OPFS, but the worker may
     // not have processed that yet when a read races the delete. Whatever is
@@ -4795,6 +5078,14 @@ export class Store {
     return resource.getPropVals();
   }
 
+  private isUnreachableLoopback(subject: string): boolean {
+    return isUnreachableLoopbackSubject(
+      subject,
+      globalThis.location?.hostname,
+      this.serverUrl,
+    );
+  }
+
   public async fetchResourceFromServer<C extends OptionalClass = UnknownClass>(
     /** The resource URL to be fetched */
     subject: string,
@@ -4835,7 +5126,9 @@ export class Store {
       // the one from before it.
       const reread = this.noServer && opts.forceOverride;
       if (local?.isReady() && !reread) return local as Resource<C>;
-      const stored = await this.fetchResourceFromClientDb(normalizedSubject);
+      const stored = await this.fetchResourceFromClientDb(normalizedSubject, {
+        replace: reread,
+      });
       if (stored) return stored as Resource<C>;
       if (local?.isReady()) return local as Resource<C>;
       throw this.noServer
@@ -4921,6 +5214,15 @@ export class Store {
       this.addResource(local, { skipCommitCompare: true });
 
       return local;
+    }
+
+    // Never ask the network for a loopback subject a hosted page cannot reach:
+    // it only triggers a local-network prompt and a CORS error.
+    if (this.isUnreachableLoopback(normalizedSubject)) {
+      throw new AtomicError(
+        `Not fetched: ${normalizedSubject} is on this device's loopback address, which a hosted page cannot reach.`,
+        ErrorType.Transport,
+      );
     }
 
     if (opts.setLoading) {
@@ -5313,6 +5615,13 @@ export class Store {
     }
 
     if (
+      this.clientDb?.isInitialized &&
+      this._withoutLoroHistory.get(resolved) === 'projection'
+    ) {
+      void this.hydrateFromLocalDb(resolved).catch(() => undefined);
+    }
+
+    if (
       !opts.allowIncomplete &&
       resource.loading === false &&
       !resource.error &&
@@ -5510,6 +5819,13 @@ export class Store {
         (this.resources.get(resolved) as Resource<C> | undefined) ?? found;
     }
 
+    if (
+      this.clientDb?.isInitialized &&
+      this._withoutLoroHistory.get(resolved) === 'projection'
+    ) {
+      await this.hydrateFromLocalDb(resolved);
+    }
+
     if (found.isReady() || found.error) {
       return found;
     }
@@ -5571,6 +5887,17 @@ export class Store {
         ? 'Local resource database is unavailable'
         : `Resource ${subjectRaw} is not available locally`,
     );
+  }
+
+  /**
+   * Store an app's ontology bundle (Ontology, Classes and Properties at fixed
+   * `https://` subjects) in this store as if it had been fetched: no network
+   * request and no commit, so it works offline and nothing syncs. Idempotent;
+   * refuses a bundle that changes what an already stored term means.
+   * See {@link installOntologyBundle}.
+   */
+  public installOntology(bundle: unknown): Promise<InstallOntologyReport> {
+    return installOntologyBundle(this, bundle);
   }
 
   /** Gets a property by URL. */
@@ -5641,7 +5968,7 @@ export class Store {
    *  {@link REFUSED_DRIVE_RETRY_MS}, so a later refusal asks again. */
   private _refusedDriveAttempts = new Map<
     string,
-    { promise: Promise<boolean>; resolvedFalseAt?: number }
+    { promise: Promise<boolean | 'pending'>; resolvedFalseAt?: number }
   >();
 
   /**
@@ -5665,15 +5992,18 @@ export class Store {
   /** The drive a "not enrolled" refusal names, if `message` is one. The
    *  refusal names the drive it refuses; that is the same for every resource
    *  in it, where a resource's own drive may not be known yet. */
-  private refusedDriveOf(message: string): string | undefined {
-    if (!isNotEnrolledMessage(message)) return undefined;
+  private refusedDriveOf(message: string, code?: number): string | undefined {
+    if (!isNotEnrolledRefusal(message, code)) return undefined;
 
     return /Drive (\S+) is not enrolled/.exec(message)?.[1];
   }
 
   /** Ask the registered handler about a refused drive, once per drive. A
    *  handler that throws counts as not resolved. */
-  private healRefusedDrive(drive: string, message: string): Promise<boolean> {
+  private healRefusedDrive(
+    drive: string,
+    message: string,
+  ): Promise<boolean | 'pending'> {
     const key = this.normalizeSubject(drive);
     const existing = this._refusedDriveAttempts.get(key);
 
@@ -5686,14 +6016,18 @@ export class Store {
     }
 
     const handler = this.refusedDriveHandler;
-    const entry: { promise: Promise<boolean>; resolvedFalseAt?: number } = {
+    const entry: {
+      promise: Promise<boolean | 'pending'>;
+      resolvedFalseAt?: number;
+    } = {
       promise: Promise.resolve(false),
     };
     entry.promise = (async () => {
-      let healed = false;
+      let healed: boolean | 'pending' = false;
 
       try {
-        healed = !!(await handler?.(drive, message));
+        const answer = await handler?.(drive, message);
+        healed = answer === 'pending' ? 'pending' : !!answer;
       } catch (e) {
         console.warn('[Store] refused drive handler failed:', e);
       }
@@ -5707,6 +6041,74 @@ export class Store {
     return entry.promise;
   }
 
+  /** What the person is told when the app leaves a refused drive alone,
+   *  kept for a drive the handler is still deciding about. */
+  private _pendingRefusalActs = new Map<string, () => void>();
+
+  /**
+   * Ask the app about a refused drive, then run `act` (the report) only when
+   * it leaves the drive alone. While the app is still deciding (`'pending'`)
+   * nothing is reported; {@link refusedDriveUnresolved} runs `act` if the app
+   * gives up.
+   */
+  private settleRefusedDrive(
+    drive: string,
+    message: string,
+    act: () => void,
+  ): void {
+    void this.healRefusedDrive(drive, message)
+      .then(healed => {
+        if (healed === 'pending') {
+          this._pendingRefusalActs.set(this.normalizeSubject(drive), act);
+        } else if (!healed) {
+          act();
+        }
+      })
+      .catch(e => console.warn('[Store] could not report refusal:', e));
+  }
+
+  /** The app decided it cannot move a refused drive it earlier answered
+   *  `'pending'` for: report it now, once. */
+  public refusedDriveUnresolved(drive: string): void {
+    const key = this.normalizeSubject(drive);
+    const act = this._pendingRefusalActs.get(key);
+    this._pendingRefusalActs.delete(key);
+    act?.();
+  }
+
+  /** Whether `error` is a "not enrolled" refusal the app resolves for the
+   *  person, so a save that hit it is queued, not failed. */
+  public isRefusalHandledByApp(error: unknown): boolean {
+    return !!this.refusedDriveHandler && isNotEnrolledError(error);
+  }
+
+  /** A drive as the person knows it: its name, else a short form. */
+  private driveLabel(drive: string): string {
+    const name = this.resources
+      .get(this.normalizeSubject(drive))
+      ?.get(core.properties.name);
+
+    return typeof name === 'string' && name.trim()
+      ? `"${name.trim()}"`
+      : `${drive.slice(0, 12)}…`;
+  }
+
+  /** " from 15 Oct" for an outbox entry queued over an hour ago, else "". */
+  private oldEntryDate(enqueuedAt?: number): string {
+    if (enqueuedAt === undefined || Date.now() - enqueuedAt < 60 * 60 * 1000) {
+      return '';
+    }
+
+    const date = new Date(enqueuedAt);
+    const sameYear = date.getFullYear() === new Date().getFullYear();
+
+    return ` from ${new Intl.DateTimeFormat(undefined, {
+      day: 'numeric',
+      month: 'short',
+      ...(sameYear ? {} : { year: 'numeric' }),
+    }).format(date)}`;
+  }
+
   /**
    * Tell the person a write stopped syncing. The entry stays queued and
    * visible, and a fresh edit re-arms it.
@@ -5717,9 +6119,19 @@ export class Store {
    * resources they never see. Say it once per drive, in terms of the drive,
    * and say what happens to their edits.
    */
-  private notifyBlockedSync(subject: string, message: string): void {
-    if (isNotEnrolledMessage(message)) {
-      const named = this.refusedDriveOf(message);
+  private notifyBlockedSync(
+    subject: string,
+    message: string,
+    alreadyAnnounced = false,
+    code?: number,
+    enqueuedAt?: number,
+  ): boolean {
+    // A write queued more than an hour ago is not what the person is doing
+    // now; say when it was made so they do not blame their current edit.
+    const from = this.oldEntryDate(enqueuedAt);
+
+    if (isNotEnrolledRefusal(message, code)) {
+      const named = this.refusedDriveOf(message, code);
       const drive =
         named ?? this.driveOf(this.normalizeSubject(subject)) ?? subject;
 
@@ -5732,7 +6144,7 @@ export class Store {
           );
         }
 
-        return;
+        return false;
       }
 
       this._notifiedRefusedDrives.add(drive);
@@ -5740,7 +6152,7 @@ export class Store {
       const toast = () =>
         this.notifyError(
           new Error(
-            `This server does not host this drive (${message.trim()}) ` +
+            `This server does not host this drive (${this.driveLabel(drive)}). ` +
               `Your changes are kept on this device and are not being sent. ` +
               `Ask the server's operator to enrol the drive, or turn on ` +
               `browser-only sync for it in the sync settings.`,
@@ -5750,27 +6162,23 @@ export class Store {
       // The app may resolve the drive first (it moves to browser-only); only
       // a drive it leaves alone is reported.
       if (named && this.refusedDriveHandler) {
-        void this.healRefusedDrive(named, message)
-          .then(healed => {
-            if (!healed) toast();
-          })
-          .catch(e => console.warn('[Store] could not report refusal:', e));
+        this.settleRefusedDrive(named, message, toast);
 
-        return;
+        return false;
       }
 
       toast();
 
-      return;
+      return false;
     }
 
-    if (isMissingParentMessage(message)) {
+    if (isMissingParentRefusal(message, code)) {
       // Every write under a workspace the server does not hold is refused the
       // same way, and each one used to toast on every page load. Say it once
       // per workspace, in terms of the workspace, and say what to do.
       const drive = this.driveOf(this.normalizeSubject(subject)) ?? subject;
 
-      if (this._notifiedMissingParentDrives.has(drive)) return;
+      if (this._notifiedMissingParentDrives.has(drive)) return false;
 
       this._notifiedMissingParentDrives.add(drive);
       this.notifyError(
@@ -5783,48 +6191,49 @@ export class Store {
         ),
       );
 
-      return;
+      return false;
     }
 
-    const missingRight = /\/properties\/(\w+) right has been found/.exec(
-      message,
-    )?.[1];
-
-    if (missingRight) {
+    if (refusalCode(message, code) === ErrorCode.UNAUTHORIZED_WRITE) {
       // Say what happened in the person's terms: which item, what they may
       // not do, that their work is safe, and what resolves it.
-      if (this._notifiedNoRightSubjects.has(subject)) return;
+      if (alreadyAnnounced || this._notifiedNoRightSubjects.has(subject)) {
+        return false;
+      }
 
       this._notifiedNoRightSubjects.add(subject);
 
       const local = this.resources.get(this.normalizeSubject(subject));
       const title =
         local && local.title !== local.subject ? local.title : undefined;
-      const what = title ? `"${title}"` : 'a change';
-      const action =
-        missingRight === 'append'
-          ? 'add this here'
-          : missingRight === 'read'
-            ? 'view this'
-            : 'edit this';
+      const what = `${title ? `"${title}"` : 'a change'}${from}`;
+      // Only the wording differs: a create (`append`) or an edit (`write`).
+      const action = message.includes('/properties/append right')
+        ? 'add this here'
+        : 'edit this';
 
       this.notifyError(
         new Error(
           `You are not allowed to ${action}, so ${what} was not synced. ` +
             `It is kept on this device. Ask the owner of the drive for ` +
-            `access, or move it somewhere you can edit.`,
+            `access, or move it somewhere you can edit. Review it on the ` +
+            `Sync page, where you can discard it.`,
         ),
       );
 
-      return;
+      return true;
     }
+
+    if (alreadyAnnounced) return false;
 
     this.notifyError(
       new Error(
-        `Could not sync ${subject.slice(0, 60)}… — ${message} ` +
+        `Could not sync ${subject.slice(0, 60)}…${from} — ${message} ` +
           `Not retrying; edit again once you have access.`,
       ),
     );
+
+    return true;
   }
 
   /**
@@ -5912,6 +6321,8 @@ export class Store {
     }
 
     console.info(`[Store] Server ${connected ? 'connected' : 'disconnected'}`);
+
+    if (connected) void this.publishAgentProfile();
     this.eventManager.emit(StoreEvents.ConnectionChanged, connected);
     this.emitSyncStatus();
 
@@ -5980,6 +6391,17 @@ export class Store {
       const erroredOffline = isTransportError(resource.error);
       const stuckLoading = resource.loading && !resource.new;
       if (!erroredOffline && !stuckLoading) continue;
+      // Reconnecting our own server does not bring back a loopback subject
+      // of another machine, nor a foreign origin that already failed.
+      if (this.isUnreachableLoopback(subject)) continue;
+
+      if (
+        erroredOffline &&
+        this.foreignHttpOrigin(subject) &&
+        !isEmbeddedVocabulary(subject)
+      ) {
+        continue;
+      }
 
       resource.error = undefined;
       resource.loading = true;
@@ -6113,16 +6535,27 @@ export class Store {
    * Distinct from `finishDriveSync` so a UI can show "your changes were
    * refused" instead of a green check.
    */
-  public failDriveSync(drive: string, message: string): void {
+  public failDriveSync(drive: string, message: string, code?: number): void {
     this._driveSyncInProgress = false;
     this._driveSyncPulling = false;
-    this._lastDriveSyncError = { drive, message, timestamp: Date.now() };
+    this._lastDriveSyncError = { drive, message, code, timestamp: Date.now() };
 
     if (drive) {
       this._syncedDrives.delete(drive);
     }
 
     this.emitSyncStatus();
+
+    // A node that does not host this drive refuses all of it. Ask the app
+    // whether it is an unhosted drive it can keep browser-only, the same as
+    // for a refused outbox write. Moving it local clears the error again
+    // (`makeDriveLocal`), so the Sync page stops showing the refusal.
+    if (isNotEnrolledRefusal(message, code) && this.refusedDriveHandler) {
+      void this.healRefusedDrive(
+        this.refusedDriveOf(message, code) ?? drive,
+        message,
+      ).catch(e => console.warn('[Store] refused drive handler failed:', e));
+    }
   }
 
   /** How long a read waits for the local database before asking the
@@ -6581,7 +7014,9 @@ export class Store {
    *
    * So the path is what carries over, not the origin: `/agents/{pubkey}` on
    * *this* server is tried first. The original is kept as a fallback for the
-   * case the secret really does describe another, still-live server.
+   * case the secret really does describe another, still-live server. An
+   * account whose Agent now lives at `atomic:agent:{pubkey}` has no resource
+   * at the old path at all, so that subject is a candidate too.
    */
   /** Agents whose legacy migration has already been started — see
    *  `adoptLegacyAgentIdentity`. */
@@ -6595,10 +7030,14 @@ export class Store {
       this.serverUrl,
     );
 
-    const candidates =
-      onThisServer === legacySubject
-        ? [legacySubject]
-        : [onThisServer, legacySubject];
+    const pubkey = /\/agents\/([^/?#]+)$/.exec(legacySubject)?.[1];
+    const candidates = [
+      ...new Set([
+        onThisServer,
+        ...(pubkey ? [`${ATOMIC_AGENT_PREFIX}${pubkey}`] : []),
+        legacySubject,
+      ]),
+    ];
 
     for (const candidate of candidates) {
       try {
@@ -6618,8 +7057,10 @@ export class Store {
             resource ? '' : ' (timed out)'
           }.`,
         );
-      } catch {
-        // Try the next candidate.
+      } catch (e) {
+        console.warn(
+          `[atomic] Previous account not readable at '${candidate}': ${describeError(e)}`,
+        );
       }
     }
 
@@ -6708,7 +7149,9 @@ export class Store {
       // profile — bad, but not as bad as failing the sign-in itself. Say so:
       // an empty profile with no explanation reads as "migration is broken"
       // when it is usually one unreachable server.
-      console.warn('[atomic] Migrating the previous account failed:', e);
+      console.warn(
+        `[atomic] Migrating the previous account failed: ${describeError(e)}`,
+      );
     }
   }
 
@@ -7487,7 +7930,9 @@ export class Store {
     );
   }
 
-  private emitSyncStatus(): void {
+  /** Tell subscribers the status changed, for state `getSyncStatus` derives
+   *  from resources (a save finishing) that the store holds no event for. */
+  public emitSyncStatus(): void {
     this.eventManager.emit(StoreEvents.SyncStatusChanged, this.getSyncStatus());
   }
 
@@ -8026,7 +8471,8 @@ export class Store {
 
         if (
           isUnrecoverableCommitError(message, code) ||
-          isTerminalCommitError(message, code)
+          isTerminalCommitError(message, code) ||
+          (commit.destroy && isSettledDestroyRefusal(message, code))
         ) {
           throw e;
         }
@@ -8270,11 +8716,11 @@ export class Store {
   private lastPersisted = new Map<string, PersistedState>();
 
   /**
-   * Write `jsonAd` + `snapshot` for `subject` to `db`, unless that state is
-   * already written or being written there, in which case this returns that
-   * write. `addResource` and `Resource.persistToClientDb` both go through
-   * here, so an online save that the drain already persisted does not write
-   * the same row (an index rebuild plus an fsync, ~9ms) a second time.
+   * Write `row` for `subject` to `db`, unless that state is already written or
+   * being written there, in which case this returns that write.
+   * `addResource` and `Resource.persistToClientDb` both go through here, so an
+   * online save that the drain already persisted does not write the same row
+   * (an index rebuild plus an fsync, ~9ms) a second time.
    *
    * Deliberately a content stamp rather than `lastCommit`: local edits and
    * merges change state without advancing it, and the stamp covers the Loro
@@ -8288,8 +8734,7 @@ export class Store {
   public persistState(
     db: ClientDbWorker,
     subject: string,
-    jsonAd: string,
-    snapshot?: Uint8Array,
+    row: ClientDbRow,
     {
       exact = false,
       outbox,
@@ -8300,17 +8745,13 @@ export class Store {
       outbox?: ClientDbOutboxWrite;
     } = {},
   ): Promise<void> {
-    const stamp = hashPersistedState(jsonAd, snapshot);
+    const stamp = hashPersistedState(row);
     const last = this.lastPersisted.get(subject);
 
     if (!outbox && last && last.db === db && last.stamp === stamp) {
       if (!exact) return last.done;
 
-      if (
-        last.inFlight &&
-        last.inFlight.jsonAd === jsonAd &&
-        bytesEqual(last.inFlight.snapshot, snapshot)
-      ) {
+      if (last.inFlight && sameRow(last.inFlight, row)) {
         return last.done;
       }
     }
@@ -8319,24 +8760,26 @@ export class Store {
       db,
       stamp,
       done: Promise.resolve(),
-      inFlight: { jsonAd, snapshot },
+      inFlight: row,
     };
-    entry.done = db
-      .putResourceWithSnapshot(subject, jsonAd, snapshot, outbox)
-      .then(
-        () => {
-          entry.inFlight = undefined;
-        },
-        e => {
-          // Failed write: forget it so the next attempt is not skipped as a
-          // duplicate of a write that never landed.
-          if (this.lastPersisted.get(subject) === entry) {
-            this.lastPersisted.delete(subject);
-          }
+    entry.done = (
+      row.kind === 'loro'
+        ? db.putLoroSnapshot(subject, row.snapshot, row.lastCommit, outbox)
+        : db.putResourceWithSnapshot(subject, row.jsonAd, row.snapshot, outbox)
+    ).then(
+      () => {
+        entry.inFlight = undefined;
+      },
+      e => {
+        // Failed write: forget it so the next attempt is not skipped as a
+        // duplicate of a write that never landed.
+        if (this.lastPersisted.get(subject) === entry) {
+          this.lastPersisted.delete(subject);
+        }
 
-          throw e;
-        },
-      );
+        throw e;
+      },
+    );
     this.lastPersisted.set(subject, entry);
 
     return entry.done;
@@ -8603,7 +9046,15 @@ interface PersistedState {
   db: ClientDbWorker;
   stamp: number;
   done: Promise<void>;
-  inFlight?: { jsonAd: string; snapshot?: Uint8Array };
+  inFlight?: ClientDbRow;
+}
+
+function sameRow(a: ClientDbRow, b: ClientDbRow): boolean {
+  if (a.kind !== b.kind || !bytesEqual(a.snapshot, b.snapshot)) return false;
+
+  return a.kind === 'loro'
+    ? a.lastCommit === (b as typeof a).lastCommit
+    : a.jsonAd === (b as typeof a).jsonAd;
 }
 
 function bytesEqual(a?: Uint8Array, b?: Uint8Array): boolean {
@@ -8641,20 +9092,24 @@ function isPersistableState(resource: Resource): boolean {
 
 /**
  * Cheap 53-bit content stamp over exactly what a local-DB write persists: the
- * JSON-AD and the Loro snapshot. Used only to skip re-writing state identical
- * to the last write for that subject (see `addResource`), so the cost has to
+ * row (its JSON-AD or `lastCommit`) and the Loro snapshot. Used only to skip
+ * re-writing state identical to the last write for that subject (see `addResource`), so the cost has to
  * stay far below the ~9ms write it saves — this is two xor-multiply passes over
  * a few KB, i.e. microseconds.
  *
  * Not a security hash. The failure mode of a collision is one skipped cache
  * write, repaired by the next real change or by re-fetching from the server.
  */
-function hashPersistedState(jsonAd: string, snapshot?: Uint8Array): number {
-  let h1 = 0xdeadbeef;
+function hashPersistedState(row: ClientDbRow): number {
+  const { snapshot } = row;
+  // The text the stamp covers besides the snapshot: the whole row for a
+  // JSON-AD write, the one side value for a Loro write.
+  const text = row.kind === 'jsonAd' ? row.jsonAd : (row.lastCommit ?? '');
+  let h1 = row.kind === 'jsonAd' ? 0xdeadbeef : 0x5bd1e995;
   let h2 = 0x41c6ce57;
 
-  for (let i = 0; i < jsonAd.length; i++) {
-    const ch = jsonAd.charCodeAt(i);
+  for (let i = 0; i < text.length; i++) {
+    const ch = text.charCodeAt(i);
     h1 = Math.imul(h1 ^ ch, 2654435761);
     h2 = Math.imul(h2 ^ ch, 1597334677);
   }

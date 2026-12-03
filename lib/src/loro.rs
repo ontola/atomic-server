@@ -156,6 +156,13 @@ impl AtomicLoroDoc {
             .map_err(|e| format!("Failed to set Loro peer ID: {e}").into())
     }
 
+    /// Write every later op as a new random peer, from Loro's own generator
+    /// (which works on every target). Used after a deterministic seed, whose
+    /// peer must never author a real edit.
+    pub fn use_fresh_peer(&self) -> AtomicResult<()> {
+        self.set_peer_id(LoroDoc::new().peer_id())
+    }
+
     /// Import a binary update (from a commit's loroUpdate field).
     pub fn import_update(&self, update: &[u8]) -> AtomicResult<()> {
         self.import_update_status(update).map(|_| ())

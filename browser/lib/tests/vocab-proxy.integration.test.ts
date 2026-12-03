@@ -96,7 +96,12 @@ describe('fetching external vocabulary through the /path proxy', () => {
   let agent: Agent;
 
   beforeAll(async () => {
-    [server, stub] = await Promise.all([startServer(), startStub()]);
+    // The stub vocabulary host listens on loopback, which the server's
+    // address guard refuses by default.
+    [server, stub] = await Promise.all([
+      startServer({ ATOMIC_ALLOW_PRIVATE_FETCH: '1' }),
+      startStub(),
+    ]);
     agent = await Agent.fromSecret(server.agentSecret);
   }, 120_000);
 

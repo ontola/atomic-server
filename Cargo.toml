@@ -21,7 +21,12 @@ members = [
   "tools/cargo-bin",
   "tools/loadtest",
 ]
-exclude = ["packages/atomic_store_flutter/rust"]
+exclude = ["packages/atomic_store_flutter/rust", "server/vendor/actix-http"]
+
+[patch.crates-io]
+# Keep CI and repository-built binaries on the reviewed HTTP/1 timeout fix.
+# See server/vendor/README.md for provenance and downstream workspace setup.
+actix-http = { path = "server/vendor/actix-http" }
 
 # Debuginfo dominates target/ size: with ~1460 deps (tauri, actix, iroh) the
 # default `debug = true` produces a multi-GB tree per build flavor, and this
@@ -29,6 +34,13 @@ exclude = ["packages/atomic_store_flutter/rust"]
 # for our own backtraces, skip debuginfo for dependencies entirely.
 [profile.dev]
 debug = "line-tables-only"
+
+# Database bootstrap and signed fixtures dominate Rust test runtime. Optimize
+# their execution while preserving the checks that make the test profile useful.
+[profile.test]
+opt-level = 1
+debug-assertions = true
+overflow-checks = true
 
 # The e2e server. Debug is ~7x slower per commit round-trip (36ms vs 5ms
 # measured), and the suite runs four of these servers against a shared box

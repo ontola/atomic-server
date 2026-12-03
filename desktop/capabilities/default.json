@@ -1,13 +1,14 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Core permissions for the main window.",
-  "windows": ["main"],
+  "description": "Core permissions for the main window and the launcher, which runs the same app code.",
+  "windows": ["main", "launcher"],
   "permissions": [
     "core:default",
     "core:webview:allow-create-webview-window",
     "core:window:allow-close",
     "core:window:allow-set-focus",
+    "core:window:allow-start-dragging",
     "mcp-bridge:default",
     "notification:default",
     {

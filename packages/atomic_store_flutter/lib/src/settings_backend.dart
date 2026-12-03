@@ -18,7 +18,7 @@ import 'peers.dart';
 import 'sharing.dart';
 
 /// An icon button for an `AppBar` that opens the user panel of [node]: name,
-/// workspaces, secret, sign in, invite link, devices and sign out.
+/// drives, secret, sign in, invite link, devices and sign out.
 ///
 /// ```dart
 /// AppBar(title: Text('Notes'), actions: [AtomicAccountButton(node: node)])
@@ -42,7 +42,7 @@ class AtomicAccountButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) => IconButton(
         icon: const Icon(Icons.account_circle_outlined),
-        tooltip: 'Account',
+        tooltip: ui.tOf(context)('Account'),
         onPressed: () => ui.showAtomicUserDialog(context,
             backend: AtomicNodeSettings(node,
                 accountProvider: accountProvider,
@@ -52,7 +52,7 @@ class AtomicAccountButton extends StatelessWidget {
 }
 
 /// The shared user panel (`package:atomic_flutter`) over a node: who you are,
-/// the workspaces, the paired devices, sign in with a secret, an invite link
+/// the drives, the paired devices, sign in with a secret, an invite link
 /// and sign out.
 ///
 /// The secret of the account you were signed in as before a sign-in is kept
@@ -120,7 +120,7 @@ class AtomicNodeSettings extends ui.AtomicSettingsBackend {
 
   @override
   Future<String> exportSecret() async =>
-      _identity.secret ?? (throw StateError('You are signed out.'));
+      _identity.secret ?? (throw StateError(t('You are signed out.')));
 
   @override
   Future<List<String>> listDrives() async {
@@ -218,7 +218,7 @@ class AtomicNodeSettings extends ui.AtomicSettingsBackend {
   @override
   Future<String> Function(String nodeId)? get syncPeer => (nodeId) async {
         final r = await node.peers.syncWith(nodeId);
-        return _synced(r);
+        return _synced(t, r);
       };
 
   @override
@@ -252,7 +252,7 @@ class AtomicNodeSettings extends ui.AtomicSettingsBackend {
                       (url) async {
                         if (!await launchUrl(url,
                             mode: LaunchMode.externalApplication)) {
-                          throw StateError('Could not open the browser.');
+                          throw StateError(t('Could not open the browser.'));
                         }
                       });
               if (found == null) return null;
@@ -268,6 +268,13 @@ class AtomicNodeSettings extends ui.AtomicSettingsBackend {
   Future<String> Function(String secret)? get signInWithSecret =>
       _signInWithSecret;
 
+  /// "Notes", "Notes and Recipes", "Notes, Recipes and Cooking"; [names] are
+  /// already quoted.
+  String _joinNames(List<String> names) => names.length < 2
+      ? names.join()
+      : '${names.sublist(0, names.length - 1).join(', ')} '
+          '${t('and')} ${names.last}';
+
   Future<String> _signInWithSecret(String secret) async {
     final found = await _identity.signIn(secret);
     final previous = found.previousSecret;
@@ -275,14 +282,13 @@ class AtomicNodeSettings extends ui.AtomicSettingsBackend {
     final drives = await node.drives.list();
     final names = [
       for (final subject in found.broughtAlong)
-        '"${drives.where((d) => d.subject == subject).map((d) => d.name).firstOrNull ?? 'Untitled drive'}"'
+        '"${ui.shownDriveName(t, drives.where((d) => d.subject == subject && d.name.isNotEmpty).map((d) => d.name).firstOrNull ?? t('Untitled drive'))}"'
     ];
     return [
-      'You are signed in.',
+      t('You are signed in.'),
       if (names.isNotEmpty)
-        'Added to your account: ${names.length < 2 ? names.join() : '${names.sublist(0, names.length - 1).join(', ')} and ${names.last}'}.',
-      if (found.needsSync)
-        'Your drive is not on this device yet. Connect to a server or add a device to get it.',
+        t('Added to your account: {names}.', {'names': _joinNames(names)}),
+      if (found.needsSync) t('Your drive is not on this device yet. Connect to a server or add a device to get it.'),
     ].join(' ');
   }
 
@@ -291,7 +297,7 @@ class AtomicNodeSettings extends ui.AtomicSettingsBackend {
       ({required canEdit}) async {
         final drive = node.store.drive;
         if (drive == null) {
-          throw StateError('There is no workspace to invite to.');
+          throw StateError(t('There is no drive to invite to.'));
         }
         final status = node.sync.status;
         final origin = status.connected ? status.origin : null;
@@ -301,8 +307,8 @@ class AtomicNodeSettings extends ui.AtomicSettingsBackend {
           try {
             await node.peers.start();
           } on StoreException catch (e) {
-            throw StateError(
-                'This device cannot be reached by others right now. ${e.message}');
+            throw StateError(t('This device cannot be reached by others right now. {why}',
+                {'why': e.message}));
           }
         }
         return node.sharing.inviteLink(origin, drive,
@@ -320,19 +326,24 @@ class AtomicNodeSettings extends ui.AtomicSettingsBackend {
                   .where((d) => d.subject == joined.drive)
                   .map((d) => d.name)
                   .firstOrNull;
-              final what =
-                  name == null || name.isEmpty ? 'the workspace' : '"$name"';
+              final what = name == null || name.isEmpty
+                  ? t('the drive')
+                  : '"${ui.shownDriveName(t, name)}"';
               return [
-                'You can now ${joined.write ? 'edit' : 'read'} $what, and it is open.',
-                if (joined.syncPending)
-                  'It is still loading from the other device.',
+                joined.write
+                    ? t('You can now edit {what}, and it is open.',
+                        {'what': what})
+                    : t('You can now read {what}, and it is open.',
+                        {'what': what}),
+                if (joined.syncPending) t('It is still loading from the other device.'),
               ].join(' ');
             };
 }
 
-String _synced(PeerSyncResult r) => r.inSync
-    ? 'Everything was already in sync.'
-    : 'Received ${r.imported} and sent ${r.pushed} items.';
+String _synced(ui.Translate t, PeerSyncResult r) => r.inSync
+    ? t('Everything was already in sync.')
+    : t('Received {received} and sent {sent} items.',
+        {'received': r.imported, 'sent': r.pushed});
 
 /// Adding a device: the code to type on the other one, or the other one's.
 class _PairDialog extends StatefulWidget {
@@ -345,6 +356,8 @@ class _PairDialog extends StatefulWidget {
 }
 
 class _PairDialogState extends State<_PairDialog> {
+  ui.Translate get t => ui.tOf(context);
+
   final _field = TextEditingController();
   String? _note;
 
@@ -368,9 +381,10 @@ class _PairDialogState extends State<_PairDialog> {
     String note;
     try {
       if (PairingCode.parse(_field.text) == null) {
-        throw const FormatException('That is not a code from another device.');
+        throw FormatException(t('That is not a code from another device.'));
       }
-      note = 'Device added. ${_synced(await widget.peers.pair(_field.text))}';
+      note = t('Device added. {detail}',
+          {'detail': _synced(t, await widget.peers.pair(_field.text))});
       _field.clear();
     } on FormatException catch (e) {
       note = e.message;
@@ -384,25 +398,23 @@ class _PairDialogState extends State<_PairDialog> {
   Widget build(BuildContext context) {
     final code = widget.peers.pairingCode;
     return AlertDialog(
-      title: const Text('Add a device'),
+      title: Text(t('Add a device')),
       content: SingleChildScrollView(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text(
-                'Type this code on your other device, or scan it, to sync without a server.'),
+            Text(t('Type this code on your other device, or scan it, to sync without a server.')),
             if (code != null) ...[
               const SizedBox(height: 8),
               SelectableText(code),
               TextButton(
                   onPressed: () => Clipboard.setData(ClipboardData(text: code)),
-                  child: const Text('Copy code')),
+                  child: Text(t('Copy code'))),
             ],
             TextField(
               controller: _field,
-              decoration:
-                  const InputDecoration(labelText: 'Code from another device'),
+              decoration: InputDecoration(labelText: t('Code from another device')),
             ),
             if (_note != null)
               Padding(
@@ -414,9 +426,8 @@ class _PairDialogState extends State<_PairDialog> {
       ),
       actions: [
         TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Close')),
-        FilledButton(onPressed: _add, child: const Text('Add device')),
+            onPressed: () => Navigator.pop(context), child: Text(t('Close'))),
+        FilledButton(onPressed: _add, child: Text(t('Add device'))),
       ],
     );
   }

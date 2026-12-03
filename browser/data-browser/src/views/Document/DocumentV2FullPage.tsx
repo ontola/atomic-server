@@ -1,12 +1,12 @@
-import { EditableTitle } from '@components/EditableTitle';
-import { ResourceCoverImage } from '@components/ResourceDecorations';
+import { EditableTitle } from '@tomic/resource-ui/components/EditableTitle';
+import { ResourceCoverImage } from '@tomic/resource-ui/components/ResourceDecorations';
 import { dataBrowser, useLoroDoc, useLoroReady, useStore } from '@tomic/react';
 import type { ResourcePageProps } from '@views/ResourcePage';
 import {
   FormattingToolbarToggle,
   TitleRow,
 } from '@chunks/RTE/useFormattingToolbarVisible';
-import { lazy, Suspense, useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import styled from 'styled-components';
 import {
   useCustomContextItems,
@@ -24,23 +24,27 @@ const CollaborativeEditor = lazy(
   () => import('@chunks/RTE/CollaborativeEditor'),
 );
 
-const customMenuItems = [
-  DIVIDER,
-  {
-    id: 'print-document',
-    label: 'Export to PDF',
-    helper: 'Print this document to a PDF file',
-    icon: <FaFilePdf />,
-    onClick: () => window.print(),
-  },
-];
-
 export const DocumentV2FullPage: React.FC<ResourcePageProps> = ({
   resource,
 }) => {
   const store = useStore();
   const doc = useLoroDoc(resource);
   const loroReady = useLoroReady();
+
+  // In the component so the labels are extracted for translation.
+  const customMenuItems = useMemo(
+    () => [
+      DIVIDER,
+      {
+        id: 'print-document',
+        label: 'Export to PDF',
+        helper: 'Print this document to a PDF file',
+        icon: <FaFilePdf />,
+        onClick: () => window.print(),
+      },
+    ],
+    [],
+  );
 
   useCustomContextItems(customMenuItems);
 
