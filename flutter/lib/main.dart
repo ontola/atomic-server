@@ -32,6 +32,7 @@ import 'package:atomic_flutter/atomic_flutter.dart'
     show AppScrollBehavior, Perf, withCalmInteraction;
 import 'theme.dart';
 import 'atomic/atomic_client.dart';
+import 'atomic/background_sync.dart';
 import 'atomic/get_started.dart';
 import 'atomic/peer_sync_host.dart';
 import 'atomic/session.dart';
@@ -43,6 +44,9 @@ void main() async {
   WidgetsFlutterBinding.ensureInitialized();
   Perf.watchFrames();
   Perf.watchTaps();
+  // Android and iOS only; registers the entry point the OS starts to sync
+  // while the app is closed.
+  unawaited(BackgroundSync.initialize());
   // Independent of the database, so read while it opens.
   final theme = Future.wait([AppThemeMode.load(), AppSidebarIcons.load()]);
   await bootstrap(
@@ -325,6 +329,8 @@ class _AtomicAppState extends State<AtomicApp> with WidgetsBindingObserver {
     // restart closed the links the resume had just reopened. Sign-out and
     // account switches stop the rooms themselves.
     unawaited(PeerSyncHost.instance.start());
+    // Keeps the task registered (a no-op when it already is) unless switched off.
+    if (BackgroundSync.supported) unawaited(BackgroundSync().schedule());
   }
 
   /// WebRTC rooms of the drives, where the browser of the same person meets
@@ -424,6 +430,7 @@ class _AtomicAppState extends State<AtomicApp> with WidgetsBindingObserver {
   }
 
   void _signedOut() {
+    if (BackgroundSync.supported) unawaited(BackgroundSync().cancel());
     unawaited(PeerSyncHost.instance.stop());
     _syncRetry?.cancel();
     _syncFailures = 0;
