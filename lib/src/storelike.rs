@@ -334,7 +334,15 @@ pub trait Storelike: Sized + Send + Sync {
         client_agent: Option<&Agent>,
     ) -> AtomicResult<Resource> {
         let response = crate::client::fetch_resource(subject, self, client_agent).await?;
+        self.store_fetched_response(subject, response).await
+    }
 
+    /// Saves what a fetch of `subject` returned, and returns the resource.
+    async fn store_fetched_response(
+        &self,
+        subject: &str,
+        response: ResourceResponse,
+    ) -> AtomicResult<Resource> {
         match response {
             ResourceResponse::Resource(resource) => {
                 self.add_resource_opts(&resource, true, true, true).await?;

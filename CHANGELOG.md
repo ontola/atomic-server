@@ -7,6 +7,12 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+- `/bind-drive` checks write rights on the current drive for every change to a host binding.
+- The app page's content security policy also restricts `base-uri` and `object-src`.
+- Form pages escape their embedded definition and only run their own scripts.
+- Collection totals only count members the requester can read.
+- Request paths with `.` or `..` segments are refused.
+- Fetching a resource by an external URL refuses non-public addresses unless `ATOMIC_ALLOW_PRIVATE_FETCH` is set.
 - Releases: after a release PR merges, the **Tag release** workflow tags it once the owner approves in GitHub and the develop pipeline on the merge commit is green (`CONTRIBUTING.md`).
 - Desktop release: the linuxdeploy build tools are no longer attached to the GitHub release as if they were installers.
 - npm releases: `@tomic/form-renderer` and `@tomic/mcp` follow the release version (0.41.0 had them at a beta version), `bump-version.mjs --check` fails on a published package it does not bump, and the npm job publishes every package that already exists before it fails on the ones that need a first publish.
