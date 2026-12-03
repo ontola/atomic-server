@@ -14178,10 +14178,10 @@ msgstr "<0/> meminta untuk terhubung ke Atomic di komputer ini. Setujui di aplik
 msgid "Open in Atomic"
 msgstr "Buka di Atomic"
 
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "This drive is only stored on this device. It isn’t backed up and no other device has it yet."
-msgstr "Drive ini hanya tersimpan di perangkat ini. Belum ada cadangan dan belum ada perangkat lain yang memilikinya."
-
 #: ../data-browser/src/components/SideBar/SideBarDrive.tsx
 msgid "This drive is only stored on this device. Open the sync settings."
 msgstr "Drive ini hanya tersimpan di perangkat ini. Buka pengaturan sinkronisasi."
+
+#: ../data-browser/src/components/Settings/SyncSettings.tsx
+msgid "Not backed up, and no other device has it yet."
+msgstr "Belum dicadangkan, dan belum ada perangkat lain yang memilikinya."

@@ -2243,9 +2243,9 @@ export function SyncSettings({
             </CardIcon>
             <ConnBody>
               <ConnTitle>Only on this device</ConnTitle>
-              <ConnSub>
-                This drive is only stored on this device. It isn’t backed up and
-                no other device has it yet.
+              {/* The one place the sentence is the warning: let it wrap. */}
+              <ConnSub style={{ whiteSpace: 'normal' }}>
+                Not backed up, and no other device has it yet.
               </ConnSub>
               <ConnActions>
                 <Button

@@ -14189,10 +14189,10 @@ msgstr "<0/> wil verbinding maken met Atomic op deze computer. Keur dit goed in 
 msgid "Open in Atomic"
 msgstr "Openen in Atomic"
 
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "This drive is only stored on this device. It isn’t backed up and no other device has it yet."
-msgstr "Deze schijf wordt alleen op dit apparaat bewaard. Er is geen back-up en nog geen ander apparaat heeft deze schijf."
-
 #: ../data-browser/src/components/SideBar/SideBarDrive.tsx
 msgid "This drive is only stored on this device. Open the sync settings."
 msgstr "Deze drive wordt alleen op dit apparaat bewaard. Open de synchronisatie-instellingen."
+
+#: ../data-browser/src/components/Settings/SyncSettings.tsx
+msgid "Not backed up, and no other device has it yet."
+msgstr "Geen back-up en nog geen ander apparaat heeft deze schijf."

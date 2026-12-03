@@ -14189,10 +14189,10 @@ msgstr "<0/> asks to connect to Atomic on this computer. Approve it in the Atomi
 msgid "Open in Atomic"
 msgstr "Open in Atomic"
 
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "This drive is only stored on this device. It isn’t backed up and no other device has it yet."
-msgstr "This drive is only stored on this device. It isn’t backed up and no other device has it yet."
-
 #: ../data-browser/src/components/SideBar/SideBarDrive.tsx
 msgid "This drive is only stored on this device. Open the sync settings."
 msgstr "This drive is only stored on this device. Open the sync settings."
+
+#: ../data-browser/src/components/Settings/SyncSettings.tsx
+msgid "Not backed up, and no other device has it yet."
+msgstr "Not backed up, and no other device has it yet."

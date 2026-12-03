@@ -14183,10 +14183,10 @@ msgstr "<0/> solicita conectarse a Atomic en este equipo. Apruébalo en la aplic
 msgid "Open in Atomic"
 msgstr "Abrir en Atomic"
 
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "This drive is only stored on this device. It isn’t backed up and no other device has it yet."
-msgstr "Esta unidad solo está guardada en este dispositivo. No tiene copia de seguridad y ningún otro dispositivo la tiene todavía."
-
 #: ../data-browser/src/components/SideBar/SideBarDrive.tsx
 msgid "This drive is only stored on this device. Open the sync settings."
 msgstr "Esta unidad solo está guardada en este dispositivo. Abre los ajustes de sincronización."
+
+#: ../data-browser/src/components/Settings/SyncSettings.tsx
+msgid "Not backed up, and no other device has it yet."
+msgstr "Sin copia de seguridad, y ningún otro dispositivo la tiene todavía."
