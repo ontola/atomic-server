@@ -7,6 +7,8 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+## [v0.41.1] - 2026-12-03
+
 - `/bind-drive` checks write rights on the current drive for every change to a host binding.
 - The app page's content security policy also restricts `base-uri` and `object-src`.
 - Form pages escape their embedded definition and only run their own scripts.
@@ -21,6 +23,20 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 - `atomic-server` publishes to crates.io again: the WIT files its plugin host is generated from are vendored into `server/wit/` (they lay outside the crate, so the packaged crate did not compile since v0.41.0-beta.8). A test fails when the copies drift from `atomic-host/wit` and `plugin-runtime/wit`.
 - The Windows desktop build works again: the `browser` `prepare` script no longer uses POSIX shell syntax.
 - Releases: a weekly **Prepare release** workflow opens a release PR with the version bump, lockfiles and changelog (`CONTRIBUTING.md`).
+
+Merged pull requests:
+
+- Tighten server input checks #2751
+- Fix the saas existing-tab e2e: DrivePage sets the drive in an effect, second tab sign-up no longer waits on the old tab's database #2752
+- Accept origin/server @id in desktop onboarding shell #2753
+- Tag release after owner approval; fail docs deploy without token; richer 0.41.0 notes #2746
+- Fix internal: @id in plain JSON and JSON-LD collections #2749
+- Desktop: local stdio MCP servers for the AI chat, and a way in for other agents #2720
+- Desktop: Cmd+M minimizes (More menu on Cmd+J), sidebar "Guest" label #2723
+- Flutter: fix clipped sidebar icons #2727
+- Give the Vault restore dialog test 10 s to open #2747
+- Free-plan drive refused by the server switches to device-only on its own #2745
+- Weekly release PR workflow, and fix the atomic-server crate and Windows release builds #2744
 
 ## [v0.41.0] - 2026-11-30
 
@@ -579,7 +595,6 @@ Changes since beta.9 (the betas below list everything else):
   `SyncSession::serve`). Iroh and WebSocket still have their own
   lifecycles; the outbox port and FRB `open_sync_session` are not this
   change.
-
 
 ## [v0.41.0-beta.5] - 2026-09-04
 
