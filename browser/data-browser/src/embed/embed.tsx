@@ -187,6 +187,11 @@ declare global {
        * anchor, and posts `menuState` when it is done (`menuOverlay.ts`). */
       showMenu(subject: string, anchor: { x: number; y: number }): void;
       back(): boolean;
+      /** A message to the app through the token-carrying channel. The app
+       * drops messages without the token, so a script it injects into the
+       * page (the reveal watcher) must post through this, never through
+       * `window.AtomicFlutter` itself. */
+      post(message: string): void;
       flush(leaving?: boolean): Promise<void>;
       setColorScheme(scheme: HostColorScheme | undefined): void;
       setSidebarIcons(show: boolean): void;
@@ -478,6 +483,9 @@ const router = createRouter({
 });
 
 window.atomicEmbed = {
+  post(message) {
+    flutterChannel()?.postMessage(message);
+  },
   show(subject, hint) {
     closeAllOverlays();
     setCrumbHint(subject, hint);

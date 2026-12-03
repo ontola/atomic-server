@@ -8,6 +8,7 @@ import 'package:qr_flutter/qr_flutter.dart';
 
 import '../click_cursor.dart';
 import '../copyable_error.dart';
+import '../strings.dart';
 import 'client.dart';
 
 /// Connect this app to a hosted account, as the web app does: a short code is
@@ -43,6 +44,8 @@ class AtomicAccountLinkDialog extends StatefulWidget {
 }
 
 class _LinkState extends State<AtomicAccountLinkDialog> {
+  Translate get t => tOf(context);
+
   AtomicDeviceLink? _request;
   String? _error;
   Timer? _timer;
@@ -89,7 +92,7 @@ class _LinkState extends State<AtomicAccountLinkDialog> {
         case AtomicLinkProgress.pending:
           _timer = Timer(_every(request), () => _poll(request, generation));
         case AtomicLinkProgress.expired:
-          setState(() => _error = 'That code expired. Start again.');
+          setState(() => _error = t('That code expired. Start again.'));
         case AtomicLinkProgress.approved:
           await widget.save(widget.client.exportSession());
           if (mounted) Navigator.pop(context, true);
@@ -121,8 +124,8 @@ class _LinkState extends State<AtomicAccountLinkDialog> {
   static bool _isRateLimit(Object e) =>
       '$e'.toLowerCase().contains('too many attempts');
 
-  static String _friendly(Object e) => _isRateLimit(e)
-      ? 'Too many attempts. Wait a minute, then try again.'
+  String _friendly(Object e) => _isRateLimit(e)
+      ? t('Too many attempts. Wait a minute, then try again.')
       : '$e'.replaceFirst('Bad state: ', '');
 
   @override
@@ -130,7 +133,7 @@ class _LinkState extends State<AtomicAccountLinkDialog> {
     final request = _request;
     final theme = Theme.of(context);
     return AlertDialog(
-      title: Text('Connect to ${widget.client.origin.host}'),
+      title: Text(t('Connect to {host}', {'host': widget.client.origin.host})),
       content: SizedBox(
         width: 380,
         child: SingleChildScrollView(
@@ -141,13 +144,13 @@ class _LinkState extends State<AtomicAccountLinkDialog> {
               if (request == null && _error == null)
                 const LinearProgressIndicator()
               else if (request != null) ...[
-                const Text('On any device, go to'),
+                Text(t('On any device, go to')),
                 const SizedBox(height: 4),
                 SelectableText('${widget.client.origin.host}/link',
                     style: theme.textTheme.titleMedium
                         ?.copyWith(fontWeight: FontWeight.w600)),
                 const SizedBox(height: 4),
-                const Text('and enter this code:'),
+                Text(t('and enter this code:')),
                 const SizedBox(height: 16),
                 Center(
                   child: ClickCursor(
@@ -182,24 +185,19 @@ class _LinkState extends State<AtomicAccountLinkDialog> {
                 ),
                 const SizedBox(height: 4),
                 Center(
-                  child: Text('Or scan it with a phone that is signed in.',
-                      style: theme.textTheme.bodySmall),
+                  child: Text(t('Or scan it with a phone that is signed in.'), style: theme.textTheme.bodySmall),
                 ),
                 const SizedBox(height: 12),
                 Row(children: [
-                  const SizedBox(
-                      width: 14,
-                      height: 14,
-                      child: AtomicSpinner()),
+                  const SizedBox(width: 14, height: 14, child: AtomicSpinner()),
                   const SizedBox(width: 8),
-                  Text('Waiting for approval…',
-                      style: theme.textTheme.bodySmall),
+                  Text(t('Waiting for approval…'), style: theme.textTheme.bodySmall),
                 ]),
                 if (_error == null && widget.openInBrowser != null) ...[
                   const SizedBox(height: 12),
                   OutlinedButton.icon(
                     icon: const Icon(Icons.open_in_browser, size: 18),
-                    label: const Text('Open in your browser'),
+                    label: Text(t('Open in your browser')),
                     onPressed: () => widget.openInBrowser!(_url(request)),
                   ),
                 ],
@@ -207,7 +205,7 @@ class _LinkState extends State<AtomicAccountLinkDialog> {
               if (_error != null) ...[
                 const SizedBox(height: 12),
                 ErrorText(_error!),
-                TextButton(onPressed: _start, child: const Text('Try again')),
+                TextButton(onPressed: _start, child: Text(t('Try again'))),
               ],
             ],
           ),
@@ -216,7 +214,7 @@ class _LinkState extends State<AtomicAccountLinkDialog> {
       actions: [
         TextButton(
             onPressed: () => Navigator.pop(context, false),
-            child: const Text('Cancel')),
+            child: Text(t('Cancel'))),
       ],
     );
   }

@@ -203,6 +203,269 @@ Replace the grep expression with any test title or regular expression; a focused
 run uses one shard. Use this for feature iteration instead of adding a
 branch-specific workflow under `.github/workflows/`.
 
+For independent Docker/Dagger engines, build the E2E artifacts once and copy
+them to the browser workers. The bundle contains the optimized E2E server
+(with its production frontend and WASM), the installed Playwright client image,
+a complete Node 22 checks image (`checks.oci.tar`), and the complete test
+inventory. Manifest version 2 hashes every artifact. Both images are prepared
+in the same builder invocation so their WASM compilation is shared; the checks
+image keeps the normal production build flags and full workspace/fixtures,
+while the browser image retains its E2E routes. Obtain the manifest hash from the trusted
+builder, rather than from an untrusted copy of the bundle:
+
+```sh
+commit=$(git rev-parse HEAD)
+dagger call prepare-browser-bundle --source-commit "$commit" \
+  export --path /absolute/path/browser-bundle
+manifest_hash=$(shasum -a 256 /absolute/path/browser-bundle/manifest.json | cut -d ' ' -f 1)
+
+# On each worker, check out the same commit and copy the bundle first.
+# Give every worker a different index, from 1 through shard-count.
+dagger call browser-shard --bundle /absolute/path/browser-bundle \
+  --expected-commit "$commit" --manifest-sha256 "$manifest_hash" \
+  --shard-index 1 --shard-count 20 --playwright-workers 1 \
+  --playwright-retries 0 export --path /absolute/path/browser-results
+```
+
+Workers verify the manifest, file hashes, platform, pinned tool versions and
+the actual checkout contents before importing the image. Each shard gets a
+fresh server database and browser state. This path always selects the full
+suite; it does not compile the frontend, WASM or server again. It returns
+reports even when a browser assertion fails: the caller must require
+`test-exit-code` to be zero and reconcile every test against the inventory.
+Lint, compiler checks, Rust tests, JS integration, Flutter and documentation
+checks still run independently; the shared E2E build does not replace them.
+The DO runner executes `js-test`, `js-typecheck` and `typedoc-publish` through
+`bundle-check`, importing the verified checks image instead of building the
+workspace again. Typechecking still runs every existing TypeScript check.
+`js-test-integration` reuses the verified WASM package but retains its own
+minimal Node setup and glibc debug server, profile and feature flags. All test
+bodies execute with the run's fresh key. Missing, old-version or corrupt checks
+artifacts are rejected rather than silently rebuilt on each worker.
+Checks without this bundle dependency can run while the builder prepares it;
+dependent checks start only after their worker has the validated bundle.
+
+`dagger call browser-source-inputs` reports the exact source files and their
+hashes before compilation. The fingerprint excludes generated package stores,
+Python bytecode and empty directories; ordinary source files and symlinks,
+including untracked source files, still count. The temporary runner compares
+these inputs after setup and before building, retaining file-level diagnostics
+when two checkouts differ.
+
+For repeated jobs on the same machine, use the host artifact cache. Run this
+from the checked-out repository root, with separate absolute cache and output
+paths:
+
+```sh
+python3 scripts/ci-browser-build.py --source-commit "$(git rev-parse HEAD)" \
+  --cache-root /var/cache/atomic-ci/browser-bundles \
+  --output /opt/atomic-ci/share/bundle \
+  --receipt /opt/atomic-ci/build-result.json --cache-namespace browser-builder
+```
+
+A completed entry contains the successful build's original commit, command,
+timestamps, exit code and manifest hash, protected by a completion marker.
+Every reuse validates the actual checkout, tool versions and all bundle file
+hashes through `validate-browser-bundle`. A valid hit runs no compiler,
+package installation or image import. It reuses the successful build check
+and feeds its exact outputs to the browser shards; the new receipt records
+`cached` and retains the original build provenance. Missing, partial, corrupt
+or mismatched entries are built into a temporary directory and published only
+after success. Concurrent jobs share one writer per cache entry.
+
+Set the temporary runner's optional `artifact_cache_dir` to the same host path
+to use this automatically. A persistent filesystem or a Docker bind mount at
+that path preserves complete bundles independently of the Dagger engine.
+Ordinary Droplet storage is deleted with the machine; mount persistent storage
+before the job when reuse across machines is required. The runner creates no
+volumes. An older manually exported bundle without its successful-build
+receipt and completion marker is rebuilt before entering this cache. Browser
+commands can use the published bundle with a fresh results directory after an
+interruption; the fleet's deadline and cleanup policy still apply.
+
+The temporary DigitalOcean runner is `scripts/ci-fanout.py`. It takes an
+external batch JSON file with the frozen source commit, worktree and runtime
+directory, explicit account contexts and expected account UUIDs, and a node
+count per account. Keep credentials and runtime state outside the checkout.
+Required keys are `batch_key`, `source_commit`, `worktree`, `runtime_dir` and
+`accounts`; each account supplies `context`, `expected_uuid` and `nodes`.
+Optional `region`, `size`, `expected_hourly_rate`, `max_hours`, `workers` and
+`retries` set the budget. The default is a four-vCPU Amsterdam machine and a
+four-hour deadline. `build_jobs` (default 4, range 1–128) sets the explicit
+Cargo compilation width for the build and independent checks;
+`rust_test_threads` (default 0, range 0–128) overrides Rust test execution
+threads only when nonzero. `workers` accepts 1–64 Playwright workers per
+shard; its default remains one. `retries` is either 0 (no retry) or 1 (the
+default: one final browser retry round). Both browser attempts disable
+Playwright's immediate retries. Choose these widths for the actual CPU and
+memory budget rather than assuming more parallel tests always finish sooner.
+Standalone Dagger calls can use constructor `--build-jobs N` to override the
+host profile, with `--max-build-jobs N` retaining its upper-cap behavior.
+
+`server_workers` (default 0) requests 1–128 HTTP worker threads; 0 leaves the
+server's existing automatic default, at most eight. The process descriptor
+budget can reduce a requested width. It applies to browser services and native
+JavaScript integration fixtures, including the final browser retry, and never
+to the custom OCI probe module. Standalone Dagger calls use constructor
+`--http-workers N`; the server itself accepts `--http-workers N` or
+`ATOMIC_HTTP_WORKERS=N` (positive values only).
+
+An optional `"worker_profile": "64-core"` chooses 32 HTTP workers and 24
+Playwright workers per host; `"32-core"` chooses 16 and 12. These are opt-in
+measurement profiles, not demonstrated fastest settings. Explicit `workers` or
+`server_workers` values override their respective profile defaults, including
+`workers: 1` and `server_workers: 0`. Without a profile the existing defaults
+stay unchanged. Specify the matching machine `size` and rate: the read-only
+provider plan rejects a profile whose vCPU count differs from that size. The
+cloud launcher otherwise retains its existing 64-vCPU worker requirement.
+Plans, phase results and retained summaries identify requested runtime widths;
+server startup logs report the effective HTTP width after descriptor capping.
+Browser receipts bind the requested widths to the scheduled source and shard.
+A three-host 64-core profile can run up to 72 Playwright workers against three
+isolated servers. This may increase contention, memory use and flakes; measure
+latency, first-pass failures, CPU and total time/cost before adopting it.
+
+For a warm-cache measurement, optional `cache_namespace` keeps the seeded Cargo
+volume names stable across cloned engines; omitting it retains the per-batch/node
+namespace. Give `test_run_key` a fresh safe identifier that differs from seed and
+previous measurement keys. It reaches only test execution, so matching cached
+test results cannot satisfy the benchmark. Empty keys retain normal CI caching.
+Rust's combined nextest install/compile/run command and Flutter's post-Dart
+bridge tail execute again; their Cargo target volumes can still reuse compiled
+objects. Browser execution already has its own per-invocation nonce.
+
+The fixed `"supplemental_profile": "pr2621-native-private-v1"` adds the
+required native and private Vault matrix to a three-worker cold run with
+`cold_scratch_gib: 200`. It cannot be combined with selected-check mode. Supply
+a verified `private_input` capsule descriptor from the protected export helper;
+its archive contains filtered source at one exact private commit, never Git
+history, environment files or credentials. The cloud launcher stages it on the
+controller boot disk and waits for a source/hash-bound acknowledgment before
+worker allocation. Neither the capsule nor raw private output belongs on the
+retained artifact disk.
+
+Node two runs actual native peer/Vault recovery and the Iroh/WebRTC acceptance;
+node three runs private workspace/managed-node checks and both full-workspace
+Vault journeys. Each host finishes its ordinary public check queue, then its
+supplemental group, then its browser shard. Completed supplemental test failures
+remain visible while independent checks continue. Missing, skipped, wrong-source
+or failed supplemental evidence prevents overall success and early worker
+removal. `supplemental_jobs` (default 16, range 1–32) bounds container CPU and Cargo
+compile width; it does not raise the campaign deadline or budget.
+
+The native harness supports `NATIVE_RECOVERY_BUILD_ONLY=true` to build matching
+artifacts without claiming test or Clippy success. A caller using it must run
+Clippy independently and invoke `NATIVE_RECOVERY_CASE=peer` and `=vault`
+separately. Unset case selection retains the original combined run. Supplemental
+private logs, profiles, signed URLs and raw browser reports stay on temporary
+protected scratch; retained results contain constructed receipts and only known
+synthetic native PNGs. Image preparation currently runs inside the exclusive
+supplemental phase, avoiding unmeasured competition with the public check queue.
+A one-hour ceiling bounds the attempt; no full cold native/private completion
+time or 24-browser-worker stability has yet been established.
+
+For a focused Flutter refresh, optional `"check_only": "flutter-test"` runs
+only the standalone Flutter check on one worker. The configured fleet size and
+price ceiling remain conservative (the cloud launcher still plans three), but
+the other planned workers are never created. The plan explicitly reports
+`validation_scope: selected-check`, one initial worker, `check_jobs:
+[flutter-test]` and zero browser shards. This mode skips the browser build,
+portable OCI probe and browser tests; its successful source-pinned receipt
+certifies Flutter analysis, root Flutter tests and Rust bridge tests only.
+It retains the normal watchdog, deadline, source verification, artifact retrieval
+and resource cleanup. Other check names are rejected before provider access.
+Omit `check_only` for the unchanged full pipeline. A selected check pass cannot
+replace full CI or relabel an older build/test receipt as a new-source pass.
+
+The tiny cross-engine probe ships with the runner.
+`plan` checks capacity and prices without creating resources; `run` builds and
+runs the checks, then distributes the bundle directly to the browser workers:
+
+```sh
+python3 scripts/ci-fanout.py --config /absolute/private/batch.json plan
+python3 scripts/ci-fanout.py --config /absolute/private/batch.json run
+python3 scripts/ci-fanout.py --config /absolute/private/batch.json status
+# To stop and remove only this batch's resources:
+python3 scripts/ci-fanout.py --config /absolute/private/batch.json cleanup
+```
+
+Startup first waits for the builder to be ready, including its restored-engine
+proof when using the warm runner. The other initial machines then bootstrap
+concurrently while the builder prepares its portable fixture and Dagger API.
+For a three-machine run, this starts both other machines at that point. The
+builder and one peer must still pass the cross-engine OCI probe and source
+preflight before the real build starts. The probe writes and removes the bundle
+paths, so it never overlaps that build. Successful API preparation is recorded
+once for the exact node and source; unrelated startup attempts are joined before
+failure cleanup reconciles their resources.
+
+The plan distinguishes allocation from validation:
+`canary_before_remaining_nodes` is false because initial peers are allocated
+before the two-machine probe. `builder_ready_before_parallel_initial_nodes` and
+`two_machine_preflight_before_real_build` describe the startup/build gates.
+`browser_canary_before_additional_shards` remains true for machines beyond the
+initial check fleet; they start after the first imported browser shard has been
+verified. These scheduling changes do not expand the configured fleet or budget.
+
+The runner records machine lifetimes and actual hourly prices, saves logs and
+browser reports, and removes its temporary machines and keys. A separate
+watchdog enforces the configured deadline (four hours by default). Completed
+checks are not repeated merely to occupy otherwise idle machines; additional
+browser workers beyond the initial check fleet start after the build is ready.
+The first imported browser shard must return a complete, source-verified report
+before those additional machines are created. Completed check or browser assertion failures are
+collected while later independent checks and browser shards continue. The
+runner reconciles all ten checks and the complete browser inventory before
+starting the final retry round. Only completed, unexpected browser failures
+are selected again, using the same verified bundle and a fresh isolated server.
+Passing and intentionally skipped tests are not rerun. Retry selection is
+validated before execution; a missing or corrupt selection cannot fall back
+to running the whole suite. Failed workers remain available until this round,
+within the original deadline; workers that passed can be removed earlier.
+The original reports and traces remain available alongside the retry reports.
+The combined JSON report classifies a recovered failure as `flaky`, preserving
+both attempts. Read the validated aggregate at `runtime_dir/browser-merged.json`
+or each worker's `results/browser-merged/test-results.json`; the original
+`results/browser/browser/test-results.json` deliberately keeps the first pass.
+Custom schedulers call `finish_validation` after all first-pass futures finish;
+it validates coverage and performs the final round before the aggregate gate.
+A failed check, persistent browser failure, missing test or
+unexpectedly skipped/interrupted retry keeps the result red. Other CI checks
+are not automatically repeated as whole suites.
+Source, build, transport, malformed-report and deadline errors still stop the
+run because the remaining results could not be validated safely.
+The bundle is shared directly between DO machines. Controller backup defaults
+to disabled (`host_bundle_backup: false`); explicitly enabling it copies the
+completed bundle and original build receipt to `artifact_archive_dir` in the
+background, bounded to 120 seconds and the original deadline. Only a fully
+verified archive can restore a same-commit build on a fresh runner. A
+browser-preparation failure preserves an already-running Rust check within the
+existing deadline; explicit interruption and the deadline still stop the run.
+Failed backups are reported, and cleanup cancels unfinished transfers.
+Full-suite acceptance requires successful independent checks and an exact,
+disjoint union of all browser shard reports. Quota and a listed machine size
+do not guarantee regional capacity. These commands do not dispatch GitHub CI.
+Public-IP artifact transfers count against the sender account's bandwidth
+allowance. The runner records payload bytes separately from compute costs;
+the eventual bandwidth bill depends on that account's monthly usage and
+allowance. See [DigitalOcean bandwidth billing](https://docs.digitalocean.com/platform/billing/bandwidth/).
+
+For laptop-independent orchestration, use `scripts/ci-fanout-cloud-launch.py`.
+Its read-only `plan` checks the three test machines plus a small separate
+controller, a regional 10-GiB volume and the complete time/cost bound. Only
+`launch` provisions resources. Cloud-init starts separate supervisor and
+reaper services before tool installation, so closing the monitoring connection
+does not stop CI. The absolute deadline includes controller bootstrap time.
+Credentials and the live runtime stay on the temporary controller boot disk;
+only allowlisted evidence and verified build archives are copied to the
+explicitly retained volume. `collect` retrieves reports, never the large build
+cache. After collecting, `finalize` requests controller removal; the independent
+reaper also removes it at the original deadline when the laptop is offline.
+The build volume remains paid storage until deliberately removed. See the
+[DO operator guide](docs/skills/atomic-do-ci/references/operations.md) for the
+configuration, ownership/recovery rules and result interpretation. This wrapper
+runs the existing ten-check/full-browser scheduler; it is not another test lane.
+
 ```sh
 # Make sure nextest is installed
 cargo install cargo-nextest
@@ -221,6 +484,22 @@ pnpm test-e2e
 # if things go wrong, debug!
 pnpm run test-query {testname}
 ```
+
+The workspace Rust test profile uses optimization level 1 to reduce repeated
+real database/bootstrap and signed-fixture execution costs. Debug assertions and
+arithmetic overflow checks remain enabled. This affects `cargo test` and
+`cargo nextest run`, including Dagger's Rust tests; ordinary development builds,
+release/E2E builds and the workspace-excluded Flutter bridge retain their own
+profiles. An initial test compile can take longer, so compare compilation and
+execution times separately when evaluating a change.
+
+TablePage and shared-package PR changes also run the separate **Table package**
+workflow. It checks the SDK-aware package, application consumer types, real WASM
+formula behavior and packed dependencies/locales without running the full Rust
+suite. Its isolated WASM target and checkout-local tool install use an exact
+OS/architecture/Rust-input cache key. Cargo still runs on a cache hit; download
+and pnpm caches only avoid fetching dependencies again. Full integration CI
+remains necessary for a combined merge candidate.
 
 ## Performance monitoring / benchmarks
 
@@ -301,6 +580,8 @@ We believe AI can be useful for improving software while also recognizing that i
 
 ## Releases, Versioning and Tagging
 
+Releasing is one PR plus one tag. Every user-facing PR adds a line under `## UNRELEASED` in `CHANGELOG.md` (and `browser/CHANGELOG.md` for JS changes). The **Prepare release** workflow (`.github/workflows/prepare-release.yml`) runs every Tuesday 07:00 UTC, and on demand (Actions, "Prepare release", optional `version`, default the next patch). It does steps 4 to 7 below and opens a `Release vX.Y.Z` PR against `develop`: the version bump, regenerated lockfiles, and the changelog with `UNRELEASED` moved into a dated section plus a list of merged PRs the changelog did not mention. Edit the changelog on that branch if needed and merge when green. The **Tag release** workflow (`.github/workflows/tag-release.yml`) then waits for the owner to approve the `release` environment in GitHub (web or mobile app), waits for the develop pipeline on the merge commit to pass, and pushes the tag (step 8). The scheduled run does nothing when `develop` has no commits since the last tag or a `release/v*` PR is open. Pull requests opened with `GITHUB_TOKEN` do not start CI by themselves; dispatch CI on the release branch as for any PR (see `AGENT_WORKFLOW.md`). For a minor or major version, dispatch it with `version`. The manual steps below remain the fallback.
+
 1. Commit changes
 1. Make sure all tests run properly
 1. Pick one version for the release, a plain `X.Y.Z`. We do not use pre-release suffixes (`-beta.N`, `-rc.N`): the code is already running in production and on testers' phones before it is tagged.
@@ -319,6 +600,8 @@ We believe AI can be useful for improving software while also recognizing that i
    - `cargo update --workspace` — **not** `cargo metadata --no-deps`, which
      skips resolution and leaves the workspace members' own versions stale in
      `Cargo.lock`.
+   - `cargo update -p atomic_lib --manifest-path packages/atomic_store_flutter/rust/Cargo.toml`:
+     the Flutter bridge is outside the workspace and has its own lockfile.
    - `cd browser && pnpm install --lockfile-only`
 1. Confirm nothing lagged behind:
 
@@ -329,7 +612,7 @@ We believe AI can be useful for improving software while also recognizing that i
    for a version you are actually about to tag — a section for a release that
    never shipped is worse than no section, see the `[v0.40.2]` entry for how
    confusing that gets.
-1. Tag `v<version>` and push it. Only the owner pushes release tags. CI
+1. Tag `v<version>` and push it. Nothing is tagged without the owner's approval: `tag-release.yml` does it after the owner approves, or the owner tags by hand. CI
    publishes crates.io, npm, Docker, GitHub release assets and desktop
    installers. It does not deploy: production already runs the commit, because
    it followed `develop`. The tag marks which build goes to the App Store and
@@ -552,3 +835,11 @@ rewrite the tested dependency graph. Commit any needed lockfile updates in the
 paired PR, run the affected Rust suites, and merge the pair together after CI.
 The SaaS alignment gate requires the Server checker, so land the Server PR
 before the SaaS PR when first introducing this policy.
+
+
+The autonomous DO launcher also supports `cloud_worker_mode: "warm"`, separate
+worker/controller regions and explicit snapshot companions. Temporary writable
+cache clones are included in the bounded budget and independent cleanup; the
+retained artifact disk is separate. See the
+[operator guide](docs/skills/atomic-do-ci/references/operations.md#autonomous-snapshot-backed-workers)
+for configuration, cache evidence and acceptance limitations.

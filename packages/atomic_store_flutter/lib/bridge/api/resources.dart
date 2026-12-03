@@ -10,7 +10,7 @@ import 'node.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 // These functions are ignored because they are not marked as `pub`: `atomic_to_sub_resource`, `atomic_to_value`, `build`, `global`, `list_to_propvals`, `new_default`, `node`, `parse`, `pin_drive`, `propvals_to_list`, `push`, `pusher`, `scalar`, `sub_resource_to_value`, `value_to_atomic`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 
 /// [`AtomicStore::get_resource_data`] on the default store.
 Future<ResourceData> getResourceData({required String subject}) =>
@@ -47,6 +47,10 @@ Future<String> createResourceWithValues({required List<PropValue> values}) =>
 /// [`AtomicStore::new_drive`] on the default store.
 Future<String> newDrive({required String name}) =>
     RustLib.instance.api.crateApiResourcesNewDrive(name: name);
+
+/// [`AtomicStore::install_ontology_bundle`] on the default store.
+Future<OntologyInstall> installOntologyBundle({required String bundle}) =>
+    RustLib.instance.api.crateApiResourcesInstallOntologyBundle(bundle: bundle);
 
 /// [`AtomicStore::wait_for_resource_event`] on the default store.
 Future<ResourceEvent> waitForResourceEvent(
@@ -159,6 +163,17 @@ abstract class AtomicStore implements RustOpaqueInterface {
   Future<String> importAiChat(
       {required String name, required String entriesJson});
 
+  /// Store an app's ontology bundle (a JSON-AD array) in this device's store
+  /// under the subjects it names, as if each term had been fetched from its
+  /// address: no network, no commit, nothing synced. Idempotent; refused (and
+  /// nothing written) when a stored term would change meaning. See
+  /// [`atomic_lib::ontology_bundle::install_ontology_bundle`].
+  Future<OntologyInstall> installOntologyBundle({required String bundle});
+
+  /// Whether the store file is encrypted at rest. False for a store that
+  /// was created before encryption was asked for (it stays plaintext).
+  bool isEncryptedAtRest();
+
   /// Whether the session is open now.
   bool isSyncing();
 
@@ -256,10 +271,24 @@ abstract class AtomicStore implements RustOpaqueInterface {
   /// Open the store in the directory `path` (created when missing) for
   /// `agent_secret` (none: no agent yet, see [`AtomicStore::setup`]),
   /// working in `drive` (none: the store's active drive).
+  ///
+  /// With `store_key` (32 bytes) the file is encrypted at rest: a new
+  /// store is created encrypted, an encrypted one opens only with its key
+  /// (a wrong key is an error that says so, the file stays as it is), and a
+  /// store that already exists in plaintext stays plaintext (see
+  /// [`AtomicStore::is_encrypted_at_rest`]). An encrypted store opened
+  /// without a key is an error. Where the key lives is up to the caller
+  /// (`AtomicFlutter.open` keeps it in the keychain / keystore).
   static Future<AtomicStore> open(
-          {required String path, String? agentSecret, String? drive}) =>
+          {required String path,
+          String? agentSecret,
+          String? drive,
+          Uint8List? storeKey}) =>
       RustLib.instance.api.crateApiResourcesAtomicStoreOpen(
-          path: path, agentSecret: agentSecret, drive: drive);
+          path: path,
+          agentSecret: agentSecret,
+          drive: drive,
+          storeKey: storeKey);
 
   /// Open this handle's own WebSocket session to the server at
   /// `server_origin`: sign in as this handle's agent, subscribe to its
@@ -532,6 +561,34 @@ enum Datatype {
   /// document, an unknown datatype); `unsupported_datatype` names it.
   unsupported,
   ;
+}
+
+/// What [`AtomicStore::install_ontology_bundle`] did, by subject.
+class OntologyInstall {
+  final List<String> created;
+  final List<String> updated;
+  final List<String> unchanged;
+
+  const OntologyInstall({
+    required this.created,
+    required this.updated,
+    required this.unchanged,
+  });
+
+  static Future<OntologyInstall> default_() =>
+      RustLib.instance.api.crateApiResourcesOntologyInstallDefault();
+
+  @override
+  int get hashCode => created.hashCode ^ updated.hashCode ^ unchanged.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is OntologyInstall &&
+          runtimeType == other.runtimeType &&
+          created == other.created &&
+          updated == other.updated &&
+          unchanged == other.unchanged;
 }
 
 /// One property of a resource.

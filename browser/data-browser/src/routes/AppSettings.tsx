@@ -68,7 +68,13 @@ export const AppSettingsRoute = createRoute({
     search: Record<string, unknown>,
   ): { q?: string; section?: string; drive?: string } => ({
     q: typeof search.q === 'string' ? search.q : undefined,
-    section: typeof search.section === 'string' ? search.section : undefined,
+    // `integration` is the section's old id, kept for old links.
+    section:
+      search.section === 'integration'
+        ? 'apps'
+        : typeof search.section === 'string'
+          ? search.section
+          : undefined,
     // The drive the Sync section shows (`?section=sync&drive=`).
     drive:
       typeof search.drive === 'string' && isAtomicIdentifier(search.drive)
@@ -281,6 +287,12 @@ const AppSettings: React.FunctionComponent = () => {
                       {show('panels') && (
                         <>
                           <SettingCheckbox
+                            checked={enabledPanels.has(Panel.GettingStarted)}
+                            onChange={changePanelPref(Panel.GettingStarted)}
+                          >
+                            Show Getting started panel
+                          </SettingCheckbox>
+                          <SettingCheckbox
                             checked={enabledPanels.has(Panel.Messages)}
                             onChange={changePanelPref(Panel.Messages)}
                           >
@@ -308,13 +320,13 @@ const AppSettings: React.FunctionComponent = () => {
                             checked={enabledPanels.has(Panel.Ontologies)}
                             onChange={changePanelPref(Panel.Ontologies)}
                           >
-                            Enable Ontology panel
+                            Show Ontologies panel
                           </SettingCheckbox>
                           <SettingCheckbox
                             checked={enabledPanels.has(Panel.AIChats)}
                             onChange={changePanelPref(Panel.AIChats)}
                           >
-                            Enable AI Chats panel
+                            Show AI Chats panel
                           </SettingCheckbox>
                         </>
                       )}
@@ -370,7 +382,7 @@ const AppSettings: React.FunctionComponent = () => {
                 </SettingsSection>
               )}
             {showSettingsSection('ai') && <AISettings />}
-            {showSettingsSection('integration') && <IntegrationSettings />}
+            {showSettingsSection('apps') && <IntegrationSettings />}
           </SettingsGroup>
         </SettingsSearchProvider>
       </ContainerNarrow>

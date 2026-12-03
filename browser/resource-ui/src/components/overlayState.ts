@@ -6,12 +6,24 @@
 
 export type OverlayType = 'search' | 'shortcuts' | null;
 
+let currentOverlay: OverlayType = null;
+
 const overlayListeners = new Set<(overlay: OverlayType) => void>();
 
 let pendingSearchQuery = '';
 let pendingSearchScope: string | undefined;
 
+/**
+ * The overlay that is open now, for a container that mounts after it was
+ * opened (OverlayContainer is lazy-loaded).
+ */
+export function getOverlay(): OverlayType {
+  return currentOverlay;
+}
+
 export function setOverlay(overlay: OverlayType): void {
+  currentOverlay = overlay;
+
   if (overlay !== 'search') {
     pendingSearchQuery = '';
     pendingSearchScope = undefined;

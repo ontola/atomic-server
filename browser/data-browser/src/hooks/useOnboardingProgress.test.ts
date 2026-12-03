@@ -11,13 +11,19 @@ vi.mock('@components/SideBar/AIPanel', () => ({}));
 vi.mock('./usePrivateDrive', () => ({}));
 vi.mock('./useUserSetting', () => ({}));
 vi.mock('./useVisibleDriveChildren', () => ({}));
+vi.mock('@chunks/AppPage/useDriveApps', () => ({}));
+vi.mock('@helpers/conversations/useConversations', () => ({}));
 vi.mock('@helpers/managed/binding', () => ({}));
 vi.mock('@helpers/managed/deviceLink', () => ({}));
 
 import type { OnboardingInput } from './useOnboardingProgress';
 
-const { deriveOnboardingSteps, hasInviteForDrives, isDefaultDriveName } =
-  await import('./useOnboardingProgress');
+const {
+  deriveAdvancedSteps,
+  deriveOnboardingSteps,
+  hasInviteForDrives,
+  isDefaultDriveName,
+} = await import('./useOnboardingProgress');
 
 const base: OnboardingInput = {
   driveName: 'Welcome to Atomic',
@@ -35,13 +41,7 @@ describe('deriveOnboardingSteps', () => {
   it('lists the steps in order, none done for a new person', () => {
     const steps = deriveOnboardingSteps(base);
 
-    expect(steps.map(s => s.id)).toEqual([
-      'name',
-      'create',
-      'ai',
-      'invite',
-      'save',
-    ]);
+    expect(steps.map(s => s.id)).toEqual(['name', 'create', 'invite', 'save']);
     expect(steps.some(s => s.done)).toBe(false);
   });
 
@@ -64,11 +64,21 @@ describe('deriveOnboardingSteps', () => {
   });
 
   it('is done for the AI once a chat exists, and names the missing source', () => {
-    expect(done({ ...base, hasAIChat: true }).ai).toBe(true);
-    expect(
-      deriveOnboardingSteps({ ...base, aiAvailable: false })[2].needs,
-    ).toBe('ai-source');
-    expect(deriveOnboardingSteps(base)[2].needs).toBeUndefined();
+    const ai = (input: typeof base) =>
+      deriveAdvancedSteps(input).find(s => s.id === 'ai');
+
+    expect(ai({ ...base, hasAIChat: true })?.done).toBe(true);
+    expect(ai({ ...base, aiAvailable: false })?.needs).toBe('ai-source');
+    expect(ai(base)?.needs).toBeUndefined();
+  });
+
+  it('leaves the AI steps out when AI is not offered', () => {
+    const ids = deriveAdvancedSteps({ ...base, aiEnabled: false }).map(
+      s => s.id,
+    );
+
+    expect(ids).not.toContain('ai');
+    expect(ids).not.toContain('app');
   });
 
   it('is done for Invite once another agent has rights on a drive', () => {
@@ -97,5 +107,62 @@ describe('hasInviteForDrives', () => {
     expect(hasInviteForDrives(['did:ad:a'], ['did:ad:a', 'did:ad:b'])).toBe(
       true,
     );
+  });
+});
+
+describe('deriveAdvancedSteps', () => {
+  const adv = (input: Partial<OnboardingInput> = {}) =>
+    Object.fromEntries(
+      deriveAdvancedSteps({ ...base, ...input }).map(s => [s.id, s.done]),
+    );
+
+  it('lists table, form, ai, app, message, desktop, none done for a new drive', () => {
+    expect(deriveAdvancedSteps(base).map(s => s.id)).toEqual([
+      'table',
+      'form',
+      'ai',
+      'app',
+      'message',
+      'desktop',
+    ]);
+    expect(adv()).toEqual({
+      table: false,
+      form: false,
+      ai: false,
+      app: false,
+      message: false,
+      desktop: false,
+    });
+  });
+
+  it("does not count the Welcome template's Tasks table", () => {
+    expect(adv({ tableCount: 1, templateTableCount: 1 }).table).toBe(false);
+    expect(adv({ tableCount: 2, templateTableCount: 1 }).table).toBe(true);
+    expect(adv({ tableCount: 1, templateTableCount: 0 }).table).toBe(true);
+  });
+
+  it('counts a form once the drive has one', () => {
+    expect(adv({ hasForm: true }).form).toBe(true);
+  });
+
+  it('counts the app once the drive has one, and names a missing AI source', () => {
+    expect(adv({ hasApp: true }).app).toBe(true);
+    const app = (input: OnboardingInput) =>
+      deriveAdvancedSteps(input).find(s => s.id === 'app');
+
+    expect(app(base)?.needs).toBeUndefined();
+    expect(app({ ...base, aiAvailable: false })?.needs).toBe('ai-source');
+  });
+
+  it('counts a conversation for the message step', () => {
+    expect(adv({ hasConversation: true }).message).toBe(true);
+  });
+
+  it('counts the desktop step once clicked, and leaves it out in the desktop app', () => {
+    expect(adv({ desktopDownloadOpened: true }).desktop).toBe(true);
+    expect(adv({ inDesktopApp: true })).not.toHaveProperty('desktop');
+    expect(
+      deriveAdvancedSteps({ ...base, inDesktopApp: true }).map(s => s.id),
+    ).toEqual(['table', 'form', 'ai', 'app', 'message']);
   });
 });

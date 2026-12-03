@@ -129,6 +129,7 @@ impl FcmGateway {
             serde_json::from_str(json).map_err(|e| format!("service account: {e}"))?;
         let key = RsaKeyPair::from_pkcs8(&pem_to_der(&account.private_key)?)
             .map_err(|e| format!("private_key: {e}"))?;
+        #[allow(clippy::disallowed_methods)] // fixed Google OAuth/FCM endpoints
         let client = reqwest::Client::builder()
             .timeout(std::time::Duration::from_secs(10))
             .build()

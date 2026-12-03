@@ -1,3 +1,7 @@
+import {
+  installOntologyBundle,
+  type InstallOntologyReport,
+} from './ontology-bundle.js';
 import { randomUUID } from './uuid.js';
 import type { ScheduledSave, ResourceSaveState } from './scheduled-save.js';
 import { SaveStatusCoordinator } from './save-status-coordinator.js';
@@ -58,7 +62,9 @@ import { hasBrowserAPI } from './hasBrowserAPI.js';
 import { collections } from './ontologies/collections.js';
 import { commits } from './ontologies/commits.js';
 import { core } from './ontologies/core.js';
+import { dataBrowser } from './ontologies/dataBrowser.js';
 import * as trashOps from './trash.js';
+import { DEFAULT_ONTOLOGY_DESCRIPTION } from './drive-location.js';
 import { server, type Server } from './ontologies/server.js';
 import { notifications } from './ontologies/notifications.js';
 import { contacts } from './ontologies/contacts.js';
@@ -108,6 +114,7 @@ import {
   isPropertySubject,
   commitSubject,
   blobSubject,
+  ATOMIC_AGENT_PREFIX,
 } from './subject.js';
 import { propertyId } from './property-identity.js';
 import {
@@ -147,6 +154,7 @@ import {
   isUnrecoverableCommitError,
   isBenignTerminalCommitError,
   isMissingParentRefusal,
+  isNotEnrolledError,
   isNotEnrolledRefusal,
   type OutboxEntry,
 } from './local-outbox.js';
@@ -204,13 +212,16 @@ type RepeatedCommitFailureCallback = (failure: RepeatedCommitFailure) => void;
  * Lets the app deal with a drive the server refuses as "not enrolled" before
  * the store reports it. `drive` is the drive the refusal names. Resolve `true`
  * when the drive was handled (for instance switched to browser-only), so
- * there is nothing left to report. Resolve `false`, or reject, to leave the
- * report as it is. Called at most once per drive per session.
+ * there is nothing left to report. Resolve `'pending'` when the app could not
+ * decide yet and keeps trying: nothing is reported now, and the app calls
+ * {@link Store.refusedDriveUnresolved} if it ends up leaving the drive alone.
+ * Resolve `false`, or reject, to leave the report as it is. Called at most
+ * once per drive per session (again after a `false`).
  */
 export type RefusedDriveHandler = (
   drive: string,
   message: string,
-) => boolean | Promise<boolean>;
+) => boolean | 'pending' | Promise<boolean | 'pending'>;
 
 type ServerURLCallback = (serverURL: string) => void;
 type DriveCallback = (drive: string) => void;
@@ -613,6 +624,13 @@ const embeddedVocabulary = new Set<string>([
   server.properties.homepage,
   server.properties.openUrlTemplate,
   server.properties.handlesClasses,
+  // Endpoint responses and issued app keys use these fixed terms during
+  // bootstrap. They ship in default_store.json; a catalog outage must not
+  // stall creating an app or flushing the local database.
+  server.classes.endpointResponse,
+  server.properties.responseMessage,
+  server.properties.status,
+  dataBrowser.properties.resources,
   core.properties.importBaseline,
   core.properties.importResolution,
   core.properties.importReferenceReview,
@@ -708,6 +726,17 @@ async function readDriveVersionVectors(
   }
 
   return all;
+}
+
+/** A readable reason for a caught value; an Error logs as `{}` otherwise. */
+function describeError(e: unknown): string {
+  if (e instanceof Error) return e.message;
+
+  try {
+    return typeof e === 'string' ? e : (JSON.stringify(e) ?? String(e));
+  } catch {
+    return String(e);
+  }
 }
 
 /** How long a refused-drive lookup that found nothing is trusted. */
@@ -1561,6 +1590,22 @@ export class Store {
           profile.markDirty();
           await profile.save();
           published = true;
+
+          // Files made while the profile was local-only (the picture, with
+          // the profile as parent) were never queued: send them too.
+          for (const child of [...this.resources.values()]) {
+            if (
+              child.isReady() &&
+              child.subject !== subject &&
+              this.normalizeSubject(
+                String(child.get(core.properties.parent)),
+              ) === subject
+            ) {
+              child.clearLoroSaveCursor();
+              child.markDirty();
+              await child.save();
+            }
+          }
         }
       }
     } catch (e) {
@@ -1821,9 +1866,7 @@ export class Store {
           // A refusal the app resolves (the drive moves to browser-only) is
           // not a failure worth reporting: nothing keeps failing afterwards.
           if (refused && this.refusedDriveHandler) {
-            void this.healRefusedDrive(refused, error.message).then(healed => {
-              if (!healed) report();
-            });
+            this.settleRefusedDrive(refused, error.message, report);
 
             return;
           }
@@ -2016,6 +2059,17 @@ export class Store {
     if (subject.startsWith('_new:')) {
       this.outbox.clearGenesis(subject);
       this.outbox.clearDirty(subject);
+      this.emitSyncStatus();
+
+      return;
+    }
+
+    // A drive can become local-only (the server refused it) after edits to
+    // it were queued. Those entries must not reach the server: it would
+    // refuse every one and the drain would retry forever. The data itself
+    // already lives in the local database.
+    if (this.isLocalOnlySubject(subject)) {
+      this.outbox.discard(subject);
       this.emitSyncStatus();
 
       return;
@@ -2467,6 +2521,11 @@ export class Store {
 
       if (subject !== drive && parent !== drive) continue;
 
+      // A draft nobody has saved (the new-resource form's) is not ours to
+      // announce: the server would ask for it and the drive would gain a
+      // resource the user never created. It joins the drive on `save()`.
+      if (resource.new) continue;
+
       const doc = resource.getLoroDoc?.();
 
       if (!doc) continue;
@@ -2496,7 +2555,7 @@ export class Store {
       // an empty VV so the server knows we have it (even if we can't diff).
       // This happens when Loro state was clobbered by a merge from server
       // JSON-AD that doesn't include the snapshot.
-      if (!allVVs[subject] && !resource.new) {
+      if (!allVVs[subject]) {
         allVVs[subject] = {};
       }
     }
@@ -3736,9 +3795,7 @@ export class Store {
     // properties created inside the drive (e.g. table Row classes), so they
     // don't pile up directly under the drive itself. Skip if a previous
     // device already created one — two random ontology DIDs would fork.
-    if (!drive.get(server.properties.defaultOntology)) {
-      await this.createDefaultOntology(drive);
-    }
+    await this.ensureDefaultOntology(drive);
 
     return drive;
   }
@@ -3960,6 +4017,47 @@ export class Store {
     }
   }
 
+  private readonly defaultOntologyRequests = new Map<string, Promise<void>>();
+
+  /**
+   * Creates the default Ontology unless the drive has one. Single-flight per
+   * drive, and a connected store asks the server first: a device that has not
+   * synced the drive yet sees no pointer and would add an Ontology (and move
+   * the pointer) on every login.
+   */
+  private ensureDefaultOntology(drive: Resource): Promise<void> {
+    const key = drive.subject;
+    const pending = this.defaultOntologyRequests.get(key);
+
+    if (pending) return pending;
+
+    const request = (async () => {
+      const prop = server.properties.defaultOntology;
+
+      if (
+        !drive.get(prop) &&
+        this.serverConnected &&
+        !this.isLocalOnlySubject(key)
+      ) {
+        try {
+          const fresh = await this.fetchResourceFromServer(key);
+          const pointer = fresh.get(prop) as string | undefined;
+
+          if (pointer) await drive.set(prop, pointer, false);
+        } catch {
+          // Offline or not found: fall through to the local answer.
+        }
+      }
+
+      if (!drive.get(prop)) await this.createDefaultOntology(drive);
+    })();
+    const forget = () => this.defaultOntologyRequests.delete(key);
+    this.defaultOntologyRequests.set(key, request);
+    request.then(forget, forget);
+
+    return request;
+  }
+
   /**
    * Creates the drive's default Ontology (titled "Ontology"), links it via
    * `defaultOntology`, and saves the drive. New classes/properties created in
@@ -3973,8 +4071,7 @@ export class Store {
       propVals: {
         [core.properties.shortname]: 'ontology',
         [core.properties.name]: 'Ontology',
-        [core.properties.description]:
-          'The default ontology of this drive. Classes and properties created in this drive are organized here.',
+        [core.properties.description]: DEFAULT_ONTOLOGY_DESCRIPTION,
         [core.properties.classes]: [],
         [core.properties.properties]: [],
         [core.properties.instances]: [],
@@ -4050,9 +4147,9 @@ export class Store {
   }
 
   public async search(query: string, opts: SearchOpts = {}): Promise<string[]> {
-    const parentScope = Array.isArray(opts.parents)
-      ? opts.parents[0]
-      : opts.parents;
+    // Every parent is searched, locally and on the server (`/search?parents=`
+    // takes a comma-joined list).
+    const parentScope = opts.parents;
     const hasFilters = Object.keys(opts.filters ?? {}).length > 0;
     searchDebug('[search] search()', {
       query,
@@ -4111,6 +4208,18 @@ export class Store {
       return this.withoutDestroyed(kvResults);
     }
 
+    if (opts.localOnly) {
+      return this.withoutDestroyed(await localSearch);
+    }
+
+    // A local-only drive is unknown to the host: asking it can only fail or
+    // come back empty, and the local index already has everything.
+    const scoped = [parentScope ?? []].flat();
+
+    if (scoped.length > 0 && scoped.every(p => this.isLocalOnlyDrive(p))) {
+      return this.withoutDestroyed(await localSearch);
+    }
+
     // Merge with hosted `/search` (same KV engine) so OPFS lag still
     // picks up hits the server already indexed.
     const searchSubject = buildSearchSubject(this.serverUrl, query, opts);
@@ -4129,8 +4238,20 @@ export class Store {
     serverSearch.catch(() => undefined);
 
     const kvResults = await localSearch;
-    const searchResource = await serverSearch;
-    const results = searchResource.get(server.properties.results) ?? [];
+    let results: string[];
+
+    try {
+      const searchResource = await serverSearch;
+      results = searchResource.get(server.properties.results) ?? [];
+    } catch (e) {
+      // The host failing (404/401/500, unreachable) must not discard what the
+      // local index found.
+      if (kvResults.length === 0) throw e;
+
+      searchDebug('[search] server search failed, using local hits', e);
+      results = [];
+    }
+
     searchDebug('[search] server search returned', results.length);
 
     return this.withoutDestroyed([
@@ -5768,6 +5889,17 @@ export class Store {
     );
   }
 
+  /**
+   * Store an app's ontology bundle (Ontology, Classes and Properties at fixed
+   * `https://` subjects) in this store as if it had been fetched: no network
+   * request and no commit, so it works offline and nothing syncs. Idempotent;
+   * refuses a bundle that changes what an already stored term means.
+   * See {@link installOntologyBundle}.
+   */
+  public installOntology(bundle: unknown): Promise<InstallOntologyReport> {
+    return installOntologyBundle(this, bundle);
+  }
+
   /** Gets a property by URL. */
   public async getProperty(subject: string): Promise<Property> {
     // This leads to multiple fetches!
@@ -5836,7 +5968,7 @@ export class Store {
    *  {@link REFUSED_DRIVE_RETRY_MS}, so a later refusal asks again. */
   private _refusedDriveAttempts = new Map<
     string,
-    { promise: Promise<boolean>; resolvedFalseAt?: number }
+    { promise: Promise<boolean | 'pending'>; resolvedFalseAt?: number }
   >();
 
   /**
@@ -5868,7 +6000,10 @@ export class Store {
 
   /** Ask the registered handler about a refused drive, once per drive. A
    *  handler that throws counts as not resolved. */
-  private healRefusedDrive(drive: string, message: string): Promise<boolean> {
+  private healRefusedDrive(
+    drive: string,
+    message: string,
+  ): Promise<boolean | 'pending'> {
     const key = this.normalizeSubject(drive);
     const existing = this._refusedDriveAttempts.get(key);
 
@@ -5881,14 +6016,18 @@ export class Store {
     }
 
     const handler = this.refusedDriveHandler;
-    const entry: { promise: Promise<boolean>; resolvedFalseAt?: number } = {
+    const entry: {
+      promise: Promise<boolean | 'pending'>;
+      resolvedFalseAt?: number;
+    } = {
       promise: Promise.resolve(false),
     };
     entry.promise = (async () => {
-      let healed = false;
+      let healed: boolean | 'pending' = false;
 
       try {
-        healed = !!(await handler?.(drive, message));
+        const answer = await handler?.(drive, message);
+        healed = answer === 'pending' ? 'pending' : !!answer;
       } catch (e) {
         console.warn('[Store] refused drive handler failed:', e);
       }
@@ -5900,6 +6039,58 @@ export class Store {
     this._refusedDriveAttempts.set(key, entry);
 
     return entry.promise;
+  }
+
+  /** What the person is told when the app leaves a refused drive alone,
+   *  kept for a drive the handler is still deciding about. */
+  private _pendingRefusalActs = new Map<string, () => void>();
+
+  /**
+   * Ask the app about a refused drive, then run `act` (the report) only when
+   * it leaves the drive alone. While the app is still deciding (`'pending'`)
+   * nothing is reported; {@link refusedDriveUnresolved} runs `act` if the app
+   * gives up.
+   */
+  private settleRefusedDrive(
+    drive: string,
+    message: string,
+    act: () => void,
+  ): void {
+    void this.healRefusedDrive(drive, message)
+      .then(healed => {
+        if (healed === 'pending') {
+          this._pendingRefusalActs.set(this.normalizeSubject(drive), act);
+        } else if (!healed) {
+          act();
+        }
+      })
+      .catch(e => console.warn('[Store] could not report refusal:', e));
+  }
+
+  /** The app decided it cannot move a refused drive it earlier answered
+   *  `'pending'` for: report it now, once. */
+  public refusedDriveUnresolved(drive: string): void {
+    const key = this.normalizeSubject(drive);
+    const act = this._pendingRefusalActs.get(key);
+    this._pendingRefusalActs.delete(key);
+    act?.();
+  }
+
+  /** Whether `error` is a "not enrolled" refusal the app resolves for the
+   *  person, so a save that hit it is queued, not failed. */
+  public isRefusalHandledByApp(error: unknown): boolean {
+    return !!this.refusedDriveHandler && isNotEnrolledError(error);
+  }
+
+  /** A drive as the person knows it: its name, else a short form. */
+  private driveLabel(drive: string): string {
+    const name = this.resources
+      .get(this.normalizeSubject(drive))
+      ?.get(core.properties.name);
+
+    return typeof name === 'string' && name.trim()
+      ? `"${name.trim()}"`
+      : `${drive.slice(0, 12)}…`;
   }
 
   /** " from 15 Oct" for an outbox entry queued over an hour ago, else "". */
@@ -5961,7 +6152,7 @@ export class Store {
       const toast = () =>
         this.notifyError(
           new Error(
-            `This server does not host this drive (${message.trim()}) ` +
+            `This server does not host this drive (${this.driveLabel(drive)}). ` +
               `Your changes are kept on this device and are not being sent. ` +
               `Ask the server's operator to enrol the drive, or turn on ` +
               `browser-only sync for it in the sync settings.`,
@@ -5971,11 +6162,7 @@ export class Store {
       // The app may resolve the drive first (it moves to browser-only); only
       // a drive it leaves alone is reported.
       if (named && this.refusedDriveHandler) {
-        void this.healRefusedDrive(named, message)
-          .then(healed => {
-            if (!healed) toast();
-          })
-          .catch(e => console.warn('[Store] could not report refusal:', e));
+        this.settleRefusedDrive(named, message, toast);
 
         return false;
       }
@@ -6827,7 +7014,9 @@ export class Store {
    *
    * So the path is what carries over, not the origin: `/agents/{pubkey}` on
    * *this* server is tried first. The original is kept as a fallback for the
-   * case the secret really does describe another, still-live server.
+   * case the secret really does describe another, still-live server. An
+   * account whose Agent now lives at `atomic:agent:{pubkey}` has no resource
+   * at the old path at all, so that subject is a candidate too.
    */
   /** Agents whose legacy migration has already been started — see
    *  `adoptLegacyAgentIdentity`. */
@@ -6841,10 +7030,14 @@ export class Store {
       this.serverUrl,
     );
 
-    const candidates =
-      onThisServer === legacySubject
-        ? [legacySubject]
-        : [onThisServer, legacySubject];
+    const pubkey = /\/agents\/([^/?#]+)$/.exec(legacySubject)?.[1];
+    const candidates = [
+      ...new Set([
+        onThisServer,
+        ...(pubkey ? [`${ATOMIC_AGENT_PREFIX}${pubkey}`] : []),
+        legacySubject,
+      ]),
+    ];
 
     for (const candidate of candidates) {
       try {
@@ -6864,8 +7057,10 @@ export class Store {
             resource ? '' : ' (timed out)'
           }.`,
         );
-      } catch {
-        // Try the next candidate.
+      } catch (e) {
+        console.warn(
+          `[atomic] Previous account not readable at '${candidate}': ${describeError(e)}`,
+        );
       }
     }
 
@@ -6954,7 +7149,9 @@ export class Store {
       // profile — bad, but not as bad as failing the sign-in itself. Say so:
       // an empty profile with no explanation reads as "migration is broken"
       // when it is usually one unreachable server.
-      console.warn('[atomic] Migrating the previous account failed:', e);
+      console.warn(
+        `[atomic] Migrating the previous account failed: ${describeError(e)}`,
+      );
     }
   }
 
@@ -7733,7 +7930,9 @@ export class Store {
     );
   }
 
-  private emitSyncStatus(): void {
+  /** Tell subscribers the status changed, for state `getSyncStatus` derives
+   *  from resources (a save finishing) that the store holds no event for. */
+  public emitSyncStatus(): void {
     this.eventManager.emit(StoreEvents.SyncStatusChanged, this.getSyncStatus());
   }
 

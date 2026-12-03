@@ -6,6 +6,14 @@ packed-consumer checks verify the grid uses the host's UI module instance.
 TableCell's local fixture seeds createdAt metadata to avoid external HTTP reads
 while asserting cell commits. These changes do not introduce new state policies.
 
+TablePage saved-view browser journeys capture actual computed-column identities
+and assert the same column/value after renaming and reloading, then removal
+without losing the other column or row. Row-action journeys use the accessible
+action label before and after reload. Date-format acceptance seeds explicit
+property names so a pre-existing missing-name fallback cannot obscure the format
+assertions. Onboarding E2E checks the four basic self-hosted steps and the exact
+Connect a device route; existing progress/panel unit tests cover AI in Next steps.
+
 Shared UI extraction: `browser/data-browser/src/components/sharedUI.test.tsx`
 checks that compatibility paths and the extracted package share keyboard locks,
 the dialog tree and generated background CSS variables. Existing spinner,
@@ -254,6 +262,51 @@ failure and successful server visibility. The provider setup browser flows
 
 # Testing coverage map
 
+First saved-view drafts: `useTableView.debounce.test.tsx` holds initial view
+creation/table linking while later filter edits arrive, then verifies the latest
+owned draft is saved. It also covers coalesced creation, table/view navigation,
+empty-table hydration and rejected saves. The gated-commit browser case in
+`table-views-filters.spec.ts` checks the repaired value through a real save and
+reload. Initial link rejection is reported without claiming success; automatic
+link retry and broader SDK persistence recovery remain outside this repair.
+
+TablePage follow-ups: `useTableViewRename.test.tsx` exercises captured inactive
+tab identity, real asynchronous resource loading, membership/owner checks and
+permission/account changes during loading. `PropertyForm.test.tsx` checks unique
+accessible name/error identities, disabled input, shortnames and resource-scoped
+focus; the existing number-form regression retains explicit text-format saves.
+The application `table-page-derived-compiler.test.tsx` executes the actual hook
+through the production React 19 compiler and changes only engine readiness.
+The production readiness and seasonal-clock fixes already exist on develop.
+`TableHeadingMenu.test.tsx` opens the actual column menu and exercises schema
+detachment, explicit deletion, retained errors after the heading unmounts, and
+retry after a failed delete. It supplies SDK save results rather than exercising
+the network. `TablePage.test.tsx` exercises the close handler against newer
+search parameters, including another column editor.
+The TablePage row-selection and undo tests cover expired callbacks, read-only
+transitions and retrying only the unfinished steps of a partially applied undo.
+Quick-add tests cover binding queued commands to the callback that accepted them
+and suppressing success callbacks after navigation. Saved-view tests cover
+loading and ownership checks and one default view for concurrent first writes.
+Configuration-dialog and external-column tests cover pending saves, retained
+drafts after failure and retry. Number forms cover fractional range bounds and
+invalid precision input.
+View query tests cover unresolved computed filters, the implicit timer Duration
+column, and shared filter and aggregate clock values in tables and dashboards.
+Date format tests cover independent radio groups and the saved legacy value
+remaining selected until explicitly replaced.
+
+`TableFilterValueInput.test.tsx` retains incomplete numbers, unsafe integer
+strings, unknown choices, false/zero and incomplete JSON. Filter-bar/chip tests
+cover missing-column removal, unsupported stored operators, deduplicated Add
+choices and retained callbacks after busy/unavailable transitions. Local filters
+remain editable on read-only tables; an optional busy lock is a host capability.
+`DialogGlobalContextProvider.test.tsx` checks that unmounting an open dialog
+restores the underlying rendered and live stack under Strict Mode. The new
+table-view browser journeys exercise numeric repair and inactive renaming through
+the actual application, including reload and desktop/mobile captures. Their
+execution results belong to the exact tested commit's validation report.
+
 Table format controls: `browser/table/src/schema/PropertyFormatFields.test.tsx`
 checks the existing date radio choices/previews and uncontrolled precision input,
 including host change/blur callbacks, bounds and error rendering.
@@ -268,7 +321,9 @@ formula execution still needs the real WASM evaluator.
 
 Filter-chip presentation: `browser/table/src/filters/FilterChip.test.tsx`
 covers host value/operator/removal callbacks and the existing numeric/date/now
-input policy. Actual-component Chromium checks cover edit/readback, operator
+input policy, including closing a filter's popover when removal is requested.
+`QuickAddFields.test.tsx` covers retaining additional stored presets on edit.
+Actual-component Chromium checks cover edit/readback, operator
 selection, Escape/reopen/removal and desktop/mobile layout; these are component
 fixtures, not a claim of full backend-integrated TablePage coverage.
 
@@ -419,6 +474,17 @@ that the server embeds a real WASI component, including with a custom target dir
 The context-menu E2E flow catches title blur stealing focus from the menu;
 Enter retains its explicit handoff into page content.
 
+Dropdown keyboard modality (#2656):
+`browser/data-browser/src/components/Dropdown/keyboardNavigation.test.tsx`
+renders the canonical shared menu with its real portal and theme. Searchable,
+non-searchable, button, keyboard-opened and touch-primary menus retain selection
+when the pointer retargets without changing viewport coordinates. Actual mouse
+movement switches input mode; the next arrow restores selection, skips disabled
+items and dividers, and Escape closes the menu. These DOM tests synthesize the
+retargeting events; they do not establish which event fired in a past CI trace.
+The Kanban browser test waits for filter focus and distinct non-null selections
+after both arrows, while retaining its Escape assertion.
+
 `node --experimental-strip-types --test browser/e2e/scripts/*.node.mjs`
 checks process-group ownership with concurrent real HTTP servers, ephemeral
 ports, unrelated-service preservation, startup failure and worker disconnect
@@ -431,6 +497,9 @@ CI overrides without mutating the profile or coverage selection.
 `pnpm --dir .dagger test` also exercises the actual Dagger module against a
 recording SDK double: lint must not construct a WASM build, CI validates and
 forwards budget arguments, and E2E applies them to shard and clone settings.
+Rust checks cover the standalone `rust-test --test-threads` override, unchanged
+host defaults and build/retry/coverage arguments, and rejection of invalid
+budgets before constructing containers. Nextest's group limits remain in force.
 These checks run before Dagger in CI and reproduce the incomplete merge in
 `2ccff0976`; they do not substitute for container or browser execution.
 The existing full-snapshot duplicate-import test also covers parent-only resources
@@ -542,6 +611,22 @@ a running app at its configured test URL. They are not wired into CI yet.
 Still uncovered: two physical devices, forced TURN, full Firefox drive sync,
 public deployment, and interactive rich-text editor/cursor acceptance.
 
+Drives a managed node does not host (a free account's non-personal drive, 2026-12-02):
+`helpers/managed/refusedDrive.test.ts` covers the refusal healing, including a failed or
+rate limited (429) enrollment lookup and a drive not readable yet on the first refusal
+(retried on a backoff, once at a time, stopped on unregister, never for a drive an enrollment hosts).
+`browserPeerSync.test.ts` keeps the automatic WebRTC room of a refused or node-unenrolled drive
+open and closes it only for a drive the node hosts, so a phone can reach the browser.
+`Settings/SyncSettings.serverCard.test.tsx` renders the server card: no sync checkbox, "Not hosted here"
+badge or refusal text for an unhosted drive on a managed node, which says it lives on the devices and shows the hosting hint;
+a self-hosted server keeps them. `syncProblem.test.ts`, `driveSyncStatus.test.ts` and `syncPresentation.test.ts`
+cover the problem block, the predicate and the summary line. `managed-sync-presentation.spec.ts`
+(Playwright) checks the same page against a real server. `browser/lib/src/store.refused-drive.test.ts` covers that a refusal is not thrown from `save()`, toasted or sent to Sentry
+while the app decides, and that the person is told once, by drive name, only when the app leaves the drive alone.
+`managed-sync-presentation.spec.ts` also checks a managed node that says it does not admit the drive (mocked `/drive-usage`) against a real server.
+Not covered: a real 429 from the account
+service end to end, and a phone (Flutter) meeting the browser for such a drive.
+
 ## How to read this
 
 ### Interface translations
@@ -606,15 +691,165 @@ and absent in another:
 
 A flow is only genuinely safe when all three are covered.
 
+### Focused TablePage package CI
+
+`.github/workflows/table-package.yml` runs automatically for matching package
+and dependency changes on PRs and `develop`. It checks TablePage/shared-control
+behavior, package boundaries, application consumer types and packed SDK/locale
+bindings, including the real WASM formula evaluator. This is separate from
+Main CI and does not run server Rust tests or the full browser suite.
+
+`node --test scripts/table-package-cache.test.mjs` executes the real WASM build
+wrapper against a recording Cargo fixture with cold and restored directories.
+It checks both actual private Cargo directories are cached and the build still
+runs when warm. It also protects Rust/toolchain/input cache keys and the
+unconditional behavior/type/packed-locale checks. This fixture does not compile
+WASM or measure a GitHub cache hit; the workflow continues to do the real build.
+
+Rust `cargo test`/nextest uses the workspace's optimized test profile with debug
+assertions and overflow checks enabled. Test selection, nextest concurrency
+groups and retries are unchanged. Native representative before/after timings
+are recorded with the performance PR; they do not establish a full-suite or
+DigitalOcean speedup on their own.
+The broader native macOS `atomic_lib --features db-redb --lib` run passed
+1,138 cases with 16 existing ignores and one failure in
+`db::compaction::tests::startup_compaction_shrinks_a_bloated_store_and_keeps_every_resource`.
+That filesystem-allocation-sensitive case also failed in an isolated unoptimized
+baseline run; its isolated optimized rerun passed. The suite is not reported as
+fully green. The startup regression now compares one already-open file's bytes
+around the disabled policy call and verifies exact record measurements on an
+already-open handle. Its enabled fixture separates initial bloat from ordinary
+post-startup growth with an explicit floor, retaining the same-policy no-repeat
+record check without assuming that normal opens preserve physical allocation.
+The production compaction policy is unchanged.
+
 ### Playwright light vs full
 
+Portable browser fan-out uses the same production E2E server and Playwright
+configuration on independent Dagger engines. `scripts/browser-bundle.test.mjs`
+checks portable checkout fingerprints, manifest/source/tool/platform validation
+and imported shard graph behavior. `scripts/ci-fanout.test.py` exercises the
+temporary runner's resource ownership, deadlines, accounting and report gates
+without creating paid resources. Resource-width fixtures verify default and
+explicit compilation/Rust execution/browser widths, invalid ranges, and exact
+remote runner/build-helper argument propagation without changing probe-module
+calls. Dagger regressions execute an explicit compile override through Cargo
+and nextest and verify that a smaller maximum cap still wins.
+Warm-clone regressions compare command sequences with default/two fresh keys,
+verify each nonce is inserted immediately before a test execution after reusable
+setup, and preserve stable namespace/nonce transport without adding either to
+the OCI probe. They establish graph-input differences, not a measured cache hit
+or proof that a specific cloud snapshot was quiescent.
+`scripts/ci-supplemental.test.py` exercises fixed native/private recipe selection,
+independent execution after ordinary test failures, explicit blocked dependencies,
+strict browser counts (no zero-test, skipped, retried or globally failed passes),
+source/hash/exit-bound receipt retrieval, rejection of raw private diagnostic
+fields, sanitized driver failures, early-removal and aggregate-result barriers,
+and identical normalized scheduler/watchdog configuration. These are fake-host
+and pure protocol tests: actual Docker/WebKitGTK/MinIO/Vault execution and native
+renderer acceptance are still required before claiming the supplemental matrix
+passed. Public `CHECKS` retains all ten lanes.
+
+Core-aware worker regressions exercise opt-in 64-core (32 HTTP/24 Playwright)
+and 32-core (16/12) profiles, independent explicit overrides, invalid widths,
+provider-vCPU mismatch before provisioning, and transport into remote commands,
+phase receipts, public plans and retained summaries. Recording-SDK tests execute
+both imported browser rounds and the separate native JS integration fixture
+path, checking the HTTP override and unchanged zero-immediate-retry policy.
+Custom OCI probe commands receive no unsupported constructor argument. Rust
+parser tests use child processes for actual CLI/environment precedence without
+mutating the parallel test process; worker selection tests preserve default
+eight-worker behavior and FD caps on explicit requests. These checks do not
+establish stability or speed at 24 browser workers, effective container CPU
+availability, or server-thread saturation; those require a new frozen-source
+full CI run with bounded process/host measurements.
+
+These fixtures do not establish real OCI
+transport, regional capacity or full browser acceptance; an actual frozen-commit
+Docker/Dagger fan-out run is required. Its full test inventory and all shard
+reports must reconcile before the controller can report success. Compiler and
+unit suites remain separate from the shared production E2E build.
+
+Bundle ABI 2 adds a complete production-mode Node checks image. Portable-bundle
+fixtures verify one shared WASM build graph, unchanged unit/type/doc commands,
+fresh execution after import, and integration reuse of only WASM while retaining
+the native debug server and original fixture layout. Controller/runner and host
+cache regressions require the checks image and all payload hashes, reject old
+or incomplete bundles without a rebuild fallback, and schedule all ten checks
+once with independent work overlapping preparation. These graph/fixture tests
+do not establish a real prepared application image's full-suite acceptance or
+the wall-time improvement; that needs a new frozen-candidate CI run.
+
+The DO-hosted wrapper has separate fake-provider regressions in
+`scripts/ci-fanout-cloud.test.py`: deadline/account/volume ownership, sanitized
+evidence preservation, verified bundle completion and independent reaper
+cleanup. The launcher plan includes its extra control machine and retained
+volume in the cost bound. A real disconnected-monitoring run remains necessary
+to establish end-to-end cloud-init/volume behavior; fake tests do not prove it.
+
+`scripts/ci-fanout-warm.test.py` checks the reusable warm wrapper with fake
+provider responses: read-only snapshot/budget planning, ledger-before-create,
+lost creation/deletion responses, account drift, foreign/attached volume
+preservation, immutable deadlines, mount configuration, parent-death watchdogs
+and cleanup despite key failures. It creates no paid resources. Real snapshot
+restore and full warm-fleet acceptance remain separate from those fixtures.
+
+The controller regressions also run scheduling through a failed first check
+and failed first browser shard: every remaining check and shard must finish,
+failed reports must retain their counts and inventory identities, and the
+final aggregate must fail. Missing or unfinished checks, cancelled phases,
+source/report mismatches and deadlines cannot become collected test failures.
+These fake-host tests do not measure real-machine CI completion time.
+
+Deferred browser retry regressions require all independent first-pass checks
+and browser shards to finish before one selective retry round. They check
+zero immediate retries, exact failed-test selection, preservation of the first
+failure and traces, recovered `flaky` classification, and final failure for a
+failed independent check or an incomplete/unsuccessful retry. Bundle and
+first-run receipts must match before retry execution. Missing or corrupt
+selection must not fall back to the full suite. Passing and intentionally
+skipped tests are never part of the retry selection. These checks validate
+the fan-out runner, not the separate Main CI retry policy.
+The portable-bundle regressions also execute pinned Playwright against a small
+process-only fixture: native listing and the retry select only the failed ID,
+leave both passing bodies untouched and preserve the original report bytes.
+
+`browser/e2e/tests/canvas-undo.spec.ts` covers tap undo/redo, scrubbing without
+losing redo history, restoring a discarded branch and undo after reload. Each
+case uses the shared hook's one fresh identity. The raw pointer gestures first
+wait for the Undo control to receive events, so the dev-drive toast cannot
+intercept their pointer-down. Strict browser diagnostics remain enabled to
+catch stale requests made under another identity.
+The pan and touch gesture specs also use that single fresh identity rather
+than navigating through a second dev-drive setup inside each case.
+
+`scripts/ci-browser-build.test.py` uses a recording builder to verify completed
+host-cache hits invoke no build, incomplete/corrupt/wrong-source/tool entries
+are rebuilt, failures publish no completion marker, concurrent requests build
+once, and copied volumes materialize regular files for the SFTP chroot. It
+also rejects overlapping cache/output paths and preserves foreign files.
+Validation-only Dagger regressions check copied bundles without constructing
+any compiler, install, image-import or browser-runtime graph. Real persistent
+bundle reuse still needs an actual completed-build validation; these fixtures
+do not constitute full-suite CI on a changed commit.
+
+Source-fingerprint recovery adds a regression for generated empty directories
+and a full per-file diagnostic API. A real Linux checkout comparison found
+133 newly downloaded files under `.pnpm-store`, with no other file changes;
+package stores are excluded from declared source inputs. Controller regressions
+require input comparison before any build and a verified local bundle archive
+before the first browser shard. They exercise archive restoration, corruption
+rejection and bounded cleanup after backup failure, while retaining an
+in-flight Rust check only under the existing deadline.
+
 Only the browser suite has light/full modes. Lint, Rust, vitest, JS
-integration, and Flutter run on every Main CI job. Automatic CI on PR events
-and feature-branch pushes is paused while runner capacity is limited.
+integration, and Flutter run on every Main CI job. Automatic Main CI on PR events
+and feature-branch pushes is paused while runner capacity is limited; focused
+package workflows, including Table package above, still run on matching PRs.
 
 | Trigger | Playwright |
 |---|---|
-| PR event or feature-branch push | No automatic repository CI |
+| PR event or feature-branch push | No automatic Main CI; focused package workflows may run |
 | `develop` push | **full**, required (staging) |
 | `v*` tag | **full**, required (release) |
 | Manual `workflow_dispatch` on a temporary branch combining PR heads | **full** |
@@ -688,6 +923,29 @@ Two things worth knowing about the runners:
 | Remote update merge, drive-spoof rejection, tombstones | `lib/src/sync/ws_apply.rs`, `tombstones.rs` |
 | `DbEvent::Destroyed` for a removed resource and its cascade-deleted children arrives only after the removal is applied (the store no longer holds them when a listener hears), each subject announced exactly once | `lib/src/db/test.rs` (`destroyed_events_follow_the_applied_removal`) |
 | Pairing envelope encode/decode | `browser/lib/src/pairing.test.ts` |
+
+### Migrated pre-local-first (0.40) stores
+
+A 0.40 store, after the v2→v3 migration, has flat `internal:/<ulid>` resources
+hung under an HTTP drive through `parent`, and no Loro snapshots. These close
+the gaps a real 61k-resource migration hit.
+
+| Flow | Where |
+|---|---|
+| Drive sync walks `parent` for an HTTP drive: both parent spellings (`internal:/…` and this server's absolute URL), grandchildren, prefix-nested subjects, a parent cycle, a neighbouring drive kept out | `lib/src/sync/tests.rs` (`collect_drive_subjects_walks_parents_of_http_drive`) |
+| Startup backfill gives snapshot-less rows the snapshot of their deterministic seed (byte-equal to what readers were served), skips commits and derived-only rows, runs once (marker), flags a search rebuild; the rows then enter the drive inventory and the server pushes them to an empty client's `SYNC` | `lib/src/sync/tests.rs` (`snapshot_backfill_puts_migrated_rows_in_the_drive_inventory`) |
+| A commit naming the migrated http URL lands on the stored `internal:` resource, on its existing Loro state; a foreign host stays refused | `lib/src/sync/tests.rs` (`commit_for_migrated_http_subject_applies_to_internal_resource`) |
+| The first edit of a snapshot-less resource applies as a delta (deterministic seed, no `PENDING_DEPS`) | `lib/src/db/test.rs` (`first_edit_of_a_snapshotless_resource_applies_as_a_delta`); `measure_snapshot_backfill` (ignored) times the backfill |
+| A migrated store gets its search index built on open | `lib/src/search/tests.rs` (`a_migrated_store_gets_its_search_index_built_on_open`) |
+| `PRESENCE_SUBSCRIBE` / `LORO_SYNC_SUBSCRIBE` for an http subject of this server are treated as own, and relay | `server/tests/it/drive_presence.rs` (`presence_and_loro_sync_relay_for_migrated_http_drive`) |
+| A synced drive's empty local answer is trusted: no `/query` per table row for its comments (`about=<row>`), none for an empty table | `browser/lib/src/collection-empty-synced.test.ts` |
+| A row that notifies while loading (or errored) does not leave the collection; a loaded row that no longer matches still does | `browser/lib/src/collection-loading-member.test.ts` |
+| Cached `internal:` subjects are resolved against the server when a resource attaches to a store | `browser/lib/src/hydrate-internal-subject.test.ts` |
+
+Not covered: a browser end to end against a migrated store (the real-world
+run was checked by hand); mixed `internal:`/http value spellings in the
+client's local index (not normalized); the legacy
+`atomic:class-extender/host@0.1.0` plugin (not migrated).
 
 ### Cross-process — covered since 2026-07
 
@@ -821,6 +1079,11 @@ replacement for `/iroh-node-id`.
 
 Paired-peer cards are covered too, by seeding `atomic-peers` in an init script.
 
+The desktop app runs without a browser database (`isClientDbEnabled()` is false),
+which the browser specs never exercise. `desktop-app.spec.ts` fakes the app via
+`pretendToBeTheApp` (test-utils) and covers creating a new drive; it regressed
+before because drive creation required local browser storage.
+
 Still uncovered: `PairingLinkHandler`'s deep-link entry (the system camera
 launching the app) and `IdentityReconcileGate`. Anything that genuinely calls
 `invoke` needs a real desktop harness, not a faked global.
@@ -853,9 +1116,46 @@ read-modify-write the same Loro snapshot and end in a replace — was fixed
 operations before the fix and now keeps all of them, with a sequential control
 that isolates concurrency as the cause.
 
-No known flaky tests. The one that was
-(`rbsr_reduced_matches_full_sync_vv`) turned out to be a genuine RBSR bug, not
-test noise — see below. (RBSR itself was removed in 2026-09.)
+Browser CI has six currently tracked flaky journeys (2026-11-27). Keep them
+enabled and distinguish a reproduced cause from a successful retry:
+
+- #2668, catalog app creation: the retained failing trace contains server
+  missing-Loro-base errors. `lib/src/resource-hydration-base.test.ts` reproduces
+  two first-edit failures with a real receiving Loro document. Hydration now
+  acknowledges only imported operations; locally seeded/healed operations remain
+  part of the next genuine edit without causing a write merely on read.
+  A fresh native reproduction also exposed missing `response-message`, `status`
+  and `resources` vocabulary: each external read could consume 30 seconds while
+  creation or ClientDb flush waited. Those Properties and the endpoint-response
+  Class now ship in shared defaults with exact embedded-subject routing.
+  `host-bootstrap-vocabulary.test.ts` and
+  `populate::tests::app_bootstrap_vocabulary_is_stored_locally` cover their
+  metadata and local availability; the same omission blocked the inline-editor
+  clear and controlled connection-acknowledgement browser journeys.
+- #2679, Getting started hover hint: a mounted `UiHint.test.tsx` reproduces a
+  visible target receiving an interaction before its passive registration.
+  Registration now happens before paint. Repeated execution of the original
+  browser journey is still needed before attributing the historical failure.
+- #2667, website version creation: direct model calls now wait for authenticated
+  server connection and a drained outbox. A controlled WebSocket-reply gate
+  demonstrates that the sidebar can appear before authentication completes.
+  The original offline/queued save reason is not available in the old trace.
+- Website slow-preview recovery: the injected fault remains active until its
+  error UI is observed, then the test releases it and requires automatic
+  recovery. The old eight-second wall-clock window could expire during boot.
+  Node regressions also check slow startup and propagation of genuine errors.
+- #2680, generated SvelteKit `/server` HTTP 408, and the separate inline rich-text
+  journey's `/app/dev-drive` HTTP 408: cause unresolved. The responses may occur
+  before handler tracing; worker starvation and connection timing need a
+  controlled reproduction. No diagnostic allowance or timeout increase is a fix.
+
+The historical umbrella #1095 includes scenarios from the 2025 harness. Current
+fixture paths are relative to the test file, and fresh-agent drives isolate
+normal runs; those old observations are not evidence that the same defects
+remain active. Its referenced save-acknowledgement issue #1388 is closed.
+
+The former `rbsr_reduced_matches_full_sync_vv` flake was a genuine RBSR bug — see
+below. RBSR itself was removed in 2026-09.
 
 ---
 
@@ -1231,9 +1531,22 @@ native clients.
   file through `Db::init_redb_file_with_policy` — overwrites that double in
   size plus throwaway resources deleted mid-file, so the buddy allocator
   cannot reuse the holes — and reopens it: the policy compacts, the file
-  gives back most of the measured free space, every kept resource reads its
-  last value, the record survives the next open, and a disabled policy leaves
-  the file byte-for-byte alone. Overwrites *alone* leave only ~20% dead
+  gives back at least 75% of the measured free space, every kept resource
+  reads its last value, and the record survives the next open with the same
+  enabled policy. Deleted 128 KiB payloads put initial bloat above an 8 MiB
+  floor; assertions also require ordinary post-startup growth to remain below
+  that floor, modeling the separation provided by the production 256 MiB floor.
+  Disabled initialization
+  must record no compaction, retain every resource and leave at least 30%
+  reclaimable space. After the normal database open and statistics collection,
+  the test calls the actual disabled startup policy on that same handle and
+  requires `Skip::Disabled` with byte-for-byte unchanged file contents. Physical
+  block allocation across different copied/opened files is not compared.
+  `compaction_record_matches_the_open_files_measurements` verifies exact
+  before/after record accounting on a small real already-open redb handle and
+  checks that its stored value survives. These fixtures do not guarantee that
+  a production store whose ordinary growth still exceeds both configured
+  thresholds will avoid another compaction. Overwrites *alone* leave only ~20% dead
   (freed blocks coalesce and get reused), which is why the test deletes.
   `server::config::tests` cover the `--auto-compact*` flags. Not covered:
   compaction of a store another process holds open (the open itself fails
@@ -3005,3 +3318,46 @@ Rust and browser tests cover issuer-signed invitation origins (including `atomic
 Rust and TypeScript protocol tests cover the 100-entry SYNC_PUSH boundary and incomplete frames. Sync engine tests cover reversed parent chains and repeated subject deltas. Plugin archive tests check expanded sizes and ordinary package reads. Flutter sign-in link tests cover accepting the verified account, declining it, and a concurrent local account change.
 
 Notification tests in `lib/src/notify/tests.rs` cover direct and inherited grants, changes after queueing, independently shared unread items, and the delivery channels. The native client helper tests cover the exact private push origin, including port matching. Server-side push requests use the filtered DNS resolver and disable redirects and proxies.
+
+TablePage stack integration (#2666, #2672, #2673): `useTableView.debounce.test.tsx` now carries a rejected initial table-link save through another rejected retry and a successful later edit, without creating a second View; it also checks queued links and late failures after moving to another view/table. `browser/e2e/tests/tablepage-2673-review.spec.ts` exercises first-view filter persistence after reload, unchecked column deletion retaining the Property and row data, inferred timer Duration predicates shared by the table and dashboard, and preserving a saved date format until an explicit replacement. The review cases attach actual desktop/mobile PNGs to the browser report. They require a matching app/server build; static inventory and TypeScript checks alone are not browser acceptance.
+
+Autonomous warm-worker regressions (`ci-fanout-cloud.test.py` and
+`ci-fanout-warm.test.py`) cover separate controller/worker regions, all three
+clone prices, explicit snapshot companions/pinned Dagger, actual producer-ledger
+to independent-reaper compatibility, lost API responses, foreign attachments,
+retained/source storage protection, bootstrap failure and expired deadlines.
+Generated SSH collectors/shell setup are checked and verify pre-Docker nonempty
+cache state plus mounted Docker/engine provenance without claiming cache hits.
+These fixtures are not real-cloud warm-run acceptance.
+
+
+Browser route lifecycle: `pnpm --filter @tomic/e2e test:route-lifecycle` runs a
+controlled real-HTTP/Chromium regression. An unowned route reproduces the native
+Playwright teardown error; production fixtures drain page, context and extra
+owned-context callbacks before closing, while an upstream reset still fails.
+This explicit browser regression needs the pinned Playwright Chromium install;
+it is separate from the Node-only script unit suite.
+Global browser-export failures are covered separately from ordinary test failures:
+runner/controller regressions use the observed 129-pass, one intentional-skip,
+one blocked-case report. Verified global exports let unrelated checks and shards
+finish while preserving aggregate failure and explicit unrun identities; such
+shards never retry. Receipt/source/transport/malformed-export/deadline failures
+still abort. Coverage is recomputed from raw reports at the full-union barrier,
+and merged errors retain every shard's provenance.
+Warm startup observations are preserved before validation, with per-field
+diagnostics and strict evidence-path filtering when restoration is rejected.
+
+Nov27 focused native validation of the seven affected/current regression journeys:
+7/7 passed, then 35/35 passed across five repetitions with four workers and no
+retries, skips, or global errors. This is targeted evidence, not a full CI result;
+the isolated upstream Actix HTTP408 patch is not yet an Atomic dependency.
+
+Catalog response compatibility (#2419): `pluginListings.test.ts` exercises both
+legacy arrays and `{ entries, hostFeatures }` envelopes, unchanged row/search
+normalization, empty catalogs, ignored host metadata and malformed top-level
+responses. `integration-store-install.spec.ts` contains strict-diagnostic browser
+journeys for searching and reviewing either format and keeping Apps usable after
+an invalid response. These browser journeys still require matching-build CI.
+The moved `table-page/src/TablePage/TableCell.test.tsx` fixture supplies edited
+column and creation-timestamp metadata locally and rejects every HTTP request;
+the real date commit still updates the value and records its creation timestamp.

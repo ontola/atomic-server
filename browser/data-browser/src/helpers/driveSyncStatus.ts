@@ -107,6 +107,23 @@ export function driveHostedByNode(input: {
 }
 
 /**
+ * A drive this device syncs with the provider's managed node although the
+ * node does not host it (no Cloud Server). The node refuses its changes, so
+ * the drive really lives on the person's devices; presenting it as a server
+ * sync that needs fixing would suggest hosting it there is the remedy.
+ * Self-hosted servers admit every drive and are never in this state.
+ */
+export function driveUnhostedOnProvider(input: {
+  managed: boolean;
+  refusedByServer: boolean;
+  cloudEnrolled: boolean | null;
+}): boolean {
+  return (
+    input.managed && (input.refusedByServer || input.cloudEnrolled === false)
+  );
+}
+
+/**
  * Should the Sync page start Cloud Server for this drive by itself?
  *
  * An account that already enrolled the drive only needs a switch when this

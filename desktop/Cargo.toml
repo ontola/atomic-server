@@ -10,7 +10,7 @@ name = "atomic-server-tauri"
 # crates.io forbids — see the note on `publish` in ../wasm/Cargo.toml.
 publish = false
 repository = "https://github.com/atomicdata-dev/atomic-server"
-version = "0.41.0-beta.9"
+version = "0.41.1"
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
@@ -25,9 +25,16 @@ serde_json = "1.0"
 # `devtools` is not in this list on purpose: debug builds get the inspector
 # from tauri regardless, and a release bundle should not ship it. Opt in with
 # the `devtools` feature below when a release build needs one.
-tauri = { version = "2", features = ["tray-icon", "image-png"] }
+# `macos-private-api` is what tauri-nspanel needs (transparent/panel windows);
+# tauri.conf.json sets `macOSPrivateApi` to match.
+tauri = { version = "2", features = ["tray-icon", "image-png", "macos-private-api"] }
 tauri-plugin-deep-link = "2"
+# Native confirmation before a local MCP server is added (src/mcp_stdio.rs).
+tauri-plugin-dialog = "2"
 tauri-plugin-process = "2"
+# Option+A (Alt+A) opens the launcher window from any app, see `launcher.rs`.
+# Pinned to 2.3: 2.4 needs a newer tauri than the lockfile has.
+tauri-plugin-global-shortcut = "~2.3"
 # OS notifications for new messages and comments. Its init script replaces
 # `window.Notification` in the webview with one backed by the OS, so the
 # data-browser uses the same Notification API in the app as on the web.
@@ -45,6 +52,16 @@ tauri-plugin-opener = "2"
 # (see `lib.rs`), so it is compiled but inert in release builds.
 tauri-plugin-mcp-bridge = "0.13"
 tokio = { version = "1", features = ["rt", "sync", "time"] }
+# `~/.codex/config.toml` for the MCP server import (src/mcp_import.rs).
+toml = "0.8"
+
+# macOS only: the launcher is a non-activating NSPanel so it can float over
+# full-screen apps and take focus without activating this app (`launcher.rs`).
+[target.'cfg(target_os = "macos")'.dependencies]
+tauri-nspanel = "=2.1.1"
+# Same version tauri-nspanel already pulls in: remember the frontmost app when
+# the launcher opens and reactivate it on dismissal.
+objc2-app-kit = { version = "=0.3.2", default-features = false, features = ["std", "NSRunningApplication", "NSWorkspace"] }
 
 # Unix-only: the NFS "virtual drive" mount. `nfsserve` reaches for
 # `std::os::unix::fs::{MetadataExt, PermissionsExt}` in fs_util.rs, so it does
@@ -79,8 +96,13 @@ name = "atomic_server_tauri"
 crate-type = ["rlib"]
 
 [[bin]]
-name = "atomic-server-tauri"
+name = "atomic-place"
 path = "src/main.rs"
+
+# Release builds only (see tauri.updater.conf.json): the updater refuses to
+# start without the public half of the release signing key.
+[target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
+tauri-plugin-updater = { version = "2", optional = true }
 
 [features]
 custom-protocol = ["tauri/custom-protocol"]
@@ -91,3 +113,5 @@ devtools = ["tauri/devtools"]
 # Enables the loopback-only WebView diagnostic bridge in the local acceptance
 # package. Shipping release builds do not enable this feature.
 account-acceptance = []
+# The app looks for, downloads and installs newer releases itself.
+updater = ["dep:tauri-plugin-updater"]

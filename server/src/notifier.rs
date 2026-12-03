@@ -29,7 +29,9 @@ pub trait NotifySink: Send + Sync {
 static SINK: OnceLock<Arc<dyn NotifySink>> = OnceLock::new();
 
 /// Installs the sink (once; later calls are ignored). For embedders, from the
-/// `serve_with_hook` hook.
+/// `serve_with_hook` hook. The binary compiles this module too and never
+/// calls it, hence the allow.
+#[allow(dead_code)]
 pub fn set_sink(sink: Arc<dyn NotifySink>) {
     let _ = SINK.set(sink);
 }
@@ -99,6 +101,8 @@ pub fn spawn(appstate: AppState) {
     }
     let every = std::time::Duration::from_secs(appstate.config.opts.notify_interval);
     actix_web::rt::spawn(async move {
+        #[allow(clippy::disallowed_methods)]
+        // push endpoints go through the guarded notification_post; the webhook is operator-configured
         let client = reqwest::Client::builder()
             .timeout(std::time::Duration::from_secs(10))
             .build()

@@ -67,9 +67,15 @@ function DrivePage({ resource }: ResourcePageProps<Server.Drive>): JSX.Element {
     }
   }, [canSave, isSaved, resource.subject, addToHistory]);
 
-  if (!baseURL) {
-    setBaseURL(resource.subject);
-  }
+  // Adopt the drive being viewed when none is set. Not during render: setting
+  // it updates the settings provider, which React rejects while this component
+  // renders. It happens when another tab clears the shared `drive` setting
+  // under an open one.
+  useEffect(() => {
+    if (!baseURL) {
+      setBaseURL(resource.subject);
+    }
+  }, [baseURL, setBaseURL, resource.subject]);
 
   return (
     <>

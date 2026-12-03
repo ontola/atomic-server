@@ -411,4 +411,108 @@ describe('the app resolving a refused drive before it is reported', () => {
     expect(store.isLocalOnlyDrive(drive.subject)).toBe(false);
     store.setServerConnected(false);
   });
+
+  describe('while the app is still deciding what to do with the drive', () => {
+    async function refusedDrive(name = 'Phone drive') {
+      const { store, postCommitSpy } = await testStore();
+      vi.spyOn(store, 'getClientDb').mockReturnValue({
+        isReady: true,
+        waitForInit: async () => true,
+      } as unknown as ClientDbWorker);
+      const drive = await store.newResource({
+        isA: 'https://atomicdata.dev/classes/Drive',
+        noParent: true,
+        propVals: { [core.properties.name]: name },
+      });
+      const refusal = `Drive ${drive.subject} is not enrolled for sync on this node.`;
+      postCommitSpy.mockRejectedValue(new Error(refusal));
+      const errors = watch(store);
+      const failing: string[] = [];
+      store.on(StoreEvents.CommitRepeatedlyFailing, f => {
+        failing.push(f.error.message);
+      });
+
+      const drain = async () => {
+        for (let i = 0; i < 10; i++) {
+          const entry = store.outbox.getEntry(drive.subject);
+          if (entry) entry.lastAttemptAt = 0;
+          await store.syncDirtyResources();
+          await settle();
+        }
+      };
+
+      return { store, drive, refusal, errors, failing, drain };
+    }
+
+    it('does not throw the refusal from save()', async ({ expect }) => {
+      const { store, drive, errors } = await refusedDrive();
+      store.setRefusedDriveHandler(async () => true);
+
+      // The edit is safe in the outbox: not a failure for the caller.
+      await drive.save().catch(e => {
+        expect(String(e)).not.toContain('is not enrolled');
+      });
+      expect(errors).toEqual([]);
+    });
+
+    it('reports nothing, to the person or to Sentry, while the handler retries', async ({
+      expect,
+    }) => {
+      const { store, drive, errors, failing, drain } = await refusedDrive();
+      store.setRefusedDriveHandler(async () => 'pending');
+
+      await drive.save().catch(() => undefined);
+      await drain();
+
+      expect(errors).toEqual([]);
+      expect(failing).toEqual([]);
+    });
+
+    it('tells the person once, by drive name, when the handler gives up', async ({
+      expect,
+    }) => {
+      const { store, drive, errors, drain } = await refusedDrive();
+      store.setRefusedDriveHandler(async () => 'pending');
+
+      await drive.save().catch(() => undefined);
+      await drain();
+      store.refusedDriveUnresolved(drive.subject);
+      store.refusedDriveUnresolved(drive.subject);
+
+      expect(errors).toHaveLength(1);
+      expect(errors[0]).toContain('Phone drive');
+      expect(errors[0]).not.toContain(drive.subject);
+    });
+
+    it('names the drive when the handler decides to leave it alone', async ({
+      expect,
+    }) => {
+      const { store, drive, errors, drain } = await refusedDrive();
+      store.setRefusedDriveHandler(async () => false);
+
+      await drive.save().catch(() => undefined);
+      await drain();
+
+      expect(errors).toHaveLength(1);
+      expect(errors[0]).toContain('"Phone drive"');
+      expect(errors[0]).not.toContain(drive.subject);
+    });
+
+    it('falls back to a short form of an unknown drive, never the whole subject', async ({
+      expect,
+    }) => {
+      const store = new Store({ serverUrl: 'http://localhost:9883' });
+      const errors = watch(store);
+      const subject = `did:ad:${'W2Q3'.repeat(20)}`;
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      (store as any).notifyBlockedSync(
+        'did:ad:canvas',
+        `Drive ${subject} is not enrolled for sync on this node.`,
+      );
+
+      expect(errors).toHaveLength(1);
+      expect(errors[0]).not.toContain(subject);
+      expect(errors[0]).toContain('did:ad:W2Q3');
+    });
+  });
 });

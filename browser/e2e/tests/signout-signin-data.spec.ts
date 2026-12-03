@@ -25,6 +25,7 @@ import { join } from 'node:path';
 import {
   before,
   clickAccountMenuItem,
+  clickSignOut,
   getCurrentSubject,
   getDevDriveSecret,
   newResource,
@@ -143,7 +144,7 @@ async function signOut(page: Page) {
   });
 
   await clickAccountMenuItem(page, 'Profile');
-  await page.click('[data-test="sign-out"]');
+  await clickSignOut(page);
   await expect(page.getByRole('button', { name: 'Get started' })).toBeVisible();
 }
 
@@ -207,6 +208,29 @@ test.describe('sign-out / sign-in round trip', () => {
     await expect(page.locator(`text=${folderTitle}`).first()).toBeVisible({
       timeout: 15000,
     });
+  });
+
+  test('a guest is asked before signing out and Cancel keeps them signed in', async ({
+    page,
+  }) => {
+    await clickAccountMenuItem(page, 'Profile');
+    await page.click('[data-test="sign-out"]');
+
+    const dialog = page.getByRole('dialog').filter({
+      has: page.getByRole('heading', { name: 'Sign out and lose your key?' }),
+    });
+    await expect(dialog).toBeVisible();
+    await dialog.getByRole('button', { name: 'Cancel' }).click();
+    await expect(dialog).toBeHidden();
+
+    await expect(
+      page.locator(
+        '[data-testid="account-menu-trigger"][data-signed-in="true"]',
+      ),
+    ).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Get started' })).toHaveCount(
+      0,
+    );
   });
 
   test('the local database key survives sign-out and is restored on sign-in', async ({

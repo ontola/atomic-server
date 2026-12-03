@@ -34,6 +34,7 @@ import {
   commitSubject,
   currentAgentSubject,
   canonicalizeScheme,
+  sameAgent,
 } from './subject.js';
 import { checkResourceConstraints } from './class-constraints.js';
 import { perfSpan } from './perf-trace.js';
@@ -519,7 +520,25 @@ export class Resource<C extends OptionalClass = any> {
 
   /** @internal */
   public setStore(store: Store): void {
+    const attaching = this._store !== store;
     this._store = store;
+
+    // A resource built before it had a store (hydrated from the local
+    // database, or parsed off the wire) filled its read cache without an
+    // origin to resolve `internal:` subjects against, and nothing rebuilt it
+    // afterwards. A migrated drive's rows then read `parent` as
+    // `internal:/<table>`, and a table dropped each one as it loaded.
+    if (attaching) this.localizeCachedSubjects(store.getServerUrl());
+  }
+
+  /** Resolve `internal:` subjects already in the read cache. See
+   *  {@link localizeInternalSubject}. */
+  private localizeCachedSubjects(origin: string): void {
+    for (const [key, value] of Object.entries(this.#cache)) {
+      const localized = localizeInternalSubjects(value, origin);
+
+      if (localized !== value) this.#cache[key] = localized;
+    }
   }
 
   /** Funnel `this` through the store's unified ingress.
@@ -571,11 +590,13 @@ export class Resource<C extends OptionalClass = any> {
       // If the resource has a persisted Loro snapshot, import it.
       const stored = Resource.decodeStoredSnapshot(this._loroSnapshotBytes);
       const initializedFromSnapshot = !!stored;
+      let acknowledgedVersion = this._loroDoc.oplogVersion();
 
       if (stored) {
         const doc = this._loroDoc;
 
         loroCall('import', doc, () => doc.import(stored), stored.length);
+        acknowledgedVersion = doc.oplogVersion();
       } else {
         for (const [key, value] of Object.entries(this.#cache)) {
           if (!isDerivedByServer(key)) {
@@ -626,11 +647,11 @@ export class Resource<C extends OptionalClass = any> {
 
         // The heal writes above are HYDRATION, not user edits — they copy
         // propvals the server already sent alongside this very snapshot.
-        // Flush them now, tagged with the system origin, for two reasons:
-        // the dirty-marking subscriber below ignores that origin (so merely
-        // OPENING someone else's resource can't enqueue a write we have no
-        // rights to make), and committing before the save cursor is read
-        // keeps them out of the next delta export. Guarded on pending ops
+        // Flush them now, tagged with the system origin, so merely OPENING
+        // someone else's resource cannot enqueue a write we have no rights
+        // to make. Their Loro ops are still client-authored: the next genuine
+        // edit must export them too, or its delta depends on a base the server
+        // never received. Guarded on pending ops
         // because `setRecordTimestamp(true)` makes even an empty commit
         // write a commit-point op and advance `oplogVersion`.
         if (this._loroDoc.getPendingTxnLength() > 0) {
@@ -649,16 +670,16 @@ export class Resource<C extends OptionalClass = any> {
       //     (offline-edit-then-reload case). Leave the cursor
       //     undefined so the next drain exports a full snapshot —
       //     server idempotently replays the ops it already has.
-      //   - Otherwise (clean hydrate from clientDb, or an existing
-      //     resource that wasn't dirty), set the cursor to current
-      //     oplogVersion so subsequent edits export as deltas from
-      //     this point.
+      //   - Otherwise use only the imported snapshot's version, before any
+      //     client-authored hydration/heal ops. JSON-AD alone acknowledges no
+      //     Loro ops, so its cursor stays empty. A later real edit then sends
+      //     its whole dependency chain instead of an unappliable delta.
       const outboxKnowsThisSubjectIsDirty =
         this._store?.outbox.hasPending(this.subject) ?? false;
       this._loroVersionAtLastSave =
         !outboxKnowsThisSubjectIsDirty &&
         (initializedFromSnapshot || (!this.new && !this._dirty))
-          ? this._loroDoc.oplogVersion()
+          ? acknowledgedVersion
           : undefined;
 
       // Drained the buffer — `loading` getter now returns false (assuming
@@ -1749,13 +1770,20 @@ export class Resource<C extends OptionalClass = any> {
     }
 
     // Agents can always edit their own resource (e.g. their profile)
-    if (agent === this.subject) {
+    if (sameAgent(agent, this.subject)) {
       return [true, undefined];
     }
 
     const writeArray = this.get(core.properties.write);
 
-    if (writeArray && valToArray(writeArray).includes(agent)) {
+    // Compare by key, not by string: a pre-DID grant names the same Agent as
+    // `https://server/agents/{pubkey}`. The server already accepts it.
+    if (
+      writeArray &&
+      valToArray(writeArray).some(
+        granted => typeof granted === 'string' && sameAgent(granted, agent),
+      )
+    ) {
       return [true, undefined];
     }
 
@@ -1770,7 +1798,7 @@ export class Resource<C extends OptionalClass = any> {
     }
 
     // Agents can always edit themselves
-    if (parentSubject === agent) {
+    if (sameAgent(parentSubject, agent)) {
       return [true, undefined];
     }
 
@@ -3849,6 +3877,9 @@ export class Resource<C extends OptionalClass = any> {
       closeSave();
       this._saveDepth--;
       this.eventManager.emit(ResourceEvents.SaveStateChange);
+      // `getSyncStatus().syncInProgress` counts this save; without this the
+      // navbar indicator never hears that it ended.
+      this._store?.emitSyncStatus();
     }
   }
 
@@ -3966,6 +3997,13 @@ export class Resource<C extends OptionalClass = any> {
       await this.store.syncDirtyResources();
 
       if (entry?.lastAttemptFailure) {
+        // A drive the node does not host is being moved to this device by the
+        // app (or the person is told, by name, if it cannot): the edit is
+        // queued, not a failure to throw at the caller.
+        if (this.store.isRefusalHandledByApp(entry.lastAttemptFailure.cause)) {
+          throw new SaveQueuedError();
+        }
+
         throw entry.lastAttemptFailure.cause;
       }
 

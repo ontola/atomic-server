@@ -15,7 +15,7 @@ import {
   envCpuThrottle,
   registerPerfPage,
 } from './perf-attach';
-import { installEmptyDiscoveryRoom } from './fixtures';
+import { installEmptyDiscoveryRoom, openSidebarPanels } from './fixtures';
 import type { DiagnosticCollector } from './diagnostic-collector';
 
 /** Playwright tag for the light CI gate (`pnpm test-e2e:light` / `--grep @smoke`). */
@@ -353,6 +353,7 @@ export const before = async (
   // configured, so this is a guard for the day a build or a stored setting
   // names one; registering it a second time is harmless.
   await installEmptyDiscoveryRoom(page.context());
+  await openSidebarPanels(page.context());
 
   await installCommitWatcher(page);
   await test.step('Initialize fresh agent and drive', () => devDrive(page));
@@ -594,7 +595,7 @@ function waitForCommitForSubject(page: Page, subject: string, since: number) {
  * Handles three entry states:
  *   1. Already signed in (e.g. post-`before()`/`devDrive()`): no-op.
  *   2. Welcome gate visible: click its "Sign in" button → paste secret.
- *   3. On a drive page with a "Login / New User" sidebar row: go to the
+ *   3. On a drive page with a "Sign in" sidebar row: go to the
  *      welcome gate and follow its flow.
  *
  * There is no button to confirm the secret, by design: a secret either parses
@@ -603,8 +604,8 @@ function waitForCommitForSubject(page: Page, subject: string, since: number) {
  * button that the passkey-first onboarding rework removed, which timed out and
  * took down every spec that signs in — most of the suite.
  *
- * Note this is deliberately the FOSS path. The neighbouring "Restore account"
- * button is the managed/recovery route (passkey or recovery code); sending
+ * Note this is deliberately the FOSS path. The unlock form
+ * also takes a recovery code or passkey (the managed route); sending
  * self-hosted tests through it would exercise the wrong flow entirely.
  *
  * Idempotence is important because `before()` already signs in with a
@@ -629,14 +630,14 @@ export async function signIn(page: Page, secret?: string) {
     exact: true,
   });
   // The sidebar's user row, which opens the account menu. It carries
-  // `data-signed-in` once there is an agent, and reads "Login / New User"
+  // `data-signed-in` once there is an agent, and reads "Sign in"
   // before that.
   const settings = page.locator(
     '[data-testid="account-menu-trigger"][data-signed-in="true"]',
   );
   const login = page
     .getByTestId('account-menu-trigger')
-    .filter({ hasText: 'Login / New User' });
+    .filter({ hasText: 'Sign in' });
   // The first thing this helper waits for is a cold app boot in whatever
   // context it was handed: wasm, store init and the route all have to land
   // before any of these four appear. It was on the 10s default while the two
@@ -2187,6 +2188,18 @@ export async function clickAccountMenuItem(page: Page, name: string) {
   await menu.getByRole('menuitem', { name: new RegExp(`^${name}\\b`) }).click();
 }
 
+/**
+ * Click the "Sign out" button on the profile page. A guest who has not saved
+ * their key first gets the "Sign out and lose your key?" dialog; confirm it.
+ * Signed-in accounts and saved guests sign out straight away.
+ */
+export async function clickSignOut(page: Page) {
+  await page.click('[data-test="sign-out"]');
+  const anyway = page.locator('[data-test="sign-out-anyway"]');
+
+  await anyway.click({ timeout: 3000 }).catch(() => {});
+}
+
 export async function clickSidebarItem(text: string, page: Page) {
   await page.getByTestId('sidebar').getByRole('link', { name: text }).click();
 }
@@ -2520,4 +2533,42 @@ export async function acceptInvite(
     },
     40000,
   );
+}
+
+/**
+ * Make the page believe it is the desktop/mobile app.
+ *
+ * `isRunningInTauri()` only checks for `window.__TAURI_INTERNALS__`, but once
+ * that is set the app also hardcodes its embedded server as
+ * `http://localhost:9883` (`getLocalServerOrigin`). Locally that is the real
+ * server; in dagger CI the server is `atomic.localhost` / `atomic`. Without a
+ * proxy, `useOwnNodeDid` never gets a node id and the paste form stays hidden
+ * behind `pairNodeId && …`.
+ */
+export async function pretendToBeTheApp(page: Page) {
+  const embeddedOrigin = 'http://localhost:9883';
+  // Fetch from Node via the service-binding host — not SERVER_URL's
+  // `atomic.localhost`, which only Chromium can resolve in dagger.
+  const realOrigin = nodeReachableServerUrl(SERVER_URL);
+
+  if (realOrigin !== embeddedOrigin) {
+    await page.route(`${embeddedOrigin}/**`, async route => {
+      const rewritten = route
+        .request()
+        .url()
+        .replace(embeddedOrigin, realOrigin);
+      const response = await route.fetch({ url: rewritten });
+      await route.fulfill({ response });
+    });
+  }
+
+  await page.addInitScript(() => {
+    (
+      window as unknown as { __TAURI_INTERNALS__: unknown }
+    ).__TAURI_INTERNALS__ = {
+      // Commands such as `adopt_agent` talk to the real shell. Nothing here
+      // needs their answer, so they resolve to nothing instead of failing.
+      invoke: () => Promise.resolve(null),
+    };
+  });
 }

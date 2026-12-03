@@ -88,6 +88,7 @@ export {
   type Lockfile,
 } from './schema-lockfile.js';
 export * from './safeHref.js';
+export * from './importer/index.js';
 export { EventManager } from './EventManager.js';
 export * from './parse.js';
 export * from './search.js';
@@ -97,7 +98,10 @@ export * from './forks.js';
 export * from './copy.js';
 export * from './store.js';
 export * from './property-identity.js';
-export { getOrCreateDriveLocation } from './drive-location.js';
+export {
+  getOrCreateDriveLocation,
+  DEFAULT_ONTOLOGY_DESCRIPTION,
+} from './drive-location.js';
 export { readTrashFolder, type IsTrashedOptions } from './trash.js';
 export * from './lens.js';
 export * from './lens-ensure.js';
@@ -108,6 +112,10 @@ export * from './truncate.js';
 export * from './collection.js';
 export * from './collectionBuilder.js';
 export * from './ontology.js';
+export {
+  installOntologyBundle,
+  type InstallOntologyReport,
+} from './ontology-bundle.js';
 export * from './invites.js';
 export * from './pairing.js';
 export * from './loro-loader.js';

@@ -183,7 +183,7 @@ function AccountMenuRow({
         }
       : {
           id: 'login',
-          label: 'Login / New User',
+          label: 'Sign in',
           icon: <FaUser />,
           helper: 'Sign in, or create a new Agent / User',
           onClick: goTo(paths.accountSettings),
@@ -210,15 +210,6 @@ function AccountMenuRow({
       icon: <FaPlug />,
       helper: 'Discover apps and integrations',
       onClick: goTo(paths.apps),
-    },
-    {
-      id: 'sync',
-      label: 'Sync',
-      // The status is in the tooltip; hiding the icon's own title keeps the
-      // item's accessible name "Sync".
-      icon: <IconSlot aria-hidden>{getSyncIcon(syncStatus)}</IconSlot>,
-      helper: getSyncLabel(syncStatus),
-      onClick: goToSync,
     },
     ...(showTrash
       ? [
@@ -336,7 +327,7 @@ function AccountTrigger({
         linked,
         email: accountAddress,
       }))
-    : 'Login / New User';
+    : 'Sign in';
 
   return (
     <TriggerButton
@@ -412,7 +403,7 @@ const Row = styled.div`
   display: flex;
   min-height: ${SIDEBAR_BAR_HEIGHT};
   align-items: center;
-  gap: 0.25rem;
+  gap: 0;
   box-sizing: border-box;
   width: 100%;
   min-width: 0;
@@ -440,8 +431,16 @@ const TriggerButton = styled(SideBarMenuRow)`
   font: inherit;
   cursor: pointer;
   gap: 0.25rem;
-  padding-inline-end: 0.5rem;
+  padding-inline-end: 0.25rem;
   min-height: ${SIDEBAR_BAR_HEIGHT};
+
+  /* Narrow windows: the three icon buttons leave little room, so drop the
+   * chevron to keep the name from truncating to "Gu…". */
+  @media (max-width: 900px) {
+    & > svg:last-child {
+      display: none;
+    }
+  }
 
   @media (pointer: coarse) {
     min-height: ${SIDEBAR_BAR_HEIGHT_TOUCH};
@@ -455,10 +454,6 @@ const TriggerButton = styled(SideBarMenuRow)`
   &[aria-expanded='true'] {
     background-color: ${p => p.theme.colors.bg1};
   }
-`;
-
-const IconSlot = styled.span`
-  display: inline-flex;
 `;
 
 const UnreadDot = styled.span`

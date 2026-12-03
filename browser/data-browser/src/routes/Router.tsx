@@ -1,6 +1,7 @@
 import { createRoute, createRouter, Link } from '@tanstack/react-router';
 import { ShowRoute } from './ShowRoute';
 import { SearchRoute } from './Search/SearchRoute';
+import { LauncherRoute } from './LauncherRoute';
 import { NewRoute } from './NewResource/NewRoute';
 import { AppSettingsRoute } from './AppSettings';
 import {
@@ -75,6 +76,7 @@ const routeTree = rootRoute.addChildren({
     SignOutRoute,
     ShowRoute,
     SearchRoute,
+    LauncherRoute,
     AppSettingsRoute,
     IntegrationStoreRoute,
     LegacyIntegrationsRoute,

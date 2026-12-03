@@ -57,6 +57,8 @@ export function fakeSchemaStore(): {
     getAgent: () => ({ subject: 'did:ad:agent:me' }),
     resources: new Map(),
     notifyResourceManuallyCreated: () => undefined,
+    serverConnected: false,
+    isLocalOnlySubject: () => true,
     getResource: async (subject: string) => wrap(subject),
     newResource: async ({
       subject: given,

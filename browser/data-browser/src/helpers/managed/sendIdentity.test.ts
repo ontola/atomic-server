@@ -1,6 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
-import { unlockMethods } from './sendIdentity';
-import type { RecoverySecret } from './recovery';
+import {
+  backupOwnerMismatch,
+  tryAutoUnlock,
+  unlockMethods,
+  type RecoverySecret,
+} from './recovery';
 
 const managedFetch = vi.fn();
 
@@ -100,5 +104,39 @@ describe('describeLink and depositSealedIdentity', () => {
     await expect(depositSealedIdentity('ABCD-1234', sealed)).rejects.toThrow(
       /already used/,
     );
+  });
+});
+
+describe('unlockBackup with a pasted secret', () => {
+  it('rejects a secret that is not the backup agent', async () => {
+    const { unlockBackup } = await import('./recovery');
+
+    await expect(
+      unlockBackup(backup(['recovery-code']), 'secret', '  not-a-secret '),
+    ).rejects.toThrow();
+  });
+});
+
+describe('backup owner mismatch', () => {
+  it('names the address the backup carries', () => {
+    const b = backup(['atomic-assisted', 'recovery-code']);
+
+    expect(backupOwnerMismatch(b, 'other@example.com')).toBe(
+      'This backup belongs to a@example.com, but you are signed in as other@example.com.',
+    );
+    expect(backupOwnerMismatch(b, 'a@example.com')).toBeUndefined();
+  });
+
+  it('comes back from tryAutoUnlock as the reason', async () => {
+    const outcome = await tryAutoUnlock(
+      backup(['atomic-assisted', 'recovery-code']),
+      'other@example.com',
+    );
+
+    expect(outcome).toEqual({
+      methods: ['code', 'secret'],
+      reason:
+        'This backup belongs to a@example.com, but you are signed in as other@example.com.',
+    });
   });
 });
