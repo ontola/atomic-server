@@ -21,6 +21,7 @@ import 'settings_backend.dart';
 import 'device_stats.dart';
 import 'server_info.dart';
 import 'server_url.dart';
+import 'strings.dart';
 import 'sync_widgets.dart';
 import 'theme.dart';
 
@@ -39,6 +40,8 @@ class ServerSettingsSection extends StatefulWidget {
 }
 
 class _ServerSettingsSectionState extends State<ServerSettingsSection> {
+  Translate get t => tOf(context);
+
   List<String> _servers = [];
   String? _active;
   ServerInfo _info = ServerInfo.unknown;
@@ -247,7 +250,7 @@ class _ServerSettingsSectionState extends State<ServerSettingsSection> {
     } catch (e) {
       // The server stays selected: it is the one the session now points at, and
       // saying so beats silently snapping back to the old one.
-      if (mounted) setState(() => _error = 'Could not connect: $e');
+      if (mounted) setState(() => _error = t('Could not connect: {why}', {'why': '$e'}));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -276,7 +279,7 @@ class _ServerSettingsSectionState extends State<ServerSettingsSection> {
     await _load();
   }
 
-  /// Offer this device's workspace to the active server.
+  /// Offer this device's drive to the active server.
   ///
   /// Connecting alone does not do this: a drive made here before any server was
   /// connected has never been pushed, so it exists nowhere else — and a browser
@@ -301,8 +304,12 @@ class _ServerSettingsSectionState extends State<ServerSettingsSection> {
         SnackBar(
           content: Text(
             pushed == 0
-                ? 'Already up to date'
-                : 'Synced $pushed ${pushed == 1 ? 'resource' : 'resources'} to ${serverLabel(active)}',
+                ? t('Already up to date')
+                : pushed == 1
+                    ? t('Synced 1 resource to {server}',
+                        {'server': serverLabel(active)})
+                    : t('Synced {n} resources to {server}',
+                        {'n': pushed, 'server': serverLabel(active)}),
           ),
         ),
       );
@@ -344,7 +351,8 @@ class _ServerSettingsSectionState extends State<ServerSettingsSection> {
     Clipboard.setData(ClipboardData(text: text));
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-          content: Text('$label copied'), duration: const Duration(seconds: 2)),
+          content: Text(t('{what} copied', {'what': label})),
+          duration: const Duration(seconds: 2)),
     );
   }
 
@@ -353,9 +361,9 @@ class _ServerSettingsSectionState extends State<ServerSettingsSection> {
   Widget _copyIdButton(String id, String label) => Tooltip(
         message: id,
         child: SyncTextAction(
-          label: 'Copy ID',
+          label: t('Copy ID'),
           icon: Icons.copy,
-          onPressed: () => _copy(id, 'ID'),
+          onPressed: () => _copy(id, t('ID')),
         ),
       );
 
@@ -366,7 +374,7 @@ class _ServerSettingsSectionState extends State<ServerSettingsSection> {
     if (_loading) {
       return const Padding(
         padding: EdgeInsets.symmetric(vertical: SyncGap.l),
-        child: Center(child: CircularProgressIndicator()),
+        child: Center(child: AtomicSpinner()),
       );
     }
 
@@ -374,15 +382,15 @@ class _ServerSettingsSectionState extends State<ServerSettingsSection> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         const SizedBox(height: SyncGap.m),
-        const SyncHeader('Devices'),
+        SyncHeader(t('Devices')),
         if (_search != null) _searchStatus(c, _search!),
         if (_servers.isEmpty && _peers.isEmpty)
           Padding(
             padding: const EdgeInsets.only(bottom: SyncGap.s),
             child: SyncNote(
               widget.backend.servers == null
-                  ? 'No other devices yet. Pair one below.'
-                  : 'No other devices yet. Pair one below, or add an always-on device by address.',
+                  ? t('No other devices yet. Pair one below.')
+                  : t('No other devices yet. Pair one below, or add an always-on device by address.'),
             ),
           ),
         for (final server in _servers) _serverCard(c, server),
@@ -390,7 +398,7 @@ class _ServerSettingsSectionState extends State<ServerSettingsSection> {
           if (!_servers.any((s) => _isServerPeer(s, peer))) _peerCard(c, peer),
         if (_unsaved.isNotEmpty) ...[
           const SizedBox(height: SyncGap.s),
-          const SyncHeader('Connected now'),
+          SyncHeader(t('Connected now')),
           for (final peer in _unsaved) _unsavedCard(c, peer),
         ],
         if (_error != null)
@@ -470,7 +478,7 @@ class _ServerSettingsSectionState extends State<ServerSettingsSection> {
                           if (!search.busy &&
                               !search.connected &&
                               (search.retryInSecs ?? 0) > 0)
-                            'trying again in ${search.retryInSecs} s',
+                            '${t('trying again in')} ${search.retryInSecs} s',
                         ].join(' · '),
                         style: style,
                       ),
@@ -479,7 +487,7 @@ class _ServerSettingsSectionState extends State<ServerSettingsSection> {
                 ),
                 if (again != null && !search.busy)
                   SyncTextAction(
-                    label: 'Search again',
+                    label: t('Search again'),
                     onPressed: () {
                       again();
                       setState(
@@ -521,7 +529,7 @@ class _ServerSettingsSectionState extends State<ServerSettingsSection> {
                   overflow: TextOverflow.ellipsis,
                 ),
               ),
-              if (isActive) const StatusChip('In use', tone: SyncTone.info),
+              if (isActive) StatusChip(t('In use'), tone: SyncTone.info),
             ],
           ),
           _serverAddressLine(c, server, peer, showId: !isActive),
@@ -532,11 +540,11 @@ class _ServerSettingsSectionState extends State<ServerSettingsSection> {
               child: Text(
                 [
                   if (isLiveAtomicPeer(peer['node_id'] ?? '', _livePeerIds))
-                    'Connected'
+                    t('Connected')
                   else
-                    'Paired',
+                    t('Paired'),
                   if (peerSynced != null)
-                    'last synced ${relativeTime(peerSynced)}',
+                    t('last synced {ago}', {'ago': relativeTime(peerSynced, t)}),
                 ].join(' · '),
                 style: SyncText.caption(c),
               ),
@@ -548,16 +556,16 @@ class _ServerSettingsSectionState extends State<ServerSettingsSection> {
               children: [
                 if (isActive)
                   SyncTextAction(
-                    label: 'Sync workspace here',
+                    label: t('Sync drive here'),
                     onPressed: _busy ? null : _pushWorkspace,
                   ),
                 if (!isActive)
                   SyncTextAction(
-                    label: 'Switch to this',
+                    label: t('Switch to this'),
                     onPressed: _busy ? null : () => _switchTo(server),
                   ),
                 SyncActionButton(
-                  label: 'Remove',
+                  label: t('Remove'),
                   kind: SyncButtonKind.destructive,
                   onPressed:
                       _busy ? null : () => _runAction(() => _remove(server)),
@@ -584,7 +592,7 @@ class _ServerSettingsSectionState extends State<ServerSettingsSection> {
               style: SyncText.caption(c), overflow: TextOverflow.ellipsis),
         ),
         if (showId && nodeId != null && nodeId.isNotEmpty)
-          _copyIdButton(nodeId, 'Node ID'),
+          _copyIdButton(nodeId, t('ID')),
       ],
     );
   }
@@ -608,22 +616,25 @@ class _ServerSettingsSectionState extends State<ServerSettingsSection> {
           Expanded(
             child: _info.version != null
                 ? Text('atomic-server ${_info.version}', style: labelStyle)
-                : Text('Not reachable',
+                : Text(t('Not reachable'),
                     style:
                         labelStyle.copyWith(color: SyncTone.warning.color(c))),
           ),
-          if (_info.nodeId != null) _copyIdButton(_info.nodeId!, 'Node ID'),
+          if (_info.nodeId != null) _copyIdButton(_info.nodeId!, t('ID')),
         ],
       ),
       if (_usage != null) ...[
         const SizedBox(height: SyncGap.xs),
         Text(
-          '${_usage!.resourceCount} resources · ${formatBytes(_usage!.totalBytes)}',
+          '${t('{n} resources', {'n': _usage!.resourceCount})} · ${formatBytes(_usage!.totalBytes)}',
           style: labelStyle,
         ),
         if (_usage!.blobBytes > 0)
           Text(
-            'files ${formatBytes(_usage!.blobBytes)} · edits ${formatBytes(_usage!.loroBytes)}',
+            t('files {files} · edits {edits}', {
+              'files': formatBytes(_usage!.blobBytes),
+              'edits': formatBytes(_usage!.loroBytes),
+            }),
             style: labelStyle,
           ),
       ],
@@ -652,7 +663,7 @@ class _ServerSettingsSectionState extends State<ServerSettingsSection> {
               ),
             ],
           ),
-          Text('$shortId · Connected to you · not saved',
+          Text('$shortId · ${t('Connected to you · not saved')}',
               key: const ValueKey('unsaved-peer-caption'),
               style: SyncText.caption(c)),
         ],
@@ -671,7 +682,7 @@ class _ServerSettingsSectionState extends State<ServerSettingsSection> {
     final lastSynced = device.lastSynced;
     final isServer = _looksLikeServer(peer);
     final relay = Uri.tryParse(device.relayUrl ?? '')?.host ?? '';
-    final relation = device.relationLabel;
+    final relation = device.relationText(t);
 
     return Padding(
       padding: const EdgeInsets.only(bottom: SyncGap.s),
@@ -691,14 +702,14 @@ class _ServerSettingsSectionState extends State<ServerSettingsSection> {
                   child: Text(device.label,
                       style: SyncText.body(c), overflow: TextOverflow.ellipsis),
                 ),
-                StatusChip(isLive ? 'Connected' : 'Paired',
+                StatusChip(isLive ? t('Connected') : t('Paired'),
                     tone: isLive ? SyncTone.success : SyncTone.neutral),
                 IconButton(
                   icon: const Icon(Icons.close, size: 20),
                   color: c.textSecondary,
                   constraints:
                       const BoxConstraints(minWidth: 48, minHeight: 48),
-                  tooltip: 'Remove',
+                  tooltip: t('Remove'),
                   onPressed: _busy ? null : () => _forgetPeer(nodeId),
                 ),
               ],
@@ -719,28 +730,28 @@ class _ServerSettingsSectionState extends State<ServerSettingsSection> {
                 Expanded(
                   child: Text(
                     [
-                      if (isServer) 'Server, address unknown',
+                      if (isServer) t('Server, address unknown'),
                       // Connected devices exchange every change as it is
                       // made; a stamp only comes from a full sync round.
                       if (isLive)
-                        'Up to date, syncing live'
+                        t('Up to date, syncing live')
                       else if (lastSynced != null)
-                        'Last synced ${relativeTime(lastSynced)}'
+                        '${t('Last synced')} ${relativeTime(lastSynced, t)}'
                       else
-                        'Not synced yet',
+                        t('Not synced yet'),
                       if (relay.isNotEmpty)
-                        'via ${relay.replaceAll(RegExp(r'\.$'), '')}',
+                        t('via {relay}', {'relay': relay.replaceAll(RegExp(r'\.$'), '')}),
                     ].join(' · '),
                     style: SyncText.caption(c),
                   ),
                 ),
-                if (nodeId.isNotEmpty) _copyIdButton(nodeId, 'Device ID'),
+                if (nodeId.isNotEmpty) _copyIdButton(nodeId, t('Device ID')),
               ],
             ),
             if (!isServer)
               Padding(
                 padding: const EdgeInsets.only(bottom: SyncGap.xs),
-                child: Text('Data size unknown',
+                child: Text(t('Data size unknown'),
                     key: const ValueKey('peer-data-size-unknown'),
                     style: SyncText.caption(c)),
               ),
@@ -808,14 +819,14 @@ class _ServerSettingsSectionState extends State<ServerSettingsSection> {
       runSpacing: SyncGap.s,
       children: [
         SyncActionButton(
-          label: 'Pair with QR code',
+          label: t('Pair with QR code'),
           icon: Icons.qr_code_2,
           kind: SyncButtonKind.primary,
           onPressed: _pairWithQr,
         ),
         if (widget.backend.servers != null)
           SyncActionButton(
-            label: 'Connect by address',
+            label: t('Connect by address'),
             icon: Icons.add,
             onPressed: () => setState(() => _showAdd = true),
           ),
@@ -849,11 +860,11 @@ class _ServerSettingsSectionState extends State<ServerSettingsSection> {
         ),
         const SizedBox(width: SyncGap.s),
         SyncTextAction(
-          label: 'Add',
+          label: t('Add'),
           onPressed: _busy ? null : () => _runAction(_add),
         ),
         SyncTextAction(
-          label: 'Cancel',
+          label: t('Cancel'),
           onPressed: () => setState(() {
             _showAdd = false;
             _addController.clear();

@@ -390,6 +390,9 @@ async fn query_sorted_indexed_inner(
             } else {
                 subjects.push(subject);
             }
+        } else if !store.query_member_counts(&subject, q, &rights_cache).await {
+            // Outside the page, but only members the agent may read count.
+            should_count = false;
         }
 
         // We iterate over every single resource, even if we don't perform any computation on the items.

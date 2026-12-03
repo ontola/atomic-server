@@ -83,6 +83,23 @@ it('accepts a ready native node without waiting for a browser database', async (
   );
 });
 
+it('accepts a node that names /server by its resolved URL', async () => {
+  const store = {
+    waitForClientDb: vi.fn(),
+    getClientDb: vi.fn(),
+    waitForServerConnected: vi.fn().mockResolvedValue(true),
+  };
+  const fetchNode = vi.fn().mockResolvedValue(
+    new Response(JSON.stringify({ '@id': 'http://localhost:9883/server' }), {
+      status: 200,
+    }),
+  );
+
+  await checkOnboardingStorage(store, 'http://localhost:9883', fetchNode);
+
+  expect(store.waitForServerConnected).toHaveBeenCalled();
+});
+
 it('does not allow native onboarding while the node socket is disconnected', async () => {
   const store = {
     waitForClientDb: vi.fn(),

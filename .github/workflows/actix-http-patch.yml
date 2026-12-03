@@ -1,0 +1,39 @@
+name: Actix HTTP patch regressions
+
+on:
+  pull_request:
+    paths:
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - 'server/Cargo.toml'
+      - 'server/vendor/**'
+      - '.github/workflows/actix-http-patch.yml'
+  push:
+    branches: [develop]
+    paths:
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - 'server/Cargo.toml'
+      - 'server/vendor/**'
+      - '.github/workflows/actix-http-patch.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  http1:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      CARGO_TARGET_DIR: ${{ github.workspace }}/target/actix-http-patch-tests
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.98.1
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: . -> target/actix-http-patch-tests
+          key: actix-http-${{ hashFiles('server/vendor/actix-http/Cargo.lock') }}
+      # Cargo still discovers the ancestor workspace when invoked inside the
+      # excluded vendor directory. Test an exact temporary copy outside it.
+      - name: Test HTTP/1 dispatcher with server runtime features
+        run: bash server/vendor/test-actix-http.sh

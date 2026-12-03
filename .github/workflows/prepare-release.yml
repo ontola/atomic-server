@@ -1,0 +1,141 @@
+# Opens a `Release vX.Y.Z` PR against develop: version bump in lockstep,
+# regenerated lockfiles and the changelog section. Merge it, then the owner
+# tags the merge commit. This workflow never tags and never pushes to develop.
+# See CONTRIBUTING.md, "Releases, Versioning and Tagging".
+name: Prepare release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version X.Y.Z (default: next patch of the newest stable v* tag)'
+        required: false
+        type: string
+  schedule:
+    - cron: '0 7 * * 2' # every Tuesday, 07:00 UTC
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: prepare-release
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      INPUT_VERSION: ${{ inputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: develop
+          fetch-depth: 0
+          fetch-tags: true
+
+      - name: Decide the version
+        id: plan
+        run: |
+          set -euo pipefail
+          last=$(git tag --list 'v*' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n1)
+          old=${last#v}
+          if [ -n "${INPUT_VERSION}" ]; then
+            new=${INPUT_VERSION#v}
+          else
+            new="${old%.*}.$(( ${old##*.} + 1 ))"
+          fi
+          if ! [[ "$new" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Version '$new' is not a plain X.Y.Z"
+            exit 1
+          fi
+          echo "last=$last" >> "$GITHUB_OUTPUT"
+          echo "old=$old" >> "$GITHUB_OUTPUT"
+          echo "new=$new" >> "$GITHUB_OUTPUT"
+
+          skip=""
+          if [ "${GITHUB_EVENT_NAME}" = "schedule" ]; then
+            if [ "$(git rev-list --count "$last..HEAD")" = "0" ]; then
+              skip="no commits on develop since $last"
+            fi
+            open=$(gh api "repos/${GITHUB_REPOSITORY}/pulls?state=open&per_page=100" \
+              --jq '[.[] | select(.head.ref | startswith("release/v"))] | length')
+            if [ "$open" != "0" ]; then
+              skip="a release/v* pull request is already open"
+            fi
+          fi
+          if [ -n "$skip" ]; then
+            echo "::notice::Skipping scheduled release: $skip"
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Install Rust
+        if: steps.plan.outputs.skip != 'true'
+        uses: dtolnay/rust-toolchain@1.98.1 # keep in step with rust-toolchain.toml
+
+      - name: Install pnpm
+        if: steps.plan.outputs.skip != 'true'
+        uses: pnpm/action-setup@v4
+        with:
+          package_json_file: browser/package.json
+
+      - name: Install Node
+        if: steps.plan.outputs.skip != 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Bump versions and lockfiles
+        if: steps.plan.outputs.skip != 'true'
+        env:
+          OLD: ${{ steps.plan.outputs.old }}
+          NEW: ${{ steps.plan.outputs.new }}
+        run: |
+          set -euo pipefail
+          node scripts/bump-version.mjs "$OLD" "$NEW"
+          cargo update --workspace
+          cargo update -p atomic_lib --manifest-path packages/atomic_store_flutter/rust/Cargo.toml
+          (cd browser && pnpm install --lockfile-only)
+          node scripts/bump-version.mjs --check "$NEW"
+          node scripts/prepare-release.mjs "$NEW"
+
+      - name: Commit, push and open the pull request
+        if: steps.plan.outputs.skip != 'true'
+        env:
+          NEW: ${{ steps.plan.outputs.new }}
+        run: |
+          set -euo pipefail
+          branch="release/v$NEW"
+          git config user.name 'Joep Meindertsma'
+          git config user.email 'joep@ontola.io'
+          git checkout -b "$branch"
+          git add -A
+          git commit -m "Release v$NEW"
+          git push origin "$branch"
+
+          # The new CHANGELOG.md section, from its heading to the next one.
+          awk -v h="## [v$NEW]" '
+            index($0, h) == 1 { on = 1; next }
+            on && /^## / { exit }
+            on { print }
+          ' CHANGELOG.md > section.md
+          {
+            echo "## Release v$NEW"
+            echo
+            cat section.md
+            echo
+            echo "---"
+            echo
+            echo "After merging, the Tag release workflow asks the owner to approve the \`release\` environment, then tags the merge commit once its develop pipeline is green."
+          } > body.md
+
+          gh api "repos/${GITHUB_REPOSITORY}/pulls" \
+            -f title="Release v$NEW" \
+            -f head="$branch" \
+            -f base=develop \
+            -F body=@body.md \
+            --jq '.html_url' | tee -a "$GITHUB_STEP_SUMMARY"
