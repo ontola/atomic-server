@@ -2,7 +2,7 @@
 
 **Status:** Steps 1–4 shipped. The registry in
 `browser/data-browser/src/actions/` (`ActionDefinition`, `resourceActions`,
-`appActions`, `useActionContext`) is the source for the searchable ⌘M menu,
+`appActions`, `useActionContext`) is the source for the searchable ⌘J menu,
 `ResourceContextMenu`, the ⌘K actions section, hotkeys, the shortcuts overlay
 and `/app/shortcuts` page, and simple AI tools. Fork verbs from
 [`drafts-and-suggestions.md`](./drafts-and-suggestions.md) already land there.
@@ -46,7 +46,7 @@ simply do not list the action (`available`).
 | Surface | How it projects the registry |
 |---|---|
 | Right-click / kebab menus | `ResourceContextMenu` builds `DropdownItem[]` from definitions |
-| ⌘M "more" menu | Same menu, `searchable` |
+| ⌘J "more" menu | Same menu, `searchable` |
 | ⌘K overlay | Actions section, capped at 3, prefix/synonym match only, never interleaved with resource results |
 | Hotkeys | `HotKeyWrapper` registers definitions that carry `shortcut` |
 | Shortcuts help | `listShortcutHelp()` — overlay and `/app/shortcuts` |
@@ -55,7 +55,7 @@ simply do not list the action (`available`).
 
 ## Rollout
 
-1. **Registry + searchable ⌘M menu** (2026-07-08): shipped.
+1. **Registry + searchable ⌘J menu** (2026-07-08): shipped.
 2. **⌘K**: actions section in `OverlayContainer` `SearchOverlay` per the placement policy.
 3. **Hotkeys + shortcuts page** derived from the registry. Shortcut strings live in `actions/shortcuts.ts`; `HotKeyWrapper` re-exports them.
 4. **AI tools**: `delete_resource`, `favorite_resource`, `open_share_settings`, `show_history` derive from the matching verbs.
@@ -72,11 +72,11 @@ simply do not list the action (`available`).
 
 - **Mixed ⌘K, not a second shortcut**: action queries (small closed verb set)
   and resource queries (open noun set) barely overlap; grouped sections with a
-  deterministic placement policy beat interleaved ranking. ⌘M *is* the
+  deterministic placement policy beat interleaved ranking. ⌘J *is* the
   dedicated actions palette, scoped to the current resource.
 - **Action ids keep the old `ContextMenuOptions` string values** so `showOnly`
   call sites and `menu-item-<id>` test ids don't churn.
-- **Right-click menus are not searchable**; ⌘M and the navbar kebab are.
+- **Right-click menus are not searchable**; ⌘J and the navbar kebab are.
 - **Move to parent** gets ⌘↑, matching Finder's "go to enclosing folder".
 - **⌘K match is a prefix of id / label word / keyword**, never a mid-word
   substring, and ignored below 2 characters — so a resource-name query does

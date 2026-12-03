@@ -61,7 +61,7 @@ pub use run::{
 
 pub(crate) mod bindings {
     wasmtime::component::bindgen!({
-        path: "../atomic-host/wit",
+        path: "wit/atomic-host",
         world: "sandboxed-app",
         imports: { default: async },
         exports: { default: async },
@@ -74,7 +74,7 @@ pub(crate) mod bindings {
 /// codes are the same code) plus `context` and the `hooks` export.
 pub(crate) mod module_bindings {
     wasmtime::component::bindgen!({
-        path: "../atomic-host/wit",
+        path: "wit/atomic-host",
         world: "server-module",
         imports: { default: async },
         exports: { default: async },

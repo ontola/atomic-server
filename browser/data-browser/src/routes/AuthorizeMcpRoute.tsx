@@ -6,7 +6,7 @@ import {
   isLoopbackHost,
   useStore,
 } from '@tomic/react';
-import { Button } from '../components/Button';
+import { Button } from '@tomic/ui/components/Button';
 import {
   ConnectAppForm,
   ConnectPage,
@@ -141,6 +141,34 @@ function AuthorizeMcpPage() {
     );
   }
 
+  if (!agent?.subject && !isRunningInTauri() && isLoopback(search.server)) {
+    // An agent on this machine (Codex, say) opened this page in a browser. The
+    // person's identity lives in the desktop app, so hand the request over.
+    const params = new URLSearchParams(
+      Object.entries(search).filter(
+        (entry): entry is [string, string] => !!entry[1],
+      ),
+    );
+
+    return (
+      <ConnectPage>
+        <h1>Connect an app</h1>
+        <p>
+          <strong data-test='authorize-mcp-name'>{name}</strong> asks to connect
+          to Atomic on this computer. Approve it in the Atomic desktop app,
+          where you are signed in.
+        </p>
+        <Button
+          onClick={() =>
+            window.location.assign(`atomic://authorize-mcp?${params}`)
+          }
+        >
+          Open in Atomic
+        </Button>
+      </ConnectPage>
+    );
+  }
+
   if (!agent?.subject) {
     return (
       <ConnectPage>
@@ -208,7 +236,7 @@ function AuthorizeMcpPage() {
         // The client listens on this machine: tell it, and stay in the app
         // rather than navigating the window away from it.
         await fetch(redirect, { mode: 'no-cors' });
-        navigate(paths.agentSettings);
+        navigate(paths.accountSettings);
 
         return;
       }
@@ -252,7 +280,7 @@ function AuthorizeMcpPage() {
         busy={busy}
         disabled={homeLoading}
         onAllow={handleAllow}
-        onCancel={() => navigate(paths.agentSettings)}
+        onCancel={() => navigate(paths.accountSettings)}
         testId='authorize-mcp'
       />
     </ConnectPage>

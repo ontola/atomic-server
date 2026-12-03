@@ -1,10 +1,10 @@
-import type { MCPServer } from './types';
+import type { MCPRemoteServer, MCPServer } from './types';
 
 export const MCP_TOOL_NAMES = {
   EXA_WEB_SEARCH: 'web_search_exa',
 } as const;
 
-export const defaultMCPServers: MCPServer[] = [
+export const defaultMCPServers: MCPRemoteServer[] = [
   {
     id: 'dev.atomicdata.mcp.exa',
     name: 'Web search',
@@ -21,6 +21,10 @@ const mergeDefaultMCPServerFields = (server: MCPServer): MCPServer => {
 
   if (!defaultServer) {
     return server;
+  }
+
+  if (server.transport === 'stdio') {
+    return defaultServer;
   }
 
   return {

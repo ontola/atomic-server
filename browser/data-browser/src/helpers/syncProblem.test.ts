@@ -37,6 +37,30 @@ describe('describeSyncProblem', () => {
     expect(problem?.actions).toEqual(['connect-device', 'review-sync']);
   });
 
+  it('has no problem to report for a drive the provider node does not host', () => {
+    expect(
+      describeSyncProblem({
+        ...base,
+        refusedByServer: true,
+        unhostedOnProvider: true,
+      }),
+    ).toBeNull();
+    expect(
+      describeSyncProblem({
+        ...base,
+        unhostedOnProvider: true,
+        entries: [
+          {
+            subject: 'did:ad:drive/x',
+            blocked: true,
+            lastAttemptError:
+              'Drive did:ad:drive is not enrolled for sync on this node',
+          },
+        ],
+      }),
+    ).toBeNull();
+  });
+
   it('calls a connection error a state, with a way to retry', () => {
     const problem = describeSyncProblem({
       ...base,
@@ -213,6 +237,36 @@ describe('describeSyncProblem', () => {
       });
 
       expect(problem?.key).toBe('not-hosted');
+    });
+  });
+
+  describe('an update to a resource the server never received', () => {
+    const message =
+      'Resource not found. DID Resource atomic:Scnngpwt not found locally';
+    const entry = {
+      subject: 'atomic:Scnngpwt',
+      blocked: false,
+      failures: 5,
+      lastAttemptError: message,
+    };
+
+    it('asks the person to connect a device or discard it', () => {
+      const problem = describeSyncProblem({ ...base, entries: [entry] });
+
+      expect(problem).toMatchObject({
+        cause: 'you',
+        actions: ['connect-device', 'discard'],
+        subjects: ['atomic:Scnngpwt'],
+      });
+    });
+
+    it('keeps blaming us for a genesis entry', () => {
+      const problem = describeSyncProblem({
+        ...base,
+        entries: [{ ...entry, signedGenesis: {} as never }],
+      });
+
+      expect(problem?.cause).toBe('ours');
     });
   });
 });

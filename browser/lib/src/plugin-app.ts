@@ -1,8 +1,8 @@
 import { core } from './ontologies/core.js';
 import { server } from './ontologies/server.js';
 import { dataBrowser } from './ontologies/dataBrowser.js';
-import { classes } from './urls.js';
 import { issueAccessAgent } from './issue-access-agent.js';
+import { getOrCreateDriveLocation } from './drive-location.js';
 import type { Store } from './store.js';
 import {
   ensureSchema,
@@ -237,47 +237,24 @@ export async function createApp(
 /**
  * The drive's folder of app identities, made on first use.
  *
- * An app's agent cannot live under the app. The app may write its own subtree,
- * so its own agent resource kept there would be a public key it could replace
- * — a key stored in the room it unlocks. But one loose agent per app at the
- * drive root is its own problem: they pile up in the listing, and the answer
- * to "what can write to this drive?" is scattered through it.
- *
- * So: one folder, outside every app's subtree, holding all of them. It is the
- * place to look before revoking something.
- *
- * Found by a pointer on the drive rather than by name, the way the drive
- * already points at its default ontology, so renaming the folder does not
- * silently start a second one.
+ * An app's agent cannot live under the app: the app may write its own subtree,
+ * so its own agent resource there would be a public key it could replace. One
+ * folder outside every app's subtree holds them all, the place to look before
+ * revoking something. It is a standard location like Trash: found by a pointer
+ * on the drive (so renaming never starts a second one), hidden from child
+ * lists and listed in Drive settings.
  */
-async function appIdentitiesFolder(
+function appIdentitiesFolder(
   store: SchemaStore,
   drive: string,
   schema: EnsuredSchema,
 ): Promise<string> {
-  const driveResource = await store.getResource(drive);
-  const existing = driveResource.get(schema.properties['app-identities']);
-
-  if (typeof existing === 'string' && existing.length > 0) {
-    return existing;
-  }
-
-  const folder = await store.newResource({
-    parent: drive,
-    isA: [dataBrowser.classes.folder],
-    propVals: {
-      [core.properties.name]: 'App identities',
-      [core.properties.description]:
-        'The agents apps on this drive write as. Removing one from a resource\u2019s rights revokes that app.',
-      [dataBrowser.properties.displayStyle]: classes.displayStyles.list,
-    },
-  });
-  await folder.save();
-
-  await driveResource.set(schema.properties['app-identities'], folder.subject);
-  await driveResource.save();
-
-  return folder.subject;
+  return getOrCreateDriveLocation(
+    store as unknown as Store,
+    drive,
+    schema.properties['app-identities'],
+    { isA: dataBrowser.classes.folder, name: 'App identities' },
+  );
 }
 
 /** What an app is made of, as much as a reader (or a model) needs to revise it. */

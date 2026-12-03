@@ -415,7 +415,7 @@ impl Subject {
 
     /// Whether `s` is part of the shared atomicdata.dev vocabulary and so must
     /// keep its absolute URL. See [Self::CANONICAL_VOCABULARY_PREFIXES].
-    fn is_canonical_vocabulary(s: &str) -> bool {
+    pub fn is_canonical_vocabulary(s: &str) -> bool {
         let bare = s
             .trim_start_matches("https://")
             .trim_start_matches("http://");
@@ -1048,7 +1048,7 @@ mod tests {
             crate::urls::AGENT,
             crate::urls::INSERT,
             crate::urls::URL,
-            crate::urls::BOOKMARK,
+            crate::urls::NAME,
             crate::urls::STATUS,
             crate::urls::TEXT_PART,
             crate::urls::PUBLIC_AGENT,

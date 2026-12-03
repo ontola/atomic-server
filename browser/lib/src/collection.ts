@@ -9,6 +9,7 @@ import type { Store } from './store.js';
 import { commits } from './ontologies/commits.js';
 import { dataBrowser } from './ontologies/dataBrowser.js';
 import { isCommitSubject } from './commit.js';
+import { canonicalizeScheme } from './subject.js';
 import { core } from './ontologies/core.js';
 import { withDeadline } from './withDeadline.js';
 
@@ -93,7 +94,9 @@ function valueMatches(
     case 'contains':
       return actual.includes(query);
     default:
-      return actual === query;
+      // `atomic:` and the legacy `did:ad:` name the same resource, and the
+      // server answers `parent=` for both.
+      return canonicalizeScheme(actual) === canonicalizeScheme(query);
   }
 }
 
@@ -676,6 +679,16 @@ export class Collection {
     // row renders) and must not affect membership.
     if (subject.startsWith('_new:')) return 'unchanged';
 
+    // A resource that is still loading, or whose read failed, has no
+    // properties yet: it says nothing about membership. A table answered by
+    // the server lists rows the store has not loaded, and each row cell asks
+    // for its row, which notifies it once while loading. Reading that empty
+    // copy as "no longer matches" stripped every row of a page as it scrolled
+    // in, and the loaded copy then came back appended to the last page. Rows
+    // shuffled, the count flickered, and a refresh in between left one row.
+    // Removals arrive as `ResourceRemoved` (`resource === undefined`).
+    if (resource && (resource.loading || resource.error)) return 'unchanged';
+
     // `r.get(fp)` is a string for single-valued properties (e.g. `parent`)
     // and an array for multi-valued ones (e.g. `isA`). Match like
     // server-side `/query` does ("value-in-property").
@@ -1025,6 +1038,13 @@ export class Collection {
       // messages and the ones present when they joined, and trusting that
       // hid every later message from the host, on every reload. Asked once
       // per page per session, not on every mount.
+      //
+      // An empty page in a synced drive is trusted too. A drive migrated from
+      // a pre-local-first server once synced without its rows (no Loro
+      // snapshots, and only URL-nested subjects for HTTP drives), which left
+      // tables without rows; the server now backfills those snapshots and
+      // walks `parent`, so sync brings them. Asking the server about every
+      // empty page instead cost a `/query` per table row for its comments.
       if (
         this.store.serverConnected &&
         !this.store.hasCompletedDriveSyncFor(
