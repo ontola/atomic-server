@@ -94,7 +94,9 @@ function parseConfigToml(text: string): MinimalConfigToml {
   return out;
 }
 
-export async function startServer(): Promise<ServerHandle> {
+export async function startServer(
+  extraEnv: NodeJS.ProcessEnv = {},
+): Promise<ServerHandle> {
   // Respect Cargo's configured target directory, just like e2e-server.sh.
   // CI may provide only a prebuilt binary, without Cargo installed.
   let targetDir =
@@ -142,6 +144,7 @@ export async function startServer(): Promise<ServerHandle> {
     ATOMIC_DOMAIN: 'localhost',
     ATOMIC_INITIALIZE: 'true',
     RUST_LOG: process.env.RUST_LOG ?? 'warn',
+    ...extraEnv,
   };
 
   const child: ChildProcess = spawn(binPath, [], {

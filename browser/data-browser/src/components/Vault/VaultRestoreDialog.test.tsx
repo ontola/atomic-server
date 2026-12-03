@@ -74,6 +74,12 @@ function show(v = vault()) {
   return v;
 }
 
+// The first test of the file also pays for the dialog's first render, and on
+// a loaded CI runner that ran past waitFor's default 1 s (2 Dec, a
+// GitHub-hosted run of #2723). The test timeout is 30 s, so waiting longer
+// costs nothing when it opens fast.
+const OPEN_WAIT = { timeout: 10_000 };
+
 /**
  * Wait for the restore dialog, then read its radios.
  *
@@ -84,9 +90,10 @@ function show(v = vault()) {
  * is a plain selector, and the radios are then read from that small subtree.
  */
 async function openRadios() {
-  await waitFor(() => expect(usageMock).toHaveBeenCalled());
-  await waitFor(() =>
-    expect(document.querySelector('dialog[open]')).toBeTruthy(),
+  await waitFor(() => expect(usageMock).toHaveBeenCalled(), OPEN_WAIT);
+  await waitFor(
+    () => expect(document.querySelector('dialog[open]')).toBeTruthy(),
+    OPEN_WAIT,
   );
 
   return dialog().queryAllByRole('radio') as HTMLInputElement[];
@@ -178,4 +185,33 @@ it('keeps the plain restore when the control plane lists no snapshots', async ()
 
   fireEvent.click(screen.getByTestId('vault-restore'));
   await waitFor(() => expect(v.restore).toHaveBeenCalledWith(undefined));
+});
+
+it('after a snapshot restore, says which files could not be brought back', async () => {
+  usageMock.mockResolvedValue({ snapshots: FOUR });
+  const v = vault();
+  v.restore = vi.fn(async () => ({
+    packsRead: 1,
+    resourcesRestored: 2,
+    tombstonesApplied: 0,
+    objectsSkipped: 0,
+    objectsUnreadable: 0,
+    reverted: 2,
+    blobs: { restored: 1, present: 0, missing: 1, unreadable: 0 },
+  }));
+  show(v);
+
+  fireEvent.click(screen.getByTestId('vault-restore'));
+  const radios = await openRadios();
+  fireEvent.click(radios[1]);
+  fireEvent.click(dialog().getByText('Restore'));
+
+  // The snapshot path reports files like every other restore: a restore that
+  // left a file behind must not read as a clean one.
+  await waitFor(() => expect(v.restore).toHaveBeenCalledWith('s3'));
+  await waitFor(() =>
+    expect(screen.getByTestId('vault-notice').textContent).toContain(
+      '1 file is not in the backup',
+    ),
+  );
 });

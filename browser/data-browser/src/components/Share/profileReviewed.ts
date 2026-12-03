@@ -22,3 +22,11 @@ export function rememberProfileReviewed(agent: string): void {
     /* Without storage the step simply shows again next time. */
   }
 }
+
+/**
+ * Someone who already has a picture or a name does not need the "how your
+ * colleagues see you" step. Only a fresh account has neither.
+ */
+export function hasProfile(icon: unknown, name: unknown): boolean {
+  return Boolean(icon) || (typeof name === 'string' && name.trim() !== '');
+}

@@ -6,6 +6,39 @@ interface OnboardingStore {
     | undefined;
 }
 
+let storageScreens = 0;
+
+/**
+ * Called while a screen that reports a storage failure itself is mounted, so
+ * the same failure is not also toasted and reported as an error. Returns the
+ * release function.
+ */
+export function ownStorageErrors(): () => void {
+  storageScreens++;
+
+  return () => {
+    storageScreens--;
+  };
+}
+
+export const storageErrorsOwned = () => storageScreens > 0;
+
+/**
+ * `GET /server` names itself `internal:/server` on older nodes and by its
+ * resolved URL (`<origin>/server`) on newer ones.
+ */
+function isServerResourceId(id: unknown): boolean {
+  if (typeof id !== 'string') return false;
+
+  if (id === 'internal:/server') return true;
+
+  try {
+    return new URL(id).pathname === '/server';
+  } catch {
+    return false;
+  }
+}
+
 /** Check the actual storage engine, including worker OPFS access, before signup. */
 export async function checkOnboardingStorage(
   store: OnboardingStore,
@@ -28,7 +61,7 @@ export async function checkOnboardingStorage(
                 headers: { Accept: 'application/json' },
               });
               const node = await response.json();
-              nodeReady = response.ok && node?.['@id'] === 'internal:/server';
+              nodeReady = response.ok && isServerResourceId(node?.['@id']);
             } catch {
               // Keep trying until the shared deadline below.
             }

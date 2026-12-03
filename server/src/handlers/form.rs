@@ -284,7 +284,7 @@ pub async fn form_page(
             return not_available_page(StatusCode::INTERNAL_SERVER_ERROR, "Server error", None)
         }
     };
-    let definition_json = serde_json::to_string(&definition).unwrap_or_default();
+    let definition_json = json_for_script(&serde_json::to_string(&definition).unwrap_or_default());
     let template = include_str!("../../assets_tmp/form-assets/index.html");
 
     let inject = format!(
@@ -302,10 +302,29 @@ pub async fn form_page(
             // `worker-src blob:` — the ALTCHA widget's single-file bundle
             // spawns its proof-of-work Web Workers from blob: URLs.
             format!(
-                "script-src 'self' 'nonce-{nonce}'; style-src 'self' 'unsafe-inline'; worker-src 'self' blob:; frame-ancestors *"
+                "script-src 'nonce-{nonce}' 'strict-dynamic'; object-src 'none'; base-uri 'none'; style-src 'self' 'unsafe-inline'; worker-src 'self' blob:; frame-ancestors *"
             ),
         ))
         .body(body)
+}
+
+/// Makes serialized JSON safe to embed in an inline `<script>` element.
+/// `<`, `>`, `&` and the JS line separators are written as `\uXXXX` escapes,
+/// which are valid inside JSON strings and parse back to the same value, so
+/// no data can close the element or open a new tag.
+fn json_for_script(json: &str) -> String {
+    let mut out = String::with_capacity(json.len());
+    for c in json.chars() {
+        match c {
+            '<' => out.push_str("\\u003c"),
+            '>' => out.push_str("\\u003e"),
+            '&' => out.push_str("\\u0026"),
+            '\u{2028}' => out.push_str("\\u2028"),
+            '\u{2029}' => out.push_str("\\u2029"),
+            c => out.push(c),
+        }
+    }
+    out
 }
 
 /// Restates a schedule bound rendered server-side in UTC in whatever
@@ -771,6 +790,25 @@ fn check_rate_limit(req: &HttpRequest) -> Result<(), FormApiError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn json_for_script_escapes_markup_and_round_trips() {
+        let value = serde_json::json!({
+            "name": "</script><script src='/x'></script>",
+            "other": "a & b <!-- \u{2028}\u{2029}",
+        });
+        let escaped = json_for_script(&serde_json::to_string(&value).unwrap());
+        assert!(!escaped.contains('<'));
+        assert!(!escaped.contains('>'));
+        assert!(!escaped.contains('&'));
+        assert!(!escaped.contains('\u{2028}') && !escaped.contains('\u{2029}'));
+        let html = format!("<script>window.__FORM_DEFINITION__ = {escaped};</script>");
+        assert!(!html.contains("</script><script"));
+        assert_eq!(
+            serde_json::from_str::<serde_json::Value>(&escaped).unwrap(),
+            value
+        );
+    }
 
     async fn page_body(moment: Option<&ScheduleMoment>) -> String {
         let resp = not_available_page(

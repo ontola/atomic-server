@@ -4,7 +4,7 @@ import type { Resource, Store } from '@tomic/react';
 /**
  * Central action system (see planning/actions.md): each user-invocable action
  * on a resource is defined ONCE as an {@link ActionDefinition}, and every
- * surface — context menus, the searchable ⌘M menu, hotkeys, the ⌘K palette,
+ * surface — context menus, the searchable ⌘J menu, hotkeys, the ⌘K palette,
  * AI tools — is a projection of that definition.
  */
 
@@ -39,6 +39,9 @@ export interface ActionContext {
   addChild: () => void;
   /** Current drive subject, if any. */
   drive?: string;
+  /** Subscribed values used to refresh action availability as the drive loads. */
+  parent: string | undefined;
+  trashFolder: string | undefined;
   /**
    * The page title renders its own "Add icon" / "Add cover" buttons, so the
    * menu can tuck the matching actions away. False on touch and narrow
@@ -97,7 +100,7 @@ export interface ActionDefinition {
   asTool?: boolean;
   /** Tool name when `asTool` is set. Defaults to the action id. */
   toolName?: string;
-  /** Extra search terms for searchable surfaces (⌘M filter, ⌘K palette). */
+  /** Extra search terms for searchable surfaces (⌘J filter, ⌘K palette). */
   keywords?: string[];
   /**
    * Hidden from the default menu listing; only surfaces in searchable menus
