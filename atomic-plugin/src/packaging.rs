@@ -8,7 +8,7 @@ pub mod packaging_impl {
     use std::io::{Read, Write};
     use std::path::{Path, PathBuf};
     use walkdir::WalkDir;
-    use zip::write::FileOptions;
+    use zip::write::SimpleFileOptions;
 
     #[derive(Parser)]
     #[command(author, version, about, long_about = None)]
@@ -107,7 +107,7 @@ pub mod packaging_impl {
         // Create Zip
         let file = File::create(&out_path).context("Failed to create output file")?;
         let mut zip = zip::ZipWriter::new(file);
-        let options = FileOptions::default()
+        let options = SimpleFileOptions::default()
             .compression_method(zip::CompressionMethod::Deflated)
             .unix_permissions(0o755);
 

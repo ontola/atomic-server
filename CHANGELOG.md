@@ -7,6 +7,8 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+- Updated dependencies to fix known vulnerabilities.
+
 ## [v0.41.1] - 2026-12-03
 
 - `/bind-drive` checks write rights on the current drive for every change to a host binding.
