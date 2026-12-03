@@ -1,6 +1,6 @@
 # Post-quantum: rotatable agent identity, hybrid key wrapping
 
-> **Status:** Proposal (3 Dec 2026). Nothing built. Asked for by Joep after the
+> **Status:** Direction accepted by Joep (3 Dec 2026), see Decisions. Nothing built. Asked for by Joep after the
 > factoring rumour of late November 2026 and the joint industry statement of
 > 2 Dec 2026 backing the NIST post-quantum migration. NIST IR 8547 (final,
 > Oct 2026, read through secondary sources only) deprecates every
@@ -101,8 +101,8 @@ rejected until the log arrives.
 **Fork handling.** Two valid rotations from the same state is a conflict that a
 CRDT cannot merge. Rule: the first rotation a drive's main server accepts wins
 for that drive; a peer that sees a competing one flags the agent instead of
-choosing. This leans on "one main server per shared drive" and needs the
-decision in the open questions.
+choosing. This leans on "one main server per shared drive", and makes that
+server the arbiter of identity for its drive (accepted, see Decisions).
 
 ### 2. Moving a v1 agent to v2
 
@@ -161,8 +161,10 @@ sign a batch (one signature over a hash chain of the drain), or FN-DSA
 
 v2 agents derive everything from one 32-byte root seed with `blake3`
 contexts: signing keys, KEM keys, vault KEK. The "vault proof" stays for v1
-agents only. This collides with non-extractable browser keys (the reason the
-proof exists); see open questions.
+agents only. In the browser the seed is extractable and stored wrapped by the
+non-extractable device key (`lib/src/device_key.rs`), which gives up the
+"signing key never leaves WebCrypto" property the proof was built for
+(accepted, see Decisions).
 
 ### 7. Transport and third parties
 
@@ -213,21 +215,18 @@ ML-DSA can ever be the *only* signature; hybrid makes it not matter for now.
 Steps 1 and 2 are independent. Step 1 is days; step 2 is the large one and
 touches every client.
 
-## Open questions for Joep
+## Decisions (Joep, 3 Dec 2026)
 
-1. ~~Recovery key set.~~ **Decided (Joep, 3 Dec 2026): the user holds it.**
-   The pre-committed next keys come from the user's own recovery material
-   (recovery code, as today). The account service never holds a key that can
-   rotate an identity; it may store the recovery set only as ciphertext it
-   cannot open, like the recovery envelope now.
-2. **Fork rule.** Is "first rotation the drive's main server accepts wins"
-   acceptable, given it makes the main server an arbiter of identity for that
-   drive?
-3. **Non-extractable browser keys.** A root seed that derives everything must
-   be extractable at least once. Keep the signature-as-secret trick with
-   deterministic ML-DSA instead, or accept an extractable seed wrapped by the
-   device key (`lib/src/device_key.rs`)?
-4. **Cutoff date** for Ed25519-only writes, and whether a self-hoster may move
-   it.
-5. **Per-device keys in the first version**, or one key set per agent first
-   and devices later?
+1. **The user holds the recovery key set.** The pre-committed next keys come
+   from the user's own recovery material (recovery code, as today). The
+   account service never holds a key that can rotate an identity; it may store
+   the recovery set only as ciphertext it cannot open, like the recovery
+   envelope now.
+2. **Fork rule.** The first rotation a drive's main server accepts wins for
+   that drive. Other peers do not choose; they flag the agent.
+3. **One root seed.** All keys of a v2 agent derive from it; in the browser it
+   is wrapped by the device key. No signature-as-secret for v2.
+4. **No Ed25519 cutoff date yet.** Build the succession path first. The cutoff
+   becomes a default setting that a self-hoster may move.
+5. **No per-device keys in the first version.** One key set per agent; the
+   inception format already allows several keys, so devices can follow.
