@@ -25,6 +25,7 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 - Flutter: favorites no longer show the type as a subtitle.
 - Sync: a peer no longer asks the other side for resources it keeps in another drive.
 - Flutter: the first AI answer asks the web app for its tools and system prompt at the same time, so a slow prompt no longer holds the web tools back.
+- Flutter: activity rows show a drive's own picture only, not a placeholder icon.
 
 ## [v0.41.0] - 2026-11-30
 
