@@ -28,6 +28,7 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 - Flutter: activity rows show a drive's own picture only, not a placeholder icon.
 - Flutter: open pages follow what the server syncs, live.
 - Flutter: sidebar icons look like the web app's (grey Font Awesome class icons, never larger than their slot).
+- Images in the app load from the device's blob store and the browser cache: `/download/files/<hash>` answers are cached as immutable, and the embed host serves `getBlob`/`putBlob` from the local store.
 
 ## [v0.41.0] - 2026-11-30
 
