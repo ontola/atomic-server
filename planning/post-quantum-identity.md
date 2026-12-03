@@ -215,10 +215,11 @@ touches every client.
 
 ## Open questions for Joep
 
-1. **Recovery key set.** Who holds the pre-committed next keys: the user
-   (recovery code, as today), the account service (convenient, but then
-   atomic.place can take over an identity), or both must sign? Proposal: user
-   by default, the account service as an opt-in second holder.
+1. ~~Recovery key set.~~ **Decided (Joep, 3 Dec 2026): the user holds it.**
+   The pre-committed next keys come from the user's own recovery material
+   (recovery code, as today). The account service never holds a key that can
+   rotate an identity; it may store the recovery set only as ciphertext it
+   cannot open, like the recovery envelope now.
 2. **Fork rule.** Is "first rotation the drive's main server accepts wins"
    acceptable, given it makes the main server an arbiter of identity for that
    drive?
