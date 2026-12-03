@@ -34,6 +34,9 @@ mod query_index;
 #[cfg(all(feature = "db", not(target_arch = "wasm32")))]
 pub mod recovery;
 pub mod redb_store;
+#[cfg(feature = "db")]
+pub mod snapshot_backend;
+pub mod snapshot_backfill;
 pub mod website;
 pub mod write_log;
 /// The set of drives [`Db::migrate_messages_step`] may write chat log pages
@@ -54,6 +57,7 @@ mod v1_types;
 #[cfg(feature = "db-sled")]
 mod v2_types;
 mod val_prop_sub_index;
+pub mod version_vectors;
 
 use std::{
     collections::{HashMap, HashSet},
@@ -686,6 +690,18 @@ impl Db {
         }
         self.populate_watched_queries_cache()?;
 
+        // Rows migrated from a pre-local-first store have no Loro snapshot,
+        // so sync skips them. Once per store; a failure is logged, never
+        // fatal (each row still reads, and serves its deterministic seed).
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Err(e) = self.backfill_loro_snapshots_if_needed() {
+            tracing::error!("Loro snapshot backfill failed: {e}");
+        }
+        // Before anything below writes: `bootstrap` and the message
+        // migrations index what they add, and an index that is no longer
+        // empty used to hide that a migrated store had never been indexed.
+        crate::search::maybe_rebuild_search_index(&self)?;
+
         // Runs on every open, but only writes when the embedded defaults
         // (`lib/defaults/*.json` + base models) changed since this store was
         // last seeded: `bootstrap` compares a fingerprint of them against the
@@ -701,7 +717,6 @@ impl Db {
         self.migrate_messages().await?;
         #[cfg(not(target_arch = "wasm32"))]
         self.migrate_ai_chats().await?;
-        crate::search::maybe_rebuild_search_index(&self)?;
         self.load_lenses().await;
         Ok(self)
     }
@@ -859,6 +874,71 @@ impl Db {
         snapshot: Vec<u8>,
     ) -> AtomicResult<()> {
         self.persist_replicated(resource, Some(snapshot)).await
+    }
+
+    /// The `datatypes` tag a stored Property's datatype implies, for a value
+    /// the doc left untagged (a server doc, or a property the signing tab had
+    /// not loaded). `None` when the Property is not stored here, or its
+    /// datatype has no tag (numbers and booleans are not ambiguous).
+    fn property_tag(&self, property: &str) -> Option<&'static str> {
+        let (_, propvals) = self.get_propvals_canonical(property).ok()?;
+        let datatype = propvals.get(urls::DATATYPE_PROP)?.to_string();
+        Some(match crate::datatype::match_datatype(&datatype) {
+            crate::datatype::DataType::String => "string",
+            crate::datatype::DataType::Markdown => "markdown",
+            crate::datatype::DataType::Slug => "slug",
+            crate::datatype::DataType::Uri => "uri",
+            crate::datatype::DataType::Date => "date",
+            crate::datatype::DataType::Timestamp => "timestamp",
+            crate::datatype::DataType::AtomicUrl => "atomicUrl",
+            crate::datatype::DataType::ResourceArray => "resourceArray",
+            crate::datatype::DataType::Json => "json",
+            _ => return None,
+        })
+    }
+
+    /// Store a resource from its Loro snapshot alone: the row, the index
+    /// entries and the stored snapshot are all derived from the doc in one
+    /// transaction (see [`Resource::from_loro_snapshot`]). `last_commit` is the
+    /// one derived value the doc cannot hold. Errors when `snapshot` does not
+    /// import.
+    pub async fn persist_replicated_loro_snapshot(
+        &self,
+        subject: &str,
+        snapshot: Vec<u8>,
+        last_commit: Option<&str>,
+    ) -> AtomicResult<()> {
+        let resource = Resource::from_loro_snapshot(
+            subject,
+            snapshot.clone(),
+            last_commit,
+            Some(&self.lenses()),
+            Some(&|prop: &str| self.property_tag(prop)),
+        )?;
+        self.persist_replicated_resource_with_snapshot(&resource, snapshot)
+            .await
+    }
+
+    /// [`Self::persist_replicated_loro_snapshot`] for many resources in one
+    /// write, as [`Self::persist_replicated_resources`]. Every snapshot is
+    /// checked before anything is written.
+    pub async fn persist_replicated_loro_snapshots(
+        &self,
+        puts: Vec<(String, Vec<u8>, Option<String>)>,
+    ) -> AtomicResult<()> {
+        let lenses = self.lenses();
+        let mut entries = Vec::with_capacity(puts.len());
+        for (subject, snapshot, last_commit) in puts {
+            let resource = Resource::from_loro_snapshot(
+                &subject,
+                snapshot.clone(),
+                last_commit.as_deref(),
+                Some(&lenses),
+                Some(&|prop: &str| self.property_tag(prop)),
+            )?;
+            entries.push((resource, Some(snapshot)));
+        }
+        self.persist_replicated_resources(entries).await
     }
 
     /// [`Self::persist_replicated_resource_with_snapshot`] for many resources in
@@ -1350,6 +1430,26 @@ impl Db {
         policy: &compaction::CompactionPolicy,
         cache_bytes: Option<usize>,
     ) -> AtomicResult<Db> {
+        Self::init_redb_file_with_key(path, base_domain, uploads_path, policy, cache_bytes, None)
+            .await
+    }
+
+    /// `init_redb_file_with_cache`, with the file encrypted at rest under
+    /// `key` when given (XChaCha20-Poly1305, see
+    /// [`db::encrypted_backend::EncryptedBackend`]). A new store is created
+    /// encrypted; an existing one must already be encrypted and match `key`.
+    /// A plaintext file is refused, not migrated: ask
+    /// [`db::recovery::file_encryption`] first. Startup compaction does not
+    /// run on an encrypted file.
+    #[cfg(all(feature = "db", not(target_arch = "wasm32")))]
+    pub async fn init_redb_file_with_key(
+        path: &std::path::Path,
+        base_domain: Option<String>,
+        uploads_path: &std::path::Path,
+        policy: &compaction::CompactionPolicy,
+        cache_bytes: Option<usize>,
+        key: Option<&[u8; 32]>,
+    ) -> AtomicResult<Db> {
         tracing::info!("Opening ReDB database at {:?}", path);
 
         std::fs::create_dir_all(path).map_err(|e| {
@@ -1392,6 +1492,13 @@ impl Db {
                 }
             }
 
+            if sled_path.exists() && key.is_some() {
+                return Err(
+                    "A sled store cannot be migrated into an encrypted redb store; \
+                            migrate it without a key first"
+                        .into(),
+                );
+            }
             if sled_path.exists() {
                 Self::migrate_from_sled(
                     &sled_path,
@@ -1409,7 +1516,7 @@ impl Db {
         let _ = uploads_path;
 
         let (redb_store, compaction) =
-            redb_store::RedbStore::new_file_with_options(&redb_path, policy, cache_bytes)?;
+            redb_store::RedbStore::new_file_with_key(&redb_path, policy, cache_bytes, key)?;
 
         let store = Db::from_kv(path.to_path_buf(), Arc::new(redb_store), base_domain);
 
@@ -1604,6 +1711,24 @@ impl Db {
         Db::from_kv(std::path::PathBuf::new(), Arc::new(redb_store), base_domain)
             .open()
             .await
+    }
+
+    /// Main-thread variant of [`Db::init_redb_opfs`]: the database lives in
+    /// memory, seeded from `bytes` (see [`snapshot_backend::snapshot_load`]).
+    /// Returns the Db and a handle to save it with
+    /// [`snapshot_backend::flush_snapshot`], which callers should invoke on
+    /// `visibilitychange` (hidden) and `pagehide`.
+    #[cfg(feature = "db")]
+    pub async fn init_redb_snapshot(
+        base_domain: Option<String>,
+        bytes: Option<Vec<u8>>,
+        encryption_key: Option<&[u8; 32]>,
+    ) -> AtomicResult<(Db, snapshot_backend::SnapshotBackend)> {
+        let (store, handle) = redb_store::RedbStore::new_snapshot(bytes, encryption_key)?;
+        let db = Db::from_kv(std::path::PathBuf::new(), Arc::new(store), base_domain)
+            .open()
+            .await?;
+        Ok((db, handle))
     }
 
     /// Creates a clone of the store with a different base_domain.
@@ -2310,6 +2435,20 @@ impl Db {
         origin: &str,
     ) -> AtomicResult<ResolvedTarget> {
         let full_subject = format!("{}{}", origin.trim_end_matches('/'), subject_string);
+        // On atomicdata.dev itself, `/properties/name` is the shared
+        // vocabulary, stored under its absolute URL (see
+        // `Subject::is_canonical_vocabulary`), never as `internal:/...`.
+        // Without this the request path became `internal:/properties/name`,
+        // missed, and fell through to fetching the absolute URL: the server
+        // requesting its own public address, which answered 502.
+        if Subject::is_canonical_vocabulary(&full_subject) {
+            if let Ok(url) = url::Url::parse(&full_subject) {
+                return Ok(ResolvedTarget {
+                    subject: Subject::External(url),
+                    alias_subject: None,
+                });
+            }
+        }
         match self
             .map_request_subject(subject, host, subject_string)
             .await
@@ -2414,12 +2553,57 @@ impl Db {
         Some(Subject::new_local(&format!("/agents/{pubkey}"), None))
     }
 
+    /// Whether `url` is served from this store's own authority (scheme
+    /// ignored), i.e. a miss must not be answered by fetching it.
+    /// The `internal:` key a store migrated before the vocabulary exemption
+    /// used for one of this server's own canonical vocabulary URLs.
+    fn legacy_vocabulary_key(&self, subject: &Subject) -> Option<String> {
+        let Subject::External(url) = subject else {
+            return None;
+        };
+        let raw = url.as_str();
+        if !Subject::is_canonical_vocabulary(raw) || !self.is_own_authority(raw) {
+            return None;
+        }
+        Some(format!("internal:{}", url.path()))
+    }
+
+    fn is_own_authority(&self, url: &str) -> bool {
+        let strip = |s: &str| {
+            s.trim_start_matches("https://")
+                .trim_start_matches("http://")
+                .trim_end_matches('/')
+                .to_string()
+        };
+        self.get_base_domain()
+            .as_deref()
+            .map(|base| {
+                let base_authority = strip(base);
+                let resolved = strip(url);
+                resolved == base_authority || resolved.starts_with(&format!("{}/", base_authority))
+            })
+            .unwrap_or(false)
+    }
+
+    /// Resolves a subject for a client request (HTTP handlers). Never makes the
+    /// server fetch another host on a caller's behalf: an external subject is
+    /// answered from the local store or refused.
     pub async fn fetch_resource_with_did_fallback(
         &self,
         subject: &Subject,
         origin: &str,
         for_agent: &ForAgent,
     ) -> AtomicResult<ResourceResponse> {
+        if !subject.is_local()
+            && !self.is_own_authority(subject.as_str())
+            && !self.has_stored_resource(subject)
+        {
+            return Err(AtomicError::not_found(format!(
+                "{} is not hosted here. This server does not fetch external resources for requests.",
+                subject.as_str()
+            )));
+        }
+
         if subject.is_blob_did() {
             if let Some(hash) = subject.blob_hash_hex() {
                 let target = format!("{}/download/files/{}", origin.trim_end_matches('/'), hash);
@@ -4253,6 +4437,33 @@ impl Db {
         Some(Some(resource))
     }
 
+    /// Whether a query hit outside the returned page counts towards the
+    /// total: it does when the requesting agent may read it. Sudo is not
+    /// checked, so that path stays free of per-row work.
+    pub(crate) async fn query_member_counts(
+        &self,
+        subject: &Subject,
+        q: &Query,
+        rights_cache: &std::sync::Mutex<RightsCache>,
+    ) -> bool {
+        if q.for_agent == ForAgent::Sudo {
+            return true;
+        }
+        let Ok(resource) = self.get_resource_shallow(subject) else {
+            return false;
+        };
+
+        crate::hierarchy::check_rights_cached(
+            self,
+            &resource,
+            &q.for_agent,
+            crate::hierarchy::Right::Read,
+            Some(rights_cache),
+        )
+        .await
+        .is_ok()
+    }
+
     async fn query_basic(&self, q: &Query) -> AtomicResult<QueryResult> {
         let mut subjects: Vec<Subject> = vec![];
         let mut resources: Vec<Resource> = vec![];
@@ -4276,42 +4487,41 @@ impl Db {
             let subject = Subject::from_raw(&identity, base_domain.as_deref());
             let index = seen.len() - 1;
 
-            total_count += 1;
-
-            if q.offset > index {
+            // Rows outside the returned page still count towards the total,
+            // but only when the requesting agent may read them: a total must
+            // not reveal how many private members exist.
+            let in_page =
+                q.offset <= index && (q.limit.is_none() || subjects.len() < q.limit.unwrap());
+            if !in_page {
+                if self.query_member_counts(&subject, q, &rights_cache).await {
+                    total_count += 1;
+                }
                 continue;
             }
 
             // Denied members do not grow `subjects`, so we keep resolving
             // until the page is full of *authorized* hits — a private streak
             // must not hide a later readable row.
-            if q.limit.is_none() || subjects.len() < q.limit.unwrap() {
+            {
                 // Sudo without nested bodies needs no per-member work at all.
                 if q.for_agent == ForAgent::Sudo && !q.include_nested && trash.is_none() {
+                    total_count += 1;
                     subjects.push(subject);
                     continue;
                 }
 
-                match self
+                if let Some(body) = self
                     .resolve_query_member(&subject, q, &rights_cache, trash.as_ref())
                     .await
                 {
-                    Some(body) => {
-                        subjects.push(subject);
-                        if let Some(resource) = body {
-                            resources.push(resource);
-                        }
-                    }
-                    None => {
-                        // The index has an entry for this subject but the
-                        // requesting agent can't resolve it — auth-filtered,
-                        // destroyed-with-stale-index, or otherwise invisible.
-                        // Roll back the count bump so it doesn't outrun the
-                        // returned subjects and produce a
-                        // `totalMembers: N, members: []` drift. We only do
-                        // this for in-page hits; entries past the limit stay
-                        // counted blindly (issue #286).
-                        total_count -= 1;
+                    // Members the agent can't resolve (auth-filtered,
+                    // destroyed-with-stale-index, or otherwise invisible) are
+                    // neither listed nor counted, so the total never outruns
+                    // the returned subjects (`totalMembers: N, members: []`).
+                    total_count += 1;
+                    subjects.push(subject);
+                    if let Some(resource) = body {
+                        resources.push(resource);
                     }
                 }
             }
@@ -5056,11 +5266,11 @@ impl Storelike for Db {
                 if store.has_resource_locally(&commit_id)
                     && store.has_resource_locally(&commit.subject.pure_id())
                 {
-                    return Err(format!(
+                    return Err(crate::AtomicError::from(format!(
                         "Destroy commit for {} was already applied here; refusing replay",
                         commit.subject
-                    )
-                    .into());
+                    ))
+                    .with_code(crate::sync::protocol::error_code::DESTROY_SETTLED));
                 }
             }
         }
@@ -5478,7 +5688,16 @@ impl Storelike for Db {
             .fetch_add(1, Ordering::Relaxed);
         let normalized = self.normalize_subject(subject);
         let subject_str = normalized.pure_id();
-        if let Ok((subject_str, propvals)) = self.get_propvals_canonical(&subject_str) {
+        let found = self.get_propvals_canonical(&subject_str).or_else(|e| {
+            // A store localized before the shared vocabulary was exempted
+            // keeps atomicdata.dev's own `/properties/*` under
+            // `internal:/properties/*`. Read that row for the absolute URL.
+            match self.legacy_vocabulary_key(&normalized) {
+                Some(legacy) => self.get_propvals(&legacy).map(|pv| (legacy, pv)),
+                None => Err(e),
+            }
+        });
+        if let Ok((subject_str, propvals)) = found {
             let mut res_subject = normalized.clone();
 
             // If it's a DID and we don't have a hint in the requested subject,
@@ -5650,21 +5869,7 @@ impl Storelike for Db {
             // as `https://` must not self-fetch when served over `http://`.
             let base_domain = self.get_base_domain();
             let resolved_subject_obj = Subject::from_raw(&resolved_url, base_domain.as_deref());
-            let is_own_authority = base_domain
-                .as_deref()
-                .map(|base| {
-                    let strip = |s: &str| {
-                        s.trim_start_matches("https://")
-                            .trim_start_matches("http://")
-                            .trim_end_matches('/')
-                            .to_string()
-                    };
-                    let base_authority = strip(base);
-                    let resolved = strip(&resolved_url);
-                    resolved == base_authority
-                        || resolved.starts_with(&format!("{}/", base_authority))
-                })
-                .unwrap_or(false);
+            let is_own_authority = self.is_own_authority(&resolved_url);
 
             if resolved_subject_obj.is_local() || is_own_authority {
                 return self
@@ -5689,10 +5894,20 @@ impl Storelike for Db {
                 )));
             }
 
-            match self
-                .fetch_resource(&resolved_url, self.get_default_agent().ok().as_ref())
-                .await
+            // The subject may come straight from a caller, so the fetch goes
+            // through the address guard (public hosts only).
+            let agent = self.get_default_agent().ok();
+            let fetched = match crate::client::helpers::fetch_resource_guarded(
+                &resolved_url,
+                self,
+                agent.as_ref(),
+            )
+            .await
             {
+                Ok(response) => self.store_fetched_response(&resolved_url, response).await,
+                Err(e) => Err(e),
+            };
+            match fetched {
                 Ok(resource) => {
                     // If the resource is external, it's not present in the store.
                     // However, we did fetch it (because the user probably requested it).
@@ -5732,6 +5947,9 @@ impl Storelike for Db {
     fn has_stored_resource(&self, subject: &Subject) -> bool {
         let normalized = self.normalize_subject(subject);
         self.get_propvals(&normalized.pure_id()).is_ok()
+            || self
+                .legacy_vocabulary_key(&normalized)
+                .is_some_and(|legacy| self.get_propvals(&legacy).is_ok())
     }
 
     fn lens_index(&self) -> Option<Arc<crate::lens::LensIndex>> {
@@ -5799,8 +6017,22 @@ impl Storelike for Db {
             // op poisoned every doc hydrated from an HTTP GET. Whatever the
             // extender does to the doc, the response carries the persisted
             // snapshot.
+            // A resource without a stored snapshot (a row migrated from a
+            // pre-local-first store, before the backfill reached it) has no
+            // persisted state to fall back to. Its deterministic seed is the
+            // state `apply_changes` rebuilds, so serve that, taken before an
+            // extender adds ops on top of it.
             let persisted_snapshot = match resource.get(crate::urls::LORO_UPDATE) {
                 Ok(crate::Value::LoroDoc(bytes)) => Some(bytes.clone()),
+                _ if !resource.is_native()
+                    && resource.loaded_state_doc().is_none()
+                    && self.has_stored_resource(resource.get_subject()) =>
+                {
+                    resource
+                        .build_state_doc()
+                        .ok()
+                        .map(|doc| doc.export_snapshot())
+                }
                 _ => None,
             };
             let served_id = resource.get_subject().pure_id();
@@ -6051,6 +6283,78 @@ impl std::fmt::Debug for Db {
 mod resolver_tests {
     use super::*;
     use crate::{test_utils::setup_test_env, urls, Resource, Storelike, Value};
+
+    /// atomicdata.dev serves the vocabulary every server refers to. A GET for
+    /// `/properties/name` there must find the stored absolute-URL resource,
+    /// not look up `internal:/properties/name` and then fetch itself.
+    #[tokio::test]
+    async fn vocabulary_paths_on_atomicdata_dev_resolve_locally() {
+        let id = "resolver_vocabulary";
+        let tmp_dir_path = format!(".temp/db/{id}");
+        let uploads_path = format!(".temp/db/{id}/uploads");
+        let _ = std::fs::remove_dir_all(&tmp_dir_path);
+        std::fs::create_dir_all(&uploads_path).unwrap();
+        let store = Db::init_redb_file(
+            std::path::Path::new(&tmp_dir_path),
+            Some("https://atomicdata.dev".into()),
+            std::path::Path::new(&uploads_path),
+        )
+        .await
+        .unwrap();
+
+        let path = "/properties/name";
+        let resolved = store
+            .resolve_request_target(
+                &Subject::from_raw(path, None),
+                "atomicdata.dev",
+                path,
+                "https://atomicdata.dev",
+            )
+            .await
+            .unwrap();
+        assert_eq!(resolved.subject.as_str(), urls::NAME);
+        let resource = store.get_resource(&resolved.subject).await.unwrap();
+        assert_eq!(resource.get_subject().as_str(), urls::NAME);
+
+        // A term only present under the pre-exemption `internal:` key is
+        // still found under its absolute URL.
+        let legacy_url = "https://atomicdata.dev/properties/legacy-only-term";
+        let mut legacy = Resource::new("internal:/properties/legacy-only-term".into());
+        legacy
+            .set_unsafe(
+                urls::SHORTNAME.into(),
+                Value::Slug("legacy-only-term".into()),
+            )
+            .unwrap();
+        store
+            .add_resource_opts(&legacy, false, true, true)
+            .await
+            .unwrap();
+        assert!(store
+            .get_propvals("internal:/properties/legacy-only-term")
+            .is_ok());
+        let found = store.get_resource(&legacy_url.into()).await.unwrap();
+        assert_eq!(
+            found.get(urls::SHORTNAME).unwrap().to_string(),
+            "legacy-only-term"
+        );
+
+        // A term this server does not have is a quick not-found, never a
+        // fetch of its own public URL.
+        let started = std::time::Instant::now();
+        let missing = store
+            .get_resource(&"https://atomicdata.dev/properties/does-not-exist".into())
+            .await;
+        assert!(missing.is_err());
+        assert!(
+            !missing
+                .unwrap_err()
+                .to_string()
+                .contains("Upstream unreachable"),
+            "must not fetch itself"
+        );
+        assert!(started.elapsed() < std::time::Duration::from_secs(2));
+    }
 
     #[tokio::test]
     async fn resolves_root_to_drive_subject() {
@@ -6473,6 +6777,7 @@ mod remote_not_found_tests {
 
     #[tokio::test]
     async fn a_404_property_is_fetched_once() {
+        crate::client::helpers::allow_private_fetch_on_this_thread();
         let db = Db::init_temp("remote_not_found_404").await.unwrap();
         let (server, hits) = serve("404 Not Found");
         let property = format!("{server}/properties/demo/speaker");
@@ -6486,6 +6791,7 @@ mod remote_not_found_tests {
 
     #[tokio::test]
     async fn an_expired_404_is_fetched_again() {
+        crate::client::helpers::allow_private_fetch_on_this_thread();
         let db = Db::init_temp("remote_not_found_expiry").await.unwrap();
         let (server, hits) = serve("404 Not Found");
         let property = format!("{server}/properties/demo/speaker");
@@ -6506,6 +6812,7 @@ mod remote_not_found_tests {
 
     #[tokio::test]
     async fn a_refusal_is_asked_once() {
+        crate::client::helpers::allow_private_fetch_on_this_thread();
         let db = Db::init_temp("remote_not_found_401").await.unwrap();
         let (server, hits) = serve("401 Unauthorized");
         let property = format!("{server}/properties/demo/speaker");
@@ -6519,6 +6826,7 @@ mod remote_not_found_tests {
 
     #[tokio::test]
     async fn a_server_that_does_not_answer_is_asked_once_for_all_its_subjects() {
+        crate::client::helpers::allow_private_fetch_on_this_thread();
         let db = Db::init_temp("unreachable_origin").await.unwrap();
         // Bound and closed again: nothing listens there.
         let port = {
@@ -6537,6 +6845,7 @@ mod remote_not_found_tests {
 
     #[tokio::test]
     async fn a_server_error_is_retried() {
+        crate::client::helpers::allow_private_fetch_on_this_thread();
         let db = Db::init_temp("remote_not_found_500").await.unwrap();
         let (server, hits) = serve("500 Internal Server Error");
         let property = format!("{server}/properties/demo/speaker");

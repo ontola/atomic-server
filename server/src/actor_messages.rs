@@ -228,7 +228,9 @@ pub struct ExternalChange {
     /// Subject that changed, resolved against the base domain.
     pub subject: String,
     /// The subject's drive, used to route drive-wide subscribers. `None` keeps
-    /// the change away from every drive subscriber rather than fanning blindly.
+    /// a DID subject's change away from every drive subscriber rather than
+    /// fanning blindly; an HTTP-URL subject is then routed by its own URL and
+    /// `parent` chain, as a commit is.
     pub drive: Option<atomic_lib::Subject>,
     /// Full Loro state. `None` for a destroy.
     pub loro_snapshot: Option<Arc<[u8]>>,

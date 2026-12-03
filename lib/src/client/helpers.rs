@@ -11,8 +11,8 @@ use crate::{
 // ---------------------------------------------------------------------------
 // SSRF guard for outbound fetches of caller-supplied URLs.
 //
-// Only `fetch_body_untrusted` (used by the `/bookmark` and `/import` endpoints,
-// which pass a `url` parameter straight through from an unauthenticated
+// Only `fetch_body_untrusted` (used by the `/import` endpoint,
+// which passes a `url` parameter straight through from an unauthenticated
 // caller) goes through this guard. Plain `fetch_body`/`fetch_resource`/
 // `post_commit` fetch or post to URLs the system itself determined (a
 // resource's own subject, a peer/federation target, its own configured server)
@@ -31,13 +31,22 @@ use crate::{
 // the browser's own fetch sandboxing and get neither hook.
 //
 // Escape hatch: `ATOMIC_ALLOW_PRIVATE_FETCH=1` disables the guard for
-// deployments that intentionally want `/bookmark`/`/import` to reach internal
+// deployments that intentionally want `/import` to reach internal
 // hosts. Secure by default.
 #[cfg(not(target_arch = "wasm32"))]
 mod ssrf_guard {
     use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, ToSocketAddrs};
 
+    #[cfg(test)]
+    thread_local! {
+        pub static TEST_ALLOW_PRIVATE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    }
+
     pub fn allow_private_fetch() -> bool {
+        #[cfg(test)]
+        if TEST_ALLOW_PRIVATE.with(|c| c.get()) {
+            return true;
+        }
         static ALLOW: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
         *ALLOW.get_or_init(|| {
             matches!(
@@ -55,18 +64,22 @@ mod ssrf_guard {
             || v4.is_broadcast()  // 255.255.255.255
             || v4.is_unspecified()// 0.0.0.0
             || v4.is_documentation()
+            || o[0] == 0 || o[0] >= 224
+            || (o[0] == 198 && matches!(o[1], 18 | 19))
+            || o[..3] == [192, 0, 0] || o[..3] == [192, 88, 99]
             || (o[0] == 100 && (64..128).contains(&o[1])) // 100.64.0.0/10 CGNAT
     }
 
     fn ipv6_is_blocked(v6: Ipv6Addr) -> bool {
-        v6.is_loopback()
-            || v6.is_unspecified()
-            || v6.is_unique_local() // fc00::/7
-            || v6.is_unicast_link_local() // fe80::/10
-            || v6
-                .to_ipv4_mapped()
-                .map(ipv4_is_blocked)
-                .unwrap_or(false)
+        if let Some(v4) = v6.to_ipv4_mapped() {
+            return ipv4_is_blocked(v4);
+        }
+        let s = v6.segments();
+        // Global unicast only. Exclude documentation and transition prefixes
+        // that can route an embedded IPv4 address.
+        s[0] & 0xe000 != 0x2000
+            || s[0] == 0x2002
+            || (s[0] == 0x2001 && (s[1] == 0 || s[1] == 0xdb8))
     }
 
     pub fn ip_is_blocked(ip: IpAddr) -> bool {
@@ -141,13 +154,15 @@ mod ssrf_guard {
     }
 
     #[derive(Clone, Copy, Default)]
-    pub struct PublicOnlyResolver;
+    pub struct PublicOnlyResolver {
+        pub allow_private: bool,
+    }
 
     impl reqwest::dns::Resolve for PublicOnlyResolver {
         fn resolve(&self, name: reqwest::dns::Name) -> reqwest::dns::Resolving {
             let host = name.as_str().to_string();
+            let allow_private = self.allow_private;
             Box::pin(async move {
-                let allow_private = allow_private_fetch();
                 let addrs =
                     tokio::task::spawn_blocking(move || resolve_public(&host, allow_private))
                         .await
@@ -213,6 +228,7 @@ fn android_roots() -> &'static [reqwest::Certificate] {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
+#[allow(clippy::disallowed_methods)] // the one place the plain client is built; callers choose guarded or trusted use
 pub(crate) fn http_client_builder() -> reqwest::ClientBuilder {
     super::install_default_crypto_provider();
     let builder = reqwest::Client::builder().timeout(std::time::Duration::from_secs(10));
@@ -222,6 +238,7 @@ pub(crate) fn http_client_builder() -> reqwest::ClientBuilder {
 }
 
 #[cfg(target_arch = "wasm32")]
+#[allow(clippy::disallowed_methods)] // wasm: the browser enforces its own network policy
 pub(crate) fn http_client_builder() -> reqwest::ClientBuilder {
     reqwest::Client::builder()
 }
@@ -230,6 +247,7 @@ pub(crate) fn http_client_builder() -> reqwest::ClientBuilder {
 /// fetching URLs that came from an unauthenticated, external caller (see
 /// `fetch_body_untrusted`).
 #[cfg(not(target_arch = "wasm32"))]
+#[allow(clippy::disallowed_methods)] // this is the guarded builder: it adds the destination-address check
 fn untrusted_http_client_builder() -> reqwest::ClientBuilder {
     let redirect_policy = reqwest::redirect::Policy::custom(|attempt| {
         if attempt.previous().len() >= 10 {
@@ -243,7 +261,46 @@ fn untrusted_http_client_builder() -> reqwest::ClientBuilder {
 
     http_client_builder()
         .redirect(redirect_policy)
-        .dns_resolver(std::sync::Arc::new(ssrf_guard::PublicOnlyResolver))
+        .dns_resolver(std::sync::Arc::new(ssrf_guard::PublicOnlyResolver {
+            allow_private: ssrf_guard::allow_private_fetch(),
+        }))
+}
+
+/// A device supplies its push URL. Private network access is granted only to
+/// the exact origin configured by the operator. Never forward a push on redirect.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn notification_post(
+    endpoint: &str,
+    private_origin: Option<&url::Url>,
+) -> AtomicResult<reqwest::RequestBuilder> {
+    let url = url::Url::parse(endpoint).map_err(|_| "Invalid push endpoint")?;
+    if url.host().is_none()
+        || !url.username().is_empty()
+        || url.password().is_some()
+        || url.fragment().is_some()
+    {
+        return Err("Invalid push endpoint".into());
+    }
+    let allow_private = private_origin.is_some_and(|o| {
+        o.origin() == url.origin()
+            && o.path() == "/"
+            && o.query().is_none()
+            && o.fragment().is_none()
+            && o.username().is_empty()
+            && o.password().is_none()
+    });
+    ssrf_guard::preflight(&url, allow_private).map_err(|_| "Push endpoint is not allowed")?;
+    #[allow(clippy::disallowed_methods)] // endpoint was checked by ssrf_guard::preflight just above
+    let client = http_client_builder()
+        .no_proxy()
+        .redirect(reqwest::redirect::Policy::none())
+        .timeout(std::time::Duration::from_secs(10))
+        .dns_resolver(std::sync::Arc::new(ssrf_guard::PublicOnlyResolver {
+            allow_private,
+        }))
+        .build()
+        .map_err(|_| "Could not initialize push delivery")?;
+    Ok(client.post(url))
 }
 
 fn is_authentication_origin(target: &str, server: &str) -> bool {
@@ -262,6 +319,29 @@ pub async fn fetch_resource(
     subject: &str,
     store: &impl Storelike,
     client_agent: Option<&Agent>,
+) -> AtomicResult<ResourceResponse> {
+    fetch_resource_opts(subject, store, client_agent, false).await
+}
+
+/// Like [`fetch_resource`], for a subject that may have come from a caller:
+/// the request goes through the address guard (public addresses only, checked
+/// again on every redirect hop; `ATOMIC_ALLOW_PRIVATE_FETCH` lifts it) and the
+/// body is size-capped. DID subjects are routed to our own server and are not
+/// guarded.
+#[tracing::instrument(skip_all)]
+pub async fn fetch_resource_guarded(
+    subject: &str,
+    store: &impl Storelike,
+    client_agent: Option<&Agent>,
+) -> AtomicResult<ResourceResponse> {
+    fetch_resource_opts(subject, store, client_agent, true).await
+}
+
+async fn fetch_resource_opts(
+    subject: &str,
+    store: &impl Storelike,
+    client_agent: Option<&Agent>,
+    guarded: bool,
 ) -> AtomicResult<ResourceResponse> {
     let subject_obj = Subject::from_raw(subject, store.get_base_domain().as_deref());
     let url = if subject_obj.is_did() {
@@ -288,7 +368,11 @@ pub async fn fetch_resource(
         _ => client_agent,
     };
 
-    let body = fetch_body(&url, crate::parse::JSON_AD_MIME, effective_agent).await?;
+    let body = if guarded && !subject_obj.is_did() {
+        fetch_body_guarded(&url, crate::parse::JSON_AD_MIME, effective_agent).await?
+    } else {
+        fetch_body(&url, crate::parse::JSON_AD_MIME, effective_agent).await?
+    };
     let resources = Box::pin(parse_json_ad_string(&body, store, &ParseOpts::default()))
         .await
         .map_err(|e| format!("Error parsing body of {}. {}", subject, e))?;
@@ -395,11 +479,45 @@ pub async fn fetch_body(
         return Err(format!("Could not fetch url '{}', must start with http.", url).into());
     }
 
+    #[allow(clippy::disallowed_methods)]
+    // for system-determined or trusted URLs; untrusted input uses fetch_body_guarded
     let client = http_client_builder()
         .build()
         .map_err(|e| format!("Could not build HTTP client: {}", e))?;
 
     fetch_body_with_client(&client, url, content_type, client_agent, None).await
+}
+
+/// Test helper: lets the current thread fetch from loopback servers, for tests
+/// that stand up a local HTTP server (current-thread runtimes only).
+#[cfg(all(test, not(target_arch = "wasm32")))]
+pub(crate) fn allow_private_fetch_on_this_thread() {
+    ssrf_guard::TEST_ALLOW_PRIVATE.with(|c| c.set(true));
+}
+
+/// [`fetch_body`] through the address guard and with a size cap.
+async fn fetch_body_guarded(
+    url: &str,
+    content_type: &str,
+    client_agent: Option<&Agent>,
+) -> AtomicResult<String> {
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let client = untrusted_client_for(url)?;
+        fetch_body_with_client(
+            &client,
+            url,
+            content_type,
+            client_agent,
+            Some(UNTRUSTED_BODY_MAX_BYTES),
+        )
+        .await
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    {
+        fetch_body(url, content_type, client_agent).await
+    }
 }
 
 /// Bytes from a URL the system itself determined (a server it is connected
@@ -424,6 +542,8 @@ pub async fn fetch_bytes(
     if !url.starts_with("http") {
         return Err(format!("Could not fetch url '{}', must start with http.", url).into());
     }
+    #[allow(clippy::disallowed_methods)]
+    // for system-determined or trusted URLs; untrusted input uses fetch_body_guarded
     let client = http_client_builder()
         .build()
         .map_err(|e| format!("Could not build HTTP client: {}", e))?;
@@ -447,12 +567,14 @@ pub async fn fetch_bytes(
                 message,
                 error_type: AtomicErrorType::NotFoundError,
                 subject: Some(url.to_string()),
+                code: 0,
             }
         } else if status == 401 || status == 403 {
             AtomicError {
                 message,
                 error_type: AtomicErrorType::UnauthorizedError,
                 subject: Some(url.to_string()),
+                code: 0,
             }
         } else {
             message.into()
@@ -476,7 +598,7 @@ pub async fn fetch_bytes(
 pub const UNTRUSTED_BODY_MAX_BYTES: usize = 10 * 1024 * 1024;
 
 /// Fetches a URL that was supplied by an unauthenticated, external caller
-/// (currently: the `/bookmark` and `/import` endpoints' `url` parameter).
+/// (currently: the `/import` endpoint's `url` parameter).
 /// Guards against SSRF — see the `ssrf_guard` module docs above — and refuses
 /// bodies over [`UNTRUSTED_BODY_MAX_BYTES`].
 #[tracing::instrument(skip_all)]
@@ -510,6 +632,7 @@ pub async fn fetch_bytes_untrusted(url: &str, max_bytes: usize) -> AtomicResult<
     #[cfg(not(target_arch = "wasm32"))]
     let client = untrusted_client_for(url)?;
     #[cfg(target_arch = "wasm32")]
+    #[allow(clippy::disallowed_methods)] // wasm: the browser enforces its own network policy
     let client = http_client_builder()
         .build()
         .map_err(|e| format!("Could not build HTTP client: {}", e))?;
@@ -644,10 +767,7 @@ async fn fetch_body_with_client(
             .map_err(|e| format!("Could not parse HTTP response for {}: {}", url, e))?,
     };
     if status != 200 {
-        let message = format!(
-            "Could not fetch url '{}'. Status: {}. Body: {}",
-            url, status, body
-        );
+        let message = format!("Could not fetch url '{}'. Status: {}", url, status);
         // 404 and 410 are the server's definitive answer, unlike a 5xx or a
         // network error. Callers use the type to remember it.
         return Err(if status == 404 || status == 410 {
@@ -655,12 +775,14 @@ async fn fetch_body_with_client(
                 message,
                 error_type: AtomicErrorType::NotFoundError,
                 subject: Some(url.to_string()),
+                code: 0,
             }
         } else if status == 401 || status == 403 {
             AtomicError {
                 message,
                 error_type: AtomicErrorType::UnauthorizedError,
                 subject: Some(url.to_string()),
+                code: 0,
             }
         } else {
             message.into()
@@ -720,6 +842,61 @@ pub async fn post_commit(commit: &crate::Commit, store: &impl Storelike) -> Atom
     post_commit_custom_endpoint(&endpoint, commit, store).await
 }
 
+/// Accepts an invite `token` at the server `origin` as `agent`: an
+/// authenticated `POST {origin}/invites?token=…`. The server checks the
+/// token and adds `agent` to the target's `read` (and `write`) list. This is
+/// the server form of an invite; the serverless one is redeemed at the
+/// inviter's device (`sync::invite`).
+#[cfg(not(target_arch = "wasm32"))]
+pub async fn accept_invite_at_server(origin: &str, token: &str, agent: &Agent) -> AtomicResult<()> {
+    let parsed = crate::invite_token::InviteToken::decode(token)?;
+    parsed.check_expiry(crate::utils::now())?;
+    let key = parsed
+        .signer_public_key()
+        .ok_or("This invite has no verifiable issuer.")?;
+    parsed
+        .verify_signature(key)
+        .map_err(|_| "Invalid invitation signature")?;
+    let origin = parsed.check_redemption_server(origin)?;
+    let mut url = url::Url::parse(&origin).map_err(|_| "Invalid invitation server")?;
+    url.set_path("/invites");
+    url.query_pairs_mut().append_pair("token", token);
+    #[allow(clippy::disallowed_methods)] // invitation server comes from a signed invitation token
+    let mut client = http_client_builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .no_proxy();
+    // HTTP is allowed only on loopback. Keep localhost names on the device
+    // even if its system resolver would send the name to an external DNS server.
+    if let ("http", Some(url::Host::Domain(name))) = (url.scheme(), url.host()) {
+        let loopbacks = [
+            std::net::SocketAddr::from((std::net::Ipv4Addr::LOCALHOST, 0)),
+            std::net::SocketAddr::from((std::net::Ipv6Addr::LOCALHOST, 0)),
+        ];
+        client = client.resolve_to_addrs(name, &loopbacks);
+    }
+    let client = client
+        .build()
+        .map_err(|_| "Could not initialize invite redemption")?;
+    let mut req = client
+        .post(url.clone())
+        .header("Accept", crate::parse::JSON_AD_MIME);
+    for (k, v) in get_authentication_headers_v2("POST", url.as_str(), b"", agent)? {
+        req = req.header(k, v);
+    }
+    let response = req.send().await.map_err(|_| {
+        crate::errors::AtomicError::upstream_unreachable(format!("Could not reach {origin}"))
+    })?;
+    let status = response.status();
+    if status.is_success() {
+        return Ok(());
+    }
+    Err(format!(
+        "The issuing server refused this invitation (HTTP {}).",
+        status.as_u16()
+    )
+    .into())
+}
+
 /// Posts a Commit to an endpoint
 /// Default commit endpoint is `https://example.com/commit`
 async fn post_commit_custom_endpoint(
@@ -729,6 +906,8 @@ async fn post_commit_custom_endpoint(
 ) -> AtomicResult<()> {
     let json = commit_to_wire_json(commit, store).await?;
 
+    #[allow(clippy::disallowed_methods)]
+    // the endpoint is the configured server of the resource being synced
     let client = http_client_builder()
         .build()
         .map_err(|e| format!("Could not build HTTP client: {}", e))?;
@@ -904,6 +1083,16 @@ mod ssrf_guard_tests {
     }
 
     #[test]
+    fn notification_post_allows_only_the_configured_private_origin() {
+        use super::notification_post;
+        let origin = url::Url::parse("https://127.0.0.1:7443").unwrap();
+        assert!(notification_post("https://push.example/device", None).is_ok());
+        assert!(notification_post("https://127.0.0.1/device", None).is_err());
+        assert!(notification_post("https://127.0.0.1/device", Some(&origin)).is_err());
+        assert!(notification_post("https://127.0.0.1:7443/device", Some(&origin)).is_ok());
+    }
+
+    #[test]
     fn preflight_rejects_bad_scheme_and_literal_internal() {
         assert!(preflight(&url("http://127.0.0.1/"), false).is_err());
         assert!(preflight(&url("http://169.254.169.254/latest/meta-data/"), false).is_err());
@@ -949,7 +1138,7 @@ mod ssrf_guard_tests {
     }
 
     /// End-to-end wiring: fetching a loopback-resolving domain must be refused
-    /// via the untrusted (bookmark/import) path.
+    /// via the untrusted (import) path.
     #[tokio::test]
     async fn fetch_body_untrusted_blocks_localhost_domain() {
         let result = super::fetch_body_untrusted("http://localhost:1/", "text/html").await;
@@ -964,6 +1153,24 @@ mod ssrf_guard_tests {
     async fn fetch_body_untrusted_blocks_bad_scheme() {
         let result = super::fetch_body_untrusted("file:///etc/passwd", "text/html").await;
         assert!(result.is_err());
+    }
+
+    #[tokio::test]
+    async fn fetch_body_guarded_blocks_private_addresses() {
+        for url in [
+            "http://127.0.0.1:1/x",
+            "http://169.254.169.254/latest/meta-data",
+            "http://10.0.0.1/x",
+            "http://[::1]:1/x",
+        ] {
+            let err = super::fetch_body_guarded(url, "application/ad+json", None)
+                .await
+                .unwrap_err();
+            assert!(
+                !err.to_string().contains("Error when fetching"),
+                "{url} must be refused before any request: {err}"
+            );
+        }
     }
 
     #[tokio::test]
@@ -1000,6 +1207,7 @@ mod bounded_body_tests {
     }
 
     async fn fetch(url: &str, max_bytes: usize) -> crate::errors::AtomicResult<Vec<u8>> {
+        #[allow(clippy::disallowed_methods)] // test client for a local listener
         let client = super::http_client_builder().build().unwrap();
         let resp = client.get(url).send().await.unwrap();
         super::read_body_bounded(resp, url, max_bytes).await
@@ -1126,6 +1334,7 @@ mod content_type_tests {
     }
 
     #[tokio::test]
+    #[allow(clippy::disallowed_methods)] // test against a local listener
     async fn a_host_that_does_not_answer_is_typed_as_unreachable() {
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();

@@ -1,11 +1,16 @@
 // @wc-ignore-file
+// @vitest-environment jsdom
 import { describe, expect, it, vi } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { ThemeProvider, type DefaultTheme } from 'styled-components';
+import { createRoot } from 'react-dom/client';
+import { act } from 'react';
+import type { DefaultTheme } from 'styled-components';
+import { ThemeProvider } from '../../../../resource-ui/test/providers.js';
 import DrivePage from './DrivePage';
 
 const state = vi.hoisted(() => ({
   drop: undefined as ((files: File[]) => Promise<void>) | undefined,
+  settings: { drive: 'did:ad:settings-drive', setDrive: vi.fn() },
   store: {
     getResourceAncestry: vi.fn(),
     uploadFiles: vi.fn(),
@@ -27,24 +32,20 @@ vi.mock('react-dropzone', () => ({
   },
 }));
 
-vi.mock('@components/Containers', () => ({
+vi.mock('@tomic/ui/components/Containers', () => ({
   ContainerNarrow: ({ children }: { children: React.ReactNode }) => (
     <div>{children}</div>
   ),
 }));
-vi.mock('@components/Button', () => ({
+vi.mock('@tomic/ui/components/Button', () => ({
   Button: ({ children }: { children: React.ReactNode }) => (
     <button>{children}</button>
   ),
 }));
 vi.mock('@helpers/AppSettings', () => ({
-  useSettings: () => ({ drive: 'did:ad:settings-drive', setDrive: vi.fn() }),
+  useSettings: () => state.settings,
 }));
-vi.mock('@components/SideBar/DriveSwitcher', () => ({
-  DriveSwitcher: () => <button>Switch Drive</button>,
-  DriveSwitcherChevronTrigger: () => <button />,
-}));
-vi.mock('@components/EditableTitle', () => ({
+vi.mock('@tomic/resource-ui/components/EditableTitle', () => ({
   EditableTitle: () => <h1>Drive title</h1>,
 }));
 vi.mock('@hooks/useVisibleDriveChildren', () => ({
@@ -65,10 +66,12 @@ vi.mock('@hooks/useIsPrivateDrive', () => ({ useIsPrivateDrive: () => false }));
 vi.mock('@components/Drives/PrivateDriveBadge', () => ({
   PrivateDriveBadge: () => <span />,
 }));
-vi.mock('@components/ResourceDecorations', () => ({
+vi.mock('@tomic/resource-ui/components/ResourceDecorations', () => ({
   ResourceCoverImage: () => <div />,
+  TitleDecorationAffordances: () => <button>Add icon</button>,
+  IconPickerDialog: () => <div />,
 }));
-vi.mock('@components/Row', () => ({
+vi.mock('@tomic/ui/components/Row', () => ({
   Column: ({ children }: { children: React.ReactNode }) => (
     <div>{children}</div>
   ),
@@ -77,11 +80,18 @@ vi.mock('@components/Row', () => ({
 vi.mock('react-icons/fa6', () => ({
   FaGear: () => <svg />,
 }));
-vi.mock('@components/Dialog/useDialog', () => ({
+vi.mock('@tomic/ui/components/Dialog/useDialog', () => ({
   useDialog: () => [{}, vi.fn(), vi.fn(), false],
 }));
-vi.mock('./GettingStartedCard', () => ({ GettingStartedCard: () => null }));
 vi.mock('./EmptyDriveStart', () => ({ EmptyDriveStart: () => <div /> }));
+vi.mock('@tomic/ui/components/IconButton/IconButton', () => ({
+  IconButton: ({ children }: { children?: React.ReactNode }) => (
+    <button>{children}</button>
+  ),
+}));
+vi.mock('@components/SideBar/GettingStartedPanel', () => ({
+  GettingStartedPanel: () => <div />,
+}));
 vi.mock('./DriveSettingsDialog', () => ({
   DriveSettingsDialog: () => <div />,
 }));
@@ -143,4 +153,43 @@ describe('drive root file drops', () => {
       );
     },
   );
+});
+
+describe('adopting the viewed drive', () => {
+  const view = () => (
+    <ThemeProvider theme={theme}>
+      <DrivePage resource={{ subject: 'did:ad:viewed-drive' } as never} />
+    </ThemeProvider>
+  );
+
+  it('does not set the drive while rendering', () => {
+    state.settings = { drive: '', setDrive: vi.fn() };
+
+    renderToStaticMarkup(view());
+
+    // Setting it in render updates AppSettingsContextProvider mid-render.
+    expect(state.settings.setDrive).not.toHaveBeenCalled();
+  });
+
+  it('sets the viewed drive after mounting when none is set', async () => {
+    state.settings = { drive: '', setDrive: vi.fn() };
+    const root = createRoot(document.createElement('div'));
+
+    await act(async () => root.render(view()));
+
+    expect(state.settings.setDrive).toHaveBeenCalledWith('did:ad:viewed-drive');
+
+    await act(async () => root.unmount());
+  });
+
+  it('leaves a drive that is already set alone', async () => {
+    state.settings = { drive: 'did:ad:settings-drive', setDrive: vi.fn() };
+    const root = createRoot(document.createElement('div'));
+
+    await act(async () => root.render(view()));
+
+    expect(state.settings.setDrive).not.toHaveBeenCalled();
+
+    await act(async () => root.unmount());
+  });
 });

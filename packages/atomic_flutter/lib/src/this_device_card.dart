@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import 'device_stats.dart';
 import 'settings_backend.dart';
+import 'strings.dart';
 import 'sync_widgets.dart';
 import 'theme.dart';
 
@@ -138,14 +139,15 @@ class _ThisDeviceCardState extends State<ThisDeviceCard> {
   @override
   Widget build(BuildContext context) {
     final c = syncColors(context);
+    final t = tOf(context);
     final info = widget.backend.deviceInfo();
     final online = widget.peerId != null;
-    final name = widget.deviceName.isEmpty ? 'This device' : widget.deviceName;
+    final name = widget.deviceName.isEmpty ? t('This device') : widget.deviceName;
     final last = _lastSyncedMs;
     final stats = _stats;
 
     return SyncSection(
-      title: 'This device',
+      title: t('This device'),
       children: [
         InkWell(
           mouseCursor: WidgetStateMouseCursor.clickable,
@@ -177,7 +179,7 @@ class _ThisDeviceCardState extends State<ThisDeviceCard> {
                             style: SyncText.caption(c)),
                       // Not the name in the account block: that one follows
                       // the person to every device, this one does not.
-                      Text('Device name, only on this device. Tap to rename.',
+                      Text(t('Device name, only on this device. Tap to rename.'),
                           key: const Key('this-device-name-hint'),
                           style: SyncText.caption(c)),
                     ],
@@ -195,54 +197,56 @@ class _ThisDeviceCardState extends State<ThisDeviceCard> {
         ),
         KeyValueRow(
           key: const Key('this-device-status'),
-          label: 'Status',
+          label: t('Status'),
           icon: Icons.circle_outlined,
-          valueWidget: StatusChip(online ? 'Online' : 'Offline',
+          valueWidget: StatusChip(online ? t('Online') : t('Offline'),
               tone: online ? SyncTone.success : SyncTone.neutral),
         ),
         ...widget.extraRows,
         if (info?.appVersion != null)
           KeyValueRow(
-              label: 'Version',
+              label: t('Version'),
               value: info!.appVersion!,
               icon: Icons.info_outline),
         if (widget.peerId != null)
           KeyValueRow(
             key: const Key('copy-device-id'),
-            label: 'Device ID',
+            label: t('Device ID'),
             value: shortId(widget.peerId!),
             copy: widget.peerId,
-            copyLabel: 'Device ID',
+            copyLabel: t('Device ID'),
             icon: Icons.fingerprint,
             mono: true,
           ),
         if (widget.identity != null)
           KeyValueRow(
             key: const Key('copy-identity'),
-            label: 'Identity',
+            label: t('Identity'),
             value: shortId(widget.identity!),
             copy: widget.identity,
-            copyLabel: 'Identity',
+            copyLabel: t('Identity'),
             icon: Icons.badge_outlined,
             mono: true,
           ),
-        ..._storage(c, stats),
+        ..._storage(c, t, stats),
         if (_peers.isNotEmpty)
           KeyValueRow(
-            label: 'Synced with',
-            value: _syncedWith == 0
-                ? 'No device yet'
-                : '$_syncedWith ${_syncedWith == 1 ? 'device' : 'devices'}',
+            label: t('Synced with'),
+            value: _syncedWith == 0 ? t('No device yet') : (_syncedWith == 1
+                ? t('1 device')
+                : t('{n} devices', {'n': _syncedWith})),
             icon: Icons.sync,
           ),
         if (last != null)
           KeyValueRow(
-              label: 'Last sync', value: relativeTime(last), icon: Icons.schedule),
+              label: t('Last sync'),
+              value: relativeTime(last, t),
+              icon: Icons.schedule),
         if (_peers.isNotEmpty)
           KeyValueRow(
-            label: 'Connected now',
+            label: t('Connected now'),
             value: _peers.where((p) => _live.contains(p['node_id'])).isEmpty
-                ? 'None'
+                ? t('None')
                 : '${_peers.where((p) => _live.contains(p['node_id'])).length}',
             icon: Icons.wifi_tethering,
           ),
@@ -250,15 +254,15 @@ class _ThisDeviceCardState extends State<ThisDeviceCard> {
     );
   }
 
-  List<Widget> _storage(AppColors c, StoreStats? stats) {
+  List<Widget> _storage(AppColors c, Translate t, StoreStats? stats) {
     if (stats == null) {
       // Counting: a spinner. Failed or unsupported: nothing.
       return [
         if (_counting)
-          const KeyValueRow(
-            key: Key('stats-loading'),
-            label: 'Storage',
-            valueWidget: SyncSpinner(),
+          KeyValueRow(
+            key: const Key('stats-loading'),
+            label: t('Storage'),
+            valueWidget: const SyncSpinner(),
             icon: Icons.storage_outlined,
           ),
       ];
@@ -266,8 +270,8 @@ class _ThisDeviceCardState extends State<ThisDeviceCard> {
     final total = stats.barTotal;
     final n = stats.drives.length;
     final caption = [
-      formatResources(stats.resources),
-      if (stats.fileBytes > 0) '${formatBytes(stats.fileBytes)} files',
+      formatResources(stats.resources, t),
+      if (stats.fileBytes > 0) t('{size} files', {'size': formatBytes(stats.fileBytes)}),
     ].join(' · ');
     return [
       Column(
@@ -276,9 +280,11 @@ class _ThisDeviceCardState extends State<ThisDeviceCard> {
         children: [
           KeyValueRow(
             key: const Key('stats-total'),
-            label: 'Storage',
-            value:
-                '${formatBytes(stats.dataBytes)} · $n ${n == 1 ? 'drive' : 'drives'}',
+            label: t('Storage'),
+            value: n == 1
+                ? t('{size} · 1 drive', {'size': formatBytes(stats.dataBytes)})
+                : t('{size} · {n} drives',
+                    {'size': formatBytes(stats.dataBytes), 'n': n}),
             subtitle: caption,
             icon: Icons.storage_outlined,
             expanded: _expanded,
@@ -296,7 +302,7 @@ class _ThisDeviceCardState extends State<ThisDeviceCard> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       for (final d in stats.drives)
-                        _driveRow(c, d, total == 0 ? 0 : d.bytes / total),
+                        _driveRow(c, t, d, total == 0 ? 0 : d.bytes / total),
                       Padding(
                         padding: const EdgeInsets.only(
                             left: SyncGap.m, bottom: SyncGap.xs),
@@ -304,8 +310,8 @@ class _ThisDeviceCardState extends State<ThisDeviceCard> {
                             ? const SizedBox(
                                 height: 48,
                                 child: Padding(
-                                    padding: EdgeInsets.only(
-                                        left: 40 + SyncGap.m),
+                                    padding:
+                                        EdgeInsets.only(left: 40 + SyncGap.m),
                                     child: Align(
                                         alignment: Alignment.centerLeft,
                                         child: SyncSpinner())))
@@ -313,7 +319,7 @@ class _ThisDeviceCardState extends State<ThisDeviceCard> {
                                 padding: const EdgeInsets.only(left: 40),
                                 child: SyncTextAction(
                                     key: const Key('stats-recount'),
-                                    label: 'Count again',
+                                    label: t('Count again'),
                                     icon: Icons.refresh,
                                     onPressed: () => _count(refresh: true)),
                               ),
@@ -327,7 +333,7 @@ class _ThisDeviceCardState extends State<ThisDeviceCard> {
       if (stats.diskBytes != null)
         KeyValueRow(
           key: const Key('stats-disk'),
-          label: 'On disk',
+          label: t('On disk'),
           value: formatBytes(stats.diskBytes!),
           icon: Icons.sd_storage_outlined,
         ),
@@ -336,16 +342,15 @@ class _ThisDeviceCardState extends State<ThisDeviceCard> {
 
   /// One drive: name and size on the label/value grid's left edge, the share
   /// bar below, a chevron in the trailing slot when the page can open.
-  Widget _driveRow(AppColors c, DriveStats d, double share) {
-    final name = d.name.isNotEmpty
+  Widget _driveRow(AppColors c, Translate t, DriveStats d, double share) {
+    final name = shownDriveName(t, d.name.isNotEmpty
         ? d.name
         : (widget.driveNames[d.subject]?.isNotEmpty ?? false)
             ? widget.driveNames[d.subject]!
-            : 'Workspace';
+            : t('Drive'));
     final open = widget.onOpenStorage;
     final row = ConstrainedBox(
-      constraints:
-          const BoxConstraints(minHeight: KeyValueGrid.rowHeight),
+      constraints: const BoxConstraints(minHeight: KeyValueGrid.rowHeight),
       child: Padding(
         // Text starts at the label column (16 + 24 icon + 12 gap).
         padding: const EdgeInsets.only(
@@ -368,7 +373,7 @@ class _ThisDeviceCardState extends State<ThisDeviceCard> {
                   Text(formatBytes(d.bytes),
                       maxLines: 1, style: SyncText.caption(c)),
                 ]),
-                Text(formatResources(d.resources),
+                Text(formatResources(d.resources, t),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: SyncText.caption(c)),
@@ -393,10 +398,10 @@ class _ThisDeviceCardState extends State<ThisDeviceCard> {
       child: open == null
           ? row
           : InkWell(
-            mouseCursor: WidgetStateMouseCursor.clickable,
+              mouseCursor: WidgetStateMouseCursor.clickable,
               onTap: () => open(d.subject, name),
               child: Semantics(
-                  button: true, label: 'Storage of $name', child: row)),
+                  button: true, label: t('Storage of {name}', {'name': name}), child: row)),
     );
   }
 }

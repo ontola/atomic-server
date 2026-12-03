@@ -73,9 +73,21 @@ export function hideBootSplashWhenSettled({
 }
 
 /** Two frames: long enough for React to have committed and the browser to
- *  have painted what it committed. */
-export function afterNextPaint(): Promise<void> {
-  return new Promise(resolve =>
-    requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
-  );
+ *  have painted what it committed.
+ *
+ *  Resolves after `fallbackMs` at the latest. A webview that reports the page
+ *  as hidden (WebKit in the desktop app, a background tab) never fires
+ *  `requestAnimationFrame`, and the splash, which waits on this, then covered
+ *  a fully loaded app with a blank white page. */
+export function afterNextPaint(fallbackMs = 1_000): Promise<void> {
+  return new Promise(resolve => {
+    const timer = setTimeout(resolve, fallbackMs);
+
+    requestAnimationFrame(() =>
+      requestAnimationFrame(() => {
+        clearTimeout(timer);
+        resolve();
+      }),
+    );
+  });
 }

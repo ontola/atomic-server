@@ -371,6 +371,27 @@ mod test {
         assert_eq!(our_value, correct_value)
     }
 
+    /// Internal subjects (e.g. dynamic collections) must never leak as
+    /// `internal:/...` in plain JSON or JSON-LD.
+    #[tokio::test]
+    async fn serialize_json_resolves_internal_subject() {
+        let store = crate::Store::init().await.unwrap();
+        store.populate().await.unwrap();
+        let resource = Resource::new("internal:/classes?page_size=2".into());
+        let json = resource
+            .to_json(&store, Some("https://example.com"))
+            .await
+            .unwrap();
+        let value: serde_json::Value = serde_json::from_str(&json).unwrap();
+        assert_eq!(value["@id"], "https://example.com/classes?page_size=2");
+        let ld = resource
+            .to_json_ld(&store, Some("https://example.com"))
+            .await
+            .unwrap();
+        let value: serde_json::Value = serde_json::from_str(&ld).unwrap();
+        assert_eq!(value["@id"], "https://example.com/classes?page_size=2");
+    }
+
     #[tokio::test]
     async fn serialize_json_ld() {
         let store = crate::Store::init().await.unwrap();

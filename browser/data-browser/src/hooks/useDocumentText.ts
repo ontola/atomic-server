@@ -43,8 +43,26 @@ export function useDocumentText(
   }
 }
 
+/** Nodes whose children are separate blocks, so their text needs a space. */
+const BLOCK_NODES = new Set([
+  'doc',
+  'paragraph',
+  'heading',
+  'blockquote',
+  'bulletList',
+  'orderedList',
+  'taskList',
+  'listItem',
+  'taskItem',
+  'codeBlock',
+  'table',
+  'tableRow',
+  'tableCell',
+  'tableHeader',
+]);
+
 /** Recursively extract text from a loro-prosemirror node tree. */
-function extractTextFromNode(node: unknown): string {
+export function extractTextFromNode(node: unknown): string {
   if (typeof node === 'string') {
     return node;
   }
@@ -69,8 +87,7 @@ function extractTextFromNode(node: unknown): string {
 
     // Add spacing between block-level nodes
     const nodeName = obj.nodeName as string | undefined;
-    const isBlock =
-      nodeName === 'paragraph' || nodeName === 'heading' || nodeName === 'doc';
+    const isBlock = !!nodeName && BLOCK_NODES.has(nodeName);
 
     return parts.join(isBlock ? ' ' : '');
   }

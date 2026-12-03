@@ -24,7 +24,7 @@ import {
  * Desktop Chrome profile Playwright runs does not report a Mac platform, so
  * the app listens for Ctrl there even on a Mac host. Playwright's
  * `ControlOrMeta` picks the modifier from the host instead, which is how this
- * spec pressed Meta+M at an app waiting for Ctrl+M. Hotkeys are also ignored
+ * spec pressed Meta+J at an app waiting for Ctrl+J. Hotkeys are also ignored
  * while an input has focus, so first make sure nothing does.
  */
 async function pressShortcut(page: Page, key: string) {
@@ -206,7 +206,7 @@ test.describe('resource context menu', () => {
     ]);
   });
 
-  test('cmd+m opens searchable action menu; cmd+up goes to parent', async ({
+  test('cmd+j opens searchable action menu; cmd+up goes to parent', async ({
     page,
   }: {
     page: Page;
@@ -246,8 +246,8 @@ test.describe('resource context menu', () => {
     // focus (`pressShortcut` also blurs whatever is left).
     await page.keyboard.press('Escape');
 
-    // cmd+m opens the main resource menu with a focused filter input.
-    await pressShortcut(page, 'm');
+    // cmd+j opens the main resource menu with a focused filter input.
+    await pressShortcut(page, 'j');
     const menu = page.getByRole('menu');
     await expect(menu).toBeVisible();
     const filter = page.getByPlaceholder(/Filter actions/);
