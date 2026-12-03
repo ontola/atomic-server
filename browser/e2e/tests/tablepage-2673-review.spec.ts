@@ -363,6 +363,11 @@ test.describe('TablePage integration acceptance review', () => {
   test('an existing saved date format remains selected until explicitly changed', async ({
     page,
   }, testInfo) => {
+    // This journey seeds a schema and three rows, saves a custom format,
+    // reloads it and then changes it, with desktop/mobile screenshots. On a
+    // four-core runner it reached the final Numeric selection before the
+    // 60s whole-test budget expired. Keep individual action/assertion limits.
+    test.slow();
     const fixture = await seedTable(page);
     const savedFormat = await page.evaluate(
       async ({ birthday, P, C }) => {

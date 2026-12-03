@@ -2791,6 +2791,11 @@ failure checks also pass. Actual staging phone restore latency remains unmeasure
 
 `e2e/tests/table-row-comments.spec.ts` covers commenting on a table row from the gutter bubble: the panel opens headed by the row's title, the count is live and belongs to that row alone, another row's bubble switches threads, the same row's closes the panel, the comment survives a reload, and the trailing entry row (no resource yet) offers no bubble. What is NOT covered: reaching the bubble by keyboard — it shares the row-gutter's mouse-only reachability with the existing expand button, since the grid owns Tab for cell navigation.
 
+`data-browser/src/table-row-comments-compiler.test.tsx` executes the actual row
+comment component through the production React 19 compiler. Its mounted
+draft-to-saved transition keeps the same Resource handle and exposes stale
+memoization that static `rowIsCommentable` tests and plain JSX transforms miss.
+
 `e2e/tests/right-panel-lifecycle.spec.ts` asserts visible panel state with legacy localStorage values for meeting/comments/AI, SPA navigation away from commentable resources, deletion of an explicitly opened meeting, and switching drives and back without resurrecting the panel. Existing `meetings.spec.ts` agenda/start/end coverage verifies that minutes and explicitly opened meeting chat still work. AI chat E2E (`ai.spec.ts`, `table-tools.spec.ts`) opens the assistant with the navbar button rather than `atomic.rightPanel.active`, because that key is no longer restored.
 
 ## Replication completion and CI tool installation

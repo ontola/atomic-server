@@ -4,6 +4,8 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 ## UNRELEASED
 
+- A newly saved table row immediately offers its comment button. Production
+  compiler memoization no longer keeps the draft's hidden-button state.
 - Saves recover when local storage opens after the initial read timeout, while
   preserving a durable checkpoint before delivery and bounded errors on failure.
 - Table cell drafts and focus survive ordinary row refreshes. Replacing the row

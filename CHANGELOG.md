@@ -7,6 +7,8 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+- The comment button appears when a table draft becomes a saved row, without
+  requiring the row to be rebuilt or the page to reload.
 - Browser saves wait for a slowly opening local database without losing their
   durable checkpoint; table drafts survive row refreshes and cannot carry over
   to a different resource, and opening an empty draft row no longer crashes.
