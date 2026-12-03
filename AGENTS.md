@@ -90,12 +90,14 @@ ontola/atomic-saas to deploy atomic.place (its own gate also requires saas
 `main` green), and goes to staging, then (once staging is healthy and the commit is still the tip) to
 production and the live docs, and to TestFlight and Google Play internal
 testing. Store releases (App Store, Play production) stay manual. Release tags
-are plain `vX.Y.Z` (no pre-release suffixes), pushed only by the owner; they
+are plain `vX.Y.Z` (no pre-release suffixes), never pushed without the owner's approval (`tag-release.yml` tags a merged release PR once the owner approves the `release` environment); they
 publish crates.io, npm, Docker, the GitHub release and desktop installers, and
 deploy nothing. Do not introduce a `main` branch, treat `master` as production,
 or add a job that fast-forwards `main` when a tag is pushed. Hotfixes are fixed
 on `develop` and reach production with the next green run; roll back by
 dispatching `deploy_production.yml` with an older sha. See `CONTRIBUTING.md`.
+
+Every user-facing PR adds a line under `## UNRELEASED` in `CHANGELOG.md` (JS changes also in `browser/CHANGELOG.md`); the weekly `prepare-release.yml` PR turns it into the release notes.
 
 Short-lived agent sessions: read [`AGENT_WORKFLOW.md`](./AGENT_WORKFLOW.md)
 first. It covers dispatching CI on a PR branch, the paired atomic-saas branch,

@@ -63,7 +63,8 @@ struct CachedPresence {
 /// - **Drive subscriptions** (`drive_subscriptions`): a `SUB` whose subject
 ///   is a drive. Match every commit on resources that belong to that drive —
 ///   a resource's owning drive is its genesis-stamped `drive` propval (DID
-///   subjects) or its own URL under the drive (HTTP subjects), tested via
+///   subjects) or its own URL or `parent` chain under the drive (HTTP
+///   subjects, see `atomic_lib::sync::engine::drive_owner_chain`), tested via
 ///   [`atomic_lib::Subject::is_within_drive`]. A commit only ever reaches
 ///   subscribers of its OWN drive — never others (no cross-drive leak).
 ///   Subscribers receive a `SendFrame` carrying the pre-encoded `UPDATE` /
@@ -463,13 +464,18 @@ impl Handler<ExternalChange> for CommitMonitor {
         // A resource belongs to exactly one drive; a change must only reach
         // that drive's subscribers. No drive, no drive-wide fanout — never a
         // blind broadcast (see `Handler<CommitMessage>`).
-        let Some(owner) = msg.drive.as_ref() else {
-            return;
+        // An HTTP-URL subject with no stamp is its own owner, as in
+        // `Handler<CommitMessage>`; its `parent` chain then names the drive.
+        let owner = match (&msg.drive, subject.is_did()) {
+            (Some(drive), _) => drive.clone(),
+            (None, false) => subject.clone(),
+            (None, true) => return,
         };
+        let owners = atomic_lib::sync::engine::drive_owner_chain(&self.store, &owner);
 
         for (drive, subscribers) in &self.drive_subscriptions {
             let drive_subject = atomic_lib::Subject::from_raw(drive, base_domain.as_deref());
-            if !owner.is_within_drive(&drive_subject) {
+            if !owners.iter().any(|o| o.is_within_drive(&drive_subject)) {
                 continue;
             }
             send_scheme_frames(subscribers, &frames, |s| {
@@ -642,8 +648,9 @@ impl Handler<CommitMessage> for CommitMonitor {
             // We test membership via the resource's OWNING subject: for a DID
             // resource that's its `drive` propval (stamped at genesis); for a
             // URL resource with no such propval it's the subject itself, which
-            // lives under its drive's URL. `Subject::is_within_drive` then does
-            // the identity / path-boundary check. A DID resource with no drive
+            // lives under its drive's URL or hangs under the drive through its
+            // `parent` chain (`drive_owner_chain`). `Subject::is_within_drive`
+            // then does the identity / path-boundary check. A DID resource with no drive
             // propval reaches no drive subscriber rather than fanning out
             // blindly.
             let base_domain = self.store.get_base_domain();
@@ -653,11 +660,15 @@ impl Handler<CommitMessage> for CommitMonitor {
                 .as_ref()
                 .and_then(|r| r.get_drive());
             let owner = resource_drive.as_ref().unwrap_or(&target_subject);
+            // A flat HTTP-URL resource (`http://host/<ulid>`, as a
+            // pre-local-first server made them) is not under its drive's
+            // path; its `parent` chain is what puts it in the drive.
+            let owners = atomic_lib::sync::engine::drive_owner_chain(&self.store, owner);
             #[allow(clippy::mutable_key_type)]
             let mut sent: HashSet<&Addr<WebSocketConnection>> = HashSet::new();
             for (drive, subscribers) in &self.drive_subscriptions {
                 let drive_subject = atomic_lib::Subject::from_raw(drive, base_domain.as_deref());
-                if !owner.is_within_drive(&drive_subject) {
+                if !owners.iter().any(|o| o.is_within_drive(&drive_subject)) {
                     continue;
                 }
                 send_scheme_frames(subscribers, frames, |_| false);
@@ -905,7 +916,13 @@ impl Handler<SubscribeLoroSync> for CommitMonitor {
         let store = self.store.clone();
         Box::pin(
             async move {
-                if !msg.subject.is_local() {
+                // `msg.subject` was parsed without a base domain, so this
+                // server's own http subjects (a migrated pre-DID store serves
+                // `internal:/x` as `http://<origin>/x`) arrive as External.
+                // Classify against the store's base domain; the subscription
+                // stays keyed by the client's spelling, which the matching
+                // updates and unsubscribe carry too.
+                if !store.normalize_subject(&msg.subject).is_local() {
                     tracing::warn!("can't subscribe to external resource: {}", msg.subject);
                     return None;
                 }
@@ -1113,7 +1130,8 @@ impl Handler<SubscribePresence> for CommitMonitor {
 
         Box::pin(
             async move {
-                if !msg.drive.is_local() {
+                // See `SubscribeLoroSync`: classify against the base domain.
+                if !store.normalize_subject(&msg.drive).is_local() {
                     tracing::warn!(
                         "can't subscribe to presence of external drive: {}",
                         msg.drive

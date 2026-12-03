@@ -4,6 +4,9 @@
 //!
 //! Run one suite with: cargo test -p atomic-server --test it <module_name>
 
+// These tests talk to a server they started on localhost.
+#![allow(clippy::disallowed_methods)]
+
 mod common;
 
 mod blob_gc;

@@ -36,6 +36,7 @@ pub mod recovery;
 pub mod redb_store;
 #[cfg(feature = "db")]
 pub mod snapshot_backend;
+pub mod snapshot_backfill;
 pub mod website;
 pub mod write_log;
 /// The set of drives [`Db::migrate_messages_step`] may write chat log pages
@@ -651,6 +652,18 @@ impl Db {
         }
         self.populate_watched_queries_cache()?;
 
+        // Rows migrated from a pre-local-first store have no Loro snapshot,
+        // so sync skips them. Once per store; a failure is logged, never
+        // fatal (each row still reads, and serves its deterministic seed).
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Err(e) = self.backfill_loro_snapshots_if_needed() {
+            tracing::error!("Loro snapshot backfill failed: {e}");
+        }
+        // Before anything below writes: `bootstrap` and the message
+        // migrations index what they add, and an index that is no longer
+        // empty used to hide that a migrated store had never been indexed.
+        crate::search::maybe_rebuild_search_index(&self)?;
+
         // Runs on every open, but only writes when the embedded defaults
         // (`lib/defaults/*.json` + base models) changed since this store was
         // last seeded: `bootstrap` compares a fingerprint of them against the
@@ -666,7 +679,6 @@ impl Db {
         self.migrate_messages().await?;
         #[cfg(not(target_arch = "wasm32"))]
         self.migrate_ai_chats().await?;
-        crate::search::maybe_rebuild_search_index(&self)?;
         self.load_lenses().await;
         Ok(self)
     }
@@ -4387,6 +4399,33 @@ impl Db {
         Some(Some(resource))
     }
 
+    /// Whether a query hit outside the returned page counts towards the
+    /// total: it does when the requesting agent may read it. Sudo is not
+    /// checked, so that path stays free of per-row work.
+    pub(crate) async fn query_member_counts(
+        &self,
+        subject: &Subject,
+        q: &Query,
+        rights_cache: &std::sync::Mutex<RightsCache>,
+    ) -> bool {
+        if q.for_agent == ForAgent::Sudo {
+            return true;
+        }
+        let Ok(resource) = self.get_resource_shallow(subject) else {
+            return false;
+        };
+
+        crate::hierarchy::check_rights_cached(
+            self,
+            &resource,
+            &q.for_agent,
+            crate::hierarchy::Right::Read,
+            Some(rights_cache),
+        )
+        .await
+        .is_ok()
+    }
+
     async fn query_basic(&self, q: &Query) -> AtomicResult<QueryResult> {
         let mut subjects: Vec<Subject> = vec![];
         let mut resources: Vec<Resource> = vec![];
@@ -4410,42 +4449,41 @@ impl Db {
             let subject = Subject::from_raw(&identity, base_domain.as_deref());
             let index = seen.len() - 1;
 
-            total_count += 1;
-
-            if q.offset > index {
+            // Rows outside the returned page still count towards the total,
+            // but only when the requesting agent may read them: a total must
+            // not reveal how many private members exist.
+            let in_page =
+                q.offset <= index && (q.limit.is_none() || subjects.len() < q.limit.unwrap());
+            if !in_page {
+                if self.query_member_counts(&subject, q, &rights_cache).await {
+                    total_count += 1;
+                }
                 continue;
             }
 
             // Denied members do not grow `subjects`, so we keep resolving
             // until the page is full of *authorized* hits — a private streak
             // must not hide a later readable row.
-            if q.limit.is_none() || subjects.len() < q.limit.unwrap() {
+            {
                 // Sudo without nested bodies needs no per-member work at all.
                 if q.for_agent == ForAgent::Sudo && !q.include_nested && trash.is_none() {
+                    total_count += 1;
                     subjects.push(subject);
                     continue;
                 }
 
-                match self
+                if let Some(body) = self
                     .resolve_query_member(&subject, q, &rights_cache, trash.as_ref())
                     .await
                 {
-                    Some(body) => {
-                        subjects.push(subject);
-                        if let Some(resource) = body {
-                            resources.push(resource);
-                        }
-                    }
-                    None => {
-                        // The index has an entry for this subject but the
-                        // requesting agent can't resolve it — auth-filtered,
-                        // destroyed-with-stale-index, or otherwise invisible.
-                        // Roll back the count bump so it doesn't outrun the
-                        // returned subjects and produce a
-                        // `totalMembers: N, members: []` drift. We only do
-                        // this for in-page hits; entries past the limit stay
-                        // counted blindly (issue #286).
-                        total_count -= 1;
+                    // Members the agent can't resolve (auth-filtered,
+                    // destroyed-with-stale-index, or otherwise invisible) are
+                    // neither listed nor counted, so the total never outruns
+                    // the returned subjects (`totalMembers: N, members: []`).
+                    total_count += 1;
+                    subjects.push(subject);
+                    if let Some(resource) = body {
+                        resources.push(resource);
                     }
                 }
             }
@@ -5812,10 +5850,20 @@ impl Storelike for Db {
                 )));
             }
 
-            match self
-                .fetch_resource(&resolved_url, self.get_default_agent().ok().as_ref())
-                .await
+            // The subject may come straight from a caller, so the fetch goes
+            // through the address guard (public hosts only).
+            let agent = self.get_default_agent().ok();
+            let fetched = match crate::client::helpers::fetch_resource_guarded(
+                &resolved_url,
+                self,
+                agent.as_ref(),
+            )
+            .await
             {
+                Ok(response) => self.store_fetched_response(&resolved_url, response).await,
+                Err(e) => Err(e),
+            };
+            match fetched {
                 Ok(resource) => {
                     // If the resource is external, it's not present in the store.
                     // However, we did fetch it (because the user probably requested it).
@@ -5916,8 +5964,22 @@ impl Storelike for Db {
             // op poisoned every doc hydrated from an HTTP GET. Whatever the
             // extender does to the doc, the response carries the persisted
             // snapshot.
+            // A resource without a stored snapshot (a row migrated from a
+            // pre-local-first store, before the backfill reached it) has no
+            // persisted state to fall back to. Its deterministic seed is the
+            // state `apply_changes` rebuilds, so serve that, taken before an
+            // extender adds ops on top of it.
             let persisted_snapshot = match resource.get(crate::urls::LORO_UPDATE) {
                 Ok(crate::Value::LoroDoc(bytes)) => Some(bytes.clone()),
+                _ if !resource.is_native()
+                    && resource.loaded_state_doc().is_none()
+                    && self.has_stored_resource(resource.get_subject()) =>
+                {
+                    resource
+                        .build_state_doc()
+                        .ok()
+                        .map(|doc| doc.export_snapshot())
+                }
                 _ => None,
             };
             let served_id = resource.get_subject().pure_id();
@@ -6662,6 +6724,7 @@ mod remote_not_found_tests {
 
     #[tokio::test]
     async fn a_404_property_is_fetched_once() {
+        crate::client::helpers::allow_private_fetch_on_this_thread();
         let db = Db::init_temp("remote_not_found_404").await.unwrap();
         let (server, hits) = serve("404 Not Found");
         let property = format!("{server}/properties/demo/speaker");
@@ -6675,6 +6738,7 @@ mod remote_not_found_tests {
 
     #[tokio::test]
     async fn an_expired_404_is_fetched_again() {
+        crate::client::helpers::allow_private_fetch_on_this_thread();
         let db = Db::init_temp("remote_not_found_expiry").await.unwrap();
         let (server, hits) = serve("404 Not Found");
         let property = format!("{server}/properties/demo/speaker");
@@ -6695,6 +6759,7 @@ mod remote_not_found_tests {
 
     #[tokio::test]
     async fn a_server_error_is_retried() {
+        crate::client::helpers::allow_private_fetch_on_this_thread();
         let db = Db::init_temp("remote_not_found_500").await.unwrap();
         let (server, hits) = serve("500 Internal Server Error");
         let property = format!("{server}/properties/demo/speaker");

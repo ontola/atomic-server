@@ -69,7 +69,7 @@ import { IconButton } from '@tomic/ui/components/IconButton/IconButton';
 import { displayShortcut, shortcuts } from './HotKeyWrapper';
 import { useMediaQuery } from '@tomic/resource-ui/hooks/useMediaQuery';
 import { isRunningInTauri } from '../helpers/tauri';
-import { openSearchOverlay } from './OverlayContainer';
+import { openSearchOverlay } from './overlayState';
 import { useAIChanges } from '@tomic/resource-ui/components/AIChangesContext';
 import { Row } from '@tomic/ui/components/Row';
 import { ContentLanguageSelect } from './ContentLanguageSelect';

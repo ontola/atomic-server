@@ -31,6 +31,7 @@ import { Button } from '@tomic/ui/components/Button';
 import { ErrorLook } from '../ErrorLook';
 import { TeamProfileStep } from '../TeamProfileStep';
 import {
+  hasProfile,
   profileReviewedBefore,
   rememberProfileReviewed,
 } from './profileReviewed';
@@ -150,6 +151,7 @@ function ShareDialogBody({
     agent?.subject,
   );
   const [icon] = useString(profile, dataBrowser.properties.icon);
+  const [profileName] = useString(profile, core.properties.name);
   const [profileReviewed, setProfileReviewed] = useState(() =>
     profileReviewedBefore(agent?.subject),
   );
@@ -158,7 +160,12 @@ function ShareDialogBody({
 
   // Inviting shows who you are to the people you invite, so the first time
   // someone shares they get to check their name and picture.
-  if (canWrite && agent?.subject && !icon && !profileReviewed) {
+  if (
+    canWrite &&
+    agent?.subject &&
+    !hasProfile(icon, profileName) &&
+    !profileReviewed
+  ) {
     if (!profileReady) return null;
     const agentSubject = agent.subject;
 

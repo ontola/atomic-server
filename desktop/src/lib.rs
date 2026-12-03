@@ -1,3 +1,7 @@
+mod launcher;
+mod mcp_import;
+mod mcp_stdio;
+mod mcp_store;
 mod menu;
 mod system_tray;
 mod updates;
@@ -501,7 +505,14 @@ pub fn run() {
     .plugin(tauri_plugin_deep_link::init())
     .plugin(tauri_plugin_process::init())
     .plugin(tauri_plugin_notification::init())
-    .plugin(tauri_plugin_opener::init());
+    .plugin(tauri_plugin_opener::init())
+    // Only the Rust side draws dialogs (the MCP server confirmation). The
+    // capability file grants the webview no `dialog:*` permission on purpose.
+    .plugin(tauri_plugin_dialog::init());
+
+  // The launcher window is an NSPanel (see `launcher.rs`).
+  #[cfg(target_os = "macos")]
+  let builder = builder.plugin(tauri_nspanel::init());
 
   // Lets an agent drive this window over a WebSocket — open a document, type,
   // read back the DOM — so collaborative editing can be tested end to end
@@ -523,7 +534,13 @@ pub fn run() {
   let node = std::sync::Arc::new(EmbeddedNode::default());
   let node_for_server = node.clone();
 
-  let builder = builder.manage(PairLinks::default()).manage(node);
+  let mcp_stdio = std::sync::Arc::new(mcp_stdio::McpStdio::default());
+  let mcp_stdio_for_exit = mcp_stdio.clone();
+
+  let builder = builder
+    .manage(PairLinks::default())
+    .manage(node)
+    .manage(mcp_stdio);
 
   // The virtual-drive NFS mount is unix-only; register its state + commands
   // only there.
@@ -541,8 +558,20 @@ pub fn run() {
       virtual_drive_stop,
       virtual_drive_status,
       virtual_drive_open,
+      mcp_stdio::mcp_stdio_list,
+      mcp_stdio::mcp_stdio_add,
+      mcp_stdio::mcp_stdio_add_many,
+      mcp_stdio::mcp_stdio_remove,
+      mcp_stdio::mcp_stdio_start,
+      mcp_stdio::mcp_stdio_send,
+      mcp_stdio::mcp_stdio_stop,
+      mcp_stdio::mcp_import_candidates,
+      mcp_stdio::mcp_import,
       updates::pending_update,
-      updates::install_update
+      updates::install_update,
+      launcher::launcher_open,
+      launcher::launcher_run,
+      launcher::launcher_hide
     ]);
   #[cfg(not(unix))]
   let builder = builder.invoke_handler(tauri::generate_handler![
@@ -552,8 +581,20 @@ pub fn run() {
     vault_export,
     vault_commit_segment,
     vault_import,
+    mcp_stdio::mcp_stdio_list,
+    mcp_stdio::mcp_stdio_add,
+    mcp_stdio::mcp_stdio_add_many,
+    mcp_stdio::mcp_stdio_remove,
+    mcp_stdio::mcp_stdio_start,
+    mcp_stdio::mcp_stdio_send,
+    mcp_stdio::mcp_stdio_stop,
+    mcp_stdio::mcp_import_candidates,
+    mcp_stdio::mcp_import,
     updates::pending_update,
-    updates::install_update
+    updates::install_update,
+    launcher::launcher_open,
+    launcher::launcher_run,
+    launcher::launcher_hide
   ]);
 
   builder
@@ -647,9 +688,16 @@ pub fn run() {
         .handle()
         .on_menu_event(|app, event| crate::menu::on_event(app, event.id().as_ref()));
       system_tray::setup(app, &config)?;
+      launcher::setup(app.handle());
 
       Ok(())
     })
-    .run(tauri::generate_context!())
-    .expect("Tauri Error.");
+    .build(tauri::generate_context!())
+    .expect("Tauri Error.")
+    .run(move |_app, event| {
+      // Local MCP servers must not outlive the app.
+      if let tauri::RunEvent::Exit = event {
+        mcp_stdio_for_exit.kill_all();
+      }
+    });
 }

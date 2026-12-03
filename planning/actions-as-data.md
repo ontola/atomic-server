@@ -40,7 +40,7 @@ That shape is the common denominator.
      effect and by the token's `write` flag. `tools/call` runs the Rust
      implementation. `delete_resource`, `edit_resource` and friends stop being
      hand-written JSON.
-   - ⌘K, ⌘M, context menus and hotkeys keep their TS `label`, `icon` and
+   - ⌘K, ⌘J, context menus and hotkeys keep their TS `label`, `icon` and
      `run`, but get id, description, shortcut and danger from the spec.
    - The assistant derives tools from the spec instead of `deriveActionTools`
      plus zod copies.

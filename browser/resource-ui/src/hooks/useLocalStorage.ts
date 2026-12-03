@@ -40,6 +40,8 @@ export function useLocalStorage<T>(
   // The latest value, kept in a ref so `setValue` keeps one identity. A setter
   // that changed after every write made effects depending on it loop (#2212).
   const valueRef = useRef(storedValue);
+  const initialValueRef = useRef(initialValue);
+  initialValueRef.current = initialValue;
 
   // The key can change without a remount, for example when the identity behind
   // a per-agent key switches. Re-read, or the old key's value would be shown
@@ -91,10 +93,25 @@ export function useLocalStorage<T>(
 
     listeners.get(key)?.add(listener);
 
+    // Another tab or window (the desktop launcher, a second browser tab)
+    // wrote the key. `storage` never fires in the writing document, so this
+    // does not double-notify.
+    const onStorage = (event: StorageEvent) => {
+      if (event.storageArea !== storage) return;
+
+      // `key === null` means the whole storage was cleared.
+      if (event.key !== null && event.key !== key) return;
+
+      listener(readItem(key, initialValueRef.current, storage));
+    };
+
+    window.addEventListener('storage', onStorage);
+
     return () => {
       listeners.get(key)?.delete(listener);
+      window.removeEventListener('storage', onStorage);
     };
-  }, [key]);
+  }, [key, storage]);
 
   return [storedValue, setValue];
 }

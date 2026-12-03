@@ -89,3 +89,77 @@ it('still returns server results when the local search fails', async () => {
 
   expect(await store.search('hello')).toEqual(['did:ad:server']);
 });
+
+it('searches every parent locally and sends them as one hosted request', async () => {
+  const store = new Store({ serverUrl: 'https://example.com' });
+  store.setServerConnected(true);
+  const localSearch = vi.fn(async () => ['did:ad:local']);
+  setLocal(store, localSearch);
+  const fetch = vi
+    .spyOn(store, 'fetchResourceFromServer')
+    .mockResolvedValue(await makeResponse(['did:ad:server']));
+
+  const result = await store.search('hello', {
+    parents: ['did:ad:one', 'did:ad:two'],
+  });
+
+  expect(result).toEqual(['did:ad:local', 'did:ad:server']);
+  expect(localSearch).toHaveBeenCalledTimes(1);
+  expect(localSearch).toHaveBeenCalledWith(
+    'hello',
+    expect.objectContaining({ parents: ['did:ad:one', 'did:ad:two'] }),
+  );
+  expect(fetch).toHaveBeenCalledTimes(1);
+  expect(
+    new URL(fetch.mock.calls[0][0] as string).searchParams.get('parents'),
+  ).toBe('did:ad:one,did:ad:two');
+});
+
+it('keeps the local hits when the hosted search fails', async () => {
+  const store = new Store({ serverUrl: 'https://example.com' });
+  store.setServerConnected(true);
+  setLocal(store, () => ['did:ad:todo-joep']);
+  vi.spyOn(store, 'fetchResourceFromServer').mockRejectedValue(
+    new Error('404 not found'),
+  );
+
+  expect(await store.search('todo')).toEqual(['did:ad:todo-joep']);
+});
+
+it('does not ask the host about a local-only drive', async () => {
+  const drive = 'did:ad:drive:local';
+  const store = new Store({ serverUrl: 'https://example.com' });
+  store.setServerConnected(true);
+  store.registerLocalOnlyDrive(drive);
+  setLocal(store, () => ['did:ad:todo-joep']);
+  const fetch = vi
+    .spyOn(store, 'fetchResourceFromServer')
+    .mockRejectedValue(new Error('404 not found'));
+
+  expect(await store.search('todo', { parents: drive })).toEqual([
+    'did:ad:todo-joep',
+  ]);
+  expect(fetch).not.toHaveBeenCalled();
+});
+
+it('localOnly search over many drives passes every parent to the index and never asks the server', async () => {
+  const store = new Store({ serverUrl: 'https://example.com' });
+  store.setServerConnected(true);
+  const drives = Array.from({ length: 74 }, (_, i) => `did:ad:drive${i}`);
+  const localSearch = vi.fn(async () => ['did:ad:hit']);
+  setLocal(store, localSearch);
+  const fetch = vi.spyOn(store, 'fetchResourceFromServer');
+
+  const result = await store.search('todo', {
+    parents: drives,
+    limit: 15,
+    localOnly: true,
+  });
+
+  expect(result).toEqual(['did:ad:hit']);
+  expect(localSearch).toHaveBeenCalledWith(
+    'todo',
+    expect.objectContaining({ parents: drives, limit: 15 }),
+  );
+  expect(fetch).not.toHaveBeenCalled();
+});

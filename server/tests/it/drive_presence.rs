@@ -222,3 +222,86 @@ async fn presence_sent_right_after_subscribe_is_delivered() -> AtomicResult<()> 
 
     Ok(())
 }
+
+/// A store migrated from a pre-local-first server keeps its drives as
+/// `internal:/<ulid>` but serves them, and the browser names them, as
+/// `http://<origin>/<ulid>`. `PRESENCE_SUBSCRIBE` and `LORO_SYNC_SUBSCRIBE`
+/// carry that http subject; it is this server's own drive, not an external
+/// one, so both channels relay as for a DID drive.
+#[tokio::test]
+async fn presence_and_loro_sync_relay_for_migrated_http_drive() -> AtomicResult<()> {
+    use crate::common::start_server_with_store;
+    use atomic_lib::{urls, Resource, Value};
+
+    let (port, store) = start_server_with_store("drive_presence_legacy_http", &[]);
+    wait_for_server(port).await;
+    let server_url = format!("http://localhost:{}", port);
+    let ws_url = format!("ws://localhost:{}/ws", port);
+
+    let client = Client::new(&server_url).await?;
+    let agent_a = client.new_agent("Alice").await?;
+    let client_b = Client::new(&server_url).await?;
+    let agent_b = client_b.new_agent("Bob").await?;
+
+    // As the v2→v3 migration leaves an old drive: stored under `internal:/`.
+    let mut legacy = Resource::new("internal:/01k1g5v84vsd6q7jcfrakmv48k".into());
+    legacy.set_unsafe(
+        urls::IS_A.into(),
+        Value::ResourceArray(vec![urls::DRIVE.into()]),
+    )?;
+    legacy.set_unsafe(urls::NAME.into(), Value::String("Legacy Drive".into()))?;
+    legacy.set_unsafe(
+        urls::WRITE.into(),
+        Value::ResourceArray(vec![agent_a.subject.to_string().into()]),
+    )?;
+    legacy.set_unsafe(
+        urls::READ.into(),
+        Value::ResourceArray(vec![urls::PUBLIC_AGENT.into()]),
+    )?;
+    legacy.save_locally(&store).await?;
+
+    // What the browser sends: the http form of the migrated subject.
+    let drive = format!("{server_url}/01k1g5v84vsd6q7jcfrakmv48k");
+
+    let ws_a = WsClient::connect(&ws_url).await?;
+    ws_a.authenticate(&agent_a).await?;
+    ws_a.subscribe_presence(&drive).await?;
+    ws_a.subscribe_loro_sync(&drive).await?;
+
+    let ws_b = WsClient::connect(&ws_url).await?;
+    ws_b.authenticate(&agent_b).await?;
+    let mut rx_b = ws_b.subscribe();
+    ws_b.subscribe_presence(&drive).await?;
+    ws_b.subscribe_loro_sync(&drive).await?;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+
+    ws_a.send_presence_update(&drive, b"alice-here").await?;
+    assert_eq!(
+        recv_presence(&mut rx_b, &drive, 5).await.as_deref(),
+        Some(b"alice-here".as_slice()),
+        "presence on a migrated http drive must relay"
+    );
+
+    ws_a.send_loro_ephemeral_update(&drive, b"alice-cursor")
+        .await?;
+    let cursor = tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            match rx_b.recv().await {
+                Ok(WsMessage::LoroEphemeralUpdate { subject, update }) if subject == drive => {
+                    return Some(update);
+                }
+                Ok(_) => continue,
+                Err(_) => return None,
+            }
+        }
+    })
+    .await
+    .unwrap_or(None);
+    assert_eq!(
+        cursor.as_deref(),
+        Some(b"alice-cursor".as_slice()),
+        "Loro ephemeral updates on a migrated http resource must relay"
+    );
+
+    Ok(())
+}

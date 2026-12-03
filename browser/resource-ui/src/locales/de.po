@@ -123,6 +123,7 @@ msgstr "KI-Agenten"
 #: ../data-browser/src/components/HostUI/hostUIDialogs.tsx
 #: ../data-browser/src/components/MoveResourceDialog.tsx
 #: ../data-browser/src/components/ParentPicker/ParentPickerDialog.tsx
+#: ../data-browser/src/components/Settings/GuestSignOutConfirm.tsx
 #: ../data-browser/src/components/Share/ShareDialog.tsx
 #: ../data-browser/src/components/forms/NewForm/CustomCreateActions/CustomForms/NewArticleDialog.tsx
 #: ../data-browser/src/components/forms/NewForm/CustomCreateActions/CustomForms/NewCollectionDialog.tsx
@@ -171,6 +172,7 @@ msgid "Agent name"
 msgstr "Name des Agenten"
 
 #: ../data-browser/src/chunks/AI/AgentConfig.tsx
+#: ../data-browser/src/chunks/AI/MCPConfigTab.tsx
 #: ../data-browser/src/chunks/AI/MCPConfigTab.tsx
 #: ../data-browser/src/chunks/AI/SkillsConfigTab.tsx
 #: ../data-browser/src/chunks/FormBuilder/PageSettingsPanel.tsx
@@ -262,6 +264,7 @@ msgstr "Automatische Komprimierung aktivieren"
 msgid "Automatically compact the conversation when input tokens exceed this percentage of the selected model context window. Manual /compact still works when disabled."
 msgstr "Komprimiere die Unterhaltung automatisch, wenn die Eingabe-Tokens diesen Anteil des Kontextfensters des ausgewählten Modells überschreiten. Der manuelle Befehl /compact funktioniert auch bei deaktivierter Option."
 
+#: ../data-browser/src/chunks/AI/MCPConfigTab.tsx
 #: ../data-browser/src/chunks/AI/MessageContextItem.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
@@ -451,28 +454,6 @@ msgstr "Transport"
 #: ../data-browser/src/chunks/AI/MCPConfigTab.tsx
 msgid "The transport protocol used to communicate with the server"
 msgstr "Das Transportprotokoll für die Kommunikation mit dem Server"
-
-#. 0: index + 1
-#: ../data-browser/src/chunks/AI/MCPConfigTab.tsx
-msgid "Header {0} key"
-msgstr "Schlüssel für Header {0}"
-
-#: ../data-browser/src/chunks/AI/MCPConfigTab.tsx
-msgid "Header key"
-msgstr "Header-Schlüssel"
-
-#. 0: index + 1
-#: ../data-browser/src/chunks/AI/MCPConfigTab.tsx
-msgid "Header {0} value"
-msgstr "Wert für Header {0}"
-
-#: ../data-browser/src/chunks/AI/MCPConfigTab.tsx
-msgid "Header value"
-msgstr "Header-Wert"
-
-#: ../data-browser/src/chunks/AI/MCPConfigTab.tsx
-msgid "Remove header"
-msgstr "Header entfernen"
 
 #: ../data-browser/src/chunks/AI/MCPConfigTab.tsx
 msgid "No custom headers configured."
@@ -1499,6 +1480,7 @@ msgstr "Dieses Gerät"
 msgid "Add"
 msgstr "Hinzufügen"
 
+#: ../data-browser/src/chunks/AI/LetAgentsUseAtomic.tsx
 #: ../data-browser/src/components/PairingCode.tsx
 #: ../data-browser/src/components/Toaster.tsx
 msgid "Copy"
@@ -2932,14 +2914,6 @@ msgstr "Tippe '/' für Optionen"
 msgid "Edit raw markdown"
 msgstr "Markdown-Quelltext bearbeiten"
 
-#: ../data-browser/src/chunks/RTE/ColorMenu.tsx
-msgid "Edit text color"
-msgstr "Textfarbe bearbeiten"
-
-#: ../data-browser/src/chunks/RTE/ColorMenu.tsx
-msgid "Edit background color"
-msgstr "Hintergrundfarbe bearbeiten"
-
 #: src/chunks/RTE/NodeSelectMenu.tsx
 #: src/chunks/RTE/SlashMenu/CommandsExtension.ts
 msgid "Paragraph"
@@ -3999,15 +3973,12 @@ msgstr "Gerät wird gekoppelt"
 
 #: ../data-browser/src/chunks/AI/RealAIChat.tsx
 #: ../data-browser/src/chunks/PluginRuns/WorkspaceControls.tsx
-#: ../data-browser/src/components/SaveWork/SaveWorkDialog.tsx
-#: ../data-browser/src/components/SyncProblemBanner.tsx
-#: ../data-browser/src/components/Vault/VaultRestoreAction.tsx
-#: ../data-browser/src/components/pairing/PairingFlowProvider.tsx
-#: ../data-browser/src/routes/NewDriveRoute.tsx
+#: ../data-browser/src/components/SaveWork/SaveWorkContent.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 #: ../data-browser/src/components/SyncProblemBanner.tsx
 #: ../data-browser/src/components/Vault/VaultRestoreAction.tsx
 #: ../data-browser/src/components/pairing/PairingFlowProvider.tsx
+#: ../data-browser/src/routes/NewDriveRoute.tsx
 msgid "Try again"
 msgstr "Erneut versuchen"
 
@@ -5022,6 +4993,7 @@ msgstr "Wähle eine Zahl und eine Gruppierung dafür"
 msgid "No data yet"
 msgstr "Noch keine Daten"
 
+#: ../data-browser/src/chunks/AI/MCPConfigTab.tsx
 #: ../data-browser/src/views/OntologyPage/Class/ClassConstraintSummary.tsx
 #: ../table-page/src/TablePage/CellSelectionMenu.tsx
 #: ../table-page/src/TablePage/CellSelectionMenu.tsx
@@ -5978,10 +5950,6 @@ msgid "Colorful mode"
 msgstr "Bunter Modus"
 
 #: ../data-browser/src/routes/AppSettings.tsx
-msgid "Enable Ontology panel"
-msgstr "Ontologie-Bereich aktivieren"
-
-#: ../data-browser/src/routes/AppSettings.tsx
 msgid "Hide templates on new resource page"
 msgstr "Vorlagen auf der Seite für neue Ressourcen ausblenden"
 
@@ -6311,10 +6279,6 @@ msgid "Enter your recovery code to unlock your backup. Your existing recovery co
 msgstr "Gib deinen Wiederherstellungscode ein, um deine Sicherung zu entsperren. Dein bestehender Wiederherstellungscode bleibt gültig."
 
 #: ../data-browser/src/helpers/syncPresentation.ts
-msgid "This drive is still syncing with a server, but Cloud Server hosting has not been confirmed."
-msgstr "Dieses Laufwerk synchronisiert noch mit einem Server, aber Cloud-Server-Hosting wurde nicht bestätigt."
-
-#: ../data-browser/src/helpers/syncPresentation.ts
 msgid "Your data lives on this device. Cloud Vault is on; browser sync connects your open devices."
 msgstr "Deine Daten liegen auf diesem Gerät. Cloud Vault ist aktiviert; Browser-Synchronisierung verbindet deine geöffneten Geräte."
 
@@ -6416,6 +6380,7 @@ msgstr "KI fragen"
 msgid "<0/> Loading"
 msgstr "<0/> Wird geladen"
 
+#: ../data-browser/src/hooks/useCreateDrive.ts
 #: ../data-browser/src/hooks/useCreateDrive.ts
 msgid "My drive"
 msgstr "Mein Laufwerk"
@@ -8142,11 +8107,6 @@ msgstr "KI-Einstellungen …"
 msgid "User"
 msgstr "Benutzer"
 
-#: ../data-browser/src/components/AI/AISettings.tsx
-#: ../data-browser/src/routes/AppSettings.tsx
-msgid "Enable AI Chats panel"
-msgstr "KI-Chats-Bereich aktivieren"
-
 #: ../data-browser/src/helpers/syncPresentation.ts
 msgid "This workspace could not be read on this device. Try opening it again."
 msgstr "Dieser Arbeitsbereich konnte auf diesem Gerät nicht gelesen werden. Versuche, ihn erneut zu öffnen."
@@ -8747,10 +8707,6 @@ msgstr "Vorlage auswählen"
 #: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
 msgid "Name your drive"
 msgstr "Dein Laufwerk benennen"
-
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "Not hosted here"
-msgstr "Hier nicht gehostet"
 
 #: ../table-page/src/TablePage/ColumnFilterDropdown.tsx
 msgid "Find a column…"
@@ -11679,11 +11635,11 @@ msgstr "Einige Änderungen scheitern wiederholt bei der Synchronisierung"
 
 #: ../data-browser/src/routes/AppSettings.tsx
 msgid "Show Messages panel"
-msgstr "Nachrichtenbereich anzeigen"
+msgstr "Bereich „Nachrichten“ anzeigen"
 
 #: ../data-browser/src/routes/AppSettings.tsx
 msgid "Show Favorites panel"
-msgstr "Favoritenbereich anzeigen"
+msgstr "Bereich „Favoriten“ anzeigen"
 
 #: ../data-browser/src/routes/AppSettings.tsx
 msgid "Show Shared with me panel"
@@ -11694,6 +11650,7 @@ msgstr "Bereich „Mit mir geteilt“ anzeigen"
 msgid "An app"
 msgstr "Eine App"
 
+#: ../data-browser/src/routes/AuthorizeMcpRoute.tsx
 #: ../data-browser/src/routes/AuthorizeMcpRoute.tsx
 #: ../data-browser/src/routes/AuthorizeMcpRoute.tsx
 #: ../data-browser/src/routes/AuthorizeMcpRoute.tsx
@@ -12370,10 +12327,6 @@ msgid "Could not change drive sync."
 msgstr "Laufwerksynchronisierung konnte nicht geändert werden."
 
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "This server doesn’t host this drive, so it refuses its changes. Set up Cloud Server to sync it here, or turn off sync to keep it on this device only."
-msgstr "Dieser Server hostet dieses Laufwerk nicht und lehnt deshalb seine Änderungen ab. Richte Cloud Server ein, um es hier zu synchronisieren, oder deaktiviere die Synchronisierung, um es nur auf diesem Gerät zu behalten."
-
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "Sync this drive with this server"
 msgstr "Dieses Laufwerk mit diesem Server synchronisieren"
 
@@ -12713,14 +12666,6 @@ msgstr "<0/> Weiterleitung am alten Ort hinterlassen"
 msgid "All drives"
 msgstr "Alle Laufwerke"
 
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "Cloud Server isn’t on for this drive. This server only accepts it for a short while; after that it stops syncing. Set up Cloud Server to keep it here, or turn off sync to keep it on this device only."
-msgstr "Cloud Server ist für dieses Laufwerk nicht aktiviert. Dieser Server akzeptiert es nur kurzzeitig, danach stoppt die Synchronisierung. Richte Cloud Server ein, um es hier zu behalten, oder deaktiviere die Synchronisierung, um es nur auf diesem Gerät zu behalten."
-
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "Not hosted yet"
-msgstr "Noch nicht gehostet"
-
 #: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
 msgid "Talk to the AI"
 msgstr "Mit der KI sprechen"
@@ -12736,6 +12681,7 @@ msgstr "Jemanden einladen"
 #: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
 #: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
 #: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+#: ../data-browser/src/components/SideBar/usePanelList.ts
 msgid "Getting started"
 msgstr "Erste Schritte"
 
@@ -13077,11 +13023,11 @@ msgid "Creating your drive…"
 msgstr "Dein Laufwerk wird erstellt…"
 
 #. 0: email
-#: ../data-browser/src/components/SaveWork/SaveWorkDialog.tsx
+#: ../data-browser/src/components/SaveWork/SaveWorkContent.tsx
 msgid "Saved as {0}"
 msgstr "Gespeichert als {0}"
 
-#: ../data-browser/src/components/SaveWork/SaveWorkDialog.tsx
+#: ../data-browser/src/components/SaveWork/SaveWorkContent.tsx
 msgid "Saving your work to your account…"
 msgstr "Deine Arbeit wird in deinem Konto gespeichert…"
 
@@ -13130,7 +13076,7 @@ msgstr "Dein Konto"
 msgid "Only saved on this device"
 msgstr "Nur auf diesem Gerät gespeichert"
 
-#: ../data-browser/src/components/SaveWork/SaveWorkDialog.tsx
+#: ../data-browser/src/components/SaveWork/SaveWorkContent.tsx
 msgid "You are signed in, but saving your work to your account did not finish. Check your connection and try again."
 msgstr "Du bist angemeldet, aber das Speichern deiner Arbeit in deinem Konto wurde nicht abgeschlossen. Prüfe deine Verbindung und versuche es erneut."
 
@@ -13149,6 +13095,7 @@ msgstr "Einladungslink"
 msgid "Copied {0}"
 msgstr "Kopiert am {0}"
 
+#: ../data-browser/src/chunks/AI/LetAgentsUseAtomic.tsx
 #: ../data-browser/src/components/Share/PeopleWithAccess.tsx
 msgid "Copied"
 msgstr "Kopiert"
@@ -13389,7 +13336,7 @@ msgstr "Die kostenlose Browser-Synchronisierung ist für kleine Gruppen mit bis 
 msgid "For more people, use a Cloud Server"
 msgstr "Für mehr Personen nutze einen Cloud Server"
 
-#: ../data-browser/src/components/SaveWork/SaveWorkDialog.tsx
+#: ../data-browser/src/components/SaveWork/SaveWorkContent.tsx
 msgid "Only this browser can open your work. Sign in or register with your email, or connect another device, so you can open it elsewhere and don't lose access."
 msgstr "Nur dieser Browser kann deine Arbeit öffnen. Melde dich an oder registriere dich mit deiner E-Mail, oder verbinde ein anderes Gerät, damit du sie anderswo öffnen kannst und den Zugriff nicht verlierst."
 
@@ -13398,7 +13345,7 @@ msgid "Register your email or connect a device to open it elsewhere"
 msgstr "Registriere deine E-Mail oder verbinde ein Gerät, um sie anderswo zu öffnen"
 
 #. 0: host
-#: ../data-browser/src/components/SaveWork/SaveWorkDialog.tsx
+#: ../data-browser/src/components/SaveWork/SaveWorkContent.tsx
 msgid "Your email and an encrypted backup of your identity go to {0}."
 msgstr "Deine E-Mail und ein verschlüsseltes Backup deiner Identität gehen an {0}."
 
@@ -13417,7 +13364,7 @@ msgstr "Führe diese App aus und prüfe ihre Vorschläge, bevor etwas geschriebe
 
 #: ../data-browser/src/routes/AppSettings.tsx
 msgid "Show Apps panel"
-msgstr "Apps-Bereich anzeigen"
+msgstr "Bereich „Apps“ anzeigen"
 
 #: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
 #: ../data-browser/src/routes/IntegrationStore.tsx
@@ -13727,7 +13674,7 @@ msgstr "Klicken, um {0} festzulegen"
 msgid "Sign in to {0} to use included AI, or add an OpenRouter API key or a local Ollama model — you can keep typing in the meantime."
 msgstr "Melde dich bei {0} an, um die enthaltene KI zu nutzen, oder füge einen OpenRouter-API-Schlüssel oder ein lokales Ollama-Modell hinzu. Du kannst währenddessen weitertippen."
 
-#: ../data-browser/src/components/SaveWork/SaveWorkDialog.tsx
+#: ../data-browser/src/components/SaveWork/SaveWorkContent.tsx
 msgid "Only this device can open your work. Sign in or register with your email, or connect another device, so you can open it elsewhere and don't lose access."
 msgstr "Nur dieses Gerät kann deine Arbeit öffnen. Melde dich an oder registriere dich mit deiner E-Mail, oder verbinde ein anderes Gerät, damit du sie anderswo öffnen kannst und den Zugriff nicht verlierst."
 
@@ -14059,6 +14006,37 @@ msgstr "Dieses Backup enthält das Drive selbst nicht ({0} {1} wiederhergestellt
 msgid "App identities"
 msgstr "App-Identitäten"
 
+#: ../data-browser/src/components/Settings/GuestSignOutConfirm.tsx
+msgid "Sign out and lose your key?"
+msgstr "Abmelden und Schlüssel verlieren?"
+
+#: ../data-browser/src/components/Settings/GuestSignOutConfirm.tsx
+msgid "Your key exists only on this device. If you sign out without saving it, you lose access to this identity and its drives for good."
+msgstr "Dein Schlüssel existiert nur auf diesem Gerät. Wenn du dich abmeldest, ohne ihn zu speichern, verlierst du für immer den Zugriff auf diese Identität und ihre Laufwerke."
+
+#: ../data-browser/src/components/Settings/GuestSignOutConfirm.tsx
+msgid "Sign out anyway"
+msgstr "Trotzdem abmelden"
+
+#: ../data-browser/src/components/Settings/GuestSignOutConfirm.tsx
+msgid "Save my work first"
+msgstr "Erst meine Arbeit speichern"
+
+#. 0: n
+#. 0: n
+#: ../data-browser/src/hooks/useCreateDrive.ts
+#: ../data-browser/src/hooks/useCreateDrive.ts
+msgid "My drive {0}"
+msgstr "Mein Laufwerk {0}"
+
+#: ../data-browser/src/views/Document/DocumentV2FullPage.tsx
+msgid "Export to PDF"
+msgstr "Als PDF exportieren"
+
+#: ../data-browser/src/views/Document/DocumentV2FullPage.tsx
+msgid "Print this document to a PDF file"
+msgstr "Dieses Dokument in eine PDF-Datei drucken"
+
 #: ../data-browser/src/components/SideBar/SideBarDrive.tsx
 msgid "This drive is not synced to your other devices. Open the sync settings."
 msgstr "Dieses Laufwerk wird nicht mit deinen anderen Geräten synchronisiert. Öffne die Synchronisierungseinstellungen."
@@ -14066,3 +14044,164 @@ msgstr "Dieses Laufwerk wird nicht mit deinen anderen Geräten synchronisiert. �
 #: ../data-browser/src/components/AI/AISettings.tsx
 msgid "Sign in to use Included AI, or add your own OpenRouter key or Ollama server below."
 msgstr "Melde dich an, um die enthaltene KI zu nutzen, oder füge unten deinen eigenen OpenRouter-Schlüssel oder Ollama-Server hinzu."
+
+#: ../data-browser/src/routes/AppSettings.tsx
+msgid "Show Getting started panel"
+msgstr "Bereich „Erste Schritte“ anzeigen"
+
+#: ../data-browser/src/routes/AppSettings.tsx
+msgid "Show Ontologies panel"
+msgstr "Bereich „Ontologien“ anzeigen"
+
+#: ../data-browser/src/components/AI/AISettings.tsx
+#: ../data-browser/src/routes/AppSettings.tsx
+msgid "Show AI Chats panel"
+msgstr "Bereich „KI-Chats“ anzeigen"
+
+#: ../data-browser/src/chunks/AI/ModelSelect/ModelSelect.tsx
+msgid "OpenRouter API key is not configured. Add it in the OpenRouter section below."
+msgstr "Der OpenRouter-Schlüssel ist nicht eingerichtet. Füge ihn unten im Abschnitt OpenRouter hinzu."
+
+#: ../data-browser/src/chunks/AI/ModelSelect/ModelSelect.tsx
+msgid "Ollama URL is not configured. Add it in the Ollama section below."
+msgstr "Die Ollama-URL ist nicht eingerichtet. Füge sie unten im Abschnitt Ollama hinzu."
+
+#: ../data-browser/src/helpers/syncPresentation.ts
+msgid "This drive syncs between your devices. It is not stored on a server."
+msgstr "Dieses Laufwerk wird zwischen deinen Geräten synchronisiert. Es wird nicht auf einem Server gespeichert."
+
+#: ../data-browser/src/components/Settings/SyncSettings.tsx
+msgid "This drive syncs between your devices. It is not stored on this server."
+msgstr "Dieses Laufwerk wird zwischen deinen Geräten synchronisiert. Es wird nicht auf diesem Server gespeichert."
+
+#: ../data-browser/src/components/Settings/SyncSettings.tsx
+msgid "This server doesn’t host this drive, so it refuses its changes. Set up Cloud Server to sync it here, or turn off sync to keep it on this device only."
+msgstr "Dieser Server hostet dieses Laufwerk nicht und lehnt deshalb seine Änderungen ab. Richte Cloud Server ein, um es hier zu synchronisieren, oder deaktiviere die Synchronisierung, um es nur auf diesem Gerät zu behalten."
+
+#: ../data-browser/src/components/Settings/SyncSettings.tsx
+msgid "Not hosted here"
+msgstr "Hier nicht gehostet"
+
+#: ../data-browser/src/components/Settings/SyncSettings.tsx
+msgid "Not used here"
+msgstr "Hier nicht verwendet"
+
+#: ../data-browser/src/chunks/AI/MCPConfigTab.tsx
+msgid "Import from other apps"
+msgstr "Aus anderen Apps importieren"
+
+#: ../data-browser/src/chunks/AI/MCPConfigTab.tsx
+msgid "No new servers found in Claude Desktop, Claude Code, Cursor or Codex."
+msgstr "Keine neuen Server in Claude Desktop, Claude Code, Cursor oder Codex gefunden."
+
+#. 0: c.env_names.join(', ')
+#: ../data-browser/src/chunks/AI/MCPConfigTab.tsx
+msgid "Environment variables: {0}"
+msgstr "Umgebungsvariablen: {0}"
+
+#: ../data-browser/src/chunks/AI/MCPConfigTab.tsx
+msgid "A command server runs on this computer with your permissions. Only import ones you trust."
+msgstr "Ein Befehlsserver läuft mit deinen Berechtigungen auf diesem Computer. Importiere nur Server, denen du vertraust."
+
+#: ../data-browser/src/chunks/AI/MCPConfigTab.tsx
+msgid "Import MCP servers"
+msgstr "MCP-Server importieren"
+
+#: ../data-browser/src/chunks/AI/MCPConfigTab.tsx
+msgid "Import selected"
+msgstr "Auswahl importieren"
+
+#: ../data-browser/src/chunks/AI/MCPConfigTab.tsx
+msgid "Command on this computer"
+msgstr "Befehl auf diesem Computer"
+
+#: ../data-browser/src/chunks/AI/MCPConfigTab.tsx
+msgid "Command"
+msgstr "Befehl"
+
+#: ../data-browser/src/chunks/AI/MCPConfigTab.tsx
+msgid "The program to start, e.g. npx or uvx"
+msgstr "Das zu startende Programm, z. B. npx oder uvx"
+
+#: ../data-browser/src/chunks/AI/MCPConfigTab.tsx
+msgid "Arguments"
+msgstr "Argumente"
+
+#: ../data-browser/src/chunks/AI/MCPConfigTab.tsx
+msgid "One argument per line"
+msgstr "Ein Argument pro Zeile"
+
+#: ../data-browser/src/chunks/AI/MCPConfigTab.tsx
+msgid "Environment"
+msgstr "Umgebung"
+
+#: ../data-browser/src/chunks/AI/MCPConfigTab.tsx
+msgid "Optional. Saved values are never shown; leave a value empty to keep the saved one."
+msgstr "Optional. Gespeicherte Werte werden nie angezeigt; lass einen Wert leer, um den gespeicherten zu behalten."
+
+#: ../data-browser/src/chunks/AI/MCPConfigTab.tsx
+msgid "No environment variables configured."
+msgstr "Keine Umgebungsvariablen konfiguriert."
+
+#: ../data-browser/src/chunks/AI/MCPConfigTab.tsx
+msgid "Environment variable"
+msgstr "Umgebungsvariable"
+
+#: ../data-browser/src/chunks/AI/MCPConfigTab.tsx
+msgid "Add variable"
+msgstr "Variable hinzufügen"
+
+#: ../data-browser/src/chunks/AI/MCPConfigTab.tsx
+msgid "Will run: <0/>"
+msgstr "Wird ausgeführt: <0/>"
+
+#: ../data-browser/src/chunks/AI/MCPConfigTab.tsx
+msgid "This runs a program on your computer with your permissions. Only add commands you trust."
+msgstr "Dadurch wird ein Programm mit deinen Berechtigungen auf deinem Computer ausgeführt. Füge nur Befehle hinzu, denen du vertraust."
+
+#: ../data-browser/src/chunks/AI/MCPConfigTab.tsx
+msgid "Header"
+msgstr "Header"
+
+#. 0: rowLabel; 1: index + 1
+#: ../data-browser/src/chunks/AI/MCPConfigTab.tsx
+msgid "{0} {1} key"
+msgstr "{0} {1} Name"
+
+#. 0: rowLabel; 1: index + 1
+#: ../data-browser/src/chunks/AI/MCPConfigTab.tsx
+msgid "{0} {1} value"
+msgstr "{0} {1} Wert"
+
+#: ../data-browser/src/chunks/AI/AIConfigurationSections.tsx
+msgid "Let other agents use Atomic"
+msgstr "Andere Agenten Atomic nutzen lassen"
+
+#: ../data-browser/src/chunks/AI/LetAgentsUseAtomic.tsx
+msgid "Could not copy. Select the text and copy it by hand."
+msgstr "Kopieren nicht möglich. Markiere den Text und kopiere ihn von Hand."
+
+#: ../data-browser/src/chunks/AI/LetAgentsUseAtomic.tsx
+msgid "Codex"
+msgstr "Codex"
+
+#: ../data-browser/src/chunks/AI/LetAgentsUseAtomic.tsx
+msgid "Claude Code"
+msgstr "Claude Code"
+
+#: ../data-browser/src/chunks/AI/LetAgentsUseAtomic.tsx
+msgid "Cursor and Claude Desktop (mcpServers)"
+msgstr "Cursor und Claude Desktop (mcpServers)"
+
+#. 0: ' '; 1: ' '
+#: ../data-browser/src/chunks/AI/LetAgentsUseAtomic.tsx
+msgid "Other agents on this computer can read your drives through Atomic at{0} <0/>. The first time one connects, an approval screen opens in this app where you pick which drives it may reach and whether it may only read or also edit. You can revoke it at any time under Connected apps in your account settings.{1} <1>How it works</1>"
+msgstr "Andere Agenten auf diesem Computer können deine Drives über Atomic unter{0} <0/> lesen. Beim ersten Verbinden öffnet sich in dieser App ein Genehmigungsbildschirm, in dem du auswählst, auf welche Drives der Agent zugreifen darf und ob er nur lesen oder auch bearbeiten darf. Du kannst den Zugriff jederzeit unter „Verbundene Apps“ in deinen Kontoeinstellungen widerrufen.{1} <1>So funktioniert es</1>"
+
+#: ../data-browser/src/routes/AuthorizeMcpRoute.tsx
+msgid "<0/> asks to connect to Atomic on this computer. Approve it in the Atomic desktop app, where you are signed in."
+msgstr "<0/> möchte sich mit Atomic auf diesem Computer verbinden. Genehmige das in der Atomic-Desktop-App, in der du angemeldet bist."
+
+#: ../data-browser/src/routes/AuthorizeMcpRoute.tsx
+msgid "Open in Atomic"
+msgstr "In Atomic öffnen"
