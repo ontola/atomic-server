@@ -14201,9 +14201,9 @@ msgstr "Buka di Atomic"
 #. 0: recovery.owner_email; 1: accountEmail
 #: ../data-browser/src/helpers/managed/recovery.ts
 msgid "This backup belongs to {0}, but you are signed in as {1}."
-msgstr ""
+msgstr "Cadangan ini milik {0}, tetapi Anda masuk sebagai {1}."
 
 #. 0: recovery.owner_email
 #: ../data-browser/src/helpers/managed/recovery.ts
 msgid "This backup belongs to {0}."
-msgstr ""
+msgstr "Cadangan ini milik {0}."
