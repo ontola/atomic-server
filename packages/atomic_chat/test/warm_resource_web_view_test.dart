@@ -14,6 +14,11 @@ class FakeWarmPage implements WarmPage {
   final scripts = <String>[];
   final _ready = Completer<void>();
   bool released = false;
+
+  /// What the liveness check finds: a page answering, a dead one throwing,
+  /// or one that never answers.
+  bool alive = true;
+  bool hangs = false;
   void Function(String)? handler;
   VoidCallback? loaded;
 
@@ -34,7 +39,12 @@ class FakeWarmPage implements WarmPage {
   @override
   Future<void> runJavaScript(String script) async => scripts.add(script);
   @override
-  Future<Object> runJavaScriptReturningResult(String script) async => false;
+  Future<Object> runJavaScriptReturningResult(String script) {
+    if (hangs) return Completer<Object>().future;
+    if (!alive) return Future.error('renderer gone');
+    return Future.value('"object"');
+  }
+
   @override
   Widget build() => const Center(child: Text('warm page'));
   @override
@@ -78,7 +88,8 @@ void main() {
     return WarmResourceWebView(
       api: const _Api(),
       rewarmDelay: Duration.zero,
-      backgroundGrace: const Duration(minutes: 5),
+      recoverDelay: const Duration(seconds: 5),
+      livenessTimeout: const Duration(milliseconds: 500),
       builder: (onMessage) async {
         if (failFirst && n++ == 0) throw StateError('no server');
         final p = FakeWarmPage(onMessage);
@@ -297,31 +308,97 @@ void main() {
     expect(pages, hasLength(2), reason: 'a disposed pool starts nothing');
   });
 
-  testWidgets('a long time in the background drops the spare; return warms',
-      (tester) async {
-    pool = WarmResourceWebView(
-      api: const _Api(),
-      rewarmDelay: Duration.zero,
-      backgroundGrace: const Duration(seconds: 30),
-      builder: (m) async {
-        final p = FakeWarmPage(m)..becomeReady();
-        pages.add(p);
-        return p;
-      },
-    )..warmUp();
-    await tester.pump();
-    expect(pool.isReady, isTrue);
+  WarmResourceWebView readyPool() => WarmResourceWebView(
+        api: const _Api(),
+        rewarmDelay: Duration.zero,
+        builder: (m) async {
+          final p = FakeWarmPage(m)..becomeReady();
+          pages.add(p);
+          return p;
+        },
+      );
 
+  testWidgets('time in the background does not drop the spare', (tester) async {
+    pool = readyPool()..warmUp();
+    await tester.pump();
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
-    await tester.pump(const Duration(seconds: 10));
+    await tester.pump(const Duration(hours: 1));
     expect(pool.isReady, isTrue);
-    await tester.pump(const Duration(seconds: 25));
-    expect(pool.hasSpare, isFalse);
-    expect(pages.single.released, isTrue);
+    expect(pages.single.released, isFalse);
 
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
     await tester.pump();
+    expect(pool.isReady, isTrue);
+    expect(pages, hasLength(1), reason: 'a live spare is kept');
+  });
+
+  testWidgets('a spare that died in the background is replaced on resume',
+      (tester) async {
+    pool = readyPool()..warmUp();
+    await tester.pump();
+    pages.single.alive = false;
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    expect(pool.isReady, isFalse, reason: 'unproven until it answers');
+    expect(pool.take(), isNull);
+    await tester.pump();
+    expect(pages.first.released, isTrue);
     expect(pages, hasLength(2));
+    expect(pool.isReady, isTrue);
+  });
+
+  testWidgets('a spare that does not answer in time counts as dead',
+      (tester) async {
+    pool = readyPool()..warmUp();
+    await tester.pump();
+    pages.single.hangs = true;
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pump(const Duration(milliseconds: 600));
+    await tester.pump();
+    expect(pages.first.released, isTrue);
+    expect(pages, hasLength(2));
+  });
+
+  testWidgets('memory pressure drops the spare and warms it again later',
+      (tester) async {
+    pool = readyPool()..warmUp();
+    await tester.pump();
+    pool.didHaveMemoryPressure();
+    expect(pages.single.released, isTrue);
+    expect(pool.hasSpare, isFalse);
+    await tester.pump(const Duration(seconds: 4));
+    expect(pages, hasLength(1));
+    await tester.pump(const Duration(seconds: 2));
+    expect(pages, hasLength(2));
+    expect(pool.isReady, isTrue);
+  });
+
+  testWidgets('a failed start is retried once, later', (tester) async {
+    var n = 0;
+    pool = WarmResourceWebView(
+      api: const _Api(),
+      builder: (m) async {
+        n++;
+        throw StateError('no server');
+      },
+    )..warmUp();
+    await tester.pump();
+    expect(n, 1);
+    await tester.pump(const Duration(seconds: 6));
+    expect(n, 2);
+    await tester.pump(const Duration(seconds: 60));
+    expect(n, 2, reason: 'only once; the next take or close starts one');
+    pool.ensureSpare();
+    await tester.pump(const Duration(seconds: 1));
+    expect(n, 3);
+  });
+
+  test('a page that is not given back starts a spare when there is none',
+      () async {
+    pool = makePool();
+    final stale = FakeWarmPage((_) {});
+    expect(pool.giveBack(stale), isFalse);
+    await pumpEventQueue();
+    expect(pages, hasLength(1));
   });
 
   group('ResourceView with a spare', () {

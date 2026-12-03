@@ -4,6 +4,8 @@ import { prepareTemplateDrive } from './prepareTemplateDrive';
 import { fetchManagedInfo } from '../../helpers/managedServer';
 import { getManagedEnrollments } from '../../helpers/managed/enrollmentApi';
 import { getManagedAccount } from '../../helpers/managed/session';
+import { rememberOriginWithoutNode } from '../../helpers/originNode';
+import { readManagedAccountBinding } from '../../helpers/managed/binding';
 
 vi.mock('../../helpers/managedServer', () => ({
   fetchManagedInfo: vi.fn(),
@@ -13,6 +15,10 @@ vi.mock('../../helpers/managed/enrollmentApi', () => ({
 }));
 vi.mock('../../helpers/managed/session', () => ({
   getManagedAccount: vi.fn(),
+}));
+
+vi.mock('../../helpers/managed/binding', () => ({
+  readManagedAccountBinding: vi.fn(),
 }));
 
 const home = 'did:ad:home';
@@ -45,6 +51,12 @@ beforeEach(() => {
   vi.mocked(getManagedEnrollments).mockResolvedValue([]);
   vi.mocked(getManagedAccount).mockReset();
   vi.mocked(getManagedAccount).mockResolvedValue({ email: 'a@example.com' });
+  // This device was linked to an account, unless a test says otherwise.
+  vi.mocked(readManagedAccountBinding).mockReset();
+  vi.mocked(readManagedAccountBinding).mockReturnValue({
+    owner_email: 'a@example.com',
+    expected_agent_subject: 'did:ad:agent:owner',
+  });
 });
 
 describe('template drive preparation', () => {
@@ -115,6 +127,15 @@ describe('template drive preparation', () => {
     expect(store.registerLocalOnlyDrive).toHaveBeenCalledExactlyOnceWith(home);
   });
 
+  it('lets a guest with a Get started home create a drive, never linked to an account', async () => {
+    const store = fixture();
+    vi.mocked(getManagedAccount).mockResolvedValue(null);
+    vi.mocked(readManagedAccountBinding).mockReturnValue(null);
+    await prepareTemplateDrive(store);
+    expect(getManagedEnrollments).not.toHaveBeenCalled();
+    expect(store.registerLocalOnlyDrive).toHaveBeenCalledExactlyOnceWith(home);
+  });
+
   it('still asks a signed-out account to sign in', async () => {
     const store = fixture();
     vi.mocked(getManagedAccount).mockResolvedValue(null);
@@ -123,5 +144,29 @@ describe('template drive preparation', () => {
     );
     await expect(prepareTemplateDrive(store)).rejects.toThrow('Sign in');
     expect(store.makeDriveLocal).not.toHaveBeenCalled();
+  });
+
+  it('lets an open node host a new drive, even in a build that names an account service', async () => {
+    vi.mocked(fetchManagedInfo).mockResolvedValue({
+      managed: false,
+      portalUrl: null,
+    });
+    await expect(prepareTemplateDrive(fixture())).resolves.toBe(false);
+  });
+
+  it('keeps a new drive local on a managed node and on an origin without a node', async () => {
+    await expect(prepareTemplateDrive(fixture())).resolves.toBe(true);
+
+    vi.mocked(fetchManagedInfo).mockResolvedValue({
+      managed: false,
+      portalUrl: null,
+    });
+    rememberOriginWithoutNode(node);
+
+    try {
+      await expect(prepareTemplateDrive(fixture())).resolves.toBe(true);
+    } finally {
+      rememberOriginWithoutNode(undefined);
+    }
   });
 });

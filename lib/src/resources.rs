@@ -36,6 +36,35 @@ pub struct Resource {
 /// Maps Property URLs to their values
 pub type PropVals = HashMap<String, Value>;
 
+/// Propvals a seed doc leaves out ([`Resource::seed_state_doc_from_propvals`]).
+/// `loroUpdate` is the persisted state itself, and `lastCommit` is derived
+/// (the newest retained commit's id, see `Resource::set_derived_last_commit`)
+/// and never written into a doc.
+pub const SEED_EXCLUDED: [&str; 2] = [urls::LORO_UPDATE, urls::LAST_COMMIT];
+
+/// The peer that writes a seed of `entries` (sorted, excluded props removed):
+/// a hash of the content, so equal content gives equal op ids and different
+/// content gives different ones.
+fn seed_peer_id(entries: &[(&String, &Value)]) -> u64 {
+    let mut hasher = blake3::Hasher::new();
+    hasher.update(b"atomic-loro-seed-v1\0");
+    for (prop, value) in entries {
+        hasher.update(prop.as_bytes());
+        hasher.update(b"\0");
+        hasher.update(crate::loro::datatype_tag(value).unwrap_or("").as_bytes());
+        hasher.update(b"\0");
+        hasher.update(value.datatype().to_string().as_bytes());
+        hasher.update(b"\0");
+        hasher.update(value.to_string().as_bytes());
+        hasher.update(b"\n");
+    }
+    let bytes: [u8; 8] = hasher.finalize().as_bytes()[..8]
+        .try_into()
+        .expect("8 bytes");
+    // Loro reserves `u64::MAX`.
+    u64::from_le_bytes(bytes).min(u64::MAX - 1)
+}
+
 impl Clone for Resource {
     fn clone(&self) -> Self {
         let loro = self.loro.as_ref().map(|doc| {
@@ -50,6 +79,9 @@ impl Clone for Resource {
         }
     }
 }
+
+/// Gives the `datatypes` tag a property's definition implies, or `None`.
+pub type TagResolver<'a> = dyn Fn(&str) -> Option<&'static str> + 'a;
 
 impl Resource {
     fn clone_loro_state(doc: &crate::loro::AtomicLoroDoc) -> crate::loro::AtomicLoroDoc {
@@ -85,29 +117,68 @@ impl Resource {
         Ok(())
     }
 
-    /// Builds a versioned state doc from propvals. Skips the persisted `loroUpdate`
-    /// snapshot; other entries become property ops on a fresh doc.
+    /// Builds a versioned state doc from propvals, for a resource that has
+    /// no Loro state yet (a row migrated from a pre-local-first store).
+    ///
+    /// The seed is deterministic: the same propvals give byte-identical
+    /// snapshots on every call, process and node. A seed that is only served
+    /// (WS `GET`, an HTTP read) or rebuilt to apply a commit is not persisted,
+    /// so the ops a client builds on and the ops `apply_changes` rebuilds must
+    /// be the same ops. A random seed made each of them its own lineage: the
+    /// client's first delta was parked as pending (`PENDING_DEPS`), and every
+    /// recovery left another copy of the properties in history.
+    ///
+    /// - The ops are written by [`seed_peer_id`] of the content, so a seed of
+    ///   other propvals (an extended response, a later row) never shares op
+    ///   ids with this one while disagreeing about their values. Seeds of
+    ///   different content are concurrent, as random ones always were.
+    /// - Properties go in sorted order, in one change with timestamp 0.
+    /// - Derived values stay out: [`SEED_EXCLUDED`].
+    ///
+    /// The returned doc already writes as a fresh random peer, so no edit on
+    /// it is ever authored by the seed peer. (A doc imported from its
+    /// snapshot gets a random peer of its own anyway.)
     pub fn seed_state_doc_from_propvals(
-        doc: &crate::loro::AtomicLoroDoc,
         propvals: &PropVals,
-    ) -> AtomicResult<()> {
-        for (prop, val) in propvals {
-            if prop == urls::LORO_UPDATE {
-                continue;
-            }
+    ) -> AtomicResult<crate::loro::AtomicLoroDoc> {
+        let mut entries: Vec<(&String, &Value)> = propvals
+            .iter()
+            .filter(|(prop, _)| !SEED_EXCLUDED.contains(&prop.as_str()))
+            .collect();
+        entries.sort_by(|a, b| a.0.cmp(b.0));
 
+        let doc = crate::loro::AtomicLoroDoc::new();
+        doc.set_peer_id(seed_peer_id(&entries))?;
+        for (prop, val) in &entries {
             doc.set_property(prop, val)?;
         }
-
-        Ok(())
+        doc.doc()
+            .commit_with(loro::CommitOptions::new().timestamp(0));
+        doc.use_fresh_peer()?;
+        Ok(doc)
     }
 
     fn materialize_propvals_from_loro_doc(doc: &crate::loro::AtomicLoroDoc) -> PropVals {
+        Self::materialize_propvals_with_resolver(doc, None)
+    }
+
+    /// [`Self::materialize_propvals_from_loro_doc`], where `resolve_tag` gives
+    /// the tag a property's definition implies. It is asked only for a
+    /// property the doc left untagged, so an untagged string that merely looks
+    /// like a URL keeps the type its Property says.
+    fn materialize_propvals_with_resolver(
+        doc: &crate::loro::AtomicLoroDoc,
+        resolve_tag: Option<&TagResolver<'_>>,
+    ) -> PropVals {
         let mut propvals = PropVals::new();
         let datatypes = doc.get_all_datatypes();
 
         for (prop, loro_val) in doc.get_all_properties() {
-            let tag = datatypes.get(&prop).map(String::as_str);
+            let resolved = match datatypes.get(&prop) {
+                Some(_) => None,
+                None => resolve_tag.and_then(|resolve| resolve(&prop)),
+            };
+            let tag = datatypes.get(&prop).map(String::as_str).or(resolved);
             if let Some(atomic_val) = crate::loro::loro_value_to_atomic_value_tagged(&loro_val, tag)
             {
                 propvals.insert(prop.clone(), dedupe_rights(&prop, atomic_val));
@@ -295,9 +366,7 @@ impl Resource {
             }
         }
 
-        let doc = crate::loro::AtomicLoroDoc::new();
-        Self::seed_state_doc_from_propvals(&doc, &self.propvals)?;
-        Ok(doc)
+        Self::seed_state_doc_from_propvals(&self.propvals)
     }
 
     /// Every op the live doc gained since `since`, or `None` when this
@@ -351,6 +420,40 @@ impl Resource {
         self.propvals = propvals;
         self.loro = Some(doc);
         Ok(())
+    }
+
+    /// The resource a Loro snapshot describes, as a replicated copy: the
+    /// propvals are materialized from the doc alone (datatype tags, genesis
+    /// metadata, `lenses`), so a caller that holds only the CRDT state does not
+    /// have to ship a second, parsed copy of it. `last_commit` is the one
+    /// value no doc holds (it is derived from the newest envelope, see
+    /// [`Self::set_derived_last_commit`]) and is passed explicitly.
+    ///
+    /// Fails when `snapshot` does not import. `resolve_tag` types the values
+    /// the doc left untagged from their Property (see
+    /// [`Self::materialize_propvals_with_resolver`]); a property it does not
+    /// know keeps the heuristic.
+    pub fn from_loro_snapshot(
+        subject: &str,
+        snapshot: Vec<u8>,
+        last_commit: Option<&str>,
+        lenses: Option<&crate::lens::LensIndex>,
+        resolve_tag: Option<&TagResolver<'_>>,
+    ) -> AtomicResult<Resource> {
+        let doc = crate::loro::AtomicLoroDoc::from_snapshot(&snapshot)
+            .map_err(|e| format!("Loro snapshot for '{subject}' does not import: {e}"))?;
+        let mut resource = Resource::new(subject.to_string());
+        let mut propvals = Self::materialize_propvals_with_resolver(&doc, resolve_tag);
+        if let Some(lenses) = lenses {
+            lenses.apply_propvals(&mut propvals);
+        }
+        propvals.insert(urls::LORO_UPDATE.into(), Value::LoroDoc(snapshot));
+        resource.propvals = propvals;
+        resource.loro = Some(doc);
+        if let Some(id) = last_commit.filter(|id| !id.is_empty()) {
+            resource.set_derived_last_commit(Value::AtomicUrl(id.into()));
+        }
+        Ok(resource)
     }
 
     /// Set the served `lastCommit` on the propvals only. The value is derived
@@ -410,11 +513,11 @@ impl Resource {
                         self.get_subject(),
                         self.propvals.keys().collect::<Vec<_>>()
                     );
-                    return Err(format!(
+                    return Err(crate::errors::AtomicError::from(format!(
                         "Property {} missing. Is required in class {} ",
                         required_prop, class.subject
-                    )
-                    .into());
+                    ))
+                    .with_code(crate::sync::protocol::error_code::MISSING_REQUIRED_PROPERTY));
                 }
             }
         }
@@ -578,6 +681,12 @@ impl Resource {
         self.propvals
             .insert(urls::LORO_UPDATE.into(), Value::LoroDoc(snapshot));
         self.loro = None;
+    }
+
+    /// Borrow already loaded state for read-only consumers without exporting
+    /// and re-importing a snapshot. Does not initialize a properties-only doc.
+    pub(crate) fn loaded_state_doc(&self) -> Option<&crate::loro::AtomicLoroDoc> {
+        self.loro.as_ref()
     }
 
     /// Persisted or in-memory materialized state bytes (for sync and signing).
@@ -839,10 +948,16 @@ impl Resource {
                         ),
                         error_type: err.error_type.clone(),
                         subject: err.subject.clone(),
+                        code: crate::sync::protocol::error_code::MISSING_PARENT,
                     }),
                 }
             }
-            Err(e) => Err(format!("Parent of {} not found: {}", self.get_subject(), e).into()),
+            Err(e) => Err(crate::errors::AtomicError::from(format!(
+                "Parent of {} not found: {}",
+                self.get_subject(),
+                e
+            ))
+            .with_code(crate::sync::protocol::error_code::MISSING_PARENT)),
         }
     }
 
@@ -1743,7 +1858,10 @@ impl Resource {
         let propvals = self.propvals_for_serialization();
         let obj = crate::serialize::propvals_to_json_ld(
             &propvals,
-            Some(self.get_subject().to_string()),
+            Some(
+                self.get_subject()
+                    .resolve(origin.unwrap_or("http://localhost")),
+            ),
             store,
             false,
             origin,
@@ -1762,7 +1880,10 @@ impl Resource {
         let propvals = self.propvals_for_serialization();
         let obj = crate::serialize::propvals_to_json_ld(
             &propvals,
-            Some(self.get_subject().to_string()),
+            Some(
+                self.get_subject()
+                    .resolve(origin.unwrap_or("http://localhost")),
+            ),
             store,
             true,
             origin,

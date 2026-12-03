@@ -3,8 +3,6 @@ import { useEffect, useState, lazy, Suspense } from 'react';
 import {
   useResource,
   useStore,
-  Resource,
-  type OptionalClass,
   dataBrowser,
   collections,
   server,
@@ -37,18 +35,14 @@ import { InboxPage } from './InboxPage';
 import { NotificationPage } from './NotificationPage';
 import { MessagePage } from './MessagePage';
 import { ChatLogPage } from './ChatLogPage';
-import { BookmarkPage } from './BookmarkPage/BookmarkPage';
 import { ImporterPage } from './ImporterPage.jsx';
 import { FolderPage } from './FolderPage';
 import { ArticlePage } from './Article';
 import { ForkBar } from '../components/ForkBar';
 import { PendingForks } from '../components/PendingForks';
 import { Main } from '../components/Main';
-import { OntologyPage } from './OntologyPage';
 import { TagPage } from './TagPage/TagPage';
-import { AIChatPage } from '@views/AIChat/AIChatPage';
 import { DocumentV2FullPage } from './Document/DocumentV2FullPage';
-import { CanvasPage } from './Canvas/CanvasPage';
 import { canvas } from '@tomic/lib';
 import { InstallationPage } from '@views/Installation/InstallationPage';
 import { useCustomViews } from '@components/CustomViewProvider';
@@ -58,11 +52,15 @@ import { useIsPlugin } from '@chunks/PluginRuns/PluginSection';
 import { useAppClass } from '@chunks/PluginRuns/useDriveClass';
 
 const TablePage = lazy(() =>
-  import('../chunks/TablePage').then(m => ({ default: m.TablePage })),
+  import('@tomic/table-page/TablePage/index').then(m => ({
+    default: m.TablePage,
+  })),
 );
 
 const DashboardPage = lazy(() =>
-  import('../chunks/DashboardPage').then(m => ({ default: m.DashboardPage })),
+  import('@tomic/table-page/DashboardPage/index').then(m => ({
+    default: m.DashboardPage,
+  })),
 );
 
 const WebsiteExportPage = lazy(() =>
@@ -86,6 +84,18 @@ const ImportResolutionNotice = lazy(() =>
   })),
 );
 
+const OntologyPage = lazy(() =>
+  import('./OntologyPage').then(m => ({ default: m.OntologyPage })),
+);
+
+const AIChatPage = lazy(() =>
+  import('@views/AIChat/AIChatPage').then(m => ({ default: m.AIChatPage })),
+);
+
+const CanvasPage = lazy(() =>
+  import('./Canvas/CanvasPage').then(m => ({ default: m.CanvasPage })),
+);
+
 const AppPage = lazy(() =>
   import('../chunks/AppPage').then(m => ({ default: m.AppPage })),
 );
@@ -95,9 +105,8 @@ const FormBuilderPage = lazy(() =>
 );
 
 /** These properties are passed to every View at Page level */
-export type ResourcePageProps<Subject extends OptionalClass = never> = {
-  resource: Resource<Subject>;
-};
+export type { ResourcePageProps } from '@tomic/resource-ui/ResourceUIHost';
+import type { ResourcePageProps } from '@tomic/resource-ui/ResourceUIHost';
 
 type Props = {
   subject: string;
@@ -354,8 +363,6 @@ function selectComponent(klass: string | undefined) {
       return MessagePage;
     case dataBrowser.classes.chatLog:
       return ChatLogPage;
-    case dataBrowser.classes.bookmark:
-      return BookmarkPage;
     case dataBrowser.classes.importer:
       return ImporterPage;
     case dataBrowser.classes.folder:

@@ -24,6 +24,75 @@ cargo tauri dev
 cargo tauri build
 ```
 
+## Self-update
+
+Release builds update themselves. A few seconds after launch, and then every few
+hours, the app (`src/updates.rs`) reads `latest.json` from the latest GitHub
+release. When it names a newer version the page shows an "Update available"
+toast; clicking it downloads, verifies and installs the update and restarts.
+Nothing installs without that click.
+
+This is the Tauri updater, so it is the same on macOS, Windows and Linux. It is
+off in development and in plain `cargo tauri build` runs: the `updater` cargo
+feature and `tauri.updater.conf.json` (which holds the public key and the
+`latest.json` URL) are only added by `tauri-release.yml`.
+
+One-time setup, by whoever owns releases:
+
+```sh
+cargo tauri signer generate -w ~/.tauri/atomic-updater.key
+```
+
+1. Put the printed **public** key in `tauri.updater.conf.json`, replacing the placeholder.
+2. Add the private key as the repository secret `TAURI_SIGNING_PRIVATE_KEY`
+   (and its password as `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`).
+
+Keep a copy of the private key somewhere safe: installed apps only accept
+updates signed with it, so losing it means every user has to reinstall by hand.
+Until the secret exists the workflow builds as before and ships no updater.
+
+`latest.json` is written by `scripts/make-latest-json.mjs` in the attach job.
+GitHub's `releases/latest` skips pre-releases, so betas do not update existing
+installs; a stable `vX.Y.Z` release does.
+
+## MCP: the assistant's own servers, and other agents
+
+- **Local MCP servers for the AI chat.** Settings, AI, MCP can add a server of
+  the kind "Command on this computer" (`command`, `args`, `env`, like
+  Claude Desktop's `mcpServers`), and "Import from other apps" lists the ones
+  found in Claude Desktop, Claude Code, Cursor and Codex configs
+  (`src/mcp_import.rs`, parsers have unit tests). A command server is arbitrary
+  code execution, so no script in the webview may start one:
+  - The list lives in Rust, in `mcp_servers.json` in the app data dir (mode
+    0600, it holds env values; `src/mcp_store.rs`). It is not in the page's
+    `atomic.ai.mcpServers` storage, and the page only sees id, name, command,
+    args and env *names*.
+  - `mcp_stdio_add` / `mcp_stdio_add_many` (editing is an add with an existing
+    id) show a **native dialog** from Rust with the exact command lines, and
+    store nothing on Cancel.
+  - Import never passes secrets through the page: `mcp_import_candidates`
+    returns an opaque id, command, args and env *names* only, and
+    `mcp_import(candidate_ids)` re-reads the other apps' configs in Rust and
+    stores the chosen ones through the same confirmation (one dialog for the
+    batch). Servers that are only a URL carry no env and are imported by the
+    page. The capability file grants the
+    webview no `dialog:*` permission, so the page cannot draw or answer it.
+  - `mcp_stdio_start(id, run)` only starts an entry already in the list; it
+    takes no command, arguments or environment (`run` just labels the process).
+  - `src/mcp_stdio.rs` then only moves lines (`mcp_stdio_send`/`stop`, events
+    `mcp-stdio-line` and `mcp-stdio-exit`), with the login shell's `PATH` so
+    `npx` and `uvx` are found. Children die on stop, on removal of their entry
+    and when the app exits; stderr goes to the app log as `[mcp:<id>]`.
+  The browser build does not offer any of this.
+- **Other agents using Atomic.** The embedded node serves `POST /mcp`
+  (OAuth 2.1, see `planning/mcp-endpoint.md`) on `http://localhost:9883`.
+  Settings, AI shows copy buttons for Codex, Claude Code and an `mcpServers`
+  snippet using `@tomic/mcp` (`browser/mcp/README.md`). Use `localhost`, not
+  `127.0.0.1`: the approval page only trusts the origin the app itself uses.
+  The browser a client opens on the same machine has no identity, so
+  `/app/authorize-mcp` there offers "Open in Atomic", which hands the request
+  to the app through the `atomic://authorize-mcp` deep link.
+
 ## Running in development
 
 `cargo tauri dev` starts the front-end for you — `beforeDevCommand` in `tauri.conf.json` runs `pnpm -C browser/data-browser dev:tauri`, and the app points at `localhost:6747` (`devUrl`).

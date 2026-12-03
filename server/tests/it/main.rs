@@ -4,12 +4,16 @@
 //!
 //! Run one suite with: cargo test -p atomic-server --test it <module_name>
 
+// These tests talk to a server they started on localhost.
+#![allow(clippy::disallowed_methods)]
+
 mod common;
 
 mod blob_gc;
 mod blob_sync;
 mod commit_pacing;
 mod conversations;
+mod drive_audiences;
 mod drive_presence;
 mod drive_presence_shared;
 mod file_search_repro;

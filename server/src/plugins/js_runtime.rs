@@ -22,7 +22,7 @@ use super::host_core::{self, FetchRequest, HostCore, ResourceGrants, Runtime};
 
 mod bindings {
     wasmtime::component::bindgen!({
-        path: "../plugin-runtime/wit/plugin-runtime.wit",
+        path: "wit/plugin-runtime/plugin-runtime.wit",
         world: "plugin-runtime",
         imports: { default: async },
         exports: { default: async },
@@ -529,6 +529,7 @@ mod tests {
             store: store.clone(),
             for_agent: ForAgent::AgentSubject(author.into()),
             signing_as: None,
+            refusal_code: Default::default(),
         };
         assert!(planner.read_resource(&hidden).await.is_none());
         // The account may read its plugin, but attaching an app identity must
