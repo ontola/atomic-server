@@ -5,6 +5,7 @@ library;
 import 'package:flutter/material.dart';
 
 import 'paired_device.dart';
+import 'strings.dart';
 import 'sync_widgets.dart';
 
 class PeerDetailsSheet extends StatefulWidget {
@@ -56,9 +57,10 @@ class _PeerDetailsSheetState extends State<PeerDetailsSheet> {
   @override
   Widget build(BuildContext context) {
     final c = syncColors(context);
+    final t = tOf(context);
     final device = widget.device;
     final lastSynced = device.lastSynced;
-    final counts = device.lastSyncCounts;
+    final counts = device.lastSyncCountsText(t);
     final owner = device.agentName ?? device.agent;
 
     return SafeArea(
@@ -71,44 +73,43 @@ class _PeerDetailsSheetState extends State<PeerDetailsSheet> {
             Text(device.label, style: SyncText.title(c)),
             const SizedBox(height: SyncGap.s),
             Wrap(spacing: SyncGap.s, runSpacing: SyncGap.s, children: [
-              StatusChip(widget.live ? 'Connected' : 'Offline',
+              StatusChip(widget.live ? t('Connected') : t('Offline'),
                   tone: widget.live ? SyncTone.success : SyncTone.neutral),
-              if (device.relationLabel != null)
-                StatusChip(device.relationLabel!),
+              if (device.relationText(t) != null)
+                StatusChip(device.relationText(t)!),
             ]),
             const SizedBox(height: SyncGap.m),
             if (device.isOtherPerson)
               Padding(
                 padding: const EdgeInsets.only(bottom: SyncGap.s),
                 child: Text(
-                  'Someone else\'s device. It gets only what they may read: '
-                  'the workspaces shared with them.',
+                  t("Someone else's device. It gets only what they may read: the drives shared with them."),
                   style: SyncText.caption(c),
                 ),
               ),
             if (owner != null)
               KeyValueRow(
-                label: 'Signed in as',
+                label: t('Signed in as'),
                 value: owner,
                 copy: device.agent,
-                copyLabel: 'Agent',
+                copyLabel: t('Agent'),
               ),
             KeyValueRow(
-              label: 'Device ID',
+              label: t('Device ID'),
               value:
                   '${device.nodeId.substring(0, device.nodeId.length.clamp(0, 16))}…',
               copy: device.nodeId,
-              copyLabel: 'ID',
+              copyLabel: t('ID'),
               mono: true,
             ),
             KeyValueRow(
-              label: 'Last synced',
-              value: lastSynced == null ? 'Not yet' : _when(lastSynced),
+              label: t('Last synced'),
+              value: lastSynced == null ? t('Not yet') : _when(lastSynced, t),
               subtitle: counts,
             ),
             if (device.drives > 0)
               KeyValueRow(
-                label: 'Workspaces',
+                label: t('Drives'),
                 value: '${device.drives}',
               ),
             if (_result != null)
@@ -124,13 +125,13 @@ class _PeerDetailsSheetState extends State<PeerDetailsSheet> {
             Wrap(spacing: SyncGap.s, runSpacing: SyncGap.s, children: [
               if (widget.syncPeer != null)
                 SyncActionButton(
-                  label: _syncing ? 'Syncing…' : 'Sync now',
+                  label: _syncing ? t('Syncing…') : t('Sync now'),
                   icon: Icons.sync,
                   kind: SyncButtonKind.primary,
                   onPressed: _syncing ? null : _syncNow,
                 ),
               SyncActionButton(
-                label: 'Forget this device',
+                label: t('Forget this device'),
                 icon: Icons.link_off,
                 kind: SyncButtonKind.destructive,
                 onPressed: () => Navigator.of(context).pop(true),
@@ -142,12 +143,12 @@ class _PeerDetailsSheetState extends State<PeerDetailsSheet> {
     );
   }
 
-  static String _when(int millis) {
+  static String _when(int millis, Translate t) {
     final delta =
         DateTime.now().difference(DateTime.fromMillisecondsSinceEpoch(millis));
-    if (delta.inSeconds < 60) return 'Just now';
-    if (delta.inMinutes < 60) return '${delta.inMinutes}m ago';
-    if (delta.inHours < 24) return '${delta.inHours}h ago';
-    return '${delta.inDays}d ago';
+    if (delta.inSeconds < 60) return t('Just now');
+    if (delta.inMinutes < 60) return t('{n}m ago', {'n': delta.inMinutes});
+    if (delta.inHours < 24) return t('{n}h ago', {'n': delta.inHours});
+    return t('{n}d ago', {'n': delta.inDays});
   }
 }

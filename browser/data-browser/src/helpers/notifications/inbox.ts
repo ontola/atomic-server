@@ -37,35 +37,17 @@ export interface NotificationRecord {
   read?: boolean;
 }
 
-const inboxRequests = new WeakMap<Store, Map<string, Promise<string>>>();
-
-/** The Inbox in the private drive, created on first use. */
-export async function getOrCreateInbox(
+/** The Inbox in the private drive, created on first use (single-flight). */
+export const getOrCreateInbox = (
   store: Store,
   privateDrive: string,
-): Promise<string> {
-  let requests = inboxRequests.get(store);
-
-  if (!requests) {
-    requests = new Map();
-    inboxRequests.set(store, requests);
-  }
-
-  const pending = requests.get(privateDrive);
-  if (pending) return pending;
-
-  const request = getOrCreateDriveLocation(
+): Promise<string> =>
+  getOrCreateDriveLocation(
     store,
     privateDrive,
     notifications.properties.inbox,
     { isA: notifications.classes.inbox, name: 'Inbox' },
   );
-  requests.set(privateDrive, request);
-  // Forget failures, so a later message can try again.
-  request.catch(() => requests.delete(privateDrive));
-
-  return request;
-}
 
 /** The Notifications recorded for a source, in this private drive. */
 export async function findNotificationsFor(

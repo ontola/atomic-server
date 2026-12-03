@@ -2,6 +2,7 @@ import { test, expect } from '@playwright/test';
 import {
   before,
   clickAccountMenuItem,
+  clickSignOut,
   getCurrentSubject,
   FRONTEND_URL,
 } from './test-utils';
@@ -16,7 +17,7 @@ test.describe('open-locked-drive', () => {
 
     page.on('dialog', dialog => dialog.accept());
     await clickAccountMenuItem(page, 'Profile');
-    await page.click('[data-test="sign-out"]');
+    await clickSignOut(page);
     await expect(
       page.getByRole('button', { name: 'Get started' }),
     ).toBeVisible();

@@ -24,6 +24,7 @@
  */
 import { asSchema } from 'ai';
 import type { AiReview } from './aiReview';
+import { withDeadline } from '@tomic/react';
 
 /** What the page needs of an AI SDK tool. */
 export interface EmbedAiTool {
@@ -278,37 +279,6 @@ export async function aiCall(
   post(JSON.stringify({ method: 'aiResult', callId, ok, payload }));
 }
 
-/** How long one slow part of the prompt may take before it is left out. */
-export const PROMPT_PART_BUDGET_MS = 5_000;
-
-/** [promise], or [fallback] when it fails or takes longer than [ms]. */
-async function within<T>(
-  promise: Promise<T>,
-  ms: number,
-  fallback: T,
-  what: string,
-): Promise<T> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-
-  try {
-    return await Promise.race([
-      promise,
-      new Promise<T>((_, reject) => {
-        timer = setTimeout(
-          () => reject(new Error(`took longer than ${ms} ms`)),
-          ms,
-        );
-      }),
-    ]);
-  } catch (e) {
-    console.warn(`[ai] system prompt goes without the ${what}: ${message(e)}`);
-
-    return fallback;
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
 /** What the web chat fills into its system prompt (`ClientOnlyTransport`). */
 export interface PromptValues {
   drive: string;
@@ -322,44 +292,48 @@ export interface PromptValues {
 }
 
 /**
+ * How long the prompt waits for the drive's tree or classes. In the app's
+ * page a store read could stay unanswered, and the prompt then never came:
+ * the app waited 30 s and answered without the web tools and search.
+ */
+export const PROMPT_PART_TIMEOUT_MS = 4_000;
+
+/**
  * The web chat's system prompt from its template: the same placeholders
  * replaced the same way (`prepareSystemPrompt` in `ClientOnlyTransport`).
+ * A part that cannot be read in time is left out with a note.
  */
 export async function fillAgentPrompt(
   template: string,
   values: PromptValues,
-  budgetMs = PROMPT_PART_BUDGET_MS,
+  partTimeoutMs = PROMPT_PART_TIMEOUT_MS,
 ): Promise<string> {
   let prompt = template.replaceAll('{{drive}}', values.drive);
-
-  // Both parts walk the drive; on a large drive or a slow connection that
-  // took longer than the app waits, and the app then went without the
-  // prompt and without the web tools. A part that is not there in time is
-  // left out, so the prompt always answers.
+  const wantsTree = prompt.includes('{{drive-structure}}');
+  const wantsClasses = prompt.includes('{{custom-classes}}');
   const [tree, classes] = await Promise.all([
-    prompt.includes('{{drive-structure}}')
-      ? within(
-          values.driveTree(),
-          budgetMs,
-          'The drive structure could not be loaded in time; list children of the drive to explore it.',
-          'drive structure',
-        )
-      : undefined,
-    prompt.includes('{{custom-classes}}')
-      ? within(values.customClasses(), budgetMs, [], 'custom classes')
-      : undefined,
+    wantsTree ? withDeadline(values.driveTree(), partTimeoutMs, null) : null,
+    wantsClasses
+      ? withDeadline(values.customClasses(), partTimeoutMs, null)
+      : null,
   ]);
 
-  if (tree !== undefined) {
-    prompt = prompt.replaceAll('{{drive-structure}}', tree);
+  if (wantsTree) {
+    prompt = prompt.replaceAll(
+      '{{drive-structure}}',
+      tree ??
+        'The drive structure could not be read; use the tools to look around.',
+    );
   }
 
-  if (classes !== undefined) {
+  if (wantsClasses) {
     prompt = prompt.replaceAll(
       '{{custom-classes}}',
-      classes.length === 0
-        ? 'No custom classes found on the current drive.'
-        : classes.join('\n'),
+      classes === null
+        ? 'The custom classes could not be read; use the tools to look them up.'
+        : classes.length === 0
+          ? 'No custom classes found on the current drive.'
+          : classes.join('\n'),
     );
   }
 

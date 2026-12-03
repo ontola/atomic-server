@@ -1657,6 +1657,369 @@ mod peer_sync_tests {
         println!("TEST PASSED: live sync deletion test completed");
     }
 
+    /// An HTTP-URL drive migrated from a pre-local-first (0.40) server keeps
+    /// its resources flat (`http://host/<ulid>`, stored as `internal:/<ulid>`
+    /// after the v2→v3 migration) and hangs them under the drive through
+    /// `parent` only. `collect_drive_subjects` used to keep just the subjects
+    /// whose URL starts with the drive's, so a drive of ~47k resources synced
+    /// 51 of them, and the browser then trusted its local index and showed
+    /// tables without rows and folders without children.
+    ///
+    /// Covers both parent spellings a migrated store holds (`internal:/…`,
+    /// written by the migration, and the absolute URL of this server, as an
+    /// older client may have written it), grandchildren, prefix-nested
+    /// subjects without a `parent`, a parent cycle, and a neighbouring drive
+    /// that must stay out.
+    #[tokio::test]
+    async fn collect_drive_subjects_walks_parents_of_http_drive() {
+        use crate::values::Value;
+
+        // Base domain `https://localhost`: subjects under it are stored as
+        // `internal:/…`, as the migration stores this server's own resources.
+        let db = Db::init_temp("collect_drive_subjects_http_parent_walk")
+            .await
+            .unwrap();
+        let base = db.get_base_domain();
+        let internal = |path: &str| {
+            crate::Subject::from_raw(&format!("https://localhost/{path}"), base.as_deref())
+        };
+
+        // A parent value as the v2→v3 migration writes it: `internal:/…`.
+        let parent_internal = |path: &str| Value::AtomicUrl(internal(path));
+        // A parent value spelled as this server's absolute URL, unnormalized.
+        let parent_absolute = |path: &str| {
+            Value::AtomicUrl(crate::Subject::from(format!("https://localhost/{path}")))
+        };
+
+        let add = |path: &'static str, class: &'static str, parent: Option<Value>| {
+            let db = &db;
+            let subject = internal(path);
+            async move {
+                let mut r = crate::Resource::new(subject.to_string());
+                r.set_unsafe(
+                    crate::urls::IS_A.into(),
+                    Value::ResourceArray(vec![class.into()]),
+                )
+                .unwrap();
+                r.set_unsafe(crate::urls::NAME.into(), Value::String(path.into()))
+                    .unwrap();
+                if let Some(parent) = parent {
+                    r.set_unsafe(crate::urls::PARENT.into(), parent).unwrap();
+                }
+                db.add_resource_opts(&r, false, true, true).await.unwrap();
+            }
+        };
+
+        add("01drive", crate::urls::DRIVE, None).await;
+        add(
+            "01table",
+            crate::urls::TABLE,
+            Some(parent_internal("01drive")),
+        )
+        .await;
+        add(
+            "01row0",
+            crate::urls::CLASS,
+            Some(parent_internal("01table")),
+        )
+        .await;
+        add(
+            "01row1",
+            crate::urls::CLASS,
+            Some(parent_absolute("01table")),
+        )
+        .await;
+        add(
+            "01folder",
+            crate::urls::FOLDER,
+            Some(parent_absolute("01drive")),
+        )
+        .await;
+        add(
+            "01doc",
+            crate::urls::CLASS,
+            Some(parent_internal("01folder")),
+        )
+        .await;
+        // Nested under the drive's URL with no `parent` (a tag, say).
+        add("01drive/tag/x", crate::urls::CLASS, None).await;
+        // A cycle hanging off the drive must not loop forever.
+        add(
+            "01cycle-a",
+            crate::urls::CLASS,
+            Some(parent_internal("01cycle-b")),
+        )
+        .await;
+        add(
+            "01cycle-b",
+            crate::urls::CLASS,
+            Some(parent_internal("01cycle-a")),
+        )
+        .await;
+        add(
+            "01cycle-root",
+            crate::urls::CLASS,
+            Some(parent_internal("01drive")),
+        )
+        .await;
+        add(
+            "01cycle-c",
+            crate::urls::CLASS,
+            Some(parent_internal("01cycle-root")),
+        )
+        .await;
+        add(
+            "01cycle-root2",
+            crate::urls::CLASS,
+            Some(parent_internal("01cycle-c")),
+        )
+        .await;
+        // A neighbouring drive whose id shares the first one's as a prefix.
+        add("01drive2", crate::urls::DRIVE, None).await;
+        add(
+            "01other",
+            crate::urls::CLASS,
+            Some(parent_internal("01drive2")),
+        )
+        .await;
+
+        // The client names the drive by its absolute URL.
+        let drive = crate::Subject::from_raw("https://localhost/01drive", base.as_deref());
+        let subjects = crate::sync::engine::collect_drive_subjects(&db, &drive).await;
+
+        let expected: std::collections::HashSet<String> = [
+            "01drive",
+            "01table",
+            "01row0",
+            "01row1",
+            "01folder",
+            "01doc",
+            "01drive/tag/x",
+            "01cycle-root",
+            "01cycle-c",
+            "01cycle-root2",
+        ]
+        .iter()
+        .map(|p| internal(p).pure_id())
+        .collect();
+        assert_eq!(
+            subjects, expected,
+            "HTTP drive must list every subject hanging under it by parent"
+        );
+
+        // The probe/SYNC inventory is built from the same walk: the rows
+        // (which have snapshots here) must reach it.
+        let items =
+            crate::sync::engine::drive_items_for(&db, "https://localhost/01drive", &ForAgent::Sudo)
+                .await
+                .unwrap();
+        for p in ["01row0", "01row1", "01doc"] {
+            let s = internal(p).pure_id();
+            assert!(
+                items.iter().any(|(subject, _)| subject == &s),
+                "{s} missing from the drive inventory"
+            );
+        }
+
+        // Drive-wide WS fan-out routes a change by the same chain: a flat row
+        // reaches the drive's subscribers, a neighbouring drive's does not,
+        // and a parent cycle ends the walk.
+        let in_drive = |path: &str| {
+            crate::sync::engine::drive_owner_chain(&db, &internal(path))
+                .iter()
+                .any(|o| o.is_within_drive(&drive))
+        };
+        for p in ["01row0", "01row1", "01doc", "01drive/tag/x", "01drive"] {
+            assert!(in_drive(p), "{p} should route to the drive's subscribers");
+        }
+        assert!(
+            !in_drive("01other"),
+            "a neighbouring drive's resource leaked"
+        );
+        assert!(!in_drive("01cycle-a"), "a detached cycle is in no drive");
+    }
+
+    /// A drive migrated from a 0.40 store has rows and no Loro snapshots, so
+    /// its inventory (built from snapshot version vectors) and the reconcile
+    /// that ships snapshots left it out: the parent walk found every row and
+    /// none of them reached a peer. The startup backfill gives each such row
+    /// the snapshot of its deterministic seed, skips commits and rows with
+    /// nothing to seed, and does it once.
+    #[tokio::test]
+    async fn snapshot_backfill_puts_migrated_rows_in_the_drive_inventory() {
+        use crate::db::snapshot_backfill::{SEARCH_REBUILD_PENDING_KEY, SNAPSHOT_BACKFILL_KEY};
+        use crate::db::test::add_snapshotless_resource;
+        use crate::db::trees::Tree;
+        use crate::values::Value;
+
+        let db = Db::init_temp("snapshot_backfill_drive_inventory")
+            .await
+            .unwrap();
+        let base = db.get_base_domain();
+        let internal = |path: &str| {
+            crate::Subject::from_raw(&format!("https://localhost/{path}"), base.as_deref())
+        };
+        let is_a = |class: &str| (crate::urls::IS_A, Value::ResourceArray(vec![class.into()]));
+        let parent = |path: &str| (crate::urls::PARENT, Value::AtomicUrl(internal(path)));
+
+        // A fresh store was already backfilled (there was nothing to fill).
+        assert!(db
+            .kv
+            .get(Tree::PluginMeta, SNAPSHOT_BACKFILL_KEY)
+            .unwrap()
+            .is_some());
+
+        add_snapshotless_resource(&db, "02drive", &[is_a(crate::urls::DRIVE)]).await;
+        add_snapshotless_resource(
+            &db,
+            "02table",
+            &[is_a(crate::urls::TABLE), parent("02drive")],
+        )
+        .await;
+        add_snapshotless_resource(&db, "02row", &[is_a(crate::urls::CLASS), parent("02table")])
+            .await;
+        // A 0.40 commit row, and a row with nothing but derived values.
+        let commit = internal("commits/02commit");
+        let mut commit_row = crate::resources::PropVals::new();
+        commit_row.insert(
+            crate::urls::IS_A.into(),
+            Value::ResourceArray(vec![crate::urls::COMMIT.into()]),
+        );
+        commit_row.insert(
+            crate::urls::SUBJECT.into(),
+            Value::AtomicUrl(internal("02row")),
+        );
+        let derived_only = internal("02derived-only");
+        let mut derived_row = crate::resources::PropVals::new();
+        derived_row.insert(
+            crate::urls::LAST_COMMIT.into(),
+            Value::AtomicUrl(commit.clone()),
+        );
+        for (subject, row) in [(&commit, commit_row), (&derived_only, derived_row)] {
+            db.kv
+                .insert(
+                    Tree::Resources,
+                    subject.pure_id().as_bytes(),
+                    &crate::db::encoding::encode_propvals(&row).unwrap(),
+                )
+                .unwrap();
+        }
+
+        let rows = ["02drive", "02table", "02row"];
+        // What a reader was served before the backfill (the deterministic seed).
+        let mut served = Vec::new();
+        for p in rows {
+            let r = db.get_resource(&internal(p)).await.unwrap();
+            served.push(r.build_state_doc().unwrap().export_snapshot());
+        }
+
+        let drive = "https://localhost/02drive";
+        let inventory = |db: &Db| {
+            let db = db.clone();
+            async move {
+                crate::sync::engine::drive_items_for(&db, drive, &ForAgent::Sudo)
+                    .await
+                    .unwrap()
+                    .into_iter()
+                    .map(|(subject, _)| subject)
+                    .collect::<std::collections::HashSet<_>>()
+            }
+        };
+        let before = inventory(&db).await;
+        for p in rows {
+            assert!(
+                !before.contains(&internal(p).pure_id()),
+                "precondition: {p} has no snapshot, so no version vector"
+            );
+        }
+
+        let report = db.backfill_loro_snapshots().unwrap();
+        assert_eq!(report.filled, 3, "{report:?}");
+        assert_eq!(
+            report.skipped, 2,
+            "the commit and the derived-only row: {report:?}"
+        );
+
+        for (p, seed) in rows.iter().zip(&served) {
+            let stored = db.get_loro_snapshot_bytes(&internal(p).pure_id()).unwrap();
+            assert!(
+                &stored == seed,
+                "{p}: the backfilled snapshot must be the seed readers were served"
+            );
+        }
+        assert!(db.get_loro_snapshot_bytes(&commit.pure_id()).is_none());
+        assert!(db
+            .get_loro_snapshot_bytes(&derived_only.pure_id())
+            .is_none());
+
+        let after = inventory(&db).await;
+        for p in rows {
+            assert!(
+                after.contains(&internal(p).pure_id()),
+                "{p} must reach the drive inventory after the backfill: {after:?}"
+            );
+        }
+        // And the server pushes every row to a client that holds nothing
+        // (`push` is server to client), which is what lets the browser trust
+        // its local answer for this drive again.
+        let answer = crate::sync::engine::handle_frame(
+            &crate::sync::protocol::encode_sync_sparse(
+                drive,
+                "stale",
+                &std::collections::HashMap::new(),
+            ),
+            &db,
+            &mut ForAgent::Sudo,
+        )
+        .await;
+        let diff = answer
+            .iter()
+            .find(|f| f[0] == crate::sync::protocol::tag::SYNC_DIFF)
+            .and_then(|f| crate::sync::protocol::decode_sync_diff(&f[1..]))
+            .expect("an empty client gets a SYNC_DIFF");
+        for p in rows {
+            assert!(
+                diff.push.iter().any(|s| s.ends_with(&format!("/{p}"))),
+                "the server must push {p} to an empty client: {:?}",
+                diff.push
+            );
+        }
+        let resource = db.get_resource(&internal("02row")).await.unwrap();
+        assert_eq!(
+            resource.get(crate::urls::NAME).unwrap().to_string(),
+            "02row"
+        );
+        assert_eq!(
+            resource.get(crate::urls::LAST_COMMIT).unwrap().to_string(),
+            "https://localhost/commits/old",
+            "the row's lastCommit is still served once the snapshot exists"
+        );
+
+        // Idempotent: a second scan writes nothing.
+        let again = db.backfill_loro_snapshots().unwrap();
+        assert_eq!(again.filled, 0, "{again:?}");
+
+        // The marker is what makes an open skip the scan; without it the
+        // pass runs and flags a search rebuild when it filled anything.
+        db.kv
+            .remove(Tree::PluginMeta, SNAPSHOT_BACKFILL_KEY)
+            .unwrap();
+        db.kv
+            .remove(
+                Tree::LoroSnapshots,
+                internal("02drive").pure_id().as_bytes(),
+            )
+            .unwrap();
+        let report = db.backfill_loro_snapshots_if_needed().unwrap().unwrap();
+        assert_eq!(report.filled, 1);
+        assert!(db
+            .kv
+            .get(Tree::PluginMeta, SEARCH_REBUILD_PENDING_KEY)
+            .unwrap()
+            .is_some());
+        assert!(db.backfill_loro_snapshots_if_needed().unwrap().is_none());
+    }
+
     /// Regression test for the SYNC_VV → SYNC_DIFF latency that drove
     /// the "SUB takes 10 seconds" observation on a 3.6 GB redb.
     ///
@@ -2238,6 +2601,92 @@ mod peer_sync_tests {
             .expect_err("nothing to destroy")
             .to_string();
         assert!(!err.contains("should be sent to other domain"), "{err}");
+    }
+
+    /// A pre-local-first store had origin-relative subjects such as
+    /// `http://localhost:9883/<ulid>`. The v2→v3 migration stores them as
+    /// `internal:/<ulid>`, but they are still served, and so edited, under the
+    /// http URL. A commit naming that URL is this server's own resource: it
+    /// passes the ownership gate and lands on the stored `internal:` resource,
+    /// built on its existing Loro state. A foreign host stays refused.
+    #[tokio::test]
+    async fn commit_for_migrated_http_subject_applies_to_internal_resource() {
+        use crate::sync::engine::{ingest_commit_json, CommitIngestOpts};
+
+        const ORIGIN: &str = "http://localhost:9883";
+        let db = Db::init_temp("ingest_commit_migrated_http_subject")
+            .await
+            .unwrap();
+        let (alice, drive) = db.setup("Alice").await.unwrap();
+        let db = db.clone_with_url(ORIGIN.into());
+
+        // As the migration leaves it: stored under `internal:/`.
+        let mut legacy = crate::Resource::new("internal:/01k7pq12c41qxgbp45g5kvqbwt".into());
+        legacy
+            .set_unsafe(
+                crate::urls::IS_A.into(),
+                crate::Value::ResourceArray(vec![crate::urls::FOLDER.into()]),
+            )
+            .unwrap();
+        legacy
+            .set_unsafe(crate::urls::NAME.into(), crate::Value::String("Old".into()))
+            .unwrap();
+        legacy
+            .set_unsafe(
+                crate::urls::PARENT.into(),
+                crate::Value::AtomicUrl(drive.as_str().into()),
+            )
+            .unwrap();
+        legacy.save_locally(&db).await.unwrap();
+
+        let http_subject = format!("{ORIGIN}/01k7pq12c41qxgbp45g5kvqbwt");
+        for (response_origin, description) in [
+            (Some(ORIGIN.to_string()), "edited over the request origin"),
+            (None, "edited over the base domain"),
+        ] {
+            let commit_json =
+                signed_description_commit_json(&db, &alice, &http_subject, description).await;
+            ingest_commit_json(
+                &db,
+                &commit_json,
+                &CommitIngestOpts::hub(None, response_origin),
+            )
+            .await
+            .expect("a commit for this server's own legacy http subject is accepted");
+            let stored = db
+                .get_resource(&"internal:/01k7pq12c41qxgbp45g5kvqbwt".into())
+                .await
+                .unwrap();
+            assert_eq!(
+                stored.get(crate::urls::DESCRIPTION).unwrap().to_string(),
+                description
+            );
+            assert_eq!(stored.get(crate::urls::NAME).unwrap().to_string(), "Old");
+        }
+
+        // The same path on another host is not ours.
+        let foreign = "http://localhost:9884/01k7pq12c41qxgbp45g5kvqbwt";
+        let empty = crate::Resource::new(foreign.to_string());
+        let mut builder = crate::commit::CommitBuilder::new(foreign.into());
+        builder.set(
+            crate::urls::DESCRIPTION.into(),
+            crate::Value::String("x".into()),
+        );
+        let commit = builder.sign(&alice, &db, &empty).await.unwrap();
+        let json = crate::client::commit_to_wire_json(&commit, &db)
+            .await
+            .unwrap();
+        let err = ingest_commit_json(
+            &db,
+            &json,
+            &CommitIngestOpts::hub(None, Some(ORIGIN.into())),
+        )
+        .await
+        .expect_err("another port is another server");
+        assert!(
+            err.to_string().contains("should be sent to other domain"),
+            "{err}"
+        );
     }
 
     /// The binary `SYNC` probe: the hash over what the session may read
