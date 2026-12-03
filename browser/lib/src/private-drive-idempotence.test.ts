@@ -1,4 +1,4 @@
-import { describe, it } from 'vitest';
+import { describe, it, vi } from 'vitest';
 import { server } from './ontologies/server.js';
 import { testStore } from './test-store.js';
 
@@ -70,5 +70,54 @@ describe('ensurePrivateDrive is idempotent', () => {
 
     expect(fetches).toBe(1);
     expect(agentDID).toBeTruthy();
+  });
+
+  it('also looks for a legacy agent at its current atomic:agent subject', async ({
+    expect,
+  }) => {
+    const { store } = await testStore();
+    const asked: string[] = [];
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const internals = store as unknown as {
+      getResource: (s: string) => Promise<unknown>;
+      fetchLegacyAgentResource: (s: string) => Promise<unknown>;
+    };
+    const found = { error: undefined };
+
+    internals.getResource = async (subject: string) => {
+      asked.push(subject);
+
+      if (subject.startsWith('atomic:agent:')) return found;
+
+      throw 'not found';
+    };
+
+    const result = await internals.fetchLegacyAgentResource(
+      'https://atomicdata.dev/agents/QmExample=',
+    );
+
+    expect(result).toBe(found);
+    expect(asked.at(-1)).toBe('atomic:agent:QmExample=');
+    warn.mockRestore();
+  });
+
+  it('logs why a migration failed, not an empty object', async ({ expect }) => {
+    const { store } = await testStore();
+    const agent = store.getAgent()!;
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+    agent.legacySubject = 'https://atomicdata.dev/agents/QmExample=';
+    (
+      store as unknown as { fetchLegacyAgentResource: () => Promise<never> }
+    ).fetchLegacyAgentResource = () => Promise.reject({ reason: 'offline' });
+
+    await (
+      store as unknown as { adoptLegacyAgentIdentity: (a: unknown) => unknown }
+    ).adoptLegacyAgentIdentity(agent);
+
+    expect(warn).toHaveBeenCalledWith(
+      '[atomic] Migrating the previous account failed: {"reason":"offline"}',
+    );
+    warn.mockRestore();
   });
 });

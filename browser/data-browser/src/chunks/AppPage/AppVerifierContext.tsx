@@ -1,6 +1,8 @@
 // @wc-ignore-file
 import {
   createContext,
+  lazy,
+  Suspense,
   useCallback,
   useContext,
   useRef,
@@ -8,7 +10,12 @@ import {
   type PropsWithChildren,
 } from 'react';
 import { styled } from 'styled-components';
-import { AppFrame, type AppOutcome } from './AppFrame';
+import type { AppOutcome } from './AppFrame';
+
+// The sandboxed app host is only needed while a check runs, so it loads then.
+const AppFrame = lazy(() =>
+  import('./AppFrame').then(m => ({ default: m.AppFrame })),
+);
 
 /**
  * How long to wait before calling it inconclusive.
@@ -122,13 +129,15 @@ export function AppVerifierProvider({
         // skip layout entirely, and an app that measures anything would see
         // zeroes and take a path nobody will ever take in real use.
         <OffScreen aria-hidden>
-          <AppFrame
-            key={`${running.app}-${running.drive}`}
-            app={running.app}
-            drive={running.drive}
-            onOutcome={onOutcome}
-            silent
-          />
+          <Suspense fallback={null}>
+            <AppFrame
+              key={`${running.app}-${running.drive}`}
+              app={running.app}
+              drive={running.drive}
+              onOutcome={onOutcome}
+              silent
+            />
+          </Suspense>
         </OffScreen>
       )}
     </AppVerifierContext.Provider>
