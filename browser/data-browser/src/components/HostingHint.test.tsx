@@ -64,7 +64,7 @@ it('adds the price only when the service names one', async () => {
   state.price = '€30/month';
   await show();
 
-  expect(screen.getByRole('note').textContent).toContain('from €30/month');
+  expect(screen.getByRole('note').textContent).toContain('from €30 per month');
 });
 
 it('renders nothing without a service, and asks nobody', async () => {

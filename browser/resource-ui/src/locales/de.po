@@ -8300,7 +8300,7 @@ msgid "Pinned to <0/>"
 msgstr "An <0/> angeheftet"
 
 #. 0: pending.release.url
-#. 0: price
+#. 0: amount
 #: ../data-browser/src/chunks/Plugins/InstallationReviewDialog.tsx
 #: ../data-browser/src/components/HostingHint.tsx
 msgid "from {0}"
@@ -12418,11 +12418,6 @@ msgstr "Dieses Laufwerk liegt auf keinem Server. Eingeladene Personen können es
 msgid "A Cloud Server keeps this drive online for everyone, so nobody has to keep a browser open."
 msgstr "Ein Cloud Server hält dieses Laufwerk für alle online, sodass niemand einen Browser geöffnet lassen muss."
 
-#. 0: CLOUD_SERVER_PRICE
-#: ../data-browser/src/components/CloudVaultWatcher.tsx
-msgid "Upgrade to Cloud Server from {0}"
-msgstr "Ab {0} auf Cloud Server upgraden"
-
 #: ../data-browser/src/components/SideBar/MessagesPanel.tsx
 #: ../data-browser/src/components/SideBar/MessagesPanel.tsx
 msgid "Search messages"
@@ -14193,3 +14188,13 @@ msgstr "Dieses Laufwerk ist nur auf diesem Gerät gespeichert. Öffne die Synchr
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "Not backed up, and no other device has it yet."
 msgstr "Keine Sicherung, und noch kein anderes Gerät hat es."
+
+#. 0: amount
+#: ../data-browser/src/helpers/cloudServerPrice.tsx
+msgid "{0} per month"
+msgstr "{0} pro Monat"
+
+#. 0: amount
+#: ../data-browser/src/components/CloudVaultWatcher.tsx
+msgid "Upgrade to Cloud Server from {0}"
+msgstr "Ab {0} auf Cloud Server upgraden"

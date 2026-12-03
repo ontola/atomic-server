@@ -8297,7 +8297,7 @@ msgid "Pinned to <0/>"
 msgstr "Épinglé à <0/>"
 
 #. 0: pending.release.url
-#. 0: price
+#. 0: amount
 #: ../data-browser/src/chunks/Plugins/InstallationReviewDialog.tsx
 #: ../data-browser/src/components/HostingHint.tsx
 msgid "from {0}"
@@ -12415,11 +12415,6 @@ msgstr "Ce lecteur n’est pas sur un serveur. Les personnes invitées peuvent l
 msgid "A Cloud Server keeps this drive online for everyone, so nobody has to keep a browser open."
 msgstr "Un serveur cloud garde ce lecteur en ligne pour tout le monde, sans que personne ait à garder un navigateur ouvert."
 
-#. 0: CLOUD_SERVER_PRICE
-#: ../data-browser/src/components/CloudVaultWatcher.tsx
-msgid "Upgrade to Cloud Server from {0}"
-msgstr "Passer au serveur cloud à partir de {0}"
-
 #: ../data-browser/src/components/SideBar/MessagesPanel.tsx
 #: ../data-browser/src/components/SideBar/MessagesPanel.tsx
 msgid "Search messages"
@@ -14190,3 +14185,13 @@ msgstr "Ce drive est uniquement stocké sur cet appareil. Ouvrez les réglages d
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "Not backed up, and no other device has it yet."
 msgstr "Pas de sauvegarde, et aucun autre appareil ne l’a encore."
+
+#. 0: amount
+#: ../data-browser/src/helpers/cloudServerPrice.tsx
+msgid "{0} per month"
+msgstr "{0} par mois"
+
+#. 0: amount
+#: ../data-browser/src/components/CloudVaultWatcher.tsx
+msgid "Upgrade to Cloud Server from {0}"
+msgstr "Passer au serveur cloud à partir de {0}"
