@@ -177,9 +177,10 @@ test.describe('LocalizedText table columns', () => {
     await createLocalizedTable(page, 'i18n basic', 'tagline');
 
     await fillCell(page, 2, 2, 'r1');
+    await expect(cell(page, 2, 2)).toHaveText('r1');
     await fillCell(page, 2, 3, 'Hello');
-
-    await expect(page.getByRole('gridcell', { name: 'Hello' })).toBeVisible();
+    await expect(cell(page, 2, 2)).toHaveText('r1');
+    await expect(cell(page, 2, 3)).toHaveText('Hello');
 
     // The header shows which language the column edits (browser default: en).
     await expect(chips(page).first()).toHaveText('en');
@@ -207,8 +208,14 @@ test.describe('LocalizedText table columns', () => {
     await createLocalizedTable(page, 'i18n full', 'tagline');
 
     await fillCell(page, 2, 2, 'r1');
+    await expect(cell(page, 2, 2)).toHaveText('r1');
     await fillCell(page, 2, 3, 'Hello');
+    await expect(cell(page, 2, 2)).toHaveText('r1');
+    await expect(cell(page, 2, 3)).toHaveText('Hello');
     await waitForSaved(page);
+    await expect
+      .poll(() => localizedMapOf(page, 'r1'), { timeout: 15000 })
+      .toEqual({ en: 'Hello' });
 
     // Make the row a real collection member before manipulating columns:
     // toggling split re-renders rows from the collection query, which only

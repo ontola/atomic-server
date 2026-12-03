@@ -725,10 +725,11 @@ export const TableResource: React.FC<TableResourceProps> = ({
   // session row can sort into the member range and briefly render twice until a
   // reload re-seeds the session. For a fresh table `memberCount` is 0, so this
   // never happens — covering new-table entry, the common case.
-  // What the user asked to see: value-bearing filters (incl. operator), sort,
-  // and active view. Only the session rows key off this (they rebase when it
-  // changes); the member baseline below compares against the collection itself,
-  // because what was asked for and what has arrived are not the same thing.
+  // Session rows rebase when filters or sorting change what the user sees.
+  // A View gaining its saved subject does not change those rows: resetting here
+  // would replace a draft (and its focused editor) while that View is saved.
+  // The member baseline below compares against the collection itself, because
+  // what was asked for and what has arrived are not the same thing.
   const queryKey = useMemo(
     () =>
       JSON.stringify({
@@ -736,9 +737,8 @@ export const TableResource: React.FC<TableResourceProps> = ({
           .filter(x => x.value !== '')
           .map(x => [x.property, x.operator, x.value]),
         s: [sorting.prop, sorting.sortDesc],
-        v: activeView ?? null,
       }),
-    [filters, sorting, activeView],
+    [filters, sorting],
   );
 
   const baselineMemberCountRef = useRef<number | null>(null);
@@ -875,7 +875,7 @@ export const TableResource: React.FC<TableResourceProps> = ({
   newRowSubjectsRef.current = newRowSubjects;
   const rebaseInitialisedRef = useRef(false);
 
-  // When the query changes (filter/sort/view edit — keyed on `queryKey`), the
+  // When the row query changes (filter/sort edit — keyed on `queryKey`), the
   // collection rebuilds, so rebase the session: force-save any in-progress new
   // row, then reset to a single trailing placeholder. The baseline itself is
   // re-captured by the block above (NOT here — doing it here raced the

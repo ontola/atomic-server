@@ -4,6 +4,8 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 ## UNRELEASED
 
+- Table drafts keep their row, text and focus when the implicit default view
+  becomes a saved view with the same filters and sort. #2748
 - A newly saved table row immediately offers its comment button. Production
   compiler memoization no longer keeps the draft's hidden-button state.
 - Deferred search indexing waits for the current database to open. Encryption-key

@@ -1540,7 +1540,13 @@ native clients.
   input, including a held creation-timestamp write. They cover content-language
   and fixed-language columns, clearing one language and first-character type-over
   without deleting newer translations in other languages. The live localized
-  lookup is scoped to the current table and verifies English before editing Dutch.
+  lookup is scoped to the current table and verifies the row name and English
+  before reloading or editing Dutch, so a value in a different row cannot pass.
+  `TableResource.session.test.tsx` mounts the real table, session rows and editors
+  while controlling view/query arrival. It checks row subject, input identity,
+  text and focus through implicit-to-saved and equivalent saved-view transitions,
+  then edits another column on the same resource. Filter and sort changes remain
+  controls for saving the old draft and starting a fresh row session.
 - External reference origins: `resource-origin.test.ts` uses real Loro snapshots
   and Store/Property lookup to resolve a remote class's internal recommendations
   and allowed values against its own HTTP origin, without changing signed data.

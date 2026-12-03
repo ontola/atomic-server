@@ -7,6 +7,8 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+- Saving a table's first view no longer replaces an in-progress row editor
+  when the filters and sort remain unchanged. #2748
 - The comment button appears when a table draft becomes a saved row, without
   requiring the row to be rebuilt or the page to reload.
 - Browser background indexing resumes when local storage finishes opening, and
