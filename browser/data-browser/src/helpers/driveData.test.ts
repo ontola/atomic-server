@@ -22,7 +22,7 @@ describe('keepUnhostedRestoreLocal', () => {
   const store = () => ({
     normalizeSubject: (s: string) => s,
     getServerUrl: () => 'https://node1.example',
-    registerLocalOnlyDrive: vi.fn(),
+    registerUnhostedDrive: vi.fn(),
   });
   const enrollment = (drive_subject: string, status = 'Active') => ({
     drive_subject,
@@ -34,14 +34,14 @@ describe('keepUnhostedRestoreLocal', () => {
     ['no enrollment', []],
     ['another drive only', [enrollment('did:ad:other')]],
     ['a disabled enrollment', [enrollment('did:ad:drive', 'Disabled')]],
-  ])('registers the drive local-only with %s', async (_, list) => {
+  ])('registers the drive unhosted with %s', async (_, list) => {
     vi.mocked(fetchManagedInfo).mockResolvedValue(managedNode);
     vi.mocked(getManagedEnrollments).mockResolvedValue(list);
     const s = store();
 
     await keepUnhostedRestoreLocal(s as unknown as Store, 'did:ad:drive');
     expect(getManagedEnrollments).toHaveBeenCalledWith(true);
-    expect(s.registerLocalOnlyDrive).toHaveBeenCalledWith('did:ad:drive');
+    expect(s.registerUnhostedDrive).toHaveBeenCalledWith('did:ad:drive');
   });
 
   it('leaves a hosted drive on its node', async () => {
@@ -52,7 +52,7 @@ describe('keepUnhostedRestoreLocal', () => {
     const s = store();
 
     await keepUnhostedRestoreLocal(s as unknown as Store, 'did:ad:drive');
-    expect(s.registerLocalOnlyDrive).not.toHaveBeenCalled();
+    expect(s.registerUnhostedDrive).not.toHaveBeenCalled();
   });
 
   it('does not read a failed lookup as "not hosted"', async () => {
@@ -61,7 +61,7 @@ describe('keepUnhostedRestoreLocal', () => {
     const s = store();
 
     await keepUnhostedRestoreLocal(s as unknown as Store, 'did:ad:drive');
-    expect(s.registerLocalOnlyDrive).not.toHaveBeenCalled();
+    expect(s.registerUnhostedDrive).not.toHaveBeenCalled();
   });
 
   // Enrollments only list Cloud Server hosting. A self-hosted server has none
@@ -72,7 +72,7 @@ describe('keepUnhostedRestoreLocal', () => {
     const s = store();
 
     await keepUnhostedRestoreLocal(s as unknown as Store, 'did:ad:drive');
-    expect(s.registerLocalOnlyDrive).not.toHaveBeenCalled();
+    expect(s.registerUnhostedDrive).not.toHaveBeenCalled();
   });
 
   it('skips the lookup when the node already said the drive is not there', async () => {
@@ -81,7 +81,7 @@ describe('keepUnhostedRestoreLocal', () => {
 
     await keepUnhostedRestoreLocal(s as unknown as Store, 'did:ad:drive', true);
     expect(getManagedEnrollments).not.toHaveBeenCalled();
-    expect(s.registerLocalOnlyDrive).toHaveBeenCalledWith('did:ad:drive');
+    expect(s.registerUnhostedDrive).toHaveBeenCalledWith('did:ad:drive');
   });
 });
 
@@ -91,7 +91,7 @@ describe('refreshing drive availability', () => {
     let error: Error | undefined = new Error('Not found');
     const store = {
       getServerUrl: () => 'https://app.example',
-      isLocalOnlyDrive: () => true,
+      isUnhostedDrive: () => true,
       getResource: vi.fn(async () => ({ error })),
       getResourceLoading: () => ({ error }),
       reloadResource: vi.fn(async () => {
@@ -129,12 +129,12 @@ describe('refreshing drive availability', () => {
     [false, true, true],
     [false, false, false],
   ])(
-    'nodeless=%s localOnly=%s reloadsLocal=%s',
-    async (nodeless, localOnly, local) => {
+    'nodeless=%s unhosted=%s reloadsLocal=%s',
+    async (nodeless, unhosted, local) => {
       vi.mocked(isOriginWithoutNode).mockReturnValue(nodeless);
       const store = {
         getServerUrl: () => 'https://app.example',
-        isLocalOnlyDrive: () => localOnly,
+        isUnhostedDrive: () => unhosted,
         reloadResource: vi.fn().mockResolvedValue(undefined),
         fetchResourceFromServer: vi.fn().mockResolvedValue(undefined),
         getResourceLoading: () => ({ error: undefined }),
@@ -158,11 +158,11 @@ describe('driveHasServer', () => {
     [true, false, false],
     [false, true, false],
     [true, true, false],
-  ])('nodeless=%s localOnly=%s hasServer=%s', (nodeless, localOnly, has) => {
+  ])('nodeless=%s unhosted=%s hasServer=%s', (nodeless, unhosted, has) => {
     vi.mocked(isOriginWithoutNode).mockReturnValue(nodeless);
     const store = {
       getServerUrl: () => 'https://app.example',
-      isLocalOnlyDrive: () => localOnly,
+      isUnhostedDrive: () => unhosted,
     };
     expect(driveHasServer(store, 'did:ad:drive')).toBe(has);
   });

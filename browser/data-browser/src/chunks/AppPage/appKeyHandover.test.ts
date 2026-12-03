@@ -47,7 +47,7 @@ function fakeStore() {
   };
   const store = {
     getAgent: () => state.agent,
-    isLocalOnlyDrive: () => false,
+    isUnhostedDrive: () => false,
     getServerUrl: () => state.server,
     getSyncStatus: () => ({
       serverConnected: state.connected,

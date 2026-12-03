@@ -14,7 +14,7 @@ export function EncryptionKeyPublisher() {
   const { agent } = useSettings();
 
   useEffect(() => {
-    if (!agent?.subject || store.isLocalOnlySubject(agent.subject)) return;
+    if (!agent?.subject || store.isUnhostedSubject(agent.subject)) return;
 
     let cancelled = false;
 

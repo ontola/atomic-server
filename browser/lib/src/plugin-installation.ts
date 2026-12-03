@@ -2,10 +2,10 @@ import type { Store } from './store.js';
 
 /** Server-executed apps need their workspace on that server before creating anything. */
 export async function requireInstallationServer(
-  store: Pick<Store, 'isLocalOnlyDrive' | 'fetchResourceFromServer'>,
+  store: Pick<Store, 'isUnhostedDrive' | 'fetchResourceFromServer'>,
   drive: string,
 ): Promise<void> {
-  if (store.isLocalOnlyDrive(drive)) {
+  if (store.isUnhostedDrive(drive)) {
     throw new Error(
       'Sync this workspace with AtomicServer before connecting this app.',
     );

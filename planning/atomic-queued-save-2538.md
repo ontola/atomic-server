@@ -17,7 +17,7 @@ parent-first batch draining and retry behavior. Audit callers that interpret
 `queued` in those checks. This does not add a receipt API or server protocol.
 
 The companion `codex/atomic-local-durability-2538` PR strengthens actual offline
-and local-only persistence failures independently. #2244 owns broader receipts;
+and unhosted persistence failures independently. #2244 owns broader receipts;
 #2166 owns optional server durable acknowledgement. No ELFA/TablePage edits.
 
 - [x] Delegated architecture review and isolated branch from develop.

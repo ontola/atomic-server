@@ -20,7 +20,7 @@ import {
 //      enrollment exists will that node ACCEPT the drive's pushed commits
 //      (open nodes admit anything; a managed node checks the enrollment first).
 //   3. A remote drive is copied by its source server, with verified receipt.
-//      A local-only drive connects to the assigned node before promotion.
+//      An unhosted drive connects to the assigned node before promotion.
 
 import { getManagedAccount, noteManagedSessionChanged } from './session';
 import { safePortalUrl } from './api';
@@ -210,7 +210,7 @@ export async function enableCloudSyncForDrive(params: {
   agentSubject: string;
   setServer: (url: string) => void;
   managedInfo?: ManagedInfo | null;
-  /** Server holding the complete drive, when this is not a local-only drive. */
+  /** Server holding the complete drive, when this is not an unhosted drive. */
   sourceServer?: string;
   hostingConsentAccepted?: boolean;
 }): Promise<EnableCloudSyncResult> {
@@ -230,7 +230,7 @@ export async function enableCloudSyncForDrive(params: {
     };
   }
 
-  const wasLocalOnly = store.isLocalOnlyDrive(drive);
+  const wasUnhosted = store.isUnhostedDrive(drive);
 
   // The proof needs the key (the store's agent) and, for a drive that is not
   // the agent's personal one, the drive's genesis certificate. A drive we
@@ -262,7 +262,7 @@ export async function enableCloudSyncForDrive(params: {
   // complete drive and verify the remote hash before reporting success.
   // Keep reading from the source, which also retains the replication target.
   if (
-    !wasLocalOnly &&
+    !wasUnhosted &&
     params.sourceServer &&
     new URL(params.sourceServer).origin !== new URL(httpOrigin).origin
   ) {

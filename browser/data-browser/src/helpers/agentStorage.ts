@@ -368,18 +368,27 @@ export interface PreviousIdentity {
   /** Only where the key was readable (insecure context). */
   secret?: string;
   /**
-   * Local-only drives. They live in this identity's own encrypted database,
+   * Unhosted drives. They live in this identity's own encrypted database,
    * so they are reachable only by signing in as it again.
    */
-  localOnlyDrives: string[];
+  unhostedDrives: string[];
 }
 
 export async function readPreviousIdentities(): Promise<PreviousIdentity[]> {
+  // Records written before the rename list their drives as `localOnlyDrives`.
   const list = (await get(PREVIOUS_IDENTITIES_KEY)) as
-    | PreviousIdentity[]
+    | (Omit<PreviousIdentity, 'unhostedDrives'> & {
+        unhostedDrives?: string[];
+        localOnlyDrives?: string[];
+      })[]
     | undefined;
 
-  return Array.isArray(list) ? list : [];
+  return Array.isArray(list)
+    ? list.map(({ localOnlyDrives, ...entry }) => ({
+        ...entry,
+        unhostedDrives: entry.unhostedDrives ?? localOnlyDrives ?? [],
+      }))
+    : [];
 }
 
 /**
@@ -392,7 +401,7 @@ export async function readPreviousIdentities(): Promise<PreviousIdentity[]> {
  */
 export async function archiveStoredAgent(
   subject: string,
-  localOnlyDrives: string[] = [],
+  unhostedDrives: string[] = [],
 ): Promise<void> {
   const list = await readPreviousIdentities();
   // The same agent is spelled `atomic:agent:` in backups and secrets from
@@ -405,8 +414,8 @@ export async function archiveStoredAgent(
   const existing = list.find(entry => isSubject(entry.subject));
 
   if (existing) {
-    existing.localOnlyDrives = [
-      ...new Set([...existing.localOnlyDrives, ...localOnlyDrives]),
+    existing.unhostedDrives = [
+      ...new Set([...existing.unhostedDrives, ...unhostedDrives]),
     ];
     await set(PREVIOUS_IDENTITIES_KEY, list);
 
@@ -440,7 +449,7 @@ export async function archiveStoredAgent(
             record.initialDrive,
           )
         : undefined,
-    localOnlyDrives: [...new Set(localOnlyDrives)],
+    unhostedDrives: [...new Set(unhostedDrives)],
   });
   await set(PREVIOUS_IDENTITIES_KEY, list);
 }

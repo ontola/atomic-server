@@ -12400,10 +12400,6 @@ msgid "Sync this drive"
 msgstr "Sincronizar esta unidad"
 
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "This drive hasn’t been synced. It’s safe here, but not backed up and not on your other devices."
-msgstr "Esta unidad no se ha sincronizado. Está segura aquí, pero no tiene copia de seguridad ni está en tus otros dispositivos."
-
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "These sync your other drives — not this drive."
 msgstr "Estos sincronizan tus otras unidades, no esta."
 
@@ -14022,10 +14018,6 @@ msgstr "Exportar a PDF"
 msgid "Print this document to a PDF file"
 msgstr "Imprimir este documento en un archivo PDF"
 
-#: ../data-browser/src/components/SideBar/SideBarDrive.tsx
-msgid "This drive is not synced to your other devices. Open the sync settings."
-msgstr "Esta unidad no se sincroniza con tus otros dispositivos. Abre los ajustes de sincronización."
-
 #: ../data-browser/src/components/AI/AISettings.tsx
 msgid "Sign in to use Included AI, or add your own OpenRouter key or Ollama server below."
 msgstr "Inicia sesión para usar la IA incluida, o añade abajo tu propia clave de OpenRouter o servidor Ollama."
@@ -14190,3 +14182,11 @@ msgstr "<0/> solicita conectarse a Atomic en este equipo. Apruébalo en la aplic
 #: ../data-browser/src/routes/AuthorizeMcpRoute.tsx
 msgid "Open in Atomic"
 msgstr "Abrir en Atomic"
+
+#: ../data-browser/src/components/Settings/SyncSettings.tsx
+msgid "This drive is only stored on this device. It isn’t backed up and no other device has it yet."
+msgstr "Esta unidad solo está guardada en este dispositivo. No tiene copia de seguridad y ningún otro dispositivo la tiene todavía."
+
+#: ../data-browser/src/components/SideBar/SideBarDrive.tsx
+msgid "This drive is only stored on this device. Open the sync settings."
+msgstr "Esta unidad solo está guardada en este dispositivo. Abre los ajustes de sincronización."

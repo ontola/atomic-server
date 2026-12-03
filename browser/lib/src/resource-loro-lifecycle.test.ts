@@ -16,7 +16,7 @@ function trackedResource() {
     getServerUrl: () => 'https://example.com',
     outbox: { hasPending: () => false, markDirty },
     isOwnedSubject: () => true,
-    isLocalOnlySubject: () => false,
+    isUnhostedSubject: () => false,
   } as unknown as Store);
 
   return { resource, markDirty };

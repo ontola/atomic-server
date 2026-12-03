@@ -28,8 +28,8 @@ const store = {
   getAgent: () => ({ ...state.agent, privateDrive: 'did:ad:home' }),
   getServerUrl: () => 'https://node.example',
   getDrive: () => 'did:ad:drive',
-  // A guest's own subject is registered as local-only.
-  isLocalOnlyDrive: (subject: string) =>
+  // A guest's own subject is registered as unhosted.
+  isUnhostedDrive: (subject: string) =>
     state.guest && subject === 'did:ad:agent:old',
 };
 vi.mock('@tomic/react', () => ({ useStore: () => store }));
@@ -191,7 +191,7 @@ it.each(['some', 'unknown'])(
         carryOver: expect.any(Function),
       }),
     );
-    // Local-only drives are copied out of the old identity's database.
+    // Unhosted drives are copied out of the old identity's database.
     await state.handOver.mock.calls[0][1].carryOver(['did:ad:kept']);
     expect(state.stage).toHaveBeenCalledWith(store, {
       from: 'did:ad:agent:old',

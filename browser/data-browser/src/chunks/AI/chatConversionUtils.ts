@@ -179,7 +179,7 @@ export const persistMessageResourceToServer = async (
   if (ref.kind === 'entry') {
     const page = await store.getResource(ref.page);
     // Always call save(): a draft page has a stashed genesis and no dirty flag
-    // of its own, and skipping it leaves it local-only.
+    // of its own, and skipping it leaves it unhosted.
     await page.save();
     void store.notifyResourceManuallyCreated(page);
 

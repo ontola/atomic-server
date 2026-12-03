@@ -104,6 +104,7 @@ import {
   readCachedBackups,
   sameAgent,
 } from '../../helpers/managed/recovery';
+import { useHasPairedDevice } from '../../hooks/useHasPairedDevice';
 import { useDriveVault } from '../../helpers/managed/useDriveVault';
 import { Card } from '../../components/Card';
 import {
@@ -280,8 +281,8 @@ export function ServerCard({
   } | null>(null);
   const isSelectedServer =
     sameOrigin(server, status.serverUrl) && !!status.drive;
-  const localOnlyDrive =
-    isSelectedServer && !!status.drive && store.isLocalOnlyDrive(status.drive);
+  const unhostedDrive =
+    isSelectedServer && !!status.drive && store.isUnhostedDrive(status.drive);
   const isActive =
     isSelectedServer && !!status.drive && store.isLiveSyncedDrive(status.drive);
   // A managed node that does not host this drive refuses every push. Syncing
@@ -414,7 +415,7 @@ export function ServerCard({
             : serverLabel(server)
       }
       status={
-        localOnlyDrive
+        unhostedDrive
           ? { tone: 'unknown', label: 'Drive sync off' }
           : unhostedOnProvider
             ? { tone: 'unknown', label: 'Not used here' }
@@ -433,7 +434,7 @@ export function ServerCard({
             // Without a working local store (embedded node or ready OPFS
             // cache), the server is the only data source — disconnecting
             // would leave the app with no data at all.
-            !localOnlyDrive && (
+            !unhostedDrive && (
               <NodeAction
                 onClick={() => store.disconnect()}
                 disabled={!hasWorkingLocalStore}
@@ -514,7 +515,7 @@ export function ServerCard({
           <WorkspaceSyncControl>
             <Checkbox
               id='workspace-server-sync'
-              checked={!localOnlyDrive}
+              checked={!unhostedDrive}
               disabled={
                 syncChange !== null ||
                 (!status.serverConnected && !refusedByServer) ||
@@ -1079,13 +1080,13 @@ export function SyncSettings({
     const serverUrl = status.serverUrl;
     const agent = store.getAgent();
 
-    // A local-only drive isn't on the server — asking for its usage 500s.
+    // An unhosted drive isn't on the server — asking for its usage 500s.
     if (
       !drive ||
       !serverUrl ||
       !agent ||
       cloudBusy ||
-      store.isLocalOnlyDrive(drive)
+      store.isUnhostedDrive(drive)
     ) {
       setNodeUsageState(null);
 
@@ -1122,7 +1123,7 @@ export function SyncSettings({
   useEffect(() => {
     const drive = status.drive;
 
-    if (!managedInfo.portalUrl || !drive || store.isLocalOnlyDrive(drive)) {
+    if (!managedInfo.portalUrl || !drive || store.isUnhostedDrive(drive)) {
       setQuotaBytes(null);
 
       return;
@@ -1218,12 +1219,13 @@ export function SyncSettings({
   // no address, port or certificate to dial: that is the point of Iroh.
   const isNode = isRunningInTauri();
   const pairNodeId = isNode ? localNodeId : serverNodeId;
-  // A local-only drive (a guest's Welcome drive, or any drive made offline) is a normal
+  // An unhosted drive (a guest's Welcome drive, or any drive made offline) is a normal
   // drive the sync engine was simply told to skip — not a special code path.
-  // When the active drive is local-only the "syncs with N places" story is a
+  // When the active drive is unhosted the "syncs with N places" story is a
   // lie for it, so the page leads with an honest, drive-specific state + the
   // option to start syncing it.
-  const localOnlyDrive = !!status.drive && store.isLocalOnlyDrive(status.drive);
+  const unhostedDrive = !!status.drive && store.isUnhostedDrive(status.drive);
+  const hasPairedDevice = useHasPairedDevice(status.drive ?? undefined);
   // Whether this device holds a usable copy of the data on its own: the
   // embedded node (Tauri) or an enabled AND actually-running OPFS cache.
   // `clientDbOn` alone isn't enough — the toggle only takes effect after a
@@ -1441,7 +1443,7 @@ export function SyncSettings({
         managedInfo,
         hostingConsentAccepted: true,
         sourceServer:
-          !localOnlyDrive &&
+          !unhostedDrive &&
           status.serverUrl &&
           !isOriginWithoutNode(status.serverUrl)
             ? status.serverUrl
@@ -1928,7 +1930,7 @@ export function SyncSettings({
     setKnownServers(serverURLStorage.getKnownServers());
   }
 
-  // Why this drive is not syncing, if it is not. A local-only drive is
+  // Why this drive is not syncing, if it is not. An unhosted drive is
   // not supposed to be, so it has nothing to explain.
   const refusedByServer = store.isDriveRefusedByServer(status.drive);
   const syncProblemInput = {
@@ -1943,7 +1945,7 @@ export function SyncSettings({
     serverName: serverLabel(status.serverUrl ?? ''),
     driveOf: (subject: string) => store.driveOfSubject(subject),
   };
-  const syncProblem = localOnlyDrive
+  const syncProblem = unhostedDrive
     ? null
     : describeSyncProblem(syncProblemInput);
   const syncProblemKey = syncProblem?.key;
@@ -1975,9 +1977,7 @@ export function SyncSettings({
   // changes once per visit to hand the app another chance.
   const rearmedRefusedDrive = useRef<string | null>(null);
   const refusedDrive =
-    !localOnlyDrive &&
-    status.drive &&
-    store.isDriveRefusedByServer(status.drive)
+    !unhostedDrive && status.drive && store.isDriveRefusedByServer(status.drive)
       ? status.drive
       : undefined;
 
@@ -2228,36 +2228,39 @@ export function SyncSettings({
             determine its status, so a missing session never renders a dead
             button. */}
 
-      {/* A local-only drive (any drive made offline) isn't synced.
+      {/* An unhosted drive (any drive made offline) isn't synced.
             Offer to promote it to a normal synced drive on the connected
             server — the same reconcile a regular drive uses, no special path. */}
-      {localOnlyDrive && !driveMissing && !showCloudBackup && (
-        <LocalDriveNotice>
-          {/* Nothing is synced yet, which is the whole point of the notice,
+      {unhostedDrive &&
+        !driveMissing &&
+        !showCloudBackup &&
+        !hasPairedDevice && (
+          <LocalDriveNotice>
+            {/* Nothing is synced yet, which is the whole point of the notice,
                 so the glyph stays neutral. The button carries the invitation. */}
-          <CardIcon>
-            <FaCloudArrowUp />
-          </CardIcon>
-          <ConnBody>
-            <ConnTitle>Only on this device</ConnTitle>
-            <ConnSub>
-              This drive hasn’t been synced. It’s safe here, but not backed up
-              and not on your other devices.
-            </ConnSub>
-            <ConnActions>
-              <Button
-                onClick={promoteDrive}
-                disabled={promoting || !status.serverConnected}
-              >
-                {promoting ? 'Syncing…' : 'Sync this drive'}
-              </Button>
-            </ConnActions>
-            {!status.serverConnected && (
-              <ConnMeta>Connect a device below first.</ConnMeta>
-            )}
-          </ConnBody>
-        </LocalDriveNotice>
-      )}
+            <CardIcon>
+              <FaCloudArrowUp />
+            </CardIcon>
+            <ConnBody>
+              <ConnTitle>Only on this device</ConnTitle>
+              <ConnSub>
+                This drive is only stored on this device. It isn’t backed up and
+                no other device has it yet.
+              </ConnSub>
+              <ConnActions>
+                <Button
+                  onClick={promoteDrive}
+                  disabled={promoting || !status.serverConnected}
+                >
+                  {promoting ? 'Syncing…' : 'Sync this drive'}
+                </Button>
+              </ConnActions>
+              {!status.serverConnected && (
+                <ConnMeta>Connect a device below first.</ConnMeta>
+              )}
+            </ConnBody>
+          </LocalDriveNotice>
+        )}
 
       <Section id='sync-devices'>
         <SectionTitle>Devices</SectionTitle>
@@ -2287,7 +2290,7 @@ export function SyncSettings({
           nodeId={isNode && localNodeId ? localNodeId : undefined}
         />
 
-        {localOnlyDrive && connectionCount > 0 && (
+        {unhostedDrive && connectionCount > 0 && (
           <ConnNote>These sync your other drives — not this drive.</ConnNote>
         )}
 
@@ -2323,7 +2326,7 @@ export function SyncSettings({
                 managed: hostedBuild,
                 activeForDrive:
                   (showServerConn ||
-                    (localOnlyDrive && cloudEnrolled === false)) &&
+                    (unhostedDrive && cloudEnrolled === false)) &&
                   sameOrigin(server, status.serverUrl),
               }),
           )

@@ -26,7 +26,7 @@ It can't forge your edits, because it does not have your Agent key.
 1. [Install and run an AtomicServer](../atomicserver/installation.md) on a machine that stays on.
 2. Make it reachable. For devices outside your network that means a public address with HTTPS. See [Make your server shareable](../atomicserver/installation.md#make-your-server-shareable).
 3. Decide who may put data on it. By default anyone who can reach the server may create an account, so name yourself as the owner before you expose it. See [Putting your server on the internet](../atomicserver/installation.md#putting-your-server-on-the-internet).
-4. Connect your devices. In the web app, sign in on the server. In code, call `store.setServerUrl(...)`. Connecting fetches the Drives you lack. To upload a Drive that was local-only, promote it. See [Step 4 of the local-first guide](../local-first-guide/5-sync-server.md).
+4. Connect your devices. In the web app, sign in on the server. In code, call `store.setServerUrl(...)`. Connecting fetches the Drives you lack. To upload a Drive that was unhosted, promote it. See [Step 4 of the local-first guide](../local-first-guide/5-sync-server.md).
 
 From then on, each device opens a WebSocket, reconciles its Drives and stays subscribed for live updates.
 Edits made offline wait in the outbox and are delivered on the next connection.

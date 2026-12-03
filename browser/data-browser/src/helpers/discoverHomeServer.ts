@@ -76,7 +76,7 @@ export async function serverServesGenesis(
 type DiscoveryStore = {
   getServerUrl(): string | undefined;
   setServerUrl(url: string): void;
-  unregisterLocalOnlyDrive(drive: string): void;
+  unregisterUnhostedDrive(drive: string): void;
   waitForServerConnected(timeoutMs: number): Promise<boolean>;
 };
 
@@ -173,7 +173,7 @@ export async function discoverHomeServer(
     // Re-check: the person may have chosen a server while we were asking.
     if (!origin || expired || deps.wasExplicitlyChosen()) return false;
 
-    store.unregisterLocalOnlyDrive(drive);
+    store.unregisterUnhostedDrive(drive);
     store.setServerUrl(origin);
     persistServer(origin);
     await store.waitForServerConnected(3_000);

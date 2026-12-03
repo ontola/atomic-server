@@ -10,7 +10,7 @@ import { sameAgent } from './recovery';
  * browser started a guest with Get started, the account's wins, but the
  * guest already owns drives (its Welcome drive and anything made since). Before the switch, while the guest
  * can still sign, it adds the account agent to each of those drives'
- * `write`, and copies the local-only ones out of its own database
+ * `write`, and copies the unhosted ones out of its own database
  * (`driveCarryOver.ts`). After the switch, the account imports those copies
  * and lists every handed-over drive in its own home, the way
  * `addToSavedDrives` does for a drive the agent opens.
@@ -38,7 +38,7 @@ export type HandoverResource = {
 
 export type HandoverStore = {
   getResource(subject: string): Promise<HandoverResource>;
-  isLocalOnlyDrive(subject: string): boolean;
+  isUnhostedDrive(subject: string): boolean;
 };
 
 export type DriveHandoverOptions = {
@@ -54,12 +54,9 @@ export type DriveHandoverOptions = {
   /** Drives that are not the user's to hand over. */
   skip?: (string | undefined)[];
   /** Keep `from`'s key on this device; see `archiveStoredAgent`. */
-  archiveIdentity: (
-    subject: string,
-    localOnlyDrives: string[],
-  ) => Promise<void>;
+  archiveIdentity: (subject: string, unhostedDrives: string[]) => Promise<void>;
   /**
-   * Copy local-only drives out of `from`'s database for `to`'s; see
+   * Copy unhosted drives out of `from`'s database for `to`'s; see
    * `driveCarryOver.ts`. Without it they stay with the archived identity.
    */
   carryOver?: (drives: string[]) => Promise<unknown>;
@@ -208,7 +205,7 @@ async function runHandover(
     ...new Set(await drivesOf(store, from, personalDrive)),
   ].filter(drive => !sameAgent(drive, to) && !skip.includes(drive));
   const synced: string[] = [];
-  const localOnly: string[] = [];
+  const unhosted: string[] = [];
 
   for (const subject of drives) {
     const drive = await store.getResource(subject);
@@ -222,18 +219,18 @@ async function runHandover(
       await drive.save();
     }
 
-    (store.isLocalOnlyDrive(subject) ? localOnly : synced).push(subject);
+    (store.isUnhostedDrive(subject) ? unhosted : synced).push(subject);
   }
 
-  // A local-only drive is stored in `from`'s own encrypted database, which
+  // An unhosted drive is stored in `from`'s own encrypted database, which
   // `to` does not open. Export it now, after the grant above so the copy
   // carries it, while that database is still the one attached. It is listed
   // in `to`'s home only once imported (`applyPendingDriveHandover`): listed
   // any earlier it would show a drive that fails to load.
-  if (carryOver && localOnly.length > 0) await carryOver(localOnly);
+  if (carryOver && unhosted.length > 0) await carryOver(unhosted);
 
   // Kept as well: the carried-over copy is a copy, the original stays here.
-  await archiveIdentity(from, localOnly);
+  await archiveIdentity(from, unhosted);
 
   return recordPending(to, synced);
 }
@@ -277,7 +274,7 @@ function recordPending(agent: string, drives: string[]): PendingDriveHandover {
 }
 
 /**
- * Once `agent` is the active identity, import the local-only drives carried
+ * Once `agent` is the active identity, import the unhosted drives carried
  * over to it (`importCarriedDrives`, see `driveCarryOver.ts`), then list the
  * drives handed to it in its home, and forget them. Best-effort and safe to
  * repeat: until it succeeds the record stays, and the next check tries again.

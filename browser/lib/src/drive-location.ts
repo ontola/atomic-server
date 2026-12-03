@@ -53,9 +53,10 @@ async function findOrCreate(
   pointerProperty: string,
   create: { isA: string; name: string },
 ): Promise<string> {
-  // A local-only drive has no server to ask and no other device.
-  const isLocalOnly = store.isLocalOnlySubject(driveSubject);
-  const askServer = store.serverConnected && !isLocalOnly;
+  // An unhosted drive has no server to ask: only this device's copy answers
+  // (filled by a Cloud Vault restore or a paired device, when there is one).
+  const isUnhosted = store.isUnhostedSubject(driveSubject);
+  const askServer = store.serverConnected && !isUnhosted;
   let drive = await store.getResource(driveSubject);
   let existing = drive.get(pointerProperty) as string | undefined;
 
@@ -83,7 +84,7 @@ async function findOrCreate(
     // overwritten below. A read that failed for another reason (offline,
     // unauthorized, not synced yet) says nothing about it: creating a new
     // location then would orphan the real one and what is in it.
-    if (!isNotFound(target.error) || (!askServer && !isLocalOnly)) {
+    if (!isNotFound(target.error) || (!askServer && !isUnhosted)) {
       throw target.error;
     }
   }

@@ -26,9 +26,10 @@ The [JavaScript](js.md), [React](usecases/react.md), [Svelte](svelte.md), [Rust]
 | --- | --- | --- |
 | Your browser or app | The primary copy: an encrypted local database | You, once signed in |
 | Your other devices | Copies, kept in agreement by [Atomic Sync](sync.md) | You, and whoever you shared a Drive with |
-| An AtomicServer | An always-on replica, self-hosted or hosted for you | Whoever runs it can read what you sync to it, so pick one you trust (or run it yourself). Keep a Drive local-only to never send it. The server cannot forge your edits |
+| Cloud Vault | An encrypted backup, made automatically for a Drive no server hosts | Only you: it is encrypted with your key. It restores your Drive when you sign in on a new device |
+| An AtomicServer | An always-on replica, self-hosted or hosted for you | Whoever runs it can read what you sync to it, so pick one you trust (or run it yourself). Keep a Drive unhosted (no server hosts it) to never send it. The server cannot forge your edits |
 
-Be honest about the trade-offs: losing the only device that holds a Drive, and the secret, means losing the data, so keep the secret somewhere safe and keep an always-on replica. The [local-first page](local-first.md) lists these trade-offs in full.
+Be honest about the trade-offs: losing the secret means losing access, and losing every device that holds a Drive, with no backup or other copy anywhere, means losing the data. A Cloud Vault backup, a second device or an always-on replica each protect you; keep the secret somewhere safe either way. The [local-first page](local-first.md) lists these trade-offs in full.
 
 ## Related
 

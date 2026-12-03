@@ -153,7 +153,21 @@ describe('keeping a replaced identity', () => {
     expect((previous.record as { keyPair: CryptoKeyPair }).keyPair).toBe(
       keyPair,
     );
-    expect(previous.localOnlyDrives).toEqual(['did:ad:kept', 'did:ad:other']);
+    expect(previous.unhostedDrives).toEqual(['did:ad:kept', 'did:ad:other']);
+  });
+
+  it('reads and extends a record written before the rename to unhosted drives', async () => {
+    await saveAgentToIDB(await makeSecret(), { adoptOnDevice: false });
+    const { subject } = store.get(AGENT_IDB_KEY) as { subject: string };
+    store.set('atomic.previousIdentities', [
+      { subject, savedAt: 1, record: {}, localOnlyDrives: ['did:ad:old'] },
+    ]);
+
+    await archiveStoredAgent(subject, ['did:ad:new']);
+
+    const [previous] = await readPreviousIdentities();
+    expect(previous.unhostedDrives).toEqual(['did:ad:old', 'did:ad:new']);
+    expect(previous).not.toHaveProperty('localOnlyDrives');
   });
 
   it('finds the stored key when asked for the other spelling of the same agent', async () => {

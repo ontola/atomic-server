@@ -765,7 +765,7 @@ direction, and question 4 did become real once the store-level drain
 signed incremental commits without going through `signChanges`. The
 resolved state: `writeDatatypeTags` runs inside
 `Resource.exportLoroDeltaInternal`, the export path both signers share
-(`signChanges` for genesis and local-only drives, `drainOutboxSubject` via
+(`signChanges` for genesis and unhosted drives, `drainOutboxSubject` via
 `exportLoroDeltaForDrain`), right after the user's pending ops are sealed
 into their own commit and before the bytes are exported. Ordering matters:
 tagging first would seal the user's `set()` ops inside the tag write's

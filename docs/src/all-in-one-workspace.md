@@ -34,7 +34,7 @@ It replaces a stack of separate tools with one place where everything is linked,
 
 - **Hosted:** open [atomic.place](https://atomic.place) in a browser, or install the desktop or mobile app.
 - **Self-hosted:** one binary that holds the server, the web app, the database and search. See [installation](atomicserver/installation.md).
-- **Both:** apps pair with a server of your choice and fall back to local-only. Moving between them does not change your identity or your data.
+- **Both:** apps pair with a server of your choice and keep working without one. Moving between them does not change your identity or your data.
 
 New to the interface? Read [Using atomic.place](atomicserver/gui.md).
 

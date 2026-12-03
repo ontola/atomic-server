@@ -59,8 +59,8 @@ function fakeStore(parents: Record<string, string | undefined> = {}) {
   return {
     getAgent: () => ({ subject: 'did:ad:agent:me' }),
     getServerUrl: () => 'https://node.test',
-    isLocalOnlyDrive: () => false,
-    isLocalOnlySubject: () => false,
+    isUnhostedDrive: () => false,
+    isUnhostedSubject: () => false,
     getResource: async (subject: string) => ({
       subject,
       error: undefined,
@@ -104,8 +104,8 @@ describe('writing as the app', () => {
     const save = vi.fn();
     const store = {
       ...fakeStore({ 'did:ad:mine': APP }),
-      isLocalOnlyDrive: () => true,
-      isLocalOnlySubject: () => true,
+      isUnhostedDrive: () => true,
+      isUnhostedSubject: () => true,
       getResource: async (subject: string) => ({
         subject,
         error: undefined,

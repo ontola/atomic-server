@@ -152,8 +152,8 @@ removed. Decisions (Joep, 2026-10-09):
      the bootstrap, logged (`Db::migrate_messages`; the AI chats follow in `Db::migrate_ai_chats`, see step 3).
    - Browser worker: `ClientDb` init, after the index rebuild, with progress on
      the existing upgrade notice (`phase: 'messages'`). The page passes the
-     drives that exist only in this browser (`atomic.localOnlyDrives`, the
-     registry `Store.registerLocalOnlyDrive` keeps); only for those the worker
+     unhosted drives (`atomic.unhostedDrives`, the
+     registry `Store.registerUnhostedDrive` keeps); only for those the worker
      writes pages. For every other drive (hosted by a server) the server makes
      the pages and the worker only deletes cached `Message` rows whose key is
      in a local ChatLog page. Nothing in the registry (empty, unreadable,
@@ -269,7 +269,7 @@ Choices to revisit:
   `Message` migration: its own marker `ai-chat-log-migration-v1` and `-state`
   row in `Tree::PluginMeta`, whole chats per slice with `done/total` in
   messages, `Db::open` on native stores (after the `Message` migration), the
-  browser worker after it (same upgrade notice, same local-only versus hosted
+  browser worker after it (same upgrade notice, same unhosted versus hosted
   rule: hosted drives are only cleaned of cached rows that have their entry).
   Per chat: the order is the `messages` list, not `createdAt`; `c` is the
   creation time raised to one millisecond after the entry before it. Entry key

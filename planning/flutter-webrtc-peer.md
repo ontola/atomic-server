@@ -5,7 +5,7 @@ left is the device check ("Verify on a device").
 
 ## Problem
 
-A local-only drive (the private drive) is on no server, so the browser and the
+An unhosted drive (the private drive) is on no server, so the browser and the
 app must sync device to device. The browser does it over WebRTC
 (`browser-peer-sync.ts`: "Browser sync, Waiting for a peer"). The app only spoke
 Iroh and WebSocket, so a favorite starred in the browser never reached the

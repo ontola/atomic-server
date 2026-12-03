@@ -4,6 +4,8 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 ## UNRELEASED
 
+- Breaking rename in `@tomic/lib`: the idea of a "local-only drive" is now an "unhosted drive". It only ever meant that no server hosts the drive, so the store skips the server for it; Cloud Vault can still back it up and paired devices can still sync it. Renamed outright, no aliases: `Store.registerLocalOnlyDrive` -> `registerUnhostedDrive`, `unregisterLocalOnlyDrive` -> `unregisterUnhostedDrive`, `isLocalOnlyDrive` -> `isUnhostedDrive`, `isLocalOnlySubject` -> `isUnhostedSubject`, `logLocalOnlyCommitSettled` -> `logUnhostedCommitSettled`, the `localOnly` option of `createDrive` -> `unhosted`, `LOCAL_ONLY_NOT_FOUND_MESSAGE` -> `UNHOSTED_NOT_FOUND_MESSAGE`, and `createLocalOnlyDrive` in `@tomic/edit-mode` -> `createUnhostedDrive`. The `localOnly` option of `store.search` (skip the server) is unchanged. Existing browsers keep their unhosted drives: the stored list moves from `atomic.localOnlyDrives` to `atomic.unhostedDrives` on first read.
+- The "Only on this device" note (sidebar and Sync settings) now shows only when it is true: the drive has no Cloud Vault backup and no paired device. Its tooltip says what it means. Relative times such as "Backed up 2 hours ago" follow the app language instead of the browser's.
 - The sidebar no longer says "Only on this device" for a drive that has a Cloud Vault backup, and the vault panel's "Backed up ..." time is translated.
 
 ## [v0.41.1] - 2026-12-03
