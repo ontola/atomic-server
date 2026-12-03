@@ -24,6 +24,7 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 - A store remembers a server that did not answer, and a refusal (401/403), for five minutes instead of asking again for every subject; the Flutter app no longer dials peers for legacy `https://` drives at start-up.
 - Flutter: favorites no longer show the type as a subtitle.
 - Sync: a peer no longer asks the other side for resources it keeps in another drive.
+- Flutter: the first AI answer asks the web app for its tools and system prompt at the same time, so a slow prompt no longer holds the web tools back.
 
 ## [v0.41.0] - 2026-11-30
 
