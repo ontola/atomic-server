@@ -3,6 +3,8 @@ import {
   conversations,
   core,
   Datatype,
+  RequestCancelledError,
+  SaveQueuedError,
   server,
   type Agent,
   type Resource,
@@ -56,16 +58,53 @@ export async function ensureEncryptionKey(
   agent: Agent,
 ): Promise<string> {
   const subject = requireSubject(agent);
-  const key = await encryptionKeyFor(agent);
-  const agentResource = await store.getResource(subject);
 
-  if (agentResource.error) {
-    throw agentResource.error;
+  const assertCurrent = () => {
+    const current = store.getAgent()?.subject;
+
+    if (
+      !current ||
+      canonicalIdentifier(current) !== canonicalIdentifier(subject)
+    ) {
+      throw new RequestCancelledError(
+        'Encryption key publication belongs to a previous identity',
+      );
+    }
+  };
+
+  assertCurrent();
+  const key = await encryptionKeyFor(agent);
+  assertCurrent();
+  const agentResource = await store.getResource(subject);
+  assertCurrent();
+
+  if (agentResource.error) throw agentResource.error;
+
+  const changed =
+    agentResource.get(conversations.properties.encryptionKey) !== key;
+
+  if (changed) {
+    await agentResource.set(conversations.properties.encryptionKey, key, false);
+    assertCurrent();
   }
 
-  if (agentResource.get(conversations.properties.encryptionKey) !== key) {
-    await agentResource.set(conversations.properties.encryptionKey, key, false);
-    await agentResource.save();
+  // A cancelled save can leave this exact derived key only in the local
+  // resource. Equality alone does not prove that anybody else can fetch it.
+  if (
+    changed ||
+    agentResource.hasUnsavedChanges() ||
+    store.outbox.hasPending(agentResource.subject)
+  ) {
+    const receipt = await agentResource.saveWithReceipt();
+    assertCurrent();
+    const acceptedElsewhere =
+      receipt.status === 'noop' &&
+      !agentResource.hasUnsavedChanges() &&
+      !store.outbox.hasPending(agentResource.subject);
+
+    if (receipt.boundary !== 'server-accepted' && !acceptedElsewhere) {
+      throw new SaveQueuedError();
+    }
   }
 
   return key;
@@ -123,8 +162,11 @@ export async function startConversation(
     throw new Error('Pick someone to message.');
   }
 
-  // Publish our own key first: the others need it to add us to a later epoch.
-  const myKey = await ensureEncryptionKey(store, agent!);
+  // Other people need a remotely accepted public key. A private note can
+  // derive its key offline and checkpoints it with the local conversation.
+  const myKey = noteToSelf
+    ? await encryptionKeyFor(agent!)
+    : await ensureEncryptionKey(store, agent!);
   const members = [
     { agent: me, encryptionKey: myKey },
     ...(await Promise.all(

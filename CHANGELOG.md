@@ -9,6 +9,10 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 - The comment button appears when a table draft becomes a saved row, without
   requiring the row to be rebuilt or the page to reload.
+- Browser background indexing resumes when local storage finishes opening, and
+  interrupted chat encryption-key publication can retry for the current identity.
+- Editing one language in a table cell preserves translations that changed
+  while the editor or its creation timestamp was updating.
 - Browser saves wait for a slowly opening local database without losing their
   durable checkpoint; table drafts survive row refreshes and cannot carry over
   to a different resource, and opening an empty draft row no longer crashes.

@@ -1536,6 +1536,11 @@ native clients.
   collection shrinking during async pagination; the Collection's strict index
   contract is unchanged. The live row-dialog test waits for Milk before opening
   that row, rather than clicking its preceding empty draft slot.
+  Five localized-cell regressions use real Store/Loro updates between render and
+  input, including a held creation-timestamp write. They cover content-language
+  and fixed-language columns, clearing one language and first-character type-over
+  without deleting newer translations in other languages. The live localized
+  lookup is scoped to the current table and verifies English before editing Dutch.
 - External reference origins: `resource-origin.test.ts` uses real Loro snapshots
   and Store/Property lookup to resolve a remote class's internal recommendations
   and allowed values against its own HTTP origin, without changing signed data.
@@ -2220,6 +2225,9 @@ requests, even if a server request would have succeeded.
   snapshot in one ingress; immutable status snapshots retain the live mutation handle.
 - `browser/lib/src/websockets.test.ts`: close cancels pending authentication signing;
   a reconnect to the same account cannot revive an old sync computation.
+  Background import/indexing regressions retain deferred envelopes while the
+  database opens, resume against the same database/identity/connection, and cancel
+  obsolete work on replacement or close while keeping genuine RPC errors visible.
 - Production `e2e.spec.ts`, `browser-invite.spec.ts`, and `username-live.spec.ts`
   exercise compiled profile and invitation readiness without a compiler opt-out.
 - `deployment-fixtures.ts` composes the console-diagnostics fixture for standalone,
@@ -2230,6 +2238,10 @@ requests, even if a server request would have succeeded.
   on a free port, and preserves its report/build logs. `--preview` opts into Vite.
   Failure traces are retained. Real Cloud Vault integration requires an explicitly
   supplied `ATOMIC_VAULT_PORTAL_URL`; the runner never discovers unrelated portals.
+- Both title-editing E2E helpers wait for save quiescence after the first commit
+  acknowledgement. A debounced prefix commit cannot finish the helper while the
+  final title is still scheduled, saving or awaiting the local database flush;
+  scoped-search coverage then verifies the complete title after navigation.
 
 ## Boolean reads and managed development origins
 
@@ -2652,6 +2664,11 @@ reverse completion preserves listing order at import. Existing progress and
 failure checks also pass. Actual staging phone restore latency remains unmeasured.
 
 ## Right-panel lifecycle
+
+`EncryptionKeyPublisher.test.tsx` and conversation helper regressions distinguish
+the derived key's local value from accepted publication. They cover interrupted
+current-identity saves, obsolete identity continuations, bounded retries and real
+errors; equality with an uncommitted local key does not certify publication.
 
 `components/RightPanel/panelState.test.ts` covers session-local initial state, exclusive panels, cleared meeting selection, account/drive scoping, stale callbacks, and missing/unauthorized versus temporarily unavailable targets.
 

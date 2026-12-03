@@ -50,6 +50,12 @@ permanently failed. Saves separately wait for database opening and outbox
 hydration, with a bounded timeout. A database that opens later is rebound
 automatically; retry a save that already reported an error.
 
+`clientDb.openState` distinguishes an actual open (`open`), an opening or leader
+handoff that can still finish (`pending`), and terminal failure or unsupported
+storage (`unavailable`). The short read fallback alone does not make storage
+unavailable. An open worker is not a receipt for a flushed write or a fully
+restored outbox: await the save and inspect its receipt for that boundary.
+
 ## What changes
 
 - **Reads hit the database first.** `getResource` returns the stored copy without a network request, and only fetches when the resource is not present locally.

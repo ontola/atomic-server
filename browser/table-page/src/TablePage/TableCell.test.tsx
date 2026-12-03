@@ -102,6 +102,7 @@ async function renderDateCell(): Promise<Resource> {
 async function renderCell(
   property: Property,
   stored: JSONValue,
+  options: { languageTag?: string; contentLanguage?: string } = {},
 ): Promise<Resource> {
   const store = new Store({ serverUrl: 'https://example.com', connect: false });
   store.injectFetch(fetchResource);
@@ -139,7 +140,10 @@ async function renderCell(
   render(
     <StrictMode>
       <StoreContext value={store}>
-        <ThemeProvider theme={buildTheme(false, '#1b50d8')}>
+        <ThemeProvider
+          theme={buildTheme(false, '#1b50d8')}
+          settings={{ contentLanguage: options.contentLanguage ?? 'en' }}
+        >
           <FancyTable
             columns={['title', 'day']}
             itemCount={1}
@@ -154,6 +158,7 @@ async function renderCell(
                 columnIndex={1}
                 subject={row.subject}
                 property={property}
+                languageTag={options.languageTag}
               />
             )}
           </FancyTable>
@@ -193,6 +198,176 @@ async function typeOnSelectedCell(key: string) {
 async function settle() {
   await act(() => new Promise(resolve => setTimeout(resolve, 300)));
 }
+
+const TAGLINE = 'https://example.com/properties/tagline';
+const localizedProperty: Property = {
+  subject: TAGLINE,
+  datatype: Datatype.LOCALIZEDTEXT,
+  shortname: 'tagline',
+  description: '',
+};
+
+function openCellEditor(): HTMLInputElement {
+  fireEvent.mouseDown(editedCell());
+  fireEvent.click(editedCell());
+  fireEvent.keyDown(editedCell(), { key: 'Enter' });
+
+  return screen.getByRole('textbox') as HTMLInputElement;
+}
+
+describe('localized cells preserve languages changed since their last render', () => {
+  it.each([
+    ['content language', { contentLanguage: 'nl' }],
+    ['split column', { languageTag: 'nl' }],
+  ])('edits only Dutch in a %s cell', async (_label, options) => {
+    const row = await renderCell(localizedProperty, { en: 'Hello' }, options);
+    await act(async () => {
+      await row.set(commits.properties.createdAt, 1, false);
+    });
+    const input = openCellEditor();
+    expect(input.value).toBe('');
+
+    await act(async () => {
+      // Real Loro state advances before React has rendered the notification.
+      // A render-time whole-map copy must not undo those unrelated edits.
+      const update = row.set(
+        TAGLINE,
+        { en: 'New English', de: 'Guten Tag' },
+        false,
+      );
+      fireEvent.change(input, { target: { value: 'Hallo' } });
+      await update;
+    });
+
+    await waitFor(() =>
+      expect(row.get(TAGLINE)).toEqual({
+        en: 'New English',
+        nl: 'Hallo',
+        de: 'Guten Tag',
+      }),
+    );
+    expect(screen.getByRole('textbox')).toBe(input);
+    expect(input.value).toBe('Hallo');
+  });
+
+  it('clears only the edited locale after another language changes', async () => {
+    const row = await renderCell(
+      localizedProperty,
+      { en: 'Hello', nl: 'Hallo' },
+      { languageTag: 'nl' },
+    );
+    await act(async () => {
+      await row.set(commits.properties.createdAt, 1, false);
+    });
+    const input = openCellEditor();
+
+    await act(async () => {
+      const update = row.set(
+        TAGLINE,
+        { en: 'New English', nl: 'Hallo', de: 'Guten Tag' },
+        false,
+      );
+      fireEvent.change(input, { target: { value: '' } });
+      await update;
+    });
+
+    await waitFor(() =>
+      expect(row.get(TAGLINE)).toEqual({
+        en: 'New English',
+        de: 'Guten Tag',
+      }),
+    );
+  });
+
+  it('merges at the write boundary after the creation timestamp resolves', async () => {
+    const row = await renderCell(
+      localizedProperty,
+      { en: 'Hello', nl: 'Old Dutch' },
+      { languageTag: 'nl' },
+    );
+    const input = openCellEditor();
+    let releaseTimestamp!: () => void;
+    let timestampStarted!: () => void;
+    const timestampGate = new Promise<void>(resolve => {
+      releaseTimestamp = resolve;
+    });
+    const timestampWritten = new Promise<void>(resolve => {
+      timestampStarted = resolve;
+    });
+    const originalSet = row.set.bind(row);
+    const set = vi.spyOn(row, 'set').mockImplementation(async (...args) => {
+      await originalSet(...args);
+
+      if (args[0] === commits.properties.createdAt) {
+        timestampStarted();
+        await timestampGate;
+      }
+    });
+
+    try {
+      fireEvent.change(input, { target: { value: 'Hallo' } });
+      await act(async () => timestampWritten);
+      expect(row.get(commits.properties.createdAt)).toEqual(expect.any(Number));
+      // The local edit has entered onChange, but has not written its map yet.
+      expect(row.get(TAGLINE)).toEqual({ en: 'Hello', nl: 'Old Dutch' });
+      await act(async () => {
+        await row.set(
+          TAGLINE,
+          { en: 'New English', nl: 'Old Dutch', de: 'Guten Tag' },
+          false,
+        );
+        releaseTimestamp();
+      });
+
+      await waitFor(() =>
+        expect(row.get(TAGLINE)).toEqual({
+          en: 'New English',
+          nl: 'Hallo',
+          de: 'Guten Tag',
+        }),
+      );
+      expect(input.value).toBe('Hallo');
+    } finally {
+      releaseTimestamp();
+      set.mockRestore();
+    }
+  });
+
+  it('keeps new translations when the first type-over character opens the editor', async () => {
+    const row = await renderCell(
+      localizedProperty,
+      { en: 'Hello', nl: 'Old Dutch' },
+      { languageTag: 'nl' },
+    );
+    await act(async () => {
+      await row.set(commits.properties.createdAt, 1, false);
+    });
+    fireEvent.mouseDown(editedCell());
+    fireEvent.click(editedCell());
+    expect(screen.queryByRole('textbox')).toBeNull();
+
+    await act(async () => {
+      const update = row.set(
+        TAGLINE,
+        { en: 'New English', nl: 'Old Dutch', de: 'Guten Tag' },
+        false,
+      );
+      fireEvent.keyDown(editedCell(), { key: 'H' });
+      await update;
+    });
+
+    const input = screen.getByRole('textbox') as HTMLInputElement;
+    expect(input.value).toBe('H');
+    fireEvent.change(input, { target: { value: 'Hallo' } });
+    await waitFor(() =>
+      expect(row.get(TAGLINE)).toEqual({
+        en: 'New English',
+        nl: 'Hallo',
+        de: 'Guten Tag',
+      }),
+    );
+  });
+});
 
 it('keeps a member draft on refresh but never carries it into a replacement member', async () => {
   const store = new Store({ serverUrl: 'https://example.com', connect: false });

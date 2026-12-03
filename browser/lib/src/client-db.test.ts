@@ -32,6 +32,7 @@ describe('ClientDbWorker without a secure context', () => {
     await expect(
       db.init('http://homeassistant.local:9883'),
     ).resolves.toBeUndefined();
+    expect(db.openState).toBe('unavailable');
     expect(db.initError).toBeInstanceOf(Error);
     expect(db.initError?.message).toMatch(/insecure connection/i);
   });
@@ -156,6 +157,7 @@ describe('ClientDbWorker cold initialization', () => {
       );
       expect(warn).not.toHaveBeenCalled();
       expect(db.isOpeningInBackground).toBe(true);
+      expect(db.openState).toBe('pending');
       expect(db.initError?.message).toMatch(/has not finished opening/i);
       expect(db.initError?.message).not.toMatch(/another tab/i);
 
@@ -282,6 +284,7 @@ describe('ClientDbWorker cold initialization', () => {
         if (result === 'destroy') db.destroy();
         else await vi.advanceTimersByTimeAsync(23_000);
         await expect(lifetime).resolves.toBe(result === 'open');
+        expect(db.openState).toBe(result === 'open' ? 'open' : 'unavailable');
         expect(changed).toHaveBeenCalledWith(result === 'open');
         await expect(db.whenOpen(500)).resolves.toBe(result === 'open');
       } finally {
@@ -320,6 +323,7 @@ describe('ClientDbWorker cold initialization', () => {
         expect.stringContaining('stealing OPFS lock'),
       );
       expect(db.initError?.message).toMatch(/another tab/i);
+      expect(db.openState).toBe('pending');
     } finally {
       db.destroy();
       vi.restoreAllMocks();

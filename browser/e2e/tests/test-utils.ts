@@ -2170,6 +2170,10 @@ export async function editTitle(title: string, page: Page) {
   await titleEl.type(title);
   await page.keyboard.press('Enter');
   await waiter;
+  // The first acknowledgement can belong to a prefix saved while typing.
+  // Like setTitle, wait for the final scheduled/running save and local flush
+  // before a caller hard-navigates away from this document.
+  await waitForSynced(page);
 }
 
 /**

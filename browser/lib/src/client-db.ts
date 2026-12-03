@@ -1541,6 +1541,16 @@ export class ClientDbWorker {
     this.flushPendingPuts();
   }
 
+  /** Actual open lifecycle, independent of the short read fallback and of
+   * individual write timers. A ghost/follower/slow own open can still recover. */
+  get openState(): 'pending' | 'open' | 'unavailable' {
+    if (this.destroyed || this._unsupportedEnvironment) return 'unavailable';
+    if (this.ready) return 'open';
+    if (this.role === 'failed' && !this.openIsSlow) return 'unavailable';
+
+    return 'pending';
+  }
+
   /**
    * Resolves `true` as soon as the database is open, `false` when it has
    * failed for good or is still not open after `timeoutMs`.
@@ -1553,16 +1563,8 @@ export class ClientDbWorker {
    * note at `OWN_BOOT_SETTLE_WAIT_MS` on why that cap itself must stay short.
    */
   whenOpen(timeoutMs: number): Promise<boolean> {
-    if (this.ready) return Promise.resolve(true);
-
-    if (this.destroyed || this._unsupportedEnvironment) {
-      return Promise.resolve(false);
-    }
-
-    // Failed for good: waiting cannot help.
-    if (this.role === 'failed' && !this.openIsSlow) {
-      return Promise.resolve(false);
-    }
+    const state = this.openState;
+    if (state !== 'pending') return Promise.resolve(state === 'open');
 
     return new Promise<boolean>(resolve => {
       const done = (open: boolean) => {
@@ -1588,13 +1590,8 @@ export class ClientDbWorker {
   /** Background startup/seed lifecycle. Reads use the shorter waitForInit;
    * individual writes must use whenOpen with a finite timeout. */
   whenOpenSettled(): Promise<boolean> {
-    if (this.ready) return Promise.resolve(true);
-    if (
-      this.destroyed ||
-      this._unsupportedEnvironment ||
-      (this.role === 'failed' && !this.openIsSlow)
-    )
-      return Promise.resolve(false);
+    const state = this.openState;
+    if (state !== 'pending') return Promise.resolve(state === 'open');
 
     return new Promise(resolve => {
       const unsubscribe = this.onOpenStateChange(open => {

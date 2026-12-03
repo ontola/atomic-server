@@ -9,8 +9,7 @@ import {
 
 const LOCALIZED_TEXT_DATATYPE =
   'https://atomicdata.dev/datatypes/localizedText';
-const DATATYPE_PROP = 'https://atomicdata.dev/properties/datatype';
-const NAME_PROP = 'https://atomicdata.dev/properties/name';
+const PROPERTY_PREFIX = 'https://atomicdata.dev/properties/';
 
 /** The header language chip of a LocalizedText column (not the navbar select). */
 const chips = (page: Page) => page.locator('button[title="Content language"]');
@@ -129,18 +128,35 @@ async function declareLanguages(page: Page, tags: string[]) {
 
 /**
  * Reads the row's LocalizedText map straight from the store — the ground
- * truth for "no other language was clobbered". Finds the property by its
- * datatype, the row by its name.
+ * truth for "no other language was clobbered". Resolve both the property and
+ * row through the current table, so another cached table cannot satisfy it.
  */
 const localizedMapOf = (page: Page, rowName: string) =>
   page.evaluate(
-    ([rowNameInner, nameProp, datatypeProp, localizedDatatype]) => {
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const resources = Array.from(window.store.resources.values()) as any[];
-      const property = resources.find(
-        r => r.get?.(datatypeProp) === localizedDatatype,
+    ([rowNameInner, prefix, localizedDatatype]) => {
+      const resources = window.store.resources;
+      const tableSubject = new URL(location.href).searchParams.get('subject');
+      const classSubject = tableSubject
+        ? resources.get(tableSubject)?.get(`${prefix}classtype`)
+        : undefined;
+      const schema =
+        typeof classSubject === 'string'
+          ? resources.get(classSubject)
+          : undefined;
+      const columns = schema
+        ? [
+            ...schema.getSubjects(`${prefix}requires`),
+            ...schema.getSubjects(`${prefix}recommends`),
+          ]
+        : [];
+      const property = columns
+        .map(subject => resources.get(subject))
+        .find(r => r?.get(`${prefix}datatype`) === localizedDatatype);
+      const row = Array.from(resources.values()).find(
+        r =>
+          r.get(`${prefix}parent`) === tableSubject &&
+          r.get(`${prefix}name`) === rowNameInner,
       );
-      const row = resources.find(r => r.get?.(nameProp) === rowNameInner);
 
       if (!property || !row) {
         return undefined;
@@ -148,7 +164,7 @@ const localizedMapOf = (page: Page, rowName: string) =>
 
       return row.get(property.subject);
     },
-    [rowName, NAME_PROP, DATATYPE_PROP, LOCALIZED_TEXT_DATATYPE],
+    [rowName, PROPERTY_PREFIX, LOCALIZED_TEXT_DATATYPE],
   );
 
 test.describe('LocalizedText table columns', () => {
@@ -202,6 +218,9 @@ test.describe('LocalizedText table columns', () => {
     await expect(page.getByRole('gridcell', { name: 'r1' })).toBeVisible({
       timeout: 15000,
     });
+    await expect
+      .poll(() => localizedMapOf(page, 'r1'), { timeout: 15000 })
+      .toEqual({ en: 'Hello' });
 
     await declareLanguages(page, ['en', 'nl']);
 
@@ -211,7 +230,12 @@ test.describe('LocalizedText table columns', () => {
     await expect(chips(page).first()).toHaveText('nl');
 
     // The en text still shows, but flagged as a missing-translation fallback.
-    await expect(page.getByTitle(/No nl translation/)).toBeVisible();
+    await expect(cell(page, 2, 3).getByTitle(/No nl translation/)).toHaveText(
+      'Hello',
+    );
+    await expect
+      .poll(() => localizedMapOf(page, 'r1'), { timeout: 15000 })
+      .toEqual({ en: 'Hello' });
 
     // Editing now writes nl — and must not touch en.
     await fillCell(page, 2, 3, 'Hallo');
