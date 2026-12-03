@@ -4752,9 +4752,7 @@ msgid "Could not start the entry"
 msgstr "Eintrag konnte nicht gestartet werden"
 
 #. 0: days
-#. 0: Math.floor(hours / 24)
 #: ../table-page/src/TablePage/derivedColumns.ts
-#: ../data-browser/src/components/Vault/VaultPanel.tsx
 msgid "{0}d ago"
 msgstr "vor {0} Tagen"
 
@@ -5202,16 +5200,6 @@ msgstr "Jetzt sichern"
 #: ../data-browser/src/components/Vault/VaultPanel.tsx
 msgid "Backups are paused. You can still restore what is already stored."
 msgstr "Sicherungen sind pausiert. Bereits gespeicherte Daten kannst du weiterhin wiederherstellen."
-
-#. 0: minutes
-#: ../data-browser/src/components/Vault/VaultPanel.tsx
-msgid "{0} min ago"
-msgstr "vor {0} Min."
-
-#. 0: hours
-#: ../data-browser/src/components/Vault/VaultPanel.tsx
-msgid "{0}h ago"
-msgstr "vor {0} Std."
 
 #: ../data-browser/src/components/Vault/LinkProviderPanel.tsx
 msgid "That code expired. Start again when you are ready."
@@ -10824,7 +10812,7 @@ msgstr "Kein weiteres Gerät muss eingeschaltet sein"
 msgid "Nothing backed up to {0} yet"
 msgstr "Noch nichts bei {0} gesichert"
 
-#. 0: formatWhen(enrollment.last_backup_at)
+#. 0: formatTimeAgo(new Date(enrollment.last_backup_at * 1000)) ?? 'just now'
 #: ../data-browser/src/components/Vault/VaultPanel.tsx
 msgid "Backed up {0}"
 msgstr "Gesichert {0}"

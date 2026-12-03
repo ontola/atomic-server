@@ -4753,9 +4753,7 @@ msgid "Could not start the entry"
 msgstr "Tidak dapat memulai entri"
 
 #. 0: days
-#. 0: Math.floor(hours / 24)
 #: ../table-page/src/TablePage/derivedColumns.ts
-#: ../data-browser/src/components/Vault/VaultPanel.tsx
 msgid "{0}d ago"
 msgstr "{0} hari lalu"
 
@@ -5203,16 +5201,6 @@ msgstr "Cadangkan sekarang"
 #: ../data-browser/src/components/Vault/VaultPanel.tsx
 msgid "Backups are paused. You can still restore what is already stored."
 msgstr "Pencadangan dijeda. Anda tetap dapat memulihkan yang sudah tersimpan."
-
-#. 0: minutes
-#: ../data-browser/src/components/Vault/VaultPanel.tsx
-msgid "{0} min ago"
-msgstr "{0} menit lalu"
-
-#. 0: hours
-#: ../data-browser/src/components/Vault/VaultPanel.tsx
-msgid "{0}h ago"
-msgstr "{0} jam lalu"
 
 #: ../data-browser/src/components/Vault/LinkProviderPanel.tsx
 msgid "That code expired. Start again when you are ready."
@@ -10824,7 +10812,7 @@ msgstr "Tidak perlu perangkat lain tetap aktif"
 msgid "Nothing backed up to {0} yet"
 msgstr "Belum ada yang dicadangkan ke {0}"
 
-#. 0: formatWhen(enrollment.last_backup_at)
+#. 0: formatTimeAgo(new Date(enrollment.last_backup_at * 1000)) ?? 'just now'
 #: ../data-browser/src/components/Vault/VaultPanel.tsx
 msgid "Backed up {0}"
 msgstr "Dicadangkan {0}"

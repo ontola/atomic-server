@@ -35,6 +35,7 @@ import { useIsPrivateDrive } from '../../hooks/useIsPrivateDrive';
 import { useVisibleDriveChildren } from '../../hooks/useVisibleDriveChildren';
 import { paths } from '../../routes/paths';
 import { useSyncStatus } from './syncStatus';
+import { useVaultBackedUp } from '../../helpers/managed/useVaultBackedUp';
 
 interface SideBarDriveProps {
   onItemClick: () => unknown;
@@ -66,6 +67,9 @@ export function SideBarDrive({ onItemClick }: SideBarDriveProps): JSX.Element {
   const syncStatus = useSyncStatus();
   const onlyOnThisDevice =
     !!syncStatus.drive && store.isLocalOnlyDrive(syncStatus.drive);
+  // A drive with a Cloud Vault backup is not only on this device: say nothing
+  // until the backup status is known not to be there.
+  const backedUp = useVaultBackedUp(syncStatus.drive, onlyOnThisDevice);
 
   useEffect(() => {
     store.getResourceAncestry(currentResource.stable).then(result => {
@@ -86,7 +90,7 @@ export function SideBarDrive({ onItemClick }: SideBarDriveProps): JSX.Element {
           </div>
         </UiHint>
       </SideBarHeader>
-      {onlyOnThisDevice && (
+      {onlyOnThisDevice && backedUp === false && (
         <LocalOnlyNote
           clean
           data-testid='sidebar-local-only'

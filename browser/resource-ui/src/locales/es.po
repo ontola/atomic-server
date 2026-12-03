@@ -4749,9 +4749,7 @@ msgid "Could not start the entry"
 msgstr "No se ha podido iniciar la entrada"
 
 #. 0: days
-#. 0: Math.floor(hours / 24)
 #: ../table-page/src/TablePage/derivedColumns.ts
-#: ../data-browser/src/components/Vault/VaultPanel.tsx
 msgid "{0}d ago"
 msgstr "Hace {0} d"
 
@@ -5199,16 +5197,6 @@ msgstr "Hacer copia de seguridad ahora"
 #: ../data-browser/src/components/Vault/VaultPanel.tsx
 msgid "Backups are paused. You can still restore what is already stored."
 msgstr "Las copias de seguridad están en pausa. Aún puedes restaurar lo que ya está almacenado."
-
-#. 0: minutes
-#: ../data-browser/src/components/Vault/VaultPanel.tsx
-msgid "{0} min ago"
-msgstr "Hace {0} min"
-
-#. 0: hours
-#: ../data-browser/src/components/Vault/VaultPanel.tsx
-msgid "{0}h ago"
-msgstr "Hace {0} h"
 
 #: ../data-browser/src/components/Vault/LinkProviderPanel.tsx
 msgid "That code expired. Start again when you are ready."
@@ -10821,7 +10809,7 @@ msgstr "No hace falta que otro dispositivo esté activo"
 msgid "Nothing backed up to {0} yet"
 msgstr "Aún no hay copias de seguridad en {0}"
 
-#. 0: formatWhen(enrollment.last_backup_at)
+#. 0: formatTimeAgo(new Date(enrollment.last_backup_at * 1000)) ?? 'just now'
 #: ../data-browser/src/components/Vault/VaultPanel.tsx
 msgid "Backed up {0}"
 msgstr "Copia de seguridad realizada {0}"
