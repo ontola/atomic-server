@@ -40,11 +40,17 @@ import { shortcuts } from '../../actions/shortcuts';
 import { useNavigateWithTransition } from '../../hooks/useNavigateWithTransition';
 import { useInbox } from '../../hooks/useInbox';
 import { useHasManagedAccount } from '../../hooks/useHasManagedAccount';
-import { DropdownMenu, type DropdownItem } from '../Dropdown';
-import type { DropdownTriggerProps } from '../Dropdown/DropdownTrigger';
-import { IconButton } from '../IconButton/IconButton';
+import { useIsLinkedToAccount } from '../../hooks/useIsLinkedToAccount';
+import { fallbackAccountName } from './accountRowName';
+import { useAccountAddress } from './useAccountAddress';
+import {
+  DropdownMenu,
+  type DropdownItem,
+} from '@tomic/resource-ui/components/Dropdown/index';
+import type { DropdownTriggerProps } from '@tomic/ui/components/Dropdown/DropdownTrigger';
+import { IconButton } from '@tomic/ui/components/IconButton/IconButton';
 import { ResourceGlyph } from '../ResourceGlyph';
-import { useCombineRefs } from '../../hooks/useCombineRefs';
+import { useCombineRefs } from '@tomic/ui/hooks/useCombineRefs';
 import { useFeedbackDialog } from './FeedbackButton';
 import { OPEN_FEEDBACK_EVENT } from '../../actions/appMenuItems';
 import {
@@ -158,7 +164,7 @@ function AccountMenuRow({
   // A warning icon leads to the banner that explains it.
   const goToSync = () => {
     if (hasSyncWarning(syncStatus)) {
-      void navigate({ to: paths.sync, hash: 'sync-problem' });
+      void navigate({ to: `${paths.sync}#sync-problem` });
       onItemClick();
     } else {
       goTo(paths.sync)();
@@ -173,14 +179,14 @@ function AccountMenuRow({
           icon: <FaUser />,
           helper: 'See and edit the current Agent / User',
           shortcut: shortcuts.userSettings,
-          onClick: goTo(paths.agentSettings),
+          onClick: goTo(paths.profileSettings),
         }
       : {
           id: 'login',
-          label: 'Login / New User',
+          label: 'Sign in',
           icon: <FaUser />,
           helper: 'Sign in, or create a new Agent / User',
-          onClick: goTo(paths.agentSettings),
+          onClick: goTo(paths.accountSettings),
         },
     ...(agent
       ? [
@@ -204,15 +210,6 @@ function AccountMenuRow({
       icon: <FaPlug />,
       helper: 'Discover apps and integrations',
       onClick: goTo(paths.apps),
-    },
-    {
-      id: 'sync',
-      label: 'Sync',
-      // The status is in the tooltip; hiding the icon's own title keeps the
-      // item's accessible name "Sync".
-      icon: <IconSlot aria-hidden>{getSyncIcon(syncStatus)}</IconSlot>,
-      helper: getSyncLabel(syncStatus),
-      onClick: goToSync,
     },
     ...(showTrash
       ? [
@@ -320,14 +317,17 @@ function AccountTrigger({
   // A local key without a profile name is a guest unless an account session
   // exists. Only say so once the account check settled with "none".
   const hasAccount = useHasManagedAccount();
+  const linked = useIsLinkedToAccount();
+  const accountAddress = useAccountAddress();
   const name = agent
     ? (agentName ??
-      (agentResource.loading
-        ? ''
-        : hasAccount === false
-          ? 'Guest'
-          : 'Signed in'))
-    : 'Login / New User';
+      fallbackAccountName({
+        loading: agentResource.loading,
+        hasAccount,
+        linked,
+        email: accountAddress,
+      }))
+    : 'Sign in';
 
   return (
     <TriggerButton
@@ -355,7 +355,9 @@ function AccountTrigger({
           <FaUser aria-hidden />
         )}
       </SideBarMenuRowIcon>
-      <SideBarMenuRowLabel>{name}</SideBarMenuRowLabel>
+      <SideBarMenuRowLabel title={name || undefined}>
+        {name}
+      </SideBarMenuRowLabel>
       {unread > 0 && <UnreadDot aria-hidden />}
       <LuChevronsUpDown aria-hidden />
     </TriggerButton>
@@ -401,7 +403,7 @@ const Row = styled.div`
   display: flex;
   min-height: ${SIDEBAR_BAR_HEIGHT};
   align-items: center;
-  gap: 0.25rem;
+  gap: 0;
   box-sizing: border-box;
   width: 100%;
   min-width: 0;
@@ -429,8 +431,16 @@ const TriggerButton = styled(SideBarMenuRow)`
   font: inherit;
   cursor: pointer;
   gap: 0.25rem;
-  padding-inline-end: 0.5rem;
+  padding-inline-end: 0.25rem;
   min-height: ${SIDEBAR_BAR_HEIGHT};
+
+  /* Narrow windows: the three icon buttons leave little room, so drop the
+   * chevron to keep the name from truncating to "Gu…". */
+  @media (max-width: 900px) {
+    & > svg:last-child {
+      display: none;
+    }
+  }
 
   @media (pointer: coarse) {
     min-height: ${SIDEBAR_BAR_HEIGHT_TOUCH};
@@ -444,10 +454,6 @@ const TriggerButton = styled(SideBarMenuRow)`
   &[aria-expanded='true'] {
     background-color: ${p => p.theme.colors.bg1};
   }
-`;
-
-const IconSlot = styled.span`
-  display: inline-flex;
 `;
 
 const UnreadDot = styled.span`

@@ -4,6 +4,8 @@ import { SSEClientTransport } from '@modelcontextprotocol/sdk/client/sse.js';
 import { QuickScore } from 'quick-score';
 import type { MCPServer } from '../../../chunks/AI/types';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
+import { isRunningInTauri } from '../../../helpers/tauri';
+import { StdioClientTransport } from './StdioClientTransport';
 import { useAISettings } from '../AISettingsContext';
 import type {
   McpServersContextType,
@@ -12,6 +14,14 @@ import type {
 } from './McpServersContext';
 
 const createTransport = (server: MCPServer) => {
+  if (server.transport === 'stdio') {
+    if (!isRunningInTauri()) {
+      throw new Error('Local MCP servers only run in the desktop app');
+    }
+
+    return new StdioClientTransport(server);
+  }
+
   const options = server.headers
     ? {
         requestInit: {
@@ -28,7 +38,7 @@ const createTransport = (server: MCPServer) => {
     return new StreamableHTTPClientTransport(new URL(server.url), options);
   }
 
-  throw new Error(`Unknown transport: ${server.transport}`);
+  throw new Error('Unknown transport');
 };
 
 const connectToServer = async (server: MCPServer) => {

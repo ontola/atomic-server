@@ -1,5 +1,11 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { BrowserPeerSync, server, type Store } from '@tomic/lib';
+import {
+  Agent,
+  BrowserPeerSync,
+  JSCryptoProvider,
+  server,
+  type Store,
+} from '@tomic/lib';
 vi.mock('@tomic/lib', async importOriginal => ({
   ...(await importOriginal<typeof import('@tomic/lib')>()),
   BrowserPeerSync: vi.fn(
@@ -237,6 +243,7 @@ it('does not dial peers for a drive that syncs through a Cloud Server', async ()
     getClientDb: () => db,
     getServerUrl: () => 'https://node1.cloud.example',
     isLiveSyncedDrive: () => true,
+    isDriveRefusedByServer: () => false,
     resources: new Map([
       [
         'did:ad:hosted',
@@ -251,6 +258,108 @@ it('does not dial peers for a drive that syncs through a Cloud Server', async ()
   vi.mocked(BrowserPeerSync).mockClear();
   await discoverPeerDrives(store);
   expect(BrowserPeerSync).not.toHaveBeenCalled();
+  stopPeerLinks(store);
+});
+
+it('keeps the peer room of a drive the managed node refuses, so a phone can reach it', async () => {
+  const { discoverPeerDrives, stopPeerLinks } =
+    await import('./browserPeerSync');
+  vi.stubGlobal('window', {
+    location: { hostname: 'localhost' },
+    dispatchEvent: vi.fn(),
+  });
+  vi.stubEnv('VITE_ATOMIC_SIGNALING_URL', 'wss://community.example/signal');
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () => ({
+      ok: true,
+      json: async () => ({
+        'https://atomicdata.dev/properties/server/managed': true,
+      }),
+    })),
+  );
+  const agent = { subject: 'did:ad:agent:test' };
+  const db = {
+    getResourceWithSnapshot: vi.fn(async () => ({ snapshot: 'snapshot' })),
+  };
+  const store = {
+    getAgent: () => agent,
+    getClientDb: () => db,
+    getServerUrl: () => 'https://node2.cloud.example',
+    isLiveSyncedDrive: () => true,
+    isDriveRefusedByServer: () => true,
+    resources: new Map([
+      [
+        'did:ad:hosted',
+        {
+          subject: 'did:ad:hosted',
+          isReady: () => true,
+          hasClasses: (cls: string) => cls === server.classes.drive,
+          get: () => undefined,
+        },
+      ],
+    ]),
+  } as unknown as Store;
+  vi.mocked(BrowserPeerSync).mockImplementation(function () {
+    return { close: vi.fn() } as unknown as BrowserPeerSync;
+  });
+  vi.mocked(BrowserPeerSync).mockClear();
+  await discoverPeerDrives(store);
+  expect(BrowserPeerSync).toHaveBeenCalledOnce();
+  stopPeerLinks(store);
+});
+
+it('keeps the peer room of a drive the managed node says it does not host', async () => {
+  const { discoverPeerDrives, stopPeerLinks } =
+    await import('./browserPeerSync');
+  vi.stubGlobal('window', {
+    location: { hostname: 'localhost' },
+    dispatchEvent: vi.fn(),
+  });
+  vi.stubEnv('VITE_ATOMIC_SIGNALING_URL', 'wss://community.example/signal');
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () => ({
+      ok: true,
+      json: async () => ({
+        'https://atomicdata.dev/properties/server/managed': true,
+        enrolled: false,
+      }),
+    })),
+  );
+  const { privateKey } = await Agent.generateKeyPair();
+  const provider = new JSCryptoProvider(privateKey);
+  const agent = new Agent(
+    provider,
+    `did:ad:agent:${await provider.getPublicKey()}`,
+  );
+  const db = {
+    getResourceWithSnapshot: vi.fn(async () => ({ snapshot: 'snapshot' })),
+  };
+  const store = {
+    getAgent: () => agent,
+    getClientDb: () => db,
+    getServerUrl: () => 'https://node3.cloud.example',
+    isLiveSyncedDrive: () => true,
+    isDriveRefusedByServer: () => false,
+    resources: new Map([
+      [
+        'did:ad:hosted',
+        {
+          subject: 'did:ad:hosted',
+          isReady: () => true,
+          hasClasses: (cls: string) => cls === server.classes.drive,
+          get: () => undefined,
+        },
+      ],
+    ]),
+  } as unknown as Store;
+  vi.mocked(BrowserPeerSync).mockImplementation(function () {
+    return { close: vi.fn() } as unknown as BrowserPeerSync;
+  });
+  vi.mocked(BrowserPeerSync).mockClear();
+  await discoverPeerDrives(store);
+  expect(BrowserPeerSync).toHaveBeenCalledOnce();
   stopPeerLinks(store);
 });
 
@@ -328,6 +437,9 @@ it('discovers a drive through its own service with no global one, and dials nobo
       ['did:ad:plain', drive('did:ad:plain')],
     ]),
   } as unknown as Store;
+  vi.mocked(BrowserPeerSync).mockImplementation(function () {
+    return { close: vi.fn() } as unknown as BrowserPeerSync;
+  });
   vi.mocked(BrowserPeerSync).mockImplementation(function () {
     return { close: vi.fn() } as unknown as BrowserPeerSync;
   });

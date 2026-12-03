@@ -1,8 +1,19 @@
-import { createContext, ReactNode, useContext, useMemo, type JSX } from 'react';
+import {
+  createContext,
+  ReactNode,
+  useContext,
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+  type JSX,
+} from 'react';
 import { useLocalNetworkBlocked } from '@helpers/localNetworkAccess';
 import { useLocalStorage } from '../../hooks/useLocalStorage';
 import { AIProvider } from './aiContstants';
 import type { AIModelIdentifier, MCPServer } from '@chunks/AI/types';
+import { isRunningInTauri } from '@helpers/tauri';
+import { listStdioServers } from '@helpers/mcpStdio';
 import {
   defaultMCPServers,
   mergeDefaultMCPServers,
@@ -11,6 +22,46 @@ import { useProviderAvailability } from './useProviderAvailability';
 import { useHostedAI } from './useHostedAI';
 import { enableHostedAI, type HostedAIStatus } from '@helpers/managed/ai';
 import { showWebAI } from '../../embed/settings';
+import { isHostedDistribution } from '@helpers/managedServer';
+import {
+  hasManagedSession,
+  onManagedLogout,
+  onManagedSessionChanged,
+} from '@helpers/managed/session';
+
+/**
+ * Whether someone is signed in to the account service. Unknown (`undefined`)
+ * until the first answer arrives.
+ */
+function useSignedIn(): boolean | undefined {
+  const [signedIn, setSignedIn] = useState<boolean>();
+
+  useEffect(() => {
+    let active = true;
+
+    const refresh = () => {
+      hasManagedSession()
+        .catch(() => false)
+        .then(value => {
+          if (active) setSignedIn(value);
+        });
+    };
+
+    refresh();
+
+    const removeChanged = onManagedSessionChanged(refresh);
+
+    const removeLogout = onManagedLogout(() => setSignedIn(false));
+
+    return () => {
+      active = false;
+      removeChanged();
+      removeLogout();
+    };
+  }, []);
+
+  return signedIn;
+}
 
 export const DEFAULT_CHAT_MODEL: AIModelIdentifier = {
   id: '~google/gemini-flash-latest',
@@ -22,6 +73,10 @@ interface AISettingsContextType {
   enableIncludedAI: () => Promise<void>;
   /** Enable all AI features in the app */
   enableAI: boolean;
+  /** The saved switch, even when a guest in a hosted build cannot use AI yet */
+  enableAISetting: boolean;
+  /** Hosted build, not signed in and no provider of their own: AI waits for one of those */
+  needsAccountForAI: boolean;
   setEnableAI: (b: boolean) => void;
   openRouterZdr: boolean;
   setOpenRouterZdr: (enabled: boolean) => void;
@@ -32,10 +87,12 @@ interface AISettingsContextType {
   /** Device id of the microphone used for voice input, empty for the system default */
   microphoneId: string;
   setMicrophoneId: (id: string) => void;
-  /** List of MCP servers */
+  /** List of MCP servers, including the local ones kept by the desktop app */
   mcpServers: MCPServer[];
-  /** Update the list of MCP servers */
+  /** Update the list of MCP servers. Local (stdio) ones are not stored here. */
   setMcpServers: (servers: MCPServer[]) => void;
+  /** Reload the local MCP servers after the desktop app changed its list */
+  refreshStdioServers: () => Promise<void>;
   /** Whether to show the token usage in AI chats */
   showTokenUsage: boolean;
   setShowTokenUsage: (b: boolean) => void;
@@ -81,9 +138,12 @@ const initialState: AISettingsContextType = {
   microphoneId: '',
   setMicrophoneId: () => undefined,
   enableAI: true,
+  enableAISetting: true,
+  needsAccountForAI: false,
   setEnableAI: () => undefined,
   mcpServers: defaultMCPServers,
   setMcpServers: () => undefined,
+  refreshStdioServers: async () => undefined,
   showTokenUsage: true,
   setShowTokenUsage: () => undefined,
   defaultChatModel: DEFAULT_CHAT_MODEL,
@@ -109,12 +169,13 @@ const initialState: AISettingsContextType = {
   setGenFeaturesModel: () => undefined,
 };
 
+const isStored = (server: MCPServer) => server.transport !== 'stdio';
+
 /**
  * The context must be provided by wrapping a high level React element in
  * <AISettingsContext.Provider value={new AISettingsContextType}>
  */
-export const AISettingsContext =
-  createContext<AISettingsContextType>(initialState);
+const AISettingsContext = createContext<AISettingsContextType>(initialState);
 
 /** Create a provider for AI settings */
 export const AISettingsContextProvider = (
@@ -125,7 +186,8 @@ export const AISettingsContextProvider = (
     true,
   );
   // The app's web view has no AI of its own; see `showWebAI`.
-  const enableAI = enableAISetting && showWebAI();
+  const hostedBuild = isHostedDistribution();
+  const signedIn = useSignedIn();
   const [storedMcpServers, setStoredMcpServers] = useLocalStorage<MCPServer[]>(
     'atomic.ai.mcpServers',
     defaultMCPServers,
@@ -193,6 +255,13 @@ export const AISettingsContextProvider = (
     true,
   );
 
+  // A hosted build ships Included AI, which needs an account. A guest would
+  // only meet "Included AI isn't reachable", so AI stays hidden until they
+  // register, unless they brought a provider of their own.
+  const guestInHostedBuild =
+    hostedBuild && signedIn === false && !openRouterApiKey && !ollamaUrl;
+  const enableAI = enableAISetting && showWebAI() && !guestInHostedBuild;
+
   const { hostedAI, setHostedAI } = useHostedAI();
   // SaaS is ready immediately; consent is recorded on the first explicit send,
   // after the inline disclosure, rather than through a setup wizard.
@@ -234,9 +303,27 @@ export const AISettingsContextProvider = (
     hostedAvailable,
   );
 
-  const mcpServers = mergeDefaultMCPServers(storedMcpServers);
+  const [stdioServers, setStdioServers] = useState<MCPServer[]>([]);
+  const refreshStdioServers = useCallback(async () => {
+    setStdioServers(isRunningInTauri() ? await listStdioServers() : []);
+  }, []);
+
+  useEffect(() => {
+    refreshStdioServers().catch(() => setStdioServers([]));
+  }, [refreshStdioServers]);
+
+  // A command to run is never read from page storage, whatever it holds.
+  // Stable between renders: a change reconnects every server, and a local one
+  // is a process.
+  const mcpServers = useMemo(
+    () => [
+      ...mergeDefaultMCPServers(storedMcpServers.filter(isStored)),
+      ...stdioServers,
+    ],
+    [storedMcpServers, stdioServers],
+  );
   const setMcpServers = (servers: MCPServer[]) =>
-    setStoredMcpServers(mergeDefaultMCPServers(servers));
+    setStoredMcpServers(mergeDefaultMCPServers(servers.filter(isStored)));
 
   const context = {
     hostedAI,
@@ -253,7 +340,10 @@ export const AISettingsContextProvider = (
     setOpenRouterApiKey,
     mcpServers,
     setMcpServers,
+    refreshStdioServers,
     enableAI,
+    enableAISetting,
+    needsAccountForAI: guestInHostedBuild,
     setEnableAI,
     showTokenUsage,
     setShowTokenUsage,

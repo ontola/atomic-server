@@ -6,7 +6,7 @@ import {
   type Ai,
   type Resource,
 } from '@tomic/react';
-import { ONLY_CHAT_LOGS } from '@helpers/chatLog';
+import { ONLY_CHAT_LOGS } from '@tomic/resource-ui/helpers/chatLog';
 import {
   loadChatMessages,
   mergeLiveMessages,

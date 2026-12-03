@@ -12,7 +12,15 @@
 > assistant keeps its own tool list (`useAtomicTools`, `assistant-tools.ts` in
 > `@tomic/lib`), which is the one place the verbs are still implemented twice;
 > `atomic-cli connect` and `ad-generate connect` still use a key of their own
-> (`/app/connect-agent`). Not done: `semantic_search` on `/mcp`, `format=compact`
+> (`/app/connect-agent`).
+> The desktop app (Tauri) works both ways: its assistant can run the person's
+> own stdio MCP servers (the list is kept in Rust and an add or edit needs a native
+> confirmation showing the exact command, `desktop/src/mcp_stdio.rs`; the webview
+> can only start a listed entry, never pass a command; importing from other apps
+> is done in Rust too, so their env secrets never reach the page), and Settings shows how to point Codex,
+> Claude Code and Cursor at the embedded node's `/mcp`. A browser on the same
+> machine has no identity, so `/app/authorize-mcp` there hands the request to the
+> app with the `atomic://authorize-mcp` deep link. Not done: `semantic_search` on `/mcp`, `format=compact`
 > short refs, refresh-token rotation, a per-process-independent one-time code
 > store.
 > Companion to [`actions.md`](./actions.md) (one verb list, many surfaces),

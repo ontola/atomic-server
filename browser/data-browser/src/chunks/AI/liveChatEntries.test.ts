@@ -4,8 +4,10 @@ import type { AtomicUIMessage } from './types';
 
 const queryPages = vi.fn<() => Promise<string[]>>();
 
-vi.mock('@helpers/chatLog', async importOriginal => ({
-  ...(await importOriginal<typeof import('@helpers/chatLog')>()),
+vi.mock('@tomic/resource-ui/helpers/chatLog', async importOriginal => ({
+  ...(await importOriginal<
+    typeof import('@tomic/resource-ui/helpers/chatLog')
+  >()),
   queryPages: () => queryPages(),
 }));
 

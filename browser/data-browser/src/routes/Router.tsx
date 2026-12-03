@@ -1,6 +1,7 @@
 import { createRoute, createRouter, Link } from '@tanstack/react-router';
 import { ShowRoute } from './ShowRoute';
 import { SearchRoute } from './Search/SearchRoute';
+import { LauncherRoute } from './LauncherRoute';
 import { NewRoute } from './NewResource/NewRoute';
 import { AppSettingsRoute } from './AppSettings';
 import {
@@ -13,9 +14,8 @@ import { ShortcutsRoute } from './ShortcutsRoute';
 import { StorageRoute } from './StorageRoute';
 import { AboutRoute } from './AboutRoute';
 import { NotificationsRoute } from './NotificationsRoute';
-import { AgentSettingsRoute } from './SettingsAgent';
 import { SyncRoute } from './SyncRoute';
-import { ServerSettingsRoute } from './SettingsServer';
+import { AgentSettingsRoute, ServerSettingsRoute } from './SettingsServer';
 import { pathNames } from './paths';
 import { ShareRoute } from './Share/ShareRoute';
 import { TokenRoute } from './TokenRoute';
@@ -76,6 +76,7 @@ const routeTree = rootRoute.addChildren({
     SignOutRoute,
     ShowRoute,
     SearchRoute,
+    LauncherRoute,
     AppSettingsRoute,
     IntegrationStoreRoute,
     LegacyIntegrationsRoute,

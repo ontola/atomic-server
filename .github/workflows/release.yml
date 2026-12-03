@@ -228,7 +228,7 @@ jobs:
         run: |
           set -euo pipefail
           cd browser
-          pnpm --filter "@tomic/lib" run build
+          pnpm --filter "@tomic/lib..." run build
           pnpm --filter "@tomic/react" \
                --filter "@tomic/cli" \
                --filter "@tomic/svelte" \
@@ -268,11 +268,32 @@ jobs:
           # DONT use `pnpm npm publish` — that skips the workspace:*
           # rewrite and would publish a package that cannot resolve
           # `@tomic/lib` (browser/CONTRIBUTING.md).
-          pnpm publish -r --no-git-checks --ignore-scripts --access public --tag "$dist_tag" --report-summary
+          #
+          # Trusted Publishing (OIDC) only works for a package that already
+          # exists on npm, so a new package needs one first publish by the
+          # owner. Publish the others anyway, then fail on the new ones: in
+          # 0.41.0 the first new package aborted the whole recursive publish.
+          filters=()
+          new_packages=()
+          for manifest in */package.json; do
+            read -r name private < <(node -p "const p=require('./${manifest}'); p.name + ' ' + Boolean(p.private)")
+            [ "$private" = true ] && continue
+            if ! npm view "$name" name >/dev/null 2>&1; then
+              filters+=(--filter "!${name}")
+              new_packages+=("$name")
+            fi
+          done
+
+          pnpm publish -r "${filters[@]}" --no-git-checks --ignore-scripts --access public --tag "$dist_tag" --report-summary
 
           if [ -f pnpm-publish-summary.json ]; then
             echo "Publish summary:"
             cat pnpm-publish-summary.json
+          fi
+
+          if [ "${#new_packages[@]}" -gt 0 ]; then
+            echo "::error::Not on npm yet, so Trusted Publishing cannot publish them: ${new_packages[*]}. The owner publishes each once (in browser: pnpm run -r build, then pnpm publish --access public --no-git-checks in browser/<pkg>; pnpm, not npm, so workspace:* deps are rewritten), adds a Trusted Publisher for release.yml, then re-runs this job."
+            exit 1
           fi
 
   create-release:

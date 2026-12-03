@@ -1,18 +1,20 @@
 import { useState } from 'react';
-import { Column } from '@components/Row';
-import { BasicSelect } from '@components/forms/BasicSelect';
+import { Column } from '@tomic/ui/components/Row';
+import { BasicSelect } from '@tomic/ui/components/forms/BasicSelect';
 import { AIProvider } from '@components/AI/aiContstants';
 import { type AIModelIdentifier } from '../types';
 import { OpenRouterModelSelector } from './OpenRouterModelSelector';
 import { OllamaModelSelector } from './OllamaModelSelector';
 import { Link } from '@tanstack/react-router';
 import { useAISettings } from '@components/AI/AISettingsContext';
-import { Button } from '@components/Button';
+import { Button } from '@tomic/ui/components/Button';
 
 interface ModelSelectProps {
   onSelect?: (model: AIModelIdentifier) => void;
   defaultModel: AIModelIdentifier;
   enforceToolSupport?: boolean;
+  /** Rendered on the settings page itself, where the provider fields are below */
+  inSettings?: boolean;
 }
 
 const PROVIDERS = [
@@ -30,6 +32,7 @@ export const ModelSelect = ({
   onSelect,
   defaultModel,
   enforceToolSupport = false,
+  inSettings = false,
 }: ModelSelectProps) => {
   const { openRouterApiKey, ollamaUrl, hostedAI } = useAISettings();
 
@@ -78,10 +81,17 @@ export const ModelSelect = ({
             />
           ) : (
             <Column>
-              <span>
-                OpenRouter API key is not configured. Go to{' '}
-                <Link to='/app/settings'>Settings</Link>.
-              </span>
+              {inSettings ? (
+                <span>
+                  OpenRouter API key is not configured. Add it in the OpenRouter
+                  section below.
+                </span>
+              ) : (
+                <span>
+                  OpenRouter API key is not configured. Go to{' '}
+                  <Link to='/app/settings'>Settings</Link>.
+                </span>
+              )}
             </Column>
           )}
         </>
@@ -97,10 +107,17 @@ export const ModelSelect = ({
             />
           ) : (
             <Column>
-              <span>
-                Ollama URL is not configured. Go to{' '}
-                <Link to='/app/settings'>Settings</Link>.
-              </span>
+              {inSettings ? (
+                <span>
+                  Ollama URL is not configured. Add it in the Ollama section
+                  below.
+                </span>
+              ) : (
+                <span>
+                  Ollama URL is not configured. Go to{' '}
+                  <Link to='/app/settings'>Settings</Link>.
+                </span>
+              )}
             </Column>
           )}
         </>

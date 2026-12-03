@@ -1,6 +1,17 @@
 import { describe, expect, it } from 'vitest';
-import { ai, dataBrowser, server } from '@tomic/lib';
-import { isHiddenFromChildLists } from './hiddenFromChildLists';
+import {
+  ai,
+  core,
+  dataBrowser,
+  DEFAULT_ONTOLOGY_DESCRIPTION,
+  notifications,
+  server,
+  type Resource,
+} from '@tomic/lib';
+import {
+  isDuplicateStandardLocation,
+  isHiddenFromChildLists,
+} from './hiddenFromChildLists';
 
 const agent = 'did:ad:agent:abc';
 
@@ -12,6 +23,10 @@ describe('isHiddenFromChildLists', () => {
 
   it('hides app records (ExternalApp)', () => {
     expect(isHiddenFromChildLists([server.classes.externalApp])).toBe(true);
+  });
+
+  it('hides installed apps, which the Apps panel lists', () => {
+    expect(isHiddenFromChildLists([server.classes.installation])).toBe(true);
   });
 
   it('hides a private note on an agent', () => {
@@ -27,5 +42,82 @@ describe('isHiddenFromChildLists', () => {
     expect(
       isHiddenFromChildLists([dataBrowser.classes.documentV2], agent),
     ).toBe(false);
+  });
+});
+
+const res = (cls: string, props: Record<string, unknown> = {}) =>
+  ({
+    hasClasses: (c: string) => c === cls,
+    get: (p: string) => props[p],
+  }) as unknown as Resource;
+
+describe('isDuplicateStandardLocation', () => {
+  it('hides an Inbox copy', () => {
+    expect(isDuplicateStandardLocation(res(notifications.classes.inbox))).toBe(
+      true,
+    );
+  });
+
+  it('hides an empty default ontology copy only', () => {
+    const base = {
+      [core.properties.description]: DEFAULT_ONTOLOGY_DESCRIPTION,
+    };
+
+    expect(
+      isDuplicateStandardLocation(
+        res(core.classes.ontology, { ...base, [core.properties.classes]: [] }),
+      ),
+    ).toBe(true);
+    // Holds a class: a person's work.
+    expect(
+      isDuplicateStandardLocation(
+        res(core.classes.ontology, {
+          ...base,
+          [core.properties.classes]: ['c'],
+        }),
+      ),
+    ).toBe(false);
+    // User-made ontology.
+    expect(
+      isDuplicateStandardLocation(
+        res(core.classes.ontology, {
+          [core.properties.description]: 'Mine',
+        }),
+      ),
+    ).toBe(false);
+  });
+
+  it('keeps folders named like system folders', () => {
+    expect(
+      isDuplicateStandardLocation(
+        res(dataBrowser.classes.folder, { [core.properties.name]: 'Trash' }),
+      ),
+    ).toBe(false);
+  });
+});
+
+describe('isDuplicateStandardLocation, standard-named folders', () => {
+  const folder = (name: string) =>
+    ({
+      hasClasses: (c: string) => c === dataBrowser.classes.folder,
+      get: (p: string) => (p === core.properties.name ? name : undefined),
+    }) as unknown as Resource;
+
+  it('hides an empty duplicate Trash, AI Chats and Comments', () => {
+    for (const name of ['Trash', 'AI Chats', 'Comments']) {
+      expect(isDuplicateStandardLocation(folder(name), 0)).toBe(true);
+    }
+  });
+
+  it('keeps a duplicate Trash that holds items', () => {
+    expect(isDuplicateStandardLocation(folder('Trash'), 3)).toBe(false);
+  });
+
+  it('keeps a Trash whose count is unknown (loading)', () => {
+    expect(isDuplicateStandardLocation(folder('Trash'))).toBe(false);
+  });
+
+  it('keeps an empty folder with another name', () => {
+    expect(isDuplicateStandardLocation(folder('Notes'), 0)).toBe(false);
   });
 });
