@@ -84,7 +84,8 @@ export function HostingHint({
       >
         {link}
       </a>
-      {price && <> from {amount}</>}.
+      {price && ' '}
+      {price && <>from {amount}</>}.
     </Hint>
   );
 }
