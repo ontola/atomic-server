@@ -4,7 +4,18 @@ use crate::errors::AtomicServerResult;
 use clap::Parser;
 use dotenv::dotenv;
 use std::net::IpAddr;
+use std::num::NonZeroUsize;
 use std::path::PathBuf;
+
+fn parse_http_workers(value: &str) -> Result<NonZeroUsize, String> {
+    let workers = value
+        .parse::<usize>()
+        .map_err(|_| "HTTP workers must be an integer from 1 to 128".to_owned())?;
+    if !(1..=128).contains(&workers) {
+        return Err("HTTP workers must be an integer from 1 to 128".to_owned());
+    }
+    Ok(NonZeroUsize::new(workers).expect("range excludes zero"))
+}
 
 /// Store and share Atomic Data! Visit https://atomicdata.dev for more info. Pass no subcommands to launch the server. The `.env` of your current directory will be read.
 #[derive(Clone, Parser, Debug)]
@@ -13,6 +24,11 @@ pub struct Opts {
     /// The subcommand being run
     #[clap(subcommand)]
     pub command: Option<Command>,
+
+    /// HTTP worker threads (1-128). Unset uses available CPUs, capped at 8.
+    /// The process file-descriptor budget can reduce either value.
+    #[clap(long, env = "ATOMIC_HTTP_WORKERS", value_parser = parse_http_workers)]
+    pub http_workers: Option<NonZeroUsize>,
 
     /// Recreates the `/setup` Invite for creating a new Root User. Also re-runs various populate commands, and re-builds the index
     #[clap(long, env = "ATOMIC_INITIALIZE")]
@@ -180,6 +196,38 @@ pub struct Opts {
     /// The contact mail address for Let's Encrypt HTTPS setup
     #[clap(long, env = "ATOMIC_EMAIL")]
     pub email: Option<String>,
+
+    /// How often (seconds) the notifier looks for things to tell people
+    /// (`atomic_lib::notify`). 0 turns it off.
+    #[clap(long, default_value = "30", env = "ATOMIC_NOTIFY_INTERVAL")]
+    pub notify_interval: u64,
+
+    /// A URL that receives each notification to be mailed, as a JSON POST, when
+    /// no embedder sends mail itself. Without it, nothing is mailed.
+    #[clap(long, env = "ATOMIC_NOTIFY_WEBHOOK")]
+    pub notify_webhook: Option<String>,
+
+    /// Exact origin of a private push service that devices may register.
+    #[clap(long, env = "ATOMIC_NOTIFY_PRIVATE_PUSH_ORIGIN")]
+    pub notify_private_push_origin: Option<url::Url>,
+
+    /// Put titles and text in push messages. Off by default, because the push
+    /// service between this server and the device (for example a public ntfy)
+    /// would read them; turn it on when you run that service yourself.
+    #[clap(long, env = "ATOMIC_NOTIFY_PUSH_CONTENT")]
+    pub notify_push_content: bool,
+
+    /// Link template for notifications outside the app (mail), with
+    /// `{subject}` for what to open, e.g. `https://example.org/app/show?subject={subject}`.
+    #[clap(long, env = "ATOMIC_NOTIFY_LINK")]
+    pub notify_link: Option<String>,
+
+    /// A Firebase service account JSON file. Turns on `POST /push/fcm/{token}`,
+    /// which forwards push messages to Firebase Cloud Messaging, so apps that
+    /// get pushes through FCM can register a plain URL as their push endpoint.
+    /// Only the server of the app's publisher needs this.
+    #[clap(long, env = "ATOMIC_PUSH_FCM_CREDENTIALS")]
+    pub push_fcm_credentials: Option<std::path::PathBuf>,
 
     /// Custom JS script to include in the body of the HTML template
     #[clap(long, default_value = "", env = "ATOMIC_SCRIPT")]
@@ -742,6 +790,85 @@ pub fn build_config(opts: Opts) -> AtomicServerResult<Config> {
 mod tests {
     use super::*;
     use atomic_lib::db::compaction::MIB;
+
+    // Exercise Clap's real environment/CLI precedence in child processes so
+    // parallel tests never mutate each other's process-wide environment.
+    #[test]
+    fn http_workers_environment_and_cli_are_validated_in_isolation() {
+        for (case, env) in [
+            ("default", None),
+            ("env", Some("32")),
+            ("cli", Some("16")),
+            ("cli", Some("0")),
+            ("invalid", None),
+            ("invalid-env", Some("0")),
+        ] {
+            let mut child = std::process::Command::new(std::env::current_exe().unwrap());
+            child
+                .args([
+                    "--exact",
+                    "config::tests::http_workers_parser_child",
+                    "--nocapture",
+                ])
+                .env("ATOMIC_TEST_HTTP_WORKERS_CASE", case)
+                .env_remove("ATOMIC_HTTP_WORKERS");
+            if let Some(value) = env {
+                child.env("ATOMIC_HTTP_WORKERS", value);
+            }
+            let output = child.output().unwrap();
+            assert!(String::from_utf8_lossy(&output.stdout).contains("running 1 test"));
+            assert!(
+                output.status.success(),
+                "{case}: {}\n{}",
+                String::from_utf8_lossy(&output.stdout),
+                String::from_utf8_lossy(&output.stderr)
+            );
+        }
+    }
+
+    #[test]
+    fn http_workers_parser_child() {
+        let Ok(case) = std::env::var("ATOMIC_TEST_HTTP_WORKERS_CASE") else {
+            return;
+        };
+        match case.as_str() {
+            "default" => assert_eq!(
+                Opts::try_parse_from(["atomic-server"])
+                    .unwrap()
+                    .http_workers,
+                None
+            ),
+            "env" => assert_eq!(
+                Opts::try_parse_from(["atomic-server"])
+                    .unwrap()
+                    .http_workers
+                    .map(NonZeroUsize::get),
+                Some(32)
+            ),
+            "cli" => assert_eq!(
+                Opts::try_parse_from(["atomic-server", "--http-workers", "24"])
+                    .unwrap()
+                    .http_workers
+                    .map(NonZeroUsize::get),
+                Some(24)
+            ),
+            "invalid" => {
+                for value in ["0", "-1", "129", "1.5", "true", "", "184467440737095516160"] {
+                    assert!(
+                        Opts::try_parse_from(["atomic-server", "--http-workers", value]).is_err(),
+                        "accepted {value:?}"
+                    );
+                }
+                for value in ["1", "128"] {
+                    assert!(
+                        Opts::try_parse_from(["atomic-server", "--http-workers", value]).is_ok()
+                    );
+                }
+            }
+            "invalid-env" => assert!(Opts::try_parse_from(["atomic-server"]).is_err()),
+            _ => panic!("unknown parser case {case}"),
+        }
+    }
 
     fn config_from(args: &[&str]) -> AtomicServerResult<Config> {
         let mut argv = vec!["atomic-server", "--data-dir", "./.temp/config-test/db"];

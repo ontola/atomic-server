@@ -1,8 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { conversations, core } from '@tomic/react';
-import { healRefusedDrive } from './refusedDrive';
+import { healRefusedDrive, registerRefusedDriveHealing } from './refusedDrive';
 import { setManagedDeviceToken } from './api';
 import { noteManagedSessionChanged } from './session';
+import { readManagedAccountBinding } from './binding';
+
+vi.mock('./binding', () => ({ readManagedAccountBinding: vi.fn() }));
 
 const DRIVE = 'did:ad:W2Q3';
 const ME = 'did:ad:agent:me';
@@ -39,7 +42,14 @@ function setup(local = false, found: unknown = resource()) {
 describe('a drive the node refuses as not enrolled', () => {
   // The session answer is cached; a signed-out answer from one test must not
   // stand in for the next test's control plane.
-  beforeEach(() => noteManagedSessionChanged());
+  beforeEach(() => {
+    noteManagedSessionChanged();
+    // Linked to an account, unless a test says it never was.
+    vi.mocked(readManagedAccountBinding).mockReturnValue({
+      owner_email: 'a@example.com',
+      expected_agent_subject: ME,
+    });
+  });
 
   afterEach(() => {
     vi.unstubAllEnvs();
@@ -89,6 +99,18 @@ describe('a drive the node refuses as not enrolled', () => {
       }),
     ).toBe(false);
     expect(store.makeDriveLocal).not.toHaveBeenCalled();
+  });
+
+  it('moves a guest drive when the device was never linked to an account', async () => {
+    vi.mocked(readManagedAccountBinding).mockReturnValue(null);
+    const store = setup();
+
+    expect(
+      await healRefusedDrive(store, DRIVE, async () => {
+        throw new Error('Sign in to check Cloud Server hosting.');
+      }),
+    ).toBe(true);
+    expect(store.makeDriveLocal).toHaveBeenCalledExactlyOnceWith(DRIVE);
   });
 
   it('does not move a drive when nobody is signed in', async () => {
@@ -274,5 +296,138 @@ describe('a drive the node refuses as not enrolled', () => {
     expect(await healRefusedDrive(store, DRIVE, lookup)).toBe(true);
     expect(lookup).not.toHaveBeenCalled();
     expect(store.makeDriveLocal).not.toHaveBeenCalled();
+  });
+
+  describe('when the first lookup cannot decide', () => {
+    /** A store whose handler the test calls like a refusal would. */
+    function registered(local = false, found: unknown = resource()) {
+      const store = setup(local, found);
+      const unresolved = vi.fn();
+      let handler: ((drive: string) => Promise<boolean>) | undefined;
+      const full = {
+        ...store,
+        refusedDriveUnresolved: unresolved,
+        setRefusedDriveHandler: vi.fn(h => {
+          handler = h;
+
+          return () => {};
+        }),
+      };
+      const stop = registerRefusedDriveHealing(full as never, lookup as never);
+
+      return { store, stop, unresolved, refuse: () => handler!(DRIVE) };
+    }
+
+    let lookup: ReturnType<typeof vi.fn>;
+
+    beforeEach(() => {
+      vi.useFakeTimers();
+      lookup = vi.fn();
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it('moves the drive once a rate limited lookup succeeds', async () => {
+      lookup
+        .mockRejectedValueOnce(
+          new Error('Could not check Cloud Server hosting.'),
+        )
+        .mockResolvedValue([]);
+      const { store, stop, refuse } = registered();
+
+      expect(await refuse()).toBe('pending');
+      expect(store.makeDriveLocal).not.toHaveBeenCalled();
+
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect(store.makeDriveLocal).toHaveBeenCalledExactlyOnceWith(DRIVE);
+      stop();
+    });
+
+    it('moves a drive that was not readable yet once it is', async () => {
+      lookup.mockResolvedValue([]);
+      const { store, stop, refuse } = registered(
+        false,
+        resource([], undefined, false),
+      );
+
+      expect(await refuse()).toBe('pending');
+      store.getResource.mockResolvedValue(resource() as never);
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect(store.makeDriveLocal).toHaveBeenCalledOnce();
+      stop();
+    });
+
+    it('asks only once while a retry is pending', async () => {
+      lookup.mockRejectedValue(new Error('429'));
+      const { stop, refuse } = registered();
+
+      await refuse();
+      await refuse();
+      expect(lookup).toHaveBeenCalledOnce();
+      stop();
+    });
+
+    it('never retries a drive an enrollment hosts', async () => {
+      lookup.mockResolvedValue([{ drive_subject: DRIVE, status: 'Pending' }]);
+      const { store, stop, refuse } = registered();
+
+      expect(await refuse()).toBe(false);
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(lookup).toHaveBeenCalledOnce();
+      expect(store.makeDriveLocal).not.toHaveBeenCalled();
+      stop();
+    });
+
+    it('lets the store tell the person once when a retry finds an enrollment', async () => {
+      lookup
+        .mockRejectedValueOnce(new Error('429'))
+        .mockResolvedValue([{ drive_subject: DRIVE, status: 'Active' }]);
+      const { store, stop, unresolved, refuse } = registered();
+
+      expect(await refuse()).toBe('pending');
+      expect(unresolved).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect(unresolved).toHaveBeenCalledExactlyOnceWith(DRIVE);
+      expect(store.makeDriveLocal).not.toHaveBeenCalled();
+      stop();
+    });
+
+    it('leaves the first answer to the store when an enrollment hosts the drive', async () => {
+      lookup.mockResolvedValue([{ drive_subject: DRIVE, status: 'Active' }]);
+      const { unresolved, stop, refuse } = registered();
+
+      expect(await refuse()).toBe(false);
+      expect(unresolved).not.toHaveBeenCalled();
+      stop();
+    });
+
+    it('tells the person only after the last retry fails', async () => {
+      lookup.mockRejectedValue(new Error('429'));
+      const { stop, unresolved, refuse } = registered();
+
+      await refuse();
+
+      for (const wait of [30_000, 60_000, 120_000, 300_000, 600_000]) {
+        await vi.advanceTimersByTimeAsync(wait);
+        expect(unresolved).not.toHaveBeenCalled();
+      }
+
+      await vi.advanceTimersByTimeAsync(900_000);
+      expect(unresolved).toHaveBeenCalledExactlyOnceWith(DRIVE);
+      stop();
+    });
+
+    it('stops retrying when unregistered', async () => {
+      lookup.mockRejectedValue(new Error('429'));
+      const { store, stop, refuse } = registered();
+
+      await refuse();
+      stop();
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(lookup).toHaveBeenCalledOnce();
+      expect(store.makeDriveLocal).not.toHaveBeenCalled();
+    });
   });
 });

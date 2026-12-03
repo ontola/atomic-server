@@ -31,12 +31,12 @@ pub async fn upload_handler(
     let origin = context.origin.clone();
     let store = &appstate.store;
 
-    let parent = store.get_resource(&query.parent.clone().into()).await?;
     // Multipart is streamed, not buffered, so there is no body to hash: this
     // route stays on the URL-only version 1 signature.
     let subject = context.signed_subject(&req)?;
     let agent = get_client_agent(req.headers(), &appstate, &subject).await?;
     crate::helpers::enforce_write_rate_limit(&appstate, &req, &agent)?;
+    let parent = store.get_resource(&query.parent.clone().into()).await?;
     check_write(store, &parent, &agent).await?;
 
     let mut created_resources: Vec<Resource> = Vec::new();

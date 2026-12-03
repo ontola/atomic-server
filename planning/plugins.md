@@ -118,7 +118,7 @@ Declared in the manifest; the host, not the plugin, decides when to call.
 
 | Trigger | Semantics |
 | --- | --- |
-| `manual` | User-invoked. Registers as an `ActionDefinition` (see [`actions.md`](./actions.md)), so it appears in ⌘M, context menus, and derived AI/MCP tools for free. |
+| `manual` | User-invoked. Registers as an `ActionDefinition` (see [`actions.md`](./actions.md)), so it appears in ⌘J, context menus, and derived AI/MCP tools for free. |
 | `cron` | Durable schedule. `nextRun` persisted; explicit catch-up policy for windows missed while offline. |
 | `timer` | Relative to a resource field ("3 days before `dueDate`"). Re-armed when the field changes. Neither cron nor query; users ask for it constantly. |
 | `query:entered` / `query:left` / `query:changed` | Edge-triggered off watched queries (`server/src/commit_monitor.rs`). **Edges, not levels** — "customer passed €100" must fire once, so each firing records `(plugin, resource) → version` and is idempotent under reindex, backfill, and replay. |

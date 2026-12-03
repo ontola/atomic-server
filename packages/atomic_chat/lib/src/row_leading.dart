@@ -359,21 +359,26 @@ class _RowLeadingState extends State<RowLeading> {
       height: size,
       child: DecoratedBox(
         decoration: BoxDecoration(color: background, borderRadius: radius),
-        // Only the picture is clipped to the corners: a glyph that starts at
-        // the slot's edge was cut off by them.
-        child: Stack(
-          fit: StackFit.expand,
-          alignment: Alignment.center,
-          children: [
-            Align(
-                alignment: widget.alignGlyphStart && background == null
-                    ? Alignment.centerLeft
-                    : Alignment.center,
-                child: base),
-            if (provider != null)
-              ClipRRect(
-                borderRadius: radius,
-                child: Image(
+        // Only a picture or a filled background needs the rounded clip. A
+        // bare glyph or emoji drawn at the slot's left edge would have its
+        // corners cut off by a circle's curve.
+        child: ClipRRect(
+          borderRadius: radius,
+          clipBehavior: provider != null || background != null
+              ? Clip.antiAlias
+              : Clip.none,
+          child: Stack(
+            clipBehavior: Clip.none,
+            fit: StackFit.expand,
+            alignment: Alignment.center,
+            children: [
+              Align(
+                  alignment: widget.alignGlyphStart && background == null
+                      ? Alignment.centerLeft
+                      : Alignment.center,
+                  child: base),
+              if (provider != null)
+                Image(
                   key: const Key('row-picture'),
                   image: ResizeImage.resizeIfNeeded(
                       (size * MediaQuery.devicePixelRatioOf(context)).ceil(),
@@ -395,8 +400,8 @@ class _RowLeadingState extends State<RowLeading> {
                     return const SizedBox.shrink();
                   },
                 ),
-              ),
-          ],
+            ],
+          ),
         ),
       ),
     );

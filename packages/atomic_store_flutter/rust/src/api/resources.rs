@@ -107,6 +107,14 @@ pub struct ResourceData {
     pub props: Vec<PropValue>,
 }
 
+/// What [`AtomicStore::install_ontology_bundle`] did, by subject.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct OntologyInstall {
+    pub created: Vec<String>,
+    pub updated: Vec<String>,
+    pub unchanged: Vec<String>,
+}
+
 /// One full-text search hit.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SearchHit {
@@ -282,6 +290,8 @@ pub struct AtomicStore {
     pub(crate) profiles: AgentProfiles,
     /// A run of `follow_conversations` is going.
     pub(crate) following: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    /// The store file is encrypted at rest.
+    encrypted: bool,
 }
 
 impl AtomicStore {
@@ -303,6 +313,7 @@ impl AtomicStore {
             chat_rooms: ChatRooms::new(profiles.clone()),
             profiles,
             following: Default::default(),
+            encrypted: open.encrypted,
         }
     }
 
@@ -317,16 +328,35 @@ impl AtomicStore {
     /// Open the store in the directory `path` (created when missing) for
     /// `agent_secret` (none: no agent yet, see [`AtomicStore::setup`]),
     /// working in `drive` (none: the store's active drive).
+    ///
+    /// With `store_key` (32 bytes) the file is encrypted at rest: a new
+    /// store is created encrypted, an encrypted one opens only with its key
+    /// (a wrong key is an error that says so, the file stays as it is), and a
+    /// store that already exists in plaintext stays plaintext (see
+    /// [`AtomicStore::is_encrypted_at_rest`]). An encrypted store opened
+    /// without a key is an error. Where the key lives is up to the caller
+    /// (`AtomicFlutter.open` keeps it in the keychain / keystore).
     pub async fn open(
         path: String,
         agent_secret: Option<String>,
         drive: Option<String>,
+        store_key: Option<Vec<u8>>,
     ) -> Result<AtomicStore, AtomicError> {
+        let store_key: Option<[u8; 32]> = store_key
+            .map(|k| {
+                k.try_into().map_err(|k: Vec<u8>| {
+                    AtomicError::invalid(format!(
+                        "store_key must be 32 bytes, got {}",
+                        k.len()
+                    ))
+                })
+            })
+            .transpose()?;
         use super::simple::state::OPEN_DB_LOCK;
         #[cfg(not(target_arch = "wasm32"))]
         let _opening = OPEN_DB_LOCK.lock().await;
         let (shared, _recovery, fresh) =
-            super::simple::open_shared(std::path::Path::new(&path))
+            super::simple::open_shared(std::path::Path::new(&path), store_key)
                 .await
                 .map_err(AtomicError::storage)?;
         #[cfg(not(target_arch = "wasm32"))]
@@ -376,6 +406,13 @@ impl AtomicStore {
         if !self.default {
             *self.drive.lock().unwrap_or_else(|e| e.into_inner()) = Some(drive.to_string());
         }
+    }
+
+    /// Whether the store file is encrypted at rest. False for a store that
+    /// was created before encryption was asked for (it stays plaintext).
+    #[flutter_rust_bridge::frb(sync)]
+    pub fn is_encrypted_at_rest(&self) -> bool {
+        self.encrypted
     }
 
     /// Whether both handles are on the same open store.
@@ -533,6 +570,25 @@ impl AtomicStore {
             .await?;
         self.push(&response).await;
         Ok(subject)
+    }
+
+    /// Store an app's ontology bundle (a JSON-AD array) in this device's store
+    /// under the subjects it names, as if each term had been fetched from its
+    /// address: no network, no commit, nothing synced. Idempotent; refused (and
+    /// nothing written) when a stored term would change meaning. See
+    /// [`atomic_lib::ontology_bundle::install_ontology_bundle`].
+    pub async fn install_ontology_bundle(
+        &self,
+        bundle: String,
+    ) -> Result<OntologyInstall, AtomicError> {
+        let report =
+            atomic_lib::ontology_bundle::install_ontology_bundle(self.db.as_ref(), &bundle)
+                .await?;
+        Ok(OntologyInstall {
+            created: report.created,
+            updated: report.updated,
+            unchanged: report.unchanged,
+        })
     }
 
     /// Destroy `subject` and, recursively, its children: a signed destroy
@@ -773,6 +829,11 @@ pub async fn create_resource_with_values(values: Vec<PropValue>) -> Result<Strin
 /// [`AtomicStore::new_drive`] on the default store.
 pub async fn new_drive(name: String) -> Result<String, AtomicError> {
     AtomicStore::global()?.new_drive(name).await
+}
+
+/// [`AtomicStore::install_ontology_bundle`] on the default store.
+pub async fn install_ontology_bundle(bundle: String) -> Result<OntologyInstall, AtomicError> {
+    AtomicStore::global()?.install_ontology_bundle(bundle).await
 }
 
 /// [`AtomicStore::wait_for_resource_event`] on the default store.
@@ -1025,7 +1086,7 @@ mod tests {
     }
 
     async fn open(dir: &std::path::Path) -> AtomicStore {
-        AtomicStore::open(dir.to_string_lossy().into_owned(), None, None)
+        AtomicStore::open(dir.to_string_lossy().into_owned(), None, None, None)
             .await
             .unwrap()
     }
@@ -1063,6 +1124,7 @@ mod tests {
             dir_a.to_string_lossy().into_owned(),
             Some(sa.agent_secret.clone()),
             Some(sa.drive.clone()),
+            None,
         )
         .await
         .unwrap();
@@ -1211,6 +1273,7 @@ mod tests {
         let b = AtomicStore::open(
             dir_b.to_string_lossy().into_owned(),
             Some(made.agent_secret.clone()),
+            None,
             None,
         )
         .await

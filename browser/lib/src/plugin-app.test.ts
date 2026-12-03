@@ -201,6 +201,25 @@ describe('createApp', () => {
     );
   });
 
+  it('keeps every app identity in one folder the drive points to', async () => {
+    const { store, resources } = fakeStore();
+    const options = { drive: 'drive', source: SOURCE };
+
+    const a = await createApp(store, { ...options, name: 'Habits' });
+    const b = await createApp(store, { ...options, name: 'Tasks' });
+
+    const folder = resources.get(a.agent)?.[core.properties.parent] as string;
+    const folders = [...resources.entries()].filter(
+      ([, v]) =>
+        v[core.properties.name] === 'App identities' &&
+        v[core.properties.isA] === dataBrowser.classes.folder,
+    );
+
+    expect(resources.get(b.agent)?.[core.properties.parent]).toBe(folder);
+    expect(folders.map(([subject]) => subject)).toEqual([folder]);
+    expect(Object.values(resources.get('drive') ?? {})).toContain(folder);
+  });
+
   it('keeps its rows in a table, not a folder', async () => {
     const { store, resources } = fakeStore();
 

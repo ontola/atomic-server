@@ -70,6 +70,7 @@ pub async fn relay(appstate: web::Data<AppState>, body: web::Bytes) -> HttpRespo
         return HttpResponse::NotFound().finish();
     };
 
+    #[allow(clippy::disallowed_methods)] // target is derived from our own configured DSN
     let sent = reqwest::Client::new()
         .post(target)
         .header("Content-Type", "application/x-sentry-envelope")

@@ -1,0 +1,104 @@
+# Tags a merged `Release vX.Y.Z` PR (opened by prepare-release.yml), after the
+# owner approves the `release` environment in GitHub (web or mobile app).
+#
+# The tag is pushed with RELEASE_TAG_TOKEN, not GITHUB_TOKEN: a tag pushed with
+# GITHUB_TOKEN does not start other workflows, so release.yml and
+# tauri-release.yml would never run. The token needs Contents: read and write
+# on this repository only.
+#
+# One-time setup (owner): Settings > Environments > `release`, add yourself as
+# required reviewer; Settings > Secrets > Actions, add RELEASE_TAG_TOKEN.
+name: Tag release
+
+on:
+  pull_request:
+    types: [closed]
+    branches: [develop]
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: tag-release
+  cancel-in-progress: false
+
+jobs:
+  tag:
+    if: github.event.pull_request.merged == true && startsWith(github.event.pull_request.head.ref, 'release/v')
+    runs-on: ubuntu-latest
+    # The approval gate: nothing below runs until the owner approves.
+    environment: release
+    timeout-minutes: 180
+    env:
+      GH_TOKEN: ${{ github.token }}
+      SHA: ${{ github.event.pull_request.merge_commit_sha }}
+      BRANCH: ${{ github.event.pull_request.head.ref }}
+    steps:
+      - name: Work out the tag
+        id: plan
+        run: |
+          set -euo pipefail
+          tag="${BRANCH#release/}"
+          if ! [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Branch $BRANCH does not name a plain vX.Y.Z release"
+            exit 1
+          fi
+          if gh api "repos/${GITHUB_REPOSITORY}/git/ref/tags/$tag" >/dev/null 2>&1; then
+            echo "::error::Tag $tag already exists"
+            exit 1
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+
+      # Only a commit whose develop pipeline passed becomes a release.
+      - name: Wait for a green develop run on the merge commit
+        run: |
+          set -euo pipefail
+          for attempt in $(seq 1 100); do
+            result=$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs?head_sha=${SHA}&event=push&per_page=50" \
+              --jq '[.workflow_runs[] | select(.name == "Main pipeline: build, lint, test")] | sort_by(.created_at) | last | "\(.status) \(.conclusion)"')
+            case "$result" in
+              "completed success") echo "Develop pipeline on $SHA is green."; exit 0 ;;
+              completed*) echo "::error::Develop pipeline on $SHA concluded: $result. Fix develop and release again."; exit 1 ;;
+              *) echo "attempt $attempt: pipeline is '$result'; waiting"; sleep 100 ;;
+            esac
+          done
+          echo "::error::No concluded develop pipeline on $SHA within the time limit"
+          exit 1
+
+      # GitHub creates a missing environment without rules, which would let
+      # this job run without anyone approving it.
+      - name: Check that the release environment needs approval
+        run: |
+          set -euo pipefail
+          n=$(gh api "repos/${GITHUB_REPOSITORY}/environments/release" \
+            --jq '[.protection_rules[] | select(.type == "required_reviewers")] | length')
+          if [ "$n" -eq 0 ]; then
+            echo "::error::The release environment has no required reviewer; see the comment at the top of tag-release.yml"
+            exit 1
+          fi
+
+      - name: Check the token
+        env:
+          TOKEN: ${{ secrets.RELEASE_TAG_TOKEN }}
+        run: |
+          if [ -z "$TOKEN" ]; then
+            echo "::error::RELEASE_TAG_TOKEN is not set; see the comment at the top of tag-release.yml"
+            exit 1
+          fi
+
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.merge_commit_sha }}
+          token: ${{ secrets.RELEASE_TAG_TOKEN }}
+
+      - name: Tag and push
+        env:
+          TAG: ${{ steps.plan.outputs.tag }}
+        run: |
+          set -euo pipefail
+          git config user.name 'Joep Meindertsma'
+          git config user.email 'joep@ontola.io'
+          git tag -a "$TAG" "$SHA" -m "$TAG"
+          git push origin "refs/tags/$TAG"
+          echo "Tagged $SHA as $TAG; release.yml and tauri-release.yml start from the tag." >> "$GITHUB_STEP_SUMMARY"

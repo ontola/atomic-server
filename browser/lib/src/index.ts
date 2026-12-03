@@ -44,6 +44,7 @@ export * from './ontologies/i18n.js';
 export * from './ontologies/forms.js';
 export * from './canvas-strokes.js';
 export * from './agent.js';
+export * from './uuid.js';
 // Needed outside this package by the Cloud Vault client, which must convert an
 // agent's base64 key into the raw seed before wrapping a drive key. Doing that
 // conversion anywhere else risks the wrong representation being wrapped, which
@@ -82,10 +83,12 @@ export {
   lockfileFromEnsured,
   lockfileFromInput,
   parseLockfile,
+  schemaFingerprint,
   serializeLockfile,
   type Lockfile,
 } from './schema-lockfile.js';
 export * from './safeHref.js';
+export * from './importer/index.js';
 export { EventManager } from './EventManager.js';
 export * from './parse.js';
 export * from './search.js';
@@ -95,7 +98,10 @@ export * from './forks.js';
 export * from './copy.js';
 export * from './store.js';
 export * from './property-identity.js';
-export { getOrCreateDriveLocation } from './drive-location.js';
+export {
+  getOrCreateDriveLocation,
+  DEFAULT_ONTOLOGY_DESCRIPTION,
+} from './drive-location.js';
 export { readTrashFolder, type IsTrashedOptions } from './trash.js';
 export * from './lens.js';
 export * from './lens-ensure.js';
@@ -106,6 +112,10 @@ export * from './truncate.js';
 export * from './collection.js';
 export * from './collectionBuilder.js';
 export * from './ontology.js';
+export {
+  installOntologyBundle,
+  type InstallOntologyReport,
+} from './ontology-bundle.js';
 export * from './invites.js';
 export * from './pairing.js';
 export * from './loro-loader.js';
@@ -145,12 +155,13 @@ export type {
 } from './client-db.js';
 export {
   LocalOutbox,
-  isTerminalCommitErrorMessage,
-  isUnrecoverableCommitErrorMessage,
+  legacyRefusalCode,
+  refusalCode,
   isTerminalCommitError,
   isUnrecoverableCommitError,
   isBenignTerminalCommitError,
-  isNotEnrolledMessage,
+  isNotEnrolledRefusal,
+  isNotEnrolledError,
   type OutboxEntry,
   type OutboxDrainContext,
 } from './local-outbox.js';
@@ -371,11 +382,12 @@ export {
   contactSchema,
   pipelineSchema,
   moneySchema,
+  preferencesSchema,
+  websiteSchema,
   sharedVocabularyOntologies,
   sharedVocabularyProperties,
+  sharedVocabularyClasses,
 } from './shared-vocabularies.js';
-
-export { timeTrackingSchema } from './time-tracking-schema.js';
 
 export { executeServerPlugin } from './plugin-server.js';
 export {

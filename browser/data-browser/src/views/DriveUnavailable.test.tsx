@@ -43,7 +43,19 @@ vi.mock('@tomic/react', async importOriginal => ({
 const settings = vi.hoisted(() => ({ agent: undefined as unknown }));
 
 vi.mock('../helpers/AppSettings', () => ({
-  useSettings: () => ({ agent: settings.agent }),
+  useSettings: () => ({ agent: settings.agent, setDrive: vi.fn() }),
+}));
+vi.mock('../hooks/useSavedDrives', () => ({
+  useSavedDrives: () => [[], vi.fn(), vi.fn()],
+}));
+vi.mock('../hooks/useDriveHistory', () => ({
+  useDriveHistory: () => [[], vi.fn(), vi.fn()],
+}));
+vi.mock('../hooks/usePrivateDrive', () => ({
+  usePrivateDrive: () => ({ privateDrive: undefined }),
+}));
+vi.mock('../hooks/useNavigateWithTransition', () => ({
+  useNavigateWithTransition: () => vi.fn(),
 }));
 vi.mock('../helpers/browserPeerSync', () => ({
   resumePeerLinks: vi.fn(),
