@@ -22,6 +22,7 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 - The Windows desktop build works again: the `browser` `prepare` script no longer uses POSIX shell syntax.
 - Releases: a weekly **Prepare release** workflow opens a release PR with the version bump, lockfiles and changelog (`CONTRIBUTING.md`).
 - A store remembers a server that did not answer, and a refusal (401/403), for five minutes instead of asking again for every subject; the Flutter app no longer dials peers for legacy `https://` drives at start-up.
+- Flutter: favorites no longer show the type as a subtitle.
 
 ## [v0.41.0] - 2026-11-30
 
