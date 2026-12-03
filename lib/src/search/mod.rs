@@ -321,17 +321,30 @@ pub fn build_search_index(store: &Db) -> AtomicResult<()> {
 /// Rebuild once on stores that predate this index. New stores are filled
 /// incrementally by [`index_resource`]; we only scan when the FTS trees are
 /// empty but resources already exist (an upgraded file).
+///
+/// A store whose rows were written by a migration rather than `add_resource`
+/// (see [`crate::db::snapshot_backfill::SEARCH_REBUILD_PENDING_KEY`]) is
+/// rebuilt once even when it is marked ready: such a store used to get a
+/// handful of entries from `bootstrap` before this check ran, which made the
+/// index look present, and was then marked ready with nothing else in it.
 pub fn maybe_rebuild_search_index(store: &Db) -> AtomicResult<()> {
-    if store
+    use crate::db::snapshot_backfill::SEARCH_REBUILD_PENDING_KEY;
+
+    let pending = store
         .kv
-        .get(Tree::PluginMeta, SEARCH_INDEX_VERSION_KEY)?
-        .is_some()
+        .get(Tree::PluginMeta, SEARCH_REBUILD_PENDING_KEY)?
+        .is_some();
+    if !pending
+        && store
+            .kv
+            .get(Tree::PluginMeta, SEARCH_INDEX_VERSION_KEY)?
+            .is_some()
     {
         return Ok(());
     }
     let n_search = store.kv.len(Tree::SearchDocs).unwrap_or(0);
     let n_resources = store.kv.len(Tree::Resources).unwrap_or(0);
-    if n_search == 0 && n_resources > 0 {
+    if (pending || n_search == 0) && n_resources > 0 {
         tracing::info!(
             "Search index missing on a store with {} resources; rebuilding",
             n_resources
@@ -341,7 +354,13 @@ pub fn maybe_rebuild_search_index(store: &Db) -> AtomicResult<()> {
         #[cfg(not(target_arch = "wasm32"))]
         build_search_index(store)?;
     }
-    mark_search_ready(store)
+    mark_search_ready(store)?;
+    if pending {
+        store
+            .kv
+            .remove(Tree::PluginMeta, SEARCH_REBUILD_PENDING_KEY)?;
+    }
+    Ok(())
 }
 
 /// Browser upgrade: indexing every resource at open would hold the database
@@ -1165,12 +1184,10 @@ fn description_text(resource: &Resource) -> String {
 }
 
 fn body_text(resource: &Resource) -> String {
-    if let Some(snapshot) = resource.materialized_state() {
-        if let Ok(doc) = crate::loro::AtomicLoroDoc::from_snapshot(&snapshot) {
-            let text = doc.extract_document_plain_text();
-            if !text.is_empty() {
-                return text;
-            }
+    if let Some(doc) = resource.loaded_state_doc() {
+        let text = doc.extract_document_plain_text();
+        if !text.is_empty() {
+            return text;
         }
     }
     // `set_unsafe` materializes a properties-only live doc, after which

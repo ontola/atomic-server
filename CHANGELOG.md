@@ -7,6 +7,58 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+- `/bind-drive` checks write rights on the current drive for every change to a host binding.
+- The app page's content security policy also restricts `base-uri` and `object-src`.
+- Form pages escape their embedded definition and only run their own scripts.
+- Collection totals only count members the requester can read.
+- Request paths with `.` or `..` segments are refused.
+- Fetching a resource by an external URL refuses non-public addresses unless `ATOMIC_ALLOW_PRIVATE_FETCH` is set.
+- Releases: after a release PR merges, the **Tag release** workflow tags it once the owner approves in GitHub and the develop pipeline on the merge commit is green (`CONTRIBUTING.md`).
+- Desktop release: the linuxdeploy build tools are no longer attached to the GitHub release as if they were installers.
+- npm releases: `@tomic/form-renderer` and `@tomic/mcp` follow the release version (0.41.0 had them at a beta version), `bump-version.mjs --check` fails on a published package it does not bump, and the npm job publishes every package that already exists before it fails on the ones that need a first publish.
+- CI: publishing the live docs fails when the Netlify token is missing, instead of skipping silently, and Netlify deploys upload the prebuilt sites (`--no-build`) instead of running a Netlify build.
+- Fix: plain `application/json` and JSON-LD responses for collections (e.g. `/classes`, `/properties`) returned `"@id": "internal:/classes"` instead of the public URL. The `@id` is now resolved against the server origin, like in JSON-AD.
+- `atomic-server` publishes to crates.io again: the WIT files its plugin host is generated from are vendored into `server/wit/` (they lay outside the crate, so the packaged crate did not compile since v0.41.0-beta.8). A test fails when the copies drift from `atomic-host/wit` and `plugin-runtime/wit`.
+- The Windows desktop build works again: the `browser` `prepare` script no longer uses POSIX shell syntax.
+- Releases: a weekly **Prepare release** workflow opens a release PR with the version bump, lockfiles and changelog (`CONTRIBUTING.md`).
+- Flutter: activity rows show a drive's own picture only, not a placeholder icon.
+
+## [v0.41.0] - 2026-11-30
+
+0.41.0 is the first feature release in more than two years (0.40.0 came out in October 2024), and the biggest change Atomic has had. **Atomic is now local-first:** your data lives on your device, works offline, and syncs between your devices. A server is one more device that never sleeps. Around that, almost everything you see in the app is new.
+
+**Read [What changed in 0.41, and how to upgrade](https://docs.atomicdata.dev/atomicserver/upgrade-0.41.html) before upgrading a server.** The first start migrates the store (sled to redb) and can take a while, needs about twice the store size in free disk, and cannot be rolled back without a backup.
+
+### New in the app
+
+- **Local-first and offline.** The web app keeps its own database in the browser, the desktop and phone apps keep one on disk. Nothing waits on the network, and edits made apart merge without conflicts. Sync your own devices by pairing them, no server needed.
+- **Desktop and phone apps.** A desktop app for macOS, Windows and Linux that updates itself, and a new app for Android and iOS.
+- **A new onboarding.** Start without an account: you get your own private drive, a Welcome drive with a short Start here guide, templates to begin from, and a Getting started checklist. Back up your account with a passkey and restore it on a new device.
+- **Tables, kanban, calendar and timer views.** Tables got filters, sorting, totals, derived columns, decimal columns, comments on rows, bulk delete and linkable views. The same rows show as a kanban board, a calendar or a time tracker, and eleven table templates (Expenses, Deals, Time tracker, Issue tracker, Guest list and more) get you going.
+- **Dashboards.** Pages built from blocks over your data: numbers, charts, embedded tables, notes and create buttons.
+- **AI assistant.** Chat with your data, pick your model, use slash commands and speech. The assistant can create and change tables, dashboards and documents for you. Chats are saved in your private drive.
+- **Forms (beta).** Build a form or survey, share a link, and guests fill it in without an account. Every answer becomes a row in a table.
+- **Comments and chat on everything.** Every resource has its own chatroom, with notifications and an Inbox, also in the desktop and Android apps.
+- **Sharing.** One Share dialog for inviting people and managing who has access, private drives for every account, and things shared with you that update live.
+- **Apps.** Install WASM apps (views, tables, forms, integrations) from the app catalog in [atomic-plugins](https://github.com/ontola/atomic-plugins).
+- **Everything else.** A new navigation bar (at the bottom on phones), a search overlay that works like a command bar, tags, a redesigned settings page with search, history that shows who signed each version, a formatting toolbar in documents, and dark mode from the first screen.
+- **Connect Claude and other AI tools.** Every server is an MCP server (`POST /mcp`, with OAuth): you approve in the app which drives a tool may read or edit. `@tomic/mcp` does the same for local tools.
+
+### Under the hood
+
+- Identities are Ed25519 keys (`atomic:agent:...`), new resources get location-independent `atomic:` names (`did:ad:` stays valid), and every commit is a signed [Loro](https://loro.dev) CRDT delta.
+- Sync over WebSockets, Iroh peer connections and WebRTC. A drive's signed pkarr record tells a new device where its data is hosted, so signing in with your secret finds your data.
+- Schemas are ordinary ontologies: `atomic-cli schema push | lock | check | diff`, content-addressed properties, class constraints and lenses.
+- A new storage engine (redb), local full-text search in every app, and a much faster query layer.
+- Breaking: commits with `set` / `remove` / `push` are rejected, `/version` and `/all-versions` are removed, vector search is opt-in, and `/` needs `ATOMIC_HOME_DRIVE` to show a drive. Upgrade `@tomic/lib`, `@tomic/react`, `atomic_lib` and `atomic-cli` together with the server.
+
+Changes since beta.9 (the betas below list everything else):
+
+- `atomic-cli schema diff <file> [--against <old file>]` lists how a schema differs from the ontology on the server (or an older file) as compatible, tightening or breaking changes, and fails on breaking ones. `schema push` refuses breaking changes unless you pass `--allow-breaking`. The schema lockfile gets an optional `fingerprint` (`atomic_lib::schema::compat`) that `schema check` compares; older lockfiles keep working.
+- `schema push` no longer needs `--accept-changes` to add a property that the lockfile does not list yet (`atomic-cli` and `@tomic/cli`; `schema check` still fails on it). Pushing a property whose datatype changed no longer fails with "Import identity already exists": the new property is made, and the old one stays under a `schema:property:<shortname>:superseded:<subject>` localId.
+
+## [v0.41.0-beta.9] - 2026-11-18
+
 - WebSocket protocol cleanup (wire: additive). The server no longer advertises eight capabilities no client reads (`auth-max-age`, `pull-from`, `signed-destroy`, `unsub`, `auth-nonce`, `client-hello`, `rebind-on-auth`, `ephemeral`; the behaviour is unchanged and the names stay reserved), tag `0x36` is only a reserved note in `docs/src/websockets.md` (the unused `QUERY_UPDATE_RESERVED` constant is gone), and stale text-verb comments are fixed. New `ERROR` code `DEPRECATED_CLIENT (14)`: a client whose `HELLO` lacks `canonical-scheme` (everything before v0.41.0-beta.8) gets one notice with `request_id` 0 and the server logs a warning; the connection keeps working. A client that authenticates without any `HELLO` (before beta.5) is only logged. Old clients see an unknown error code with request id 0. `WsClient` logs the notice instead of failing a pending request.
 - `atomic_lib`: commits are parsed from JSON-AD in one place, `Commit::from_json_ad`, instead of through a `Resource` round trip (`parse_json_ad_commit_resource` is gone), and the full, slim and paced `COMMIT_OK` frames come from one `CommitAck` that the sync engine and the WebSocket handler share. Internal: no wire change.
 - Removed the Tauri iOS and Android builds: the `android` and `ios` jobs of the Tauri release workflow (now desktop only), `desktop/gen/android` and `desktop/gen/apple`, the mobile capability and the `tauri-plugin-barcode-scanner`, Android-only code in `desktop`, and the Android option in `scripts/dev-all.sh`. The mobile app is the Flutter app; Tauri stays for macOS, Windows and Linux.
@@ -22,6 +74,7 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 - Class constraints: `class_constraints::violations` (Rust) and `constraintViolations` (`@tomic/lib`) list every value of a resource that breaks its classes' constraints, so apps can check data that arrived by sync, which stays unchecked. `devtools.inspect` shows them.
 - Loro documents: strings that start with `[`, `{`, `atomic:`, `did:ad:` or `http(s)://` are tagged as `string` in the `datatypes` map so they are no longer read back as nested resources or URLs, and JSON `null` is kept inside nested maps and lists.
 - `RedbStore::flush` no longer returns before a concurrent flush's durable commit finishes, and keeps retrying after an early error #2378
+- A `SYNC_PUSH` imports an unstamped child (`parent` set, no `drive`) in the same frame as its parent regardless of entry order. The child is still skipped, with no snapshot left behind, when that parent is missing, rejected, or belongs to another drive. [#2063](https://github.com/ontola/atomic-server/issues/2063)
 
 ## [v0.41.0-beta.8] - 2026-10-10
 

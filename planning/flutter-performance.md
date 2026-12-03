@@ -29,8 +29,8 @@ scripts/perf_android.sh --seed-long 100000 --only longchat,memory
   percentiles (`dumpsys gfxinfo` does not see Flutter's surface).
 - Rust side, on the Mac: `lib/tests/stress_chats.rs` (ignored tests,
   `--profile e2e`, see the file's header for the env vars).
-- Timing is not a CI check. The embed bundle budget
-  (`scripts/check_embed_size.sh`) is the deterministic part and runs in CI.
+- Timing is not a CI check. `scripts/check_embed_size.sh` reports the embed
+  bundle size (no budget; the embed loads from disk).
 
 ## Budgets and current numbers
 
@@ -51,7 +51,6 @@ a phone.
 | App PSS after start | < 200 MB | 220-250 MB |
 | Web view renderer PSS with the spare | < 120 MB | 143-158 MB |
 | Rust library in the APK | < 25 MB | 23.1 MB |
-| Embed first-use chunks | < 1000 kB gzip (CI) | 938 kB |
 
 Scale, with 1000 AI chats (39 842 messages, 470 MB store) the app behaves
 as with 30 documents: Home lists 79-100 ms, "All AI chats" first frame

@@ -1,0 +1,102 @@
+// @vitest-environment jsdom
+// @wc-ignore-file
+import React from 'react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, render, screen } from '@testing-library/react';
+import { ThemeProvider } from 'styled-components';
+import { buildTheme } from '../../styling';
+
+let store: Record<string, unknown>;
+
+vi.mock('@tomic/react', async importOriginal => ({
+  ...(await importOriginal<typeof import('@tomic/react')>()),
+  useStore: () => store,
+}));
+
+vi.mock('../../components/HostingHint', () => ({
+  HostingHint: () => <small data-testid='hosting-hint'>hint</small>,
+}));
+
+const { ServerCard } = await import('./SyncSettings');
+
+const SERVER = 'https://node1.atomic.place';
+const DRIVE = 'did:ad:free-drive';
+
+function renderCard({
+  managed,
+  refused,
+  cloudEnrolled,
+}: {
+  managed: boolean;
+  refused: boolean;
+  cloudEnrolled: boolean | null;
+}) {
+  store = {
+    isLocalOnlyDrive: () => false,
+    isLiveSyncedDrive: () => true,
+    isDriveRefusedByServer: () => refused,
+    disconnect: vi.fn(),
+    reconnect: vi.fn(),
+  };
+
+  return render(
+    <ThemeProvider theme={buildTheme(false, '#1b50d8')}>
+      <ServerCard
+        server={SERVER}
+        status={
+          {
+            serverUrl: SERVER,
+            drive: DRIVE,
+            serverConnected: true,
+          } as never
+        }
+        managedInfo={{ managed, nodeId: null, portalUrl: null } as never}
+        cloudHosted={false}
+        cloudEnrolled={cloudEnrolled}
+        serverStatus='synced'
+        hasWorkingLocalStore
+        nodeUsage={null}
+        quotaBytes={null}
+        serverNodeId={null}
+        onSwitch={() => undefined}
+        onRemove={() => undefined}
+      />
+    </ThemeProvider>,
+  );
+}
+
+const checkbox = () =>
+  screen.queryByRole('checkbox', { name: 'Sync this drive with this server' });
+
+afterEach(cleanup);
+
+describe('the server card for a drive the managed node does not host', () => {
+  it.each([
+    ['refused by the node', true, null],
+    ['not enrolled by the account', false, false],
+  ])('says it lives on the devices when %s', (_, refused, cloudEnrolled) => {
+    renderCard({ managed: true, refused, cloudEnrolled });
+
+    expect(checkbox()).toBeNull();
+    expect(screen.queryByText('Not hosted here')).toBeNull();
+    expect(screen.queryByText(/refuses its changes/)).toBeNull();
+    expect(screen.getByText(/not stored on this server/)).toBeTruthy();
+    expect(screen.getByTestId('hosting-hint')).toBeTruthy();
+  });
+
+  it('shows nothing about hosting while the enrollment is unknown', () => {
+    renderCard({ managed: true, refused: false, cloudEnrolled: null });
+
+    expect(screen.queryByText(/not stored on this server/)).toBeNull();
+    expect(screen.queryByTestId('hosting-hint')).toBeNull();
+  });
+
+  it('keeps the switch and the refusal for a self-hosted server', () => {
+    renderCard({ managed: false, refused: true, cloudEnrolled: false });
+
+    expect(checkbox()).toBeTruthy();
+    expect(screen.getByText(/refuses its changes/)).toBeTruthy();
+    expect(screen.getByText('Not hosted here')).toBeTruthy();
+    expect(screen.queryByText(/not stored on this server/)).toBeNull();
+  });
+});

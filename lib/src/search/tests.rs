@@ -3,7 +3,133 @@ use std::collections::HashMap;
 use crate::{client::search::SearchOpts, urls, Db, Resource, Storelike, Value};
 use ntest::timeout;
 
-use super::{index_resource, query, unindex_subject};
+use super::{body_text, index_resource, query, unindex_subject};
+
+#[test]
+fn body_text_reuses_live_state_and_preserves_snapshot_fallback() {
+    let doc = crate::loro::AtomicLoroDoc::new();
+    doc.doc()
+        .get_text("documentContent")
+        .insert(0, "original body")
+        .unwrap();
+    doc.doc().commit();
+    let snapshot = doc.export_snapshot();
+
+    // A shallow resource only carries bytes; indexing must still read its body.
+    let mut shallow = Resource::new("atomic:search-shallow".into());
+    shallow.insert_propval_raw(urls::LORO_UPDATE.into(), Value::LoroDoc(snapshot.clone()));
+    assert_eq!(body_text(&shallow), "original body");
+
+    // Sync imports hold both a loaded doc and the snapshot it came from.
+    let mut live = Resource::new("atomic:search-live".into());
+    live.apply_state_doc_with_snapshot(doc, snapshot.clone())
+        .unwrap();
+    assert_eq!(body_text(&live), "original body");
+    let vv = live.loaded_state_doc().unwrap().oplog_vv();
+    assert_eq!(body_text(&live), "original body");
+    assert_eq!(live.loaded_state_doc().unwrap().oplog_vv(), vv);
+    live.live_doc()
+        .unwrap()
+        .doc()
+        .get_text("documentContent")
+        .insert(0, "updated ")
+        .unwrap();
+    assert_eq!(body_text(&live), "updated original body");
+
+    // Legacy setters can create a properties-only live doc beside body bytes.
+    let mut legacy = Resource::new("atomic:search-legacy".into());
+    legacy
+        .set_unsafe(urls::NAME.into(), Value::String("Title".into()))
+        .unwrap();
+    legacy.insert_propval_raw(urls::LORO_UPDATE.into(), Value::LoroDoc(snapshot));
+    assert_eq!(body_text(&legacy), "original body");
+    legacy.insert_propval_raw(urls::LORO_UPDATE.into(), Value::LoroDoc(vec![0]));
+    assert_eq!(body_text(&legacy), "");
+    assert_eq!(body_text(&Resource::new("atomic:search-empty".into())), "");
+}
+
+#[test]
+fn body_text_preserves_prosemirror_precedence_in_loaded_state() {
+    let doc = crate::loro::AtomicLoroDoc::new();
+    doc.doc()
+        .get_text("documentContent")
+        .insert(0, "legacy body")
+        .unwrap();
+    let pm = doc.doc().get_map("doc");
+    pm.insert("nodeName", "doc").unwrap();
+    let children = pm
+        .insert_container("children", loro::LoroList::new())
+        .unwrap();
+    let paragraph = children.insert_container(0, loro::LoroMap::new()).unwrap();
+    paragraph.insert("nodeName", "paragraph").unwrap();
+    paragraph
+        .insert_container("children", loro::LoroList::new())
+        .unwrap()
+        .insert(0, "rich text body")
+        .unwrap();
+    doc.commit();
+    let mut resource = Resource::new("atomic:search-prosemirror".into());
+    resource.apply_state_doc(doc).unwrap();
+    assert_eq!(body_text(&resource), "rich text body");
+}
+
+// Diagnostic only: no timing assertion, signing, storage or network work.
+// Run with `cargo test -p atomic_lib --features db-redb --lib
+// search::tests::measure_body_text_state_reuse -- --ignored --nocapture`.
+#[test]
+#[ignore]
+fn measure_body_text_state_reuse() {
+    type Extractor = fn(&Resource) -> String;
+    fn previous_body_text(resource: &Resource) -> String {
+        if let Some(snapshot) = resource.materialized_state() {
+            if let Ok(doc) = crate::loro::AtomicLoroDoc::from_snapshot(&snapshot) {
+                let text = doc.extract_document_plain_text();
+                if !text.is_empty() {
+                    return text;
+                }
+            }
+        }
+        if let Ok(Value::LoroDoc(snapshot)) = resource.get(urls::LORO_UPDATE) {
+            if let Ok(doc) = crate::loro::AtomicLoroDoc::from_snapshot(snapshot) {
+                return doc.extract_document_plain_text();
+            }
+        }
+        String::new()
+    }
+
+    for has_body in [false, true] {
+        let doc = crate::loro::AtomicLoroDoc::new();
+        doc.set_property(urls::NAME, &Value::String("Fixture title".into()))
+            .unwrap();
+        if has_body {
+            doc.doc()
+                .get_text("documentContent")
+                .insert(0, &"searchable document text ".repeat(100))
+                .unwrap();
+        }
+        doc.commit();
+        let mut resource = Resource::new("atomic:search-measure".into());
+        resource.apply_state_doc(doc).unwrap();
+        assert_eq!(previous_body_text(&resource), body_text(&resource));
+        for round in 0..4 {
+            let paths: [(&str, Extractor); 2] = if round % 2 == 0 {
+                [("previous", previous_body_text), ("reuse", body_text)]
+            } else {
+                [("reuse", body_text), ("previous", previous_body_text)]
+            };
+            for (name, extract) in paths {
+                let start = std::time::Instant::now();
+                for _ in 0..2_000 {
+                    std::hint::black_box(extract(std::hint::black_box(&resource)));
+                }
+                eprintln!(
+                    "body={has_body} round={round} {name}: {:?} / 2000 extractions",
+                    start.elapsed()
+                );
+            }
+        }
+    }
+}
 
 async fn setup_store(label: &str) -> (Db, String) {
     let store = Db::init_temp(&format!("fts_{label}_{}", crate::utils::random_string(6)))
@@ -125,6 +251,28 @@ async fn parent_scope_excludes_siblings() {
     let ids_drive = subjects(&hits_drive);
     assert!(ids_drive.contains(&child_a));
     assert!(ids_drive.contains(&child_b));
+}
+
+#[tokio::test]
+#[timeout(120000)]
+async fn several_parents_match_any_of_them() {
+    let (store, drive) = setup_store("multi").await;
+    let folder_a = note(&store, &drive, "FolderA").await;
+    let folder_b = note(&store, &drive, "FolderB").await;
+    let folder_c = note(&store, &drive, "FolderC").await;
+    let child_a = note(&store, &folder_a, "MultiScopeTodo").await;
+    let child_b = note(&store, &folder_b, "MultiScopeTodo").await;
+    let child_c = note(&store, &folder_c, "MultiScopeTodo").await;
+
+    let opts = SearchOpts {
+        parents: Some(vec![folder_a.clone(), folder_b.clone()]),
+        limit: Some(15),
+        ..Default::default()
+    };
+    let ids = subjects(&query(&store, "MultiScopeTodo", &opts).unwrap());
+    assert!(ids.contains(&child_a), "first parent missing: {ids:?}");
+    assert!(ids.contains(&child_b), "second parent missing: {ids:?}");
+    assert!(!ids.contains(&child_c), "unlisted parent leaked: {ids:?}");
 }
 
 #[tokio::test]
@@ -735,4 +883,127 @@ async fn trashed_items_are_hidden_from_filter_only_search_too() {
     opts.include_trashed = true;
     let hits = subjects(&query(&store, "", &opts).unwrap());
     assert!(hits.contains(&keep) && hits.contains(&gone), "{hits:?}");
+}
+
+#[tokio::test]
+#[timeout(120000)]
+async fn built_in_classes_are_found_when_scoped_to_drive_and_atomicdata_dev() {
+    // The class picker searches `[drive, "https://atomicdata.dev"]`; the base
+    // classes (Agent, Drive, ...) must show up there.
+    let (store, drive) = setup_store("builtin_classes").await;
+    let opts = SearchOpts {
+        parents: Some(vec![drive, "https://atomicdata.dev".to_string()]),
+        filters: Some(HashMap::from([(
+            urls::IS_A.to_string(),
+            urls::CLASS.to_string(),
+        )])),
+        limit: Some(30),
+        ..Default::default()
+    };
+    let hits = query(&store, "agent", &opts).unwrap();
+    assert!(
+        subjects(&hits).contains(&urls::AGENT.to_string()),
+        "Agent class missing from {:?}",
+        subjects(&hits)
+    );
+}
+
+/// A store whose rows arrived through a migration (sled → redb) has no search
+/// index. `maybe_rebuild_search_index` only rebuilt when the index was empty,
+/// and ran after `bootstrap` and the message migrations, which index what they
+/// add; so the index was never empty there and never rebuilt, and search on a
+/// migrated store found nothing but the defaults.
+///
+/// Also covers a store that already went through that once (marked ready, a
+/// few entries): the snapshot backfill flags it for one rebuild.
+#[tokio::test]
+#[timeout(120000)]
+async fn a_migrated_store_gets_its_search_index_built_on_open() {
+    use crate::db::trees::Tree;
+
+    let dir = ".temp/db/search_rebuild_after_migration";
+    let uploads = format!("{dir}/uploads");
+    let _ = std::fs::remove_dir_all(dir);
+    std::fs::create_dir_all(&uploads).unwrap();
+    let open = || {
+        Db::init_redb_file(
+            std::path::Path::new(dir),
+            Some("https://localhost".into()),
+            std::path::Path::new(&uploads),
+        )
+    };
+    let subject = crate::Subject::from_raw(
+        "https://localhost/migrated-searchable",
+        Some("https://localhost"),
+    );
+    let hits = |store: &Db| {
+        query(store, "QuetzalMigratedUnique", &SearchOpts::default())
+            .unwrap()
+            .len()
+    };
+
+    // Leave the store as `migrate_from_sled` would: rows only, no snapshot,
+    // no search index, and no marker of either; the defaults must be
+    // seeded again, as on a store that never saw this build.
+    let forget_everything_but_the_rows = |store: &Db, keep_search_marker: bool| {
+        for tree in super::keys::search_trees() {
+            store.kv.clear_tree(tree).unwrap();
+        }
+        let mut meta: Vec<&[u8]> = vec![
+            b"defaults_fingerprint",
+            crate::db::snapshot_backfill::SNAPSHOT_BACKFILL_KEY,
+        ];
+        if !keep_search_marker {
+            meta.push(super::keys::SEARCH_INDEX_VERSION_KEY);
+        }
+        for key in meta {
+            store.kv.remove(Tree::PluginMeta, key).unwrap();
+        }
+        store
+            .kv
+            .remove(Tree::LoroSnapshots, subject.pure_id().as_bytes())
+            .unwrap();
+        store.kv.flush().unwrap();
+    };
+
+    {
+        let store = open().await.unwrap();
+        let mut resource = Resource::new(subject.to_string());
+        resource
+            .set_unsafe(
+                urls::NAME.into(),
+                Value::String("QuetzalMigratedUnique".into()),
+            )
+            .unwrap();
+        store.add_resource(&resource).await.unwrap();
+        assert_eq!(hits(&store), 1, "precondition: indexed on write");
+        forget_everything_but_the_rows(&store, false);
+        assert_eq!(hits(&store), 0);
+    }
+
+    let reopened = open().await.unwrap();
+    assert_eq!(
+        hits(&reopened),
+        1,
+        "a migrated store must be indexed on open, though bootstrap adds entries"
+    );
+
+    // A store that went through the old open already: marked ready, and
+    // holding only what bootstrap indexed.
+    forget_everything_but_the_rows(&reopened, true);
+    drop(reopened);
+    let reopened = open().await.unwrap();
+    assert_eq!(
+        hits(&reopened),
+        1,
+        "the backfill must flag a store it filled for one search rebuild"
+    );
+    assert!(reopened
+        .kv
+        .get(
+            Tree::PluginMeta,
+            crate::db::snapshot_backfill::SEARCH_REBUILD_PENDING_KEY
+        )
+        .unwrap()
+        .is_none());
 }

@@ -1,31 +1,24 @@
 #!/bin/bash
-# Size budget for the embedded renderer. Fails when the chunks that load for the
-# FIRST resource (embed.html's module script and modulepreload links, plus their
-# static imports, transitively; lazy import() calls are not followed) exceed a
-# gzip budget, or when the whole directory exceeds a total budget.
+# Size report for the embedded renderer: the chunks that load for the FIRST
+# resource (embed.html's module script and modulepreload links, plus their
+# static imports, transitively; lazy import() calls are not followed) and the
+# biggest files. Report only, no budget: the embed ships inside the app and
+# loads from disk, so gzip size is not what a user waits for.
 #
 #   ./scripts/check_embed_size.sh [dir]     # default: flutter/assets/embed
 #   ./scripts/check_embed_size.sh ../browser/data-browser/dist-embed
 #
-# Budgets (env-overridable), bytes:
-#   FIRST_USE_GZIP_BYTES  default 1000000  (measured 926 kB gzip: 45 chunks, entry + modulepreloads + Providers)
-#   TOTAL_BYTES           default 16777216
 # Appends a markdown summary to $GITHUB_STEP_SUMMARY when set.
 set -euo pipefail
-
-FIRST_USE_GZIP_BYTES="${FIRST_USE_GZIP_BYTES:-1000000}"
-TOTAL_BYTES="${TOTAL_BYTES:-16777216}"
 
 here="$(cd "$(dirname "$0")/.." && pwd)"
 dir="${1:-$here/assets/embed}"
 [ -f "$dir/embed.html" ] || { echo "check_embed_size: $dir/embed.html not found (build the embed first)" >&2; exit 2; }
 
-export EMBED_DIR="$dir" FIRST_USE_GZIP_BYTES TOTAL_BYTES
+export EMBED_DIR="$dir"
 exec node --input-type=commonjs -e '
 const fs = require("fs"), path = require("path"), zlib = require("zlib");
 const dir = process.env.EMBED_DIR;
-const budgetGz = Number(process.env.FIRST_USE_GZIP_BYTES);
-const budgetTotal = Number(process.env.TOTAL_BYTES);
 
 const walk = (d) => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) =>
   e.isDirectory() ? walk(path.join(d, e.name)) : [path.join(d, e.name)]);
@@ -69,21 +62,18 @@ lines.push("  " + "file".padEnd(52) + "      raw       gzip  first-use");
 for (const c of biggest)
   lines.push("  " + rel(c.f).slice(-52).padEnd(52) + kb(c.raw) + kb(c.gz) + "  " + (c.first ? "yes" : ""));
 lines.push("");
-lines.push("First-use chunks: " + first.length + ", raw " + kb(firstRaw).trim() + ", gzip " + kb(firstGz).trim() + " (budget " + kb(budgetGz).trim() + ")");
-lines.push("Total directory:  " + kb(total).trim() + " (budget " + kb(budgetTotal).trim() + ")");
-const okGz = firstGz <= budgetGz, okTotal = total <= budgetTotal;
-lines.push("Verdict: " + (okGz && okTotal ? "OK" : "OVER BUDGET" + (okGz ? "" : " (first-use gzip)") + (okTotal ? "" : " (total)")));
+lines.push("First-use chunks: " + first.length + ", raw " + kb(firstRaw).trim() + ", gzip " + kb(firstGz).trim());
+lines.push("Total directory:  " + kb(total).trim());
 console.log(lines.join("\n"));
 
 if (process.env.GITHUB_STEP_SUMMARY) {
   const md = [];
-  md.push("### Flutter embed size: " + (okGz && okTotal ? "OK" : "OVER BUDGET"), "");
-  md.push("| Metric | Measured | Budget |", "|---|---:|---:|");
-  md.push("| First-use gzip (" + first.length + " chunks) | " + kb(firstGz).trim() + " | " + kb(budgetGz).trim() + " |");
-  md.push("| Total directory | " + kb(total).trim() + " | " + kb(budgetTotal).trim() + " |", "");
+  md.push("### Flutter embed size", "");
+  md.push("| Metric | Measured |", "|---|---:|");
+  md.push("| First-use gzip (" + first.length + " chunks) | " + kb(firstGz).trim() + " |");
+  md.push("| Total directory | " + kb(total).trim() + " |", "");
   md.push("| Biggest files | raw | gzip | first-use |", "|---|---:|---:|:-:|");
   for (const c of biggest) md.push("| `" + rel(c.f) + "` | " + kb(c.raw).trim() + " | " + kb(c.gz).trim() + " | " + (c.first ? "yes" : "") + " |");
   fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, md.join("\n") + "\n");
 }
-process.exit(okGz && okTotal ? 0 : 1);
 '

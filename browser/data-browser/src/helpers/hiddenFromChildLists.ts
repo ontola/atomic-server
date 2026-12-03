@@ -1,4 +1,13 @@
-import { ai, dataBrowser, isAgentSubject, server } from '@tomic/lib';
+import {
+  ai,
+  core,
+  dataBrowser,
+  DEFAULT_ONTOLOGY_DESCRIPTION,
+  isAgentSubject,
+  notifications,
+  type Resource,
+  server,
+} from '@tomic/lib';
 
 /**
  * Classes kept out of child lists (the AI sidebar reaches them), with the
@@ -9,6 +18,8 @@ export const HIDDEN_CLASS_LABELS: Record<string, string> = {
   [ai.classes.aiChat]: 'AI chats',
   // Records of apps that use the drive; listed in Drive settings instead.
   [server.classes.externalApp]: 'App records',
+  // Installed apps are listed in the Apps panel and on the Apps page.
+  [server.classes.installation]: 'Installed apps',
 };
 
 /**
@@ -26,5 +37,38 @@ export function isHiddenFromChildLists(
     !!about &&
     isAgentSubject(about) &&
     classes.includes(dataBrowser.classes.plainText)
+  );
+}
+
+const STANDARD_FOLDER_NAMES = ['Trash', 'AI Chats', 'Comments'];
+
+/** A Folder named like a standard location: a copy only if it is empty. */
+export const isStandardNamedFolder = (child: Resource): boolean =>
+  child.hasClasses(dataBrowser.classes.folder) &&
+  STANDARD_FOLDER_NAMES.includes(child.get(core.properties.name) as string);
+
+/**
+ * A leftover copy of a standard location, not the one the drive points to
+ * (older clients created one per device or race). Only copies that cannot hold
+ * anything a person made: an Inbox (a system class), the default ontology
+ * (its exact name and description) while it has no classes, properties or
+ * instances, and a Folder named "Trash", "AI Chats" or "Comments" while it has
+ * no children (`childCount` 0; unknown, `undefined`, keeps it visible).
+ */
+export function isDuplicateStandardLocation(
+  child: Resource,
+  childCount?: number,
+): boolean {
+  if (child.hasClasses(notifications.classes.inbox)) return true;
+  if (isStandardNamedFolder(child)) return childCount === 0;
+
+  return (
+    child.hasClasses(core.classes.ontology) &&
+    child.get(core.properties.description) === DEFAULT_ONTOLOGY_DESCRIPTION &&
+    [
+      core.properties.classes,
+      core.properties.properties,
+      core.properties.instances,
+    ].every(p => ((child.get(p) as unknown[] | undefined) ?? []).length === 0)
   );
 }

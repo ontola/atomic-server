@@ -1,14 +1,15 @@
+import { LauncherRunListener } from './LauncherBridge';
 import { AppVerifierProvider } from '@chunks/AppPage/AppVerifierContext';
 import { AppSetupProvider } from './AppSetup/AppSetupProvider';
 import * as React from 'react';
-import { type JSX, useMemo, useRef } from 'react';
+import { type JSX, lazy, Suspense, useEffect, useMemo, useRef } from 'react';
 import { styled } from 'styled-components';
 
 import { OnboardingFeedback } from './OnboardingFeedback';
 import { SideBar } from './SideBar';
-import { OverlayContainer } from './OverlayContainer';
 import { ShareDialogHost } from './Share/ShareDialogHost';
-import { CalculatedPageHeight } from '../globalCssVars';
+import { SaveWorkDialogHost } from './SaveWork/SaveWorkDialog';
+import { CalculatedPageHeight } from '@tomic/ui/globalCssVars';
 import { AISidebarContextProvider } from './AI/AISidebarContext';
 import { AISidebarContainer } from './AI/AISidebarContainer';
 import { RightPanelProvider } from './RightPanel/RightPanelContext';
@@ -16,10 +17,11 @@ import { useKeepMainRoom } from './RightPanel/useKeepMainRoom';
 import { CommentsPanelContainer } from './CommentsPanel/CommentsPanelContainer';
 import { FollowSessionPanelContainer } from './Presence/FollowSessionPanelContainer';
 import { MeetingMessageToaster } from './Presence/MeetingMessageToaster';
+import { DesktopUpdateNotice } from './Notifications/DesktopUpdateNotice';
 import { MessageNotifier } from './Notifications/MessageNotifier';
 import { ResourceContextMenuHost } from './ResourceContextMenu';
-import { HideInPrint } from './HideInPrint';
-import { MAIN_CONTAINER } from '@helpers/containers';
+import { HideInPrint } from '@tomic/ui/components/HideInPrint';
+import { MAIN_CONTAINER } from '@tomic/ui/helpers/containers';
 import { useCurrentSubject } from '../helpers/useCurrentSubject';
 import { useResource } from '@tomic/react';
 import NavBarContent from './NavBar';
@@ -29,7 +31,11 @@ import { ChromeTheme } from '../styling';
 import { paths, pathNames } from '../routes/paths';
 import { useRootWelcomeLayout } from '../context/RootWelcomeLayoutContext';
 import { isHostedDistribution } from '../helpers/managedServer';
-import { isRunningInTauri } from '../helpers/tauri';
+import {
+  hasOverlayTitleBar,
+  isRunningInTauri,
+  useWindowControlsInset,
+} from '../helpers/tauri';
 import { isEmbedded } from '../helpers/embedMode';
 import { MeetingChatOverlay } from '../embed/MeetingChatOverlay';
 
@@ -62,8 +68,13 @@ export function NavWrapper({ children }: NavWrapperProps): JSX.Element {
   const signedOutHosted = isHostedDistribution() && !agent;
   // The Flutter app's embedded renderer shows the page alone.
   const embedded = isEmbedded();
+  // The desktop launcher window shows the search palette and nothing else, and
+  // must not repeat what the main window already does (notifications, update
+  // notice, the Cmd+K handler).
+  const launcher = pathname === paths.launcher;
   const hideGlobalChrome =
     embedded ||
+    launcher ||
     rootWelcomeChromeHidden ||
     onboardingOrChild ||
     welcomeOrChild ||
@@ -99,7 +110,9 @@ export function NavWrapper({ children }: NavWrapperProps): JSX.Element {
             {/* Toasts new meeting messages when the meeting panel isn't open. */}
             {!hideGlobalChrome && <MeetingMessageToaster />}
             {/* New chat messages, comments and replies: toast or OS notification. */}
-            <MessageNotifier />
+            {!launcher && <MessageNotifier />}
+            {/* The desktop app has a newer version: offer the restart. */}
+            {!launcher && <DesktopUpdateNotice />}
             {!hideGlobalChrome && (
               <TopBar subject={contextualSubject} top={navbarTop} />
             )}
@@ -127,13 +140,43 @@ export function NavWrapper({ children }: NavWrapperProps): JSX.Element {
                 </HideInPrint>
               )}
             </SideBarWrapper>
-            {hideGlobalChrome && !embedded && <OnboardingFeedback />}
-            <OverlayContainer />
+            {hideGlobalChrome && !embedded && !launcher && (
+              <OnboardingFeedback />
+            )}
+            {!launcher && <LazyOverlayContainer />}
+            {/* Runs what the desktop launcher picked from the app menu; here
+             * because its items need the AI-sidebar and dialog contexts. */}
+            {!launcher && <LauncherRunListener />}
             <ShareDialogHost />
+            <SaveWorkDialogHost />
           </AppSetupProvider>
         </AppVerifierProvider>
       </AISidebarContextProvider>
     </RightPanelProvider>
+  );
+}
+
+// The palette (and its search, preview and cross-drive code) loads on its own:
+// the embed and the first paint of the app don't need it. Preloaded on idle so
+// the first Cmd+K opens at once; one opened before it mounts is picked up from
+// `getOverlay`.
+const loadOverlayContainer = () => import('./OverlayContainer');
+const OverlayContainer = lazy(() =>
+  loadOverlayContainer().then(m => ({ default: m.OverlayContainer })),
+);
+
+function LazyOverlayContainer(): JSX.Element {
+  useEffect(() => {
+    const idle =
+      window.requestIdleCallback ?? ((cb: () => void) => setTimeout(cb, 2000));
+
+    idle(() => void loadOverlayContainer());
+  }, []);
+
+  return (
+    <Suspense fallback={null}>
+      <OverlayContainer />
+    </Suspense>
   );
 }
 
@@ -169,17 +212,23 @@ const TopBar = React.memo(function TopBar({
   top: boolean;
 }): JSX.Element {
   const resource = useResource(subject);
+  const controlsInset = useWindowControlsInset();
 
   return (
     <ChromeTheme>
-      <NavBarStyled aria-label='navigation' top={top}>
+      <NavBarStyled
+        aria-label='navigation'
+        top={top}
+        $inset={controlsInset}
+        data-tauri-drag-region={hasOverlayTitleBar() ? 'deep' : undefined}
+      >
         <NavBarContent resource={resource} />
       </NavBarStyled>
     </ChromeTheme>
   );
 });
 
-const NavBarStyled = styled.div<{ top: boolean }>`
+const NavBarStyled = styled.div<{ top: boolean; $inset: boolean }>`
   position: fixed;
   ${p => (p.top ? 'top: 0;' : 'bottom: 0;')}
   left: 0;
@@ -191,6 +240,8 @@ const NavBarStyled = styled.div<{ top: boolean }>`
   border-${p => (p.top ? 'bottom' : 'top')}: solid 1px ${props => props.theme.colors.bg2};
   container-name: nav-bar;
   container-type: inline-size;
+  /* Room for the macOS window controls that sit over this bar. */
+  ${p => (p.top && p.$inset ? 'padding-left: 4.75rem;' : '')}
 
   @media print {
     display: none;

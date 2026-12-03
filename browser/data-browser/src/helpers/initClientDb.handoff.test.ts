@@ -6,6 +6,7 @@ const state = vi.hoisted(() => ({
   workers: [] as {
     ready: PromiseWithResolvers<void>;
     barrier: PromiseWithResolvers<void>;
+    isFollower: boolean;
   }[],
 }));
 vi.mock('@tomic/lib', () => ({
@@ -15,6 +16,7 @@ vi.mock('@tomic/lib', () => ({
     ready = Promise.withResolvers<void>();
     barrier = Promise.withResolvers<void>();
     initError = undefined;
+    isFollower = false;
     constructor() {
       state.workers.push(this);
     }
@@ -22,6 +24,7 @@ vi.mock('@tomic/lib', () => ({
       return this.ready.promise;
     }
     setSeedPromise() {}
+    sendBufferedWrites() {}
     waitForReady() {
       return this.ready.promise.then(() => true);
     }
@@ -130,4 +133,37 @@ it('dev-drive setup can defer the anonymous worker and initialize only its fresh
   state.workers[0].barrier.resolve();
   await new Promise(resolve => setTimeout(resolve, 0));
   expect(state.seeded).toEqual([]);
+});
+
+it('a follower tab does not wait for the leader to finish its seed before switching identity', async () => {
+  vi.stubGlobal('Worker', class {});
+  let agent: { subject: string } | undefined = {
+    subject: 'did:ad:agent:old',
+  };
+  let listener: (next: { subject: string } | undefined) => void = () => {};
+  const store = {
+    expectClientDb() {},
+    getAgent: () => agent,
+    on: (_: string, callback: typeof listener) => {
+      listener = callback;
+
+      return () => {};
+    },
+    getServerUrl: () => 'http://localhost',
+    resources: new Map(),
+    setClientDb: vi.fn(),
+    notifyError: vi.fn(),
+  };
+  const { initClientDb } = await import('./initClientDb');
+  initClientDb(store as unknown as Store);
+  await vi.waitFor(() => expect(state.workers).toHaveLength(1));
+  // Another tab leads this database and is busy seeding it, so this tab's
+  // seed and flush calls queue behind that work in the leader's worker.
+  state.workers[0].isFollower = true;
+  agent = { subject: 'did:ad:agent:new' };
+  listener(agent);
+  // Neither `ready` nor `barrier` of the first worker ever resolves.
+  await vi.waitFor(() => expect(state.workers).toHaveLength(2), {
+    timeout: 500,
+  });
 });
