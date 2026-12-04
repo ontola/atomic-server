@@ -349,6 +349,18 @@ CI wall time is `validation_completed_at - first_creation_at`; cleanup ends at
 independently verified deletion, including clone volumes. Report its additional
 duration separately. The older `ci_elapsed_seconds` state field is computed
 during cleanup and can include cleanup; do not use it as CI-only duration.
+For cold scratch disks, provider deletion can be asynchronous. The scheduler
+bounds additional observations of known pending deletion states to a 30-second
+window, clipped to the original deadline plus the existing 120-second cleanup
+reserve. Individual provider calls retain their existing request timeouts;
+owned-resource removal is still attempted when cleanup begins after a deadline. It
+publishes its terminal state only after the storage cleanup hook verifies
+absence. Ownership, malformed-ledger and other non-pending errors remain fatal;
+only lost DELETE timeouts can recover after verified provider absence. Genuine
+DELETE and account identity errors remain fatal even if another reaper removes
+the disk. This observation does not extend the run or authorize additional
+resources.
+
 Sum each VM's actual lifetime times its
 actual hourly rate, respecting provider billing minima. Add temporary volumes
 separately, and identify intentionally retained snapshot storage as recurring.

@@ -3465,3 +3465,14 @@ an invalid response. These browser journeys still require matching-build CI.
 The moved `table-page/src/TablePage/TableCell.test.tsx` fixture supplies edited
 column and creation-timestamp metadata locally and rejects every HTTP request;
 the real date commit still updates the value and records its creation timestamp.
+
+Cold scratch cleanup: fake-provider regressions delay volume DELETE visibility
+and simulate a lost response after independent reaper deletion. Terminal
+`finished_at` publication waits for the storage cleanup hook and strict provider
+absence; additional observation retries and sleeps use a 30-second window within the
+original deadline plus existing cleanup reserve; individual provider calls keep
+their existing timeouts. Foreign storage, malformed ownership and exhausted
+cleanup windows remain failures. Genuine DELETE and account identity errors
+fail immediately, including when another reaper independently removes the disk;
+only lost DELETE timeouts can recover after strict absence verification. These
+controls do not claim a new live DO acceptance run.
