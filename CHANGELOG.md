@@ -7,6 +7,8 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+- Send identity: when the backup does not open on its own, the page says why (the error, or that the backup belongs to another email address) above the paste form.
+
 ## [v0.41.1] - 2026-12-03
 
 - `/bind-drive` checks write rights on the current drive for every change to a host binding.
@@ -23,6 +25,7 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 - `atomic-server` publishes to crates.io again: the WIT files its plugin host is generated from are vendored into `server/wit/` (they lay outside the crate, so the packaged crate did not compile since v0.41.0-beta.8). A test fails when the copies drift from `atomic-host/wit` and `plugin-runtime/wit`.
 - The Windows desktop build works again: the `browser` `prepare` script no longer uses POSIX shell syntax.
 - Releases: a weekly **Prepare release** workflow opens a release PR with the version bump, lockfiles and changelog (`CONTRIBUTING.md`).
+- A store remembers a server that did not answer, and a refusal (401/403), for five minutes instead of asking again for every subject; the Flutter app no longer dials peers for legacy `https://` drives at start-up.
 
 Merged pull requests:
 
@@ -37,6 +40,13 @@ Merged pull requests:
 - Give the Vault restore dialog test 10 s to open #2747
 - Free-plan drive refused by the server switches to device-only on its own #2745
 - Weekly release PR workflow, and fix the atomic-server crate and Windows release builds #2744
+- Flutter: favorites no longer show the type as a subtitle.
+- Flutter: the first AI answer asks the web app for its tools and system prompt at the same time, so a slow prompt no longer holds the web tools back.
+- Flutter: activity rows show a drive's own picture only, not a placeholder icon.
+- Flutter: open pages follow what the server syncs, live.
+- Flutter: sidebar icons look like the web app's (grey Font Awesome class icons, never larger than their slot).
+- Images in the app load from the device's blob store and the browser cache: `/download/files/<hash>` answers are cached as immutable, and the embed host serves `getBlob`/`putBlob` from the local store.
+- Flutter: opening and leaving a document no longer waits two seconds twice (the app's messages to the page carry the channel token).
 
 ## [v0.41.0] - 2026-11-30
 

@@ -14202,3 +14202,13 @@ msgstr "<0/> demande à se connecter à Atomic sur cet ordinateur. Approuvez-le 
 #: ../data-browser/src/routes/AuthorizeMcpRoute.tsx
 msgid "Open in Atomic"
 msgstr "Ouvrir dans Atomic"
+
+#. 0: recovery.owner_email; 1: accountEmail
+#: ../data-browser/src/helpers/managed/recovery.ts
+msgid "This backup belongs to {0}, but you are signed in as {1}."
+msgstr "Cette sauvegarde appartient à {0}, mais vous êtes connecté en tant que {1}."
+
+#. 0: recovery.owner_email
+#: ../data-browser/src/helpers/managed/recovery.ts
+msgid "This backup belongs to {0}."
+msgstr "Cette sauvegarde appartient à {0}."
