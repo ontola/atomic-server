@@ -14205,3 +14205,13 @@ msgstr "<0/> möchte sich mit Atomic auf diesem Computer verbinden. Genehmige da
 #: ../data-browser/src/routes/AuthorizeMcpRoute.tsx
 msgid "Open in Atomic"
 msgstr "In Atomic öffnen"
+
+#. 0: recovery.owner_email; 1: accountEmail
+#: ../data-browser/src/helpers/managed/recovery.ts
+msgid "This backup belongs to {0}, but you are signed in as {1}."
+msgstr "Dieses Backup gehört zu {0}, aber du bist als {1} angemeldet."
+
+#. 0: recovery.owner_email
+#: ../data-browser/src/helpers/managed/recovery.ts
+msgid "This backup belongs to {0}."
+msgstr "Dieses Backup gehört zu {0}."

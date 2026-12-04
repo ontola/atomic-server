@@ -8,6 +8,7 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 ## UNRELEASED
 
 - Flutter app (Android, iOS): syncs periodically while it is in the background (WorkManager / background refresh, about every 15 minutes when the phone allows), with a "Sync in the background" switch on the User page.
+- Send identity: when the backup does not open on its own, the page says why (the error, or that the backup belongs to another email address) above the paste form.
 
 ## [v0.41.1] - 2026-12-03
 
@@ -25,6 +26,15 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 - `atomic-server` publishes to crates.io again: the WIT files its plugin host is generated from are vendored into `server/wit/` (they lay outside the crate, so the packaged crate did not compile since v0.41.0-beta.8). A test fails when the copies drift from `atomic-host/wit` and `plugin-runtime/wit`.
 - The Windows desktop build works again: the `browser` `prepare` script no longer uses POSIX shell syntax.
 - Releases: a weekly **Prepare release** workflow opens a release PR with the version bump, lockfiles and changelog (`CONTRIBUTING.md`).
+- Sync: a peer no longer asks the other side for resources it keeps in another drive.
+- Flutter: opening and leaving a document no longer waits two seconds twice (the app's messages to the page carry the channel token).
+- Images in the app load from the device's blob store and the browser cache: `/download/files/<hash>` answers are cached as immutable, and the embed host serves `getBlob`/`putBlob` from the local store.
+- Flutter: sidebar icons look like the web app's (grey Font Awesome class icons, never larger than their slot).
+- Flutter: open pages follow what the server syncs, live.
+- Flutter: activity rows show a drive's own picture only, not a placeholder icon.
+- Flutter: the first AI answer asks the web app for its tools and system prompt at the same time, so a slow prompt no longer holds the web tools back.
+- Flutter: favorites no longer show the type as a subtitle.
+- A store remembers a server that did not answer, and a refusal (401/403), for five minutes instead of asking again for every subject; the Flutter app no longer dials peers for legacy `https://` drives at start-up.
 
 Merged pull requests:
 

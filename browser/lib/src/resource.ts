@@ -528,7 +528,11 @@ export class Resource<C extends OptionalClass = any> {
     // origin to resolve `internal:` subjects against, and nothing rebuilt it
     // afterwards. A migrated drive's rows then read `parent` as
     // `internal:/<table>`, and a table dropped each one as it loaded.
-    if (attaching) this.localizeCachedSubjects(store.getServerUrl());
+    if (attaching) {
+      this.localizeCachedSubjects(
+        internalOrigin(this._subject, store.getServerUrl()),
+      );
+    }
   }
 
   /** Resolve `internal:` subjects already in the read cache. See
@@ -939,7 +943,10 @@ export class Resource<C extends OptionalClass = any> {
     // place that has to resolve them.
     // The `store` getter throws when unset (a bare `new Resource()` in tests,
     // or a resource built before it's attached), so read the field directly.
-    const origin = this._store?.getServerUrl();
+    const serverUrl = this._store?.getServerUrl();
+    const origin = serverUrl
+      ? internalOrigin(this._subject, serverUrl)
+      : undefined;
 
     if (json && typeof json === 'object') {
       for (const [key, value] of Object.entries(json)) {
@@ -4579,7 +4586,32 @@ export class Resource<C extends OptionalClass = any> {
 const INTERNAL_SUBJECT = /^internal:(?:\/|[A-Za-z0-9-]+:\/)\S*$/;
 
 /**
- * Resolves an `internal:` subject against this server's origin — the client
+ * The origin a resource's `internal:` values resolve against: the origin of
+ * the resource's own subject when it lives on another server (an absolute
+ * http(s) subject whose host is neither the store's server nor one of its
+ * subdomain tenants), otherwise the store's server URL. A class served by
+ * atomicdata.dev names its properties `internal:/…`, meaning atomicdata.dev,
+ * not the server the app happens to run against.
+ */
+export function internalOrigin(subject: string, serverUrl: string): string {
+  if (!/^https?:\/\//i.test(subject)) return serverUrl;
+
+  try {
+    const own = new URL(subject);
+    const store = new URL(serverUrl);
+    const sameServer =
+      own.port === store.port &&
+      (own.hostname === store.hostname ||
+        own.hostname.endsWith(`.${store.hostname}`));
+
+    return sameServer ? serverUrl : own.origin;
+  } catch {
+    return serverUrl;
+  }
+}
+
+/**
+ * Resolves an `internal:` subject against a server's origin — the client
  * side of what {@link https://docs.atomicdata.dev | serialize.rs} does for
  * HTTP responses.
  *
@@ -4596,11 +4628,14 @@ const INTERNAL_SUBJECT = /^internal:(?:\/|[A-Za-z0-9-]+:\/)\S*$/;
  * which arrives as `internal:/…` — and why the same resource ends up in the
  * store under two keys at once.
  *
+ * The origin is the server that holds the resource carrying the value (see
+ * {@link internalOrigin}), not necessarily the store's own server.
+ *
  * Resolving unconditionally is safe here in a way it would not be on the
  * server: the client never mints an `internal:` subject of its own. Its
  * temporary subjects are `_new:`/`_local:` and its local-only drives are
  * DIDs, so an `internal:` string in the browser is always a leaked storage
- * subject.
+ * subject of the server that sent it.
  */
 export function localizeInternalSubject(value: string, origin: string): string {
   if (!INTERNAL_SUBJECT.test(value)) return value;
