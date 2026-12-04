@@ -41,7 +41,7 @@ void main() {
 
   tearDown(() => service.stop());
 
-  test('a local-only private drive gets a room at the portal', () async {
+  test('an unhosted private drive gets a room at the portal', () async {
     drives = ['atomic:private1'];
     await service.start();
     await eventually(

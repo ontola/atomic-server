@@ -47,9 +47,10 @@ import { asError } from '@tomic/react';
  * identity received during onboarding and everyone else had to find on the Sync
  * page — so an account that signed in with its secret on a second browser found
  * nothing, and was told its data lived "on another device". For someone on the
- * free tier there is no other device: the drive is local-only, and the browser
- * profile that made it is the only copy. A backup nobody has to think about is
- * what makes that case answerable.
+ * free tier there is no server and often no other device: the drive is
+ * unhosted, and the browser profile that made it holds the only live copy. A
+ * backup nobody has to think about is what makes that case answerable. It
+ * counts as sync: the same drive comes back on a new device at sign-in.
  *
  * Three moments, one module:
  *
@@ -693,7 +694,7 @@ export async function restoreFromVault(
   }
 }
 
-/** Local Tauri data lives in its embedded node, not the browser's local-only registry. */
+/** Local Tauri data lives in its embedded node, not the browser's unhosted registry. */
 export function isEmbeddedVaultDrive(store: Store): boolean {
   if (!isRunningInTauri()) return false;
 
@@ -766,7 +767,7 @@ export function watchForVaultBackups(
 
         const remote = drives.filter(
           drive =>
-            !store.isLocalOnlyDrive(drive) &&
+            !store.isUnhostedDrive(drive) &&
             !enrolled.has(drive) &&
             !isEmbeddedVaultDrive(store),
         );

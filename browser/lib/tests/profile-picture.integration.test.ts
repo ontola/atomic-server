@@ -65,7 +65,7 @@ describe("profile picture upload", () => {
   }
 
   for (const hosted of [true, false]) {
-    it(`the File reaches the server (profile ${hosted ? "hosted" : "was local-only first"})`, async () => {
+    it(`the File reaches the server (profile ${hosted ? "hosted" : "was unhosted first"})`, async () => {
       const keys = await Agent.generateKeyPair();
       const did = agentSubject(
         await new JSCryptoProvider(keys.privateKey).getPublicKey(),
@@ -78,7 +78,7 @@ describe("profile picture upload", () => {
       openStores.push(store);
       await store.waitForServerConnected(10_000);
 
-      if (!hosted) store.registerLocalOnlyDrive(did);
+      if (!hosted) store.registerUnhostedDrive(did);
 
       const profile = store.getResourceLoading(did, { newResource: true });
       await profile.set(core.properties.publicKey, agentPublicKey(did) ?? "");

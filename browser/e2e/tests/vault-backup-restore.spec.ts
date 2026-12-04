@@ -313,7 +313,7 @@ test.describe('Cloud Vault backup and restore', () => {
       const store = window.store;
       const drive = store.getDrive();
       if (!drive) throw new Error('Onboarding did not select a drive');
-      store.registerLocalOnlyDrive(drive);
+      store.registerUnhostedDrive(drive);
       store.getDefaultWebSocket()?.close();
     });
 
@@ -368,7 +368,7 @@ test.describe('Cloud Vault backup and restore', () => {
       await fresh.getByRole('button', { name: 'Continue' }).click();
 
       // The server still knows the original drive, so sign-in opens it.
-      // Only Vault knows the canary created in local-only mode above.
+      // Only Vault knows the canary created in unhosted mode above.
       await fresh.waitForURL(/\/app\/show\?subject=/, { timeout: 90_000 });
       await expect(fresh.getByRole('button', { name: canary })).toBeHidden();
       await openSync(fresh);

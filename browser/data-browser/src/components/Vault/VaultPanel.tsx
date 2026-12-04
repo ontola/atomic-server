@@ -19,6 +19,7 @@ import {
 } from '../../helpers/managed/vault';
 import type { UseVaultBackup } from '../../helpers/managed/useVaultBackup';
 import { plural } from '@tomic/resource-ui/helpers/plural';
+import { formatTimeAgo } from '@tomic/resource-ui/helpers/formatTimeAgo';
 
 /**
  * Cloud Vault for one drive, as one {@link ServiceRow}.
@@ -225,7 +226,7 @@ export function VaultPanel({
     details.confirmed_objects === 0
       ? `Nothing backed up to ${PRODUCT_NAME} yet`
       : enrollment.last_backup_at
-        ? `Backed up ${formatWhen(enrollment.last_backup_at)}`
+        ? `Backed up ${formatTimeAgo(new Date(enrollment.last_backup_at * 1000)) ?? 'just now'}`
         : `Backed up to ${PRODUCT_NAME}`;
   const objects = plural(details.confirmed_objects, ['# object', '# objects']);
 
@@ -407,19 +408,4 @@ const IncludedNote = styled.span`
 
 function ErrorText({ children }: { children: string }) {
   return <span data-testid='vault-error'>{children}</span>;
-}
-
-/** Unix seconds → a phrase, because an ISO timestamp answers a question nobody asked. */
-function formatWhen(unixSeconds: number): string {
-  const minutes = Math.floor((Date.now() / 1000 - unixSeconds) / 60);
-
-  if (minutes < 1) return 'just now';
-
-  if (minutes < 60) return `${minutes} min ago`;
-
-  const hours = Math.floor(minutes / 60);
-
-  if (hours < 24) return `${hours}h ago`;
-
-  return `${Math.floor(hours / 24)}d ago`;
 }

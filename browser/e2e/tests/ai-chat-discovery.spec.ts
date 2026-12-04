@@ -36,7 +36,7 @@ test('AI chat discovery includes both duplicate folders and root chats, scoped t
       await make(second.subject, folderClass, 'Not a conversation');
       const otherDrive = await store.createDrive('Other workspace', {
         personal: false,
-        localOnly: true,
+        unhosted: true,
       });
       await make(otherDrive.subject, aiClass, 'Other drive conversation');
 

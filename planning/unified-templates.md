@@ -14,7 +14,7 @@ implemented by this change.
 - `table-templates-and-mini-apps.md`: templates are data and view configuration;
   new domain workflows do not get bespoke renderers. Existing table builders
   and assistant tools must remain the shared creation path.
-- `demo-experience.md` (removed with the scripted demo): previews use real editable resources on a fresh local-only
+- `demo-experience.md` (removed with the scripted demo): previews use real editable resources on a fresh unhosted
   drive, with existing cleanup and exit machinery. The shipped director is tied
   to one team scenario; it is not a general template runtime.
 - `tours.md`: tours are recorded meeting resources, replayed as navigation and
@@ -107,10 +107,10 @@ an adapter during migration; a demo cannot call it and claim to be serverless.
 ## Demo and adoption
 
 Preview uses the same template release and production resource views, with the
-example layer enabled. Register local-only routing before the first save and
+example layer enabled. Register unhosted routing before the first save and
 track every created subject for teardown. Demo data must not enroll in Cloud
 Server, Vault, peer discovery or the account's normal drive catalog. Reuse and
-audit the existing demo lifecycle; its local-only flag alone does not establish
+audit the existing demo lifecycle; its unhosted flag alone does not establish
 all of those exclusions.
 
 The gallery shows content-based previews (sidebar and selected pages) with one
@@ -152,7 +152,7 @@ must not promise a workflow merely because a tag or screenshot exists.
 - [ ] Add the website adapter, testing DID remapping and repeat-application rules.
 - [x] Build the create-drive gallery, real previews, blank path and AI proposal
       chat on these interfaces; use existing UI components.
-- [ ] Test local-only demo isolation, cleanup/restart, fresh adoption, schema ID
+- [ ] Test unhosted demo isolation, cleanup/restart, fresh adoption, schema ID
       reuse, cyclic references, failed-install resume and explicit second copy.
 - [ ] Verify exported/imported templates include no credentials or source rights.
 - [x] Capture mobile/desktop gallery previews from the actual template instances.

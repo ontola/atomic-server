@@ -51,16 +51,16 @@ describe('recording a new drive on the personal drive', () => {
   });
 });
 
-it('a local-only additional drive never posts its data to the selected server', async () => {
+it('an unhosted additional drive never posts its data to the selected server', async () => {
   const { store, posted } = await testStore();
   mockLocalPersistence(store);
   await store.ensurePrivateDrive();
   posted.length = 0;
   const drive = await store.createDrive('Browser collaboration', {
     personal: false,
-    localOnly: true,
+    unhosted: true,
   });
-  expect(store.isLocalOnlyDrive(drive.subject)).toBe(true);
+  expect(store.isUnhostedDrive(drive.subject)).toBe(true);
   const ontology = drive.get(server.properties.defaultOntology);
   expect(
     posted.some(

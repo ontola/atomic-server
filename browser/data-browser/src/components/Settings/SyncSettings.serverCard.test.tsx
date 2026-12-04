@@ -32,7 +32,7 @@ function renderCard({
   cloudEnrolled: boolean | null;
 }) {
   store = {
-    isLocalOnlyDrive: () => false,
+    isUnhostedDrive: () => false,
     isLiveSyncedDrive: () => true,
     isDriveRefusedByServer: () => refused,
     disconnect: vi.fn(),

@@ -110,7 +110,7 @@ try {
     page.evaluate(
       ({ drive, room, expectedPeer, signalingUrl, invitation }) => {
         const { store } = window.state;
-        store.registerLocalOnlyDrive(drive);
+        store.registerUnhostedDrive(drive);
         store.setDrive(drive);
         window.link = new window.harness.BrowserPeerSync(store, {
           drive,

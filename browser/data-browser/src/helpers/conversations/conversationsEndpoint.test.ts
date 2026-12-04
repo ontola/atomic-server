@@ -108,7 +108,7 @@ describe('fetchMemberOf', () => {
 
     const found = await fetchMemberOf({
       getAgent: () => ({ subject: 'atomic:agent:me' }),
-      isLocalOnlyDrive: () => false,
+      isUnhostedDrive: () => false,
       getServerUrl: () => 'http://app',
       fetchResourceFromServer,
     } as never);

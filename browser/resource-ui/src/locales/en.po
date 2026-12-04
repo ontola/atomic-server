@@ -4756,9 +4756,7 @@ msgid "Could not start the entry"
 msgstr "Could not start the entry"
 
 #. 0: days
-#. 0: Math.floor(hours / 24)
 #: ../table-page/src/TablePage/derivedColumns.ts
-#: ../data-browser/src/components/Vault/VaultPanel.tsx
 msgid "{0}d ago"
 msgstr "{0}d ago"
 
@@ -5206,16 +5204,6 @@ msgstr "Back up now"
 #: ../data-browser/src/components/Vault/VaultPanel.tsx
 msgid "Backups are paused. You can still restore what is already stored."
 msgstr "Backups are paused. You can still restore what is already stored."
-
-#. 0: minutes
-#: ../data-browser/src/components/Vault/VaultPanel.tsx
-msgid "{0} min ago"
-msgstr "{0} min ago"
-
-#. 0: hours
-#: ../data-browser/src/components/Vault/VaultPanel.tsx
-msgid "{0}h ago"
-msgstr "{0}h ago"
 
 #: ../data-browser/src/components/Vault/LinkProviderPanel.tsx
 msgid "That code expired. Start again when you are ready."
@@ -8316,7 +8304,7 @@ msgid "Pinned to <0/>"
 msgstr "Pinned to <0/>"
 
 #. 0: pending.release.url
-#. 0: price
+#. 0: amount
 #: ../data-browser/src/chunks/Plugins/InstallationReviewDialog.tsx
 #: ../data-browser/src/components/HostingHint.tsx
 msgid "from {0}"
@@ -10828,7 +10816,7 @@ msgstr "No need for another device to be awake"
 msgid "Nothing backed up to {0} yet"
 msgstr "Nothing backed up to {0} yet"
 
-#. 0: formatWhen(enrollment.last_backup_at)
+#. 0: formatTimeAgo(new Date(enrollment.last_backup_at * 1000)) ?? 'just now'
 #: ../data-browser/src/components/Vault/VaultPanel.tsx
 msgid "Backed up {0}"
 msgstr "Backed up {0}"
@@ -12411,10 +12399,6 @@ msgid "Sync this drive"
 msgstr "Sync this drive"
 
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "This drive hasn’t been synced. It’s safe here, but not backed up and not on your other devices."
-msgstr "This drive hasn’t been synced. It’s safe here, but not backed up and not on your other devices."
-
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "These sync your other drives — not this drive."
 msgstr "These sync your other drives — not this drive."
 
@@ -12429,11 +12413,6 @@ msgstr "This drive is not on a server. People you invite can open it only while 
 #: ../data-browser/src/components/Share/ShareDialog.tsx
 msgid "A Cloud Server keeps this drive online for everyone, so nobody has to keep a browser open."
 msgstr "A Cloud Server keeps this drive online for everyone, so nobody has to keep a browser open."
-
-#. 0: CLOUD_SERVER_PRICE
-#: ../data-browser/src/components/CloudVaultWatcher.tsx
-msgid "Upgrade to Cloud Server from {0}"
-msgstr "Upgrade to Cloud Server from {0}"
 
 #: ../data-browser/src/components/SideBar/MessagesPanel.tsx
 #: ../data-browser/src/components/SideBar/MessagesPanel.tsx
@@ -14033,10 +14012,6 @@ msgstr "Export to PDF"
 msgid "Print this document to a PDF file"
 msgstr "Print this document to a PDF file"
 
-#: ../data-browser/src/components/SideBar/SideBarDrive.tsx
-msgid "This drive is not synced to your other devices. Open the sync settings."
-msgstr "This drive is not synced to your other devices. Open the sync settings."
-
 #: ../data-browser/src/components/AI/AISettings.tsx
 msgid "Sign in to use Included AI, or add your own OpenRouter key or Ollama server below."
 msgstr "Sign in to use Included AI, or add your own OpenRouter key or Ollama server below."
@@ -14202,6 +14177,23 @@ msgstr "<0/> asks to connect to Atomic on this computer. Approve it in the Atomi
 msgid "Open in Atomic"
 msgstr "Open in Atomic"
 
+#: ../data-browser/src/components/SideBar/SideBarDrive.tsx
+msgid "This drive is only stored on this device. Open the sync settings."
+msgstr "This drive is only stored on this device. Open the sync settings."
+
+#: ../data-browser/src/components/Settings/SyncSettings.tsx
+msgid "Not backed up, and no other device has it yet."
+msgstr "Not backed up, and no other device has it yet."
+
+#. 0: amount
+#: ../data-browser/src/helpers/cloudServerPrice.tsx
+msgid "{0} per month"
+msgstr "{0} per month"
+
+#. 0: amount
+#: ../data-browser/src/components/CloudVaultWatcher.tsx
+msgid "Upgrade to Cloud Server from {0}"
+msgstr "Upgrade to Cloud Server from {0}"
 #. 0: recovery.owner_email; 1: accountEmail
 #: ../data-browser/src/helpers/managed/recovery.ts
 msgid "This backup belongs to {0}, but you are signed in as {1}."

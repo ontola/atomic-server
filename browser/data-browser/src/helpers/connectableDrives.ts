@@ -1,7 +1,7 @@
 import { isNotEnrolledError, type Store } from '@tomic/react';
 import type { ManagedEnrollmentSummary } from './managed/enrollmentApi';
 
-type DriveStore = Pick<Store, 'isLocalOnlyDrive' | 'normalizeSubject'>;
+type DriveStore = Pick<Store, 'isUnhostedDrive' | 'normalizeSubject'>;
 
 /**
  * The drives among `subjects` that a hosted app cannot reach, because the node
@@ -48,7 +48,7 @@ export function unreachableDrives(
 
   return subjects.filter(
     subject =>
-      store.isLocalOnlyDrive(subject) ||
+      store.isUnhostedDrive(subject) ||
       (enrollments !== undefined &&
         !hosted.has(store.normalizeSubject(subject))),
   );

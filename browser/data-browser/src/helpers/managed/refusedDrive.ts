@@ -8,7 +8,7 @@ import {
 
 type RefusedDriveStore = Pick<
   Store,
-  | 'isLocalOnlyDrive'
+  | 'isUnhostedDrive'
   | 'makeDriveLocal'
   | 'normalizeSubject'
   | 'getResource'
@@ -85,7 +85,7 @@ async function decideRefusedDrive(
   drive: string,
   lookup: EnrollmentLookup = () => getManagedEnrollments(true),
 ): Promise<HealOutcome> {
-  if (store.isLocalOnlyDrive(drive)) return 'healed';
+  if (store.isUnhostedDrive(drive)) return 'healed';
 
   const movable = await mayMoveToBrowser(store, drive);
 

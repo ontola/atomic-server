@@ -64,7 +64,7 @@ it('creates one local home for concurrent route effects', async () => {
   // Nameless account: the library's own default titles it, so nothing is
   // passed rather than a literal this file would have to keep translated.
   expect(ensure).toHaveBeenCalledExactlyOnceWith(undefined, {
-    localOnly: true,
+    unhosted: true,
   });
 });
 it('titles the home after whoever it belongs to', async () => {
@@ -73,7 +73,7 @@ it('titles the home after whoever it belongs to', async () => {
   expect(ensure).toHaveBeenCalledExactlyOnceWith(
     "Returning 1758681600000's Drive",
     {
-      localOnly: true,
+      unhosted: true,
     },
   );
 });
@@ -83,7 +83,7 @@ it('falls back to the default title when the agent cannot be read', async () => 
   }) as unknown as Store['getResource'];
   expect(await openPrivateHome(store, home)).toBe('created');
   expect(ensure).toHaveBeenCalledExactlyOnceWith(undefined, {
-    localOnly: true,
+    unhosted: true,
   });
 });
 it('does not require recovery to succeed before providing a place to work', async () => {

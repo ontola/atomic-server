@@ -5,7 +5,7 @@ import { useStore } from '@tomic/react';
 import { useSettings } from '../helpers/AppSettings';
 import { deviceHasDriveData } from '../helpers/driveData';
 import { fetchPrivateDriveSubject } from '../helpers/privateDrive';
-import { CLOUD_SERVER_PRICE } from '../helpers/cloudServerPrice';
+import { CLOUD_SERVER_PRICE, Price } from '../helpers/cloudServerPrice';
 import { paths } from '../routes/paths';
 import { useNavigateWithTransition } from '../hooks/useNavigateWithTransition';
 import { Button } from '@tomic/ui/components/Button';
@@ -16,6 +16,8 @@ import {
   onVaultFull,
   watchForVaultBackups,
 } from '../helpers/managed/vaultAutoBackup';
+
+const amount = <Price value={CLOUD_SERVER_PRICE} />;
 
 /**
  * Keeps the signed-in account's personal drive backed up in Cloud Vault while
@@ -57,7 +59,7 @@ export function CloudVaultWatcher() {
                   );
                 }}
               >
-                Upgrade to Cloud Server from {CLOUD_SERVER_PRICE}
+                Upgrade to Cloud Server from {amount}
               </UpgradeButton>
               <Button subtle onClick={() => toast.dismiss(t.id)}>
                 Not now

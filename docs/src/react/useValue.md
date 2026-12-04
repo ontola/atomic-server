@@ -36,7 +36,7 @@ acceptance. This used to return `'offline'`. Callers that treat `'offline'` as a
 incomplete remote save must also handle `'queued'`, including exhaustive
 `SaveResult` switches. Saving the parent still drains the child batch in order.
 `'noop'` means there was nothing to save; `'persisted'` means server acceptance
-for a hosted resource, or local persistence for a local-only resource. Server
+for a hosted resource, or local persistence for an unhosted resource. Server
 acceptance does not by itself promise a disk flush or another independent copy.
 
 In practice, you will use typed versions of `useValue` more often.

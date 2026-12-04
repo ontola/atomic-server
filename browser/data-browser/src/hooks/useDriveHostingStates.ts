@@ -78,7 +78,7 @@ export function useDriveHostingStates() {
     refresh,
     states: (subject: string) => {
       const labels = driveHostingState(
-        store.isLocalOnlyDrive(subject),
+        store.isUnhostedDrive(subject),
         current?.servers.find(e => e.drive_subject === subject),
         current?.vaults.find(e => e.drive_subject === subject),
       );

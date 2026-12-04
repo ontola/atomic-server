@@ -4753,9 +4753,7 @@ msgid "Could not start the entry"
 msgstr "Eintrag konnte nicht gestartet werden"
 
 #. 0: days
-#. 0: Math.floor(hours / 24)
 #: ../table-page/src/TablePage/derivedColumns.ts
-#: ../data-browser/src/components/Vault/VaultPanel.tsx
 msgid "{0}d ago"
 msgstr "vor {0} Tagen"
 
@@ -5203,16 +5201,6 @@ msgstr "Jetzt sichern"
 #: ../data-browser/src/components/Vault/VaultPanel.tsx
 msgid "Backups are paused. You can still restore what is already stored."
 msgstr "Sicherungen sind pausiert. Bereits gespeicherte Daten kannst du weiterhin wiederherstellen."
-
-#. 0: minutes
-#: ../data-browser/src/components/Vault/VaultPanel.tsx
-msgid "{0} min ago"
-msgstr "vor {0} Min."
-
-#. 0: hours
-#: ../data-browser/src/components/Vault/VaultPanel.tsx
-msgid "{0}h ago"
-msgstr "vor {0} Std."
 
 #: ../data-browser/src/components/Vault/LinkProviderPanel.tsx
 msgid "That code expired. Start again when you are ready."
@@ -8313,7 +8301,7 @@ msgid "Pinned to <0/>"
 msgstr "An <0/> angeheftet"
 
 #. 0: pending.release.url
-#. 0: price
+#. 0: amount
 #: ../data-browser/src/chunks/Plugins/InstallationReviewDialog.tsx
 #: ../data-browser/src/components/HostingHint.tsx
 msgid "from {0}"
@@ -10825,7 +10813,7 @@ msgstr "Kein weiteres Gerät muss eingeschaltet sein"
 msgid "Nothing backed up to {0} yet"
 msgstr "Noch nichts bei {0} gesichert"
 
-#. 0: formatWhen(enrollment.last_backup_at)
+#. 0: formatTimeAgo(new Date(enrollment.last_backup_at * 1000)) ?? 'just now'
 #: ../data-browser/src/components/Vault/VaultPanel.tsx
 msgid "Backed up {0}"
 msgstr "Gesichert {0}"
@@ -12408,10 +12396,6 @@ msgid "Sync this drive"
 msgstr "Dieses Laufwerk synchronisieren"
 
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "This drive hasn’t been synced. It’s safe here, but not backed up and not on your other devices."
-msgstr "Dieses Laufwerk wurde noch nicht synchronisiert. Es ist hier sicher, aber nicht gesichert und nicht auf deinen anderen Geräten."
-
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "These sync your other drives — not this drive."
 msgstr "Diese synchronisieren deine anderen Laufwerke – nicht dieses."
 
@@ -12426,11 +12410,6 @@ msgstr "Dieses Laufwerk liegt auf keinem Server. Eingeladene Personen können es
 #: ../data-browser/src/components/Share/ShareDialog.tsx
 msgid "A Cloud Server keeps this drive online for everyone, so nobody has to keep a browser open."
 msgstr "Ein Cloud Server hält dieses Laufwerk für alle online, sodass niemand einen Browser geöffnet lassen muss."
-
-#. 0: CLOUD_SERVER_PRICE
-#: ../data-browser/src/components/CloudVaultWatcher.tsx
-msgid "Upgrade to Cloud Server from {0}"
-msgstr "Ab {0} auf Cloud Server upgraden"
 
 #: ../data-browser/src/components/SideBar/MessagesPanel.tsx
 #: ../data-browser/src/components/SideBar/MessagesPanel.tsx
@@ -14030,10 +14009,6 @@ msgstr "Als PDF exportieren"
 msgid "Print this document to a PDF file"
 msgstr "Dieses Dokument in eine PDF-Datei drucken"
 
-#: ../data-browser/src/components/SideBar/SideBarDrive.tsx
-msgid "This drive is not synced to your other devices. Open the sync settings."
-msgstr "Dieses Laufwerk wird nicht mit deinen anderen Geräten synchronisiert. Öffne die Synchronisierungseinstellungen."
-
 #: ../data-browser/src/components/AI/AISettings.tsx
 msgid "Sign in to use Included AI, or add your own OpenRouter key or Ollama server below."
 msgstr "Melde dich an, um die enthaltene KI zu nutzen, oder füge unten deinen eigenen OpenRouter-Schlüssel oder Ollama-Server hinzu."
@@ -14199,6 +14174,23 @@ msgstr "<0/> möchte sich mit Atomic auf diesem Computer verbinden. Genehmige da
 msgid "Open in Atomic"
 msgstr "In Atomic öffnen"
 
+#: ../data-browser/src/components/SideBar/SideBarDrive.tsx
+msgid "This drive is only stored on this device. Open the sync settings."
+msgstr "Dieses Laufwerk ist nur auf diesem Gerät gespeichert. Öffne die Synchronisierungseinstellungen."
+
+#: ../data-browser/src/components/Settings/SyncSettings.tsx
+msgid "Not backed up, and no other device has it yet."
+msgstr "Keine Sicherung, und noch kein anderes Gerät hat es."
+
+#. 0: amount
+#: ../data-browser/src/helpers/cloudServerPrice.tsx
+msgid "{0} per month"
+msgstr "{0} pro Monat"
+
+#. 0: amount
+#: ../data-browser/src/components/CloudVaultWatcher.tsx
+msgid "Upgrade to Cloud Server from {0}"
+msgstr "Ab {0} auf Cloud Server upgraden"
 #. 0: recovery.owner_email; 1: accountEmail
 #: ../data-browser/src/helpers/managed/recovery.ts
 msgid "This backup belongs to {0}, but you are signed in as {1}."

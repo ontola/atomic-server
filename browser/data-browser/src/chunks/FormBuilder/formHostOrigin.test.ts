@@ -65,16 +65,16 @@ describe('resolveFormHostOrigin', () => {
 describe('formServerUrl', () => {
   afterEach(() => rememberOriginWithoutNode(undefined));
 
-  const store = (localOnly: boolean) => ({
+  const store = (unhosted: boolean) => ({
     getServerUrl: () => 'https://my.node',
-    isLocalOnlyDrive: () => localOnly,
+    isUnhostedDrive: () => unhosted,
   });
 
   it('returns the server URL for a drive with a server', () => {
     expect(formServerUrl(store(false), DRIVE)).toBe('https://my.node');
   });
 
-  it('returns undefined for a local-only or undefined drive', () => {
+  it('returns undefined for an unhosted or undefined drive', () => {
     expect(formServerUrl(store(true), DRIVE)).toBeUndefined();
     expect(formServerUrl(store(false), undefined)).toBeUndefined();
   });

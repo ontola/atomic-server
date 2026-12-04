@@ -44,13 +44,13 @@ function fake(props: Record<string, unknown>, error?: Error): Fake {
   return resource;
 }
 
-function fixture(resources: Record<string, Fake>, localOnly: string[] = []) {
+function fixture(resources: Record<string, Fake>, unhosted: string[] = []) {
   return {
     getResource: vi.fn(
       async (subject: string) =>
         resources[subject] ?? fake({}, new Error('not found')),
     ),
-    isLocalOnlyDrive: (subject: string) => localOnly.includes(subject),
+    isUnhostedDrive: (subject: string) => unhosted.includes(subject),
   };
 }
 
@@ -162,7 +162,7 @@ describe('handing drives to the account identity', () => {
     expect(pending.drives).toEqual([]);
   });
 
-  it('keeps local-only drives with the archived identity, not the account home', async () => {
+  it('keeps unhosted drives with the archived identity, not the account home', async () => {
     const resources = {
       [guest]: fake({ [core.properties.personalDrive]: 'did:ad:home' }),
       'did:ad:home': owned({
@@ -187,7 +187,7 @@ describe('handing drives to the account identity', () => {
     expect(archive).toHaveBeenCalledExactlyOnceWith(guest, ['did:ad:kept']);
   });
 
-  it('carries local-only drives over after granting write, before keeping the key', async () => {
+  it('carries unhosted drives over after granting write, before keeping the key', async () => {
     const resources = {
       [guest]: fake({ [core.properties.personalDrive]: 'did:ad:home' }),
       'did:ad:home': owned({ [server.properties.drives]: ['did:ad:kept'] }),

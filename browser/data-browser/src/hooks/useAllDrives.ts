@@ -7,7 +7,7 @@ import { useSavedDrives } from './useSavedDrives';
 /**
  * Every drive the drive switcher can show, without its cap: the private drive,
  * the saved drives, the account catalog and the recently opened drives (which
- * covers local-only drives that were never saved). Account-removed drives are
+ * covers unhosted drives that were never saved). Account-removed drives are
  * left out, and no drive appears twice under another spelling.
  */
 export function useAllDrives(): string[] {

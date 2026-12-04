@@ -88,7 +88,7 @@ describe('makeDriveLocal preconditions', () => {
     );
     await new Promise(resolve => setTimeout(resolve, 0));
     expect(inventory).not.toHaveBeenCalled();
-    expect(store.isLocalOnlyDrive(DRIVE)).toBe(false);
+    expect(store.isUnhostedDrive(DRIVE)).toBe(false);
     store.finishDriveSync(DRIVE, 1, Date.now());
     await completion;
   });
@@ -111,20 +111,20 @@ describe('makeDriveLocal preconditions', () => {
 
 /** The set is read through `normalizeSubject`, so it has to be written
  *  through it too. */
-describe('local-only drive registration', () => {
+describe('unhosted drive registration', () => {
   it('matches a drive registered with a trailing slash', async ({ expect }) => {
     const { store } = await testStore();
-    store.registerLocalOnlyDrive(`${DRIVE}/`);
+    store.registerUnhostedDrive(`${DRIVE}/`);
 
-    expect(store.isLocalOnlyDrive(DRIVE)).toBe(true);
+    expect(store.isUnhostedDrive(DRIVE)).toBe(true);
   });
 
   it('unregisters either spelling', async ({ expect }) => {
     const { store } = await testStore();
-    store.registerLocalOnlyDrive(DRIVE);
-    store.unregisterLocalOnlyDrive(`${DRIVE}/`);
+    store.registerUnhostedDrive(DRIVE);
+    store.unregisterUnhostedDrive(`${DRIVE}/`);
 
-    expect(store.isLocalOnlyDrive(DRIVE)).toBe(false);
+    expect(store.isUnhostedDrive(DRIVE)).toBe(false);
   });
 
   it('matches a drive registered with the legacy scheme', async ({
@@ -133,14 +133,14 @@ describe('local-only drive registration', () => {
     // `vaultAutoBackup` registers and reads back `did:ad:drive:…` verbatim,
     // which is the case a raw `has` on the set got wrong.
     const { store } = await testStore();
-    store.registerLocalOnlyDrive('did:ad:drive:test');
+    store.registerUnhostedDrive('did:ad:drive:test');
 
-    expect(store.isLocalOnlyDrive('did:ad:drive:test')).toBe(true);
-    expect(store.isLocalOnlyDrive('atomic:drive:test')).toBe(true);
+    expect(store.isUnhostedDrive('did:ad:drive:test')).toBe(true);
+    expect(store.isUnhostedDrive('atomic:drive:test')).toBe(true);
 
-    store.unregisterLocalOnlyDrive('did:ad:drive:test');
+    store.unregisterUnhostedDrive('did:ad:drive:test');
 
-    expect(store.isLocalOnlyDrive('did:ad:drive:test')).toBe(false);
+    expect(store.isUnhostedDrive('did:ad:drive:test')).toBe(false);
   });
 
   it('matches a resource whose drive propval uses the legacy scheme', async ({
@@ -150,7 +150,7 @@ describe('local-only drive registration', () => {
     // spelling into each resource's `drive`. The set holds the canonical
     // `atomic:` form, so this branch has to canonicalize before it looks.
     const { store } = await testStore();
-    store.registerLocalOnlyDrive('did:ad:legacy-drive');
+    store.registerUnhostedDrive('did:ad:legacy-drive');
 
     const child = new Resource('did:ad:legacy-child');
     child.setStore(store);
@@ -160,6 +160,6 @@ describe('local-only drive registration', () => {
     child.loading = false;
     store.addResource(child);
 
-    expect(store.isLocalOnlySubject('did:ad:legacy-child')).toBe(true);
+    expect(store.isUnhostedSubject('did:ad:legacy-child')).toBe(true);
   });
 });

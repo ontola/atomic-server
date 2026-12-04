@@ -32,7 +32,7 @@ function setup(local = false, found: unknown = resource()) {
   return {
     getResource: vi.fn(async () => found as never),
     getAgent: () => ({ subject: ME }) as never,
-    isLocalOnlyDrive: vi.fn(() => local),
+    isUnhostedDrive: vi.fn(() => local),
     normalizeSubject: (subject: string) =>
       subject.replace(/^did:ad:/, 'atomic:'),
     makeDriveLocal: vi.fn(async () => {}),

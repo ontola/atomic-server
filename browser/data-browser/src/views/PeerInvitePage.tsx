@@ -79,13 +79,13 @@ export function PeerInvitePage({ token }: { token: string }) {
       const checked = decodeBrowserInvite(token);
       if (!store.getAgent() || !store.getClientDb())
         throw new Error('Sign in and wait for local storage to be ready.');
-      // Only a newly received drive is made local-only. Existing server placement
+      // Only a newly received drive is made unhosted. Existing server placement
       // belongs to its explicit hosting flow, not to invitation routing.
       if (
         !(await store.getClientDb()!.getResourceWithSnapshot(checked.drive))
           .snapshot
       )
-        store.registerLocalOnlyDrive(checked.drive);
+        store.registerUnhostedDrive(checked.drive);
       savePeerLink(store, {
         drive: checked.drive,
         room: await automaticPeerRoom(checked.drive),

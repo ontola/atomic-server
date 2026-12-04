@@ -76,7 +76,7 @@ async function guestWorkspace(page: Page): Promise<string> {
     const store = window.store;
     const drive = await store.createDrive('Guest drive', {
       personal: false,
-      localOnly: true,
+      unhosted: true,
     });
     store.setDrive(drive.subject);
 

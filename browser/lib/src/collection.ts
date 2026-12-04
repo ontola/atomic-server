@@ -1058,13 +1058,13 @@ export class Collection {
       return;
     }
 
-    // Local-only parents (e.g. the demo drive's folders/tables) have no
+    // Unhosted parents (e.g. the demo drive's folders/tables) have no
     // server-side members by definition — a `/query` can only return
     // empty while leaking local subjects. The local DB result above is
     // authoritative; when it couldn't answer, empty is the truth.
     if (
       typeof this.params.value === 'string' &&
-      this.store.isLocalOnlySubject(this.params.value)
+      this.store.isUnhostedSubject(this.params.value)
     ) {
       this.setEmptyPage(page);
 
@@ -1329,13 +1329,13 @@ export class Collection {
     });
 
     // With a server to ask, a local query that has not answered by the read
-    // deadline (a worker busy with a drive sync's writes) is no answer. A
-    // local-only parent has no server to ask, so it waits as long as it takes.
+    // deadline (a worker busy with a drive sync's writes) is no answer. An
+    // unhosted parent has no server to ask, so it waits as long as it takes.
     const result =
       this.store.serverConnected &&
       !(
         typeof this.params.value === 'string' &&
-        this.store.isLocalOnlySubject(this.params.value)
+        this.store.isUnhostedSubject(this.params.value)
       )
         ? await withDeadline(query, this.store.localReadDeadlineMs(), null)
         : await query;

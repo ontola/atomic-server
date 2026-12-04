@@ -154,7 +154,7 @@ describe('persistSidebarMessage', () => {
 
   it('sends a reply whose chat stopped being a draft while the write was queued', async () => {
     // The checkpoint carrying the last chunk of a streamed reply is built
-    // while the chat is still a draft, so it is created local-only, and its
+    // while the chat is still a draft, so it is created unhosted, and its
     // write can resolve after the user's message has finalized the chat. It
     // then misses the sweep that runs on the user's message, and nothing else
     // ever comes back for it: not in the outbox, no dirty flag, so no drain

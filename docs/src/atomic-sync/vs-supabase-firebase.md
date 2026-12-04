@@ -138,7 +138,7 @@ const agent = new Agent(new JSCryptoProvider(keys.privateKey), subject);
 
 // A Store and a Drive, with no server.
 const store = new Store({ agent });
-const drive = await store.createDrive('Reading list', { localOnly: true });
+const drive = await store.createDrive('Reading list', { unhosted: true });
 store.setDrive(drive.subject);
 
 // Create and save a Resource. It is saved locally at once.

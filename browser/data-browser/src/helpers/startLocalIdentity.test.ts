@@ -31,8 +31,8 @@ function fakeStore(failDrive = false) {
     setAgent: vi.fn((agent?: Agent) => {
       calls.push(agent ? 'setAgent' : 'clearAgent');
     }),
-    registerLocalOnlyDrive: vi.fn((subject: string) => {
-      calls.push(`local-only:${subject}`);
+    registerUnhostedDrive: vi.fn((subject: string) => {
+      calls.push(`unhosted:${subject}`);
     }),
     getResourceLoading: vi.fn(() => resource),
     ensurePrivateDrive: vi.fn(async () => {
@@ -57,7 +57,7 @@ beforeEach(() => {
 it.each([
   ['a portal origin', 'https://portal.example', false],
   ['an origin without a node', undefined, true],
-])('keeps agent and drive local-only on %s', async (_name, portal, noNode) => {
+])('keeps agent and drive unhosted on %s', async (_name, portal, noNode) => {
   env.portal = portal;
   env.noNode = noNode;
   const { store } = fakeStore();
@@ -66,12 +66,9 @@ it.each([
   expect(drive).toBe('did:ad:home');
   expect(agent.subject).toMatch(/agent:/);
   // Registered before any awaited work, so nothing fetches the agent first.
-  expect(calls.slice(0, 2)).toEqual([
-    'setAgent',
-    `local-only:${agent.subject}`,
-  ]);
+  expect(calls.slice(0, 2)).toEqual(['setAgent', `unhosted:${agent.subject}`]);
   expect(store.ensurePrivateDrive).toHaveBeenCalledWith(undefined, {
-    localOnly: true,
+    unhosted: true,
   });
 });
 
@@ -79,9 +76,9 @@ it('makes the identity on the server when a node is behind the app', async () =>
   const { store } = fakeStore();
   await startLocalIdentity(store as unknown as Store);
 
-  expect(store.registerLocalOnlyDrive).not.toHaveBeenCalled();
+  expect(store.registerUnhostedDrive).not.toHaveBeenCalled();
   expect(store.ensurePrivateDrive).toHaveBeenCalledWith(undefined, {
-    localOnly: false,
+    unhosted: false,
   });
 });
 

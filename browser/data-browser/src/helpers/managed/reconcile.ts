@@ -49,7 +49,7 @@ function activeEnrollmentAgents(
 
 /**
  * Returns whether the local Atomic agent aligns with the signed-in Managed Sync
- * account. When there is no Managed session, always ok (self-hosted / local-only).
+ * account. When there is no Managed session, always ok (self-hosted / unhosted).
  */
 export async function evaluateIdentityReconciliation(
   localAgentSubject: string | undefined,
@@ -149,7 +149,7 @@ export type ServerReconcileResult =
  * Returns whether the Store's current `serverUrl` origin matches the node
  * actually hosting the active drive, per the signed-in account's
  * enrollments. When there is no Managed session, always ok (self-hosted /
- * local-only) — mirrors `evaluateIdentityReconciliation`'s short-circuit.
+ * unhosted) — mirrors `evaluateIdentityReconciliation`'s short-circuit.
  *
  * This exists because `serverUrl` is a single client-side setting (see
  * `Store.setServerUrl`) that isn't derived from a drive's `did:` subject —
@@ -208,7 +208,7 @@ async function resolveHostedDriveOrigin(
 export async function connectHostedDrive(
   store: {
     setServerUrl(url: string): void;
-    unregisterLocalOnlyDrive(drive: string): void;
+    unregisterUnhostedDrive(drive: string): void;
     waitForServerConnected(timeoutMs: number): Promise<boolean>;
   },
   drive: string,
@@ -224,7 +224,7 @@ export async function connectHostedDrive(
 
   if (!origin) return false;
 
-  store.unregisterLocalOnlyDrive(drive);
+  store.unregisterUnhostedDrive(drive);
   store.setServerUrl(origin);
   persistServer(origin);
   // Let the first resource/query use WS; HTTP remains available if WS cannot connect.

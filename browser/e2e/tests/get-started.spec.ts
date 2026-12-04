@@ -83,15 +83,15 @@ test('Get started opens a workspace of your own, without an account', async ({
               'https://atomicdata.dev/properties/personalDrive',
             ),
             // This server is a normal node, so the identity and its home
-            // live on it. Local-only is for node-less origins (unit tests).
-            localOnly:
-              store.isLocalOnlyDrive(agent.subject) ||
-              store.isLocalOnlyDrive(home),
+            // live on it. Unhosted is for node-less origins (unit tests).
+            unhosted:
+              store.isUnhostedDrive(agent.subject) ||
+              store.isUnhostedDrive(home),
           };
         }),
       { timeout: 30_000 },
     )
-    .toEqual({ hasHome: true, localOnly: false });
+    .toEqual({ hasHome: true, unhosted: false });
 
   // The same identity survives a reload.
   const subject = await page.evaluate(() => window.store.getAgent()?.subject);

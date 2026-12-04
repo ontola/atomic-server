@@ -14,7 +14,7 @@ it('lands on the welcome drive without arming the title editor', async () => {
   const drive = { subject: 'did:ad:drive' };
   const store = {
     createDrive: vi.fn(async () => drive),
-    isLocalOnlyDrive: () => true,
+    isUnhostedDrive: () => true,
     notifyResourceManuallyCreated: vi.fn(async (r: { subject: string }) => {
       flagged.add(r.subject);
     }),
@@ -35,7 +35,7 @@ it('makes the drive, document, table and canvas from the template as it is now',
     await import('../chunks/Templates/instantiate');
   const store = {
     createDrive: vi.fn(async () => ({ subject: 'did:ad:drive' })),
-    isLocalOnlyDrive: () => false,
+    isUnhostedDrive: () => false,
     notifyResourceManuallyCreated: vi.fn(),
     consumeRecentlyCreated: vi.fn(),
     getResource: vi.fn(async () => ({ set: vi.fn(), save: vi.fn() })),
