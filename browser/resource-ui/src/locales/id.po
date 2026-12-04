@@ -518,6 +518,7 @@ msgstr "Belum dikonfigurasi"
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
+#: ../data-browser/src/components/Settings/SyncSettings.tsx
 #: ../data-browser/src/components/SideBar/syncStatus.tsx
 #: ../data-browser/src/components/SideBar/syncStatus.tsx
 #: ../data-browser/src/routes/ConnectAgentRoute.tsx
@@ -14207,3 +14208,25 @@ msgstr "Cadangan ini milik {0}, tetapi Anda masuk sebagai {1}."
 #: ../data-browser/src/helpers/managed/recovery.ts
 msgid "This backup belongs to {0}."
 msgstr "Cadangan ini milik {0}."
+
+#: ../data-browser/src/components/Settings/SyncSettings.tsx
+msgid "Other browsers"
+msgstr ""
+
+#: ../data-browser/src/components/Settings/SyncSettings.tsx
+msgid "Connected to 1 browser"
+msgstr ""
+
+#. 0: browserPeers.browsers
+#: ../data-browser/src/components/Settings/SyncSettings.tsx
+msgid "Connected to {0} browsers"
+msgstr ""
+
+#. 0: browserPeers.relayed
+#: ../data-browser/src/components/Settings/SyncSettings.tsx
+msgid "{0} relayed"
+msgstr ""
+
+#: ../data-browser/src/components/Settings/SyncSettings.tsx
+msgid "Peer-to-peer"
+msgstr ""
