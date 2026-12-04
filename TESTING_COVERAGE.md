@@ -750,8 +750,8 @@ and pure protocol tests: actual Docker/WebKitGTK/MinIO/Vault execution and nativ
 renderer acceptance are still required before claiming the supplemental matrix
 passed. Public `CHECKS` retains all ten lanes.
 
-Core-aware worker regressions exercise opt-in 64-core (32 HTTP/24 Playwright)
-and 32-core (16/12) profiles, independent explicit overrides, invalid widths,
+Core-aware worker regressions exercise opt-in 64-core (32 HTTP/24 Playwright),
+32-core (16/12) and 4-core (4/2) profiles, independent explicit overrides, invalid widths,
 provider-vCPU mismatch before provisioning, and transport into remote commands,
 phase receipts, public plans and retained summaries. Recording-SDK tests execute
 both imported browser rounds and the separate native JS integration fixture
@@ -786,6 +786,24 @@ evidence preservation, verified bundle completion and independent reaper
 cleanup. The launcher plan includes its extra control machine and retained
 volume in the cost bound. A real disconnected-monitoring run remains necessary
 to establish end-to-end cloud-init/volume behavior; fake tests do not prove it.
+
+Staged four-core regressions start three nodes against a frozen 29-shard
+inventory, gate later allocation on verified browser receipts, finish all
+independent work after ordinary failures, and retry only failed browser cases.
+Cloud fixtures account for all workers plus the controller, reject insufficient
+quota or mismatched CPU sizes, retain the original deadline from before volume
+allocation, and clean owned node numbers beyond 003 while preserving foreign
+resources. Existing three-node 64-core cold and warm plans remain covered,
+including their worker widths and clone-storage accounting. These are fake
+provider checks, not a measured four-core full-CI result.
+
+Cold-worker preparation regressions distinguish Dagger API startup from the
+mandatory source-fingerprint guard. They cover late workers, reuse of
+source-bound API preparation while recomputing fingerprints, startup failure,
+fingerprint mismatch, and expiration before successful proof publication.
+Upload, startup and source-command timeouts retain the original campaign
+deadline. These fixtures do not establish that a real cold image pull will
+finish within its allowance.
 
 `scripts/ci-fanout-warm.test.py` checks the reusable warm wrapper with fake
 provider responses: read-only snapshot/budget planning, ledger-before-create,
@@ -1493,8 +1511,47 @@ native clients.
   reload (a second `Store` on the same database) and the reconnect drain.
   `tests/outbox-client-db.integration.test.ts` repeats those against the real
   WASM database in Node, plus per-agent isolation. `client-db-durable-put.test.ts`
-  checks the worker writes the row with the snapshot under one flush. Not
-  covered: the OPFS worker and leader handoff in a real browser (Playwright).
+  checks the worker writes the row with the snapshot under one flush.
+  `outbox-client-db.test.ts` also covers checkpointing before online delivery,
+  restart recovery of an interrupted create or edit, and refusal to send when
+  a checkpoint fails. `offline-persistence.spec.ts` exercises both interrupted
+  saves against browser OPFS and checks acceptance after reconnecting.
+  `client-db.test.ts` covers online saves when Web Locks are unavailable.
+  The interrupted-save scenarios do not exercise leader handoff.
+- Slow database startup: `client-db.test.ts`, `outbox-client-db.test.ts`, and
+  `local-outbox-database.test.ts` distinguish the short read fallback from write
+  readiness. Parked-worker regressions cover 20/40-second opening, no send or
+  acceptance before an atomic checkpoint, offline saves, permanent failure,
+  destruction, identity cancellation, bounded waits and recovery after a
+  60-second late open. `initClientDb.seed.test.ts` and
+  `initClientDb.handoff.test.ts` check late seeding without delaying reads or
+  hiding real storage failures. These are SDK/helper tests with a simulated
+  worker boundary; they do not prove real OPFS timing under browser contention.
+- Table editor identity: `TableEditor.keyboard.test.tsx` preserves draft, focus
+  and input identity across new render callbacks and appended rows, uses the
+  latest commit callback, and resets a replaced logical row. `TableCell.test.tsx`
+  tests the real TableRow/Store boundary: an A-to-B replacement at the same
+  index cannot write A's draft into B, while refreshing A preserves its draft.
+  `resolveRowSubject.test.ts` covers empty/session rows, stale bounds and a
+  collection shrinking during async pagination; the Collection's strict index
+  contract is unchanged. The live row-dialog test waits for Milk before opening
+  that row, rather than clicking its preceding empty draft slot.
+  Five localized-cell regressions use real Store/Loro updates between render and
+  input, including a held creation-timestamp write. They cover content-language
+  and fixed-language columns, clearing one language and first-character type-over
+  without deleting newer translations in other languages. The live localized
+  lookup is scoped to the current table and verifies the row name and English
+  before reloading or editing Dutch, so a value in a different row cannot pass.
+  `TableResource.session.test.tsx` mounts the real table, session rows and editors
+  while controlling view/query arrival. It checks row subject, input identity,
+  text and focus through implicit-to-saved and equivalent saved-view transitions,
+  then edits another column on the same resource. Filter and sort changes remain
+  controls for saving the old draft and starting a fresh row session.
+- External reference origins: `resource-origin.test.ts` uses real Loro snapshots
+  and Store/Property lookup to resolve a remote class's internal recommendations
+  and allowed values against its own HTTP origin, without changing signed data.
+  It covers late Store attachment, HTTP query/fragment/port handling, already
+  external URLs, and the unchanged server fallback for Atomic/DID/draft subjects.
 - `issue-access-agent.test.ts` ("an issued agent queued while offline"): an
   app agent queued together with the folder it lives in (the drive-app install
   after a socket drop, ontola/atomic-plugins#171) drains after that folder, not
@@ -2174,6 +2231,9 @@ requests, even if a server request would have succeeded.
   snapshot in one ingress; immutable status snapshots retain the live mutation handle.
 - `browser/lib/src/websockets.test.ts`: close cancels pending authentication signing;
   a reconnect to the same account cannot revive an old sync computation.
+  Background import/indexing regressions retain deferred envelopes while the
+  database opens, resume against the same database/identity/connection, and cancel
+  obsolete work on replacement or close while keeping genuine RPC errors visible.
 - Production `e2e.spec.ts`, `browser-invite.spec.ts`, and `username-live.spec.ts`
   exercise compiled profile and invitation readiness without a compiler opt-out.
 - `deployment-fixtures.ts` composes the console-diagnostics fixture for standalone,
@@ -2184,6 +2244,10 @@ requests, even if a server request would have succeeded.
   on a free port, and preserves its report/build logs. `--preview` opts into Vite.
   Failure traces are retained. Real Cloud Vault integration requires an explicitly
   supplied `ATOMIC_VAULT_PORTAL_URL`; the runner never discovers unrelated portals.
+- Both title-editing E2E helpers wait for save quiescence after the first commit
+  acknowledgement. A debounced prefix commit cannot finish the helper while the
+  final title is still scheduled, saving or awaiting the local database flush;
+  scoped-search coverage then verifies the complete title after navigation.
 
 ## Boolean reads and managed development origins
 
@@ -2607,6 +2671,19 @@ failure checks also pass. Actual staging phone restore latency remains unmeasure
 
 ## Right-panel lifecycle
 
+`EncryptionKeyPublisher.test.tsx`, `EncryptionKeyPublisher.queue.test.tsx` and
+the conversation helper regressions distinguish the derived key's local value
+from accepted publication. Connection and save-state events resume one current
+owner's job after queued delivery; readiness delays do not exhaust a fixed retry
+window. The tests cover held acknowledgements, obsolete identity continuations,
+observer cleanup, and genuine blocked/storage errors.
+`conversations.queue.test.ts` uses real Store/Loro state and a simulated server
+to reproduce an ambiguous persisted receipt after acceptance. It checks raw
+server-key evidence rather than a fetch merged with optimistic local values,
+keeps pending writes owned by the outbox, and distinguishes local/host acceptance
+from a server publication. These unit tests simulate transport timing; the full
+browser suite provides live-server validation of the published candidate.
+
 `components/RightPanel/panelState.test.ts` covers session-local initial state, exclusive panels, cleared meeting selection, account/drive scoping, stale callbacks, and missing/unauthorized versus temporarily unavailable targets.
 
 `e2e/tests/right-panel-lifecycle.spec.ts` asserts visible panel state with legacy localStorage values for meeting/comments/AI, SPA navigation away from commentable resources, deletion of an explicitly opened meeting, and switching drives and back without resurrecting the panel. Existing `meetings.spec.ts` agenda/start/end coverage verifies that minutes and explicitly opened meeting chat still work. AI chat E2E (`ai.spec.ts`, `table-tools.spec.ts`) opens the assistant with the navbar button rather than `atomic.rightPanel.active`, because that key is no longer restored.
@@ -2744,6 +2821,11 @@ failure checks also pass. Actual staging phone restore latency remains unmeasure
 `components/RightPanel/panelState.test.ts` covers session-local initial state, exclusive panels, cleared meeting selection, account/drive scoping, stale callbacks, and missing/unauthorized versus temporarily unavailable targets. It also covers the comments panel's target: aiming it at another resource switches threads instead of toggling, the NavBar button (no target) returns to the page's own thread rather than closing a row's, the target is dropped when another panel takes over, and `closePanelState` closes the panel whatever it is aimed at — which a targetless toggle cannot express.
 
 `e2e/tests/table-row-comments.spec.ts` covers commenting on a table row from the gutter bubble: the panel opens headed by the row's title, the count is live and belongs to that row alone, another row's bubble switches threads, the same row's closes the panel, the comment survives a reload, and the trailing entry row (no resource yet) offers no bubble. What is NOT covered: reaching the bubble by keyboard — it shares the row-gutter's mouse-only reachability with the existing expand button, since the grid owns Tab for cell navigation.
+
+`data-browser/src/table-row-comments-compiler.test.tsx` executes the actual row
+comment component through the production React 19 compiler. Its mounted
+draft-to-saved transition keeps the same Resource handle and exposes stale
+memoization that static `rowIsCommentable` tests and plain JSX transforms miss.
 
 `e2e/tests/right-panel-lifecycle.spec.ts` asserts visible panel state with legacy localStorage values for meeting/comments/AI, SPA navigation away from commentable resources, deletion of an explicitly opened meeting, and switching drives and back without resurrecting the panel. Existing `meetings.spec.ts` agenda/start/end coverage verifies that minutes and explicitly opened meeting chat still work. AI chat E2E (`ai.spec.ts`, `table-tools.spec.ts`) opens the assistant with the navbar button rather than `atomic.rightPanel.active`, because that key is no longer restored.
 
@@ -3334,11 +3416,21 @@ These fixtures are not real-cloud warm-run acceptance.
 
 
 Browser route lifecycle: `pnpm --filter @tomic/e2e test:route-lifecycle` runs a
-controlled real-HTTP/Chromium regression. An unowned route reproduces the native
-Playwright teardown error; production fixtures drain page, context and extra
-owned-context callbacks before closing, while an upstream reset still fails.
-This explicit browser regression needs the pinned Playwright Chromium install;
-it is separate from the Node-only script unit suite.
+controlled real-HTTP/headless Chromium regression without building the app. It
+reproduces both an unowned route callback ending with the test and a live app
+request escaping after its service mock is removed. A second unsafe control
+shows why navigating away before active HTTP work completes hides a real 500.
+Production fixtures keep page/context/extra-owned-context mocks through callback
+and response completion, cache original-page failure evidence, then quiesce the
+pages before removing routes. Positive controls cover held callbacks, completed
+pass-through callbacks with pending responses, and route ordering, `times` and
+removal by original handler. Genuine socket and partial-body failures, callback
+exceptions and HTTP 500 browser diagnostics must remain failures, with original URL/load-state
+evidence. This explicit browser regression needs the pinned Playwright Chromium
+install; it is separate from the Node-only script unit suite and is not full-app
+browser acceptance. `get-started.spec.ts` separately waits for the second
+device's target drive heading before selecting it, verifies its drive subject,
+and then checks that the saved folded-panel state was restored.
 Global browser-export failures are covered separately from ordinary test failures:
 runner/controller regressions use the observed 129-pass, one intentional-skip,
 one blocked-case report. Verified global exports let unrelated checks and shards

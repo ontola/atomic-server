@@ -129,6 +129,67 @@ function SurfaceEditor({
   );
 }
 
+function DraftEditor({ onCommit }: { onCommit: (value: string) => void }) {
+  const [value, setValue] = useState('stored');
+
+  return (
+    <input
+      aria-label='row draft'
+      autoFocus
+      value={value}
+      onChange={event => setValue(event.target.value)}
+      onKeyDown={event => {
+        if (event.key === 'Enter') onCommit(value);
+      }}
+    />
+  );
+}
+
+function DraftCell({
+  index,
+  onCommit,
+}: {
+  index: number;
+  onCommit: (value: string) => void;
+}) {
+  const { cursorMode, selectedRow, selectedColumn } = useTableEditorContext();
+  const editing =
+    cursorMode === CursorMode.Edit &&
+    selectedRow === index &&
+    selectedColumn === 1;
+
+  return (
+    <Cell rowIndex={index} columnIndex={1}>
+      {editing ? <DraftEditor onCommit={onCommit} /> : 'stored'}
+    </Cell>
+  );
+}
+
+const EmptyHeading = () => <></>;
+const NoNewColumn = () => null;
+
+function draftGrid(
+  itemCount: number,
+  itemKey: (index: number) => string,
+  children: (props: { index: number }) => JSX.Element,
+) {
+  return (
+    <ThemeProvider theme={theme}>
+      <FancyTable
+        columns={['name']}
+        itemCount={itemCount}
+        itemKey={itemKey}
+        columnToKey={String}
+        labelledBy='table-title'
+        HeadingComponent={EmptyHeading}
+        NewColumnButtonComponent={NoNewColumn}
+      >
+        {children}
+      </FancyTable>
+    </ThemeProvider>
+  );
+}
+
 function renderGrid(cellProps: Omit<TestCellProps, 'rowIndex'> = {}) {
   const onSelectedCellChange = vi.fn();
 
@@ -255,6 +316,70 @@ describe('keyboard navigation after leaving edit mode', () => {
     // render every row unmounts and remounts, which resets the list's scroll
     // position and re-runs each cell's mount effects.
     expect(getCell(1)).toBe(before);
+  });
+
+  it('keeps the active draft and focus through fresh row callbacks and added rows', () => {
+    const commit = vi.fn();
+    const updatedCommit = vi.fn();
+    const key = (index: number) => `row-${index}`;
+    const row = ({ index }: { index: number }) => (
+      <DraftCell index={index} onCommit={commit} />
+    );
+    const { rerender } = render(draftGrid(ROW_COUNT, key, row));
+
+    fireEvent.mouseDown(getCell(0));
+    fireEvent.click(getCell(0));
+    fireEvent.keyDown(getCell(0), { key: 'Enter' });
+    const input = screen.getByLabelText('row draft');
+    fireEvent.change(input, { target: { value: 'Hello' } });
+
+    // A collection refresh supplies a new renderer even for the same row.
+    // Its data must update without replacing the input midway through a fill.
+    const refreshedRow = ({ index }: { index: number }) =>
+      index === 1 ? (
+        <Cell rowIndex={index} columnIndex={1}>
+          refreshed collection row
+        </Cell>
+      ) : (
+        <DraftCell index={index} onCommit={updatedCommit} />
+      );
+    rerender(draftGrid(ROW_COUNT, index => key(index), refreshedRow));
+    expect(screen.getByLabelText('row draft')).toBe(input);
+    expect((input as HTMLInputElement).value).toBe('Hello');
+    expect(document.activeElement).toBe(input);
+    expect(getCell(1).textContent).toBe('refreshed collection row');
+
+    // Appending a trailing entry row must not discard an existing draft either.
+    rerender(draftGrid(ROW_COUNT + 1, key, props => refreshedRow(props)));
+    expect(screen.getByLabelText('row draft')).toBe(input);
+    expect((input as HTMLInputElement).value).toBe('Hello');
+    expect(document.activeElement).toBe(input);
+
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(updatedCommit).toHaveBeenCalledExactlyOnceWith('Hello');
+    expect(commit).not.toHaveBeenCalled();
+  });
+
+  it('resets the draft when the logical row at the same index changes', () => {
+    const commit = vi.fn();
+    const row = ({ index }: { index: number }) => (
+      <DraftCell index={index} onCommit={commit} />
+    );
+    const { rerender } = render(
+      draftGrid(ROW_COUNT, index => `old-${index}`, row),
+    );
+
+    fireEvent.mouseDown(getCell(0));
+    fireEvent.click(getCell(0));
+    fireEvent.keyDown(getCell(0), { key: 'Enter' });
+    const input = screen.getByLabelText('row draft');
+    fireEvent.change(input, { target: { value: 'old row draft' } });
+
+    rerender(draftGrid(ROW_COUNT, index => `replacement-${index}`, row));
+    const replacement = screen.getByLabelText('row draft');
+    expect(replacement).not.toBe(input);
+    expect((replacement as HTMLInputElement).value).toBe('stored');
+    expect(commit).not.toHaveBeenCalled();
   });
 
   it('still routes arrow keys when focus was lost entirely', () => {

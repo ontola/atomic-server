@@ -73,6 +73,13 @@ notifications. Do not memoize `resource.isReady()` or property getters by the
 Resource reference. `recovering` can retain readable content; `ready` says
 whether reads are usable, independently of the outbox/saving state.
 
+A helper that decides what to render must also receive the specific values it
+reads, rather than the whole mutable Resource. For example, pass
+`{ new: resource.new, subject: resource.subject }` to a saved-row predicate.
+The compiler can then track those scalar changes while the Resource handle and
+the mounted editor remain stable. Component tests for such transitions should
+exercise the production compiler as well as ordinary hook subscriptions.
+
 `useSaveState(resource)` returns a stable immutable persistence snapshot with
 `kind` (`idle`, `dirty`, `scheduled`, `saving`, `queued`, `error`),
 `scheduledCount`, `error`, and queued `reason`. It is independent of read status.

@@ -1,5 +1,5 @@
 import { test, expect, type Page } from './fixtures';
-import { devDrive, FRONTEND_URL } from './test-utils';
+import { clickGetStartedWhenReady, devDrive, FRONTEND_URL } from './test-utils';
 import { mockManagedNode } from './managed-test-utils';
 
 /**
@@ -64,7 +64,7 @@ async function existingAccount(
  */
 async function guestWorkspace(page: Page): Promise<string> {
   await page.goto(`${FRONTEND_URL}/app/welcome`);
-  await page.getByRole('button', { name: 'Get started' }).click();
+  await clickGetStartedWhenReady(page);
   await expect(page).not.toHaveURL(/\/app\/welcome/, { timeout: 60_000 });
   await expect
     .poll(() => page.evaluate(() => !!window.store?.getAgent()), {

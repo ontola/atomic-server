@@ -1,6 +1,7 @@
 import { test, expect } from './fixtures';
 import {
   FRONTEND_URL,
+  clickGetStartedWhenReady,
   currentDialog,
   devDrive,
   getDevDriveSecret,
@@ -19,7 +20,7 @@ test('Get started opens a workspace of your own, without an account', async ({
 }) => {
   await page.goto(`${FRONTEND_URL}/app/welcome`);
   await expect(page.getByRole('button', { name: 'Sign in' })).toBeVisible();
-  await page.getByRole('button', { name: 'Get started' }).click();
+  await clickGetStartedWhenReady(page);
   await expect(page).not.toHaveURL(/\/app\/welcome/, { timeout: 60_000 });
 
   // They land on the Start here document of the ready-made drive, with the
@@ -108,7 +109,7 @@ test('The Getting started sidebar panel is open, folds away and opens again, als
   page,
 }) => {
   await page.goto(`${FRONTEND_URL}/app/welcome`);
-  await page.getByRole('button', { name: 'Get started' }).click();
+  await clickGetStartedWhenReady(page);
   const panel = page.getByTestId('getting-started');
   await expect(panel).toBeVisible({ timeout: 60_000 });
   await page.keyboard.press('Escape');
@@ -146,6 +147,7 @@ test('Folding the Getting started panel is remembered for the user on another de
   await expect(page.getByTestId('current-drive-title')).toHaveText('My drive', {
     timeout: 30_000,
   });
+  const driveSubject = await page.evaluate(() => window.store.getDrive()!);
   const panel = page.getByTestId('getting-started');
   await expect(panel).toBeVisible({ timeout: 60_000 });
   await panel.getByRole('button', { name: /Collapse Getting started/ }).click();
@@ -153,7 +155,15 @@ test('Folding the Getting started panel is remembered for the user on another de
 
   // The same agent on a second device: no local state, same drive.
   const other = await openNewSubjectWindow(browser, page.url(), secret);
+  // Cold four-core restore can finish navigation before the drive loads.
+  // Bound resource readiness separately from the normal button click.
+  await expect(
+    other.getByRole('heading', { name: 'My drive', exact: true, level: 1 }),
+  ).toBeVisible({ timeout: 30_000 });
   await other.getByRole('button', { name: 'Set as current drive' }).click();
+  await expect
+    .poll(() => other.evaluate(() => window.store.getDrive()))
+    .toBe(driveSubject);
   const otherPanel = other.getByTestId('getting-started');
   await expect(
     otherPanel.getByRole('button', { name: /Expand Getting started/ }),
@@ -166,7 +176,7 @@ test('A guest sees what to do next and the Save dialog opens in place', async ({
   page,
 }) => {
   await page.goto(`${FRONTEND_URL}/app/welcome`);
-  await page.getByRole('button', { name: 'Get started' }).click();
+  await clickGetStartedWhenReady(page);
   const panel = page.getByTestId('getting-started');
   await expect(panel).toBeVisible({ timeout: 60_000 });
   await page.keyboard.press('Escape');
@@ -194,7 +204,7 @@ test('The sidebar drive header is split: the name opens the drive, the chevron t
   page,
 }) => {
   await page.goto(`${FRONTEND_URL}/app/welcome`);
-  await page.getByRole('button', { name: 'Get started' }).click();
+  await clickGetStartedWhenReady(page);
   await expect(page.getByTestId('getting-started')).toBeVisible({
     timeout: 60_000,
   });
@@ -229,7 +239,7 @@ test('Creating a new drive leaves exactly one Getting started panel', async ({
   page,
 }) => {
   await page.goto(`${FRONTEND_URL}/app/welcome`);
-  await page.getByRole('button', { name: 'Get started' }).click();
+  await clickGetStartedWhenReady(page);
   const panels = page.getByTestId('getting-started');
   await expect(panels).toHaveCount(1, { timeout: 60_000 });
   await page.keyboard.press('Escape');
@@ -263,7 +273,7 @@ test('Name your drive renames the drive, not the document on screen', async ({
   page,
 }) => {
   await page.goto(`${FRONTEND_URL}/app/welcome`);
-  await page.getByRole('button', { name: 'Get started' }).click();
+  await clickGetStartedWhenReady(page);
   const panel = page.getByTestId('getting-started');
   await expect(panel).toBeVisible({ timeout: 60_000 });
   await page.keyboard.press('Escape');
@@ -302,7 +312,7 @@ test('Make something points at the New row, and the X or Escape closes it', asyn
   page,
 }, testInfo) => {
   await page.goto(`${FRONTEND_URL}/app/welcome`);
-  await page.getByRole('button', { name: 'Get started' }).click();
+  await clickGetStartedWhenReady(page);
   const panel = page.getByTestId('getting-started');
   await expect(panel).toBeVisible({ timeout: 60_000 });
   await page.keyboard.press('Escape');
@@ -356,7 +366,7 @@ test('The Getting started list is on the drive page of a phone, with the sidebar
 }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(`${FRONTEND_URL}/app/welcome`);
-  await page.getByRole('button', { name: 'Get started' }).click();
+  await clickGetStartedWhenReady(page);
   // They land on the Start here document; the list is on the drive's page.
   await expect(editableTitle(page)).toHaveText('Start here', {
     timeout: 60_000,
@@ -403,7 +413,7 @@ test('Copying an invite link ticks the Invite step, with no account portal', asy
 }) => {
   await context.grantPermissions(['clipboard-read', 'clipboard-write']);
   await page.goto(`${FRONTEND_URL}/app/welcome`);
-  await page.getByRole('button', { name: 'Get started' }).click();
+  await clickGetStartedWhenReady(page);
   const panel = page.getByTestId('getting-started');
   await expect(panel).toBeVisible({ timeout: 60_000 });
   await page.keyboard.press('Escape');
@@ -456,7 +466,7 @@ test('A denied clipboard still records the invite link and ticks the step', asyn
     });
   });
   await page.goto(`${FRONTEND_URL}/app/welcome`);
-  await page.getByRole('button', { name: 'Get started' }).click();
+  await clickGetStartedWhenReady(page);
   const panel = page.getByTestId('getting-started');
   await expect(panel).toBeVisible({ timeout: 60_000 });
   await page.keyboard.press('Escape');

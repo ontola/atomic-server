@@ -193,6 +193,7 @@ def validate_archive(path, source, check=None):
 WORKER_PROFILES = {
     '64-core': {'vcpus': 64, 'workers': 24, 'server_workers': 32},
     '32-core': {'vcpus': 32, 'workers': 12, 'server_workers': 16},
+    '4-core': {'vcpus': 4, 'workers': 2, 'server_workers': 4},
 }
 
 
@@ -207,7 +208,7 @@ def worker_budget(config):
 def validate_config(config):
     profile = config.setdefault('worker_profile', '')
     if not isinstance(profile, str) or profile not in ('', *WORKER_PROFILES):
-        raise ValueError('worker_profile must be empty, 32-core or 64-core')
+        raise ValueError('worker_profile must be empty, 4-core, 32-core or 64-core')
     # Resolve before defaults: an explicitly supplied width (including PW 1 or
     # HTTP 0/default) always wins, and repeated validation is idempotent.
     for key in ('workers', 'server_workers'):
@@ -279,6 +280,9 @@ def validate_config(config):
     total = sum(account['nodes'] for account in accounts)
     if not 2 <= total <= 128:
         raise ValueError('total nodes must be between 2 and 128')
+    initial = config.setdefault('initial_nodes', min(total, len(CHECKS) + 1))
+    if type(initial) is not int or not 2 <= initial <= total:
+        raise ValueError('initial_nodes must be an integer between 2 and total nodes')
     return config
 
 
@@ -652,7 +656,7 @@ class Controller:
                 'worker_budget': worker_budget(self.config), 'sample_resources': self.config['sample_resources'],
                 'nodes': total, 'hourly_usd': total * self.config['expected_hourly_rate'],
                 'maximum_hours': self.config['max_hours'], 'check_jobs': [name for name, _ in CHECKS],
-                'browser_shards': total, 'initial_nodes': min(total, len(CHECKS) + 1),
+                'browser_shards': total, 'initial_nodes': self.config['initial_nodes'],
                 'canary_before_remaining_nodes': False,
                 'builder_ready_before_parallel_initial_nodes': True,
                 'two_machine_preflight_before_real_build': True,
@@ -1374,7 +1378,13 @@ dagger version
     def source_inputs(self, nodes):
         reference = self.read().get('source_input_reference')
         for key in nodes:
-            output = self.ssh(key, 'cd /opt/atomic-ci/repo && dagger call browser-source-inputs', timeout=180)
+            # Late browser workers have not run the builder/canary preflight.
+            # Give their cold engine/module startup its own bounded step before
+            # the mandatory source check; preparation is not source evidence.
+            self.prepare_dagger_api(key)
+            output = self.ssh(key, 'cd /opt/atomic-ci/repo && dagger call browser-source-inputs',
+                              timeout=self.artifact_transfer_timeout(180))
+            self.check_deadline()
             report = json.loads(output)
             if report.get('fingerprintVersion') != 2 or not re.fullmatch(r'[0-9a-f]{64}', report.get('fingerprint', '')):
                 raise ValueError('source input diagnostic has an unsupported fingerprint')
@@ -1834,13 +1844,13 @@ systemctl reload ssh
 
     def prepare_dagger_api(self, node_id):
         """Prepare one pinned node's portable fixture/API once in this batch."""
+        self.check_deadline()
         node = self.read()['nodes'][node_id]
         prepared = node.get('dagger_api_prepared')
         if prepared is not None:
             if prepared.get('node_id') != node_id or prepared.get('source_commit') != self.config['source_commit']:
                 raise ValueError('Dagger API preparation belongs to a different node or source')
             return
-        self.check_deadline()
         fixture = Path(self.config['oci_probe_dir'])
         data = io.BytesIO()
         with tarfile.open(fileobj=data, mode='w:gz') as archive:
@@ -1849,9 +1859,11 @@ systemctl reload ssh
                     archive.add(path, arcname=str(path.relative_to(fixture)), recursive=False)
         execute(['ssh', *self.ssh_options(node), 'root@' + node['ip'],
                  'mkdir -p /opt/atomic-ci/oci-smoke && tar -C /opt/atomic-ci/oci-smoke -xzf -'],
-                input=data.getvalue(), timeout=60)
-        output = self.ssh(node_id, 'cd /opt/atomic-ci/repo && dagger functions', timeout=300)
+                input=data.getvalue(), timeout=self.artifact_transfer_timeout(60))
+        output = self.ssh(node_id, 'cd /opt/atomic-ci/repo && dagger functions',
+                          timeout=self.artifact_transfer_timeout(300))
         (self.root / node_id / 'dagger-functions.log').write_text(output)
+        self.check_deadline()
         self.node_update(node_id, dagger_api_prepared={'node_id': node_id,
                          'source_commit': self.config['source_commit'], 'prepared_at': stamp()})
 
@@ -1927,7 +1939,7 @@ systemctl reload ssh
                 return
             node_ids = list(self.read()['nodes'])
             builder, canary = node_ids[:2]
-            initial = node_ids[:min(len(node_ids), len(CHECKS) + 1)]
+            initial = node_ids[:plan['initial_nodes']]
             self.create(builder)
             # The first ready node is also the warm-cache restoration canary.
             # Other initial nodes can bootstrap while its API is prepared, but

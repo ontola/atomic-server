@@ -143,7 +143,32 @@ export function TableCell({
         createValueChangedHistoryItem(resource, property.subject),
       );
 
-      await setValue(v);
+      let nextValue = v;
+
+      if (dataType === Datatype.LOCALIZEDTEXT) {
+        // A cell edits one locale, even though its editor supplies a whole
+        // map. Another language may have changed since that editor rendered
+        // or while we awaited createdAt above. Merge only this locale into
+        // the live map immediately before setValue, which writes synchronously.
+        const latest = resource.get(property.subject);
+        const translations =
+          latest && typeof latest === 'object' && !Array.isArray(latest)
+            ? { ...(latest as Record<string, JSONValue>) }
+            : {};
+        const tag = languageTag ?? contentLanguage;
+        const translation =
+          v && typeof v === 'object' && !Array.isArray(v) ? v[tag] : undefined;
+
+        if (translation === undefined) {
+          delete translations[tag];
+        } else {
+          translations[tag] = translation;
+        }
+
+        nextValue = translations;
+      }
+
+      await setValue(nextValue);
 
       // A draft row stays purely local (the Loro dirty subscriber skips
       // resources that are still `new`, so it never auto-drains) and is
@@ -168,6 +193,9 @@ export function TableCell({
       save,
       onFirstContent,
       addItemsToHistoryStack,
+      dataType,
+      languageTag,
+      contentLanguage,
     ],
   );
 
@@ -205,9 +233,10 @@ export function TableCell({
       // from `undefined` (spreadsheet type-over semantics), which for a map
       // value would wipe every language, not just the edited one.
       if (dataType === Datatype.LOCALIZEDTEXT) {
+        const latest = resource.get(property.subject);
         const map =
-          value && typeof value === 'object' && !Array.isArray(value)
-            ? (value as Record<string, string>)
+          latest && typeof latest === 'object' && !Array.isArray(latest)
+            ? (latest as Record<string, string>)
             : {};
         const next = { ...map, [languageTag ?? contentLanguage]: key };
         setPendingValue(next);
@@ -244,7 +273,14 @@ export function TableCell({
       setPendingValue(next);
       onChange(next);
     },
-    [onChange, dataType, value, languageTag, contentLanguage],
+    [
+      onChange,
+      dataType,
+      resource,
+      property.subject,
+      languageTag,
+      contentLanguage,
+    ],
   );
 
   // The editor's own edits hand control straight back to the resource —

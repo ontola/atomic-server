@@ -49,13 +49,19 @@ def slug(value):
     return isinstance(value, str) and re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_.-]{0,80}', value)
 
 
+def worker_names(config):
+    """Names permitted by the immutable, validated single-account fleet."""
+    total = config['fanout_config']['accounts'][0]['nodes']
+    return {config['batch_key'] + '-node-' + str(index).zfill(3) for index in range(1, total + 1)}
+
+
 def validate_config(config):
     config = dict(config)
     if not slug(config.get('batch_key')) or not re.fullmatch(r'[a-f0-9]{40}', config.get('source_commit', '')):
         raise ValueError('invalid batch or source identity')
     began, deadline = timestamp(config['campaign_started_at']), timestamp(config['deadline'])
-    if not 0 < (deadline - began).total_seconds() <= 3600:
-        raise ValueError('campaign deadline must be within the authorized one hour')
+    if not 0 < (deadline - began).total_seconds() <= 4 * 3600:
+        raise ValueError('campaign deadline must be finite and within four hours')
     account, controller, volume, fanout = (config[key] for key in ('account', 'controller', 'volume', 'fanout_config'))
     if not slug(account.get('context')) or not re.fullmatch(r'[a-f0-9-]{36}', account.get('expected_uuid', '')):
         raise ValueError('account identity must be pinned')
@@ -79,8 +85,13 @@ def validate_config(config):
         raise ValueError('invalid private/retained filesystem layout')
     if Path(config['root']).is_relative_to(mount) or Path(config['credentials']).is_relative_to(mount) or Path(config['repo']).is_relative_to(mount):
         raise ValueError('credentials, runtime and source must stay on the boot disk')
-    expected = dict(account, nodes=3)
-    if fanout.get('accounts') != [expected] or fanout.get('batch_key') != config['batch_key'] or fanout.get('source_commit') != config['source_commit']:
+    accounts = fanout.get('accounts')
+    if (not isinstance(accounts, list) or len(accounts) != 1 or not isinstance(accounts[0], dict)
+            or type(accounts[0].get('nodes')) is not int or not 2 <= accounts[0]['nodes'] <= 35):
+        raise ValueError('fanout requires one account and between two and 35 test machines')
+    total = accounts[0]['nodes']
+    expected = dict(account, nodes=total)
+    if accounts != [expected] or fanout.get('batch_key') != config['batch_key'] or fanout.get('source_commit') != config['source_commit']:
         raise ValueError('fanout account, fleet or source differs from the authorized campaign')
     config.setdefault('cloud_worker_mode', 'cold')
     config.setdefault('region', fanout.get('region'))
@@ -128,7 +139,10 @@ def validate_config(config):
             raise ValueError('invalid cold scratch storage contract')
     elif rate != 0:
         raise ValueError('scratch price requires cold scratch mode')
-    if timestamp(fanout.get('absolute_deadline')) != deadline or not 0 < fanout.get('max_hours', 0) <= 1:
+    max_hours = fanout.get('max_hours')
+    if (isinstance(max_hours, bool) or not isinstance(max_hours, (int, float)) or not math.isfinite(max_hours)
+            or not 0 < max_hours <= 4 or timestamp(fanout.get('absolute_deadline')) != deadline
+            or (deadline - began).total_seconds() > max_hours * 3600 + .000001):
         raise ValueError('fanout cannot extend the original deadline')
     if (fanout.get('worktree') != config['repo'] or fanout.get('runtime_dir') != str(Path(config['root']) / 'runtime')
             or fanout.get('doctl_config') != config['credentials']
@@ -138,14 +152,18 @@ def validate_config(config):
     config.setdefault('expected_volume_hourly_rate', .0015)
     config.setdefault('cloud_egress_reserve_usd', .15)
     config.setdefault('cleanup_reserve_seconds', 120)
-    if type(config['cleanup_reserve_seconds']) is not int or config['cleanup_reserve_seconds'] < 120 or isinstance(config['cloud_egress_reserve_usd'], bool) or not isinstance(config['cloud_egress_reserve_usd'], (int, float)) or not math.isfinite(config['cloud_egress_reserve_usd']) or not 0 <= config['cloud_egress_reserve_usd'] <= .15:
-        raise ValueError('invalid cleanup or egress reserve')
+    if type(config['cleanup_reserve_seconds']) is not int or config['cleanup_reserve_seconds'] < 120:
+        raise ValueError('invalid cleanup reserve')
     rates = (controller.get('expected_hourly_rate'), fanout.get('expected_hourly_rate'), config['expected_volume_hourly_rate'], config['max_total_usd'])
     if any(isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value <= 0 for value in rates):
         raise ValueError('explicit positive prices and budget are required')
-    hourly = rates[0] + 3 * rates[1] + rates[2] + (3 * rate if scratch is not None else 0) + 3 * clone_rate
+    reserve = config['cloud_egress_reserve_usd']
+    if (isinstance(reserve, bool) or not isinstance(reserve, (int, float)) or not math.isfinite(reserve)
+            or not 0 <= reserve <= config['max_total_usd']):
+        raise ValueError('invalid egress reserve within the campaign budget')
+    hourly = rates[0] + total * rates[1] + rates[2] + (total * rate if scratch is not None else 0) + total * clone_rate
     # Reserve two minutes of cleanup at the full rate, without extending work.
-    if hourly * ((deadline - began).total_seconds() + config['cleanup_reserve_seconds']) / 3600 + config['cloud_egress_reserve_usd'] > config['max_total_usd'] or config['max_total_usd'] > 7.50:
+    if hourly * ((deadline - began).total_seconds() + config['cleanup_reserve_seconds']) / 3600 + config['cloud_egress_reserve_usd'] > config['max_total_usd'] or config['max_total_usd'] > 10:
         raise ValueError('controller, fleet, volume and cleanup reserve exceed the authorized budget')
     return config
 
@@ -477,7 +495,7 @@ def scan_evidence(path, private, output=None, *, retry_source_change=False):
     owned_evidence_file(path)
     if evidence_signature(path) != before:
         error = SourceEvidenceChanged if retry_source_change else ValueError
-        raise error('evidence changed during verified read')
+        raise error('evidence changed during verified read: ' + str(path))
     return digest.hexdigest()
 
 
@@ -489,8 +507,11 @@ def large_browser_attachment(relative, size):
             and 'browser' in parts[3:-1])
 
 
-def persist_evidence(config, final=False):
+def persist_evidence(config, final=False, completed_status=None):
     """One writer owns copy state and aliases, including independent reapers."""
+    if completed_status is not None and (not final or completed_status.get('phase') != 'complete'
+            or completed_status.get('source_commit') != config['source_commit']):
+        raise ValueError('completion status must describe the final source-bound evidence pass')
     root = Path(config['root'])
     if root.is_symlink() or any(parent.is_symlink() for parent in root.parents):
         raise ValueError('evidence lock root cannot traverse symlinks')
@@ -508,8 +529,8 @@ def persist_evidence(config, final=False):
             try:
                 if attempt:
                     guard_evidence_retry_deadline(config)
-                    return _persist_evidence_locked(config, final, retrying=True)
-                return _persist_evidence_locked(config, final)
+                    return _persist_evidence_locked(config, final, retrying=True, completed_status=completed_status)
+                return _persist_evidence_locked(config, final, completed_status=completed_status)
             except SourceEvidenceChanged:
                 if attempt == 2:
                     raise
@@ -523,7 +544,7 @@ def guard_evidence_retry_deadline(config):
         raise TimeoutError('original evidence cleanup window reached')
 
 
-def _persist_evidence_locked(config, final=False, retrying=False):
+def _persist_evidence_locked(config, final=False, retrying=False, completed_status=None):
     mount = verify_mount(config)
     destination = mount / 'runs' / config['batch_key']
     if any(path.is_symlink() for path in (destination, destination.parent, mount)):
@@ -536,6 +557,11 @@ def _persist_evidence_locked(config, final=False, retrying=False):
     runtime = Path(config['fanout_config']['runtime_dir'])
     if runtime.is_symlink():
         raise ValueError('runtime evidence root cannot be a symlink')
+    if completed_status is not None:
+        state = read_json(runtime / 'state.json', {})
+        if (state.get('batch_key') != config['batch_key'] or state.get('source_commit') != config['source_commit']
+                or not state.get('finished_at') or completed_status.get('ci_status') != state.get('status')):
+            raise ValueError('completion differs from the finished source-bound runtime ledger')
     copy_path = Path(config['root']) / 'evidence-copy-state.json'
     if copy_path.is_symlink():
         raise ValueError('evidence copy state cannot be a symlink')
@@ -656,6 +682,8 @@ def _persist_evidence_locked(config, final=False, retrying=False):
         guard_evidence_retry_deadline(config)
     write_json(copy_path, copy_state)
     for name in ('cloud-status.json', 'cleanup-proof.json'):
+        if name == 'cloud-status.json' and completed_status is not None:
+            continue
         value = read_json(Path(config['root']) / name)
         if value is not None:
             write_json(destination / name, value)
@@ -685,6 +713,12 @@ def _persist_evidence_locked(config, final=False, retrying=False):
         summary.update(storage_mode='cold-scratch', scratch_storage_hourly_usd_estimate=config['expected_scratch_volume_hourly_rate'],
                        scratch_cleanup=read_json(runtime / 'scratch-cleanup.json'))
     write_json(destination / 'cloud-summary.json', summary)
+    if completed_status is not None:
+        completed_status = dict(completed_status, cache_preserved_for_source=receipt['cache_preserved_for_source'])
+        # Publish completion only after all bytes/privacy/cache proofs and
+        # retained receipts succeeded, never while a source is still moving.
+        write_json(destination / 'cloud-status.json', completed_status)
+        write_json(Path(config['root']) / 'cloud-status.json', completed_status)
     return receipt
 
 
@@ -719,7 +753,7 @@ def reap_cache_volumes(config, api, state, now):
     root = Path(config['fanout_config']['runtime_dir'])
     path = root / 'warm-volumes.json'
     result = {'errors': [], 'cache_volume_ids_deleted': [], 'all_deleted': False, 'estimated_storage_usd': 0}
-    expected = {config['batch_key'] + '-node-' + str(index).zfill(3) + '-cache' for index in range(1, 4)}
+    expected = {name + '-cache' for name in worker_names(config)}
     account = config['account']
     selected = config['fanout_config']['source_snapshots'][account['context']]
     with (root / 'warm-volumes.lock').open('a') as lock:
@@ -805,7 +839,7 @@ def reap_scratch_volumes(config, api, state, now):
     runtime = Path(config['fanout_config']['runtime_dir'])
     runtime.mkdir(parents=True, exist_ok=True)
     result = {'errors': [], 'scratch_volume_ids_deleted': [], 'all_deleted': False, 'estimated_storage_usd': 0}
-    expected = {config['batch_key'] + '-node-' + str(i).zfill(3) + '-scratch' for i in range(1, 4)}
+    expected = {name + '-scratch' for name in worker_names(config)}
     path = runtime / 'scratch-volumes.json'
     with (runtime / 'scratch-volumes.lock').open('a') as lock:
         try:
@@ -907,7 +941,7 @@ def reap_once(config, api=None, now=None, metadata=None):
     state = update_runtime(config, lambda value: value.update(stop_requested=True))
     existing = api.droplets()
     nodes = state.get('nodes', {})
-    expected_names = {config['batch_key'] + '-node-' + str(index).zfill(3) for index in range(1, 4)}
+    expected_names = worker_names(config)
     recorded = {node.get('name') for node in nodes.values()}
     for item in existing:
         if item.get('name') in expected_names - recorded:
@@ -1028,6 +1062,49 @@ def reap_once(config, api=None, now=None, metadata=None):
     return report
 
 
+def monitor_fanout(config):
+    status_path = Path(config['root']) / 'cloud-status.json'
+    while True:
+        guard_deadline(config)
+        state = read_json(Path(config['fanout_config']['runtime_dir']) / 'state.json', {})
+        scratch_done = (not config['fanout_config'].get('cold_scratch_gib') or
+                        read_json(Path(config['fanout_config']['runtime_dir']) / 'scratch-cleanup.json', {}).get('all_deleted') is True)
+        finished = bool(state.get('finished_at') and scratch_done)
+        try:
+            if finished:
+                completed = {'phase': 'complete', 'source_commit': config['source_commit'],
+                    'ci_status': state.get('status'), 'finished_at': utcnow().isoformat()}
+                persist_evidence(config, final=True, completed_status=completed)
+                return state
+            persist_evidence(config)
+            status = read_json(status_path, {})
+            if status.pop('evidence_pending', None):
+                status.pop('evidence_error', None)
+                write_json(status_path, status)
+        except SourceEvidenceChanged as error:
+            # Final retrieval rewrites reports/traces while the supervisor is
+            # scanning. Exhausting three immediate stable-read attempts means
+            # preservation is pending, not that tests or source proof failed.
+            # Wait for the next tick within the SAME deadline; every later pass
+            # still verifies all bytes and ordinary integrity errors stay fatal.
+            status = read_json(status_path, {})
+            status.update(evidence_pending=True, evidence_error=str(error))
+            write_json(status_path, status)
+        if not finished:
+            # Cleanup may have completed while reports were being copied. A
+            # stopped service with that verified ledger needs a final pass,
+            # not a false 'exited before cleanup' failure.
+            latest = read_json(Path(config['fanout_config']['runtime_dir']) / 'state.json', {})
+            scratch_done = (not config['fanout_config'].get('cold_scratch_gib') or
+                            read_json(Path(config['fanout_config']['runtime_dir']) / 'scratch-cleanup.json', {}).get('all_deleted') is True)
+            finished = bool(latest.get('finished_at') and scratch_done)
+        if not finished:
+            result = command(['systemctl', 'is-active', '--quiet', unit(config, 'fanout')], check=False)
+            if result.returncode:
+                raise RuntimeError('fanout service exited before verified cleanup')
+        time.sleep(10)
+
+
 def bootstrap_run(config, api=None, metadata=None):
     config = validate_config(config)
     guard_deadline(config)
@@ -1102,22 +1179,7 @@ def bootstrap_run(config, api=None, metadata=None):
                  '--setenv=PATH=/usr/local/bin:/usr/bin:/bin', sys.executable,
                  str(repo / 'scripts' / fanout_driver(config)), '--config', str(path), 'run'])
         write_json(status_path, {'phase': 'running', 'source_commit': config['source_commit'], 'started_at': utcnow().isoformat()})
-        while True:
-            guard_deadline(config)
-            receipt = persist_evidence(config)
-            state = read_json(Path(config['fanout_config']['runtime_dir']) / 'state.json', {})
-            scratch_done = (not config['fanout_config'].get('cold_scratch_gib') or
-                            read_json(Path(config['fanout_config']['runtime_dir']) / 'scratch-cleanup.json', {}).get('all_deleted') is True)
-            if state.get('finished_at') and scratch_done:
-                write_json(status_path, {'phase': 'complete', 'source_commit': config['source_commit'],
-                    'ci_status': state.get('status'), 'cache_preserved_for_source': receipt['cache_preserved_for_source'],
-                    'finished_at': utcnow().isoformat()})
-                persist_evidence(config, final=True)
-                return state
-            result = command(['systemctl', 'is-active', '--quiet', unit(config, 'fanout')], check=False)
-            if result.returncode:
-                raise RuntimeError('fanout service exited before verified cleanup')
-            time.sleep(10)
+        return monitor_fanout(config)
     except BaseException as error:
         write_json(status_path, {'phase': 'failed', 'source_commit': config['source_commit'], 'error': type(error).__name__ + ': ' + str(error)})
         raise

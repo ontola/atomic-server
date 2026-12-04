@@ -7,7 +7,28 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+- Assistant: text-like files (csv, md, json, yaml, code, ...) can be attached or dropped onto the chat with every model, including included AI, and are sent as text. Mention a CSV or TSV file with `@` and ask for a table: the assistant imports it client-side (quoted fields, `;` and tab delimiters, typed columns, up to 1000 rows) and never sends the file's rows to the model. The `@` search in the chat composer now searches the drive you are in instead of the one it was opened in.
+- Saving a table's first view no longer replaces an in-progress row editor
+  when the filters and sort remain unchanged. #2748
+- The comment button appears when a table draft becomes a saved row, without
+  requiring the row to be rebuilt or the page to reload.
+- Browser background indexing resumes when local storage finishes opening.
+  Chat encryption-key publication follows the current connection and queued
+  delivery, and confirms ambiguous save results against the actual server key.
+- Editing one language in a table cell preserves translations that changed
+  while the editor or its creation timestamp was updating.
+- Browser saves wait for a slowly opening local database without losing their
+  durable checkpoint; table drafts survive row refreshes and cannot carry over
+  to a different resource, and opening an empty draft row no longer crashes.
+- External ontology references resolve against their original host, so plugin
+  forms retain their resource pickers instead of fetching properties locally.
+- Checkpoint pending browser creates and edits in local storage before sending
+  them, so an interrupted save can resume after reopening the page.
+  SDK callers can use `saveWithReceipt()` to distinguish a local checkpoint,
+  a local write, server or host acceptance, and a save that reached no new
+  boundary. Existing `save()` result values are unchanged.
 - Updated dependencies to fix known vulnerabilities.
+
 ## [v0.41.2] - 2026-12-04
 
 - Device link (`/app/send-identity`): a pasted secret is accepted when it is the account's linked agent or the agent signed in here, not only the (possibly stale) backup's agent, and a mismatch now names both identities and what to do.

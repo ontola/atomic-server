@@ -4,7 +4,28 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 ## UNRELEASED
 
+- Assistant: text-like files (csv, md, json, yaml, code, ...) can be attached or dropped onto the chat with every model, including included AI, and are sent as text. Mention a CSV or TSV file with `@` and ask for a table: the assistant imports it client-side (quoted fields, `;` and tab delimiters, typed columns, up to 1000 rows) and never sends the file's rows to the model. The `@` search in the chat composer now searches the drive you are in instead of the one it was opened in.
+- Table drafts keep their row, text and focus when the implicit default view
+  becomes a saved view with the same filters and sort. #2748
+- A newly saved table row immediately offers its comment button. Production
+  compiler memoization no longer keeps the draft's hidden-button state.
+- Deferred search indexing waits for the current database to open. Encryption-key
+  publication observes connection and queued-delivery changes instead of a fixed
+  retry window, and checks the raw server key when a save result is ambiguous.
+  Identity changes cancel obsolete work; storage and permission errors stay visible.
+- Localized table cells merge their edited language into the latest stored map;
+  typing or clearing one translation no longer removes newer other languages.
+- Saves recover when local storage opens after the initial read timeout, while
+  preserving a durable checkpoint before delivery and bounded errors on failure.
+- Table cell drafts and focus survive ordinary row refreshes. Replacing the row
+  resource resets its editor so a draft cannot be saved onto a different row;
+  opening an empty draft row no longer throws an index error.
+- Forms built from an external ontology resolve its internal references against
+  that ontology's host, preserving the correct property types and pickers.
+- SDK callers can use `saveWithReceipt()` to see which persistence boundary accepted a save. #2742
+- Pending browser creates and edits are saved locally before delivery so they can resume after reopening the page. #2741
 - Updated dependencies to fix known vulnerabilities.
+
 ## [v0.41.2] - 2026-12-04
 
 - Device link (`/app/send-identity`): a pasted secret is accepted when it is the account's linked agent or the agent signed in here, not only the (possibly stale) backup's agent, and a mismatch now names both identities and what to do.

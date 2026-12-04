@@ -20,7 +20,7 @@ enum SuggestionState {
 
 export function searchSuggestionBuilder(
   store: Store,
-  drive: string,
+  getDrive: () => string,
   servers: MCPServer[],
   searchInServer: SearchResourcesOfServer,
 ): Partial<SuggestionOptions<SearchSuggestion>> {
@@ -55,7 +55,7 @@ export function searchSuggestionBuilder(
       const results = await store.search(query, {
         limit: 10,
         include: true,
-        parents: [drive],
+        parents: [getDrive()],
       });
 
       const resultResources = await Promise.all(

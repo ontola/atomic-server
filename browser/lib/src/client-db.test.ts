@@ -2,6 +2,8 @@ import { describe, it, expect, vi } from 'vitest';
 
 import { ClientDbWorker } from './client-db.js';
 import { RequestCancelledError } from './error.js';
+import { core } from './ontologies/core.js';
+import { testStore } from './test-store.js';
 
 /** The 2s leader election plus the 15s a steal gets to settle, and a tick. */
 const LEADER_ELECTION_AND_STEAL_MS = 17_500;
@@ -30,8 +32,37 @@ describe('ClientDbWorker without a secure context', () => {
     await expect(
       db.init('http://homeassistant.local:9883'),
     ).resolves.toBeUndefined();
+    expect(db.openState).toBe('unavailable');
     expect(db.initError).toBeInstanceOf(Error);
     expect(db.initError?.message).toMatch(/insecure connection/i);
+  });
+
+  it('can still save a new resource to the server', async () => {
+    vi.stubGlobal('navigator', {});
+    const db = new ClientDbWorker('wasm-url', 'worker-url');
+    const { store, posted } = await testStore();
+
+    try {
+      await db.init('http://homeassistant.local:9883');
+      store.setClientDb(db);
+      const resource = await store.newResource({
+        isA: core.classes.Drive,
+        noParent: true,
+      });
+
+      await expect(resource.saveWithReceipt()).resolves.toEqual({
+        status: 'persisted',
+        boundary: 'server-accepted',
+      });
+      expect(posted).toHaveLength(1);
+      expect(db.supportsDurablePersistence).toBe(false);
+    } finally {
+      store.setServerConnected(false);
+      store.setClientDb(undefined);
+      db.destroy();
+      vi.unstubAllGlobals();
+      vi.restoreAllMocks();
+    }
   });
 });
 
@@ -124,6 +155,9 @@ describe('ClientDbWorker cold initialization', () => {
       expect(warn).not.toHaveBeenCalledWith(
         expect.stringContaining('stealing OPFS lock'),
       );
+      expect(warn).not.toHaveBeenCalled();
+      expect(db.isOpeningInBackground).toBe(true);
+      expect(db.openState).toBe('pending');
       expect(db.initError?.message).toMatch(/has not finished opening/i);
       expect(db.initError?.message).not.toMatch(/another tab/i);
 
@@ -195,6 +229,73 @@ describe('ClientDbWorker cold initialization', () => {
     }
   });
 
+  it.each(['open', 'failure', 'destroy'] as const)(
+    'reports actual open lifecycle (%s), independently of write timeouts and pending seeding',
+    async result => {
+      vi.useFakeTimers();
+      vi.stubGlobal('navigator', {
+        locks: { request: vi.fn((_name, _opts, callback) => callback()) },
+      });
+      vi.stubGlobal(
+        'BroadcastChannel',
+        class {
+          postMessage() {}
+          close() {}
+        },
+      );
+      vi.stubGlobal(
+        'Worker',
+        class {
+          onmessage?: (event: unknown) => void;
+          postMessage(message: { id: string; type: string }) {
+            if (message.type !== 'init') return;
+            setTimeout(
+              () =>
+                this.onmessage?.({
+                  data: {
+                    id: message.id,
+                    type: result === 'failure' ? 'error' : 'result',
+                    message: 'OPFS failed',
+                  },
+                }),
+              40_000,
+            );
+          }
+          terminate() {}
+        },
+      );
+      vi.spyOn(console, 'warn').mockImplementation(() => {});
+      const db = new ClientDbWorker('wasm-url', 'worker-url');
+
+      try {
+        void db.init('https://example.com');
+        const changed = vi.fn();
+        db.onOpenStateChange(changed);
+        const lifetime = db.whenOpenSettled();
+        // A seed waiting for actual open must not extend read fallback.
+        db.setSeedPromise(lifetime.then(() => {}));
+        const read = db.waitForReady();
+        const shortWrite = db.whenOpen(500);
+        await vi.advanceTimersByTimeAsync(500);
+        await expect(shortWrite).resolves.toBe(false);
+        expect(changed).not.toHaveBeenCalled();
+        await vi.advanceTimersByTimeAsync(17_000);
+        await expect(read).resolves.toBe(false);
+        if (result === 'destroy') db.destroy();
+        else await vi.advanceTimersByTimeAsync(23_000);
+        await expect(lifetime).resolves.toBe(result === 'open');
+        expect(db.openState).toBe(result === 'open' ? 'open' : 'unavailable');
+        expect(changed).toHaveBeenCalledWith(result === 'open');
+        await expect(db.whenOpen(500)).resolves.toBe(result === 'open');
+      } finally {
+        db.destroy();
+        vi.restoreAllMocks();
+        vi.unstubAllGlobals();
+        vi.useRealTimers();
+      }
+    },
+  );
+
   it('still names a real holder when the lock had to be stolen', async () => {
     vi.useFakeTimers();
     // A ghost leader: the lock is held, so our queued callback never runs and
@@ -222,6 +323,7 @@ describe('ClientDbWorker cold initialization', () => {
         expect.stringContaining('stealing OPFS lock'),
       );
       expect(db.initError?.message).toMatch(/another tab/i);
+      expect(db.openState).toBe('pending');
     } finally {
       db.destroy();
       vi.restoreAllMocks();
