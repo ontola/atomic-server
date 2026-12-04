@@ -147,6 +147,7 @@ test('Folding the Getting started panel is remembered for the user on another de
   await expect(page.getByTestId('current-drive-title')).toHaveText('My drive', {
     timeout: 30_000,
   });
+  const driveSubject = await page.evaluate(() => window.store.getDrive()!);
   const panel = page.getByTestId('getting-started');
   await expect(panel).toBeVisible({ timeout: 60_000 });
   await panel.getByRole('button', { name: /Collapse Getting started/ }).click();
@@ -154,7 +155,15 @@ test('Folding the Getting started panel is remembered for the user on another de
 
   // The same agent on a second device: no local state, same drive.
   const other = await openNewSubjectWindow(browser, page.url(), secret);
+  // Cold four-core restore can finish navigation before the drive loads.
+  // Bound resource readiness separately from the normal button click.
+  await expect(
+    other.getByRole('heading', { name: 'My drive', exact: true, level: 1 }),
+  ).toBeVisible({ timeout: 30_000 });
   await other.getByRole('button', { name: 'Set as current drive' }).click();
+  await expect
+    .poll(() => other.evaluate(() => window.store.getDrive()))
+    .toBe(driveSubject);
   const otherPanel = other.getByTestId('getting-started');
   await expect(
     otherPanel.getByRole('button', { name: /Expand Getting started/ }),

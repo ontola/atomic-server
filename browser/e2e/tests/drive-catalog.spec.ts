@@ -55,7 +55,4 @@ test('account drives appear without local pointers and removals reconcile after 
   await expect(
     list.getByRole('radio', { name: 'Account-only project' }),
   ).toHaveCount(0);
-  // Stop managed-page background requests before shared teardown removes the
-  // API mock. Failed assertions still retain the original page for diagnostics.
-  await page.goto('about:blank');
 });

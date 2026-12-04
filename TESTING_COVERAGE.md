@@ -3416,11 +3416,21 @@ These fixtures are not real-cloud warm-run acceptance.
 
 
 Browser route lifecycle: `pnpm --filter @tomic/e2e test:route-lifecycle` runs a
-controlled real-HTTP/Chromium regression. An unowned route reproduces the native
-Playwright teardown error; production fixtures drain page, context and extra
-owned-context callbacks before closing, while an upstream reset still fails.
-This explicit browser regression needs the pinned Playwright Chromium install;
-it is separate from the Node-only script unit suite.
+controlled real-HTTP/headless Chromium regression without building the app. It
+reproduces both an unowned route callback ending with the test and a live app
+request escaping after its service mock is removed. A second unsafe control
+shows why navigating away before active HTTP work completes hides a real 500.
+Production fixtures keep page/context/extra-owned-context mocks through callback
+and response completion, cache original-page failure evidence, then quiesce the
+pages before removing routes. Positive controls cover held callbacks, completed
+pass-through callbacks with pending responses, and route ordering, `times` and
+removal by original handler. Genuine socket and partial-body failures, callback
+exceptions and HTTP 500 browser diagnostics must remain failures, with original URL/load-state
+evidence. This explicit browser regression needs the pinned Playwright Chromium
+install; it is separate from the Node-only script unit suite and is not full-app
+browser acceptance. `get-started.spec.ts` separately waits for the second
+device's target drive heading before selecting it, verifies its drive subject,
+and then checks that the saved folded-panel state was restored.
 Global browser-export failures are covered separately from ordinary test failures:
 runner/controller regressions use the observed 129-pass, one intentional-skip,
 one blocked-case report. Verified global exports let unrelated checks and shards
