@@ -40,10 +40,9 @@ pkarr = { version = "3.10", default-features = false, features = [
 anyhow = { version = "1", optional = true }
 futures = "0.3"
 ed25519-dalek = { version = "2", features = ["rand_core"] }
-rio_api = { version = "0.8.6", optional = true }
-rio_turtle = { version = "0.8.6", optional = true }
 serde = { version = "1", features = ["derive"] }
 serde_jcs = "0.2"
+oxrdf = { version = "0.3.5", optional = true }
 serde_json = "1"
 # Formulas for computed columns (`expression`). Pure Rust, builds for WASM.
 evalexpr = { version = "13", default-features = false }
@@ -127,7 +126,7 @@ discovery = ["dep:pkarr"]
 iroh = ["dep:iroh", "anyhow", "dep:hostname"]
 ## WebSocket client. Depends on `db` for the v2 binary protocol (`sync::protocol`).
 ws = ["tokio-tungstenite", "db", "dep:rustls", "dep:webpki-roots"]
-rdf = ["rio_api", "rio_turtle"]
+rdf = ["dep:oxrdf"]
 telemetry = ["opentelemetry"]
 ## Enable JS-backed randomness, time, and OPFS for WASM targets.
 wasm = [
@@ -143,8 +142,6 @@ rmp-serde = ["dep:rmp-serde"]
 directories = ["dep:directories"]
 ring = ["dep:ring"]
 anyhow = ["dep:anyhow"]
-rio_api = ["dep:rio_api"]
-rio_turtle = ["dep:rio_turtle"]
 getrandom = ["dep:getrandom"]
 js-sys = ["dep:js-sys"]
 wasm-bindgen = ["dep:wasm-bindgen"]
