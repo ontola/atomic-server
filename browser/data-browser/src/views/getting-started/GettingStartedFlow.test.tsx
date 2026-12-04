@@ -485,16 +485,17 @@ it('resumes an invitation instead of settings after unlock', async () => {
   );
 });
 
-it('says the account has no saved identity when there is nothing to unlock', async () => {
+it('points to the device that holds the identity when the account has no backup', async () => {
   state.account = { email: 'new@example.com' };
   state.agent = undefined as never;
   await show('?step=signin');
 
+  expect(await screen.findByText('Continue where you started')).toBeTruthy();
   expect(
-    await screen.findByText(/this account has no saved identity yet/),
+    screen.getByText(/new@example.com has no identity on this device/),
   ).toBeTruthy();
-  expect(screen.getByText(/signed in as new@example.com/)).toBeTruthy();
-  expect(screen.getByLabelText('Agent secret')).toBeTruthy();
+  // The secret is a secondary way in, behind a disclosure.
+  expect(screen.getByText('I have my secret')).toBeTruthy();
   expect(state.navigate).not.toHaveBeenCalled();
 });
 

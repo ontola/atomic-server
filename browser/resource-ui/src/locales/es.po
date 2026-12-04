@@ -7572,11 +7572,6 @@ msgstr "Añadir a la página"
 msgid "Drop files to attach"
 msgstr "Suelta archivos para adjuntarlos"
 
-#: ../data-browser/src/chunks/AI/RealAIChat.tsx
-#: ../data-browser/src/chunks/AI/RealAIChat.tsx
-msgid "Choose a model that supports attachments first."
-msgstr "Elige primero un modelo que admita archivos adjuntos."
-
 #. 0: error instanceof Error ? error.message \\: String(error)
 #: ../data-browser/src/chunks/Website/WebsitePage.tsx
 msgid "Website preview failed: {0}"
@@ -14208,7 +14203,19 @@ msgstr "Esta copia de seguridad pertenece a {0}, pero has iniciado sesión como 
 msgid "This backup belongs to {0}."
 msgstr "Esta copia de seguridad pertenece a {0}."
 
+#: ../data-browser/src/chunks/AI/RealAIChat.tsx
+msgid "This model only takes text files. Choose a model that supports attachments for other files."
+msgstr "Este modelo solo acepta archivos de texto. Elige un modelo que admita adjuntos para otros archivos."
+
+#: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
+msgid "Continue where you started"
+msgstr "Continúa donde empezaste"
+
 #. 0: restore.email
 #: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
-msgid "You’re signed in as {0}, but this account has no saved identity yet. Open Atomic in the browser or on the device where you created it and it saves itself there. Or paste your secret below."
-msgstr "Has iniciado sesión como {0}, pero esta cuenta aún no tiene una identidad guardada. Abre Atomic en el navegador o en el dispositivo donde la creaste y se guardará allí automáticamente. O pega tu secreto abajo."
+msgid "{0} has no identity on this device. Open Atomic on the device where you created the account."
+msgstr "{0} no tiene identidad en este dispositivo. Abre Atomic en el dispositivo donde creaste la cuenta."
+
+#: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
+msgid "I have my secret"
+msgstr "Tengo mi secreto"
