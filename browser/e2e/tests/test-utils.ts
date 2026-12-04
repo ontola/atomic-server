@@ -718,8 +718,10 @@ export async function devDrive(page: Page): Promise<string> {
   await page.goto(`${FRONTEND_URL}/app/dev-drive`);
 
   try {
+    // Cold four-core startup reached the drive by 38.2s after successful
+    // bootstrap writes. Keep this URL barrier within the 60s setup budget.
     await page.waitForURL(/(?:did(?:%3A|:)ad|atomic)(?:%3A|:)/, {
-      timeout: 30000,
+      timeout: 45_000,
     });
   } catch (e) {
     const shown = await page

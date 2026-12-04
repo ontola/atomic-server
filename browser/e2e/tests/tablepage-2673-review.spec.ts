@@ -254,6 +254,9 @@ test.describe('TablePage integration acceptance review', () => {
   test('a dashboard borrowing an inferred timer duration filter matches the source table', async ({
     page,
   }, testInfo) => {
+    // Fresh-drive setup, fixture writes and both pages exceed 60s on four-core
+    // CI. Match the dashboard journeys, retaining individual assertion limits.
+    test.slow();
     const fixture = await seedTable(page, true);
     const dashboardSubject = await page.evaluate(
       async ({ table, P, C }) => {
