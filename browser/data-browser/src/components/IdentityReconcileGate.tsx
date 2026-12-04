@@ -17,6 +17,7 @@ import {
   syncDeviceDirectory,
   writeManagedAccountBinding,
 } from '../helpers/managed';
+import { ownedWorkspaceDrive } from '../helpers/privateDrive';
 import { ensureAccountBackup } from '../helpers/managed/recovery';
 import { applyPendingDriveHandover } from '../helpers/managed/driveHandover';
 import { importDriveCarryOver } from '../helpers/managed/driveCarryOver';
@@ -114,6 +115,7 @@ async function handOverOrReport(
  */
 async function linkAndBackUp(store: Store): Promise<void> {
   const agent = store.getAgent() ?? undefined;
+  const currentDrive = store.getDrive();
   const outcome = await linkAgentToAccount(agent);
 
   if (outcome !== 'linked' && outcome !== 'already_linked') return;
@@ -121,7 +123,8 @@ async function linkAndBackUp(store: Store): Promise<void> {
   const subject = agent?.subject;
   const backup = await ensureAccountBackup(
     agent,
-    agent?.privateDrive ?? store.getDrive(),
+    (await ownedWorkspaceDrive(store, subject, currentDrive)) ??
+      agent?.privateDrive,
   );
 
   // Identities from before the sealed copy have nothing to back up.

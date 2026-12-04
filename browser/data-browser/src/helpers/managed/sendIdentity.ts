@@ -103,7 +103,7 @@ export async function unlockForSend(
   if (linked && sameAgent(linked.agent_subject, derived)) return secret;
 
   throw new Error(
-    `This secret is for identity ${shortDid(derived)}, but the backup on ${recovery.owner_email} holds ${shortDid(recovery.agent_subject)}. Paste the secret you saved for this account, or sign in with another method.`,
+    `This secret is for identity ${shortDid(derived)}, but the backup on ${recovery.owner_address ?? recovery.owner_email} holds ${shortDid(recovery.agent_subject)}. Paste the secret you saved for this account, or sign in with another method.`,
   );
 }
 

@@ -28,11 +28,16 @@ vi.mock('../helpers/openExternal', () => ({ openExternal: vi.fn() }));
 import { HostingHint } from './HostingHint';
 import { getCloudServerPrice } from '../helpers/managed/accountProviders';
 
-const show = async (drive?: string) => {
+const show = async (
+  drive?: string,
+  reason: React.ComponentProps<
+    typeof HostingHint
+  >['reason'] = 'no-always-on-device',
+) => {
   await act(async () => {
     render(
       <ThemeProvider theme={buildTheme(false, '#1b50d8')}>
-        <HostingHint reason='no-always-on-device' drive={drive} />
+        <HostingHint reason={reason} drive={drive} />
       </ThemeProvider>,
     );
   });
@@ -81,4 +86,14 @@ it('renders nothing when the drive already has a Cloud Server', async () => {
   await show('did:ad:d');
 
   expect(screen.queryByRole('note')).toBeNull();
+});
+
+it('explains a local peer limit when there is no hosting service', async () => {
+  state.service = null;
+  await show(undefined, 'peer-limit');
+
+  expect(screen.getByRole('status').textContent).toBe(
+    'Browser sync has reached its limit of peer connections.',
+  );
+  expect(screen.queryByRole('link')).toBeNull();
 });

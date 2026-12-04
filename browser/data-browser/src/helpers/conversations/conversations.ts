@@ -40,6 +40,24 @@ export class NoEncryptionKeyError extends Error {
   }
 }
 
+/**
+ * Thrown when someone's profile could not be read, so whether they have a key
+ * is unknown. Not the same as {@link NoEncryptionKeyError}: trying again, or
+ * checking the ID, can fix this one.
+ */
+export class AgentLookupError extends Error {
+  constructor(
+    public readonly agent: string,
+    cause?: unknown,
+  ) {
+    super(
+      "Could not look up this person's encryption key. Check the ID and your connection, then try again.",
+      { cause },
+    );
+    this.name = /* @wc-ignore */ 'AgentLookupError';
+  }
+}
+
 function requireSubject(agent: Agent | undefined): string {
   if (!agent?.subject) {
     throw new Error('Sign in to use messages.');
@@ -127,8 +145,16 @@ async function memberFor(
   store: Store,
   agent: string,
 ): Promise<ConversationMember> {
-  const resource = await store.fetchResourceFromServer(agent);
-  const key = resource.get(conversations.properties.encryptionKey);
+  let key: unknown;
+
+  try {
+    // An ordinary refresh may return the cached profile when disconnected.
+    // Only the server can confirm that a recipient currently has no key.
+    const snapshot = await store.readServerSnapshot(agent);
+    key = snapshot[conversations.properties.encryptionKey];
+  } catch (error) {
+    throw new AgentLookupError(agent, error);
+  }
 
   if (typeof key !== 'string' || key === '') {
     throw new NoEncryptionKeyError(agent);
@@ -174,17 +200,16 @@ export async function startConversation(
     throw new Error('Pick someone to message.');
   }
 
-  // Other people need a remotely accepted public key. A private note can
-  // derive its key offline and checkpoints it with the local conversation.
+  // Check recipients before confirming our own published key. Both need
+  // the server, and an offline lookup should identify the recipient and
+  // offer the same recovery as any other failed lookup.
+  const otherMembers = await Promise.all(
+    memberSubjects.slice(1).map(other => memberFor(store, other)),
+  );
   const myKey = noteToSelf
     ? await encryptionKeyFor(agent!)
     : await ensureEncryptionKey(store, agent!);
-  const members = [
-    { agent: me, encryptionKey: myKey },
-    ...(await Promise.all(
-      memberSubjects.slice(1).map(other => memberFor(store, other)),
-    )),
-  ];
+  const members = [{ agent: me, encryptionKey: myKey }, ...otherMembers];
   const keyring = await addEpoch(members);
 
   const conversation = await store.newResource({

@@ -9,7 +9,12 @@ import toast from 'react-hot-toast';
 import React, { useEffect, useRef, useState } from 'react';
 import { styled, keyframes } from 'styled-components';
 import { useStore } from '@tomic/react';
-import { Agent, decodeSecret } from '@tomic/lib';
+import {
+  Agent,
+  canonicalIdentifier,
+  decodeSecret,
+  sameAgent,
+} from '@tomic/lib';
 import { UnlockBackupForm } from '../../components/UnlockBackupForm';
 import { isAgentSecret } from '../../helpers/verifyAgentSecret';
 import { parseReturnPath } from '../../helpers/returnPath';
@@ -22,7 +27,10 @@ import {
   prepareIdentitySwitch,
 } from '../../helpers/bringAlong';
 import { beat } from '../../helpers/deviceLock';
-import { fetchPrivateDriveSubject } from '../../helpers/privateDrive';
+import {
+  fetchPrivateDriveSubject,
+  ownedWorkspaceDrive,
+} from '../../helpers/privateDrive';
 import { connectHostedDrive, shortDid } from '../../helpers/managed/reconcile';
 import { deviceHasDriveData } from '../../helpers/driveData';
 import { discoverHomeServerForApp } from '../../helpers/discoverHomeServer';
@@ -258,6 +266,7 @@ export function GettingStartedFlow({
   // The drive a freshly signed-in device is missing, handed to the
   // connect-device step. Undefined when no drive resolved at all.
   const [missingDrive, setMissingDrive] = useState<string | undefined>();
+  const [missingWorkspaceOwner, setMissingWorkspaceOwner] = useState<string>();
   /** Why the vault had nothing for `missingDrive`, if sign-in asked it. */
   const [missingDriveVaultReason, setMissingDriveVaultReason] = useState<
     string | undefined
@@ -265,7 +274,8 @@ export function GettingStartedFlow({
   const stepDotsSlotRef = useRef<HTMLDivElement | null>(null);
   /** A pasted secret for another agent, held until the user says which wins. */
   const [secretConflict, setSecretConflict] = useState<
-    (SecretAccountConflict & { secret: string }) | null
+    | (SecretAccountConflict & { secret: string; backupDrive?: string | null })
+    | null
   >(null);
   /** The question before this browser's own work is left behind or brought along. */
   const [bringPrompt, setBringPrompt] = useState<{
@@ -563,6 +573,7 @@ export function GettingStartedFlow({
 
   async function handleSignInWithSecret(
     secret: string,
+    backupDrive?: string | null,
     confirmed?: SecretAccountConflict,
   ) {
     setLoading(true);
@@ -582,7 +593,7 @@ export function GettingStartedFlow({
           : null);
 
       if (conflict && !confirmed) {
-        setSecretConflict({ ...conflict, secret });
+        setSecretConflict({ ...conflict, secret, backupDrive });
         setStep('secret-conflict');
 
         return;
@@ -643,13 +654,57 @@ export function GettingStartedFlow({
       // holding none of your data — including its offer to restore from the
       // vault.
       setWorkspaceStage('local');
-      const target =
+      let missingWorkspaceReason: string | undefined;
+      const saved =
         nextDrive ??
-        (await withDeadline(
-          fetchPrivateDriveSubject(store, newAgent),
-          SIGN_IN_LOOKUP_TIMEOUT_MS,
-          undefined,
+        (await ownedWorkspaceDrive(
+          store,
+          newAgent.subject,
+          backupDrive,
+          async drive => {
+            // Restore only from this account's existing active enrollment.
+            const restoreResult = await withDeadline(
+              restoreFromVault(store, drive),
+              VAULT_RESTORE_TIMEOUT_MS,
+              {
+                status: 'no-backup' as const,
+                reason: 'backup timed out',
+              },
+            );
+            if (restoreResult.status === 'no-backup')
+              missingWorkspaceReason = restoreResult.reason;
+            if (restoreResult.status === 'failed')
+              missingWorkspaceReason = restoreResult.error.message;
+          },
         ));
+      const personalDrive = nextDrive
+        ? undefined
+        : await withDeadline(
+            fetchPrivateDriveSubject(store, newAgent),
+            SIGN_IN_LOOKUP_TIMEOUT_MS,
+            undefined,
+          );
+      const target = saved ?? personalDrive;
+
+      // The backup identifies the workspace the user saved. If its data is
+      // still on the original device, opening a new personal drive looks like
+      // successful recovery of an empty workspace. Offer the existing transfer
+      // routes without adopting a drive whose ownership is still unknown.
+      if (
+        !saved &&
+        backupDrive &&
+        missingWorkspaceReason &&
+        !returnPath &&
+        canonicalIdentifier(backupDrive) !==
+          canonicalIdentifier(personalDrive ?? '')
+      ) {
+        setMissingWorkspaceOwner(newAgent.subject);
+        setMissingDrive(backupDrive);
+        setMissingDriveVaultReason(missingWorkspaceReason);
+        setStep('connect-device');
+
+        return;
+      }
 
       // Resolve hosting before a failed read sends this device to Cloud Vault.
       const hostedByAccount = target
@@ -777,7 +832,15 @@ export function GettingStartedFlow({
         // here: this is the one moment an existing account is known to be on
         // a device that holds its data. Not awaited — the first pass seals
         // the whole drive, and sign-in should not wait on an upload.
-        void ensureVaultBackup(store, target!);
+        // A saved workspace can be a guest's local-only drive. Restoring its
+        // identity is not consent to enroll its contents in Cloud Vault.
+        if (
+          nextDrive ||
+          !saved ||
+          canonicalIdentifier(saved) ===
+            canonicalIdentifier(personalDrive ?? '')
+        )
+          void ensureVaultBackup(store, target!);
 
         await listBroughtAlong();
         navigate(returnPath ?? constructOpenURL(target!));
@@ -785,6 +848,7 @@ export function GettingStartedFlow({
         // Passkey management needs the key, not a downloaded copy of the drive.
         navigate(returnPath);
       } else {
+        setMissingWorkspaceOwner(undefined);
         setMissingDrive(target);
         setMissingDriveVaultReason(vaultReason);
         setStep('connect-device');
@@ -834,7 +898,7 @@ export function GettingStartedFlow({
             try {
               const plaintext = await unlockBackup(secret, 'assisted');
               if (cancelled) return;
-              await handleSignInWithSecret(plaintext);
+              await handleSignInWithSecret(plaintext, secret.drive_subject);
             } catch (err) {
               if (!cancelled) {
                 setAssistedUnlock(
@@ -892,7 +956,7 @@ export function GettingStartedFlow({
 
     try {
       const secret = await unlockBackup(backup, 'passkey');
-      await handleSignInWithSecret(secret);
+      await handleSignInWithSecret(secret, backup.drive_subject);
 
       return true;
     } catch (err) {
@@ -983,7 +1047,7 @@ export function GettingStartedFlow({
       if (method !== 'password') {
         // Reuse the normal sign-in path: parses the secret, sets the agent,
         // and navigates to the user's home drive.
-        await handleSignInWithSecret(secret);
+        await handleSignInWithSecret(secret, restore.secret.drive_subject);
 
         return;
       }
@@ -1003,7 +1067,7 @@ export function GettingStartedFlow({
         if (recoveryCode === null) {
           // Upgraded onto a passkey — there's nothing to show, so don't
           // interrupt the restore with a screen that says so.
-          await handleSignInWithSecret(secret);
+          await handleSignInWithSecret(secret, restore.secret.drive_subject);
 
           return;
         }
@@ -1012,7 +1076,7 @@ export function GettingStartedFlow({
         setSecretAfterUpgrade(secret);
         setStep('restore-upgraded');
       } catch {
-        await handleSignInWithSecret(secret);
+        await handleSignInWithSecret(secret, restore.secret.drive_subject);
       }
     } catch (err) {
       setError(
@@ -1350,7 +1414,23 @@ export function GettingStartedFlow({
             drive={missingDrive}
             vaultReason={missingDriveVaultReason}
             portalUrl={knownPortalUrl}
-            onConnected={target => {
+            onlySavedDrive={!!missingWorkspaceOwner}
+            onConnected={async target => {
+              if (
+                missingWorkspaceOwner &&
+                (canonicalIdentifier(target) !==
+                  canonicalIdentifier(missingDrive ?? '') ||
+                  !sameAgent(
+                    store.getAgent()?.subject ?? '',
+                    missingWorkspaceOwner,
+                  ) ||
+                  !(await ownedWorkspaceDrive(
+                    store,
+                    missingWorkspaceOwner,
+                    target,
+                  )))
+              )
+                return;
               setDrive(target);
               navigate(constructOpenURL(target));
             }}
@@ -1406,6 +1486,7 @@ export function GettingStartedFlow({
                   onClick={() =>
                     void handleSignInWithSecret(
                       secretConflict.secret,
+                      secretConflict.backupDrive,
                       secretConflict,
                     )
                   }
@@ -1480,7 +1561,12 @@ export function GettingStartedFlow({
                     type='button'
                     onClick={() => {
                       if (secretAfterUpgrade) {
-                        void handleSignInWithSecret(secretAfterUpgrade);
+                        void handleSignInWithSecret(
+                          secretAfterUpgrade,
+                          restore.phase === 'ready'
+                            ? restore.secret.drive_subject
+                            : undefined,
+                        );
                       }
                     }}
                   >

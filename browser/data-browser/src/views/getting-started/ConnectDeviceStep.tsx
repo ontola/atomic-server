@@ -63,6 +63,8 @@ interface ConnectDeviceStepProps {
    * "no backup" situations this is instead of a generic shrug.
    */
   vaultReason?: string;
+  /** Recovery knows exactly which workspace was saved with this account. */
+  onlySavedDrive?: boolean;
   /**
    * The control plane that keeps this account's backups, if the build or a
    * server has named one. Without it there is no vault to ask and no account
@@ -94,6 +96,7 @@ interface ConnectDeviceStepProps {
 export function ConnectDeviceStep({
   drive,
   vaultReason,
+  onlySavedDrive,
   portalUrl,
   onSkip,
   onConnected,
@@ -166,7 +169,7 @@ export function ConnectDeviceStep({
       setHasSession(account !== null);
 
       // Nothing below can answer without a session; asking would only fail.
-      if (account === null) return;
+      if (account === null || onlySavedDrive) return;
 
       // The control plane knows which drives this account has backed up, and
       // asking it matters in two cases. With no drive name at all: a device
@@ -209,7 +212,7 @@ export function ConnectDeviceStep({
     return () => {
       cancelled = true;
     };
-  }, [drive, agent?.subject, sessionAttempt]);
+  }, [drive, agent?.subject, sessionAttempt, onlySavedDrive]);
 
   const vault = useDriveVault(vaultDrive ?? null);
   // Only offer this when there is something to restore. Backup being on with

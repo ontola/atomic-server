@@ -30,6 +30,7 @@ const store = {
   getAgent: () => ({ ...state.agent, privateDrive: 'did:ad:home' }),
   getServerUrl: () => 'https://node.example',
   getDrive: () => 'did:ad:drive',
+  getResource: vi.fn(),
   // A guest's own subject is registered as local-only.
   isLocalOnlyDrive: (subject: string) =>
     state.guest && subject === 'did:ad:agent:old',
@@ -105,6 +106,7 @@ beforeEach(() => {
   state.agent = { subject: 'did:ad:agent:old' };
   state.pathname = '/app/show';
   state.guest = true;
+  store.getResource.mockResolvedValue(undefined);
   state.archive.mockResolvedValue(undefined);
   state.link.mockResolvedValue('linked');
   state.backup.mockResolvedValue('saved');
@@ -194,6 +196,27 @@ it('backs the identity up once the account has adopted it', async () => {
   );
   expect(state.message).not.toHaveBeenCalled();
 });
+
+it.each([
+  ['atomic:agent:old', true, 'did:ad:drive'],
+  ['did:ad:agent:someone-else', true, 'did:ad:home'],
+  ['did:ad:agent:old', false, 'did:ad:home'],
+])(
+  'remembers the active workspace only when the agent created that Drive (%s, %s)',
+  async (creator, drive, expected) => {
+    store.getResource.mockResolvedValue({
+      getCreatedBy: () => creator,
+      hasClasses: (classSubject: string) =>
+        drive && classSubject === 'https://atomicdata.dev/classes/Drive',
+    });
+    render(view());
+    await act(async () => {});
+    expect(state.backup).toHaveBeenCalledWith(
+      expect.objectContaining({ subject: 'did:ad:agent:old' }),
+      expected,
+    );
+  },
+);
 
 it.each(['failed', 'linked_elsewhere', 'email_not_confirmed', 'skipped'])(
   'stores no backup when linking ended as %s',

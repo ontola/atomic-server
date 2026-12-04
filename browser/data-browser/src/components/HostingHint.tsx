@@ -17,7 +17,7 @@ export type HostingHintReason =
 
 /**
  * The one place the app mentions hosting by the account service: a muted line
- * and a plain link. Nothing without a service or for a hosted drive. The price
+ * and a plain link. A local peer limit remains visible without an offer. The price
  * is the service's, and only asked for once the hint is on screen.
  */
 export function HostingHint({
@@ -48,8 +48,6 @@ export function HostingHint({
     };
   }, [service, drive]);
 
-  if (!service || hosted) return null;
-
   const copy: Record<HostingHintReason, [text: string, link: string]> = {
     'no-always-on-device': [
       'Nothing keeps this drive online while your devices are off.',
@@ -66,6 +64,11 @@ export function HostingHint({
     ],
   };
   const [text, link] = copy[reason];
+
+  if (!service || hosted) {
+    return reason === 'peer-limit' ? <small role='status'>{text}</small> : null;
+  }
+
   const url = cloudServerSalesUrl(service, drive);
 
   return (
