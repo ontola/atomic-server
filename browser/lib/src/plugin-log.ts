@@ -70,7 +70,12 @@ export function pluginSchema(): SchemaSpec {
         name: 'Source',
         description:
           'The TypeScript the plugin runs. Compiled to a module before it reaches the sandbox.',
-        datatype: Datatype.MARKDOWN,
+        // Source code is not prose: markdown would render it as formatting and
+        // edit it in a rich text editor. Drives from before this change hold an
+        // immutable markdown-typed property, which stays usable (see
+        // `legacyDatatypes`); only new drives get a string one.
+        datatype: Datatype.STRING,
+        legacyDatatypes: [Datatype.MARKDOWN],
       },
       {
         shortname: 'trigger',

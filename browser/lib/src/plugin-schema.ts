@@ -29,6 +29,13 @@ export interface PropertySpec {
   name: string;
   description: string;
   datatype: Datatype;
+  /**
+   * Datatypes an earlier version of this spec gave the property. A Property's
+   * datatype is part of its identity and cannot be edited, so a drive that
+   * already holds one keeps it: it is reused as it is instead of refused. Only
+   * a property this spec creates new gets {@link datatype}.
+   */
+  legacyDatatypes?: Datatype[];
   classtype?: string;
 }
 
@@ -128,7 +135,8 @@ export interface EnsuredOntology extends EnsuredSchema {
  * What is brought back in line on a class that already exists: `requires`,
  * `recommends` and, when the input has `constraints`, the constraints. Names
  * and descriptions are left alone, as someone may have edited them. Properties
- * are immutable, so an existing one is reused as it is.
+ * are immutable, so an existing one is reused as it is (a datatype the spec
+ * lists as `legacyDatatypes` is accepted too).
  *
  * Throws before writing anything when the input is inconsistent (see
  * {@link planOntology}) or an existing shortname is ambiguous.
@@ -519,7 +527,14 @@ async function bindOne<T extends { shortname: string; subject?: string }>(
   if (hit) {
     const resource = await store.getResource(hit);
 
-    if (datatype && resource.get(core.properties.datatype) !== datatype)
+    const stored = resource.get(core.properties.datatype);
+    const legacy = (spec as Partial<PropertySpec>).legacyDatatypes;
+
+    if (
+      datatype &&
+      stored !== datatype &&
+      !(typeof stored === 'string' && legacy?.includes(stored as Datatype))
+    )
       throw new Error(
         `incompatible recovered schema datatype: ${spec.shortname}`,
       );

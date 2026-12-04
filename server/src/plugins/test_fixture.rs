@@ -93,7 +93,7 @@ pub async fn fixture(name: &str) -> Fixture {
     let mut properties = Vec::new();
 
     for (shortname, datatype) in [
-        ("plugin-source", urls::MARKDOWN),
+        ("plugin-source", urls::STRING),
         ("plugin-schemas", urls::JSON),
         ("plugin-connection", urls::JSON),
         ("automation-integrations", urls::RESOURCE_ARRAY),

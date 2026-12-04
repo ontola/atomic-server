@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { Datatype } from './datatypes.js';
 import { pluginSchema, recordRun, runStatus } from './plugin-log.js';
 import { ensureSchema } from './plugin-schema.js';
 import { core } from './ontologies/core.js';
@@ -154,6 +155,49 @@ describe('ensureSchema', () => {
 
     expect(second).toEqual(first);
     expect(store.newResource.mock.calls.length).toBe(createdAfterFirst);
+  });
+
+  it('stores plugin source as a string, not markdown', async () => {
+    const spec = pluginSchema().properties.find(
+      p => p.shortname === 'plugin-source',
+    );
+    expect(spec?.datatype).toBe(Datatype.STRING);
+
+    const store = makeStore();
+    const schema = await ensureSchema(store, DRIVE, pluginSchema());
+
+    expect(
+      store.world[schema.properties['plugin-source']].props[
+        core.properties.datatype
+      ],
+    ).toBe(Datatype.STRING);
+  });
+
+  it('keeps a drive that already holds the markdown-typed source property working', async () => {
+    const store = makeStore();
+    const first = await ensureSchema(store, DRIVE, pluginSchema());
+    const old = store.world[first.properties['plugin-source']];
+    old.props[core.properties.datatype] = Datatype.MARKDOWN;
+    const created = store.newResource.mock.calls.length;
+
+    const again = await ensureSchema(store, DRIVE, pluginSchema());
+
+    // Datatype is immutable: the old property is reused, not refused or forked.
+    expect(again).toEqual(first);
+    expect(store.newResource.mock.calls.length).toBe(created);
+    expect(old.props[core.properties.datatype]).toBe(Datatype.MARKDOWN);
+  });
+
+  it('still refuses a recovered property with an unrelated datatype', async () => {
+    const store = makeStore();
+    const first = await ensureSchema(store, DRIVE, pluginSchema());
+    store.world[first.properties['plugin-source']].props[
+      core.properties.datatype
+    ] = Datatype.INTEGER;
+
+    await expect(ensureSchema(store, DRIVE, pluginSchema())).rejects.toThrow(
+      /incompatible recovered schema datatype/,
+    );
   });
 
   it('says so when the drive has nowhere to put a schema', async () => {
