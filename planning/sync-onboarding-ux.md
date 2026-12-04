@@ -247,6 +247,21 @@ adds only what the portal cannot do, pasting an agent secret. Native builds that
 cannot hold the account cookie link the device with a code instead. Flutter has
 no account sign-in yet.
 
+### Registering a Get started identity (2026-12-04)
+
+A "Get started" identity is a real key, stored non-extractable, so its secret
+exists in plaintext only at creation. `startLocalIdentity` therefore keeps a
+sealed copy (`keepSecretForBackup` in `agentStorage.ts`). When the person
+registers from Save your work, the email goes with a proof of that identity, so
+the account links it and the mailed link shows "Your account is ready" instead
+of starting a second identity. Once the reconcile gate has linked the identity
+it stores the account's backup (`ensureAccountBackup`) and removes the sealed
+copy. Without that backup a later sign-in has nothing to unlock. Identities made
+before this change have no sealed copy; the gate reports them and does nothing
+else. The desktop and Android apps run the same gate, but their registration
+(device link, bearer token) is not verified end to end; the Flutter app has no
+account registration yet.
+
 ## Shared Flutter settings package
 
 `packages/atomic_flutter` now owns the Canvas settings and Devices widgets.

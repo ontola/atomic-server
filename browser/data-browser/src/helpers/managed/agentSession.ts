@@ -1,4 +1,5 @@
-import { type Agent, createAuthentication } from '@tomic/lib';
+import type { Agent } from '@tomic/lib';
+import { signAgentChallenge } from './agentProof';
 import {
   getManagedApiBase,
   getManagedDeviceToken,
@@ -22,8 +23,6 @@ import { getManagedAccount, noteManagedSessionChanged } from './session';
  * bearer token instead (the desktop and Android apps) is left to device
  * linking. A self-hosted node has no account to sign in to.
  */
-
-type Challenge = { nonce: string; challenge: string };
 
 /** Agents already tried on this page load, so a refusal is not repeated. */
 const attempted = new Set<string>();
@@ -80,28 +79,12 @@ export async function signInAccountWithAgent(
   try {
     if (await getManagedAccount()) return true;
 
-    const issued = await managedFetch('/auth/agent/challenge', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ agent_subject: subject }),
-    });
-    if (!issued.ok) return false;
-    const challenge = (await issued.json()) as Partial<Challenge>;
-    if (
-      typeof challenge?.nonce !== 'string' ||
-      typeof challenge.challenge !== 'string'
-    )
-      return false;
-
-    const auth = await createAuthentication(challenge.challenge, agent);
+    const proof = await signAgentChallenge(agent, subject);
+    if (!proof) return false;
     const signedIn = await managedFetch('/auth/agent?if_linked=true', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        nonce: challenge.nonce,
-        timestamp: auth['https://atomicdata.dev/properties/auth/timestamp'],
-        signature: auth['https://atomicdata.dev/properties/auth/signature'],
-      }),
+      body: JSON.stringify(proof),
     });
     // Only 204 establishes a session. A verified identity without an account
     // returns 200 with signed_in:false; no follow-up account read is needed.
