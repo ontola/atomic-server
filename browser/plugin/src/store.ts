@@ -260,6 +260,14 @@ export class ViewStore {
     };
   }
 
+  public readonly files = {
+    /** Upload a selected file under this view's write root. */
+    upload: (file: File): Promise<string> => this.call('uploadFile', { file }),
+    /** Read a File through this view's normal resource permissions. */
+    read: (subject: string): Promise<Blob | undefined> =>
+      this.call('readFile', { subject }),
+  };
+
   /**
    * Host UI. The page around this frame draws these with Atomic's own
    * components, names this view to the person, and can reach past the

@@ -419,6 +419,24 @@ test.describe('apps', () => {
     );
   });
 
+  test('an app uploads a file and reads its original bytes', async ({
+    page,
+  }) => {
+    await newApp(page);
+    await setAppSource(page, FILE_APP);
+    await page.reload();
+
+    const app = page.frameLocator('iframe[title="App"]');
+    const input = app.getByLabel('Choose a file');
+    await expect(input).toBeVisible({ timeout: 60_000 });
+    await input.setInputFiles({
+      name: 'atomic-app-file.txt',
+      mimeType: 'text/plain',
+      buffer: Buffer.from('file contents'),
+    });
+    await expect(app.getByRole('status')).toHaveText('file contents');
+  });
+
   test('an app makes several writes as one change, and undoes it', async ({
     page,
   }) => {
@@ -594,6 +612,22 @@ const HOST_UI_APP = `export async function view({ root, store }) {
   root.append(said);
   const preferences = await store.ui.getPreferences();
   said.textContent = preferences.layout ?? '';
+}`;
+
+const FILE_APP = `export async function view({ root, store }) {
+  const label = document.createElement('label');
+  label.textContent = 'Choose a file';
+  const input = document.createElement('input');
+  input.type = 'file';
+  label.append(input);
+  const status = document.createElement('p');
+  status.setAttribute('role', 'status');
+  root.append(label, status);
+  input.addEventListener('change', async () => {
+    const subject = await store.files.upload(input.files[0]);
+    const file = await store.files.read(subject);
+    status.textContent = await file.text();
+  });
 }`;
 
 const PICKERS_APP = `export async function view({ root, store }) {
