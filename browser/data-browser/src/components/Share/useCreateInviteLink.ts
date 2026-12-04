@@ -36,7 +36,7 @@ export function useCreateInviteLink(
     }
 
     const isDrive = target.hasClasses(server.classes.drive);
-    let browserPeer = isDrive && store.isLocalOnlyDrive(target.subject);
+    let browserPeer = isDrive && store.isUnhostedDrive(target.subject);
 
     if (
       isDrive &&

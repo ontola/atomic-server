@@ -70,18 +70,18 @@ try {
 }
 ```
 
-For an offline save, or a resource in a local-only drive, the client database
+For an offline save, or a resource in an unhosted drive, the client database
 must accept the resource snapshot and complete its flush before the save reports
 success. Missing or unsupported local storage and failed writes reject the save.
-Local-only saves retain their signed commits in memory after failure so retry can
+Unhosted saves retain their signed commits in memory after failure so retry can
 store the original genesis and history; leaving the page before retry succeeds can
 still lose those changes. A localStorage outbox alone does not store the resource
 snapshot and cannot satisfy this requirement.
 
 Interpret the result in context:
 
-- `persisted` means the configured commit destination accepted the write, or a
-  local-only resource completed its local write. For an online save, the subsequent
+- `persisted` means the configured commit destination accepted the write, or an
+  unhosted resource completed its local write. For an online save, the subsequent
   local mirror is best effort: its failure does not undo remote acceptance.
 - The offline persistence path returns `offline` after storing the snapshot and
   pending work locally for later delivery.

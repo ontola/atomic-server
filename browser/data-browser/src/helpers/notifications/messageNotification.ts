@@ -56,11 +56,11 @@ export interface MessageContext {
   /** Creator of a resource, if it could be loaded. */
   creatorOf: (subject: string) => string | undefined;
   /**
-   * Whether a subject lives in a local-only drive (a guest's Welcome
+   * Whether a subject lives in an unhosted drive (a guest's Welcome
    * drive). Nobody else can write there, so a message by someone else is
    * never a teammate's; it must not reach the Inbox of a real account.
    */
-  isLocalOnly?: (subject: string) => boolean;
+  isUnhosted?: (subject: string) => boolean;
 }
 
 export interface MessageNotification {
@@ -105,7 +105,7 @@ export function classifyMessage(
 
   if (!target) return undefined;
 
-  if (ctx.isLocalOnly?.(target) || ctx.isLocalOnly?.(msg.subject)) {
+  if (ctx.isUnhosted?.(target) || ctx.isUnhosted?.(msg.subject)) {
     return undefined;
   }
 

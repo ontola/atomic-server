@@ -507,7 +507,7 @@ it('opens its own home without requiring another device', async () => {
   });
   expect(state.store.ensurePrivateDrive).toHaveBeenCalledWith(
     "Robin's Drive",
-    expect.objectContaining({ localOnly: false }),
+    expect.objectContaining({ unhosted: false }),
   );
   expect(state.navigate).toHaveBeenCalledWith('/app/show?subject=did:ad:home');
   expect(screen.queryByText('Connect device')).toBeNull();

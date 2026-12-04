@@ -25,7 +25,7 @@ function hydrateOntology(withSnapshot: boolean) {
     getServerUrl: () => 'https://example.com',
     outbox: { hasPending: () => false, markDirty },
     isOwnedSubject: () => true,
-    isLocalOnlySubject: () => false,
+    isUnhostedSubject: () => false,
     notifyResourceUpdated: vi.fn(),
   } as unknown as Store);
   resource.applyHydratedValues([

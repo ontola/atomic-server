@@ -1,7 +1,7 @@
 import { isClientDbEnabled } from '../clientDbMode';
 
 type SharingStore = {
-  isLocalOnlyDrive(drive: string): boolean;
+  isUnhostedDrive(drive: string): boolean;
   makeDriveLocal(drive: string): Promise<void>;
 };
 
@@ -11,7 +11,7 @@ export async function prepareDriveSharing(
   drive: string,
   enrollments: { drive_subject: string; status: string }[],
 ): Promise<boolean> {
-  if (store.isLocalOnlyDrive(drive)) return true;
+  if (store.isUnhostedDrive(drive)) return true;
   if (
     enrollments.some(e => e.drive_subject === drive && e.status !== 'Disabled')
   )

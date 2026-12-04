@@ -34,7 +34,7 @@ class NewIdentity {
 /// "Welcome to Atomic" drive built on top; the person lands on its Welcome
 /// document.
 ///
-/// The identity lives on the app's own Rust node, so it needs no local-only
+/// The identity lives on the app's own Rust node, so it needs no unhosted
 /// flag: with no server set, nothing here is sent anywhere (a server can be
 /// added in the settings later and then hosts it).
 ///

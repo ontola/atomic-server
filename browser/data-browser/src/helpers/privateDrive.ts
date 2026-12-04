@@ -5,7 +5,7 @@ import { Agent, Store } from '@tomic/react';
  * key. Same secret → same subject on every device. The Agent's
  * `privateDrive` pointer is not identity.
  *
- * Local-only / unsigned agents still fall back to `initialDrive`.
+ * Unhosted / unsigned agents still fall back to `initialDrive`.
  */
 export async function fetchPrivateDriveSubject(
   store: Store,
@@ -15,7 +15,7 @@ export async function fetchPrivateDriveSubject(
     return agent.initialDrive;
   }
 
-  if (store.isLocalOnlySubject(agent.subject)) {
+  if (store.isUnhostedSubject(agent.subject)) {
     return agent.initialDrive;
   }
 

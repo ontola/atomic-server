@@ -134,7 +134,7 @@ describe('enableCloudSyncForDrive', () => {
     const agentSubject = 'did:ad:agent:abc';
     const drive = 'did:ad:personal-drive';
     const store = {
-      isLocalOnlyDrive: vi.fn(() => true),
+      isUnhostedDrive: vi.fn(() => true),
       getAgent: vi.fn(() => ({ subject: agentSubject })),
       getResource: vi.fn(async () => ({ get: () => undefined })),
       setServerUrl: vi.fn(),
@@ -173,7 +173,7 @@ describe('enableCloudSyncForDrive', () => {
     const setServer = vi.fn();
     const store = {
       // Should never be touched on the no-account path.
-      isLocalOnlyDrive: vi.fn(() => true),
+      isUnhostedDrive: vi.fn(() => true),
       promoteLocalDrive: vi.fn(),
       getSyncStatus: vi.fn(() => ({ serverConnected: false })),
     };

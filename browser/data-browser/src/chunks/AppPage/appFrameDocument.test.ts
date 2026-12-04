@@ -35,7 +35,7 @@ describe('desktop CSP', () => {
   // The frame is a `srcdoc`, so it inherits the page's CSP. In the desktop app
   // that is `desktop/tauri.conf.json`, which has no nonce for the frame's two
   // inline scripts: without their hashes (and `blob:` for the imports) every
-  // app on a local-only drive is a blank pane. Fails when the shell changes;
+  // app on an unhosted drive is a blank pane. Fails when the shell changes;
   // update the hashes in tauri.conf.json with the ones printed here. Skipped
   // where the checkout has no `desktop/` (the CI test container only mounts
   // the browser workspace), so it guards local runs and agent sessions.

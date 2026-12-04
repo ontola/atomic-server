@@ -7,7 +7,7 @@ import { onboardingKeys } from '../hooks/useOnboardingProgress';
 
 /**
  * Build the "Welcome to Atomic" drive for the agent that just started, as a
- * real drive made like one from the gallery. `localOnly` follows the personal
+ * real drive made like one from the gallery. `unhosted` follows the personal
  * drive, so an identity that stays on this device keeps its welcome drive
  * there too and a later sign-in can still bring it along.
  *
@@ -23,7 +23,7 @@ export async function startWelcomeDrive(
   const plan = planTemplate(welcomeTemplate(), TEMPLATE_CATALOG, true);
   const drive = await store.createDrive(plan.title, {
     personal: false,
-    localOnly: store.isLocalOnlyDrive(personalDrive),
+    unhosted: store.isUnhostedDrive(personalDrive),
   });
   const { subjects } = await instantiateTemplate(store, plan, {
     parent: drive.subject,

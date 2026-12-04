@@ -58,7 +58,7 @@ export function fakeSchemaStore(): {
     resources: new Map(),
     notifyResourceManuallyCreated: () => undefined,
     serverConnected: false,
-    isLocalOnlySubject: () => true,
+    isUnhostedSubject: () => true,
     getResource: async (subject: string) => wrap(subject),
     newResource: async ({
       subject: given,

@@ -387,7 +387,7 @@ the work is hardening and consolidation the codebase needs anyway.
 - [x] Reproduce and test invite validation at the client-library layer.
 - [x] Authenticate the issuer before releasing a bearer invite; grant the
   recipient access with an ordinary issuer-signed commit before peer sync.
-- [x] Route new local-only drive invites through the app and SaaS discovery, without
+- [x] Route new unhosted drive invites through the app and SaaS discovery, without
   invoking the managed data-node invite endpoint.
 - [ ] Preserve invitations through account onboarding and use existing sync UI.
 - [x] Verify a new identity joins, edits and reconnects with data HTTP disabled;

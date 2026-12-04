@@ -114,7 +114,7 @@ async function handOverOrReport(
  *   identity wins: send the user to the welcome/recover flow ("unlock your
  *   data"), which replaces the local agent. When the local agent has (or may
  *   have) a workspace, first hand its drives to the account agent, copy
- *   its local-only drives for the account's database, and keep its key on
+ *   its unhosted drives for the account's database, and keep its key on
  *   the device (see `driveHandover.ts`), so the switch loses nothing. Asking which identity to keep (2026-09-03) put a question about
  *   agents in front of people who only know their account.
  * - **Same, but the handover failed** → ask, as a last resort: switching now
@@ -127,7 +127,7 @@ async function handOverOrReport(
  * - **Otherwise** → adopt this device's agent (bind it to the account) so it
  *   becomes the account's agent. No prompt, no logout.
  *
- * With no Managed session (self-hosted / local-only), reconciliation is a no-op
+ * With no Managed session (self-hosted / unhosted), reconciliation is a no-op
  * and the agent is simply primary.
  */
 export function IdentityReconcileGate({
@@ -202,12 +202,12 @@ export function IdentityReconcileGate({
         if (!isCurrent()) return;
 
         if (workspace !== 'none' && from && to) {
-          // Only a guest's work (local-only, from Get started) moves into the account. A guest has no
+          // Only a guest's work (unhosted, from Get started) moves into the account. A guest has no
           // account of its own, so its drives belong to whoever is signing in
           // here. Any other identity may be someone else's on a shared
           // browser: its key is kept on this device and nothing is copied or
           // shared with the account.
-          const canBringAlong = store.isLocalOnlyDrive(from);
+          const canBringAlong = store.isUnhostedDrive(from);
           const handedOver = canBringAlong
             ? await handOverOrReport(store, from, to)
             : await archiveOrReport(from);
@@ -243,7 +243,7 @@ export function IdentityReconcileGate({
       }
 
       // The switch the handover above prepared has landed: import the
-      // local-only drives it carried over and list the drives it handed over
+      // unhosted drives it carried over and list the drives it handed over
       // in the account's home. Fire-and-forget, like the device
       // directory below; it retries on the next check until it succeeds.
       if (localAgent)

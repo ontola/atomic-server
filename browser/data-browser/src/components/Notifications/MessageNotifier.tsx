@@ -276,7 +276,7 @@ export function MessageNotifier(): null {
         ...ctx,
         classesOf: s =>
           related.get(s)?.get(core.properties.isA) as string[] | undefined,
-        isLocalOnly: s => store.isLocalOnlySubject(s),
+        isUnhosted: s => store.isUnhostedSubject(s),
         creatorOf: s => {
           const entry = parseEntryId(s);
 
@@ -381,9 +381,9 @@ export function MessageNotifier(): null {
     if (classes.includes(dataBrowser.classes.chatLog)) {
       const page = resource.stable;
 
-      // Nobody but you writes in a local-only drive: what is said there is
+      // Nobody but you writes in an unhosted drive: what is said there is
       // not news, and never belongs in the Inbox of a real account.
-      if (store.isLocalOnlySubject(page.subject)) return;
+      if (store.isUnhostedSubject(page.subject)) return;
 
       for (const { key, entry } of page.listChatLogEntries()) {
         const facts = entryFacts(page.subject, factsOf(page), key, entry);

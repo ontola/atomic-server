@@ -2,7 +2,7 @@
  * @tomic/edit-mode: the machinery for "Edit this page".
  *
  * Lets any site rendered from Atomic Data hand visitors an editable,
- * local-first CLONE of the content: a guest agent plus a local-only drive in
+ * local-first CLONE of the content: a guest agent plus an unhosted drive in
  * the visitor's browser. Every edit is a signed CRDT commit; nothing ever
  * reaches a server. The app supplies the content model (which fields exist,
  * how they map to resources); this package supplies the store machinery with
@@ -15,11 +15,11 @@
  *   and passed as ABSOLUTE URLs. A bundler `?url` import can inline the
  *   worker as a data: URI, and a data-URL worker runs in an opaque origin
  *   with no access to OPFS or Web Locks: persistence then silently degrades.
- * - Local-only drives are registered BETWEEN genesis and the first save.
+ * - Unhosted drives are registered BETWEEN genesis and the first save.
  * - If the local database cannot be claimed (ghost `atomic-db-leader` lease;
  *   lock-stealing is Chromium-only), the store runs WITHOUT it rather than
  *   attaching a degraded ClientDb: a degraded worker answers local reads by
- *   asking the server, where local-only resources do not exist. The clone
+ *   asking the server, where unhosted resources do not exist. The clone
  *   then lives in memory for the tab; check `persistent` and tell the user.
  */
 import {
@@ -75,7 +75,7 @@ export interface CloneStore {
   persistent: boolean;
 }
 
-/** Create a Store wired for local-only editing, with graceful degradation. */
+/** Create a Store wired for unhosted editing, with graceful degradation. */
 export async function createCloneStore(
   opts: CloneStoreOptions,
 ): Promise<CloneStore> {
@@ -121,9 +121,9 @@ export async function createCloneStore(
   return { store, agent, secret, persistent };
 }
 
-/** Create a drive that never syncs: registered local-only between genesis
+/** Create a drive no server hosts: registered unhosted between genesis
  *  and the first save, owned by the store's agent. */
-export async function createLocalOnlyDrive(
+export async function createUnhostedDrive(
   store: Store,
   opts: { name: string; description?: string },
 ): Promise<Resource> {
@@ -140,7 +140,7 @@ export async function createLocalOnlyDrive(
       [core.properties.read]: [agent.subject],
     },
   });
-  store.registerLocalOnlyDrive(drive.subject);
+  store.registerUnhostedDrive(drive.subject);
   await drive.save();
   return drive;
 }

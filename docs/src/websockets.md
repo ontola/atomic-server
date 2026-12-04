@@ -1046,7 +1046,7 @@ server does not hold, that answer is `indexing: false` and nothing is
 registered. `RBSR_ITEMS` returns the drive inventory: every subject
 in `[lo, hi)` (`hi = null` is unbounded) the agent may read, with its version
 vector; the browser uses it to check it holds a complete copy before making
-a drive local-only. The name is left over from the removed range
+a drive unhosted. The name is left over from the removed range
 reconciliation, as is `RBSR_FP`, which is only answered so old clients fall
 back without waiting for a timeout. Prefixes are matched longest-conflicting first; an
 unrecognized text frame is logged and ignored.

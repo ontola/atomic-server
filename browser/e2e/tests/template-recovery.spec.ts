@@ -40,8 +40,8 @@ managedDriveTest(
       const home = await store.getAgent()!.privateDriveSubject();
 
       return {
-        homeLocal: store.isLocalOnlyDrive(home),
-        createdLocal: store.isLocalOnlyDrive(store.getDrive()!),
+        homeLocal: store.isUnhostedDrive(home),
+        createdLocal: store.isUnhostedDrive(store.getDrive()!),
       };
     });
     managedExpect(result).toEqual({ homeLocal: true, createdLocal: true });

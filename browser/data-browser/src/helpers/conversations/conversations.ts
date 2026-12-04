@@ -153,7 +153,7 @@ export async function startConversation(
   // Before the first save: registration is what keeps the genesis out of the
   // outbox. `makeDriveLocal` is for a drive a server may already hold, and
   // verifies its copy against that server first; this one does not exist yet.
-  if (noteToSelf) store.registerLocalOnlyDrive(conversation.subject);
+  if (noteToSelf) store.registerUnhostedDrive(conversation.subject);
 
   await conversation.save();
   // The server grants the creator `write` at genesis. Give it up, or the

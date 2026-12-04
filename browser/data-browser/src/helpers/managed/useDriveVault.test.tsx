@@ -19,7 +19,7 @@ const store = {
   getAgent: () => ({ subject: 'did:ad:agent:x' }),
   getClientDb: () => null,
   normalizeSubject: (s: string) => s,
-  registerLocalOnlyDrive: vi.fn(),
+  registerUnhostedDrive: vi.fn(),
   reloadResource: vi.fn(async () => undefined),
   getServerUrl: () => 'https://node1.example',
 };
@@ -65,7 +65,7 @@ vi.mock('../originNode', () => ({ isOriginWithoutNode: () => false }));
  */
 describe('useDriveVault restore', () => {
   beforeEach(() => {
-    store.registerLocalOnlyDrive.mockClear();
+    store.registerUnhostedDrive.mockClear();
     vi.mocked(fetchManagedInfo).mockResolvedValue({
       ...EMPTY_NODE_INFO,
       managed: true,
@@ -81,7 +81,7 @@ describe('useDriveVault restore', () => {
   it('keeps a restored drive that nothing hosts on this device', async () => {
     vi.mocked(getManagedEnrollments).mockResolvedValue([]);
     await restore();
-    expect(store.registerLocalOnlyDrive).toHaveBeenCalledWith(DRIVE);
+    expect(store.registerUnhostedDrive).toHaveBeenCalledWith(DRIVE);
   });
 
   it('leaves a hosted drive on its node', async () => {
@@ -89,7 +89,7 @@ describe('useDriveVault restore', () => {
       { drive_subject: DRIVE, agent_subject: null, status: 'Active' },
     ]);
     await restore();
-    expect(store.registerLocalOnlyDrive).not.toHaveBeenCalled();
+    expect(store.registerUnhostedDrive).not.toHaveBeenCalled();
   });
 
   // Enrollments list Cloud Server hosting only: a drive on a self-hosted
@@ -98,13 +98,13 @@ describe('useDriveVault restore', () => {
     vi.mocked(fetchManagedInfo).mockResolvedValue(EMPTY_NODE_INFO);
     vi.mocked(getManagedEnrollments).mockResolvedValue([]);
     await restore();
-    expect(store.registerLocalOnlyDrive).not.toHaveBeenCalled();
+    expect(store.registerUnhostedDrive).not.toHaveBeenCalled();
   });
 
   it('does not treat a failed lookup as "not hosted"', async () => {
     vi.mocked(getManagedEnrollments).mockRejectedValue(new Error('offline'));
     await restore();
-    expect(store.registerLocalOnlyDrive).not.toHaveBeenCalled();
+    expect(store.registerUnhostedDrive).not.toHaveBeenCalled();
   });
 });
 

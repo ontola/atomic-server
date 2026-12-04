@@ -55,7 +55,7 @@ Atomic drive.
   secret.
 - Mirroring every resource from a user's personal drive into the extension.
 - Shipping Firefox/Safari support before the Chromium runtime is proven.
-- Making serverless browser P2P a prerequisite for the local-only MVP.
+- Making serverless browser P2P a prerequisite for the unhosted MVP.
 
 ## Existing Building Blocks
 
@@ -64,7 +64,7 @@ Use the current implementations rather than copying their behavior:
 - `browser/lib/src/client-db.ts`: `ClientDbWorker`, WASM, OPFS persistence,
   queries, and leader coordination.
 - `browser/lib/src/store.ts`: resources, agent identity, local outbox, signed
-  commits, WebSocket/HTTP routing, local-only drives, and reconciliation.
+  commits, WebSocket/HTTP routing, unhosted drives, and reconciliation.
 - `browser/data-browser/src/chunks/AI/RealAIChat.tsx` and
   `ClientOnlyTransport.ts`: client-side model execution and chat interaction.
 - `browser/data-browser/src/chunks/AI/useAtomicTools.ts`: Atomic read, query,
@@ -219,9 +219,9 @@ origin to be opened.
 
 ## Local And Cloud Data Paths
 
-### Local-only default
+### Unhosted default
 
-- Create an extension-local agent and local-only assistant drive.
+- Create an extension-local agent and unhosted assistant drive.
 - Persist the autofill profile and `AiChat` resources into extension OPFS.
 - Queue no network work unless the user explicitly enables a sync target.
 - The extension remains usable without Atomic Data Browser being open.
@@ -328,7 +328,7 @@ and loses access after the user revokes the site.
 ### P2 — Local Atomic workspace and chat persistence
 
 - [ ] Create/import a non-extractable extension agent.
-- [ ] Initialize a local-only assistant drive in extension OPFS.
+- [ ] Initialize an unhosted assistant drive in extension OPFS.
 - [ ] Extract a UI-independent assistant core from `RealAIChat`,
       `ClientOnlyTransport`, and Atomic tool construction; keep Data Browser and
       extension as separate UI hosts.

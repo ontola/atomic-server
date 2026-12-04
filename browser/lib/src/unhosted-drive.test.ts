@@ -9,11 +9,11 @@ import {
 import { mockLocalPersistence, testStore } from './test-store.js';
 
 /**
- * Local-only drives (e.g. the demo workspace): resources save and
+ * Unhosted drives (e.g. the demo workspace): resources save and
  * stamp lastCommit entirely client-side — nothing may ever be POSTed
  * or enrolled in the outbox.
  */
-describe('Local-only drives', () => {
+describe('Unhosted drives', () => {
   it('waits for a readable root before asking for the server inventory', async ({
     expect,
   }) => {
@@ -59,7 +59,7 @@ describe('Local-only drives', () => {
       noParent: true,
       propVals: { [core.properties.name]: 'Demo team' },
     });
-    store.registerLocalOnlyDrive(drive.subject);
+    store.registerUnhostedDrive(drive.subject);
 
     const result = await drive.save();
 
@@ -73,7 +73,7 @@ describe('Local-only drives', () => {
     expect(store.resources.has(lastCommit)).toBe(false);
   });
 
-  it('resolves children as local-only and stamps lastCommit locally', async ({
+  it('resolves children as unhosted and stamps lastCommit locally', async ({
     expect,
   }) => {
     const { store, posted } = await testStore();
@@ -84,7 +84,7 @@ describe('Local-only drives', () => {
       noParent: true,
       propVals: { [core.properties.name]: 'Demo team' },
     });
-    store.registerLocalOnlyDrive(drive.subject);
+    store.registerUnhostedDrive(drive.subject);
     await drive.save();
 
     const doc = await store.newResource({
@@ -92,7 +92,7 @@ describe('Local-only drives', () => {
       propVals: { [core.properties.name]: 'Welcome' },
     });
 
-    expect(store.isLocalOnlySubject(doc.subject)).toBe(true);
+    expect(store.isUnhostedSubject(doc.subject)).toBe(true);
 
     await doc.save();
     const first = String(doc.get(commits.properties.lastCommit));
@@ -117,15 +117,15 @@ describe('Local-only drives', () => {
       noParent: true,
       propVals: { [core.properties.name]: 'Demo team' },
     });
-    store.registerLocalOnlyDrive(localDrive.subject);
+    store.registerUnhostedDrive(localDrive.subject);
     await localDrive.save();
 
-    // A resource outside the local-only drive still drains normally.
+    // A resource outside the unhosted drive still drains normally.
     const synced = await store.newResource({
       propVals: { [core.properties.name]: 'Synced' },
     });
 
-    expect(store.isLocalOnlySubject(synced.subject)).toBe(false);
+    expect(store.isUnhostedSubject(synced.subject)).toBe(false);
 
     await synced.save();
 

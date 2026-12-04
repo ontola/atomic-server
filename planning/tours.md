@@ -59,8 +59,8 @@ director**.
   screenshot from when it was recorded.
 - **Template demos** — the recorded meeting ships inside the
   template's JSON-AD like any other resource. A prospect hits
-  `/app/demo?template=…`, gets a fresh local-only instance (all of
-  `startDemo.ts` reused: guest agent, aggressive cleanup, local-only
+  `/app/demo?template=…`, gets a fresh unhosted instance (all of
+  `startDemo.ts` reused: guest agent, aggressive cleanup, unhosted
   drive), and the tour plays. The simulated-activity director stays a
   separate, optional theatrical layer for full demos; "show people the
   ropes of my custom CRM" needs only the player.
@@ -75,7 +75,7 @@ A cursor over the meeting's messages sorted by `createdAt`:
 - **Ghost leader**: inject a presence entry for the recorder's real
   agent — real name, real avatar in the facepile, the viewer
   "follows" them through the normal follow path. Requires the one lib
-  change in this design: a **local-only flag on
+  change in this design: an **unhosted flag on
   `DrivePresenceManager.injectEntry`**, excluded from outbound
   ephemeral sync. On a production drive the phantom must never relay
   to the recorder's actual colleagues.
@@ -120,7 +120,7 @@ If tours feel too static later, two escalation paths, in order:
 
 1. **Sandbox stops** (cheap 80%): a designated scratch doc
    ("Playground — try it here") where the player may safely re-type
-   via `SimulatedTypist` into a per-viewer local-only copy — or better,
+   via `SimulatedTypist` into a per-viewer unhosted copy — or better,
    the viewer is invited to try it themselves (the demo's "say hi"
    beat proved ask-them-to-do-it lands harder than watch-me).
 2. **Shadow replay from history** (ambitious endgame): the CRDT layer
@@ -156,7 +156,7 @@ uses shipped paths.
 
 | Piece | File | Change |
 | --- | --- | --- |
-| Local-only presence entries | `lib/src/presence.ts` | flag on `injectEntry`: render locally, never broadcast |
+| Unhosted presence entries | `lib/src/presence.ts` | flag on `injectEntry`: render locally, never broadcast |
 | Ontology | `browser/lib` dataBrowser ontology (+ `lib/defaults/chatroom.json`) | `isTour` on Meeting (or drive `tours`) |
 | Player | `data-browser/src/chunks/Tour/` (new, lazy) | cursor/scheduler, transport HUD, ghost entry; ~⅓ of `DemoDirector`'s complexity (no mutations, no echo guards, no `selfSaving`) |
 | Recording affordance | `components/Presence/FollowContext.tsx` | mark-as-tour; expose camera logic for the player to reuse |
@@ -201,7 +201,7 @@ of the ~980-line `DemoDirector` migrates onto it:
   per-locale template content).
 
 **Director keeps** the theatrical mutations, legitimate on the
-local-only demo drive but inexpressible in a recorded log:
+unhosted demo drive but inexpressible in a recorded log:
 `SimulatedTypist`, Yusuf's strokes/wander, card drags, Pip's chat,
 `ensureTeamRow`, the `completeSayHi` payoff.
 
@@ -220,11 +220,11 @@ player ships, where it doubles as the player's best dogfood.
 
 ## Phasing
 
-1. **Player + production tours**: local-only `injectEntry` flag,
+1. **Player + production tours**: unhosted `injectEntry` flag,
    `isTour`, `chunks/Tour/` player (navigate + overlay + transport),
    MeetingBanner entry point, skip-if-missing/403, pause-on-manual-nav.
 2. **Template tours**: recorded meeting in template JSON-AD;
-   `/app/demo?template=…` runs template + tour on a fresh local-only
+   `/app/demo?template=…` runs template + tour on a fresh unhosted
    drive (demo machinery parameterized).
 3. **Recording polish**: record mode (dedupe lift), invite-attached
    tours ("take the tour" on first join), interactive gates.
@@ -252,6 +252,6 @@ player ships, where it doubles as the player's best dogfood.
 - `planning/demo-experience.md` (removed with the scripted demo, see git history) — proved the primitives (presence
   injection, typist, skip-if-deleted, visibility pause) and remains
   the theatrical layer for full app demos; the known-gap note there
-  about local-only shares applies to template tours too.
+  about unhosted shares applies to template tours too.
 - `planning/presence-views.md` — viewport sync ("follow the leader's
   zoom/scroll") would upgrade replay fidelity; still out of scope.

@@ -33,9 +33,9 @@ function fixture(local = false, guest = false) {
     }),
     // Real accounts get a personal drive at signup; demo guests never do.
     getResource: async () => ({ get: () => (guest ? undefined : home) }),
-    isLocalOnlyDrive: () => local,
+    isUnhostedDrive: () => local,
     makeDriveLocal: vi.fn(async () => {}),
-    registerLocalOnlyDrive: vi.fn(),
+    registerUnhostedDrive: vi.fn(),
   };
 
   return store as unknown as Store & typeof store;
@@ -124,7 +124,7 @@ describe('template drive preparation', () => {
     expect(getManagedEnrollments).not.toHaveBeenCalled();
     // Nothing to verify on the server: a guest's home was never there.
     expect(store.makeDriveLocal).not.toHaveBeenCalled();
-    expect(store.registerLocalOnlyDrive).toHaveBeenCalledExactlyOnceWith(home);
+    expect(store.registerUnhostedDrive).toHaveBeenCalledExactlyOnceWith(home);
   });
 
   it('lets a guest with a Get started home create a drive, never linked to an account', async () => {
@@ -133,7 +133,7 @@ describe('template drive preparation', () => {
     vi.mocked(readManagedAccountBinding).mockReturnValue(null);
     await prepareTemplateDrive(store);
     expect(getManagedEnrollments).not.toHaveBeenCalled();
-    expect(store.registerLocalOnlyDrive).toHaveBeenCalledExactlyOnceWith(home);
+    expect(store.registerUnhostedDrive).toHaveBeenCalledExactlyOnceWith(home);
   });
 
   it('still asks a signed-out account to sign in', async () => {

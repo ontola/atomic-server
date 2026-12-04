@@ -144,14 +144,14 @@ function ErrorPage({ resource }: ResourcePageProps): JSX.Element {
 
   // No copy here and nothing to fetch it from right now: an explanation that
   // keeps retrying, not a raw transport error. Only for a whole drive this
-  // device lacks, or when there is no server at all: an item missing from a
-  // local-only drive this device does hold was more likely deleted. The open
+  // device lacks, or when there is no server at all: an item missing from an
+  // unhosted drive this device does hold was more likely deleted. The open
   // drive counts as a drive even before this device registered it.
   if (
     isNotAvailableLocally(resource.error) &&
     (resource.error!.message === NOT_AVAILABLE_LOCALLY_MESSAGE ||
       resource.error!.message === NOT_AVAILABLE_SERVER_UNREACHABLE_MESSAGE ||
-      store.isLocalOnlyDrive(resource.subject) ||
+      store.isUnhostedDrive(resource.subject) ||
       store.normalizeSubject(resource.subject) ===
         (drive && store.normalizeSubject(drive)))
   ) {

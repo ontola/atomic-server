@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { grantFailureMessage, unreachableDrives } from './connectableDrives';
 
 const store = (local: string[] = []) => ({
-  isLocalOnlyDrive: (s: string) => local.includes(s),
+  isUnhostedDrive: (s: string) => local.includes(s),
   normalizeSubject: (s: string) => s.replace(/\/$/, ''),
 });
 

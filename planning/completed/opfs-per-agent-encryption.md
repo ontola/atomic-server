@@ -84,7 +84,7 @@ versioned so it can move under envelope v2 later.
 `migrateLegacyClientDb` (wasm export; `migrate_legacy_db` in
 `lib/src/db/opfs_backend.rs`): on first start after upgrade, the legacy
 `atomic_data.redb` is copied — encrypting on the way — into the active
-identity's database, then deleted. It may hold local-only data with no server
+identity's database, then deleted. It may hold unhosted data with no server
 fallback, so it is adopted, never dropped. No-ops when absent or when the
 target already exists; a failed migration leaves the legacy file for the next
 attempt.

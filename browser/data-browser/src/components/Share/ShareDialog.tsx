@@ -215,7 +215,7 @@ function ShareOverview({
   const isUnhostedDrive =
     canWrite &&
     resource.hasClasses(server.classes.drive) &&
-    store.isLocalOnlyDrive(resource.subject);
+    store.isUnhostedDrive(resource.subject);
   const [agent] = useCurrentAgent();
   const [title] = useTitle(resource);
   const [rights, setRole] = useShareRights(resource);

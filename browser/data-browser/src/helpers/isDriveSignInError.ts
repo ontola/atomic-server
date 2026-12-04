@@ -2,7 +2,7 @@ import {
   type Agent,
   type Resource,
   isNotAvailableLocally,
-  LOCAL_ONLY_NOT_FOUND_MESSAGE,
+  UNHOSTED_NOT_FOUND_MESSAGE,
   isUnauthorized,
   isNotFound,
   isAtomicIdentifier,
@@ -25,7 +25,7 @@ import { isRootWelcomeResourceError } from './isRootWelcomeResourceError';
  * available locally" instead. For a signed-out visitor that is the same
  * situation — the data can only arrive through a sign-in (a vault restore, or
  * a connected device) — so it gets the same guard. A drive opened from the
- * portal on a fresh phone is exactly this. Local-only drives require the
+ * portal on a fresh phone is exactly this. Unhosted drives require the
  * same unlock even on an origin with a node: that node does not hold them.
  */
 export function isDriveSignInError(
@@ -45,6 +45,6 @@ export function isDriveSignInError(
     (isAtomicIdentifier(resource.subject) && isNotFound(resource.error)) ||
     (isNotAvailableLocally(resource.error) &&
       (options.originWithoutNode === true ||
-        resource.error?.message === LOCAL_ONLY_NOT_FOUND_MESSAGE))
+        resource.error?.message === UNHOSTED_NOT_FOUND_MESSAGE))
   );
 }

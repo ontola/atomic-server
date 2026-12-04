@@ -13,7 +13,7 @@ describe('DrivePresenceManager.injectEntry', () => {
   }) => {
     const { store } = await testStore();
     const drive = 'did:ad:test-drive';
-    store.registerLocalOnlyDrive(drive);
+    store.registerUnhostedDrive(drive);
 
     const manager = store.getPresence(drive);
     let snapshot: PresenceItem[] = [];
@@ -47,7 +47,7 @@ describe('DrivePresenceManager.injectEntry', () => {
   }) => {
     const { store } = await testStore();
     const drive = 'did:ad:test-drive-2';
-    store.registerLocalOnlyDrive(drive);
+    store.registerUnhostedDrive(drive);
 
     const manager = store.getPresence(drive);
     // No subscriber yet — the ephemeral store doesn't exist. The entry
@@ -83,7 +83,7 @@ describe('announcements Loro cannot store', () => {
   }) => {
     const { store } = await testStore();
     const drive = 'did:ad:test-drive-unstorable';
-    store.registerLocalOnlyDrive(drive);
+    store.registerUnhostedDrive(drive);
 
     const manager = store.getPresence(drive);
     const unsubscribe = manager.subscribe(() => {});
@@ -124,7 +124,7 @@ describe('announcements Loro cannot store', () => {
   }) => {
     const { store } = await testStore();
     const drive = 'did:ad:test-drive-cyclic';
-    store.registerLocalOnlyDrive(drive);
+    store.registerUnhostedDrive(drive);
 
     const manager = store.getPresence(drive);
     const unsubscribe = manager.subscribe(() => {});
@@ -195,7 +195,7 @@ describe('a poisoned wasm module', () => {
   }) => {
     const { store } = await testStore();
     const drive = 'did:ad:test-drive-poisoned';
-    store.registerLocalOnlyDrive(drive);
+    store.registerUnhostedDrive(drive);
 
     const manager = store.getPresence(drive);
     const unsubscribe = manager.subscribe(() => {});
@@ -229,7 +229,7 @@ describe('a poisoned wasm module', () => {
   }) => {
     const { store } = await testStore();
     const drive = 'did:ad:test-drive-poisoned-peer';
-    store.registerLocalOnlyDrive(drive);
+    store.registerUnhostedDrive(drive);
 
     const manager = store.getPresence(drive);
     const unsubscribe = manager.subscribe(() => {});
@@ -259,7 +259,7 @@ describe('a poisoned wasm module', () => {
   }) => {
     const { store } = await testStore();
     const drive = 'did:ad:test-drive-poisoned-leave';
-    store.registerLocalOnlyDrive(drive);
+    store.registerUnhostedDrive(drive);
 
     const manager = store.getPresence(drive);
     const unsubscribe = manager.subscribe(() => {});
@@ -290,7 +290,7 @@ describe('relaying presence through a host', () => {
   }) => {
     const { store } = await testStore();
     const drive = 'did:ad:test-drive-relay';
-    store.registerLocalOnlyDrive(drive);
+    store.registerUnhostedDrive(drive);
 
     const manager = store.getPresence(drive);
     const unsubscribe = manager.subscribe(() => {});
@@ -310,7 +310,7 @@ describe('relaying presence through a host', () => {
   }) => {
     const { store } = await testStore();
     const drive = 'did:ad:test-drive-local';
-    store.registerLocalOnlyDrive(drive);
+    store.registerUnhostedDrive(drive);
 
     const seen: unknown[] = [];
     const off = store.onLocalPresence((d, entry) => seen.push([d, entry]));
