@@ -1,13 +1,33 @@
 import type { UIMessage } from 'ai';
 import { AIProvider } from '@components/AI/aiContstants';
 
-export interface MCPServer {
+interface MCPServerBase {
   name: string;
-  url: string;
   id: string;
+}
+
+/** A server reached over the network. */
+export interface MCPRemoteServer extends MCPServerBase {
+  url: string;
   transport: 'http' | 'sse';
   headers?: Record<string, string>;
 }
+
+/**
+ * A program on this computer that speaks MCP over stdin/stdout, like the
+ * `mcpServers` of Claude Desktop. The desktop app keeps the list and runs the
+ * commands; the page only holds what it needs to show (never env values) and
+ * starts one by id. It is arbitrary command execution, so only the app can add
+ * one, after asking the person in a native dialog.
+ */
+export interface MCPStdioServer extends MCPServerBase {
+  transport: 'stdio';
+  command: string;
+  args?: string[];
+  envNames?: string[];
+}
+
+export type MCPServer = MCPRemoteServer | MCPStdioServer;
 
 export interface AIAgent {
   id: string;

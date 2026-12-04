@@ -24,6 +24,7 @@ mod mcp;
 mod metrics;
 mod node_key;
 mod notifier;
+mod path_guard;
 pub mod plugins;
 mod push_gateway;
 mod rate_limit;

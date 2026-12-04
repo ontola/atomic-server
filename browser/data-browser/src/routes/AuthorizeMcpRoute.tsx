@@ -141,6 +141,34 @@ function AuthorizeMcpPage() {
     );
   }
 
+  if (!agent?.subject && !isRunningInTauri() && isLoopback(search.server)) {
+    // An agent on this machine (Codex, say) opened this page in a browser. The
+    // person's identity lives in the desktop app, so hand the request over.
+    const params = new URLSearchParams(
+      Object.entries(search).filter(
+        (entry): entry is [string, string] => !!entry[1],
+      ),
+    );
+
+    return (
+      <ConnectPage>
+        <h1>Connect an app</h1>
+        <p>
+          <strong data-test='authorize-mcp-name'>{name}</strong> asks to connect
+          to Atomic on this computer. Approve it in the Atomic desktop app,
+          where you are signed in.
+        </p>
+        <Button
+          onClick={() =>
+            window.location.assign(`atomic://authorize-mcp?${params}`)
+          }
+        >
+          Open in Atomic
+        </Button>
+      </ConnectPage>
+    );
+  }
+
   if (!agent?.subject) {
     return (
       <ConnectPage>

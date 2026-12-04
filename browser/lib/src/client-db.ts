@@ -1511,6 +1511,19 @@ export class ClientDbWorker {
     return this.ready;
   }
 
+  /** True while another tab owns the database and this worker only forwards
+   *  calls to it. Such a worker holds no file handle, so releasing it needs
+   *  no wait for the leader's queue. */
+  get isFollower(): boolean {
+    return this.role === 'follower';
+  }
+
+  /** Hand writes still buffered in this tab to the leader (or the worker)
+   *  without waiting for them to be applied. */
+  sendBufferedWrites(): void {
+    this.flushPendingPuts();
+  }
+
   /**
    * Resolves `true` as soon as the database is open, `false` when it has
    * failed for good or is still not open after `timeoutMs`.

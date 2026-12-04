@@ -7,23 +7,64 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+## [v0.41.1] - 2026-12-03
+
+- `/bind-drive` checks write rights on the current drive for every change to a host binding.
+- The app page's content security policy also restricts `base-uri` and `object-src`.
+- Form pages escape their embedded definition and only run their own scripts.
+- Collection totals only count members the requester can read.
+- Request paths with `.` or `..` segments are refused.
+- Fetching a resource by an external URL refuses non-public addresses unless `ATOMIC_ALLOW_PRIVATE_FETCH` is set.
+- Releases: after a release PR merges, the **Tag release** workflow tags it once the owner approves in GitHub and the develop pipeline on the merge commit is green (`CONTRIBUTING.md`).
+- Desktop release: the linuxdeploy build tools are no longer attached to the GitHub release as if they were installers.
+- npm releases: `@tomic/form-renderer` and `@tomic/mcp` follow the release version (0.41.0 had them at a beta version), `bump-version.mjs --check` fails on a published package it does not bump, and the npm job publishes every package that already exists before it fails on the ones that need a first publish.
+- CI: publishing the live docs fails when the Netlify token is missing, instead of skipping silently, and Netlify deploys upload the prebuilt sites (`--no-build`) instead of running a Netlify build.
+- Fix: plain `application/json` and JSON-LD responses for collections (e.g. `/classes`, `/properties`) returned `"@id": "internal:/classes"` instead of the public URL. The `@id` is now resolved against the server origin, like in JSON-AD.
 - `atomic-server` publishes to crates.io again: the WIT files its plugin host is generated from are vendored into `server/wit/` (they lay outside the crate, so the packaged crate did not compile since v0.41.0-beta.8). A test fails when the copies drift from `atomic-host/wit` and `plugin-runtime/wit`.
 - The Windows desktop build works again: the `browser` `prepare` script no longer uses POSIX shell syntax.
 - Releases: a weekly **Prepare release** workflow opens a release PR with the version bump, lockfiles and changelog (`CONTRIBUTING.md`).
 
+Merged pull requests:
+
+- Tighten server input checks #2751
+- Fix the saas existing-tab e2e: DrivePage sets the drive in an effect, second tab sign-up no longer waits on the old tab's database #2752
+- Accept origin/server @id in desktop onboarding shell #2753
+- Tag release after owner approval; fail docs deploy without token; richer 0.41.0 notes #2746
+- Fix internal: @id in plain JSON and JSON-LD collections #2749
+- Desktop: local stdio MCP servers for the AI chat, and a way in for other agents #2720
+- Desktop: Cmd+M minimizes (More menu on Cmd+J), sidebar "Guest" label #2723
+- Flutter: fix clipped sidebar icons #2727
+- Give the Vault restore dialog test 10 s to open #2747
+- Free-plan drive refused by the server switches to device-only on its own #2745
+- Weekly release PR workflow, and fix the atomic-server crate and Windows release builds #2744
+
 ## [v0.41.0] - 2026-11-30
 
-0.41.0 is the first stable release of 0.41, after the beta series (beta.0 to beta.9), and the biggest change Atomic has had: **Atomic is now local-first.** Your data lives on your device, and a server is one more device that never sleeps.
+0.41.0 is the first feature release in more than two years (0.40.0 came out in October 2024), and the biggest change Atomic has had. **Atomic is now local-first:** your data lives on your device, works offline, and syncs between your devices. A server is one more device that never sleeps. Around that, almost everything you see in the app is new.
 
 **Read [What changed in 0.41, and how to upgrade](https://docs.atomicdata.dev/atomicserver/upgrade-0.41.html) before upgrading a server.** The first start migrates the store (sled to redb) and can take a while, needs about twice the store size in free disk, and cannot be rolled back without a backup.
 
-Highlights:
+### New in the app
 
-- Local-first: the web, desktop and phone apps keep their own database and work offline. Identities are Ed25519 keys (`atomic:agent:...`), new resources get location-independent `atomic:` names (`did:ad:` stays valid), and every commit is a signed [Loro](https://loro.dev) CRDT delta.
-- Sync between your own devices over WebSockets, Iroh peer connections and WebRTC. A drive's signed pkarr record tells a new device where its data is hosted.
-- Private drives for every Agent, with invites for sharing.
+- **Local-first and offline.** The web app keeps its own database in the browser, the desktop and phone apps keep one on disk. Nothing waits on the network, and edits made apart merge without conflicts. Sync your own devices by pairing them, no server needed.
+- **Desktop and phone apps.** A desktop app for macOS, Windows and Linux that updates itself, and a new app for Android and iOS.
+- **A new onboarding.** Start without an account: you get your own private drive, a Welcome drive with a short Start here guide, templates to begin from, and a Getting started checklist. Back up your account with a passkey and restore it on a new device.
+- **Tables, kanban, calendar and timer views.** Tables got filters, sorting, totals, derived columns, decimal columns, comments on rows, bulk delete and linkable views. The same rows show as a kanban board, a calendar or a time tracker, and eleven table templates (Expenses, Deals, Time tracker, Issue tracker, Guest list and more) get you going.
+- **Dashboards.** Pages built from blocks over your data: numbers, charts, embedded tables, notes and create buttons.
+- **AI assistant.** Chat with your data, pick your model, use slash commands and speech. The assistant can create and change tables, dashboards and documents for you. Chats are saved in your private drive.
+- **Forms (beta).** Build a form or survey, share a link, and guests fill it in without an account. Every answer becomes a row in a table.
+- **Comments and chat on everything.** Every resource has its own chatroom, with notifications and an Inbox, also in the desktop and Android apps.
+- **Sharing.** One Share dialog for inviting people and managing who has access, private drives for every account, and things shared with you that update live.
+- **Apps.** Install WASM apps (views, tables, forms, integrations) from the app catalog in [atomic-plugins](https://github.com/ontola/atomic-plugins).
+- **Everything else.** A new navigation bar (at the bottom on phones), a search overlay that works like a command bar, tags, a redesigned settings page with search, history that shows who signed each version, a formatting toolbar in documents, and dark mode from the first screen.
+- **Connect Claude and other AI tools.** Every server is an MCP server (`POST /mcp`, with OAuth): you approve in the app which drives a tool may read or edit. `@tomic/mcp` does the same for local tools.
+
+### Under the hood
+
+- Identities are Ed25519 keys (`atomic:agent:...`), new resources get location-independent `atomic:` names (`did:ad:` stays valid), and every commit is a signed [Loro](https://loro.dev) CRDT delta.
+- Sync over WebSockets, Iroh peer connections and WebRTC. A drive's signed pkarr record tells a new device where its data is hosted, so signing in with your secret finds your data.
 - Schemas are ordinary ontologies: `atomic-cli schema push | lock | check | diff`, content-addressed properties, class constraints and lenses.
-- WASM apps, a self-updating desktop app (macOS, Windows, Linux) and a Flutter app for Android and iOS.
+- A new storage engine (redb), local full-text search in every app, and a much faster query layer.
 - Breaking: commits with `set` / `remove` / `push` are rejected, `/version` and `/all-versions` are removed, vector search is opt-in, and `/` needs `ATOMIC_HOME_DRIVE` to show a drive. Upgrade `@tomic/lib`, `@tomic/react`, `atomic_lib` and `atomic-cli` together with the server.
 
 Changes since beta.9 (the betas below list everything else):
@@ -554,7 +595,6 @@ Changes since beta.9 (the betas below list everything else):
   `SyncSession::serve`). Iroh and WebSocket still have their own
   lifecycles; the outbox port and FRB `open_sync_session` are not this
   change.
-
 
 ## [v0.41.0-beta.5] - 2026-09-04
 
