@@ -1,9 +1,25 @@
 import { core } from './ontologies/core.js';
 import { CollectionBuilder } from './collectionBuilder.js';
 import { lensId, parseTransform, type Transform } from './lens.js';
-import type { Resource } from './resource.js';
+import type { JSONValue } from './value.js';
 import type { Store } from './store.js';
 import { canonicalizeScheme } from './subject.js';
+
+/**
+ * What {@link ensureLens} needs of a store. A real `Store` is one; the narrow
+ * schema store of `plugin-schema.ts` can offer the same three calls.
+ */
+export interface LensStore {
+  getResource(subject: string): Promise<{ get(property: string): unknown }>;
+  newResource(options: {
+    parent: string;
+    isA: string[];
+    propVals: Record<string, JSONValue>;
+    contentAddressedLens: true;
+  }): Promise<{ subject: string; save(): Promise<unknown> }>;
+  /** Makes the lens apply in this session; the store's own `activateLens`. */
+  activateLens(lens: never): Promise<void>;
+}
 
 export interface LensInput {
   /** The property the lens reads. */
@@ -26,9 +42,9 @@ export interface LensInput {
  * Throws when the transform is invalid or `to` has no parent to own the lens.
  */
 export async function ensureLens(
-  store: Store,
+  store: LensStore,
   input: LensInput,
-): Promise<Resource> {
+): Promise<{ subject: string }> {
   const transform = parseTransform(input.transform);
   const from = canonicalizeScheme(input.from);
   const to = canonicalizeScheme(input.to);
@@ -63,7 +79,7 @@ export async function ensureLens(
   await lens.save();
 
   // It applies in this session from now on, and to what is already loaded.
-  await store.activateLens(lens);
+  await store.activateLens(lens as never);
 
   return lens;
 }

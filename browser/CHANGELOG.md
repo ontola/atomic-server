@@ -7,7 +7,7 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 - Creating a resource on a drive whose server does not host it (or while offline) opens the new resource; the queued first save no longer shows "Failed to save new resource". #2770
 - Messages: when someone's profile cannot be loaded, the error says the lookup failed instead of "This person has no encryption key yet". #2770
 - Data view: JSON, JSON-AD and JSON-LD responses are indented like the other previews. #2770
-- Plugin source is a plain string property instead of markdown, so it is no longer rendered or edited as formatted text. Drives that already hold the markdown-typed property keep it (a property's datatype cannot change) and keep working. #2770
+- Plugin source is a plain string property instead of markdown, so it is no longer rendered or edited as formatted text. Drives that hold the old markdown-typed property are migrated the next time the plugin schema is ensured: a string property replaces it in the drive's ontology and a lens carries the existing plugins' source across (without write rights to the ontology the old property stays in use). #2770
 
 ## [v0.41.2] - 2026-12-04
 
