@@ -286,6 +286,7 @@ msgid "Choose a default model"
 msgstr "Pilih model bawaan"
 
 #: ../data-browser/src/chunks/AI/AISetupPanel.tsx
+#: ../data-browser/src/views/getting-started/AccountSignInPanel.tsx
 msgid "Back"
 msgstr "Kembali"
 
@@ -5832,6 +5833,7 @@ msgstr "Email untuk balasan (opsional) <0/>"
 msgid "Private"
 msgstr "Pribadi"
 
+#: ../data-browser/src/components/ResourceContextMenu/index.tsx
 #: src/components/forms/ResourceForm.tsx
 msgid "Advanced"
 msgstr "Lanjutan"
@@ -7564,11 +7566,6 @@ msgstr "Tambahkan ke halaman"
 #: ../data-browser/src/chunks/AI/RealAIChat.tsx
 msgid "Drop files to attach"
 msgstr "Letakkan file untuk melampirkan"
-
-#: ../data-browser/src/chunks/AI/RealAIChat.tsx
-#: ../data-browser/src/chunks/AI/RealAIChat.tsx
-msgid "Choose a model that supports attachments first."
-msgstr "Pilih model yang mendukung lampiran terlebih dahulu."
 
 #. 0: error instanceof Error ? error.message \\: String(error)
 #: ../data-browser/src/chunks/Website/WebsitePage.tsx
@@ -11193,11 +11190,6 @@ msgstr "<0/> Properti"
 msgid "<0/> Instances"
 msgstr "<0/> Instans"
 
-#. 0: sentTo
-#: ../data-browser/src/views/getting-started/AccountSignInPanel.tsx
-msgid "We sent a link to {0}. Open it, then come back here: this page continues by itself."
-msgstr "Kami mengirim tautan ke {0}. Buka tautan itu, lalu kembali ke sini: halaman ini akan berlanjut sendiri."
-
 #. 0: ' '
 #: ../data-browser/src/views/getting-started/AccountSignInPanel.tsx
 msgid "Finish in your browser, then approve the code{0} <0/>. This screen continues by itself."
@@ -14183,6 +14175,7 @@ msgstr "{0} per bulan"
 #: ../data-browser/src/components/CloudVaultWatcher.tsx
 msgid "Upgrade to Cloud Server from {0}"
 msgstr "Tingkatkan ke Cloud Server mulai dari {0}"
+
 #. 0: recovery.owner_email; 1: accountEmail
 #: ../data-browser/src/helpers/managed/recovery.ts
 msgid "This backup belongs to {0}, but you are signed in as {1}."
@@ -14195,73 +14188,42 @@ msgstr "Cadangan ini milik {0}."
 
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "Other browsers"
-msgstr ""
+msgstr "Browser lain"
 
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "Connected to 1 browser"
-msgstr ""
+msgstr "Terhubung ke 1 browser"
 
 #. 0: browserPeers.browsers
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "Connected to {0} browsers"
-msgstr ""
+msgstr "Terhubung ke {0} browser"
 
 #. 0: browserPeers.relayed
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "{0} relayed"
-msgstr ""
+msgstr "{0} diteruskan"
 
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "Peer-to-peer"
-msgstr ""
+msgstr "Peer-to-peer"
 
 #: ../data-browser/src/components/ConnectDevice.tsx
 msgid "That is a device code. Open the Atomic app on that device to pair it; here you can only add a server address."
-msgstr ""
+msgstr "Itu kode perangkat. Buka aplikasi Atomic di perangkat itu untuk memasangkannya; di sini kamu hanya bisa menambahkan alamat server."
 
 #: ../data-browser/src/components/ConnectDevice.tsx
 msgid "Connect a server"
-msgstr ""
+msgstr "Hubungkan server"
 
 #: ../data-browser/src/components/ConnectDevice.tsx
 msgid "Type the address of a server you run, such as https://example.com."
-msgstr ""
+msgstr "Ketik alamat server yang kamu jalankan, misalnya https://example.com."
 
 #: ../data-browser/src/components/ConnectDevice.tsx
 #: ../data-browser/src/components/ConnectDevice.tsx
 msgid "Server address"
-msgstr ""
-
-#. 0: minutes
-#: ../data-browser/src/components/Vault/VaultPanel.tsx
-msgid "{0} min ago"
-msgstr "{0} menit lalu"
-
-#. 0: hours
-#: ../data-browser/src/components/Vault/VaultPanel.tsx
-msgid "{0}h ago"
-msgstr "{0} jam lalu"
-
-#: ../data-browser/src/components/ConnectDevice.tsx
-msgid "This looks like a pairing code. A browser tab can’t take one. Enter it on a device that runs the app, or type a server address here."
-msgstr "Ini terlihat seperti kode pemasangan. Tab browser tidak dapat menerimanya. Masukkan di perangkat yang menjalankan aplikasi, atau ketik alamat server di sini."
-
-#: ../data-browser/src/components/ConnectDevice.tsx
-msgid "Type the address of an always-on device."
-msgstr "Ketik alamat perangkat yang selalu aktif."
-
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "This drive hasn’t been synced. It’s safe here, but not backed up and not on your other devices."
-msgstr "Drive ini belum disinkronkan. Drive aman di sini, tetapi belum dicadangkan dan belum ada di perangkat Anda yang lain."
-
-#: ../data-browser/src/components/SideBar/SideBarDrive.tsx
-msgid "This drive is not synced to your other devices. Open the sync settings."
-msgstr "Drive ini tidak disinkronkan ke perangkat Anda yang lain. Buka pengaturan sinkronisasi."
-
-#. 0: recovery.owner_email; 1: accountEmail
-#: ../data-browser/src/helpers/managed/recovery.ts
-msgid "This backup belongs to {0}, but you are signed in as {1}."
-msgstr "Cadangan ini milik {0}, tetapi Anda masuk sebagai {1}."
+msgstr "Alamat server"
 
 #: ../data-browser/src/views/getting-started/AccountSignInPanel.tsx
 msgid "We sent a link to <0/>. Open it, then come back here: this page continues by itself."
@@ -14270,3 +14232,11 @@ msgstr "Kami mengirim tautan ke <0/>. Buka tautan itu, lalu kembali ke sini: hal
 #: ../data-browser/src/helpers/conversations/conversations.ts
 msgid "Could not look up this person's encryption key. Check the ID and your connection, then try again."
 msgstr "Tidak dapat mencari kunci enkripsi orang ini. Periksa ID dan koneksi Anda, lalu coba lagi."
+
+#: ../data-browser/src/chunks/AI/RealAIChat.tsx
+msgid "This model only takes text files. Choose a model that supports attachments for other files."
+msgstr "Model ini hanya menerima file teks. Pilih model yang mendukung lampiran untuk file lain."
+
+#: ../data-browser/src/components/ResourceContextMenu/index.tsx
+msgid "Show or hide the other actions"
+msgstr "Tampilkan atau sembunyikan tindakan lainnya"

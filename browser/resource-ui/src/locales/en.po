@@ -286,6 +286,7 @@ msgid "Choose a default model"
 msgstr "Choose a default model"
 
 #: ../data-browser/src/chunks/AI/AISetupPanel.tsx
+#: ../data-browser/src/views/getting-started/AccountSignInPanel.tsx
 msgid "Back"
 msgstr "Back"
 
@@ -5834,6 +5835,7 @@ msgstr "Email for a reply (optional) <0/>"
 msgid "Private"
 msgstr "Private"
 
+#: ../data-browser/src/components/ResourceContextMenu/index.tsx
 #: src/components/forms/ResourceForm.tsx
 msgid "Advanced"
 msgstr "Advanced"
@@ -7566,11 +7568,6 @@ msgstr "Add to page"
 #: ../data-browser/src/chunks/AI/RealAIChat.tsx
 msgid "Drop files to attach"
 msgstr "Drop files to attach"
-
-#: ../data-browser/src/chunks/AI/RealAIChat.tsx
-#: ../data-browser/src/chunks/AI/RealAIChat.tsx
-msgid "Choose a model that supports attachments first."
-msgstr "Choose a model that supports attachments first."
 
 #. 0: error instanceof Error ? error.message \\: String(error)
 #: ../data-browser/src/chunks/Website/WebsitePage.tsx
@@ -11196,11 +11193,6 @@ msgstr "<0/> Properties"
 msgid "<0/> Instances"
 msgstr "<0/> Instances"
 
-#. 0: sentTo
-#: ../data-browser/src/views/getting-started/AccountSignInPanel.tsx
-msgid "We sent a link to {0}. Open it, then come back here: this page continues by itself."
-msgstr "We sent a link to {0}. Open it, then come back here: this page continues by itself."
-
 #. 0: ' '
 #: ../data-browser/src/views/getting-started/AccountSignInPanel.tsx
 msgid "Finish in your browser, then approve the code{0} <0/>. This screen continues by itself."
@@ -14194,6 +14186,7 @@ msgstr "{0} per month"
 #: ../data-browser/src/components/CloudVaultWatcher.tsx
 msgid "Upgrade to Cloud Server from {0}"
 msgstr "Upgrade to Cloud Server from {0}"
+
 #. 0: recovery.owner_email; 1: accountEmail
 #: ../data-browser/src/helpers/managed/recovery.ts
 msgid "This backup belongs to {0}, but you are signed in as {1}."
@@ -14243,37 +14236,6 @@ msgstr "Type the address of a server you run, such as https://example.com."
 msgid "Server address"
 msgstr "Server address"
 
-#. 0: minutes
-#: ../data-browser/src/components/Vault/VaultPanel.tsx
-msgid "{0} min ago"
-msgstr "{0} min ago"
-
-#. 0: hours
-#: ../data-browser/src/components/Vault/VaultPanel.tsx
-msgid "{0}h ago"
-msgstr "{0}h ago"
-
-#: ../data-browser/src/components/ConnectDevice.tsx
-msgid "This looks like a pairing code. A browser tab can’t take one. Enter it on a device that runs the app, or type a server address here."
-msgstr "This looks like a pairing code. A browser tab can’t take one. Enter it on a device that runs the app, or type a server address here."
-
-#: ../data-browser/src/components/ConnectDevice.tsx
-msgid "Type the address of an always-on device."
-msgstr "Type the address of an always-on device."
-
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "This drive hasn’t been synced. It’s safe here, but not backed up and not on your other devices."
-msgstr "This drive hasn’t been synced. It’s safe here, but not backed up and not on your other devices."
-
-#: ../data-browser/src/components/SideBar/SideBarDrive.tsx
-msgid "This drive is not synced to your other devices. Open the sync settings."
-msgstr "This drive is not synced to your other devices. Open the sync settings."
-
-#. 0: recovery.owner_email; 1: accountEmail
-#: ../data-browser/src/helpers/managed/recovery.ts
-msgid "This backup belongs to {0}, but you are signed in as {1}."
-msgstr "This backup belongs to {0}, but you are signed in as {1}."
-
 #: ../data-browser/src/views/getting-started/AccountSignInPanel.tsx
 msgid "We sent a link to <0/>. Open it, then come back here: this page continues by itself."
 msgstr "We sent a link to <0/>. Open it, then come back here: this page continues by itself."
@@ -14281,3 +14243,11 @@ msgstr "We sent a link to <0/>. Open it, then come back here: this page continue
 #: ../data-browser/src/helpers/conversations/conversations.ts
 msgid "Could not look up this person's encryption key. Check the ID and your connection, then try again."
 msgstr "Could not look up this person's encryption key. Check the ID and your connection, then try again."
+
+#: ../data-browser/src/chunks/AI/RealAIChat.tsx
+msgid "This model only takes text files. Choose a model that supports attachments for other files."
+msgstr "This model only takes text files. Choose a model that supports attachments for other files."
+
+#: ../data-browser/src/components/ResourceContextMenu/index.tsx
+msgid "Show or hide the other actions"
+msgstr "Show or hide the other actions"

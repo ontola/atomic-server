@@ -286,6 +286,7 @@ msgid "Choose a default model"
 msgstr "Standardmodell auswählen"
 
 #: ../data-browser/src/chunks/AI/AISetupPanel.tsx
+#: ../data-browser/src/views/getting-started/AccountSignInPanel.tsx
 msgid "Back"
 msgstr "Zurück"
 
@@ -5831,6 +5832,7 @@ msgstr "E-Mail für eine Antwort (optional) <0/>"
 msgid "Private"
 msgstr "Privat"
 
+#: ../data-browser/src/components/ResourceContextMenu/index.tsx
 #: src/components/forms/ResourceForm.tsx
 msgid "Advanced"
 msgstr "Erweitert"
@@ -7563,11 +7565,6 @@ msgstr "Zur Seite hinzufügen"
 #: ../data-browser/src/chunks/AI/RealAIChat.tsx
 msgid "Drop files to attach"
 msgstr "Dateien zum Anhängen ablegen"
-
-#: ../data-browser/src/chunks/AI/RealAIChat.tsx
-#: ../data-browser/src/chunks/AI/RealAIChat.tsx
-msgid "Choose a model that supports attachments first."
-msgstr "Wähle zuerst ein Modell, das Anhänge unterstützt."
 
 #. 0: error instanceof Error ? error.message \\: String(error)
 #: ../data-browser/src/chunks/Website/WebsitePage.tsx
@@ -11193,11 +11190,6 @@ msgstr "<0/> Eigenschaften"
 msgid "<0/> Instances"
 msgstr "<0/> Instanzen"
 
-#. 0: sentTo
-#: ../data-browser/src/views/getting-started/AccountSignInPanel.tsx
-msgid "We sent a link to {0}. Open it, then come back here: this page continues by itself."
-msgstr "Wir haben einen Link an {0} gesendet. Öffne ihn und kehre dann hierher zurück. Diese Seite fährt automatisch fort."
-
 #. 0: ' '
 #: ../data-browser/src/views/getting-started/AccountSignInPanel.tsx
 msgid "Finish in your browser, then approve the code{0} <0/>. This screen continues by itself."
@@ -14191,6 +14183,7 @@ msgstr "{0} pro Monat"
 #: ../data-browser/src/components/CloudVaultWatcher.tsx
 msgid "Upgrade to Cloud Server from {0}"
 msgstr "Ab {0} auf Cloud Server upgraden"
+
 #. 0: recovery.owner_email; 1: accountEmail
 #: ../data-browser/src/helpers/managed/recovery.ts
 msgid "This backup belongs to {0}, but you are signed in as {1}."
@@ -14203,73 +14196,42 @@ msgstr "Dieses Backup gehört zu {0}."
 
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "Other browsers"
-msgstr ""
+msgstr "Andere Browser"
 
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "Connected to 1 browser"
-msgstr ""
+msgstr "Mit 1 Browser verbunden"
 
 #. 0: browserPeers.browsers
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "Connected to {0} browsers"
-msgstr ""
+msgstr "Mit {0} Browsern verbunden"
 
 #. 0: browserPeers.relayed
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "{0} relayed"
-msgstr ""
+msgstr "{0} weitergeleitet"
 
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "Peer-to-peer"
-msgstr ""
+msgstr "Peer-to-Peer"
 
 #: ../data-browser/src/components/ConnectDevice.tsx
 msgid "That is a device code. Open the Atomic app on that device to pair it; here you can only add a server address."
-msgstr ""
+msgstr "Das ist ein Gerätecode. Öffne die Atomic-App auf diesem Gerät, um es zu koppeln; hier kannst du nur eine Serveradresse hinzufügen."
 
 #: ../data-browser/src/components/ConnectDevice.tsx
 msgid "Connect a server"
-msgstr ""
+msgstr "Server verbinden"
 
 #: ../data-browser/src/components/ConnectDevice.tsx
 msgid "Type the address of a server you run, such as https://example.com."
-msgstr ""
+msgstr "Gib die Adresse eines Servers ein, den du betreibst, zum Beispiel https://example.com."
 
 #: ../data-browser/src/components/ConnectDevice.tsx
 #: ../data-browser/src/components/ConnectDevice.tsx
 msgid "Server address"
-msgstr ""
-
-#. 0: minutes
-#: ../data-browser/src/components/Vault/VaultPanel.tsx
-msgid "{0} min ago"
-msgstr "vor {0} Min."
-
-#. 0: hours
-#: ../data-browser/src/components/Vault/VaultPanel.tsx
-msgid "{0}h ago"
-msgstr "vor {0} Std."
-
-#: ../data-browser/src/components/ConnectDevice.tsx
-msgid "This looks like a pairing code. A browser tab can’t take one. Enter it on a device that runs the app, or type a server address here."
-msgstr "Das sieht wie ein Kopplungscode aus. Ein Browsertab kann keinen annehmen. Gib ihn auf einem Gerät mit der App ein oder trage hier eine Serveradresse ein."
-
-#: ../data-browser/src/components/ConnectDevice.tsx
-msgid "Type the address of an always-on device."
-msgstr "Adresse eines dauerhaft eingeschalteten Geräts eingeben."
-
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "This drive hasn’t been synced. It’s safe here, but not backed up and not on your other devices."
-msgstr "Dieses Laufwerk wurde noch nicht synchronisiert. Es ist hier sicher, aber nicht gesichert und nicht auf deinen anderen Geräten."
-
-#: ../data-browser/src/components/SideBar/SideBarDrive.tsx
-msgid "This drive is not synced to your other devices. Open the sync settings."
-msgstr "Dieses Laufwerk wird nicht mit deinen anderen Geräten synchronisiert. Öffne die Synchronisierungseinstellungen."
-
-#. 0: recovery.owner_email; 1: accountEmail
-#: ../data-browser/src/helpers/managed/recovery.ts
-msgid "This backup belongs to {0}, but you are signed in as {1}."
-msgstr "Dieses Backup gehört zu {0}, aber du bist als {1} angemeldet."
+msgstr "Serveradresse"
 
 #: ../data-browser/src/views/getting-started/AccountSignInPanel.tsx
 msgid "We sent a link to <0/>. Open it, then come back here: this page continues by itself."
@@ -14278,3 +14240,11 @@ msgstr "Wir haben einen Link an <0/> gesendet. Öffne ihn und kehre dann hierher
 #: ../data-browser/src/helpers/conversations/conversations.ts
 msgid "Could not look up this person's encryption key. Check the ID and your connection, then try again."
 msgstr "Der Verschlüsselungsschlüssel dieser Person konnte nicht abgerufen werden. Prüfe die ID und deine Verbindung und versuche es erneut."
+
+#: ../data-browser/src/chunks/AI/RealAIChat.tsx
+msgid "This model only takes text files. Choose a model that supports attachments for other files."
+msgstr "Dieses Modell nimmt nur Textdateien an. Wähle für andere Dateien ein Modell, das Anhänge unterstützt."
+
+#: ../data-browser/src/components/ResourceContextMenu/index.tsx
+msgid "Show or hide the other actions"
+msgstr "Weitere Aktionen ein- oder ausblenden"
