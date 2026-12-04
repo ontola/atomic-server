@@ -298,7 +298,7 @@ test.describe('sync page devices', () => {
     // One section, always there: no button to reveal it first.
     await expect(page.getByTestId('connect-device')).toBeVisible();
 
-    const address = page.getByPlaceholder('Code or server address');
+    const address = page.getByPlaceholder('Server address');
     await expect(address).toBeVisible();
 
     const connect = page.getByRole('button', { name: 'Connect', exact: true });
@@ -324,7 +324,7 @@ test.describe('sync page devices', () => {
     await page.getByRole('button', { name: 'Connect', exact: true }).click();
 
     await expect(page.getByTestId('connect-device-message')).toContainText(
-      'device that runs the app',
+      'Open the Atomic app on that device',
     );
   });
 
