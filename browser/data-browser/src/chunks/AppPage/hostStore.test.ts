@@ -76,6 +76,60 @@ const req = (op: string, extra: Record<string, unknown> = {}) =>
   ({ __atomic: true as const, id: 1, op, ...extra }) as never;
 
 describe('writing as the app', () => {
+  it('uploads only under the host-selected app, ignoring frame scope arguments', async () => {
+    const store = fakeStore();
+    const uploadFiles = vi.fn(async () => ['did:ad:uploaded']);
+    Object.assign(store, { uploadFiles });
+    const file = new File(['original bytes'], 'original.txt');
+    await expect(
+      handleRequest(
+        store,
+        APP,
+        DRIVE,
+        req('uploadFile', {
+          file,
+          parent: 'did:ad:other-app',
+          app: 'did:ad:other-app',
+        }),
+      ),
+    ).resolves.toBe('did:ad:uploaded');
+    expect(uploadFiles).toHaveBeenCalledExactlyOnceWith([file], APP);
+    expect(sent).toEqual([]);
+  });
+
+  it('rejects uploads without a signed-in user before handing over the file', async () => {
+    const store = fakeStore();
+    const uploadFiles = vi.fn();
+    Object.assign(store, { getAgent: () => undefined, uploadFiles });
+    await expect(
+      handleRequest(
+        store,
+        APP,
+        DRIVE,
+        req('uploadFile', {
+          file: new File(['bytes'], 'original.txt'),
+        }),
+      ),
+    ).rejects.toThrow('Sign in');
+    expect(uploadFiles).not.toHaveBeenCalled();
+  });
+
+  it('refuses oversized or fabricated uploads before accessing the store', async () => {
+    const store = fakeStore();
+    const uploadFiles = vi.fn();
+    Object.assign(store, { uploadFiles });
+    const large = new File([], 'large.bin');
+    Object.defineProperty(large, 'size', { value: 50_000_001 });
+
+    for (const file of [large, { name: 'fake.txt', size: 1 }]) {
+      await expect(
+        handleRequest(store, APP, DRIVE, req('uploadFile', { file })),
+      ).rejects.toThrow();
+    }
+
+    expect(uploadFiles).not.toHaveBeenCalled();
+  });
+
   it('asks the server to write, rather than signing as the person', async () => {
     const store = fakeStore({ 'did:ad:mine': APP });
 

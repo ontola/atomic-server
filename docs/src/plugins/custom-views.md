@@ -146,10 +146,19 @@ Some things a frame cannot do well on its own: a menu is cut off at the frame's 
 | `store.ui.getAppLaunchInfo()` | For an installed app, the canonical host URL and the allowlisted `url`, `title`, and `description` inputs from this app's current launch. Treat the inputs as untrusted. |
 | `store.ui.getPreferences()` | Browser-local preferences for the current Atomic account and installed app, as a string-to-string map. |
 | `store.ui.setPreference(key, value)` | Stores a browser-local string preference. Pass `null` to remove it. Preferences are limited to 64 entries and 64 KiB of serialized text. |
+| `store.files.upload(file)` | Uploads a browser `File` under this app's write root. |
+| `store.files.read(subject)` | Reads an Atomic File as a `Blob` when its bytes are available to the signed-in user. |
 | `store.ui.pickResource({ isA?, title? })` | The chosen subject, or `null`. |
 | `store.ui.pickFile({ accept? })` | A file's subject, or `null`. The person can upload one; `accept` lists MIME types. |
 | `store.ui.form({ class, parent?, propVals? })` | Atomic's own form for a new resource of `class`, saved by the person. The new subject, or `null`. `parent` must be somewhere this view may write. |
 | `store.ui.environment()` | `{ locale, placement }` |
+
+Drive-app file uploads and reads are limited to 50 MB (50,000,000 bytes). Reads
+prefer bytes already stored on the device. When those are unavailable, the host
+can read only the connected Atomic node's content-addressed file download route;
+it does not follow arbitrary download URLs or redirects. Unavailable bytes
+return `undefined`, and refused or oversized reads reject the promise. File
+operations use the host bridge, so the frame gains no direct network access.
 
 Calls that wait on the person (`confirm`, `menu`, `share`, the pickers, `form`) have no timeout. Every other call fails after 60 seconds without an answer.
 
