@@ -7,7 +7,7 @@ import {
   type Resource,
   type Store,
 } from '@tomic/react';
-import { saveAgentToIDB } from './agentStorage';
+import { keepSecretForBackup, saveAgentToIDB } from './agentStorage';
 import { getManagedPortalUrl } from './managed/cloudSync';
 import { isOriginWithoutNode } from './originNode';
 import { isRunningInTauri } from './tauri';
@@ -76,6 +76,9 @@ export async function startLocalIdentity(
     const secret = Agent.buildSecret(keys.privateKey, did, drive.subject);
 
     await saveAgentToIDB(secret);
+    // Sealed for the account backup a later sign-up needs: this is the only
+    // moment the secret exists in plaintext. Best-effort.
+    await keepSecretForBackup(secret).catch(() => undefined);
 
     const stored = await Agent.fromSecret(secret);
 

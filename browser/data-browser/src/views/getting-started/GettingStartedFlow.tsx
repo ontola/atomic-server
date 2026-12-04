@@ -35,6 +35,7 @@ import { constructOpenURL } from '../../helpers/navigation';
 import { paths } from '../../routes/paths';
 import { Button } from '@tomic/ui/components/Button';
 import { Column } from '@tomic/ui/components/Row';
+import { Details } from '@tomic/ui/components/Details';
 import { ResourceRow } from '../ResourceRow';
 import { NewIdentitySection } from '../../components/NewIdentitySection';
 import {
@@ -478,6 +479,11 @@ export function GettingStartedFlow({
    * session, or it is too old to unlock with, offer the same sign-in options
    * as the portal (the shared `AccountSignIn`), which end back here signed in.
    */
+  // Signed in to an account that has no backup, on a device without the
+  // identity: the identity only exists where the account was created.
+  const identityElsewhere =
+    restore.phase === 'no-backup' && !inviteToken && !store.getAgent();
+
   const accountOffered =
     !!knownPortalUrl &&
     (restore.phase === 'no-session' ||
@@ -843,6 +849,22 @@ export function GettingStartedFlow({
           return;
         }
 
+        // Signed in, nothing to unlock, and this browser already holds an
+        // unlocked identity (the "Continue in the browser" case after the
+        // email link): the form would only dead-end. Go into the app, where
+        // the reconcile gate adopts that identity and backs it up.
+        if (
+          account?.email &&
+          !nextDrive &&
+          !inviteToken &&
+          store.getAgent()?.subject
+        ) {
+          const drive = store.getDrive();
+          navigate(returnPath ?? (drive ? constructOpenURL(drive) : '/'));
+
+          return;
+        }
+
         setRestore(
           account?.email
             ? { phase: 'no-backup', email: accountAddress(account) }
@@ -1038,6 +1060,20 @@ export function GettingStartedFlow({
     await handleSignInWithSecret(trimmed);
   }
 
+  const unlockForm = (
+    <UnlockBackupForm
+      key='unlock'
+      methods={unlockOptions ?? ['secret']}
+      busy={loading}
+      error={secretError ?? error?.message}
+      onUnlock={(method, input) =>
+        unlockOptions && method !== 'secret'
+          ? void handleRestore(method, input)
+          : void trySecret(input ?? '', true)
+      }
+    />
+  );
+
   return (
     <Shell>
       {step === 'welcome' && !createTarget ? (
@@ -1110,24 +1146,31 @@ export function GettingStartedFlow({
           <OnboardingWrap>
             <OnboardingCard key='card'>
               <Column gap='1rem'>
-                <CardTitle key='title'>
-                  {nextDrive ? 'Unlock this drive' : 'Sign in'}
-                </CardTitle>
+                {identityElsewhere ? (
+                  <ElsewhereTitle key='title'>
+                    Continue where you started
+                  </ElsewhereTitle>
+                ) : (
+                  <CardTitle key='title'>
+                    {nextDrive ? 'Unlock this drive' : 'Sign in'}
+                  </CardTitle>
+                )}
+                {identityElsewhere ? (
+                  // One instruction, not a paragraph: nearly everyone here
+                  // never saw a secret, so the way forward is the device that
+                  // holds the identity. The secret field stays one click away.
+                  <ElsewhereText key='elsewhere'>
+                    {restore.email} has no identity on this device. Open Atomic
+                    on the device where you created the account.
+                  </ElsewhereText>
+                ) : null}
                 <CardSubtitle key='subtitle'>
-                  {nextDrive && !restoreUnlock.hasPasskey ? (
-                    restore.phase === 'no-backup' ? (
-                      <>
-                        You’re signed in as {restore.email}, but this browser
-                        needs your account key to open this private drive. Paste
-                        your saved agent secret below. No account recovery
-                        backup is available.
-                      </>
-                    ) : (
-                      <>
-                        Enter your agent secret to unlock this drive on this
-                        device.
-                      </>
-                    )
+                  {identityElsewhere ? null : nextDrive &&
+                    !restoreUnlock.hasPasskey ? (
+                    <>
+                      Enter your agent secret to unlock this drive on this
+                      device.
+                    </>
                   ) : accountOffered ? null : unlockOptions ? (
                     'Use your passkey, recovery code or secret.'
                   ) : (
@@ -1229,17 +1272,13 @@ export function GettingStartedFlow({
                     )}
                   </AccountHeading>
                 ) : null}
-                <UnlockBackupForm
-                  key='unlock'
-                  methods={unlockOptions ?? ['secret']}
-                  busy={loading}
-                  error={secretError ?? error?.message}
-                  onUnlock={(method, input) =>
-                    unlockOptions && method !== 'secret'
-                      ? void handleRestore(method, input)
-                      : void trySecret(input ?? '', true)
-                  }
-                />
+                {identityElsewhere ? (
+                  <Details key='unlock' title='I have my secret' noIndent>
+                    {unlockForm}
+                  </Details>
+                ) : (
+                  unlockForm
+                )}
                 {restoreUnlock.hasPasskey && !restoreUnlock.hasCode ? (
                   <PasskeyOnlyHint key='passkey-only' />
                 ) : null}
@@ -1595,6 +1634,15 @@ const AtomicServerLogo = styled(Logo)`
 `;
 
 /** Separates the offered passkey from the advanced agent-secret path below. */
+const ElsewhereTitle = styled(CardTitle)`
+  text-align: left;
+`;
+
+const ElsewhereText = styled.p`
+  margin: 0;
+  color: ${p => p.theme.colors.textLight};
+`;
+
 const OwnedElsewhere = styled.p`
   margin: 0;
   width: 100%;

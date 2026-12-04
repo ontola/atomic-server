@@ -8,6 +8,7 @@ import {
 import { canonicalIdentifier } from '@tomic/lib';
 import { del, get, set } from 'idb-keyval';
 import { adoptAgentOnDevice } from './adoptAgent';
+import { sameAgentKey } from './verifyAgentSecret';
 import {
   clearSessionDbKeys,
   ensureDbKeyOnSignIn,
@@ -189,6 +190,100 @@ export interface SaveAgentOptions {
   adoptOnDevice?: boolean;
 }
 
+/**
+ * A sealed copy of a "Get started" identity's secret, kept only until the
+ * account holds a backup of it. Such an identity has no account yet, so
+ * nothing else could ever back it up: the stored key is non-extractable and
+ * the secret exists in plaintext only at creation. The AES key is
+ * non-extractable, so the copy is useless off this device, but code running
+ * on this origin can open it, which it cannot do with the agent key. That is
+ * the price of a backup at all, and it ends the moment the account has one:
+ * the copy is removed then.
+ */
+const PENDING_BACKUP_KEY = 'atomic.agent.pending-backup';
+
+interface PendingBackup {
+  subject: string;
+  key: CryptoKey;
+  iv: Uint8Array<ArrayBuffer>;
+  ciphertext: ArrayBuffer;
+}
+
+/** Keep a sealed copy of `secret` for the account backup. Does nothing without Web Crypto: the fallback record then holds the key. */
+export async function keepSecretForBackup(secret: string): Promise<void> {
+  const subject = subjectOfSecret(secret);
+
+  if (!subject || !hasSubtleCrypto()) return;
+
+  const key = await crypto.subtle.generateKey(
+    { name: 'AES-GCM', length: 256 },
+    false,
+    ['encrypt', 'decrypt'],
+  );
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const ciphertext = await crypto.subtle.encrypt(
+    { name: 'AES-GCM', iv },
+    key,
+    new TextEncoder().encode(secret),
+  );
+
+  await set(PENDING_BACKUP_KEY, {
+    subject,
+    key,
+    iv,
+    ciphertext,
+  } satisfies PendingBackup);
+}
+
+/** The secret of `agentSubject` for the account backup, or undefined when this device cannot give it. */
+export async function readSecretForBackup(
+  agentSubject: string,
+): Promise<string | undefined> {
+  const pending = (await get(PENDING_BACKUP_KEY)) as PendingBackup | undefined;
+
+  if (pending && sameAgentKey(pending.subject, agentSubject)) {
+    try {
+      const plain = await crypto.subtle.decrypt(
+        { name: 'AES-GCM', iv: pending.iv },
+        pending.key,
+        pending.ciphertext,
+      );
+
+      return new TextDecoder().decode(plain);
+    } catch {
+      return undefined;
+    }
+  }
+
+  const fallback = (await get(AGENT_FALLBACK_KEY)) as
+    | StoredAgentFallback
+    | undefined;
+
+  if (fallback && sameAgentKey(fallback.subject, agentSubject)) {
+    return Agent.buildSecret(
+      fallback.privateKey,
+      fallback.subject,
+      fallback.initialDrive,
+    );
+  }
+
+  return undefined;
+}
+
+/** Drop the sealed copy: the account has a backup now, or the identity left. */
+export async function forgetSecretForBackup(): Promise<void> {
+  await del(PENDING_BACKUP_KEY);
+}
+
+/** Drop the sealed copy of any identity other than `subject`. */
+async function forgetSecretForBackupUnlessFor(subject: string | undefined) {
+  const pending = (await get(PENDING_BACKUP_KEY)) as PendingBackup | undefined;
+
+  if (pending && !(subject && sameAgentKey(pending.subject, subject))) {
+    await del(PENDING_BACKUP_KEY);
+  }
+}
+
 export async function saveAgentToIDB(
   keyPair: CryptoKeyPair,
   subject: string,
@@ -209,6 +304,7 @@ export async function saveAgentToIDB(
   if (keyPairOrSecret === undefined) {
     await del(AGENT_IDB_KEY);
     await del(AGENT_FALLBACK_KEY);
+    await forgetSecretForBackup();
     // Sign-out: drop the session copies of the local-database encryption
     // keys. The wrapped copies survive, so the encrypted OPFS caches become
     // readable again on the owning agent's next sign-in — while this
@@ -228,6 +324,7 @@ export async function saveAgentToIDB(
     if (signingIn) trackDbKeySignIn(signingIn, stored);
 
     await stored;
+    await forgetSecretForBackupUnlessFor(signingIn);
 
     // The device now holds this agent; its node should sign as this agent too.
     // Best-effort and last, so a node that isn't up yet can't block sign-in.
@@ -241,6 +338,8 @@ export async function saveAgentToIDB(
   if (!subject) {
     throw new Error('Subject is required');
   }
+
+  await forgetSecretForBackupUnlessFor(subject);
 
   // Preserve the secret-only fields: this overload re-stores a keypair and
   // has no secret to re-derive them from, and dropping them would silently

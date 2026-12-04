@@ -83,6 +83,9 @@ type SignInPanelProps = {
   hidePasskey?: boolean;
   /** Leave out "How safe is each option?", for a sign-in screen. */
   hideInfo?: boolean;
+  /** The identity this browser holds. Sent with the email, so the account the
+   * link creates is linked to it and a later sign-in finds the same identity. */
+  agent?: Agent;
 };
 
 export function AccountSignInPanel({
@@ -92,6 +95,7 @@ export function AccountSignInPanel({
   initialEmail,
   hidePasskey,
   hideInfo,
+  agent: holdingAgent,
 }: SignInPanelProps) {
   const theme = useTheme();
   const [providers, setProviders] = useState<AccountProviders>(NO_PROVIDERS);
@@ -184,8 +188,8 @@ export function AccountSignInPanel({
     setSending(true);
     setError(null);
 
-    const outcome = await sendAccountEmailLink(email).catch((err: unknown) =>
-      asError(err),
+    const outcome = await sendAccountEmailLink(email, holdingAgent).catch(
+      (err: unknown) => asError(err),
     );
     setSending(false);
 

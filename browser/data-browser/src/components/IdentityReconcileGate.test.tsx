@@ -20,6 +20,8 @@ const state = vi.hoisted(() => ({
   server: vi.fn(),
   sync: vi.fn(),
   link: vi.fn(),
+  backup: vi.fn(),
+  message: vi.fn(),
   binding: vi.fn(),
   archive: vi.fn(),
   guest: true,
@@ -53,6 +55,9 @@ vi.mock('../helpers/managed', () => ({
   sameAgent: (a: string, b: string) =>
     a.replace(/^did:ad:/, 'atomic:') === b.replace(/^did:ad:/, 'atomic:'),
 }));
+vi.mock('../helpers/managed/recovery', () => ({
+  ensureAccountBackup: state.backup,
+}));
 vi.mock('../helpers/managed/driveHandover', () => ({
   handOverDrives: state.handOver,
   applyPendingDriveHandover: state.applyPending,
@@ -65,7 +70,10 @@ vi.mock('../helpers/clientDbMode', () => ({ isClientDbEnabled: () => true }));
 vi.mock('../helpers/agentStorage', () => ({
   archiveStoredAgent: state.archive,
 }));
-vi.mock('@sentry/react', () => ({ captureException: state.capture }));
+vi.mock('@sentry/react', () => ({
+  captureException: state.capture,
+  captureMessage: state.message,
+}));
 vi.mock('./Button', () => ({ Button: 'button' }));
 vi.mock('./Row', () => ({ Column: 'div' }));
 vi.mock('../views/getting-started/chrome', () => ({
@@ -98,6 +106,8 @@ beforeEach(() => {
   state.pathname = '/app/show';
   state.guest = true;
   state.archive.mockResolvedValue(undefined);
+  state.link.mockResolvedValue('linked');
+  state.backup.mockResolvedValue('saved');
   state.evaluate.mockResolvedValue({ ok: true, managedAccount: null });
   state.workspace.mockResolvedValue('none');
   state.handOver.mockResolvedValue({
@@ -173,6 +183,45 @@ it('links the identity the account adopted', async () => {
   expect(state.link).toHaveBeenCalledWith(
     expect.objectContaining({ subject: 'did:ad:agent:old' }),
   );
+});
+
+it('backs the identity up once the account has adopted it', async () => {
+  render(view());
+  await act(async () => {});
+  expect(state.backup).toHaveBeenCalledWith(
+    expect.objectContaining({ subject: 'did:ad:agent:old' }),
+    'did:ad:home',
+  );
+  expect(state.message).not.toHaveBeenCalled();
+});
+
+it.each(['failed', 'linked_elsewhere', 'email_not_confirmed', 'skipped'])(
+  'stores no backup when linking ended as %s',
+  async outcome => {
+    state.link.mockResolvedValue(outcome);
+    render(view());
+    await act(async () => {});
+    expect(state.backup).not.toHaveBeenCalled();
+  },
+);
+
+it('reports a guest that has no secret to back up, without navigating', async () => {
+  state.backup.mockResolvedValue('no-secret');
+  render(view());
+  await act(async () => {});
+  expect(state.message).toHaveBeenCalledWith(
+    expect.any(String),
+    expect.objectContaining({ tags: { flow: 'account-backup' } }),
+  );
+  expect(state.navigate).not.toHaveBeenCalled();
+});
+
+it('does not report a no-secret identity that is not a guest', async () => {
+  state.guest = false;
+  state.backup.mockResolvedValue('no-secret');
+  render(view());
+  await act(async () => {});
+  expect(state.message).not.toHaveBeenCalled();
 });
 
 it.each(['some', 'unknown'])(

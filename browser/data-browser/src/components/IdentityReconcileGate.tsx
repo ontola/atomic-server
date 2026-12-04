@@ -17,6 +17,7 @@ import {
   syncDeviceDirectory,
   writeManagedAccountBinding,
 } from '../helpers/managed';
+import { ensureAccountBackup } from '../helpers/managed/recovery';
 import { applyPendingDriveHandover } from '../helpers/managed/driveHandover';
 import { importDriveCarryOver } from '../helpers/managed/driveCarryOver';
 import { handOverFrom } from '../helpers/bringAlong';
@@ -100,6 +101,34 @@ async function handOverOrReport(
     );
 
     return false;
+  }
+}
+
+/**
+ * Tell the account which identity it uses, and once it has adopted it, make
+ * sure the account holds a backup of it: without one a later sign-in has
+ * nothing to unlock. The order matters, the control plane refuses to link an
+ * agent that belongs to another account, and a backup is only stored for an
+ * identity the account has adopted. Outside the component: fire-and-forget,
+ * never throws.
+ */
+async function linkAndBackUp(store: Store): Promise<void> {
+  const agent = store.getAgent() ?? undefined;
+  const outcome = await linkAgentToAccount(agent);
+
+  if (outcome !== 'linked' && outcome !== 'already_linked') return;
+
+  const subject = agent?.subject;
+  const backup = await ensureAccountBackup(
+    agent,
+    agent?.privateDrive ?? store.getDrive(),
+  );
+
+  // Identities from before the sealed copy have nothing to back up.
+  if (backup === 'no-secret' && subject && store.isLocalOnlyDrive(subject)) {
+    Sentry.captureMessage('a guest identity has no secret to back up', {
+      tags: { flow: 'account-backup' },
+    });
   }
 }
 
@@ -292,7 +321,7 @@ export function IdentityReconcileGate({
       // Tell the account which identity it now uses, so services that only
       // see a signature (the integration proxy) can tell whose account it is.
       // Fire-and-forget too: it never throws, and tries once per session.
-      void linkAgentToAccount(store.getAgent());
+      void linkAndBackUp(store);
 
       setConflict(null);
       setChecking(false);

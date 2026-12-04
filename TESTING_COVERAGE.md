@@ -1712,6 +1712,12 @@ This does not yet prove restoration of the user's private staging workspace.
 
 `browser/data-browser/src/helpers/managed/recovery-enrollment.test.ts` verifies code-only reveal without WebAuthn, preservation of ciphertext and existing wrappers when adding a passkey, unlocking with either passkey, and no writes on wrong-code, account-mismatch or cancelled registration. Tests use WebCrypto, Argon2id and a simulated authenticator; physical mobile PRF support remains a device acceptance check.
 
+## Account backup for a Get started identity (2026-12-04)
+
+A "Get started" identity that registers by email from the Save your work dialog used to get no identity backup, so a later sign-in had nothing to unlock. `helpers/managed/recovery-account-backup.test.ts` covers the backup the reconcile gate now stores (assisted wrapper only, existing backups never replaced, an unknown read never treated as "no backup") and that the sign-in step no longer offers another account's cached backup. `helpers/agentStorage.test.ts` covers the sealed copy of the secret that makes this possible and its removal on sign-out, on replacement and once the account holds a backup. `helpers/managed/accountProviders.test.ts` covers registering with the identity's proof.
+
+The full round trip (register, sign out, sign in again with only the email, also on a fresh browser profile) needs the account service and lives in `atomic-saas/portal/e2e/email-only-round-trip.spec.ts`. That suite runs with assisted recovery on, as production does. Not covered: identities made by Get started before this change (they have no sealed copy and are only reported), the desktop and Android device-link registration (same gate, not verified end to end), and the Flutter app.
+
 ## Plugin UI sandbox and private assets
 
 - `browser/e2e/tests/plugin.spec.ts`: private plugin assets load through signed parent requests; custom rendering and RPC still work.
