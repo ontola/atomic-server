@@ -1,5 +1,10 @@
 import { managedFetch } from './api';
-import type { RecoverySecret } from './recovery';
+import { Agent, agentSubject } from '@tomic/react';
+import { sameAgent, unlockBackup } from './recovery';
+import type { RecoverySecret, UnlockMethod } from './recovery';
+import { getAgentLink } from './agentLink';
+import { shortDid } from './reconcile';
+import { isAgentSecret } from '../verifyAgentSecret';
 import {
   isValidAppKey,
   sealIdentity,
@@ -70,6 +75,42 @@ export async function depositSealedIdentity(
   if (!response.ok) throw new Error('Could not send your identity.');
 }
 
+/**
+ * Unlock for the handoff. A pasted secret proves possession, and the handoff is
+ * sealed to the requesting device, so it only has to be the backup's agent, the
+ * account's linked agent or the agent signed in here. The backup can be stale.
+ * The other methods decrypt the backup, so they must match it.
+ */
+export async function unlockForSend(
+  recovery: RecoverySecret,
+  method: UnlockMethod,
+  input = '',
+  currentAgent?: string,
+): Promise<string> {
+  if (method !== 'secret') return unlockBackup(recovery, method, input);
+
+  const secret = input.trim();
+
+  if (!isAgentSecret(secret)) throw new Error('That is not a valid secret.');
+
+  const derived = await secretSubject(secret);
+  const known = [recovery.agent_subject, currentAgent];
+
+  if (known.some(s => s && sameAgent(s, derived))) return secret;
+
+  const linked = await getAgentLink();
+
+  if (linked && sameAgent(linked.agent_subject, derived)) return secret;
+
+  throw new Error(
+    `This secret is for identity ${shortDid(derived)}, but the backup on ${recovery.owner_email} holds ${shortDid(recovery.agent_subject)}. Paste the secret you saved for this account, or sign in with another method.`,
+  );
+}
+
+async function secretSubject(secret: string): Promise<string> {
+  return agentSubject(await (await Agent.fromSecret(secret)).getPublicKey());
+}
+
 /** Seal the unlocked secret to the app's key and deposit. */
 export async function sendIdentity(
   code: string,
@@ -82,7 +123,7 @@ export async function sendIdentity(
 
   const sealed = await sealIdentity(link.appKey, {
     secret,
-    subject: recovery.agent_subject,
+    subject: await secretSubject(secret),
     drive: recovery.drive_subject ?? null,
   });
 
