@@ -1,6 +1,7 @@
 import { test, expect } from '@playwright/test';
 import {
   before,
+  expandAdvancedMenu,
   getCurrentSubject,
   openSubject,
   SERVER_URL,
@@ -87,6 +88,7 @@ test('form from existing table preserves columns and submits into the original t
   }, drive);
   await openSubject(page, fixture.table);
   await page.getByRole('button', { name: 'More', exact: true }).click();
+  await expandAdvancedMenu(page);
   await page
     .getByRole('menuitem', { name: 'Create form from this table', exact: true })
     .click();

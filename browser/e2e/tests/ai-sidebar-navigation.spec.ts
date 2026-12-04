@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { before } from './test-utils';
+import { before, expandAdvancedMenu } from './test-utils';
 import {
   enableAIForTesting,
   openAISidebar,
@@ -69,6 +69,7 @@ test('AI chats menu appears for a saved chat and reopens it without page navigat
   expect(page.url()).toBe(location);
   await expect(panel.getByRole('heading')).toHaveText(await saved.innerText());
   await panel.getByRole('button', { name: 'Chat resource actions' }).click();
+  await expandAdvancedMenu(page);
   await page.getByRole('menuitem', { name: 'Report AI chat' }).click();
   const report = page.locator('dialog[open]');
   await expect(
