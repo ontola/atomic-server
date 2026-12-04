@@ -3,6 +3,8 @@ import {
   conversations,
   core,
   Datatype,
+  RequestCancelledError,
+  SaveQueuedError,
   server,
   type Agent,
   type Resource,
@@ -48,7 +50,8 @@ function requireSubject(agent: Agent | undefined): string {
 
 /**
  * Publishes the agent's `encryptionKey` on its Agent resource, so others can
- * start a conversation with it. Does nothing when it is already there. The key
+ * start a conversation with it. Confirms the unmerged server value when a
+ * receipt cannot prove acceptance of this key. The key
  * is derived from the agent's own key, so every device publishes the same one.
  */
 export async function ensureEncryptionKey(
@@ -56,19 +59,67 @@ export async function ensureEncryptionKey(
   agent: Agent,
 ): Promise<string> {
   const subject = requireSubject(agent);
+  const serverAtStart = store.getServerUrl();
+
+  const assertCurrent = () => {
+    const current = store.getAgent()?.subject;
+
+    if (
+      !current ||
+      canonicalIdentifier(current) !== canonicalIdentifier(subject) ||
+      store.getServerUrl() !== serverAtStart
+    ) {
+      throw new RequestCancelledError(
+        'Encryption key publication belongs to a previous identity or server',
+      );
+    }
+  };
+
+  assertCurrent();
   const key = await encryptionKeyFor(agent);
+  assertCurrent();
   const agentResource = await store.getResource(subject);
+  assertCurrent();
 
-  if (agentResource.error) {
-    throw agentResource.error;
-  }
+  if (agentResource.error) throw agentResource.error;
 
-  if (agentResource.get(conversations.properties.encryptionKey) !== key) {
+  const changed =
+    agentResource.get(conversations.properties.encryptionKey) !== key;
+
+  if (changed) {
     await agentResource.set(conversations.properties.encryptionKey, key, false);
-    await agentResource.save();
+    assertCurrent();
   }
 
-  return key;
+  // A pending checkpoint already has an owner: let the outbox honor its
+  // backoff and finish delivery rather than starting another explicit save.
+  // Equality in this optimistic resource does not prove a remote publication.
+  if (
+    !store.outbox.hasPending(agentResource.subject) &&
+    (changed || agentResource.hasUnsavedChanges())
+  ) {
+    try {
+      const receipt = await agentResource.saveWithReceipt();
+      assertCurrent();
+      if (receipt.boundary === 'server-accepted') return key;
+    } catch (error) {
+      assertCurrent();
+      if (!(error instanceof SaveQueuedError)) throw error;
+    }
+  }
+
+  // A concurrent save may already have accepted this key while this caller
+  // got a no-op/ambiguous receipt, or unrelated profile edits may still be
+  // dirty. Confirm the exact public key from unmerged server values. Ordinary
+  // fetchResourceFromServer reads include optimistic local edits and cannot
+  // provide this evidence.
+  if (store.serverConnected) {
+    const snapshot = await store.readServerSnapshot(agentResource.subject);
+    assertCurrent();
+    if (snapshot[conversations.properties.encryptionKey] === key) return key;
+  }
+
+  throw new SaveQueuedError();
 }
 
 /** Someone's `encryptionKey`, read fresh from their Agent resource. */
@@ -123,8 +174,11 @@ export async function startConversation(
     throw new Error('Pick someone to message.');
   }
 
-  // Publish our own key first: the others need it to add us to a later epoch.
-  const myKey = await ensureEncryptionKey(store, agent!);
+  // Other people need a remotely accepted public key. A private note can
+  // derive its key offline and checkpoints it with the local conversation.
+  const myKey = noteToSelf
+    ? await encryptionKeyFor(agent!)
+    : await ensureEncryptionKey(store, agent!);
   const members = [
     { agent: me, encryptionKey: myKey },
     ...(await Promise.all(

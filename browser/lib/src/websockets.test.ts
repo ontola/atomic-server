@@ -465,6 +465,181 @@ describe('WSClient drive sync probe', () => {
     client.close();
   });
 
+  it.each([20_000, 40_000])(
+    'keeps background envelopes and search work until the database opens at %ims',
+    async delay => {
+      const { client, store } = await connectedClient();
+      vi.useFakeTimers();
+      const listeners = new Set<(open: boolean) => void>();
+      const db = {
+        isOpen: false,
+        initError: new Error('own database has not finished opening'),
+        isOpeningInBackground: true,
+        onOpenStateChange: (listener: (open: boolean) => void) => {
+          listeners.add(listener);
+
+          return () => listeners.delete(listener);
+        },
+        importEnvelopes: vi.fn(async () => {}),
+        indexPendingSearch: vi.fn(async () => 0),
+      };
+      vi.spyOn(store, 'getClientDb').mockReturnValue(db as never);
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      const internals = client as unknown as {
+        queueEnvelopeImport: (
+          rows: Array<{ subject: string; json: string }>,
+        ) => void;
+        pendingEnvelopes: Array<{ subject: string; json: string }>;
+        drainBackground: () => Promise<void>;
+      };
+      const rows = [{ subject: 'atomic:pending-envelope', json: '{}' }];
+      internals.queueEnvelopeImport(rows);
+      await internals.drainBackground();
+      assert(internals.pendingEnvelopes).toEqual(rows);
+      assert(db.importEnvelopes).not.toHaveBeenCalled();
+      assert(db.indexPendingSearch).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(delay);
+      db.isOpen = true;
+      db.initError = undefined as never;
+      for (const listener of [...listeners]) listener(true);
+      await vi.advanceTimersByTimeAsync(2500);
+      assert(db.importEnvelopes).toHaveBeenCalledExactlyOnceWith(rows);
+      assert(db.indexPendingSearch).toHaveBeenCalledOnce();
+      assert(internals.pendingEnvelopes).toHaveLength(0);
+      assert(warn).not.toHaveBeenCalled();
+      client.close();
+      assert(listeners.size).toBe(0);
+    },
+  );
+
+  it.each(['database', 'identity', 'socket'] as const)(
+    'does not replay deferred background work into a replaced %s',
+    async replacement => {
+      const { client, store } = await connectedClient();
+      vi.useFakeTimers();
+      const listeners = new Set<(open: boolean) => void>();
+      const db = {
+        isOpen: false,
+        onOpenStateChange: (listener: (open: boolean) => void) => {
+          listeners.add(listener);
+
+          return () => listeners.delete(listener);
+        },
+        importEnvelopes: vi.fn(async () => {}),
+        indexPendingSearch: vi.fn(async () => 0),
+      };
+      const getDb = vi.spyOn(store, 'getClientDb').mockReturnValue(db as never);
+      const getAgent = vi.spyOn(store, 'getAgent').mockReturnValue(undefined);
+      const internals = client as unknown as {
+        queueEnvelopeImport: (
+          rows: Array<{ subject: string; json: string }>,
+        ) => void;
+        drainBackground: () => Promise<void>;
+      };
+      internals.queueEnvelopeImport([{ subject: 'atomic:old', json: '{}' }]);
+      const draining = internals.drainBackground();
+      await vi.advanceTimersByTimeAsync(500);
+      await draining;
+      if (replacement === 'database')
+        getDb.mockReturnValue({ isOpen: true } as never);
+      if (replacement === 'identity')
+        getAgent.mockReturnValue({ subject: 'atomic:agent:new' } as never);
+      if (replacement === 'socket') client.close();
+      db.isOpen = true;
+      for (const listener of [...listeners]) listener(true);
+      await vi.advanceTimersByTimeAsync(2500);
+      assert(db.importEnvelopes).not.toHaveBeenCalled();
+      assert(db.indexPendingSearch).not.toHaveBeenCalled();
+      client.close();
+      assert(listeners.size).toBe(0);
+    },
+  );
+
+  it('does not retain an already-terminal database open or subscribe after its failure event', async () => {
+    const { client, store } = await connectedClient();
+    const error = new Error('OPFS open failed');
+    const db = {
+      openState: 'unavailable',
+      isOpen: false,
+      initError: error,
+      onOpenStateChange: vi.fn(),
+      importEnvelopes: vi.fn(),
+      indexPendingSearch: vi.fn(),
+    };
+    vi.spyOn(store, 'getClientDb').mockReturnValue(db as never);
+    const internals = client as unknown as {
+      queueEnvelopeImport: (
+        rows: Array<{ subject: string; json: string }>,
+      ) => void;
+      drainBackground: () => Promise<void>;
+      pendingEnvelopes: unknown[];
+    };
+    internals.queueEnvelopeImport([
+      { subject: 'atomic:unavailable', json: '{}' },
+    ]);
+    await internals.drainBackground();
+    assert(db.onOpenStateChange).not.toHaveBeenCalled();
+    assert(db.importEnvelopes).not.toHaveBeenCalled();
+    assert(db.indexPendingSearch).not.toHaveBeenCalled();
+    assert(internals.pendingEnvelopes).toHaveLength(0);
+    // The genuine init error remains available to storage diagnostics.
+    assert(store.getClientDb()?.initError).toBe(error);
+    client.close();
+  });
+
+  it('runs work queued while a slow background search pass is finishing', async () => {
+    const { client, store } = await connectedClient();
+    vi.useFakeTimers();
+    const indexed = Promise.withResolvers<number>();
+    const db = {
+      isOpen: true,
+      importEnvelopes: vi.fn(async () => {}),
+      indexPendingSearch: vi
+        .fn(async () => 0)
+        .mockReturnValueOnce(indexed.promise),
+    };
+    vi.spyOn(store, 'getClientDb').mockReturnValue(db as never);
+    const internals = client as unknown as {
+      queueEnvelopeImport: (
+        rows: Array<{ subject: string; json: string }>,
+      ) => void;
+      drainBackground: () => Promise<void>;
+    };
+    const running = internals.drainBackground();
+    await vi.advanceTimersByTimeAsync(100);
+    assert(db.indexPendingSearch).toHaveBeenCalledOnce();
+    const rows = [{ subject: 'atomic:arrived-during-index', json: '{}' }];
+    internals.queueEnvelopeImport(rows);
+    await vi.advanceTimersByTimeAsync(2500);
+    indexed.resolve(0);
+    await running;
+    await vi.advanceTimersByTimeAsync(2500);
+    assert(db.importEnvelopes).toHaveBeenCalledExactlyOnceWith(rows);
+    assert(db.indexPendingSearch).toHaveBeenCalledTimes(2);
+    client.close();
+  });
+
+  it('keeps genuine indexing failures visible after the database opens', async () => {
+    const { client, store } = await connectedClient();
+    const error = new Error('index disk full');
+    const db = {
+      isOpen: true,
+      indexPendingSearch: vi.fn(async () => {
+        throw error;
+      }),
+    };
+    vi.spyOn(store, 'getClientDb').mockReturnValue(db as never);
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    await (
+      client as unknown as { drainBackground: () => Promise<void> }
+    ).drainBackground();
+    assert(warn).toHaveBeenCalledExactlyOnceWith(
+      '[WS] search indexing failed:',
+      error,
+    );
+    client.close();
+  });
+
   it('does not send a sync probe after the socket closes during computation', async ({
     expect,
   }) => {

@@ -27,6 +27,14 @@ test.describe('row dialog', () => {
     await add.fill('Milk');
     await add.press('Enter');
 
+    // The empty draft already has row header 1. Wait for the created member,
+    // so Open resource targets Milk rather than that temporary empty slot.
+    await expect(
+      page
+        .getByRole('grid')
+        .getByRole('gridcell', { name: 'Milk', exact: true }),
+    ).toBeVisible();
+
     const rowHeader = page
       .locator('[role="rowheader"]')
       .filter({ hasText: /^1$/ });
@@ -66,5 +74,9 @@ test.describe('row dialog', () => {
       .withRules(['label', 'link-name'])
       .analyze();
     expect(violations.map(v => `${v.id}: ${v.nodes.length}`)).toEqual([]);
+    await test.info().attach('table-row-dialog', {
+      body: await page.screenshot(),
+      contentType: 'image/png',
+    });
   });
 });

@@ -69,7 +69,7 @@ function SessionRowComments({
 }): JSX.Element | null {
   const resource = useResource(rowKey, NEW_RESOURCE_OPTS);
 
-  return rowIsCommentable(resource) ? (
+  return rowIsCommentable({ new: resource.new, subject: resource.subject }) ? (
     <RowCommentBubble subject={resource.subject} />
   ) : null;
 }

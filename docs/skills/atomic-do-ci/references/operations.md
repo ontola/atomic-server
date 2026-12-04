@@ -218,6 +218,47 @@ run budget; the requested node count still describes the test fleet. The same
 explicit account UUID, clean source SHA, test key and all ten checks/full browser
 inventory apply. Prepare and publish the scripts before pinning the candidate.
 
+The cloud fleet supports 2–35 test machines in one selected account, plus a
+separate controller. Set `initial_nodes: 3` to start one builder and two shared
+check queues, with the builder joining the queue after its bundle is ready.
+All configured browser shards are planned before provisioning; the remaining
+machines start after the first browser shard has a verified source/report
+receipt. A completed ordinary test failure still permits the other shards and
+one final failed-only retry. Fatal source, global-report or transport failures
+stop further allocation. The quota must fit the maximum fleet plus controller,
+not just the initial three.
+
+Each node prepares its pinned Dagger API before its source-fingerprint check,
+including workers added after the canary. API startup has its own bounded
+allowance; it is not evidence that the source or imported bundle matches.
+Every fingerprint comparison still runs. Startup, upload and fingerprint waits
+are clipped to the original campaign deadline, with a final deadline check
+before recording successful preparation or source validation. Image downloads
+can still affect fingerprint timing; inspect the startup and source logs before
+attributing a timeout to the application tests.
+
+For a four-core account, use `worker_profile: "4-core"` with the matching size
+and actual price. It selects two Playwright workers and four HTTP workers per
+host unless explicitly overridden. The controller may be smaller, but cannot
+exceed four vCPUs with this profile. Choose adequate boot disks for cold Docker
+and Cargo state; the separate scratch-volume mode retains its narrower contract.
+
+The existing three-machine 64-core mode remains available for both cold and
+snapshot-backed runs: use three account nodes and `worker_profile: "64-core"`
+with a verified 64-vCPU size and its current price. Omitting `initial_nodes`
+starts all three, as before; the profile retains 24 Playwright and 32 HTTP
+workers per host. Four-core staging is opt-in. Resume an older campaign with
+its original pinned runner and immutable configuration.
+
+Compute the work window from the complete fleet rate, controller and retained
+storage, subtracting cleanup and transfer/uncertainty reserves from the approved
+budget. The full-fleet bound is deliberately conservative while only three
+machines are running. `cloud_egress_reserve_usd` defaults to $0.15; larger fleets
+may need a larger explicit reserve. The remote reaper validates the same frozen
+count, full-fleet cost and original deadline, including worker numbers above 003.
+Retaining a disk still needs the user's storage authorization. These settings
+are not spending authorization or a claim that a particular profile is fastest.
+
 Extend the ordinary configuration with explicit `cloud_controller_size`,
 `expected_controller_hourly_rate`, `cloud_volume_name`, `cloud_volume_gib: 10`,
 `expected_volume_hourly_rate` and `max_total_usd`. For reuse, also supply the exact
@@ -251,8 +292,11 @@ exports expand the links into regular files. Transfer archives are hashed as a
 stream, so simultaneous multi-GB report retrieval does not require loading each
 archive into controller memory.
 
-The one-hour clock starts with the first controller creation request, before
-its installation and source checkout. Cloud-init installs separate supervisor
+The campaign clock starts before the first paid volume operation, including
+volume/key setup, controller bootstrap and source checkout. Freeze a finite
+`max_hours` of at most four from the approved budget; the launcher accepts an
+explicit total ceiling up to $10 and retains the $7.50 default. Neither recovery
+nor retries can restart that clock. Cloud-init installs separate supervisor
 and reaper units before bootstrap work; monitoring SSH is optional after launch.
 The reaper does not depend on installing doctl, Git or Dagger. It enforces the
 same absolute deadline, verifies resource identity before deletion and retries

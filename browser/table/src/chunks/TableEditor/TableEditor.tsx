@@ -11,7 +11,7 @@ import {
   type JSX,
 } from 'react';
 import { styled } from 'styled-components';
-import { List } from 'react-window';
+import { List, type RowComponentProps } from 'react-window';
 import { AutoSizer } from 'react-virtualized-auto-sizer';
 import { Cell, IndexCell } from './Cell.js';
 import { TableRow } from './TableRow.js';
@@ -43,12 +43,8 @@ import { KeyboardInteraction } from './helpers/keyboardHandlers.js';
 import { useAvailableHeight } from './hooks/useAvailableHeight.js';
 
 /**
- * Stable no-op defaults. Written inline (`onRowExpand = () => undefined`) they
- * are a fresh function on every render, which changes the identity of the
- * `Row` component handed to react-window — and a new `rowComponent` type
- * unmounts and remounts every row. Besides the scroll reset described further
- * down, a remounted row re-runs its cells' mount effects, so an editor that
- * publishes cell options on mount can drive an endless remount/render loop.
+ * Stable no-op defaults avoid telling every row that its callbacks changed
+ * when the table only moved its cursor.
  */
 const noop = () => undefined;
 const noopResize = (_sizes: number[]) => undefined;
@@ -109,6 +105,10 @@ export interface FancyTableProps<T> {
     row: number | undefined,
     column: number | undefined,
   ) => void;
+  /**
+   * Resets a row's editor state when a different logical row takes its index.
+   * This does not preserve mounted editors when rows move between indexes.
+   */
   itemKey?: (index: number) => string;
   /**
    * Rendered in every row's gutter, at the start of the row header cell. The
@@ -132,10 +132,68 @@ export interface FancyTableProps<T> {
   ref?: React.RefObject<HTMLDivElement | null>;
 }
 
-interface RowProps {
-  index: number;
-  style: React.CSSProperties;
-  ariaAttributes: React.AriaAttributes & { role: 'listitem' };
+interface VirtualRowData {
+  renderCells: FancyTableProps<unknown>['children'];
+  itemCount: number;
+  readOnly: boolean;
+  onRowExpand: (index: number) => void;
+  itemKey?: FancyTableProps<unknown>['itemKey'];
+  RowHeaderExtra?: FancyTableProps<unknown>['RowHeaderExtra'];
+  onRowContextMenu?: FancyTableProps<unknown>['onRowContextMenu'];
+  RowHeaderAddonComponent?: FancyTableProps<unknown>['RowHeaderAddonComponent'];
+}
+
+/**
+ * The component type handed to react-window must stay fixed. A useCallback
+ * component becomes a new type when its render callback or row count changes,
+ * remounting editors and discarding text typed during a collection refresh.
+ * Current values travel through rowProps; only a changed logical key resets
+ * the row at this index.
+ */
+function VirtualTableRow({
+  index,
+  style,
+  ariaAttributes,
+  renderCells,
+  itemCount,
+  readOnly,
+  onRowExpand,
+  itemKey,
+  RowHeaderExtra,
+  onRowContextMenu,
+  RowHeaderAddonComponent,
+}: RowComponentProps<VirtualRowData>): JSX.Element {
+  // The list's native role is listitem; this content is a grid row instead.
+  const { role: _role, ...gridAria } = ariaAttributes;
+
+  return (
+    <TableRow
+      key={itemKey?.(index) ?? index}
+      {...gridAria}
+      style={style}
+      role='row'
+      aria-rowindex={index + 2}
+    >
+      <IndexCell
+        rowIndex={index}
+        columnIndex={0}
+        onExpand={onRowExpand}
+        isDraftRow={!readOnly && index === itemCount - 1}
+        Extra={RowHeaderExtra}
+        onContextMenu={e => onRowContextMenu?.(index, e)}
+        RowHeaderAddonComponent={RowHeaderAddonComponent}
+      >
+        {index + 1}
+      </IndexCell>
+      {renderCells({ index })}
+      <Cell
+        rowIndex={Infinity}
+        columnIndex={Infinity}
+        disabled
+        onContextMenu={e => onRowContextMenu?.(index, e)}
+      />
+    </TableRow>
+  );
 }
 
 type OnScroll = Parameters<
@@ -176,6 +234,7 @@ function FancyTableInner<T>({
   renderCellSelectionMenu,
   onInsertRowBelow,
   onSelectedCellChange,
+  itemKey,
   RowHeaderAddonComponent,
   HeadingComponent,
   NewColumnButtonComponent,
@@ -381,59 +440,32 @@ function FancyTableInner<T>({
   // switch to the kanban/calendar view) — there's no cell to sit on.
   useEffect(() => () => emitSelectedCellChange(undefined, undefined), []);
 
-  const Row = useCallback(
-    ({ index, style, ariaAttributes }: RowProps) => {
-      // react-window v2 hands every virtual item `role="listitem"` plus
-      // `aria-posinset` / `aria-setsize`. Those are wrong for a table — our
-      // rows live inside `role="rowgroup"` and need `role="row"` with
-      // `aria-rowindex`. Drop the listitem role so the TableRow's
-      // `role='row'` is not overridden when the spread reaches it.
-      const { role: _role, ...gridAria } = ariaAttributes;
-
-      return (
-        <TableRow
-          {...gridAria}
-          style={style}
-          role='row'
-          aria-rowindex={index + 2}
-        >
-          <IndexCell
-            rowIndex={index}
-            columnIndex={0}
-            onExpand={onRowExpand}
-            isDraftRow={!readOnly && index === itemCount - 1}
-            Extra={RowHeaderExtra}
-            onContextMenu={e => onRowContextMenu?.(index, e)}
-            RowHeaderAddonComponent={RowHeaderAddonComponent}
-          >
-            {index + 1}
-          </IndexCell>
-          {children({ index })}
-          <Cell
-            rowIndex={Infinity}
-            columnIndex={Infinity}
-            disabled
-            onContextMenu={e => onRowContextMenu?.(index, e)}
-          />
-        </TableRow>
-      );
-    },
+  const rowProps = useMemo<VirtualRowData>(
+    () => ({
+      renderCells: children,
+      onRowExpand,
+      itemCount,
+      readOnly,
+      itemKey,
+      RowHeaderExtra,
+      onRowContextMenu,
+      RowHeaderAddonComponent,
+    }),
     [
       children,
       onRowExpand,
       itemCount,
       readOnly,
+      itemKey,
       RowHeaderExtra,
       onRowContextMenu,
       RowHeaderAddonComponent,
     ],
   );
 
-  const rowProps = useMemo(() => ({}), []);
-
   // Render the StyledList (react-window) directly — NOT wrapped in a
   // `useCallback`'d component. A wrapper component's identity changes whenever
-  // `itemCount`/`Row` change (every time a row is added), and `<Wrapper/>`
+  // the row count or props change, and `<Wrapper/>`
   // with a new function type makes React unmount + remount `StyledList`,
   // which resets react-window's scrollTop to 0. That's invisible while all
   // rows fit the viewport, but once the list has scrolled to follow the active
@@ -454,10 +486,10 @@ function FancyTableInner<T>({
           onScroll({ scrollUpdateWasRequested: false });
         }}
         listRef={listRef}
-        rowComponent={Row}
+        rowComponent={VirtualTableRow}
       />
     ),
-    [rowHeight, itemCount, rowProps, listRef, Row, onScroll],
+    [rowHeight, itemCount, rowProps, listRef, onScroll],
   );
 
   useEffect(() => {
@@ -608,7 +640,7 @@ const PercentageInsanityFix = styled.div`
   min-width: 100%;
 `;
 
-const StyledList = styled(List)`
+const StyledList = styled(List<VirtualRowData>)`
   overflow-x: hidden !important;
   overflow-y: auto !important;
 `;

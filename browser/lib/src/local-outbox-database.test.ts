@@ -97,6 +97,43 @@ afterEach(() => {
 });
 
 describe('LocalOutbox in the client database', () => {
+  it('cancels a checkpoint waiting on the outgoing identity before invoking persistence', async () => {
+    const outbox = new LocalOutbox();
+    outbox.rebind(AGENT);
+    outbox.expectDatabase();
+    const persist = vi.fn(async () => true);
+    const pending = outbox.recordOfflineSave(
+      'atomic:mine',
+      { dirty: true },
+      persist,
+    );
+    const outcome = pending.catch(error => error);
+    outbox.rebind(OTHER);
+    expect(await outcome).toMatchObject({ name: 'RequestCancelledError' });
+    expect(persist).not.toHaveBeenCalled();
+    expect(outbox.hasPending('atomic:mine')).toBe(false);
+  });
+
+  it('bounds a checkpoint if the expected database never settles', async () => {
+    vi.useFakeTimers();
+
+    try {
+      const outbox = new LocalOutbox();
+      outbox.expectDatabase();
+      const persist = vi.fn(async () => true);
+      const outcome = outbox
+        .recordOfflineSave('atomic:mine', { dirty: true }, persist)
+        .catch(error => error);
+      await vi.advanceTimersByTimeAsync(52_001);
+      expect(await outcome).toMatchObject({
+        message: 'The save queue is unavailable in local storage',
+      });
+      expect(persist).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('imports the localStorage queue once, durably, then removes the key', async () => {
     // What an older build left behind: a dirty bit with an offline cursor,
     // a parked genesis and a parked destroy.

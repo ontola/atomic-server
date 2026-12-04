@@ -3,6 +3,7 @@ import { test as base, expect, type BrowserContext } from '@playwright/test';
 import { collectFailureState } from './failure-state';
 import { DiagnosticCollector } from './diagnostic-collector';
 import { TransportCollector } from './transport-collector';
+import { RouteOwner } from './route-owner';
 
 export * from '@playwright/test';
 
@@ -10,22 +11,11 @@ export * from '@playwright/test';
 export const test = base.extend<{
   browserDiagnostics: Pick<DiagnosticCollector, 'expect'>;
 }>({
-  page: async ({ page }, use) => {
-    try {
-      await use(page);
-    } finally {
-      // A routed fetch belongs to this test even after its last assertion.
-      // Finish callbacks before Playwright closes the page or ends its APIs.
-      if (!page.isClosed()) {
-        await page.unrouteAll({ behavior: 'wait' });
-        await page.context().unrouteAll({ behavior: 'wait' });
-      }
-    }
-  },
   browserDiagnostics: [
     async ({ browser, context: defaultContext }, use, testInfo) => {
       const diagnostics = new DiagnosticCollector();
       const transport = new TransportCollector();
+      const routes = new RouteOwner();
       const watched = new Set<BrowserContext>();
       const ownedContexts = new Set<BrowserContext>();
       const closedContexts = new Set<BrowserContext>();
@@ -34,6 +24,7 @@ export const test = base.extend<{
         if (watched.has(context)) return;
         watched.add(context);
         context.once('close', () => closedContexts.add(context));
+        routes.watch(context);
         diagnostics.start(context);
         transport.start(context);
         await context.addInitScript(() => {
@@ -94,44 +85,116 @@ export const test = base.extend<{
           expect: (...args) => diagnostics.expect(...args),
         });
       } finally {
-        browser.newContext = newContext;
-        // Extra tabs and restored session profiles can bypass the page fixture.
-        // Drain every test-owned route while diagnostics still observe errors.
-        // Settle all drains so one rejection cannot prevent the other cleanups.
-        const routeDrains = await Promise.allSettled(
-          [...watched]
-            .filter(context => !closedContexts.has(context))
-            .map(async context => {
-              const pages = await Promise.allSettled(
-                context
-                  .pages()
-                  .filter(page => !page.isClosed())
-                  .map(page => page.unrouteAll({ behavior: 'wait' })),
-              );
-              const routes = await Promise.allSettled([
-                context.unrouteAll({ behavior: 'wait' }),
-              ]);
-              const failures = [...pages, ...routes].filter(
-                result => result.status === 'rejected',
-              );
+        const cleanupErrors: unknown[] = [];
+        const liveContexts = () =>
+          [...watched].filter(context => !closedContexts.has(context));
+        const livePages = () =>
+          [
+            ...new Set(liveContexts().flatMap(context => context.pages())),
+          ].filter(page => !page.isClosed());
 
-              if (failures.length) {
-                throw new AggregateError(
-                  failures.map(result => result.reason),
-                  'Could not finish in-flight browser routes',
+        const settle = async (
+          phase: string,
+          work: Array<() => Promise<unknown>>,
+        ) => {
+          const results = await Promise.allSettled(
+            work.map(task => Promise.resolve().then(task)),
+          );
+
+          for (const result of results) {
+            if (result.status === 'rejected') {
+              cleanupErrors.push(new Error(phase, { cause: result.reason }));
+            }
+          }
+        };
+
+        // A callback or response can fail only during teardown after the test
+        // body passed. Cache bounded ORIGINAL state before unloading any page.
+        const originalStates = new Map<
+          import('@playwright/test').Page,
+          { state: unknown }
+        >();
+
+        const captureOriginal = async (
+          page: import('@playwright/test').Page,
+        ) => {
+          const url = page.url();
+          let timer: ReturnType<typeof setTimeout> | undefined;
+
+          try {
+            const state = await Promise.race([
+              collectFailureState(page),
+              new Promise(resolve => {
+                timer = setTimeout(
+                  () => resolve({ url, unavailable: 'page did not respond' }),
+                  2000,
                 );
-              }
-            }),
+              }),
+            ]);
+            originalStates.set(page, { state });
+          } catch {
+            originalStates.set(page, {
+              state: { url, unavailable: 'page closed or crashed' },
+            });
+          } finally {
+            clearTimeout(timer);
+          }
+        };
+
+        await Promise.all(livePages().slice(0, 5).map(captureOriginal));
+
+        // Removing mocks while the app is alive lets its next catalog/model
+        // poll escape. Unloading BEFORE a held response arrives hides real 500
+        // diagnostics. Deliver callbacks and HTTP bodies first, mocks intact.
+        await settle('Could not deliver browser routes', [
+          () => routes.drain(),
+        ]);
+        await settle(
+          'Could not finish browser diagnostic delivery',
+          livePages().map(page => () => page.evaluate(() => Promise.resolve())),
         );
-        diagnostics.dispose();
-        transport.dispose();
+        await settle('Could not deliver follow-up browser routes', [
+          () => routes.drain(),
+        ]);
+        await Promise.all(
+          livePages()
+            .filter(page => !originalStates.has(page))
+            .slice(0, Math.max(0, 5 - originalStates.size))
+            .map(captureOriginal),
+        );
+        await settle(
+          'Could not unload browser pages',
+          livePages().map(
+            page => () =>
+              page.goto('about:blank', { waitUntil: 'commit', timeout: 5000 }),
+          ),
+        );
+        await settle('Could not remove browser routes', [
+          ...livePages().map(
+            page => () => page.unrouteAll({ behavior: 'wait' }),
+          ),
+          ...liveContexts().map(
+            context => () => context.unrouteAll({ behavior: 'wait' }),
+          ),
+        ]);
+        // Keep collectors active through every cleanup, including owned tabs.
+        await settle(
+          'Could not close test-owned browser contexts',
+          [...ownedContexts].map(context => () => context.close()),
+        );
+        cleanupErrors.push(...routes.failures());
         const { entries, expectations, unexpected, missing } =
           diagnostics.snapshot();
+        browser.newContext = newContext;
+        diagnostics.dispose();
+        transport.dispose();
+        routes.dispose();
 
         if (
           testInfo.status !== testInfo.expectedStatus ||
           unexpected.length ||
-          missing.length
+          missing.length ||
+          cleanupErrors.length
         ) {
           const closedPages = transport
             .pages()
@@ -149,46 +212,32 @@ export const test = base.extend<{
             });
           }
 
-          for (const [index, page] of [...watched]
-            .flatMap(c => c.pages())
-            .slice(0, 5)
-            .entries()) {
-            // A broken page must not mask the original failure or stall teardown.
-            let timer: ReturnType<typeof setTimeout> | undefined;
-
-            try {
-              const state = await Promise.race([
-                collectFailureState(page),
-                new Promise(resolve => {
-                  timer = setTimeout(
-                    () => resolve({ unavailable: 'page did not respond' }),
-                    2000,
-                  );
-                }),
-              ]);
-              await testInfo.attach(`failure-state-${index}`, {
+          await Promise.allSettled(
+            [...originalStates].map(([page, { state }], index) =>
+              testInfo.attach(`failure-state-${index}`, {
                 body: JSON.stringify(
                   { state, transportEvents: transport.snapshot(page) },
                   null,
                   2,
                 ),
                 contentType: 'application/json',
-              });
-            } catch {
-              // Closed/crashed pages are already represented in the trace.
-            } finally {
-              clearTimeout(timer);
-            }
+              }),
+            ),
+          );
+
+          if (cleanupErrors.length) {
+            await testInfo.attach('browser-cleanup-errors', {
+              body: JSON.stringify(
+                cleanupErrors.map(error =>
+                  error instanceof Error ? error.stack : String(error),
+                ),
+                null,
+                2,
+              ),
+              contentType: 'application/json',
+            });
           }
         }
-
-        // Match Playwright's default-context teardown for extra test-owned
-        // contexts. Otherwise their live tabs leak into the next test.
-        await Promise.all(
-          [...ownedContexts].map(context =>
-            context.close().catch(() => undefined),
-          ),
-        );
 
         if (entries.length || expectations.length) {
           await testInfo.attach('browser-diagnostics', {
@@ -210,7 +259,7 @@ export const test = base.extend<{
         ).toEqual([]);
         expect(missing, 'Expected diagnostic count did not match').toEqual([]);
         expect(
-          routeDrains.filter(result => result.status === 'rejected'),
+          cleanupErrors,
           'Browser route teardown failed; original callback errors must remain visible',
         ).toEqual([]);
       }

@@ -1,6 +1,23 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { conversations, core } from '@tomic/react';
-import { hasMember, hasMembers, startConversation } from './conversations';
+import '../../../../lib/src/test-setup';
+import { testStore } from '../../../../lib/src/test-store';
+import { Resource as SourceResource } from '../../../../lib/src/resource';
+import { RequestCancelledError as SourceCancelledError } from '../../../../lib/src/error';
+import {
+  conversations,
+  core,
+  RequestCancelledError,
+  type Commit,
+} from '@tomic/react';
+import {
+  ensureEncryptionKey,
+  hasMember,
+  hasMembers,
+  startConversation,
+} from './conversations';
+
+vi.mock('loro-crdt', () => import('loro-crdt/nodejs'));
+vi.mock('loro-crdt/web', () => import('loro-crdt/nodejs'));
 
 // The cryptography is wasm; what matters here is who ends up a member.
 vi.mock('./conversationCrypto', () => ({
@@ -39,6 +56,12 @@ function setup() {
 
   const store = {
     getAgent: () => ({ subject: ME }),
+    getServerUrl: () => 'https://example.com',
+    serverConnected: true,
+    readServerSnapshot: async () => ({
+      [conversations.properties.encryptionKey]: 'my-key',
+    }),
+    outbox: { hasPending: () => false },
     registerLocalOnlyDrive: vi.fn((drive: string) => {
       events.push('register');
       localOnly.add(drive);
@@ -47,6 +70,7 @@ function setup() {
     getResource: vi.fn(async () => ({
       error: undefined,
       get: () => 'my-key',
+      hasUnsavedChanges: () => false,
       set: vi.fn(),
       save: vi.fn(),
     })),
@@ -96,6 +120,18 @@ describe('startConversation', () => {
       );
       expect(localOnly.has(GENESIS)).toBe(true);
       expect(events).toEqual(['register', 'save', 'save']);
+      expect(outbox).toEqual([]);
+    });
+
+    it('can derive a first-use offline note key without fetching or publishing a public profile', async () => {
+      const { store, conversation, outbox } = setup();
+      store.getResource.mockRejectedValue(
+        new Error('offline profile unavailable'),
+      );
+      await expect(startConversation(store as never, [])).resolves.toBe(
+        conversation,
+      );
+      expect(store.getResource).not.toHaveBeenCalled();
       expect(outbox).toEqual([]);
     });
 
@@ -180,5 +216,183 @@ describe('hasMembers', () => {
       false,
     );
     expect(hasMembers(resource([ME, OTHER]), [ME])).toBe(false);
+  });
+});
+
+describe('ensureEncryptionKey publication', () => {
+  it('retries an already-derived but dirty local key and waits for server acceptance', async () => {
+    const accepted = Promise.withResolvers<{
+      status: 'persisted';
+      boundary: 'server-accepted';
+    }>();
+    const resource = {
+      get: () => 'my-key',
+      hasUnsavedChanges: () => true,
+      saveWithReceipt: vi.fn(() => accepted.promise),
+    };
+    const store = {
+      getAgent: () => ({ subject: ME }),
+      getServerUrl: () => 'https://example.com',
+      serverConnected: true,
+      readServerSnapshot: async () => ({
+        [conversations.properties.encryptionKey]: 'my-key',
+      }),
+      getResource: async () => resource,
+      outbox: { hasPending: () => false },
+    };
+    const resolved = vi.fn();
+    const publish = ensureEncryptionKey(
+      store as never,
+      { subject: ME } as never,
+    ).then(resolved);
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(resource.saveWithReceipt).toHaveBeenCalledOnce();
+    expect(resolved).not.toHaveBeenCalled();
+    accepted.resolve({ status: 'persisted', boundary: 'server-accepted' });
+    await publish;
+    expect(resolved).toHaveBeenCalledWith('my-key');
+  });
+
+  it('replays a cancelled key through the real Store/Resource queue before the remote replica accepts it', async () => {
+    const { store, agentDID, posted, postCommitSpy } = await testStore();
+    const snapshots = new Map<string, Uint8Array>();
+    const queue = new Map<string, string>();
+
+    const applyQueue = (write: {
+      puts: { subject: string; value: string }[];
+      deletes: string[];
+    }) => {
+      write.puts.forEach(row => queue.set(row.subject, row.value));
+      write.deletes.forEach(subject => queue.delete(subject));
+    };
+
+    store.setClientDb({
+      isOpen: true,
+      isReady: true,
+      supportsDurablePersistence: true,
+      waitForInit: async () => true,
+      waitForReady: async () => true,
+      outboxEntries: async () => [...queue.values()],
+      outboxWrite: async (write: Parameters<typeof applyQueue>[0]) =>
+        applyQueue(write),
+      putLoroSnapshot: async (
+        subject: string,
+        snapshot: Uint8Array,
+        _last: unknown,
+        write?: Parameters<typeof applyQueue>[0],
+      ) => {
+        snapshots.set(subject, snapshot);
+        if (write) applyQueue(write);
+      },
+      getResourceWithSnapshot: async (subject: string) => ({
+        jsonAd: null,
+        snapshot: snapshots.get(subject),
+      }),
+    } as never);
+    await store.outbox.whenHydrated();
+    const profile = await store.newResource({
+      subject: agentDID,
+      noParent: true,
+      isA: core.classes.agent,
+      propVals: { [core.properties.name]: 'Owner' },
+    });
+    await profile.save();
+    const remote = new SourceResource(profile.subject);
+    remote.importLoroUpdate(posted[0].loroUpdate!);
+    store.injectFetch(
+      async () =>
+        new Response(
+          JSON.stringify({ '@id': remote.subject, ...remote.getPropVals() }),
+          { headers: { 'content-type': 'application/ad+json' } },
+        ),
+    );
+    const sent = Promise.withResolvers<Commit>();
+    const accept = Promise.withResolvers<Commit>();
+    postCommitSpy
+      .mockRejectedValueOnce(
+        new SourceCancelledError('Save queue changed during delivery'),
+      )
+      .mockImplementationOnce(async commit => {
+        sent.resolve(commit);
+
+        return accept.promise;
+      });
+    await expect(
+      ensureEncryptionKey(store, store.getAgent()!),
+    ).rejects.toBeInstanceOf(SourceCancelledError);
+    expect(profile.get(conversations.properties.encryptionKey)).toBe('my-key');
+    expect(store.outbox.hasPending(profile.subject)).toBe(true);
+    expect(remote.get(conversations.properties.encryptionKey)).toBeUndefined();
+    // The publisher's retry starts on the next timer turn, after the failed
+    // drain's bookkeeping has settled.
+    await new Promise(resolve => setTimeout(resolve, 0));
+    await expect(
+      ensureEncryptionKey(store, store.getAgent()!),
+    ).rejects.toMatchObject({ name: 'SaveQueuedError' });
+    const commit = await sent.promise;
+    expect(commit.signer).toBe(store.getAgent()?.subject);
+    remote.importLoroUpdate(commit.loroUpdate!);
+    expect(remote.get(conversations.properties.encryptionKey)).toBe('my-key');
+    accept.resolve({
+      ...commit,
+      id: `https://example.com/commits/${commit.signature}`,
+    });
+    await store.syncDirtyResources();
+    await expect(ensureEncryptionKey(store, store.getAgent()!)).resolves.toBe(
+      'my-key',
+    );
+    expect(store.outbox.hasPending(profile.subject)).toBe(false);
+    store.setServerConnected(false);
+  });
+
+  it('does not publish an old identity after an asynchronous resource lookup', async () => {
+    let subject = ME;
+    const loaded = Promise.withResolvers<never>();
+    const resource = {
+      get: () => undefined,
+      set: vi.fn(),
+      save: vi.fn(),
+      saveWithReceipt: vi.fn(),
+    };
+    const store = {
+      getAgent: () => ({ subject }),
+      getServerUrl: () => 'https://example.com',
+      getResource: () => loaded.promise,
+    };
+    const outcome = ensureEncryptionKey(
+      store as never,
+      { subject: ME } as never,
+    ).catch(error => error);
+    await Promise.resolve();
+    subject = OTHER;
+    loaded.resolve(resource as never);
+    expect(await outcome).toBeInstanceOf(RequestCancelledError);
+    expect(resource.set).not.toHaveBeenCalled();
+    expect(resource.saveWithReceipt).not.toHaveBeenCalled();
+  });
+
+  it('does not claim remote publication for an offline checkpoint', async () => {
+    const resource = {
+      get: () => 'my-key',
+      hasUnsavedChanges: () => true,
+      saveWithReceipt: vi.fn(async () => ({
+        status: 'offline',
+        boundary: 'local-checkpoint',
+      })),
+    };
+    const store = {
+      getAgent: () => ({ subject: ME }),
+      getServerUrl: () => 'https://example.com',
+      serverConnected: false,
+      readServerSnapshot: async () => ({
+        [conversations.properties.encryptionKey]: 'my-key',
+      }),
+      getResource: async () => resource,
+      outbox: { hasPending: () => true },
+    };
+    await expect(
+      ensureEncryptionKey(store as never, { subject: ME } as never),
+    ).rejects.toThrow(/not.*acknowledged|queued/i);
   });
 });

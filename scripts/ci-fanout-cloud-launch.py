@@ -61,10 +61,8 @@ def private_input_helper():
 
 def validate_config(config):
     config = BASE.validate_config(dict(config))
-    if len(config['accounts']) != 1 or config['accounts'][0]['nodes'] != 3:
-        raise ValueError('cloud launch requires one account and exactly three test machines')
-    if config['max_hours'] > 1:
-        raise ValueError('cloud launch is bounded to one hour including controller bootstrap')
+    if len(config['accounts']) != 1 or not 2 <= config['accounts'][0]['nodes'] <= 35:
+        raise ValueError('cloud launch requires one account and between 2 and 35 test machines')
     if not re.fullmatch(r'[a-z0-9][a-z0-9-]{0,49}', config['batch_key']):
         raise ValueError('cloud batch_key must be a short lowercase hostname component')
     for field in ('cloud_controller_size', 'cloud_volume_name'):
@@ -77,8 +75,8 @@ def validate_config(config):
         value = config.setdefault(field, default)
         if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value < 0:
             raise ValueError('invalid ' + field)
-    if not config['expected_controller_hourly_rate'] or not config['expected_volume_hourly_rate'] or not 0 < config['max_total_usd'] <= 7.5:
-        raise ValueError('positive prices and a total ceiling at most $7.50 are required')
+    if not config['expected_controller_hourly_rate'] or not config['expected_volume_hourly_rate'] or not 0 < config['max_total_usd'] <= 10:
+        raise ValueError('positive prices and a total ceiling at most $10 are required')
     if 'cloud_cache_min_free_gib' in config and (type(config['cloud_cache_min_free_gib']) is not int or config['cloud_cache_min_free_gib'] != 4):
         raise ValueError('cloud_cache_min_free_gib must be the explicit 4 GiB reserve')
     mode = config.setdefault('cloud_worker_mode', 'cold')
@@ -292,8 +290,9 @@ class CloudLauncher:
             worker = BASE.Controller(self.config, api=self.api).plan()
         info = self.api.identity(self.account)
         droplets = self.api.call(self.account, ['compute', 'droplet', 'list'])
-        if len(droplets) + 4 > info['droplet_limit']:
-            raise ValueError('quota must fit the controller and all three test machines')
+        total = self.account['nodes']
+        if len(droplets) + total + 1 > info['droplet_limit']:
+            raise ValueError('quota must fit existing machines, the controller and all configured test machines')
         if any(item['name'] == self.config['batch_key'] + '-controller' for item in droplets):
             raise ValueError('controller name already exists; refusing a second fleet')
         sizes = self.api.call(self.account, ['compute', 'size', 'list'])
@@ -303,8 +302,11 @@ class CloudLauncher:
                                       (self.config['cloud_controller_size'], self.config['expected_controller_hourly_rate'], None, self.config['cloud_controller_region'])):
             item = next((value for value in sizes if value['slug'] == slug), None)
             if (not item or not item.get('available') or region not in item.get('regions', [])
-                    or abs(item['price_hourly'] - expected) > .000001 or cores and item['vcpus'] != cores):
+                    or abs(item['price_hourly'] - expected) > .000001 or cores and item.get('vcpus') != cores):
                 raise ValueError('requested machine size, region, architecture profile or price is unavailable')
+            if (self.config['worker_profile'] == '4-core' and slug == self.config['cloud_controller_size']
+                    and (type(item.get('vcpus')) is not int or not 1 <= item['vcpus'] <= 4)):
+                raise ValueError('4-core workers require a verified controller with at most 4 vCPUs')
         volumes = self.api.call(self.account, ['compute', 'volume', 'list'])
         if self.config.get('cloud_volume_id'):
             volume = next((item for item in volumes if item['id'] == self.config['cloud_volume_id']), None)
@@ -314,9 +316,9 @@ class CloudLauncher:
         keys = self.api.call(self.account, ['compute', 'ssh-key', 'list'])
         if any(item['name'] == self.config['batch_key'] + '-controller-key' for item in keys):
             raise ValueError('controller SSH key name already exists')
-        hourly = 3 * self.config['expected_hourly_rate'] + self.config['expected_controller_hourly_rate'] + self.config['expected_volume_hourly_rate']
-        cache_hourly = 3 * self.config['expected_cache_volume_hourly_rate'] if self.config['cloud_worker_mode'] == 'warm' else 0
-        scratch_hourly = 3 * self.config['expected_scratch_volume_hourly_rate'] if self.config.get('cold_scratch_gib') else 0
+        hourly = total * self.config['expected_hourly_rate'] + self.config['expected_controller_hourly_rate'] + self.config['expected_volume_hourly_rate']
+        cache_hourly = total * self.config['expected_cache_volume_hourly_rate'] if self.config['cloud_worker_mode'] == 'warm' else 0
+        scratch_hourly = total * self.config['expected_scratch_volume_hourly_rate'] if self.config.get('cold_scratch_gib') else 0
         hourly += cache_hourly + scratch_hourly
         ceiling = hourly * (self.config['max_hours'] + CLEANUP_SECONDS / 3600) + self.config['cloud_egress_reserve_usd']
         if ceiling > self.config['max_total_usd']:
@@ -334,7 +336,7 @@ class CloudLauncher:
         userdata_bytes = len(cloud_init(scripts['ci-fanout-cloud.py'],remote,credentials).encode())
         if userdata_bytes > 65536-512:
             raise ValueError('cloud-init leaves insufficient room under the 64 KiB user-data limit')
-        scope = ({'validation_scope': 'selected-check', 'configured_test_nodes': 3,
+        scope = ({'validation_scope': 'selected-check', 'configured_test_nodes': total,
                   'initial_nodes': 1, 'browser_shards': 0, 'check_jobs': ['flutter-test']}
                  if self.config.get('check_only') else {})
         if 'cloud_cache_min_free_gib' in self.config:
@@ -344,7 +346,9 @@ class CloudLauncher:
         if self.config.get('supplemental_profile'):
             scope['supplemental'] = worker['supplemental']
         return {**scope, 'source_commit': self.config['source_commit'],
-                'test_nodes': 1 if self.config.get('check_only') else 3,
+                'test_nodes': 1 if self.config.get('check_only') else total,
+                'initial_nodes': 1 if self.config.get('check_only') else self.config['initial_nodes'],
+                'browser_shards': 0 if self.config.get('check_only') else total,
                 'worker_budget': BASE.worker_budget(self.config),
                 'controller_size': self.config['cloud_controller_size'], 'region': self.config['region'],
                 'controller_region': self.config['cloud_controller_region'], 'cloud_worker_mode': self.config['cloud_worker_mode'],
@@ -446,6 +450,13 @@ class CloudLauncher:
                  'controller': {'name': self.config['batch_key'] + '-controller', 'ownership_tag': 'atomic-ci-cloud-' + nonce}}
         self.path.write_text(json.dumps(state, indent=2) + '\n'); self.path.chmod(0o600)
         try:
+            began = self.now()
+            deadline = began + dt.timedelta(hours=self.config['max_hours'])
+            if self.config.get('absolute_deadline'):
+                deadline = min(deadline, dt.datetime.fromisoformat(self.config['absolute_deadline'].replace('Z', '+00:00')))
+            if began >= deadline:
+                raise TimeoutError('authorized deadline expired before volume provisioning')
+            self.update(lambda value: value.update(campaign_started_at=began.isoformat(), deadline=deadline.isoformat()))
             if self.config.get('cloud_volume_id'):
                 values = self.api.call(self.account, ['compute', 'volume', 'get', self.config['cloud_volume_id']])
                 self.record_volume(values[0] if isinstance(values, list) else values)
@@ -476,14 +487,11 @@ class CloudLauncher:
             except BaseException:
                 self.reconcile_key()
                 raise
-            began = self.now()
-            deadline = began + dt.timedelta(hours=self.config['max_hours'])
-            if self.config.get('absolute_deadline'):
-                deadline = min(deadline, dt.datetime.fromisoformat(self.config['absolute_deadline'].replace('Z', '+00:00')))
-            if began >= deadline:
+            intent = self.now()
+            if intent >= dt.datetime.fromisoformat(self.read()['deadline']):
                 raise TimeoutError('authorized deadline expired before controller provisioning')
-            self.update(lambda value: value.update(campaign_started_at=began.isoformat(), deadline=deadline.isoformat(), status='controller_create_pending'))
-            self.update(lambda value: value['controller'].update(intent_at=began.isoformat(),creation_intent_at=began.replace(microsecond=0).isoformat()))
+            self.update(lambda value: value.update(status='controller_create_pending'))
+            self.update(lambda value: value['controller'].update(intent_at=intent.isoformat(), creation_intent_at=intent.replace(microsecond=0).isoformat()))
             remote = self.remote_config()
             userdata = self.root / 'user-data.yaml'
             userdata.write_text(cloud_init(scripts['ci-fanout-cloud.py'], remote, credentials)); userdata.chmod(0o600)

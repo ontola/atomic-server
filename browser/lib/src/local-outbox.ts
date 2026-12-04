@@ -500,6 +500,7 @@ export class LocalOutbox {
   /** Set by {@link expectDatabase}: after a {@link rebind}, the new agent's
    *  queue is incomplete until its database attaches too. */
   private databaseExpected = false;
+  private databaseOpenError: Error | undefined;
 
   constructor(onChange?: () => void) {
     if (onChange) this.onChange = onChange;
@@ -532,7 +533,15 @@ export class LocalOutbox {
     this.database = undefined;
     this.attaching = undefined;
     this.touchedWhileAttaching = undefined;
+    this.databaseOpenError = undefined;
     this.bindGeneration++;
+    // Wake saves of the outgoing identity so they cancel instead of waiting
+    // for the next identity's database to become ready. Do not mark the
+    // queue complete or notify observers: the old database is still attached
+    // until AgentChanged, and deferred server copies must not flush into it.
+    const waiters = this.hydratedWaiters;
+    this.hydratedWaiters = [];
+    for (const resolve of waiters) resolve();
     this.activeKey = nextKey;
     this.activeAgent = agentSubject ?? ANON_NAMESPACE;
     this.hydrate();
@@ -549,15 +558,17 @@ export class LocalOutbox {
    */
   expectDatabase(): void {
     this.databaseExpected = true;
+    this.databaseOpenError = undefined;
     if (!this.database) this.setHydrated(false);
   }
 
   /** No database will hold `agentSubject`'s queue this session: keep the
    *  localStorage queue and report the entries as complete. */
-  databaseUnavailable(agentSubject: string | undefined): void {
+  databaseUnavailable(agentSubject: string | undefined, error?: Error): void {
     if ((agentSubject ?? ANON_NAMESPACE) !== this.activeAgent) return;
     if (this.database || this.attaching) return;
 
+    this.databaseOpenError = error;
     this.setHydrated(true);
   }
 
@@ -669,10 +680,28 @@ export class LocalOutbox {
   }
 
   /** Resolves once {@link hydrated}. */
-  whenHydrated(): Promise<void> {
+  whenHydrated(timeoutMs?: number): Promise<void> {
     if (this._hydrated) return Promise.resolve();
 
-    return new Promise(resolve => this.hydratedWaiters.push(resolve));
+    return new Promise((resolve, reject) => {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+
+      const done = () => {
+        clearTimeout(timer);
+        resolve();
+      };
+
+      this.hydratedWaiters.push(done);
+
+      if (timeoutMs !== undefined) {
+        timer = setTimeout(() => {
+          this.hydratedWaiters = this.hydratedWaiters.filter(
+            waiter => waiter !== done,
+          );
+          reject(new Error('The save queue is unavailable in local storage'));
+        }, timeoutMs);
+      }
+    });
   }
 
   /** {@link hasPending}, but also true while the entries are incomplete: for
@@ -715,9 +744,24 @@ export class LocalOutbox {
    */
   async recordOfflineSave(
     subject: string,
-    opts: { baseVersion?: string; dirty: boolean },
+    opts: {
+      baseVersion?: string;
+      replaceBaseVersion?: boolean;
+      dirty: boolean;
+    },
     persist: (outbox: ClientDbOutboxWrite | undefined) => Promise<boolean>,
   ): Promise<void> {
+    const generation = this.bindGeneration;
+    // Capture the database and row only after binding has loaded the old
+    // queue. Otherwise a slow open writes a snapshot without its outbox row.
+    // Include attach (5s), short init (17s) and write-open (30s) budgets.
+    await this.whenHydrated(52_000);
+
+    if (generation !== this.bindGeneration) {
+      throw new RequestCancelledError('Save queue changed before persistence');
+    }
+
+    if (this.databaseOpenError) throw this.databaseOpenError;
     const existing = this.entries.get(subject);
     const willExist =
       !isCommitSubject(subject) &&
@@ -725,7 +769,9 @@ export class LocalOutbox {
     const staged: OutboxEntry | undefined = willExist
       ? {
           ...(existing ?? { subject, enqueuedAt: Date.now() }),
-          baseVersion: existing?.baseVersion ?? opts.baseVersion,
+          baseVersion: opts.replaceBaseVersion
+            ? opts.baseVersion
+            : (existing?.baseVersion ?? opts.baseVersion),
         }
       : undefined;
     const db = this.database;
@@ -737,6 +783,15 @@ export class LocalOutbox {
 
     const wrote = await persist(write);
 
+    if (
+      generation !== this.bindGeneration ||
+      db !== this.database ||
+      (existing && this.entries.get(subject) !== existing) ||
+      this.entries.get(subject)?.signedDestroy !== staged?.signedDestroy
+    ) {
+      throw new RequestCancelledError('Save queue changed during persistence');
+    }
+
     // Apply through the public mutators, so a wrapped `markDirty` (the AI
     // review hold) still decides whether the subject is queued.
     if (
@@ -745,6 +800,10 @@ export class LocalOutbox {
       opts.baseVersion !== undefined
     ) {
       this.entries.set(subject, { subject, enqueuedAt: staged.enqueuedAt });
+    }
+
+    if (opts.replaceBaseVersion) {
+      this.clearBaseVersion(subject);
     }
 
     if (opts.baseVersion !== undefined) {
