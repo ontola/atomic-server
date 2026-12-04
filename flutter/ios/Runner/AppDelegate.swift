@@ -21,7 +21,7 @@ import workmanager_apple
       GeneratedPluginRegistrant.register(with: registry)
     }
     WorkmanagerPlugin.registerPeriodicTask(
-      withIdentifier: "io.ontola.atomic.background-sync", earliestBeginInSeconds: 15 * 60)
+      withIdentifier: "io.ontola.atomic.background-sync", earliestBeginInSeconds: NSNumber(value: 15 * 60))
     if let controller = window?.rootViewController as? FlutterViewController {
       // Same channel as Android's MainActivity: Dart's `_handleDeepLink`.
       let channel = FlutterMethodChannel(
