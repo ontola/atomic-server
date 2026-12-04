@@ -47,6 +47,7 @@ Merged pull requests:
 - Flutter: sidebar icons look like the web app's (grey Font Awesome class icons, never larger than their slot).
 - Images in the app load from the device's blob store and the browser cache: `/download/files/<hash>` answers are cached as immutable, and the embed host serves `getBlob`/`putBlob` from the local store.
 - Flutter: opening and leaving a document no longer waits two seconds twice (the app's messages to the page carry the channel token).
+- Sync: a peer no longer asks the other side for resources it keeps in another drive.
 
 ## [v0.41.0] - 2026-11-30
 
