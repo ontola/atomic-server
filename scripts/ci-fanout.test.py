@@ -2157,6 +2157,37 @@ class LifecycleTests(unittest.TestCase):
         self.controller.cleanup('second cleanup')
         self.assertEqual(self.api.mutations, mutations)
 
+    def test_storage_hook_finishes_before_terminal_status_and_secret_removal(self):
+        self.initialize()
+        (self.controller.root / 'operator-key').write_text('fixture private key')
+        def storage():
+            state = self.controller.read()
+            self.assertIsNone(state.get('finished_at'))
+            self.assertNotEqual(state['status'], 'passed')
+            self.assertTrue((self.controller.root / 'operator-key').is_file())
+            self.assertFalse(any(self.api.droplets.values()))
+            self.assertFalse(any(self.api.keys.values()))
+        with mock.patch.object(self.controller, 'cleanup_storage', side_effect=storage) as hook:
+            self.controller.cleanup('completed validation', successful=True)
+        hook.assert_called_once()
+        self.assertEqual(self.controller.read()['status'], 'passed')
+        self.assertIsNotNone(self.controller.read()['finished_at'])
+        self.assertFalse((self.controller.root / 'operator-key').exists())
+
+    def test_storage_hook_error_preserves_validation_failure_and_leaves_cleanup_incomplete(self):
+        self.initialize()
+        (self.controller.root / 'operator-key').write_text('fixture private key')
+        self.controller.update(lambda state: state.update(validation_error='original application failure'))
+        with mock.patch.object(self.controller, 'cleanup_storage', side_effect=ValueError('foreign storage identity')):
+            with self.assertRaisesRegex(RuntimeError, 'foreign storage identity'):
+                self.controller.cleanup('failed validation', successful=False)
+        state = self.controller.read()
+        self.assertEqual(state['status'], 'cleanup_failed')
+        self.assertIsNone(state['finished_at'])
+        self.assertEqual(state['validation_error'], 'original application failure')
+        self.assertTrue(any('foreign storage identity' in error for error in state['cleanup_errors']))
+        self.assertTrue((self.controller.root / 'operator-key').is_file())
+
     def test_ssh_key_deletion_waits_for_stale_listing_without_redeleting(self):
         self.initialize()
         self.api.stale_after_key_delete = 2
