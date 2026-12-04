@@ -14212,3 +14212,7 @@ msgstr "Cette sauvegarde appartient à {0}, mais vous êtes connecté en tant qu
 #: ../data-browser/src/helpers/managed/recovery.ts
 msgid "This backup belongs to {0}."
 msgstr "Cette sauvegarde appartient à {0}."
+
+#: ../data-browser/src/helpers/conversations/conversations.ts
+msgid "Could not look up this person's encryption key. Check the ID and your connection, then try again."
+msgstr "Impossible de récupérer la clé de chiffrement de cette personne. Vérifiez l'identifiant et votre connexion, puis réessayez."

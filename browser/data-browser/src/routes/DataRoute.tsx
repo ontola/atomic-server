@@ -30,6 +30,7 @@ import { IconButton } from '@tomic/ui/components/IconButton/IconButton';
 import { FaArrowLeft } from 'react-icons/fa6';
 import { constructOpenURL } from '../helpers/navigation';
 import { useNavigateWithTransition } from '../hooks/useNavigateWithTransition';
+import { prettyPrintJson } from '../helpers/prettyPrintJson';
 import { pathNames } from './paths';
 import { appRoute } from './RootRoutes';
 import { createRoute } from '@tanstack/react-router';
@@ -96,7 +97,7 @@ function Data(): JSX.Element {
       const resp = await window.fetch(url, { headers: headers });
       const body = await resp.text();
       setTextResponseLoading(false);
-      setTextResponse(body);
+      setTextResponse(prettyPrintJson(body, contentType));
       setErr(undefined);
     } catch (e) {
       setTextResponseLoading(false);
