@@ -10159,6 +10159,8 @@ msgstr "Synchronisatie: {0}"
 #: ../data-browser/src/components/HostUI/hostUI.tsx
 #: ../data-browser/src/components/HostUI/hostUIDialogs.tsx
 #: ../data-browser/src/components/HostUI/hostUIDialogs.tsx
+#. 0: appTitle
+#: ../data-browser/src/components/HostUI/hostUIDialogs.tsx
 msgid "Asked by {0}"
 msgstr "Gevraagd door {0}"
 
@@ -14257,3 +14259,19 @@ msgstr "Drives zonder server worden in je browser bewaard, en deze browser heeft
 #: ../data-browser/src/views/getting-started/chrome.tsx
 msgid "This browser can’t store data on this device"
 msgstr "Deze browser kan geen gegevens op dit apparaat opslaan"
+
+#: ../data-browser/src/components/HostUI/hostUI.tsx
+msgid "No installed app context"
+msgstr "Geen context voor de geïnstalleerde app"
+
+#: ../data-browser/src/components/HostUI/hostUI.tsx
+msgid "No installed app and account context"
+msgstr "Geen context voor de geïnstalleerde app en het account"
+
+#: ../data-browser/src/components/HostUI/hostUIDialogs.tsx
+msgid "Open external link"
+msgstr "Externe link openen"
+
+#: ../data-browser/src/components/HostUI/hostUIDialogs.tsx
+msgid "Open link"
+msgstr "Link openen"

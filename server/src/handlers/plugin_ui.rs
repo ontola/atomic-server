@@ -408,7 +408,7 @@ fn frame_csp(nonce: &str) -> String {
     format!(
         "sandbox allow-scripts allow-modals allow-downloads allow-pointer-lock allow-presentation; \
          default-src 'none'; script-src 'nonce-{nonce}'; style-src 'unsafe-inline' 'self'; \
-         img-src 'self' data: blob:; connect-src 'none'; font-src 'self' data:; base-uri 'none'; object-src 'none';"
+         img-src 'self' data: blob:; media-src data:; connect-src 'none'; font-src 'self' data:; base-uri 'none'; object-src 'none';"
     )
 }
 
@@ -581,6 +581,7 @@ mod tests {
         assert!(csp.contains("connect-src 'none'"));
         assert!(!csp.contains("connect-src *"));
         assert!(csp.contains("img-src 'self' data: blob:;"));
+        assert!(csp.contains("media-src data:;"));
         assert!(csp.contains("font-src 'self' data:;"));
         assert!(csp.starts_with("sandbox allow-scripts "));
         assert!(csp.contains("script-src 'nonce-n0nce'"));

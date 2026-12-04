@@ -373,6 +373,10 @@ it('accepts the host UI operations and nothing that merely resembles them', () =
     'resourceMenu',
     'share',
     'openResource',
+    'openExternal',
+    'getAppLaunchInfo',
+    'getPreferences',
+    'setPreference',
     'environment',
   ] as const)
     expect(isViewRequest(viewRequest(1, op))).toBe(true);

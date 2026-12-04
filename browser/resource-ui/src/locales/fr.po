@@ -10153,6 +10153,8 @@ msgstr "Synchronisation : {0}"
 #: ../data-browser/src/components/HostUI/hostUI.tsx
 #: ../data-browser/src/components/HostUI/hostUIDialogs.tsx
 #: ../data-browser/src/components/HostUI/hostUIDialogs.tsx
+#. 0: appTitle
+#: ../data-browser/src/components/HostUI/hostUIDialogs.tsx
 msgid "Asked by {0}"
 msgstr "Demandé par {0}"
 
@@ -14251,3 +14253,19 @@ msgstr "Les lecteurs sans serveur sont conservés dans votre navigateur, et ce n
 #: ../data-browser/src/views/getting-started/chrome.tsx
 msgid "This browser can’t store data on this device"
 msgstr "Ce navigateur ne peut pas stocker de données sur cet appareil"
+
+#: ../data-browser/src/components/HostUI/hostUI.tsx
+msgid "No installed app context"
+msgstr "Aucun contexte d’application installée"
+
+#: ../data-browser/src/components/HostUI/hostUI.tsx
+msgid "No installed app and account context"
+msgstr "Aucun contexte d’application installée et de compte"
+
+#: ../data-browser/src/components/HostUI/hostUIDialogs.tsx
+msgid "Open external link"
+msgstr "Ouvrir un lien externe"
+
+#: ../data-browser/src/components/HostUI/hostUIDialogs.tsx
+msgid "Open link"
+msgstr "Ouvrir le lien"
