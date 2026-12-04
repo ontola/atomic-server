@@ -85,7 +85,11 @@ Remove planning documents that are completed.
 
 ## Git
 
-Default branch is `develop`. Open PRs against it. A green `develop` tip asks
+Base TablePage feature and fix branches on `develop-tablepage` and open their
+PRs against `develop-tablepage`. For other work, open PRs against the default
+branch, `develop`.
+
+A green `develop` tip asks
 ontola/atomic-saas to deploy atomic.place (its own gate also requires saas
 `main` green), and goes to staging, then (once staging is healthy and the commit is still the tip) to
 production and the live docs, and to TestFlight and Google Play internal
