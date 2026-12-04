@@ -81,7 +81,58 @@ it('gives a drive app and a packaged view one store API', () => {
   }
 
   expect(methods(app.ui)).toEqual(methods(packaged.ui));
+  expect(methods(app.files)).toEqual(methods(packaged.files));
 });
+
+it.each(['packaged', 'drive app'])(
+  'carries File and Blob values over the shared file protocol: %s',
+  async kind => {
+    const f = frame();
+    vi.stubGlobal('window', f.window);
+    vi.stubGlobal('fetch', vi.fn());
+    const store = kind === 'packaged' ? new ViewStore() : driveAppStore(f);
+    const file = new File(['original bytes'], 'original.txt', {
+      type: 'text/plain',
+    });
+    const uploaded = store.files.upload(file);
+    const upload = f.parent.postMessage.mock.calls.at(-1)![0];
+    expect(isViewRequest(upload)).toBe(true);
+    expect(upload).toMatchObject({ op: 'uploadFile', args: { file } });
+    f.reply({
+      type: 'atomic.view.response',
+      version: 1,
+      id: upload.id,
+      result: 'did:ad:file',
+    });
+    expect(await uploaded).toBe('did:ad:file');
+
+    const reading = store.files.read('did:ad:file');
+    const read = f.parent.postMessage.mock.calls.at(-1)![0];
+    expect(isViewRequest(read)).toBe(true);
+    expect(read).toMatchObject({
+      op: 'readFile',
+      args: { subject: 'did:ad:file' },
+    });
+    f.reply({
+      type: 'atomic.view.response',
+      version: 1,
+      id: read.id,
+      result: file,
+    });
+    expect(await (await reading)?.text()).toBe('original bytes');
+    expect(fetch).not.toHaveBeenCalled();
+
+    const missing = store.files.read('did:ad:missing');
+    const ask = f.parent.postMessage.mock.calls.at(-1)![0];
+    f.reply({
+      type: 'atomic.view.response',
+      version: 1,
+      id: ask.id,
+      result: undefined,
+    });
+    expect(await missing).toBeUndefined();
+  },
+);
 
 it.each(['packaged', 'drive app'])(
   'shapes a resource like @tomic/lib does: %s',

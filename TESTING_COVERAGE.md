@@ -2993,6 +2993,19 @@ Not covered: builder UI for adding/removing conditions (the e2e walks it once as
 | File picker lists files, filters by name, previews text | `browser/e2e/tests/filePicker.spec.ts` |
 | Upload while offline, then reconnect | `browser/e2e/tests/file-upload-offline.spec.ts`, `browser/lib/tests/upload-offline-reconnect.integration.test.ts` |
 
+Drive-app files: `AppPage/viewFiles.test.ts` checks local-first bytes, the exact
+50 MB upload boundary, metadata/local/stream byte limits, connected-node URL
+restrictions, credentials/redirect refusal, missing and fallback responses, and
+canceling response bodies on session changes before or during a streamed read.
+`AppPage/hostStore.test.ts` checks that upload scope is host-selected even when
+the frame supplies another parent/app, and refuses unsigned, oversized and
+fabricated uploads. `browser/plugin/src/store.test.ts` runs both actual SDK
+clients through the shared File/Blob request/reply protocol without direct
+network access. `apps.spec.ts` contains the real app upload/read journey; a
+matching application/server run remains required for browser acceptance. Unit
+and frontend builds alone do not prove opaque-frame structured cloning, local
+WASM/OPFS persistence, a real node fallback, or rendered preview screenshots.
+
 Both halves of the SVG row guard the same class of bug and neither implies the
 other: a `blob:` URL takes its Content-Type from the `Blob`'s `type`, the
 network URL from the response header, and an `<img>` renders SVG only when that
