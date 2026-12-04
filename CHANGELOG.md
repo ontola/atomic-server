@@ -38,6 +38,7 @@ Merged pull requests:
 - Give the Vault restore dialog test 10 s to open #2747
 - Free-plan drive refused by the server switches to device-only on its own #2745
 - Weekly release PR workflow, and fix the atomic-server crate and Windows release builds #2744
+- Flutter: favorites no longer show the type as a subtitle.
 
 ## [v0.41.0] - 2026-11-30
 
