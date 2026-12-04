@@ -5,6 +5,7 @@ import { styled } from 'styled-components';
 import {
   errorMessageFromResponse,
   signRequest,
+  useCurrentAgent,
   useResource,
   useStore,
   useTitle,
@@ -50,6 +51,7 @@ import type { ViewChanges } from '@helpers/extensions/viewApply';
 /** Changing installation or destination must discard source tokens and pending replies. */
 export function AppFrame(props: Parameters<typeof AppFrameSession>[0]) {
   const store = useStore();
+  const [actor] = useCurrentAgent();
   const [identityRevision, setIdentityRevision] = useState(0);
   useEffect(
     () =>
@@ -67,6 +69,7 @@ export function AppFrame(props: Parameters<typeof AppFrameSession>[0]) {
         props.drive,
         props.table,
         identityRevision,
+        actor?.subject,
       ])}
       {...props}
     />
@@ -119,6 +122,7 @@ function AppFrameSession({
   silent?: boolean;
 }): React.JSX.Element {
   const store = useStore();
+  const [actor] = useCurrentAgent();
   const [src, setSrc] = useState<string>();
   const [srcDoc, setSrcDoc] = useState<string>();
   const [entrypoint, setEntrypoint] = useState<string | null>();
@@ -147,6 +151,8 @@ function AppFrameSession({
     appTitle,
     frame: frameRef,
     table,
+    app,
+    account: actor?.subject,
   });
   const { handle: handleUI, forwardKey } = hostUI;
   const colorScheme = useFrameColorScheme();

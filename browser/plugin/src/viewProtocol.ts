@@ -44,6 +44,10 @@ export type ViewOperation =
   | 'resourceMenu'
   | 'share'
   | 'openResource'
+  | 'openExternal'
+  | 'getAppLaunchInfo'
+  | 'getPreferences'
+  | 'setPreference'
   | 'environment'
   /** Atomic's own form for a new resource of a class. */
   | 'form'
@@ -117,6 +121,10 @@ export function isViewRequest(value: unknown): value is ViewRequest {
       'resourceMenu',
       'share',
       'openResource',
+      'openExternal',
+      'getAppLaunchInfo',
+      'getPreferences',
+      'setPreference',
       'environment',
       'form',
       'apply',

@@ -15,10 +15,18 @@ import { OpenShareDialog } from '@components/Share/ShareDialog';
 import { useLocale } from '@components/LocaleContext';
 import { useNavigateWithTransition } from '@hooks/useNavigateWithTransition';
 import { constructOpenURL } from '../../helpers/navigation';
+import { externalLink, openInNewTab } from '@helpers/extensions/externalLink';
+import { appLaunchInfo } from './appLaunchInfo';
+import { appPreferences } from './appPreferences';
 import { useStore } from '@tomic/react';
 import { FilePickerDialog } from '@tomic/resource-ui/components/forms/FilePicker/FilePickerDialog';
 import type { HostReply } from '@chunks/AppPage/hostStore';
-import { AppFormDialog, AskedBy, PickResourceDialog } from './hostUIDialogs';
+import {
+  AppFormDialog,
+  AskedBy,
+  ExternalLinkDialog,
+  PickResourceDialog,
+} from './hostUIDialogs';
 import {
   parseConfirm,
   parseForm,
@@ -57,6 +65,8 @@ export function useHostUI({
   appTitle,
   frame,
   table,
+  app,
+  account,
 }: {
   /** Where uploads go, and a form's parent by default: the app, or the page. */
   writeRoot: string;
@@ -67,6 +77,9 @@ export function useHostUI({
   frame: React.RefObject<HTMLIFrameElement | null>;
   /** Set when the app is a view of a table, so it knows where it sits. */
   table?: string;
+  /** Stable installation and account for drive-app launch and local state. */
+  app?: string;
+  account?: string;
 }): {
   /** Answers `request` if it is a UI ask; false when it is not one. */
   handle: (request: UIRequest, post: (reply: HostReply) => void) => boolean;
@@ -91,6 +104,8 @@ export function useHostUI({
     table,
     writeRoot,
     mayWriteUnder,
+    app,
+    account,
   });
   useEffect(() => {
     latest.current = {
@@ -101,6 +116,8 @@ export function useHostUI({
       table,
       writeRoot,
       mayWriteUnder,
+      app,
+      account,
     };
   });
 
@@ -176,6 +193,50 @@ export function useHostUI({
               subject: parseSubject(request),
             });
             break;
+
+          case 'openExternal':
+            open({
+              kind: 'openExternal',
+              id: request.id,
+              reply: post,
+              url: externalLink(request.url),
+            });
+            break;
+
+          case 'getAppLaunchInfo':
+            if (now.app) {
+              reply(appLaunchInfo(now.app, new URL(window.location.href)));
+            } else {
+              post({ id: request.id, error: 'No installed app context' });
+            }
+
+            break;
+
+          case 'getPreferences':
+
+          case 'setPreference': {
+            if (!now.app || !now.account) {
+              post({
+                id: request.id,
+                error: 'No installed app and account context',
+              });
+              break;
+            }
+
+            const preferences = appPreferences(
+              window.localStorage,
+              now.app,
+              now.account,
+            );
+
+            if (request.op === 'getPreferences') reply(preferences.all());
+            else {
+              preferences.set(request.key, request.value);
+              reply(null);
+            }
+
+            break;
+          }
 
           case 'openResource':
             now.navigate(constructOpenURL(parseSubject(request)));
@@ -317,6 +378,19 @@ export function useHostUI({
             {ask.confirm.body && <p>{ask.confirm.body}</p>}
           </ConfirmationDialog>
         )}
+        {ask?.kind === 'openExternal' && (
+          <ExternalLinkDialog
+            key={String(ask.id)}
+            appTitle={appTitle}
+            url={ask.url.href}
+            onConfirm={() => {
+              if (askRef.current !== ask) return;
+              openInNewTab(ask.url);
+              finish(ask, true);
+            }}
+            onCancel={() => finish(ask, false)}
+          />
+        )}
         {ask?.kind === 'menu' && (
           <DropdownMenu
             key={String(ask.id)}
@@ -386,6 +460,7 @@ type UIAsk = {
   reply: (reply: HostReply) => void;
 } & (
   | { kind: 'confirm'; confirm: ConfirmAsk }
+  | { kind: 'openExternal'; url: URL }
   | { kind: 'menu'; at: Point; items: MenuEntry[] }
   | { kind: 'share'; subject: string }
   | { kind: 'pickResource'; pick: PickResourceAsk }
@@ -400,6 +475,10 @@ const UI_OPS = new Set([
   'resourceMenu',
   'share',
   'openResource',
+  'openExternal',
+  'getAppLaunchInfo',
+  'getPreferences',
+  'setPreference',
   'environment',
   'pickResource',
   'pickFile',
@@ -408,7 +487,7 @@ const UI_OPS = new Set([
 
 /** What an ask answers when a newer one replaces it. */
 function cancelledResult(ask: UIAsk): unknown {
-  if (ask.kind === 'confirm') return false;
+  if (ask.kind === 'confirm' || ask.kind === 'openExternal') return false;
   if (ask.kind === 'share') return true;
 
   return null;

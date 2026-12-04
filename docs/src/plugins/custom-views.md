@@ -142,6 +142,10 @@ Some things a frame cannot do well on its own: a menu is cut off at the frame's 
 | `store.ui.resourceMenu(subject, { at })` | Atomic's own menu for a resource: open, share, delete. |
 | `store.ui.share(subject)` | Atomic's share dialog. Resolves when it closes. |
 | `store.ui.openResource(subject)` | Leaves this view for `subject`. |
+| `store.ui.openExternal(url)` | The host shows the full HTTP(S) destination. Opens it in a new tab if the person confirms and returns `true`. Cancelling returns `false`. |
+| `store.ui.getAppLaunchInfo()` | For an installed app, the canonical host URL and the allowlisted `url`, `title`, and `description` inputs from this app's current launch. Treat the inputs as untrusted. |
+| `store.ui.getPreferences()` | Browser-local preferences for the current Atomic account and installed app, as a string-to-string map. |
+| `store.ui.setPreference(key, value)` | Stores a browser-local string preference. Pass `null` to remove it. Preferences are limited to 64 entries and 64 KiB of serialized text. |
 | `store.ui.pickResource({ isA?, title? })` | The chosen subject, or `null`. |
 | `store.ui.pickFile({ accept? })` | A file's subject, or `null`. The person can upload one; `accept` lists MIME types. |
 | `store.ui.form({ class, parent?, propVals? })` | Atomic's own form for a new resource of `class`, saved by the person. The new subject, or `null`. `parent` must be somewhere this view may write. |
