@@ -5861,6 +5861,7 @@ msgstr "Möchtest du wirklich löschen:"
 
 #: ../table-page/src/TablePage/TableExportDialog.tsx
 #: ../data-browser/src/views/File/DownloadButton.tsx
+#: ../data-browser/src/components/HostUI/hostUIDialogs.tsx
 msgid "Download"
 msgstr "Herunterladen"
 
@@ -14258,6 +14259,7 @@ msgid "This browser can’t store data on this device"
 msgstr "Dieser Browser kann auf diesem Gerät keine Daten speichern"
 
 #: ../data-browser/src/components/HostUI/hostUI.tsx
+#: ../data-browser/src/components/HostUI/hostUI.tsx
 msgid "No installed app context"
 msgstr "Kein Kontext einer installierten App"
 
@@ -14272,3 +14274,15 @@ msgstr "Externen Link öffnen"
 #: ../data-browser/src/components/HostUI/hostUIDialogs.tsx
 msgid "Open link"
 msgstr "Link öffnen"
+
+#: ../data-browser/src/components/HostUI/hostUIDialogs.tsx
+msgid "Import from a website"
+msgstr "Von einer Website importieren"
+
+#: ../data-browser/src/components/HostUI/hostUIDialogs.tsx
+msgid "Fetch page"
+msgstr "Seite abrufen"
+
+#: ../data-browser/src/components/HostUI/hostUIDialogs.tsx
+msgid "Download a file"
+msgstr "Datei herunterladen"

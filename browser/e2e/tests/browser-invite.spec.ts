@@ -21,7 +21,12 @@ test('joins an unhosted drive through its signed browser invitation', async ({
     // Only on real origins: about:blank refuses localStorage and would report
     // a page error, which this suite fails on.
     await context.addInitScript(() => {
-      if (!location.protocol.startsWith('http')) return;
+      if (
+        window !== window.top ||
+        !['http:', 'https:'].includes(window.location.protocol)
+      )
+        return;
+
       localStorage.setItem(
         'peer-signaling-url',
         'wss://signalling.invalid/webrtc-signal',

@@ -289,6 +289,7 @@ function AppFrameSession({
         handleUI(
           data as unknown as Parameters<typeof handleUI>[0],
           session.post,
+          session.isActive,
         )
       ) {
         return;

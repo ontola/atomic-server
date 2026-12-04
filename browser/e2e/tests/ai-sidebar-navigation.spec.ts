@@ -22,6 +22,12 @@ test('AI chats menu appears for a saved chat and reopens it without page navigat
     });
   });
   await page.addInitScript(() => {
+    if (
+      window !== window.top ||
+      !['http:', 'https:'].includes(window.location.protocol)
+    )
+      return;
+
     (window as unknown as { __ATOMIC_SENTRY__: unknown }).__ATOMIC_SENTRY__ = {
       dsn: 'https://public@example.com/123',
       environment: 'test',
@@ -30,9 +36,15 @@ test('AI chats menu appears for a saved chat and reopens it without page navigat
   await setupAIRouteMocks(page, { chatResponse: 'Saved sidebar answer.' });
   await enableAIForTesting(page);
   // No stored preference: exercise the default rather than the mock's setting.
-  await page.addInitScript(() =>
-    localStorage.removeItem('atomic.sidebar-panels'),
-  );
+  await page.addInitScript(() => {
+    if (
+      window !== window.top ||
+      !['http:', 'https:'].includes(window.location.protocol)
+    )
+      return;
+
+    localStorage.removeItem('atomic.sidebar-panels');
+  });
   await before({ page });
   const sidebar = page.getByTestId('sidebar');
   await expect(sidebar.getByTestId('ai-chats-panel')).toHaveCount(0);

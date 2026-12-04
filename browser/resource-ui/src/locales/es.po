@@ -5858,6 +5858,7 @@ msgstr "¿Seguro que quieres eliminar"
 
 #: ../table-page/src/TablePage/TableExportDialog.tsx
 #: ../data-browser/src/views/File/DownloadButton.tsx
+#: ../data-browser/src/components/HostUI/hostUIDialogs.tsx
 msgid "Download"
 msgstr "Descargar"
 
@@ -14255,6 +14256,7 @@ msgid "This browser can’t store data on this device"
 msgstr "Este navegador no puede guardar datos en este dispositivo"
 
 #: ../data-browser/src/components/HostUI/hostUI.tsx
+#: ../data-browser/src/components/HostUI/hostUI.tsx
 msgid "No installed app context"
 msgstr "No hay contexto de una aplicación instalada"
 
@@ -14269,3 +14271,15 @@ msgstr "Abrir enlace externo"
 #: ../data-browser/src/components/HostUI/hostUIDialogs.tsx
 msgid "Open link"
 msgstr "Abrir enlace"
+
+#: ../data-browser/src/components/HostUI/hostUIDialogs.tsx
+msgid "Import from a website"
+msgstr "Importar desde un sitio web"
+
+#: ../data-browser/src/components/HostUI/hostUIDialogs.tsx
+msgid "Fetch page"
+msgstr "Obtener página"
+
+#: ../data-browser/src/components/HostUI/hostUIDialogs.tsx
+msgid "Download a file"
+msgstr "Descargar un archivo"

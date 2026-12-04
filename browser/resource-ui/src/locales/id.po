@@ -5862,6 +5862,7 @@ msgstr "Yakin ingin menghapus"
 
 #: ../table-page/src/TablePage/TableExportDialog.tsx
 #: ../data-browser/src/views/File/DownloadButton.tsx
+#: ../data-browser/src/components/HostUI/hostUIDialogs.tsx
 msgid "Download"
 msgstr "Unduh"
 
@@ -14250,6 +14251,7 @@ msgid "This browser can’t store data on this device"
 msgstr "Browser ini tidak dapat menyimpan data di perangkat ini"
 
 #: ../data-browser/src/components/HostUI/hostUI.tsx
+#: ../data-browser/src/components/HostUI/hostUI.tsx
 msgid "No installed app context"
 msgstr "Tidak ada konteks aplikasi terpasang"
 
@@ -14264,3 +14266,15 @@ msgstr "Buka tautan eksternal"
 #: ../data-browser/src/components/HostUI/hostUIDialogs.tsx
 msgid "Open link"
 msgstr "Buka tautan"
+
+#: ../data-browser/src/components/HostUI/hostUIDialogs.tsx
+msgid "Import from a website"
+msgstr "Impor dari situs web"
+
+#: ../data-browser/src/components/HostUI/hostUIDialogs.tsx
+msgid "Fetch page"
+msgstr "Ambil halaman"
+
+#: ../data-browser/src/components/HostUI/hostUIDialogs.tsx
+msgid "Download a file"
+msgstr "Unduh berkas"

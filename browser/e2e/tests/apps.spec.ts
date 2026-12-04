@@ -437,6 +437,93 @@ test.describe('apps', () => {
     await expect(app.getByRole('status')).toHaveText('file contents');
   });
 
+  test('an app imports a page and exports a file through host confirmation', async ({
+    page,
+  }) => {
+    await newApp(page);
+    await setAppSource(page, HOST_UI_APP);
+    let requests = 0;
+    await page.route('**/app-public-document', async route => {
+      requests++;
+      expect(route.request().postDataJSON()).toEqual({
+        url: 'https://example.com/recipe',
+      });
+      await route.fulfill({
+        json: { text: 'recipe', url: 'https://example.com/recipe' },
+      });
+    });
+    await page.reload();
+
+    const app = page.frameLocator('iframe[title="App"]');
+    const status = app.getByRole('status');
+    const importPage = app.getByRole('button', { name: 'Import website' });
+    await expect(importPage).toBeVisible({ timeout: 60_000 });
+    await importPage.click();
+    const dialog = page.getByRole('dialog');
+    await expect(dialog).toContainText('https://example.com/recipe');
+    await dialog.getByRole('button', { name: 'Cancel' }).click();
+    await expect(status).toHaveText('cancelled');
+    expect(requests).toBe(0);
+
+    await importPage.click();
+    await dialog.getByRole('button', { name: 'Fetch page' }).click();
+    await expect(status).toHaveText('recipe');
+    expect(requests).toBe(1);
+
+    const downloads: string[] = [];
+    page.on('download', download =>
+      downloads.push(download.suggestedFilename()),
+    );
+    await app.getByRole('button', { name: 'Export file' }).click();
+    await expect(dialog).toContainText('export.txt');
+    await dialog.getByRole('button', { name: 'Cancel' }).click();
+    await expect(dialog).not.toBeVisible();
+    await app.getByRole('button', { name: 'Export file' }).click();
+    await expect(dialog).toContainText('export.txt');
+    const [download] = await Promise.all([
+      page.waitForEvent('download'),
+      dialog.getByRole('button', { name: 'Download' }).click(),
+    ]);
+    expect(download.suggestedFilename()).toBe('export.txt');
+    expect(readFileSync((await download.path())!, 'utf8')).toBe(
+      'exported data',
+    );
+  });
+
+  test('an app replaces its own note link without replacing the iframe', async ({
+    page,
+  }) => {
+    await newApp(page);
+    await setAppSource(page, HOST_UI_APP);
+    await page.reload();
+    const app = page.frameLocator('iframe[title="App"]');
+    const status = app.getByRole('status');
+    await expect(app.getByRole('button', { name: 'Link note' })).toBeVisible({
+      timeout: 60_000,
+    });
+    const frame = (await (await page
+      .locator('iframe[title="App"]')
+      .elementHandle())!.contentFrame())!;
+    await frame.evaluate(() => {
+      (window as unknown as { frameMarker: string }).frameMarker = 'retained';
+    });
+    const subject = new URL(page.url()).searchParams.get('subject');
+    await app.getByRole('button', { name: 'Link note' }).click();
+    await expect(status).toHaveText('note/one?title=linked#fragment');
+    expect(new URL(page.url()).searchParams.get('note')).toBe(
+      'note/one?title=linked#fragment',
+    );
+    expect(new URL(page.url()).searchParams.get('subject')).toBe(subject);
+    expect(
+      await frame.evaluate(
+        () => (window as unknown as { frameMarker: string }).frameMarker,
+      ),
+    ).toBe('retained');
+    await app.getByRole('button', { name: 'Clear note' }).click();
+    await expect(status).toHaveText('cleared');
+    expect(new URL(page.url()).searchParams.has('note')).toBe(false);
+  });
+
   test('an app makes several writes as one change, and undoes it', async ({
     page,
   }) => {
@@ -608,6 +695,19 @@ const HOST_UI_APP = `export async function view({ root, store }) {
   button('Save preference', async () => {
     await store.ui.setPreference('layout', 'compact');
     said.textContent = 'saved';
+  });
+  button('Import website', async () => {
+    const document = await store.ui.fetchPublicDocument('https://example.com/recipe');
+    said.textContent = document?.text ?? 'cancelled';
+  });
+  button('Export file', () => store.ui.download(new Blob(['exported data']), 'export.txt'));
+  button('Link note', async () => {
+    await store.ui.replaceAppRoute({ note: 'note/one?title=linked#fragment' });
+    said.textContent = (await store.ui.getAppLaunchInfo()).query.note;
+  });
+  button('Clear note', async () => {
+    await store.ui.replaceAppRoute({ note: null });
+    said.textContent = (await store.ui.getAppLaunchInfo()).query.note ?? 'cleared';
   });
   root.append(said);
   const preferences = await store.ui.getPreferences();

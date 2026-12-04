@@ -47,7 +47,10 @@ export type ViewOperation =
   | 'share'
   | 'openResource'
   | 'openExternal'
+  | 'fetchPublicDocument'
+  | 'download'
   | 'getAppLaunchInfo'
+  | 'replaceAppRoute'
   | 'getPreferences'
   | 'setPreference'
   | 'environment'
@@ -126,7 +129,10 @@ export function isViewRequest(value: unknown): value is ViewRequest {
       'share',
       'openResource',
       'openExternal',
+      'fetchPublicDocument',
+      'download',
       'getAppLaunchInfo',
+      'replaceAppRoute',
       'getPreferences',
       'setPreference',
       'environment',

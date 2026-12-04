@@ -22,6 +22,12 @@ test('a DID drive renders (not bare subject) with Local DB off, server-only', as
   // Disable Local DB before ANY app script runs, on every navigation — mirrors
   // the Sync-page toggle persisting across reloads.
   await page.addInitScript(() => {
+    if (
+      window !== window.top ||
+      !['http:', 'https:'].includes(window.location.protocol)
+    )
+      return;
+
     localStorage.setItem('atomic-disable-client-db', '1');
   });
 

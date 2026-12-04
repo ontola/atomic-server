@@ -7,27 +7,35 @@ import { SearchBox } from '@tomic/resource-ui/components/forms/SearchBox/index';
 import { NewFormDialog } from '@tomic/resource-ui/components/forms/NewForm/NewFormDialog';
 import type { FormAsk, PickResourceAsk } from './hostUIRequests';
 
-export function ExternalLinkDialog({
+export function AppDestinationDialog({
   appTitle,
-  url,
+  destination,
+  action,
   onConfirm,
   onCancel,
 }: {
   appTitle: string;
-  url: string;
+  destination: string;
+  action: 'open' | 'import' | 'download';
   onConfirm: () => void;
   onCancel: () => void;
 }): JSX.Element {
+  const wording = {
+    open: { title: 'Open external link', button: 'Open link' },
+    import: { title: 'Import from a website', button: 'Fetch page' },
+    download: { title: 'Download a file', button: 'Download' },
+  }[action];
+
   return (
     <ConfirmationDialog
       show
-      title='Open external link'
-      confirmLabel='Open link'
+      title={wording.title}
+      confirmLabel={wording.button}
       onConfirm={onConfirm}
       onCancel={onCancel}
     >
       <AskedBy>Asked by {appTitle}</AskedBy>
-      <ExternalDestination>{url}</ExternalDestination>
+      <ExternalDestination>{destination}</ExternalDestination>
     </ConfirmationDialog>
   );
 }
