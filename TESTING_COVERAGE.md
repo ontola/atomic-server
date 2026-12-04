@@ -3476,3 +3476,16 @@ cleanup windows remain failures. Genuine DELETE and account identity errors
 fail immediately, including when another reaper independently removes the disk;
 only lost DELETE timeouts can recover after strict absence verification. These
 controls do not claim a new live DO acceptance run.
+
+Drive-app host conveniences (#2737): `appLaunchInfo.test.ts` checks that launch
+capture fields belong to the current installed app route, rejects duplicated or
+oversized fields, and verifies browser preferences are isolated per installation
+and account, can be removed, and preserve accepted state after entry-count,
+per-value, total-size and storage-quota failures. `externalLink.test.ts` checks
+absolute HTTP(S), resolved internationalized hosts, credential and scheme
+refusal, and opener/referrer isolation. `appFrameDocument.test.ts` checks that
+bundled data audio retains network and opaque-frame restrictions; the server's
+`plugin_ui` CSP unit test covers the served shell. `apps.spec.ts` exercises host
+confirmation/cancellation and restored preferences in a real iframe. The new
+browser case and server test have not been rerun on this readiness commit;
+exact-commit browser/shared CI acceptance remains required.

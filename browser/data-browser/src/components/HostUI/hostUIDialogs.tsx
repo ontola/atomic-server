@@ -2,9 +2,39 @@ import { useCallback, useEffect, useRef, useState, type JSX } from 'react';
 import { styled } from 'styled-components';
 import { Button } from '@tomic/ui/components/Button';
 import { Dialog, useDialog } from '@tomic/resource-ui/components/Dialog/index';
+import { ConfirmationDialog } from '@tomic/resource-ui/components/ConfirmationDialog';
 import { SearchBox } from '@tomic/resource-ui/components/forms/SearchBox/index';
 import { NewFormDialog } from '@tomic/resource-ui/components/forms/NewForm/NewFormDialog';
 import type { FormAsk, PickResourceAsk } from './hostUIRequests';
+
+export function ExternalLinkDialog({
+  appTitle,
+  url,
+  onConfirm,
+  onCancel,
+}: {
+  appTitle: string;
+  url: string;
+  onConfirm: () => void;
+  onCancel: () => void;
+}): JSX.Element {
+  return (
+    <ConfirmationDialog
+      show
+      title='Open external link'
+      confirmLabel='Open link'
+      onConfirm={onConfirm}
+      onCancel={onCancel}
+    >
+      <AskedBy>Asked by {appTitle}</AskedBy>
+      <ExternalDestination>{url}</ExternalDestination>
+    </ConfirmationDialog>
+  );
+}
+
+const ExternalDestination = styled.p`
+  overflow-wrap: anywhere;
+`;
 
 /**
  * A dialog that is open from the moment it mounts, and reports once when it

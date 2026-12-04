@@ -67,6 +67,7 @@ const ASKS_THE_PERSON: ReadonlySet<ViewOperation> = new Set([
   'pickResource',
   'pickFile',
   'form',
+  'openExternal',
   'proxyConnect',
 ]);
 
@@ -295,6 +296,24 @@ export class ViewStore {
 
     /** Atomic's share dialog. Resolves once it is closed. */
     share: (subject: string): Promise<true> => this.call('share', { subject }),
+
+    /** Ask the host to confirm opening an HTTP(S) link in another tab. */
+    openExternal: (url: string): Promise<boolean> =>
+      this.call('openExternal', { url }),
+
+    /** The installed app's host URL, with allowlisted launch inputs. */
+    getAppLaunchInfo: (): Promise<{
+      url: string;
+      query: Record<string, string>;
+    }> => this.call('getAppLaunchInfo', {}),
+
+    /** Preferences stored on this browser for this app and account. */
+    getPreferences: (): Promise<Record<string, string>> =>
+      this.call('getPreferences', {}),
+
+    /** Save one browser preference, or remove it with null. */
+    setPreference: (key: string, value: string | null): Promise<void> =>
+      this.call('setPreference', { key, value }),
 
     /** Opens `subject` in the host, leaving this view. */
     openResource: (subject: string): Promise<true> =>
