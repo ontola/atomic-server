@@ -1,0 +1,183 @@
+import 'package:atomic_app/atomic/background_sync.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+class _FakeScheduler implements BackgroundScheduler {
+  final calls = <String>[];
+  bool failRegister = false;
+
+  @override
+  Future<void> register() async {
+    calls.add('register');
+    if (failRegister) throw StateError('no plugin');
+  }
+
+  @override
+  Future<void> cancel() async => calls.add('cancel');
+}
+
+const _session = (serverUrl: 'https://s.example', secret: 'sec', drive: null);
+
+void main() {
+  late List<String> calls;
+  late List<String> logs;
+  late _FakeScheduler scheduler;
+  late bool enabledPref;
+
+  setUp(() {
+    calls = [];
+    logs = [];
+    scheduler = _FakeScheduler();
+    enabledPref = true;
+  });
+
+  BackgroundSync make({
+    BackgroundSession? session = _session,
+    bool unreadable = false,
+    bool live = false,
+    Future<void> Function(BackgroundSession)? resume,
+    int Function()? jobs,
+    Future<void> Function(Duration)? delay,
+    Future<void> Function()? openDb,
+  }) =>
+      BackgroundSync(
+        initRust: () async => calls.add('initRust'),
+        documentsPath: () async => '/docs',
+        openDb: (path) async {
+          calls.add('openDb $path');
+          await openDb?.call();
+        },
+        loadSession: () async {
+          calls.add('loadSession');
+          return session;
+        },
+        secretUnreadable: () => unreadable,
+        storeAlreadyLive: () async => live,
+        resume: (s) async {
+          calls.add('resume');
+          await resume?.call(s);
+        },
+        activeJobs: jobs ?? () => 0,
+        flush: () async => calls.add('flush'),
+        closeSession: () async => calls.add('close'),
+        delay: delay ?? (_) async => calls.add('wait'),
+        log: logs.add,
+        scheduler: scheduler,
+        readEnabled: () async => enabledPref,
+        writeEnabled: (v) async => enabledPref = v,
+      );
+
+  group('runOnce', () {
+    test('no session: nothing is resumed, and it is done', () async {
+      expect(await make(session: null).runOnce(), isTrue);
+      expect(calls, ['initRust', 'openDb /docs', 'loadSession']);
+      expect(logs.single, contains('not signed in'));
+    });
+
+    test('an empty secret counts as no session', () async {
+      const s = (serverUrl: 'x', secret: '', drive: null);
+      expect(await make(session: s).runOnce(), isTrue);
+      expect(calls, isNot(contains('resume')));
+    });
+
+    test('an unreadable secret skips the run without a retry', () async {
+      expect(await make(session: null, unreadable: true).runOnce(), isTrue);
+      expect(calls, isNot(contains('resume')));
+      expect(logs.single, contains('unreadable'));
+    });
+
+    test('opens, resumes, waits for quiet, flushes, then closes its session',
+        () async {
+      expect(await make().runOnce(), isTrue);
+      expect(calls.where((c) => c != 'wait').toList(), [
+        'initRust',
+        'openDb /docs',
+        'loadSession',
+        'resume',
+        'flush',
+        'close',
+      ]);
+      // 2 s quiet in 500 ms polls.
+      expect(calls.where((c) => c == 'wait'), hasLength(4));
+    });
+
+    test('keeps a session the running app already holds open', () async {
+      expect(await make(live: true).runOnce(), isTrue);
+      expect(calls, contains('flush'));
+      expect(calls, isNot(contains('close')));
+    });
+
+    test('activity restarts the quiet window', () async {
+      var polls = 0;
+      // Busy on the second poll only.
+      final ok = await make(jobs: () => ++polls == 2 ? 1 : 0).runOnce();
+      expect(ok, isTrue);
+      // 1 quiet, 1 busy (reset), then 4 quiet.
+      expect(calls.where((c) => c == 'wait'), hasLength(6));
+    });
+
+    test('never quiet: stops at the hard cap and still flushes', () async {
+      final ok = await make(
+        jobs: () => 3,
+        delay: (d) async => calls.add('wait ${d.inMilliseconds}'),
+      ).runOnce();
+      expect(ok, isTrue);
+      // 20 s of 500 ms polls.
+      expect(calls.where((c) => c.startsWith('wait')), hasLength(40));
+      expect(calls, containsAllInOrder(['resume', 'flush', 'close']));
+      expect(logs.single, contains('stopped waiting'));
+    });
+
+    test('a failing resume is caught: false, flushed, session closed',
+        () async {
+      final ok = await make(
+        resume: (_) async => throw StateError('socket'),
+      ).runOnce();
+      expect(ok, isFalse);
+      expect(calls, containsAllInOrder(['resume', 'flush', 'close']));
+      expect(logs.single, contains('socket'));
+    });
+
+    test('a failing native init does not throw out either', () async {
+      final sync = BackgroundSync(
+        initRust: () async => throw StateError('no library'),
+        log: logs.add,
+        flush: () async => throw StateError('no store'),
+      );
+      expect(await sync.runOnce(), isFalse);
+    });
+  });
+
+  group('schedule', () {
+    test('registers when enabled (the default)', () async {
+      await make().schedule();
+      expect(scheduler.calls, ['register']);
+    });
+
+    test('does not register when switched off', () async {
+      enabledPref = false;
+      await make().schedule();
+      expect(scheduler.calls, isEmpty);
+    });
+
+    test('a failing plugin is logged, not thrown', () async {
+      scheduler.failRegister = true;
+      await make().schedule();
+      expect(logs.single, contains('Scheduling'));
+    });
+
+    test('cancel cancels', () async {
+      await make().cancel();
+      expect(scheduler.calls, ['cancel']);
+    });
+
+    test('setEnabled remembers the choice and schedules or cancels', () async {
+      final sync = make();
+      await sync.setEnabled(false);
+      expect(enabledPref, isFalse);
+      expect(await sync.isEnabled(), isFalse);
+      await sync.setEnabled(true);
+      expect(enabledPref, isTrue);
+      expect(scheduler.calls, ['cancel', 'register']);
+    });
+  });
+}
