@@ -32,9 +32,11 @@ import 'package:atomic_flutter/atomic_flutter.dart'
     show AppScrollBehavior, Perf, withCalmInteraction;
 import 'theme.dart';
 import 'atomic/atomic_client.dart';
+import 'atomic/background_sync.dart';
 import 'atomic/get_started.dart';
 import 'atomic/peer_sync_host.dart';
 import 'atomic/session.dart';
+import 'atomic/store_changes.dart';
 import 'atomic/store_location.dart';
 import 'atomic/sync_notice_policy.dart';
 
@@ -43,6 +45,9 @@ void main() async {
   WidgetsFlutterBinding.ensureInitialized();
   Perf.watchFrames();
   Perf.watchTaps();
+  // Android and iOS only; registers the entry point the OS starts to sync
+  // while the app is closed.
+  unawaited(BackgroundSync.initialize());
   // Independent of the database, so read while it opens.
   final theme = Future.wait([AppThemeMode.load(), AppSidebarIcons.load()]);
   await bootstrap(
@@ -123,6 +128,10 @@ class _AtomicAppState extends State<AtomicApp> with WidgetsBindingObserver {
   int _syncFailures = 0;
   Timer? _syncRetry;
   Timer? _storeTick;
+  final _storeChanges = StoreChanges(
+    poll: () => AtomicClient.pollDbEvent(timeoutMs: 30000),
+    onChanged: AtomicClient.notifyResourcesChanged,
+  );
 
   @override
   void initState() {
@@ -182,6 +191,7 @@ class _AtomicAppState extends State<AtomicApp> with WidgetsBindingObserver {
   @override
   void dispose() {
     _storeTick?.cancel();
+    _storeChanges.stop();
     _eventPoller?.cancel();
     _syncRetry?.cancel();
     _toasts.dispose();
@@ -229,6 +239,9 @@ class _AtomicAppState extends State<AtomicApp> with WidgetsBindingObserver {
     if (_listening) return;
     _listening = true;
     _eventPoller?.cancel();
+    // What the server's sync session (and anything else) changed in the
+    // store, by subject: open pages follow it live.
+    _storeChanges.start();
     // Reactive loop: blocks in Rust until an event arrives
     Future(() async {
       while (mounted) {
@@ -325,6 +338,8 @@ class _AtomicAppState extends State<AtomicApp> with WidgetsBindingObserver {
     // restart closed the links the resume had just reopened. Sign-out and
     // account switches stop the rooms themselves.
     unawaited(PeerSyncHost.instance.start());
+    // Keeps the task registered (a no-op when it already is) unless switched off.
+    if (BackgroundSync.supported) unawaited(BackgroundSync().schedule());
   }
 
   /// WebRTC rooms of the drives, where the browser of the same person meets
@@ -424,6 +439,7 @@ class _AtomicAppState extends State<AtomicApp> with WidgetsBindingObserver {
   }
 
   void _signedOut() {
+    if (BackgroundSync.supported) unawaited(BackgroundSync().cancel());
     unawaited(PeerSyncHost.instance.stop());
     _syncRetry?.cancel();
     _syncFailures = 0;

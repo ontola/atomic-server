@@ -23,6 +23,7 @@ import 'package:atomic_chat/atomic_chat.dart'
 
 import '../assistant/atomic_assistant_api.dart';
 import '../atomic/account_store.dart';
+import '../atomic/background_sync.dart';
 import '../atomic/settings_backend.dart';
 import 'ai_settings_screen.dart';
 import 'edit_profile_screen.dart';
@@ -68,6 +69,45 @@ class _BackgroundActivityRowState extends State<_BackgroundActivityRow> {
                   ? Icons.sync_problem
                   : Icons.check_circle_outline,
         ),
+      );
+}
+
+/// The switch for syncing while the app is closed (Android and iOS).
+class _BackgroundSyncRow extends StatefulWidget {
+  const _BackgroundSyncRow({BackgroundSync? sync}) : _sync = sync;
+
+  final BackgroundSync? _sync;
+
+  @override
+  State<_BackgroundSyncRow> createState() => _BackgroundSyncRowState();
+}
+
+class _BackgroundSyncRowState extends State<_BackgroundSyncRow> {
+  late final BackgroundSync _sync = widget._sync ?? BackgroundSync();
+  bool _enabled = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _sync.isEnabled().then((on) {
+      if (mounted) setState(() => _enabled = on);
+    });
+  }
+
+  void _set(bool on) {
+    setState(() => _enabled = on);
+    _sync.setEnabled(on);
+  }
+
+  @override
+  Widget build(BuildContext context) => shared.KeyValueRow(
+        key: const Key('background-sync-row'),
+        label: 'Sync in the background',
+        subtitle: 'Keeps this device up to date when the app is closed. '
+            'Your phone decides when it runs.',
+        icon: Icons.sync,
+        onTap: () => _set(!_enabled),
+        trailing: Switch(value: _enabled, onChanged: _set),
       );
 }
 
@@ -286,7 +326,10 @@ class _SyncScreenState extends State<SyncScreen> {
               driveNames: info.driveNames,
               onRename: info.rename,
               onOpenStorage: _openStorage,
-              extraRows: const [_BackgroundActivityRow()],
+              extraRows: [
+                const _BackgroundActivityRow(),
+                if (BackgroundSync.supported) const _BackgroundSyncRow(),
+              ],
               loadExpanded: () async =>
                   (await SharedPreferences.getInstance())
                       .getBool(_storageExpandedKey) ??
