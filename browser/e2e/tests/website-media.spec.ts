@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { before } from './test-utils';
+import { before, expandAdvancedMenu } from './test-utils';
 
 test('selected private image renders in a published gallery', async ({
   page,
@@ -42,6 +42,7 @@ test('selected private image renders in a published gallery', async ({
     page.getByRole('button', { name: 'Up to date', exact: true }),
   ).toBeDisabled();
   await page.getByRole('button', { name: 'More', exact: true }).click();
+  await expandAdvancedMenu(page);
   const popupPromise = page.waitForEvent('popup');
   await page.getByTestId('menu-item-website-view').click();
   const popup = await popupPromise;

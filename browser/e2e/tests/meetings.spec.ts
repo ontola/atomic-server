@@ -1,6 +1,7 @@
 import { test, expect, type Page } from './fixtures';
 import {
   before,
+  expandAdvancedMenu,
   getCurrentSubject,
   getDevDriveSecret,
   signIn,
@@ -50,6 +51,7 @@ test('top bar offers no Meet control when no meeting is live', async ({
   // The More menu no longer quick-starts meetings or drafts either; both
   // go through the New page.
   await page.getByRole('button', { name: 'More' }).click();
+  await expandAdvancedMenu(page);
   await expect(page.getByTestId('menu-item-favorite')).toBeVisible();
   await expect(page.getByTestId('menu-item-meeting')).toHaveCount(0);
   await expect(page.getByTestId('menu-item-newDraft')).toHaveCount(0);

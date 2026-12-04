@@ -19,6 +19,8 @@ import { DropdownTriggerComponent } from '@tomic/ui/components/Dropdown/Dropdown
 import { buildDefaultTrigger } from '@tomic/resource-ui/components/Dropdown/DefaultTrigger';
 import {
   FaArrowUpRightFromSquare,
+  FaChevronDown,
+  FaChevronUp,
   FaEllipsisVertical,
   FaFlag,
   FaWpforms,
@@ -74,6 +76,17 @@ export {
   DIVIDER,
   type DropdownItem,
 } from '@tomic/resource-ui/components/Dropdown/index';
+
+const PRIMARY_IDS: string[] = [
+  'edit',
+  'history',
+  'share',
+  'move',
+  'comment',
+  'favorite',
+  'restore',
+];
+const DANGER_IDS: string[] = ['trash', 'delete'];
 
 /** Ids of the actions in the registry (`actions/resourceActions.tsx`). */
 export const ContextMenuOptions = {
@@ -161,6 +174,7 @@ export function ResourceContextMenu({
   const [showCreateTableForm, setShowCreateTableForm] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [shiftHeld, setShiftHeld] = useState(false);
+  const [showAdvanced, setShowAdvanced] = useState(false);
   const openCodeUsageDialog = useCallback(
     () => setShowCodeUsageDialog(true),
     [],
@@ -202,6 +216,7 @@ export function ResourceContextMenu({
 
       if (!active) {
         setShiftHeld(false);
+        setShowAdvanced(false);
       }
 
       bindActive?.(active);
@@ -366,10 +381,60 @@ export function ResourceContextMenu({
     }),
   ];
 
+  // Edit, History and Share stay on top, Move to Trash (red) at the bottom,
+  // everything else sits behind the Advanced toggle. Collapsed items stay
+  // findable through the filter. Menus with an explicit `showOnly` are as given.
+  let groupedItems: DropdownItem[] = allItems;
+
+  if (!showOnly) {
+    const idOf = (item: DropdownItem) => (isItem(item) ? item.id : undefined);
+    const primary = PRIMARY_IDS.flatMap(id =>
+      allItems.filter(i => idOf(i) === id),
+    );
+    const danger = allItems
+      .filter(i => DANGER_IDS.includes(idOf(i) ?? ''))
+      .map(i => (isItem(i) ? { ...i, danger: true } : i));
+    const rest: DropdownItem[] = [];
+
+    for (const item of allItems) {
+      const id = idOf(item);
+
+      if (PRIMARY_IDS.includes(id ?? '') || DANGER_IDS.includes(id ?? '')) {
+        continue;
+      }
+
+      // Drop dividers that would lead, trail or repeat.
+      if (item === DIVIDER && (rest.length === 0 || rest.at(-1) === DIVIDER)) {
+        continue;
+      }
+
+      rest.push(
+        isItem(item) && !showAdvanced ? { ...item, searchOnly: true } : item,
+      );
+    }
+
+    while (rest.at(-1) === DIVIDER) rest.pop();
+
+    groupedItems = [
+      ...primary,
+      ...addIf(rest.some(isItem), {
+        id: 'advanced',
+        label: 'Advanced',
+        helper: 'Show or hide the other actions',
+        icon: showAdvanced ? <FaChevronUp /> : <FaChevronDown />,
+        keepOpen: true,
+        onClick: () => setShowAdvanced(v => !v),
+      }),
+      ...(showAdvanced ? rest : rest.filter(isItem)),
+      ...addIf(danger.length > 0, DIVIDER),
+      ...danger,
+    ];
+  }
+
   // The navbar's More menu ends with places in the app (settings, drives,
   // feedback), below this page's own actions, then the maintenance group.
   if (isMainMenu && !showOnly) {
-    allItems.push(
+    groupedItems.push(
       DIVIDER,
       ...appMenu.find,
       DIVIDER,
@@ -377,19 +442,19 @@ export function ResourceContextMenu({
       ...appMenu.maintenance,
     );
   } else {
-    allItems.push(
+    groupedItems.push(
       ...addIf(maintenanceItems.length > 0, DIVIDER),
       ...maintenanceItems,
     );
   }
 
   const filteredItems = showOnly
-    ? allItems.filter(
+    ? groupedItems.filter(
         item =>
           !isItem(item) ||
           showOnly.includes(item.id as ContextMenuOptionsUnion),
       )
-    : allItems;
+    : groupedItems;
 
   const triggerComp =
     trigger ??

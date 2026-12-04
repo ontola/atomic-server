@@ -1,5 +1,10 @@
 import { test, expect } from '@playwright/test';
-import { createFromCatalog, before, waitForSynced } from './test-utils';
+import {
+  createFromCatalog,
+  before,
+  expandAdvancedMenu,
+  waitForSynced,
+} from './test-utils';
 import {
   enableAIForTesting,
   sendChatMessage,
@@ -29,6 +34,7 @@ test('website document preview, frozen release and reload', async ({
     .fill('This is the first published garden note.');
   await createFromCatalog(page, 'Website');
   await page.getByRole('button', { name: 'More', exact: true }).click();
+  await expandAdvancedMenu(page);
   const prepare = page.getByTestId('menu-item-website-prepare');
   await expect(prepare).toBeEnabled({ timeout: 30000 });
   const websiteURL = page.url();
@@ -67,6 +73,7 @@ test('website document preview, frozen release and reload', async ({
   await waitForSynced(page);
   await page.goto(websiteURL);
   await page.getByRole('button', { name: 'More', exact: true }).click();
+  await expandAdvancedMenu(page);
   await expect(prepare).toBeEnabled({ timeout: 30000 });
   await expect(
     preview.getByText('A private change after the release.'),
@@ -80,6 +87,7 @@ test('website document preview, frozen release and reload', async ({
   ).toHaveCount(0);
   await page.reload();
   await page.getByRole('button', { name: 'More', exact: true }).click();
+  await expandAdvancedMenu(page);
   await expect(prepare).toBeEnabled({ timeout: 30000 });
   await expect(
     preview.getByText('A private change after the release.'),
@@ -301,6 +309,7 @@ test('Assistant creates and redesigns a website using existing table content', a
     page.getByRole('button', { name: 'Close AI Sidebar', exact: true }),
   ).toBeHidden();
   await page.getByRole('button', { name: 'More', exact: true }).click();
+  await expandAdvancedMenu(page);
   await expect(page.getByTestId('menu-item-website-prepare')).toBeEnabled({
     timeout: 30000,
   });
@@ -339,6 +348,7 @@ test('Assistant creates and redesigns a website using existing table content', a
   await preview.getByRole('link', { name: 'Home', exact: true }).click();
   await expect(search.getByRole('searchbox')).toBeVisible();
   await page.getByRole('button', { name: 'More', exact: true }).click();
+  await expandAdvancedMenu(page);
   await page.getByTestId('menu-item-website-prepare').click();
   await page
     .getByRole('button', { name: 'Create release', exact: true })
@@ -432,7 +442,13 @@ async function websiteAction(
   id: string,
 ) {
   const item = page.getByTestId('menu-item-' + id);
-  if (!(await item.isVisible()))
-    await page.getByRole('button', { name: 'More', exact: true }).click();
+
+  if (!(await item.isVisible())) {
+    // The website actions sit behind the menu's Advanced toggle.
+    if (!(await page.getByTestId('menu-item-advanced').isVisible()))
+      await page.getByRole('button', { name: 'More', exact: true }).click();
+    if (!(await item.isVisible())) await expandAdvancedMenu(page);
+  }
+
   await item.click();
 }

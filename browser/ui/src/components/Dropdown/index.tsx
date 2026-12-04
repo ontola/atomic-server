@@ -49,6 +49,8 @@ export type MenuItemMinimial = {
    * every toggle costs a reopen.
    */
   keepOpen?: boolean;
+  /** Destructive action, drawn in the alert colour. */
+  danger?: boolean;
   /** Keyboard shortcut helper */
   shortcut?: string;
   /** Extra search terms for searchable menus. */
@@ -661,6 +663,7 @@ export function DropdownMenu({
                 icon,
                 header,
                 keepOpen,
+                danger,
               } = props;
 
               return (
@@ -683,6 +686,7 @@ export function DropdownMenu({
                   shortcut={shortcut}
                   suffix={suffix}
                   header={header}
+                  danger={danger}
                   // In searchable mode focus stays in the filter input;
                   // selection is shown by highlight + scrolled into view.
                   focusOnSelect={!searchable}
@@ -733,6 +737,7 @@ export function MenuItem({
   header,
   focusOnSelect = true,
   keywords: _keywords,
+  danger,
   ...props
 }: MenuItemPropsExtended): JSX.Element {
   const ref = useRef<HTMLButtonElement>(null);
@@ -766,6 +771,7 @@ export function MenuItem({
       ref={ref}
       onClick={onClick}
       selected={selected}
+      $danger={danger}
       // The keyboard selection is visible state, but in a searchable menu
       // focus stays in the filter input, so nothing else in the DOM says
       // which item Enter will run. Tests and assistive tooling read this.
@@ -812,6 +818,7 @@ const MenuItemHeader = styled.div`
 
 interface MenuItemStyledProps {
   selected: boolean;
+  $danger?: boolean;
 }
 
 const MenuItemStyled = styled(Button)<MenuItemStyledProps>`
@@ -827,7 +834,11 @@ const MenuItemStyled = styled(Button)<MenuItemStyledProps>`
   --menu-item-bg: ${p =>
     p.selected ? 'var(--menu-highlight-bg)' : 'transparent'};
   --menu-item-fg: ${p =>
-    p.selected ? 'var(--menu-highlight-fg)' : uiTheme(p.theme).colors.text};
+    p.selected
+      ? 'var(--menu-highlight-fg)'
+      : p.$danger
+        ? uiTheme(p.theme).colors.alert
+        : uiTheme(p.theme).colors.text};
   align-items: center;
   display: flex;
   gap: 0.5rem;
