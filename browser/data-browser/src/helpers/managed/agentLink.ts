@@ -117,6 +117,19 @@ export async function buildAgentLinkProof(
   };
 }
 
+/** The agent the account is linked to, or null: none, no session, no support, or an error. */
+export async function getAgentLink(): Promise<ManagedAgentLink | null> {
+  try {
+    const response = await managedFetch('/agent-link', {});
+
+    if (!response.ok) return null;
+
+    return ((await response.json()) as ManagedAgentLink | null) ?? null;
+  } catch {
+    return null;
+  }
+}
+
 async function link(agent: Agent, subject: string): Promise<AgentLinkOutcome> {
   const current = await managedFetch('/agent-link', {});
 

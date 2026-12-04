@@ -4,6 +4,7 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 ## UNRELEASED
 
+- Device link (`/app/send-identity`): a pasted secret is accepted when it is the account's linked agent or the agent signed in here, not only the (possibly stale) backup's agent, and a mismatch now names both identities and what to do.
 - Send identity: when the backup does not open on its own, the page says why (the error, or that the backup belongs to another email address) above the paste form.
 
 ## [v0.41.1] - 2026-12-03

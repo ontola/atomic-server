@@ -7,6 +7,7 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+- Device link (`/app/send-identity`): a pasted secret is accepted when it is the account's linked agent or the agent signed in here, not only the (possibly stale) backup's agent, and a mismatch now names both identities and what to do.
 - Flutter app (Android, iOS): syncs periodically while it is in the background (WorkManager / background refresh, about every 15 minutes when the phone allows), with a "Sync in the background" switch on the User page.
 - Send identity: when the backup does not open on its own, the page says why (the error, or that the backup belongs to another email address) above the paste form.
 
