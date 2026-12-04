@@ -1,6 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { conversations, core } from '@tomic/react';
-import { hasMember, hasMembers, startConversation } from './conversations';
+import {
+  AgentLookupError,
+  NoEncryptionKeyError,
+  hasMember,
+  hasMembers,
+  startConversation,
+} from './conversations';
 
 // The cryptography is wasm; what matters here is who ends up a member.
 vi.mock('./conversationCrypto', () => ({
@@ -106,6 +112,42 @@ describe('startConversation', () => {
 
       expect(store.fetchResourceFromServer).not.toHaveBeenCalled();
       expect(conversation.get(core.properties.write)).toBeUndefined();
+    });
+  });
+
+  describe('looking up the other person', () => {
+    it('says they have no key when their profile loads without one', async () => {
+      const { store } = setup();
+      store.fetchResourceFromServer.mockResolvedValue({
+        subject: OTHER,
+        get: () => undefined,
+      } as never);
+
+      await expect(
+        startConversation(store as never, [OTHER]),
+      ).rejects.toBeInstanceOf(NoEncryptionKeyError);
+    });
+
+    it('does not call a failed fetch "no key" (resource with an error)', async () => {
+      const { store } = setup();
+      store.fetchResourceFromServer.mockResolvedValue({
+        subject: OTHER,
+        error: new Error('Unauthorized'),
+        get: () => undefined,
+      } as never);
+
+      await expect(
+        startConversation(store as never, [OTHER]),
+      ).rejects.toBeInstanceOf(AgentLookupError);
+    });
+
+    it('does not call a failed fetch "no key" (thrown)', async () => {
+      const { store } = setup();
+      store.fetchResourceFromServer.mockRejectedValue(new Error('offline'));
+
+      await expect(
+        startConversation(store as never, [OTHER]),
+      ).rejects.toBeInstanceOf(AgentLookupError);
     });
   });
 

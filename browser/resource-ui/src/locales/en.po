@@ -14277,3 +14277,7 @@ msgstr "This backup belongs to {0}, but you are signed in as {1}."
 #: ../data-browser/src/views/getting-started/AccountSignInPanel.tsx
 msgid "We sent a link to <0/>. Open it, then come back here: this page continues by itself."
 msgstr "We sent a link to <0/>. Open it, then come back here: this page continues by itself."
+
+#: ../data-browser/src/helpers/conversations/conversations.ts
+msgid "Could not look up this person's encryption key. Check the ID and your connection, then try again."
+msgstr "Could not look up this person's encryption key. Check the ID and your connection, then try again."

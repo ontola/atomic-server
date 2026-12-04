@@ -14274,3 +14274,7 @@ msgstr "Dieses Backup gehört zu {0}, aber du bist als {1} angemeldet."
 #: ../data-browser/src/views/getting-started/AccountSignInPanel.tsx
 msgid "We sent a link to <0/>. Open it, then come back here: this page continues by itself."
 msgstr "Wir haben einen Link an <0/> gesendet. Öffne ihn und kehre dann hierher zurück. Diese Seite fährt automatisch fort."
+
+#: ../data-browser/src/helpers/conversations/conversations.ts
+msgid "Could not look up this person's encryption key. Check the ID and your connection, then try again."
+msgstr "Der Verschlüsselungsschlüssel dieser Person konnte nicht abgerufen werden. Prüfe die ID und deine Verbindung und versuche es erneut."
