@@ -77,7 +77,15 @@ export {
   type DropdownItem,
 } from '@tomic/resource-ui/components/Dropdown/index';
 
-const PRIMARY_IDS: string[] = ['edit', 'history', 'share', 'restore'];
+const PRIMARY_IDS: string[] = [
+  'edit',
+  'history',
+  'share',
+  'move',
+  'comment',
+  'favorite',
+  'restore',
+];
 const DANGER_IDS: string[] = ['trash', 'delete'];
 
 /** Ids of the actions in the registry (`actions/resourceActions.tsx`). */
