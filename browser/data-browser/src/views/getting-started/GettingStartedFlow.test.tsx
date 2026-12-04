@@ -7,6 +7,7 @@ import {
   fireEvent,
   render,
   screen,
+  waitFor,
 } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { ThemeProvider } from 'styled-components';
@@ -33,6 +34,7 @@ const state = vi.hoisted(() => ({
     ensurePrivateDrive: vi.fn(async () => undefined),
     getServerUrl: () => 'https://node.example',
     getAgent: () => state.agent,
+    getDrive: () => 'did:ad:home',
     privateDriveSubject: async () => 'did:ad:home',
     // The home is titled after its owner, which means reading the Agent. The
     // literal subject is `core.properties.name`; this block is hoisted above
@@ -240,6 +242,7 @@ beforeEach(() => {
   });
   state.recovery.mockResolvedValue(null);
   state.account = null;
+  state.agent = { subject: 'did:ad:agent:test' };
   state.hasData = true;
   state.restoreVault.mockResolvedValue({
     status: 'no-backup',
@@ -480,6 +483,38 @@ it('resumes an invitation instead of settings after unlock', async () => {
   expect(state.navigate).toHaveBeenCalledWith(
     expect.stringContaining('/app/invite'),
   );
+});
+
+it('says the account has no saved identity when there is nothing to unlock', async () => {
+  state.account = { email: 'new@example.com' };
+  state.agent = undefined as never;
+  await show('?step=signin');
+
+  expect(
+    await screen.findByText(/this account has no saved identity yet/),
+  ).toBeTruthy();
+  expect(screen.getByText(/signed in as new@example.com/)).toBeTruthy();
+  expect(screen.getByLabelText('Agent secret')).toBeTruthy();
+  expect(state.navigate).not.toHaveBeenCalled();
+});
+
+it('goes into the app when the account has no backup but this browser holds an identity', async () => {
+  state.account = { email: 'new@example.com' };
+  await show('?step=signin');
+
+  await waitFor(() =>
+    expect(state.navigate).toHaveBeenCalledWith(
+      '/app/show?subject=did:ad:home',
+    ),
+  );
+});
+
+it('keeps the form for a drive link, even with an identity here', async () => {
+  state.account = { email: 'new@example.com' };
+  await show('?next=did%3Aad%3Ashared');
+
+  expect(await screen.findByLabelText('Agent secret')).toBeTruthy();
+  expect(state.navigate).not.toHaveBeenCalled();
 });
 
 it('lets an invitee with nothing to restore create an account', async () => {

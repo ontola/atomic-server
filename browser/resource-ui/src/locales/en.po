@@ -11230,11 +11230,6 @@ msgstr "Fetch workspace"
 msgid "Search again"
 msgstr "Search again"
 
-#. 0: restore.email
-#: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
-msgid "You’re signed in as {0}, but this browser needs your account key to open this private drive. Paste your saved agent secret below. No account recovery backup is available."
-msgstr "You’re signed in as {0}, but this browser needs your account key to open this private drive. Paste your saved agent secret below. No account recovery backup is available."
-
 #: ../data-browser/src/chunks/AI/ModelSelect/OpenRouterModelSelector.tsx
 msgid "<0/> The selected model does not support tool use."
 msgstr "<0/> The selected model does not support tool use."
@@ -14218,3 +14213,8 @@ msgstr "This backup belongs to {0}, but you are signed in as {1}."
 #: ../data-browser/src/helpers/managed/recovery.ts
 msgid "This backup belongs to {0}."
 msgstr "This backup belongs to {0}."
+
+#. 0: restore.email
+#: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
+msgid "You’re signed in as {0}, but this account has no saved identity yet. Open Atomic in the browser or on the device where you created it and it saves itself there. Or paste your secret below."
+msgstr "You’re signed in as {0}, but this account has no saved identity yet. Open Atomic in the browser or on the device where you created it and it saves itself there. Or paste your secret below."

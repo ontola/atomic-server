@@ -843,6 +843,22 @@ export function GettingStartedFlow({
           return;
         }
 
+        // Signed in, nothing to unlock, and this browser already holds an
+        // unlocked identity (the "Continue in the browser" case after the
+        // email link): the form would only dead-end. Go into the app, where
+        // the reconcile gate adopts that identity and backs it up.
+        if (
+          account?.email &&
+          !nextDrive &&
+          !inviteToken &&
+          store.getAgent()?.subject
+        ) {
+          const drive = store.getDrive();
+          navigate(returnPath ?? (drive ? constructOpenURL(drive) : '/'));
+
+          return;
+        }
+
         setRestore(
           account?.email
             ? { phase: 'no-backup', email: accountAddress(account) }
@@ -1114,20 +1130,18 @@ export function GettingStartedFlow({
                   {nextDrive ? 'Unlock this drive' : 'Sign in'}
                 </CardTitle>
                 <CardSubtitle key='subtitle'>
-                  {nextDrive && !restoreUnlock.hasPasskey ? (
-                    restore.phase === 'no-backup' ? (
-                      <>
-                        You’re signed in as {restore.email}, but this browser
-                        needs your account key to open this private drive. Paste
-                        your saved agent secret below. No account recovery
-                        backup is available.
-                      </>
-                    ) : (
-                      <>
-                        Enter your agent secret to unlock this drive on this
-                        device.
-                      </>
-                    )
+                  {restore.phase === 'no-backup' && !inviteToken ? (
+                    <>
+                      You’re signed in as {restore.email}, but this account has
+                      no saved identity yet. Open Atomic in the browser or on
+                      the device where you created it and it saves itself there.
+                      Or paste your secret below.
+                    </>
+                  ) : nextDrive && !restoreUnlock.hasPasskey ? (
+                    <>
+                      Enter your agent secret to unlock this drive on this
+                      device.
+                    </>
                   ) : accountOffered ? null : unlockOptions ? (
                     'Use your passkey, recovery code or secret.'
                   ) : (
