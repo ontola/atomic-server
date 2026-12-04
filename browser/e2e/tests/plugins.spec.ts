@@ -1,6 +1,6 @@
 import { enableIntegrationDiscovery } from './integration-settings-utils';
 import { test, expect } from '@playwright/test';
-import { before, createFromCatalog } from './test-utils';
+import { before, createFromCatalog, expandAdvancedMenu } from './test-utils';
 
 /**
  * The whole manual-run path, which is otherwise only ever verified by hand:
@@ -105,6 +105,7 @@ export function run() { return { intents: [] }; }
     // Run appears once the drive's plugin class resolves — the menu subscribes
     // to the ontology, so no reload is needed after the schema is created.
     await page.getByRole('button', { name: 'More' }).click();
+    await expandAdvancedMenu(page);
 
     const runItem = page.locator('[data-testid="menu-item-run-plugin"]');
     await expect(runItem).toBeVisible();
@@ -189,6 +190,7 @@ export function run() { return { intents: [] }; }
     });
 
     await page.getByRole('button', { name: 'More' }).click();
+    await expandAdvancedMenu(page);
     await page.locator('[data-testid="menu-item-run-plugin"]').click();
 
     const dialog = page.locator('dialog[open]');
