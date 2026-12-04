@@ -1375,15 +1375,36 @@ export async function unlockBackup(
 }
 
 /**
+ * Why the account alone cannot open this backup when it was made by another
+ * address than the one signed in. Undefined when the addresses agree or the
+ * backup does not say.
+ */
+export function backupOwnerMismatch(
+  recovery: RecoverySecret,
+  accountEmail: string | undefined,
+): string | undefined {
+  if (!recovery.owner_email || recovery.owner_email === accountEmail) {
+    return undefined;
+  }
+
+  return accountEmail
+    ? `This backup belongs to ${recovery.owner_email}, but you are signed in as ${accountEmail}.`
+    : `This backup belongs to ${recovery.owner_email}.`;
+}
+
+/**
  * The silent part of unlocking: the account alone when it can, then the
  * passkey on the same user gesture. Whatever is left (secret paste always
- * works) comes back for the person to choose from.
+ * works) comes back for the person to choose from, with `reason` saying why
+ * the silent part did not open the backup (the error it hit, or that the
+ * backup belongs to another address), when it can tell.
  */
 export async function tryAutoUnlock(
   recovery: RecoverySecret,
   accountEmail: string | undefined,
-): Promise<{ secret: string } | { methods: UnlockMethod[] }> {
+): Promise<{ secret: string } | { methods: UnlockMethod[]; reason?: string }> {
   const methods = unlockMethods(recovery, accountEmail);
+  let reason: string | undefined;
 
   for (const method of methods) {
     if (method !== 'assisted' && method !== 'passkey') break;
@@ -1392,12 +1413,20 @@ export async function tryAutoUnlock(
     // choices stay.
     try {
       return { secret: await unlockBackup(recovery, method) };
-    } catch {
-      // Fall through to the next way.
+    } catch (err) {
+      // Fall through to the next way, remembering the first reason.
+      reason ??= err instanceof Error && err.message ? err.message : undefined;
     }
   }
 
-  return { methods: [...methods.filter(m => m !== 'assisted'), 'secret'] };
+  return {
+    methods: [...methods.filter(m => m !== 'assisted'), 'secret'],
+    reason:
+      reason ??
+      (recovery.format_version >= 2
+        ? backupOwnerMismatch(recovery, accountEmail)
+        : undefined),
+  };
 }
 
 /**
