@@ -1,13 +1,14 @@
 // @wc-ignore-file
 import type { Store } from '@tomic/react';
 import type { AIMessageContext } from './types';
-import { shortenRefsDeep } from '@tomic/react';
+import { server, shortenRefsDeep } from '@tomic/react';
 import {
   buildClassContext,
   describeClassCompact,
   toCompact,
 } from '@tomic/react';
 import { getClassContextForAgent } from './resourceContextProviders';
+import { isCsvFile } from './csvImport';
 
 /**
  * Processes atomic resources from context. Each attached resource is rendered
@@ -65,6 +66,15 @@ export const processAtomicResources = async (
         JSON.stringify(shortenRefsDeep(compact)),
         '```',
         ...(classContext ? [classContext] : []),
+        ...(isCsvFile(
+          resource.get(server.properties.mimetype) as string | undefined,
+          (resource.get(server.properties.filename) as string | undefined) ??
+            resource.title,
+        )
+          ? [
+              `This is a CSV/TSV file. To turn it into a table, call import_csv_to_table with file "${subject}"; do not read it.`,
+            ]
+          : []),
       ];
 
       blocks.push(lines.join('\n'));

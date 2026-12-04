@@ -9,11 +9,165 @@ import {
 import { ai, type JSONValue } from '@tomic/react';
 import type { AtomicUIMessage } from './types';
 
+const TEXT_MEDIA_TYPES = new Set([
+  'application/json',
+  'application/ld+json',
+  'application/xml',
+  'application/x-ndjson',
+  'application/yaml',
+  'application/x-yaml',
+  'application/toml',
+  'application/javascript',
+  'application/x-javascript',
+  'application/typescript',
+  'application/sql',
+  'application/x-sh',
+  'application/x-httpd-php',
+  'application/csv',
+  'application/rtf',
+]);
+
+const TEXT_EXTENSIONS = new Set([
+  'csv',
+  'tsv',
+  'txt',
+  'md',
+  'markdown',
+  'json',
+  'jsonl',
+  'ndjson',
+  'yaml',
+  'yml',
+  'toml',
+  'xml',
+  'html',
+  'htm',
+  'svg',
+  'css',
+  'js',
+  'mjs',
+  'cjs',
+  'ts',
+  'tsx',
+  'jsx',
+  'py',
+  'rs',
+  'go',
+  'java',
+  'kt',
+  'c',
+  'h',
+  'cpp',
+  'hpp',
+  'cs',
+  'rb',
+  'php',
+  'sh',
+  'bash',
+  'sql',
+  'ini',
+  'cfg',
+  'conf',
+  'env',
+  'log',
+  'rtf',
+  'tex',
+  'bib',
+  'srt',
+  'vtt',
+  'ics',
+  'vcf',
+  'ttl',
+  'nt',
+  'nq',
+  'rdf',
+  'jsonld',
+  'graphql',
+  'diff',
+  'patch',
+]);
+
+/** Whether a file can be read as text, by media type or (for blank/generic types) file extension. */
+export function isTextLikeFile(mediaType: string, filename?: string): boolean {
+  const type = mediaType.split(';')[0].trim().toLowerCase();
+
+  if (
+    type.startsWith('text/') ||
+    TEXT_MEDIA_TYPES.has(type) ||
+    type.endsWith('+json') ||
+    type.endsWith('+xml')
+  ) {
+    return true;
+  }
+
+  // Browsers often report '' or application/octet-stream for csv, md, etc.
+  if (
+    type === '' ||
+    type === 'application/octet-stream' ||
+    type.startsWith('application/vnd.ms-excel')
+  ) {
+    const ext = filename?.split('.').pop()?.toLowerCase();
+
+    return !!ext && TEXT_EXTENSIONS.has(ext);
+  }
+
+  return false;
+}
+
+function decodeDataUrl(url: string): string | undefined {
+  const match = /^data:([^,]*),(.*)$/s.exec(url);
+
+  if (!match) return undefined;
+
+  try {
+    if (/;base64/i.test(match[1])) {
+      const bytes = Uint8Array.from(atob(match[2]), c => c.charCodeAt(0));
+
+      return new TextDecoder().decode(bytes);
+    }
+
+    return decodeURIComponent(match[2]);
+  } catch {
+    return undefined;
+  }
+}
+
+/** The included AI only takes text and photos, so text-like files are sent as text. */
+function textFileToTextPart(part: {
+  type: string;
+  url?: string;
+  mediaType?: string;
+  filename?: string;
+}) {
+  if (
+    part.type !== 'file' ||
+    !part.url ||
+    !isTextLikeFile(part.mediaType ?? '', part.filename)
+  ) {
+    return undefined;
+  }
+
+  const text = decodeDataUrl(part.url);
+
+  if (text === undefined) return undefined;
+
+  const fence = text.includes('```') ? '~~~~' : '```';
+
+  return {
+    type: 'text' as const,
+    text: `Attached file "${part.filename ?? 'file'}":\n${fence}\n${text}\n${fence}`,
+  };
+}
+
 /** Only repairs the outgoing model history; never replays tools or rewrites saved history. */
 export function modelMessagesWithToolRecovery(messages: AtomicUIMessage[]) {
   const annotated = messages.map(message => ({
     ...message,
     parts: message.parts.map(part => {
+      const asText = textFileToTextPart(part);
+
+      if (asText) return asText;
+
       if (
         isToolUIPart(part) &&
         (part.state === 'input-streaming' || part.state === 'input-available')

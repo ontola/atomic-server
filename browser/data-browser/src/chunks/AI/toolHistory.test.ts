@@ -81,3 +81,41 @@ describe('tool history recovery', () => {
     expect(JSON.stringify(converted)).toContain('error-text');
   });
 });
+
+describe('text-like attachments', () => {
+  const csv = 'code,name\nEUR,Euro\nUSD,Dollar\n';
+  const user = (part: object) =>
+    [{ id: 'u', role: 'user', parts: [part] }] as unknown as AtomicUIMessage[];
+
+  it.each([
+    ['text/csv', 'currency.csv'],
+    ['', 'currency.csv'],
+    ['application/octet-stream', 'currency.csv'],
+    ['application/vnd.ms-excel', 'currency.csv'],
+    ['application/json', 'x.json'],
+    ['application/geo+json', 'x.geojson'],
+  ])('sends %s %s as text', async (mediaType, filename) => {
+    const url = `data:${mediaType};base64,${btoa(csv)}`;
+    const out = await modelMessagesWithToolRecovery(
+      user({ type: 'file', mediaType, filename, url }),
+    );
+    const content = JSON.stringify(out[0].content);
+
+    expect(content).toContain('"type":"text"');
+    expect(content).toContain('EUR,Euro');
+    expect(content).not.toContain('"type":"file"');
+  });
+
+  it('keeps binary files as files', async () => {
+    const out = await modelMessagesWithToolRecovery(
+      user({
+        type: 'file',
+        mediaType: 'application/pdf',
+        filename: 'a.pdf',
+        url: 'data:application/pdf;base64,AAAA',
+      }),
+    );
+
+    expect(JSON.stringify(out[0].content)).toContain('"type":"file"');
+  });
+});

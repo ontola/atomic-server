@@ -9,6 +9,7 @@ import { openSaveWorkDialog } from '@components/SaveWork/saveWorkDialogState';
 import { isHostedDistribution } from '@helpers/managedServer';
 import { HostedAICredits } from './HostedAICredits';
 import { compactionTokens } from './usageMetadata';
+import { isTextLikeFile } from './toolHistory';
 import { useNavigateWithTransition } from '@hooks/useNavigateWithTransition';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Column, Row } from '@tomic/ui/components/Row';
@@ -704,8 +705,24 @@ const RealAIChatInner: React.FC<React.PropsWithChildren<RealAIChatProps>> = ({
     { input: 0, output: 0 },
   );
 
+  // Text-like files (csv, md, json, ...) are sent as text, so every model takes
+  // them. Other files (photos, pdf) need a model that supports them.
   const handleFileUpload = (files: File[]) => {
-    setAttachedFiles(prev => [...prev, ...files]);
+    const supported = files.filter(
+      file =>
+        checkModelSupportsImageInput(activeModel) ||
+        isTextLikeFile(file.type, file.name),
+    );
+
+    if (supported.length < files.length) {
+      store.notifyError(
+        new Error(
+          'This model only takes text files. Choose a model that supports attachments for other files.',
+        ),
+      );
+    }
+
+    if (supported.length) setAttachedFiles(prev => [...prev, ...supported]);
   };
 
   const removeAttachedFile = (file: File) => {
@@ -1122,11 +1139,7 @@ const RealAIChatInner: React.FC<React.PropsWithChildren<RealAIChatProps>> = ({
                 )
                   return;
                 event.preventDefault();
-                event.dataTransfer.dropEffect = checkModelSupportsImageInput(
-                  activeModel,
-                )
-                  ? 'copy'
-                  : 'none';
+                event.dataTransfer.dropEffect = 'copy';
               }}
               onDragLeaveCapture={event => {
                 if (
@@ -1146,24 +1159,12 @@ const RealAIChatInner: React.FC<React.PropsWithChildren<RealAIChatProps>> = ({
                 fileDragDepth.current = 0;
                 setDraggingFiles(false);
 
-                if (!checkModelSupportsImageInput(activeModel)) {
-                  store.notifyError(
-                    new Error(
-                      'Choose a model that supports attachments first.',
-                    ),
-                  );
-
-                  return;
-                }
-
                 handleFileUpload(Array.from(event.dataTransfer.files));
               }}
             >
               {draggingFiles && (
                 <FileDropOverlay role='status'>
-                  {checkModelSupportsImageInput(activeModel)
-                    ? 'Drop files to attach'
-                    : 'Choose a model that supports attachments first.'}
+                  Drop files to attach
                 </FileDropOverlay>
               )}
               <Column
@@ -1241,11 +1242,7 @@ const RealAIChatInner: React.FC<React.PropsWithChildren<RealAIChatProps>> = ({
                       setControlsOpen(true);
                     }}
                     onEditAgent={() => openAISettings()}
-                    onFileAdded={
-                      checkModelSupportsImageInput(activeModel)
-                        ? handleFileUpload
-                        : undefined
-                    }
+                    onFileAdded={handleFileUpload}
                     rightAlignedChildren={
                       vectorIndexing && (
                         <IndexingIndicator center gap='0.5rem'>
@@ -1476,27 +1473,25 @@ const RealAIChatInner: React.FC<React.PropsWithChildren<RealAIChatProps>> = ({
                           }}
                         />
                       )}
-                      {checkModelSupportsImageInput(activeModel) && (
-                        <>
-                          <input
-                            multiple
-                            type='file'
-                            ref={fileInputRef}
-                            onChange={e => {
-                              if (!e.target.files) return;
+                      <>
+                        <input
+                          multiple
+                          type='file'
+                          ref={fileInputRef}
+                          onChange={e => {
+                            if (!e.target.files) return;
 
-                              handleFileUpload(Array.from(e.target.files));
-                            }}
-                            style={{ display: 'none' }}
-                          />
-                          <IconButton
-                            title='Attach file'
-                            onClick={() => fileInputRef.current?.click()}
-                          >
-                            <FaPaperclip />
-                          </IconButton>
-                        </>
-                      )}
+                            handleFileUpload(Array.from(e.target.files));
+                          }}
+                          style={{ display: 'none' }}
+                        />
+                        <IconButton
+                          title='Attach file'
+                          onClick={() => fileInputRef.current?.click()}
+                        >
+                          <FaPaperclip />
+                        </IconButton>
+                      </>
                     </Row>
                   </AIChatInput>
                 </React.Suspense>
