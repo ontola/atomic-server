@@ -360,6 +360,20 @@ Flutter Sync screen (`flutter/lib/screens/sync_screen.dart`,
 - **Pairing camera** (`scanner_frame.dart`): preview at the camera's aspect
   ratio, portrait on a portrait screen.
 
+### Background sync on the phone (2026-12-03)
+
+The Flutter app registers one periodic task (`flutter/lib/atomic/background_sync.dart`,
+`workmanager`: Android WorkManager every 15 minutes with a network and
+battery-not-low constraint, iOS `BGAppRefreshTask` at the OS's pace) that opens
+the store, resumes the saved session, waits until the host reports no
+background jobs for 2 s (at most 20 s, 25 s on iOS) and flushes; no sync code
+of its own. The outbox drains in a task `resume_app_session` spawns that the
+host does not count as a job, so the quiet window is the time it gets; exposing
+an awaitable drain is a follow-up. The switch (`background_sync_enabled`, on by
+default) lives on the User page. Follow-up: the iOS Keychain item has default
+accessibility, so a run while the phone is locked cannot read the secret and
+skips; store it `first_unlock` and migrate, tested on a device.
+
 ### TODO: how much of my data a paired device holds
 
 The Devices list shows, per paired device, when it last synced. It cannot show

@@ -40,6 +40,7 @@ dependencies:
   flutter_webrtc: ^1.0.0
   web_socket_channel: ^3.0.3
   crypto: ^3.0.6
+  workmanager: ^0.10.10
 
 dev_dependencies:
   integration_test:

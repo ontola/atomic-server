@@ -1,5 +1,6 @@
 import UIKit
 import Flutter
+import workmanager_apple
 
 @UIApplicationMain
 @objc class AppDelegate: FlutterAppDelegate {
@@ -12,6 +13,15 @@ import Flutter
     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
   ) -> Bool {
     GeneratedPluginRegistrant.register(with: self)
+    // Background sync (lib/atomic/background_sync.dart): the plugins the
+    // background engine needs, and the task identifier, which must also be in
+    // Info.plist (BGTaskSchedulerPermittedIdentifiers) and match
+    // `backgroundSyncTaskId` in Dart. Registered before launch finishes.
+    WorkmanagerPlugin.setPluginRegistrantCallback { registry in
+      GeneratedPluginRegistrant.register(with: registry)
+    }
+    WorkmanagerPlugin.registerPeriodicTask(
+      withIdentifier: "io.ontola.atomic.background-sync", earliestBeginInSeconds: 15 * 60)
     if let controller = window?.rootViewController as? FlutterViewController {
       // Same channel as Android's MainActivity: Dart's `_handleDeepLink`.
       let channel = FlutterMethodChannel(

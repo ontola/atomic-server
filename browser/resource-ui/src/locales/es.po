@@ -14195,3 +14195,12 @@ msgstr "{0} al mes"
 #: ../data-browser/src/components/CloudVaultWatcher.tsx
 msgid "Upgrade to Cloud Server from {0}"
 msgstr "Mejorar a un servidor en la nube desde {0}"
+#. 0: recovery.owner_email; 1: accountEmail
+#: ../data-browser/src/helpers/managed/recovery.ts
+msgid "This backup belongs to {0}, but you are signed in as {1}."
+msgstr "Esta copia de seguridad pertenece a {0}, pero has iniciado sesión como {1}."
+
+#. 0: recovery.owner_email
+#: ../data-browser/src/helpers/managed/recovery.ts
+msgid "This backup belongs to {0}."
+msgstr "Esta copia de seguridad pertenece a {0}."

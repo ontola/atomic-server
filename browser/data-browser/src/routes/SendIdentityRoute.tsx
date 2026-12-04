@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { useStore } from '@tomic/react';
 import { createRoute } from '@tanstack/react-router';
 import { Button } from '@tomic/ui/components/Button';
 import { Column, Row } from '@tomic/ui/components/Row';
@@ -12,13 +13,13 @@ import { canHoldProviderCookie } from '../helpers/managed/deviceLink';
 import {
   getUnlockableRecoverySecret,
   tryAutoUnlock,
-  unlockBackup,
   type RecoverySecret,
   type UnlockMethod,
 } from '../helpers/managed/recovery';
 import {
   describeLink,
   sendIdentity,
+  unlockForSend,
   type LinkDescription,
 } from '../helpers/managed/sendIdentity';
 import { UnlockBackupForm } from '../components/UnlockBackupForm';
@@ -69,6 +70,8 @@ type Phase =
       link: LinkDescription;
       recovery: RecoverySecret;
       methods: UnlockMethod[];
+      /** Why the silent unlock did not open the backup, when known. */
+      reason?: string;
     }
   | { name: 'sending' }
   | { name: 'done'; deviceName: string }
@@ -85,6 +88,7 @@ type Phase =
 function SendIdentityPage() {
   const { code } = SendIdentityRoute.useSearch();
   const { baseURL } = useSettings();
+  const store = useStore();
   const signOutAndReset = useSignOut();
   const [phase, setPhase] = useState<Phase>({ name: 'loading' });
   const [attempt, setAttempt] = useState(0);
@@ -186,7 +190,12 @@ function SendIdentityPage() {
       await deliver(
         p.link,
         p.recovery,
-        await unlockBackup(p.recovery, method, input),
+        await unlockForSend(
+          p.recovery,
+          method,
+          input,
+          store.getAgent()?.subject,
+        ),
       );
     } catch (err) {
       setError(
@@ -220,7 +229,13 @@ function SendIdentityPage() {
       if ('secret' in outcome) {
         await deliver(link, recovery, outcome.secret);
       } else {
-        setPhase({ name: 'unlock', link, recovery, methods: outcome.methods });
+        setPhase({
+          name: 'unlock',
+          link,
+          recovery,
+          methods: outcome.methods,
+          reason: outcome.reason,
+        });
       }
     } catch (err) {
       setError(
@@ -325,7 +340,7 @@ function SendIdentityPage() {
                 <UnlockBackupForm
                   methods={phase.methods}
                   busy={busy}
-                  error={error}
+                  error={error ?? phase.reason}
                   onUnlock={(method, input) =>
                     void unlockStep(phase, method, input)
                   }

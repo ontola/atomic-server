@@ -7,10 +7,14 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 - Breaking rename in `@tomic/lib`: the idea of a "local-only drive" is now an "unhosted drive". It only ever meant that no server hosts the drive, so the store skips the server for it; Cloud Vault can still back it up and paired devices can still sync it. Renamed outright, no aliases: `Store.registerLocalOnlyDrive` -> `registerUnhostedDrive`, `unregisterLocalOnlyDrive` -> `unregisterUnhostedDrive`, `isLocalOnlyDrive` -> `isUnhostedDrive`, `isLocalOnlySubject` -> `isUnhostedSubject`, `logLocalOnlyCommitSettled` -> `logUnhostedCommitSettled`, the `localOnly` option of `createDrive` -> `unhosted`, `LOCAL_ONLY_NOT_FOUND_MESSAGE` -> `UNHOSTED_NOT_FOUND_MESSAGE`, and `createLocalOnlyDrive` in `@tomic/edit-mode` -> `createUnhostedDrive`. The `localOnly` option of `store.search` (skip the server) is unchanged. Stored names are unchanged (`atomic.localOnlyDrives` in localStorage, `localOnlyDrives` in stored previous identities), so older tabs and rollbacks keep working.
 - The "Only on this device" note (sidebar and Sync settings) now shows only when it is true: the drive has no Cloud Vault backup and no paired device. Its tooltip says what it means. Relative times such as "Backed up 2 hours ago" follow the app language instead of the browser's.
 - The sidebar no longer says "Only on this device" for a drive that has a Cloud Vault backup, and the vault panel's "Backed up ..." time is translated.
+- Device link (`/app/send-identity`): a pasted secret is accepted when it is the account's linked agent or the agent signed in here, not only the (possibly stale) backup's agent, and a mismatch now names both identities and what to do.
+- Send identity: when the backup does not open on its own, the page says why (the error, or that the backup belongs to another email address) above the paste form.
 
 ## [v0.41.1] - 2026-12-03
 
 - Property tables (the data view, the default resource page, class pages and the table row dialog) show every value on one line: long text, links and lists end in an ellipsis, markdown shows as plain text and JSON minified, with a chevron to show the full value. Labels are muted and long values can no longer spill out of the table. Editable values light up on hover with a pencil (always visible on touch), and clicking the value starts editing. The data view's subject and genesis are rows of the same table.
+- The web AI chat shows entries from other devices without a refresh.
+- The drive switcher only fetches other drives once its menu is opened, so legacy drives on dead servers no longer fill the network tab on every render.
 
 ## [v0.41.0] - 2026-11-26
 
