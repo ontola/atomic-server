@@ -1,0 +1,291 @@
+import 'dart:async';
+
+import 'package:atomic_store_flutter/atomic_store_flutter.dart'
+    show nativeLibrary;
+import 'package:atomic_store_flutter/bridge/frb_generated.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
+import 'package:path_provider/path_provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:workmanager/workmanager.dart';
+
+import 'atomic_client.dart';
+import 'session.dart';
+import 'store_location.dart';
+
+/// The one name of the periodic task: WorkManager's unique work name on
+/// Android, the `BGTaskScheduler` identifier on iOS. iOS also needs it in
+/// `Info.plist` (`BGTaskSchedulerPermittedIdentifiers`) and in `AppDelegate`.
+const backgroundSyncTaskId = 'io.ontola.atomic.background-sync';
+
+/// SharedPreferences key of the on/off switch (default on).
+const backgroundSyncEnabledKey = 'background_sync_enabled';
+
+/// The entry point of the background isolate: the OS starts it without the
+/// app, so it must be a top-level function the engine can find by name.
+@pragma('vm:entry-point')
+void backgroundSyncDispatcher() {
+  Workmanager().executeTask((task, inputData) => BackgroundSync().runOnce());
+}
+
+/// What a run can say to the OS: done (or nothing to do), or try again soon.
+typedef BackgroundSession = ({String serverUrl, String secret, String? drive});
+
+/// Registers and cancels the periodic task; the seam for tests.
+abstract class BackgroundScheduler {
+  Future<void> register();
+  Future<void> cancel();
+}
+
+/// [BackgroundScheduler] over the `workmanager` plugin (Android WorkManager,
+/// iOS `BGAppRefreshTask`).
+class WorkmanagerScheduler implements BackgroundScheduler {
+  const WorkmanagerScheduler();
+
+  @override
+  Future<void> register() => Workmanager().registerPeriodicTask(
+        backgroundSyncTaskId,
+        backgroundSyncTaskId,
+        // WorkManager's minimum; iOS decides for itself.
+        frequency: const Duration(minutes: 15),
+        existingWorkPolicy: ExistingPeriodicWorkPolicy.keep,
+        constraints: Constraints(
+          networkType: NetworkType.connected,
+          requiresBatteryNotLow: true,
+        ),
+      );
+
+  @override
+  Future<void> cancel() =>
+      Workmanager().cancelByUniqueName(backgroundSyncTaskId);
+}
+
+/// Syncs once while the app is closed or in the background, and schedules
+/// that to repeat. No sync code of its own: it opens the store, signs in the
+/// way a resume does (which opens the WebSocket session, drains the outbox and
+/// catches up), waits for the host to go quiet and makes the writes durable.
+///
+/// Every step is a constructor seam, the way `bootstrap()` does it.
+class BackgroundSync {
+  BackgroundSync({
+    Future<void> Function()? initRust,
+    Future<String> Function()? documentsPath,
+    Future<void> Function(String path)? openDb,
+    Future<BackgroundSession?> Function()? loadSession,
+    bool Function()? secretUnreadable,
+    Future<bool> Function()? storeAlreadyLive,
+    Future<void> Function(BackgroundSession session)? resume,
+    int Function()? activeJobs,
+    Future<void> Function()? flush,
+    Future<void> Function()? closeSession,
+    Future<void> Function(Duration)? delay,
+    void Function(String message)? log,
+    BackgroundScheduler? scheduler,
+    Future<bool> Function()? readEnabled,
+    Future<void> Function(bool enabled)? writeEnabled,
+    this.quietFor = const Duration(seconds: 2),
+    this.pollEvery = const Duration(milliseconds: 500),
+    Duration? maxWait,
+  })  : _initRust = initRust ?? _initRustOnce,
+        _documentsPath = documentsPath ?? _defaultDocumentsPath,
+        _openDb = openDb ?? AtomicClient.openDb,
+        _loadSession = loadSession ?? AtomicSession.load,
+        _secretUnreadable = secretUnreadable ??
+            (() => AtomicSession.lastLoadProblem == SecretProblem.unreadable),
+        _storeAlreadyLive = storeAlreadyLive ??
+            (() async => await AtomicClient.getActiveAgent() != null),
+        _resume = resume ?? _defaultResume,
+        _activeJobs =
+            activeJobs ?? (() => AtomicClient.backgroundActivity().total),
+        _flush = flush ?? AtomicClient.flushDb,
+        _closeSession = closeSession ?? AtomicClient.closeWsSync,
+        _delay = delay ?? Future<void>.delayed,
+        _log = log ?? debugPrint,
+        _scheduler = scheduler ?? const WorkmanagerScheduler(),
+        _readEnabled = readEnabled ?? _readEnabledPref,
+        _writeEnabled = writeEnabled ?? _writeEnabledPref,
+        // iOS gives a refresh task about 30 s; Android about 10 min, but a
+        // sync that long drains the battery for nothing.
+        maxWait = maxWait ??
+            (defaultTargetPlatform == TargetPlatform.iOS
+                ? const Duration(seconds: 25)
+                : const Duration(seconds: 20));
+
+  /// How long the host must report no background jobs before the run ends.
+  final Duration quietFor;
+  final Duration pollEvery;
+
+  /// The longest a run waits for the host to go quiet.
+  final Duration maxWait;
+
+  final Future<void> Function() _initRust;
+  final Future<String> Function() _documentsPath;
+  final Future<void> Function(String path) _openDb;
+  final Future<BackgroundSession?> Function() _loadSession;
+  final bool Function() _secretUnreadable;
+  final Future<bool> Function() _storeAlreadyLive;
+  final Future<void> Function(BackgroundSession session) _resume;
+  final int Function() _activeJobs;
+  final Future<void> Function() _flush;
+  final Future<void> Function() _closeSession;
+  final Future<void> Function(Duration) _delay;
+  final void Function(String message) _log;
+  final BackgroundScheduler _scheduler;
+  final Future<bool> Function() _readEnabled;
+  final Future<void> Function(bool enabled) _writeEnabled;
+
+  // ── One run ──────────────────────────────────────────────────────────────
+
+  /// Syncs once. `true` when done or when there was nothing to do (no
+  /// session, a secret that cannot be read); `false` asks the OS to try again
+  /// soon, for a failure that a later run may not have. Never throws.
+  Future<bool> runOnce() async {
+    var weOpenedTheSession = false;
+    try {
+      await _initRust();
+      final path = await _documentsPath();
+      await _openDb(path);
+
+      final session = await _loadSession();
+      if (session == null || session.secret.isEmpty) {
+        // iOS: the Keychain cannot be read while the phone is locked (default
+        // accessibility), so this is also what a locked phone looks like.
+        _log(_secretUnreadable()
+            ? 'Background sync skipped: the saved sign-in is unreadable.'
+            : 'Background sync skipped: not signed in.');
+        return true;
+      }
+
+      // A process the app is alive in (backgrounded, not killed) already
+      // holds the store and maybe a session of its own: use it, and leave it
+      // open when done. Only a session this run opened is closed.
+      weOpenedTheSession = !await _storeAlreadyLive();
+      await _resume(session);
+      await _waitUntilQuiet();
+      await _flush();
+      return true;
+    } catch (e, st) {
+      _log('Background sync failed: $e\n$st');
+      try {
+        await _flush();
+      } catch (_) {}
+      return false;
+    } finally {
+      if (weOpenedTheSession) {
+        try {
+          await _closeSession();
+        } catch (e) {
+          _log('Closing the background session failed: $e');
+        }
+      }
+    }
+  }
+
+  /// Until the host has had no background job for [quietFor] in a row, or
+  /// [maxWait] has passed. The outbox drains in a task of the session, which
+  /// the host does not count as a job: the quiet window is the time it gets.
+  Future<void> _waitUntilQuiet() async {
+    var waited = Duration.zero;
+    var quiet = Duration.zero;
+    while (quiet < quietFor && waited < maxWait) {
+      await _delay(pollEvery);
+      waited += pollEvery;
+      quiet = _activeJobs() == 0 ? quiet + pollEvery : Duration.zero;
+    }
+    if (quiet < quietFor) {
+      _log('Background sync stopped waiting after $waited.');
+    }
+  }
+
+  // ── Schedule ─────────────────────────────────────────────────────────────
+
+  /// Whether the person wants it. On unless switched off.
+  Future<bool> isEnabled() async {
+    try {
+      return await _readEnabled();
+    } catch (e) {
+      _log('Reading the background sync setting failed: $e');
+      return true;
+    }
+  }
+
+  /// Registers the periodic task, when it is switched on. Safe to call at
+  /// every sign-in: the task already registered is kept.
+  Future<void> schedule() async {
+    if (!await isEnabled()) return;
+    try {
+      await _scheduler.register();
+    } catch (e) {
+      _log('Scheduling background sync failed: $e');
+    }
+  }
+
+  Future<void> cancel() async {
+    try {
+      await _scheduler.cancel();
+    } catch (e) {
+      _log('Cancelling background sync failed: $e');
+    }
+  }
+
+  /// The switch: remembers the choice and schedules or cancels.
+  Future<void> setEnabled(bool enabled) async {
+    await _writeEnabled(enabled);
+    if (enabled) {
+      await schedule();
+    } else {
+      await cancel();
+    }
+  }
+
+  // ── Platform ─────────────────────────────────────────────────────────────
+
+  /// Whether this platform runs background tasks at all.
+  static bool get supported =>
+      !kIsWeb &&
+      (defaultTargetPlatform == TargetPlatform.android ||
+          defaultTargetPlatform == TargetPlatform.iOS);
+
+  /// Registers the dispatcher with the plugin. Android and iOS only.
+  static Future<void> initialize() async {
+    if (!supported) return;
+    try {
+      await Workmanager().initialize(backgroundSyncDispatcher);
+    } catch (e) {
+      debugPrint('Initialising background sync failed: $e');
+    }
+  }
+}
+
+/// The library loads once per isolate: `RustLib.init` refuses a second call,
+/// and this isolate is not the app's, so it has to load it itself (the native
+/// library and the open store are shared with the app when it is alive).
+bool _rustLoaded = false;
+
+Future<void> _initRustOnce() async {
+  if (_rustLoaded) return;
+  WidgetsFlutterBinding.ensureInitialized();
+  await RustLib.init(externalLibrary: nativeLibrary());
+  _rustLoaded = true;
+}
+
+Future<String> _defaultDocumentsPath() => resolveStoreDirectory(
+      desktop: false,
+      documents: () async => (await getApplicationDocumentsDirectory()).path,
+      support: () async => (await getApplicationSupportDirectory()).path,
+    );
+
+Future<void> _defaultResume(BackgroundSession s) => AtomicClient.resumeSession(
+      serverUrl: s.serverUrl,
+      secret: s.secret,
+      drive: s.drive,
+    );
+
+Future<bool> _readEnabledPref() async =>
+    (await SharedPreferences.getInstance()).getBool(backgroundSyncEnabledKey) ??
+    true;
+
+Future<void> _writeEnabledPref(bool enabled) async {
+  await (await SharedPreferences.getInstance())
+      .setBool(backgroundSyncEnabledKey, enabled);
+}

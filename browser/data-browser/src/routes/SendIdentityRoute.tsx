@@ -70,6 +70,8 @@ type Phase =
       link: LinkDescription;
       recovery: RecoverySecret;
       methods: UnlockMethod[];
+      /** Why the silent unlock did not open the backup, when known. */
+      reason?: string;
     }
   | { name: 'sending' }
   | { name: 'done'; deviceName: string }
@@ -227,7 +229,13 @@ function SendIdentityPage() {
       if ('secret' in outcome) {
         await deliver(link, recovery, outcome.secret);
       } else {
-        setPhase({ name: 'unlock', link, recovery, methods: outcome.methods });
+        setPhase({
+          name: 'unlock',
+          link,
+          recovery,
+          methods: outcome.methods,
+          reason: outcome.reason,
+        });
       }
     } catch (err) {
       setError(
@@ -332,7 +340,7 @@ function SendIdentityPage() {
                 <UnlockBackupForm
                   methods={phase.methods}
                   busy={busy}
-                  error={error}
+                  error={error ?? phase.reason}
                   onUnlock={(method, input) =>
                     void unlockStep(phase, method, input)
                   }
