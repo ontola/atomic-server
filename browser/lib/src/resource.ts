@@ -428,7 +428,29 @@ export class Resource<C extends OptionalClass = any> {
 
   /** @internal */
   public setStore(store: Store): void {
+    const attaching = this._store !== store;
     this._store = store;
+
+    // A resource built before it had a store (hydrated from the local
+    // database, or parsed off the wire) filled its read cache without an
+    // origin to resolve `internal:` subjects against, and nothing rebuilt it
+    // afterwards. A migrated drive's rows then read `parent` as
+    // `internal:/<table>`, and a table dropped each one as it loaded.
+    if (attaching) {
+      this.localizeCachedSubjects(
+        internalOrigin(this._subject, store.getServerUrl()),
+      );
+    }
+  }
+
+  /** Resolve `internal:` subjects already in the read cache. See
+   *  {@link localizeInternalSubject}. */
+  private localizeCachedSubjects(origin: string): void {
+    for (const [key, value] of Object.entries(this.#cache)) {
+      const localized = localizeInternalSubjects(value, origin);
+
+      if (localized !== value) this.#cache[key] = localized;
+    }
   }
 
   /** Funnel `this` through the store's unified ingress.
@@ -772,7 +794,10 @@ export class Resource<C extends OptionalClass = any> {
     // place that has to resolve them.
     // The `store` getter throws when unset (a bare `new Resource()` in tests,
     // or a resource built before it's attached), so read the field directly.
-    const origin = this._store?.getServerUrl();
+    const serverUrl = this._store?.getServerUrl();
+    const origin = serverUrl
+      ? internalOrigin(this._subject, serverUrl)
+      : undefined;
 
     if (json && typeof json === 'object') {
       for (const [key, value] of Object.entries(json)) {
@@ -3979,7 +4004,32 @@ export class Resource<C extends OptionalClass = any> {
 const INTERNAL_SUBJECT = /^internal:(?:\/|[A-Za-z0-9-]+:\/)\S*$/;
 
 /**
- * Resolves an `internal:` subject against this server's origin — the client
+ * The origin a resource's `internal:` values resolve against: the origin of
+ * the resource's own subject when it lives on another server (an absolute
+ * http(s) subject whose host is neither the store's server nor one of its
+ * subdomain tenants), otherwise the store's server URL. A class served by
+ * atomicdata.dev names its properties `internal:/…`, meaning atomicdata.dev,
+ * not the server the app happens to run against.
+ */
+export function internalOrigin(subject: string, serverUrl: string): string {
+  if (!/^https?:\/\//i.test(subject)) return serverUrl;
+
+  try {
+    const own = new URL(subject);
+    const store = new URL(serverUrl);
+    const sameServer =
+      own.port === store.port &&
+      (own.hostname === store.hostname ||
+        own.hostname.endsWith(`.${store.hostname}`));
+
+    return sameServer ? serverUrl : own.origin;
+  } catch {
+    return serverUrl;
+  }
+}
+
+/**
+ * Resolves an `internal:` subject against a server's origin — the client
  * side of what {@link https://docs.atomicdata.dev | serialize.rs} does for
  * HTTP responses.
  *
