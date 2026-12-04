@@ -41,6 +41,7 @@ Merged pull requests:
 - Flutter: favorites no longer show the type as a subtitle.
 - Flutter: the first AI answer asks the web app for its tools and system prompt at the same time, so a slow prompt no longer holds the web tools back.
 - Flutter: activity rows show a drive's own picture only, not a placeholder icon.
+- Flutter: open pages follow what the server syncs, live.
 
 ## [v0.41.0] - 2026-11-30
 
