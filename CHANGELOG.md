@@ -7,6 +7,8 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+## [v0.41.1] - 2026-12-03
+
 - `/bind-drive` checks write rights on the current drive for every change to a host binding.
 - The app page's content security policy also restricts `base-uri` and `object-src`.
 - Form pages escape their embedded definition and only run their own scripts.
@@ -22,6 +24,23 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 - The Windows desktop build works again: the `browser` `prepare` script no longer uses POSIX shell syntax.
 - Releases: a weekly **Prepare release** workflow opens a release PR with the version bump, lockfiles and changelog (`CONTRIBUTING.md`).
 - Flutter: activity rows show a drive's own picture only, not a placeholder icon.
+- Flutter: the first AI answer asks the web app for its tools and system prompt at the same time, so a slow prompt no longer holds the web tools back.
+- Flutter: favorites no longer show the type as a subtitle.
+- A store remembers a server that did not answer, and a refusal (401/403), for five minutes instead of asking again for every subject; the Flutter app no longer dials peers for legacy `https://` drives at start-up.
+
+Merged pull requests:
+
+- Tighten server input checks #2751
+- Fix the saas existing-tab e2e: DrivePage sets the drive in an effect, second tab sign-up no longer waits on the old tab's database #2752
+- Accept origin/server @id in desktop onboarding shell #2753
+- Tag release after owner approval; fail docs deploy without token; richer 0.41.0 notes #2746
+- Fix internal: @id in plain JSON and JSON-LD collections #2749
+- Desktop: local stdio MCP servers for the AI chat, and a way in for other agents #2720
+- Desktop: Cmd+M minimizes (More menu on Cmd+J), sidebar "Guest" label #2723
+- Flutter: fix clipped sidebar icons #2727
+- Give the Vault restore dialog test 10 s to open #2747
+- Free-plan drive refused by the server switches to device-only on its own #2745
+- Weekly release PR workflow, and fix the atomic-server crate and Windows release builds #2744
 
 ## [v0.41.0] - 2026-11-30
 
@@ -580,7 +599,6 @@ Changes since beta.9 (the betas below list everything else):
   `SyncSession::serve`). Iroh and WebSocket still have their own
   lifecycles; the outbox port and FRB `open_sync_session` are not this
   change.
-
 
 ## [v0.41.0-beta.5] - 2026-09-04
 
