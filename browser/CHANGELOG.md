@@ -4,6 +4,10 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 ## UNRELEASED
 
+- Creating a resource on a drive whose server does not host it (or while offline) opens the new resource; the queued first save no longer shows "Failed to save new resource". #2770
+- Messages: when someone's profile cannot be loaded, the error says the lookup failed instead of "This person has no encryption key yet". #2770
+- Data view: JSON, JSON-AD and JSON-LD responses are indented like the other previews. #2770
+
 ## [v0.41.2] - 2026-12-04
 
 - Device link (`/app/send-identity`): a pasted secret is accepted when it is the account's linked agent or the agent signed in here, not only the (possibly stale) backup's agent, and a mismatch now names both identities and what to do.
