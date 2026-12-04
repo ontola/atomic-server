@@ -55,6 +55,8 @@ const ASKS_THE_PERSON = new Set([
   'pickFile',
   'form',
   'openExternal',
+  'fetchPublicDocument',
+  'download',
   'proxyConnect',
 ]);
 
@@ -454,9 +456,21 @@ export const store = {
       return send('openExternal', { url });
     },
 
+    async fetchPublicDocument(url) {
+      return send('fetchPublicDocument', { url });
+    },
+
+    async download(blob, name) {
+      await send('download', { blob, name });
+    },
+
     /** The installed app's host URL, with allowlisted launch inputs. */
     async getAppLaunchInfo() {
       return send('getAppLaunchInfo', {});
+    },
+
+    async replaceAppRoute({ note }) {
+      await send('replaceAppRoute', { note });
     },
 
     /** Preferences stored on this browser for this app and account. */

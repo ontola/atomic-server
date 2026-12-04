@@ -5858,8 +5858,9 @@ msgstr "Atomic-Data-Dokumentation"
 msgid "Are you sure you want to delete"
 msgstr "Möchtest du wirklich löschen:"
 
-#: ../table-page/src/TablePage/TableExportDialog.tsx
+#: ../data-browser/src/components/HostUI/hostUIDialogs.tsx
 #: ../data-browser/src/views/File/DownloadButton.tsx
+#: ../table-page/src/TablePage/TableExportDialog.tsx
 msgid "Download"
 msgstr "Herunterladen"
 
@@ -14227,6 +14228,7 @@ msgid "I have my secret"
 msgstr "Ich habe meinen geheimen Schlüssel"
 
 #: ../data-browser/src/components/HostUI/hostUI.tsx
+#: ../data-browser/src/components/HostUI/hostUI.tsx
 msgid "No installed app context"
 msgstr "Kein Kontext einer installierten App"
 
@@ -14242,10 +14244,18 @@ msgstr "Externen Link öffnen"
 msgid "Open link"
 msgstr "Link öffnen"
 
-#: ../data-browser/src/chunks/AI/RealAIChat.tsx
-msgid "This model only takes text files. Choose a model that supports attachments for other files."
-msgstr ""
-
 #: ../data-browser/src/components/EncryptionKeyPublisher.tsx
 msgid "Encryption key publication is blocked."
 msgstr ""
+
+#: ../data-browser/src/components/HostUI/hostUIDialogs.tsx
+msgid "Import from a website"
+msgstr "Von einer Website importieren"
+
+#: ../data-browser/src/components/HostUI/hostUIDialogs.tsx
+msgid "Fetch page"
+msgstr "Seite abrufen"
+
+#: ../data-browser/src/components/HostUI/hostUIDialogs.tsx
+msgid "Download a file"
+msgstr "Datei herunterladen"
