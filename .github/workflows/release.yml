@@ -235,6 +235,8 @@ jobs:
                --filter "@tomic/create-template" \
                --filter "@tomic/plugin" \
                --filter "@tomic/edit-mode" \
+               --filter "@tomic/form-renderer" \
+               --filter "@tomic/mcp" \
                run build
 
       - name: Publish to npm

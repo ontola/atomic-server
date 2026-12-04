@@ -6,7 +6,7 @@
   "homepage": "https://docs.atomicdata.dev/svelte",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/atomicdata-dev/atomic-server.git"
+    "url": "git+https://github.com/ontola/atomic-server.git"
   },
   "bugs": {
     "url": "https://github.com/atomicdata-dev/atomic-server/issues"
