@@ -38,6 +38,24 @@ export class NoEncryptionKeyError extends Error {
   }
 }
 
+/**
+ * Thrown when someone's profile could not be read, so whether they have a key
+ * is unknown. Not the same as {@link NoEncryptionKeyError}: trying again, or
+ * checking the ID, can fix this one.
+ */
+export class AgentLookupError extends Error {
+  constructor(
+    public readonly agent: string,
+    cause?: unknown,
+  ) {
+    super(
+      "Could not look up this person's encryption key. Check the ID and your connection, then try again.",
+      { cause },
+    );
+    this.name = /* @wc-ignore */ 'AgentLookupError';
+  }
+}
+
 function requireSubject(agent: Agent | undefined): string {
   if (!agent?.subject) {
     throw new Error('Sign in to use messages.');
@@ -76,7 +94,20 @@ async function memberFor(
   store: Store,
   agent: string,
 ): Promise<ConversationMember> {
-  const resource = await store.fetchResourceFromServer(agent);
+  let resource: Resource;
+
+  try {
+    resource = await store.fetchResourceFromServer(agent);
+  } catch (error) {
+    throw new AgentLookupError(agent, error);
+  }
+
+  // A failed fetch comes back as a resource carrying the error, with no
+  // properties. That is not "no key".
+  if (resource.error) {
+    throw new AgentLookupError(agent, resource.error);
+  }
+
   const key = resource.get(conversations.properties.encryptionKey);
 
   if (typeof key !== 'string' || key === '') {
