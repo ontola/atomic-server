@@ -10,6 +10,8 @@ import {
   type Commit,
 } from '@tomic/react';
 import {
+  AgentLookupError,
+  NoEncryptionKeyError,
   ensureEncryptionKey,
   hasMember,
   hasMembers,
@@ -58,9 +60,12 @@ function setup() {
     getAgent: () => ({ subject: ME }),
     getServerUrl: () => 'https://example.com',
     serverConnected: true,
-    readServerSnapshot: async () => ({
-      [conversations.properties.encryptionKey]: 'my-key',
-    }),
+    readServerSnapshot: vi.fn(
+      async (subject: string): Promise<Record<string, string>> => ({
+        [conversations.properties.encryptionKey]:
+          subject === OTHER ? 'their-key' : 'my-key',
+      }),
+    ),
     outbox: { hasPending: () => false },
     registerLocalOnlyDrive: vi.fn((drive: string) => {
       events.push('register');
@@ -140,8 +145,55 @@ describe('startConversation', () => {
 
       await startConversation(store as never, []);
 
-      expect(store.fetchResourceFromServer).not.toHaveBeenCalled();
+      expect(store.readServerSnapshot).not.toHaveBeenCalled();
       expect(conversation.get(core.properties.write)).toBeUndefined();
+    });
+  });
+
+  describe('looking up the other person', () => {
+    it('explains who could not be looked up when the entire connection is offline', async () => {
+      const { store } = setup();
+      store.readServerSnapshot.mockRejectedValue(
+        new TypeError('Failed to fetch'),
+      );
+
+      await expect(
+        startConversation(store as never, [OTHER]),
+      ).rejects.toBeInstanceOf(AgentLookupError);
+      expect(store.readServerSnapshot).toHaveBeenCalledExactlyOnceWith(OTHER);
+      expect(store.newResource).not.toHaveBeenCalled();
+    });
+
+    it('says they have no key when the server confirms the profile without one', async () => {
+      const { store } = setup();
+      store.readServerSnapshot.mockResolvedValueOnce({});
+
+      await expect(
+        startConversation(store as never, [OTHER]),
+      ).rejects.toBeInstanceOf(NoEncryptionKeyError);
+    });
+
+    it('does not present a cached keyless profile as a successful offline lookup', async () => {
+      const { store } = setup();
+      store.fetchResourceFromServer.mockResolvedValue({
+        subject: OTHER,
+        get: () => undefined,
+      } as never);
+      store.readServerSnapshot.mockRejectedValue(new Error('offline'));
+
+      await expect(
+        startConversation(store as never, [OTHER]),
+      ).rejects.toBeInstanceOf(AgentLookupError);
+      expect(store.fetchResourceFromServer).not.toHaveBeenCalled();
+    });
+
+    it('reports an unauthorized profile read as a failed lookup', async () => {
+      const { store } = setup();
+      store.readServerSnapshot.mockRejectedValue(new Error('Unauthorized'));
+
+      await expect(
+        startConversation(store as never, [OTHER]),
+      ).rejects.toBeInstanceOf(AgentLookupError);
     });
   });
 
@@ -152,9 +204,7 @@ describe('startConversation', () => {
       await startConversation(store as never, [OTHER]);
 
       expect(hasMembers(conversation as never, [ME, OTHER])).toBe(true);
-      expect(store.fetchResourceFromServer).toHaveBeenCalledExactlyOnceWith(
-        OTHER,
-      );
+      expect(store.readServerSnapshot).toHaveBeenCalledWith(OTHER);
       expect(store.registerLocalOnlyDrive).not.toHaveBeenCalled();
       expect(localOnly.size).toBe(0);
       expect(outbox).toEqual([GENESIS, GENESIS]);

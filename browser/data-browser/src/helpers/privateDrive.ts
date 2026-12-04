@@ -1,4 +1,48 @@
-import { Agent, Store } from '@tomic/react';
+import {
+  isAtomicIdentifier,
+  sameAgent,
+  server,
+  withDeadline,
+  type Agent,
+  type Store,
+} from '@tomic/lib';
+
+/** An account can reopen its own workspace, including a guest's welcome drive. */
+export async function ownedWorkspaceDrive(
+  store: Store,
+  agentSubject: string | undefined,
+  candidate?: string | null,
+  recoverMissing?: (drive: string) => Promise<unknown>,
+): Promise<string | undefined> {
+  if (!agentSubject || !candidate || !isAtomicIdentifier(candidate))
+    return undefined;
+
+  try {
+    const read = () =>
+      withDeadline(store.getResource(candidate), 8_000, undefined);
+    let resource = await read();
+
+    if ((!resource || resource.error) && recoverMissing) {
+      await recoverMissing(candidate);
+      resource = await read();
+    }
+
+    if (
+      !resource ||
+      resource.error ||
+      !resource.hasClasses(server.classes.drive)
+    )
+      return undefined;
+
+    const creator = resource.getCreatedBy();
+
+    if (creator && sameAgent(creator, agentSubject)) return candidate;
+  } catch {
+    // An unavailable or unreadable drive cannot establish ownership.
+  }
+
+  return undefined;
+}
 
 /**
  * Resolves the agent's personal home drive: the DID derived from the Agent

@@ -2,7 +2,12 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { core } from './ontologies/core.js';
 import { Resource } from './resource.js';
 import { mockLocalPersistence, testStore } from './test-store.js';
-import { AtomicError, ErrorType, RequestCancelledError } from './error.js';
+import {
+  AtomicError,
+  ErrorType,
+  OutboxPermissionError,
+  RequestCancelledError,
+} from './error.js';
 import { BLOCK_AFTER_FAILURES } from './local-outbox.js';
 import { ErrorCode } from './ws-v2.js';
 import { StoreEvents } from './store.js';
@@ -266,8 +271,8 @@ describe('explicit save acknowledgement', () => {
     store.addResource(drive);
     const refusal =
       'Unauthorized. No https://atomicdata.dev/properties/write right has been found for atomic:agent:x in this resource or its parents';
-    const errors: string[] = [];
-    store.on(StoreEvents.Error, e => errors.push(e.message));
+    const errors: Error[] = [];
+    store.on(StoreEvents.Error, e => errors.push(e));
 
     (
       store as unknown as {
@@ -276,8 +281,10 @@ describe('explicit save acknowledgement', () => {
     ).notifyBlockedSync(drive.subject, refusal);
 
     expect(errors).toHaveLength(1);
-    expect(errors[0]).toContain('"Team notes" was not synced');
-    expect(errors[0]).toContain(
+    expect(errors[0]).toBeInstanceOf(OutboxPermissionError);
+    expect(errors[0]).toMatchObject({ drive: drive.subject });
+    expect(errors[0].message).toContain('"Team notes" was not synced');
+    expect(errors[0].message).toContain(
       'Review it on the Sync page, where you can discard it.',
     );
     store.setServerConnected(false);

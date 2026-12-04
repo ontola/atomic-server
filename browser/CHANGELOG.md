@@ -4,8 +4,12 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 ## UNRELEASED
 
+- Signing back in opens the owned drive saved during registration. Another device can restore its documents from an enabled Cloud Vault or request a transfer from the original device.
 - Registering by email from the app (Save your work) now stores the identity backup with the account, so signing in again on another browser opens it. The sign-in step no longer offers a backup that belongs to another account.
 
+- Returning to the browser after email verification resumes identity backup. The device-link form shows the account email and its recovery error before the secret field.
+- Sync shows which identity signed refused changes, groups their notifications per drive and offers a retry after the owner grants access. The peer-limit message also appears on drives without hosting.
+- Opening the assistant resource picker keeps the editor focused after switching drives. Starting a conversation offline now shows the recipient lookup error.
 - Assistant: text-like files (csv, md, json, yaml, code, ...) can be attached or dropped onto the chat with every model, including included AI, and are sent as text. Mention a CSV or TSV file with `@` and ask for a table: the assistant imports it client-side (quoted fields, `;` and tab delimiters, typed columns, up to 1000 rows) and never sends the file's rows to the model. The `@` search in the chat composer now searches the drive you are in instead of the one it was opened in.
 - Table drafts keep their row, text and focus when the implicit default view
   becomes a saved view with the same filters and sort. #2748

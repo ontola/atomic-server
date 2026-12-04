@@ -32,6 +32,7 @@ function reviewSync(): void {
 export function SyncProblemBanner({
   problem,
   notified,
+  activeAgent,
   retrying,
   onTryAgain,
   onDiscard,
@@ -39,6 +40,7 @@ export function SyncProblemBanner({
   problem: SyncProblem;
   /** Error reporting is on, so "we have been notified" is true. */
   notified: boolean;
+  activeAgent?: string;
   retrying: boolean;
   onTryAgain: () => void;
   /** Drop the changes named by `problem.subjects`. */
@@ -74,6 +76,11 @@ export function SyncProblemBanner({
           {problem.body}
           {mine && notified && ' We have been notified.'}
         </Text>
+        {problem.key === 'no-access' && activeAgent && (
+          <Text>
+            Signed-in identity: <Detail as='span'>{activeAgent}</Detail>
+          </Text>
+        )}
         {problem.detail && (
           <Details>
             <summary>Show technical details</summary>
@@ -100,6 +107,12 @@ export function SyncProblemBanner({
                     <Button key={action} onClick={focusConnectDevice}>
                       Connect a device
                     </Button>
+                  );
+                case 'review-identity':
+                  return (
+                    <SettingsLink key={action} to={paths.profileSettings}>
+                      Review or switch identity
+                    </SettingsLink>
                   );
                 case 'review-sync':
                   return (
@@ -128,9 +141,9 @@ export function SyncProblemBanner({
                   );
                 case 'storage':
                   return (
-                    <StorageLink key={action} to={paths.storage}>
+                    <SettingsLink key={action} to={paths.storage}>
                       See where space goes
-                    </StorageLink>
+                    </SettingsLink>
                   );
               }
             })}
@@ -202,7 +215,7 @@ const Actions = styled.div`
   ${compactButtons}
 `;
 
-const StorageLink = styled(Link)`
+const SettingsLink = styled(Link)`
   color: ${p => p.theme.colors.main};
   font-size: ${CARD_SUB_FONT};
 `;

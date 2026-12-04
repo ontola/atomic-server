@@ -1,5 +1,11 @@
 import { test, expect, type Page } from './fixtures';
-import { before, FRONTEND_URL, pretendToBeTheApp, smoke } from './test-utils';
+import {
+  before,
+  expectBrowserPairingGuidance,
+  FRONTEND_URL,
+  pretendToBeTheApp,
+  smoke,
+} from './test-utils';
 
 /**
  * Taking someone else's pairing code — the paste path, and what the dialog
@@ -52,7 +58,9 @@ async function gotoSync(page: Page) {
 
 // Connect a device takes a pairing code or a server address in one box.
 const codeInput = (page: Page) =>
-  page.getByLabel('Pairing code or server address');
+  page.getByRole('textbox', {
+    name: /^(Pairing code or server address|Server address)$/,
+  });
 
 async function pasteCode(page: Page, code: string) {
   await codeInput(page).fill(code);
@@ -74,9 +82,7 @@ test.describe('pairing by pasting a code', () => {
     const calls = await stubIrohSync(page, { count: 1, peerName: 'Tablet' });
     await gotoSync(page);
     await pasteCode(page, VALID_CODE);
-    await expect(page.getByTestId('connect-device-message')).toContainText(
-      'A browser tab can’t take one',
-    );
+    await expectBrowserPairingGuidance(page);
     expect(calls.count).toBe(0);
 
     await pretendToBeTheApp(page);
@@ -180,6 +186,7 @@ test.describe('paired devices on the sync page', () => {
     peers: Array<{ nodeId: string; label: string }>,
   ) {
     await page.addInitScript(stored => {
+      if (window !== window.top || location.protocol === 'about:') return;
       localStorage.setItem('atomic-peers', JSON.stringify(stored));
     }, peers);
   }

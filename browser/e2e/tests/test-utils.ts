@@ -91,6 +91,24 @@ export const clickPageEdit = (page: Page) =>
 export const SERVER_URL = process.env.SERVER_URL || 'http://localhost:9883';
 export const FRONTEND_URL = process.env.FRONTEND_URL || 'http://localhost:6747';
 
+/** Both forms direct a pasted code to the Atomic app; the address-only form
+ * also explains exactly what this browser can accept.
+ */
+export async function expectBrowserPairingGuidance(page: Page): Promise<void> {
+  const box = page.getByTestId('connect-device-add').getByRole('textbox');
+  await expect(box).toHaveAccessibleName(
+    /^(Pairing code or server address|Server address)$/,
+  );
+  const addressOnly =
+    (await box.getAttribute('aria-label')) === 'Server address';
+
+  await expect(page.getByTestId('connect-device-message')).toHaveText(
+    addressOnly
+      ? 'That is a device code. Open the Atomic app on that device to pair it; here you can only add a server address.'
+      : 'This looks like a pairing code. A browser tab can’t take one. Enter it on a device that runs the app, or type a server address here.',
+  );
+}
+
 /** Take this test offline while allowing one interrupted server metadata refresh. */
 export function goOffline(
   context: BrowserContext,

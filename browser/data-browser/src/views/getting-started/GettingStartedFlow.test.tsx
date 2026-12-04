@@ -28,6 +28,7 @@ const state = vi.hoisted(() => ({
   recovery: vi.fn(),
   account: null as { email: string } | null,
   hasData: true,
+  missingWorkspace: false,
   agent: { subject: 'did:ad:agent:test' },
   agentName: 'Robin' as string | undefined,
   store: {
@@ -48,6 +49,7 @@ const state = vi.hoisted(() => ({
     }),
   },
   restoreVault: vi.fn(),
+  ensureVault: vi.fn(),
   methods: [] as string[],
   identityProps: undefined as Record<string, unknown> | undefined,
   // What the identity this browser already holds has to bring along; see
@@ -119,6 +121,7 @@ vi.mock('../../helpers/managed/recovery', () => ({
   readUnlockableCachedBackups: () => [],
   envelopeWrapperKinds: () => ({ hasPasskey: true, hasCode: false }),
   unlockMethods: () => state.methods,
+  unlockBackup: async () => 'test-secret',
   secretAccountConflict: (
     stored: { owner_email: string; agent_subject: string } | null,
     secretAgent: string,
@@ -136,7 +139,7 @@ vi.mock('../../helpers/verifyAgentSecret', () => ({
   isAgentSecret: () => true,
 }));
 vi.mock('../../helpers/managed/vaultAutoBackup', () => ({
-  ensureVaultBackup: vi.fn(),
+  ensureVaultBackup: state.ensureVault,
   restoreFromVault: state.restoreVault,
 }));
 vi.mock('../../helpers/managed/reconcile', () => ({
@@ -154,6 +157,20 @@ vi.mock('../../helpers/bringAlong', () => ({
 vi.mock('../../helpers/deviceLock', () => ({ beat: vi.fn() }));
 vi.mock('../../helpers/privateDrive', () => ({
   fetchPrivateDriveSubject: async () => 'did:ad:home',
+  ownedWorkspaceDrive: async (
+    _store: unknown,
+    _agent: string,
+    drive?: string,
+    recoverMissing?: (drive: string) => Promise<unknown>,
+  ) => {
+    if (drive && state.missingWorkspace) {
+      await recoverMissing?.(drive);
+
+      return undefined;
+    }
+
+    return drive;
+  },
 }));
 vi.mock('../../helpers/driveData', () => ({
   deviceHasDriveData: async () => state.hasData,
@@ -181,7 +198,18 @@ vi.mock('../../components/NewIdentitySection', () => ({
   },
 }));
 vi.mock('./ConnectDeviceStep', () => ({
-  ConnectDeviceStep: () => <div>Connect device</div>,
+  ConnectDeviceStep: ({
+    onConnected,
+  }: {
+    onConnected: (subject: string) => void;
+  }) => (
+    <div>
+      Connect device
+      <button onClick={() => onConnected('did:ad:welcome')}>
+        Workspace arrived
+      </button>
+    </div>
+  ),
 }));
 vi.mock('../../components/Vault/LinkProviderPanel', () => ({
   LinkProviderPanel: () => null,
@@ -240,10 +268,12 @@ beforeEach(() => {
     drive: 'did:ad:welcome',
     landing: 'did:ad:welcomedoc',
   });
+  state.methods = [];
   state.recovery.mockResolvedValue(null);
   state.account = null;
   state.agent = { subject: 'did:ad:agent:test' };
   state.hasData = true;
+  state.missingWorkspace = false;
   state.restoreVault.mockResolvedValue({
     status: 'no-backup',
     reason: 'no backup',
@@ -358,6 +388,51 @@ it('signs in with the same passkey button and code-or-secret field as every unlo
     screen.queryByRole('button', { name: 'Use a recovery code instead' }),
   ).toBeNull();
   state.methods = [];
+});
+
+it('reopens the guest workspace saved in the account backup after email sign-in', async () => {
+  state.methods = ['assisted'];
+  state.account = { email: 'robin@example.com' };
+  state.recovery.mockResolvedValue({
+    owner_email: 'robin@example.com',
+    agent_subject: 'did:ad:agent:test',
+    drive_subject: 'did:ad:welcome',
+    format_version: 2,
+  });
+  await show('?step=signin');
+  expect(state.setDrive).toHaveBeenCalledWith('did:ad:welcome');
+  expect(state.navigate).toHaveBeenCalledWith(
+    '/app/show?subject=did:ad:welcome',
+  );
+  expect(state.ensureVault).not.toHaveBeenCalled();
+});
+
+it('offers device transfer when only the identity was backed up, leaving the saved drive unselected', async () => {
+  state.methods = ['assisted'];
+  state.account = { email: 'robin@example.com' };
+  state.missingWorkspace = true;
+  state.recovery.mockResolvedValue({
+    owner_email: 'robin@example.com',
+    agent_subject: 'did:ad:agent:test',
+    drive_subject: 'did:ad:welcome',
+    format_version: 2,
+  });
+  await show('?step=signin');
+  expect(screen.getByText('Connect device')).toBeTruthy();
+  expect(state.setDrive).not.toHaveBeenCalled();
+  expect(state.restoreVault).toHaveBeenCalledWith(
+    state.store,
+    'did:ad:welcome',
+  );
+  await act(async () => {
+    fireEvent.click(screen.getByText('Workspace arrived'));
+  });
+  expect(state.setDrive).not.toHaveBeenCalled();
+  state.missingWorkspace = false;
+  await act(async () => {
+    fireEvent.click(screen.getByText('Workspace arrived'));
+  });
+  expect(state.setDrive).toHaveBeenCalledWith('did:ad:welcome');
 });
 
 it('preserves new-account creation from the portal', async () => {

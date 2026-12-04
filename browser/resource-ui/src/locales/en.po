@@ -11601,9 +11601,17 @@ msgstr "Your storage is full"
 msgid "New changes stay on this device until there is room. Free up space or move to a bigger plan, and they will sync."
 msgstr "New changes stay on this device until there is room. Free up space or move to a bigger plan, and they will sync."
 
+#: ../data-browser/src/components/SyncProblemBanner.tsx
+msgid "Signed-in identity: <0/>"
+msgstr "Signed-in identity: <0/>"
+
+#: ../data-browser/src/components/SyncProblemBanner.tsx
+msgid "Review or switch identity"
+msgstr "Review or switch identity"
+
 #: ../data-browser/src/helpers/syncProblem.ts
-msgid "Your account has no write access there. Your changes stay on this device. Ask the owner to give you access."
-msgstr "Your account has no write access there. Your changes stay on this device. Ask the owner to give you access."
+msgid "Your changes stay on this device under the identity that signed them. Ask the drive owner to grant that identity write access, then try again."
+msgstr "Your changes stay on this device under the identity that signed them. Ask the drive owner to grant that identity write access, then try again."
 
 #: ../data-browser/src/helpers/syncProblem.ts
 msgid "This is a problem on our side, not something you did. Your changes are safe on this device and will sync once it is fixed."
@@ -14225,3 +14233,7 @@ msgstr "{0} has no identity on this device. Open Atomic on the device where you 
 #: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
 msgid "I have my secret"
 msgstr "I have my secret"
+
+#: ../data-browser/src/helpers/conversations/conversations.ts
+msgid "Could not look up this person's encryption key. Check the ID and your connection, then try again."
+msgstr "Could not look up this person's encryption key. Check the ID and your connection, then try again."
