@@ -3502,3 +3502,43 @@ bundled data audio retains network and opaque-frame restrictions; the server's
 confirmation/cancellation and restored preferences in a real iframe. The new
 browser case and server test have not been rerun on this readiness commit;
 exact-commit browser/shared CI acceptance remains required.
+
+## Confirmed Drive app imports, exports and note links (#2740)
+
+`HostUI/publicDocument.test.ts` checks that the exact fragment-free POST body is
+signed for the configured node, local-only sessions never fetch, account/node
+changes while signing reject before sending, frame replacement while signing
+prevents fetching, account changes while reading the response reject it, and server errors or malformed replies reach the
+app as errors. `appLaunchInfo.test.ts` checks own-app routing, duplicate subjects
+and note parameters, length limits and note values containing URL syntax.
+`browser/plugin/src/store.test.ts` runs import, cancellation, Blob export and
+note replacement through both SDK clients and the shared request validator.
+
+`HostUI/hostUI.session.test.tsx` drives the real `FrameBridge` generation change
+while an import/export consent is open, then clicks the hook's confirmation and
+checks that no fetch or download occurs. A real iframe load without any ready
+message also cancels these pending asks; fresh requests after load remain usable.
+These two new consent operations fail closed on any later iframe load, so an ask
+made before the initial load completes may need to be requested again. Ordinary
+bridge request lifetimes retain their existing initial-load behavior.
+Generated and packaged adapters both
+pass the session's active check into the shared host UI; an import rechecks it
+after signing and after reading the response.
+
+`apps.spec.ts` covers import/export consent and cancellation, generated download bytes,
+and preserves an in-frame marker while changing and clearing a note link. These
+browser cases require a matching app/server build; unit tests and TypeScript alone
+do not certify the browser flows. The browser import response is stubbed, so that
+case does not establish server authentication or external network policy.
+
+`lib/src/client/helpers.rs::public_html_fetch_rejects_nonpublic_and_credentialed_urls`
+checks the import-specific URL restrictions; `public_html_fetch_rejects_loopback_dns`
+exercises the import client's public-only DNS wiring. `app_document_test.rs`
+checks unsigned and body-tampered requests fail authentication and rejects
+unknown payload fields (including caller-supplied headers) and oversized URLs.
+Existing `ssrf_guard_tests` cover literal IP classification, loopback DNS refusal
+and the public-only resolver;
+`bounded_body_tests` exercise the shared bounded response reader. Redirect policy,
+HTML media type and successful external fetching still need native integration
+coverage; live-provider behavior and browser/native end-to-end import are not
+certified by the SDK tests.

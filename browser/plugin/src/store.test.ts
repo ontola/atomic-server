@@ -304,3 +304,51 @@ it.each(['packaged', 'drive app'])(
     });
   },
 );
+
+it.each(['packaged', 'drive app'])(
+  'uses the shared protocol for confirmed imports, Blob exports and scoped note links: %s',
+  async kind => {
+    const f = frame();
+    vi.stubGlobal('window', f.window);
+    const store = kind === 'packaged' ? new ViewStore() : driveAppStore(f);
+
+    const respond = (op: string, args: unknown, result: unknown) => {
+      const request = f.parent.postMessage.mock.calls.at(-1)![0];
+      expect(isViewRequest(request)).toBe(true);
+      expect(request).toMatchObject({ op, args });
+      f.reply({
+        type: 'atomic.view.response',
+        version: 1,
+        id: request.id,
+        result,
+      });
+    };
+
+    const imported = store.ui.fetchPublicDocument('https://example.com/recipe');
+    const document = {
+      text: '<h1>Recipe</h1>',
+      url: 'https://example.com/final',
+    };
+    respond(
+      'fetchPublicDocument',
+      { url: 'https://example.com/recipe' },
+      document,
+    );
+    expect(await imported).toEqual(document);
+    const cancelled = store.ui.fetchPublicDocument(
+      'https://example.com/recipe',
+    );
+    respond('fetchPublicDocument', { url: 'https://example.com/recipe' }, null);
+    expect(await cancelled).toBeNull();
+    const blob = new Blob(['exported data']);
+    const downloaded = store.ui.download(blob, 'notes.txt');
+    respond('download', { blob, name: 'notes.txt' }, null);
+    expect(await downloaded).toBeUndefined();
+
+    for (const note of ['note/with?url=characters#fragment', null]) {
+      const linked = store.ui.replaceAppRoute({ note });
+      respond('replaceAppRoute', { note }, null);
+      expect(await linked).toBeUndefined();
+    }
+  },
+);
