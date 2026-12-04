@@ -10,6 +10,8 @@ const state = vi.hoisted(() => ({
   agent: { subject: 'atomic:agent:owner' } as { subject: string } | undefined,
   publish: vi.fn(),
   hydrated: vi.fn(async () => {}),
+  pending: false,
+  kind: 'idle' as 'idle' | 'queued',
 }));
 vi.mock('@tomic/react', async importOriginal => ({
   ...(await importOriginal<typeof import('@tomic/react')>()),
@@ -21,15 +23,56 @@ vi.mock('../helpers/AppSettings', () => ({
 vi.mock('../helpers/conversations/conversations', () => ({
   ensureEncryptionKey: (...args: unknown[]) => state.publish(...args),
 }));
+const saveListeners = new Set<() => void>();
+const eventListeners = new Map<string, Set<() => void>>();
+const resources = new Map<string, { subject: string }>();
 const store = {
+  resources,
   getAgent: () => state.agent,
   isLocalOnlySubject: () => false,
-  outbox: { whenHydrated: () => state.hydrated() },
+  serverConnected: true,
+  getServerUrl: () => 'https://example.com',
+  getClientDb: () => undefined,
+  getResource: async (subject: string) => {
+    const resource = resources.get(subject) ?? { subject };
+    resources.set(subject, resource);
+
+    return resource;
+  },
+  subscribe: (_subject: string, callback: () => void) => {
+    saveListeners.add(callback);
+
+    return () => saveListeners.delete(callback);
+  },
+  getSaveState: () => ({ kind: state.kind, scheduledCount: 0 }),
+  getSaveAcceptance: () => undefined,
+  subscribeSaveState: (_resource: unknown, callback: () => void) => {
+    saveListeners.add(callback);
+
+    return () => saveListeners.delete(callback);
+  },
+  on: (event: string, callback: () => void) => {
+    const group = eventListeners.get(event) ?? new Set();
+    group.add(callback);
+    eventListeners.set(event, group);
+
+    return () => group.delete(callback);
+  },
+  outbox: {
+    hydrated: true,
+    whenHydrated: () => state.hydrated(),
+    getEntry: () => (state.pending ? {} : undefined),
+  },
 };
 
 beforeEach(() => {
   vi.useFakeTimers();
   state.agent = { subject: 'atomic:agent:owner' };
+  state.pending = false;
+  state.kind = 'idle';
+  saveListeners.clear();
+  eventListeners.clear();
+  resources.clear();
   state.publish.mockReset().mockResolvedValue('key');
   state.hydrated.mockReset().mockResolvedValue(undefined);
 });
@@ -43,14 +86,21 @@ const tick = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
 it('retries a still-current cancelled publication after queue readiness', async () => {
   const accepted = Promise.withResolvers<string>();
   state.publish
-    .mockRejectedValueOnce(
-      new RequestCancelledError('Save queue changed during delivery'),
-    )
+    .mockImplementationOnce(async () => {
+      state.pending = true;
+      state.kind = 'queued';
+      throw new RequestCancelledError('Save queue changed during delivery');
+    })
     .mockImplementationOnce(() => accepted.promise);
   const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
   render(<EncryptionKeyPublisher />);
   await tick(2000);
   await tick(1000);
+  expect(state.publish).toHaveBeenCalledTimes(1);
+  state.pending = false;
+  state.kind = 'idle';
+  for (const listener of [...saveListeners]) listener();
+  await tick(0);
   expect(state.publish).toHaveBeenCalledTimes(2);
   expect(warn).not.toHaveBeenCalled();
   accepted.resolve('key');
@@ -98,13 +148,13 @@ it('keeps genuine publication failures visible', async () => {
   );
 });
 
-it('bounds retries rather than silently abandoning or looping a current cancellation', async () => {
+it('reports an unproven current cancellation without looping explicit saves', async () => {
   const error = new RequestCancelledError('Save queue changed during delivery');
   state.publish.mockRejectedValue(error);
   const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
   render(<EncryptionKeyPublisher />);
   await tick(20_000);
-  expect(state.publish).toHaveBeenCalledTimes(4);
+  expect(state.publish).toHaveBeenCalledTimes(1);
   expect(warn).toHaveBeenCalledExactlyOnceWith(
     'Could not publish the encryption key:',
     error,

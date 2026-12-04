@@ -9,8 +9,9 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 - A newly saved table row immediately offers its comment button. Production
   compiler memoization no longer keeps the draft's hidden-button state.
 - Deferred search indexing waits for the current database to open. Encryption-key
-  publication distinguishes a locally edited key from an accepted publication
-  and retries interrupted work without crossing identity changes.
+  publication observes connection and queued-delivery changes instead of a fixed
+  retry window, and checks the raw server key when a save result is ambiguous.
+  Identity changes cancel obsolete work; storage and permission errors stay visible.
 - Localized table cells merge their edited language into the latest stored map;
   typing or clearing one translation no longer removes newer other languages.
 - Saves recover when local storage opens after the initial read timeout, while

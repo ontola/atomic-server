@@ -2671,10 +2671,18 @@ failure checks also pass. Actual staging phone restore latency remains unmeasure
 
 ## Right-panel lifecycle
 
-`EncryptionKeyPublisher.test.tsx` and conversation helper regressions distinguish
-the derived key's local value from accepted publication. They cover interrupted
-current-identity saves, obsolete identity continuations, bounded retries and real
-errors; equality with an uncommitted local key does not certify publication.
+`EncryptionKeyPublisher.test.tsx`, `EncryptionKeyPublisher.queue.test.tsx` and
+the conversation helper regressions distinguish the derived key's local value
+from accepted publication. Connection and save-state events resume one current
+owner's job after queued delivery; readiness delays do not exhaust a fixed retry
+window. The tests cover held acknowledgements, obsolete identity continuations,
+observer cleanup, and genuine blocked/storage errors.
+`conversations.queue.test.ts` uses real Store/Loro state and a simulated server
+to reproduce an ambiguous persisted receipt after acceptance. It checks raw
+server-key evidence rather than a fetch merged with optimistic local values,
+keeps pending writes owned by the outbox, and distinguishes local/host acceptance
+from a server publication. These unit tests simulate transport timing; the full
+browser suite provides live-server validation of the published candidate.
 
 `components/RightPanel/panelState.test.ts` covers session-local initial state, exclusive panels, cleared meeting selection, account/drive scoping, stale callbacks, and missing/unauthorized versus temporarily unavailable targets.
 

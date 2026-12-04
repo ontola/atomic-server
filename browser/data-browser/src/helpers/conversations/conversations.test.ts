@@ -56,6 +56,11 @@ function setup() {
 
   const store = {
     getAgent: () => ({ subject: ME }),
+    getServerUrl: () => 'https://example.com',
+    serverConnected: true,
+    readServerSnapshot: async () => ({
+      [conversations.properties.encryptionKey]: 'my-key',
+    }),
     outbox: { hasPending: () => false },
     registerLocalOnlyDrive: vi.fn((drive: string) => {
       events.push('register');
@@ -227,6 +232,11 @@ describe('ensureEncryptionKey publication', () => {
     };
     const store = {
       getAgent: () => ({ subject: ME }),
+      getServerUrl: () => 'https://example.com',
+      serverConnected: true,
+      readServerSnapshot: async () => ({
+        [conversations.properties.encryptionKey]: 'my-key',
+      }),
       getResource: async () => resource,
       outbox: { hasPending: () => false },
     };
@@ -290,6 +300,13 @@ describe('ensureEncryptionKey publication', () => {
     await profile.save();
     const remote = new SourceResource(profile.subject);
     remote.importLoroUpdate(posted[0].loroUpdate!);
+    store.injectFetch(
+      async () =>
+        new Response(
+          JSON.stringify({ '@id': remote.subject, ...remote.getPropVals() }),
+          { headers: { 'content-type': 'application/ad+json' } },
+        ),
+    );
     const sent = Promise.withResolvers<Commit>();
     const accept = Promise.withResolvers<Commit>();
     postCommitSpy
@@ -310,15 +327,10 @@ describe('ensureEncryptionKey publication', () => {
     // The publisher's retry starts on the next timer turn, after the failed
     // drain's bookkeeping has settled.
     await new Promise(resolve => setTimeout(resolve, 0));
-    let completed = false;
-    const retry = ensureEncryptionKey(store, store.getAgent()!).then(key => {
-      completed = true;
-
-      return key;
-    });
-    const outcome = retry.catch(error => error);
+    await expect(
+      ensureEncryptionKey(store, store.getAgent()!),
+    ).rejects.toMatchObject({ name: 'SaveQueuedError' });
     const commit = await sent.promise;
-    expect(completed).toBe(false);
     expect(commit.signer).toBe(store.getAgent()?.subject);
     remote.importLoroUpdate(commit.loroUpdate!);
     expect(remote.get(conversations.properties.encryptionKey)).toBe('my-key');
@@ -326,7 +338,10 @@ describe('ensureEncryptionKey publication', () => {
       ...commit,
       id: `https://example.com/commits/${commit.signature}`,
     });
-    expect(await outcome).toBe('my-key');
+    await store.syncDirtyResources();
+    await expect(ensureEncryptionKey(store, store.getAgent()!)).resolves.toBe(
+      'my-key',
+    );
     expect(store.outbox.hasPending(profile.subject)).toBe(false);
     store.setServerConnected(false);
   });
@@ -342,6 +357,7 @@ describe('ensureEncryptionKey publication', () => {
     };
     const store = {
       getAgent: () => ({ subject }),
+      getServerUrl: () => 'https://example.com',
       getResource: () => loaded.promise,
     };
     const outcome = ensureEncryptionKey(
@@ -367,6 +383,11 @@ describe('ensureEncryptionKey publication', () => {
     };
     const store = {
       getAgent: () => ({ subject: ME }),
+      getServerUrl: () => 'https://example.com',
+      serverConnected: false,
+      readServerSnapshot: async () => ({
+        [conversations.properties.encryptionKey]: 'my-key',
+      }),
       getResource: async () => resource,
       outbox: { hasPending: () => true },
     };

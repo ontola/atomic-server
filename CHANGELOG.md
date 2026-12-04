@@ -11,8 +11,9 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
   when the filters and sort remain unchanged. #2748
 - The comment button appears when a table draft becomes a saved row, without
   requiring the row to be rebuilt or the page to reload.
-- Browser background indexing resumes when local storage finishes opening, and
-  interrupted chat encryption-key publication can retry for the current identity.
+- Browser background indexing resumes when local storage finishes opening.
+  Chat encryption-key publication follows the current connection and queued
+  delivery, and confirms ambiguous save results against the actual server key.
 - Editing one language in a table cell preserves translations that changed
   while the editor or its creation timestamp was updating.
 - Browser saves wait for a slowly opening local database without losing their
