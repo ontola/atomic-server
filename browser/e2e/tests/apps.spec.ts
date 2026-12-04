@@ -369,6 +369,56 @@ test.describe('apps', () => {
     await expect(said).toHaveText('file null');
   });
 
+  test('an app confirms external links and restores local preferences', async ({
+    page,
+  }, testInfo) => {
+    await newApp(page);
+    await setAppSource(page, HOST_UI_APP);
+    await page.reload();
+
+    const app = page.frameLocator('iframe[title="App"]');
+    const status = app.getByRole('status');
+    await expect(
+      app.getByRole('button', { name: 'External link' }),
+    ).toBeVisible({
+      timeout: 60_000,
+    });
+    await app.getByRole('button', { name: 'Save preference' }).click();
+    await expect(status).toHaveText('saved');
+    await page.reload();
+    await expect(status).toHaveText('compact');
+
+    await page.evaluate(() => {
+      window.open = (url, target, features) => {
+        document.documentElement.dataset.openedLink = `${url} ${target} ${features}`;
+
+        return null;
+      };
+    });
+    const open = app.getByRole('button', { name: 'External link' });
+    const dialog = page.getByRole('dialog').filter({
+      has: page.getByRole('heading', { name: 'Open external link' }),
+    });
+    await open.click();
+    await expect(dialog).toContainText('https://example.com/bookmarks');
+    await expect(dialog).toContainText('Asked by');
+    await testInfo.attach('Atomic external link confirmation', {
+      body: await page.screenshot(),
+      contentType: 'image/png',
+    });
+    await dialog.getByRole('button', { name: 'Cancel' }).click();
+    await expect(status).toHaveText('kept');
+    await expect(page.locator('html')).not.toHaveAttribute('data-opened-link');
+
+    await open.click();
+    await dialog.getByRole('button', { name: 'Open link' }).click();
+    await expect(status).toHaveText('opened');
+    await expect(page.locator('html')).toHaveAttribute(
+      'data-opened-link',
+      'https://example.com/bookmarks _blank noopener,noreferrer',
+    );
+  });
+
   test('an app makes several writes as one change, and undoes it', async ({
     page,
   }) => {
@@ -533,7 +583,17 @@ const HOST_UI_APP = `export async function view({ root, store }) {
     });
     said.textContent = 'chose ' + id;
   });
+  button('External link', async () => {
+    const opened = await store.ui.openExternal('https://example.com/bookmarks');
+    said.textContent = opened ? 'opened' : 'kept';
+  });
+  button('Save preference', async () => {
+    await store.ui.setPreference('layout', 'compact');
+    said.textContent = 'saved';
+  });
   root.append(said);
+  const preferences = await store.ui.getPreferences();
+  said.textContent = preferences.layout ?? '';
 }`;
 
 const PICKERS_APP = `export async function view({ root, store }) {

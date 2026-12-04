@@ -54,6 +54,7 @@ const ASKS_THE_PERSON = new Set([
   'pickResource',
   'pickFile',
   'form',
+  'openExternal',
   'proxyConnect',
 ]);
 
@@ -441,6 +442,26 @@ export const store = {
     /** Atomic's share dialog for `subject`. Resolves once it is closed. */
     async share(subject) {
       return send('share', { subject });
+    },
+
+    /** Ask the host to confirm opening an HTTP(S) link in another tab. */
+    async openExternal(url) {
+      return send('openExternal', { url });
+    },
+
+    /** The installed app's host URL, with allowlisted launch inputs. */
+    async getAppLaunchInfo() {
+      return send('getAppLaunchInfo', {});
+    },
+
+    /** Preferences stored on this browser for this app and account. */
+    async getPreferences() {
+      return send('getPreferences', {});
+    },
+
+    /** Save one browser preference, or remove it with null. */
+    async setPreference(key, value) {
+      await send('setPreference', { key, value });
     },
 
     /** Opens `subject` in the host, leaving this view. */
