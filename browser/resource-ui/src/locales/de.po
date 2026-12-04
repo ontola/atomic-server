@@ -11540,10 +11540,6 @@ msgid "This is needed once after an update and takes a moment. Keep this tab ope
 msgstr "Dies ist einmalig nach einem Update nötig und dauert einen Moment. Lasse diesen Tab geöffnet."
 
 #: ../data-browser/src/components/ConnectDevice.tsx
-msgid "This looks like a pairing code. A browser tab can’t take one. Enter it on a device that runs the app, or type a server address here."
-msgstr "Das sieht wie ein Kopplungscode aus. Ein Browsertab kann keinen annehmen. Gib ihn auf einem Gerät mit der App ein oder trage hier eine Serveradresse ein."
-
-#: ../data-browser/src/components/ConnectDevice.tsx
 msgid "That is not a pairing code or a server address."
 msgstr "Das ist weder ein Kopplungscode noch eine Serveradresse."
 
@@ -11566,10 +11562,6 @@ msgstr "Dieses Gerät anzeigen"
 #: ../data-browser/src/components/ConnectDevice.tsx
 msgid "Paste a pairing code, or type the address of an always-on device."
 msgstr "Kopplungscode einfügen oder Adresse eines dauerhaft eingeschalteten Geräts eingeben."
-
-#: ../data-browser/src/components/ConnectDevice.tsx
-msgid "Type the address of an always-on device."
-msgstr "Adresse eines dauerhaft eingeschalteten Geräts eingeben."
 
 #: ../data-browser/src/components/ConnectDevice.tsx
 msgid "Pairing code or server address"
@@ -14237,4 +14229,21 @@ msgstr ""
 
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "Peer-to-peer"
+msgstr ""
+
+#: ../data-browser/src/components/ConnectDevice.tsx
+msgid "That is a device code. Open the Atomic app on that device to pair it; here you can only add a server address."
+msgstr ""
+
+#: ../data-browser/src/components/ConnectDevice.tsx
+msgid "Connect a server"
+msgstr ""
+
+#: ../data-browser/src/components/ConnectDevice.tsx
+msgid "Type the address of a server you run, such as https://example.com."
+msgstr ""
+
+#: ../data-browser/src/components/ConnectDevice.tsx
+#: ../data-browser/src/components/ConnectDevice.tsx
+msgid "Server address"
 msgstr ""

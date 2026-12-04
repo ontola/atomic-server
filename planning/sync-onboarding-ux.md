@@ -307,7 +307,8 @@ Developer.
   mid-hosting. "Add a device" is one input that takes a pairing code (handed
   to `deliverDeepLink`, native only) or a server address (added as before);
   `helpers/connectInput.ts` decides which. A browser tab cannot take a code,
-  so a pasted code answers with where it can be entered. A Scan button shows on
+  so there the half is "Connect a server" (address only, no mention of codes)
+  and a pasted code answers "Open the Atomic app on that device to pair it". A Scan button shows on
   mobile Tauri. `focusConnectDevice()` is the one way other screens lead here.
 - **Sync problem banner** (`components/SyncProblemBanner.tsx`, wording in
   `helpers/syncProblem.ts`). The sidebar's warning icon links to it

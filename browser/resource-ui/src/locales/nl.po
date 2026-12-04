@@ -11543,10 +11543,6 @@ msgid "This is needed once after an update and takes a moment. Keep this tab ope
 msgstr "Dit is eenmalig nodig na een update en duurt even. Houd dit tabblad open."
 
 #: ../data-browser/src/components/ConnectDevice.tsx
-msgid "This looks like a pairing code. A browser tab can’t take one. Enter it on a device that runs the app, or type a server address here."
-msgstr "Dit lijkt een koppelcode. Een browsertabblad kan die niet gebruiken. Voer deze in op een apparaat waarop de app draait, of typ hier een serveradres."
-
-#: ../data-browser/src/components/ConnectDevice.tsx
 msgid "That is not a pairing code or a server address."
 msgstr "Dat is geen koppelcode of serveradres."
 
@@ -11569,10 +11565,6 @@ msgstr "Dit apparaat tonen"
 #: ../data-browser/src/components/ConnectDevice.tsx
 msgid "Paste a pairing code, or type the address of an always-on device."
 msgstr "Plak een koppelcode of typ het adres van een apparaat dat altijd aanstaat."
-
-#: ../data-browser/src/components/ConnectDevice.tsx
-msgid "Type the address of an always-on device."
-msgstr "Typ het adres van een apparaat dat altijd aanstaat."
 
 #: ../data-browser/src/components/ConnectDevice.tsx
 msgid "Pairing code or server address"
@@ -14241,3 +14233,20 @@ msgstr "{0} via relay"
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "Peer-to-peer"
 msgstr "Peer-to-peer"
+
+#: ../data-browser/src/components/ConnectDevice.tsx
+msgid "That is a device code. Open the Atomic app on that device to pair it; here you can only add a server address."
+msgstr "Dit is een apparaatcode. Open de Atomic-app op dat apparaat om het te koppelen; hier kun je alleen een serveradres toevoegen."
+
+#: ../data-browser/src/components/ConnectDevice.tsx
+msgid "Connect a server"
+msgstr "Verbind een server"
+
+#: ../data-browser/src/components/ConnectDevice.tsx
+msgid "Type the address of a server you run, such as https://example.com."
+msgstr "Typ het adres van een server die je beheert, zoals https://example.com."
+
+#: ../data-browser/src/components/ConnectDevice.tsx
+#: ../data-browser/src/components/ConnectDevice.tsx
+msgid "Server address"
+msgstr "Serveradres"
