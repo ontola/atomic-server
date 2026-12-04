@@ -121,6 +121,7 @@ const getIcon = (toolName: string) => {
       return FaPencil;
     case TOOL_NAMES.CREATE_RESOURCE:
     case TOOL_NAMES.CREATE_TABLE:
+    case TOOL_NAMES.IMPORT_CSV_TO_TABLE:
     case TOOL_NAMES.ENSURE_ONTOLOGY:
     case TOOL_NAMES.CREATE_DASHBOARD:
       return FaPlus;
