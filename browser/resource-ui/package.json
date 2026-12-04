@@ -90,7 +90,7 @@
     "clsx": "^2.1.1",
     "codemirror-json-schema": "^0.8.1",
     "diff": "^8.0.4",
-    "katex": "^0.16.45",
+    "katex": "^0.18.2",
     "linkifyjs": "4.3.3",
     "loro-crdt": "^1.12.1",
     "loro-prosemirror": "^0.4.3",

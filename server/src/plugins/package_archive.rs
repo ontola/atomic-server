@@ -77,7 +77,8 @@ pub(super) fn check_sizes<R: Read + Seek>(zip: &mut ZipArchive<R>) -> AtomicResu
         ) {
             return Err("Plugin packages support stored and deflated files".into());
         }
-        account_file(&mut remaining, file.name(), file.size())?;
+        let name = file.name().map_err(|e| AtomicError::from(e.to_string()))?;
+        account_file(&mut remaining, &name, file.size())?;
     }
     Ok(())
 }
