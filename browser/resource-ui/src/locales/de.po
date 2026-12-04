@@ -5900,6 +5900,7 @@ msgstr "Datei konnte nicht vorbereitet werden. Wähle sie erneut aus."
 #: ../data-browser/src/actions/resourceActions.tsx
 #: ../data-browser/src/components/Vault/VaultPanel.tsx
 #: ../data-browser/src/components/Vault/VaultRestoreDialog.tsx
+#: ../table/src/QuickAddBar.tsx
 msgid "Restore"
 msgstr "Wiederherstellen"
 
