@@ -1,4 +1,5 @@
-import { encodeB64 } from '@tomic/lib';
+import { encodeB64, isAtomicIdentifier, type Agent } from '@tomic/lib';
+import { forgetSecretForBackup, readSecretForBackup } from '../agentStorage';
 import {
   OtherAgentSecretError,
   agentFromOwnSecret,
@@ -2052,9 +2053,121 @@ export async function getUnlockableRecoverySecret(
 
   const cached = readCachedBackups();
 
+  if (agentSubject) {
+    return (
+      cached.find(entry => sameAgent(entry.agent_subject, agentSubject)) ?? null
+    );
+  }
+
+  // A device that holds another account's backup must not offer it to the
+  // account signed in here: its passkey and code open the wrong identity.
+  const account = await getManagedAccount().catch(() => null);
+
   return (
-    (agentSubject
-      ? cached.find(entry => sameAgent(entry.agent_subject, agentSubject))
-      : cached.at(-1)) ?? null
+    (account
+      ? cached.filter(entry => entry.owner_email === account.email)
+      : cached
+    ).at(-1) ?? null
   );
+}
+
+export type AccountBackupOutcome =
+  | 'saved'
+  | 'exists'
+  | 'skipped'
+  /** This device holds no secret for the agent to back up. */
+  | 'no-secret'
+  | 'failed';
+
+const backupAttempts = new Map<string, Promise<AccountBackupOutcome>>();
+
+async function storeAccountBackup(
+  agent: Agent,
+  subject: string,
+  driveSubject: string | null | undefined,
+): Promise<AccountBackupOutcome> {
+  const account = await getManagedAccount().catch(() => null);
+
+  if (!account || account.assisted_recovery_off) return 'skipped';
+
+  if (!(await isAssistedRecoveryAvailable())) return 'skipped';
+
+  let existing: RecoverySecret | null;
+
+  try {
+    existing = await getRecoverySecret();
+  } catch {
+    // Rate limited or offline: unknown is never "no backup".
+    return 'failed';
+  }
+
+  if (existing) {
+    await forgetSecretForBackup().catch(() => undefined);
+
+    return 'exists';
+  }
+
+  const secret = await readSecretForBackup(subject);
+
+  if (!secret) return 'no-secret';
+
+  try {
+    await assertSecretIsBackupAgent(secret, subject);
+
+    const request = await buildEnvelopeWithAssisted({
+      secret,
+      agentSubject: subject,
+      // Only a DID names a drive to the control plane (see AccountRecoveryCard).
+      driveSubject:
+        driveSubject && isAtomicIdentifier(driveSubject) ? driveSubject : null,
+    });
+    await saveRecoverySecret(request);
+  } catch {
+    return 'failed';
+  }
+
+  await forgetSecretForBackup().catch(() => undefined);
+
+  return 'saved';
+}
+
+/**
+ * Store a backup of the unlocked identity that the signed-in account alone
+ * can open, when the account has none yet. Best-effort and never throws.
+ * Tried once per page load for each account and agent; 'failed' and 'skipped'
+ * (no session yet) may be retried.
+ */
+export async function ensureAccountBackup(
+  agent: Agent | undefined,
+  driveSubject?: string | null,
+): Promise<AccountBackupOutcome> {
+  const subject = agent?.subject;
+
+  if (!agent || !subject) return 'skipped';
+
+  const account = await getManagedAccount().catch(() => null);
+
+  if (!account) return 'skipped';
+
+  const key = `${account.email}\n${subject}`;
+  const pending = backupAttempts.get(key);
+
+  if (pending) return pending;
+
+  const attempt = storeAccountBackup(agent, subject, driveSubject).catch(
+    (): AccountBackupOutcome => 'failed',
+  );
+  backupAttempts.set(key, attempt);
+
+  void attempt.then(outcome => {
+    if (outcome === 'failed' || outcome === 'skipped')
+      backupAttempts.delete(key);
+  });
+
+  return attempt;
+}
+
+/** Forget this page load's attempts. For tests. */
+export function resetAccountBackupAttempts(): void {
+  backupAttempts.clear();
 }

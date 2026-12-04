@@ -4,12 +4,16 @@ import React from 'react';
 import { act, cleanup, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { ThemeProvider } from 'styled-components';
+import { StoreContext, type Agent, type Store } from '@tomic/react';
 import { buildTheme } from '../../styling';
 
 const state = vi.hoisted(() => ({
   cookie: true,
   toast: vi.fn(),
+  panelAgent: undefined as unknown,
 }));
+const fakeAgent = { subject: 'atomic:agent:test' } as Agent;
+const fakeStore = { getAgent: () => fakeAgent } as unknown as Store;
 
 vi.mock('react-hot-toast', () => ({ toast: { success: state.toast } }));
 vi.mock('../../helpers/managed/deviceLink', async original => ({
@@ -17,9 +21,17 @@ vi.mock('../../helpers/managed/deviceLink', async original => ({
   canHoldProviderCookie: () => state.cookie,
 }));
 vi.mock('../../views/getting-started/AccountSignInPanel', () => ({
-  AccountSignInPanel: ({ onSignedIn }: { onSignedIn: () => void }) => (
-    <button onClick={onSignedIn}>panel</button>
-  ),
+  AccountSignInPanel: ({
+    onSignedIn,
+    agent,
+  }: {
+    onSignedIn: () => void;
+    agent?: unknown;
+  }) => {
+    state.panelAgent = agent;
+
+    return <button onClick={onSignedIn}>panel</button>;
+  },
   AccountSignInViaBrowser: ({ onSignedIn }: { onSignedIn: () => void }) => (
     <button onClick={onSignedIn}>browser</button>
   ),
@@ -33,9 +45,11 @@ import {
 
 const renderContent = (portalUrl: string | null, onDone = vi.fn()) => {
   render(
-    <ThemeProvider theme={buildTheme(false, '#1b50d8')}>
-      <SaveWorkContent portalUrl={portalUrl} onDone={onDone} />
-    </ThemeProvider>,
+    <StoreContext.Provider value={fakeStore}>
+      <ThemeProvider theme={buildTheme(false, '#1b50d8')}>
+        <SaveWorkContent portalUrl={portalUrl} onDone={onDone} />
+      </ThemeProvider>
+    </StoreContext.Provider>,
   );
 
   return onDone;
@@ -66,6 +80,12 @@ it('without a service shows only the pairing form', () => {
   expect(screen.queryByText('panel')).toBeNull();
   expect(screen.getByTestId('connect-device-add')).toBeTruthy();
   expect(onDone).not.toHaveBeenCalled();
+});
+
+it('registers by email with the identity this browser holds', () => {
+  renderContent('https://portal.example');
+
+  expect(state.panelAgent).toBe(fakeAgent);
 });
 
 it('with a service shows the sign-in with pairing below it', () => {

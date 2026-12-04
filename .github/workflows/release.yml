@@ -84,6 +84,11 @@ jobs:
           rm -rf server/assets_tmp
           cp -r browser/data-browser/dist server/assets_tmp
           test -f server/assets_tmp/index.html
+          # Same for the published-form runtime: without it the crate's build.rs
+          # writes a placeholder into assets_tmp, which `cargo publish` refuses
+          # ("Source directory was modified by build.rs").
+          test -f browser/form-app/dist/index.html
+          cp -r browser/form-app/dist server/assets_tmp/form-assets
           # The crate has no browser/, so build.rs cannot copy the app view
           # client there itself.
           cp browser/data-browser/src/chunks/AppPage/viewClient.js server/assets_tmp/view-client.js

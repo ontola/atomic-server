@@ -1,7 +1,10 @@
 import { beforeEach, expect, it, vi } from 'vitest';
 import type { Agent, Store } from '@tomic/react';
 
-const saved = vi.hoisted(() => ({ saveAgentToIDB: vi.fn() }));
+const saved = vi.hoisted(() => ({
+  saveAgentToIDB: vi.fn(),
+  keepSecretForBackup: vi.fn(async (_secret: string) => undefined),
+}));
 const env = vi.hoisted(() => ({
   portal: undefined as string | undefined,
   noNode: false,
@@ -50,6 +53,8 @@ function fakeStore(failDrive = false) {
 beforeEach(() => {
   calls.length = 0;
   saved.saveAgentToIDB.mockReset();
+  saved.keepSecretForBackup.mockReset();
+  saved.keepSecretForBackup.mockResolvedValue(undefined);
   env.portal = undefined;
   env.noNode = false;
 });
@@ -93,6 +98,24 @@ it('stores the key as the account identity, not a disposable guest', async () =>
   // No `adoptOnDevice: false`: that is what marks the demo's throwaway guest.
   expect(saved.saveAgentToIDB.mock.calls[0]).toHaveLength(1);
   expect(store.setAgent).toHaveBeenLastCalledWith(agent);
+});
+
+it('keeps a sealed copy of the secret for the account backup', async () => {
+  const { store } = fakeStore();
+  await startLocalIdentity(store as unknown as Store);
+
+  expect(saved.keepSecretForBackup).toHaveBeenCalledTimes(1);
+  expect(saved.keepSecretForBackup).toHaveBeenCalledWith(
+    saved.saveAgentToIDB.mock.calls[0][0],
+  );
+});
+
+it('still starts when the sealed copy cannot be kept', async () => {
+  saved.keepSecretForBackup.mockRejectedValue(new Error('no storage'));
+  const { store } = fakeStore();
+  const { drive } = await startLocalIdentity(store as unknown as Store);
+
+  expect(drive).toBe('did:ad:home');
 });
 
 it('leaves no half-made identity when the drive cannot be made', async () => {

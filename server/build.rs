@@ -452,6 +452,11 @@ fn build_js(dirs: &Dirs) {
 /// `form-assets/index.html` from this same copy at compile time.
 fn copy_form_assets(dirs: &Dirs) -> std::io::Result<()> {
     if !dirs.form_app_dist_source.exists() {
+        // A published crate has no `browser/`: it keeps the copy `assets_tmp`
+        // was shipped with. Writing anything there fails `cargo publish`.
+        if dirs.js_dist_tmp.join("form-assets/index.html").exists() {
+            return Ok(());
+        }
         p!(
             "Could not find {}, skipping form-app asset embed (form/:id route serves a placeholder)",
             dirs.form_app_dist_source.display()
