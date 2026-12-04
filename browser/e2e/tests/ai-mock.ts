@@ -364,8 +364,8 @@ export async function setupScriptedToolCallMocks(
   page: Page,
   script: ScriptedToolCall[],
   finalText = 'Done.',
-): Promise<{ toolResults: string[] }> {
-  const state = { toolResults: [] as string[] };
+): Promise<{ toolResults: string[]; requestBodies: string[] }> {
+  const state = { toolResults: [] as string[], requestBodies: [] as string[] };
   let streamingCallCount = 0;
 
   await page.route(`${OPENROUTER_BASE}/models**`, route =>
@@ -410,6 +410,9 @@ export async function setupScriptedToolCallMocks(
 
       return;
     }
+
+    // The raw request, so a test can assert on what the model was sent.
+    state.requestBodies.push(JSON.stringify(body));
 
     // Every tool result the app has sent back so far, so a later call can use
     // what an earlier one returned (a created subject, for instance).

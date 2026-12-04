@@ -14,6 +14,7 @@ import {
   queryResources,
   readResourceCompact,
   semanticSearch,
+  server,
   setResourceProperty,
   shortenRefsDeep,
   shortenSubject,
@@ -50,6 +51,8 @@ import { useNavigateWithTransition } from '@hooks/useNavigateWithTransition';
 import { useAddToOntology } from '@hooks/useAddToOntology';
 import { constructOpenURL } from '../../helpers/navigation';
 import { buildTableFromSpec } from '@tomic/table-page/TablePage/createTableFromSpec';
+import { csvToTable, isCsvFile, tableNameFromFilename } from './csvImport';
+import { readFileResourceText } from './readFileText';
 import {
   createPlugin,
   prepareRun,
@@ -96,6 +99,7 @@ export const TOOL_NAMES = {
   NAVIGATE_TO_RESOURCE: 'navigate_to_resource',
   CREATE_RESOURCE: 'create_resource',
   CREATE_TABLE: 'create_table',
+  IMPORT_CSV_TO_TABLE: 'import_csv_to_table',
   CREATE_FORM: 'create_form',
   DESCRIBE_FORM: 'describe_form',
   CONFIGURE_FORM: 'configure_form',
@@ -1872,6 +1876,82 @@ NEVER omit spans of pre-existing text without using the \`<unchanged-text>\` ele
               shortname,
             }),
           ),
+      }),
+      [TOOL_NAMES.IMPORT_CSV_TO_TABLE]: tool({
+        description:
+          'Turn a CSV/TSV File resource into a table with all its rows, without reading the file. Use this for CSV/TSV files instead of reading them. Returns only a summary.',
+        inputSchema: z.object({
+          file: z.string().describe('Subject of the CSV/TSV File resource.'),
+          name: z
+            .string()
+            .optional()
+            .describe('Table name. Defaults to the filename.'),
+          parent: z
+            .string()
+            .optional()
+            .describe(
+              'Folder or drive to create it in. Defaults to the drive.',
+            ),
+        }),
+        execute: async ({ file, name, parent }) => {
+          try {
+            const resource = await store.getResource(expandSubject(file));
+
+            if (resource.error) {
+              return `Error importing CSV: ${resource.error.message}`;
+            }
+
+            const filename =
+              (resource.get(server.properties.filename) as
+                | string
+                | undefined) ??
+              (resource.get(core.properties.name) as string | undefined) ??
+              '';
+            const mimetype = resource.get(server.properties.mimetype) as
+              | string
+              | undefined;
+
+            if (!isCsvFile(mimetype, filename)) {
+              return 'Error importing CSV: this is not a CSV or TSV file.';
+            }
+
+            const csv = csvToTable(await readFileResourceText(store, resource));
+            const tableName =
+              name?.trim() ||
+              tableNameFromFilename(filename || 'Imported table');
+
+            const result = await buildTableFromSpec(
+              store,
+              {
+                name: tableName,
+                columns: csv.columns,
+                rows: csv.rows,
+              },
+              {
+                parent: parent ? expandSubject(parent) : drive,
+                driveSubject: drive,
+                addToOntology,
+              },
+            );
+
+            return shortenRefsDeep({
+              table: result.tableSubject,
+              titleColumn: csv.titleColumn,
+              columns: csv.columns.map(
+                column => `${column.name}: ${column.type}`,
+              ),
+              rows: result.rowSubjects.length,
+              ...(csv.skippedRows > 0
+                ? {
+                    skipped: `${csv.skippedRows} of ${csv.totalRows} rows were not imported (limit ${csv.rows.length}).`,
+                  }
+                : {}),
+            });
+          } catch (err) {
+            return `Error importing CSV: ${err}`;
+          }
+        },
+        strict: true,
       }),
       [TOOL_NAMES.CREATE_TABLE]: tool({
         description:

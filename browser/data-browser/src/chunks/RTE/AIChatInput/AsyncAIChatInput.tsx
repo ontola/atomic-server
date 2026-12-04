@@ -135,6 +135,12 @@ const AsyncAIChatInput: React.FC<
 }) => {
   const store = useStore();
   const { drive } = useSettings();
+  // The editor is only rebuilt when its dependencies change, so callbacks must
+  // read the current drive and handlers through refs, not closures.
+  const driveRef = useRef(drive);
+  driveRef.current = drive;
+  const onFileAddedRef = useRef(onFileAdded);
+  onFileAddedRef.current = onFileAdded;
   const { mcpServers } = useAISettings();
   const [markdown, setMarkdown] = useState('');
   const prefilled = useRef<string | undefined>(undefined);
@@ -206,7 +212,7 @@ const AsyncAIChatInput: React.FC<
           },
           suggestion: searchSuggestionBuilder(
             store,
-            drive,
+            () => driveRef.current,
             mcpServers.filter(server =>
               serversWithResources.includes(server.id),
             ),
@@ -239,12 +245,12 @@ const AsyncAIChatInput: React.FC<
           !!onFileAdded,
           FileHandler.configure({
             onDrop: (_currentEditor, files) => {
-              onFileAdded!(Array.from(files));
+              onFileAddedRef.current?.(Array.from(files));
             },
             onPaste: (_currentEditor, files, htmlContent) => {
               if (htmlContent) return false;
 
-              onFileAdded!(Array.from(files));
+              onFileAddedRef.current?.(Array.from(files));
             },
           }),
         ),
@@ -255,7 +261,7 @@ const AsyncAIChatInput: React.FC<
       editable: !disabled,
       editorProps: {
         handlePaste: (_view, event) => {
-          if (!onFileAdded) {
+          if (!onFileAddedRef.current) {
             return false;
           }
 
@@ -265,7 +271,7 @@ const AsyncAIChatInput: React.FC<
             return false;
           }
 
-          onFileAdded(files);
+          onFileAddedRef.current(files);
 
           return true;
         },
