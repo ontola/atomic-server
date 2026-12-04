@@ -150,6 +150,9 @@ test('cache hits retain every formula, behavior, type and packed-locale validati
   for (const dependency of ['table-page', 'resource-ui', 'table', 'ui', 'react', 'lib', 'form-renderer'])
     assert.ok(page.includes(`pnpm --filter @tomic/${dependency} pack --out`));
   assert.ok(page.indexOf('Cache isolated formula compilation') < page.indexOf('Prepare real formula evaluator'));
-  for (const file of ['**/.cargo/config*', 'browser/data-browser/scripts/build-wasm.mjs', 'scripts/table-package-cache.test.mjs'])
-    assert.equal(workflow.split(`      - '${file}'`).length - 1, 2, `PR and develop path filters must include ${file}`);
+});
+
+test('the standalone workflow runs only on manual dispatch', () => {
+  const triggers = workflow.match(/^on:\n((?: +[^\n]+\n)+)/m)?.[1];
+  assert.equal(triggers, '  workflow_dispatch:\n');
 });
