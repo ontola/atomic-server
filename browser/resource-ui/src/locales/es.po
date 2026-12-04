@@ -14236,3 +14236,38 @@ msgstr ""
 #: ../data-browser/src/components/ConnectDevice.tsx
 msgid "Server address"
 msgstr ""
+
+#. 0: minutes
+#: ../data-browser/src/components/Vault/VaultPanel.tsx
+msgid "{0} min ago"
+msgstr "Hace {0} min"
+
+#. 0: hours
+#: ../data-browser/src/components/Vault/VaultPanel.tsx
+msgid "{0}h ago"
+msgstr "Hace {0} h"
+
+#: ../data-browser/src/components/ConnectDevice.tsx
+msgid "This looks like a pairing code. A browser tab can’t take one. Enter it on a device that runs the app, or type a server address here."
+msgstr "Esto parece un código de vinculación. Una pestaña del navegador no puede aceptarlo. Introdúcelo en un dispositivo que ejecute la aplicación o escribe aquí una dirección de servidor."
+
+#: ../data-browser/src/components/ConnectDevice.tsx
+msgid "Type the address of an always-on device."
+msgstr "Escribe la dirección de un dispositivo siempre encendido."
+
+#: ../data-browser/src/components/Settings/SyncSettings.tsx
+msgid "This drive hasn’t been synced. It’s safe here, but not backed up and not on your other devices."
+msgstr "Esta unidad no se ha sincronizado. Está segura aquí, pero no tiene copia de seguridad ni está en tus otros dispositivos."
+
+#: ../data-browser/src/components/SideBar/SideBarDrive.tsx
+msgid "This drive is not synced to your other devices. Open the sync settings."
+msgstr "Esta unidad no se sincroniza con tus otros dispositivos. Abre los ajustes de sincronización."
+
+#. 0: recovery.owner_email; 1: accountEmail
+#: ../data-browser/src/helpers/managed/recovery.ts
+msgid "This backup belongs to {0}, but you are signed in as {1}."
+msgstr "Esta copia de seguridad pertenece a {0}, pero has iniciado sesión como {1}."
+
+#: ../data-browser/src/views/getting-started/AccountSignInPanel.tsx
+msgid "We sent a link to <0/>. Open it, then come back here: this page continues by itself."
+msgstr "Hemos enviado un enlace a <0/>. Ábrelo y vuelve aquí: esta página continúa sola."

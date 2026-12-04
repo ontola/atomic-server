@@ -7,6 +7,7 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 - Assistant: text-like files (csv, md, json, yaml, code, ...) can be attached or dropped onto the chat with every model, including included AI, and are sent as text. Mention a CSV or TSV file with `@` and ask for a table: the assistant imports it client-side (quoted fields, `;` and tab delimiters, typed columns, up to 1000 rows) and never sends the file's rows to the model. The `@` search in the chat composer now searches the drive you are in instead of the one it was opened in.
 - Sync panel: other browsers linked over WebRTC show as an "Other browsers" device card and count as a connection.
 - Resource context menu: Edit, History and Share come first, all other actions sit behind an "Advanced" toggle (still found by the filter), and Move to Trash / Delete permanently are always last, in red.
+- Signing in with an email link: once the link is sent, the sign-in form gives way to a short confirmation with a Back button, instead of showing the confirmation below the whole form.
 
 ## [v0.41.2] - 2026-12-04
 
