@@ -5744,6 +5744,7 @@ msgstr "Voulez-vous vraiment supprimer"
 
 #: ../table-page/src/TablePage/TableExportDialog.tsx
 #: ../data-browser/src/views/File/DownloadButton.tsx
+#: ../data-browser/src/components/HostUI/hostUIDialogs.tsx
 msgid "Download"
 msgstr "Télécharger"
 
@@ -14112,6 +14113,7 @@ msgid "This drive is not synced to your other devices. Open the sync settings."
 msgstr "Ce drive n’est pas synchronisé avec vos autres appareils. Ouvrez les réglages de synchronisation."
 
 #: ../data-browser/src/components/HostUI/hostUI.tsx
+#: ../data-browser/src/components/HostUI/hostUI.tsx
 msgid "No installed app context"
 msgstr "Aucun contexte d’application installée"
 
@@ -14126,3 +14128,15 @@ msgstr "Ouvrir un lien externe"
 #: ../data-browser/src/components/HostUI/hostUIDialogs.tsx
 msgid "Open link"
 msgstr "Ouvrir le lien"
+
+#: ../data-browser/src/components/HostUI/hostUIDialogs.tsx
+msgid "Import from a website"
+msgstr "Importer depuis un site web"
+
+#: ../data-browser/src/components/HostUI/hostUIDialogs.tsx
+msgid "Fetch page"
+msgstr "Récupérer la page"
+
+#: ../data-browser/src/components/HostUI/hostUIDialogs.tsx
+msgid "Download a file"
+msgstr "Télécharger un fichier"

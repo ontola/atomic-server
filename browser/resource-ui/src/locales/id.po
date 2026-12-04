@@ -5748,6 +5748,7 @@ msgstr "Yakin ingin menghapus"
 
 #: ../table-page/src/TablePage/TableExportDialog.tsx
 #: ../data-browser/src/views/File/DownloadButton.tsx
+#: ../data-browser/src/components/HostUI/hostUIDialogs.tsx
 msgid "Download"
 msgstr "Unduh"
 
@@ -14107,6 +14108,7 @@ msgid "This drive is not synced to your other devices. Open the sync settings."
 msgstr "Drive ini tidak disinkronkan ke perangkat Anda yang lain. Buka pengaturan sinkronisasi."
 
 #: ../data-browser/src/components/HostUI/hostUI.tsx
+#: ../data-browser/src/components/HostUI/hostUI.tsx
 msgid "No installed app context"
 msgstr "Tidak ada konteks aplikasi terpasang"
 
@@ -14121,3 +14123,15 @@ msgstr "Buka tautan eksternal"
 #: ../data-browser/src/components/HostUI/hostUIDialogs.tsx
 msgid "Open link"
 msgstr "Buka tautan"
+
+#: ../data-browser/src/components/HostUI/hostUIDialogs.tsx
+msgid "Import from a website"
+msgstr "Impor dari situs web"
+
+#: ../data-browser/src/components/HostUI/hostUIDialogs.tsx
+msgid "Fetch page"
+msgstr "Ambil halaman"
+
+#: ../data-browser/src/components/HostUI/hostUIDialogs.tsx
+msgid "Download a file"
+msgstr "Unduh berkas"

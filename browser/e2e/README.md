@@ -106,6 +106,15 @@ under hosted onboarding. The other fixtures do not create an identity.
 For mocked portal navigation, disable service workers in the spec so routes
 can intercept the dashboard instead of the app's navigation fallback.
 
+### Browser initialization scripts
+
+Playwright runs `addInitScript` in every frame and again during `about:blank`
+cleanup. Callbacks that seed host preferences must return before accessing
+storage unless the document is top-level and uses HTTP(S). Preserve any existing
+exact-origin check as well. Do not catch and ignore storage failures on the real
+host; strict diagnostics must still report them. `ai-init-scope.spec.ts` exercises
+host setup, opaque frames, blank cleanup, and a genuine host storage failure.
+
 # Atomic Data Browser E2E tests
 
 We use `playwright` to run end-to-end tests in the browser.

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { appLaunchInfo } from './appLaunchInfo';
+import { appLaunchInfo, appNoteRoute } from './appLaunchInfo';
 import { appPreferences } from './appPreferences';
 
 describe('app launch info', () => {
@@ -26,6 +26,38 @@ describe('app launch info', () => {
       description: 'short',
     });
   });
+
+  it('lets an app change only its own note in the host URL', () => {
+    const location = new URL(
+      'https://atomic.example/app/show?subject=atomic%3Aone&title=Saved',
+    );
+    const linked = appNoteRoute('atomic:one', location, 'atomic:note');
+    expect(appLaunchInfo('atomic:one', linked).query).toEqual({
+      title: 'Saved',
+      note: 'atomic:note',
+    });
+    expect(appNoteRoute('atomic:one', linked, null).href).toBe(location.href);
+    expect(() => appNoteRoute('atomic:two', location, 'note')).toThrow('route');
+    expect(() =>
+      appNoteRoute('atomic:one', location, 'x'.repeat(1025)),
+    ).toThrow('link');
+  });
+});
+
+it('refuses ambiguous app subjects and isolates note query syntax', () => {
+  const location = new URL(
+    'https://atomic.example/app/show?subject=atomic%3Aone&subject=atomic%3Aone&note=private',
+  );
+  expect(appLaunchInfo('atomic:one', location).query).toEqual({});
+  expect(() => appNoteRoute('atomic:one', location, 'note')).toThrow('route');
+  location.searchParams.set('subject', 'atomic:one');
+  location.searchParams.append('note', 'another');
+  expect(appLaunchInfo('atomic:one', location).query).toEqual({});
+  const note = 'x&subject=atomic:two#fragment';
+  const linked = appNoteRoute('atomic:one', location, note);
+  expect(linked.searchParams.getAll('subject')).toEqual(['atomic:one']);
+  expect(linked.searchParams.getAll('note')).toEqual([note]);
+  expect(linked.hash).toBe('');
 });
 
 describe('app preferences', () => {

@@ -143,11 +143,14 @@ Some things a frame cannot do well on its own: a menu is cut off at the frame's 
 | `store.ui.share(subject)` | Atomic's share dialog. Resolves when it closes. |
 | `store.ui.openResource(subject)` | Leaves this view for `subject`. |
 | `store.ui.openExternal(url)` | The host shows the full HTTP(S) destination. Opens it in a new tab if the person confirms and returns `true`. Cancelling returns `false`. |
-| `store.ui.getAppLaunchInfo()` | For an installed app, the canonical host URL and the allowlisted `url`, `title`, and `description` inputs from this app's current launch. Treat the inputs as untrusted. |
+| `store.ui.getAppLaunchInfo()` | For an installed app, the canonical host URL and the allowlisted `url`, `title`, `description`, and `note` inputs from this app's current launch. Treat the inputs as untrusted. |
 | `store.ui.getPreferences()` | Browser-local preferences for the current Atomic account and installed app, as a string-to-string map. |
 | `store.ui.setPreference(key, value)` | Stores a browser-local string preference. Pass `null` to remove it. Preferences are limited to 64 entries and 64 KiB of serialized text. |
 | `store.files.upload(file)` | Uploads a browser `File` under this app's write root. |
 | `store.files.read(subject)` | Reads an Atomic File as a `Blob` when its bytes are available to the signed-in user. |
+| `store.ui.fetchPublicDocument(url)` | Confirms an import in Atomic and returns public HTML as `{text, url}`, with a 2 MiB response limit. Returns `null` on cancellation. |
+| `store.ui.download(blob, name)` | Confirms and saves a browser-generated file of at most 50 MB. |
+| `store.ui.replaceAppRoute({note})` | Updates the `note` launch parameter on the current app page. Pass `null` to remove it. |
 | `store.ui.pickResource({ isA?, title? })` | The chosen subject, or `null`. |
 | `store.ui.pickFile({ accept? })` | A file's subject, or `null`. The person can upload one; `accept` lists MIME types. |
 | `store.ui.form({ class, parent?, propVals? })` | Atomic's own form for a new resource of `class`, saved by the person. The new subject, or `null`. `parent` must be somewhere this view may write. |
@@ -160,7 +163,14 @@ it does not follow arbitrary download URLs or redirects. Unavailable bytes
 return `undefined`, and refused or oversized reads reject the promise. File
 operations use the host bridge, so the frame gains no direct network access.
 
-Calls that wait on the person (`confirm`, `menu`, `share`, the pickers, `form`) have no timeout. Every other call fails after 60 seconds without an answer.
+Import and generated-file export consent belongs to the requesting iframe.
+Reloading or navigating that iframe cancels pending consent and invalidates an
+import still being signed. These two operations fail closed on any later iframe
+load; an app that asks before its initial load finishes may need to ask again.
+Request them after the view has loaded, ideally from a person's action.
+
+Calls that wait on the person (`confirm`, `menu`, `share`, the pickers, `form`,
+`openExternal`, `fetchPublicDocument`, `download`) have no timeout. Every other call fails after 60 seconds without an answer.
 
 ### Keyboard
 

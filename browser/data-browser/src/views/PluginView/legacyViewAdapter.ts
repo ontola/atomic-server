@@ -58,6 +58,7 @@ interface ConstructorArgs {
   handleUI?: (
     request: { id: string | number; op: string } & Record<string, unknown>,
     post: (reply: { result?: unknown; error?: string }) => void,
+    isActive?: () => boolean,
   ) => boolean;
   /** Passes a key the frame did not handle to the host's shortcuts. */
   forwardKey?: (message: unknown) => boolean;
@@ -150,7 +151,7 @@ export class LegacyViewAdapter {
       if (canonical && !LEGACY_PICKERS.has(data.op)) {
         const request = { ...data.args, id: data.id, op: data.op };
 
-        if (this.handleUI?.(request, session.post)) return;
+        if (this.handleUI?.(request, session.post, session.isActive)) return;
 
         if (STORE_OPS.has(data.op)) {
           void this.handleStoreOp(data, session.post).catch(error =>

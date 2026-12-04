@@ -16,17 +16,19 @@ import { useLocale } from '@components/LocaleContext';
 import { useNavigateWithTransition } from '@hooks/useNavigateWithTransition';
 import { constructOpenURL } from '../../helpers/navigation';
 import { externalLink, openInNewTab } from '@helpers/extensions/externalLink';
-import { appLaunchInfo } from './appLaunchInfo';
+import { appLaunchInfo, appNoteRoute } from './appLaunchInfo';
 import { appPreferences } from './appPreferences';
 import { useStore } from '@tomic/react';
 import { FilePickerDialog } from '@tomic/resource-ui/components/forms/FilePicker/FilePickerDialog';
 import type { HostReply } from '@chunks/AppPage/hostStore';
 import {
   AppFormDialog,
+  AppDestinationDialog,
   AskedBy,
-  ExternalLinkDialog,
   PickResourceDialog,
 } from './hostUIDialogs';
+import { fetchPublicDocument } from './publicDocument';
+import { parseAppDownload, saveAppDownload } from './appDownload';
 import {
   parseConfirm,
   parseForm,
@@ -82,13 +84,18 @@ export function useHostUI({
   account?: string;
 }): {
   /** Answers `request` if it is a UI ask; false when it is not one. */
-  handle: (request: UIRequest, post: (reply: HostReply) => void) => boolean;
+  handle: (
+    request: UIRequest,
+    post: (reply: HostReply) => void,
+    isActive?: () => boolean,
+  ) => boolean;
   /** Passes a key the frame did not handle to the host's shortcuts. */
   forwardKey: (message: unknown) => boolean;
   element: JSX.Element;
 } {
   const [ask, setAsk] = useState<UIAsk>();
   const askRef = useRef<UIAsk | undefined>(undefined);
+  const frameGeneration = useRef(0);
   const navigate = useNavigateWithTransition();
   const { openResourceMenu } = useResourceContextMenu();
   const { locale } = useLocale();
@@ -135,11 +142,34 @@ export function useHostUI({
     setAsk(undefined);
   }, []);
 
+  // These new consent operations fail closed on any later frame load, even
+  // when its replacement document never sends the bridge's ready message.
+  useEffect(() =>
+    subscribeFrameLoad(frame, () => {
+      frameGeneration.current++;
+      const pending = askRef.current;
+
+      if (
+        pending?.kind === 'fetchPublicDocument' ||
+        pending?.kind === 'download'
+      ) {
+        finish(pending, cancelledResult(pending));
+      }
+    }),
+  );
+
   const handle = useCallback(
-    (request: UIRequest, post: (reply: HostReply) => void): boolean => {
+    (
+      request: UIRequest,
+      post: (reply: HostReply) => void,
+      isActive: () => boolean = () => true,
+    ): boolean => {
       if (!UI_OPS.has(request.op)) return false;
 
       const now = latest.current;
+      const generation = frameGeneration.current;
+      const isCurrent = () =>
+        isActive() && generation === frameGeneration.current;
       const reply = (result: unknown) => post({ id: request.id, result });
 
       try {
@@ -203,6 +233,26 @@ export function useHostUI({
             });
             break;
 
+          case 'fetchPublicDocument':
+            open({
+              kind: 'fetchPublicDocument',
+              isActive: isCurrent,
+              id: request.id,
+              reply: post,
+              url: externalLink(request.url),
+            });
+            break;
+
+          case 'download':
+            open({
+              kind: 'download',
+              isActive: isCurrent,
+              id: request.id,
+              reply: post,
+              ...parseAppDownload({ blob: request.blob, name: request.name }),
+            });
+            break;
+
           case 'getAppLaunchInfo':
             if (now.app) {
               reply(appLaunchInfo(now.app, new URL(window.location.href)));
@@ -211,6 +261,25 @@ export function useHostUI({
             }
 
             break;
+
+          case 'replaceAppRoute': {
+            if (!now.app) {
+              post({ id: request.id, error: 'No installed app context' });
+
+              break;
+            }
+
+            const location = new URL(window.location.href);
+            const route = appNoteRoute(now.app, location, request.note);
+
+            if (route.href !== location.href) {
+              window.history.replaceState(window.history.state, '', route.href);
+            }
+
+            reply(null);
+
+            break;
+          }
 
           case 'getPreferences':
 
@@ -355,6 +424,36 @@ export function useHostUI({
     [frame],
   );
 
+  const importDocument = useCallback(
+    (reading: UIAsk & { kind: 'fetchPublicDocument' }) => {
+      if (askRef.current !== reading) return;
+
+      if (!reading.isActive()) {
+        finish(reading, null);
+
+        return;
+      }
+
+      askRef.current = undefined;
+      setAsk(undefined);
+      void fetchPublicDocument(store, reading.url, reading.isActive).then(
+        result => reading.reply({ id: reading.id, result }),
+        (error: Error) =>
+          reading.reply({ id: reading.id, error: error.message }),
+      );
+    },
+    [store, finish],
+  );
+
+  const download = useCallback(
+    (saving: UIAsk & { kind: 'download' }) => {
+      if (askRef.current !== saving) return;
+      if (saving.isActive()) saveAppDownload(saving.blob, saving.name);
+      finish(saving, undefined);
+    },
+    [finish],
+  );
+
   return {
     handle,
     forwardKey,
@@ -379,16 +478,37 @@ export function useHostUI({
           </ConfirmationDialog>
         )}
         {ask?.kind === 'openExternal' && (
-          <ExternalLinkDialog
+          <AppDestinationDialog
             key={String(ask.id)}
             appTitle={appTitle}
-            url={ask.url.href}
+            destination={ask.url.href}
+            action='open'
             onConfirm={() => {
               if (askRef.current !== ask) return;
               openInNewTab(ask.url);
               finish(ask, true);
             }}
             onCancel={() => finish(ask, false)}
+          />
+        )}
+        {ask?.kind === 'fetchPublicDocument' && (
+          <AppDestinationDialog
+            key={String(ask.id)}
+            appTitle={appTitle}
+            destination={ask.url.href}
+            action='import'
+            onConfirm={() => importDocument(ask)}
+            onCancel={() => finish(ask, null)}
+          />
+        )}
+        {ask?.kind === 'download' && (
+          <AppDestinationDialog
+            key={String(ask.id)}
+            appTitle={appTitle}
+            destination={ask.name}
+            action='download'
+            onConfirm={() => download(ask)}
+            onCancel={() => finish(ask, undefined)}
           />
         )}
         {ask?.kind === 'menu' && (
@@ -461,6 +581,8 @@ type UIAsk = {
 } & (
   | { kind: 'confirm'; confirm: ConfirmAsk }
   | { kind: 'openExternal'; url: URL }
+  | { kind: 'fetchPublicDocument'; url: URL; isActive: () => boolean }
+  | { kind: 'download'; blob: Blob; name: string; isActive: () => boolean }
   | { kind: 'menu'; at: Point; items: MenuEntry[] }
   | { kind: 'share'; subject: string }
   | { kind: 'pickResource'; pick: PickResourceAsk }
@@ -476,7 +598,10 @@ const UI_OPS = new Set([
   'share',
   'openResource',
   'openExternal',
+  'fetchPublicDocument',
+  'download',
   'getAppLaunchInfo',
+  'replaceAppRoute',
   'getPreferences',
   'setPreference',
   'environment',
@@ -521,6 +646,16 @@ function menuItems(
             },
     ),
   ];
+}
+
+function subscribeFrameLoad(
+  frame: React.RefObject<HTMLIFrameElement | null>,
+  onLoad: () => void,
+) {
+  const target = frame.current;
+  target?.addEventListener('load', onLoad);
+
+  return () => target?.removeEventListener('load', onLoad);
 }
 
 function frameRect(frame: React.RefObject<HTMLIFrameElement | null>) {

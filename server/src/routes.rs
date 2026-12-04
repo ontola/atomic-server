@@ -258,6 +258,7 @@ fn configure_wasm_plugin_routes(app: &mut actix_web::web::ServiceConfig) {
     {
         app.service(web::resource("/plugin-ui").to(handlers::plugin_ui::handle_plugin_ui));
         json_routes!(app;
+            "/app-public-document" => handlers::app_document::read,
             "/plugin-release-pin" => handlers::plugin_release::pin,
             "/plugin-external-read" => handlers::plugin_external::read,
         );

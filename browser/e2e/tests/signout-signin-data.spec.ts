@@ -56,6 +56,12 @@ const test = base.extend({
       timezoneId,
     });
     await persistent.addInitScript(() => {
+      if (
+        window !== window.top ||
+        !['http:', 'https:'].includes(window.location.protocol)
+      )
+        return;
+
       localStorage.setItem('viewTransitionsEnabled', 'false');
     });
 

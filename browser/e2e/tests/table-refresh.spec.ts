@@ -233,6 +233,12 @@ test.describe('table refresh', () => {
     // Turn off the WASM ClientDb so every read goes to the server —
     // reproduces the user's "disable local DB" scenario.
     await page.addInitScript(() => {
+      if (
+        window !== window.top ||
+        !['http:', 'https:'].includes(window.location.protocol)
+      )
+        return;
+
       localStorage.setItem('atomic-disable-client-db', '1');
     });
 
