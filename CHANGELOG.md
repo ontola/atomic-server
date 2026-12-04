@@ -8,12 +8,11 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 ## UNRELEASED
 
 - Updated dependencies to fix known vulnerabilities.
+## [v0.41.2] - 2026-12-04
+
 - Device link (`/app/send-identity`): a pasted secret is accepted when it is the account's linked agent or the agent signed in here, not only the (possibly stale) backup's agent, and a mismatch now names both identities and what to do.
 - Flutter app (Android, iOS): syncs periodically while it is in the background (WorkManager / background refresh, about every 15 minutes when the phone allows), with a "Sync in the background" switch on the User page.
 - Send identity: when the backup does not open on its own, the page says why (the error, or that the backup belongs to another email address) above the paste form.
-
-## [v0.41.1] - 2026-12-03
-
 - `/bind-drive` checks write rights on the current drive for every change to a host binding.
 - The app page's content security policy also restricts `base-uri` and `object-src`.
 - Form pages escape their embedded definition and only run their own scripts.
@@ -28,6 +27,7 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 - `atomic-server` publishes to crates.io again: the WIT files its plugin host is generated from are vendored into `server/wit/` (they lay outside the crate, so the packaged crate did not compile since v0.41.0-beta.8). A test fails when the copies drift from `atomic-host/wit` and `plugin-runtime/wit`.
 - The Windows desktop build works again: the `browser` `prepare` script no longer uses POSIX shell syntax.
 - Releases: a weekly **Prepare release** workflow opens a release PR with the version bump, lockfiles and changelog (`CONTRIBUTING.md`).
+- Releases: **Prepare release** bumps from the version develop declares, so it also works after a release PR that was never tagged (0.41.1 was not; its changes ship in 0.41.2).
 - Sync: a peer no longer asks the other side for resources it keeps in another drive.
 - Flutter: opening and leaving a document no longer waits two seconds twice (the app's messages to the page carry the channel token).
 - Images in the app load from the device's blob store and the browser cache: `/download/files/<hash>` answers are cached as immutable, and the embed host serves `getBlob`/`putBlob` from the local store.
@@ -40,6 +40,23 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 Merged pull requests:
 
+- Accept the linked or signed-in agent's secret on the device-link page #2760
+- Web AI chat shows entries from other devices without a refresh #2468
+- Flutter: sync periodically in the background #2757
+- Sync: don't ask a peer for what this side keeps in another drive #2467
+- Plan post-quantum identity and hybrid key wrapping #2755
+- Send identity: say why the backup did not open #2643
+- Flutter: open and leave documents without two 2 s waits #2460
+- Images in the app come from the device and the browser cache #2461
+- Flutter: sidebar icons like the web app #2462
+- Flutter: open pages follow what the server syncs, live #2463
+- Flutter: activity rows show a drive's own picture only #2465
+- App AI chat: the web prompt no longer holds back the web tools #2466
+- Flutter: favorites drop the type subtitle #2469
+- Stop fetching old drives on dead servers over and over #2472
+- Test the Flutter bridge against a real atomic-server process #2477
+- Replace unmaintained rio crates with oxrdf #2750
+- Resolve internal: links against the server that holds the resource #2756
 - Tighten server input checks #2751
 - Fix the saas existing-tab e2e: DrivePage sets the drive in an effect, second tab sign-up no longer waits on the old tab's database #2752
 - Accept origin/server @id in desktop onboarding shell #2753

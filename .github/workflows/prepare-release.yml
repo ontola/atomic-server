@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Version X.Y.Z (default: next patch of the newest stable v* tag)'
+        description: 'Version X.Y.Z (default: next patch of the version on develop)'
         required: false
         type: string
   schedule:
@@ -41,7 +41,9 @@ jobs:
         run: |
           set -euo pipefail
           last=$(git tag --list 'v*' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n1)
-          old=${last#v}
+          # The version develop declares, not the last tag: a merged release PR
+          # that was never tagged has already bumped it.
+          old=$(sed -n 's/^version = "\(.*\)"$/\1/p' server/Cargo.toml | head -n1)
           if [ -n "${INPUT_VERSION}" ]; then
             new=${INPUT_VERSION#v}
           else

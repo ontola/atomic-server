@@ -1,6 +1,6 @@
 {
   "name": "@tomic/form-renderer",
-  "version": "0.41.1",
+  "version": "0.41.2",
   "author": "Joep Meindertsma",
   "description": "Pure React renderer for Atomic Forms definition JSON. No @tomic/lib or Loro dependency.",
   "homepage": "https://docs.atomicdata.dev/js",

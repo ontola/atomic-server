@@ -7,7 +7,7 @@ publish_to: 'none'
 # scripts/bump-version.mjs keeps it in step with the repo version. The part
 # after `+` is the build number, which must keep increasing in App Store
 # Connect (TestFlight is at 13).
-version: 0.41.1+14
+version: 0.41.2+14
 
 environment:
   sdk: ">=3.4.0 <4.0.0"
