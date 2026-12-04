@@ -12,6 +12,7 @@ import {
   mergeLiveMessages,
   pagesOf,
   queueChatWrite,
+  queuedChatWorkCount,
   savedMessageId,
   type AiMessageRef,
 } from './chatConversionUtils';
@@ -62,11 +63,17 @@ export function useLiveChatEntries({
 
     const reload = async (chat: Resource<Ai.AiChat>) => {
       // After the writes still queued, so a message just saved is known by its ref.
-      const loaded = await queueChatWrite(chat, () =>
-        loadChatMessages(chat, store),
-      );
+      const pending = queueChatWrite(chat, () => loadChatMessages(chat, store));
+      // Counted right after our own entry in the queue.
+      const queuedAtLoad = queuedChatWorkCount(chat);
+      const loaded = await pending;
 
       if (disposed || !latest.current.idle) return;
+
+      // A write (such as deleting the summary) was queued behind this load,
+      // so the log read here may still hold what the screen just dropped.
+      // That write changes a page and triggers a fresh reload.
+      if (queuedChatWorkCount(chat) !== queuedAtLoad) return;
 
       const all = Array.from(loaded.keys());
       const summary = all.findLastIndex(m => m.metadata?.isSummary);

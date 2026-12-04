@@ -158,6 +158,13 @@ async function pageForNewEntry(
 // Serialize writes per chat so an older partial reply cannot overwrite its
 // completed version, and concurrent saves cannot append duplicate messages.
 const chatWrites = new WeakMap<Resource, Promise<unknown>>();
+const chatQueued = new WeakMap<Resource, number>();
+
+/** How many pieces of work were ever queued for the chat. A reader that
+ * loaded the log compares it before and after to learn whether a write (a
+ * delete, say) was queued behind its load, which makes what it read stale. */
+export const queuedChatWorkCount = (chatResource: Resource): number =>
+  chatQueued.get(chatResource) ?? 0;
 
 /**
  * Run `work` on the chat's write queue, after everything already queued.
@@ -172,6 +179,7 @@ export const queueChatWrite = <T>(
   chatResource: Resource,
   work: () => Promise<T>,
 ): Promise<T> => {
+  chatQueued.set(chatResource, queuedChatWorkCount(chatResource) + 1);
   const previous = chatWrites.get(chatResource) ?? Promise.resolve();
   const next = previous.catch(() => {}).then(work);
   chatWrites.set(chatResource, next);

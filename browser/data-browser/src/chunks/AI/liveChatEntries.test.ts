@@ -11,7 +11,8 @@ vi.mock('@tomic/resource-ui/helpers/chatLog', async importOriginal => ({
   queryPages: () => queryPages(),
 }));
 
-const { mergeLiveMessages, pagesOf } = await import('./chatConversionUtils');
+const { mergeLiveMessages, pagesOf, queueChatWrite, queuedChatWorkCount } =
+  await import('./chatConversionUtils');
 
 const msg = (id: string, text: string): AtomicUIMessage => ({
   id,
@@ -89,5 +90,16 @@ describe('pagesOf', () => {
     expect(queryPages).toHaveBeenCalledTimes(1);
     await pagesOf(chat, store, { refresh: true });
     expect(queryPages).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('queuedChatWorkCount', () => {
+  it('counts work queued after a reader, so it can tell its read is stale', async () => {
+    const chat = {} as Resource;
+    const read = queueChatWrite(chat, async () => 'log');
+    const atLoad = queuedChatWorkCount(chat);
+    void queueChatWrite(chat, async () => undefined);
+    await read;
+    expect(queuedChatWorkCount(chat)).toBe(atLoad + 1);
   });
 });
