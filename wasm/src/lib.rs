@@ -780,8 +780,7 @@ impl ClientDb {
         limit: u32,
         unhosted_drives_json: &str,
     ) -> Result<String, JsError> {
-        let drives: Vec<String> =
-            serde_json::from_str(unhosted_drives_json).map_err(to_js_err)?;
+        let drives: Vec<String> = serde_json::from_str(unhosted_drives_json).map_err(to_js_err)?;
         let create_in = atomic_lib::db::chat_migration_drive_set(drives);
         let step = self
             .db()
@@ -806,8 +805,7 @@ impl ClientDb {
         limit: u32,
         unhosted_drives_json: &str,
     ) -> Result<String, JsError> {
-        let drives: Vec<String> =
-            serde_json::from_str(unhosted_drives_json).map_err(to_js_err)?;
+        let drives: Vec<String> = serde_json::from_str(unhosted_drives_json).map_err(to_js_err)?;
         let create_in = atomic_lib::db::chat_migration_drive_set(drives);
         let step = self
             .db()
