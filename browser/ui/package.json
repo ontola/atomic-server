@@ -1,6 +1,6 @@
 {
   "name": "@tomic/ui",
-  "version": "0.41.1",
+  "version": "0.41.2",
   "private": true,
   "description": "Shared Atomic UI primitives and overlays",
   "type": "module",

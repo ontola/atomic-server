@@ -1211,7 +1211,7 @@ dependencies = [
 
 [[package]]
 name = "atomic-cli"
-version = "0.41.1"
+version = "0.41.2"
 dependencies = [
  "assert_cmd",
  "async-recursion",
@@ -1272,7 +1272,7 @@ dependencies = [
 
 [[package]]
 name = "atomic-server"
-version = "0.41.1"
+version = "0.41.2"
 dependencies = [
  "actix",
  "actix-cors",
@@ -1363,7 +1363,7 @@ dependencies = [
 
 [[package]]
 name = "atomic-server-tauri"
-version = "0.41.1"
+version = "0.41.2"
 dependencies = [
  "actix-rt",
  "async-trait",
@@ -1418,7 +1418,7 @@ dependencies = [
 
 [[package]]
 name = "atomic_lib"
-version = "0.41.1"
+version = "0.41.2"
 dependencies = [
  "anyhow",
  "argon2",
