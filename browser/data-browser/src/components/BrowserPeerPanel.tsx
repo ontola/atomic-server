@@ -1,8 +1,13 @@
 import { useEffect, useState } from 'react';
-import { peerLinkStatus, PEER_LINK_CHANGED } from '../helpers/browserPeerSync';
+import {
+  parseConnectedPeers,
+  peerLinkStatus,
+  PEER_LINK_CHANGED,
+} from '../helpers/browserPeerSync';
 import { HostingHint } from './HostingHint';
 
-export function BrowserPeerPanel({ drive }: { drive?: string }) {
+/** The drive's WebRTC link status, kept current as peers come and go. */
+export function usePeerLinkStatus(drive?: string): string {
   const [status, setStatus] = useState('');
   useEffect(() => {
     const update = () => setStatus(drive ? peerLinkStatus(drive) : '');
@@ -11,8 +16,16 @@ export function BrowserPeerPanel({ drive }: { drive?: string }) {
 
     return () => window.removeEventListener(PEER_LINK_CHANGED, update);
   }, [drive]);
+
+  return status;
+}
+
+/** Link status while no browser is connected; a connected one is its own device card. */
+export function BrowserPeerPanel({ drive }: { drive?: string }) {
+  const status = usePeerLinkStatus(drive);
   if (
     !status ||
+    parseConnectedPeers(status) ||
     status === /* @wc-ignore */ 'Not connected' ||
     status === /* @wc-ignore */ 'Disconnected'
   )

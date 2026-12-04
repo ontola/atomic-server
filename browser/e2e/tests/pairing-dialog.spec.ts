@@ -52,7 +52,7 @@ async function gotoSync(page: Page) {
 
 // Connect a device takes a pairing code or a server address in one box.
 const codeInput = (page: Page) =>
-  page.getByLabel('Pairing code or server address');
+  page.getByLabel(/^(Pairing code or server address|Server address)$/);
 
 async function pasteCode(page: Page, code: string) {
   await codeInput(page).fill(code);
@@ -75,7 +75,7 @@ test.describe('pairing by pasting a code', () => {
     await gotoSync(page);
     await pasteCode(page, VALID_CODE);
     await expect(page.getByTestId('connect-device-message')).toContainText(
-      'A browser tab can’t take one',
+      'Open the Atomic app on that device',
     );
     expect(calls.count).toBe(0);
 
