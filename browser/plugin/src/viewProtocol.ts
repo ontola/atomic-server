@@ -15,6 +15,8 @@ export type ViewOperation =
   | 'navigate'
   | 'pickResource'
   | 'pickFile'
+  | 'uploadFile'
+  | 'readFile'
   | 'search'
   | 'subscribe'
   | 'unsubscribe'
@@ -107,6 +109,8 @@ export function isViewRequest(value: unknown): value is ViewRequest {
       'navigate',
       'pickResource',
       'pickFile',
+      'uploadFile',
+      'readFile',
       'search',
       'subscribe',
       'unsubscribe',

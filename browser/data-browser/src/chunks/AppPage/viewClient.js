@@ -234,6 +234,11 @@ function makeResource(subject, propVals, title = subject) {
 }
 
 export const store = {
+  files: {
+    upload: file => send('uploadFile', { file }),
+    read: subject => send('readFile', { subject }),
+  },
+
   /** The app this view belongs to. Its own data lives under here. */
   async getApp() {
     return send('app', {});
