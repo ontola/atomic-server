@@ -1179,10 +1179,12 @@ async fn seed_long_chats(dir: &Path) {
             Member {
                 agent: agent.subject.to_string(),
                 encryption_key: encryption_public_key(&my_proof),
+                hybrid_key: None,
             },
             Member {
                 agent: other.subject.to_string(),
                 encryption_key: encryption_public_key(&other_proof),
+                hybrid_key: None,
             },
         ])
         .unwrap();
