@@ -201,3 +201,11 @@ fn values_round_trip() {
         vec!["did:ad:a".to_string()]
     );
 }
+
+#[tokio::test]
+async fn add_peer_remembers_a_device_for_the_drive() {
+    let (_dir, node, _drive) = node_with_drive().await;
+    let id = "b".repeat(64);
+    node.add_peer(id.clone()).unwrap();
+    assert!(node.peers().iter().any(|p| p.node_id == id && !p.live));
+}

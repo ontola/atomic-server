@@ -410,6 +410,14 @@ impl AtomicNode {
         peer::get_node_id().map(str::to_string)
     }
 
+    /// Remember a device for the active drive, without contacting it. The
+    /// peer dials it by itself whenever it can be reached.
+    pub fn add_peer(&self, node_id: String) -> Result<()> {
+        let drive = self.drive_or(None)?;
+        peer::add_known_peer_for_drive(&self.db, &node_id, "", &drive);
+        Ok(())
+    }
+
     /// Remember a device (for the active drive) and sync with it right away.
     pub async fn pair(&self, node_id: String) -> Result<SyncOutcome> {
         let drive = self.drive_or(None)?;

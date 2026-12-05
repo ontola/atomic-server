@@ -35,6 +35,7 @@ whose `message` can be shown to a person.
 val myId = node.startPeer("Pixel Watch")   // once per process; returns the node id
 node.signIn(secretFromPhone)              // a second device of the same person
 node.setActiveDrive(drive)
+node.addPeer(phoneNodeId)                  // remember; it dials when it can
 node.pair(phoneNodeId)                     // remember and sync now
 node.peers()                               // known and connected devices
 node.syncNow(timeoutMs = 8_000u)           // before the app is suspended
