@@ -77,6 +77,14 @@ abstract class AtomicStore implements RustOpaqueInterface {
   /// synced from that device. Errors are sentences for the person.
   Future<AcceptedInvite> acceptInvite({required String token});
 
+  /// [`Self::accept_invite`], trying `nodes` first: Iroh node ids of the
+  /// inviter's devices, as an invite link can carry them (`&node=`). Then
+  /// the devices in the drive's pkarr record and the known ones. With a
+  /// node id the invite also works when the inviter's device never
+  /// announced the drive, or the directory cannot be reached.
+  Future<AcceptedInvite> acceptInviteVia(
+      {required String token, required List<String> nodes});
+
   /// Remember a paired device. A non-empty `name` renames a known one.
   void addKnownPeer({required String nodeId, required String name});
 

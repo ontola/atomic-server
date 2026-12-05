@@ -263,18 +263,21 @@ class AtomicNode implements AtomicParts {
                 expiresAt: expiresAt,
                 maxUsages: maxUsages,
                 serverOrigin: origin),
-        acceptor: (token) async {
-          try {
-            final r = await handle.acceptInvite(token: token);
-            return AcceptedInvite(
-                drive: r.drive,
-                write: r.write,
-                imported: r.imported,
-                syncPending: r.syncPending);
-          } on bridge.AtomicError catch (e) {
-            throw storeExceptionFromBridge(e);
-          }
-        });
+        acceptor: (token) => _acceptVia(token, const []),
+        acceptorVia: _acceptVia);
+  }
+
+  Future<AcceptedInvite> _acceptVia(String token, List<String> nodes) async {
+    try {
+      final r = await handle.acceptInviteVia(token: token, nodes: nodes);
+      return AcceptedInvite(
+          drive: r.drive,
+          write: r.write,
+          imported: r.imported,
+          syncPending: r.syncPending);
+    } on bridge.AtomicError catch (e) {
+      throw storeExceptionFromBridge(e);
+    }
   }
 
   @override

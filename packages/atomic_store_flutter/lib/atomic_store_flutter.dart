@@ -38,6 +38,7 @@ export 'src/sharing.dart'
         Access,
         InviteSigner,
         InviteAcceptor,
+        InviteAcceptorVia,
         AcceptedInvite,
         InviteLink;
 export 'src/init_native.dart' if (dart.library.js_interop) 'src/init_web.dart'

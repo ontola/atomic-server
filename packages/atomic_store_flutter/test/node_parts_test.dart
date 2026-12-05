@@ -288,10 +288,10 @@ void main() {
   });
 
   group('serverless invite links', () {
-    Sharing sharing({InviteAcceptor? accept}) => Sharing(
-        Store(backend: InMemoryBackend(), drive: 'did:ad:test:home'),
-        (t, w, e, m) => 'tok+en/=',
-        acceptor: accept);
+    Sharing sharing({InviteAcceptor? accept, InviteAcceptorVia? via}) =>
+        Sharing(Store(backend: InMemoryBackend(), drive: 'did:ad:test:home'),
+            (t, w, e, m) => 'tok+en/=',
+            acceptor: accept, acceptorVia: via);
 
     test('passes the chosen issuing origin to the hosted token signer', () {
       final calls = <String>[];
@@ -346,6 +346,29 @@ void main() {
           s.acceptInvite('not a link'),
           throwsA(isA<StoreException>().having(
               (e) => e.message, 'message', contains('not an invite link'))));
+    });
+
+    test('a link can name the inviting devices', () async {
+      final link = sharing()
+          .inviteLink(null, 'did:ad:test:shared', nodes: ['node-a', 'node-b']);
+      expect(
+          link, 'atomic:invite?token=tok%2Ben%2F%3D&node=node-a&node=node-b');
+      final parsed = Sharing.parseInvite(link)!;
+      expect(parsed.token, 'tok+en/=');
+      expect(parsed.nodes, ['node-a', 'node-b']);
+      expect(Sharing.parseInvite('atomic:invite?token=abc')!.nodes, isEmpty);
+
+      final seen = <(String, List<String>)>[];
+      final s = sharing(
+          accept: (_) async => fail('the nodes must be passed on'),
+          via: (token, nodes) async {
+            seen.add((token, nodes));
+            return const AcceptedInvite(
+                drive: 'did:ad:test:shared', write: true);
+          });
+      await s.acceptInvite(link);
+      expect(seen.single.$1, 'tok+en/=');
+      expect(seen.single.$2, ['node-a', 'node-b']);
     });
 
     test('without a node that can accept, it says so', () async {

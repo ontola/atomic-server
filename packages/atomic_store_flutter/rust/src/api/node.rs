@@ -360,7 +360,21 @@ impl AtomicStore {
     /// only for a token it signed itself and may still share. Then the drive is
     /// synced from that device. Errors are sentences for the person.
     pub async fn accept_invite(&self, token: String) -> Result<AcceptedInvite, AtomicError> {
+        self.accept_invite_via(token, vec![]).await
+    }
+
+    /// [`Self::accept_invite`], trying `nodes` first: Iroh node ids of the
+    /// inviter's devices, as an invite link can carry them (`&node=`). Then
+    /// the devices in the drive's pkarr record and the known ones. With a
+    /// node id the invite also works when the inviter's device never
+    /// announced the drive, or the directory cannot be reached.
+    pub async fn accept_invite_via(
+        &self,
+        token: String,
+        nodes: Vec<String>,
+    ) -> Result<AcceptedInvite, AtomicError> {
         use atomic_lib::sync::invite;
+        let hints = nodes;
         let parsed = atomic_lib::invite_token::InviteToken::decode(token.trim())
             .map_err(|_| AtomicError::invalid("This is not a valid invite. Check the link and try again."))?;
         parsed
@@ -408,17 +422,34 @@ impl AtomicStore {
         let endpoint = atomic_lib::sync::peer::endpoint()
             .ok_or_else(|| AtomicError::network("Peer not started."))?;
 
-        // Devices that hold the drive: the ones that announced it, and the
-        // ones this device already syncs it with.
-        let mut nodes: Vec<String> = Vec::new();
-        if let Ok(record) = super::simple::directory::resolve_record(
+        // Devices that hold the drive: the ones the link names, the ones that
+        // announced it, and the ones this device already syncs it with.
+        let mut nodes: Vec<String> = hints
+            .into_iter()
+            .map(|n| n.trim().to_string())
+            .filter(|n| !n.is_empty() && *n != mine)
+            .collect();
+        let lookup = super::simple::directory::resolve_record(
             &target,
             super::simple::directory::DEFAULT_TTL,
             true,
-        )
-        .await
-        {
-            nodes = super::simple::directory::others(&record, Some(&mine));
+        );
+        // With a device to try already, a slow or unreachable directory must
+        // not hold the invite up.
+        let record = if nodes.is_empty() {
+            lookup.await.ok()
+        } else {
+            tokio::time::timeout(std::time::Duration::from_secs(5), lookup)
+                .await
+                .ok()
+                .and_then(Result::ok)
+        };
+        if let Some(record) = record {
+            for n in super::simple::directory::others(&record, Some(&mine)) {
+                if !nodes.contains(&n) {
+                    nodes.push(n);
+                }
+            }
         }
         for peer in atomic_lib::sync::peer::get_known_peers(&self.db) {
             if peer.drives.iter().any(|d| d == &target) && !nodes.contains(&peer.node_id) {
