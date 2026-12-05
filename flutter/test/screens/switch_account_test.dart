@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:atomic_app/atomic/session.dart';
 import 'package:atomic_app/atomic/switch_account.dart';
 import 'package:atomic_app/screens/login_screen.dart';
@@ -10,8 +12,23 @@ import 'package:atomic_store/testing.dart';
 import 'package:atomic_store_flutter/testing.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:ed25519_edwards/ed25519_edwards.dart' as ed;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+/// A secret as the app exports one: the sign-in field reads what is typed as
+/// a secret, so a placeholder like 'B' is refused before it gets anywhere.
+String _secret(int n) {
+  final seed = Uint8List.fromList(List.filled(32, n));
+  String b64u(List<int> b) => base64Url.encode(b).replaceAll('=', '');
+  final subject =
+      'did:ad:agent:${b64u(ed.public(ed.newKeyFromSeed(seed)).bytes)}';
+  return base64.encode(
+      utf8.encode(jsonEncode({'privateKey': b64u(seed), 'subject': subject})));
+}
+
+final _a = _secret(1);
+final _b = _secret(2);
 
 class _Backend extends shared.AtomicSettingsBackend {
   @override
@@ -75,9 +92,9 @@ void main() {
           return null;
       }
     });
-    identity = FakeIdentity(Store(backend: InMemoryBackend()), secret: 'A')
-      ..known['A'] = (drive: 'did:ad:a', needsSync: false)
-      ..known['B'] = (drive: 'did:ad:b', needsSync: false);
+    identity = FakeIdentity(Store(backend: InMemoryBackend()), secret: _a)
+      ..known[_a] = (drive: 'did:ad:a', needsSync: false)
+      ..known[_b] = (drive: 'did:ad:b', needsSync: false);
     toasts = ToastController();
     loggedIn = 0;
   });
@@ -143,11 +160,11 @@ void main() {
       'keeps the old secret', (tester) async {
     identity.work = ['did:ad:a', 'did:ad:shared'];
     await open(tester);
-    await signInWith(tester, 'B');
+    await signInWith(tester, _b);
 
     expect(toasts.toasts.map((t) => t.message), [_brought]);
-    expect(identity.secret, 'B');
-    expect(secure['atomic_previous_secrets'], '["A"]');
+    expect(identity.secret, _b);
+    expect(secure['atomic_previous_secrets'], jsonEncode([_a]));
     expect(loggedIn, 1);
     // Back on the settings screen.
     expect(find.text(_entry), findsOneWidget);
@@ -157,26 +174,26 @@ void main() {
       (tester) async {
     secure['atomic_previous_secrets'] = '["Z"]';
     await open(tester);
-    await signInWith(tester, 'B');
+    await signInWith(tester, _b);
 
-    expect(secure['atomic_previous_secrets'], '["Z","A"]');
+    expect(secure['atomic_previous_secrets'], jsonEncode(['Z', _a]));
   });
 
   testWidgets('with nothing to bring there is no extra line', (tester) async {
     await open(tester);
-    await signInWith(tester, 'B');
+    await signInWith(tester, _b);
 
     expect(toasts.toasts, isEmpty);
-    expect(identity.secret, 'B');
+    expect(identity.secret, _b);
     expect(loggedIn, 1);
     // Still kept, so that account can be signed in as again.
-    expect(secure['atomic_previous_secrets'], '["A"]');
+    expect(secure['atomic_previous_secrets'], jsonEncode([_a]));
   });
 
   testWidgets('signing in as the same account does nothing', (tester) async {
     identity.work = ['did:ad:a'];
     await open(tester);
-    await signInWith(tester, 'A');
+    await signInWith(tester, _a);
 
     expect(toasts.toasts, isEmpty);
     expect(loggedIn, 0);

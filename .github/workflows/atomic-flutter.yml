@@ -34,6 +34,43 @@ jobs:
         working-directory: packages/${{ matrix.package }}
       - run: flutter test
         working-directory: packages/${{ matrix.package }}
+  app:
+    # The app's own tests (flutter/test). Main CI runs them too, but only after
+    # merge, so without this a PR that changes the app shows a green check
+    # that ran none of them. No test loads the native library, so no Rust.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.44.7'
+          channel: stable
+          cache: true
+      - run: flutter pub get
+        working-directory: flutter
+      - run: flutter analyze lib test
+        working-directory: flutter
+      - run: flutter test
+        working-directory: flutter
+  bridge-rust:
+    # The bridge crate is outside the cargo workspace, so `rustTest` never
+    # builds it. `a_resource_round_trips_with_a_real_server...` needs a built
+    # atomic-server (ATOMIC_SERVER_BIN) and fails when it is missing under CI,
+    # so it is skipped here by name; main CI's `flutterTest` runs it.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Rust toolchain (from rust-toolchain.toml)
+        run: rustup show
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            packages/atomic_store_flutter/rust/target
+          key: bridge-rust-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml', 'packages/atomic_store_flutter/rust/Cargo.lock') }}
+          restore-keys: bridge-rust-${{ runner.os }}-
+      - run: cargo test --manifest-path packages/atomic_store_flutter/rust/Cargo.toml -- --skip a_resource_round_trips_with_a_real_server
   example:
     # The hello_atomic example is what a new app starts from: it must resolve
     # and analyze against the package as a path dependency.

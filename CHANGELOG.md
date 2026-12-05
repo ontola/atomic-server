@@ -7,6 +7,7 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+- Signing in with a secret accepts it as it was pasted: wrapped over several lines by a mail or notes app (also with CRLF), in quotes, with invisible characters, or as the decoded JSON. The app's secret field also reads a `secret:` label, the URL-safe alphabet and a bare private key, and says in words what is wrong with something that is not a secret.
 - Releases: the `atomic-server` crate publishes again (the release ships the form runtime in `assets_tmp`, and build.rs no longer writes there when it exists), and the iOS app builds again after the background-sync change.
 - Registering by email from the app (Save your work) now stores the identity backup with the account, so signing in again on another browser opens it. The sign-in step no longer offers a backup that belongs to another account.
 

@@ -1,0 +1,210 @@
+//! Signing in with a secret (`resume_app_session`): which drive the app then
+//! works on, and whether it says that drive is here (`ok`) or must come from a
+//! server or another device first (`needs_sync`). Each test runs on stores of
+//! its own, with no server, so it never touches the default store the other
+//! tests share.
+
+use super::sync::resume_session_on;
+use crate::api::resources::AtomicStore;
+use atomic_lib::genesis::GenesisCert;
+use atomic_lib::Storelike;
+
+fn temp_dir(name: &str) -> std::path::PathBuf {
+    let dir = std::env::temp_dir().join(format!(
+        "atomic-bridge-resume-{name}-{}-{}",
+        std::process::id(),
+        super::state::now_ms()
+    ));
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+async fn open(name: &str) -> AtomicStore {
+    AtomicStore::open(
+        temp_dir(name).to_string_lossy().into_owned(),
+        None,
+        None,
+        None,
+    )
+    .await
+    .unwrap()
+}
+
+/// The private drive that follows from a secret's key alone.
+fn private_drive_of(secret: &str) -> String {
+    let agent = atomic_lib::agents::Agent::from_secret(secret).unwrap();
+    GenesisCert::private_drive_subject(agent.private_key.as_deref().unwrap()).unwrap()
+}
+
+/// The device that made the identity: signing in again finds its private
+/// drive here, and says so.
+#[tokio::test]
+async fn the_private_drive_on_this_device_is_found() {
+    let device = open("found").await;
+    let made = device.setup("Alice".into()).await.unwrap();
+
+    let here = resume_session_on(&device.db, "", &made.agent_secret, None)
+        .await
+        .unwrap();
+
+    assert!(here, "the drive this device made must be found");
+    assert_eq!(
+        device.db.get_active_drive().as_deref(),
+        Some(made.drive.as_str())
+    );
+    assert_eq!(private_drive_of(&made.agent_secret), made.drive);
+}
+
+/// A new device (the tablet): the secret is accepted, the private drive is
+/// the one it works on, and it is not here yet, so the app asks to sync
+/// rather than say "not found" or open another drive.
+#[tokio::test]
+async fn a_new_device_works_on_the_private_drive_and_needs_a_sync() {
+    let phone = open("needs-sync-a").await;
+    let made = phone.setup("Alice".into()).await.unwrap();
+    let tablet = open("needs-sync-b").await;
+
+    let here = resume_session_on(&tablet.db, "", &made.agent_secret, None)
+        .await
+        .unwrap();
+
+    assert!(
+        !here,
+        "a drive that is not on this device must not be called ready"
+    );
+    assert_eq!(
+        tablet.db.get_active_drive().as_deref(),
+        Some(made.drive.as_str())
+    );
+    assert_eq!(
+        tablet.db.get_default_agent().unwrap().subject.to_string(),
+        made.agent_subject
+    );
+}
+
+/// The secret as a mail app wrapped it, in quotes, reaches the same agent and
+/// drive as the clean one.
+#[tokio::test]
+async fn a_wrapped_secret_signs_in_as_the_same_agent() {
+    let phone = open("wrapped-a").await;
+    let made = phone.setup("Alice".into()).await.unwrap();
+    let tablet = open("wrapped-b").await;
+    let wrapped = format!(
+        "\"{}\"\n",
+        made.agent_secret
+            .as_bytes()
+            .chunks(24)
+            .map(|c| std::str::from_utf8(c).unwrap())
+            .collect::<Vec<_>>()
+            .join("\r\n")
+    );
+
+    let here = resume_session_on(&tablet.db, "", &wrapped, None)
+        .await
+        .unwrap();
+
+    assert!(!here);
+    assert_eq!(
+        tablet.db.get_active_drive().as_deref(),
+        Some(made.drive.as_str())
+    );
+    assert_eq!(
+        tablet.db.get_default_agent().unwrap().subject.to_string(),
+        made.agent_subject
+    );
+}
+
+/// A remembered drive that is not on this device is not found: the app is
+/// told it needs a sync, and works on that drive, not the private one.
+#[tokio::test]
+async fn a_drive_hint_that_is_not_here_needs_a_sync() {
+    let device = open("hint").await;
+    let made = device.setup("Alice".into()).await.unwrap();
+    let elsewhere = open("hint-other").await;
+    let other = elsewhere.setup("Bob".into()).await.unwrap();
+
+    let here = resume_session_on(
+        &device.db,
+        "",
+        &made.agent_secret,
+        Some(other.drive.clone()),
+    )
+    .await
+    .unwrap();
+
+    assert!(!here, "a drive that is only on another device is not here");
+    assert_eq!(
+        device.db.get_active_drive().as_deref(),
+        Some(other.drive.as_str())
+    );
+
+    // An empty hint is no hint: the private drive, which is here.
+    let here = resume_session_on(&device.db, "", &made.agent_secret, Some(String::new()))
+        .await
+        .unwrap();
+    assert!(here);
+    assert_eq!(
+        device.db.get_active_drive().as_deref(),
+        Some(made.drive.as_str())
+    );
+}
+
+/// Signing in as someone else on the same device leaves the previous
+/// account's drive behind: the new account works on its own private drive.
+#[tokio::test]
+async fn another_secret_does_not_keep_the_previous_drive_active() {
+    let device = open("switch").await;
+    let first = device.setup("Alice".into()).await.unwrap();
+    let elsewhere = open("switch-other").await;
+    let second = elsewhere.setup("Bob".into()).await.unwrap();
+
+    let here = resume_session_on(&device.db, "", &second.agent_secret, None)
+        .await
+        .unwrap();
+
+    assert!(!here);
+    let active = device.db.get_active_drive().unwrap();
+    assert_ne!(active, first.drive);
+    assert_eq!(active, second.drive);
+}
+
+/// A server on localhost is skipped (a device cannot reach the developer's
+/// machine), and resume still answers at once.
+#[tokio::test]
+async fn a_localhost_server_is_skipped() {
+    let device = open("localhost").await;
+    let made = device.setup("Alice".into()).await.unwrap();
+
+    let started = std::time::Instant::now();
+    let here = resume_session_on(&device.db, "http://localhost:9", &made.agent_secret, None)
+        .await
+        .unwrap();
+
+    assert!(here);
+    assert!(started.elapsed() < std::time::Duration::from_secs(5));
+}
+
+/// What is not a secret is refused, and changes nothing.
+#[tokio::test]
+async fn a_wrong_secret_is_refused() {
+    let device = open("wrong").await;
+    let made = device.setup("Alice".into()).await.unwrap();
+
+    for wrong in [
+        "",
+        "not a secret",
+        &made.agent_subject,
+        &made.agent_secret[..30],
+    ] {
+        assert!(
+            resume_session_on(&device.db, "", wrong, None)
+                .await
+                .is_err(),
+            "{wrong:?} was accepted"
+        );
+    }
+    assert_eq!(
+        device.db.get_active_drive().as_deref(),
+        Some(made.drive.as_str())
+    );
+}

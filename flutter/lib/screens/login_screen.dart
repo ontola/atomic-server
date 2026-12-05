@@ -10,6 +10,7 @@ import '../assistant/atomic_assistant_api.dart';
 import '../atomic/account_store.dart';
 import '../atomic/atomic_client.dart';
 import '../atomic/get_started.dart';
+import '../atomic/secret_input.dart';
 import '../atomic/session.dart';
 import '../atomic/switch_account.dart';
 import '../theme.dart';
@@ -318,9 +319,11 @@ class _LoginScreenState extends State<LoginScreen> {
   /// action, not a step before it.
   Future<void> _pasteSecretAndSignIn() async {
     final data = await Clipboard.getData(Clipboard.kTextPlain);
-    final pasted = data?.text?.trim() ?? '';
+    // Not trimmed further here: `_doSignIn` reads it as a secret, wrapped
+    // lines, quotes and all.
+    final pasted = data?.text ?? '';
 
-    if (pasted.isEmpty) {
+    if (pasted.trim().isEmpty) {
       setState(() => _error = 'Nothing to paste');
 
       return;
@@ -330,10 +333,17 @@ class _LoginScreenState extends State<LoginScreen> {
     await _doSignIn();
   }
 
+  /// Signs in with what is in the field, read the way [normalizeSecret]
+  /// reads a paste: a secret that a mail or notes app wrapped over several
+  /// lines, put in quotes or labelled, the URL-safe alphabet, the decoded
+  /// JSON or a bare private key. What is not a secret is said so here, in
+  /// words, before anything is stored.
   Future<void> _doSignIn() async {
-    final secret = _secretController.text.trim();
-    if (secret.isEmpty) {
-      setState(() => _error = 'Paste your secret');
+    final String secret;
+    try {
+      secret = normalizeSecret(_secretController.text);
+    } on SecretFormatException catch (e) {
+      setState(() => _error = e.message);
       return;
     }
     await _signInWithSecret(secret);

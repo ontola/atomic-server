@@ -606,3 +606,100 @@ mod import_scope_tests {
         );
     }
 }
+
+/// The causality guard on a WebSocket / Iroh `UPDATE` (G4 in the 2026-12 test
+/// audit). `resolve_update` merges with `import_update`, which drops Loro's
+/// pending status, so a delta whose base the receiver lacks resolves as an
+/// update that changes nothing, and is persisted as if applied.
+#[cfg(test)]
+mod pending_deps_tests {
+    use super::*;
+    use crate::loro::AtomicLoroDoc;
+    use crate::values::Value;
+
+    /// A folder on a fresh store, plus two deltas made elsewhere: `base` and
+    /// `orphan`, which depends on `base`.
+    async fn fixture(name: &str) -> (Db, String, Vec<u8>, Vec<u8>) {
+        let db = Db::init_temp(name).await.unwrap();
+        let (_agent, drive) = db.setup("Alice").await.unwrap();
+        let subject = db
+            .create_resource(crate::urls::FOLDER, &drive, "Original", None)
+            .await
+            .unwrap();
+        let key = crate::Subject::from_raw(&subject, db.get_base_domain().as_deref()).pure_id();
+        let stored = db
+            .kv
+            .get(crate::db::trees::Tree::LoroSnapshots, key.as_bytes())
+            .unwrap()
+            .unwrap();
+        let device = AtomicLoroDoc::from_snapshot(&stored).unwrap();
+        device.use_fresh_peer().unwrap();
+        let synced = device.oplog_vv();
+        device
+            .set_property(
+                crate::urls::DESCRIPTION,
+                &Value::String("the edit that never arrived".into()),
+            )
+            .unwrap();
+        device.commit_with_message("base");
+        let base = device.export_updates_since(&synced);
+        let after_base = device.oplog_vv();
+        device
+            .set_property(crate::urls::NAME, &Value::String("Renamed".into()))
+            .unwrap();
+        device.commit_with_message("orphan");
+        let orphan = device.export_updates_since(&after_base);
+        (db, subject, base, orphan)
+    }
+
+    async fn stored(db: &Db, subject: &str, prop: &str) -> Option<String> {
+        db.get_resource(&subject.into())
+            .await
+            .unwrap()
+            .get(prop)
+            .ok()
+            .map(|v| v.to_string())
+    }
+
+    /// Known bug (G4): a delta whose ops all park as pending resolves as an
+    /// update, so the caller persists it and reports success. Un-ignore once
+    /// `resolve_update` uses `import_update_status` and returns `None` (or an
+    /// error) for a pending import.
+    #[tokio::test]
+    #[ignore = "known bug: ws_apply::resolve_update accepts a delta with missing causal deps (G4, ws_apply.rs:133)"]
+    async fn an_update_with_missing_deps_does_not_resolve() {
+        let (db, subject, _base, orphan) = fixture("ws_apply_pending_resolve").await;
+        assert!(
+            resolve_update(&db, &subject, &orphan).await.is_none(),
+            "an update none of whose ops can apply must not resolve as one"
+        );
+    }
+
+    /// The parked ops must survive: once the base arrives, both edits land.
+    ///
+    /// Known bug (G4), data loss: the persisted snapshot does not keep
+    /// Loro's pending ops. Un-ignore with the fix.
+    #[tokio::test]
+    #[ignore = "known bug: ws_apply drops an update with missing causal deps for good; the base arriving later does not bring it back (G4)"]
+    async fn an_update_with_missing_deps_lands_once_its_base_arrives() {
+        let (db, subject, base, orphan) = fixture("ws_apply_pending_then_base").await;
+        apply_state_update(&db, &subject, &orphan).await.unwrap();
+        assert_eq!(
+            stored(&db, &subject, crate::urls::NAME).await.as_deref(),
+            Some("Original"),
+            "a parked delta changes nothing yet"
+        );
+        apply_state_update(&db, &subject, &base).await.unwrap();
+        assert_eq!(
+            stored(&db, &subject, crate::urls::DESCRIPTION)
+                .await
+                .as_deref(),
+            Some("the edit that never arrived")
+        );
+        assert_eq!(
+            stored(&db, &subject, crate::urls::NAME).await.as_deref(),
+            Some("Renamed"),
+            "the update that arrived first must not have been dropped"
+        );
+    }
+}
