@@ -1039,7 +1039,9 @@ export function GettingStartedFlow({
   }
 
   return (
-    <Shell>
+    // In a browser that cannot store a drive, signing in to one a server
+    // hosts still works, so the storage card offers that way in.
+    <Shell onSignIn={() => void handleSignInClick()}>
       {step === 'welcome' && !createTarget ? (
         <div role='status' aria-label='Loading account'>
           <Spinner size='4rem' />

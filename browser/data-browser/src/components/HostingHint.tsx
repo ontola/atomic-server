@@ -13,7 +13,8 @@ export type HostingHintReason =
   | 'no-always-on-device'
   | 'peer-limit'
   | 'own-server'
-  | 'new-device';
+  | 'new-device'
+  | 'no-local-storage';
 
 /**
  * The one place the app mentions hosting by the account service: a muted line
@@ -64,6 +65,10 @@ export function HostingHint({
       'Free browser sync is meant for small groups of up to 4 people.',
       'For more people, use a Cloud Server',
     ],
+    'no-local-storage': [
+      'A Cloud Server keeps your drives online, so any browser can open them.',
+      'Get a Cloud Server',
+    ],
   };
   const [text, link] = copy[reason];
   const url = cloudServerSalesUrl(service, drive);
@@ -82,7 +87,10 @@ export function HostingHint({
       >
         {link}
       </a>
-      {price && <> from {price}</>}.
+      {/* Apart: the catalog trims a message's leading space, which glued
+          the price to the link. */}
+      {price && ' '}
+      {price && <>from {price}</>}.
     </Hint>
   );
 }
