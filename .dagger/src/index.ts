@@ -2036,6 +2036,11 @@ export class AtomicServer {
           '/code/browser/lib/src/authentication_v2_vectors.json',
           source.file('browser/lib/src/authentication_v2_vectors.json'),
         )
+        // Same for the shared agent secret recipes (lib/src/agents.rs).
+        .withFile(
+          '/code/browser/lib/src/agent_secret_vectors.json',
+          source.file('browser/lib/src/agent_secret_vectors.json'),
+        )
         // server/src/forms.rs `include_str!`s the shared form validation
         // cases (also read by the TypeScript form-renderer tests). Mount only
         // that file, for the same reason as the plugin zip above.
