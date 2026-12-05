@@ -7,6 +7,9 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+- New `packages/atomic_kotlin`: Atomic Data for Kotlin (Android, Wear OS, JVM) over UniFFI. A local `atomic_lib` node with an agent, drives, typed reads and writes, queries, trash, a change watcher, Iroh peers and server-less invites. Apps with their own Rust code depend on the crate and ship one native library.
+- `atomic_lib` compiles with current `loro` releases (1.20) again, not only with the version in this repository's lockfile, so a fresh `cargo add atomic_lib` builds.
+- Peers: the device that answers an invite now remembers the device that redeemed it as a known peer for that drive. It dials it and lists it while it is offline, instead of syncing only while the invitee's app happens to be connected.
 - Encrypted conversations: agents publish a `hybridEncryptionKey` (X-Wing, X25519 + ML-KEM-768) next to `encryptionKey`, and a new conversation's epoch key is wrapped hybrid when every member has one, so a stored wrapper cannot be opened by a future quantum computer. Keyring format 2 holds hybrid wrappers; format 1 keyrings keep opening. Existing conversations are not upgraded yet (that needs epoch rotation), and a client without format 2 support cannot open a hybrid keyring.
 - Signing in with a secret accepts it as it was pasted: wrapped over several lines by a mail or notes app (also with CRLF), in quotes, with invisible characters, or as the decoded JSON. The app's secret field also reads a `secret:` label, the URL-safe alphabet and a bare private key, and says in words what is wrong with something that is not a secret.
 - Releases: the `atomic-server` crate publishes again (the release ships the form runtime in `assets_tmp`, and build.rs no longer writes there when it exists), and the iOS app builds again after the background-sync change.

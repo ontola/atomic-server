@@ -1302,6 +1302,13 @@ async fn e2e_invite_redeemed_at_the_inviters_device_lets_the_invitee_sync() {
     assert_eq!(granted.drive, p.drive);
     assert!(!granted.write);
     assert!(lists(&p.db_a, &p.drive, crate::urls::READ, &p.agent_b).await);
+    // Alice chose to share with Bob's device, so hers remembers it and dials
+    // it too, instead of waiting for Bob to call.
+    let bob_node = p.ep_b.node_id().to_string();
+    assert!(peer::is_paired_peer(&p.db_a, &bob_node));
+    assert!(peer::get_known_peers(&p.db_a)
+        .iter()
+        .any(|k| k.node_id == bob_node && k.drives.contains(&p.drive)));
     assert!(
         !lists(&p.db_a, &p.drive, crate::urls::WRITE, &p.agent_b).await,
         "a read invite grants no write"
