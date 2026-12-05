@@ -7,6 +7,7 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+- Encrypted conversations: agents publish a `hybridEncryptionKey` (X-Wing, X25519 + ML-KEM-768) next to `encryptionKey`, and a new conversation's epoch key is wrapped hybrid when every member has one, so a stored wrapper cannot be opened by a future quantum computer. Keyring format 2 holds hybrid wrappers; format 1 keyrings keep opening. Existing conversations are not upgraded yet (that needs epoch rotation), and a client without format 2 support cannot open a hybrid keyring.
 - Releases: the `atomic-server` crate publishes again (the release ships the form runtime in `assets_tmp`, and build.rs no longer writes there when it exists), and the iOS app builds again after the background-sync change.
 - Registering by email from the app (Save your work) now stores the identity backup with the account, so signing in again on another browser opens it. The sign-in step no longer offers a backup that belongs to another account.
 
