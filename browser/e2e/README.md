@@ -185,12 +185,13 @@ Comparing failure _sets_ against a known baseline beats expecting all-green.
 
 ## Light vs full
 
-The light suite is a local diagnostic: `--grep @smoke`, about twenty
-first-hour journeys. Automatic feature-branch CI is paused. Manually
+The light suite is `--grep "@smoke|@signin"`: about twenty first-hour
+journeys plus about ten sign-in, onboarding and identity journeys. Automatic feature-branch CI is paused. Manually
 dispatched integration batches, `develop`, and `v*` tags run the **full**
 suite. Tag a test with
 `smoke` from `./tests/test-utils.ts` only if a failure means the demo is
-dead. See [`planning/e2e-light-heavy.md`](../../planning/e2e-light-heavy.md).
+dead, and with `signInJourney` only for a sign-in, onboarding or identity
+journey (not every detail of the screens on the way). See [`planning/e2e-light-heavy.md`](../../planning/e2e-light-heavy.md).
 
 ```sh
 # install deps
