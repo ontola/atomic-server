@@ -15,7 +15,7 @@ on:
         type: string
         required: true
       e2e-mode:
-        description: Dagger `--playwright-mode` — light (@smoke) or full (every spec)
+        description: Dagger `--playwright-mode` — light (@smoke and @signin) or full (every spec)
         type: string
         required: true
     secrets:

@@ -518,12 +518,17 @@ test('CI caps both host profiles without raising limits or changing uncapped def
 
     resetCalls();
     await AtomicServer.prototype.flutterTest.call(pipeline);
+    // flutterTest also builds the server binary the bridge's real-server test
+    // spawns, so it sets the cap on more than one container; every one of
+    // them must carry the same cap.
+    const flutterJobs = recordedCalls().filter(
+      ([name, variable]) =>
+        name === 'withEnvVariable' && variable === 'CARGO_BUILD_JOBS',
+    );
+    assert.ok(flutterJobs.length >= 1);
     assert.deepEqual(
-      recordedCalls().filter(
-        ([name, variable]) =>
-          name === 'withEnvVariable' && variable === 'CARGO_BUILD_JOBS',
-      ),
-      [['withEnvVariable', 'CARGO_BUILD_JOBS', cargo]],
+      flutterJobs,
+      flutterJobs.map(() => ['withEnvVariable', 'CARGO_BUILD_JOBS', cargo]),
     );
   }
 });

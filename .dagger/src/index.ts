@@ -154,7 +154,9 @@ const PNPM_BIN_DIR = '/root/.local/share/pnpm/bin';
 // there rather than in `~/.cache`.
 const PLAYWRIGHT_PACKAGE_VERSION = '1.63.0';
 const PLAYWRIGHT_VERSION = `v${PLAYWRIGHT_PACKAGE_VERSION}-noble`;
-// Keep in sync with `flutter/.mise.toml` (`[tools].flutter`).
+// Keep in sync with `flutter/.mise.toml` (`[tools].flutter`). The PR workflow
+// (`atomic-flutter.yml`) uses 3.44.7; cirruslabs publishes no 3.44.x image
+// after 3.44.0, so this stays on the last one there is.
 const FLUTTER_IMAGE = 'ghcr.io/cirruslabs/flutter:3.44.0';
 /** cargo-nextest, a prebuilt musl binary, so it does not depend on the
  *  toolchain. Pinned so a CI run never meets a release on the day it ships;
@@ -202,7 +204,8 @@ const ATOMIC_DOMAIN = 'atomic';
 // invocation — pin `CARGO_BUILD_JOBS` on every cargo container too.
 type HostProfile = 'mancave' | 'hosted';
 
-/** Playwright gate. `light` is `--grep @smoke`; `full` is the unfiltered suite.
+/** Playwright gate. `light` is `--grep "@smoke|@signin"` (first-hour journeys
+ *  plus sign-in, onboarding and identity); `full` is the unfiltered suite.
  *  Default is `full` so a forgotten flag cannot silently shrink develop/tag CI. */
 type E2eMode = 'light' | 'full';
 
@@ -233,13 +236,13 @@ function e2eRunKnobs(profile: HostProfile, mode: E2eMode): E2eRunKnobs {
   const host = HOST_PROFILES[profile];
   if (mode === 'light') {
     return {
-      // ~17 @smoke tests: two Mancave shards is plenty; hosted keeps one
-      // atomic-server. Do not mutate HostKnobs — rustTest reads those in
-      // parallel with endToEnd.
+      // ~17 @smoke plus ~11 @signin tests: two Mancave shards is plenty;
+      // hosted keeps one atomic-server. Do not mutate HostKnobs — rustTest
+      // reads those in parallel with endToEnd.
       shardCount: profile === 'mancave' ? 2 : 1,
       workers: host.e2ePlaywrightWorkers,
       retries: '1',
-      grep: '@smoke',
+      grep: '@smoke|@signin',
     };
   }
 
@@ -710,8 +713,8 @@ export class AtomicServer {
      */
     @argument() hostProfile: string = 'hosted',
     /**
-     * Playwright suite. `light` = `@smoke` first-hour journeys (feature
-     * branches). `full` = every spec (`develop`, `v*` tags, opt-in).
+     * Playwright suite. `light` = `@smoke` first-hour journeys plus
+     * `@signin` journeys (feature branches). `full` = every spec (`develop`, `v*` tags, opt-in).
      * Default `full` so omitting the flag cannot shrink a release gate.
      *
      * Named `playwrightMode` rather than `e2eMode`: Dagger's kebab-case
@@ -1025,7 +1028,15 @@ export class AtomicServer {
     // `flutter test` only runs Dart. Without this step the entire bridge —
     // including the canvas editing-session cache, where a stale session
     // duplicates or reverts a peer's stroke — ships untested.
-    return this.testExec(bridgePrepared, [
+    // `server_tests.rs` spawns a real atomic-server (Iroh pull + WebSocket
+    // push) and, under CI=true, fails when ATOMIC_SERVER_BIN is missing
+    // instead of passing without running. The slim build is the one
+    // `jsTestIntegration` already uses, so in `ci` this is a cache hit. It is
+    // linked against bookworm's glibc (2.36); this image is Ubuntu 24.04 (2.39).
+    const withServer = bridgePrepared
+      .withFile('/usr/local/bin/atomic-server', this.rustBuildSlim())
+      .withEnvVariable('ATOMIC_SERVER_BIN', '/usr/local/bin/atomic-server');
+    return this.testExec(withServer, [
       'bash',
       '-lc',
       `${pathPrefix} && ` +
@@ -2024,6 +2035,11 @@ export class AtomicServer {
         .withFile(
           '/code/browser/lib/src/authentication_v2_vectors.json',
           source.file('browser/lib/src/authentication_v2_vectors.json'),
+        )
+        // Same for the shared agent secret recipes (lib/src/agents.rs).
+        .withFile(
+          '/code/browser/lib/src/agent_secret_vectors.json',
+          source.file('browser/lib/src/agent_secret_vectors.json'),
         )
         // server/src/forms.rs `include_str!`s the shared form validation
         // cases (also read by the TypeScript form-renderer tests). Mount only
@@ -3113,7 +3129,7 @@ export class AtomicServer {
   async endToEnd(
     @argument() netlifyAuthToken: Secret,
     /**
-     * `light` = `@smoke` only. `full` (default) = every spec, matching
+     * `light` = `@smoke` and `@signin`. `full` (default) = every spec, matching
      * today's unfiltered suite. Workflow decides; this func does not
      * guess the git ref. See `ci()` for why this is not named `e2eMode`.
      */

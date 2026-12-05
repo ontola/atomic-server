@@ -154,7 +154,15 @@ accidental light run that could be mistaken for release evidence. The
 do not control third-party security checks on PRs.
 
 Local commands remain `pnpm test-e2e` for full and `pnpm test-e2e:light` for
-the `@smoke` subset. A test can be `@smoke` and still run in full.
+the `@smoke` and `@signin` subset. A test can be tagged and still run in full.
+
+**`@signin` (2026-12-04).** The sign-in, onboarding and identity journeys
+(`onboarding`, `signout-signin-data`, `identity-bring-along`, `bring-along`,
+`open-locked-drive`, and three `get-started` tests) are tagged `@signin`
+(`signInJourney` in `test-utils.ts`) and run in the light gate too. They
+used to run only on develop and tags, so a branch that broke sign-in found
+out after merge. About eleven tests, a few minutes on two shards. Tag the
+journey, not every screen detail: the other `get-started` tests stay full-only.
 
 ---
 

@@ -366,6 +366,118 @@ void main() {
     expect(find.textContaining('Paste your Atomic secret'), findsOneWidget);
   });
 
+  group('signing in with a pasted secret', () {
+    // A secret as the web and the app export it, and how a mail or notes app
+    // hands it to a tablet: wrapped over lines (CRLF too), in quotes, with
+    // spaces and a label around it. The fake host accepts only the exact
+    // secret, as the real one does.
+    final seed = Uint8List.fromList(List.generate(32, (i) => i * 7 % 256));
+    String b64u(List<int> b) => base64Url.encode(b).replaceAll('=', '');
+    final subject =
+        'did:ad:agent:${b64u(ed.public(ed.newKeyFromSeed(seed)).bytes)}';
+    final json = jsonEncode({'privateKey': b64u(seed), 'subject': subject});
+    final secret = base64.encode(utf8.encode(json));
+    String wrap(String s, String sep) => [
+          for (var i = 0; i < s.length; i += 24)
+            s.substring(i, i + 24 > s.length ? s.length : i + 24)
+        ].join(sep);
+
+    Future<({List<String> activated, List<int> loggedIn})> openSignIn(
+        WidgetTester tester) async {
+      final activated = <String>[];
+      final loggedIn = <int>[];
+      await tester.pumpWidget(MaterialApp(
+        theme: ThemeData(extensions: const [AppColors.light]),
+        home: LoginScreen(
+          onLoggedIn: () => loggedIn.add(1),
+          activate: (server, given, drive) async {
+            activated.add(given);
+            if (given != secret) {
+              throw 'Invalid key. Not valid Base64. Invalid symbol 10';
+            }
+            return true;
+          },
+        ),
+      ));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Sign in'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Sign in with a secret'));
+      await tester.pumpAndSettle();
+      return (activated: activated, loggedIn: loggedIn);
+    }
+
+    final typed = {
+      'as exported': secret,
+      'with spaces and a newline around it': '  $secret \n',
+      'wrapped by a mail app': wrap(secret, '\n'),
+      'wrapped with CRLF': wrap(secret, '\r\n'),
+      'wrapped with spaces': wrap(secret, ' '),
+      'in quotes': '"${wrap(secret, '\n')}"',
+      'in curly quotes': '\u201c$secret\u201d',
+      'with a label': 'Secret: $secret',
+      'without padding': secret.replaceAll('=', ''),
+      'as the decoded JSON': json,
+    };
+    for (final MapEntry(key: name, value: text) in typed.entries) {
+      testWidgets('typed $name, it signs in with the exact secret',
+          (tester) async {
+        final seen = await openSignIn(tester);
+        await tester.enterText(
+            find.byKey(const ValueKey('signin-secret')), text);
+        await tester.tap(find.text('Sign In'));
+        // Signed in, the screen keeps its spinner until the app replaces
+        // it, so it never settles.
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 100));
+
+        expect(seen.activated, [secret]);
+        expect(seen.loggedIn, [1]);
+        expect(find.textContaining('not a secret'), findsNothing);
+      });
+    }
+
+    testWidgets('Paste signs in with a wrapped secret from the clipboard',
+        (tester) async {
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(SystemChannels.platform, (call) async {
+        if (call.method == 'Clipboard.getData') {
+          return {'text': '\n"${wrap(secret, '\r\n')}"\n'};
+        }
+        return null;
+      });
+      addTearDown(() => TestDefaultBinaryMessengerBinding
+          .instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(SystemChannels.platform, null));
+      final seen = await openSignIn(tester);
+      await tester.tap(find.text('Paste'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+
+      expect(seen.activated, [secret]);
+      expect(seen.loggedIn, [1]);
+    });
+
+    testWidgets(
+        'what is not a secret is said in words and never reaches the host',
+        (tester) async {
+      final seen = await openSignIn(tester);
+      for (final (text, says) in [
+        (subject, 'That is your agent ID'),
+        (secret.substring(0, 40), 'cut off'),
+        ('hello, there!', 'not a secret'),
+      ]) {
+        await tester.enterText(
+            find.byKey(const ValueKey('signin-secret')), text);
+        await tester.tap(find.text('Sign In'));
+        await tester.pumpAndSettle();
+        expect(find.textContaining(says), findsOneWidget, reason: text);
+      }
+      expect(seen.activated, isEmpty);
+      expect(seen.loggedIn, isEmpty);
+    });
+  });
+
   test('a secret that is not one gets a sentence, not a decoder error', () {
     expect(
         signInError(

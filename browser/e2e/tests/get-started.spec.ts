@@ -1,4 +1,4 @@
-import { test, expect } from './fixtures';
+import { test, expect, type Page } from './fixtures';
 import {
   FRONTEND_URL,
   clickGetStartedWhenReady,
@@ -6,6 +6,7 @@ import {
   devDrive,
   getDevDriveSecret,
   openNewSubjectWindow,
+  signInJourney,
   editableTitle,
   sideBarDriveSwitcher,
   waitForSynced,
@@ -15,95 +16,99 @@ import {
  * A new visitor starts without an account: one tap makes a real identity on
  * this device, with its own drive, and opens it.
  */
-test('Get started opens a workspace of your own, without an account', async ({
-  page,
-}) => {
-  await page.goto(`${FRONTEND_URL}/app/welcome`);
-  await expect(page.getByRole('button', { name: 'Sign in' })).toBeVisible();
-  await clickGetStartedWhenReady(page);
-  await expect(page).not.toHaveURL(/\/app\/welcome/, { timeout: 60_000 });
+test(
+  'Get started opens a workspace of your own, without an account',
+  signInJourney,
+  async ({ page }) => {
+    await page.goto(`${FRONTEND_URL}/app/welcome`);
+    await expect(page.getByRole('button', { name: 'Sign in' })).toBeVisible();
+    await clickGetStartedWhenReady(page);
+    await expect(page).not.toHaveURL(/\/app\/welcome/, { timeout: 60_000 });
 
-  // They land on the Start here document of the ready-made drive, with the
-  // Getting started panel in the sidebar and the document as its first row.
-  await expect(editableTitle(page)).toHaveText('Start here', {
-    timeout: 30_000,
-  });
-  await expect(page.getByText('There is nothing you have to do')).toBeVisible();
-  // The welcome is prose: no checkboxes to tick.
-  await expect(page.getByRole('checkbox')).toHaveCount(0);
-  // Arriving is not an invitation to rename: the title is not being edited.
-  await expect(
-    page.locator('[data-testid="editable-title"]:focus'),
-  ).toHaveCount(0);
-  const panel = page.getByTestId('getting-started');
-  await expect(panel).toBeVisible({ timeout: 30_000 });
-  await expect(panel).toContainText('Getting started');
-  await expect(panel).toContainText('0 of 4');
-
-  for (const step of [
-    'Name your drive',
-    'Make something',
-    'Invite someone',
-    'Connect a device',
-  ]) {
-    await expect(panel.getByText(step, { exact: true })).toBeVisible();
-  }
-
-  // AI belongs to Next steps, once the four basics are done.
-  await expect(
-    panel.getByRole('button', { name: 'Talk to the AI', exact: true }),
-  ).toHaveCount(0);
-
-  // Every step can be started right away.
-  await expect(
-    panel.getByRole('button', { name: 'Invite someone' }),
-  ).toBeEnabled();
-  await expect(
-    page
-      .getByTestId('sidebar')
-      .getByRole('button', { name: 'Start here' })
-      .first(),
-  ).toBeVisible();
-  const items = page.locator('[data-sidebar-id]');
-  await expect(items).toHaveText(['Start here', 'Tasks', 'Sketch']);
-
-  // Not a disposable guest: the agent has a personal drive of its own.
-  await expect
-    .poll(
-      () =>
-        page.evaluate(async () => {
-          const store = window.store;
-          const agent = store.getAgent();
-          if (!agent?.subject) return undefined;
-
-          const home = await agent.privateDriveSubject();
-          const agentResource = await store.getResource(agent.subject);
-
-          return {
-            hasHome: !!agentResource.get(
-              'https://atomicdata.dev/properties/personalDrive',
-            ),
-            // This server is a normal node, so the identity and its home
-            // live on it. Local-only is for node-less origins (unit tests).
-            localOnly:
-              store.isLocalOnlyDrive(agent.subject) ||
-              store.isLocalOnlyDrive(home),
-          };
-        }),
-      { timeout: 30_000 },
-    )
-    .toEqual({ hasHome: true, localOnly: false });
-
-  // The same identity survives a reload.
-  const subject = await page.evaluate(() => window.store.getAgent()?.subject);
-  await page.reload();
-  await expect
-    .poll(() => page.evaluate(() => window.store.getAgent()?.subject), {
+    // They land on the Start here document of the ready-made drive, with the
+    // Getting started panel in the sidebar and the document as its first row.
+    await expect(editableTitle(page)).toHaveText('Start here', {
       timeout: 30_000,
-    })
-    .toBe(subject);
-  await expect(page).not.toHaveURL(/\/app\/welcome/);
-});
+    });
+    await expect(
+      page.getByText('There is nothing you have to do'),
+    ).toBeVisible();
+    // The welcome is prose: no checkboxes to tick.
+    await expect(page.getByRole('checkbox')).toHaveCount(0);
+    // Arriving is not an invitation to rename: the title is not being edited.
+    await expect(
+      page.locator('[data-testid="editable-title"]:focus'),
+    ).toHaveCount(0);
+    const panel = page.getByTestId('getting-started');
+    await expect(panel).toBeVisible({ timeout: 30_000 });
+    await expect(panel).toContainText('Getting started');
+    await expect(panel).toContainText('0 of 4');
+
+    for (const step of [
+      'Name your drive',
+      'Make something',
+      'Invite someone',
+      'Connect a device',
+    ]) {
+      await expect(panel.getByText(step, { exact: true })).toBeVisible();
+    }
+
+    // AI belongs to Next steps, once the four basics are done.
+    await expect(
+      panel.getByRole('button', { name: 'Talk to the AI', exact: true }),
+    ).toHaveCount(0);
+
+    // Every step can be started right away.
+    await expect(
+      panel.getByRole('button', { name: 'Invite someone' }),
+    ).toBeEnabled();
+    await expect(
+      page
+        .getByTestId('sidebar')
+        .getByRole('button', { name: 'Start here' })
+        .first(),
+    ).toBeVisible();
+    const items = page.locator('[data-sidebar-id]');
+    await expect(items).toHaveText(['Start here', 'Tasks', 'Sketch']);
+
+    // Not a disposable guest: the agent has a personal drive of its own.
+    await expect
+      .poll(
+        () =>
+          page.evaluate(async () => {
+            const store = window.store;
+            const agent = store.getAgent();
+            if (!agent?.subject) return undefined;
+
+            const home = await agent.privateDriveSubject();
+            const agentResource = await store.getResource(agent.subject);
+
+            return {
+              hasHome: !!agentResource.get(
+                'https://atomicdata.dev/properties/personalDrive',
+              ),
+              // This server is a normal node, so the identity and its home
+              // live on it. Local-only is for node-less origins (unit tests).
+              localOnly:
+                store.isLocalOnlyDrive(agent.subject) ||
+                store.isLocalOnlyDrive(home),
+            };
+          }),
+        { timeout: 30_000 },
+      )
+      .toEqual({ hasHome: true, localOnly: false });
+
+    // The same identity survives a reload.
+    const subject = await page.evaluate(() => window.store.getAgent()?.subject);
+    await page.reload();
+    await expect
+      .poll(() => page.evaluate(() => window.store.getAgent()?.subject), {
+        timeout: 30_000,
+      })
+      .toBe(subject);
+    await expect(page).not.toHaveURL(/\/app\/welcome/);
+  },
+);
 
 test('The Getting started sidebar panel is open, folds away and opens again, also after a reload', async ({
   page,
@@ -172,33 +177,126 @@ test('Folding the Getting started panel is remembered for the user on another de
   await other.context().close();
 });
 
-test('A guest sees what to do next and the Save dialog opens in place', async ({
+test(
+  'A guest sees what to do next and the Save dialog opens in place',
+  signInJourney,
+  async ({ page }) => {
+    await page.goto(`${FRONTEND_URL}/app/welcome`);
+    await clickGetStartedWhenReady(page);
+    const panel = page.getByTestId('getting-started');
+    await expect(panel).toBeVisible({ timeout: 60_000 });
+    await page.keyboard.press('Escape');
+
+    // Not linked to an account: the panel's last row offers the next step.
+    // Its wording about where the work is stored is not pinned here: on this
+    // node the drive is on the server (see the first test, `localOnly: false`),
+    // so "Only saved on this device" would be untrue. That claim has its own
+    // test below.
+    const row = panel.getByTestId('guest-save-row');
+    await expect(row).toContainText('Connect a device');
+
+    // Clicking it opens the dialog and leaves the page where it is.
+    const drive = page.url();
+    await row.click();
+    const dialog = currentDialog(page);
+    await expect(
+      dialog.getByRole('heading', { name: 'Connect a device' }),
+    ).toBeVisible();
+    // True for a guest whatever the drive's storage: only this browser holds
+    // the identity's key.
+    await expect(dialog).toContainText('Only this browser can open your work');
+    await expect(page).toHaveURL(drive);
+    await page.keyboard.press('Escape');
+    await expect(dialog).toHaveCount(0);
+    await expect(row).toBeVisible();
+  },
+);
+
+/** True once the Get started drive is known to be on this server. */
+async function driveIsOnTheServer(page: Page) {
+  await expect
+    .poll(
+      () =>
+        page.evaluate(() => {
+          const drive = window.store.getDrive();
+
+          return !!drive && !window.store.isLocalOnlyDrive(drive);
+        }),
+      { timeout: 30_000 },
+    )
+    .toBe(true);
+  await waitForSynced(page);
+}
+
+// Product bug (the misleading "Only on this device" class): the guest row
+// says the work is only saved on this device while the drive is on the
+// server. Remove `test.fail` once the note follows the drive's storage.
+test('The guest Save row does not say the work is only on this device while the drive is on the server', async ({
   page,
 }) => {
+  test.fail(
+    true,
+    'Known bug: GettingStartedPanel always says "Only saved on this device" for a guest, also for a drive this node stores.',
+  );
   await page.goto(`${FRONTEND_URL}/app/welcome`);
   await clickGetStartedWhenReady(page);
-  const panel = page.getByTestId('getting-started');
-  await expect(panel).toBeVisible({ timeout: 60_000 });
-  await page.keyboard.press('Escape');
-
-  // Not linked to an account: the panel's last row says so, with the next step.
-  const row = panel.getByTestId('guest-save-row');
-  await expect(row).toContainText('Only saved on this device');
-  await expect(row).toContainText('Connect a device');
-
-  // Clicking it opens the dialog and leaves the page where it is.
-  const drive = page.url();
-  await row.click();
-  const dialog = currentDialog(page);
-  await expect(
-    dialog.getByRole('heading', { name: 'Connect a device' }),
-  ).toBeVisible();
-  await expect(dialog).toContainText('Only this browser can open your work');
-  await expect(page).toHaveURL(drive);
-  await page.keyboard.press('Escape');
-  await expect(dialog).toHaveCount(0);
-  await expect(row).toBeVisible();
+  const row = page.getByTestId('guest-save-row');
+  await expect(row).toBeVisible({ timeout: 60_000 });
+  await driveIsOnTheServer(page);
+  await expect(row).not.toContainText('Only saved on this device');
 });
+
+test(
+  'The sidebar says "Only on this device" exactly when the drive is not synced',
+  signInJourney,
+  async ({ page }) => {
+    await page.goto(`${FRONTEND_URL}/app/welcome`);
+    await clickGetStartedWhenReady(page);
+    const sidebar = page.getByTestId('sidebar');
+    await expect(
+      sidebar.getByRole('button', { name: 'Start here' }).first(),
+    ).toBeVisible({ timeout: 60_000 });
+    await page.keyboard.press('Escape');
+    const note = page.getByTestId('sidebar-local-only');
+
+    // On a node the Get started drive is synced: no note. Asserted only after
+    // the sidebar has its children and the drive is known to be on the server,
+    // or the absence would hold before the note could render at all.
+    await driveIsOnTheServer(page);
+    await expect(note).toHaveCount(0);
+
+    // The same drive marked local-only (what a node-less origin does, kept in
+    // localStorage): after a reload the note is there, and it leads to the
+    // sync settings for this drive.
+    const drive = await page.evaluate(() => {
+      const subject = window.store.getDrive()!;
+      window.store.registerLocalOnlyDrive(subject);
+
+      return subject;
+    });
+    await page.reload();
+    await expect(note).toBeVisible({ timeout: 30_000 });
+    await expect(note).toContainText('Only on this device');
+    await note.click();
+    await expect(page).toHaveURL(/section=sync/);
+    expect(new URL(page.url()).searchParams.get('drive')).toBe(drive);
+
+    // Promoted back to a synced drive: the note goes away again, also after a
+    // reload.
+    await expect
+      .poll(() =>
+        page.evaluate(() => window.store.getSyncStatus().serverConnected),
+      )
+      .toBe(true);
+    await page.evaluate(d => window.store.promoteLocalDrive(d), drive);
+    await page.reload();
+    await expect(
+      sidebar.getByRole('button', { name: 'Start here' }).first(),
+    ).toBeVisible({ timeout: 30_000 });
+    await driveIsOnTheServer(page);
+    await expect(note).toHaveCount(0);
+  },
+);
 
 test('The sidebar drive header is split: the name opens the drive, the chevron the switcher', async ({
   page,
