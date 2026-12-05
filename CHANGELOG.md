@@ -8,6 +8,9 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 ## UNRELEASED
 
 - Linux desktop app (WebKitGTK) and other engines without OPFS no longer report an uncaught "undefined is not an object (evaluating 'arg0.getDirectory')" error or wait for a local cache that cannot open: the app detects it up front, logs one info line and reads from the server directly. #2770
+- A web browser without OPFS (local storage for drives) no longer gets "open a non-private window" advice at onboarding: it says it can't store data on this device, offers another browser, the desktop app or signing in to drives on a server, and a Cloud Server hint. Drives a server hosts open as a thin client. #2770
+- Creating a resource on a drive its server does not host opens it; a failed profile lookup is no longer reported as "no encryption key"; the Data view indents JSON; plugin source is a string property (existing drives migrate via a lens). #2770
+
 ## [v0.41.2] - 2026-12-04
 
 - Device link (`/app/send-identity`): a pasted secret is accepted when it is the account's linked agent or the agent signed in here, not only the (possibly stale) backup's agent, and a mismatch now names both identities and what to do.
