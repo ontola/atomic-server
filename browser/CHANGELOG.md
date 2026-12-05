@@ -4,6 +4,7 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 ## UNRELEASED
 
+- Linux desktop app (WebKitGTK) and other engines without OPFS no longer report an uncaught "undefined is not an object (evaluating 'arg0.getDirectory')" error or wait for a local cache that cannot open: the app detects it up front, logs one info line and reads from the server directly. #2770
 - Creating a resource on a drive whose server does not host it (or while offline) opens the new resource; the queued first save no longer shows "Failed to save new resource". #2770
 - Messages: when someone's profile cannot be loaded, the error says the lookup failed instead of "This person has no encryption key yet". #2770
 - Data view: JSON, JSON-AD and JSON-LD responses are indented like the other previews. #2770
