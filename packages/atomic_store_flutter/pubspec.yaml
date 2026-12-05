@@ -19,8 +19,9 @@ dependencies:
     path: ../atomic_store
   http: ^1.3.0
   url_launcher: ^6.3.0
-  # 9 for the Atomic app; apps already on 11 (it moved Android storage) keep their data.
-  flutter_secure_storage: ">=9.2.4 <12.0.0"
+  # 10 and 11 share this API. Apps coming from 9 go to 10 first: it migrates
+  # the secrets 9 saved, 11 cannot read them.
+  flutter_secure_storage: ">=10.3.1 <12.0.0"
   flutter_rust_bridge: 2.12.0 # keep equal to rust/Cargo.toml and FRB_CODEGEN_VERSION in CI
   plugin_platform_interface: ^2.0.2
 
