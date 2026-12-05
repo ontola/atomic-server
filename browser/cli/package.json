@@ -4,10 +4,10 @@
   "homepage": "https://docs.atomicdata.dev/js-cli",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/atomicdata-dev/atomic-server.git"
+    "url": "git+https://github.com/ontola/atomic-server.git"
   },
   "bugs": {
-    "url": "https://github.com/atomicdata-dev/atomic-server/issues"
+    "url": "https://github.com/ontola/atomic-server/issues"
   },
   "dependencies": {
     "@tomic/lib": "workspace:*",
