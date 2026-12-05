@@ -14,6 +14,7 @@ import { membersOf, sameMembers } from './conversationMembers';
 import {
   addEpoch,
   encryptionKeyFor,
+  hybridKeyFor,
   sealPayload,
   type ConversationMember,
 } from './conversationCrypto';
@@ -49,10 +50,11 @@ function requireSubject(agent: Agent | undefined): string {
 }
 
 /**
- * Publishes the agent's `encryptionKey` on its Agent resource, so others can
- * start a conversation with it. Confirms the unmerged server value when a
- * receipt cannot prove acceptance of this key. The key
- * is derived from the agent's own key, so every device publishes the same one.
+ * Publishes the agent's `encryptionKey` and `hybridEncryptionKey` (X-Wing) on
+ * its Agent resource, so others can start a conversation with it. Confirms the
+ * unmerged server values when a receipt cannot prove acceptance of these keys.
+ * They are derived from the agent's own key, so every device publishes the
+ * same ones. Resolves to the `encryptionKey`.
  */
 export async function ensureEncryptionKey(
   store: Store,
@@ -77,17 +79,24 @@ export async function ensureEncryptionKey(
 
   assertCurrent();
   const key = await encryptionKeyFor(agent);
+  const hybridKey = await hybridKeyFor(agent);
   assertCurrent();
   const agentResource = await store.getResource(subject);
   assertCurrent();
 
   if (agentResource.error) throw agentResource.error;
 
-  const changed =
-    agentResource.get(conversations.properties.encryptionKey) !== key;
+  const published = [
+    [conversations.properties.encryptionKey, key],
+    [conversations.properties.hybridEncryptionKey, hybridKey],
+  ] as const;
+  const stale = published.filter(([property, value]) => {
+    return agentResource.get(property) !== value;
+  });
+  const changed = stale.length > 0;
 
-  if (changed) {
-    await agentResource.set(conversations.properties.encryptionKey, key, false);
+  for (const [property, value] of stale) {
+    await agentResource.set(property, value, false);
     assertCurrent();
   }
 
@@ -110,19 +119,23 @@ export async function ensureEncryptionKey(
 
   // A concurrent save may already have accepted this key while this caller
   // got a no-op/ambiguous receipt, or unrelated profile edits may still be
-  // dirty. Confirm the exact public key from unmerged server values. Ordinary
+  // dirty. Confirm the exact public keys from unmerged server values. Ordinary
   // fetchResourceFromServer reads include optimistic local edits and cannot
   // provide this evidence.
   if (store.serverConnected) {
     const snapshot = await store.readServerSnapshot(agentResource.subject);
     assertCurrent();
-    if (snapshot[conversations.properties.encryptionKey] === key) return key;
+
+    if (published.every(([property, value]) => snapshot[property] === value)) {
+      return key;
+    }
   }
 
   throw new SaveQueuedError();
 }
 
-/** Someone's `encryptionKey`, read fresh from their Agent resource. */
+/** Someone's `encryptionKey` and, if they have one, their
+ *  `hybridEncryptionKey`, read fresh from their Agent resource. */
 async function memberFor(
   store: Store,
   agent: string,
@@ -134,7 +147,11 @@ async function memberFor(
     throw new NoEncryptionKeyError(agent);
   }
 
-  return { agent, encryptionKey: key };
+  const hybridKey = resource.get(conversations.properties.hybridEncryptionKey);
+
+  return typeof hybridKey === 'string' && hybridKey !== ''
+    ? { agent, encryptionKey: key, hybridKey }
+    : { agent, encryptionKey: key };
 }
 
 /** Whether `agent` is one of the members of `conversation`, however spelled. */
@@ -180,7 +197,11 @@ export async function startConversation(
     ? await encryptionKeyFor(agent!)
     : await ensureEncryptionKey(store, agent!);
   const members = [
-    { agent: me, encryptionKey: myKey },
+    {
+      agent: me,
+      encryptionKey: myKey,
+      hybridKey: await hybridKeyFor(agent!),
+    },
     ...(await Promise.all(
       memberSubjects.slice(1).map(other => memberFor(store, other)),
     )),
