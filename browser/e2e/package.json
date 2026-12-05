@@ -9,7 +9,7 @@
     "email": "joep@ontola.io"
   },
   "repository": {
-    "url": "https://github.com/atomicdata-dev/atomic-server/"
+    "url": "https://github.com/ontola/atomic-server/"
   },
   "scripts": {
     "format-check": "oxfmt -c ../.oxfmtrc.json --ignore-path ../.gitignore --check .",
