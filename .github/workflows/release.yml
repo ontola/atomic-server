@@ -240,6 +240,8 @@ jobs:
                --filter "@tomic/create-template" \
                --filter "@tomic/plugin" \
                --filter "@tomic/edit-mode" \
+               --filter "@tomic/form-renderer" \
+               --filter "@tomic/mcp" \
                run build
 
       # npm checks provenance: each package's repository.url must name the
