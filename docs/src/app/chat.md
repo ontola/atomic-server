@@ -19,6 +19,10 @@ This starts a conversation that is *end-to-end encrypted*.
 Only the people in it can read what you write.
 Not the server, and not the people who run it.
 
+The keys of a new conversation are sealed with a hybrid scheme (X25519 and ML-KEM-768, combined as X-Wing) when everyone in it has a hybrid key, so a copy stored today cannot be opened by a future quantum computer.
+Until then, and for people whose app has not published one yet, a conversation uses X25519 alone.
+Conversations started before this stay as they are.
+
 ## Inbox
 
 Messages, comments and replies meant for you collect in your *Inbox*.

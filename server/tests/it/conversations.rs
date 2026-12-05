@@ -20,6 +20,7 @@ fn member(agent: &Agent, proof_byte: u8) -> Member {
     Member {
         agent: agent.subject.to_string(),
         encryption_key: encryption_public_key(&[proof_byte; 64]),
+        hybrid_key: None,
     }
 }
 

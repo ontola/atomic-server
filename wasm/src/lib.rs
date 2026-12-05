@@ -1482,9 +1482,20 @@ pub fn conversation_encryption_key(vault_proof: &[u8]) -> Result<String, JsError
     Ok(atomic_lib::conversation::encryption_public_key(vault_proof))
 }
 
+/// The agent's public X-Wing key (X25519 + ML-KEM-768), base64url, derived
+/// from its vault proof.
+///
+/// Published on the Agent resource as `hybridEncryptionKey`. When every member
+/// of a conversation has one, its epoch keys are wrapped with it.
+#[wasm_bindgen(js_name = "conversationHybridKey")]
+pub fn conversation_hybrid_key(vault_proof: &[u8]) -> Result<String, JsError> {
+    check_agent_proof(vault_proof)?;
+    Ok(atomic_lib::conversation::hybrid_public_key(vault_proof))
+}
+
 /// Adds an epoch with a fresh key to a conversation keyring, wrapped to
-/// `members_json` (`[{agent, encryptionKey}]`). Pass an empty string to start
-/// a new keyring. Returns the updated keyring JSON.
+/// `members_json` (`[{agent, encryptionKey, hybridKey?}]`). Pass an empty
+/// string to start a new keyring. Returns the updated keyring JSON.
 #[wasm_bindgen(js_name = "conversationAddEpoch")]
 pub fn conversation_add_epoch(keyring_json: &str, members_json: &str) -> Result<String, JsError> {
     use atomic_lib::conversation::{Keyring, Member};

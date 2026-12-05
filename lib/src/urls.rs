@@ -126,6 +126,8 @@ pub const SHARED_WITH_ME: &str = "https://atomicdata.dev/properties/sharedWithMe
 pub const CONVERSATION: &str = "https://atomicdata.dev/classes/Conversation";
 pub const SEALED_MESSAGE: &str = "https://atomicdata.dev/classes/SealedMessage";
 pub const ENCRYPTION_KEY: &str = "https://atomicdata.dev/properties/encryptionKey";
+/// The agent's X-Wing (X25519 + ML-KEM-768) public key, next to `encryptionKey`.
+pub const HYBRID_ENCRYPTION_KEY: &str = "https://atomicdata.dev/properties/hybridEncryptionKey";
 pub const CONVERSATION_KEYS: &str = "https://atomicdata.dev/properties/conversationKeys";
 pub const SEALED: &str = "https://atomicdata.dev/properties/sealed";
 /// On a private drive: the Conversations its owner is in.
