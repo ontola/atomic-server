@@ -7,7 +7,7 @@
   "author": "Ontola",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/atomicdata-dev/atomic-server.git"
+    "url": "git+https://github.com/ontola/atomic-server.git"
   },
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",

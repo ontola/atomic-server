@@ -1,7 +1,7 @@
 import { test, expect } from './fixtures';
-import { FRONTEND_URL } from './test-utils';
+import { FRONTEND_URL, signInJourney } from './test-utils';
 
-test.describe('onboarding', () => {
+test.describe('onboarding', signInJourney, () => {
   // FLAKY (remote CI, observed twice): the auto-verify form flow
   // depends on a 150 ms timer (`GettingStartedFlow useEffect`) and the
   // cross-context profile-name propagation needs the second context to
@@ -90,10 +90,18 @@ test.describe('onboarding', () => {
     await page.getByLabel('Enter your Agent Secret').fill(secret!);
 
     // The form auto-submits ~150ms after fill (GettingStartedFlow useEffect).
-    // The URL assertion below already polls — no separate sleep needed.
-    await expect(page).toHaveURL(/(?:did(?:%3A|:)ad|atomic)(?:%3A|:)/, {
-      timeout: 10000,
-    });
+    // Not a URL match on `did:ad`: the start URL (`/app/welcome?next=did…`)
+    // already matches that, so it held whether or not verifying worked.
+    // Verified means: off the welcome flow, and signed in as this agent.
+    await expect(page).not.toHaveURL(/\/app\/welcome/, { timeout: 10000 });
+    await expect(
+      page.getByRole('heading', { name: 'Verify your secret' }),
+    ).toHaveCount(0);
+    await expect(
+      page.locator(
+        '[data-testid="account-menu-trigger"][data-signed-in="true"]',
+      ),
+    ).toBeVisible({ timeout: 10000 });
 
     // Open a NEW BROWSER CONTEXT (fresh, as if on a completely different computer)
     const context2 = await browser.newContext();

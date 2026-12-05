@@ -248,8 +248,9 @@ const config: PlaywrightTestConfig = {
       : []),
   ],
   fullyParallel: true,
-  // Light vs full: tag `@smoke` (see `smoke` in tests/test-utils.ts).
-  // `pnpm test-e2e:light` / CI feature branches pass `--grep @smoke`.
+  // Light vs full: tag `@smoke` or `@signin` (see `smoke` and `signInJourney`
+  // in tests/test-utils.ts). `pnpm test-e2e:light` / CI feature branches pass
+  // `--grep "@smoke|@signin"`.
   // `pnpm test-e2e` and develop/tag CI run the unfiltered suite.
   // The local runner and direct Playwright share one conservative budget.
   // Dagger sets a per-shard override; aggregate concurrency includes all shards.

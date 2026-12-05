@@ -242,6 +242,24 @@ jobs:
                --filter "@tomic/edit-mode" \
                run build
 
+      # npm checks provenance: each package's repository.url must name the
+      # repository that built it. Tags made before the URLs moved to
+      # ontola/atomic-server still say atomicdata-dev, so set it here too.
+      - name: Point repository.url at this repository
+        run: |
+          set -euo pipefail
+          for f in browser/*/package.json; do
+            node -e '
+              const fs = require("fs"); const f = process.argv[1];
+              const p = JSON.parse(fs.readFileSync(f, "utf8"));
+              if (p.private) process.exit(0);
+              const url = "git+" + process.argv[2] + ".git";
+              if (!p.repository || typeof p.repository === "string") p.repository = { type: "git", url };
+              else p.repository.url = url;
+              fs.writeFileSync(f, JSON.stringify(p, null, 2) + "\n");
+            ' "$f" "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}"
+          done
+
       - name: Publish to npm
         env:
           RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
