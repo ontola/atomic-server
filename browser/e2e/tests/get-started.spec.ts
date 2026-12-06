@@ -228,16 +228,11 @@ async function driveIsOnTheServer(page: Page) {
   await waitForSynced(page);
 }
 
-// Product bug (the misleading "Only on this device" class): the guest row
-// says the work is only saved on this device while the drive is on the
-// server. Remove `test.fail` once the note follows the drive's storage.
+// The guest row used to say the work is only saved on this device while the
+// drive is on the server. The note now follows the sidebar's condition.
 test('The guest Save row does not say the work is only on this device while the drive is on the server', async ({
   page,
 }) => {
-  test.fail(
-    true,
-    'Known bug: GettingStartedPanel always says "Only saved on this device" for a guest, also for a drive this node stores.',
-  );
   await page.goto(`${FRONTEND_URL}/app/welcome`);
   await clickGetStartedWhenReady(page);
   const row = page.getByTestId('guest-save-row');
@@ -592,3 +587,38 @@ test('A denied clipboard still records the invite link and ticks the step', asyn
   await page.keyboard.press('Escape');
   await expect(panel).toContainText('1 of 4', { timeout: 30_000 });
 });
+
+/**
+ * The portal's email link (`/app/welcome?from_portal=true`) in a browser that
+ * already holds an identity used to start identity creation and replace it,
+ * archiving the old agent. It keeps the identity and opens the app instead;
+ * with an account service the reconcile gate then adopts it. Opened as a cold
+ * load, so the identity comes from IndexedDB, as from a mail client.
+ */
+test(
+  'a portal link does not replace the identity this browser holds',
+  signInJourney,
+  async ({ page }) => {
+    await page.goto(`${FRONTEND_URL}/app/welcome`);
+    await clickGetStartedWhenReady(page);
+    await expect(page).not.toHaveURL(/\/app\/welcome/, { timeout: 60_000 });
+    await expect(editableTitle(page)).toHaveText('Start here', {
+      timeout: 30_000,
+    });
+    const held = await page.evaluate(() => window.store.getAgent()?.subject);
+    expect(held).toBeTruthy();
+
+    await page.goto(
+      `${FRONTEND_URL}/app/welcome?from_portal=true&email=someone%40example.com`,
+    );
+    await expect(page).not.toHaveURL(/\/app\/welcome/, { timeout: 30_000 });
+    await expect(page).not.toHaveURL(/from_portal/);
+    await expect(
+      page.getByRole('heading', { name: 'How your colleagues see you' }),
+    ).toHaveCount(0);
+    expect(await page.evaluate(() => window.store.getAgent()?.subject)).toBe(
+      held,
+    );
+    await expect(editableTitle(page)).toBeVisible({ timeout: 30_000 });
+  },
+);

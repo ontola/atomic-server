@@ -262,6 +262,27 @@ describe('sealed copy of a guest secret for the account backup', () => {
     });
   });
 
+  it('keeps the canonical spelling of a pasted secret', async () => {
+    const { subject, secret } = await guest();
+    const pasted = `  "${secret.match(/.{1,20}/g)!.join('\u200B\n')}"\n`;
+    await keepSecretForBackup(pasted);
+
+    expect(await readSecretForBackup(subject)).toBe(secret);
+  });
+
+  it('stores a pasted secret in the canonical spelling where Web Crypto is absent', async () => {
+    const { subject, secret } = await guest();
+    const urlSafe = secret
+      .replace(/\+/g, '-')
+      .replace(/\//g, '_')
+      .replace(/=+$/, '');
+
+    await withoutSubtleCrypto(async () => {
+      await saveAgentToIDB(`"${urlSafe}"`);
+      expect(await readSecretForBackup(subject)).toBe(secret);
+    });
+  });
+
   it('is dropped on sign-out', async () => {
     const { subject, secret } = await guest();
     await keepSecretForBackup(secret);

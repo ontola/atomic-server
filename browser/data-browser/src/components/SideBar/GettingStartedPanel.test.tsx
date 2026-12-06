@@ -13,6 +13,7 @@ let agent: string | undefined = 'did:ad:agent:me';
 let writers = ['did:ad:agent:me'];
 let isPrivate = false;
 let canEdit = true;
+let localOnly = true;
 
 vi.mock('@tomic/react', () => ({
   core: { properties: { name: 'name', write: 'write' } },
@@ -22,6 +23,13 @@ vi.mock('@tomic/react', () => ({
   server: { classes: { drive: 'drive' } },
   useString: () => ['Welcome to Atomic'],
   useCurrentAgent: () => [agent ? { subject: agent } : undefined],
+  useStore: () => ({
+    isLocalOnlyDrive: (subject: string) =>
+      localOnly && subject === 'did:ad:drive',
+  }),
+}));
+vi.mock('./syncStatus', () => ({
+  useSyncStatus: () => ({ drive: 'did:ad:drive' }),
 }));
 vi.mock('@helpers/useNewRoute', () => ({
   useNewRoute: () => vi.fn(),
@@ -124,6 +132,7 @@ beforeEach(() => {
   isPrivate = false;
   canEdit = true;
   panelEnabled = true;
+  localOnly = true;
 });
 
 describe('GettingStartedPanel', () => {
@@ -192,6 +201,16 @@ describe('GettingStartedPanel', () => {
     expect(render()).toMatch(/1\s*(<!-- -->)?\s*of/);
     advancedSteps = advancedSteps.map(s => ({ ...s, done: true }));
     expect(render()).toBe('');
+  });
+
+  it('says the work is only on this device exactly when the drive is local-only', () => {
+    expect(render()).toContain('guest-save-row');
+    expect(render()).toContain('Only saved on this device');
+
+    // A drive this node stores, as Get started makes on a node.
+    localOnly = false;
+    expect(render()).toContain('guest-save-row');
+    expect(render()).not.toContain('Only saved on this device');
   });
 
   it("is gone when finished, read-only, private or someone else's", () => {

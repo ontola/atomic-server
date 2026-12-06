@@ -3,6 +3,7 @@ import { Agent, JSCryptoProvider, agentSubject } from '@tomic/react';
 import {
   OtherAgentSecretError,
   agentFromOwnSecret,
+  isAgentSecret,
   sameAgentKey,
 } from './verifyAgentSecret';
 
@@ -60,5 +61,26 @@ describe('agentFromOwnSecret', () => {
     const other = `did:ad:agent:${key.replace(/-/g, '+').replace(/_/g, '/')}=`;
     expect(sameAgentKey(subject, other)).toBe(true);
     await agentFromOwnSecret(secret, other);
+  });
+});
+
+describe('isAgentSecret', () => {
+  it('reads a secret as it is pasted: quotes, wrapped lines, zero-width characters', async () => {
+    const { secret } = await makeSecret();
+
+    expect(isAgentSecret(secret)).toBe(true);
+    expect(isAgentSecret(`"${secret}"`)).toBe(true);
+    expect(
+      isAgentSecret(`\uFEFF${secret.match(/.{1,20}/g)!.join('\u200B')}`),
+    ).toBe(true);
+    expect(isAgentSecret(secret.replace(/\+/g, '-').replace(/\//g, '_'))).toBe(
+      true,
+    );
+  });
+
+  it('refuses half a secret', async () => {
+    const { secret } = await makeSecret();
+
+    expect(isAgentSecret(secret.slice(0, secret.length / 2))).toBe(false);
   });
 });
