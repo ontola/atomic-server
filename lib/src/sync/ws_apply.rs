@@ -210,6 +210,55 @@ pub async fn resolve_update(
     }
 }
 
+/// A delta every op of which waits for a base this store lacks, with the drive
+/// to run the admission check on before [`park_resolved`] keeps it.
+pub struct ParkedUpdate {
+    key: String,
+    update: Vec<u8>,
+    /// The drive of the already stored resource, never read from the delta.
+    pub drive_subject: String,
+}
+
+/// What a live-sync UPDATE resolves to; see [`resolve_live_update`].
+pub enum LiveUpdate {
+    Update(Box<ResolvedUpdate>),
+    Park(ParkedUpdate),
+    Nothing,
+}
+
+/// [`resolve_update`] for a transport that must admit every write (Iroh's live
+/// loop), which also hands back a delta that only parks. That delta changes
+/// nothing yet, but dropping it loses the edit until the next reconcile, so
+/// the caller admits it against the stored resource's drive and then calls
+/// [`park_resolved`]. A delta for a subject this store has no resource for
+/// resolves to [`LiveUpdate::Nothing`]: with no drive there is no check to run.
+pub async fn resolve_live_update(store: &Db, subject: &str, state_bytes: &[u8]) -> LiveUpdate {
+    match resolve(store, subject, state_bytes).await {
+        Resolution::Update(resolved) => LiveUpdate::Update(resolved),
+        Resolution::Parked(key) => {
+            let subj = crate::Subject::from_raw(subject, store.get_base_domain().as_deref());
+            match store.get_resource(&subj).await {
+                Ok(existing) => LiveUpdate::Park(ParkedUpdate {
+                    key,
+                    update: state_bytes.to_vec(),
+                    drive_subject: existing
+                        .get(crate::urls::DRIVE_PROP)
+                        .map(|v| v.to_string())
+                        .unwrap_or_else(|_| existing.get_subject().to_string()),
+                }),
+                Err(_) => LiveUpdate::Nothing,
+            }
+        }
+        Resolution::Nothing => LiveUpdate::Nothing,
+    }
+}
+
+/// Keep a [`ParkedUpdate`]. Call only after an admission check on its
+/// `drive_subject` has passed.
+pub fn park_resolved(store: &Db, parked: ParkedUpdate) -> AtomicResult<()> {
+    park_update(store, &parked.key, &parked.update)
+}
+
 async fn resolve(store: &Db, subject: &str, state_bytes: &[u8]) -> Resolution {
     if state_bytes.is_empty() {
         return Resolution::Nothing;
@@ -801,5 +850,57 @@ mod pending_deps_tests {
             Some("Renamed"),
             "the update that arrived first must not have been dropped"
         );
+    }
+
+    /// The live-sync path (Iroh): a delta that only parks resolves to a
+    /// `Park` checked against the stored resource's drive, and once parked it
+    /// lands when its base arrives.
+    #[tokio::test]
+    async fn a_live_update_with_missing_deps_parks_under_the_stored_drive() {
+        let (db, subject, base, orphan) = fixture("ws_apply_pending_live").await;
+        let drive = db
+            .get_resource(&subject.as_str().into())
+            .await
+            .unwrap()
+            .get(crate::urls::DRIVE_PROP)
+            .unwrap()
+            .to_string();
+        let parked = match resolve_live_update(&db, &subject, &orphan).await {
+            LiveUpdate::Park(parked) => parked,
+            _ => panic!("an update none of whose ops can apply must resolve as Park"),
+        };
+        assert_eq!(parked.drive_subject, drive);
+        park_resolved(&db, parked).unwrap();
+        apply_state_update(&db, &subject, &base).await.unwrap();
+        assert_eq!(
+            stored(&db, &subject, crate::urls::NAME).await.as_deref(),
+            Some("Renamed"),
+            "the parked live update must land once its base arrives"
+        );
+    }
+
+    /// With no stored resource there is no drive to check, so nothing parks.
+    #[tokio::test]
+    async fn a_live_update_with_missing_deps_and_no_resource_is_dropped() {
+        let (db, subject, _base, orphan) = fixture("ws_apply_pending_live_no_res").await;
+        let key = crate::Subject::from_raw(&subject, db.get_base_domain().as_deref()).pure_id();
+        // Keep the snapshot (so Loro parks the delta) but lose the resource.
+        let snapshot = db
+            .kv
+            .get(crate::db::trees::Tree::LoroSnapshots, key.as_bytes())
+            .unwrap()
+            .unwrap();
+        db.remove_resource(&subject.as_str().into()).await.unwrap();
+        db.kv
+            .insert(
+                crate::db::trees::Tree::LoroSnapshots,
+                key.as_bytes(),
+                &snapshot,
+            )
+            .unwrap();
+        assert!(matches!(
+            resolve_live_update(&db, &subject, &orphan).await,
+            LiveUpdate::Nothing
+        ));
     }
 }
