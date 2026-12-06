@@ -53,6 +53,70 @@ pub fn current_import_source() -> Option<String> {
     IMPORT_SCOPE.try_with(|s| s.source.clone()).ok().flatten()
 }
 
+/// `Tree::PluginMeta` prefix for Loro deltas that arrived before their causal
+/// base (G4). Key: prefix, snapshot key, `0x00`, blake3 of the bytes.
+const PARKED_PREFIX: &str = "loro_parked\0";
+
+fn parked_prefix(key: &str) -> Vec<u8> {
+    format!("{PARKED_PREFIX}{key}\0").into_bytes()
+}
+
+/// Keep a delta whose ops Loro parked as pending. A stored snapshot drops
+/// pending ops, so without this the delta would be gone once its base
+/// arrives. Only call after the write was admitted.
+pub(crate) fn park_update(store: &Db, key: &str, update: &[u8]) -> AtomicResult<()> {
+    let mut parked_key = parked_prefix(key);
+    parked_key.extend_from_slice(blake3::hash(update).as_bytes());
+    store
+        .kv
+        .insert(crate::db::trees::Tree::PluginMeta, &parked_key, update)
+}
+
+/// How an incoming delta went into a doc.
+pub(crate) struct Imported {
+    /// The delta added ops to the doc.
+    pub changed: bool,
+    /// Some of its ops wait for a base the doc lacks.
+    pub pending: bool,
+}
+
+/// The causality guard for sync imports (the `/commit` path has its own):
+/// import `update` into `doc` and report whether it changed anything and
+/// whether ops were left pending. When it changed the doc, the deltas parked
+/// for `key` are imported too, since their base may have just arrived. A
+/// parked delta the doc already holds is removed.
+pub(crate) fn import_with_parked(
+    store: &Db,
+    key: &str,
+    doc: &crate::loro::AtomicLoroDoc,
+    update: &[u8],
+) -> AtomicResult<Imported> {
+    let before = doc.oplog_vv();
+    let pending = doc.import_update_status(update)?;
+    let changed = doc.oplog_vv() != before;
+    if changed {
+        let tree = crate::db::trees::Tree::PluginMeta;
+        let parked: Vec<_> = store
+            .kv
+            .scan_prefix(tree, &parked_prefix(key))
+            .filter_map(Result::ok)
+            .collect();
+        for (parked_key, bytes) in parked {
+            let before = doc.oplog_vv();
+            match doc.import_update_status(&bytes) {
+                Ok(false) if doc.oplog_vv() == before => {
+                    let _ = store.kv.remove(tree, &parked_key);
+                }
+                Ok(_) => {}
+                Err(_) => {
+                    let _ = store.kv.remove(tree, &parked_key);
+                }
+            }
+        }
+    }
+    Ok(Imported { changed, pending })
+}
+
 /// Import a remote UPDATE frame into the local store. Trusted callers only —
 /// merges and persists unconditionally, with no admission check. Live-sync
 /// transports that receive data from a peer whose write rights aren't already
@@ -60,8 +124,10 @@ pub fn current_import_source() -> Option<String> {
 /// [`persist_update`] instead, so a check can run before anything is written.
 pub async fn apply_state_update(store: &Db, subject: &str, state_bytes: &[u8]) -> AtomicResult<()> {
     import_scope(None, async {
-        if let Some(resolved) = resolve_update(store, subject, state_bytes).await {
-            persist_update(store, subject, resolved).await?;
+        match resolve(store, subject, state_bytes).await {
+            Resolution::Update(resolved) => persist_update(store, subject, *resolved).await?,
+            Resolution::Parked(key) => park_update(store, &key, state_bytes)?,
+            Resolution::Nothing => {}
         }
         Ok(())
     })
@@ -82,8 +148,15 @@ pub async fn apply_state_updates(
         let mut entries = Vec::with_capacity(items.len());
 
         for (subject, state_bytes) in items {
-            if let Some(resolved) = resolve_update(store, subject, state_bytes).await {
-                entries.push((resolved.resource, Some(resolved.snapshot)));
+            match resolve(store, subject, state_bytes).await {
+                Resolution::Update(resolved) => {
+                    if let Some((key, update)) = &resolved.pending {
+                        park_update(store, key, update)?;
+                    }
+                    entries.push((resolved.resource, Some(resolved.snapshot)));
+                }
+                Resolution::Parked(key) => park_update(store, &key, state_bytes)?,
+                Resolution::Nothing => {}
             }
         }
 
@@ -103,6 +176,17 @@ pub struct ResolvedUpdate {
     snapshot: Vec<u8>,
     resource: crate::Resource,
     pub drive_subject: String,
+    /// The snapshot key and the incoming delta, when some of its ops wait
+    /// for a base this store lacks. [`persist_update`] parks it.
+    pending: Option<(String, Vec<u8>)>,
+}
+
+enum Resolution {
+    Update(Box<ResolvedUpdate>),
+    /// Every op of the delta waits for a missing base; nothing to apply yet.
+    /// Holds the snapshot key to park it under.
+    Parked(String),
+    Nothing,
 }
 
 /// Merge `state_bytes` into the subject's existing (or a fresh) Loro doc and
@@ -113,32 +197,53 @@ pub struct ResolvedUpdate {
 /// is a deliberate tightening vs. the old unconditional-persist behavior: if
 /// we can't derive a resource (and therefore can't resolve its drive), we
 /// can't run an admission check, so we don't persist — fail closed, not open.
+/// A delta whose ops all wait for a base this store lacks (Loro parks them as
+/// pending) changes nothing, so it does not resolve either.
 pub async fn resolve_update(
     store: &Db,
     subject: &str,
     state_bytes: &[u8],
 ) -> Option<ResolvedUpdate> {
+    match resolve(store, subject, state_bytes).await {
+        Resolution::Update(resolved) => Some(*resolved),
+        Resolution::Parked(_) | Resolution::Nothing => None,
+    }
+}
+
+async fn resolve(store: &Db, subject: &str, state_bytes: &[u8]) -> Resolution {
     if state_bytes.is_empty() {
-        return None;
+        return Resolution::Nothing;
     }
 
     let snapshot_key =
         crate::Subject::from_raw(subject, store.get_base_domain().as_deref()).pure_id();
+    let mut pending = None;
     let doc = if let Ok(Some(existing)) = store.kv.get(
         crate::db::trees::Tree::LoroSnapshots,
         snapshot_key.as_bytes(),
     ) {
         match crate::loro::AtomicLoroDoc::from_snapshot(&existing) {
             Ok(d) => {
-                if let Err(e) = d.import_update(state_bytes) {
-                    tracing::warn!(
+                match import_with_parked(store, &snapshot_key, &d, state_bytes) {
+                    Ok(Imported {
+                        pending: true,
+                        changed: false,
+                    }) => return Resolution::Parked(snapshot_key),
+                    Ok(imported) if imported.pending => {
+                        pending = Some((snapshot_key.clone(), state_bytes.to_vec()));
+                    }
+                    Ok(_) => {}
+                    Err(e) => tracing::warn!(
                         "[ws_apply] import_update failed for {}: {e}",
                         &subject[..subject.len().min(20)]
-                    );
+                    ),
                 }
                 d
             }
-            Err(_) => crate::loro::AtomicLoroDoc::from_snapshot(state_bytes).ok()?,
+            Err(_) => match crate::loro::AtomicLoroDoc::from_snapshot(state_bytes) {
+                Ok(d) => d,
+                Err(_) => return Resolution::Nothing,
+            },
         }
     } else {
         match crate::loro::AtomicLoroDoc::from_snapshot(state_bytes) {
@@ -146,7 +251,7 @@ pub async fn resolve_update(
             Err(_) => {
                 let d = crate::loro::AtomicLoroDoc::new();
                 if d.import_update(state_bytes).is_err() {
-                    return None;
+                    return Resolution::Nothing;
                 }
                 d
             }
@@ -184,7 +289,7 @@ pub async fn resolve_update(
 
     let mut resource = existing.unwrap_or_else(|| crate::Resource::new(subject.to_string()));
     if resource.apply_state_doc(doc).is_err() {
-        return None;
+        return Resolution::Nothing;
     }
 
     let drive_subject = match drive_subject {
@@ -211,11 +316,12 @@ pub async fn resolve_update(
         }
     };
 
-    Some(ResolvedUpdate {
+    Resolution::Update(Box::new(ResolvedUpdate {
         snapshot,
         resource,
         drive_subject,
-    })
+        pending,
+    }))
 }
 
 /// Persist a previously [`resolve_update`]d write. Call only after an
@@ -231,6 +337,9 @@ pub async fn persist_update(
     // Exclusive for the same reason `apply_commit` is: persistence replaces
     // the stored snapshot, so a concurrent commit must not be clobbered.
     let _subject_guard = store.subject_locks.lock(&snapshot_key).await;
+    if let Some((key, update)) = &resolved.pending {
+        park_update(store, key, update)?;
+    }
 
     // `resolved` was built from a read taken before the lock, so re-merge it
     // into whatever is stored *now*. Safe to do here — unlike a commit, a sync
@@ -608,9 +717,8 @@ mod import_scope_tests {
 }
 
 /// The causality guard on a WebSocket / Iroh `UPDATE` (G4 in the 2026-12 test
-/// audit). `resolve_update` merges with `import_update`, which drops Loro's
-/// pending status, so a delta whose base the receiver lacks resolves as an
-/// update that changes nothing, and is persisted as if applied.
+/// audit): a delta whose base the receiver lacks must not resolve as an
+/// update, and must not be lost once the base arrives.
 #[cfg(test)]
 mod pending_deps_tests {
     use super::*;
@@ -661,12 +769,8 @@ mod pending_deps_tests {
             .map(|v| v.to_string())
     }
 
-    /// Known bug (G4): a delta whose ops all park as pending resolves as an
-    /// update, so the caller persists it and reports success. Un-ignore once
-    /// `resolve_update` uses `import_update_status` and returns `None` (or an
-    /// error) for a pending import.
+    /// A delta whose ops all park as pending does not resolve as an update.
     #[tokio::test]
-    #[ignore = "known bug: ws_apply::resolve_update accepts a delta with missing causal deps (G4, ws_apply.rs:133)"]
     async fn an_update_with_missing_deps_does_not_resolve() {
         let (db, subject, _base, orphan) = fixture("ws_apply_pending_resolve").await;
         assert!(
@@ -676,11 +780,7 @@ mod pending_deps_tests {
     }
 
     /// The parked ops must survive: once the base arrives, both edits land.
-    ///
-    /// Known bug (G4), data loss: the persisted snapshot does not keep
-    /// Loro's pending ops. Un-ignore with the fix.
     #[tokio::test]
-    #[ignore = "known bug: ws_apply drops an update with missing causal deps for good; the base arriving later does not bring it back (G4)"]
     async fn an_update_with_missing_deps_lands_once_its_base_arrives() {
         let (db, subject, base, orphan) = fixture("ws_apply_pending_then_base").await;
         apply_state_update(&db, &subject, &orphan).await.unwrap();

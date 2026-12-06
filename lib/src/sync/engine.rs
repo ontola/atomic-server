@@ -2326,7 +2326,17 @@ fn prepare_sync_entry(
     };
     let doc = match base {
         Some(doc) => {
-            doc.import_update(&entry.loro_bytes).ok()?;
+            // Causality guard (G4): ops waiting for a base we lack are kept
+            // aside, not stored as if applied. A delta of only such ops
+            // imports nothing and is not counted.
+            let imported =
+                super::ws_apply::import_with_parked(store, key, &doc, &entry.loro_bytes).ok()?;
+            if imported.pending {
+                super::ws_apply::park_update(store, key, &entry.loro_bytes).ok()?;
+            }
+            if !imported.changed && imported.pending {
+                return None;
+            }
             doc
         }
         None => {
@@ -4209,12 +4219,9 @@ mod sync_push_pending_deps_tests {
             .map(|v| v.to_string())
     }
 
-    /// Known bug (G4): the importer reports the parked delta as imported,
-    /// so the peer gets `SYNC_OK` for an edit that changed nothing. Run with
-    /// `--ignored` to see it; un-ignore once `prepare_sync_entry` uses
-    /// `import_update_status` and refuses or defers a pending import.
+    /// G4: a delta whose ops all park as pending changed nothing, so it is
+    /// not reported as imported.
     #[tokio::test]
-    #[ignore = "known bug: SYNC_PUSH counts a delta with missing causal deps as imported (G4, engine.rs prepare_sync_entry)"]
     async fn a_pushed_delta_with_missing_deps_is_not_counted_as_imported() {
         let f = fixture("push_pending_not_counted").await;
         let count = push(&f, &f.orphan).await;
@@ -4230,13 +4237,9 @@ mod sync_push_pending_deps_tests {
     }
 
     /// Whatever the importer reports, the parked ops must not be lost: once
-    /// the missing base arrives, both edits are there.
-    ///
-    /// Known bug (G4), data loss: the stored snapshot does not keep Loro's
-    /// pending ops, so the parked delta is gone for good, and the sender was
-    /// told it landed. Un-ignore with the fix.
+    /// the missing base arrives, both edits are there. The stored snapshot
+    /// does not keep Loro's pending ops, so the delta is parked beside it.
     #[tokio::test]
-    #[ignore = "known bug: SYNC_PUSH drops a delta with missing causal deps for good; the base arriving later does not bring it back (G4)"]
     async fn a_pushed_delta_with_missing_deps_lands_once_its_base_arrives() {
         let f = fixture("push_pending_then_base").await;
         push(&f, &f.orphan).await;
