@@ -21,6 +21,7 @@ const state = vi.hoisted(() => ({
   sync: vi.fn(),
   link: vi.fn(),
   backup: vi.fn(),
+  vault: vi.fn(),
   message: vi.fn(),
   binding: vi.fn(),
   archive: vi.fn(),
@@ -57,6 +58,9 @@ vi.mock('../helpers/managed', () => ({
 }));
 vi.mock('../helpers/managed/recovery', () => ({
   ensureAccountBackup: state.backup,
+}));
+vi.mock('../helpers/managed/vaultAutoBackup', () => ({
+  ensureVaultBackup: state.vault,
 }));
 vi.mock('../helpers/managed/driveHandover', () => ({
   handOverDrives: state.handOver,
@@ -108,6 +112,7 @@ beforeEach(() => {
   state.archive.mockResolvedValue(undefined);
   state.link.mockResolvedValue('linked');
   state.backup.mockResolvedValue('saved');
+  state.vault.mockResolvedValue({ status: 'skipped', reason: 'test' });
   state.evaluate.mockResolvedValue({ ok: true, managedAccount: null });
   state.workspace.mockResolvedValue('none');
   state.handOver.mockResolvedValue({
@@ -195,6 +200,23 @@ it('backs the identity up once the account has adopted it', async () => {
   expect(state.message).not.toHaveBeenCalled();
 });
 
+it('backs the personal drive up in Cloud Vault once the account has adopted the identity', async () => {
+  render(view());
+  await act(async () => {});
+  expect(state.vault).toHaveBeenCalledWith(store, 'did:ad:home');
+  expect(state.navigate).not.toHaveBeenCalled();
+});
+
+it('keeps going when the vault backup fails', async () => {
+  state.vault.mockRejectedValue(new Error('vault down'));
+  state.backup.mockResolvedValue('no-secret');
+  render(view());
+  await act(async () => {});
+  expect(state.vault).toHaveBeenCalled();
+  // The report after it still runs.
+  expect(state.message).toHaveBeenCalled();
+});
+
 it.each(['failed', 'linked_elsewhere', 'email_not_confirmed', 'skipped'])(
   'stores no backup when linking ended as %s',
   async outcome => {
@@ -202,6 +224,7 @@ it.each(['failed', 'linked_elsewhere', 'email_not_confirmed', 'skipped'])(
     render(view());
     await act(async () => {});
     expect(state.backup).not.toHaveBeenCalled();
+    expect(state.vault).not.toHaveBeenCalled();
   },
 );
 

@@ -7,6 +7,7 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+- Registering a guest identity with an account now backs its personal drive up in Cloud Vault as soon as the account adopts the identity, as onboarding from the portal does, so the drive can be restored on another device.
 - The Getting started panel's Save row says "Only saved on this device" only when the drive really is (the condition the sidebar's "Only on this device" note uses), not for a drive the server stores.
 - Opening the portal's email link (`from_portal`) in a browser that already holds an identity no longer makes a new identity and archives the held one: the app opens as that identity, and the account adopts it. When the portal hands over a different identity (`#secret=`), the app asks first.
 - A device whose clock runs more than five minutes behind the server signs in again: the server's "Timestamp is too old" refusal carries its time, and the web client now learns that server's offset for its sign-in proofs and retries once. Commits keep the device's own time. The refusal sentences are a shared fixture checked by Rust and TS.
