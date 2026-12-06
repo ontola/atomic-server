@@ -162,6 +162,10 @@ export const test = base.extend<{
             .slice(0, Math.max(0, 5 - originalStates.size))
             .map(captureOriginal),
         );
+        // about:blank has an opaque origin, so a test's init script that
+        // touches storage throws there. That document only exists because
+        // teardown navigates to it; its storage errors are not test evidence.
+        const unloadMark = diagnostics.mark();
         await settle(
           'Could not unload browser pages',
           livePages().map(
@@ -183,6 +187,21 @@ export const test = base.extend<{
           [...ownedContexts].map(context => () => context.close()),
         );
         cleanupErrors.push(...routes.failures());
+        // Init scripts run after `commit`. Owned contexts are closed; a
+        // round trip on each remaining blank page lets its errors arrive.
+        await settle(
+          'Could not finish blank page diagnostic delivery',
+          livePages().map(page => () => page.evaluate(() => undefined)),
+        );
+        diagnostics.discardSince(
+          unloadMark,
+          entry =>
+            entry.kind === 'pageerror' &&
+            entry.url === 'about:blank' &&
+            /^SecurityError: Failed to read the '(?:local|session)Storage' property from 'Window'/.test(
+              entry.message,
+            ),
+        );
         const { entries, expectations, unexpected, missing } =
           diagnostics.snapshot();
         browser.newContext = newContext;
