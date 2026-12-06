@@ -9,13 +9,20 @@ use colored::*;
 use dirs::home_dir;
 use std::{path::PathBuf, sync::Mutex};
 
-mod commit;
+mod call;
 mod connect;
 mod get;
+mod history;
+mod ls;
 mod new;
 mod print;
+mod query;
+mod remote;
 mod schema;
 mod search;
+mod write;
+
+use print::OutputFormat;
 
 #[derive(Parser)]
 #[command(
@@ -23,7 +30,20 @@ mod search;
     version = crate_version!(),
     author = "Joep Meindertsma <joep@ontola.io>",
     about = "Create, share, fetch and model Atomic Data!",
-    after_help = "Visit https://atomicdata.dev for more info",
+    after_help = "\
+The core loop, against the server and drive in ~/.config/atomic/config.toml:
+
+  atomic-cli ls [SUBJECT]                       what is in the drive or a folder
+  atomic-cli query --class invoice --where paid=false   find resources of a class
+  atomic-cli cat SUBJECT...                     whole resources
+  atomic-cli set SUBJECT paid=true amount=12.5  change properties
+  atomic-cli create --class task --parent SUBJECT name=\"Call Anna\" status=todo
+  atomic-cli share SUBJECT --read AGENT         rights (--write, --revoke, --public)
+  atomic-cli log SUBJECT / revert SUBJECT VERSION   history
+
+Output in a pipe is one JSON object per line, for jq; properties are keyed by
+shortname. Every command takes --help with examples. Errors go to stderr with a
+non-zero exit code. More: https://docs.atomicdata.dev",
     arg_required_else_help = true
 )]
 struct Cli {
@@ -33,13 +53,19 @@ struct Cli {
 
 #[derive(Subcommand, Clone)]
 enum Commands {
-    /// Create a Resource
+    /// Create a resource by answering prompts (in a script, use `create`)
+    #[command(after_help = "\
+        Asks for every required and recommended property of the class. \n\n\
+        Examples: \n\n\
+        $ atomic-cli new class\n\
+        $ atomic-cli new https://atomicdata.dev/classes/Property\
+    ")]
     New {
         /// The URL or shortname of the Class that should be created
         #[arg(required = true)]
         class: String,
     },
-    /// Get a Resource or Value by using Atomic Paths
+    /// Get a Resource or Value by using Atomic Paths (for JSON lines, use `cat`)
     #[command(after_help = "\
         Traverses a Path and prints the resulting Resource or Value. \n\n\
         Examples: \n\n\
@@ -57,33 +83,49 @@ enum Commands {
         #[arg(long, value_enum, default_value = "pretty")]
         as_: SerializeOptions,
     },
-    /// Update a single Atom. Creates both the Resource if they don't exist. Overwrites existing.
+    /// Change one or more properties of a resource, as one commit
+    #[command(after_help = "\
+        Properties may be URLs or shortnames (also the drive's own, like paid or status). \
+        Values are read as the property's datatype: true/false, numbers, YYYY-MM-DD dates, \
+        subjects, and a JSON array for a list of subjects. Prints the values that were set. \n\n\
+        Examples: \n\n\
+        $ atomic-cli set atomic:<invoice> paid true\n\
+        $ atomic-cli set atomic:<task> status=done due=2026-12-01 assignee=atomic:<person>\n\
+        $ atomic-cli query --class invoice --where paid=false | jq -r '.\"@id\"' | xargs -I{} atomic-cli set {} paid=true\
+    ")]
     Set {
-        /// Subject URL or bookmark of the resource
+        /// Subject (atomic:<id>) or bookmark of the resource
         #[arg(required = true)]
         subject: String,
 
-        /// Property URL or shortname of the property
-        #[arg(required = true)]
-        property: String,
-
-        /// String representation of the Value to be changed
-        #[arg(required = true)]
-        value: String,
+        /// PROPERTY VALUE, or one or more property=value pairs
+        #[arg(required = true, num_args = 1.., allow_hyphen_values = true)]
+        values: Vec<String>,
     },
-    /// Remove a single Atom from a Resource.
+    /// Remove properties from a resource, as one commit
+    #[command(after_help = "\
+        Examples: \n\n\
+        $ atomic-cli remove atomic:<task> due\n\
+        $ atomic-cli remove atomic:<task> due assignee\
+    ")]
     Remove {
-        /// Subject URL or bookmark of the resource
+        /// Subject (atomic:<id>) or bookmark of the resource
         #[arg(required = true)]
         subject: String,
 
-        /// Property URL or shortname of the property to be deleted
-        #[arg(required = true)]
-        property: String,
+        /// Property URLs or shortnames to remove
+        #[arg(required = true, num_args = 1..)]
+        properties: Vec<String>,
     },
-    /// Edit a single Atom from a Resource using your text editor.
+    /// Edit one property of a resource in your text editor
+    #[command(after_help = "\
+        Opens $EDITOR with the current value, and saves what you write as one commit. \n\n\
+        Examples: \n\n\
+        $ atomic-cli edit atomic:<document> description\n\
+        $ EDITOR=nano atomic-cli edit atomic:<task> name\
+    ")]
     Edit {
-        /// Subject URL or bookmark of the resource
+        /// Subject (atomic:<id>) or bookmark of the resource
         #[arg(required = true)]
         subject: String,
 
@@ -91,13 +133,75 @@ enum Commands {
         #[arg(required = true)]
         property: String,
     },
-    /// Permanently removes a Resource.
+    /// Permanently remove resources (and what is inside them)
+    #[command(after_help = "\
+        Prints one line per destroyed resource. \n\n\
+        Examples: \n\n\
+        $ atomic-cli destroy atomic:<task>\n\
+        $ atomic-cli query --class task --where status=cancelled | jq -r '.\"@id\"' | xargs atomic-cli destroy\
+    ")]
     Destroy {
-        /// Subject URL or bookmark of the resource to be destroyed
+        /// Subjects (atomic:<id>) or bookmarks of the resources to destroy
+        #[arg(required = true, num_args = 1..)]
+        subjects: Vec<String>,
+    },
+    /// Create resources of a class, and print their subjects
+    #[command(after_help = "\
+        Properties may be URLs or shortnames; values are read as in `set`. Every resource \
+        is checked (required properties, datatypes) before any is created. Prints one line \
+        per new resource, {\"@id\", \"name\"}, in input order. \n\n\
+        Examples: \n\n\
+        $ atomic-cli create --class folder name=Archive\n\
+        $ atomic-cli create --class task --parent atomic:<project> --json '{\"name\": \"Call Anna\", \"status\": \"todo\"}'\n\
+        $ jq -c '.[]' invoices.json | atomic-cli create --class invoice --parent atomic:<folder> --json - | jq -r '.\"@id\"'\
+    ")]
+    Create {
+        /// The class: a shortname (task, folder, document) or a URL
+        #[arg(long, required = true)]
+        class: String,
+        /// Where the new resources go. Defaults to the drive in the config.
+        #[arg(long)]
+        parent: Option<String>,
+        /// The properties as one JSON object, or - to read one object per line (NDJSON) from stdin
+        #[arg(long)]
+        json: Option<String>,
+        /// The properties as property=value pairs
+        #[arg(allow_hyphen_values = true)]
+        values: Vec<String>,
+    },
+    /// Give or take away read and write rights on a resource (and what is inside it)
+    #[command(after_help = "\
+        Agents look like atomic:agent:<key>; a person's agent is usually one of their \
+        properties. Write does not include read. --revoke removes the agent from both. \
+        Prints the resulting {\"@id\", \"read\", \"write\"}. \n\n\
+        Examples: \n\n\
+        $ atomic-cli share atomic:<folder> --read atomic:agent:<key>\n\
+        $ atomic-cli share atomic:<folder> --write atomic:agent:<a> --revoke atomic:agent:<b>\n\
+        $ atomic-cli share atomic:<document> --public\
+    ")]
+    Share {
+        /// Subject (atomic:<id>) or bookmark of the resource
         #[arg(required = true)]
         subject: String,
+        /// An agent that may read. Repeat for more.
+        #[arg(long)]
+        read: Vec<String>,
+        /// An agent that may write. Repeat for more.
+        #[arg(long)]
+        write: Vec<String>,
+        /// An agent to remove from both read and write. Repeat for more.
+        #[arg(long)]
+        revoke: Vec<String>,
+        /// Let everyone read (the public agent)
+        #[arg(long)]
+        public: bool,
     },
     /// Full text search
+    #[command(after_help = "\
+        Examples: \n\n\
+        $ atomic-cli search invoice\n\
+        $ atomic-cli search \"expense policy\" --parent atomic:<drive>\
+    ")]
     Search {
         /// The search query
         #[arg(required = true)]
@@ -114,6 +218,143 @@ enum Commands {
         #[arg(long, value_enum, default_value = "pretty")]
         as_: SerializeOptions,
     },
+    /// List the children of a resource (default: the configured drive)
+    #[command(after_help = "\
+        One line per child: subject, name and class. \n\n\
+        Examples: \n\n\
+        $ atomic-cli ls\n\
+        $ atomic-cli ls atomic:<folder> --as pretty\n\
+        $ atomic-cli ls | jq -r 'select(.class[] == \"folder\") | .\"@id\"'\
+    ")]
+    Ls {
+        /// The resource whose children to list. Defaults to the drive in the config.
+        subject: Option<String>,
+        /// The most children to list
+        #[arg(long, default_value = "500")]
+        limit: usize,
+        /// ndjson (default in a pipe), json or pretty (default on a terminal)
+        #[arg(long = "as", value_enum)]
+        as_: Option<OutputFormat>,
+    },
+    /// Print whole resources, one JSON line each, keyed by property shortname
+    #[command(after_help = "\
+        Examples: \n\n\
+        $ atomic-cli cat atomic:<subject>\n\
+        $ atomic-cli cat atomic:<a> atomic:<b> | jq -r .name\n\
+        $ atomic-cli cat --text atomic:<document> | grep -i deadline\
+    ")]
+    Cat {
+        /// One or more subjects
+        #[arg(required = true)]
+        subjects: Vec<String>,
+        /// Print a document's body as Markdown instead of its properties
+        #[arg(long)]
+        text: bool,
+        /// Key properties by their URL instead of their shortname
+        #[arg(long)]
+        full_urls: bool,
+        /// ndjson (default in a pipe), json or pretty (default on a terminal)
+        #[arg(long = "as", value_enum)]
+        as_: Option<OutputFormat>,
+    },
+    /// Find resources of a class, one JSON line each
+    #[command(after_help = "\
+        Conditions: prop=value, prop>value, prop>=value, prop<value, prop<=value, \
+        prop~text (contains). Properties and classes may be shortnames. \n\n\
+        Examples: \n\n\
+        $ atomic-cli query --class folder\n\
+        $ atomic-cli query --class task --where status=done --sort name --limit 5\n\
+        $ atomic-cli query --class document | jq -r .name | head -3\
+    ")]
+    Query {
+        /// The class: a shortname (task, folder, document) or a URL
+        #[arg(long, required = true)]
+        class: String,
+        /// A condition, prop=value. Repeat for more (all must hold).
+        #[arg(long = "where")]
+        conditions: Vec<String>,
+        /// Only direct children of this resource
+        #[arg(long)]
+        parent: Option<String>,
+        /// The drive to search. Defaults to the drive in the config.
+        #[arg(long)]
+        drive: Option<String>,
+        /// Sort by this property
+        #[arg(long)]
+        sort: Option<String>,
+        /// Sort descending
+        #[arg(long)]
+        desc: bool,
+        /// The most resources to return
+        #[arg(long, default_value = "100")]
+        limit: usize,
+        /// Key properties by their URL instead of their shortname
+        #[arg(long)]
+        full_urls: bool,
+        /// ndjson (default in a pipe), json or pretty (default on a terminal)
+        #[arg(long = "as", value_enum)]
+        as_: Option<OutputFormat>,
+    },
+    /// Call an app's export in a drive, and print its result as one JSON line
+    #[command(after_help = "\
+        The app runs with your rights at most: a write export needs write on the drive. \n\n\
+        Examples: \n\n\
+        $ atomic-cli call --list | jq -r '.interface + \" \" + .function'\n\
+        $ atomic-cli call atomic:example/counter@1 increment --arg by=2\n\
+        $ echo '{\"by\": 2}' | atomic-cli call atomic:example/counter@1 increment --json - | jq .count\
+    ")]
+    Call {
+        /// The interface, like atomic:example/counter@1
+        #[arg(required_unless_present = "list")]
+        interface: Option<String>,
+        /// The function to call
+        #[arg(required_unless_present = "list")]
+        function: Option<String>,
+        /// An argument, key=value. A value that is valid JSON (3, true) is used as such.
+        #[arg(long = "arg")]
+        args: Vec<String>,
+        /// All arguments as a JSON object, or - to read it from stdin
+        #[arg(long)]
+        json: Option<String>,
+        /// The drive whose apps to use. Defaults to the drive in the config.
+        #[arg(long)]
+        drive: Option<String>,
+        /// List the exports the drive's apps offer instead of calling one
+        #[arg(long, conflicts_with_all = ["interface", "function", "args", "json"])]
+        list: bool,
+        /// For --list: ndjson (default in a pipe), json or pretty (default on a terminal)
+        #[arg(long = "as", value_enum)]
+        as_: Option<OutputFormat>,
+    },
+    /// Show the versions of a resource, newest first
+    #[command(after_help = "\
+        One line per version: an id to pass to `revert`, the signer (when the server \
+        kept it) and the time. \n\n\
+        Examples: \n\n\
+        $ atomic-cli log atomic:<subject>\n\
+        $ atomic-cli log atomic:<subject> --limit 2 | jq -r .version\
+    ")]
+    Log {
+        subject: String,
+        /// The most versions to show
+        #[arg(long, default_value = "50")]
+        limit: usize,
+        /// ndjson (default in a pipe), json or pretty (default on a terminal)
+        #[arg(long = "as", value_enum)]
+        as_: Option<OutputFormat>,
+    },
+    /// Make a resource equal to an earlier version, as a new commit
+    #[command(after_help = "\
+        History is kept: the revert is a new edit, signed by this agent. \n\n\
+        Examples: \n\n\
+        $ atomic-cli revert atomic:<subject> 12@3456\n\
+        $ atomic-cli revert atomic:<subject> \"$(atomic-cli log atomic:<subject> | jq -r .version | sed -n 2p)\"\
+    ")]
+    Revert {
+        subject: String,
+        /// A version id from `atomic-cli log`
+        version: String,
+    },
     /// Make a schema file a real ontology, and pin its property IDs in a lockfile
     #[command(after_help = "\
         Reads a JSON Schema or an ontology JSON ({ shortname, classes }). \n\n\
@@ -129,18 +370,34 @@ enum Commands {
         command: SchemaCommands,
     },
     /// List all bookmarks
+    #[command(after_help = "\
+        Bookmarks are shortnames for subjects, in ~/.config/atomic/mapping.amp. \n\n\
+        Examples: \n\n\
+        $ atomic-cli list\n\
+        $ atomic-cli cat \"$(atomic-cli list | grep -m1 class | awk '{print $2}')\"\
+    ")]
     List,
     /// Validates the store
     #[command(hide = true)]
     Validate,
     /// Print the current agent
+    #[command(after_help = "\
+        The agent that signs every request and commit of this CLI. Others share \
+        resources with this id. \n\n\
+        Examples: \n\n\
+        $ atomic-cli agent\n\
+        $ atomic-cli share atomic:<folder> --read \"$(atomic-cli agent)\"\
+    ")]
     Agent,
     /// Connect this machine with its own key, approved in the app. Your agent
     /// secret is never needed.
     #[command(after_help = "\
         Makes a key on this machine and prints a link to your Atomic app. There \
         you pick which drives it may reach and whether it may edit, and click \
-        Allow. Revoke it any time under Connected apps in your account settings.\
+        Allow. Revoke it any time under Connected apps in your account settings. \n\n\
+        Examples: \n\n\
+        $ atomic-cli connect --server https://atomicdata.dev\n\
+        $ atomic-cli connect --server http://localhost:9883 --write --name laptop\
     ")]
     Connect {
         /// The server your drives live on, e.g. https://atomicdata.dev
@@ -331,7 +588,13 @@ async fn main() -> AtomicResult<()> {
     // Initialize an in-memory store
     let store = atomic_lib::Store::init().await?;
     // Add some default data / common properties to speed things up
-    store.populate().await?;
+    // The core properties and classes take well under a millisecond. The
+    // other built-in ontologies take about 100 ms (release build), so they are
+    // only loaded for commands that read or write resources.
+    atomic_lib::populate::populate_base_models(&store).await?;
+    if needs_builtin_ontologies(&cli.command) {
+        atomic_lib::populate::populate_default_store(&store).await?;
+    }
 
     let mut context = Context {
         mapping: Mutex::new(mapping),
@@ -345,7 +608,7 @@ async fn main() -> AtomicResult<()> {
     match exec_command(&mut context).await {
         Ok(r) => r,
         Err(e) => {
-            eprint!("{}", e);
+            eprintln!("{}", e.to_string().trim_end());
             std::process::exit(1);
         }
     };
@@ -353,16 +616,34 @@ async fn main() -> AtomicResult<()> {
     Ok(())
 }
 
+/// Whether a command looks up built-in properties or classes (reading a
+/// resource does, to know its datatypes). The others only talk JSON to the
+/// server, or read the config.
+fn needs_builtin_ontologies(command: &Commands) -> bool {
+    !matches!(
+        command,
+        Commands::Agent
+            | Commands::List
+            | Commands::Call { .. }
+            | Commands::Log { .. }
+            | Commands::Schema {
+                command: SchemaCommands::Lock { .. } | SchemaCommands::Check { .. }
+            }
+    )
+}
+
 async fn exec_command(context: &mut Context) -> AtomicResult<()> {
     let command = context.matches.clone();
 
     match command {
-        Commands::Destroy { subject } => {
-            commit::destroy(context, &subject).await?;
+        Commands::Destroy { subjects } => {
+            let remote = remote::connect(context)?;
+            write::destroy(context, &remote, &subjects).await?;
         }
         #[cfg(feature = "native")]
         Commands::Edit { subject, property } => {
-            commit::edit(context, &subject, &property).await?;
+            let remote = remote::connect(context)?;
+            write::edit(context, &remote, &subject, &property).await?;
         }
         #[cfg(not(feature = "native"))]
         Commands::Edit { .. } => {
@@ -377,15 +658,47 @@ async fn exec_command(context: &mut Context) -> AtomicResult<()> {
         Commands::New { class } => {
             new::new(context, &class).await?;
         }
-        Commands::Remove { subject, property } => {
-            commit::remove(context, &subject, &property).await?;
-        }
-        Commands::Set {
+        Commands::Remove {
             subject,
-            property,
-            value,
+            properties,
         } => {
-            commit::set(context, &subject, &property, &value).await?;
+            let remote = remote::connect(context)?;
+            write::remove(context, &remote, &subject, &properties).await?;
+        }
+        Commands::Set { subject, values } => {
+            let remote = remote::connect(context)?;
+            write::set(context, &remote, &subject, &values).await?;
+        }
+        Commands::Create {
+            class,
+            parent,
+            json,
+            values,
+        } => {
+            let remote = remote::connect(context)?;
+            let opts = write::CreateOpts {
+                class,
+                parent,
+                json,
+                pairs: values,
+            };
+            write::create(context, &remote, opts).await?;
+        }
+        Commands::Share {
+            subject,
+            read,
+            write,
+            revoke,
+            public,
+        } => {
+            let remote = remote::connect(context)?;
+            let opts = write::ShareOpts {
+                read,
+                write,
+                revoke,
+                public,
+            };
+            write::share(context, &remote, &subject, opts).await?;
         }
         Commands::Schema { command } => match command {
             SchemaCommands::Push {
@@ -440,6 +753,92 @@ async fn exec_command(context: &mut Context) -> AtomicResult<()> {
             as_,
         } => {
             search::search(context, query, parent, server, &as_).await?;
+        }
+        Commands::Ls {
+            subject,
+            limit,
+            as_,
+        } => {
+            let remote = remote::connect(context)?;
+            ls::ls(context, &remote, subject, limit, print::output_format(as_)).await?;
+        }
+        Commands::Cat {
+            subjects,
+            text,
+            full_urls,
+            as_,
+        } => {
+            let remote = remote::connect(context)?;
+            ls::cat(
+                context,
+                &remote,
+                &subjects,
+                text,
+                full_urls,
+                print::output_format(as_),
+            )
+            .await?;
+        }
+        Commands::Query {
+            class,
+            conditions,
+            parent,
+            drive,
+            sort,
+            desc,
+            limit,
+            full_urls,
+            as_,
+        } => {
+            let remote = remote::connect(context)?;
+            let opts = query::QueryOpts {
+                class,
+                conditions,
+                parent,
+                drive,
+                sort,
+                desc,
+                limit,
+                full_urls,
+            };
+            query::query(context, &remote, opts, print::output_format(as_)).await?;
+        }
+        Commands::Call {
+            interface,
+            function,
+            args,
+            json,
+            drive,
+            list,
+            as_,
+        } => {
+            let remote = remote::connect(context)?;
+            let drive = remote.drive(drive)?;
+            if list {
+                call::list(&remote, &drive, print::output_format(as_)).await?;
+            } else {
+                let args = call::build_args(json.as_deref(), &args, call::read_stdin)?;
+                call::call(
+                    &remote,
+                    &drive,
+                    &interface.unwrap_or_default(),
+                    &function.unwrap_or_default(),
+                    args,
+                )
+                .await?;
+            }
+        }
+        Commands::Log {
+            subject,
+            limit,
+            as_,
+        } => {
+            let remote = remote::connect(context)?;
+            history::log(&remote, &subject, limit, print::output_format(as_)).await?;
+        }
+        Commands::Revert { subject, version } => {
+            let remote = remote::connect(context)?;
+            history::revert(context, &remote, &subject, &version).await?;
         }
         Commands::Validate => {
             validate(context).await;

@@ -1,5 +1,5 @@
 //! Writes the rich-text body of a document or meeting from Markdown or plain
-//! text: the mirror of the body-to-text reader in the server's MCP module.
+//! text: the mirror of the body-to-text reader in [crate::document_text].
 //!
 //! The body is a loro-prosemirror tree in the Loro map `doc`: a map per node
 //! with `nodeName`, `attributes` and `children`, and `LoroText` for text runs,

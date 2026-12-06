@@ -132,3 +132,55 @@ pub async fn handle_host_call(
         })),
     })
 }
+
+#[derive(serde::Deserialize, Debug)]
+pub struct ListExportsParams {
+    pub drive: String,
+}
+
+/// `GET /host/exports?drive=<drive>`: what the drive's apps export, for a
+/// caller outside the sandbox (`atomic-cli call --list`). Read-only and gated
+/// like `POST /host/call`: a signed agent that can read the drive. It only
+/// describes; running an export still goes through `/host/call` and its
+/// write check.
+#[tracing::instrument(skip(appstate, req))]
+pub async fn handle_list_exports(
+    appstate: web::Data<AppState>,
+    params: web::Query<ListExportsParams>,
+    req: actix_web::HttpRequest,
+) -> AtomicServerResult<HttpResponse> {
+    use atomic_lib::Storelike;
+
+    let agent = crate::helpers::get_client_agent_for_signed_url(&req, &appstate).await?;
+    if agent == ForAgent::Public {
+        return Err(AtomicServerError {
+            message: "Sign the request: listing an app's exports needs an agent".into(),
+            error_type: AppErrorType::Unauthorized,
+            error_resource: None,
+        });
+    }
+    let db = &appstate.store;
+    let drive = db.get_resource(&params.drive.as_str().into()).await?;
+    atomic_lib::hierarchy::check_read(db, &drive, &agent).await?;
+
+    appstate.host_abi.refresh(db, &params.drive).await;
+    let exports: Vec<serde_json::Value> = appstate
+        .host_abi
+        .providers_in(&params.drive)
+        .iter()
+        .flat_map(|app| {
+            app.manifest.exports.iter().map(|export| {
+                serde_json::json!({
+                    "interface": export.interface,
+                    "function": export.function,
+                    "description": export.description,
+                    "effect": export.effect.name(),
+                    "inputSchema": serde_json::to_value(&export.input_schema).unwrap_or_default(),
+                    "outputSchema": serde_json::to_value(&export.output_schema).unwrap_or_default(),
+                    "installation": app.installation,
+                })
+            })
+        })
+        .collect();
+    Ok(HttpResponse::Ok().json(serde_json::json!({ "exports": exports })))
+}

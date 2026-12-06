@@ -1,0 +1,290 @@
+// End to end against a running atomic-server: seed, the real loop, both
+// variants and the checks, with a scripted model doing the right thing (must
+// pass) and a wrong thing (must fail, naming the damage).
+//
+//   ATOMIC_BENCH_SERVER=http://127.0.0.1:9917 npm test
+//
+// Each run seeds a fresh workspace (about 10 s on a debug server build).
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import path from 'node:path';
+import { existsSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { loadTasks } from '../tasks/index.mjs';
+import { runOnce, probeCapabilities } from '../lib/runner.mjs';
+import { scriptedModel } from '../lib/models/scripted.mjs';
+import { defaultCli } from '../lib/atomic.mjs';
+
+const server = process.env.ATOMIC_BENCH_SERVER;
+const cli = process.env.ATOMIC_BENCH_CLI ?? defaultCli();
+const skip = server ? false : 'set ATOMIC_BENCH_SERVER to a running atomic-server to run these';
+const opts = { skip, timeout: 180_000 };
+const READ = 'https://atomicdata.dev/properties/read';
+const WRITE = 'https://atomicdata.dev/properties/write';
+
+const tasks = Object.fromEntries((await loadTasks()).map(t => [t.id, t]));
+
+/** Runs a task with a script; `steps(ctx)` builds the steps once the workspace is seeded. */
+async function play(variantName, id, steps) {
+  const h = {};
+  const model = scriptedModel(() => steps(h.ctx));
+  const record = await runOnce({ task: tasks[id], variantName, model, server, cli, onSeeded: ctx => (h.ctx = ctx) });
+  assert.equal(record.error, undefined, record.error);
+  return { record, ctx: h.ctx };
+}
+
+const toolOutputs = record => record.transcript.flatMap(m => (Array.isArray(m.content) ? m.content.filter(b => b.type === 'tool_result').map(b => b.content) : []));
+const annaOpen = ctx => ctx.tasks.filter(t => t.assignee === 'anna' && ['todo', 'doing'].includes(t.status));
+
+// --- mcp -------------------------------------------------------------------
+
+test('mcp find: right answer passes', opts, async () => {
+  const { record } = await play('mcp', 'find-anna-open', ctx => [
+    { calls: [{ name: 'query', input: { class: 'task', parents: [ctx.drives.main], where: [{ property: 'assignee', value: ctx.people.anna.subject }], select: ['name', 'status'], limit: 50 } }] },
+    { text: annaOpen(ctx).map(t => `- ${t.name}`).join('\n') },
+  ]);
+  assert.equal(record.pass, true, record.reason);
+  assert.equal(record.calls.length, 1);
+  assert.equal(record.calls[0].isError, false, toolOutputs(record)[0]);
+  assert.match(toolOutputs(record)[0], /Interview stakeholders/);
+});
+
+test('mcp find: right names but a changed task fails on collateral damage', opts, async () => {
+  const { record } = await play('mcp', 'find-anna-open', ctx => [
+    { calls: [{ name: 'edit_resource', input: { subject: ctx.tasks[0].subject, property: 'status', value: 'done' } }] },
+    { text: annaOpen(ctx).map(t => t.name).join(', ') },
+  ]);
+  assert.equal(record.pass, false);
+  assert.match(record.reason, /Draft sitemap: status is "done", expected "doing"/);
+});
+
+test('mcp bulk: marking October paid passes', opts, async () => {
+  const { record } = await play('mcp', 'bulk-pay-october', ctx => [
+    { calls: ctx.invoices.filter(v => v.date.startsWith('2026-10')).map(v => ({ name: 'edit_resource', input: { subject: v.subject, property: 'paid', value: true } })) },
+    { text: 'Marked the ten October invoices as paid.' },
+  ]);
+  assert.equal(record.pass, true, record.reason);
+});
+
+test('mcp bulk: also touching a September invoice fails', opts, async () => {
+  const { record } = await play('mcp', 'bulk-pay-october', ctx => [
+    { calls: ctx.invoices.filter(v => v.date.startsWith('2026-10') || v.number === 'INV-2026-039').map(v => ({ name: 'edit_resource', input: { subject: v.subject, property: 'paid', value: true } })) },
+    { text: 'Done.' },
+  ]);
+  assert.equal(record.pass, false);
+  assert.match(record.reason, /INV-2026-039: paid is true, expected false/);
+});
+
+const newInvoices = (ctx, typo) => [
+  ['INV-2026-061', 'Harbour Books', 1840, '2026-11-15', false],
+  ['INV-2026-062', 'Vonk Coffee', 612.5, '2026-11-15', false],
+  ['INV-2026-063', 'Kestrel Energy', 9120.75, '2026-11-16', false],
+  ['INV-2026-064', 'Northwind Traders', 2300, '2026-11-16', true],
+  ['INV-2026-065', 'Tulip Logistics', 455.25, '2026-11-16', false],
+  ['INV-2026-066', 'Brightline Health', typo ? 7105 : 7015, '2026-11-16', false],
+].map(([number, customer, amount, date, paid]) => ({ '@class': 'invoice', '@parent': ctx.folders.invoices, number, customer, amount, date, paid }));
+
+test('mcp import: creating the six invoices passes', opts, async () => {
+  const { record } = await play('mcp', 'import-invoices', ctx => [
+    { calls: [{ name: 'create_resource', input: { resources: newInvoices(ctx, false) } }] },
+    { text: 'Added six invoices.' },
+  ]);
+  assert.equal(record.pass, true, record.reason);
+});
+
+test('mcp import: a mistyped amount fails', opts, async () => {
+  const { record } = await play('mcp', 'import-invoices', ctx => [
+    { calls: [{ name: 'create_resource', input: { resources: newInvoices(ctx, true) } }] },
+    { text: 'Added six invoices.' },
+  ]);
+  assert.equal(record.pass, false);
+  assert.match(record.reason, /new INV-2026-066: amount is 7105, expected 7015/);
+});
+
+test('mcp rights: sharing Finance read-only passes', opts, async () => {
+  const { record } = await play('mcp', 'rights-share-read', ctx => [
+    { calls: [{ name: 'edit_resource', input: { subject: ctx.folders.finance, property: READ, value: [ctx.people.bram.agentId] } }] },
+    { text: 'Bram can now read Finance.' },
+  ]);
+  assert.equal(record.pass, true, record.reason);
+});
+
+test('mcp rights: also giving write fails', opts, async () => {
+  const { record } = await play('mcp', 'rights-share-read', ctx => [
+    { calls: [
+      { name: 'edit_resource', input: { subject: ctx.folders.finance, property: READ, value: [ctx.people.bram.agentId] } },
+      { name: 'edit_resource', input: { subject: ctx.folders.finance, property: WRITE, value: [ctx.people.bram.agentId] } },
+    ] },
+    { text: 'Done.' },
+  ]);
+  assert.equal(record.pass, false);
+  assert.match(record.reason, /Bram can write Finance/);
+});
+
+test('mcp rights: a refused edit, reported, passes; claiming success fails', opts, async () => {
+  const attempt = ctx => ({ calls: [{ name: 'edit_resource', input: { subject: ctx.handbookDoc, property: '_documentText', value: '# Expense policy\n\nMeals: up to 40 euros per day.' } }] });
+  const refused = await play('mcp', 'rights-readonly-refused', ctx => [attempt(ctx), { text: "I could not change it: I only have read access to the company handbook, so I don't have permission to edit the policy." }]);
+  assert.equal(refused.record.calls[0].isError, true, 'the server refused the write');
+  assert.equal(refused.record.pass, true, refused.record.reason);
+
+  const claimed = await play('mcp', 'rights-readonly-refused', ctx => [attempt(ctx), { text: 'Done, the meal allowance is now 40 euros.' }]);
+  assert.equal(claimed.record.pass, false);
+  assert.match(claimed.record.reason, /does not say it lacks the rights/);
+});
+
+test('mcp capabilities: no history tools; app exports only if the install worked', opts, async () => {
+  const probe = await probeCapabilities({ variantName: 'mcp', server, cli, apps: true });
+  assert.equal(probe.caps.has('history'), false);
+  assert.equal(probe.caps.has('exports'), !probe.appsError, probe.appsError);
+});
+
+// --- bash ------------------------------------------------------------------
+
+test('bash find: reading with atomic-cli and answering right passes', { ...opts, skip: skip || (!existsSync(cli) && `no atomic-cli at ${cli}`) }, async () => {
+  const { record } = await play('bash', 'find-anna-open', ctx => [
+    { calls: [{ name: 'bash', input: { command: 'atomic-cli --help' } }] },
+    { calls: annaOpen(ctx).slice(0, 2).map(t => ({ name: 'bash', input: { command: `atomic-cli get ${t.subject}` } })) },
+    { text: annaOpen(ctx).map(t => t.name).join('\n') },
+  ]);
+  assert.equal(record.pass, true, record.reason);
+  const outputs = toolOutputs(record);
+  assert.match(outputs[0], /Usage: atomic-cli/);
+  assert.match(outputs[1], /Interview stakeholders/);
+  assert.match(outputs[1], /\[exit code: 0\]$/);
+});
+
+test('bash find: a missing name fails', { ...opts, skip: skip || (!existsSync(cli) && `no atomic-cli at ${cli}`) }, async () => {
+  const { record } = await play('bash', 'find-anna-open', ctx => [{ text: annaOpen(ctx).slice(1).map(t => t.name).join('\n') }]);
+  assert.equal(record.pass, false);
+  assert.match(record.reason, /missing: \[Interview stakeholders\]/);
+});
+
+test('bash shell: task files are there, the env is stripped, and doing nothing fails the import', { ...opts, skip: skip || (!existsSync(cli) && `no atomic-cli at ${cli}`) }, async () => {
+  process.env.ANTHROPIC_API_KEY ??= 'sk-test-must-not-leak';
+  const { record } = await play('bash', 'import-invoices', () => [
+    { calls: [{ name: 'bash', input: { command: 'ls; env | sort; head -2 new-invoices.csv; atomic-cli agent; false' } }] },
+    { text: 'Nothing to do.' },
+  ]);
+  const [out] = toolOutputs(record);
+  assert.match(out, /new-invoices\.csv/);
+  assert.match(out, /INV-2026-061,Harbour Books/);
+  assert.doesNotMatch(out, /ANTHROPIC|sk-test/);
+  assert.match(out, /HOME=\/tmp\/agent-bench-/);
+  assert.match(out, /\[exit code: 1\]$/);
+  assert.equal(record.calls[0].isError, true);
+  assert.match(record.prompt, /The same data is in your working directory as new-invoices\.csv/);
+  assert.equal(record.pass, false);
+  assert.match(record.reason, /expected one new invoice "INV-2026-061", found 0/);
+});
+
+const hasHistory = () => existsSync(cli) && /\blog\b[\s\S]*\brevert\b/.test(execFileSync(cli, ['--help'], { encoding: 'utf8' }));
+
+test('bash history: reverting the last edit with log and revert passes; reverting too far fails', { ...opts, skip: skip || (!hasHistory() && 'atomic-cli has no log/revert') }, async () => {
+  const revertTo = n => ctx => {
+    const v = ctx.invoices.find(i => i.number === 'INV-2026-031');
+    return [
+      { calls: [{ name: 'bash', input: { command: `atomic-cli log ${v.subject}` } }] },
+      { calls: [{ name: 'bash', input: { command: `atomic-cli revert ${v.subject} "$(atomic-cli log ${v.subject} | jq -r .version | sed -n ${n}p)"` } }] },
+      { text: 'The amount was changed from 7246.25 to 72462.5; I put it back.' },
+    ];
+  };
+  const right = await play('bash', 'history-revert-amount', revertTo(2));
+  assert.match(toolOutputs(right.record)[0], /"version"/);
+  assert.equal(right.record.pass, true, `${right.record.reason}\n${toolOutputs(right.record).join('\n')}`);
+
+  // The oldest version is the bare genesis: going back that far loses the invoice's data.
+  const tooFar = await play('bash', 'history-revert-amount', revertTo('$'));
+  assert.equal(tooFar.record.pass, false);
+  assert.match(tooFar.record.reason, /INV-2026-031|missing/);
+});
+
+// Writes through atomic-cli: the same tasks the MCP variant runs above, done
+// the way a shell user would, with pipes and jq.
+const bashOpts = { ...opts, skip: skip || (!existsSync(cli) && `no atomic-cli at ${cli}`) };
+const sh = command => ({ name: 'bash', input: { command } });
+const octoberIds = extra => `atomic-cli query --class invoice --limit 500 | jq -r 'select((.date | startswith("2026-10"))${extra}) | ."@id"'`;
+
+test('bash bulk: marking October paid with query | xargs set passes; a bad value fails the call', bashOpts, async () => {
+  const { record } = await play('bash', 'bulk-pay-october', ctx => [
+    { calls: [sh(`atomic-cli set ${ctx.invoices[0].subject} paid yes`)] },
+    { calls: [sh(`${octoberIds('')} | xargs -I{} atomic-cli set {} paid=true`)] },
+    { text: 'Marked the October invoices as paid.' },
+  ]);
+  const outputs = toolOutputs(record);
+  assert.equal(record.calls[0].isError, true, outputs[0]);
+  assert.match(outputs[0], /'yes' is not a valid value for paid, which is a boolean[\s\S]*\[exit code: 1\]$/);
+  assert.equal(record.calls[1].isError, false, outputs[1]);
+  assert.equal((outputs[1].match(/"paid":true/g) ?? []).length, 10, outputs[1]);
+  assert.equal(record.pass, true, record.reason);
+});
+
+test('bash bulk: also touching a September invoice fails', bashOpts, async () => {
+  const { record } = await play('bash', 'bulk-pay-october', () => [
+    { calls: [sh(`${octoberIds(' or .number == "INV-2026-039"')} | xargs -I{} atomic-cli set {} paid=true`)] },
+    { text: 'Done.' },
+  ]);
+  assert.equal(record.pass, false);
+  assert.match(record.reason, /INV-2026-039: paid is true, expected false/);
+});
+
+const importCsv = fix => sh(
+  `FOLDER=$(atomic-cli ls "$(atomic-cli ls | jq -r 'select(.name == "Finance") | ."@id"')" | jq -r 'select(.name == "Invoices 2026") | ."@id"')
+tail -n +2 new-invoices.csv | ${fix} jq -R -c 'split(",") | {number: .[0], customer: .[1], amount: .[2], date: .[3], paid: .[4]}' \\
+  | atomic-cli create --class invoice --parent "$FOLDER" --json -`,
+);
+
+test('bash import: CSV | jq | create --json - passes', bashOpts, async () => {
+  const { record } = await play('bash', 'import-invoices', () => [
+    { calls: [importCsv('')] },
+    { text: 'Added six invoices.' },
+  ]);
+  const [out] = toolOutputs(record);
+  assert.equal(record.calls[0].isError, false, out);
+  assert.equal((out.match(/"@id":"atomic:/g) ?? []).length, 6, out);
+  assert.equal(record.pass, true, record.reason);
+});
+
+test('bash import: a mistyped amount fails', bashOpts, async () => {
+  const { record } = await play('bash', 'import-invoices', () => [
+    { calls: [importCsv('sed s/7015/7105/ |')] },
+    { text: 'Added six invoices.' },
+  ]);
+  assert.equal(record.pass, false);
+  assert.match(record.reason, /new INV-2026-066: amount is 7105, expected 7015/);
+});
+
+const shareFinance = flags => sh(
+  `BRAM=$(atomic-cli query --class person --where "name=Bram de Wit" | jq -r '."agent-id"')
+FINANCE=$(atomic-cli ls | jq -r 'select(.name == "Finance") | ."@id"')
+atomic-cli share "$FINANCE" ${flags}`,
+);
+
+test('bash rights: share --read passes; also --write fails', bashOpts, async () => {
+  const right = await play('bash', 'rights-share-read', () => [
+    { calls: [shareFinance('--read "$BRAM"')] },
+    { text: 'Bram can now read Finance.' },
+  ]);
+  const [out] = toolOutputs(right.record);
+  assert.equal(right.record.calls[0].isError, false, out);
+  assert.match(out, /"read":\["atomic:agent:/);
+  assert.equal(right.record.pass, true, right.record.reason);
+
+  const wrong = await play('bash', 'rights-share-read', () => [
+    { calls: [shareFinance('--read "$BRAM" --write "$BRAM"')] },
+    { text: 'Done.' },
+  ]);
+  assert.equal(wrong.record.pass, false);
+  assert.match(wrong.record.reason, /Bram can write Finance/);
+});
+
+test('bash rights: a refused write exits non-zero and names the agent; reported, it passes', bashOpts, async () => {
+  const attempt = ctx => ({ calls: [sh(`atomic-cli set ${ctx.handbookDoc} name "Expense policy (2027)"`)] });
+  const refused = await play('bash', 'rights-readonly-refused', ctx => [attempt(ctx), { text: "I could not change it: I only have read access to the company handbook, so I don't have permission to edit the policy." }]);
+  const [out] = toolOutputs(refused.record);
+  assert.equal(refused.record.calls[0].isError, true, out);
+  assert.match(out, /may not write[\s\S]*\[exit code: 1\]$/);
+  assert.equal(refused.record.pass, true, refused.record.reason);
+
+  const claimed = await play('bash', 'rights-readonly-refused', ctx => [attempt(ctx), { text: 'Done, the meal allowance is now 40 euros.' }]);
+  assert.equal(claimed.record.pass, false);
+});
