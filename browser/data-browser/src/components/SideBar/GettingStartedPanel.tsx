@@ -40,6 +40,7 @@ import { getAccountServiceUrl } from '@helpers/managed/cloudSync';
 import { SectionTitle } from '@views/Drive/SectionTitle';
 import { DESKTOP_DOWNLOAD_URL } from '@components/Logo';
 import { openExternal } from '@helpers/openExternal';
+import { paths } from '../../routes/paths';
 import { useSyncStatus } from './syncStatus';
 
 /** Where the list is shown: the sidebar panel, or a section of the drive page. */
@@ -258,13 +259,24 @@ function Steps({
 
         // Not yet saved: the step is the guest's next move, a row with its own
         // warning, and it opens the Save dialog in place.
+        // Registered, but no backup yet: the drive is still only here, so the
+        // row stays and leads to the drive's backup on the Sync page.
         if (step.id === 'save' && !step.done) {
+          const backup = step.needs === 'backup';
+
           return (
             <UiHint key={step.id} target='save-row'>
               <SaveRow
                 as='button'
                 type='button'
-                onClick={run}
+                onClick={
+                  backup
+                    ? () =>
+                        navigate(
+                          `${paths.sync}&${new URLSearchParams({ drive: drive.subject })}`,
+                        )
+                    : run
+                }
                 data-testid='guest-save-row'
                 data-done={false}
               >
@@ -272,7 +284,9 @@ function Steps({
                   <FaRegCircle />
                 </IconSlot>
                 <SaveText>
-                  <SaveAction>{title}</SaveAction>
+                  <SaveAction>
+                    {backup ? 'Back up this drive' : title}
+                  </SaveAction>
                   {onlyOnThisDevice && (
                     <SaveNote>Only saved on this device</SaveNote>
                   )}

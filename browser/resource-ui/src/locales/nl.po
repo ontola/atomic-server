@@ -14225,3 +14225,11 @@ msgstr "{0} heeft geen identiteit op dit apparaat. Open Atomic op het apparaat w
 #: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
 msgid "I have my secret"
 msgstr "Ik heb mijn geheime sleutel"
+
+#: ../data-browser/src/components/EncryptionKeyPublisher.tsx
+msgid "Encryption key publication is blocked."
+msgstr "Het publiceren van de versleutelingssleutel is geblokkeerd."
+
+#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+msgid "Back up this drive"
+msgstr "Maak een back-up van deze schijf"
