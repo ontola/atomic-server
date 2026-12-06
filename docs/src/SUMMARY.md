@@ -53,7 +53,11 @@
     - [Creating a JSON-AD file](create-json-ad.md)
 
 - [Build Atomic Apps](atomic-sync/building-on-the-sync-engine.md)
+  - [Build an app with a coding agent](atomic-sync/build-with-a-coding-agent.md)
   - [Atomic vs Supabase and Firebase](atomic-sync/vs-supabase-firebase.md)
+  - [Atomic vs Zero](atomic-sync/vs-zero.md)
+  - [Atomic vs Electric](atomic-sync/vs-electric.md)
+  - [Coming from older Atomic Data](atomic-sync/coming-from-older-atomic-data.md)
   - [Build a local-first app with @tomic/lib](local-first-guide/1-index.md)
     - [Step 1: an identity that is a key](local-first-guide/2-identity.md)
     - [Step 2: a Store and a Drive, no server](local-first-guide/3-store-and-drive.md)
@@ -99,7 +103,7 @@
     - [Using Collections to build the blogs page](astro-guide/9-blogs.md)
     - [Using the search API to build a search bar](astro-guide/10-search.md)
 
-- [Specification](atomic-data-overview.md)
+- [Atomic Data format (reference)](atomic-data-overview.md)
   - [URLs and identifiers](urls.md)
   - [Atomic Data Core](core/concepts.md)
     - [Serialization](core/serialization.md)

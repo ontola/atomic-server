@@ -10,19 +10,21 @@
 
 **atomic.place is a local-first workspace for documents, tables, files, chat and apps.**
 It works on your device and can sync through a self-hosted AtomicServer or the hosted service at
-[atomic.place](https://atomic.place). The underlying [Atomic Data](https://docs.atomicdata.dev/atomic-data-overview)
-specification is open. It comes in three propositions:
+[atomic.place](https://atomic.place). It is built on **Atomic Sync**, a local-first data layer for apps
+(storage, identity, permissions and sync in one library) that you can use for your own app, and on
+[Atomic Data](https://docs.atomicdata.dev/atomic-data-overview), the open format that data is written in.
+It comes in three propositions:
 
 - **[Personal Data Store](https://docs.atomicdata.dev/personal-data-store)**: your identity is a key, your data is encrypted on your own devices, and every edit is signed by you.
 - **[All-in-One Workspace](https://docs.atomicdata.dev/all-in-one-workspace)**: documents, tables, chat, meetings, canvas, websites, AI and apps, with one permission model.
-- **[Local-first Sync Engine](https://docs.atomicdata.dev/sync-engine)**: build apps on the same Loro CRDT store and sync protocol, with no backend of your own.
+- **[Atomic Sync](https://docs.atomicdata.dev/atomic-sync/building-on-the-sync-engine)**: the backend that lives inside your app. Build on the same Loro CRDT store, identity, permissions and sync protocol, in JavaScript, Rust or Flutter.
 
 This repo includes:
 
 - **atomic.place**, the workspace in the [browser](/browser/data-browser), on [desktop](/desktop)
   and on mobile.
 - **AtomicServer**, the [self-hostable server](/server) for storage, search, sharing and sync.
-- [`docs`](docs/README.md) documentation / specification for Atomic Data ([docs.atomicdata.dev](https://docs.atomicdata.dev)).
+- [`docs`](docs/README.md) documentation for Atomic Sync, the Atomic Data format and atomic.place ([docs.atomicdata.dev](https://docs.atomicdata.dev)).
 - [Atomic Data Browser](/browser/data-browser/README.md), the React front-end for atomic.place.
 - [`@tomic/lib`](/browser/lib/README.md) JS NPM library.
 - [`@tomic/react`](/browser/react/README.md) React NPM library.

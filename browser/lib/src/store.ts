@@ -313,6 +313,15 @@ export interface StoreOpts {
    * failed the resource it was meant to refresh. Implies `connect: false`.
    */
   noServer?: boolean;
+  /**
+   * Keep data in memory only, when no client database is attached: a save to
+   * a local-only Drive completes once the change is in the Store, with
+   * receipt boundary `memory`, and nothing survives a restart. For scripts,
+   * tests and the first steps of an app, before persistence is added (see
+   * {@link Store.setClientDb}). Without it, such a save is refused, so an app
+   * that meant to persist cannot report a save it would lose.
+   */
+  inMemory?: boolean;
 }
 
 export interface StoreSyncStatus {
@@ -1007,11 +1016,31 @@ export class Store {
   private commitTransport: CommitTransport | undefined;
   /** See {@link StoreOpts.noServer}. */
   public readonly noServer: boolean;
+  /** See {@link StoreOpts.inMemory}. */
+  public readonly inMemory: boolean;
+
+  /** Whether this Store has a server of its own: a `serverUrl`, and not `noServer`. */
+  public get hasServer(): boolean {
+    return !this.noServer && !!this.serverUrl;
+  }
+
+  /**
+   * Whether a read of `subject` can go to the network. Without a server of
+   * its own a Store can still read an `https` subject from its own origin,
+   * but an `atomic:` or `did:ad:` subject has nowhere to go: what is in
+   * memory or in the client database is all there is.
+   */
+  private canFetch(subject: string): boolean {
+    if (this.noServer) return false;
+
+    return !!this.serverUrl || /^https?:\/\//.test(subject);
+  }
 
   public constructor(opts: StoreOpts = {}) {
     this.requireOnlineWrites = opts.requireOnlineWrites ?? false;
     this.commitTransport = opts.commitTransport;
     this.noServer = opts.noServer ?? false;
+    this.inMemory = opts.inMemory ?? false;
     initOntologies();
     this._resources = new Map();
     this.webSockets = new Map();
@@ -3608,9 +3637,19 @@ export class Store {
     const agentSubject = this.getAgent()?.subject;
     const shouldUseDid =
       did ?? !!(agentSubject && isAgentSubject(agentSubject));
-    const normalizedParent = parent
-      ? this.normalizeSubject(parent)
-      : this.normalizeSubject(this.serverUrl);
+    // A resource without a parent defaults to the server's root. A top-level
+    // resource (a Drive) needs neither, so a Store with no server can make one.
+    const parentSubject = parent || this.serverUrl;
+
+    if (!parentSubject && !noParent) {
+      throw new Error(
+        'newResource needs a `parent` (or `noParent: true`) when the Store has no serverUrl.',
+      );
+    }
+
+    const normalizedParent = parentSubject
+      ? this.normalizeSubject(parentSubject)
+      : '';
 
     const normalizedIsA = Array.isArray(isA) ? isA : [isA];
 
@@ -4827,7 +4866,8 @@ export class Store {
     if (
       !this.noServer &&
       /^https?:\/\//.test(subject) &&
-      new URL(subject).origin !== new URL(this.serverUrl).origin &&
+      (!this.serverUrl ||
+        new URL(subject).origin !== new URL(this.serverUrl).origin) &&
       !isEmbeddedVocabulary(subject) &&
       !this.isLocalOnlySubject(subject)
     ) {
@@ -4913,13 +4953,13 @@ export class Store {
     // above is authoritative. Without this guard a cache miss would GET
     // the subject from the server (a guaranteed 404 that also leaks
     // local-only subjects onto the wire).
-    if (this.noServer || this.isLocalOnlySubject(subject)) {
+    if (!this.canFetch(subject) || this.isLocalOnlySubject(subject)) {
       await askOnceAttached();
 
       if (!hasLocalData) {
         this.failResource(
           subject,
-          this.noServer
+          !this.canFetch(subject)
             ? new AtomicError(
                 notInHostStoreMessage(subject),
                 ErrorType.NotFound,
@@ -5192,7 +5232,10 @@ export class Store {
     // refresh callers must not turn a valid local drive into a server 404.
     // Without a server the client database is the authority: "refresh from
     // the server" is a read from it.
-    if (this.noServer || this.isLocalOnlySubject(normalizedSubject)) {
+    if (
+      !this.canFetch(normalizedSubject) ||
+      this.isLocalOnlySubject(normalizedSubject)
+    ) {
       const local = this.resources.get(normalizedSubject);
       // An override asks for what the database holds now: the host wrote
       // behind this page's back (a write as an app), so the copy kept here is
@@ -5204,7 +5247,7 @@ export class Store {
       });
       if (stored) return stored as Resource<C>;
       if (local?.isReady()) return local as Resource<C>;
-      throw this.noServer
+      throw !this.canFetch(normalizedSubject)
         ? new AtomicError(
             notInHostStoreMessage(normalizedSubject),
             ErrorType.NotFound,
@@ -5485,6 +5528,10 @@ export class Store {
 
   /** Opens a Websocket for some subject URL, or returns the existing one. */
   public getWebSocketForSubject(subject: string): WSClient | undefined {
+    // No server, no socket: an `atomic:` or relative subject would be hosted
+    // on the Store's server.
+    if (!this.serverUrl && !subject.startsWith('http')) return undefined;
+
     try {
       // DIDs are hosted on the current server, so use server URL for WebSocket
       let origin: string;

@@ -1,7 +1,7 @@
-# @tomic/react: The Atomic Data library for React
+# @tomic/react: Atomic Sync for React
 
-A library for viewing and creating Atomic Data.
-Re-exports `@tomic/lib`.
+Atomic Sync is a local-first data layer for apps: storage, identity, permissions and sync in one library.
+`@tomic/react` wraps the [`@tomic/lib`](https://docs.atomicdata.dev/js) store in React hooks, and re-exports `@tomic/lib`.
 
 [**docs**](https://docs.atomicdata.dev/usecases/react)
 

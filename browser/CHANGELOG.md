@@ -4,6 +4,10 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 ## UNRELEASED
 
+- `@tomic/lib`: `loro-crdt` is a regular dependency instead of an optional peer dependency, and a WebSocket loads it and counts as open only once it is loaded (signing a change already loaded it). Calling `enableLoro()` is optional. Before, a read over the socket on a fresh device dropped the server's answer and timed out after ten seconds; if Loro cannot load, a request now fails at once with what to fix.
+- `@tomic/lib`: a `Store` without a `serverUrl` works. `newResource` with `noParent` (and so `createDrive`) no longer throws on the missing URL, and without a `parent` it says one is needed. Reads of `atomic:`/`did:ad:` subjects come from memory and the client database only, failing at once with "Not found in this device's store"; `https` subjects are still fetched from their own origin. `subscribe()` no longer throws "Could not open websocket", and `set()` validates only against Properties the Store holds, instead of logging a failed fetch for each one.
+- `@tomic/lib`: new `StoreOpts.inMemory`. Without a client database, a save to a local-only Drive then completes in memory with receipt boundary `memory` (a new `SaveReceipt` boundary) instead of being refused. Without the option such a save is still refused.
+- `@tomic/lib`, `@tomic/react` and `@tomic/svelte`: the package descriptions and READMEs now describe Atomic Sync ("a local-first data layer for apps: storage, identity, permissions and sync in one library"), and the packages have keywords so they can be found on npm. No code changes.
 - After the account adopts this browser's identity, the reconcile gate also backs the personal drive up in Cloud Vault (`ensureVaultBackup`), as portal onboarding does.
 - Getting started: the Save row's "Only saved on this device" follows the drive's real storage, like the sidebar note.
 - The portal's email link (`/app/welcome?from_portal=true`) no longer replaces an identity this browser holds: it opens the app as that identity for the account to adopt, and asks first when the portal hands over another identity.

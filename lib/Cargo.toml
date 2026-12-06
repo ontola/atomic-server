@@ -1,11 +1,13 @@
 [package]
 authors = ["Joep Meindertsma <joep@argu.co>"]
-description = "Library for creating, storing, querying, validating and converting Atomic Data."
+description = "Atomic Sync, a local-first data layer for apps: storage, identity, permissions and sync in one library."
+keywords = ["local-first", "sync", "crdt", "offline-first", "p2p"]
+categories = ["database-implementations", "data-structures", "wasm"]
 edition = "2021"
 license = "MIT"
 name = "atomic_lib"
 readme = "README.md"
-repository = "https://github.com/atomicdata-dev/atomic-server"
+repository = "https://github.com/ontola/atomic-server"
 version = "0.41.2"
 
 

@@ -15,28 +15,32 @@
     "@noble/ed25519": "3.1.0",
     "@noble/hashes": "^2.2.0",
     "fast-json-stable-stringify": "^2.1.0",
+    "loro-crdt": "^1.12.1",
     "rrule": "2.8.1",
     "ulidx": "^2.4.1"
   },
-  "description": "The Atomic Data library for typescript/javascript",
+  "description": "Atomic Sync is a local-first data layer for apps: storage, identity, permissions and sync in one library. This is the TypeScript and JavaScript library.",
+  "keywords": [
+    "atomic-sync",
+    "local-first",
+    "sync-engine",
+    "offline-first",
+    "crdt",
+    "loro",
+    "realtime",
+    "p2p",
+    "atomic-data",
+    "typescript"
+  ],
   "devDependencies": {
     "@arethetypeswrong/cli": "^0.18.2",
     "@microsoft/api-extractor": "^7.58.7",
-    "loro-crdt": "^1.12.1",
     "oxfmt": "^0.51.0",
     "tslib": "^2.8.1",
     "tsup": "^8.5.1",
     "typescript": "^6.0.3",
     "vitest": "^4.1.7",
     "@tomic/utils": "workspace:*"
-  },
-  "peerDependencies": {
-    "loro-crdt": "^1.12.1"
-  },
-  "peerDependenciesMeta": {
-    "loro-crdt": {
-      "optional": true
-    }
   },
   "files": [
     "dist",
