@@ -1,5 +1,8 @@
-import { expect, it, vi } from 'vitest';
-import { checkOnboardingStorage } from './onboardingStorage';
+import { describe, expect, it, vi } from 'vitest';
+import {
+  checkOnboardingStorage,
+  onboardingStorageMode,
+} from './onboardingStorage';
 
 it('waits for the actual database before allowing onboarding', async () => {
   let ready!: (value: boolean) => void;
@@ -115,4 +118,33 @@ it('does not allow native onboarding while the node socket is disconnected', asy
   await expect(
     checkOnboardingStorage(store, 'http://localhost:9883', fetchNode),
   ).rejects.toThrow('not connected');
+});
+
+describe('onboardingStorageMode', () => {
+  const base = { native: false, opfs: true, localOnly: true, signedIn: false };
+
+  it('checks the database in a browser with OPFS, and the node in the app', () => {
+    expect(onboardingStorageMode(base)).toBe('check');
+    expect(onboardingStorageMode({ ...base, native: true, opfs: false })).toBe(
+      'check',
+    );
+  });
+
+  it('stops a browser without OPFS where a new drive lives only in it', () => {
+    expect(onboardingStorageMode({ ...base, opfs: false })).toBe(
+      'no-local-storage',
+    );
+  });
+
+  it('lets a browser without OPFS through where a server hosts the drives', () => {
+    expect(
+      onboardingStorageMode({ ...base, opfs: false, localOnly: false }),
+    ).toBe('server-only');
+  });
+
+  it('lets someone signed in through, as a thin client', () => {
+    expect(
+      onboardingStorageMode({ ...base, opfs: false, signedIn: true }),
+    ).toBe('server-only');
+  });
 });

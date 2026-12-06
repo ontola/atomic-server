@@ -567,7 +567,7 @@ async fn imported_issue_triggers_an_ordinary_message_automation() {
             ),
             (
                 terms.property("plugin-source").unwrap(),
-                AtomicValue::Markdown(source.clone()),
+                AtomicValue::String(source.clone()),
             ),
         ],
     )

@@ -36,6 +36,20 @@ export async function saveAgentResource(
 }
 
 /**
+ * Whether an identity started here lives only on this device: on a portal or
+ * node-less origin nothing can host it. On a normal node it is made on that
+ * server, and the desktop and Android apps keep it in their embedded node.
+ */
+export function newIdentityIsLocalOnly(
+  store: Pick<Store, 'getServerUrl'>,
+): boolean {
+  return (
+    !isRunningInTauri() &&
+    !!(getManagedPortalUrl() || isOriginWithoutNode(store.getServerUrl()))
+  );
+}
+
+/**
  * Start without an account: mint a real agent on this device, keep it local,
  * and give it its personal drive straight away.
  *
@@ -59,9 +73,7 @@ export async function startLocalIdentity(
     await new JSCryptoProvider(keys.privateKey).getPublicKey(),
   );
   const agent = new Agent(new JSCryptoProvider(keys.privateKey), did);
-  const localOnly =
-    !isRunningInTauri() &&
-    !!(getManagedPortalUrl() || isOriginWithoutNode(store.getServerUrl()));
+  const localOnly = newIdentityIsLocalOnly(store);
 
   try {
     store.setAgent(agent);

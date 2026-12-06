@@ -1883,6 +1883,7 @@ msgstr "Edit value"
 #: ../data-browser/src/routes/ConnectAgentRoute.tsx
 #: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
 #: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
+#: ../data-browser/src/views/getting-started/chrome.tsx
 msgid "Sign in"
 msgstr "Sign in"
 
@@ -9985,6 +9986,7 @@ msgid "Connect or self-host a server in Sync settings to share it."
 msgstr "Connect or self-host a server in Sync settings to share it."
 
 #: ../data-browser/src/chunks/FormBuilder/ShareLinkPanel.tsx
+#: ../data-browser/src/components/HostingHint.tsx
 msgid "Get a Cloud Server"
 msgstr "Get a Cloud Server"
 
@@ -13825,6 +13827,7 @@ msgstr "Register here"
 
 #: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
 #: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+#: ../data-browser/src/views/getting-started/chrome.tsx
 msgid "Get the desktop app"
 msgstr "Get the desktop app"
 
@@ -14233,3 +14236,23 @@ msgstr "Encryption key publication is blocked."
 #: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
 msgid "Back up this drive"
 msgstr "Back up this drive"
+
+#: ../data-browser/src/components/HostingHint.tsx
+msgid "A Cloud Server keeps your drives online, so any browser can open them."
+msgstr "A Cloud Server keeps your drives online, so any browser can open them."
+
+#: ../data-browser/src/helpers/conversations/conversations.ts
+msgid "Could not look up this person's encryption key. Check the ID and your connection, then try again."
+msgstr "Could not look up this person's encryption key. Check the ID and your connection, then try again."
+
+#: ../data-browser/src/views/getting-started/chrome.tsx
+msgid "If your drives are on a server, you can sign in here."
+msgstr "If your drives are on a server, you can sign in here."
+
+#: ../data-browser/src/views/getting-started/chrome.tsx
+msgid "Drives without a server are kept in your browser, and this browser has no storage for them. Use another browser, such as Chrome, Firefox, Safari or Edge, or the desktop app."
+msgstr "Drives without a server are kept in your browser, and this browser has no storage for them. Use another browser, such as Chrome, Firefox, Safari or Edge, or the desktop app."
+
+#: ../data-browser/src/views/getting-started/chrome.tsx
+msgid "This browser can’t store data on this device"
+msgstr "This browser can’t store data on this device"

@@ -1883,6 +1883,7 @@ msgstr "Waarde bewerken"
 #: ../data-browser/src/routes/ConnectAgentRoute.tsx
 #: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
 #: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
+#: ../data-browser/src/views/getting-started/chrome.tsx
 msgid "Sign in"
 msgstr "Inloggen"
 
@@ -9985,6 +9986,7 @@ msgid "Connect or self-host a server in Sync settings to share it."
 msgstr "Verbind of host zelf een server via Synchronisatie-instellingen om dit te delen."
 
 #: ../data-browser/src/chunks/FormBuilder/ShareLinkPanel.tsx
+#: ../data-browser/src/components/HostingHint.tsx
 msgid "Get a Cloud Server"
 msgstr "Een Cloud Server nemen"
 
@@ -13825,6 +13827,7 @@ msgstr "Registreer hier"
 
 #: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
 #: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+#: ../data-browser/src/views/getting-started/chrome.tsx
 msgid "Get the desktop app"
 msgstr "Download de desktop-app"
 
@@ -14233,3 +14236,23 @@ msgstr "Het publiceren van de versleutelingssleutel is geblokkeerd."
 #: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
 msgid "Back up this drive"
 msgstr "Maak een back-up van deze schijf"
+
+#: ../data-browser/src/components/HostingHint.tsx
+msgid "A Cloud Server keeps your drives online, so any browser can open them."
+msgstr "Een Cloud Server houdt je drives online, zodat elke browser ze kan openen."
+
+#: ../data-browser/src/helpers/conversations/conversations.ts
+msgid "Could not look up this person's encryption key. Check the ID and your connection, then try again."
+msgstr "De versleutelingssleutel van deze persoon kon niet worden opgehaald. Controleer de ID en je verbinding en probeer het opnieuw."
+
+#: ../data-browser/src/views/getting-started/chrome.tsx
+msgid "If your drives are on a server, you can sign in here."
+msgstr "Staan je drives op een server, dan kun je hier inloggen."
+
+#: ../data-browser/src/views/getting-started/chrome.tsx
+msgid "Drives without a server are kept in your browser, and this browser has no storage for them. Use another browser, such as Chrome, Firefox, Safari or Edge, or the desktop app."
+msgstr "Drives zonder server worden in je browser bewaard, en deze browser heeft daar geen opslag voor. Gebruik een andere browser, zoals Chrome, Firefox, Safari of Edge, of de desktop-app."
+
+#: ../data-browser/src/views/getting-started/chrome.tsx
+msgid "This browser can’t store data on this device"
+msgstr "Deze browser kan geen gegevens op dit apparaat opslaan"

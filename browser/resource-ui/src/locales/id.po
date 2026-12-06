@@ -1883,6 +1883,7 @@ msgstr "Sunting nilai"
 #: ../data-browser/src/routes/ConnectAgentRoute.tsx
 #: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
 #: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
+#: ../data-browser/src/views/getting-started/chrome.tsx
 msgid "Sign in"
 msgstr "Masuk"
 
@@ -9982,6 +9983,7 @@ msgid "Connect or self-host a server in Sync settings to share it."
 msgstr "Hubungkan atau jalankan server sendiri di pengaturan Sinkronisasi untuk membagikannya."
 
 #: ../data-browser/src/chunks/FormBuilder/ShareLinkPanel.tsx
+#: ../data-browser/src/components/HostingHint.tsx
 msgid "Get a Cloud Server"
 msgstr "Dapatkan Cloud Server"
 
@@ -13814,6 +13816,7 @@ msgstr "Daftar di sini"
 
 #: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
 #: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+#: ../data-browser/src/views/getting-started/chrome.tsx
 msgid "Get the desktop app"
 msgstr "Unduh aplikasi desktop"
 
@@ -14222,3 +14225,23 @@ msgstr "Publikasi kunci enkripsi diblokir."
 #: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
 msgid "Back up this drive"
 msgstr "Cadangkan drive ini"
+
+#: ../data-browser/src/components/HostingHint.tsx
+msgid "A Cloud Server keeps your drives online, so any browser can open them."
+msgstr "Cloud Server menjaga drive-mu tetap online, sehingga browser apa pun dapat membukanya."
+
+#: ../data-browser/src/helpers/conversations/conversations.ts
+msgid "Could not look up this person's encryption key. Check the ID and your connection, then try again."
+msgstr "Tidak dapat mencari kunci enkripsi orang ini. Periksa ID dan koneksi Anda, lalu coba lagi."
+
+#: ../data-browser/src/views/getting-started/chrome.tsx
+msgid "If your drives are on a server, you can sign in here."
+msgstr "Jika drive-mu ada di server, kamu dapat masuk di sini."
+
+#: ../data-browser/src/views/getting-started/chrome.tsx
+msgid "Drives without a server are kept in your browser, and this browser has no storage for them. Use another browser, such as Chrome, Firefox, Safari or Edge, or the desktop app."
+msgstr "Drive tanpa server disimpan di browser-mu, dan browser ini tidak punya penyimpanan untuknya. Gunakan browser lain, seperti Chrome, Firefox, Safari, atau Edge, atau aplikasi desktop."
+
+#: ../data-browser/src/views/getting-started/chrome.tsx
+msgid "This browser can’t store data on this device"
+msgstr "Browser ini tidak dapat menyimpan data di perangkat ini"

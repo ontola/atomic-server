@@ -110,6 +110,14 @@ function readLocalOnlyDrives(): string[] {
   }
 }
 
+/** Whether this engine exposes the Origin Private File System. */
+export function hasOpfs(): boolean {
+  return (
+    typeof navigator !== 'undefined' &&
+    typeof navigator.storage?.getDirectory === 'function'
+  );
+}
+
 function asInitError(e: unknown): Error {
   const message = e instanceof Error ? e.message : String(e);
 
@@ -515,6 +523,30 @@ export class ClientDbWorker {
           'over HTTPS (or open it via localhost).',
       );
       console.info('[ClientDb]', this._initError.message);
+      this.settleOpenWaiters(false);
+
+      return;
+    }
+
+    // Engines without OPFS (WebKitGTK, which the Linux desktop app runs in,
+    // and Ladybird) have no `navigator.storage.getDirectory`. The worker would
+    // throw a TypeError out of wasm-bindgen glue ("undefined is not an object
+    // (evaluating 'arg0.getDirectory')"), which reached Sentry as an uncaught
+    // error, and the open would then be awaited as merely slow. It will never
+    // happen, so settle into the server-only mode now, without spawning the
+    // worker.
+    if (!hasOpfs()) {
+      this.role = 'failed';
+      this._unsupportedEnvironment = true;
+      this._initError = new Error(
+        'Local caching and offline support are disabled: this browser has no ' +
+          'local storage for a cache (OPFS). The app reads from the server ' +
+          'directly.',
+      );
+      console.info(
+        '[ClientDb] this browser has no local storage for a cache (OPFS); ' +
+          'the app reads from the server directly',
+      );
       this.settleOpenWaiters(false);
 
       return;
