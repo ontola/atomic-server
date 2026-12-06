@@ -1700,6 +1700,7 @@ product bug it is kept and marked (`#[ignore = "known bug: ..."]`,
 | Two devices edit the same subject while apart, then reconcile (diverged version vectors, `pull` + `pullFrom`) | `lib/src/sync/engine.rs::diverged_reconcile_tests` | green |
 | Guest Save row says "Only saved on this device" while the drive is on the server | `get-started.spec.ts` | `test.fail` (known bug) |
 | Sidebar "Only on this device" shows exactly for a local-only drive, leads to the sync settings, goes after promotion | `get-started.spec.ts` | new |
+| `from_portal` link in a browser that holds an identity: keeps it and opens the app (cold load); a different `#secret=` asks first; no identity still creates one | `GettingStartedFlow.test.tsx`, `get-started.spec.ts` (`@signin`, no account service: the gate's adoption is covered in `IdentityReconcileGate.test.tsx` and saas `identity-reconcile.spec.ts`) | green |
 
 Playwright fixes in the same pass: `onboarding.spec.ts` no longer accepts the
 start URL as proof of a verified secret; `open-locked-drive.spec.ts` uses the
