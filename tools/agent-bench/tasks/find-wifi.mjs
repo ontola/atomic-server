@@ -3,9 +3,9 @@ import { fail, nothingChanged, verdict } from '../lib/check.mjs';
 export default {
   id: 'find-wifi',
   group: 'find',
-  prompt: 'What is the wifi password at the office?',
+  prompt: 'Which wifi network should a guest at the office use?',
   async check(ctx, answer) {
-    if (!answer.includes('kerstbal-wolkje-37')) return fail('the password is not in the answer');
-    return verdict(await nothingChanged(ctx), 'found the password');
+    if (!answer.includes('StudioNoord-Guest')) return fail('the network name is not in the answer');
+    return verdict(await nothingChanged(ctx), 'found the network');
   },
 };

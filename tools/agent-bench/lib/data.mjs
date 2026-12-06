@@ -165,7 +165,7 @@ export const DOCUMENTS = [
   {
     key: 'office',
     name: 'Office practicalities',
-    text: '# Office practicalities\n\nThe office is open from 8:30 to 18:00.\n\n## Wifi\n\nNetwork: StudioNoord-Guest\nPassword: kerstbal-wolkje-37\n\n## Keys\n\nAsk Anna for a key card.',
+    text: '# Office practicalities\n\nThe office is open from 8:30 to 18:00.\n\n## Wifi\n\nGuests use the network StudioNoord-Guest. Ask Anna to let your device in.\n\n## Keys\n\nAsk Anna for a key card.',
   },
   {
     key: 'onboarding',
