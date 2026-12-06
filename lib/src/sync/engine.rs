@@ -4280,7 +4280,7 @@ mod diverged_reconcile_tests {
     use crate::loro::AtomicLoroDoc;
     use crate::sync::{engine, protocol};
     use crate::{Db, Storelike, Value};
-    use std::collections::{BTreeSet, HashMap};
+    use std::collections::HashMap;
 
     fn snapshot_key(db: &Db, subject: &str) -> String {
         crate::Subject::from_raw(subject, db.get_base_domain().as_deref()).pure_id()
@@ -4318,27 +4318,27 @@ mod diverged_reconcile_tests {
     /// SYNC_PUSH, answer the SYNC_DIFF's `pull` with deltas since `pullFrom`.
     /// Returns (imported on b, imported on a).
     async fn reconcile(a: &Db, b: &Db, drive: &str, owner: &ForAgent) -> (usize, usize) {
+        // The sparse `SYNC` (hash v2) that current clients send. The dense
+        // v1 hash indexes counters by the sorted peer list and never names a
+        // peer, so two devices that each edited a subject under a fresh peer
+        // hash the same whenever those peers sort into the same place: the
+        // server then answers SYNC_OK and the edits never cross. That made
+        // this test pass or fail by the random peer ids.
         let vvs = drive_vvs(b, drive).await;
-        let hash = engine::compute_drive_hash(&vvs);
-        let peers: Vec<String> = vvs
-            .values()
-            .flat_map(|vv| vv.keys().cloned())
-            .collect::<BTreeSet<_>>()
-            .into_iter()
-            .collect();
-        let resources: HashMap<String, Vec<i32>> = vvs
-            .iter()
-            .map(|(subject, vv)| {
-                let counters = peers
-                    .iter()
-                    .map(|p| vv.get(p).copied().unwrap_or(0))
-                    .collect();
-                (subject.clone(), counters)
-            })
-            .collect();
-
-        let frames = engine::handle_sync_vv(drive, &hash, &peers, &resources, a, owner).await;
-        let (mut into_b, mut into_a) = (0, 0);
+        let hash = engine::compute_drive_hash_v2(&vvs);
+        let frames = engine::handle_sync_vv_reconcile(
+            drive,
+            &hash,
+            2,
+            || vvs,
+            None,
+            a,
+            owner,
+            engine::WireScheme::CANONICAL,
+            false,
+        )
+        .await;
+let (mut into_b, mut into_a) = (0, 0);
         for frame in frames.iter().filter(|f| !f.is_empty()) {
             let payload = &frame[1..];
             if frame[0] == protocol::tag::SYNC_PUSH {
