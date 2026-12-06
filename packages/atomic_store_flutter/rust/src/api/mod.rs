@@ -1,3 +1,4 @@
+pub mod app_stream;
 pub mod assistant;
 pub mod context;
 pub mod embed;

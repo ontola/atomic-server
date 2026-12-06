@@ -7,6 +7,7 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+- App streams (`atomic_lib::sync::app_stream`, Dart `node.apps`): an app's own messages and datagrams to another device of a drive, on the Iroh endpoint the sync already runs (ALPN `atomic-app/1`). The dialer proves its agent with the usual `AUTH` for `drive#nodeId`; only agents that may read the drive reach the app, and only on a channel it listens on. For live media such as a baby monitor's sound, which should not go through the store.
 - New `packages/atomic_kotlin`: Atomic Data for Kotlin (Android, Wear OS, JVM) over UniFFI. A local `atomic_lib` node with an agent, drives, typed reads and writes, queries, trash, a change watcher, Iroh peers and server-less invites. Apps with their own Rust code depend on the crate and ship one native library.
 - `atomic_lib` compiles with current `loro` releases (1.20) again, not only with the version in this repository's lockfile, so a fresh `cargo add atomic_lib` builds.
 - `atomic_store_flutter`: an invite link without a server can name the inviter's devices (`atomic:invite?token=…&node=<id>`, `inviteLink(null, target, nodes: [...])`). Opening it tries those devices first (`acceptInviteVia` on the bridge), so an invite also works when the inviter never announced the drive in the pkarr directory or the directory cannot be reached.
