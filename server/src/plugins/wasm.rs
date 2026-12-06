@@ -206,7 +206,7 @@ pub fn validate_plugin_zip(zip: &mut ZipArchive<impl Read + Seek>) -> AtomicResu
         let file = zip
             .by_index(i)
             .map_err(|e| AtomicError::from(e.to_string()))?;
-        let name = file.name();
+        let name = file.name().map_err(|e| AtomicError::from(e.to_string()))?;
         if name == "plugin.wasm"
             || name == "plugin.json"
             || name == "ui.js"
@@ -416,7 +416,10 @@ fn extract_assets(zip: &mut ZipArchive<Cursor<Vec<u8>>>, data_dir: &Path) -> Ato
         let file = zip
             .by_index(i)
             .map_err(|e| AtomicError::from(e.to_string()))?;
-        let name = file.name().to_string();
+        let name = file
+            .name()
+            .map_err(|e| AtomicError::from(e.to_string()))?
+            .to_string();
         let Some(stripped) = name.strip_prefix("assets/").filter(|s| !s.is_empty()) else {
             continue;
         };

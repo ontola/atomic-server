@@ -1228,7 +1228,7 @@ mod installation_tests {
             .compression_method(zip::CompressionMethod::Stored);
         for i in 0..source.len() {
             let mut entry = source.by_index(i).unwrap();
-            let name = entry.name().to_string();
+            let name = entry.name().unwrap().to_string();
             if name.ends_with('/') {
                 out.add_directory(name, options).unwrap();
                 continue;

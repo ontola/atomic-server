@@ -45,6 +45,7 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
   SDK callers can use `saveWithReceipt()` to distinguish a local checkpoint,
   a local write, server or host acceptance, and a save that reached no new
   boundary. Existing `save()` result values are unchanged.
+- Updated dependencies to fix known vulnerabilities.
 
 ## [v0.41.2] - 2026-12-04
 

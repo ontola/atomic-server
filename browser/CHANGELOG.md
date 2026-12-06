@@ -43,6 +43,7 @@ This changelog covers all five packages, as they are (for now) updated as a whol
   that ontology's host, preserving the correct property types and pickers.
 - SDK callers can use `saveWithReceipt()` to see which persistence boundary accepted a save. #2742
 - Pending browser creates and edits are saved locally before delivery so they can resume after reopening the page. #2741
+- Updated dependencies to fix known vulnerabilities.
 
 ## [v0.41.2] - 2026-12-04
 
