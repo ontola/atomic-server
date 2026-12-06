@@ -222,7 +222,7 @@ fn log_page_of(store: &Db, subject: &crate::Subject) -> Option<LogPage> {
 
 /// Up to `limit` pages of `chat` older than `before` (all pages when
 /// `None`), newest first.
-async fn older_pages(
+pub(crate) async fn older_pages(
     store: &Db,
     chat: &str,
     before: Option<&LogPage>,

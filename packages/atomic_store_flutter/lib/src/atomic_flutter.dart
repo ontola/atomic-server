@@ -6,6 +6,7 @@ import 'package:atomic_store/atomic_store.dart';
 
 import 'agent_secrets.dart';
 import 'bridge_store_backend.dart';
+import 'log.dart';
 import 'drives.dart';
 import 'identity.dart';
 import 'peers.dart';
@@ -289,6 +290,9 @@ class AtomicNode implements AtomicParts {
   /// The raw bridge handle, for what the typed parts do not cover (files,
   /// history, the assistant).
   final bridge.AtomicStore handle;
+
+  /// Many small records under a resource, as entries instead of resources.
+  late final AtomicLog log = AtomicLog(handle);
 
   /// The Dart `Store`, working in [drive].
   @override

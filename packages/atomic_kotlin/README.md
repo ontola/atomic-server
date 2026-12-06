@@ -58,6 +58,19 @@ val token = node.createInvite(target = null, write = true, validDays = 7u)
 node.acceptInvite(inviterNodeId, token)  // on their device: grants access, then syncs
 ```
 
+## Many small records: a log
+
+A resource costs kilobytes. For many small records (feeds, readings,
+check-ins) keep them as entries in a log under one resource: about 275 bytes
+each on day pages.
+
+```kotlin
+val id = node.appendLogEntry(baby, """{"t":"Feed","kind":"feed"}""", "2026-12-06", null)
+node.putLogEntry(id, """{"t":"Feed","kind":"feed","ml":90}""")
+val recent = node.recentLogEntries(baby, 50u) // JSON array, oldest first
+node.removeLogEntry(id)
+```
+
 ## Add it to an Android app
 
 Prerequisites: Rust ([rustup](https://rustup.rs); the repository's

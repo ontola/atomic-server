@@ -22,6 +22,10 @@ use std::time::Duration;
 uniffi::setup_scaffolding!();
 
 mod value;
+
+fn parse_json(s: &str) -> Result<serde_json::Value> {
+    serde_json::from_str(s).map_err(|e| AtomicError::invalid(format!("Not JSON: {e}")))
+}
 pub use value::{AtomicValue, PropertyValue};
 
 /// Every error the node returns. In Kotlin an `AtomicException` subclass per
@@ -341,6 +345,63 @@ impl AtomicNode {
         }
         self.runtime().save_locally(&mut r).await?;
         Ok(())
+    }
+
+    // ── Log: many small records as entries, not resources ──
+
+    /// Add an entry (a flat JSON object) to the log of `parent` and return its
+    /// id (`<page>#<key>`). Entries live on `ChatLog` pages and cost tens of
+    /// bytes instead of a resource's kilobytes. `page_name` puts it on the page
+    /// with that name (one per day, say), else the newest page with room;
+    /// `key` fixes the entry key for a migration two devices may run at once.
+    pub async fn append_log_entry(
+        &self,
+        parent: String,
+        fields_json: String,
+        page_name: Option<String>,
+        key: Option<String>,
+    ) -> Result<String> {
+        Ok(atomic_lib::host::log::append_log_entry(
+            &self.runtime(),
+            &atomic_lib::host::NoPush,
+            &parent,
+            &parse_json(&fields_json)?,
+            page_name.as_deref(),
+            key.as_deref(),
+        )
+        .await?)
+    }
+
+    /// Replace the fields of entry `id` (author and createdAt stay unless
+    /// given); also puts back a removed entry (undo).
+    pub async fn put_log_entry(&self, id: String, fields_json: String) -> Result<()> {
+        Ok(atomic_lib::host::log::put_log_entry(
+            &self.runtime(),
+            &atomic_lib::host::NoPush,
+            &id,
+            &parse_json(&fields_json)?,
+        )
+        .await?)
+    }
+
+    /// Remove entry `id`.
+    pub async fn remove_log_entry(&self, id: String) -> Result<()> {
+        Ok(
+            atomic_lib::host::log::remove_log_entry(
+                &self.runtime(),
+                &atomic_lib::host::NoPush,
+                &id,
+            )
+            .await?,
+        )
+    }
+
+    /// The newest `limit` entries of the log of `parent`, oldest first, as a
+    /// JSON array of objects (fields plus `id`).
+    pub async fn recent_log_entries(&self, parent: String, limit: u32) -> Result<String> {
+        let entries =
+            atomic_lib::host::log::recent_log_entries(&self.db, &parent, limit as usize).await?;
+        Ok(serde_json::Value::Array(entries).to_string())
     }
 
     /// Move a resource to the drive's Trash, from where [`Self::restore`]

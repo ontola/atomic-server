@@ -209,3 +209,31 @@ async fn add_peer_remembers_a_device_for_the_drive() {
     node.add_peer(id.clone()).unwrap();
     assert!(node.peers().iter().any(|p| p.node_id == id && !p.live));
 }
+
+#[tokio::test]
+async fn a_log_of_small_entries() {
+    let (_dir, node, drive) = node_with_drive().await;
+    let id = node
+        .append_log_entry(
+            drive.clone(),
+            r#"{"kind":"feed","start":1}"#.into(),
+            Some("2026-12-06".into()),
+            None,
+        )
+        .await
+        .unwrap();
+    node.put_log_entry(id.clone(), r#"{"kind":"feed","start":1,"end":2}"#.into())
+        .await
+        .unwrap();
+    let all: serde_json::Value =
+        serde_json::from_str(&node.recent_log_entries(drive.clone(), 10).await.unwrap()).unwrap();
+    assert_eq!(all[0]["id"], serde_json::json!(id));
+    assert_eq!(all[0]["end"], serde_json::json!(2));
+    node.remove_log_entry(id).await.unwrap();
+    assert_eq!(node.recent_log_entries(drive, 10).await.unwrap(), "[]");
+    assert!(matches!(
+        node.append_log_entry("x".into(), "nope".into(), None, None)
+            .await,
+        Err(AtomicError::Invalid { .. })
+    ));
+}

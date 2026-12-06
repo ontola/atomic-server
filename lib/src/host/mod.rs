@@ -56,6 +56,7 @@ pub mod conversations;
 pub mod create;
 pub mod embed;
 pub mod lists;
+pub mod log;
 pub mod move_resource;
 pub mod notifications;
 pub mod own_profile;
