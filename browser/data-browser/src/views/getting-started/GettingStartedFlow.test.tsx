@@ -7,8 +7,9 @@ import {
   fireEvent,
   render,
   screen,
+  waitFor,
 } from '@testing-library/react';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ThemeProvider } from 'styled-components';
 import { Agent } from '@tomic/lib';
 import { buildTheme } from '../../styling';
@@ -27,12 +28,13 @@ const state = vi.hoisted(() => ({
   recovery: vi.fn(),
   account: null as { email: string } | null,
   hasData: true,
-  agent: { subject: 'did:ad:agent:test' },
+  agent: { subject: 'did:ad:agent:test' } as { subject: string | undefined },
   agentName: 'Robin' as string | undefined,
   store: {
     ensurePrivateDrive: vi.fn(async () => undefined),
     getServerUrl: () => 'https://node.example',
     getAgent: () => state.agent,
+    getDrive: () => 'did:ad:home',
     privateDriveSubject: async () => 'did:ad:home',
     // The home is titled after its owner, which means reading the Agent. The
     // literal subject is `core.properties.name`; this block is hoisted above
@@ -46,6 +48,7 @@ const state = vi.hoisted(() => ({
     }),
   },
   restoreVault: vi.fn(),
+  restoreListed: vi.fn(),
   methods: [] as string[],
   identityProps: undefined as Record<string, unknown> | undefined,
   // What the identity this browser already holds has to bring along; see
@@ -130,12 +133,14 @@ vi.mock('../../helpers/managed/recovery', () => ({
       : null,
 }));
 // The tests sign in with placeholder secrets; Agent.fromSecret is stubbed below.
-vi.mock('../../helpers/verifyAgentSecret', () => ({
+vi.mock('../../helpers/verifyAgentSecret', async original => ({
+  ...(await original<typeof import('../../helpers/verifyAgentSecret')>()),
   isAgentSecret: () => true,
 }));
 vi.mock('../../helpers/managed/vaultAutoBackup', () => ({
   ensureVaultBackup: vi.fn(),
   restoreFromVault: state.restoreVault,
+  restoreListedDrives: state.restoreListed,
 }));
 vi.mock('../../helpers/managed/reconcile', () => ({
   connectHostedDrive: async () => true,
@@ -240,12 +245,14 @@ beforeEach(() => {
   });
   state.recovery.mockResolvedValue(null);
   state.account = null;
+  state.agent = { subject: 'did:ad:agent:test' };
   state.hasData = true;
   state.restoreVault.mockResolvedValue({
     status: 'no-backup',
     reason: 'no backup',
   });
   state.prepareIdentitySwitch.mockResolvedValue('plain');
+  state.identityProps = undefined;
   vi.spyOn(Agent, 'fromSecret').mockResolvedValue({
     subject: 'did:ad:agent:test',
   } as Agent);
@@ -358,11 +365,90 @@ it('signs in with the same passkey button and code-or-secret field as every unlo
 });
 
 it('preserves new-account creation from the portal', async () => {
+  state.agent = { subject: undefined };
   await show('?from_portal=true&email=new%40example.com');
   expect(screen.getByText('Create identity')).toBeTruthy();
 });
 
+describe('a portal link in a browser that holds an identity', () => {
+  it('keeps that identity and goes home, for the reconcile gate to adopt', async () => {
+    await show('?from_portal=true&email=new%40example.com');
+    expect(screen.queryByText('Create identity')).toBeNull();
+    expect(state.identityProps).toBeUndefined();
+    expect(state.navigate).toHaveBeenCalledWith(
+      '/app/show?subject=did:ad:home',
+    );
+    expect(String(state.navigate.mock.calls[0][0])).not.toContain(
+      'from_portal',
+    );
+  });
+
+  it('keeps it when the portal hands over that same identity', async () => {
+    const secret = btoa(
+      JSON.stringify({
+        privateKey: 'cHJpdmF0ZQ',
+        subject: 'did:ad:agent:test',
+      }),
+    );
+    await show(
+      `?from_portal=true&email=new%40example.com#secret=${encodeURIComponent(secret)}`,
+    );
+    expect(screen.queryByText('Create identity')).toBeNull();
+    expect(state.navigate).toHaveBeenCalledWith(
+      '/app/show?subject=did:ad:home',
+    );
+    expect(window.location.hash).toBe('');
+  });
+
+  it('resumes an invite instead of going home', async () => {
+    await show('?from_portal=true&invite=tok');
+    expect(screen.queryByText('Create identity')).toBeNull();
+    expect(state.navigate).toHaveBeenCalledTimes(1);
+    expect(String(state.navigate.mock.calls[0][0])).toContain('tok');
+  });
+
+  it('asks before another identity from the portal replaces it', async () => {
+    const secret = btoa(
+      JSON.stringify({ privateKey: 'cHJpdmF0ZQ', subject: 'atomic:agent:pub' }),
+    );
+    await show(
+      `?from_portal=true&email=new%40example.com#secret=${encodeURIComponent(secret)}`,
+    );
+    expect(screen.queryByText('Create identity')).toBeNull();
+    expect(
+      screen.getByText('This secret is for a different account'),
+    ).toBeTruthy();
+    expect(state.navigate).not.toHaveBeenCalled();
+
+    // Keeping it goes home as the held identity, nothing is created.
+    fireEvent.click(screen.getByText('Stay signed in as did:ad:agent:test'));
+    expect(state.navigate).toHaveBeenCalledWith(
+      '/app/show?subject=did:ad:home',
+    );
+    expect(state.identityProps).toBeUndefined();
+    expect(logoutManagedSession).not.toHaveBeenCalled();
+  });
+
+  it('makes the portal identity only when asked to', async () => {
+    const secret = btoa(
+      JSON.stringify({ privateKey: 'cHJpdmF0ZQ', subject: 'atomic:agent:pub' }),
+    );
+    await show(
+      `?from_portal=true&email=new%40example.com#secret=${encodeURIComponent(secret)}`,
+    );
+    fireEvent.click(screen.getByText('Use this secret and sign out'));
+    expect(await screen.findByText('Create identity')).toBeTruthy();
+    expect(state.identityProps?.presetKeys).toEqual({
+      privateKey: 'cHJpdmF0ZQ',
+      agentSubject: 'atomic:agent:pub',
+    });
+    expect(state.navigate).not.toHaveBeenCalled();
+    expect(logoutManagedSession).not.toHaveBeenCalled();
+  });
+});
+
 it('opens the identity made while signing up on the portal', async () => {
+  state.agent = { subject: undefined };
   const secret = btoa(
     JSON.stringify({ privateKey: 'cHJpdmF0ZQ', subject: 'atomic:agent:pub' }),
   );
@@ -380,6 +466,7 @@ it('opens the identity made while signing up on the portal', async () => {
 });
 
 it('makes a new identity when the portal hands none over', async () => {
+  state.agent = { subject: undefined };
   await show('?from_portal=true&email=new%40example.com');
   expect(state.identityProps?.presetKeys).toBeUndefined();
   expect(state.identityProps?.verifySecret).toBe(true);
@@ -482,6 +569,39 @@ it('resumes an invitation instead of settings after unlock', async () => {
   );
 });
 
+it('points to the device that holds the identity when the account has no backup', async () => {
+  state.account = { email: 'new@example.com' };
+  state.agent = undefined as never;
+  await show('?step=signin');
+
+  expect(await screen.findByText('Continue where you started')).toBeTruthy();
+  expect(
+    screen.getByText(/new@example.com has no identity on this device/),
+  ).toBeTruthy();
+  // The secret is a secondary way in, behind a disclosure.
+  expect(screen.getByText('I have my secret')).toBeTruthy();
+  expect(state.navigate).not.toHaveBeenCalled();
+});
+
+it('goes into the app when the account has no backup but this browser holds an identity', async () => {
+  state.account = { email: 'new@example.com' };
+  await show('?step=signin');
+
+  await waitFor(() =>
+    expect(state.navigate).toHaveBeenCalledWith(
+      '/app/show?subject=did:ad:home',
+    ),
+  );
+});
+
+it('keeps the form for a drive link, even with an identity here', async () => {
+  state.account = { email: 'new@example.com' };
+  await show('?next=did%3Aad%3Ashared');
+
+  expect(await screen.findByLabelText('Agent secret')).toBeTruthy();
+  expect(state.navigate).not.toHaveBeenCalled();
+});
+
 it('lets an invitee with nothing to restore create an account', async () => {
   state.account = { email: 'new@example.com' };
   await show('?invite=invitation-token&email=new%40example.com');
@@ -511,6 +631,42 @@ it('opens its own home without requiring another device', async () => {
   );
   expect(state.navigate).toHaveBeenCalledWith('/app/show?subject=did:ad:home');
   expect(screen.queryByText('Connect device')).toBeNull();
+});
+
+it('brings the drives the restored home lists along before opening it', async () => {
+  state.hasData = false;
+  state.restoreVault.mockImplementation(async () => {
+    state.hasData = true;
+
+    return { status: 'restored', outcome: { resourcesRestored: 3 } };
+  });
+  state.restoreListed.mockImplementation(async () => {
+    expect(state.navigate).not.toHaveBeenCalled();
+
+    return [];
+  });
+  await show('?step=signin');
+  await act(async () => {
+    fireEvent.change(screen.getByLabelText('Agent secret'), {
+      target: { value: 'test-secret' },
+    });
+  });
+  expect(state.restoreListed).toHaveBeenCalledWith(
+    expect.anything(),
+    'did:ad:home',
+  );
+  expect(state.navigate).toHaveBeenCalledWith('/app/show?subject=did:ad:home');
+});
+
+it('restores no listed drives when the home itself did not come back', async () => {
+  state.hasData = false;
+  await show('?step=signin');
+  await act(async () => {
+    fireEvent.change(screen.getByLabelText('Agent secret'), {
+      target: { value: 'test-secret' },
+    });
+  });
+  expect(state.restoreListed).not.toHaveBeenCalled();
 });
 
 const pasteOtherAgentsSecret = async () => {

@@ -623,6 +623,9 @@ importers:
       fast-json-stable-stringify:
         specifier: ^2.1.0
         version: 2.1.0
+      loro-crdt:
+        specifier: ^1.12.1
+        version: 1.12.1
       rrule:
         specifier: 2.8.1
         version: 2.8.1
@@ -639,9 +642,6 @@ importers:
       '@tomic/utils':
         specifier: workspace:*
         version: link:../utils
-      loro-crdt:
-        specifier: ^1.12.1
-        version: 1.12.1
       oxfmt:
         specifier: ^0.51.0
         version: 0.51.0(svelte@5.55.9(@typescript-eslint/types@8.60.0))

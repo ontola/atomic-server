@@ -1,38 +1,46 @@
-{{#title Atomic Data}}
-![# Atomic Data Docs - Overview](assets/atomic_data_logo_stroke.svg)
+{{#title Atomic Data: the open format behind Atomic Sync}}
+![# Atomic Data - the open format](assets/atomic_data_logo_stroke.svg)
 
-Atomic is a [personal data store, an all-in-one workspace and a local-first sync engine](why-atomic.md), built on an open specification.
+**Atomic Data is the open format that [Atomic Sync](atomic-sync/overview.md) speaks: typed JSON with links, schemas you can share, and signed commits.**
 
-**Atomic Data is a modular specification for sharing, modifying and modeling graph data. It combines the ease of use of JSON, the connectivity of RDF (linked data) and the reliability of type-safety.**
+I want you to be able to _leave_.
+An app that keeps your data in its own private shape can sync it perfectly and still lock you in.
+So everything Atomic Sync stores and sends is written in one open, documented format, and every app built on it reads and writes that same format.
+That is what lets your users take their data elsewhere, and what lets two apps work on the same data.
 
-![Venn diagram showing Atomic Data is the combination of JSON, RDF and Type-Safety](assets/venn.svg)
+If you are here to build an app, start with [Building on the sync engine](atomic-sync/building-on-the-sync-engine.md).
+You can build a whole app without reading this part.
+Come back when you want to know exactly what is on disk and on the wire.
 
-Atomic Data uses links to connect pieces of data, and therefore makes it easier to connect datasets to each other - even when these datasets exist on separate machines.
+## What is in the format
 
-It is also [local-first](local-first.md): your identity is a key you hold, your data lives on your own devices, every edit is signed by you, and devices [sync](sync.md) with each other whenever they can. A server is optional, useful as an always-on replica rather than as the place your data has to live.
+- **Resources.** A piece of data is a Resource: a set of property-value pairs with an identifier. Written down it is [JSON-AD](core/json-ad.md), which is simply JSON where each key is the URL of a Property.
+- **Links.** A value can point at another Resource, also one on another device or another server, so data in different places connects.
+- **Types.** Every Property says what datatype its values have (a `string`, a `number`, a `date`, a link, and so on), so apps know what they are reading. With [Atomic Schema](schema/intro.md) you reuse existing Classes and Properties or define your own, and share them between apps.
+- **Signed commits.** A change is a [Commit](commits/intro.md), signed by the [Agent](agents.md) that made it, so anyone can check who changed what.
+- **Identifiers.** Every Resource, Property and Class is named by a URL. Which shapes exist, from `https://` vocabularies to location-independent `atomic:` identifiers, is explained in [URLs and identifiers](urls.md); read that first if you are new here.
 
-## AtomicServer
+It is also [local-first](local-first.md): your identity is a key you hold, your data lives on your own devices, and devices [sync](sync.md) with each other whenever they can.
+A server is optional, useful as an always-on replica rather than as the place your data has to live.
 
-[AtomicServer](atomic-server.md) is an open source, powerful graph database + headless CMS.
-It's the reference implementation for the Atomic Data specification, written in Rust.
-The same library, `atomic_lib`, runs in the browser (as WASM), in [Flutter apps](flutter.md) and in the CLI, so every client keeps a full local copy of its data and does its own signing and syncing.
+Atomic Data started in 2020 as a way to make linked data easier to use.
+If you come from RDF, [the RDF page](interoperability/rdf.md) explains how the two relate, and [Coming from older Atomic Data](atomic-sync/coming-from-older-atomic-data.md) lists what changed since.
+
+## Implementations
+
+The format is implemented once, in Rust, as `atomic_lib`.
+That library runs in [AtomicServer](atomic-server.md), in the browser (as WASM, behind `@tomic/lib`), in [Flutter apps](flutter.md) and in the CLI, so every client keeps a full local copy of its data and does its own signing and syncing.
 
 ## Atomic Data Core
 
-Atomic Data has been designed with [the following goals in mind](motivation.md):
+Atomic Data Core is the data model: Resources, Properties, datatypes, [JSON-AD](core/json-ad.md) and [Atomic Schema](schema/intro.md).
+It was designed with [these goals in mind](motivation.md):
 
 - Give people more control over their data
-- Make linked data easier to use
 - Make it easier for developers to build highly interoperable apps
 - Make standardization easier and cheaper
 
-Atomic Data is [Linked Data](https://ontola.io/blog/what-is-linked-data/), as it is a [strict subset of RDF](interoperability/rdf.md).
-It is type-safe (you know if something is a `string`, `number`, `date`, `URL`, etc.) and extensible through [Atomic Schema](schema/intro.md), which means that you can re-use or define your own Classes, Properties and Datatypes.
-
-The default serialization format for Atomic Data is [JSON-AD](core/json-ad.md), which is simply JSON where each key is a URL of an Atomic Property.
-These Properties are responsible for setting the `datatype` (to ensure type-safety) and setting `shortnames` (which help to keep names short, for example in JSON serialization) and `descriptions` (which provide semantic explanations of what a property should be used for).
-
-Every Resource, Property and Class is named by a URL. Which URL shapes exist, from `https://` vocabularies to location-independent `atomic:` identifiers, is explained in [URLs and identifiers](urls.md); read that first if you are new here.
+Properties are responsible for setting the `datatype` (to ensure type-safety) and setting `shortnames` (which help to keep names short, for example in JSON serialization) and `descriptions` (which explain what a property should be used for).
 
 [Read more about Atomic Data Core](core/concepts.md)
 

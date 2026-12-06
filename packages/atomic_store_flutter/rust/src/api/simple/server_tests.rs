@@ -85,6 +85,13 @@ async fn server_description(port: u16, subject: &str) -> Option<String> {
 #[tokio::test]
 async fn a_resource_round_trips_with_a_real_server_over_iroh_and_websocket() {
     let Some(bin) = std::env::var_os(SERVER_BIN_ENV) else {
+        // Locally the test is opt-in. In CI a missing binary is a setup
+        // mistake, and passing here would report a real-server check that
+        // never ran.
+        assert!(
+            std::env::var_os("CI").is_none(),
+            "{SERVER_BIN_ENV} is not set in CI: build atomic-server and point it there"
+        );
         eprintln!("skipped: set {SERVER_BIN_ENV} to a built atomic-server");
         return;
     };

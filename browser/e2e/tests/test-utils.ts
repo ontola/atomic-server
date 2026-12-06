@@ -21,6 +21,14 @@ import type { DiagnosticCollector } from './diagnostic-collector';
 /** Playwright tag for the light CI gate (`pnpm test-e2e:light` / `--grep @smoke`). */
 export const smoke = { tag: '@smoke' } as const;
 
+/**
+ * Sign-in, onboarding and identity journeys. Part of the light CI gate next
+ * to `@smoke` (`--grep "@smoke|@signin"`): these are the flows where a
+ * regression costs people their data, and they used to run only on develop.
+ * Tag the journey, not every UI detail of the screens on the way.
+ */
+export const signInJourney = { tag: '@signin' } as const;
+
 /** Cold WASM/storage startup has its own budget, before the normal click. */
 export async function clickGetStartedWhenReady(page: Page): Promise<void> {
   const start = page.getByRole('button', { name: 'Get started' });

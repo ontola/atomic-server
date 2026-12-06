@@ -322,10 +322,12 @@ async fn new_talk(name: &str) -> (String, Keyring, Agent, Vec<u8>) {
             Member {
                 agent: me.subject.to_string(),
                 encryption_key: encryption_public_key(&my_proof),
+                hybrid_key: None,
             },
             Member {
                 agent: other.subject.to_string(),
                 encryption_key: encryption_public_key(&other_proof),
+                hybrid_key: None,
             },
         ])
         .unwrap();

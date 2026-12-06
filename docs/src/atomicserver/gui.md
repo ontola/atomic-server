@@ -5,8 +5,8 @@ Most workspace apps keep your documents, tables and chats on a server that someo
 If that server is down, you are down.
 If the company changes its mind, your data goes with it.
 
-atomic.place is an all-in-one workspace where *your data lives in your own [personal data store](personal-data-store.md)*.
-It sits on your device, every change is signed with your key, and it [syncs](sync.md) to other devices and people.
+atomic.place is an all-in-one workspace where *your data lives in your own [personal data store](../personal-data-store.md)*.
+It sits on your device, every change is signed with your key, and it [syncs](../sync.md) to other devices and people.
 The same app also runs in a browser, on a desktop and on a server you own.
 
 ![A drive in atomic.place with its sidebar, recent activity and quick-create buttons](../assets/app/overview.png)

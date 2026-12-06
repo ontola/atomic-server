@@ -66,11 +66,47 @@ describe('ClientDbWorker without a secure context', () => {
   });
 });
 
+describe('ClientDbWorker without OPFS', () => {
+  it('settles into server-only mode without spawning a worker or throwing', async () => {
+    const info = vi.spyOn(console, 'info').mockImplementation(() => {});
+    const worker = vi.fn();
+    vi.stubGlobal('navigator', { locks: { request: vi.fn() }, storage: {} });
+    vi.stubGlobal('Worker', worker);
+
+    const db = new ClientDbWorker('wasm-url', 'worker-url');
+    const waiting = db.whenOpen(60_000);
+
+    await expect(db.init('http://localhost:9883')).resolves.toBeUndefined();
+
+    expect(db.unsupportedEnvironment).toBe(true);
+    expect(db.initError?.message).toMatch(/\(OPFS\)/);
+    expect(worker).not.toHaveBeenCalled();
+    await expect(waiting).resolves.toBe(false);
+    await expect(db.whenOpen(60_000)).resolves.toBe(false);
+    expect(info).toHaveBeenCalledTimes(1);
+
+    vi.unstubAllGlobals();
+    info.mockRestore();
+  });
+
+  it('also covers a missing navigator.storage', async () => {
+    vi.stubGlobal('navigator', { locks: { request: vi.fn() } });
+    const db = new ClientDbWorker('wasm-url', 'worker-url');
+
+    await expect(db.init()).resolves.toBeUndefined();
+    expect(db.unsupportedEnvironment).toBe(true);
+    vi.unstubAllGlobals();
+  });
+});
+
 describe('ClientDbWorker cold initialization', () => {
   it('does not steal its own lock while its worker is still loading', async () => {
     vi.useFakeTimers();
     const request = vi.fn((_name, _options, callback) => callback());
-    vi.stubGlobal('navigator', { locks: { request } });
+    vi.stubGlobal('navigator', {
+      locks: { request },
+      storage: { getDirectory() {} },
+    });
     vi.stubGlobal(
       'BroadcastChannel',
       class {
@@ -116,7 +152,10 @@ describe('ClientDbWorker cold initialization', () => {
   it('does not blame another tab for its own slow boot', async () => {
     vi.useFakeTimers();
     const request = vi.fn((_name, _options, callback) => callback());
-    vi.stubGlobal('navigator', { locks: { request } });
+    vi.stubGlobal('navigator', {
+      locks: { request },
+      storage: { getDirectory() {} },
+    });
     vi.stubGlobal(
       'BroadcastChannel',
       class {
@@ -181,7 +220,10 @@ describe('ClientDbWorker cold initialization', () => {
   it('lets a read give up while its own boot drags on, rather than waiting it out', async () => {
     vi.useFakeTimers();
     const request = vi.fn((_name, _options, callback) => callback());
-    vi.stubGlobal('navigator', { locks: { request } });
+    vi.stubGlobal('navigator', {
+      locks: { request },
+      storage: { getDirectory() {} },
+    });
     vi.stubGlobal(
       'BroadcastChannel',
       class {
@@ -235,6 +277,7 @@ describe('ClientDbWorker cold initialization', () => {
       vi.useFakeTimers();
       vi.stubGlobal('navigator', {
         locks: { request: vi.fn((_name, _opts, callback) => callback()) },
+        storage: { getDirectory() {} },
       });
       vi.stubGlobal(
         'BroadcastChannel',
@@ -302,7 +345,10 @@ describe('ClientDbWorker cold initialization', () => {
     // no worker is ever spawned. The steal is ignored, as an engine without
     // `steal` support does.
     const request = vi.fn(() => new Promise(() => {}));
-    vi.stubGlobal('navigator', { locks: { request } });
+    vi.stubGlobal('navigator', {
+      locks: { request },
+      storage: { getDirectory() {} },
+    });
     vi.stubGlobal(
       'BroadcastChannel',
       class {
@@ -339,6 +385,7 @@ describe('ClientDbWorker leader handoff', () => {
     const workerMessages: string[] = [];
     let acquire!: () => Promise<unknown>;
     vi.stubGlobal('navigator', {
+      storage: { getDirectory() {} },
       locks: {
         request: vi.fn((_name, _options, callback) => {
           acquire = callback;
@@ -409,6 +456,7 @@ describe('ClientDbWorker leader handoff', () => {
 
   it('rejects pending follower calls when the new worker cannot start', async () => {
     vi.stubGlobal('navigator', {
+      storage: { getDirectory() {} },
       locks: {
         request: (
           _name: string,
@@ -478,7 +526,10 @@ describe('ClientDbWorker losing its lock to another tab', () => {
         held.then(resolve);
       });
     });
-    vi.stubGlobal('navigator', { locks: { request } });
+    vi.stubGlobal('navigator', {
+      locks: { request },
+      storage: { getDirectory() {} },
+    });
     vi.stubGlobal(
       'BroadcastChannel',
       class {
@@ -534,7 +585,10 @@ describe('ClientDbWorker losing its lock to another tab', () => {
 describe('ClientDbWorker with a precompiled WebAssembly module', () => {
   it('hands the module to its worker instead of a url to fetch', async () => {
     const request = vi.fn((_name, _options, callback) => callback());
-    vi.stubGlobal('navigator', { locks: { request } });
+    vi.stubGlobal('navigator', {
+      locks: { request },
+      storage: { getDirectory() {} },
+    });
     vi.stubGlobal(
       'BroadcastChannel',
       class {

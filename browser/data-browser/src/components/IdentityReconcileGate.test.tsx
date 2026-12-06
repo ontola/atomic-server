@@ -20,8 +20,12 @@ const state = vi.hoisted(() => ({
   server: vi.fn(),
   sync: vi.fn(),
   link: vi.fn(),
+  backup: vi.fn(),
+  personalVault: vi.fn(),
+  message: vi.fn(),
   binding: vi.fn(),
   archive: vi.fn(),
+  vault: vi.fn(),
   guest: true,
 }));
 const store = {
@@ -53,6 +57,13 @@ vi.mock('../helpers/managed', () => ({
   sameAgent: (a: string, b: string) =>
     a.replace(/^did:ad:/, 'atomic:') === b.replace(/^did:ad:/, 'atomic:'),
 }));
+vi.mock('../helpers/managed/recovery', () => ({
+  ensureAccountBackup: state.backup,
+}));
+vi.mock('../helpers/managed/vaultAutoBackup', () => ({
+  backUpOwnDrives: state.vault,
+  ensureVaultBackup: state.personalVault,
+}));
 vi.mock('../helpers/managed/driveHandover', () => ({
   handOverDrives: state.handOver,
   applyPendingDriveHandover: state.applyPending,
@@ -65,7 +76,10 @@ vi.mock('../helpers/clientDbMode', () => ({ isClientDbEnabled: () => true }));
 vi.mock('../helpers/agentStorage', () => ({
   archiveStoredAgent: state.archive,
 }));
-vi.mock('@sentry/react', () => ({ captureException: state.capture }));
+vi.mock('@sentry/react', () => ({
+  captureException: state.capture,
+  captureMessage: state.message,
+}));
 vi.mock('./Button', () => ({ Button: 'button' }));
 vi.mock('./Row', () => ({ Column: 'div' }));
 vi.mock('../views/getting-started/chrome', () => ({
@@ -98,6 +112,10 @@ beforeEach(() => {
   state.pathname = '/app/show';
   state.guest = true;
   state.archive.mockResolvedValue(undefined);
+  state.link.mockResolvedValue('linked');
+  state.backup.mockResolvedValue('saved');
+  state.personalVault.mockResolvedValue({ status: 'skipped', reason: 'test' });
+  state.vault.mockResolvedValue([]);
   state.evaluate.mockResolvedValue({ ok: true, managedAccount: null });
   state.workspace.mockResolvedValue('none');
   state.handOver.mockResolvedValue({
@@ -173,6 +191,92 @@ it('links the identity the account adopted', async () => {
   expect(state.link).toHaveBeenCalledWith(
     expect.objectContaining({ subject: 'did:ad:agent:old' }),
   );
+});
+
+it('backs the identity up once the account has adopted it', async () => {
+  render(view());
+  await act(async () => {});
+  expect(state.backup).toHaveBeenCalledWith(
+    expect.objectContaining({ subject: 'did:ad:agent:old' }),
+    'did:ad:home',
+  );
+  expect(state.message).not.toHaveBeenCalled();
+});
+
+it('backs the personal drive up in Cloud Vault once the account has adopted the identity', async () => {
+  render(view());
+  await act(async () => {});
+  expect(state.personalVault).toHaveBeenCalledWith(store, 'did:ad:home');
+  expect(state.navigate).not.toHaveBeenCalled();
+});
+
+it('keeps going when the vault backup fails', async () => {
+  state.personalVault.mockRejectedValue(new Error('vault down'));
+  state.backup.mockResolvedValue('no-secret');
+  render(view());
+  await act(async () => {});
+  expect(state.personalVault).toHaveBeenCalled();
+  // The report after it still runs.
+  expect(state.message).toHaveBeenCalled();
+});
+
+it.each(['failed', 'linked_elsewhere', 'email_not_confirmed', 'skipped'])(
+  'stores no backup when linking ended as %s',
+  async outcome => {
+    state.link.mockResolvedValue(outcome);
+    render(view());
+    await act(async () => {});
+    expect(state.backup).not.toHaveBeenCalled();
+    expect(state.vault).not.toHaveBeenCalled();
+  },
+);
+
+it("turns on Cloud Vault for the guest's drives once the account adopts it, once", async () => {
+  // A subject of its own: the gate remembers per session whom it started.
+  state.agent = { subject: 'did:ad:agent:registered-guest' };
+  const order: string[] = [];
+  state.backup.mockImplementation(async () => {
+    order.push('identity');
+
+    return 'saved';
+  });
+  state.vault.mockImplementation(async () => {
+    order.push('drives');
+
+    return [];
+  });
+  const mounted = render(view());
+  await act(async () => {});
+  expect(state.vault).toHaveBeenCalledWith(
+    store,
+    expect.objectContaining({ subject: 'did:ad:agent:registered-guest' }),
+  );
+  // The identity backup first: the vault only trusts an adopted identity.
+  expect(order).toEqual(['identity', 'drives']);
+
+  state.pathname = '/app/other';
+  mounted.rerender(view());
+  await act(async () => {});
+  expect(state.vault).toHaveBeenCalledTimes(1);
+});
+
+it('reports a guest that has no secret to back up, without navigating', async () => {
+  state.backup.mockResolvedValue('no-secret');
+  render(view());
+  await act(async () => {});
+  expect(state.message).toHaveBeenCalledWith(
+    expect.any(String),
+    expect.objectContaining({ tags: { flow: 'account-backup' } }),
+  );
+  expect(state.navigate).not.toHaveBeenCalled();
+});
+
+it('does not report a no-secret identity that is not a guest', async () => {
+  state.guest = false;
+  state.backup.mockResolvedValue('no-secret');
+  render(view());
+  await act(async () => {});
+  expect(state.message).not.toHaveBeenCalled();
 });
 
 it.each(['some', 'unknown'])(

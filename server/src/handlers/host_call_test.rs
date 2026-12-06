@@ -328,3 +328,57 @@ async fn the_caller_needs_the_drive_and_its_export_needs_the_callers_effects() {
     let (status, answer) = json_of(response).await;
     assert_eq!((status, answer), (200, json!({"result": {"count": 1}})));
 }
+
+/// `GET /host/exports`: a signed reader of the drive sees what its apps
+/// export; nobody else does.
+#[actix_rt::test]
+async fn host_exports_lists_the_exports_for_a_reader_of_the_drive() {
+    let f = fixture("host_exports_http").await;
+    let db = &f.appstate.store;
+    install(&f, "counter", COUNTER_MANIFEST, COUNTER_WASM).await;
+    let service = service_for(&f).await;
+    let origin = f.appstate.config.get_origin();
+    let mut url = url::Url::parse(&format!("{origin}/host/exports")).unwrap();
+    url.query_pairs_mut().append_pair("drive", &f.drive);
+    let path = format!("{}?{}", url.path(), url.query().unwrap());
+    let get = |agent: Option<&Agent>| {
+        let mut request = TestRequest::get().uri(&path);
+        if let Some(agent) = agent {
+            for header in
+                atomic_lib::client::get_authentication_headers(url.as_str(), agent).unwrap()
+            {
+                request = request.insert_header(header);
+            }
+        }
+        if let Some(host) = url.host_str() {
+            let host = url
+                .port()
+                .map_or(host.to_string(), |p| format!("{host}:{p}"));
+            request = request.insert_header(("Host", host));
+        }
+        request.to_request()
+    };
+
+    let owner = db.get_default_agent().unwrap();
+    let (status, answer) = json_of(test::call_service(&service, get(Some(&owner))).await).await;
+    assert_eq!(status, 200, "{answer}");
+    let increment = answer["exports"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|e| e["interface"] == "atomic:example/counter@1" && e["function"] == "increment")
+        .unwrap_or_else(|| panic!("the counter's export is listed: {answer}"));
+    assert_eq!(increment["effect"], "write");
+    assert!(increment["inputSchema"].is_object(), "{increment}");
+
+    let response = test::call_service(&service, get(None)).await;
+    assert_eq!(response.status(), 401);
+
+    let stranger = Agent::new(Some("stranger")).unwrap();
+    let response = test::call_service(&service, get(Some(&stranger))).await;
+    assert!(
+        response.status() == 401 || response.status() == 403,
+        "{}",
+        response.status()
+    );
+}

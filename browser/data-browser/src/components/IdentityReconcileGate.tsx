@@ -17,6 +17,11 @@ import {
   syncDeviceDirectory,
   writeManagedAccountBinding,
 } from '../helpers/managed';
+import { ensureAccountBackup } from '../helpers/managed/recovery';
+import {
+  backUpOwnDrives,
+  ensureVaultBackup,
+} from '../helpers/managed/vaultAutoBackup';
 import { applyPendingDriveHandover } from '../helpers/managed/driveHandover';
 import { importDriveCarryOver } from '../helpers/managed/driveCarryOver';
 import { handOverFrom } from '../helpers/bringAlong';
@@ -102,6 +107,51 @@ async function handOverOrReport(
     return false;
   }
 }
+
+/**
+ * Tell the account which identity it uses, and once it has adopted it, make
+ * sure the account holds a backup of it: without one a later sign-in has
+ * nothing to unlock. Then back up its personal drive in Cloud Vault. The order matters, the control plane refuses to link an
+ * agent that belongs to another account, and a backup is only stored for an
+ * identity the account has adopted. Outside the component: fire-and-forget,
+ * never throws.
+ */
+async function linkAndBackUp(store: Store): Promise<void> {
+  const agent = store.getAgent() ?? undefined;
+  const outcome = await linkAgentToAccount(agent);
+
+  if (outcome !== 'linked' && outcome !== 'already_linked') return;
+
+  const subject = agent?.subject;
+  const personalDrive = agent?.privateDrive ?? store.getDrive();
+  const backup = await ensureAccountBackup(agent, personalDrive);
+
+  // Cloud Vault comes with every account: back the personal drive up now, as
+  // portal onboarding does for the drive it makes, so a guest who registers
+  // finds their drive on their next device. Idempotent and never throws.
+  if (personalDrive) {
+    await ensureVaultBackup(store, personalDrive).catch(() => undefined);
+  }
+
+  // Identities from before the sealed copy have nothing to back up.
+  if (backup === 'no-secret' && subject && store.isLocalOnlyDrive(subject)) {
+    Sentry.captureMessage('a guest identity has no secret to back up', {
+      tags: { flow: 'account-backup' },
+    });
+  }
+
+  // The account has adopted this identity, so its free Cloud Vault turns on
+  // now, not at the watcher's next pass: a guest who registers from "Save
+  // your work" expects the work, not only the identity, on the next browser.
+  // Once per identity and session; the watcher retries what this misses.
+  if (agent && subject && !vaultStarted.has(subject)) {
+    vaultStarted.add(subject);
+    await backUpOwnDrives(store, agent);
+  }
+}
+
+/** Identities whose drives this session already backed up after adoption. */
+const vaultStarted = new Set<string>();
 
 /**
  * Keeps the device's Atomic agent aligned with the signed-in Managed Sync account
@@ -292,7 +342,7 @@ export function IdentityReconcileGate({
       // Tell the account which identity it now uses, so services that only
       // see a signature (the integration proxy) can tell whose account it is.
       // Fire-and-forget too: it never throws, and tries once per session.
-      void linkAgentToAccount(store.getAgent());
+      void linkAndBackUp(store);
 
       setConflict(null);
       setChecking(false);

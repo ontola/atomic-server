@@ -1,6 +1,7 @@
 import { isRunningInTauri } from '../../helpers/tauri';
 import { useEffect, useRef, useState, type JSX } from 'react';
 import { toast } from 'react-hot-toast';
+import { useStore } from '@tomic/react';
 import { Button } from '../Button';
 import { Column } from '../Row';
 import {
@@ -34,6 +35,7 @@ export function SaveWorkContent({
   portalUrl: string | null;
   onDone: () => void;
 }): JSX.Element {
+  const store = useStore();
   const connectDeviceProps = useConnectDeviceProps();
   const linked = useIsLinkedToAccount();
   const [signedIn, setSignedIn] = useState(false);
@@ -108,6 +110,7 @@ export function SaveWorkContent({
           <AccountSignInPanel
             portalUrl={portalUrl}
             onSignedIn={() => setSignedIn(true)}
+            agent={store.getAgent() ?? undefined}
           />
         ) : (
           <>

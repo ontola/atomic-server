@@ -9,9 +9,9 @@ import toast from 'react-hot-toast';
 import React, { useEffect, useRef, useState } from 'react';
 import { styled, keyframes } from 'styled-components';
 import { useStore } from '@tomic/react';
-import { Agent, decodeSecret } from '@tomic/lib';
+import { Agent, decodeSecret, normalizeSecret } from '@tomic/lib';
 import { UnlockBackupForm } from '../../components/UnlockBackupForm';
-import { isAgentSecret } from '../../helpers/verifyAgentSecret';
+import { isAgentSecret, sameAgentKey } from '../../helpers/verifyAgentSecret';
 import { parseReturnPath } from '../../helpers/returnPath';
 import { useNavigateWithTransition } from '../../hooks/useNavigateWithTransition';
 import { useWelcomeLayoutEffect } from '../../hooks/useWelcomeLayoutEffect';
@@ -35,6 +35,7 @@ import { constructOpenURL } from '../../helpers/navigation';
 import { paths } from '../../routes/paths';
 import { Button } from '@tomic/ui/components/Button';
 import { Column } from '@tomic/ui/components/Row';
+import { Details } from '@tomic/ui/components/Details';
 import { ResourceRow } from '../ResourceRow';
 import { NewIdentitySection } from '../../components/NewIdentitySection';
 import {
@@ -51,6 +52,7 @@ import {
 } from '../../helpers/managedServer';
 import {
   ensureVaultBackup,
+  restoreListedDrives,
   restoreFromVault,
 } from '../../helpers/managed/vaultAutoBackup';
 import { isOriginWithoutNode } from '../../helpers/originNode';
@@ -239,9 +241,30 @@ export function GettingStartedFlow({
       : undefined;
   const signInRequested =
     new URLSearchParams(window.location.search).get('step') === 'signin';
+  // The identity this browser already holds. `App.tsx` reads it from
+  // IndexedDB before the first render, so it is here on a cold load of the
+  // portal's link too.
+  const [heldAgent] = useState(() => store.getAgent()?.subject);
+  /**
+   * What a portal link (`from_portal`) does with the identity this browser
+   * holds. It never replaces it unasked: the email link signs the account in
+   * here, and the reconcile gate adopts the held identity silently (decision
+   * 2026-06-25). Only an identity the portal handed over (`#secret=`) that is
+   * another agent is asked about first, on the `secret-conflict` step.
+   */
+  const portalHandoff: 'create' | 'keep' | 'ask' =
+    !fromManaged || !heldAgent
+      ? 'create'
+      : !presetKeys || sameAgentKey(presetKeys.agentSubject, heldAgent)
+        ? 'keep'
+        : 'ask';
   const [step, setStep] = useState<Step>(
     fromManaged
-      ? 'create'
+      ? portalHandoff === 'keep'
+        ? 'opening-workspace'
+        : portalHandoff === 'ask'
+          ? 'secret-conflict'
+          : 'create'
       : inviteToken || nextDrive || returnPath || signInRequested
         ? 'signin'
         : initialStep,
@@ -262,10 +285,22 @@ export function GettingStartedFlow({
     string | undefined
   >();
   const stepDotsSlotRef = useRef<HTMLDivElement | null>(null);
-  /** A pasted secret for another agent, held until the user says which wins. */
+  /** A pasted secret for another agent, held until the user says which wins.
+   * `portalHandoff`: the portal handed over another identity than the one
+   * this browser holds; keeping it leaves the portal's identity unused. */
   const [secretConflict, setSecretConflict] = useState<
-    (SecretAccountConflict & { secret: string }) | null
-  >(null);
+    (SecretAccountConflict & { secret: string; portalHandoff?: true }) | null
+  >(() =>
+    portalHandoff === 'ask' && heldAgent && presetKeys
+      ? {
+          email: shortDid(heldAgent),
+          accountAgent: heldAgent,
+          secretAgent: presetKeys.agentSubject,
+          secret: '',
+          portalHandoff: true,
+        }
+      : null,
+  );
   /** The question before this browser's own work is left behind or brought along. */
   const [bringPrompt, setBringPrompt] = useState<{
     drives: string[];
@@ -310,6 +345,22 @@ export function GettingStartedFlow({
       cancelled = true;
     };
   }, [fromManaged, emailParam]);
+
+  /** Into the app as the identity this browser holds, without `from_portal`. */
+  function continueWithHeldAgent() {
+    if (inviteToken) {
+      navigate(resumeInviteUrl(inviteToken));
+
+      return;
+    }
+
+    const drive = store.getDrive();
+    navigate(drive ? constructOpenURL(drive) : '/');
+  }
+
+  useEffect(() => {
+    if (portalHandoff === 'keep') continueWithHeldAgent();
+  }, []);
 
   // The new drive's subject, captured during onAfterCreate so the recovery
   // backup step can reference it.
@@ -478,6 +529,11 @@ export function GettingStartedFlow({
    * session, or it is too old to unlock with, offer the same sign-in options
    * as the portal (the shared `AccountSignIn`), which end back here signed in.
    */
+  // Signed in to an account that has no backup, on a device without the
+  // identity: the identity only exists where the account was created.
+  const identityElsewhere =
+    restore.phase === 'no-backup' && !inviteToken && !store.getAgent();
+
   const accountOffered =
     !!knownPortalUrl &&
     (restore.phase === 'no-session' ||
@@ -709,6 +765,16 @@ export function GettingStartedFlow({
 
         if (restored.status === 'restored') {
           hasData = await canRead(target, false);
+
+          // The drives the home lists come along too, before anything shows
+          // them: a guest who registered expects their Welcome drive here.
+          if (hasData) {
+            await withDeadline(
+              restoreListedDrives(store, target),
+              VAULT_RESTORE_TIMEOUT_MS,
+              [],
+            );
+          }
         } else if (restored.status === 'no-backup') {
           vaultReason = restored.reason;
         } else {
@@ -839,6 +905,22 @@ export function GettingStartedFlow({
               }
             }
           }
+
+          return;
+        }
+
+        // Signed in, nothing to unlock, and this browser already holds an
+        // unlocked identity (the "Continue in the browser" case after the
+        // email link): the form would only dead-end. Go into the app, where
+        // the reconcile gate adopts that identity and backs it up.
+        if (
+          account?.email &&
+          !nextDrive &&
+          !inviteToken &&
+          store.getAgent()?.subject
+        ) {
+          const drive = store.getDrive();
+          navigate(returnPath ?? (drive ? constructOpenURL(drive) : '/'));
 
           return;
         }
@@ -1016,7 +1098,7 @@ export function GettingStartedFlow({
    * the button. Nothing here is scheduled.
    */
   async function trySecret(value: string, showError = false) {
-    const trimmed = value.trim();
+    let trimmed = value.trim();
 
     if (loading) return;
 
@@ -1035,11 +1117,30 @@ export function GettingStartedFlow({
     }
 
     setSecretError(undefined);
+    // Sign in with, and so store, the canonical spelling: a paste can carry
+    // quotes, wrapped lines or zero-width characters.
+    trimmed = normalizeSecret(trimmed);
     await handleSignInWithSecret(trimmed);
   }
 
+  const unlockForm = (
+    <UnlockBackupForm
+      key='unlock'
+      methods={unlockOptions ?? ['secret']}
+      busy={loading}
+      error={secretError ?? error?.message}
+      onUnlock={(method, input) =>
+        unlockOptions && method !== 'secret'
+          ? void handleRestore(method, input)
+          : void trySecret(input ?? '', true)
+      }
+    />
+  );
+
   return (
-    <Shell>
+    // In a browser that cannot store a drive, signing in to one a server
+    // hosts still works, so the storage card offers that way in.
+    <Shell onSignIn={() => void handleSignInClick()}>
       {step === 'welcome' && !createTarget ? (
         <div role='status' aria-label='Loading account'>
           <Spinner size='4rem' />
@@ -1110,24 +1211,31 @@ export function GettingStartedFlow({
           <OnboardingWrap>
             <OnboardingCard key='card'>
               <Column gap='1rem'>
-                <CardTitle key='title'>
-                  {nextDrive ? 'Unlock this drive' : 'Sign in'}
-                </CardTitle>
+                {identityElsewhere ? (
+                  <ElsewhereTitle key='title'>
+                    Continue where you started
+                  </ElsewhereTitle>
+                ) : (
+                  <CardTitle key='title'>
+                    {nextDrive ? 'Unlock this drive' : 'Sign in'}
+                  </CardTitle>
+                )}
+                {identityElsewhere ? (
+                  // One instruction, not a paragraph: nearly everyone here
+                  // never saw a secret, so the way forward is the device that
+                  // holds the identity. The secret field stays one click away.
+                  <ElsewhereText key='elsewhere'>
+                    {restore.email} has no identity on this device. Open Atomic
+                    on the device where you created the account.
+                  </ElsewhereText>
+                ) : null}
                 <CardSubtitle key='subtitle'>
-                  {nextDrive && !restoreUnlock.hasPasskey ? (
-                    restore.phase === 'no-backup' ? (
-                      <>
-                        You’re signed in as {restore.email}, but this browser
-                        needs your account key to open this private drive. Paste
-                        your saved agent secret below. No account recovery
-                        backup is available.
-                      </>
-                    ) : (
-                      <>
-                        Enter your agent secret to unlock this drive on this
-                        device.
-                      </>
-                    )
+                  {identityElsewhere ? null : nextDrive &&
+                    !restoreUnlock.hasPasskey ? (
+                    <>
+                      Enter your agent secret to unlock this drive on this
+                      device.
+                    </>
                   ) : accountOffered ? null : unlockOptions ? (
                     'Use your passkey, recovery code or secret.'
                   ) : (
@@ -1229,17 +1337,13 @@ export function GettingStartedFlow({
                     )}
                   </AccountHeading>
                 ) : null}
-                <UnlockBackupForm
-                  key='unlock'
-                  methods={unlockOptions ?? ['secret']}
-                  busy={loading}
-                  error={secretError ?? error?.message}
-                  onUnlock={(method, input) =>
-                    unlockOptions && method !== 'secret'
-                      ? void handleRestore(method, input)
-                      : void trySecret(input ?? '', true)
-                  }
-                />
+                {identityElsewhere ? (
+                  <Details key='unlock' title='I have my secret' noIndent>
+                    {unlockForm}
+                  </Details>
+                ) : (
+                  unlockForm
+                )}
                 {restoreUnlock.hasPasskey && !restoreUnlock.hasCode ? (
                   <PasskeyOnlyHint key='passkey-only' />
                 ) : null}
@@ -1352,6 +1456,12 @@ export function GettingStartedFlow({
                   disabled={loading}
                   data-test='secret-conflict-keep'
                   onClick={() => {
+                    if (secretConflict.portalHandoff) {
+                      continueWithHeldAgent();
+
+                      return;
+                    }
+
                     setSecretConflict(null);
                     setStep('signin');
                   }}
@@ -1364,12 +1474,21 @@ export function GettingStartedFlow({
                   subtle
                   disabled={loading}
                   data-test='secret-conflict-replace'
-                  onClick={() =>
+                  onClick={() => {
+                    if (secretConflict.portalHandoff) {
+                      // The portal's identity, made as before: this one is
+                      // kept on the device (see NewIdentitySection).
+                      setSecretConflict(null);
+                      setStep('create');
+
+                      return;
+                    }
+
                     void handleSignInWithSecret(
                       secretConflict.secret,
                       secretConflict,
-                    )
-                  }
+                    );
+                  }}
                 >
                   Use this secret and sign out
                 </Button>
@@ -1595,6 +1714,15 @@ const AtomicServerLogo = styled(Logo)`
 `;
 
 /** Separates the offered passkey from the advanced agent-secret path below. */
+const ElsewhereTitle = styled(CardTitle)`
+  text-align: left;
+`;
+
+const ElsewhereText = styled.p`
+  margin: 0;
+  color: ${p => p.theme.colors.textLight};
+`;
+
 const OwnedElsewhere = styled.p`
   margin: 0;
   width: 100%;

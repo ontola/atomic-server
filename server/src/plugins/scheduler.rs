@@ -748,7 +748,7 @@ mod tests {
         plugin
             .set_unsafe(
                 f.terms.property("plugin-source").unwrap().into(),
-                Value::Markdown(source),
+                Value::String(source),
             )
             .unwrap();
         plugin.save(&f.appstate.store).await.unwrap();
@@ -845,7 +845,7 @@ mod tests {
                 ),
                 (
                     fixture.terms.property("plugin-source").unwrap(),
-                    Value::Markdown("older source".into()),
+                    Value::String("older source".into()),
                 ),
             ],
         )
@@ -866,7 +866,7 @@ mod tests {
         resource
             .set_unsafe(
                 fixture.terms.property("plugin-source").unwrap().into(),
-                Value::Markdown(source.clone()),
+                Value::String(source.clone()),
             )
             .unwrap();
         resource.save(&fixture.appstate.store).await.unwrap();
@@ -918,7 +918,7 @@ mod tests {
         plugin
             .set_unsafe(
                 fixture.terms.property("plugin-source").unwrap().into(),
-                atomic_lib::Value::Markdown(
+                atomic_lib::Value::String(
                     "export function run() { throw new Error('unapproved code'); }".into(),
                 ),
             )

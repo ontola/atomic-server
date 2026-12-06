@@ -28,13 +28,22 @@ const VALID_CODE = `atomic://pair?v=1&node=${NODE}&drives=*`;
 /**
  * Stub the pairing request. Returns a counter so a test can assert the request
  * was never made — the difference between "rejected the code" and "asked the
- * node and was told no".
+ * node and was told no" — and the request bodies, so a test can assert what
+ * the app asked its node to dial.
+ *
+ * These are UI tests: the node's answer is canned, so a green run here says
+ * nothing about whether two devices actually pair. That is
+ * `server/tests/it/iroh_pairing.rs` (two real servers).
  */
 async function stubIrohSync(page: Page, body: unknown) {
-  const calls = { count: 0 };
+  const calls: { count: number; requests: unknown[] } = {
+    count: 0,
+    requests: [],
+  };
 
   await page.route('**/iroh-sync', async route => {
     calls.count++;
+    calls.requests.push(route.request().postDataJSON());
     await route.fulfill({
       status: 200,
       contentType: 'application/json',
@@ -146,6 +155,15 @@ test.describe('pairing by pasting a code', () => {
         page.getByText('Synced 3 resources with Joep’s phone'),
       ).toBeVisible();
       expect(calls.count).toBe(1);
+      // The node was asked to dial the pasted node, for the current drive.
+      const drive = await page.evaluate(() => window.store.getDrive());
+      expect(calls.requests[0]).toEqual({ nodeId: expect.any(String), drive });
+      expect(
+        (calls.requests[0] as { nodeId: string }).nodeId.replace(
+          /^atomic:/,
+          'did:ad:',
+        ),
+      ).toBe(NODE);
     },
   );
 
@@ -168,6 +186,14 @@ test.describe('pairing by pasting a code', () => {
         label: 'Tablet',
       }),
     );
+
+    // And the person sees it: after a reload the device is listed as paired.
+    await page.reload();
+    await expect(
+      page.getByText('Sync & devices', { exact: true }),
+    ).toBeVisible();
+    await expect(page.getByText('Tablet', { exact: true })).toBeVisible();
+    await expect(page.getByText('Paired', { exact: true })).toBeVisible();
   });
 });
 
@@ -180,7 +206,14 @@ test.describe('paired devices on the sync page', () => {
     peers: Array<{ nodeId: string; label: string }>,
   ) {
     await page.addInitScript(stored => {
-      localStorage.setItem('atomic-peers', JSON.stringify(stored));
+      // Init scripts also run in frames without storage access (sandboxed
+      // plugin iframes), where reading `localStorage` throws and the
+      // diagnostics gate fails the test on it.
+      try {
+        localStorage.setItem('atomic-peers', JSON.stringify(stored));
+      } catch {
+        // Not the app's frame.
+      }
     }, peers);
   }
 

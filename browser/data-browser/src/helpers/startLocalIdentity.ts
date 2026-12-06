@@ -7,7 +7,7 @@ import {
   type Resource,
   type Store,
 } from '@tomic/react';
-import { saveAgentToIDB } from './agentStorage';
+import { keepSecretForBackup, saveAgentToIDB } from './agentStorage';
 import { getManagedPortalUrl } from './managed/cloudSync';
 import { isOriginWithoutNode } from './originNode';
 import { isRunningInTauri } from './tauri';
@@ -36,6 +36,20 @@ export async function saveAgentResource(
 }
 
 /**
+ * Whether an identity started here lives only on this device: on a portal or
+ * node-less origin nothing can host it. On a normal node it is made on that
+ * server, and the desktop and Android apps keep it in their embedded node.
+ */
+export function newIdentityIsLocalOnly(
+  store: Pick<Store, 'getServerUrl'>,
+): boolean {
+  return (
+    !isRunningInTauri() &&
+    !!(getManagedPortalUrl() || isOriginWithoutNode(store.getServerUrl()))
+  );
+}
+
+/**
  * Start without an account: mint a real agent on this device, keep it local,
  * and give it its personal drive straight away.
  *
@@ -59,9 +73,7 @@ export async function startLocalIdentity(
     await new JSCryptoProvider(keys.privateKey).getPublicKey(),
   );
   const agent = new Agent(new JSCryptoProvider(keys.privateKey), did);
-  const localOnly =
-    !isRunningInTauri() &&
-    !!(getManagedPortalUrl() || isOriginWithoutNode(store.getServerUrl()));
+  const localOnly = newIdentityIsLocalOnly(store);
 
   try {
     store.setAgent(agent);
@@ -76,6 +88,9 @@ export async function startLocalIdentity(
     const secret = Agent.buildSecret(keys.privateKey, did, drive.subject);
 
     await saveAgentToIDB(secret);
+    // Sealed for the account backup a later sign-up needs: this is the only
+    // moment the secret exists in plaintext. Best-effort.
+    await keepSecretForBackup(secret).catch(() => undefined);
 
     const stored = await Agent.fromSecret(secret);
 

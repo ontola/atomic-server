@@ -16,6 +16,8 @@ export const conversations = {
   },
   properties: {
     encryptionKey: 'https://atomicdata.dev/properties/encryptionKey',
+    hybridEncryptionKey:
+      'https://atomicdata.dev/properties/hybridEncryptionKey',
     conversationKeys: 'https://atomicdata.dev/properties/conversationKeys',
     sealed: 'https://atomicdata.dev/properties/sealed',
     conversations: 'https://atomicdata.dev/properties/conversations',
@@ -57,6 +59,7 @@ declare module '../index.js' {
 
   interface PropTypeMapping {
     [conversations.properties.encryptionKey]: string;
+    [conversations.properties.hybridEncryptionKey]: string;
     [conversations.properties.conversationKeys]: string;
     [conversations.properties.sealed]: string;
     [conversations.properties.conversations]: string[];
@@ -64,6 +67,7 @@ declare module '../index.js' {
 
   interface PropSubjectToNameMapping {
     [conversations.properties.encryptionKey]: 'encryptionKey';
+    [conversations.properties.hybridEncryptionKey]: 'hybridEncryptionKey';
     [conversations.properties.conversationKeys]: 'conversationKeys';
     [conversations.properties.sealed]: 'sealed';
     [conversations.properties.conversations]: 'conversations';

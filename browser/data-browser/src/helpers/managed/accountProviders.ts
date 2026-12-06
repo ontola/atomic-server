@@ -1,4 +1,6 @@
+import type { Agent } from '@tomic/lib';
 import { hasManagedApi, managedFetch } from './api';
+import { signAgentChallenge } from './agentProof';
 
 /** The "Continue with …" options, in the order they are shown. */
 export const SIGN_IN_PROVIDERS = ['google', 'apple', 'github'] as const;
@@ -62,17 +64,37 @@ export function providerSignInUrl(
 }
 
 /**
+ * Prove this browser's identity to the service, so the account that the link
+ * creates is linked to it. Registering must not fail because of it: without a
+ * proof the email goes alone.
+ */
+async function proveAgent(agent: Agent) {
+  try {
+    return agent.subject
+      ? await signAgentChallenge(agent, agent.subject)
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
  * Email a sign-in link, the same one the portal sends. The link opens on the
  * portal; this page notices the session through the shared cookie. Returns
  * the link itself where the service hands it out (local development).
  */
 export async function sendAccountEmailLink(
   email: string,
+  agent?: Agent,
 ): Promise<string | null> {
+  const proof = agent ? await proveAgent(agent) : null;
   const res = await managedFetch('/signup', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ email: email.trim() }),
+    body: JSON.stringify({
+      email: email.trim(),
+      ...(proof ? { agent: proof } : {}),
+    }),
   });
   const body = await res.json().catch(() => null);
 

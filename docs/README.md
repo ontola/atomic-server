@@ -1,35 +1,51 @@
 ![Atomic Data](src/assets/atomic_data_logo_stroke.svg)
 
-# `atomic-data-docs`
+# Atomic docs
 
-_Atomic Data is a specification for sharing, modifying and modeling graph data._
+_Atomic Sync is a local-first data layer for apps: storage, identity, permissions and sync in one library._
 
-View it on [docs.atomicdata.dev](https://docs.atomicdata.dev).
-If you're looking for **implementations of Atomic Data**, check out [atomic-server](https://github.com/atomicdata-dev/atomic-server) (server + cli + lib written in Rust) and [atomic-data-browser](https://github.com/atomicdata-dev/atomic-data-browser) (react / typescript).
+This folder holds the book published at [docs.atomicdata.dev](https://docs.atomicdata.dev).
+It covers three things:
 
-## About this repo
+- **Atomic Sync**, the sync engine and how to build an app on it.
+- **Atomic Data**, the open format that Atomic Sync speaks (the specification).
+- **atomic.place**, the workspace app built on both.
 
-This repository holds the markdown book for the Atomic Data standard.
-It serves two purposes:
-
-- A central hub for **written content** such as documentation, the specification, tutorials and guides.
-- A place to **discuss the specification** - that should happen in this issue tracker.
+The implementations live in this same repository: `lib/` (Rust), `browser/lib` (`@tomic/lib`) and `server/` (AtomicServer).
+Discuss the specification in this repository's [issue tracker](https://github.com/ontola/atomic-server/issues).
 
 ## Running locally
 
 You can run it locally using [mdBook](https://github.com/rust-lang/mdBook)
 
 ```sh
-# This requires at least Rust 1.39 and Cargo to be installed. Once you have installed Rust, type the following in the terminal:
-cargo install mdbook
-# Install mdbook-linkcheck to prevent broken links in your markdown.
-cargo install mdbook-linkcheck
+# This requires Rust and Cargo. The versions are the ones CI pins.
+cargo install mdbook --version 0.5.4 --locked
+# Checks for broken links in your markdown.
+cargo install mdbook-linkcheck --version 0.7.7 --locked
 # Serve at localhost:3000, updates when files change.
 mdbook serve
 ```
 
-Live docs publish from a stable `v*` tag (the same ref as production). Pushes
-to `develop` and other branches get a Netlify preview URL. See `CONTRIBUTING.md`.
+## What the build adds
+
+`mdbook build` makes the HTML.
+`python3 scripts/postbuild.py` then adds what mdBook does not make:
+
+- `sitemap.xml` and `robots.txt`;
+- a description and a canonical link per page (the description is the page's first paragraph);
+- a markdown copy of every page next to its HTML (`sync.html` and `sync.md`);
+- `llms.txt`, the curated index for language models, from `src/llms.txt`;
+- `llms-full.txt`, the builder path as one file (the list is `FULL_PAGES` in the script).
+
+CI runs both. The address the docs are served at is one constant, `SITE_URL`, at the top of the script.
+
+When you add a page that an app builder needs, add it to `src/llms.txt`, and to `FULL_PAGES` if an agent should read it in full.
+
+## Publishing
+
+The live docs publish from a green `develop` run, the same commit production runs.
+Other branches get a Netlify preview URL when CI is dispatched on them. See `CONTRIBUTING.md`.
 
 ## Contributing
 

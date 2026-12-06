@@ -297,6 +297,8 @@ fn configure_wasm_plugin_routes(app: &mut actix_web::web::ServiceConfig) {
             post "/plugin-release-package" => handlers::plugin_release::publish_package,
             // Calls an app's export from outside the sandbox. See the handler.
             post "/host/call" => handlers::host_call::handle_host_call,
+            // What the drive's apps export, for `atomic-cli call --list`.
+            get "/host/exports" => handlers::host_call::handle_list_exports,
         );
         app.service(
             web::resource("/plugin-run")

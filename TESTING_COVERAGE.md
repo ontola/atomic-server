@@ -915,7 +915,7 @@ Two things worth knowing about the runners:
 
 | Flow | Where |
 |---|---|
-| Two Iroh nodes reconcile (bulk + live) | `lib/src/sync/iroh_e2e.rs` (18 tests, real QUIC) |
+| Two Iroh nodes reconcile (bulk + live) | `lib/src/sync/iroh_e2e.rs` (26 tests, real QUIC) |
 | Stroke appended after sync propagates | `lib/src/sync/iroh_e2e.rs` |
 | Iroh initiator probes first: level drives end on `SYNC_OK` (`probe_hit`), a miss falls back to the full sparse `SYNC` and reconciles both ways; both ends reach live mode | `lib/src/sync/iroh_e2e.rs` (`e2e_probe_*`). Not covered: a responder without `sync-probe` / `sparse-sync` (no cheap way to hide a capability) |
 | A peer only receives what its agent may read | `iroh_e2e.rs`, `peer.rs` |
@@ -939,6 +939,7 @@ Two things worth knowing about the runners:
 | Engine-level two-store sync, private drives, blobs, live push | `lib/src/sync/tests.rs` |
 | Drive hashing; a filtered `SYNC` (`subjects`) diffs like the full one | `lib/src/sync/tests.rs` |
 | Remote update merge, drive-spoof rejection, tombstones | `lib/src/sync/ws_apply.rs`, `tombstones.rs` |
+| An `UPDATE` that arrives before its base is parked and lands once the base arrives; on Iroh's live link an all-pending one is parked only after `admitted_for_drive` on the stored resource's drive, and dropped with no stored resource | `lib/src/sync/ws_apply.rs` (`pending_deps_tests`), `peer.rs` (`parked_live_update_is_admitted_before_it_is_kept`). Not covered: the same over two real Iroh nodes |
 | `DbEvent::Destroyed` for a removed resource and its cascade-deleted children arrives only after the removal is applied (the store no longer holds them when a listener hears), each subject announced exactly once | `lib/src/db/test.rs` (`destroyed_events_follow_the_applied_removal`) |
 | Pairing envelope encode/decode | `browser/lib/src/pairing.test.ts` |
 
@@ -989,7 +990,10 @@ Both matter because `iroh_transport` holds the router and node identity in
 | Canvas editing session merges a peer's stroke | `packages/atomic_store_flutter/rust/src/api/simple/tests.rs` | |
 | Whole-list rewrite (erase/undo) keeps a peer's stroke | `packages/atomic_store_flutter/rust/src/api/simple/tests.rs` | |
 | Bridge `start_peer` → `add_known_peer` → `peer_sync` pushes a drawing to a real remote process | `packages/atomic_store_flutter/rust/src/api/simple/peer_tests.rs` | receiving side writes the receipt |
-| Bridge round trip with a real `atomic-server` process: pull over Iroh (`peer_sync`), push an edit back over WebSocket (`open_ws_sync`) | `packages/atomic_store_flutter/rust/src/api/simple/server_tests.rs` | skips unless `ATOMIC_SERVER_BIN` points at a built server; `flutterTest` does not build one, so CI skips it |
+| Bridge round trip with a real `atomic-server` process: pull over Iroh (`peer_sync`), push an edit back over WebSocket (`open_ws_sync`) | `packages/atomic_store_flutter/rust/src/api/simple/server_tests.rs` | `flutterTest` mounts the slim `atomic-server` build as `ATOMIC_SERVER_BIN`; under `CI` a missing binary fails the test instead of skipping. The PR workflow (`atomic-flutter.yml` `bridge-rust`) skips it by name |
+| Sign-in with a secret (`resume_app_session`): private drive found on the device that made it (`ok`), a new device works on the private drive and needs a sync, a wrapped secret, a drive hint not on the device, a second secret leaves the previous drive, localhost skipped, a wrong secret refused | `packages/atomic_store_flutter/rust/src/api/simple/resume_tests.rs` | own temp stores, no server; the background Iroh start after `ok` is not run |
+| A pasted secret as it arrives (wrapped lines, CRLF, quotes, zero-width characters, URL-safe, the JSON) signs in as the same agent | `lib/src/agents.rs` `from_secret_accepts_a_pasted_secret_as_it_arrives` | every host reads secrets here |
+| App sign-in through the real secret field and Paste button, with wrapped, quoted, labelled, unpadded and JSON secrets; what is not a secret is refused in words before reaching the host | `flutter/test/screens/login_screen_test.dart` (`signing in with a pasted secret`) | `activate` is a fake that accepts only the exact secret |
 | Bridge known-peer bookkeeping (add / rename / dedupe / forget) | `packages/atomic_store_flutter/rust/src/api/simple/peer_tests.rs` | |
 | Bridge `peer_sync` to an unreachable node errors rather than hanging | `packages/atomic_store_flutter/rust/src/api/simple/peer_tests.rs` | |
 | **`POST /iroh-sync` request shape, both sides** | `testdata/pairing-request.json` + `pairing.test.ts` + `iroh_pairing.rs` | shared fixture binds them |
@@ -1656,48 +1660,6 @@ encryption and in-flight requests, and distinguishing
 Tauri embedded nodes from remote servers. Native background execution after OS
 suspension remains outside this scheduler's guarantees.
 
-## Collaboration profile onboarding
-
-The `e2e.spec.ts` authorization/invite and chatroom journeys now complete the
-full-name step for inviter and new invitee, retain the secret-backup step, and
-verify subsequent shared access. The chatroom journey also checks the named
-personal drive. Browser warnings/errors fail these tests, including localization
-render warnings. The authorization journey also covers cropped avatar upload, metadata and image
-download from the recipient account, and existing-agent acceptance. SaaS
-email-to-drive acceptance still needs dedicated flow coverage.
-`ollama-feedback.spec.ts` checks sidebar feedback hover, local Ollama discovery
-only after expanding AI settings, one-click URL acceptance and persistence after
-reload. Its default run stubs the model-list endpoint; `TEST_REAL_OLLAMA=1` ran
-successfully against local Ollama on 2026-09-08. The shared setup-panel component
-is not separately covered by this probe. The existing Vite-only Wuchale/React
-key warning when expanding AI settings is explicitly expected; other console
-errors remain failures.
-
-`username-live.spec.ts` changes the owner's display name through user settings
-while a different agent reads an existing chat message. It asserts the author
-updates without a reload and verifies a second change after the reader reloads.
-`websockets.test.ts` checks targeted profile SUB frames, subscription replay,
-multiple-reader cleanup through both Store unsubscribe APIs, and retaining
-ordinary document drive-wide fan-out. Profiles no longer depend on being inside
-the reader's active drive to receive live updates.
-
-
-### Per-drive Cloud Server display
-
-`driveSyncStatus.test.ts` rejects another drive's sync timestamp and scopes
-asynchronous hosting/usage results to the selected drive and server. It covers
-unenrolled/local drives and shared drives confirmed directly by their node.
-`sync-devices.spec.ts` renders a managed connection with zero data for the selected
-drive, injects another drive's completed sync, and verifies that Cloud Server
-stays off with its setup action visible.
-
-- Managed Vault display metadata: `vaultAutoBackup.test.ts` now covers a drive
-  present only in local storage, as well as rename/emoji refresh. Manual enable
-  and automatic backup share `driveDisplayMetadata`; only name and emoji are sent.
-- FOSS account lookup: `helpers/managed/session.test.ts` verifies that an installation with no managed API does not probe the hosted account endpoint.
-- FOSS logout: `helpers/managed/session.test.ts` verifies that an installation
-  with no configured control plane makes no SaaS logout request (the CI smoke
-  test exposed a 405 at `/api/logout`).
 
 ## Desktop workspace discovery (2026-09-08)
 
@@ -1712,13 +1674,51 @@ This does not yet prove restoration of the user's private staging workspace.
 
 `browser/data-browser/src/helpers/managed/recovery-enrollment.test.ts` verifies code-only reveal without WebAuthn, preservation of ciphertext and existing wrappers when adding a passkey, unlocking with either passkey, and no writes on wrong-code, account-mismatch or cancelled registration. Tests use WebCrypto, Argon2id and a simulated authenticator; physical mobile PRF support remains a device acceptance check.
 
-## Plugin UI sandbox and private assets
+## Account backup for a Get started identity (2026-12-04)
 
-- `browser/e2e/tests/plugin.spec.ts`: private plugin assets load through signed parent requests; custom rendering and RPC still work.
-- The bootstrap test opens the shell directly and verifies its server-enforced opaque origin, independently of iframe attributes.
-- `signout-signin-data.spec.ts` uses fresh persistent profiles on macOS WebKit because ephemeral contexts reject OPFS; these remain browser tests, not native Tauri acceptance.
+A "Get started" identity that registers by email from the Save your work dialog used to get no identity backup, so a later sign-in had nothing to unlock. `helpers/managed/recovery-account-backup.test.ts` covers the backup the reconcile gate now stores (assisted wrapper only, existing backups never replaced, an unknown read never treated as "no backup") and that the sign-in step no longer offers another account's cached backup. `helpers/agentStorage.test.ts` covers the sealed copy of the secret that makes this possible and its removal on sign-out, on replacement and once the account holds a backup. `helpers/managed/accountProviders.test.ts` covers registering with the identity's proof.
 
-- `browser/lib/src/store.test.ts`: receiving an older resource preserves the merged value in both JSON and the persisted Loro snapshot; dashboard configuration reload exercises the real OPFS path.
+The full round trip (register, sign out, sign in again with only the email, also on a fresh browser profile) needs the account service and lives in `atomic-saas/portal/e2e/email-only-round-trip.spec.ts`. That suite runs with assisted recovery on, as production does. Not covered: identities made by Get started before this change (they have no sealed copy and are only reported), the desktop and Android device-link registration (same gate, not verified end to end), and the Flutter app.
+
+
+## Sign-in and sync audit follow-up (2026-12-04)
+
+Tests added after the sign-in and sync test audit. Where a test exposed a
+product bug it is kept and marked (`#[ignore = "known bug: ..."]`,
+`it.fails`, `test.fail`), so it turns red the day the bug is fixed.
+
+| Flow | Where | State |
+|---|---|---|
+| Same secret on a second device reads a PRIVATE drive and its content (real server) | `browser/lib/tests/second-device-private-drive.integration.test.ts` | green |
+| A read before signing in is refused, and the same store shows the drive once signed in (#2771 shape) | same file | green at Store level; the app's held copy is not covered here |
+| A read racing the AUTH handshake ends with the content | same file | green |
+| Device clock 2 min ahead: AUTH refused, server time learned, signs in | same file | green |
+| Device clock 10 min behind: "Timestamp is too old" teaches that server's offset (auth proofs only, per origin), AUTH retried once, signs in | same file; sentences in `browser/lib/src/clock_refusal_vectors.json`, checked by `lib/src/utils.rs::clock_refusals_match_the_shared_sentences` and `browser/lib/src/clock-skew.test.ts` | green. Rust clients (Flutter, Iroh) do not learn an offset yet |
+| Browser-minted genesis accepted by the server (moved from `src/`, where it returned early without a server and the integration job never ran it) | `browser/lib/tests/genesis-roundtrip.integration.test.ts` | green; fails without a server binary |
+| Agent secret vectors shared by Rust and TS (padded or not, URL-safe or standard, `did:ad:agent` / `atomic:agent` / legacy http, paste whitespace, three refusals) | `browser/lib/src/agent_secret_vectors.json`, `lib/src/agents.rs::shared_secret_vectors_parse_like_the_browser`, `browser/lib/src/agent-secret-vectors.test.ts` | green in both; TS reads through `normalizeSecret` (quotes, zero-width characters, URL-safe alphabet, bare JSON), which also gives the canonical spelling the app stores (`agentStorage.test.ts`, `verifyAgentSecret.test.ts`) |
+| `SYNC_PUSH` delta whose causal base the receiver lacks | `lib/src/sync/engine.rs::sync_push_pending_deps_tests` | green: not counted, parked beside the snapshot (`ws_apply::import_with_parked`) and applied when the base arrives |
+| WS / Iroh `UPDATE` with a missing base | `lib/src/sync/ws_apply.rs::pending_deps_tests` | green: does not resolve; the trusted `apply_state_update(s)` park it. Iroh live (`peer.rs`, resolve + admission) drops a wholly pending update unparked; VV reconcile resends it |
+| Two devices edit the same subject while apart, then reconcile (diverged version vectors, `pull` + `pullFrom`) | `lib/src/sync/engine.rs::diverged_reconcile_tests` | green |
+| After linking, the reconcile gate backs the personal drive up in Cloud Vault (not after a refused link) | `IdentityReconcileGate.test.tsx`; the journey (a fresh browser sees the drive) is saas `email-only-round-trip.spec.ts` | green |
+| Guest Save row says "Only saved on this device" only for a local-only drive (the sidebar's condition), not while the drive is on the server | `get-started.spec.ts`, `GettingStartedPanel.test.tsx` | green |
+| Sidebar "Only on this device" shows exactly for a local-only drive, leads to the sync settings, goes after promotion | `get-started.spec.ts` | new |
+| `from_portal` link in a browser that holds an identity: keeps it and opens the app (cold load); a different `#secret=` asks first; no identity still creates one | `GettingStartedFlow.test.tsx`, `get-started.spec.ts` (`@signin`, no account service: the gate's adoption is covered in `IdentityReconcileGate.test.tsx` and saas `identity-reconcile.spec.ts`) | green |
+
+Playwright fixes in the same pass: `onboarding.spec.ts` no longer accepts the
+start URL as proof of a verified secret; `open-locked-drive.spec.ts` uses the
+diagnostics fixture and signs in past the welcome redirect until the drive
+opens; `identity-bring-along.spec.ts` checks for the conflict dialog only after
+the gate has answered, opens and renames the brought-along drive through the UI,
+and drops its 300 s wrapper; `pairing-dialog.spec.ts` checks what the app asks
+its node to dial and that a paired device is listed after a reload (the node's
+answer is still canned; real pairing is `server/tests/it/iroh_pairing.rs`).
+
+The sign-in, onboarding and identity journeys are tagged `@signin`
+(`signInJourney`) and run in the light CI gate next to `@smoke`.
+
+Not covered yet: the same second-device flow through the data-browser UI with
+a production-shaped (non-dev-drive) secret, `handleSyncDiff` against the real
+engine in `browser/lib/tests`, and a v1 AUTH vector shared between Rust and TS.
 
 ## Plugin release and recovery additions
 
@@ -2093,18 +2093,7 @@ current-drive behavior for ordinary resource links.
   with no configured control plane makes no SaaS logout request (the CI smoke
   test exposed a 405 at `/api/logout`).
 
-## Desktop workspace discovery (2026-09-08)
 
-`sync::discover::tests::inspection_checks_access_without_importing_or_pairing`
-uses real Iroh endpoints with node-bound AUTH: an authorized identity sees a peer name without importing
-the drive or pairing; a stranger is rejected. The local Tauri debug build connected
-to staging's advertised Iroh node and received a no-readable-data response for its
-test identity. Live drive and node PKARR signatures were verified separately.
-This does not yet prove restoration of the user's private staging workspace.
-
-## Recovery-code passkey enrollment
-
-`browser/data-browser/src/helpers/managed/recovery-enrollment.test.ts` verifies code-only reveal without WebAuthn, preservation of ciphertext and existing wrappers when adding a passkey, unlocking with either passkey, and no writes on wrong-code, account-mismatch or cancelled registration. Tests use WebCrypto, Argon2id and a simulated authenticator; physical mobile PRF support remains a device acceptance check.
 
 ## Plugin UI sandbox and private assets
 
@@ -2182,28 +2171,6 @@ Paired SaaS `portal/e2e/recovery-passkey.spec.ts` uses Chromium virtual PRF auth
 - `browser/data-browser/src/helpers/passkeySupport.test.ts` checks secure-context and credential API availability. `browser/e2e/tests/passkey-unavailable.spec.ts` removes WebAuthn from the browser and verifies that account settings explain the limitation, hide passkey setup, and preserve recovery-code access. Native credential-provider failures with the API present remain outside this check.
 
 
-## Managed sync presentation and local transition
-
-`syncPresentation.test.ts` covers Vault-aware summaries and hiding unrelated
-saved managed nodes. `enrollmentApi.test.ts` distinguishes unknown hosting from a
-successful empty enrollment list. `client-db.test.ts` covers nested WASM Map
-normalization, and `local-drive-copy.test.ts` rejects incomplete history and
-missing/corrupt attachments.
-
-`managed-sync-presentation.spec.ts` uses a real local node and OPFS with mocked
-account/enrollment/Vault responses. It reproduces both reported connection states,
-checks refusal when local history cannot be read, confirms the extra Sync-page
-button is absent, switches to browser-only sync with the server-card toggle,
-and verifies an edit plus attachment survive reload without HTTP/WS data writes.
-It turns server sync back on and checks that the local edit is sent.
-It also exercises the compiled Vault session error path (no React hook in an
-error constructor). Actual staging billing/admission and multi-device migration
-remain separate acceptance checks.
-
-Table loading feedback: `browser/data-browser/src/chunks/TableEditor/TableEditor.test.tsx`
-checks that a busy grid with only an entry row renders a visible spinner/status,
-and that settled empty and populated grids remove it. This is a component render
-check; real refresh/query timing remains a browser acceptance check.
 
 ## WebSocket disconnect cancellation
 
@@ -2654,6 +2621,10 @@ Paired SaaS `portal/e2e/passkey-open-drive.spec.ts` covers account/profile creat
 
 Not covered: `ad-generate ontologies` end-to-end against a live server (no CLI test runner).
 
+## Shell commands of `atomic-cli` (Rust)
+
+`cli/tests/shell.rs` starts a real server in the test process, makes a drive with a folder, a `task` class, three tasks and a document, writes a config to a temporary `$HOME`, and runs the binary: `ls` (drive and folder, sorted, class shortnames), `cat` (shortname keys, `--full-urls`, several subjects, `--text` on a document), `query` (class shortname and URL, `--where`, `--sort`/`--desc`, `--limit`, `--parent`), `--as json` and `pretty`, error exits (a misspelled class or property gets a suggestion, another agent's drive names the agent, a missing config points at `connect`), `log` and `revert` (a revert is a new version and keeps the current rights), and `call` (signed, an unknown export is a 404 that points at `call --list`). Writes: `set` with a drive class's shortnames for each datatype (boolean, integer, float, date, string, subject, JSON array of subjects), several pairs as one version, the result read back through the server; wrong values, unknown names and a removed required property exit 1 and change nothing; `remove`, `create` (arguments, `--json`, NDJSON on stdin in order, a missing required property on any line creates nothing, a misspelled class), `destroy` of several subjects, and `share` (`--read`, `--write`, `--public`, `--revoke`) checked by a second agent's reads and writes, whose refused `set`, `destroy`, `create` and `share` name it. `tools/agent-bench/test/server.test.mjs` runs the release binary through the benchmark's bash variant for a bulk edit, a CSV import and two rights tasks. Not covered: `call` running a real export from the CLI (installing an app needs a published release; the server side is covered in `host_call_test.rs`), and a revert racing a concurrent edit.
+
 `helpers/managed/vaultAutoBackup.test.ts` verifies successful vault restoration preserves known node absence as local-only routing, while transport failures and failed restores do not disable node sync. Paired SaaS second-browser coverage verifies the original profile and vault-only canary after restore, with bounded pre-restore refusal diagnostics.
 
 Paired SaaS `portal/e2e/identity-reconcile.spec.ts` exercises dev-drive creation while a managed account is active: reconciliation waits until the temporary identity has a drive, and creation must not enroll it in the account.
@@ -2669,24 +2640,6 @@ responses open to verify concurrent downloads are bounded at four and that
 reverse completion preserves listing order at import. Existing progress and
 failure checks also pass. Actual staging phone restore latency remains unmeasured.
 
-## Right-panel lifecycle
-
-`EncryptionKeyPublisher.test.tsx`, `EncryptionKeyPublisher.queue.test.tsx` and
-the conversation helper regressions distinguish the derived key's local value
-from accepted publication. Connection and save-state events resume one current
-owner's job after queued delivery; readiness delays do not exhaust a fixed retry
-window. The tests cover held acknowledgements, obsolete identity continuations,
-observer cleanup, and genuine blocked/storage errors.
-`conversations.queue.test.ts` uses real Store/Loro state and a simulated server
-to reproduce an ambiguous persisted receipt after acceptance. It checks raw
-server-key evidence rather than a fetch merged with optimistic local values,
-keeps pending writes owned by the outbox, and distinguishes local/host acceptance
-from a server publication. These unit tests simulate transport timing; the full
-browser suite provides live-server validation of the published candidate.
-
-`components/RightPanel/panelState.test.ts` covers session-local initial state, exclusive panels, cleared meeting selection, account/drive scoping, stale callbacks, and missing/unauthorized versus temporarily unavailable targets.
-
-`e2e/tests/right-panel-lifecycle.spec.ts` asserts visible panel state with legacy localStorage values for meeting/comments/AI, SPA navigation away from commentable resources, deletion of an explicitly opened meeting, and switching drives and back without resurrecting the panel. Existing `meetings.spec.ts` agenda/start/end coverage verifies that minutes and explicitly opened meeting chat still work. AI chat E2E (`ai.spec.ts`, `table-tools.spec.ts`) opens the assistant with the navbar button rather than `atomic.rightPanel.active`, because that key is no longer restored.
 
 ## Replication completion and CI tool installation
 
@@ -2726,22 +2679,14 @@ row that is deliberately not excluded. Not covered: the runtime `warn!` text
 itself, and a UI-level comparison of a client's local answer with the
 server's (see `planning/silent-failures.md`).
 
-## External cache access and authentication origins (#170)
-
-Paired SaaS `portal/e2e/recovery-passkey.spec.ts` uses Chromium virtual PRF authenticators with the real control plane to verify app enrollment followed by portal login using one credential, reuse of a portal-created credential, and account-settings migration without replacing ciphertext or old wrappers. Physical Safari/iCloud, Android/password-manager and native-shell behavior remain device acceptance checks.
-
-## September 10 SaaS and browser invite regressions
-
-- `browser/lib/src/browser-peer-invite.test.ts`: signed invitation validation, expiry, target and issuer checks, recipient proof, and additive permission grants.
-- `browser/e2e/tests/browser-invite.spec.ts`: distinct signed-in identities join a local drive through the app without the server invite endpoint.
-- `browser/e2e/scripts/verify-peer-sync.mjs` with `ATOMIC_PEER_INVITE=1`: invitation bootstrap and real WebRTC reconciliation with HTTP data access disabled.
-- `browser/e2e/tests/recovery-option.spec.ts`: recovery availability in the managed welcome flow.
-- Existing-drive migration to browser-only storage and fresh-account email onboarding through a peer invitation remain unverified.
-
-- `browser/data-browser/src/helpers/passkeySupport.test.ts` checks secure-context and credential API availability. `browser/e2e/tests/passkey-unavailable.spec.ts` removes WebAuthn from the browser and verifies that account settings explain the limitation, hide passkey setup, and preserve recovery-code access. Native credential-provider failures with the API present remain outside this check.
 
 
 ## Managed sync presentation and local transition
+
+Table loading feedback: `browser/data-browser/src/chunks/TableEditor/TableEditor.test.tsx`
+checks that a busy grid with only an entry row renders a visible spinner/status,
+and that settled empty and populated grids remove it. This is a component render
+check; real refresh/query timing remains a browser acceptance check.
 
 `syncPresentation.test.ts` covers Vault-aware summaries and hiding unrelated
 saved managed nodes. `enrollmentApi.test.ts` distinguishes unknown hosting from a
@@ -2782,41 +2727,22 @@ package persistence, schema/template graph import and sandbox activation remain
 unverified/unimplemented by this slice.
 
 `prepareDriveSharing.test.ts` covers verified local transition before peer invitation, rejection on failed verification, preservation of an enrolled drive connection, and isolation from another drive enrollment. `local-drive-copy.test.ts` covers missing history, incomplete inventory, and missing or corrupt attachments. Full sharing UI acceptance remains pending.
-## Signed-out local drive opened from the portal
-
-`browser/data-browser/src/helpers/isDriveSignInError.test.ts` covers a local-only missing-resource error with no app agent, including origins with a configured node. It also covers signed-out DID resources absent from the current node: their copy may be in the account vault, so they offer unlock. Signed-in users, ordinary HTTP 404s, and unrelated transport failures retain their error handling.
-
 Paired SaaS `portal/e2e/passkey-open-drive.spec.ts` covers account/profile creation, passkey enrollment, recovery-code acknowledgement, completed app sign-out, portal passkey sign-in, and the Open link reaching the app unlock screen. It then unlocks and verifies the original drive title. Chromium virtual PRF state is tied to the original CDP target, so the unlock portion runs there after verifying the real popup handoff. Unlocking within the popup itself remains a physical-browser acceptance check.
-## Ontology codegen (`@tomic/cli`) and DID fetch
-
-| Flow | Where |
-|---|---|
-| HTTP path `https://host/did:ad:…` / `https://host/atomic:…` and `/resource?subject=` extract the same identifier | `browser/lib/src/subject.test.ts` |
-| JSON-AD parse accepts `@id: did:ad:…` when the request used the HTTP path alias | `browser/lib/src/parse.test.ts` |
-| `Client.fetchResourceHTTP` resolves identifiers via `/resource?subject=` and does not touch `window` in Node | `browser/lib/src/client.fetch.test.ts` |
-| Store fetch by HTTP path alias returns the resource stored under the DID | `browser/lib/src/store.test.ts` |
-| Writes collapse `did:ad:` / `atomic:` aliases; parent queries match either spelling; destroy-replay sees a legacy commit id | `lib/src/db/test.rs` `canonical_scheme_store_boundary` |
-| Opening a store rewrites leftover `did:ad:` resource keys and reference values to `atomic:` | `lib/src/db/test.rs` `canonical_scheme_open_rewrites_legacy_keys` |
-| Wire subjects follow `canonical-scheme` (empty caps emit `did:ad:`) | `browser/lib/src/subject.test.ts` `emitSubjectForCaps` |
-
-Not covered: `ad-generate ontologies` end-to-end against a live server (no CLI test runner).
-
-`helpers/managed/vaultAutoBackup.test.ts` verifies successful vault restoration preserves known node absence as local-only routing, while transport failures and failed restores do not disable node sync. Paired SaaS second-browser coverage verifies the original profile and vault-only canary after restore, with bounded pre-restore refusal diagnostics.
-
-Paired SaaS `portal/e2e/identity-reconcile.spec.ts` exercises dev-drive creation while a managed account is active: reconciliation waits until the temporary identity has a drive, and creation must not enroll it in the account.
-
-Session restore routing: `helpers/managed/reconcile.test.ts` covers connecting the
-exact hosted drive before availability checks, clearing local-only routing,
-skipping Pending/Disabled placements and other drives, and ignoring discovery
-that completes after its deadline. Staging phone restore latency and end-to-end
-WebSocket query delivery remain unverified.
-
-Cloud Vault download concurrency: `helpers/managed/vault.test.ts` holds network
-responses open to verify concurrent downloads are bounded at four and that
-reverse completion preserves listing order at import. Existing progress and
-failure checks also pass. Actual staging phone restore latency remains unmeasured.
 
 ## Right-panel lifecycle
+
+`EncryptionKeyPublisher.test.tsx`, `EncryptionKeyPublisher.queue.test.tsx` and
+the conversation helper regressions distinguish the derived key's local value
+from accepted publication. Connection and save-state events resume one current
+owner's job after queued delivery; readiness delays do not exhaust a fixed retry
+window. The tests cover held acknowledgements, obsolete identity continuations,
+observer cleanup, and genuine blocked/storage errors.
+`conversations.queue.test.ts` uses real Store/Loro state and a simulated server
+to reproduce an ambiguous persisted receipt after acceptance. It checks raw
+server-key evidence rather than a fetch merged with optimistic local values,
+keeps pending writes owned by the outbox, and distinguishes local/host acceptance
+from a server publication. These unit tests simulate transport timing; the full
+browser suite provides live-server validation of the published candidate.
 
 `components/RightPanel/panelState.test.ts` covers session-local initial state, exclusive panels, cleared meeting selection, account/drive scoping, stale callbacks, and missing/unauthorized versus temporarily unavailable targets. It also covers the comments panel's target: aiming it at another resource switches threads instead of toggling, the NavBar button (no target) returns to the page's own thread rather than closing a row's, the target is dropped when another panel takes over, and `closePanelState` closes the panel whatever it is aimed at — which a targetless toggle cannot express.
 
@@ -2829,24 +2755,10 @@ memoization that static `rowIsCommentable` tests and plain JSX transforms miss.
 
 `e2e/tests/right-panel-lifecycle.spec.ts` asserts visible panel state with legacy localStorage values for meeting/comments/AI, SPA navigation away from commentable resources, deletion of an explicitly opened meeting, and switching drives and back without resurrecting the panel. Existing `meetings.spec.ts` agenda/start/end coverage verifies that minutes and explicitly opened meeting chat still work. AI chat E2E (`ai.spec.ts`, `table-tools.spec.ts`) opens the assistant with the navbar button rather than `atomic.rightPanel.active`, because that key is no longer restored.
 
-## Replication completion and CI tool installation
-
-`lib/src/sync/replicate.rs` has five scripted WebSocket peer tests covering
-resource-only completion without the idle timeout, acknowledgement of every
-chunk, unrelated-drive acknowledgements, an independently mismatching hash,
-trailing blob requests and asynchronous storage errors, and the fallback for
-peers without keepalive support. They exercise the real Rust WebSocket client
-and snapshot/chunk encoding with an isolated in-memory source; the peer scripts
-simulate replies and do not validate authentication or remote import policy.
-The real-server `server/tests/it/replicate.rs` tests retain destination-data,
-repeat-push, boot-reconcile and export-authorization assertions.
-
-The pinned wasm-pack installer was executed in Dagger's `rust:bookworm` image
-on Linux x86_64, including a cached install followed by changed downstream
-source input and execution of the retained binary. Its aarch64 archive digest
-is pinned to the upstream release; native aarch64 execution is not covered by
 that check. Full CI wall-time savings require a completed hosted run.
 ## External cache access and authentication origins (#170)
+
+Paired SaaS `portal/e2e/recovery-passkey.spec.ts` uses Chromium virtual PRF authenticators with the real control plane to verify app enrollment followed by portal login using one credential, reuse of a portal-created credential, and account-settings migration without replacing ciphertext or old wrappers. Physical Safari/iCloud, Android/password-manager and native-shell behavior remain device acceptance checks.
 
 `db::test::cached_external_resources_keep_read_permissions` checks that a cached
 external resource remains private in public collection queries (nested and
@@ -3319,7 +3231,7 @@ disconnected, reconnects, then signs in on a fresh browser and verifies the
 edited child after reload. It does not certify real billing or a full network
 partition.
 
-Host ABI, first slice (2026-10-14, `planning/host-abi.md` step 1): `server/src/plugins/host_abi/tests.rs` runs real components (`plugin-examples/host-abi-counter` and `-caller`, prebuilt into `testdata/host-abi/` by `scripts/build-host-abi-fixtures.sh`) through real Installations and Releases in a temporary store. `bump_twice_calls_the_counter_twice_through_the_host` calls `bump-twice`, which calls the counter twice through `calls.call`, and checks the count is 2 although only the counter app (not the caller app) has write rights on the resource. Negative cases: a counter without write rights gets `proposed` and nothing is written (also when called by another app, which never lends its rights); the caller's missing rights give `refused`; an Installation or Release cannot be changed through `apply`; an undeclared interface or function is `not-found`; arguments failing the `inputSchema` are refused before the app runs; calls nest at most 8 deep; a paused Installation stops answering; reads need both the caller and the app's agent; `query` filters, pages with a cursor and reports `complete`; `events` are pulled and acknowledged; `net.fetch` refuses undeclared operations, external writes and private addresses. `handlers/host_call_test.rs` covers `POST /host/call`: the owner's call runs, an unsigned one gets 401, an agent without rights gets 403, bad arguments 400, an unknown interface 404. `manifest.rs` `export_tests` cover `exports` in the manifest. Not covered: `net.fetch` reaching a real host (the egress guard refuses loopback), the browser or MCP calling `/host/call`, `search`/`undo` (unsupported), events fed by commits, triggers or cron, a component that traps or runs out of fuel, and publishing a `sandboxed-app` through `/plugin-release-package`.
+Host ABI, first slice (2026-10-14, `planning/host-abi.md` step 1): `server/src/plugins/host_abi/tests.rs` runs real components (`plugin-examples/host-abi-counter` and `-caller`, prebuilt into `testdata/host-abi/` by `scripts/build-host-abi-fixtures.sh`) through real Installations and Releases in a temporary store. `bump_twice_calls_the_counter_twice_through_the_host` calls `bump-twice`, which calls the counter twice through `calls.call`, and checks the count is 2 although only the counter app (not the caller app) has write rights on the resource. Negative cases: a counter without write rights gets `proposed` and nothing is written (also when called by another app, which never lends its rights); the caller's missing rights give `refused`; an Installation or Release cannot be changed through `apply`; an undeclared interface or function is `not-found`; arguments failing the `inputSchema` are refused before the app runs; calls nest at most 8 deep; a paused Installation stops answering; reads need both the caller and the app's agent; `query` filters, pages with a cursor and reports `complete`; `events` are pulled and acknowledged; `net.fetch` refuses undeclared operations, external writes and private addresses. `handlers/host_call_test.rs` covers `POST /host/call`: the owner's call runs, an unsigned one gets 401, an agent without rights gets 403, bad arguments 400, an unknown interface 404; `GET /host/exports` lists the exports for a signed reader of the drive and refuses an unsigned caller or a stranger. `manifest.rs` `export_tests` cover `exports` in the manifest. Not covered: `net.fetch` reaching a real host (the egress guard refuses loopback), the browser or MCP calling `/host/call`, `search`/`undo` (unsupported), events fed by commits, triggers or cron, a component that traps or runs out of fuel, and publishing a `sandboxed-app` through `/plugin-release-package`.
 
 Server modules (2026-10-16, class extenders on the host ABI): `server/src/plugins/host_abi/module_tests.rs` installs `plugin-examples/host-abi-module` (prebuilt into `testdata/host-abi/module.wasm`) through the zip install path and checks that a `before-commit` hook refuses a create and an update (a warning does not), that `on-get` extends what a reader gets without storing it, that a module's `calls` reach an app export through the node's registry (and are `forbidden` without write on the drive, or without `uses`), and that the module reads and writes only as far as its Installation's agent may: without `full-drive-access` the read is `forbidden` and the write `proposed` with nothing stored, with it the read is `ok` and the write is `committed` and signed by the module's agent. `browser/e2e/tests/fixtures/test-plugin.zip` (rebuilt for the new world, see `plugin-examples/test-plugin/README.md`) still drives the install tests in `plugin.rs` and `plugin_release_test.rs` and the Playwright `plugin.spec.ts`. Not covered: `after-commit` and a module's own commits not re-triggering it, `net.fetch` of a `write` operation from a module, a global module (the operator's folder) and the `storage` folder, a hook that traps or runs out of fuel, and the Playwright suite against the rebuilt zip (not run here).
 

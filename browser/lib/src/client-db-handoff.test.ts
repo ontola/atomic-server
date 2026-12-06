@@ -69,6 +69,7 @@ beforeEach(() => {
   heldNewWorkers = undefined;
   let tail = Promise.resolve();
   vi.stubGlobal('navigator', {
+    storage: { getDirectory() {} },
     locks: {
       request: (
         _name: string,

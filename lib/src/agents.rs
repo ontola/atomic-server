@@ -163,8 +163,20 @@ impl Agent {
         })
     }
 
+    /// Reads a secret as people paste it: a mail or notes app may have
+    /// wrapped it over several lines, or put it in quotes, and a copy can
+    /// pick up invisible characters. The decoded JSON itself is accepted too.
     pub fn from_secret(secret_b64: &str) -> AtomicResult<Agent> {
-        let agent_bytes = decode_base64(secret_b64.trim())?;
+        let pasted = unwrap_pasted_secret(secret_b64);
+        let agent_bytes = if pasted.starts_with('{') {
+            pasted.as_bytes().to_vec()
+        } else {
+            let compact: String = pasted
+                .chars()
+                .filter(|c| !c.is_whitespace() && !is_invisible(*c))
+                .collect();
+            decode_base64(&compact)?
+        };
         let decoded: DecodedSecret = serde_json::from_slice(&agent_bytes)
             .map_err(|e| format!("Invalid secret: not a whole secret ({e})"))?;
         // `generate_public_key` panics on a key that is not 32 bytes; a pasted
@@ -250,6 +262,27 @@ pub fn generate_public_key(private_key: &str) -> Pair {
         private: encode_base64(signing_key.as_bytes()),
         public: encode_base64(public_key.as_bytes()),
     }
+}
+
+/// Zero-width characters that a copy from a web page or chat app can carry.
+fn is_invisible(c: char) -> bool {
+    matches!(
+        c,
+        '\u{200B}' | '\u{200C}' | '\u{200D}' | '\u{2060}' | '\u{FEFF}'
+    )
+}
+
+/// A pasted secret without the spaces and quotes around it.
+fn unwrap_pasted_secret(raw: &str) -> &str {
+    let mut s = raw.trim_matches(|c: char| c.is_whitespace() || is_invisible(c));
+    for (open, close) in [('"', '"'), ('\'', '\''), ('`', '`'), ('“', '”'), ('‘', '’')] {
+        if s.chars().count() >= 2 && s.starts_with(open) && s.ends_with(close) {
+            s = s[open.len_utf8()..s.len() - close.len_utf8()]
+                .trim_matches(|c: char| c.is_whitespace() || is_invisible(c));
+            break;
+        }
+    }
+    s
 }
 
 /// Decodes base64 used throughout Atomic Data for keys, signatures and the
@@ -451,6 +484,54 @@ mod test {
         verify_public_key(invalid_char).unwrap_err();
     }
 
+    /// What a secret looks like after a mail app, a notes app or a chat has
+    /// carried it to a tablet: wrapped lines, quotes, stray spaces, CRLF,
+    /// zero-width characters, the URL-safe alphabet without padding, or the
+    /// decoded JSON. Each must sign in as the same agent.
+    #[test]
+    fn from_secret_accepts_a_pasted_secret_as_it_arrives() {
+        let agent = Agent::new(Some("me")).unwrap();
+        let secret = agent.build_secret().unwrap();
+        let json = String::from_utf8(decode_base64(&secret).unwrap()).unwrap();
+        let standard = general_purpose::STANDARD.encode(json.as_bytes());
+        let url_safe = general_purpose::URL_SAFE_NO_PAD.encode(json.as_bytes());
+        let wrapped = |s: &str, sep: &str| {
+            s.as_bytes()
+                .chunks(20)
+                .map(|c| std::str::from_utf8(c).unwrap())
+                .collect::<Vec<_>>()
+                .join(sep)
+        };
+
+        let variants = [
+            secret.clone(),
+            format!("  {secret}\n"),
+            wrapped(&secret, "\n"),
+            wrapped(&standard, "\r\n"),
+            wrapped(&url_safe, " "),
+            format!("\"{}\"", wrapped(&secret, "\n")),
+            format!("'{secret}'"),
+            format!("“{secret}”"),
+            format!("`{secret}`"),
+            format!("\u{FEFF}{}\u{200B}", wrapped(&secret, "\u{200B}")),
+            standard.trim_end_matches('=').to_string(),
+            json.clone(),
+            format!("\n{json}\n"),
+        ];
+        for (i, pasted) in variants.iter().enumerate() {
+            let read = Agent::from_secret(pasted)
+                .unwrap_or_else(|e| panic!("variant {i} ({pasted:?}) was refused: {e}"));
+            assert_eq!(read.subject, agent.subject, "variant {i}");
+            assert_eq!(read.private_key, agent.private_key, "variant {i}");
+        }
+
+        // Still refused: a cut-off secret, an agent ID, garbage.
+        assert!(Agent::from_secret(&secret[..secret.len() / 2]).is_err());
+        assert!(Agent::from_secret(&agent.subject.to_string()).is_err());
+        assert!(Agent::from_secret("\"\"").is_err());
+        assert!(Agent::from_secret("").is_err());
+    }
+
     #[test]
     fn creates_from_secret() {
         let secret = "eyJjbGllbnQiOnt9LCJzdWJqZWN0IjoiaHR0cDovL2xvY2FsaG9zdDo5ODgzL2FnZW50cy9ScVB3cGdIditQSzdQbnovZFZhYjhobUhqWW52VEwxWXJsVmE2TDlHOVpnPSIsInByaXZhdGVLZXkiOiJTTXl4UmdGN1FoaUM3QzUwNnFYU1VLZkUrU0tBdENkTkZ1NVhlVGp6YWRBPSIsInB1YmxpY0tleSI6IlJxUHdwZ0h2K1BLN1Buei9kVmFiOGhtSGpZbnZUTDFZcmxWYTZMOUc5Wmc9In0=";
@@ -479,6 +560,121 @@ mod test {
         assert!(e.contains("Invalid secret"), "{e}");
         // Not base64.
         assert!(Agent::from_secret("not a secret!").is_err());
+    }
+
+    /// Builds, encodes and pastes a secret for a key as a case in
+    /// `agent_secret_vectors.json` says. The file holds only this recipe:
+    /// committing encoded secrets is what secret scanners (rightly) flag.
+    fn secret_from_recipe(pair: &Pair, case: &serde_json::Value) -> String {
+        let recipe = &case["secret"];
+        let private_key = match recipe["privateKey"].as_str().unwrap() {
+            "urlSafe" => pair.private.clone(),
+            "standardPadded" => {
+                general_purpose::STANDARD.encode(decode_base64(&pair.private).unwrap())
+            }
+            other => panic!("unknown privateKey spelling {other}"),
+        };
+        let subject = match recipe["subject"].as_str().unwrap() {
+            "did" => format!("did:ad:agent:{}", pair.public),
+            "atomic" => format!("atomic:agent:{}", pair.public),
+            "http" => format!("http://localhost:9883/agents/{}", pair.public),
+            other => panic!("unknown subject spelling {other}"),
+        };
+        let mut json = serde_json::json!({ "privateKey": private_key, "subject": subject });
+        if let Some(drive) = recipe["initialDrive"].as_str() {
+            json["initialDrive"] = drive.into();
+        }
+        let json = json.to_string();
+        let mut secret = match case["encode"].as_str().unwrap() {
+            "standardPadded" => general_purpose::STANDARD.encode(json.as_bytes()),
+            "urlSafeUnpadded" => general_purpose::URL_SAFE_NO_PAD.encode(json.as_bytes()),
+            other => panic!("unknown encoding {other}"),
+        };
+        let chunks = |s: &str| -> Vec<String> {
+            s.chars()
+                .collect::<Vec<_>>()
+                .chunks(20)
+                .map(|c| c.iter().collect())
+                .collect()
+        };
+        for step in case["paste"].as_array().unwrap() {
+            secret = match step.as_str().unwrap() {
+                "surroundingWhitespace" => format!("  {secret}\n"),
+                "wrapLF" => chunks(&secret).join("\n"),
+                "wrapCRLF" => chunks(&secret).join("\r\n"),
+                "quotes" => format!("\"{secret}\""),
+                "zeroWidth" => format!("\u{FEFF}{}", chunks(&secret).join("\u{200B}")),
+                "truncateHalf" => secret.chars().take(secret.chars().count() / 2).collect(),
+                other => panic!("unknown paste step {other}"),
+            };
+        }
+        secret
+    }
+
+    /// The secret vectors the browser parses too
+    /// (`browser/lib/src/agent-secret-vectors.test.ts`). A secret made on one
+    /// platform is pasted on another, so both must read every spelling to the
+    /// same key, agent and drive: padded or not, URL-safe or standard
+    /// alphabet, `did:ad:agent` or `atomic:agent`, legacy http subjects,
+    /// wrapped lines, quotes, zero-width characters. The key is generated
+    /// here; the file holds only the recipe.
+    #[test]
+    fn shared_secret_vectors_parse_like_the_browser() {
+        let json = include_str!("../../browser/lib/src/agent_secret_vectors.json");
+        let vectors: serde_json::Value = serde_json::from_str(json).unwrap();
+        let canonical = |s: &str| s.replacen("atomic:", "did:ad:", 1);
+        let cases = vectors["cases"].as_array().unwrap();
+        assert!(cases.len() >= 11);
+        for case in cases {
+            let name = case["name"].as_str().unwrap();
+            let pair = generate_keypair().unwrap();
+            let secret = secret_from_recipe(&pair, case);
+            if case["expectUrlSafeChars"].as_bool() == Some(true) {
+                assert!(
+                    secret.contains(['-', '_']),
+                    "{name}: the recipe no longer yields - or _"
+                );
+            }
+            let agent = Agent::from_secret(&secret).unwrap_or_else(|e| panic!("{name}: {e}"));
+            assert_eq!(agent.public_key, pair.public, "{name}");
+            assert_eq!(
+                canonical(&agent.subject.to_string()),
+                format!("did:ad:agent:{}", pair.public),
+                "{name}"
+            );
+            assert_eq!(
+                agent.initial_drive.as_ref().map(|d| d.to_string()),
+                case["secret"]["initialDrive"].as_str().map(String::from),
+                "{name}"
+            );
+        }
+        let invalid = vectors["invalid"].as_array().unwrap();
+        assert!(invalid.len() >= 3);
+        for case in invalid {
+            let name = case["name"].as_str().unwrap();
+            let pair = generate_keypair().unwrap();
+            let secret = match case["make"].as_str() {
+                Some("literal") => case["literal"].as_str().unwrap().to_string(),
+                Some("privateKey31Bytes") => {
+                    let short = Pair {
+                        private: encode_base64(&decode_base64(&pair.private).unwrap()[..31]),
+                        public: pair.public.clone(),
+                    };
+                    let recipe = serde_json::json!({
+                        "secret": { "privateKey": "urlSafe", "subject": "did" },
+                        "encode": "standardPadded",
+                        "paste": [],
+                    });
+                    secret_from_recipe(&short, &recipe)
+                }
+                None => secret_from_recipe(&pair, case),
+                Some(other) => panic!("unknown invalid maker {other}"),
+            };
+            assert!(
+                Agent::from_secret(&secret).is_err(),
+                "{name} must be refused"
+            );
+        }
     }
 
     #[test]

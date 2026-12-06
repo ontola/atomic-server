@@ -18,6 +18,7 @@ import {
   type NewChatLogEntry,
 } from './chat-log.js';
 import { enableLoro, LoroLoader } from './loro-loader.js';
+import { hasBrowserAPI } from './hasBrowserAPI.js';
 import { loroCall } from './loro-context.js';
 import { decodeB64, encodeB64 } from './base64.js';
 import { EventManager } from './EventManager.js';
@@ -115,7 +116,8 @@ export const unknownSubject = 'unknown-subject';
 /**
  * Outcome of {@link Resource.save}:
  *  - `'persisted'` — the server acknowledged the commit (or a local-only
- *                    resource was durably saved to the local database).
+ *                    resource was durably saved to the local database, or,
+ *                    in a Store with `inMemory`, kept in memory).
  *  - `'offline'`   — server unreachable; saved locally, drain retries
  *                    on reconnect.
  *  - `'queued'`    — waiting for an unsaved parent; no persistence claim.
@@ -130,7 +132,12 @@ export type SaveResult = 'persisted' | 'offline' | 'queued' | 'noop';
 export type SaveReceipt =
   | {
       status: 'persisted';
-      boundary: 'server-accepted' | 'host-accepted' | 'local-write' | 'none';
+      boundary:
+        | 'server-accepted'
+        | 'host-accepted'
+        | 'local-write'
+        | 'memory'
+        | 'none';
     }
   | { status: 'offline'; boundary: 'local-checkpoint' | 'local-write' }
   | { status: 'queued' | 'noop'; boundary: 'none' };
@@ -3949,11 +3956,7 @@ export class Resource<C extends OptionalClass = any> {
     // identically), but the commit is materialized locally instead of
     // POSTed — these subjects never reach a server.
     if (this.store.isLocalOnlySubject(this.subject)) {
-      const status = await this.saveLocalOnly(agent, hasChanges);
-
-      return status === 'noop'
-        ? { status, boundary: 'none' }
-        : { status, boundary: 'local-write' };
+      return this.saveLocalOnly(agent, hasChanges);
     }
 
     try {
@@ -4112,7 +4115,7 @@ export class Resource<C extends OptionalClass = any> {
   private async saveLocalOnly(
     agent: Agent,
     hasChanges: boolean,
-  ): Promise<'persisted' | 'noop'> {
+  ): Promise<SaveReceipt> {
     const settled = this._pendingLocalCommits;
     const genesis = this._pendingGenesis;
     this._pendingGenesis = undefined;
@@ -4129,7 +4132,7 @@ export class Resource<C extends OptionalClass = any> {
         settled.push(await this.signChanges(agent));
       } catch (e) {
         if (e instanceof Error && e.message.startsWith('No changes to sign')) {
-          if (settled.length === 0) return 'noop';
+          if (settled.length === 0) return { status: 'noop', boundary: 'none' };
         } else {
           throw e;
         }
@@ -4146,7 +4149,13 @@ export class Resource<C extends OptionalClass = any> {
       this.setLastCommitValue(commitSubject(commit.signature));
     }
 
-    await this.persistToClientDb(undefined, { required: true });
+    // A Store that keeps data in memory has nothing to write to unless a
+    // database was attached after all; the change is in the Store already.
+    const memoryOnly = this.store.inMemory && !(await this.hasLocalDatabase());
+
+    if (!memoryOnly) {
+      await this.persistToClientDb(undefined, { required: true });
+    }
 
     while (settled.length > 0) {
       const commit = settled[0];
@@ -4162,7 +4171,17 @@ export class Resource<C extends OptionalClass = any> {
     this.applyToStore('local-acked');
     this.store.notifyResourceSaved(this);
 
-    return 'persisted';
+    return {
+      status: 'persisted',
+      boundary: memoryOnly ? 'memory' : 'local-write',
+    };
+  }
+
+  /** Whether a usable client database is attached, or announced and arriving. */
+  private async hasLocalDatabase(): Promise<boolean> {
+    if (!(await this.store.waitForClientDb(10_000))) return false;
+
+    return !this.store.getClientDb()?.unsupportedEnvironment;
   }
 
   /**
@@ -4308,8 +4327,15 @@ export class Resource<C extends OptionalClass = any> {
 
     if (!clientDb || clientDb.unsupportedEnvironment) {
       if (options.required) {
+        // Outside a browser a developer reads this, not someone at a window:
+        // say what the Store is missing.
+        const hint =
+          clientDb || hasBrowserAPI()
+            ? ''
+            : ' This Store has no client database: attach one with setClientDb(), or create the Store with `inMemory: true` to keep data in memory only.';
+
         throw new Error(
-          'Changes could not be saved on this device. Keep this window open and retry when storage or the server is available.',
+          `Changes could not be saved on this device. Keep this window open and retry when storage or the server is available.${hint}`,
         );
       }
 
@@ -4398,7 +4424,16 @@ export class Resource<C extends OptionalClass = any> {
 
     if (knownDatatype) {
       validateDatatype(value, knownDatatype);
-    } else if (validate) {
+    } else if (
+      validate &&
+      // A Store without a `serverUrl` has nowhere to fetch the vocabulary
+      // from, so it validates against the Properties it holds and skips the
+      // rest. (A `noServer` store reads them from its host's database.)
+      (!this._store ||
+        this._store.hasServer ||
+        this._store.noServer ||
+        this._store.resources.has(prop))
+    ) {
       let fullProp;
 
       try {

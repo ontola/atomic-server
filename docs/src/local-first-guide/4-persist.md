@@ -43,6 +43,7 @@ store.setClientDb(clientDb);
 await clientDb.init();
 ```
 
+The Store no longer has `inMemory: true`: with a database attached, a save to a local-only Drive waits for the database to accept it, and a save that cannot be stored is refused.
 The order matters: attach first, then initialize.
 Reads wait briefly for initialization, then can fall back to the server if the
 worker is still opening. This read fallback does not mean the database has

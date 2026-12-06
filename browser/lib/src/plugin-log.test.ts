@@ -1,4 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
+import { lensId } from './lens.js';
+import { Datatype } from './datatypes.js';
 import { pluginSchema, recordRun, runStatus } from './plugin-log.js';
 import { ensureSchema } from './plugin-schema.js';
 import { core } from './ontologies/core.js';
@@ -17,7 +19,10 @@ interface Stored {
 }
 
 /** A store just real enough to see whether the schema is reused or recreated. */
-const makeStore = (seed: Record<string, Stored> = {}) => {
+const makeStore = (
+  seed: Record<string, Stored> = {},
+  options: { lenses?: boolean; deny?: Set<string> } = {},
+) => {
   const world: Record<string, Stored> = {
     [DRIVE]: {
       subject: DRIVE,
@@ -36,11 +41,18 @@ const makeStore = (seed: Record<string, Stored> = {}) => {
     set: async (property: string, value: JSONValue) => {
       stored.props[property] = value;
     },
-    save: async () => undefined,
+    save: async () => {
+      if (options.deny?.has(stored.subject))
+        throw new Error('no write rights here');
+    },
   });
+
+  const activateLens = vi.fn(async () => undefined);
 
   const store = {
     world,
+    ...(options.lenses ? { activateLens } : {}),
+    activateLens: options.lenses ? activateLens : undefined,
     findByLocalId: async (_drive: string, parent: string, id: string) => {
       const matches = Object.values(world).filter(
         r =>
@@ -61,8 +73,21 @@ const makeStore = (seed: Record<string, Stored> = {}) => {
         parent: string;
         isA: string[];
         propVals: Record<string, JSONValue>;
+        contentAddressedProperty?: boolean;
+        contentAddressedLens?: boolean;
       }) => {
-        const subject = `${opts.parent}/created-${++n}`;
+        const subject = opts.contentAddressedLens
+          ? lensId(
+              String(opts.propVals[core.properties.lensFrom]),
+              String(opts.propVals[core.properties.lensTo]),
+              opts.propVals[core.properties.lensTransform],
+            )
+          : `${opts.parent}/created-${++n}`;
+
+        if (opts.contentAddressedProperty && options.deny?.has(opts.parent)) {
+          throw new Error('no append rights here');
+        }
+
         world[subject] = {
           subject,
           isA: opts.isA,
@@ -154,6 +179,163 @@ describe('ensureSchema', () => {
 
     expect(second).toEqual(first);
     expect(store.newResource.mock.calls.length).toBe(createdAfterFirst);
+  });
+
+  it('stores plugin source as a string, not markdown', async () => {
+    const spec = pluginSchema().properties.find(
+      p => p.shortname === 'plugin-source',
+    );
+    expect(spec?.datatype).toBe(Datatype.STRING);
+
+    const store = makeStore();
+    const schema = await ensureSchema(store, DRIVE, pluginSchema());
+
+    expect(
+      store.world[schema.properties['plugin-source']].props[
+        core.properties.datatype
+      ],
+    ).toBe(Datatype.STRING);
+  });
+
+  it('keeps a drive that already holds the markdown-typed source property working', async () => {
+    const store = makeStore();
+    const first = await ensureSchema(store, DRIVE, pluginSchema());
+    const old = store.world[first.properties['plugin-source']];
+    old.props[core.properties.datatype] = Datatype.MARKDOWN;
+    const created = store.newResource.mock.calls.length;
+
+    const again = await ensureSchema(store, DRIVE, pluginSchema());
+
+    // Datatype is immutable: the old property is reused, not refused or forked.
+    expect(again).toEqual(first);
+    expect(store.newResource.mock.calls.length).toBe(created);
+    expect(old.props[core.properties.datatype]).toBe(Datatype.MARKDOWN);
+  });
+
+  it('still refuses a recovered property with an unrelated datatype', async () => {
+    const store = makeStore();
+    const first = await ensureSchema(store, DRIVE, pluginSchema());
+    store.world[first.properties['plugin-source']].props[
+      core.properties.datatype
+    ] = Datatype.INTEGER;
+
+    await expect(ensureSchema(store, DRIVE, pluginSchema())).rejects.toThrow(
+      /incompatible recovered schema datatype/,
+    );
+  });
+
+  describe('retyping the legacy markdown plugin-source', () => {
+    /** A drive written before plugin-source became a string. */
+    const legacyDrive = async (options: Parameters<typeof makeStore>[1]) => {
+      const store = makeStore({}, options);
+      const first = await ensureSchema(store, DRIVE, pluginSchema());
+      const old = first.properties['plugin-source'];
+      store.world[old].props[core.properties.datatype] = Datatype.MARKDOWN;
+      store.world[first.classes['plugin-script']].props[
+        core.properties.requires
+      ] = [old];
+
+      return { store, first, old };
+    };
+
+    it('replaces it with a string property and a lens, and repoints the class', async () => {
+      const { store, old } = await legacyDrive({ lenses: true });
+
+      const schema = await ensureSchema(store, DRIVE, pluginSchema());
+      const fresh = schema.properties['plugin-source'];
+
+      expect(fresh).not.toBe(old);
+      expect(store.world[fresh].props[core.properties.datatype]).toBe(
+        Datatype.STRING,
+      );
+
+      const list = store.world[ONTOLOGY].props[
+        core.properties.properties
+      ] as string[];
+      expect(list).toContain(fresh);
+      expect(list).not.toContain(old);
+
+      expect(
+        store.world[schema.classes['plugin-script']].props[
+          core.properties.requires
+        ],
+      ).toEqual([fresh]);
+
+      const lens = Object.values(store.world).find(
+        r => r.props[core.properties.lensFrom] === old,
+      );
+      expect(lens?.props[core.properties.lensTo]).toBe(fresh);
+      expect(lens?.props[core.properties.lensTransform]).toEqual({
+        op: 'rename',
+      });
+      expect(store.activateLens).toHaveBeenCalled();
+    });
+
+    it('does nothing the second time', async () => {
+      const { store } = await legacyDrive({ lenses: true });
+      const first = await ensureSchema(store, DRIVE, pluginSchema());
+      const created = store.newResource.mock.calls.length;
+      const list = [
+        ...(store.world[ONTOLOGY].props[
+          core.properties.properties
+        ] as string[]),
+      ];
+
+      expect(await ensureSchema(store, DRIVE, pluginSchema())).toEqual(first);
+      expect(store.newResource.mock.calls.length).toBe(created);
+      expect(store.world[ONTOLOGY].props[core.properties.properties]).toEqual(
+        list,
+      );
+    });
+
+    it('keeps the legacy property when it may not write to the ontology', async () => {
+      const deny = new Set<string>();
+      const { store, first, old } = await legacyDrive({ lenses: true, deny });
+      deny.add(ONTOLOGY);
+      const list = [
+        ...(store.world[ONTOLOGY].props[
+          core.properties.properties
+        ] as string[]),
+      ];
+
+      const again = await ensureSchema(store, DRIVE, pluginSchema());
+
+      expect(again).toEqual(first);
+      expect(again.properties['plugin-source']).toBe(old);
+      expect(store.world[ONTOLOGY].props[core.properties.properties]).toEqual(
+        list,
+      );
+    });
+
+    it('keeps the legacy property when the ontology cannot be updated', async () => {
+      const { store, old } = await legacyDrive({ lenses: true });
+      // Creating terms is allowed, editing the ontology's list is not.
+      const original = store.getResource.getMockImplementation()!;
+      store.getResource.mockImplementation(async (subject: string) => {
+        const resource = await original(subject);
+
+        return subject === ONTOLOGY
+          ? {
+              ...resource,
+              save: async () => {
+                throw new Error('no write rights here');
+              },
+            }
+          : resource;
+      });
+      const list = [
+        ...(store.world[ONTOLOGY].props[
+          core.properties.properties
+        ] as string[]),
+      ];
+
+      const schema = await ensureSchema(store, DRIVE, pluginSchema());
+
+      expect(schema.properties['plugin-source']).toBe(old);
+      expect(store.world[ONTOLOGY].props[core.properties.properties]).toEqual(
+        list,
+      );
+    });
   });
 
   it('says so when the drive has nowhere to put a schema', async () => {

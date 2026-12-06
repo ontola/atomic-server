@@ -9,9 +9,10 @@ use atomic_lib::{agents::ForAgent, client::search::SearchOpts, urls, Storelike, 
 use serde::Deserialize;
 use serde_json::{json, Value};
 
+use atomic_lib::document_text::document_text;
+
 use super::{
     compact::{build_context, coerce_value, describe_class, is_subject, standard_class_alias},
-    document_text::document_text,
     schema,
     tokens::Grant,
     write::{classes_on_drive, str_arg, Writer},

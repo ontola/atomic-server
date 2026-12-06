@@ -125,8 +125,9 @@ Supabase or Firebase fit when:
 
 ## Try it in ten minutes
 
-Install the library with `npm install @tomic/lib`.
+Install the library with `npm install @tomic/lib` (a version after 0.41.2; with 0.41.2 also install `loro-crdt` and start with `await enableLoro()`).
 This is a condensed version of the [local-first guide](../local-first-guide/1-index.md), which has the full code, persistence and a second device.
+It runs in Node or a browser, and needs no server until it points at one at the end.
 
 ```ts
 import { Agent, JSCryptoProvider, Store, StoreEvents, core } from '@tomic/lib';
@@ -136,8 +137,8 @@ const keys = await Agent.generateKeyPair();
 const subject = `atomic:agent:${keys.publicKey}`;
 const agent = new Agent(new JSCryptoProvider(keys.privateKey), subject);
 
-// A Store and a Drive, with no server.
-const store = new Store({ agent });
+// A Store and a Drive, with no server. For now the data lives in memory.
+const store = new Store({ agent, inMemory: true });
 const drive = await store.createDrive('Reading list', { localOnly: true });
 store.setDrive(drive.subject);
 
@@ -146,13 +147,14 @@ const book = await store.newResource({
   parent: drive.subject,
   propVals: { [core.properties.name]: 'The Dispossessed' },
 });
-await book.save();
+await book.save(); // 'persisted'
 
 // Point at a server and offer the Drive to it.
 store.on(StoreEvents.SyncStatusChanged, status => {
   console.log(status.serverConnected, status.pendingDirtyCount);
 });
 store.setServerUrl('http://localhost:9883');
+await store.waitForServerConnected(10_000);
 await store.promoteLocalDrive(drive.subject);
 ```
 

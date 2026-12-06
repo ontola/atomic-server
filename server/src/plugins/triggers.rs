@@ -663,7 +663,7 @@ mod tests {
         plugin
             .set(
                 f.terms.property("plugin-source").unwrap().into(),
-                Value::Markdown(source),
+                Value::String(source),
                 &f.appstate.store,
             )
             .await
@@ -774,7 +774,7 @@ mod tests {
         plugin
             .set_unsafe(
                 f.terms.property("plugin-source").unwrap().into(),
-                Value::Markdown(source),
+                Value::String(source),
             )
             .unwrap();
         plugin.save(&f.appstate.store).await.unwrap();

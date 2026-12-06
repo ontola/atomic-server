@@ -2,14 +2,25 @@
   "name": "@tomic/react",
   "version": "0.41.2",
   "author": "Joep Meindertsma",
-  "description": "Atomic Data React library",
+  "description": "Atomic Sync is a local-first data layer for apps: storage, identity, permissions and sync in one library. These are the React hooks.",
+  "keywords": [
+    "atomic-sync",
+    "local-first",
+    "sync-engine",
+    "offline-first",
+    "crdt",
+    "realtime",
+    "react",
+    "hooks",
+    "atomic-data"
+  ],
   "homepage": "https://docs.atomicdata.dev/usecases/react",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/atomicdata-dev/atomic-server.git"
+    "url": "git+https://github.com/ontola/atomic-server.git"
   },
   "bugs": {
-    "url": "https://github.com/atomicdata-dev/atomic-server/issues"
+    "url": "https://github.com/ontola/atomic-server/issues"
   },
   "dependencies": {
     "@tomic/lib": "workspace:*",

@@ -59,15 +59,69 @@ cargo install --path ./
 
 Run `atomic-cli command --help` for mor information about specific commands.
 
-The write commands (`set`, `remove`, `edit`, `destroy`) require some authentication config, which needs to match with the target [atomic-server](https://crates.io/crates/atomic-server).
+The write commands (`set`, `remove`, `edit`, `destroy`, `create`, `share`) require some authentication config, which needs to match with the target [atomic-server](https://crates.io/crates/atomic-server).
 It reads the `~/.config/atomic/config.toml` file. Create one with `atomic-cli connect --server https://your-server`: it makes a key on this machine and prints a link to your Atomic app, where you pick which drives it may reach and whether it may edit, and click Allow. Your own agent secret is never needed, and you can revoke the key under Connected apps in your account settings.
+
+## Commands for shells and scripts
+
+`ls`, `cat`, `query`, `set`, `remove`, `create`, `destroy`, `share`, `call`, `log` and `revert` work against the server and agent in `~/.config/atomic/config.toml` (made by `atomic-cli connect`). Without `--drive` they use the drive in that config (`initialDrive`). They are made to be piped:
+
+- In a pipe they print one compact JSON object per line (NDJSON); on a terminal they print a table. Choose with `--as ndjson|json|pretty`.
+- Properties are keyed by shortname (`name`, `parent`, `status`), with `@id` for the subject and `class` for the class shortnames (`is-a` keeps the class subjects). `--full-urls` keys them by property URL. The Loro state and the genesis certificate are left out.
+- Classes and properties may be given by URL or shortname: built-in ones, the resource's own class's, and the ones defined in the drive.
+- Errors go to stderr with exit code 1 and say what to do next. They never prompt.
+
+```sh
+# The children of the drive, or of a folder
+atomic-cli ls
+atomic-cli ls atomic:<folder> | jq -r .name
+
+# Whole resources, one line each; a document's body as Markdown
+atomic-cli cat atomic:<a> atomic:<b> | jq -r .name
+atomic-cli cat --text atomic:<document> | grep -i deadline
+
+# Resources of a class. Conditions: =, >, >=, <, <=, ~ (contains)
+atomic-cli query --class task --where status=done --sort name --limit 5
+atomic-cli query --class document | jq -r .name | head -3
+
+# Change properties: one commit, values read as the property's datatype
+atomic-cli set atomic:<invoice> paid true
+atomic-cli set atomic:<task> status=done due=2026-12-01 assignee=atomic:<person>
+atomic-cli remove atomic:<task> due
+atomic-cli query --class task --where status=cancelled | jq -r '."@id"' | xargs atomic-cli destroy
+
+# Create resources: from arguments, one JSON object, or NDJSON on stdin
+atomic-cli create --class folder name=Archive
+atomic-cli create --class task --parent atomic:<project> --json '{"name": "Call Anna", "status": "todo"}'
+tail -n +2 invoices.csv | jq -R -c 'split(",") | {number: .[0], amount: .[1]}' \
+  | atomic-cli create --class invoice --parent atomic:<folder> --json - | jq -r '."@id"'
+
+# Rights: who may read and write (and everything inside it)
+atomic-cli share atomic:<folder> --read atomic:agent:<key>
+atomic-cli share atomic:<folder> --write atomic:agent:<a> --revoke atomic:agent:<b>
+
+# Call an export of an app installed in the drive, and list what is offered
+atomic-cli call --list | jq -r '.interface + " " + .function'
+atomic-cli call atomic:example/counter@1 increment --arg by=2
+echo '{"by": 2}' | atomic-cli call atomic:example/counter@1 increment --json -
+
+# Versions, newest first, and going back to one as a new commit
+atomic-cli log atomic:<subject>
+atomic-cli revert atomic:<subject> 12@3456
+```
+
+The write commands read the resource from the server, change it on top of its current state, sign one commit as the configured agent and post it; the server checks the rights. `set` takes `PROPERTY VALUE` or any number of `property=value` pairs, and reads values by the property's datatype (`true`/`false`, numbers, `YYYY-MM-DD`, a subject, a JSON array of subjects); a wrong value or an unknown property fails before anything is sent, naming the datatype or a close property name. `create` checks every resource (required properties, datatypes) before it creates any, and prints `{"@id", "name"}` per resource in input order; `--parent` defaults to the configured drive. `share` adds agents to `read` or `write` (write does not include read; `--public` lets everyone read) or, with `--revoke`, removes them from both, and prints the resulting lists. A refused write exits 1 with the agent and the subject in the message.
+
+`call` sends the same signed `POST /host/call` as the web app; the app runs with at most your rights. `call --list` reads `GET /host/exports`.
+`log` reads the history the server sends with the resource (its Loro oplog), like the History page, with the signer where the server kept the signed commit. `revert` writes new changes on top that make the resource equal to that version; history is kept, the server checks your write rights as for any edit, and who may read or write (`read`, `write`, `append`) is never reverted.
 
 ## Features
 
 - A `list` command for showing local bookmarks (mappings)
 - A `get` command for finding resources and parts of data using Atomic Paths with various serialization options (JSON, JSON-AD, JSON-LD, Turtle, N-Triples, Pretty). Also supports [path traversal](https://docs.atomicdata.dev/core/paths.html).
-- `set`, `remove`, `destroy` and `edit` commands that send commits.
-- A `new` command for instantiating [Atomic Classes](https://docs.atomicdata.dev/schema/classes.html)
+- `set`, `remove`, `destroy`, `edit`, `create` and `share` commands that send commits.
+- `ls`, `cat`, `query`, `call`, `log` and `revert` for shells and scripts (see above).
+- A `new` command for instantiating [Atomic Classes](https://docs.atomicdata.dev/schema/classes.html) through prompts.
 
 ## Config
 

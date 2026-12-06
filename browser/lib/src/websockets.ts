@@ -33,7 +33,7 @@ import {
   parseCommitJSON,
   serializeDeterministically,
   learnServerClock,
-  isFutureTimestampRefusal,
+  isClockRefusal,
 } from './commit.js';
 import {
   Tag,
@@ -84,6 +84,7 @@ import {
 } from './liveness.js';
 import { perfMark, perfSpan } from './perf-trace.js';
 import { asError } from './error.js';
+import { LoroLoader } from './loro-loader.js';
 
 interface BackgroundDatabaseContext {
   db: ClientDbWorker;
@@ -599,7 +600,8 @@ export class WSClient {
       });
       this.openPromise = new Promise((resolve, reject) => {
         rejectOpen = reject;
-        ws.addEventListener('open', () => {
+
+        const onOpen = () => {
           opened = true;
           this._retryDelay = 1000;
           resolve();
@@ -615,6 +617,29 @@ export class WSClient {
           // below flips the flag at the right moment: immediately when
           // there's no agent to authenticate, otherwise after AUTH_OK.
           this.handleOpen();
+        };
+
+        ws.addEventListener('open', () => {
+          if (LoroLoader.isLoaded()) {
+            onOpen();
+
+            return;
+          }
+
+          // Frames from the server carry Loro updates. Count the socket as
+          // open once Loro can read them: an UPDATE that arrived before that
+          // was dropped, and the GET waiting for it timed out after 10 s.
+          LoroLoader.ensure().then(
+            () => {
+              if (!this._closed && ws === this.ws) onOpen();
+            },
+            (e: unknown) => {
+              if (this._closed || ws !== this.ws) return;
+              const error = e instanceof Error ? e : new Error(String(e));
+              reject(error);
+              this.rejectAllPending(error.message);
+            },
+          );
         });
       });
       // Nobody awaits `openPromise` until an auth or fetch needs it, so a
@@ -1291,9 +1316,10 @@ export class WSClient {
         const msg = decodeError(payload);
         if (!msg) break;
 
-        // A clock that runs ahead is refused on every AUTH and COMMIT; adopt
-        // the server's time so the reconnect and the outbox's retry pass.
-        learnServerClock(msg.message);
+        // A clock that runs ahead is refused on every AUTH and COMMIT, one
+        // that runs behind on every AUTH; adopt the server's time so the
+        // retry, the reconnect and the outbox's retry pass.
+        learnServerClock(msg.message, this.serverOrigin);
 
         // requestId 0 is the server's sentinel for connection-level errors
         // (e.g. AUTH failure) not tied to one specific pending GET/COMMIT —
@@ -2054,12 +2080,13 @@ export class WSClient {
 
     if (this.store.getAgent()?.subject) {
       const authClose = perfSpan('ws.authenticate');
-      // A refusal for a clock that runs ahead has already taught
-      // `getTimestampNow` the server's time (see the ERROR frame handler), so
-      // one more attempt signs a timestamp the server accepts.
+      // A refusal for a clock that runs ahead or behind has already taught
+      // `getTimestampNow` this server's time (see the ERROR frame handler),
+      // so one more attempt signs a timestamp the server accepts. Only one:
+      // a server whose clock keeps moving must not get a loop of proofs.
       const authenticateOnce = () =>
         this.authenticate().catch(e => {
-          if (this._closed || !isFutureTimestampRefusal(e)) throw e;
+          if (this._closed || !isClockRefusal(e)) throw e;
 
           return this.authenticate();
         });
