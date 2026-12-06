@@ -93,7 +93,7 @@ pub async fn fixture(name: &str) -> Fixture {
     let mut properties = Vec::new();
 
     for (shortname, datatype) in [
-        ("plugin-source", urls::MARKDOWN),
+        ("plugin-source", urls::STRING),
         ("plugin-schemas", urls::JSON),
         ("plugin-connection", urls::JSON),
         ("automation-integrations", urls::RESOURCE_ARRAY),
@@ -195,7 +195,7 @@ pub async fn write_plugin(fixture: &mut Fixture, creates: &str) {
             (urls::NAME, Value::String("Importer".into())),
             (
                 fixture.terms.property("plugin-source").unwrap(),
-                Value::Markdown(source),
+                Value::String(source),
             ),
         ],
     )

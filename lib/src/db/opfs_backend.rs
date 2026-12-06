@@ -80,6 +80,22 @@ pub fn is_storage_blocked_error(error: &str) -> bool {
 /// The OPFS root directory of this origin.
 async fn opfs_root() -> Result<web_sys::FileSystemDirectoryHandle, JsValue> {
     let global: web_sys::WorkerGlobalScope = js_sys::global().unchecked_into();
+    // Engines without OPFS (WebKitGTK, Ladybird) have no `navigator.storage`,
+    // or no `getDirectory` on it. Calling through the binding would throw a
+    // TypeError ("undefined is not an object (evaluating 'arg0.getDirectory')")
+    // from the wasm-bindgen glue; return an error the caller can classify as
+    // blocked storage instead.
+    let storage = js_sys::Reflect::get(&global.navigator(), &JsValue::from_str("storage"))
+        .ok()
+        .filter(|s| !s.is_undefined() && !s.is_null());
+    let has_get_directory = storage.as_ref().is_some_and(|s| {
+        js_sys::Reflect::get(s, &JsValue::from_str("getDirectory")).is_ok_and(|f| f.is_function())
+    });
+    if !has_get_directory {
+        return Err(JsValue::from_str(
+            "NotAllowedError: this browser has no OPFS (navigator.storage.getDirectory is missing)",
+        ));
+    }
     let storage = global.navigator().storage();
     Ok(JsFuture::from(storage.get_directory())
         .await?

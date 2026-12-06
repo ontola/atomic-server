@@ -128,7 +128,11 @@ export * from './standard-class-alias.js';
 export * from './class-schema.js';
 export * from './assistant-tools.js';
 export * from './CryptoProvider.js';
-export { ClientDbWorker, STORAGE_BLOCKED_ERROR_NAME } from './client-db.js';
+export {
+  ClientDbWorker,
+  STORAGE_BLOCKED_ERROR_NAME,
+  hasOpfs,
+} from './client-db.js';
 export {
   NativeClientDb,
   NativeCryptoProvider,

@@ -11,9 +11,11 @@ import {
 } from '@tomic/react';
 import { addEpoch } from './conversationCrypto';
 import {
+  AgentLookupError,
   ensureEncryptionKey,
   hasMember,
   hasMembers,
+  NoEncryptionKeyError,
   startConversation,
 } from './conversations';
 
@@ -153,6 +155,44 @@ describe('startConversation', () => {
 
       expect(store.fetchResourceFromServer).not.toHaveBeenCalled();
       expect(conversation.get(core.properties.write)).toBeUndefined();
+    });
+  });
+
+  describe('looking up the other person', () => {
+    it('says they have no key when their profile loads without one', async () => {
+      const { store } = setup();
+      store.fetchResourceFromServer.mockImplementation(
+        async (subject: string) => ({ subject, get: () => undefined }),
+      );
+
+      await expect(
+        startConversation(store as never, [OTHER]),
+      ).rejects.toBeInstanceOf(NoEncryptionKeyError);
+    });
+
+    it('does not call a failed fetch "no key" (resource with an error)', async () => {
+      const { store } = setup();
+      store.fetchResourceFromServer.mockImplementation(
+        async (subject: string) =>
+          ({
+            subject,
+            error: new Error('Unauthorized'),
+            get: () => undefined,
+          }) as never,
+      );
+
+      await expect(
+        startConversation(store as never, [OTHER]),
+      ).rejects.toBeInstanceOf(AgentLookupError);
+    });
+
+    it('does not call a failed fetch "no key" (thrown)', async () => {
+      const { store } = setup();
+      store.fetchResourceFromServer.mockRejectedValue(new Error('offline'));
+
+      await expect(
+        startConversation(store as never, [OTHER]),
+      ).rejects.toBeInstanceOf(AgentLookupError);
     });
   });
 

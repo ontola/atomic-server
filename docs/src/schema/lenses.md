@@ -133,4 +133,4 @@ Both implementations run the same cases from `lib/tests/fixtures/lenses.json`.
 
 ## Making a Lens
 
-`ensureLens(store, { from, to, transform })` in `@tomic/lib` creates the Lens in the ontology that owns `to`, and returns the existing one when the same Lens is already there. The data browser makes one when a column or form question changes datatype (a `convert`, `wrap` or `head` lens) or gets another shortname (a `rename` lens).
+`ensureLens(store, { from, to, transform })` in `@tomic/lib` creates the Lens in the ontology that owns `to`, and returns the existing one when the same Lens is already there. The data browser makes one when a column or form question changes datatype (a `convert`, `wrap` or `head` lens) or gets another shortname (a `rename` lens). The plugin schema makes a `rename` lens when it replaces the markdown-typed `plugin-source` of older drives with a string one.

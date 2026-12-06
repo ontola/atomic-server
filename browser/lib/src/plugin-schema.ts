@@ -1,5 +1,6 @@
 import { core } from './ontologies/core.js';
 import { server } from './ontologies/server.js';
+import { ensureLens, type LensStore } from './lens-ensure.js';
 import type { Datatype } from './datatypes.js';
 import type { JSONValue } from './value.js';
 import { canonicalizeScheme } from './subject.js';
@@ -29,6 +30,15 @@ export interface PropertySpec {
   name: string;
   description: string;
   datatype: Datatype;
+  /**
+   * Datatypes an earlier version of this spec gave the property. A Property's
+   * datatype is part of its identity and cannot be edited, so a drive that
+   * holds one is migrated: a new property of {@link datatype} replaces it in
+   * the ontology, and a `rename` lens carries the values stored under the old
+   * one. When that cannot be written (no rights, or a store that cannot apply
+   * lenses) the legacy property is reused as it is.
+   */
+  legacyDatatypes?: Datatype[];
   classtype?: string;
 }
 
@@ -77,7 +87,13 @@ export interface SchemaStore {
     propVals: Record<string, JSONValue>;
     /** Derive the subject from parent, shortname and datatype. */
     contentAddressedProperty?: boolean;
+    contentAddressedLens?: boolean;
   }): Promise<SchemaResource>;
+  /**
+   * Makes a lens apply in this session. A real `Store` has it; a store without
+   * it cannot carry values across a retyped property, so it never migrates one.
+   */
+  activateLens?(lens: never): Promise<void>;
 }
 
 /**
@@ -128,7 +144,9 @@ export interface EnsuredOntology extends EnsuredSchema {
  * What is brought back in line on a class that already exists: `requires`,
  * `recommends` and, when the input has `constraints`, the constraints. Names
  * and descriptions are left alone, as someone may have edited them. Properties
- * are immutable, so an existing one is reused as it is.
+ * are immutable, so an existing one is reused as it is. The exception is a
+ * datatype the spec lists as `legacyDatatypes`: that property is replaced by a
+ * new one, with a lens between them (see {@link PropertySpec.legacyDatatypes}).
  *
  * Throws before writing anything when the input is inconsistent (see
  * {@link planOntology}) or an existing shortname is ambiguous.
@@ -432,6 +450,22 @@ async function ensureAll<T extends { shortname: string; subject?: string }>(
   const result: Record<string, string> = {};
   const added: string[] = [];
 
+  // Migrated properties replace their legacy ones in the list; what failed to
+  // swap stays what the drive used before.
+  const migrated = new Map<string, string>();
+
+  for (const [index, binding] of bindings.entries()) {
+    if (binding.kind === 'migrate' && resolved[index] !== binding.subject)
+      migrated.set(binding.subject, resolved[index]);
+  }
+
+  const swapped = await swapMigrated(ontology, listProperty, migrated);
+
+  for (const [index, binding] of bindings.entries()) {
+    if (binding.kind === 'migrate' && !swapped.has(binding.subject))
+      resolved[index] = binding.subject;
+  }
+
   // Assembled in spec order, so what lands in the ontology does not depend on
   // which create happened to finish first.
   for (const [index, spec] of specs.entries()) {
@@ -467,6 +501,19 @@ type Binding =
   | { kind: 'shared'; subject: string }
   /** An existing term of this schema's, brought in line with the spec. */
   | { kind: 'recovered'; subject: string; propVals: Record<string, JSONValue> }
+  /**
+   * An existing property whose datatype an earlier spec chose and has since
+   * been replaced. A datatype is part of a property's identity, so it is not
+   * edited: a new property takes its place and a lens carries the values.
+   */
+  | {
+      kind: 'migrate';
+      /** The legacy property, still what the drive uses if migrating fails. */
+      subject: string;
+      localId: string;
+      isA: string[];
+      propVals: Record<string, JSONValue>;
+    }
   /** A term that does not exist yet. */
   | {
       kind: 'create';
@@ -519,10 +566,27 @@ async function bindOne<T extends { shortname: string; subject?: string }>(
   if (hit) {
     const resource = await store.getResource(hit);
 
-    if (datatype && resource.get(core.properties.datatype) !== datatype)
-      throw new Error(
-        `incompatible recovered schema datatype: ${spec.shortname}`,
-      );
+    const stored = resource.get(core.properties.datatype);
+    const legacy = (spec as Partial<PropertySpec>).legacyDatatypes;
+
+    if (datatype && stored !== datatype) {
+      if (!(typeof stored === 'string' && legacy?.includes(stored as Datatype)))
+        throw new Error(
+          `incompatible recovered schema datatype: ${spec.shortname}`,
+        );
+
+      // Only a store that can apply a lens can carry the old values across.
+      if (store.activateLens) {
+        return {
+          kind: 'migrate',
+          subject: hit,
+          // Distinct from the legacy term's, so recovering by localId never
+          // finds two.
+          localId: `${localId}:${String(datatype).split('/').pop()}`,
+          ...desired,
+        };
+      }
+    }
 
     return { kind: 'recovered', subject: hit, propVals: desired.propVals };
   }
@@ -545,6 +609,8 @@ async function writeOne(
   binding: Binding,
 ): Promise<string> {
   if (binding.kind === 'shared') return binding.subject;
+
+  if (binding.kind === 'migrate') return migrateOne(store, ontology, binding);
 
   if (binding.kind === 'recovered') {
     await reconcile(store, binding.subject, binding.propVals);
@@ -575,6 +641,79 @@ async function writeOne(
   }
 
   return created.subject;
+}
+
+/**
+ * Replaces a legacy-typed property with a new one and a lens between them.
+ *
+ * Returns the new property's subject, or the legacy one when anything fails
+ * (most likely the agent may not write to the ontology): the drive then keeps
+ * working as it did, and the next run tries again. The new property is
+ * content-addressed, so a retry after a partial run finds it rather than
+ * making a second.
+ *
+ * A lens rather than copying values: it covers every plugin resource at once,
+ * including ones on devices that have not synced yet and old clients that still
+ * write the legacy property, and it changes no signed document. A lens never
+ * rewrites data, so a plugin written under the old property still reads under
+ * the new one, and the reverse. See `docs/src/schema/lenses.md`.
+ */
+async function migrateOne(
+  store: SchemaStore,
+  ontology: SchemaResource,
+  binding: Extract<Binding, { kind: 'migrate' }>,
+): Promise<string> {
+  try {
+    const created = await store.newResource({
+      parent: ontology.subject,
+      isA: binding.isA,
+      propVals: {
+        ...binding.propVals,
+        [core.properties.localId]: binding.localId,
+      },
+      contentAddressedProperty: true,
+    });
+
+    await created.save();
+    await ensureLens(store as unknown as LensStore, {
+      from: binding.subject,
+      to: created.subject,
+      transform: { op: 'rename' },
+    });
+
+    return created.subject;
+  } catch {
+    return binding.subject;
+  }
+}
+
+/**
+ * Puts migrated properties in the ontology's list in place of the legacy ones,
+ * so the drive has one property per shortname. Returns the subjects that were
+ * kept after all: a failed write leaves the legacy list as it was.
+ */
+async function swapMigrated(
+  ontology: SchemaResource,
+  listProperty: string,
+  swaps: Map<string, string>,
+): Promise<Map<string, string>> {
+  if (swaps.size === 0) return swaps;
+
+  const before = asList(ontology.get(listProperty));
+  const after = [
+    ...new Set(before.map(subject => swaps.get(subject) ?? subject)),
+  ];
+
+  try {
+    await ontology.set(listProperty, after);
+    await ontology.save();
+
+    return swaps;
+  } catch {
+    await ontology.set(listProperty, before).catch(() => undefined);
+
+    return new Map();
+  }
 }
 
 /**

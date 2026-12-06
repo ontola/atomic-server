@@ -1883,6 +1883,7 @@ msgstr "Editar valor"
 #: ../data-browser/src/routes/ConnectAgentRoute.tsx
 #: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
 #: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
+#: ../data-browser/src/views/getting-started/chrome.tsx
 msgid "Sign in"
 msgstr "Iniciar sesión"
 
@@ -9979,6 +9980,7 @@ msgid "Connect or self-host a server in Sync settings to share it."
 msgstr "Conecta un servidor o aloja uno propio desde los ajustes de sincronización para compartirlo."
 
 #: ../data-browser/src/chunks/FormBuilder/ShareLinkPanel.tsx
+#: ../data-browser/src/components/HostingHint.tsx
 msgid "Get a Cloud Server"
 msgstr "Obtener un servidor en la nube"
 
@@ -13819,6 +13821,7 @@ msgstr "Regístrate aquí"
 
 #: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
 #: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+#: ../data-browser/src/views/getting-started/chrome.tsx
 msgid "Get the desktop app"
 msgstr "Descarga la aplicación de escritorio"
 
@@ -14219,3 +14222,31 @@ msgstr "{0} no tiene identidad en este dispositivo. Abre Atomic en el dispositiv
 #: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
 msgid "I have my secret"
 msgstr "Tengo mi secreto"
+
+#: ../data-browser/src/components/EncryptionKeyPublisher.tsx
+msgid "Encryption key publication is blocked."
+msgstr "La publicación de la clave de cifrado está bloqueada."
+
+#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+msgid "Back up this drive"
+msgstr "Hacer una copia de seguridad de esta unidad"
+
+#: ../data-browser/src/components/HostingHint.tsx
+msgid "A Cloud Server keeps your drives online, so any browser can open them."
+msgstr "Un Cloud Server mantiene tus unidades en línea para que cualquier navegador pueda abrirlas."
+
+#: ../data-browser/src/helpers/conversations/conversations.ts
+msgid "Could not look up this person's encryption key. Check the ID and your connection, then try again."
+msgstr "No se pudo consultar la clave de cifrado de esta persona. Comprueba el ID y tu conexión e inténtalo de nuevo."
+
+#: ../data-browser/src/views/getting-started/chrome.tsx
+msgid "If your drives are on a server, you can sign in here."
+msgstr "Si tus unidades están en un servidor, puedes iniciar sesión aquí."
+
+#: ../data-browser/src/views/getting-started/chrome.tsx
+msgid "Drives without a server are kept in your browser, and this browser has no storage for them. Use another browser, such as Chrome, Firefox, Safari or Edge, or the desktop app."
+msgstr "Las unidades sin servidor se guardan en tu navegador, y este navegador no tiene almacenamiento para ellas. Usa otro navegador, como Chrome, Firefox, Safari o Edge, o la aplicación de escritorio."
+
+#: ../data-browser/src/views/getting-started/chrome.tsx
+msgid "This browser can’t store data on this device"
+msgstr "Este navegador no puede guardar datos en este dispositivo"
