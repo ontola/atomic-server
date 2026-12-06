@@ -4338,7 +4338,7 @@ mod diverged_reconcile_tests {
             false,
         )
         .await;
-let (mut into_b, mut into_a) = (0, 0);
+        let (mut into_b, mut into_a) = (0, 0);
         for frame in frames.iter().filter(|f| !f.is_empty()) {
             let payload = &frame[1..];
             if frame[0] == protocol::tag::SYNC_PUSH {
