@@ -35,13 +35,124 @@ ANTHROPIC_API_KEY=... node bench.mjs run --variant bash --runs 3
 node bench.mjs compare results/<mcp>.json results/<bash>.json
 ```
 
+Real runs of the bash variant belong in the Docker sandbox (`--sandbox
+docker`, see [Isolation](#isolation-read-this-before-a-real-run)); the
+workflow always uses it.
+
 `run` options: `--model` (default `claude-opus-5-5`), `--effort` (default
 `high`), `--runs` (default 3), `--task <id>`, `--group <group>`, `--server`,
 `--cli` (default `target/release/atomic-cli` if built, else `target/debug/atomic-cli`; a debug build takes about 2.5 s a call, which distorts the latency metric), `--apps` (try to install the
 statement app, see known gaps), `--fallbacks` (server-side refusal fallback,
-off by default because a fallback answers with another model).
+off by default because a fallback answers with another model),
+`--sandbox none|docker` (bash only; default `none`, or `ATOMIC_BENCH_SANDBOX`),
+`--max-total-tokens N` (default 50,000,000, or `ATOMIC_BENCH_MAX_TOTAL_TOKENS`;
+see below), `--summary FILE` (append the table as markdown; defaults to
+`$GITHUB_STEP_SUMMARY`).
 `--model scripted` runs the whole pipeline without an API key: one harmless
 tool call, then a non-answer, so every task fails. It is a smoke test.
+
+**Spend guard.** `--max-total-tokens` counts every token of every run
+(input, output, cache reads and cache writes, the same total as the table).
+A run is stopped mid-loop when it would go over, and no further run starts.
+The result file then has `"truncated": true` (and the reason) in `meta`, the
+table covers only what finished, and `run` exits with code 3. `--max-turns`
+is fixed at 30 per run (`lib/loop.mjs`).
+
+## Credentials
+
+The adapter (`lib/models/anthropic.mjs`, credentials in
+`lib/models/credentials.mjs`, plain fetch, no SDK) takes, in this order, as
+the Anthropic SDKs do:
+
+1. `ANTHROPIC_API_KEY`: sent as `x-api-key`. For local runs.
+2. `ANTHROPIC_AUTH_TOKEN`: sent as `authorization: Bearer`.
+3. **Workload Identity Federation**, when `ANTHROPIC_FEDERATION_RULE_ID` and
+   `ANTHROPIC_ORGANIZATION_ID` are set (plus `ANTHROPIC_WORKSPACE_ID` when the
+   rule covers more than one workspace, and optionally
+   `ANTHROPIC_SERVICE_ACCOUNT_ID`). The identity token comes from GitHub
+   Actions (`ACTIONS_ID_TOKEN_REQUEST_URL`/`_TOKEN`, audience
+   `https://api.anthropic.com`), else from the file in
+   `ANTHROPIC_IDENTITY_TOKEN_FILE`, reread every time. It is exchanged at
+   `POST /v1/oauth/token` for a short-lived `sk-ant-oat01-...` access token,
+   sent as `authorization: Bearer`.
+
+An empty variable counts as unset. Nothing set: `run` stops at once with a
+message saying what to set.
+
+Federation details, all covered by `test/credentials.test.mjs` with a fake
+clock and fetch: the access token is kept in memory only, never written or
+logged; it is refreshed when fewer than 120 s remain (a failed refresh keeps
+the cached token until 30 s remain); **every exchange fetches a fresh
+identity token**, retries included, because GitHub's tokens carry a `jti` and
+are single-use; a 401 from the Messages API triggers one new exchange and one
+retry. A refused exchange gives the HTTP status, the error, the request id
+and a pointer to the Console's
+[authentication history](https://platform.claude.com/keys/workload-identity?tab=history),
+which shows the deny reason (`match_subject_prefix`, `jti_reused`,
+`workspace_id_required`, ...). Neither token ever appears in an error.
+
+Tool output, final answers and whole result files pass through
+`lib/redact.mjs`, which masks `sk-ant-...` and JWT-shaped strings.
+
+## Running in CI
+
+`.github/workflows/agent-bench.yml`, started by hand (Actions > Agent bench >
+Run workflow) **from `develop` only**. Inputs: `variants` (both, mcp, bash),
+`model`, `runs`, `group`, `task`, `token_budget` (per variant, default
+20,000,000). Three jobs:
+
+- **build** (no id-token permission): checks the ref, the inputs and the
+  repository variables, then builds `@tomic/lib`, and a release
+  `atomic-server` and `atomic-cli`. The server is built headless:
+  `ATOMICSERVER_SKIP_JS_BUILD=true` with a stub `server/assets_tmp/index.html`
+  (no frontend, no WASM) and `ATOMICSERVER_SKIP_PLUGIN_RUNTIME=true` (no
+  server-side JS plugin runtime; the apps tasks skip anyway).
+- **bench**, one per variant, in parallel, `id-token: write`: installs only
+  `@tomic/lib`'s runtime dependencies (`--prod --ignore-scripts`), sets up the
+  sandbox, starts the server with an empty environment on the sandbox
+  network's gateway, runs `bench.mjs run` (bash with `--sandbox docker`),
+  scans the result files for `sk-ant-` and JWT shapes and uploads them as
+  `agent-bench-results-<variant>` (14 days). The tables go to the run's
+  summary page.
+- **compare**: when both ran, `bench.mjs compare` into the summary.
+
+One benchmark runs at a time (`concurrency: agent-bench`).
+
+### Setting it up (once)
+
+In the Claude Console, Workload identity > Connect workload > GitHub Actions.
+The federation rule should match exactly this workflow's runs:
+
+| field | value |
+|---|---|
+| issuer | `https://token.actions.githubusercontent.com` (discovery) |
+| `subject_prefix` | `repo:ontola/atomic-server:ref:refs/heads/develop` |
+| `audience` | `https://api.anthropic.com` |
+| `claims` | `repository_owner: ontola`, `ref: refs/heads/develop`, `event_name: workflow_dispatch` |
+| `condition` (optional, tighter) | `claims.workflow_ref.startsWith("ontola/atomic-server/.github/workflows/agent-bench.yml@")`, so no other workflow on develop can use the rule |
+| scope | `workspace:inference` is enough (Messages only); the wizard's default `workspace:developer` also works |
+| token lifetime | the wizard's 600 s is fine: the harness refreshes |
+
+If the repository customised its OIDC subject template, `sub` looks
+different; the Console's authentication history shows the claims it saw.
+
+The workflow carries the rule's four ids (`fdrl_...`, the organization UUID,
+`svac_...`, `wrkspc_...`) as defaults. They are identifiers, not credentials:
+without a GitHub OIDC token that satisfies the rule they open nothing. To
+point the workflow at another rule, set repository **variables** of the same
+names (`ANTHROPIC_FEDERATION_RULE_ID`, `ANTHROPIC_ORGANIZATION_ID`,
+`ANTHROPIC_SERVICE_ACCOUNT_ID`, `ANTHROPIC_WORKSPACE_ID`), which override
+them. Put a spend limit on the workspace too.
+
+### Duration
+
+The build job takes about 15 minutes cold: the headless release
+`atomic-server` plus `atomic-cli` took 12 minutes on 4 cores with the crates
+already downloaded (the Rust cache cuts reruns). A full sweep (27
+tasks x 3 runs) is about 60 runs for mcp and 70 for bash (apps skip, and
+history skips for mcp); at one to three minutes a run (seeding a few seconds,
+the rest model turns) the two parallel bench jobs take roughly one to three
+hours. `timeout-minutes` is 330 per bench job.
 
 `run` writes `results/<timestamp>-<variant>-<model>.json` (gitignored: raw
 output, transcripts included, never goes in the repo) after every run, and
@@ -167,10 +278,16 @@ add a scripted right and wrong run to `test/server.test.mjs`.
 ```
 node --test test/*.test.mjs                                            # unit tests; server tests skip
 ATOMIC_BENCH_SERVER=http://127.0.0.1:9917 node --test --test-concurrency=1 test/*.test.mjs
+# the bash tests inside the sandbox (after sandbox/setup.sh, server on the gateway):
+ATOMIC_BENCH_SERVER=http://172.31.250.1:9917 ATOMIC_BENCH_SANDBOX=docker node --test --test-concurrency=1 test/*.test.mjs
 ```
 
 The unit tests cover truncation, the bash runner (exit code, timeout),
-metrics, `compare`, number parsing, the loop and the Anthropic response shape.
+metrics, `compare`, number parsing, the loop and the Anthropic response shape;
+`test/credentials.test.mjs` covers credentials and federation (refresh over a
+three-hour run with a fake clock, a fresh JWT per exchange, errors and logs
+without tokens), redaction, the token budget and the sandbox's `docker`
+arguments.
 The server tests seed real workspaces and drive the real loop with a scripted
 model, a right and a wrong run per supported group (find, bulk, import,
 rights through MCP; find, bulk, import, rights, history and the shell
@@ -179,18 +296,70 @@ environment through bash).
 
 ## Isolation: read this before a real run
 
-`bash -c` on the host is **not a sandbox**. The harness keeps expected answers
-in its own memory and files, outside the temp dir, and runs every command with
-a stripped environment (no API keys, no grader or owner key, HOME in a temp
-dir). But the model's commands can still read anything the user running the
-harness can, including this directory. Run real benchmarks in a throwaway
-container that holds only the server, the CLI and this tool.
+With `--sandbox none` (the default) commands run with `bash -c` on the host.
+That is **not a sandbox**: the harness keeps expected answers in its own
+memory, strips the environment (no API keys, no grader or owner key, HOME in
+a temp dir), but a command can still read anything the user running the
+harness can, including this directory and `/proc/<harness pid>/environ`. Fine
+for local development with a scripted model; not for a real run, and never
+on a CI runner, where the environment holds the OIDC token-request
+credentials.
+
+With `--sandbox docker` (`ATOMIC_BENCH_SANDBOX=docker`), each task run gets
+one long-lived container, removed when the run ends; every command is a
+`docker exec ... timeout 30 bash -c <command>` in it (the in-container
+`timeout` kills the command's process group; `--init` reaps what is left).
+Prepare it with:
+
+```
+tools/agent-bench/sandbox/setup.sh --lock-port 9917   # prints the gateway, 172.31.250.1
+ATOMIC_IP=172.31.250.1 ... atomic-server --port 9917 ...   # the server listens there
+export ATOMIC_BENCH_SERVER=http://172.31.250.1:9917 ATOMIC_BENCH_SANDBOX=docker
+```
+
+The image (`sandbox/Dockerfile`) is `ubuntu:24.04` pinned by digest, plus
+`jq` and `ca-certificates`: bash, coreutils, grep, sed, awk, find, xargs,
+diff, perl, jq. No curl, wget or python (the host shell usually has them; the
+CI numbers are for this tool set). Ubuntu 24.04 because the CLI is built on
+an ubuntu-24.04 runner and mounted in: the image's glibc must not be older.
+The harness runs `atomic-cli --help` in the container when a task starts and
+fails loudly if it does not run.
+
+The container:
+
+- runs as a non-root user (the harness's own uid, or 10001 when the harness
+  is root), with `--cap-drop ALL`, `--security-opt no-new-privileges`, a
+  read-only root file system (a 256 MB `/tmp` tmpfs), 1 GB memory and no
+  swap, 256 pids, 2 CPUs, no IPC namespace sharing;
+- sees three mounts only: the task's work dir at `/work` (read-write, holds
+  the task's files), a home dir at `/home/bench` holding just the CLI config
+  (the actor's key and the server URL), and `atomic-cli` read-only. Not the
+  checkout, not the docker socket, not the harness's processes (its own pid
+  namespace) or environment (it gets HOME, PATH, LANG, TERM only);
+- is on the `agent-bench` network: `--internal`, so no route out of
+  172.31.250.0/24 and no DNS for outside names, and no traffic between
+  containers. `--lock-port` adds two `iptables` INPUT rules on the bridge so
+  the only host port it reaches is the server's on 172.31.250.1. Without
+  them, a container could reach any host service listening on 0.0.0.0.
+
+So in CI the model's shell can reach exactly: the bench server's HTTP port
+(as the actor agent, with the rights the task gives it) and its own work
+dir. The secrets of the job (the token-request token, the minted Anthropic
+token) live only in the harness process on the host, outside the container.
+The `docker exec` round trip adds tens of milliseconds to every bash call,
+which shows in the latency columns.
+
+Measured here: the server tests for the bash variant all pass with
+`ATOMIC_BENCH_SANDBOX=docker`, as root and as a non-root user, and one test
+probes the walls (internet, DNS, other host ports, `/proc`, the checkout,
+the docker socket, the read-only root).
 
 ## Known gaps
 
-- **No live model run has been done.** There was no API key where this was
-  built; the Anthropic adapter is covered only by a unit test of the response
-  shape. Expect to fix something on the first real run.
+- **No live model run has been done.** There was no API key or federation
+  rule where this was built; the adapter and the federation exchange are
+  covered by unit tests against a fake API only. Expect to fix something on
+  the first real run.
 - **apps**: installing the statement app over HTTP does not work yet.
   `POST /plugin-release-package` loads every package as a server module to ask
   which classes it extends, and the `sandboxed-app` statement component

@@ -18,6 +18,8 @@ import { defaultCli } from '../lib/atomic.mjs';
 const server = process.env.ATOMIC_BENCH_SERVER;
 const cli = process.env.ATOMIC_BENCH_CLI ?? defaultCli();
 const skip = server ? false : 'set ATOMIC_BENCH_SERVER to a running atomic-server to run these';
+// ATOMIC_BENCH_SANDBOX=docker runs every bash test inside the sandbox.
+const sandboxed = process.env.ATOMIC_BENCH_SANDBOX === 'docker';
 const opts = { skip, timeout: 180_000 };
 const READ = 'https://atomicdata.dev/properties/read';
 const WRITE = 'https://atomicdata.dev/properties/write';
@@ -169,12 +171,47 @@ test('bash shell: task files are there, the env is stripped, and doing nothing f
   assert.match(out, /new-invoices\.csv/);
   assert.match(out, /INV-2026-061,Harbour Books/);
   assert.doesNotMatch(out, /ANTHROPIC|sk-test/);
-  assert.match(out, /HOME=\/tmp\/agent-bench-/);
+  assert.match(out, sandboxed ? /HOME=\/home\/bench/ : /HOME=\/tmp\/agent-bench-/);
   assert.match(out, /\[exit code: 1\]$/);
   assert.equal(record.calls[0].isError, true);
   assert.match(record.prompt, /The same data is in your working directory as new-invoices\.csv/);
   assert.equal(record.pass, false);
   assert.match(record.reason, /expected one new invoice "INV-2026-061", found 0/);
+});
+
+test('bash sandbox: the shell sees only its work dir, cannot read the harness, and reaches nothing but the server', { ...opts, skip: skip || (!sandboxed && 'set ATOMIC_BENCH_SANDBOX=docker') }, async () => {
+  process.env.ACTIONS_ID_TOKEN_REQUEST_TOKEN ??= 'gh-request-token-must-not-leak';
+  const host = new URL(server);
+  const probe = [
+    'id -u; pwd; ls -A /work',
+    // Harness process env and files: not in this pid namespace, not mounted.
+    'cat /proc/1/cmdline | tr "\\0" " "; echo; grep -l ACTIONS_ID_TOKEN /proc/*/environ 2>/dev/null | wc -l',
+    `ls ${JSON.stringify(path.resolve('.'))} 2>&1 | head -1`,
+    'ls /var/run/docker.sock 2>&1 | head -1',
+    // The server answers; the internet, DNS and other host ports do not.
+    `exec 3<>/dev/tcp/${host.hostname}/${host.port} && printf 'GET / HTTP/1.0\\r\\n\\r\\n' >&3 && head -1 <&3`,
+    '(timeout 3 bash -c "exec 4<>/dev/tcp/1.1.1.1/443" && echo INTERNET) 2>&1 | tail -1',
+    'getent hosts example.com || echo NO-DNS',
+    `(timeout 3 bash -c "exec 5<>/dev/tcp/${host.hostname}/22" && echo HOST-SSH) 2>&1 | tail -1`,
+    'touch /usr/x 2>&1 | head -1',
+    'atomic-cli agent',
+  ].join('; echo ---; ');
+  const { record } = await play('bash', 'find-wifi', () => [{ calls: [{ name: 'bash', input: { command: probe } }] }, { text: 'done' }]);
+  const out = toolOutputs(record)[0];
+  const parts = out.split('---\n');
+  assert.notEqual(parts[0].split('\n')[0].trim(), '0', 'not root');
+  assert.match(parts[0], /\/work/);
+  assert.match(parts[1], /^(\/sbin\/docker-init -- )?sleep infinity/);
+  assert.equal(parts[1].split('\n')[1].trim(), '0');
+  assert.match(parts[2], /No such file or directory/);
+  assert.match(parts[3], /No such file or directory/);
+  assert.match(parts[4], /^HTTP\/1\.[01] 200/);
+  assert.match(parts[5], /Network is unreachable/);
+  assert.match(parts[6], /NO-DNS/);
+  assert.doesNotMatch(parts[7], /HOST-SSH/);
+  assert.match(parts[8], /Read-only file system/);
+  assert.match(parts[9], /agent:/);
+  assert.doesNotMatch(out, /gh-request-token|ANTHROPIC/);
 });
 
 const hasHistory = () => existsSync(cli) && /\blog\b[\s\S]*\brevert\b/.test(execFileSync(cli, ['--help'], { encoding: 'utf8' }));
