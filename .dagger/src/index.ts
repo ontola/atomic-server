@@ -1520,7 +1520,15 @@ export class AtomicServer {
         // a restart with `Locked` sharing), leaving mdbook missing from
         // PATH on replay. Bundling makes any cache hit imply the binaries
         // are present too; `cargo install` no-ops when they are current.
-        .withExec(['sh', '-c', INSTALL_DOCS_TOOLS + ' && mdbook build'])
+        // postbuild.py adds sitemap.xml, robots.txt, llms.txt, llms-full.txt, a
+        // markdown copy of each page, and a description and canonical link per
+        // page. Standard library only; python3 ships in the bookworm image.
+        .withExec([
+          'sh',
+          '-c',
+          INSTALL_DOCS_TOOLS +
+            ' && mdbook build && python3 scripts/postbuild.py',
+        ])
         .directory('/docs/build')
     );
   }

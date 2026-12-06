@@ -10,6 +10,10 @@ import { Store, core } from '@tomic/lib';
 const store = new Store({ agent });
 ```
 
+> **In 0.41.2 this step does not run on its own yet.**
+> `createDrive` fails on a Store that has no `serverUrl`, and a save to a `localOnly` Drive is refused until the client database from [step 3](4-persist.md) is attached.
+> If you want something running today, start from a Store with a server, as in [Build an app with a coding agent](../atomic-sync/build-with-a-coding-agent.md#the-path-that-works-today), and come back for local-only Drives once you have added persistence.
+
 ## Create a Drive
 
 A [Drive](../hierarchy.md) is the top-level container: the unit that gets shared, synced and backed up.

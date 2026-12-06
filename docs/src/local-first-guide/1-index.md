@@ -26,11 +26,22 @@ If your app already uses a relational backend, see [migrating from PostgreSQL](8
 - For step 4, an AtomicServer you can reach: `atomic-server` [installed locally](../atomicserver/installation.md) is enough.
 - For step 5, the [Flutter reference app](../flutter.md) on a phone.
 
-Install the library:
+Install the library, and the CRDT engine it uses:
 
 ```sh
-npm install @tomic/lib
+npm install @tomic/lib loro-crdt
 ```
+
+`loro-crdt` is an optional peer dependency, and everything in this guide needs it.
+Load it once when your app starts, before you read or write anything:
+
+```ts
+import { enableLoro } from '@tomic/lib';
+
+await enableLoro();
+```
+
+Without that call, the first read on a fresh device times out.
 
 ## How this differs from the Astro guide
 

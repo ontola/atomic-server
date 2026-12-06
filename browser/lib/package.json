@@ -18,7 +18,19 @@
     "rrule": "2.8.1",
     "ulidx": "^2.4.1"
   },
-  "description": "The Atomic Data library for typescript/javascript",
+  "description": "Atomic Sync is a local-first data layer for apps: storage, identity, permissions and sync in one library. This is the TypeScript and JavaScript library.",
+  "keywords": [
+    "atomic-sync",
+    "local-first",
+    "sync-engine",
+    "offline-first",
+    "crdt",
+    "loro",
+    "realtime",
+    "p2p",
+    "atomic-data",
+    "typescript"
+  ],
   "devDependencies": {
     "@arethetypeswrong/cli": "^0.18.2",
     "@microsoft/api-extractor": "^7.58.7",

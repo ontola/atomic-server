@@ -4,6 +4,7 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 ## UNRELEASED
 
+- `@tomic/lib`, `@tomic/react` and `@tomic/svelte`: the package descriptions and READMEs now describe Atomic Sync ("a local-first data layer for apps: storage, identity, permissions and sync in one library"), and the packages have keywords so they can be found on npm. No code changes.
 - Conversations: the app publishes a `hybridEncryptionKey` (X-Wing) on the agent next to `encryptionKey` and wraps the keys of a new conversation hybrid when everyone in it has one. `@tomic/lib` has `conversations.properties.hybridEncryptionKey`.
 - Registering by email from the app (Save your work) now stores the identity backup with the account, so signing in again on another browser opens it. The sign-in step no longer offers a backup that belongs to another account.
 
