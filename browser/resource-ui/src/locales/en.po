@@ -14225,3 +14225,11 @@ msgstr "{0} has no identity on this device. Open Atomic on the device where you 
 #: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
 msgid "I have my secret"
 msgstr "I have my secret"
+
+#: ../data-browser/src/components/EncryptionKeyPublisher.tsx
+msgid "Encryption key publication is blocked."
+msgstr "Encryption key publication is blocked."
+
+#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+msgid "Back up this drive"
+msgstr "Back up this drive"

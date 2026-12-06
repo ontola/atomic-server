@@ -24,6 +24,7 @@ const state = vi.hoisted(() => ({
   message: vi.fn(),
   binding: vi.fn(),
   archive: vi.fn(),
+  vault: vi.fn(),
   guest: true,
 }));
 const store = {
@@ -57,6 +58,9 @@ vi.mock('../helpers/managed', () => ({
 }));
 vi.mock('../helpers/managed/recovery', () => ({
   ensureAccountBackup: state.backup,
+}));
+vi.mock('../helpers/managed/vaultAutoBackup', () => ({
+  backUpOwnDrives: state.vault,
 }));
 vi.mock('../helpers/managed/driveHandover', () => ({
   handOverDrives: state.handOver,
@@ -202,8 +206,38 @@ it.each(['failed', 'linked_elsewhere', 'email_not_confirmed', 'skipped'])(
     render(view());
     await act(async () => {});
     expect(state.backup).not.toHaveBeenCalled();
+    expect(state.vault).not.toHaveBeenCalled();
   },
 );
+
+it("turns on Cloud Vault for the guest's drives once the account adopts it, once", async () => {
+  // A subject of its own: the gate remembers per session whom it started.
+  state.agent = { subject: 'did:ad:agent:registered-guest' };
+  const order: string[] = [];
+  state.backup.mockImplementation(async () => {
+    order.push('identity');
+
+    return 'saved';
+  });
+  state.vault.mockImplementation(async () => {
+    order.push('drives');
+
+    return [];
+  });
+  const mounted = render(view());
+  await act(async () => {});
+  expect(state.vault).toHaveBeenCalledWith(
+    store,
+    expect.objectContaining({ subject: 'did:ad:agent:registered-guest' }),
+  );
+  // The identity backup first: the vault only trusts an adopted identity.
+  expect(order).toEqual(['identity', 'drives']);
+
+  state.pathname = '/app/other';
+  mounted.rerender(view());
+  await act(async () => {});
+  expect(state.vault).toHaveBeenCalledTimes(1);
+});
 
 it('reports a guest that has no secret to back up, without navigating', async () => {
   state.backup.mockResolvedValue('no-secret');

@@ -208,4 +208,21 @@ describe('GettingStartedPanel', () => {
     writers = ['did:ad:agent:other', 'did:ad:agent:me'];
     expect(render()).toBe('');
   });
+
+  it('says the drive is only on this device until its backup lands, also after registering', () => {
+    const saveRow = () =>
+      render()
+        .split('<button')
+        .find(b => b.includes('guest-save-row'));
+
+    expect(saveRow()).toContain('Register with email');
+    expect(saveRow()).toContain('Only saved on this device');
+
+    steps[3] = { id: 'save', done: false, needs: 'backup' };
+    expect(saveRow()).toContain('Back up this drive');
+    expect(saveRow()).toContain('Only saved on this device');
+
+    steps[3] = { id: 'save', done: true };
+    expect(saveRow()).toBeUndefined();
+  });
 });

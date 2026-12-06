@@ -8,8 +8,11 @@ import {
   Resource,
   core,
   dataBrowser,
+  server,
 } from '@tomic/lib';
 import {
+  backUpOwnDrives,
+  isBackedUpInVault,
   isEmbeddedVaultDrive,
   ensureVaultBackup,
   onVaultFull,
@@ -35,6 +38,9 @@ import {
  */
 
 vi.mock('./enrollmentApi', () => ({ getManagedEnrollments: vi.fn() }));
+vi.mock('../privateDrive', () => ({
+  fetchPrivateDriveSubject: vi.fn(async () => 'did:ad:home'),
+}));
 vi.mock('../managedServer', async importOriginal => ({
   ...(await importOriginal<typeof import('../managedServer')>()),
   fetchManagedInfo: vi.fn(),
@@ -947,5 +953,64 @@ describe('watchForVaultBackups', () => {
 
     expect(deps.runVaultBackup).not.toHaveBeenCalled();
     expect(listeners.size).toBe(0);
+  });
+});
+
+describe('backUpOwnDrives', () => {
+  it("backs up the personal drive and the local-only drives its owner made, nobody else's", async () => {
+    const store = await signedInStore();
+    const me = store.getAgent()!;
+    const drives: Record<string, Record<string, unknown>> = {
+      'did:ad:home': {
+        [server.properties.drives]: [
+          'did:ad:home',
+          'did:ad:welcome',
+          'did:ad:theirs',
+          'did:ad:hosted',
+        ],
+      },
+      'did:ad:welcome': { [core.properties.write]: [me.subject] },
+      'did:ad:theirs': {
+        [core.properties.write]: ['did:ad:agent:someone', me.subject],
+      },
+      'did:ad:hosted': { [core.properties.write]: [me.subject] },
+    };
+    vi.spyOn(store, 'getResource').mockImplementation(
+      async subject =>
+        ({
+          error: undefined,
+          get: (prop: string) => drives[subject]?.[prop],
+          getSubject: () => subject,
+        }) as never,
+    );
+    for (const drive of ['did:ad:welcome', 'did:ad:theirs'])
+      store.registerLocalOnlyDrive(drive);
+    const deps = fakeDeps();
+
+    const outcomes = await backUpOwnDrives(store, me, deps);
+
+    expect(
+      vi
+        .mocked(deps.setUpVaultForDrive)
+        .mock.calls.map(([args]) => args.driveSubject),
+    ).toEqual(['did:ad:home', 'did:ad:welcome']);
+    expect(outcomes.map(o => o.status)).toEqual(['backed-up', 'backed-up']);
+    expect(isBackedUpInVault('did:ad:welcome')).toBe(true);
+    expect(isBackedUpInVault('did:ad:theirs')).toBe(false);
+  });
+
+  it('leaves the drive unconfirmed when the backup cannot run', async () => {
+    const store = await signedInStore();
+    vi.spyOn(store, 'getResource').mockImplementation(
+      async () => ({ error: undefined, get: () => undefined }) as never,
+    );
+    const deps = fakeDeps({ hasAccount: vi.fn(async () => false) });
+
+    const outcomes = await backUpOwnDrives(store, store.getAgent()!, deps);
+
+    expect(outcomes).toEqual([
+      { status: 'skipped', reason: 'no account session' },
+    ]);
+    expect(isBackedUpInVault('did:ad:home')).toBe(false);
   });
 });

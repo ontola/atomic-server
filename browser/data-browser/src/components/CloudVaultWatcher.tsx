@@ -3,8 +3,6 @@ import toast from 'react-hot-toast';
 import { styled } from 'styled-components';
 import { useStore } from '@tomic/react';
 import { useSettings } from '../helpers/AppSettings';
-import { deviceHasDriveData } from '../helpers/driveData';
-import { fetchPrivateDriveSubject } from '../helpers/privateDrive';
 import { CLOUD_SERVER_PRICE } from '../helpers/cloudServerPrice';
 import { paths } from '../routes/paths';
 import { useNavigateWithTransition } from '../hooks/useNavigateWithTransition';
@@ -12,17 +10,18 @@ import { Button } from '@tomic/ui/components/Button';
 import { ToastBody } from './Notifications/toastStyles';
 import {
   AUTO_BACKUP_RETRY_MS,
-  ensureVaultBackup,
+  backUpOwnDrives,
   onVaultFull,
   watchForVaultBackups,
 } from '../helpers/managed/vaultAutoBackup';
 
 /**
- * Keeps the signed-in account's personal drive backed up in Cloud Vault while
- * the app is open. Renders nothing.
+ * Keeps the signed-in account's own drives (its personal drive and the
+ * local-only drives it made) backed up in Cloud Vault while the app is open.
+ * Renders nothing.
  *
- * Two jobs. At boot, and whenever the agent changes, it enrols the personal
- * drive and backs it up once — which is how an account that predates automatic
+ * Two jobs. At boot, and whenever the agent changes, it enrols those drives
+ * and backs them up once — which is how an account that predates automatic
  * backup, or that only ever signs in on this device, gets covered without
  * going through sign-in again. After that it backs the open drive up again a
  * while after each edit. Periodic retries cover late account linking and data
@@ -82,17 +81,7 @@ export function CloudVaultWatcher() {
       checking = true;
 
       try {
-        const drive = await fetchPrivateDriveSubject(store, agent).catch(
-          () => undefined,
-        );
-
-        if (cancelled || !drive) return;
-
-        // Nothing to back up from a device that does not hold the drive — and
-        // sign-in handles that device by restoring instead.
-        if (!(await deviceHasDriveData(store, drive))) return;
-
-        if (!cancelled) await ensureVaultBackup(store, drive);
+        await backUpOwnDrives(store, agent);
       } finally {
         checking = false;
       }

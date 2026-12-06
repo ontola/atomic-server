@@ -36,8 +36,13 @@ import { isRunningInTauri } from '../tauri';
 import { isHostedDistribution } from '../managedServer';
 import { getManagedApiBase } from './api';
 import { canHoldProviderCookie } from './providerCookie';
-import { keepUnhostedRestoreLocal, reopenRestoredDrive } from '../driveData';
-import { asError } from '@tomic/react';
+import {
+  deviceHasDriveData,
+  keepUnhostedRestoreLocal,
+  reopenRestoredDrive,
+} from '../driveData';
+import { fetchPrivateDriveSubject } from '../privateDrive';
+import { asError, core, server, type Agent } from '@tomic/react';
 
 /**
  * Cloud Vault without a button.
@@ -134,6 +139,9 @@ export function setVaultOptOut(driveSubject: string, optedOut: boolean): void {
   drives[optedOut ? 'add' : 'delete'](driveSubject);
   drives[optedOut ? 'delete' : 'add'](`in:${driveSubject}`);
 
+  if (optedOut && backedUp.delete(driveSubject))
+    notifyVaultChanged(driveSubject);
+
   try {
     localStorage.setItem(OPT_OUT_KEY, JSON.stringify([...drives]));
   } catch {
@@ -207,9 +215,23 @@ const enrolled = new Map<
   { drivePseudonym: string; metadata?: string } & DriveKeyHandle
 >();
 
+/**
+ * Drives this session saw land in Cloud Vault: a backup pass or a restore
+ * finished. What the Getting started panel reads before it stops saying
+ * "Only saved on this device". A later failed pass leaves the drive here,
+ * since the copy the vault already holds is still there.
+ */
+const backedUp = new Set<string>();
+
+/** Whether this session confirmed a Cloud Vault copy of `driveSubject`. */
+export function isBackedUpInVault(driveSubject: string): boolean {
+  return backedUp.has(driveSubject);
+}
+
 /** Only in tests. */
 export function forgetEnrolledVaults(): void {
   enrolled.clear();
+  backedUp.clear();
 }
 
 export type EnsureVaultOutcome =
@@ -470,6 +492,7 @@ async function ensureVaultBackupOnce(
       },
     });
     signal.throwIfAborted();
+    backedUp.add(driveSubject);
     notifyVaultChanged(driveSubject);
     clearVaultFull(store, driveSubject);
 
@@ -671,6 +694,7 @@ export async function restoreFromVault(
       driveKey,
       keyEpoch,
     });
+    backedUp.add(driveSubject);
     notifyVaultChanged(driveSubject);
 
     return { status: 'restored', outcome };
@@ -691,6 +715,74 @@ export async function restoreFromVault(
       error: asError(error),
     };
   }
+}
+
+/**
+ * The drives that are this identity's to back up: its personal drive, and the
+ * local-only drives listed there that it made itself (a guest's Welcome
+ * drive). Cloud Vault belongs to the person, so a drive someone else made is
+ * never enrolled here, even when this device holds it; a drive on a server
+ * already has a home.
+ */
+async function ownDrives(store: Store, agent: Agent): Promise<string[]> {
+  const home = await fetchPrivateDriveSubject(store, agent).catch(
+    () => undefined,
+  );
+
+  if (!home) return [];
+
+  const drives = [home];
+
+  try {
+    const listed = (await store.getResource(home)).get(
+      server.properties.drives,
+    );
+
+    for (const drive of Array.isArray(listed) ? listed : []) {
+      if (
+        typeof drive !== 'string' ||
+        drive === home ||
+        !store.isLocalOnlyDrive(drive)
+      )
+        continue;
+
+      const writers = (await store.getResource(drive)).get(
+        core.properties.write,
+      );
+
+      if (Array.isArray(writers) && writers[0] === agent.subject)
+        drives.push(drive);
+    }
+  } catch {
+    // An unreadable list still leaves the personal drive.
+  }
+
+  return drives;
+}
+
+/**
+ * Turn on the free Cloud Vault backup of every drive this identity made that
+ * has no other home, and back each up now (see {@link ensureVaultBackup}).
+ * Run at boot and right after an account adopts the identity: registering
+ * from "Save your work" is what makes a guest's work reach another browser.
+ * Drives this device holds no data for are left to sign-in, which restores
+ * them. Never throws; skips and failures are the outcomes.
+ */
+export async function backUpOwnDrives(
+  store: Store,
+  agent: Agent,
+  deps: VaultAutoBackupDeps = defaultDeps,
+): Promise<EnsureVaultOutcome[]> {
+  const outcomes: EnsureVaultOutcome[] = [];
+
+  for (const drive of await ownDrives(store, agent)) {
+    if (store.getAgent()?.subject !== agent.subject) break;
+    if (!(await deviceHasDriveData(store, drive))) continue;
+
+    outcomes.push(await ensureVaultBackup(store, drive, deps));
+  }
+
+  return outcomes;
 }
 
 /** Local Tauri data lives in its embedded node, not the browser's local-only registry. */
@@ -817,6 +909,7 @@ export function watchForVaultBackups(
   const reset = () => {
     generation++;
     enrolled.clear();
+    backedUp.clear();
     pending.clear();
     clearTimeout(timer);
     clearTimeout(deadline);
