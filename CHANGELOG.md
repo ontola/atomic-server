@@ -7,6 +7,7 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+- The web app reads a pasted secret as the desktop and Flutter apps do: in quotes, with zero-width characters from a web page or chat app, in the URL-safe alphabet, or as the decoded JSON. It stores the secret in one canonical spelling. `@tomic/lib` exports `normalizeSecret`.
 - Sync no longer loses an edit that arrives before the edit it builds on. A server or device receiving such an edit (`SYNC_PUSH`, or an `UPDATE` on WebSocket or Iroh) used to store it as applied while nothing changed, and dropped it; it now keeps it aside and applies it once the earlier edit arrives.
 - Encrypted conversations: agents publish a `hybridEncryptionKey` (X-Wing, X25519 + ML-KEM-768) next to `encryptionKey`, and a new conversation's epoch key is wrapped hybrid when every member has one, so a stored wrapper cannot be opened by a future quantum computer. Keyring format 2 holds hybrid wrappers; format 1 keyrings keep opening. Existing conversations are not upgraded yet (that needs epoch rotation), and a client without format 2 support cannot open a hybrid keyring.
 - Signing in with a secret accepts it as it was pasted: wrapped over several lines by a mail or notes app (also with CRLF), in quotes, with invisible characters, or as the decoded JSON. The app's secret field also reads a `secret:` label, the URL-safe alphabet and a bare private key, and says in words what is wrong with something that is not a secret.

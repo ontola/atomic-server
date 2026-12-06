@@ -9,7 +9,7 @@ import toast from 'react-hot-toast';
 import React, { useEffect, useRef, useState } from 'react';
 import { styled, keyframes } from 'styled-components';
 import { useStore } from '@tomic/react';
-import { Agent, decodeSecret } from '@tomic/lib';
+import { Agent, decodeSecret, normalizeSecret } from '@tomic/lib';
 import { UnlockBackupForm } from '../../components/UnlockBackupForm';
 import { isAgentSecret } from '../../helpers/verifyAgentSecret';
 import { parseReturnPath } from '../../helpers/returnPath';
@@ -1038,7 +1038,7 @@ export function GettingStartedFlow({
    * the button. Nothing here is scheduled.
    */
   async function trySecret(value: string, showError = false) {
-    const trimmed = value.trim();
+    let trimmed = value.trim();
 
     if (loading) return;
 
@@ -1057,6 +1057,9 @@ export function GettingStartedFlow({
     }
 
     setSecretError(undefined);
+    // Sign in with, and so store, the canonical spelling: a paste can carry
+    // quotes, wrapped lines or zero-width characters.
+    trimmed = normalizeSecret(trimmed);
     await handleSignInWithSecret(trimmed);
   }
 
