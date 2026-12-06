@@ -53,7 +53,7 @@ export async function createAuthentication(
   agent: Agent,
   options: { agentSubject?: string } = {},
 ) {
-  const timestamp = getTimestampNow();
+  const timestamp = getTimestampNow(subject);
 
   if (!agent.subject) {
     throw new Error('Agent has no subject, cannot authenticate');
@@ -178,7 +178,7 @@ export async function signRequest(
     typeof legacySubjectOrOptions === 'string'
       ? { legacySubject: legacySubjectOrOptions }
       : (legacySubjectOrOptions ?? {});
-  const timestamp = options.timestamp ?? getTimestampNow();
+  const timestamp = options.timestamp ?? getTimestampNow(subject);
   const newHeaders = { ...headers };
   const legacySubject = options.legacySubject;
 

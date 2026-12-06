@@ -1034,6 +1034,25 @@ async fn admitted_for_drive(
     verdict
 }
 
+/// Keep a live UPDATE whose ops all wait for a base this store lacks (see
+/// [`super::ws_apply::resolve_live_update`]), after the same admission check
+/// an applied UPDATE gets, on the drive of the resource already stored here.
+/// Returns whether it was admitted. Without this the delta was dropped and the
+/// edit only came back with the next reconcile.
+async fn park_live_update(
+    store: &Db,
+    agent: &ForAgent,
+    parked: super::ws_apply::ParkedUpdate,
+    trust_owned: bool,
+    cache: &mut std::collections::HashMap<String, bool>,
+) -> crate::errors::AtomicResult<bool> {
+    if !admitted_for_drive(store, agent, &parked.drive_subject, trust_owned, cache).await {
+        return Ok(false);
+    }
+    super::ws_apply::park_resolved(store, parked)?;
+    Ok(true)
+}
+
 /// Apply one peer-supplied `SYNC_DIFF.remove[]` entry. A signed destroy
 /// envelope (`removeCommits[subject]`) is applied as a peer `COMMIT` — the
 /// signature and the signer's rights are the authority, same as the live
@@ -1515,13 +1534,46 @@ fn register_live_peer(
             if buf[0] == super::protocol::tag::UPDATE {
                 if let Some(decoded) = super::protocol::decode_update(&buf[1..]) {
                     if !decoded.loro_bytes.is_empty() {
-                        if let Some(resolved) = super::ws_apply::resolve_update(
+                        let resolved = match super::ws_apply::resolve_live_update(
                             &store,
                             &decoded.subject,
                             &decoded.loro_bytes,
                         )
                         .await
                         {
+                            super::ws_apply::LiveUpdate::Update(resolved) => Some(*resolved),
+                            // Every op waits for a base we lack. Keep it for
+                            // when the base arrives, but only after the same
+                            // admission check, run on the drive of the
+                            // resource we already hold.
+                            super::ws_apply::LiveUpdate::Park(parked) => {
+                                let drive = parked.drive_subject.clone();
+                                match park_live_update(
+                                    &store,
+                                    &agent,
+                                    parked,
+                                    initiated_by_us,
+                                    &mut drive_cache,
+                                )
+                                .await
+                                {
+                                    Ok(true) => {}
+                                    Ok(false) => tracing::warn!(
+                                        "[live] rejected parked UPDATE for {} from {}: not admitted for drive {}",
+                                        &decoded.subject[..decoded.subject.len().min(20)],
+                                        &read_peer_id[..read_peer_id.len().min(12)],
+                                        &drive[..drive.len().min(20)]
+                                    ),
+                                    Err(e) => tracing::warn!(
+                                        "[live] could not park UPDATE for {}: {e}",
+                                        &decoded.subject[..decoded.subject.len().min(20)]
+                                    ),
+                                }
+                                None
+                            }
+                            super::ws_apply::LiveUpdate::Nothing => None,
+                        };
+                        if let Some(resolved) = resolved {
                             if admitted_for_drive(
                                 &store,
                                 &agent,
@@ -3244,6 +3296,86 @@ mod live_write_admission_tests {
             admitted_for_drive(&db, &server_agent, &drive, true, &mut cache).await,
             "a server we dialed must be able to relay updates to our own drive"
         );
+    }
+
+    /// A live UPDATE whose ops all wait for a missing base is parked for an
+    /// admitted peer (and lands once the base arrives) and dropped for a peer
+    /// that may not write the stored resource's drive.
+    #[tokio::test]
+    async fn parked_live_update_is_admitted_before_it_is_kept() {
+        use crate::loro::AtomicLoroDoc;
+        use crate::values::Value;
+        use crate::Storelike;
+
+        async fn name(db: &Db, subject: &str) -> String {
+            db.get_resource(&subject.into())
+                .await
+                .unwrap()
+                .get(crate::urls::NAME)
+                .unwrap()
+                .to_string()
+        }
+
+        for (label, admitted) in [("owner", true), ("stranger", false)] {
+            let db = Db::init_temp(&format!("live_park_{label}")).await.unwrap();
+            let (alice, drive) = db.setup("Alice").await.unwrap();
+            let mallory = db.create_agent(Some("Mallory")).await.unwrap();
+            let subject = db
+                .create_resource(crate::urls::FOLDER, &drive, "Original", None)
+                .await
+                .unwrap();
+            let key = crate::Subject::from_raw(&subject, db.get_base_domain().as_deref()).pure_id();
+            let stored = db
+                .kv
+                .get(crate::db::trees::Tree::LoroSnapshots, key.as_bytes())
+                .unwrap()
+                .unwrap();
+            let device = AtomicLoroDoc::from_snapshot(&stored).unwrap();
+            device.use_fresh_peer().unwrap();
+            let synced = device.oplog_vv();
+            device
+                .set_property(crate::urls::DESCRIPTION, &Value::String("base".into()))
+                .unwrap();
+            device.commit_with_message("base");
+            let base = device.export_updates_since(&synced);
+            let after_base = device.oplog_vv();
+            device
+                .set_property(crate::urls::NAME, &Value::String("Renamed".into()))
+                .unwrap();
+            device.commit_with_message("orphan");
+            let orphan = device.export_updates_since(&after_base);
+
+            let parked =
+                match super::super::ws_apply::resolve_live_update(&db, &subject, &orphan).await {
+                    super::super::ws_apply::LiveUpdate::Park(parked) => parked,
+                    _ => panic!("an all-pending update must resolve as Park"),
+                };
+            let agent = if admitted {
+                alice.subject.clone()
+            } else {
+                mallory.subject.clone()
+            };
+            let mut cache = HashMap::new();
+            assert_eq!(
+                park_live_update(
+                    &db,
+                    &ForAgent::AgentSubject(agent),
+                    parked,
+                    false,
+                    &mut cache
+                )
+                .await
+                .unwrap(),
+                admitted,
+                "{label}"
+            );
+
+            super::super::ws_apply::apply_state_update(&db, &subject, &base)
+                .await
+                .unwrap();
+            let expected = if admitted { "Renamed" } else { "Original" };
+            assert_eq!(name(&db, &subject).await, expected, "{label}");
+        }
     }
 
     #[tokio::test]
