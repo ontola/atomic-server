@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { Agent } from './agent.js';
-import { generateKeyPair } from './CryptoProvider.js';
+import { generateKeyPair, normalizeSecret } from './CryptoProvider.js';
 
 // ---- Agent secrets, shared with Rust ----
 //
@@ -102,22 +102,6 @@ const makeSecret = (key: Key, c: Omit<Case, 'name'>): string => {
 /** `atomic:agent:` and `did:ad:agent:` name the same agent. */
 const canonical = (subject: string) => subject.replace(/^atomic:/, 'did:ad:');
 
-/**
- * Known bugs, each a refusal where Rust's `Agent::from_secret` reads the
- * secret. Remove a name once `decodeSecret` (`CryptoProvider.ts`) reads it.
- *
- * - `decodeSecret` is a bare `atob`, which refuses the URL-safe alphabet that
- *   Rust's `build_secret` writes. Only a secret whose JSON holds `?` or `>`
- *   at the wrong offset gets a `-` or `_`, so most secrets pass by luck.
- * - `atob` drops ASCII whitespace (so wrapped lines pass) but not quotes or
- *   zero-width characters.
- */
-const KNOWN_TS_FAILURES = new Set([
-  'URL-safe outer base64 that contains - or _ (Rust build_secret with a drive URL holding ? or >)',
-  'in quotes',
-  'with zero-width characters from a web page or chat app',
-]);
-
 /** Either parser may refuse; neither may return an agent. */
 const expectRefused = async (secret: string) => {
   let agent: Agent | undefined;
@@ -139,15 +123,13 @@ describe('agent secret vectors shared with Rust', () => {
   });
 
   for (const vector of vectors.cases) {
-    const run = KNOWN_TS_FAILURES.has(vector.name) ? it.fails : it;
-
     for (const type of ['js', 'subtle'] as const) {
-      run(`${vector.name} (${type})`, async () => {
+      it(`${vector.name} (${type})`, async () => {
         const key = await generateKeyPair();
         const secret = makeSecret(key, vector);
 
         if (vector.expectUrlSafeChars) {
-          // Outside `run`'s expected failure: the case must stay meaningful.
+          // The case must stay meaningful.
           if (!/[-_]/.test(secret)) {
             throw new Error('the recipe no longer yields - or _');
           }
@@ -164,6 +146,33 @@ describe('agent secret vectors shared with Rust', () => {
       });
     }
   }
+
+  it('normalizeSecret writes what Agent.buildSecret writes', async () => {
+    const key = await generateKeyPair();
+    const subject = `did:ad:agent:${key.publicKey}`;
+    const built = Agent.buildSecret(key.privateKey, subject, 'did:ad:drive');
+
+    for (const vector of vectors.cases) {
+      if (vector.secret.privateKey !== 'urlSafe') continue;
+      if (vector.secret.subject !== 'did') continue;
+
+      const pasted = makeSecret(key, {
+        ...vector,
+        secret: { ...vector.secret, initialDrive: 'did:ad:drive' },
+      });
+      expect(normalizeSecret(pasted), vector.name).toBe(built);
+    }
+
+    const json = new TextDecoder().decode(Buffer.from(built, 'base64'));
+    expect(normalizeSecret(`  ${json}\n`)).toBe(built);
+    expect(normalizeSecret(built)).toBe(built);
+  });
+
+  it('normalizeSecret refuses what cannot be base64', () => {
+    expect(() => normalizeSecret('not a secret!')).toThrow();
+    expect(() => normalizeSecret('')).toThrow();
+    expect(() => normalizeSecret('"  "')).toThrow();
+  });
 
   it('the URL-safe case really holds - or _', async () => {
     const vector = vectors.cases.find(c => c.expectUrlSafeChars)!;

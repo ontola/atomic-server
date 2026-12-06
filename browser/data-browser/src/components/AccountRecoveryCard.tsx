@@ -1,7 +1,12 @@
 import { useEffect, useState } from 'react';
 import { styled } from 'styled-components';
 import { FaKey } from 'react-icons/fa6';
-import { Agent, useStore, isAtomicIdentifier } from '@tomic/react';
+import {
+  Agent,
+  useStore,
+  isAtomicIdentifier,
+  normalizeSecret,
+} from '@tomic/react';
 import { Button } from '@tomic/ui/components/Button';
 import { Checkbox, CheckboxLabel } from '@tomic/ui/components/forms/Checkbox';
 import { hasPasskeyApi } from '../helpers/passkeySupport';
@@ -272,7 +277,7 @@ export function AccountRecoveryCard({
    * key is wrapped.
    */
   async function handleSetUp() {
-    const typed = secretInput.trim();
+    let typed = secretInput.trim();
 
     if (!typed) return;
 
@@ -293,6 +298,10 @@ export function AccountRecoveryCard({
 
         return;
       }
+
+      // Back up the canonical spelling, not the paste's quotes or
+      // invisible characters.
+      typed = normalizeSecret(typed);
 
       if (current) {
         const [mine, theirs] = await Promise.all([

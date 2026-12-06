@@ -4,6 +4,7 @@ import {
   useArray,
   useCanWrite,
   useResource,
+  useStore,
   useString,
   type Resource,
 } from '@tomic/react';
@@ -39,6 +40,7 @@ import { getAccountServiceUrl } from '@helpers/managed/cloudSync';
 import { SectionTitle } from '@views/Drive/SectionTitle';
 import { DESKTOP_DOWNLOAD_URL } from '@components/Logo';
 import { openExternal } from '@helpers/openExternal';
+import { useSyncStatus } from './syncStatus';
 
 /** Where the list is shown: the sidebar panel, or a section of the drive page. */
 export type GettingStartedPlacement = 'sidebar' | 'page';
@@ -97,6 +99,13 @@ function Steps({
   const navigate = useNavigateWithTransition();
   const navigateToNewRoute = useNewRoute(drive.subject);
   const { setSideBarLocked } = useSettings();
+  const store = useStore();
+  // The sidebar's own condition (SideBarDrive's "Only on this device"), read
+  // through the status so it follows sync turning on or off. A drive this
+  // node stores is not only saved on this device, even for a guest.
+  const syncStatus = useSyncStatus();
+  const onlyOnThisDevice =
+    !!syncStatus.drive && store.isLocalOnlyDrive(syncStatus.drive);
 
   // The hint's target has to be in view. From the sidebar drawer that means
   // closing it, for a target on the page. From the page it means opening it,
@@ -264,7 +273,9 @@ function Steps({
                 </IconSlot>
                 <SaveText>
                   <SaveAction>{title}</SaveAction>
-                  <SaveNote>Only saved on this device</SaveNote>
+                  {onlyOnThisDevice && (
+                    <SaveNote>Only saved on this device</SaveNote>
+                  )}
                 </SaveText>
               </SaveRow>
             </UiHint>

@@ -1,0 +1,15 @@
+{
+  "comment": "The server's clock refusals, shared by lib/src/utils.rs (clock_refusals_match_the_shared_sentences) and browser/lib/src/clock-skew.test.ts. The client learns the server's time from {now}; change a sentence here and in utils.rs together, or a device with a skewed clock can no longer sign in. Placeholders stand for integers.",
+  "refusals": [
+    {
+      "name": "future",
+      "rust": "check_timestamp_in_past",
+      "sentence": "Commit CreatedAt timestamp must lie in the past. Check your clock. Timestamp now: {now} CreatedAt is: {timestamp}"
+    },
+    {
+      "name": "tooOld",
+      "rust": "check_timestamp_fresh",
+      "sentence": "Timestamp is too old ({age} ms; max {max} ms). Sign a fresh one. Timestamp now: {now} signed at: {timestamp}"
+    }
+  ]
+}
