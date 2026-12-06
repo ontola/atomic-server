@@ -6,6 +6,7 @@ import 'package:atomic_store/atomic_store.dart';
 
 import 'agent_secrets.dart';
 import 'bridge_store_backend.dart';
+import 'app_streams.dart';
 import 'log.dart';
 import 'drives.dart';
 import 'identity.dart';
@@ -293,6 +294,9 @@ class AtomicNode implements AtomicParts {
 
   /// Many small records under a resource, as entries instead of resources.
   late final AtomicLog log = AtomicLog(handle);
+
+  /// An app's own messages and datagrams to other devices of the drive.
+  late final AppStreams apps = AppStreams(handle);
 
   /// The Dart `Store`, working in [drive].
   @override

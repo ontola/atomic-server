@@ -1532,3 +1532,92 @@ async fn e2e_probe_miss_falls_back_to_full_sync() {
     .await;
     assert!(on_a, "A should have B's canvas after the fallback");
 }
+
+// ── App streams ─────────────────────────────────────────────────────────
+
+#[tokio::test(flavor = "multi_thread")]
+async fn app_stream_messages_and_datagrams_between_devices_of_a_drive() {
+    use crate::sync::app_stream;
+
+    let pair = setup_pair("app_stream_ok").await;
+    let mut incoming = app_stream::listen("test/echo");
+
+    let dialer = app_stream::dial_using(
+        &pair.ep_b,
+        &pair.db_b,
+        &pair.node_id_a,
+        &pair.drive,
+        "test/echo",
+    )
+    .await
+    .expect("an agent that may read the drive opens the channel");
+    let responder = tokio::time::timeout(std::time::Duration::from_secs(5), incoming.recv())
+        .await
+        .expect("the listener gets the connection")
+        .expect("listener open");
+    assert_eq!(responder.channel, "test/echo");
+    assert_eq!(responder.drive, crate::identifiers::to_legacy_scheme(&pair.drive));
+    assert_eq!(
+        responder.peer_agent,
+        pair.db_b.get_default_agent().unwrap().subject.to_string()
+    );
+
+    dialer.send_message(b"hello").await.unwrap();
+    assert_eq!(responder.recv_message().await.unwrap().unwrap(), b"hello");
+    responder.send_message(b"back").await.unwrap();
+    assert_eq!(dialer.recv_message().await.unwrap().unwrap(), b"back");
+
+    assert!(responder.max_datagram_size().unwrap_or(0) >= 1000);
+    // Datagrams may be lost, even locally: send a few, expect one.
+    let got = tokio::spawn(async move {
+        tokio::time::timeout(std::time::Duration::from_secs(5), dialer.read_datagram())
+            .await
+            .expect("a datagram arrives")
+            .unwrap()
+    });
+    // The reader drops the dialer (and so the connection) once one arrived.
+    for _ in 0..20 {
+        if got.is_finished() {
+            break;
+        }
+        responder.send_datagram(vec![7u8; 60]).unwrap();
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    assert_eq!(got.await.unwrap(), vec![7u8; 60]);
+    app_stream::unlisten("test/echo");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn app_stream_refuses_an_agent_without_read_rights_and_unknown_channels() {
+    use crate::sync::app_stream;
+
+    let pair = setup_pair("app_stream_refused").await;
+    let _incoming = app_stream::listen("test/private");
+
+    // A stranger: its own agent, not in the drive's rights.
+    let db_c = Db::init_temp("app_stream_refused_c").await.unwrap();
+    db_c.setup("Mallory").await.unwrap();
+    let err = app_stream::dial_using(
+        &pair.ep_b,
+        &db_c,
+        &pair.node_id_a,
+        &pair.drive,
+        "test/private",
+    )
+    .await
+    .expect_err("a stranger is refused");
+    assert!(err.to_string().contains("may not read"), "{err}");
+
+    // The right agent, but nobody listens on that channel.
+    let err = app_stream::dial_using(
+        &pair.ep_b,
+        &pair.db_b,
+        &pair.node_id_a,
+        &pair.drive,
+        "test/nobody",
+    )
+    .await
+    .expect_err("an unknown channel is refused");
+    assert!(err.to_string().contains("Nobody listens"), "{err}");
+    app_stream::unlisten("test/private");
+}

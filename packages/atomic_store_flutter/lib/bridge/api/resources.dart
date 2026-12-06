@@ -4,6 +4,7 @@
 // ignore_for_file: invalid_use_of_internal_member, unused_import, unnecessary_import
 
 import '../frb_generated.dart';
+import 'app_stream.dart';
 import 'assistant.dart';
 import 'error.dart';
 import 'node.dart';
@@ -90,6 +91,20 @@ abstract class AtomicStore implements RustOpaqueInterface {
 
   /// The subject of the agent that signs, if one is set.
   String? agentSubject();
+
+  /// Open `channel` on device `node_id`, for this handle's drive, as this
+  /// store's agent. Needs [`AtomicStore::start_peer`] first. The other
+  /// device must [`AtomicStore::app_listen`] on the same channel, and this
+  /// agent must be able to read the drive there.
+  Future<AppStream> appDial({required String nodeId, required String channel});
+
+  /// Accept connections on `channel`. Each arrives authenticated (an agent
+  /// that may read one of this store's drives). Replaces an earlier listener
+  /// on the same channel, whose stream then ends.
+  Stream<AppStream> appListen({required String channel});
+
+  /// Stop accepting connections on `channel`. Open ones stay open.
+  void appUnlisten({required String channel});
 
   /// Add a message to a chat: `role` is `user` or `assistant`, `parts_json` the
   /// message's parts as the web app stores them (`[{"type":"text","text":…}]`).
