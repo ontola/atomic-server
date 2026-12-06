@@ -77,6 +77,14 @@ abstract class AtomicStore implements RustOpaqueInterface {
   /// synced from that device. Errors are sentences for the person.
   Future<AcceptedInvite> acceptInvite({required String token});
 
+  /// [`Self::accept_invite`], trying `nodes` first: Iroh node ids of the
+  /// inviter's devices, as an invite link can carry them (`&node=`). Then
+  /// the devices in the drive's pkarr record and the known ones. With a
+  /// node id the invite also works when the inviter's device never
+  /// announced the drive, or the directory cannot be reached.
+  Future<AcceptedInvite> acceptInviteVia(
+      {required String token, required List<String> nodes});
+
   /// Remember a paired device. A non-empty `name` renames a known one.
   void addKnownPeer({required String nodeId, required String name});
 
@@ -89,6 +97,17 @@ abstract class AtomicStore implements RustOpaqueInterface {
   /// id (`<page>#<key>`).
   Future<String> appendChatEntry(
       {required String chat, required String role, required String partsJson});
+
+  /// Add an entry to the log of `parent` and return its id. `page_name`
+  /// puts it on the page with that name (one per day, say), made when
+  /// needed; `None` uses the newest page with room. `key` gives the entry a
+  /// fixed key (a migration that must agree between devices); `None` makes
+  /// a fresh time-sorted one.
+  Future<String> appendLogEntry(
+      {required String parent,
+      required String fieldsJson,
+      String? pageName,
+      String? key});
 
   /// Close this handle's session. Writes wait in the outbox for the next
   /// [`AtomicStore::open_ws_sync`].
@@ -305,6 +324,10 @@ abstract class AtomicStore implements RustOpaqueInterface {
   /// when nothing is left waiting; without a session nothing is attempted.
   Future<bool> pushPending();
 
+  /// Replace the fields of entry `id` (author and createdAt stay unless
+  /// given). Also puts back a removed entry under its old id.
+  Future<void> putLogEntry({required String id, required String fieldsJson});
+
   /// The entries of a chat, oldest first, as a JSON array of the fields the web
   /// app stores: `id`, `a`, `c`, `role`, `parts` (array) and the rest as is.
   Future<String> readChat({required String subject});
@@ -358,8 +381,15 @@ abstract class AtomicStore implements RustOpaqueInterface {
   Future<String> readConversationPage(
       {required String subject, String? before, required int limit});
 
+  /// The newest `limit` entries of the log of `parent`, oldest first, as a
+  /// JSON array of objects (their fields plus `id`).
+  Future<String> recentLogEntries({required String parent, required int limit});
+
   /// Forget a paired device.
   void removeKnownPeer({required String nodeId});
+
+  /// Remove entry `id`.
+  Future<void> removeLogEntry({required String id});
 
   /// The emojis of `subjects` as JSON `{subject: emoji}`, only for those that
   /// have one. For rows that do not carry their icon themselves (the activity

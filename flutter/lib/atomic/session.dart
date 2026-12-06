@@ -14,10 +14,17 @@ import 'package:shared_preferences/shared_preferences.dart';
 /// entitlement, which needs a provisioning profile, so an ad-hoc or
 /// Developer-ID signed build without one fails every access with -34018
 /// (errSecMissingEntitlement). iOS and Android are unchanged.
+///
+/// Android: secrets saved by flutter_secure_storage 9 live in
+/// EncryptedSharedPreferences. Version 10 migrates them to its own ciphers on
+/// first access; the flag tells it where the old data is, and `resetOnError`
+/// is off so a failed migration never wipes a secret. Do not jump to 11 before
+/// a release on 10 has shipped: 11 can no longer read the old data.
 FlutterSecureStorage createSecureStorage() => const FlutterSecureStorage(
-      aOptions: AndroidOptions(encryptedSharedPreferences: true),
+      // ignore: deprecated_member_use
+      aOptions: AndroidOptions(encryptedSharedPreferences: true, resetOnError: false),
       mOptions: MacOsOptions(
-        useDataProtectionKeyChain: false,
+        usesDataProtectionKeychain: false,
         accessibility: KeychainAccessibility.unlocked,
       ),
     );

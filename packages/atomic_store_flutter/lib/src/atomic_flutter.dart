@@ -6,6 +6,7 @@ import 'package:atomic_store/atomic_store.dart';
 
 import 'agent_secrets.dart';
 import 'bridge_store_backend.dart';
+import 'log.dart';
 import 'drives.dart';
 import 'identity.dart';
 import 'peers.dart';
@@ -263,18 +264,21 @@ class AtomicNode implements AtomicParts {
                 expiresAt: expiresAt,
                 maxUsages: maxUsages,
                 serverOrigin: origin),
-        acceptor: (token) async {
-          try {
-            final r = await handle.acceptInvite(token: token);
-            return AcceptedInvite(
-                drive: r.drive,
-                write: r.write,
-                imported: r.imported,
-                syncPending: r.syncPending);
-          } on bridge.AtomicError catch (e) {
-            throw storeExceptionFromBridge(e);
-          }
-        });
+        acceptor: (token) => _acceptVia(token, const []),
+        acceptorVia: _acceptVia);
+  }
+
+  Future<AcceptedInvite> _acceptVia(String token, List<String> nodes) async {
+    try {
+      final r = await handle.acceptInviteVia(token: token, nodes: nodes);
+      return AcceptedInvite(
+          drive: r.drive,
+          write: r.write,
+          imported: r.imported,
+          syncPending: r.syncPending);
+    } on bridge.AtomicError catch (e) {
+      throw storeExceptionFromBridge(e);
+    }
   }
 
   @override
@@ -286,6 +290,9 @@ class AtomicNode implements AtomicParts {
   /// The raw bridge handle, for what the typed parts do not cover (files,
   /// history, the assistant).
   final bridge.AtomicStore handle;
+
+  /// Many small records under a resource, as entries instead of resources.
+  late final AtomicLog log = AtomicLog(handle);
 
   /// The Dart `Store`, working in [drive].
   @override

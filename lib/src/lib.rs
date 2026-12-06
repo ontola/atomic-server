@@ -1,4 +1,8 @@
 #![doc = include_str!("../README.md")]
+// Newer loro releases (1.20, unlike 1.12 in this repository's lockfile) nest their
+// handler types deeper, so proving the Storelike futures `Send` takes more than
+// the default 128 steps. Without this a fresh `cargo add atomic_lib` fails.
+#![recursion_limit = "256"]
 
 /// The version of this library, for an app to show in its About / device views.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");

@@ -36,7 +36,7 @@ class SecureAgentSecrets implements AgentSecretStore {
         iOptions: IOSOptions(groupId: keychainGroup),
         mOptions: MacOsOptions(
             groupId: keychainGroup,
-            useDataProtectionKeyChain: keychainGroup != null),
+            usesDataProtectionKeychain: keychainGroup != null),
       );
 
   /// A refused or cancelled keychain prompt is a [StoreException]: making a

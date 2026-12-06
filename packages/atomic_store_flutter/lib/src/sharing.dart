@@ -44,6 +44,11 @@ typedef ServerInviteSigner = String Function(
 /// sentence for the person.
 typedef InviteAcceptor = Future<AcceptedInvite> Function(String token);
 
+/// An [InviteAcceptor] that tries [nodes] first: Iroh node ids of the
+/// inviter's devices, as an invite link can carry them.
+typedef InviteAcceptorVia = Future<AcceptedInvite> Function(
+    String token, List<String> nodes);
+
 /// What opening an invite did.
 class AcceptedInvite {
   const AcceptedInvite({
@@ -73,10 +78,14 @@ class AcceptedInvite {
 /// An invite link taken apart: the signed token, and the server the link
 /// names (null for the serverless form).
 class InviteLink {
-  const InviteLink(this.token, {this.serverOrigin});
+  const InviteLink(this.token, {this.serverOrigin, this.nodes = const []});
 
   final String token;
   final String? serverOrigin;
+
+  /// Node ids of the inviter's devices (`&node=`), tried before the pkarr
+  /// directory. Lets an invite work on a network without the directory.
+  final List<String> nodes;
 }
 
 /// Who may read or write a resource, and how to invite someone.
@@ -111,17 +120,21 @@ class InviteLink {
 /// ```
 class Sharing {
   Sharing(this._store, this._sign,
-      {InviteAcceptor? acceptor, ServerInviteSigner? serverSigner})
+      {InviteAcceptor? acceptor,
+      InviteAcceptorVia? acceptorVia,
+      ServerInviteSigner? serverSigner})
       : _accept = acceptor,
+        _acceptVia = acceptorVia,
         _serverSign = serverSigner;
 
   final Store _store;
   final InviteSigner _sign;
   final ServerInviteSigner? _serverSign;
   final InviteAcceptor? _accept;
+  final InviteAcceptorVia? _acceptVia;
 
   /// Whether this node can open an invite ([acceptInvite]).
-  bool get canAccept => _accept != null;
+  bool get canAccept => _accept != null || _acceptVia != null;
 
   /// The agent that stands for everyone, signed in or not.
   static const publicAgent = Props.publicAgent;
@@ -203,23 +216,32 @@ class Sharing {
 
   /// The link to give a person: `<serverOrigin>/app/invite?token=<token>`, or
   /// with a `null` [serverOrigin] (no server) `atomic:invite?token=<token>`.
+  ///
+  /// [nodes] (this device's node id, say) go into a link without a server as
+  /// `&node=<id>`: the invitee tries those devices first.
   String inviteLink(String? serverOrigin, String target,
           {ShareRole role = ShareRole.read,
           DateTime? expiresAt,
-          int? maxUsages}) =>
+          int? maxUsages,
+          List<String> nodes = const []}) =>
       inviteUrl(
           serverOrigin,
           inviteToken(target,
               role: role,
               expiresAt: expiresAt,
               maxUsages: maxUsages,
-              serverOrigin: serverOrigin));
+              serverOrigin: serverOrigin),
+          nodes: nodes);
 
   /// The invite link for an existing [token].
-  static String inviteUrl(String? serverOrigin, String token) => serverOrigin ==
-          null
-      ? '$peerInvitePrefix${Uri.encodeComponent(token)}'
-      : '${serverOrigin.trim().replaceAll(RegExp(r'/+$'), '')}/app/invite?token=${Uri.encodeComponent(token)}';
+  static String inviteUrl(String? serverOrigin, String token,
+      {List<String> nodes = const []}) {
+    if (serverOrigin != null) {
+      return '${serverOrigin.trim().replaceAll(RegExp(r'/+$'), '')}/app/invite?token=${Uri.encodeComponent(token)}';
+    }
+    final hints = nodes.map((n) => '&node=${Uri.encodeComponent(n)}').join();
+    return '$peerInvitePrefix${Uri.encodeComponent(token)}$hints';
+  }
 
   /// How a link that needs no server starts.
   static const peerInvitePrefix = 'atomic:invite?token=';
@@ -234,7 +256,12 @@ class Sharing {
     if (uri != null && uri.hasScheme) {
       final token = uri.queryParameters['token'];
       if (uri.scheme == 'atomic' && uri.path == 'invite') {
-        return token == null || token.isEmpty ? null : InviteLink(token);
+        return token == null || token.isEmpty
+            ? null
+            : InviteLink(token,
+                nodes: (uri.queryParametersAll['node'] ?? const [])
+                    .where((n) => n.isNotEmpty)
+                    .toList());
       }
       if ((uri.scheme == 'https' || uri.scheme == 'http') &&
           uri.path.endsWith('/invite') &&
@@ -259,7 +286,8 @@ class Sharing {
   /// tokens require a reachable device holding the issuer's identity.
   Future<AcceptedInvite> acceptInvite(String linkOrToken) async {
     final accept = _accept;
-    if (accept == null) {
+    final acceptVia = _acceptVia;
+    if (accept == null && acceptVia == null) {
       throw const StoreException(StoreErrorKind.invalid,
           'This app cannot open invites without the native node.');
     }
@@ -269,7 +297,10 @@ class Sharing {
           'That is not an invite link. Paste the whole link you were sent.');
     }
     try {
-      return await accept(link.token);
+      if (acceptVia != null && (link.nodes.isNotEmpty || accept == null)) {
+        return await acceptVia(link.token, link.nodes);
+      }
+      return await accept!(link.token);
     } on StoreException catch (e) {
       final origin = link.serverOrigin;
       if (origin == null || e.kind != StoreErrorKind.network) rethrow;

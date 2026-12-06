@@ -2979,7 +2979,21 @@ async fn handle_stream(
         } else if tag == super::protocol::tag::INVITE {
             // Open to any authenticated agent: the token, not a pairing, is
             // the invitee's authority.
-            super::invite::serve(&buf[1..], &store, &agent).await
+            let answer = super::invite::serve(&buf[1..], &store, &agent).await;
+            // An inbound connection is normally not remembered (see below),
+            // but this one redeemed an invite the owner made: they chose to
+            // share with this device. Remember it, so this side dials it too
+            // and lists it while it is offline. Without this only the invitee
+            // ever reconnects, and nothing flows while its app is closed.
+            if let Some(granted) = answer
+                .first()
+                .filter(|f| f.first() == Some(&super::protocol::tag::INVITE_OK))
+                .and_then(|f| super::protocol::decode_invite_ok(&f[1..]))
+            {
+                let name = live_peer_name(&remote_key).unwrap_or_default();
+                add_known_peer_for_drive(&store, &remote_key, &name, &granted.drive);
+            }
+            answer
         } else if tag == super::protocol::tag::CALL {
             super::call::serve(
                 &buf[1..],
