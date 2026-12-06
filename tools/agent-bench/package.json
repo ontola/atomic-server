@@ -1,0 +1,13 @@
+{
+  "name": "atomic-agent-bench",
+  "private": true,
+  "type": "module",
+  "description": "Benchmarks an AI agent on Atomic data through MCP tools versus a bash shell with atomic-cli. Not part of the browser workspace.",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "test": "node --test --test-concurrency=1 test/*.test.mjs",
+    "seed": "node bench.mjs seed",
+    "run": "node bench.mjs run",
+    "compare": "node bench.mjs compare"
+  }
+}

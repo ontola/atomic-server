@@ -17,7 +17,6 @@
 //! `/commit` or on the WebSocket: a token is proof to this handler only.
 
 pub mod compact;
-pub mod document_text;
 pub mod endpoint;
 #[cfg(feature = "wasm-plugins")]
 pub mod exports;

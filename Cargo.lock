@@ -1213,16 +1213,20 @@ dependencies = [
 name = "atomic-cli"
 version = "0.41.2"
 dependencies = [
+ "actix-rt",
  "assert_cmd",
  "async-recursion",
+ "atomic-server",
  "atomic_lib",
  "base64 0.21.7",
  "clap",
  "colored 2.2.0",
  "dirs 4.0.0",
  "edit",
+ "loro",
  "promptly",
  "regex",
+ "reqwest 0.13.3",
  "serde_json",
  "tokio",
  "url",
