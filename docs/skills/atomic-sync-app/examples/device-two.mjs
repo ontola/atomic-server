@@ -5,8 +5,9 @@ import { Agent, CollectionBuilder, Store, core, enableLoro } from '@tomic/lib';
 
 const SERVER = process.env.ATOMIC_SERVER_URL ?? 'http://localhost:9883';
 
-// Load the CRDT engine before anything else. Without this, the first read on
-// a fresh device times out.
+// Load the CRDT engine before anything else. @tomic/lib 0.41.2 needs this,
+// or the first read on a fresh device times out; later versions load it
+// themselves, and the call only starts the load sooner.
 await enableLoro();
 const ONTOLOGY = 'https://atomicdata.dev/class/ontology';
 

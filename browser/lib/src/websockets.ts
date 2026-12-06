@@ -84,6 +84,7 @@ import {
 } from './liveness.js';
 import { perfMark, perfSpan } from './perf-trace.js';
 import { asError } from './error.js';
+import { LoroLoader } from './loro-loader.js';
 
 interface BackgroundDatabaseContext {
   db: ClientDbWorker;
@@ -599,7 +600,8 @@ export class WSClient {
       });
       this.openPromise = new Promise((resolve, reject) => {
         rejectOpen = reject;
-        ws.addEventListener('open', () => {
+
+        const onOpen = () => {
           opened = true;
           this._retryDelay = 1000;
           resolve();
@@ -615,6 +617,29 @@ export class WSClient {
           // below flips the flag at the right moment: immediately when
           // there's no agent to authenticate, otherwise after AUTH_OK.
           this.handleOpen();
+        };
+
+        ws.addEventListener('open', () => {
+          if (LoroLoader.isLoaded()) {
+            onOpen();
+
+            return;
+          }
+
+          // Frames from the server carry Loro updates. Count the socket as
+          // open once Loro can read them: an UPDATE that arrived before that
+          // was dropped, and the GET waiting for it timed out after 10 s.
+          LoroLoader.ensure().then(
+            () => {
+              if (!this._closed && ws === this.ws) onOpen();
+            },
+            (e: unknown) => {
+              if (this._closed || ws !== this.ws) return;
+              const error = e instanceof Error ? e : new Error(String(e));
+              reject(error);
+              this.rejectAllPending(error.message);
+            },
+          );
         });
       });
       // Nobody awaits `openPromise` until an auth or fetch needs it, so a

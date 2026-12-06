@@ -18,8 +18,11 @@ Both example scripts in `examples/` were run as written.
 npm install @tomic/lib loro-crdt
 ```
 
-`loro-crdt` is an optional peer dependency of `@tomic/lib`, and it is required
-for everything here. Without it reads and writes fail.
+`loro-crdt` is the CRDT engine every resource is stored in. In 0.41.2 it is an
+optional peer dependency that is required for everything here, and it has to
+be loaded with `await enableLoro()` before the first read. Versions after
+0.41.2 depend on it and load it themselves; installing it and calling
+`enableLoro()` is then harmless, so the steps below keep both.
 
 ## 2. Start a node
 
@@ -46,7 +49,7 @@ calls, in order:
 ```js
 import { Agent, Store, core, enableLoro } from '@tomic/lib';
 
-await enableLoro(); // first, always
+await enableLoro(); // needed in 0.41.2, harmless after
 
 // An identity is a keypair. The secret is the account.
 const keys = await Agent.generateKeyPair();
@@ -126,8 +129,9 @@ Then build the app's own UI on the same calls. In React use `@tomic/react`
 
 Say so to the user when it matters; do not paper over it.
 
-- **Offline persistence in the browser.** The store above is in memory and
-  loads from the node. Keeping data across reloads without a network needs the
+- **Offline persistence.** The store above is in memory and loads from the
+  node. In Node that is all there is: the client database needs a browser.
+  In the browser, keeping data across reloads without a network needs the
   client database (`ClientDbWorker`), whose WASM module is not on npm yet and
   must be built from the repository. See
   https://docs.atomicdata.dev/local-first-guide/4-persist.html.
@@ -147,15 +151,20 @@ Say so to the user when it matters; do not paper over it.
 
 ## Do not
 
-- Do not skip `await enableLoro()`. Without it the first read on a fresh
-  device times out after ten seconds.
+- On 0.41.2, do not skip `await enableLoro()`. Without it the first read on
+  a fresh device times out after ten seconds. Later versions load Loro
+  themselves and fail at once, saying what is missing, if they cannot.
 - Do not call `resource.set()` without `await`, then `save()`.
 - Do not build commits by hand with `set`, `remove` or `push` fields. The
   server rejects them; commits carry a Loro update, and `resource.save()`
   makes them.
 - Do not compare subjects with `===`. The same resource can be spelled
   `atomic:…` or `did:ad:…`.
-- Do not construct a `Store` without `serverUrl` on this path.
+- Do not construct a `Store` without `serverUrl` on this path: the second
+  device needs the node. A Store with no server is for trying the data layer
+  alone (after 0.41.2): `new Store({ agent, inMemory: true })` and
+  `createDrive(name, { localOnly: true })`, with everything in memory. See
+  https://docs.atomicdata.dev/local-first-guide/3-store-and-drive.html.
 - Do not register users, issue tokens or add an auth service. The Agent's key
   signs every write, and the node checks it.
 - Do not run `device-one.mjs` twice and expect one copy: it adds the Books
