@@ -7,6 +7,7 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+- The Getting started panel's Save row says "Only saved on this device" only when the drive really is (the condition the sidebar's "Only on this device" note uses), not for a drive the server stores.
 - Opening the portal's email link (`from_portal`) in a browser that already holds an identity no longer makes a new identity and archives the held one: the app opens as that identity, and the account adopts it. When the portal hands over a different identity (`#secret=`), the app asks first.
 - A device whose clock runs more than five minutes behind the server signs in again: the server's "Timestamp is too old" refusal carries its time, and the web client now learns that server's offset for its sign-in proofs and retries once. Commits keep the device's own time. The refusal sentences are a shared fixture checked by Rust and TS.
 - The web app reads a pasted secret as the desktop and Flutter apps do: in quotes, with zero-width characters from a web page or chat app, in the URL-safe alphabet, or as the decoded JSON. It stores the secret in one canonical spelling. `@tomic/lib` exports `normalizeSecret`.

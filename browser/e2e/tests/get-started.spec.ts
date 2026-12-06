@@ -228,16 +228,11 @@ async function driveIsOnTheServer(page: Page) {
   await waitForSynced(page);
 }
 
-// Product bug (the misleading "Only on this device" class): the guest row
-// says the work is only saved on this device while the drive is on the
-// server. Remove `test.fail` once the note follows the drive's storage.
+// The guest row used to say the work is only saved on this device while the
+// drive is on the server. The note now follows the sidebar's condition.
 test('The guest Save row does not say the work is only on this device while the drive is on the server', async ({
   page,
 }) => {
-  test.fail(
-    true,
-    'Known bug: GettingStartedPanel always says "Only saved on this device" for a guest, also for a drive this node stores.',
-  );
   await page.goto(`${FRONTEND_URL}/app/welcome`);
   await clickGetStartedWhenReady(page);
   const row = page.getByTestId('guest-save-row');
