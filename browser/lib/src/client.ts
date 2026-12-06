@@ -520,7 +520,7 @@ export class Client {
     const body = await response.text();
 
     if (response.status !== 200) {
-      learnServerClock(body);
+      learnServerClock(body, endpoint);
 
       // 429 (write rate limit) and 503 (node overloaded) both mean "nothing
       // was attempted, wait this long". Not worth the error logs below.

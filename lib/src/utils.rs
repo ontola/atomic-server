@@ -121,3 +121,70 @@ pub fn truncate_string(s: &str, max_len: usize) -> String {
     }
     s[0..end].to_string()
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Digit runs and `{placeholder}`s both become `#`.
+    fn shape(text: &str) -> String {
+        let mut out = String::new();
+        let mut chars = text.chars().peekable();
+        while let Some(c) = chars.next() {
+            if c.is_ascii_digit() || (c == '-' && chars.peek().is_some_and(|n| n.is_ascii_digit()))
+            {
+                while chars.peek().is_some_and(|n| n.is_ascii_digit()) {
+                    chars.next();
+                }
+                out.push('#');
+            } else if c == '{' {
+                for n in chars.by_ref() {
+                    if n == '}' {
+                        break;
+                    }
+                }
+                out.push('#');
+            } else {
+                out.push(c);
+            }
+        }
+        out
+    }
+
+    /// The browser learns the server's clock from these sentences
+    /// (`learnServerClock` in `browser/lib/src/commit.ts`), so they are a
+    /// protocol: a reworded refusal would leave a skewed device signed out.
+    #[test]
+    fn clock_refusals_match_the_shared_sentences() {
+        let json = include_str!("../../browser/lib/src/clock_refusal_vectors.json");
+        let vectors: serde_json::Value = serde_json::from_str(json).unwrap();
+        let sentence = |name: &str| {
+            vectors["refusals"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|r| r["name"] == name)
+                .unwrap()["sentence"]
+                .as_str()
+                .unwrap()
+                .to_string()
+        };
+
+        let future = check_timestamp_in_past(now() + 60_000, 10_000)
+            .unwrap_err()
+            .to_string();
+        assert!(
+            shape(&future).ends_with(&shape(&sentence("future"))),
+            "{future}"
+        );
+
+        let stale = check_timestamp_fresh(now() - 600_000, 10_000, 300_000)
+            .unwrap_err()
+            .to_string();
+        assert!(
+            shape(&stale).ends_with(&shape(&sentence("tooOld"))),
+            "{stale}"
+        );
+        assert!(check_timestamp_fresh(now(), 10_000, 300_000).is_ok());
+    }
+}

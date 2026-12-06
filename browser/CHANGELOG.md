@@ -5,6 +5,7 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 ## UNRELEASED
 
 - The portal's email link (`/app/welcome?from_portal=true`) no longer replaces an identity this browser holds: it opens the app as that identity for the account to adopt, and asks first when the portal hands over another identity.
+- A device clock more than five minutes behind no longer locks the app out: the client learns the server's offset from the "Timestamp is too old" refusal, per server origin and for authentication proofs only, and retries AUTH once. `@tomic/lib` adds `isClockRefusal`; `getTimestampNow` and `learnServerClock` take an optional origin.
 - A pasted secret in quotes, with zero-width characters, in the URL-safe alphabet or as the decoded JSON signs in, and is stored in one canonical spelling. `@tomic/lib` exports `normalizeSecret`, which `decodeSecret` and `Agent.fromSecret` use.
 - Conversations: the app publishes a `hybridEncryptionKey` (X-Wing) on the agent next to `encryptionKey` and wraps the keys of a new conversation hybrid when everyone in it has one. `@tomic/lib` has `conversations.properties.hybridEncryptionKey`.
 - Registering by email from the app (Save your work) now stores the identity backup with the account, so signing in again on another browser opens it. The sign-in step no longer offers a backup that belongs to another account.
