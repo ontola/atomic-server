@@ -8,7 +8,7 @@ import {
 /** Whether `value` parses as an agent secret (no key is imported). */
 export function isAgentSecret(value: string): boolean {
   try {
-    decodeSecret(value.trim());
+    decodeSecret(value);
 
     return true;
   } catch {

@@ -1,6 +1,7 @@
 import {
   Agent,
   decodeSecret,
+  normalizeSecret,
   SubtleCryptoProvider,
   JSCryptoProvider,
   legacySubjectFromSecret,
@@ -211,6 +212,7 @@ interface PendingBackup {
 
 /** Keep a sealed copy of `secret` for the account backup. Does nothing without Web Crypto: the fallback record then holds the key. */
 export async function keepSecretForBackup(secret: string): Promise<void> {
+  secret = canonicalSecret(secret);
   const subject = subjectOfSecret(secret);
 
   if (!subject || !hasSubtleCrypto()) return;
@@ -315,6 +317,9 @@ export async function saveAgentToIDB(
   }
 
   if (typeof keyPairOrSecret === 'string') {
+    // Keep the canonical spelling, never a pasted one with quotes or
+    // invisible characters: other code reads the stored secret with `atob`.
+    keyPairOrSecret = canonicalSecret(keyPairOrSecret);
     const stored = storeSecret(keyPairOrSecret);
     // Announced before anything is awaited: callers often set the agent first,
     // and the database opener that event starts must know a sign-in is about
@@ -359,6 +364,15 @@ export async function saveAgentToIDB(
   } satisfies StoredAgent);
 }
 
+/** `normalizeSecret`, or `secret` as is when it cannot be read (the caller then refuses it). */
+function canonicalSecret(secret: string): string {
+  try {
+    return normalizeSecret(secret);
+  } catch {
+    return secret;
+  }
+}
+
 /**
  * The agent subject a secret signs in as (the same one `storeSecret` stores),
  * or undefined when the secret cannot be read.
@@ -378,7 +392,7 @@ async function storeSecret(secret: string): Promise<void> {
   // derive the wrapping key for the local-database encryption key — this is
   // the only moment it passes through JS once the keypair is stored
   // non-extractably.
-  const decoded = JSON.parse(atob(secret));
+  const decoded = decodeSecret(secret);
   // Derived here, once, from the raw key — the stored keypair cannot
   // reproduce it. See `StoredAgent.privateDrive`.
   const privateDrive = await Agent.privateDriveSubjectFromSecret(secret);

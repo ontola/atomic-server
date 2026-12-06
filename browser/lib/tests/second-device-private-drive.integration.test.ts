@@ -213,12 +213,10 @@ describe('second device, same secret, private drive', () => {
     }
   });
 
-  // Known gap (TESTING_COVERAGE.md, "Clock skew"): only a clock that runs
-  // ahead is learned from the refusal. A clock more than the proof's maximum
-  // age (5 min) behind is refused with "Timestamp is too old", which the
-  // client does not learn from, so it never authenticates. `it.fails` keeps
-  // the gap visible; flip it to `it` when the client handles it.
-  it.fails('a device clock ten minutes behind the server still signs in', async () => {
+  // A clock more than the proof's maximum age (5 min) behind is refused with
+  // "Timestamp is too old", which carries the server's time: the client
+  // learns that server's offset and authenticates once more.
+  it('a device clock ten minutes behind the server still signs in', async () => {
     const realNow = Date.now.bind(Date);
     const spy = vi
       .spyOn(Date, 'now')
@@ -233,7 +231,6 @@ describe('second device, same secret, private drive', () => {
         () => device2.getSyncStatus().serverConnected,
         10_000,
       ).catch(e => {
-        // Today: "Timestamp is too old ... Sign a fresh one".
         throw new Error(
           `${(e as Error).message}. Last refusal: ${reported.at(-1)}`,
         );

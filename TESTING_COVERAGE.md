@@ -939,6 +939,7 @@ Two things worth knowing about the runners:
 | Engine-level two-store sync, private drives, blobs, live push | `lib/src/sync/tests.rs` |
 | Drive hashing; a filtered `SYNC` (`subjects`) diffs like the full one | `lib/src/sync/tests.rs` |
 | Remote update merge, drive-spoof rejection, tombstones | `lib/src/sync/ws_apply.rs`, `tombstones.rs` |
+| An `UPDATE` that arrives before its base is parked and lands once the base arrives; on Iroh's live link an all-pending one is parked only after `admitted_for_drive` on the stored resource's drive, and dropped with no stored resource | `lib/src/sync/ws_apply.rs` (`pending_deps_tests`), `peer.rs` (`parked_live_update_is_admitted_before_it_is_kept`). Not covered: the same over two real Iroh nodes |
 | `DbEvent::Destroyed` for a removed resource and its cascade-deleted children arrives only after the removal is applied (the store no longer holds them when a listener hears), each subject announced exactly once | `lib/src/db/test.rs` (`destroyed_events_follow_the_applied_removal`) |
 | Pairing envelope encode/decode | `browser/lib/src/pairing.test.ts` |
 
@@ -1692,14 +1693,16 @@ product bug it is kept and marked (`#[ignore = "known bug: ..."]`,
 | A read before signing in is refused, and the same store shows the drive once signed in (#2771 shape) | same file | green at Store level; the app's held copy is not covered here |
 | A read racing the AUTH handshake ends with the content | same file | green |
 | Device clock 2 min ahead: AUTH refused, server time learned, signs in | same file | green |
-| Device clock 10 min behind: "Timestamp is too old" is not learned, private reads fail | same file | `it.fails` (known gap) |
+| Device clock 10 min behind: "Timestamp is too old" teaches that server's offset (auth proofs only, per origin), AUTH retried once, signs in | same file; sentences in `browser/lib/src/clock_refusal_vectors.json`, checked by `lib/src/utils.rs::clock_refusals_match_the_shared_sentences` and `browser/lib/src/clock-skew.test.ts` | green. Rust clients (Flutter, Iroh) do not learn an offset yet |
 | Browser-minted genesis accepted by the server (moved from `src/`, where it returned early without a server and the integration job never ran it) | `browser/lib/tests/genesis-roundtrip.integration.test.ts` | green; fails without a server binary |
-| Agent secret vectors shared by Rust and TS (padded or not, URL-safe or standard, `did:ad:agent` / `atomic:agent` / legacy http, paste whitespace, three refusals) | `browser/lib/src/agent_secret_vectors.json`, `lib/src/agents.rs::shared_secret_vectors_parse_like_the_browser`, `browser/lib/src/agent-secret-vectors.test.ts` | Rust green; TS refuses a URL-safe secret with `-`/`_` (`decodeSecret` is bare `atob`): `it.fails` |
+| Agent secret vectors shared by Rust and TS (padded or not, URL-safe or standard, `did:ad:agent` / `atomic:agent` / legacy http, paste whitespace, three refusals) | `browser/lib/src/agent_secret_vectors.json`, `lib/src/agents.rs::shared_secret_vectors_parse_like_the_browser`, `browser/lib/src/agent-secret-vectors.test.ts` | green in both; TS reads through `normalizeSecret` (quotes, zero-width characters, URL-safe alphabet, bare JSON), which also gives the canonical spelling the app stores (`agentStorage.test.ts`, `verifyAgentSecret.test.ts`) |
 | `SYNC_PUSH` delta whose causal base the receiver lacks | `lib/src/sync/engine.rs::sync_push_pending_deps_tests` | green: not counted, parked beside the snapshot (`ws_apply::import_with_parked`) and applied when the base arrives |
 | WS / Iroh `UPDATE` with a missing base | `lib/src/sync/ws_apply.rs::pending_deps_tests` | green: does not resolve; the trusted `apply_state_update(s)` park it. Iroh live (`peer.rs`, resolve + admission) drops a wholly pending update unparked; VV reconcile resends it |
 | Two devices edit the same subject while apart, then reconcile (diverged version vectors, `pull` + `pullFrom`) | `lib/src/sync/engine.rs::diverged_reconcile_tests` | green |
-| Guest Save row says "Only saved on this device" while the drive is on the server | `get-started.spec.ts` | `test.fail` (known bug) |
+| After linking, the reconcile gate backs the personal drive up in Cloud Vault (not after a refused link) | `IdentityReconcileGate.test.tsx`; the journey (a fresh browser sees the drive) is saas `email-only-round-trip.spec.ts` | green |
+| Guest Save row says "Only saved on this device" only for a local-only drive (the sidebar's condition), not while the drive is on the server | `get-started.spec.ts`, `GettingStartedPanel.test.tsx` | green |
 | Sidebar "Only on this device" shows exactly for a local-only drive, leads to the sync settings, goes after promotion | `get-started.spec.ts` | new |
+| `from_portal` link in a browser that holds an identity: keeps it and opens the app (cold load); a different `#secret=` asks first; no identity still creates one | `GettingStartedFlow.test.tsx`, `get-started.spec.ts` (`@signin`, no account service: the gate's adoption is covered in `IdentityReconcileGate.test.tsx` and saas `identity-reconcile.spec.ts`) | green |
 
 Playwright fixes in the same pass: `onboarding.spec.ts` no longer accepts the
 start URL as proof of a verified secret; `open-locked-drive.spec.ts` uses the
