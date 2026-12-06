@@ -10,6 +10,39 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 - Messages: when someone's profile cannot be loaded, the error says the lookup failed instead of "This person has no encryption key yet". #2770
 - Data view: JSON, JSON-AD and JSON-LD responses are indented like the other previews. #2770
 - Plugin source is a plain string property instead of markdown, so it is no longer rendered or edited as formatted text. Drives that hold the old markdown-typed property are migrated the next time the plugin schema is ensured: a string property replaces it in the drive's ontology and a lens carries the existing plugins' source across (without write rights to the ontology the old property stays in use). #2770
+- `@tomic/lib`: `loro-crdt` is a regular dependency instead of an optional peer dependency, and a WebSocket loads it and counts as open only once it is loaded (signing a change already loaded it). Calling `enableLoro()` is optional. Before, a read over the socket on a fresh device dropped the server's answer and timed out after ten seconds; if Loro cannot load, a request now fails at once with what to fix.
+- `@tomic/lib`: a `Store` without a `serverUrl` works. `newResource` with `noParent` (and so `createDrive`) no longer throws on the missing URL, and without a `parent` it says one is needed. Reads of `atomic:`/`did:ad:` subjects come from memory and the client database only, failing at once with "Not found in this device's store"; `https` subjects are still fetched from their own origin. `subscribe()` no longer throws "Could not open websocket", and `set()` validates only against Properties the Store holds, instead of logging a failed fetch for each one.
+- `@tomic/lib`: new `StoreOpts.inMemory`. Without a client database, a save to a local-only Drive then completes in memory with receipt boundary `memory` (a new `SaveReceipt` boundary) instead of being refused. Without the option such a save is still refused.
+- `@tomic/lib`, `@tomic/react` and `@tomic/svelte`: the package descriptions and READMEs now describe Atomic Sync ("a local-first data layer for apps: storage, identity, permissions and sync in one library"), and the packages have keywords so they can be found on npm. No code changes.
+- After the account adopts this browser's identity, the reconcile gate also backs the personal drive up in Cloud Vault (`ensureVaultBackup`), as portal onboarding does.
+- Getting started: the Save row's "Only saved on this device" follows the drive's real storage, like the sidebar note.
+- The portal's email link (`/app/welcome?from_portal=true`) no longer replaces an identity this browser holds: it opens the app as that identity for the account to adopt, and asks first when the portal hands over another identity.
+- A device clock more than five minutes behind no longer locks the app out: the client learns the server's offset from the "Timestamp is too old" refusal, per server origin and for authentication proofs only, and retries AUTH once. `@tomic/lib` adds `isClockRefusal`; `getTimestampNow` and `learnServerClock` take an optional origin.
+- A pasted secret in quotes, with zero-width characters, in the URL-safe alphabet or as the decoded JSON signs in, and is stored in one canonical spelling. `@tomic/lib` exports `normalizeSecret`, which `decodeSecret` and `Agent.fromSecret` use.
+- Conversations: the app publishes a `hybridEncryptionKey` (X-Wing) on the agent next to `encryptionKey` and wraps the keys of a new conversation hybrid when everyone in it has one. `@tomic/lib` has `conversations.properties.hybridEncryptionKey`.
+- Registering by email from the app (Save your work) now stores the identity backup with the account, so signing in again on another browser opens it. The sign-in step no longer offers a backup that belongs to another account.
+- Registering by email from Save your work now also turns on the free Cloud Vault backup of the drives you made as a guest (your personal drive and the Welcome drive), and signing in on another browser restores those drives along with the personal drive, so the work comes along, not only the identity. Until that backup has landed, Getting started keeps saying the drive is only saved on this device and links to its backup.
+
+- Assistant: text-like files (csv, md, json, yaml, code, ...) can be attached or dropped onto the chat with every model, including included AI, and are sent as text. Mention a CSV or TSV file with `@` and ask for a table: the assistant imports it client-side (quoted fields, `;` and tab delimiters, typed columns, up to 1000 rows) and never sends the file's rows to the model. The `@` search in the chat composer now searches the drive you are in instead of the one it was opened in.
+- Table drafts keep their row, text and focus when the implicit default view
+  becomes a saved view with the same filters and sort. #2748
+- A newly saved table row immediately offers its comment button. Production
+  compiler memoization no longer keeps the draft's hidden-button state.
+- Deferred search indexing waits for the current database to open. Encryption-key
+  publication observes connection and queued-delivery changes instead of a fixed
+  retry window, and checks the raw server key when a save result is ambiguous.
+  Identity changes cancel obsolete work; storage and permission errors stay visible.
+- Localized table cells merge their edited language into the latest stored map;
+  typing or clearing one translation no longer removes newer other languages.
+- Saves recover when local storage opens after the initial read timeout, while
+  preserving a durable checkpoint before delivery and bounded errors on failure.
+- Table cell drafts and focus survive ordinary row refreshes. Replacing the row
+  resource resets its editor so a draft cannot be saved onto a different row;
+  opening an empty draft row no longer throws an index error.
+- Forms built from an external ontology resolve its internal references against
+  that ontology's host, preserving the correct property types and pickers.
+- SDK callers can use `saveWithReceipt()` to see which persistence boundary accepted a save. #2742
+- Pending browser creates and edits are saved locally before delivery so they can resume after reopening the page. #2741
 
 ## [v0.41.2] - 2026-12-04
 

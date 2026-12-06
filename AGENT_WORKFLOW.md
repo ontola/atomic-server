@@ -20,7 +20,7 @@ more.
   branch, dispatch it: `gh workflow run main.yml --ref <branch>` (or the
   equivalent GitHub API call). A docs-only change needs no dispatch.
   A dispatch on an ordinary branch is a *light* gate: unit tests, lint,
-  builds and the `@smoke` Playwright subset. The full e2e suite runs on
+  builds and the `@smoke` plus `@signin` Playwright subset. The full e2e suite runs on
   `develop`, `v*` tags and `trekmeester/combined-*` branches. To force it on
   a PR branch: `gh workflow run main.yml --ref <branch> -f e2e=full`
   (`-f e2e=light` forces light on a full-by-default ref).

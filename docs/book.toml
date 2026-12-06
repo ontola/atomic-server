@@ -2,15 +2,15 @@
 build-dir = "build"
 
 [book]
-title = "Atomic Data Docs"
+title = "Atomic Docs"
 authors = ["Joep Meindertsma"]
-description = "Documentation for the Atomic Data standard."
+description = "Atomic Sync is a local-first data layer for apps: storage, identity, permissions and sync in one library. Docs for Atomic Sync, the Atomic Data format and atomic.place."
 language = "en"
 
 [output.html]
 git-repository-icon = "fab-github"
-git-repository-url = "https://github.com/atomicdata-dev/atomic-server"
-edit-url-template = "https://github.com/atomicdata-dev/atomic-server/edit/develop/docs/{path}"
+git-repository-url = "https://github.com/ontola/atomic-server"
+edit-url-template = "https://github.com/ontola/atomic-server/edit/develop/docs/{path}"
 additional-js = ["discord.js"]
 
 [output.html.fold]

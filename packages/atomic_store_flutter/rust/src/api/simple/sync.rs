@@ -85,7 +85,33 @@ pub async fn resume_app_session(
     drive_hint: Option<String>,
 ) -> Result<String, String> {
     let store = db()?;
-    store.load_agent_from_secret(&secret).await.map_err(err)?;
+    if !resume_session_on(store.as_ref(), &server_url, &secret, drive_hint).await? {
+        return Ok("needs_sync".into());
+    }
+    // Iroh comes up in the background: binding and waiting for the relay
+    // (up to 10 s offline) must not hold the home back. Everything that
+    // needs the peer calls `start_peer` itself, which waits for this one.
+    tokio::spawn(async move {
+        let _ = ensure_sync_connectivity(store.as_ref()).await;
+    });
+    if let Some(home) = store.get_active_drive() {
+        tokio::spawn(follow_listed_drives(home));
+    }
+    Ok("ok".into())
+}
+
+/// The part of [`resume_app_session`] that decides: signs `store` in with
+/// `secret`, picks the drive to work on, connects to the server and says
+/// whether that drive is here. Starts nothing in the background, so tests can
+/// run it on a store of their own (the server session is the default
+/// store's, so a test passes no server, or a localhost one, which is skipped).
+pub(crate) async fn resume_session_on(
+    store: &atomic_lib::Db,
+    server_url: &str,
+    secret: &str,
+    drive_hint: Option<String>,
+) -> Result<bool, String> {
+    store.load_agent_from_secret(secret).await.map_err(err)?;
 
     match drive_hint.filter(|s| !s.is_empty()) {
         Some(drive) => {
@@ -132,21 +158,7 @@ pub async fn resume_app_session(
     // was run twice: here, and again when that screen calls back in. Discovery
     // now lives only on the needs-sync screen (`sync_connectivity_now`), where
     // there is a loading state for it, not a spinning button.
-    if drive_resource_exists(store.as_ref()).await {
-        // Iroh comes up in the background: binding and waiting for the relay
-        // (up to 10 s offline) must not hold the home back. Everything that
-        // needs the peer calls `start_peer` itself, which waits for this one.
-        tokio::spawn(async move {
-            let _ = ensure_sync_connectivity(store.as_ref()).await;
-        });
-        if let Some(home) = store.get_active_drive() {
-            tokio::spawn(follow_listed_drives(home));
-        }
-
-        return Ok("ok".into());
-    }
-
-    Ok("needs_sync".into())
+    Ok(drive_resource_exists(store).await)
 }
 
 pub(crate) async fn drive_resource_exists(store: &atomic_lib::Db) -> bool {

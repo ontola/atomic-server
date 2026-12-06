@@ -1,5 +1,5 @@
 // @wc-ignore-file
-import { useEffect } from 'react';
+import { useEffect, useSyncExternalStore } from 'react';
 import {
   contacts,
   core,
@@ -29,6 +29,14 @@ import { useDriveApps } from '@chunks/AppPage/useDriveApps';
 import { useConversations } from '@helpers/conversations/useConversations';
 import { userSettingProps, useUserSetting } from './useUserSetting';
 import { isRunningInTauri } from '../helpers/tauri';
+import {
+  isBackedUpInVault,
+  onVaultChanged,
+} from '../helpers/managed/vaultAutoBackup';
+import {
+  onManagedBindingChanged,
+  readManagedAccountBinding,
+} from '../helpers/managed/binding';
 
 export type OnboardingStepId =
   | 'name'
@@ -43,7 +51,7 @@ export type OnboardingStepId =
   | 'desktop';
 
 /** What a step is waiting for before its button can do anything. */
-export type OnboardingNeed = 'ai-source';
+export type OnboardingNeed = 'ai-source' | 'backup';
 
 export interface OnboardingStep {
   id: OnboardingStepId;
@@ -90,6 +98,12 @@ export interface OnboardingInput {
   /** An invite was sent for that drive (not necessarily accepted yet). */
   inviteSent?: boolean;
   accountLinked: boolean;
+  /**
+   * An account holds the identity, but the drive lives only on this device:
+   * it is local-only and Cloud Vault has no copy yet. Registering alone
+   * does not save the work; the backup it turns on does.
+   */
+  onlyOnThisDevice?: boolean;
   /** Tables among the drive's visible children, and how many its template made. */
   tableCount?: number;
   templateTableCount?: number;
@@ -112,7 +126,13 @@ export function deriveOnboardingSteps(
     { id: 'name', done: !isDefaultDriveName(input.driveName) },
     { id: 'create', done: input.childCount > input.templateChildCount },
     { id: 'invite', done: input.otherAgentsOnDrives || !!input.inviteSent },
-    { id: 'save', done: input.accountLinked },
+    {
+      id: 'save',
+      done: input.accountLinked && !input.onlyOnThisDevice,
+      // Registered: what is left is the backup, not another sign-in.
+      needs:
+        input.accountLinked && input.onlyOnThisDevice ? 'backup' : undefined,
+    },
   ];
 }
 
@@ -160,6 +180,26 @@ export function hasInviteForDrives(
   );
 }
 
+const subscribeToBackup = (listener: () => void) => {
+  const offs = [onVaultChanged(listener), onManagedBindingChanged(listener)];
+
+  return () => offs.forEach(off => off());
+};
+
+/** See {@link OnboardingInput.onlyOnThisDevice}. */
+function useOnlyOnThisDevice(drive: string): boolean {
+  const store = useStore();
+
+  return useSyncExternalStore(
+    subscribeToBackup,
+    () =>
+      !!readManagedAccountBinding() &&
+      store.isLocalOnlyDrive(drive) &&
+      !isBackedUpInVault(drive),
+    () => false,
+  );
+}
+
 export function useOnboardingProgress(drive: string, driveName?: string) {
   const [agent] = useCurrentAgent();
   const { privateDrive } = usePrivateDrive();
@@ -177,6 +217,7 @@ export function useOnboardingProgress(drive: string, driveName?: string) {
       false,
     );
   const accountLinked = useIsLinkedToAccount();
+  const onlyOnThisDevice = useOnlyOnThisDevice(drive);
   const { subjects: children } = useVisibleDriveChildren(drive);
   // The Welcome template fills its drive; anything past that is the person's.
   const isWelcome = same(drive, welcomeDrive);
@@ -241,6 +282,7 @@ export function useOnboardingProgress(drive: string, driveName?: string) {
     otherAgentsOnDrives: others,
     inviteSent,
     accountLinked,
+    onlyOnThisDevice,
   };
   // Only the advanced round asks what apps the drive has, so the panel costs
   // no extra query for as long as the basics are what it shows.

@@ -1,6 +1,7 @@
 # Post-quantum: rotatable agent identity, hybrid key wrapping
 
-> **Status:** Direction accepted by Joep (3 Dec 2026), see Decisions. Nothing built. Asked for by Joep after the
+> **Status:** Direction accepted by Joep (3 Dec 2026), see Decisions. Step 1
+> (hybrid key wrapping for new conversations) is built; the rest is not. Asked for by Joep after the
 > factoring rumour of late November 2026 and the joint industry statement of
 > 2 Dec 2026 backing the NIST post-quantum migration. NIST IR 8547 (final,
 > Oct 2026, read through secondary sources only) deprecates every
@@ -138,7 +139,8 @@ ML-KEM code leaves us exactly as strong as today.
 - The ML-KEM key pair is derived from the vault proof under a new context
   string, like the X25519 key, so every device still derives the same key and
   no new secret exists. Published as a second key on the Agent.
-- On upgrade a conversation starts a new epoch in format 2. Old epochs cannot
+- (As built: the per-epoch rule is all-hybrid or all-classical.) On upgrade a
+  conversation starts a new epoch in format 2. Old epochs cannot
   be saved: whatever was harvested stays harvested. The docs say so plainly;
   the app does not raise it.
 - Members whose client has no format 2 key yet get a format 1 wrapper for a
@@ -202,8 +204,16 @@ ML-DSA can ever be the *only* signature; hybrid makes it not matter for now.
   - [ ] Check which TLS group atomic.place, atomicdata.dev and a self-hosted
         server negotiate; switch rustls to `aws-lc-rs` if needed.
   - [ ] Second review of the two reasoned claims (vault proof, old ids).
-- [ ] **1. Hybrid key wrapping** (section 4): Rust, WASM, Flutter bridge,
-      golden vectors, docs. One PR.
+- [x] **1. Hybrid key wrapping** (section 4): Rust, WASM, Flutter bridge (it
+      gets it through `atomic_lib`), golden vectors, docs. Uses the RustCrypto
+      `x-wing` 0.1.1 crate. New conversations are hybrid when every member
+      has published a `hybridEncryptionKey`.
+  - [ ] Upgrade of existing conversations: a new epoch in format 2. Waits for
+        epoch rotation (`encrypted-conversations.md`, Next).
+  - [ ] Member-list indicator for members who only hold a classical key.
+  - [ ] The Flutter app does not publish `hybridEncryptionKey` (it does not
+        publish `encryptionKey` either); a Flutter-only agent keeps a
+        conversation classical.
 - [ ] **2. Agent v2** (sections 1, 2, 6): inception and rotation records with
       golden vectors, key log on the Agent resource, verifier, succession from
       v1, canonicalisation, recovery flow in the account service. Spec in

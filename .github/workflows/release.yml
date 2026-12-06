@@ -84,6 +84,11 @@ jobs:
           rm -rf server/assets_tmp
           cp -r browser/data-browser/dist server/assets_tmp
           test -f server/assets_tmp/index.html
+          # Same for the published-form runtime: without it the crate's build.rs
+          # writes a placeholder into assets_tmp, which `cargo publish` refuses
+          # ("Source directory was modified by build.rs").
+          test -f browser/form-app/dist/index.html
+          cp -r browser/form-app/dist server/assets_tmp/form-assets
           # The crate has no browser/, so build.rs cannot copy the app view
           # client there itself.
           cp browser/data-browser/src/chunks/AppPage/viewClient.js server/assets_tmp/view-client.js
@@ -236,6 +241,24 @@ jobs:
                --filter "@tomic/plugin" \
                --filter "@tomic/edit-mode" \
                run build
+
+      # npm checks provenance: each package's repository.url must name the
+      # repository that built it. Tags made before the URLs moved to
+      # ontola/atomic-server still say atomicdata-dev, so set it here too.
+      - name: Point repository.url at this repository
+        run: |
+          set -euo pipefail
+          for f in browser/*/package.json; do
+            node -e '
+              const fs = require("fs"); const f = process.argv[1];
+              const p = JSON.parse(fs.readFileSync(f, "utf8"));
+              if (p.private) process.exit(0);
+              const url = "git+" + process.argv[2] + ".git";
+              if (!p.repository || typeof p.repository === "string") p.repository = { type: "git", url };
+              else p.repository.url = url;
+              fs.writeFileSync(f, JSON.stringify(p, null, 2) + "\n");
+            ' "$f" "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}"
+          done
 
       - name: Publish to npm
         env:

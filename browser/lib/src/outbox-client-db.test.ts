@@ -10,6 +10,7 @@ import { Store } from './store.js';
 
 afterEach(() => {
   vi.restoreAllMocks();
+  vi.useRealTimers();
   localStorage.clear();
   localStorage.setItem('ws-disconnected', '1');
 });
@@ -105,8 +106,69 @@ class FakeClientDb {
   }
 }
 
+/** Models the real worker: reads park after 17s, but its own open continues. */
+class SlowClientDb extends FakeClientDb {
+  override isOpen = false;
+  supportsDurablePersistence = true;
+  private started = Date.now();
+  private listeners = new Set<(open: boolean) => void>();
+  private stopped = false;
+
+  constructor(delay: number) {
+    super();
+    setTimeout(() => {
+      if (!this.stopped) this.finishOpening();
+    }, delay);
+  }
+
+  override async waitForInit() {
+    if (this.isOpen || Date.now() - this.started >= 17_000) return this.isOpen;
+    await new Promise(resolve =>
+      setTimeout(resolve, Math.max(0, 17_000 - (Date.now() - this.started))),
+    );
+
+    return this.isOpen;
+  }
+
+  override whenOpen(timeoutMs: number): Promise<boolean> {
+    if (this.isOpen || this.stopped) return Promise.resolve(this.isOpen);
+
+    return new Promise(resolve => {
+      const done = (open: boolean) => {
+        clearTimeout(timer);
+        this.listeners.delete(done);
+        resolve(open);
+      };
+
+      const timer = setTimeout(() => done(false), timeoutMs);
+      this.listeners.add(done);
+    });
+  }
+
+  onOpenStateChange(listener: (open: boolean) => void) {
+    this.listeners.add(listener);
+
+    return () => this.listeners.delete(listener);
+  }
+
+  override finishOpening() {
+    super.finishOpening();
+    for (const listener of [...this.listeners]) listener(true);
+  }
+
+  failOpening() {
+    this.stopped = true;
+    for (const listener of [...this.listeners]) listener(false);
+  }
+}
+
 /** A tab: a Store signed in as `agent`, its commits posted to a spy. */
-async function tab(agent: Agent, db: FakeClientDb, connected: boolean) {
+async function tab(
+  agent: Agent,
+  db: FakeClientDb,
+  connected: boolean,
+  waitForHydration = true,
+) {
   const store = new Store({ serverUrl: 'https://example.com' });
   store.setServerConnected(connected);
   store.setAgent(agent);
@@ -132,7 +194,7 @@ async function tab(agent: Agent, db: FakeClientDb, connected: boolean) {
   });
 
   store.setClientDb(db as unknown as ClientDbWorker);
-  await store.outbox.whenHydrated();
+  if (waitForHydration) await store.outbox.whenHydrated();
 
   return { store, posted, postCommitSpy };
 }
@@ -147,6 +209,217 @@ async function newAgent(): Promise<Agent> {
 }
 
 describe('the outbox in the client database', () => {
+  it.each([20_000, 40_000])(
+    'waits for a genuinely parked worker opening at %ims, then checkpoints before delivery',
+    async delay => {
+      const agent = await newAgent();
+      vi.useFakeTimers();
+      const db = new SlowClientDb(delay);
+      const { store, posted } = await tab(agent, db, true, false);
+      const resource = await store.newResource({
+        isA: server.classes.drive,
+        noParent: true,
+      });
+      const flush = Promise.withResolvers<void>();
+      const put = db.putLoroSnapshot.bind(db);
+      vi.spyOn(db, 'putLoroSnapshot').mockImplementation(async (...args) => {
+        await flush.promise;
+        await put(...args);
+      });
+      const accepted = vi.fn();
+      const saving = resource.saveWithReceipt().then(accepted);
+      const outcome = saving.catch(error => error);
+      await vi.advanceTimersByTimeAsync(delay - 1);
+      expect(posted).toHaveLength(0);
+      expect(accepted).not.toHaveBeenCalled();
+      expect(db.putCalls).toHaveLength(0);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(posted).toHaveLength(0);
+      expect(accepted).not.toHaveBeenCalled();
+      flush.resolve();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(await outcome).toBeUndefined();
+      expect(accepted).toHaveBeenCalledWith({
+        status: 'persisted',
+        boundary: 'server-accepted',
+      });
+      expect(
+        db.putCalls.some(call =>
+          call.outbox?.puts.some(row => row.subject === resource.subject),
+        ),
+      ).toBe(true);
+      expect(posted).toHaveLength(1);
+      store.setServerConnected(false);
+    },
+  );
+
+  it('waits for binding on a direct offline checkpoint and recovers it after reload', async () => {
+    const agent = await newAgent();
+    vi.useFakeTimers();
+    const db = new SlowClientDb(20_000);
+    const { store, posted } = await tab(agent, db, false, false);
+    const resource = await store.newResource({
+      isA: server.classes.drive,
+      noParent: true,
+    });
+    const outcome = resource.saveWithReceipt().catch(error => error);
+    await vi.advanceTimersByTimeAsync(19_000);
+    expect(db.putCalls).toHaveLength(0);
+    expect(posted).toHaveLength(0);
+    await vi.advanceTimersByTimeAsync(1_001);
+    expect(await outcome).toEqual({
+      status: 'offline',
+      boundary: 'local-checkpoint',
+    });
+    expect(db.queued(agent.subject!)).toHaveLength(1);
+    const reloaded = await tab(agent, db, false);
+    expect(reloaded.store.outbox.hasPending(resource.subject)).toBe(true);
+    reloaded.store.setServerConnected(true);
+    await reloaded.store.syncDirtyResources();
+    expect(
+      reloaded.posted.some(commit => commit.subject === resource.subject),
+    ).toBe(true);
+    reloaded.store.setServerConnected(false);
+  });
+
+  it('settles a checkpoint on permanent open failure and never sends it', async () => {
+    const agent = await newAgent();
+    vi.useFakeTimers();
+    const db = new SlowClientDb(60_000);
+    const { store, posted } = await tab(agent, db, false, false);
+    const resource = await store.newResource({
+      isA: server.classes.drive,
+      noParent: true,
+    });
+    const outcome = resource.saveWithReceipt().catch(error => error);
+    await vi.advanceTimersByTimeAsync(100);
+    db.failOpening();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(await outcome).toMatchObject({
+      message: 'The save queue is unavailable in local storage',
+    });
+    expect(posted).toHaveLength(0);
+    expect(db.putCalls).toHaveLength(0);
+  });
+
+  it('fails closed at the write deadline, then rebinds a worker opening at 60s for an explicit retry', async () => {
+    const agent = await newAgent();
+    vi.useFakeTimers();
+    const db = new SlowClientDb(60_000);
+    const { store, posted } = await tab(agent, db, false, false);
+    const resource = await store.newResource({
+      isA: server.classes.drive,
+      noParent: true,
+    });
+    const outcome = resource.saveWithReceipt().catch(error => error);
+    await vi.advanceTimersByTimeAsync(47_001);
+    expect(await outcome).toBeInstanceOf(Error);
+    expect(posted).toHaveLength(0);
+    expect(db.putCalls).toHaveLength(0);
+    await vi.advanceTimersByTimeAsync(13_000);
+    expect(store.outbox.isStoredIn(db)).toBe(true);
+    await expect(resource.saveWithReceipt()).resolves.toEqual({
+      status: 'offline',
+      boundary: 'local-checkpoint',
+    });
+    expect(db.queued(agent.subject!)).toHaveLength(1);
+  });
+
+  it.each([false, true])(
+    'checkpoints a save before delivery and restores it on restart (existing: %s)',
+    async existing => {
+      const agent = await newAgent();
+      const db = new FakeClientDb();
+      Object.assign(db, { supportsDurablePersistence: true });
+      const first = await tab(agent, db, true);
+      const name = core.properties.name;
+      const title = 'Recovered change';
+      const resource = await first.store.newResource({
+        isA: server.classes.drive,
+        noParent: true,
+        propVals: { [name]: existing ? 'Original' : title },
+      });
+      if (existing) await resource.save();
+      const prior = db.rows.get(resource.subject)?.snapshot;
+      if (existing) await resource.set(name, title, false);
+      first.postCommitSpy.mockImplementation(async () => {
+        expect(db.rows.get(resource.subject)?.snapshot).toBeDefined();
+        expect(db.rows.get(resource.subject)?.snapshot).not.toEqual(prior);
+        expect(
+          db
+            .queued(agent.subject!)
+            .find(row => row.subject === resource.subject)?.baseVersion,
+        ).toBeDefined();
+
+        // Leave the transport unresolved so the restarted Store has no ack.
+        return new Promise<never>(() => {});
+      });
+      const interrupted = resource.save();
+      // Surface an early rejection while independently observing delivery.
+      const delivered = vi.waitFor(() =>
+        expect(first.postCommitSpy).toHaveBeenCalledTimes(existing ? 2 : 1),
+      );
+      await Promise.race([interrupted, delivered]);
+      first.store.setServerConnected(false);
+
+      const restarted = await tab(agent, db, false);
+      const restored = await restarted.store.getResource(resource.subject);
+      expect(restored.title).toBe(title);
+      expect(restarted.store.outbox.hasPending(resource.subject)).toBe(true);
+      restarted.store.setServerConnected(true);
+      await restarted.store.syncDirtyResources();
+      expect(restarted.posted.map(commit => commit.subject)).toContain(
+        resource.subject,
+      );
+      expect(restarted.store.outbox.hasPending(resource.subject)).toBe(false);
+      restarted.store.setServerConnected(false);
+    },
+  );
+
+  it('reports server acceptance separately from a local checkpoint', async () => {
+    const agent = await newAgent();
+    const db = Object.assign(new FakeClientDb(), {
+      supportsDurablePersistence: true,
+    });
+    const { store } = await tab(agent, db, true);
+    const resource = await store.newResource({
+      isA: server.classes.drive,
+      noParent: true,
+    });
+    await expect(resource.saveWithReceipt()).resolves.toEqual({
+      status: 'persisted',
+      boundary: 'server-accepted',
+    });
+    await expect(resource.saveWithReceipt()).resolves.toEqual({
+      status: 'noop',
+      boundary: 'none',
+    });
+    store.setServerConnected(false);
+    await resource.set(core.properties.name, 'Offline', false);
+    await expect(resource.saveWithReceipt()).resolves.toEqual({
+      status: 'offline',
+      boundary: 'local-checkpoint',
+    });
+  });
+
+  it('leaves the save queued without sending if its checkpoint fails', async () => {
+    const agent = await newAgent();
+    const db = Object.assign(new FakeClientDb(), {
+      supportsDurablePersistence: true,
+    });
+    const { store, posted } = await tab(agent, db, true);
+    const resource = await store.newResource({
+      isA: server.classes.drive,
+      noParent: true,
+    });
+    vi.spyOn(db, 'putLoroSnapshot').mockRejectedValue(new Error('Disk full'));
+
+    await expect(resource.saveWithReceipt()).rejects.toThrow('Disk full');
+    expect(posted).toHaveLength(0);
+    expect(store.outbox.hasPending(resource.subject)).toBe(true);
+    store.setServerConnected(false);
+  });
+
   it('an offline edit survives a reload and drains on reconnect', async () => {
     const agent = await newAgent();
     const db = new FakeClientDb();

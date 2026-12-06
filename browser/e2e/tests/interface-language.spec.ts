@@ -164,6 +164,9 @@ test.describe('interface language', () => {
     test(`${locale}: account and drive menu translate, persist and switch back`, async ({
       page,
     }, testInfo) => {
+      // The full translated/reloaded/English round trip finishes its last
+      // checks after 60s on cold four-core CI; keep individual waits bounded.
+      test.slow();
       const { driveTitle } = await newDrive(page);
       await page.goto(`${FRONTEND_URL}/app/settings?section=profile`);
       await expectAccount(page, english, driveTitle);

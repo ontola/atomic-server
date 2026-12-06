@@ -10,6 +10,40 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 - Linux desktop app (WebKitGTK) and other engines without OPFS no longer report an uncaught "undefined is not an object (evaluating 'arg0.getDirectory')" error or wait for a local cache that cannot open: the app detects it up front, logs one info line and reads from the server directly. #2770
 - A web browser without OPFS (local storage for drives) no longer gets "open a non-private window" advice at onboarding: it says it can't store data on this device, offers another browser, the desktop app or signing in to drives on a server, and a Cloud Server hint. Drives a server hosts open as a thin client. #2770
 - Creating a resource on a drive its server does not host opens it; a failed profile lookup is no longer reported as "no encryption key"; the Data view indents JSON; plugin source is a string property (existing drives migrate via a lens). #2770
+- `@tomic/lib` runs without a server, as the local-first guide describes: `new Store({ agent, inMemory: true })` can create a local-only Drive and save and read resources in memory, in Node or a browser. `createDrive` no longer fails with "Cannot read properties of undefined (reading 'startsWith')" on a Store without a `serverUrl`, and such a Store reads only what it holds instead of trying a server. `loro-crdt` is now a dependency that loads by itself, so a forgotten `enableLoro()` no longer makes the first read over the WebSocket time out after ten seconds. The guide, the comparison pages and the `atomic-sync-app` skill describe this path.
+- Docs: Atomic Sync is now the name for the data layer app builders use ("a local-first data layer for apps: storage, identity, permissions and sync in one library"), and Atomic Data is the name of the open format underneath. The builder entry page and the Atomic Data overview are rewritten around that, with new pages comparing Atomic to Zero and to Electric, "Build an app with a coding agent" (plus an `atomic-sync-app` skill in `docs/skills`, with examples that run against the published packages) and "Coming from older Atomic Data". The docs build now also makes `sitemap.xml`, `robots.txt`, `llms.txt`, `llms-full.txt`, a markdown copy of every page, and a description and canonical link per page. The `atomic_lib` crate description, keywords and repository URL follow.
+- Registering a guest identity with an account now backs its personal drive up in Cloud Vault as soon as the account adopts the identity, as onboarding from the portal does, so the drive can be restored on another device.
+- The Getting started panel's Save row says "Only saved on this device" only when the drive really is (the condition the sidebar's "Only on this device" note uses), not for a drive the server stores.
+- Opening the portal's email link (`from_portal`) in a browser that already holds an identity no longer makes a new identity and archives the held one: the app opens as that identity, and the account adopts it. When the portal hands over a different identity (`#secret=`), the app asks first.
+- A device whose clock runs more than five minutes behind the server signs in again: the server's "Timestamp is too old" refusal carries its time, and the web client now learns that server's offset for its sign-in proofs and retries once. Commits keep the device's own time. The refusal sentences are a shared fixture checked by Rust and TS.
+- The web app reads a pasted secret as the desktop and Flutter apps do: in quotes, with zero-width characters from a web page or chat app, in the URL-safe alphabet, or as the decoded JSON. It stores the secret in one canonical spelling. `@tomic/lib` exports `normalizeSecret`.
+- Sync no longer loses an edit that arrives before the edit it builds on. A server or device receiving such an edit (`SYNC_PUSH`, or an `UPDATE` on WebSocket or Iroh) used to store it as applied while nothing changed, and dropped it; it now keeps it aside and applies it once the earlier edit arrives. On an Iroh live link this also holds when none of the edit can apply yet: it is kept after the same write check as any other update.
+- Encrypted conversations: agents publish a `hybridEncryptionKey` (X-Wing, X25519 + ML-KEM-768) next to `encryptionKey`, and a new conversation's epoch key is wrapped hybrid when every member has one, so a stored wrapper cannot be opened by a future quantum computer. Keyring format 2 holds hybrid wrappers; format 1 keyrings keep opening. Existing conversations are not upgraded yet (that needs epoch rotation), and a client without format 2 support cannot open a hybrid keyring.
+- Signing in with a secret accepts it as it was pasted: wrapped over several lines by a mail or notes app (also with CRLF), in quotes, with invisible characters, or as the decoded JSON. The app's secret field also reads a `secret:` label, the URL-safe alphabet and a bare private key, and says in words what is wrong with something that is not a secret.
+- Releases: the `atomic-server` crate publishes again (the release ships the form runtime in `assets_tmp`, and build.rs no longer writes there when it exists), and the iOS app builds again after the background-sync change.
+- Registering by email from the app (Save your work) now stores the identity backup with the account, so signing in again on another browser opens it. The sign-in step no longer offers a backup that belongs to another account.
+- Registering by email from Save your work now also turns on the free Cloud Vault backup of the drives you made as a guest (your personal drive and the Welcome drive), and signing in on another browser restores those drives along with the personal drive, so the work comes along, not only the identity. Until that backup has landed, Getting started keeps saying the drive is only saved on this device and links to its backup.
+
+- Assistant: text-like files (csv, md, json, yaml, code, ...) can be attached or dropped onto the chat with every model, including included AI, and are sent as text. Mention a CSV or TSV file with `@` and ask for a table: the assistant imports it client-side (quoted fields, `;` and tab delimiters, typed columns, up to 1000 rows) and never sends the file's rows to the model. The `@` search in the chat composer now searches the drive you are in instead of the one it was opened in.
+- Saving a table's first view no longer replaces an in-progress row editor
+  when the filters and sort remain unchanged. #2748
+- The comment button appears when a table draft becomes a saved row, without
+  requiring the row to be rebuilt or the page to reload.
+- Browser background indexing resumes when local storage finishes opening.
+  Chat encryption-key publication follows the current connection and queued
+  delivery, and confirms ambiguous save results against the actual server key.
+- Editing one language in a table cell preserves translations that changed
+  while the editor or its creation timestamp was updating.
+- Browser saves wait for a slowly opening local database without losing their
+  durable checkpoint; table drafts survive row refreshes and cannot carry over
+  to a different resource, and opening an empty draft row no longer crashes.
+- External ontology references resolve against their original host, so plugin
+  forms retain their resource pickers instead of fetching properties locally.
+- Checkpoint pending browser creates and edits in local storage before sending
+  them, so an interrupted save can resume after reopening the page.
+  SDK callers can use `saveWithReceipt()` to distinguish a local checkpoint,
+  a local write, server or host acceptance, and a save that reached no new
+  boundary. Existing `save()` result values are unchanged.
 
 ## [v0.41.2] - 2026-12-04
 

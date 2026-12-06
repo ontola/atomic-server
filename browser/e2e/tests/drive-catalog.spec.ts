@@ -17,6 +17,7 @@ test('account drives appear without local pointers and removals reconcile after 
     if (path === '/api/me') json = { email: 'catalog@example.com' };
     if (path === '/api/recovery-secret')
       json = { agent_subject: agent, drive_subject: local, wrappers: [] };
+    if (path === '/api/cloud-vault/eligibility') json = { can_enroll: false };
 
     if (path === '/api/drives/catalog') {
       published = route.request().postDataJSON();

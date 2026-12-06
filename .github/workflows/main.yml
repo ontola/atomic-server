@@ -11,7 +11,7 @@ on:
       e2e:
         description: >-
           Playwright suite. auto = full on develop, v* tags and
-          trekmeester/combined-* branches, light (@smoke) on any other branch.
+          trekmeester/combined-* branches, light (@smoke and @signin) on any other branch.
         type: choice
         options: [auto, light, full]
         default: auto
@@ -60,7 +60,7 @@ jobs:
       e2e_mode: ${{ steps.e2e.outputs.mode }}
       saas_relevant: ${{ steps.saas.outputs.relevant }}
     steps:
-      # Light PR gate: unit tests, lint, builds and the @smoke Playwright subset.
+      # Light PR gate: unit tests, lint, builds and the @smoke + @signin Playwright subset.
       # The full suite (~2h) runs where a regression must not slip through:
       # develop, v* tags and the TrekMeester batch branches. A dispatch input
       # other than `auto` overrides the choice by ref. Anything unexpected falls

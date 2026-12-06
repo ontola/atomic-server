@@ -17,6 +17,7 @@ import {
   emitSubjectForCaps,
 } from './subject.js';
 import { Resource } from './resource.js';
+import type { ClientDbWorker } from './client-db.js';
 import { recordServerVersionFromWsProtocol } from './serverCapabilities.js';
 import { StoreEvents, type Store } from './store.js';
 import type { DriveItem } from './local-drive-copy.js';
@@ -32,7 +33,7 @@ import {
   parseCommitJSON,
   serializeDeterministically,
   learnServerClock,
-  isFutureTimestampRefusal,
+  isClockRefusal,
 } from './commit.js';
 import {
   Tag,
@@ -83,6 +84,14 @@ import {
 } from './liveness.js';
 import { perfMark, perfSpan } from './perf-trace.js';
 import { asError } from './error.js';
+import { LoroLoader } from './loro-loader.js';
+
+interface BackgroundDatabaseContext {
+  db: ClientDbWorker;
+  agent: string | undefined;
+  signal: AbortSignal;
+  stopWaiting?: () => void;
+}
 
 /** How long a drive's sync probe waits so the screen's first reads are not
  *  queued behind the version-vector scan. */
@@ -591,7 +600,8 @@ export class WSClient {
       });
       this.openPromise = new Promise((resolve, reject) => {
         rejectOpen = reject;
-        ws.addEventListener('open', () => {
+
+        const onOpen = () => {
           opened = true;
           this._retryDelay = 1000;
           resolve();
@@ -607,6 +617,29 @@ export class WSClient {
           // below flips the flag at the right moment: immediately when
           // there's no agent to authenticate, otherwise after AUTH_OK.
           this.handleOpen();
+        };
+
+        ws.addEventListener('open', () => {
+          if (LoroLoader.isLoaded()) {
+            onOpen();
+
+            return;
+          }
+
+          // Frames from the server carry Loro updates. Count the socket as
+          // open once Loro can read them: an UPDATE that arrived before that
+          // was dropped, and the GET waiting for it timed out after 10 s.
+          LoroLoader.ensure().then(
+            () => {
+              if (!this._closed && ws === this.ws) onOpen();
+            },
+            (e: unknown) => {
+              if (this._closed || ws !== this.ws) return;
+              const error = e instanceof Error ? e : new Error(String(e));
+              reject(error);
+              this.rejectAllPending(error.message);
+            },
+          );
         });
       });
       // Nobody awaits `openPromise` until an auth or fetch needs it, so a
@@ -656,6 +689,8 @@ export class WSClient {
 
   public close(): void {
     this._closed = true;
+    clearTimeout(this.envelopeDrain);
+    this.discardBackground(this.backgroundContext);
     this.connection.abort(
       new RequestCancelledError('WebSocket closed by client'),
     );
@@ -1281,9 +1316,10 @@ export class WSClient {
         const msg = decodeError(payload);
         if (!msg) break;
 
-        // A clock that runs ahead is refused on every AUTH and COMMIT; adopt
-        // the server's time so the reconnect and the outbox's retry pass.
-        learnServerClock(msg.message);
+        // A clock that runs ahead is refused on every AUTH and COMMIT, one
+        // that runs behind on every AUTH; adopt the server's time so the
+        // retry, the reconnect and the outbox's retry pass.
+        learnServerClock(msg.message, this.serverOrigin);
 
         // requestId 0 is the server's sentinel for connection-level errors
         // (e.g. AUTH failure) not tied to one specific pending GET/COMMIT —
@@ -2044,12 +2080,13 @@ export class WSClient {
 
     if (this.store.getAgent()?.subject) {
       const authClose = perfSpan('ws.authenticate');
-      // A refusal for a clock that runs ahead has already taught
-      // `getTimestampNow` the server's time (see the ERROR frame handler), so
-      // one more attempt signs a timestamp the server accepts.
+      // A refusal for a clock that runs ahead or behind has already taught
+      // `getTimestampNow` this server's time (see the ERROR frame handler),
+      // so one more attempt signs a timestamp the server accepts. Only one:
+      // a server whose clock keeps moving must not get a loop of proofs.
       const authenticateOnce = () =>
         this.authenticate().catch(e => {
-          if (this._closed || !isFutureTimestampRefusal(e)) throw e;
+          if (this._closed || !isClockRefusal(e)) throw e;
 
           return this.authenticate();
         });
@@ -2130,6 +2167,101 @@ export class WSClient {
   private pulledInBulk = false;
   private pendingEnvelopes: Array<{ subject: string; json: string }> = [];
   private envelopeDrain: ReturnType<typeof setTimeout> | undefined;
+  private backgroundContext: BackgroundDatabaseContext | undefined;
+  private backgroundRun:
+    | {
+        context: BackgroundDatabaseContext;
+        promise: Promise<void>;
+        followUp: boolean;
+      }
+    | undefined;
+
+  private backgroundIsCurrent(context: BackgroundDatabaseContext): boolean {
+    return (
+      this.backgroundContext === context &&
+      !context.signal.aborted &&
+      this.readyState === WebSocket.OPEN &&
+      this.store.getClientDb() === context.db &&
+      this.store.getAgent()?.subject === context.agent
+    );
+  }
+
+  private backgroundDatabaseOpen(context: BackgroundDatabaseContext): boolean {
+    return context.db.isOpen !== false;
+  }
+
+  private discardBackground(
+    context: BackgroundDatabaseContext | undefined,
+  ): void {
+    context?.stopWaiting?.();
+    if (context !== this.backgroundContext) return;
+    clearTimeout(this.envelopeDrain);
+    this.pendingEnvelopes = [];
+    this.backgroundContext = undefined;
+  }
+
+  private currentBackground(): BackgroundDatabaseContext | undefined {
+    if (
+      this.backgroundContext &&
+      !this.backgroundIsCurrent(this.backgroundContext)
+    ) {
+      this.discardBackground(this.backgroundContext);
+    }
+
+    const db = this.store.getClientDb();
+    if (!db || this._closed || this.readyState !== WebSocket.OPEN) return;
+    this.backgroundContext ??= {
+      db,
+      agent: this.store.getAgent()?.subject,
+      signal: this.connection.signal,
+    };
+
+    return this.backgroundContext;
+  }
+
+  /** A pending open is not server-only mode. Keep work for this database and
+   * resume on its actual open; close/replacement removes every listener. */
+  private waitForBackgroundDatabase(context: BackgroundDatabaseContext): void {
+    if (
+      context.db.openState === 'unavailable' ||
+      context.db.unsupportedEnvironment
+    ) {
+      this.discardBackground(context);
+
+      return;
+    }
+
+    if (context.stopWaiting) return;
+    let offOpen: (() => void) | undefined;
+
+    const stop = () => {
+      offOpen?.();
+      offStatus();
+      offAgent();
+      context.signal.removeEventListener('abort', abandoned);
+      context.stopWaiting = undefined;
+    };
+
+    const abandoned = () => this.discardBackground(context);
+
+    const changed = () => {
+      if (!this.backgroundIsCurrent(context)) {
+        abandoned();
+      } else if (context.db.isOpen) {
+        stop();
+        this.scheduleBackgroundImport();
+      }
+    };
+
+    const offStatus = this.store.on(StoreEvents.SyncStatusChanged, changed);
+    const offAgent = this.store.on(StoreEvents.AgentChanged, changed);
+    context.stopWaiting = stop;
+    offOpen = context.db.onOpenStateChange?.(open => {
+      if (!open) abandoned();
+      else changed();
+    });
+    context.signal.addEventListener('abort', abandoned, { once: true });
+  }
 
   /** Keep the signed envelopes of pulled resources, a slice at a time. Each is
    *  verified (a signature check in WASM, about 2 ms), which for a 10k drive
@@ -2140,75 +2272,147 @@ export class WSClient {
   private queueEnvelopeImport(
     envelopes: Array<{ subject: string; json: string }>,
   ): void {
+    if (!this.currentBackground()) return;
     this.pendingEnvelopes.push(...envelopes);
     this.scheduleBackgroundImport();
   }
 
   /** Run the envelope and search indexing once pulls go quiet. */
   private scheduleBackgroundImport(): void {
+    const context = this.currentBackground();
+    if (!context) return;
     clearTimeout(this.envelopeDrain);
-    this.envelopeDrain = setTimeout(() => void this.drainBackground(), 2000);
+    this.envelopeDrain = setTimeout(() => {
+      if (!this.backgroundIsCurrent(context)) {
+        this.discardBackground(context);
+
+        return;
+      }
+
+      void this.drainBackground();
+    }, 2000);
   }
 
-  private async drainBackground(): Promise<void> {
-    // Server-only mode (no OPFS / Web Locks): nothing local to import or index,
-    // and every send would fail with `ClientDb unavailable`.
-    if (this.store.getClientDb()?.initError) {
-      this.pendingEnvelopes = [];
+  private drainBackground(): Promise<void> {
+    const context = this.currentBackground();
+    if (!context) return Promise.resolve();
+
+    if (this.backgroundRun?.context === context) {
+      this.backgroundRun.followUp = true;
+
+      return this.backgroundRun.promise;
+    }
+
+    const promise = this.runBackground(context).finally(() => {
+      if (this.backgroundRun?.context === context) {
+        const followUp = this.backgroundRun.followUp;
+        this.backgroundRun = undefined;
+        if (followUp && this.backgroundIsCurrent(context))
+          this.scheduleBackgroundImport();
+      }
+    });
+    this.backgroundRun = { context, promise, followUp: false };
+
+    return promise;
+  }
+
+  private async runBackground(
+    context: BackgroundDatabaseContext,
+  ): Promise<void> {
+    if (
+      context.db.openState === 'unavailable' ||
+      context.db.unsupportedEnvironment
+    ) {
+      this.discardBackground(context);
 
       return;
     }
 
-    await this.drainEnvelopes();
-    await this.drainSearchIndex();
+    if (context.db.isOpen === false) {
+      this.waitForBackgroundDatabase(context);
+
+      return;
+    }
+
+    // Lightweight server-only implementations may expose only initError.
+    if (context.db.initError) {
+      this.discardBackground(context);
+
+      return;
+    }
+
+    if (await this.drainEnvelopes(context))
+      await this.drainSearchIndex(context);
   }
 
-  /** Index pulled resources for search, a slice at a time. Runs after the
-   *  envelopes so neither holds the database worker for long. */
-  private async drainSearchIndex(): Promise<void> {
-    const clientDb = this.store.getClientDb();
+  /** Index pulled resources in slices, only after this identity's DB opens. */
+  private async drainSearchIndex(
+    context: BackgroundDatabaseContext,
+  ): Promise<void> {
+    const clientDb = context.db;
 
-    while (clientDb?.indexPendingSearch) {
-      if (this.store.getClientDb() !== clientDb) return;
+    if (typeof clientDb.indexPendingSearch !== 'function') return;
 
+    while (this.backgroundIsCurrent(context)) {
       let done = 0;
 
       try {
+        if (!this.backgroundDatabaseOpen(context)) {
+          this.waitForBackgroundDatabase(context);
+
+          return;
+        }
+
         done = await clientDb.indexPendingSearch(SEARCH_INDEX_SLICE);
       } catch (e) {
-        console.warn('[WS] search indexing failed:', e);
+        if (!this.backgroundIsCurrent(context)) return;
+        if (!this.backgroundDatabaseOpen(context))
+          this.waitForBackgroundDatabase(context);
+        else console.warn('[WS] search indexing failed:', e);
 
         return;
       }
 
       if (done === 0) return;
-
       await new Promise(resolve => setTimeout(resolve, ENVELOPE_SLICE_GAP_MS));
     }
   }
 
-  private async drainEnvelopes(): Promise<void> {
-    const clientDb = this.store.getClientDb();
+  private async drainEnvelopes(
+    context: BackgroundDatabaseContext,
+  ): Promise<boolean> {
+    const clientDb = context.db;
 
-    while (this.pendingEnvelopes.length > 0 && clientDb?.importEnvelopes) {
-      // A different database is a different identity: what is left belongs to
-      // the one that was open, and the server can be asked for it later.
-      if (this.store.getClientDb() !== clientDb) {
-        this.pendingEnvelopes = [];
+    while (this.pendingEnvelopes.length > 0 && clientDb.importEnvelopes) {
+      if (!this.backgroundIsCurrent(context)) return false;
 
-        return;
+      if (!this.backgroundDatabaseOpen(context)) {
+        this.waitForBackgroundDatabase(context);
+
+        return false;
       }
 
-      const slice = this.pendingEnvelopes.splice(0, ENVELOPE_SLICE);
+      // Do not remove a slice until it was imported. A short read fallback
+      // or leader handoff must not silently throw away queued attribution.
+      const slice = this.pendingEnvelopes.slice(0, ENVELOPE_SLICE);
 
       try {
         await clientDb.importEnvelopes(slice);
       } catch (e) {
-        console.warn('[WS] envelope import failed:', e);
+        if (!this.backgroundIsCurrent(context)) return false;
+        if (!this.backgroundDatabaseOpen(context))
+          this.waitForBackgroundDatabase(context);
+        else console.warn('[WS] envelope import failed:', e);
+
+        return false;
       }
 
+      if (!this.backgroundIsCurrent(context)) return false;
+      this.pendingEnvelopes.splice(0, slice.length);
       await new Promise(resolve => setTimeout(resolve, ENVELOPE_SLICE_GAP_MS));
     }
+
+    return this.backgroundIsCurrent(context);
   }
 
   private async runVVSync(drive: string, explicit: boolean): Promise<void> {

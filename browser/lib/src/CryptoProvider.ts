@@ -1,5 +1,5 @@
 import { sha512 } from '@noble/hashes/sha2.js';
-import { decodeB64, encodeB64Url } from './base64.js';
+import { decodeB64, encodeB64, encodeB64Url } from './base64.js';
 import { sign, getPublicKey, hashes, utils } from '@noble/ed25519';
 
 hashes.sha512 = sha512;
@@ -197,12 +197,78 @@ export class SubtleCryptoProvider implements CryptoProvider {
   }
 }
 
+/** Zero-width characters a copy from a web page or chat app can carry. */
+const INVISIBLE = new Set(['\u200B', '\u200C', '\u200D', '\u2060', '\uFEFF']);
+const QUOTE_PAIRS: [string, string][] = [
+  ['"', '"'],
+  ["'", "'"],
+  ['`', '`'],
+  ['\u201C', '\u201D'],
+  ['\u2018', '\u2019'],
+];
+
+const isBlank = (c: string) => /\s/.test(c) || INVISIBLE.has(c);
+
+const trimPasted = (s: string) => {
+  let start = 0;
+  let end = s.length;
+
+  while (start < end && isBlank(s[start])) start++;
+  while (end > start && isBlank(s[end - 1])) end--;
+
+  return s.slice(start, end);
+};
+
+/** A pasted secret without the spaces and quotes around it. Mirrors Rust's `unwrap_pasted_secret`. */
+const unwrapPastedSecret = (raw: string): string => {
+  let s = trimPasted(raw);
+
+  for (const [open, close] of QUOTE_PAIRS) {
+    if (s.length >= 2 && s.startsWith(open) && s.endsWith(close)) {
+      s = trimPasted(s.slice(open.length, s.length - close.length));
+      break;
+    }
+  }
+
+  return s;
+};
+
+/** The JSON bytes of a pasted secret. Throws when it cannot be base64. */
+const secretBytes = (raw: string): Uint8Array => {
+  const pasted = unwrapPastedSecret(raw);
+
+  // The decoded JSON itself, as Rust's `Agent::from_secret` accepts it.
+  if (pasted.startsWith('{')) {
+    return new TextEncoder().encode(pasted);
+  }
+
+  const compact = [...pasted].filter(c => !isBlank(c)).join('');
+
+  if (!/^[A-Za-z0-9+/_-]+={0,2}$/.test(compact) || compact.length % 4 === 1) {
+    throw new Error('Invalid Secret, not valid base64');
+  }
+
+  return decodeB64(compact);
+};
+
+/**
+ * The canonical spelling of an agent secret as people paste it: what
+ * {@link Agent.buildSecret} writes (standard, padded base64 of the JSON).
+ *
+ * Reads what Rust's `Agent::from_secret` reads: surrounding whitespace and
+ * quotes, lines wrapped by a mail or notes app, zero-width characters from a
+ * web page or chat app, the URL-safe or standard alphabet with or without
+ * padding, and the decoded JSON itself. Store this form, never the raw paste.
+ * Throws when the input cannot be a secret; it does not check the JSON.
+ */
+export const normalizeSecret = (secret: string): string =>
+  encodeB64(secretBytes(secret));
+
 export const decodeSecret = (secret: string): DecodedSecret => {
-  const agentBytes = atob(secret);
   let parsed: DecodedSecret;
 
   try {
-    parsed = JSON.parse(agentBytes);
+    parsed = JSON.parse(new TextDecoder().decode(secretBytes(secret)));
   } catch (e) {
     throw new Error('Invalid Secret, not a valid encoded JSON object');
   }
@@ -246,7 +312,11 @@ export const decodeSecret = (secret: string): DecodedSecret => {
  */
 export const legacySubjectFromSecret = (secret: string): string | undefined => {
   try {
-    const parsed = JSON.parse(atob(secret)) as { subject?: string };
+    const parsed = JSON.parse(
+      new TextDecoder().decode(secretBytes(secret)),
+    ) as {
+      subject?: string;
+    };
     const subject = parsed?.subject;
 
     if (typeof subject !== 'string') return undefined;

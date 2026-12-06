@@ -1,22 +1,32 @@
-import { beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { Store } from '@tomic/lib';
 
 const state = vi.hoisted(() => ({
   batches: [] as string[][],
   withSnapshot: [] as { subject: string; jsonAd: string; snapshot: unknown }[],
-  workers: [] as { ready: PromiseWithResolvers<void> }[],
+  workers: [] as {
+    ready: PromiseWithResolvers<void>;
+    open?: PromiseWithResolvers<boolean>;
+    initError: Error | undefined;
+    isOpeningInBackground: boolean;
+  }[],
 }));
 vi.mock('@tomic/lib', () => ({
   StoreEvents: { AgentChanged: 'agent' },
   perfSpan: () => () => {},
   ClientDbWorker: class {
     ready = Promise.withResolvers<void>();
-    initError = undefined;
+    initError: Error | undefined;
+    isOpeningInBackground = false;
+    open?: PromiseWithResolvers<boolean>;
     constructor() {
       state.workers.push(this);
     }
     init() {
       return this.ready.promise;
+    }
+    whenOpenSettled() {
+      return this.open?.promise ?? this.ready.promise.then(() => true);
     }
     setSeedPromise() {}
     waitForReady() {
@@ -63,6 +73,8 @@ beforeEach(() => {
   state.withSnapshot.splice(0);
   state.workers.splice(0);
 });
+
+afterEach(() => vi.unstubAllGlobals());
 
 const IS_A = 'https://atomicdata.dev/properties/isA';
 
@@ -131,3 +143,55 @@ it('seeds a resource that has Loro history with its snapshot, not rebuilt from p
   const batched = state.batches.flat().map(json => JSON.parse(json)['@id']);
   expect(batched).toEqual(['https://example.com/p']);
 });
+
+it.each(['open', 'failure', 'late-failure'] as const)(
+  'seeds only after an actual late open and preserves real failure diagnostics (%s)',
+  async result => {
+    const ownBoot = result !== 'failure';
+    vi.stubGlobal('Worker', class {});
+    const resource = fakeResource('atomic:bootstrap', { name: 'seed me' });
+    const store = {
+      expectClientDb() {},
+      getAgent: () => undefined,
+      on: () => () => {},
+      getServerUrl: () => 'http://localhost',
+      resources: new Map([[resource.subject, resource]]),
+      setClientDb: vi.fn(),
+      notifyError: vi.fn(),
+    };
+    const { initClientDb } = await import('./initClientDb');
+    initClientDb(store as unknown as Store);
+    await vi.waitFor(() => expect(state.workers).toHaveLength(1));
+    const worker = state.workers[0];
+    worker.open = Promise.withResolvers<boolean>();
+    worker.isOpeningInBackground = ownBoot;
+    worker.initError = new Error(
+      ownBoot ? 'local database has not finished opening' : 'OPFS failed',
+    );
+    worker.ready.resolve();
+    await new Promise(resolve => setTimeout(resolve, 0));
+    expect(state.batches).toHaveLength(0);
+
+    if (ownBoot) expect(store.notifyError).not.toHaveBeenCalled();
+
+    if (result === 'open') {
+      worker.initError = undefined;
+      worker.isOpeningInBackground = false;
+      worker.open.resolve(true);
+      await vi.waitFor(() => expect(state.batches.flat()).toHaveLength(1));
+      expect(store.notifyError).not.toHaveBeenCalled();
+    } else {
+      if (result === 'late-failure') {
+        worker.isOpeningInBackground = false;
+        worker.initError = new Error('OPFS failed after slow startup');
+      }
+
+      worker.open.resolve(false);
+      await vi.waitFor(() =>
+        expect(store.notifyError).toHaveBeenCalledWith(worker.initError),
+      );
+      expect(store.notifyError).toHaveBeenCalledTimes(1);
+      expect(state.batches).toHaveLength(0);
+    }
+  },
+);

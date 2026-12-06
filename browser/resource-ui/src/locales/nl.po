@@ -7579,11 +7579,6 @@ msgstr "Aan pagina toevoegen"
 msgid "Drop files to attach"
 msgstr "Sleep bestanden om ze bij te voegen"
 
-#: ../data-browser/src/chunks/AI/RealAIChat.tsx
-#: ../data-browser/src/chunks/AI/RealAIChat.tsx
-msgid "Choose a model that supports attachments first."
-msgstr "Kies eerst een model dat bijlagen ondersteunt."
-
 #. 0: error instanceof Error ? error.message \\: String(error)
 #: ../data-browser/src/chunks/Website/WebsitePage.tsx
 msgid "Website preview failed: {0}"
@@ -11232,11 +11227,6 @@ msgstr "Werkruimte ophalen"
 msgid "Search again"
 msgstr "Opnieuw zoeken"
 
-#. 0: restore.email
-#: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
-msgid "You’re signed in as {0}, but this browser needs your account key to open this private drive. Paste your saved agent secret below. No account recovery backup is available."
-msgstr "Je bent ingelogd als {0}, maar deze browser heeft je accountsleutel nodig om deze privéschijf te openen. Plak hieronder je opgeslagen geheime agentsleutel. Er is geen back-up voor accountherstel beschikbaar."
-
 #: ../data-browser/src/chunks/AI/ModelSelect/OpenRouterModelSelector.tsx
 msgid "<0/> The selected model does not support tool use."
 msgstr "<0/> Het geselecteerde model ondersteunt geen toolgebruik."
@@ -14222,13 +14212,38 @@ msgstr "Deze back-up hoort bij {0}, maar je bent ingelogd als {1}."
 msgid "This backup belongs to {0}."
 msgstr "Deze back-up hoort bij {0}."
 
-#: ../data-browser/src/helpers/conversations/conversations.ts
-msgid "Could not look up this person's encryption key. Check the ID and your connection, then try again."
-msgstr "De versleutelingssleutel van deze persoon kon niet worden opgehaald. Controleer de ID en je verbinding en probeer het opnieuw."
+#: ../data-browser/src/chunks/AI/RealAIChat.tsx
+msgid "This model only takes text files. Choose a model that supports attachments for other files."
+msgstr "Dit model accepteert alleen tekstbestanden. Kies voor andere bestanden een model dat bijlagen ondersteunt."
+
+#: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
+msgid "Continue where you started"
+msgstr "Ga verder waar je begon"
+
+#. 0: restore.email
+#: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
+msgid "{0} has no identity on this device. Open Atomic on the device where you created the account."
+msgstr "{0} heeft geen identiteit op dit apparaat. Open Atomic op het apparaat waar je het account hebt aangemaakt."
+
+#: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
+msgid "I have my secret"
+msgstr "Ik heb mijn geheime sleutel"
+
+#: ../data-browser/src/components/EncryptionKeyPublisher.tsx
+msgid "Encryption key publication is blocked."
+msgstr "Het publiceren van de versleutelingssleutel is geblokkeerd."
+
+#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+msgid "Back up this drive"
+msgstr "Maak een back-up van deze schijf"
 
 #: ../data-browser/src/components/HostingHint.tsx
 msgid "A Cloud Server keeps your drives online, so any browser can open them."
 msgstr "Een Cloud Server houdt je drives online, zodat elke browser ze kan openen."
+
+#: ../data-browser/src/helpers/conversations/conversations.ts
+msgid "Could not look up this person's encryption key. Check the ID and your connection, then try again."
+msgstr "De versleutelingssleutel van deze persoon kon niet worden opgehaald. Controleer de ID en je verbinding en probeer het opnieuw."
 
 #: ../data-browser/src/views/getting-started/chrome.tsx
 msgid "If your drives are on a server, you can sign in here."

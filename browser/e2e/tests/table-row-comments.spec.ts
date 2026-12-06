@@ -137,5 +137,9 @@ test.describe('table row comments', () => {
       page.getByTestId('comments-panel').locator('[data-entry-key]'),
     ).toHaveCount(2, { timeout: 15000 });
     await expect(bubble(page, 2)).toHaveText('2', { timeout: 15000 });
+    await test.info().attach('saved-table-row-comments', {
+      body: await page.screenshot(),
+      contentType: 'image/png',
+    });
   });
 });

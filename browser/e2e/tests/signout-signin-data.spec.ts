@@ -30,6 +30,7 @@ import {
   getDevDriveSecret,
   newResource,
   setTitle,
+  signInJourney,
   timestamp,
 } from './test-utils';
 
@@ -179,7 +180,7 @@ async function signInAgain(page: Page, secret: string) {
   await expect(page).toHaveURL(/(?:did(?:%3A|:)ad|atomic)(?:%3A|:)/);
 }
 
-test.describe('sign-out / sign-in round trip', () => {
+test.describe('sign-out / sign-in round trip', signInJourney, () => {
   test.beforeEach(before);
 
   test('content made before signing out is still readable after signing back in', async ({

@@ -43,8 +43,19 @@ store.setClientDb(clientDb);
 await clientDb.init();
 ```
 
+The Store no longer has `inMemory: true`: with a database attached, a save to a local-only Drive waits for the database to accept it, and a save that cannot be stored is refused.
 The order matters: attach first, then initialize.
-Reads that happen while the worker is still opening the file wait for it instead of failing.
+Reads wait briefly for initialization, then can fall back to the server if the
+worker is still opening. This read fallback does not mean the database has
+permanently failed. Saves separately wait for database opening and outbox
+hydration, with a bounded timeout. A database that opens later is rebound
+automatically; retry a save that already reported an error.
+
+`clientDb.openState` distinguishes an actual open (`open`), an opening or leader
+handoff that can still finish (`pending`), and terminal failure or unsupported
+storage (`unavailable`). The short read fallback alone does not make storage
+unavailable. An open worker is not a receipt for a flushed write or a fully
+restored outbox: await the save and inspect its receipt for that boundary.
 
 ## What changes
 
@@ -73,6 +84,11 @@ try {
 For an offline save, or a resource in a local-only drive, the client database
 must accept the resource snapshot and complete its flush before the save reports
 success. Missing or unsupported local storage and failed writes reject the save.
+Online browser creates and edits also checkpoint the snapshot and pending commit
+atomically before delivery when a client database is attached. They cannot skip
+that checkpoint merely because the database is opening slowly. Restoring a saved
+queue finishes before new work is staged or delivered, so older pending edits are
+not mistaken for an empty queue.
 Local-only saves retain their signed commits in memory after failure so retry can
 store the original genesis and history; leaving the page before retry succeeds can
 still lose those changes. A localStorage outbox alone does not store the resource
@@ -85,12 +101,28 @@ Interpret the result in context:
   local mirror is best effort: its failure does not undo remote acceptance.
 - The offline persistence path returns `offline` after storing the snapshot and
   pending work locally for later delivery.
+- `queued` means work is waiting for another resource or delivery; it is not a
+  completed persistence boundary.
 - `noop` means there were no changes to save; it is not a fresh storage receipt.
 
 A child waiting for an unsaved parent only enters an in-memory batch; the local
 persistence path has not run yet. Save the parent and await the child's own
 completed save before relying on it. Older versions also return `offline` for
 this case, so that result alone is insufficient proof of local storage.
+
+Use `saveWithReceipt()` when the acceptance boundary matters:
+
+```ts
+const receipt = await book.saveWithReceipt();
+if (receipt.status === 'offline' && receipt.boundary === 'local-checkpoint') {
+  // The snapshot and pending delivery were checkpointed together locally.
+}
+```
+
+The boundary distinguishes `local-checkpoint` (offline snapshot plus pending
+delivery), `local-write` (local persistence without that delivery checkpoint),
+`server-accepted`, `host-accepted` (an iframe host accepted the save), and `none`.
+The receipt describes this save's result, not a guarantee about later edits.
 
 Use `store.getSaveState(book)` and `store.subscribeSaveState(book, callback)` for
 progress, or `useSaveState(book)` in React. These report `idle`, `dirty`,
@@ -101,8 +133,8 @@ version. Awaiting a `useValue` setter only waits for local processing; with
 
 These signals do not prove that a server flushed its disk or that an independent
 second replica has the change. Tabs sharing one client database are one stored
-copy. Browser storage can also be cleared or evicted. Version-specific local and
-remote receipts are follow-up work tracked in
+copy. Browser storage can also be cleared or evicted. Stronger disk-flush and
+independent-replica guarantees remain tracked in
 [issue #2538](https://github.com/ontola/atomic-server/issues/2538).
 
 ## What you have

@@ -81,32 +81,84 @@ export function isCommitSubject(subject: string): boolean {
 }
 
 /**
- * How far the server's clock is ahead of this device's, in ms. Learned from a
- * rejection (see {@link learnServerClock}); zero until then.
+ * How far the server's clock is ahead of this device's, in ms, for commits.
+ * Learned only from a "must lie in the past" refusal (see
+ * {@link learnServerClock}); zero until then. A clock that runs behind never
+ * moves it: commits keep the device's own time.
  */
 let serverClockOffsetMs = 0;
+
+/**
+ * The same, per server origin, for authentication proofs (AUTH frames and
+ * signed request headers) only. A clock that runs behind is refused with
+ * "Timestamp is too old"; that teaches the offset of that one server, so the
+ * proof it gets is fresh in its time, and nothing else is dated by it.
+ */
+const authClockOffsetMs = new Map<string, number>();
 
 /** A device clock this far off is broken, not skewed; don't follow it. */
 const MAX_CLOCK_OFFSET_MS = 24 * 60 * 60 * 1000;
 
-const FUTURE_TIMESTAMP_REJECTION = /Timestamp now: (\d+) CreatedAt is: \d+/;
+/**
+ * The server's two clock refusals, `check_timestamp_in_past` and
+ * `check_timestamp_fresh` in `lib/src/utils.rs`. Both carry the server's
+ * time. `clock_refusal_vectors.json` holds the sentences, and a Rust and a
+ * TS test check them against these.
+ */
+const FUTURE_TIMESTAMP_REFUSAL = /Timestamp now: (\d+) CreatedAt is: \d+/;
+const STALE_TIMESTAMP_REFUSAL =
+  /Timestamp is too old \(\d+ ms; max \d+ ms\)\. Sign a fresh one\. Timestamp now: (\d+) signed at: \d+/;
 
-/** Timestamp for signing commits and authentication, in the server's time. */
-export function getTimestampNow(): number {
-  return Math.round(Date.now() + serverClockOffsetMs);
+/** The origin a subject or URL is served from, or undefined for a DID. */
+function originOf(subjectOrOrigin: string | undefined): string | undefined {
+  if (!subjectOrOrigin) return undefined;
+
+  try {
+    const origin = new URL(subjectOrOrigin).origin;
+
+    return origin === 'null' ? undefined : origin;
+  } catch {
+    return undefined;
+  }
 }
 
 /**
- * Adopts the server's clock from a "timestamp must lie in the past" refusal.
+ * Timestamp for signing, in the server's time.
  *
- * The server accepts a timestamp at most 10 s ahead of its own clock, so a
- * device whose clock runs ahead by more than that had every commit and every
- * authentication refused, and nothing it did could ever sync. The refusal
- * carries the server's time, so later signatures use that instead. Returns
- * whether the message was such a refusal.
+ * Without `origin` (commits), the offset learned from a clock that runs
+ * ahead. With the origin of the server an authentication proof is for, that
+ * server's own offset when one was learned.
  */
-export function learnServerClock(message: string): boolean {
-  const match = FUTURE_TIMESTAMP_REJECTION.exec(message);
+export function getTimestampNow(origin?: string): number {
+  const key = originOf(origin);
+  const offset =
+    key !== undefined && authClockOffsetMs.has(key)
+      ? authClockOffsetMs.get(key)!
+      : serverClockOffsetMs;
+
+  return Math.round(Date.now() + offset);
+}
+
+/**
+ * Adopts the server's clock from a refusal of the device's timestamp.
+ *
+ * The server accepts a timestamp at most 10 s ahead of its own clock, and an
+ * authentication proof at most 5 minutes old. A device whose clock is off by
+ * more had every authentication refused, and nothing it did could ever sync.
+ * Both refusals carry the server's time:
+ *
+ * - "must lie in the past" (clock ahead): later commits and proofs use the
+ *   server's time.
+ * - "Timestamp is too old" (clock behind): later proofs for `origin` use that
+ *   server's time. Without an origin nothing is learned, so a commit is
+ *   never dated ahead of the device by it.
+ *
+ * Returns whether the message was such a refusal and the offset was adopted.
+ */
+export function learnServerClock(message: string, origin?: string): boolean {
+  const future = FUTURE_TIMESTAMP_REFUSAL.exec(message);
+  const stale = future ? null : STALE_TIMESTAMP_REFUSAL.exec(message);
+  const match = future ?? stale;
 
   if (!match) return false;
 
@@ -116,7 +168,15 @@ export function learnServerClock(message: string): boolean {
     return false;
   }
 
-  serverClockOffsetMs = offset;
+  const key = originOf(origin);
+
+  if (future) {
+    serverClockOffsetMs = offset;
+  } else if (key === undefined) {
+    return false;
+  }
+
+  if (key !== undefined) authClockOffsetMs.set(key, offset);
 
   return true;
 }
@@ -125,12 +185,26 @@ export function learnServerClock(message: string): boolean {
 export function isFutureTimestampRefusal(error: unknown): boolean {
   const message = error instanceof Error ? error.message : String(error);
 
-  return FUTURE_TIMESTAMP_REJECTION.test(message);
+  return FUTURE_TIMESTAMP_REFUSAL.test(message);
 }
 
-/** Forget a learned offset. For tests. */
+/**
+ * Whether an error is the server refusing the device's clock, ahead or
+ * behind. One fresh attempt, after {@link learnServerClock}, can pass.
+ */
+export function isClockRefusal(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : String(error);
+
+  return (
+    FUTURE_TIMESTAMP_REFUSAL.test(message) ||
+    STALE_TIMESTAMP_REFUSAL.test(message)
+  );
+}
+
+/** Forget learned offsets. For tests. */
 export function resetServerClock(): void {
   serverClockOffsetMs = 0;
+  authClockOffsetMs.clear();
 }
 
 /** A {@link Commit} without its signature, signer and timestamp */

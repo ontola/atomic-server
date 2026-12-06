@@ -22,6 +22,22 @@ import type { DiagnosticCollector } from './diagnostic-collector';
 export const smoke = { tag: '@smoke' } as const;
 
 /**
+ * Sign-in, onboarding and identity journeys. Part of the light CI gate next
+ * to `@smoke` (`--grep "@smoke|@signin"`): these are the flows where a
+ * regression costs people their data, and they used to run only on develop.
+ * Tag the journey, not every UI detail of the screens on the way.
+ */
+export const signInJourney = { tag: '@signin' } as const;
+
+/** Cold WASM/storage startup has its own budget, before the normal click. */
+export async function clickGetStartedWhenReady(page: Page): Promise<void> {
+  const start = page.getByRole('button', { name: 'Get started' });
+  await expect(start).toBeVisible({ timeout: 30_000 });
+  await expect(start).toBeEnabled({ timeout: 30_000 });
+  await start.click();
+}
+
+/**
  * A secret signed in on a server that has none of its data makes the app ask
  * the pkarr relay which server hosts the drive. The relay answers 404 when no
  * record exists, which is the normal case for a throwaway identity, and the
@@ -710,8 +726,10 @@ export async function devDrive(page: Page): Promise<string> {
   await page.goto(`${FRONTEND_URL}/app/dev-drive`);
 
   try {
+    // Cold four-core startup reached the drive by 38.2s after successful
+    // bootstrap writes. Keep this URL barrier within the 60s setup budget.
     await page.waitForURL(/(?:did(?:%3A|:)ad|atomic)(?:%3A|:)/, {
-      timeout: 30000,
+      timeout: 45_000,
     });
   } catch (e) {
     const shown = await page
@@ -2162,6 +2180,10 @@ export async function editTitle(title: string, page: Page) {
   await titleEl.type(title);
   await page.keyboard.press('Enter');
   await waiter;
+  // The first acknowledgement can belong to a prefix saved while typing.
+  // Like setTitle, wait for the final scheduled/running save and local flush
+  // before a caller hard-navigates away from this document.
+  await waitForSynced(page);
 }
 
 /**

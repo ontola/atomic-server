@@ -147,7 +147,7 @@
   "name": "@tomic/data-browser",
   "private": true,
   "repository": {
-    "url": "https://github.com/atomicdata-dev/atomic-server"
+    "url": "https://github.com/ontola/atomic-server"
   },
   "scripts": {
     "build:website-runtime": "node scripts/build-website-runtime.mjs",

@@ -18,7 +18,10 @@ vi.mock('idb-keyval', () => ({
 
 const {
   archiveStoredAgent,
+  forgetSecretForBackup,
   getAgentFromIDB,
+  keepSecretForBackup,
+  readSecretForBackup,
   readPreviousIdentities,
   saveAgentToIDB,
 } = await import('./agentStorage');
@@ -211,5 +214,90 @@ describe('getAgentFromIDB with the read started by index.html', () => {
 
     fakeWindow.__atomicAgentRead = Promise.resolve(undefined);
     expect(await getAgentFromIDB()).toBeDefined();
+  });
+});
+
+describe('sealed copy of a guest secret for the account backup', () => {
+  beforeEach(() => store.clear());
+  afterEach(() => store.clear());
+
+  async function guest() {
+    const keys = await Agent.generateKeyPair();
+    const subject = `did:ad:agent:${keys.publicKey}`;
+
+    return { subject, secret: Agent.buildSecret(keys.privateKey, subject) };
+  }
+
+  it('round-trips the secret without storing it readable', async () => {
+    const { subject, secret } = await guest();
+    await keepSecretForBackup(secret);
+
+    expect(JSON.stringify([...store.values()])).not.toContain(secret);
+    expect(await readSecretForBackup(subject)).toBe(secret);
+
+    await forgetSecretForBackup();
+    expect(await readSecretForBackup(subject)).toBeUndefined();
+  });
+
+  it('gives nothing for another agent', async () => {
+    const { secret } = await guest();
+    await keepSecretForBackup(secret);
+
+    expect(await readSecretForBackup((await guest()).subject)).toBeUndefined();
+  });
+
+  it('keeps nothing where Web Crypto is absent, and reads the fallback record instead', async () => {
+    const { subject, secret } = await guest();
+
+    await withoutSubtleCrypto(async () => {
+      await keepSecretForBackup(secret);
+      expect(store.size).toBe(0);
+      await saveAgentToIDB(secret);
+      expect(await readSecretForBackup(subject)).toBe(
+        Agent.buildSecret(
+          (JSON.parse(atob(secret)) as { privateKey: string }).privateKey,
+          subject,
+        ),
+      );
+    });
+  });
+
+  it('keeps the canonical spelling of a pasted secret', async () => {
+    const { subject, secret } = await guest();
+    const pasted = `  "${secret.match(/.{1,20}/g)!.join('\u200B\n')}"\n`;
+    await keepSecretForBackup(pasted);
+
+    expect(await readSecretForBackup(subject)).toBe(secret);
+  });
+
+  it('stores a pasted secret in the canonical spelling where Web Crypto is absent', async () => {
+    const { subject, secret } = await guest();
+    const urlSafe = secret
+      .replace(/\+/g, '-')
+      .replace(/\//g, '_')
+      .replace(/=+$/, '');
+
+    await withoutSubtleCrypto(async () => {
+      await saveAgentToIDB(`"${urlSafe}"`);
+      expect(await readSecretForBackup(subject)).toBe(secret);
+    });
+  });
+
+  it('is dropped on sign-out', async () => {
+    const { subject, secret } = await guest();
+    await keepSecretForBackup(secret);
+    await saveAgentToIDB(undefined);
+
+    expect(await readSecretForBackup(subject)).toBeUndefined();
+  });
+
+  it('is dropped when a different identity is stored, kept for the same one', async () => {
+    const first = await guest();
+    await keepSecretForBackup(first.secret);
+    await saveAgentToIDB(first.secret);
+    expect(await readSecretForBackup(first.subject)).toBe(first.secret);
+
+    await saveAgentToIDB((await guest()).secret);
+    expect(await readSecretForBackup(first.subject)).toBeUndefined();
   });
 });

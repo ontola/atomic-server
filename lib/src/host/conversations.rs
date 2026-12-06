@@ -807,10 +807,12 @@ mod tests {
                 Member {
                     agent: me.subject.to_string(),
                     encryption_key: encryption_public_key(&my_proof),
+                    hybrid_key: None,
                 },
                 Member {
                     agent: other.subject.to_string(),
                     encryption_key: encryption_public_key(&other_proof),
+                    hybrid_key: None,
                 },
             ])
             .unwrap();
@@ -1067,6 +1069,7 @@ mod tests {
             .add_epoch(&[Member {
                 agent: stranger.subject.to_string(),
                 encryption_key: encryption_public_key(&proof),
+                hybrid_key: None,
             }])
             .unwrap();
         let key = other_ring
@@ -1128,10 +1131,12 @@ mod tests {
                 Member {
                     agent: me.subject.to_string(),
                     encryption_key: encryption_public_key(&pa),
+                    hybrid_key: None,
                 },
                 Member {
                     agent: other.subject.to_string(),
                     encryption_key: encryption_public_key(&pb),
+                    hybrid_key: None,
                 },
             ])
             .unwrap();
