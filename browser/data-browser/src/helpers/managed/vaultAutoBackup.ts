@@ -785,6 +785,50 @@ export async function backUpOwnDrives(
   return outcomes;
 }
 
+/**
+ * After the personal drive came back from Cloud Vault, bring back the other
+ * drives it lists that this account backs up too (a registered guest's
+ * Welcome drive). Without this they are listed but not here: opening one asks
+ * a server that never had it. Drives this device already keeps are left
+ * alone, and nothing here asks a server for a drive. Never throws.
+ */
+export async function restoreListedDrives(
+  store: Store,
+  home: string,
+  deps: VaultAutoBackupDeps = defaultDeps,
+): Promise<VaultRestoreOutcome[]> {
+  const outcomes: VaultRestoreOutcome[] = [];
+
+  try {
+    const listed = (await store.getResource(home)).get(
+      server.properties.drives,
+    );
+    const drives = (Array.isArray(listed) ? listed : []).filter(
+      (drive): drive is string =>
+        typeof drive === 'string' &&
+        drive !== home &&
+        !store.isLocalOnlyDrive(drive),
+    );
+
+    if (!drives.length || !(await deps.hasAccount())) return outcomes;
+
+    const backedUpHere = new Set(
+      (await deps.listVaultDrives())
+        .filter(e => e.status === 'active')
+        .map(e => e.drive_subject),
+    );
+
+    for (const drive of drives) {
+      if (backedUpHere.has(drive))
+        outcomes.push(await restoreFromVault(store, drive, deps));
+    }
+  } catch (error) {
+    console.warn('[cloud-vault] restoring the listed drives failed', error);
+  }
+
+  return outcomes;
+}
+
 /** Local Tauri data lives in its embedded node, not the browser's local-only registry. */
 export function isEmbeddedVaultDrive(store: Store): boolean {
   if (!isRunningInTauri()) return false;
@@ -909,7 +953,6 @@ export function watchForVaultBackups(
   const reset = () => {
     generation++;
     enrolled.clear();
-    backedUp.clear();
     pending.clear();
     clearTimeout(timer);
     clearTimeout(deadline);

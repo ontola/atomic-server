@@ -19,6 +19,7 @@ import {
   forgetEnrolledVaults,
   onVaultChanged,
   restoreFromVault,
+  restoreListedDrives,
   watchForVaultBackups,
   type VaultAutoBackupDeps,
 } from './vaultAutoBackup';
@@ -1012,5 +1013,70 @@ describe('backUpOwnDrives', () => {
       { status: 'skipped', reason: 'no account session' },
     ]);
     expect(isBackedUpInVault('did:ad:home')).toBe(false);
+  });
+});
+
+describe('restoreListedDrives', () => {
+  const homeListing = async (drives: string[]) => {
+    const store = await signedInStore();
+    vi.spyOn(store, 'getResource').mockImplementation(
+      async subject =>
+        ({
+          error: undefined,
+          get: (prop: string) =>
+            subject === 'did:ad:home' && prop === server.properties.drives
+              ? drives
+              : undefined,
+        }) as never,
+    );
+
+    return store;
+  };
+
+  it('brings back the listed drives this account backs up, and only those', async () => {
+    const store = await homeListing([
+      'did:ad:home',
+      DRIVE,
+      'did:ad:not-backed-up',
+      'did:ad:already-here',
+    ]);
+    store.registerLocalOnlyDrive('did:ad:already-here');
+    const deps = fakeDeps({
+      listVaultDrives: vi.fn(async () => [
+        enrollment,
+        { ...enrollment, drive_subject: 'did:ad:already-here' },
+        { ...enrollment, drive_subject: 'did:ad:home' },
+      ]),
+    });
+
+    const outcomes = await restoreListedDrives(store, 'did:ad:home', deps);
+
+    expect(outcomes.map(o => o.status)).toEqual(['restored']);
+    expect(
+      vi
+        .mocked(deps.restoreDrive)
+        .mock.calls.map(([args]) => args.driveSubject),
+    ).toEqual([DRIVE]);
+    expect(isBackedUpInVault(DRIVE)).toBe(true);
+  });
+
+  it('asks nothing when the home lists no other drive, or there is no account', async () => {
+    const deps = fakeDeps();
+    await restoreListedDrives(
+      await homeListing(['did:ad:home']),
+      'did:ad:home',
+      deps,
+    );
+    expect(deps.listVaultDrives).not.toHaveBeenCalled();
+
+    const signedOut = fakeDeps({ hasAccount: vi.fn(async () => false) });
+    expect(
+      await restoreListedDrives(
+        await homeListing(['did:ad:home', DRIVE]),
+        'did:ad:home',
+        signedOut,
+      ),
+    ).toEqual([]);
+    expect(signedOut.listVaultDrives).not.toHaveBeenCalled();
   });
 });

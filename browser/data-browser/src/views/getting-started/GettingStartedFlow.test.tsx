@@ -48,6 +48,7 @@ const state = vi.hoisted(() => ({
     }),
   },
   restoreVault: vi.fn(),
+  restoreListed: vi.fn(),
   methods: [] as string[],
   identityProps: undefined as Record<string, unknown> | undefined,
   // What the identity this browser already holds has to bring along; see
@@ -138,6 +139,7 @@ vi.mock('../../helpers/verifyAgentSecret', () => ({
 vi.mock('../../helpers/managed/vaultAutoBackup', () => ({
   ensureVaultBackup: vi.fn(),
   restoreFromVault: state.restoreVault,
+  restoreListedDrives: state.restoreListed,
 }));
 vi.mock('../../helpers/managed/reconcile', () => ({
   connectHostedDrive: async () => true,
@@ -547,6 +549,42 @@ it('opens its own home without requiring another device', async () => {
   );
   expect(state.navigate).toHaveBeenCalledWith('/app/show?subject=did:ad:home');
   expect(screen.queryByText('Connect device')).toBeNull();
+});
+
+it('brings the drives the restored home lists along before opening it', async () => {
+  state.hasData = false;
+  state.restoreVault.mockImplementation(async () => {
+    state.hasData = true;
+
+    return { status: 'restored', outcome: { resourcesRestored: 3 } };
+  });
+  state.restoreListed.mockImplementation(async () => {
+    expect(state.navigate).not.toHaveBeenCalled();
+
+    return [];
+  });
+  await show('?step=signin');
+  await act(async () => {
+    fireEvent.change(screen.getByLabelText('Agent secret'), {
+      target: { value: 'test-secret' },
+    });
+  });
+  expect(state.restoreListed).toHaveBeenCalledWith(
+    expect.anything(),
+    'did:ad:home',
+  );
+  expect(state.navigate).toHaveBeenCalledWith('/app/show?subject=did:ad:home');
+});
+
+it('restores no listed drives when the home itself did not come back', async () => {
+  state.hasData = false;
+  await show('?step=signin');
+  await act(async () => {
+    fireEvent.change(screen.getByLabelText('Agent secret'), {
+      target: { value: 'test-secret' },
+    });
+  });
+  expect(state.restoreListed).not.toHaveBeenCalled();
 });
 
 const pasteOtherAgentsSecret = async () => {

@@ -52,6 +52,7 @@ import {
 } from '../../helpers/managedServer';
 import {
   ensureVaultBackup,
+  restoreListedDrives,
   restoreFromVault,
 } from '../../helpers/managed/vaultAutoBackup';
 import { isOriginWithoutNode } from '../../helpers/originNode';
@@ -715,6 +716,16 @@ export function GettingStartedFlow({
 
         if (restored.status === 'restored') {
           hasData = await canRead(target, false);
+
+          // The drives the home lists come along too, before anything shows
+          // them: a guest who registered expects their Welcome drive here.
+          if (hasData) {
+            await withDeadline(
+              restoreListedDrives(store, target),
+              VAULT_RESTORE_TIMEOUT_MS,
+              [],
+            );
+          }
         } else if (restored.status === 'no-backup') {
           vaultReason = restored.reason;
         } else {
