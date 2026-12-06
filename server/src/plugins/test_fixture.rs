@@ -195,7 +195,7 @@ pub async fn write_plugin(fixture: &mut Fixture, creates: &str) {
             (urls::NAME, Value::String("Importer".into())),
             (
                 fixture.terms.property("plugin-source").unwrap(),
-                Value::Markdown(source),
+                Value::String(source),
             ),
         ],
     )
