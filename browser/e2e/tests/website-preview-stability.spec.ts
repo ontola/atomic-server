@@ -52,9 +52,7 @@ test('opening Edit with AI preserves the preview document', async ({
     'favorite',
     'restore',
     'advanced',
-  ].map(
-    id => `menu-item-${id}`,
-  );
+  ].map(id => `menu-item-${id}`);
   const actionIds = allIds.filter(id => !alwaysShown.includes(id ?? ''));
 
   expect(
