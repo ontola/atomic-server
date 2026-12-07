@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { getVaultDriveSummary } from './vault';
+import { getVaultDriveSummary, isBackedUp } from './vault';
 import { onVaultChanged } from './vaultAutoBackup';
 
 /**
@@ -25,7 +25,7 @@ export function useVaultBackedUp(
 
     const refresh = () => {
       getVaultDriveSummary(drive)
-        .then(s => set(s.enabled && !s.suspended))
+        .then(s => set(isBackedUp(s)))
         .catch(() => set(false));
     };
 

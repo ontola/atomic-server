@@ -494,6 +494,14 @@ export type VaultDriveSummary =
     };
 
 /**
+ * Whether a drive summary describes a backup that counts: enabled and not
+ * suspended. The one answer for the sidebar warning and the Vault panel.
+ */
+export function isBackedUp(summary: VaultDriveSummary): boolean {
+  return summary.enabled && !summary.suspended;
+}
+
+/**
  * A bare drive subject: `atomic:` or `did:ad:` plus a genesis signature, and
  * nothing after it. The control plane decodes that suffix and answers anything
  * else (an agent, an item inside a drive, a legacy https drive) with an error.

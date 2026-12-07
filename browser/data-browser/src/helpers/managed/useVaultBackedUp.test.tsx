@@ -10,7 +10,8 @@ import type { VaultDriveSummary } from './vault';
 let next: () => Promise<VaultDriveSummary>;
 let calls = 0;
 
-vi.mock('./vault', () => ({
+vi.mock('./vault', async importOriginal => ({
+  ...(await importOriginal<typeof import('./vault')>()),
   getVaultDriveSummary: () => {
     calls++;
 

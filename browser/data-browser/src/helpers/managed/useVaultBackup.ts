@@ -12,6 +12,7 @@ import {
   recoverDriveKey,
   restoreDrive,
   runVaultBackup,
+  isBackedUp,
   setUpVaultForDrive,
   type DriveKeyHandle,
   type RestoreOutcome,
@@ -267,7 +268,7 @@ export function useVaultBackup({
                 state: 'other',
                 backedUpBy: summary.backed_up_by,
                 lastBackupAt: summary.last_backup_at,
-                suspended: summary.suspended,
+                suspended: !isBackedUp(summary),
               }
             : { state: 'off' },
         );
