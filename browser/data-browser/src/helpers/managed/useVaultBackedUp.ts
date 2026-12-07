@@ -1,11 +1,13 @@
 import { useEffect, useState } from 'react';
-import { getVaultDriveSummary } from './vault';
+import { getVaultDriveSummary, isBackedUp } from './vault';
+import { hasManagedSession, onManagedSessionChanged } from './session';
 import { onVaultChanged } from './vaultAutoBackup';
 
 /**
  * Whether this drive has an active Cloud Vault backup, for any signed-in
  * account (a member sees a backup somebody else pays for). Suspended backups
- * do not count. Any failure (no account, offline, no portal) reads as false.
+ * do not count. No managed session, or any failure (offline, no portal), reads
+ * as false, and without a session the control plane is not asked.
  * Undefined while it is not known yet, so a caller can avoid flashing.
  */
 export function useVaultBackedUp(
@@ -23,9 +25,14 @@ export function useVaultBackedUp(
       if (!cancelled) setKnown({ drive, backedUp });
     };
 
+    // Without a session nothing is backed up, and asking the control plane
+    // would be a 401 (a console error) for a guest.
     const refresh = () => {
-      getVaultDriveSummary(drive)
-        .then(s => set(s.enabled && !s.suspended))
+      hasManagedSession()
+        .then(signedIn =>
+          signedIn ? getVaultDriveSummary(drive).then(isBackedUp) : false,
+        )
+        .then(set)
         .catch(() => set(false));
     };
 
@@ -34,10 +41,12 @@ export function useVaultBackedUp(
     const off = onVaultChanged(changed => {
       if (changed === drive) refresh();
     });
+    const offSession = onManagedSessionChanged(refresh);
 
     return () => {
       cancelled = true;
       off();
+      offSession();
     };
   }, [drive, enabled]);
 

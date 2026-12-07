@@ -68,7 +68,8 @@ Rules of thumb:
 
 - **A data-loss warning is shown only when literally true.** "Only on this
   device" appears only when the drive is unhosted **and** has no active Cloud
-  Vault backup **and** no paired device (WebRTC peer link or Iroh). If any of
+  Vault backup **and** no paired device (a saved WebRTC peer link for this drive; Iroh peers
+  are not counted, the known-peer list records no drives). If any of
   those is there, say nothing, or say what is there. Never scare people with a
   warning the data does not deserve.
 
