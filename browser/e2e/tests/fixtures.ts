@@ -93,12 +93,33 @@ export const test = base.extend<{
             ...new Set(liveContexts().flatMap(context => context.pages())),
           ].filter(page => !page.isClosed());
 
+        // Every step is bounded: a teardown that waits forever turns any
+        // failure into "Tearing down exceeded the test timeout" and hides it.
+        // A step that runs out of time fails the test, unless `bestEffort`
+        // says the wait only lets late diagnostics arrive.
         const settle = async (
           phase: string,
           work: Array<() => Promise<unknown>>,
+          { timeoutMs = 10_000, bestEffort = false } = {},
         ) => {
           const results = await Promise.allSettled(
-            work.map(task => Promise.resolve().then(task)),
+            work.map(task => {
+              let timer: ReturnType<typeof setTimeout> | undefined;
+              const lapsed = new Promise((resolve, reject) => {
+                timer = setTimeout(
+                  () =>
+                    bestEffort
+                      ? resolve(undefined)
+                      : reject(new Error(`Timed out after ${timeoutMs}ms`)),
+                  timeoutMs,
+                );
+              });
+
+              return Promise.race([
+                Promise.resolve().then(task),
+                lapsed,
+              ]).finally(() => clearTimeout(timer));
+            }),
           );
 
           for (const result of results) {
@@ -146,16 +167,25 @@ export const test = base.extend<{
         // Removing mocks while the app is alive lets its next catalog/model
         // poll escape. Unloading BEFORE a held response arrives hides real 500
         // diagnostics. Deliver callbacks and HTTP bodies first, mocks intact.
-        await settle('Could not deliver browser routes', [
-          () => routes.drain(),
-        ]);
+        await settle(
+          'Could not deliver browser routes',
+          [() => routes.drain()],
+          {
+            timeoutMs: 20_000,
+          },
+        );
         await settle(
           'Could not finish browser diagnostic delivery',
           livePages().map(page => () => page.evaluate(() => Promise.resolve())),
+          { timeoutMs: 5_000, bestEffort: true },
         );
-        await settle('Could not deliver follow-up browser routes', [
-          () => routes.drain(),
-        ]);
+        await settle(
+          'Could not deliver follow-up browser routes',
+          [() => routes.drain()],
+          {
+            timeoutMs: 20_000,
+          },
+        );
         await Promise.all(
           livePages()
             .filter(page => !originalStates.has(page))
@@ -192,6 +222,7 @@ export const test = base.extend<{
         await settle(
           'Could not finish blank page diagnostic delivery',
           livePages().map(page => () => page.evaluate(() => undefined)),
+          { timeoutMs: 5_000, bestEffort: true },
         );
         diagnostics.discardSince(
           unloadMark,

@@ -3,6 +3,9 @@ import type { BrowserContext, Page, Request, Route } from '@playwright/test';
 type Owner = BrowserContext | Page;
 type Handler = Parameters<Page['route']>[1];
 
+/** How long a delivery may take after its route callback has ended. */
+const DELIVERY_WAIT_MS = 10_000;
+
 /** Keep service stubs installed until their callbacks AND HTTP deliveries end. */
 export class RouteOwner {
   private pending = new Set<Promise<void>>();
@@ -102,10 +105,23 @@ export class RouteOwner {
     context.on('close', onClose);
     page?.on('close', onClose);
 
+    // Chromium can fulfill a request and never report its response or end:
+    // a credentialed cross-origin GET to a mocked portal did so, and drain()
+    // then waited forever. Once the callback ends, wait a bounded time.
+    let deliveryTimer: ReturnType<typeof setTimeout> | undefined;
+    let settled = false;
+    const deliveryLapsed = new Promise<null>(resolve => {
+      void callback.then(() => {
+        if (settled) return;
+        deliveryTimer = setTimeout(() => resolve(null), DELIVERY_WAIT_MS);
+      });
+    });
+    const ownerGone = Promise.race([ownerClosed, deliveryLapsed]);
+
     const delivery = Promise.race([callback, ownerClosed])
       .then(async () => {
         if (failed || ownerEnded) return;
-        const response = await Promise.race([request.response(), ownerClosed]);
+        const response = await Promise.race([request.response(), ownerGone]);
 
         if (!response) return;
         // A completed pass-through handler does not own the lifetime of an SSE
@@ -114,16 +130,18 @@ export class RouteOwner {
         if (response.headers()['content-type']?.includes('text/event-stream'))
           return;
 
-        await terminal;
+        if ((await Promise.race([terminal, ownerGone])) === null) return;
         // A body can fail after response headers. Its requestfailed event is
         // terminal too; finished() need not resolve after that failure.
         if (ownerEnded || request.failure()) return;
-        await Promise.race([response.finished(), ownerClosed]);
+        await Promise.race([response.finished(), ownerGone]);
       })
       .catch(error => {
         this.errors.push(error);
       })
       .finally(() => {
+        settled = true;
+        clearTimeout(deliveryTimer);
         context.off('requestfinished', onTerminal);
         context.off('requestfailed', onTerminal);
         context.off('close', onClose);
