@@ -1,5 +1,9 @@
 import { describe, it, vi } from 'vitest';
+import { Agent } from './agent.js';
+import { JSCryptoProvider } from './CryptoProvider.js';
+import { core } from './ontologies/core.js';
 import { server } from './ontologies/server.js';
+import { Resource } from './resource.js';
 import { testStore } from './test-store.js';
 
 /**
@@ -98,6 +102,54 @@ describe('ensurePrivateDrive is idempotent', () => {
 
     expect(result).toBe(found);
     expect(asked.at(-1)).toBe('atomic:agent:QmExample=');
+    warn.mockRestore();
+  });
+
+  it('reads the old server before the atomic:agent the sign-in just made', async ({
+    expect,
+  }) => {
+    // A desktop or atomic.place sign-in with an atomicdata.dev secret: this
+    // server has no `/agents/{pubkey}`, and `atomic:agent:{pubkey}` is the
+    // signed-in agent's own (empty) resource. That one must not stand in for
+    // the old account, or the name and drives on atomicdata.dev never arrive.
+    const { store } = await testStore();
+    const { publicKey, privateKey } = await Agent.generateKeyPair();
+    const agent = new Agent(
+      new JSCryptoProvider(privateKey),
+      `atomic:agent:${publicKey}`,
+    );
+    agent.legacySubject = `https://atomicdata.dev/agents/${publicKey}`;
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+    const current = store.getResourceLoading(agent.subject!, {
+      newResource: true,
+    });
+    await current.set(core.properties.isA, [core.classes.agent], false);
+    const legacy = store.getResourceLoading(agent.legacySubject, {
+      newResource: true,
+    });
+    await legacy.set(core.properties.name, 'joep.io', false);
+
+    const getResource = store.getResource.bind(store);
+    vi.spyOn(store, 'getResource').mockImplementation(async subject => {
+      if (subject.startsWith('https://example.com/agents/')) {
+        const missing = new Resource(subject);
+        missing.error = new Error('Not found');
+
+        return missing;
+      }
+
+      return getResource(subject);
+    });
+
+    const found = await (
+      store as unknown as {
+        fetchLegacyAgentResource: (s: string) => Promise<Resource>;
+      }
+    ).fetchLegacyAgentResource(agent.legacySubject);
+
+    expect(found.subject).toBe(agent.legacySubject);
+    expect(found.get(core.properties.name)).toBe('joep.io');
     warn.mockRestore();
   });
 
