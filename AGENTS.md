@@ -252,7 +252,7 @@ never hardcode prices. No toasts, banners, pop-ups or blocking upsells.
 
 ### Vocabulary: unhosted drives
 
-An **unhosted drive** is a drive no server hosts, so the store skips the server for it (no outbox drain, no WS SUB, no server fetch): `isUnhostedDrive`, `createDrive({ unhosted: true })`. It does **not** mean the data exists nowhere else: Cloud Vault backs such drives up and restores them on a new device, and WebRTC peer links and Iroh sync them between devices. Never call it "local-only" or "the only copy". In UI copy never show the word "unhosted"; a data-loss warning ("Only on this device") is shown only when it is literally true: unhosted AND no active Cloud Vault backup AND no paired device. See `planning/sync-onboarding-ux.md`.
+An **unhosted drive** is a drive no server hosts, so the store skips the server for it (no outbox drain, no WS SUB, no server fetch): `isUnhostedDrive`, `createDrive({ unhosted: true })`. It does **not** mean the data exists nowhere else: Cloud Vault backs such drives up and restores them on a new device, and WebRTC peer links and Iroh sync them between devices. Never call it "local-only" or "the only copy". In UI copy never show the word "unhosted"; a data-loss warning ("Only on this device") is shown only when it is literally true: unhosted AND no active Cloud Vault backup AND no paired device (a saved WebRTC peer link for this drive; Iroh peers are not counted because the known-peer list does not record which drives a node holds). See `planning/sync-onboarding-ux.md`.
 
 ### Crates
 

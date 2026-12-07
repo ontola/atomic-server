@@ -70,7 +70,8 @@ export function SideBarDrive({ onItemClick }: SideBarDriveProps): JSX.Element {
     !!syncStatus.drive && store.isUnhostedDrive(syncStatus.drive);
   // "Only on this device" is a data-loss warning, so it shows only when it is
   // literally true: unhosted, no Cloud Vault backup (say nothing until that is
-  // known not to be there) and no paired device.
+  // known not to be there) and no saved peer link to another device for this
+  // drive (Iroh peers do not count: the peer list records no drives).
   const backedUp = useVaultBackedUp(syncStatus.drive, onlyOnThisDevice);
   const hasPairedDevice = useHasPairedDevice(syncStatus.drive ?? undefined);
 

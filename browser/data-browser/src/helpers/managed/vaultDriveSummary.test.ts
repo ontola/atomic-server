@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { getVaultDriveSummary, isVaultDriveSubject } from './vault';
+import { getVaultDriveSummary, isBackedUp, isVaultDriveSubject } from './vault';
 
 const genesis = 'A'.repeat(86);
 
@@ -25,5 +25,20 @@ describe('drive-status subjects', () => {
       getVaultDriveSummary(`atomic:agent:${'B'.repeat(43)}`),
     ).resolves.toEqual({ enabled: false });
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
+describe('isBackedUp', () => {
+  const on = {
+    enabled: true as const,
+    is_yours: false,
+    last_backup_at: null,
+    backed_up_by: null,
+  };
+
+  it('counts an enabled, active backup only', () => {
+    expect(isBackedUp({ ...on, suspended: false })).toBe(true);
+    expect(isBackedUp({ ...on, suspended: true })).toBe(false);
+    expect(isBackedUp({ enabled: false })).toBe(false);
   });
 });

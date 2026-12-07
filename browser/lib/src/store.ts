@@ -7134,7 +7134,10 @@ export class Store {
    * *this* server is tried first. The original is kept as a fallback for the
    * case the secret really does describe another, still-live server. An
    * account whose Agent now lives at `atomic:agent:{pubkey}` has no resource
-   * at the old path at all, so that subject is a candidate too.
+   * at the old path at all, so that subject is a candidate too, but the last
+   * one: it is also the subject of the agent signing in, which this device or
+   * server usually holds as an empty Agent. Asked before the old server, it
+   * always answers, and the name and drives there are never read.
    */
   /** Agents whose legacy migration has already been started — see
    *  `adoptLegacyAgentIdentity`. */
@@ -7152,8 +7155,8 @@ export class Store {
     const candidates = [
       ...new Set([
         onThisServer,
-        ...(pubkey ? [`${ATOMIC_AGENT_PREFIX}${pubkey}`] : []),
         legacySubject,
+        ...(pubkey ? [`${ATOMIC_AGENT_PREFIX}${pubkey}`] : []),
       ]),
     ];
 
