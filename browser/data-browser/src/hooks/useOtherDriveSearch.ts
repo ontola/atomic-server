@@ -66,7 +66,7 @@ export function useOtherDriveSearch(
         .catch(() => undefined);
 
       const hostedDrives = all
-        .filter(drive => !store.isLocalOnlyDrive(drive))
+        .filter(drive => !store.isUnhostedDrive(drive))
         .slice(0, MAX_SEARCHED_DRIVES);
 
       const hostedSearch =

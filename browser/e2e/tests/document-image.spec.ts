@@ -41,7 +41,7 @@ test.describe('document images', () => {
         const store = window.store;
         const drive = await store.createDrive('Browser-only workspace', {
           personal: false,
-          localOnly: true,
+          unhosted: true,
         });
         const doc = await store.newResource({
           parent: drive.subject,

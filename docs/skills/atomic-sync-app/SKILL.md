@@ -163,7 +163,7 @@ Say so to the user when it matters; do not paper over it.
 - Do not construct a `Store` without `serverUrl` on this path: the second
   device needs the node. A Store with no server is for trying the data layer
   alone (after 0.41.2): `new Store({ agent, inMemory: true })` and
-  `createDrive(name, { localOnly: true })`, with everything in memory. See
+  `createDrive(name, { unhosted: true })`, with everything in memory. See
   https://docs.atomicdata.dev/local-first-guide/3-store-and-drive.html.
 - Do not register users, issue tokens or add an auth service. The Agent's key
   signs every write, and the node checks it.

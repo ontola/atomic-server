@@ -9,7 +9,7 @@ import { buildTheme } from '../../styling';
 const env = vi.hoisted(() => ({
   opfs: true,
   native: false,
-  localOnly: true,
+  unhosted: true,
   agent: undefined as { subject: string } | undefined,
   check: vi.fn(),
   open: vi.fn(),
@@ -25,7 +25,7 @@ vi.mock('../../helpers/tauri', () => ({
   getLocalServerOrigin: () => 'http://localhost:9883',
 }));
 vi.mock('../../helpers/startLocalIdentity', () => ({
-  newIdentityIsLocalOnly: () => env.localOnly,
+  newIdentityIsUnhosted: () => env.unhosted,
 }));
 vi.mock('../../helpers/AppSettings', () => ({
   useSettings: () => ({ agent: env.agent }),
@@ -47,7 +47,7 @@ const { DESKTOP_DOWNLOAD_URL } = await import('../../components/Logo');
 beforeEach(() => {
   env.opfs = true;
   env.native = false;
-  env.localOnly = true;
+  env.unhosted = true;
   env.agent = undefined;
   env.check.mockReset();
   env.open.mockReset();
@@ -119,7 +119,7 @@ it('offers no sign-in where the screen has none', () => {
 });
 
 it.each([
-  ['where a server hosts every drive', { localOnly: false }],
+  ['where a server hosts every drive', { unhosted: false }],
   ['for someone already signed in', { agent: { subject: 'did:ad:agent:a' } }],
 ])('is a thin client without OPFS %s', (_name, overrides) => {
   env.opfs = false;

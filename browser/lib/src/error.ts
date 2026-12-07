@@ -124,8 +124,8 @@ export const NOT_AVAILABLE_SERVER_UNREACHABLE_MESSAGE =
   'Offline: resource not available locally and the server could not be reached.';
 
 /**
- * The same situation for a drive this device registered as local-only: no
- * server will ever be asked, and the local database has no copy. Signing out
+ * The same situation for a drive this device registered as unhosted (no
+ * server hosts it): no server will ever be asked, and the local database has no copy. Signing out
  * leaves that registration in place while the (per-agent) database goes, so a
  * signed-out visitor to a drive they made here ends up exactly where a visitor
  * to one they never held does — and should be sent the same way, to sign in.
@@ -137,8 +137,8 @@ export const NOT_IN_HOST_STORE_MESSAGE = "Not found in this device's store.";
 export const notInHostStoreMessage = (subject: string): string =>
   `${NOT_IN_HOST_STORE_MESSAGE.slice(0, -1)}: ${subject}`;
 
-export const LOCAL_ONLY_NOT_FOUND_MESSAGE =
-  'This resource belongs to a local-only drive but was not found in local storage.';
+export const UNHOSTED_NOT_FOUND_MESSAGE =
+  'This resource belongs to a drive no server hosts, and it was not found in local storage.';
 
 /** True when the resource failed because no copy of it exists on this device. */
 export function isNotAvailableLocally(error?: Error): boolean {
@@ -146,7 +146,7 @@ export function isNotAvailableLocally(error?: Error): boolean {
     isTransportError(error) &&
     (error!.message === NOT_AVAILABLE_LOCALLY_MESSAGE ||
       error!.message === NOT_AVAILABLE_SERVER_UNREACHABLE_MESSAGE ||
-      error!.message === LOCAL_ONLY_NOT_FOUND_MESSAGE)
+      error!.message === UNHOSTED_NOT_FOUND_MESSAGE)
   );
 }
 

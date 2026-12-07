@@ -4,6 +4,7 @@ import {
   newResource,
   createTableFromDialog,
   enterGridEdit,
+  expandAdvancedMenu,
   focusCell,
   inDialog,
   reloadGrid,
@@ -727,10 +728,12 @@ test.describe('tables', async () => {
     const nameCell = (row: number) =>
       page.locator(`[aria-rowindex="${row}"] > [aria-colindex="2"]`);
 
-    // A row's header cell opens the row's resource menu.
+    // A row's header cell opens the row's resource menu. Data View sits
+    // behind its Advanced toggle.
     await page
       .locator('[aria-rowindex="3"] > [role="rowheader"]')
       .click({ button: 'right' });
+    await expandAdvancedMenu(page);
     await expect(
       page.getByRole('menuitem', { name: 'Data View' }),
     ).toBeVisible();

@@ -1831,7 +1831,7 @@ export class WSClient {
       this._subscribedDrive = undefined;
     }
 
-    // Local-only drives are unknown to the server — a SUB would only
+    // Unhosted drives are unknown to the server — a SUB would only
     // produce an error frame (and leak the drive subject).
     if (
       this.store.getAgent()?.subject &&
@@ -1853,7 +1853,7 @@ export class WSClient {
   /** A SUB only enables future updates; it does not reconcile existing data.
    * Drive selection and sign-in can happen on an already-open socket, without
    * running handleOpen's initial sync. Reconcile only a drive we could subscribe
-   * under the current identity; never upload local-only or inaccessible drives. */
+   * under the current identity; never upload unhosted or inaccessible drives. */
   private async reconcileSubscribedDrive(): Promise<void> {
     const drive = this.store.getDrive();
     if (
@@ -1873,7 +1873,7 @@ export class WSClient {
   /** Agent profiles are public resources outside the reader's active drive. */
   public subscribeAgentProfile(subject: string): void {
     if (!isAgentSubject(subject) || this.readyState !== WebSocket.OPEN) return;
-    if (this.store.isLocalOnlySubject(subject)) return;
+    if (this.store.isUnhostedSubject(subject)) return;
     if (
       this.store.getAgent()?.subject &&
       this.authenticatedWith !== this.store.getAgent()?.subject
@@ -1896,7 +1896,7 @@ export class WSClient {
    *  readable; {@link retryLiveSubscription} sends it then. */
   public subscribeResource(subject: string): void {
     if (this.readyState !== WebSocket.OPEN) return;
-    if (this.store.isLocalOnlySubject(subject)) return;
+    if (this.store.isUnhostedSubject(subject)) return;
     if (
       this.store.getAgent()?.subject &&
       this.authenticatedWith !== this.store.getAgent()?.subject
@@ -2065,7 +2065,7 @@ export class WSClient {
       // store and starved the per-conn actor for seconds (see the
       // `anon_ws_get_during_sync_vv_is_fast` bench in
       // `server/tests/ws_get_unauthorized_latency.rs`).
-      // Local-only drives never reconcile with a server: a SYNC would
+      // Unhosted drives never reconcile with a server: a SYNC would
       // upload the whole local drive's version state for nothing.
       if (
         this.store.getAgent()?.subject &&
@@ -2506,7 +2506,7 @@ export class WSClient {
   }
 
   /** Force a fresh version-vector reconcile of a single drive with the
-   *  server. Used to promote a drive that was previously local-only: the
+   *  server. Used to promote a drive that was previously unhosted: the
    *  reconcile SYNC_PUSHes the drive's resources up (the server has none).
    *  No-op if the socket isn't open. */
   public async resyncDrive(drive: string): Promise<void> {

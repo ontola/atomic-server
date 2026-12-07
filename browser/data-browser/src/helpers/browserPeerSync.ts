@@ -47,6 +47,23 @@ export function peerLinkStatus(drive: string): string {
   return statuses.get(drive) ?? 'Not connected';
 }
 
+/**
+ * What `BrowserPeerSync` reports when other browsers are linked ("Connected to
+ * 2 browsers (1 relayed)"), or null for every other status. `relayed` counts
+ * the browsers reached through a relay rather than directly.
+ */
+export function parseConnectedPeers(
+  status: string,
+): { browsers: number; relayed: number } | null {
+  const match = /^Connected to (\d+) browsers?(?: \((\d+) relayed\))?$/.exec(
+    status,
+  );
+
+  return match
+    ? { browsers: Number(match[1]), relayed: Number(match[2] ?? 0) }
+    : null;
+}
+
 export function savePeerLink(store: Store, link: SavedPeerLink): void {
   if (
     savedPeerLinks(store).some(

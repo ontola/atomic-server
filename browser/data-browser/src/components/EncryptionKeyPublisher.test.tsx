@@ -29,7 +29,7 @@ const resources = new Map<string, { subject: string }>();
 const store = {
   resources,
   getAgent: () => state.agent,
-  isLocalOnlySubject: () => false,
+  isUnhostedSubject: () => false,
   serverConnected: true,
   getServerUrl: () => 'https://example.com',
   getClientDb: () => undefined,

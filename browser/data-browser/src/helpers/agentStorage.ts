@@ -481,18 +481,44 @@ export interface PreviousIdentity {
   /** Only where the key was readable (insecure context). */
   secret?: string;
   /**
-   * Local-only drives. They live in this identity's own encrypted database,
+   * Unhosted drives. They live in this identity's own encrypted database,
    * so they are reachable only by signing in as it again.
    */
-  localOnlyDrives: string[];
+  unhostedDrives: string[];
 }
+
+/**
+ * The stored record keeps the historical field name `localOnlyDrives`: a tab
+ * still on an older build, or a rollback, spreads it, and would throw on a
+ * record without it. Only these two functions translate to and from the
+ * `unhostedDrives` the rest of the app uses.
+ */
+type StoredPreviousIdentity = Omit<PreviousIdentity, 'unhostedDrives'> & {
+  localOnlyDrives: string[];
+};
+
+const fromStored = ({
+  localOnlyDrives,
+  ...entry
+}: StoredPreviousIdentity): PreviousIdentity => ({
+  ...entry,
+  unhostedDrives: localOnlyDrives ?? [],
+});
+
+const toStored = ({
+  unhostedDrives,
+  ...entry
+}: PreviousIdentity): StoredPreviousIdentity => ({
+  ...entry,
+  localOnlyDrives: unhostedDrives,
+});
 
 export async function readPreviousIdentities(): Promise<PreviousIdentity[]> {
   const list = (await get(PREVIOUS_IDENTITIES_KEY)) as
-    | PreviousIdentity[]
+    | StoredPreviousIdentity[]
     | undefined;
 
-  return Array.isArray(list) ? list : [];
+  return Array.isArray(list) ? list.map(fromStored) : [];
 }
 
 /**
@@ -505,7 +531,7 @@ export async function readPreviousIdentities(): Promise<PreviousIdentity[]> {
  */
 export async function archiveStoredAgent(
   subject: string,
-  localOnlyDrives: string[] = [],
+  unhostedDrives: string[] = [],
 ): Promise<void> {
   const list = await readPreviousIdentities();
   // The same agent is spelled `atomic:agent:` in backups and secrets from
@@ -518,10 +544,10 @@ export async function archiveStoredAgent(
   const existing = list.find(entry => isSubject(entry.subject));
 
   if (existing) {
-    existing.localOnlyDrives = [
-      ...new Set([...existing.localOnlyDrives, ...localOnlyDrives]),
+    existing.unhostedDrives = [
+      ...new Set([...existing.unhostedDrives, ...unhostedDrives]),
     ];
-    await set(PREVIOUS_IDENTITIES_KEY, list);
+    await set(PREVIOUS_IDENTITIES_KEY, list.map(toStored));
 
     return;
   }
@@ -553,7 +579,7 @@ export async function archiveStoredAgent(
             record.initialDrive,
           )
         : undefined,
-    localOnlyDrives: [...new Set(localOnlyDrives)],
+    unhostedDrives: [...new Set(unhostedDrives)],
   });
-  await set(PREVIOUS_IDENTITIES_KEY, list);
+  await set(PREVIOUS_IDENTITIES_KEY, list.map(toStored));
 }

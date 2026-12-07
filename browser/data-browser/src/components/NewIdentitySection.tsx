@@ -208,8 +208,8 @@ export function NewIdentitySection({
         !isRunningInTauri() &&
         (getManagedPortalUrl() || isOriginWithoutNode(store.getServerUrl()))
       ) {
-        store.registerLocalOnlyDrive(agentDID);
-        store.registerLocalOnlyDrive(await newAgent.privateDriveSubject());
+        store.registerUnhostedDrive(agentDID);
+        store.registerUnhostedDrive(await newAgent.privateDriveSubject());
       }
 
       setIdentity({
@@ -319,7 +319,7 @@ export function NewIdentitySection({
       setDrive(resource.subject);
 
       if (broughtAlong.current) {
-        // Lists the guest's drives in the new home and imports its local-only
+        // Lists the guest's drives in the new home and imports its unhosted
         // ones. Never blocks onboarding: until it succeeds the record stays
         // and the reconcile gate retries it.
         try {

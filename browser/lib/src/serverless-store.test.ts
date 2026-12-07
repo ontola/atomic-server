@@ -7,7 +7,7 @@ import { Store } from './store.js';
 
 /**
  * The local-first guide (steps 1 and 2) and "Try it in ten minutes": an
- * Agent, a Store with no `serverUrl`, a local-only Drive and a Book, all in
+ * Agent, a Store with no `serverUrl`, an unhosted Drive and a Book, all in
  * memory, in Node, with no client database and no server.
  */
 async function freshAgent() {
@@ -35,14 +35,14 @@ afterEach(async () => {
 });
 
 describe('a Store with no server and no client database', () => {
-  it('creates a local-only Drive, and saves and reads a Book in memory', async () => {
+  it('creates an unhosted Drive, and saves and reads a Book in memory', async () => {
     const fetch = vi.fn(async () => {
       throw new Error('test: no network');
     });
     const store = new Store({ agent: await freshAgent(), inMemory: true });
     store.injectFetch(fetch);
 
-    const drive = await store.createDrive('Reading list', { localOnly: true });
+    const drive = await store.createDrive('Reading list', { unhosted: true });
     store.setDrive(drive.subject);
     expect(drive.get(core.properties.name)).toBe('Reading list');
 
@@ -70,7 +70,7 @@ describe('a Store with no server and no client database', () => {
 
   it('tells a subscriber about a local edit, and fails a read of what it does not hold', async () => {
     const store = new Store({ agent: await freshAgent(), inMemory: true });
-    const drive = await store.createDrive('Reading list', { localOnly: true });
+    const drive = await store.createDrive('Reading list', { unhosted: true });
     const book = await store.newResource({
       parent: drive.subject,
       propVals: { [core.properties.name]: 'Piranesi' },
@@ -92,11 +92,11 @@ describe('a Store with no server and no client database', () => {
     );
   });
 
-  it('still refuses a local-only save without a database unless the Store says in memory', async () => {
+  it('still refuses an unhosted save without a database unless the Store says in memory', async () => {
     const store = new Store({ agent: await freshAgent() });
 
     await expect(
-      store.createDrive('Reading list', { localOnly: true }),
+      store.createDrive('Reading list', { unhosted: true }),
     ).rejects.toThrow(/could not be saved on this device.*inMemory: true/);
   });
 
@@ -112,7 +112,7 @@ describe('a Store without enableLoro()', () => {
     unloadLoro();
     const store = new Store({ agent: await freshAgent(), inMemory: true });
 
-    const drive = await store.createDrive('Reading list', { localOnly: true });
+    const drive = await store.createDrive('Reading list', { unhosted: true });
     const book = await store.newResource({
       parent: drive.subject,
       propVals: { [core.properties.name]: 'The Dispossessed' },

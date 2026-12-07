@@ -286,6 +286,7 @@ msgid "Choose a default model"
 msgstr "Choisir un modèle par défaut"
 
 #: ../data-browser/src/chunks/AI/AISetupPanel.tsx
+#: ../data-browser/src/views/getting-started/AccountSignInPanel.tsx
 msgid "Back"
 msgstr "Retour"
 
@@ -515,6 +516,7 @@ msgstr "Non configuré"
 
 #: ../data-browser/src/components/AI/ProviderStatus.tsx
 #: ../data-browser/src/components/AI/ProviderStatus.tsx
+#: ../data-browser/src/components/Settings/SyncSettings.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
@@ -4750,9 +4752,7 @@ msgid "Could not start the entry"
 msgstr "Impossible de démarrer l’entrée"
 
 #. 0: days
-#. 0: Math.floor(hours / 24)
 #: ../table-page/src/TablePage/derivedColumns.ts
-#: ../data-browser/src/components/Vault/VaultPanel.tsx
 msgid "{0}d ago"
 msgstr "il y a {0} j"
 
@@ -5200,16 +5200,6 @@ msgstr "Sauvegarder maintenant"
 #: ../data-browser/src/components/Vault/VaultPanel.tsx
 msgid "Backups are paused. You can still restore what is already stored."
 msgstr "Les sauvegardes sont suspendues. Vous pouvez toujours restaurer ce qui est déjà stocké."
-
-#. 0: minutes
-#: ../data-browser/src/components/Vault/VaultPanel.tsx
-msgid "{0} min ago"
-msgstr "il y a {0} min"
-
-#. 0: hours
-#: ../data-browser/src/components/Vault/VaultPanel.tsx
-msgid "{0}h ago"
-msgstr "il y a {0} h"
 
 #: ../data-browser/src/components/Vault/LinkProviderPanel.tsx
 msgid "That code expired. Start again when you are ready."
@@ -5840,6 +5830,7 @@ msgstr "E-mail pour recevoir une réponse (facultatif) <0/>"
 msgid "Private"
 msgstr "Privé"
 
+#: ../data-browser/src/components/ResourceContextMenu/index.tsx
 #: src/components/forms/ResourceForm.tsx
 msgid "Advanced"
 msgstr "Avancé"
@@ -8305,7 +8296,7 @@ msgid "Pinned to <0/>"
 msgstr "Épinglé à <0/>"
 
 #. 0: pending.release.url
-#. 0: price
+#. 0: amount
 #: ../data-browser/src/chunks/Plugins/InstallationReviewDialog.tsx
 #: ../data-browser/src/components/HostingHint.tsx
 msgid "from {0}"
@@ -10818,7 +10809,7 @@ msgstr "Aucun autre appareil n’a besoin de rester allumé"
 msgid "Nothing backed up to {0} yet"
 msgstr "Aucune sauvegarde auprès de {0} pour le moment"
 
-#. 0: formatWhen(enrollment.last_backup_at)
+#. 0: formatTimeAgo(new Date(enrollment.last_backup_at * 1000)) ?? 'just now'
 #: ../data-browser/src/components/Vault/VaultPanel.tsx
 msgid "Backed up {0}"
 msgstr "Sauvegardé {0}"
@@ -11198,11 +11189,6 @@ msgstr "<0/> Propriétés"
 msgid "<0/> Instances"
 msgstr "<0/> Instances"
 
-#. 0: sentTo
-#: ../data-browser/src/views/getting-started/AccountSignInPanel.tsx
-msgid "We sent a link to {0}. Open it, then come back here: this page continues by itself."
-msgstr "Nous avons envoyé un lien à {0}. Ouvrez-le, puis revenez ici : cette page continuera automatiquement."
-
 #. 0: ' '
 #: ../data-browser/src/views/getting-started/AccountSignInPanel.tsx
 msgid "Finish in your browser, then approve the code{0} <0/>. This screen continues by itself."
@@ -11528,10 +11514,6 @@ msgid "This is needed once after an update and takes a moment. Keep this tab ope
 msgstr "Cette opération est nécessaire une seule fois après une mise à jour et prend un instant. Gardez cet onglet ouvert."
 
 #: ../data-browser/src/components/ConnectDevice.tsx
-msgid "This looks like a pairing code. A browser tab can’t take one. Enter it on a device that runs the app, or type a server address here."
-msgstr "Ceci ressemble à un code d’association. Un onglet de navigateur ne peut pas l’utiliser. Saisissez-le sur un appareil qui exécute l’application, ou saisissez une adresse de serveur ici."
-
-#: ../data-browser/src/components/ConnectDevice.tsx
 msgid "That is not a pairing code or a server address."
 msgstr "Ceci n’est ni un code d’association ni une adresse de serveur."
 
@@ -11554,10 +11536,6 @@ msgstr "Afficher cet appareil"
 #: ../data-browser/src/components/ConnectDevice.tsx
 msgid "Paste a pairing code, or type the address of an always-on device."
 msgstr "Collez un code d’association ou saisissez l’adresse d’un appareil toujours allumé."
-
-#: ../data-browser/src/components/ConnectDevice.tsx
-msgid "Type the address of an always-on device."
-msgstr "Saisissez l’adresse d’un appareil toujours allumé."
 
 #: ../data-browser/src/components/ConnectDevice.tsx
 msgid "Pairing code or server address"
@@ -12404,10 +12382,6 @@ msgid "Sync this drive"
 msgstr "Synchroniser ce lecteur"
 
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "This drive hasn’t been synced. It’s safe here, but not backed up and not on your other devices."
-msgstr "Ce lecteur n’a pas été synchronisé. Il est en sécurité ici, mais n’est ni sauvegardé ni présent sur vos autres appareils."
-
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "These sync your other drives — not this drive."
 msgstr "Ces éléments synchronisent vos autres lecteurs, pas celui-ci."
 
@@ -12422,11 +12396,6 @@ msgstr "Ce lecteur n’est pas sur un serveur. Les personnes invitées peuvent l
 #: ../data-browser/src/components/Share/ShareDialog.tsx
 msgid "A Cloud Server keeps this drive online for everyone, so nobody has to keep a browser open."
 msgstr "Un serveur cloud garde ce lecteur en ligne pour tout le monde, sans que personne ait à garder un navigateur ouvert."
-
-#. 0: CLOUD_SERVER_PRICE
-#: ../data-browser/src/components/CloudVaultWatcher.tsx
-msgid "Upgrade to Cloud Server from {0}"
-msgstr "Passer au serveur cloud à partir de {0}"
 
 #: ../data-browser/src/components/SideBar/MessagesPanel.tsx
 #: ../data-browser/src/components/SideBar/MessagesPanel.tsx
@@ -14027,10 +13996,6 @@ msgstr "Exporter en PDF"
 msgid "Print this document to a PDF file"
 msgstr "Imprimer ce document dans un fichier PDF"
 
-#: ../data-browser/src/components/SideBar/SideBarDrive.tsx
-msgid "This drive is not synced to your other devices. Open the sync settings."
-msgstr "Ce drive n’est pas synchronisé avec vos autres appareils. Ouvrez les réglages de synchronisation."
-
 #: ../data-browser/src/components/AI/AISettings.tsx
 msgid "Sign in to use Included AI, or add your own OpenRouter key or Ollama server below."
 msgstr "Connectez-vous pour utiliser l'IA incluse, ou ajoutez ci-dessous votre propre clé OpenRouter ou serveur Ollama."
@@ -14196,6 +14161,24 @@ msgstr "<0/> demande à se connecter à Atomic sur cet ordinateur. Approuvez-le 
 msgid "Open in Atomic"
 msgstr "Ouvrir dans Atomic"
 
+#: ../data-browser/src/components/SideBar/SideBarDrive.tsx
+msgid "This drive is only stored on this device. Open the sync settings."
+msgstr "Ce drive est uniquement stocké sur cet appareil. Ouvrez les réglages de synchronisation."
+
+#: ../data-browser/src/components/Settings/SyncSettings.tsx
+msgid "Not backed up, and no other device has it yet."
+msgstr "Pas de sauvegarde, et aucun autre appareil ne l’a encore."
+
+#. 0: amount
+#: ../data-browser/src/helpers/cloudServerPrice.tsx
+msgid "{0} per month"
+msgstr "{0} par mois"
+
+#. 0: amount
+#: ../data-browser/src/components/CloudVaultWatcher.tsx
+msgid "Upgrade to Cloud Server from {0}"
+msgstr "Passer au serveur cloud à partir de {0}"
+
 #. 0: recovery.owner_email; 1: accountEmail
 #: ../data-browser/src/helpers/managed/recovery.ts
 msgid "This backup belongs to {0}, but you are signed in as {1}."
@@ -14250,3 +14233,50 @@ msgstr "Les lecteurs sans serveur sont conservés dans votre navigateur, et ce n
 #: ../data-browser/src/views/getting-started/chrome.tsx
 msgid "This browser can’t store data on this device"
 msgstr "Ce navigateur ne peut pas stocker de données sur cet appareil"
+
+#: ../data-browser/src/components/Settings/SyncSettings.tsx
+msgid "Other browsers"
+msgstr "Autres navigateurs"
+
+#: ../data-browser/src/components/Settings/SyncSettings.tsx
+msgid "Connected to 1 browser"
+msgstr "Connecté à 1 navigateur"
+
+#. 0: browserPeers.browsers
+#: ../data-browser/src/components/Settings/SyncSettings.tsx
+msgid "Connected to {0} browsers"
+msgstr "Connecté à {0} navigateurs"
+
+#. 0: browserPeers.relayed
+#: ../data-browser/src/components/Settings/SyncSettings.tsx
+msgid "{0} relayed"
+msgstr "{0} relayées"
+
+#: ../data-browser/src/components/Settings/SyncSettings.tsx
+msgid "Peer-to-peer"
+msgstr "Pair-à-pair"
+
+#: ../data-browser/src/components/ConnectDevice.tsx
+msgid "That is a device code. Open the Atomic app on that device to pair it; here you can only add a server address."
+msgstr "C’est un code d’appareil. Ouvrez l’app Atomic sur cet appareil pour l’associer ; ici, vous pouvez seulement ajouter l’adresse d’un serveur."
+
+#: ../data-browser/src/components/ConnectDevice.tsx
+msgid "Connect a server"
+msgstr "Connecter un serveur"
+
+#: ../data-browser/src/components/ConnectDevice.tsx
+msgid "Type the address of a server you run, such as https://example.com."
+msgstr "Saisissez l’adresse d’un serveur que vous gérez, par exemple https://example.com."
+
+#: ../data-browser/src/components/ConnectDevice.tsx
+#: ../data-browser/src/components/ConnectDevice.tsx
+msgid "Server address"
+msgstr "Adresse du serveur"
+
+#: ../data-browser/src/views/getting-started/AccountSignInPanel.tsx
+msgid "We sent a link to <0/>. Open it, then come back here: this page continues by itself."
+msgstr "Nous avons envoyé un lien à <0/>. Ouvrez-le, puis revenez ici : cette page continuera automatiquement."
+
+#: ../data-browser/src/components/ResourceContextMenu/index.tsx
+msgid "Show or hide the other actions"
+msgstr "Afficher ou masquer les autres actions"

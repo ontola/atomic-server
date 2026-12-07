@@ -309,7 +309,7 @@ describe('encryption-key publication across the real save queue', () => {
     }
   });
 
-  it.each(['host', 'local-only'])(
+  it.each(['host', 'unhosted'])(
     'does not promote a %s acceptance or its later clean local value into server publication',
     async boundary => {
       const {
@@ -328,7 +328,7 @@ describe('encryption-key publication across the real save queue', () => {
       if (boundary === 'host') {
         store.setCommitTransport(async commit => ack(commit));
       } else {
-        store.registerLocalOnlyDrive(profile.subject);
+        store.registerUnhostedDrive(profile.subject);
       }
 
       await expect(ensureEncryptionKey(store, agent)).rejects.toMatchObject({

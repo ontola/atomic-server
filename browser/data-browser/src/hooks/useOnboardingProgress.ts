@@ -100,7 +100,7 @@ export interface OnboardingInput {
   accountLinked: boolean;
   /**
    * An account holds the identity, but the drive lives only on this device:
-   * it is local-only and Cloud Vault has no copy yet. Registering alone
+   * it is unhosted and Cloud Vault has no copy yet. Registering alone
    * does not save the work; the backup it turns on does.
    */
   onlyOnThisDevice?: boolean;
@@ -194,7 +194,7 @@ function useOnlyOnThisDevice(drive: string): boolean {
     subscribeToBackup,
     () =>
       !!readManagedAccountBinding() &&
-      store.isLocalOnlyDrive(drive) &&
+      store.isUnhostedDrive(drive) &&
       !isBackedUpInVault(drive),
     () => false,
   );

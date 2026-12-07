@@ -69,7 +69,7 @@ const LOCAL_MIRROR_AFTER_ACK_DEADLINE_MS = 3_000;
 /**
  * How long a write whose local copy is the only copy waits for a database that
  * is still opening. On a loaded host the open can outlast the 17s after which
- * the database is parked and every write to it rejects; a local-only drive or
+ * the database is parked and every write to it rejects; an unhosted drive or
  * an offline save has nowhere else to go, so it waits for the open instead of
  * failing. Past this it fails, and says why.
  */
@@ -115,7 +115,7 @@ export const unknownSubject = 'unknown-subject';
 
 /**
  * Outcome of {@link Resource.save}:
- *  - `'persisted'` — the server acknowledged the commit (or a local-only
+ *  - `'persisted'` — the server acknowledged the commit (or an unhosted
  *                    resource was durably saved to the local database, or,
  *                    in a Store with `inMemory`, kept in memory).
  *  - `'offline'`   — server unreachable; saved locally, drain retries
@@ -312,7 +312,7 @@ export class Resource<C extends OptionalClass = any> {
    *  creates on mount — is never POSTed: it's just GC'd when discarded.
    *  `save()` moves it into the outbox to drain. See sign-at-drain. */
   private _pendingGenesis?: Commit;
-  /** Signed local-only commits awaiting a successful snapshot write. Retain
+  /** Signed unhosted commits awaiting a successful snapshot write. Retain
    * them across storage failures so retry persists and publishes the same work. */
   private _pendingLocalCommits: Commit[] = [];
 
@@ -796,10 +796,10 @@ export class Resource<C extends OptionalClass = any> {
     // `new` again, and the next local edit repeats the cycle.
     if (this.subject.startsWith('_new:')) return;
     if (!this._store.isOwnedSubject(this.subject)) return;
-    // Local-only drives never drain — their saves persist to
-    // clientDb directly (see `saveLocalOnly`). Marking dirty here
+    // Unhosted drives never drain — their saves persist to
+    // clientDb directly (see `saveUnhosted`). Marking dirty here
     // would strand an entry the drain can only fail on.
-    if (this._store.isLocalOnlySubject(this.subject)) return;
+    if (this._store.isUnhostedSubject(this.subject)) return;
     // Skip when offline: `pendingDirtyCount > 0` is the canonical
     // "edit is durable" signal. Marking dirty here while offline
     // would race the async `saveOffline` clientDb write — a
@@ -1658,7 +1658,7 @@ export class Resource<C extends OptionalClass = any> {
     // Stamp the sibling `datatypes` map for whatever the doc now holds, so
     // the server materializes references/arrays/JSON exactly (see
     // `writeDatatypeTags`). This is the shared path for BOTH signers:
-    // `signChanges` (genesis, local-only drives) and the store-level drain.
+    // `signChanges` (genesis, unhosted drives) and the store-level drain.
     // It runs AFTER the user's ops were sealed above, on purpose. `set()`
     // leaves its ops in an open transaction, and the first `commit()` seals
     // everything pending — so tagging first would fold the user's edit into
@@ -2221,7 +2221,7 @@ export class Resource<C extends OptionalClass = any> {
    *    relies on that difference (see `hydrateResourceFromJson`).
    * Whether `save()` has work to do is the wider question answered in
    * `saveOnce`: this flag, a pending genesis, or an outbox entry.
-   * Signed local-only commits whose snapshot write failed also count: signing
+   * Signed unhosted commits whose snapshot write failed also count: signing
    * advances the cursor, but those edits still need persistence on retry.
    */
   public hasUnsavedChanges(): boolean {
@@ -3001,7 +3001,7 @@ export class Resource<C extends OptionalClass = any> {
    *    with the delete queued; the reconnect drain sends it.
    *  - a resource that never reached the server (`new`) is dropped locally
    *    along with any unposted genesis for it — nothing is POSTed.
-   *  - a local-only drive materializes the commit locally, as before.
+   *  - an unhosted drive materializes the commit locally, as before.
    */
   public async destroy(agent?: Agent): Promise<void> {
     if (
@@ -3041,7 +3041,7 @@ export class Resource<C extends OptionalClass = any> {
 
     const commit = await newCommitBuilder.sign(agent);
 
-    if (this.store.isLocalOnlySubject(this.subject)) {
+    if (this.store.isUnhostedSubject(this.subject)) {
       await this.store.destroyLocalResource(commit);
 
       return;
@@ -3717,7 +3717,7 @@ export class Resource<C extends OptionalClass = any> {
   /**
    * Save this resource and report how far the save progressed:
    *
-   *  - `'persisted'` — the server acknowledged the commit (or a local-only
+   *  - `'persisted'` — the server acknowledged the commit (or an unhosted
    *                    resource was durably saved to the local database).
    *  - `'offline'`   — server unreachable; saved to clientDb, the drain
    *                    retries on reconnect.
@@ -3898,7 +3898,7 @@ export class Resource<C extends OptionalClass = any> {
     try {
       return await this._saveInner(hasChanges);
     } catch (error) {
-      // Local-only saves and failed offline fallbacks also need an observable
+      // Unhosted saves and failed offline fallbacks also need an observable
       // error: neither may appear idle or safely queued after a failed write.
       this.commitError =
         error instanceof Error ? error : new Error(String(error));
@@ -3951,12 +3951,12 @@ export class Resource<C extends OptionalClass = any> {
       return { status: 'queued', boundary: 'none' };
     }
 
-    // Local-only drives: sign-at-save. Same signing pipeline as the
+    // Unhosted drives: sign-at-save. Same signing pipeline as the
     // drain (so history, attribution, and the Loro save cursor behave
     // identically), but the commit is materialized locally instead of
     // POSTed — these subjects never reach a server.
-    if (this.store.isLocalOnlySubject(this.subject)) {
-      return this.saveLocalOnly(agent, hasChanges);
+    if (this.store.isUnhostedSubject(this.subject)) {
+      return this.saveUnhosted(agent, hasChanges);
     }
 
     try {
@@ -4104,7 +4104,7 @@ export class Resource<C extends OptionalClass = any> {
   }
 
   /**
-   * Persist a resource that belongs to a local-only drive (never
+   * Persist a resource that belongs to an unhosted drive (never
    * synced to any server). Mirrors the online path's contract
    * ('persisted' = durable) without a POST: sign the accumulated
    * changes through the same pipeline as the drain — advancing the
@@ -4112,7 +4112,7 @@ export class Resource<C extends OptionalClass = any> {
    * materialize each commit for the local history log and write the
    * full state to clientDb (OPFS).
    */
-  private async saveLocalOnly(
+  private async saveUnhosted(
     agent: Agent,
     hasChanges: boolean,
   ): Promise<SaveReceipt> {
@@ -4139,7 +4139,7 @@ export class Resource<C extends OptionalClass = any> {
       }
     }
 
-    // Server sets `createdAt` on apply; local-only resources need it
+    // Server sets `createdAt` on apply; unhosted resources need it
     // locally for sorting (mirrors `saveOffline`).
     if (this.get(commits.properties.createdAt) === undefined) {
       this.setCreatedAtValue(Date.now());
@@ -4159,7 +4159,7 @@ export class Resource<C extends OptionalClass = any> {
 
     while (settled.length > 0) {
       const commit = settled[0];
-      this.store.logLocalOnlyCommitSettled(commit);
+      this.store.logUnhostedCommitSettled(commit);
       this.store.publishPeerCommit(commit);
       // A listener can throw. Keep this and later envelopes retryable until
       // both notifications finish; duplicate signatures are safe to replay.
@@ -4740,7 +4740,7 @@ export function internalOrigin(subject: string, serverUrl: string): string {
  *
  * Resolving unconditionally is safe here in a way it would not be on the
  * server: the client never mints an `internal:` subject of its own. Its
- * temporary subjects are `_new:`/`_local:` and its local-only drives are
+ * temporary subjects are `_new:`/`_local:` and its unhosted drives are
  * DIDs, so an `internal:` string in the browser is always a leaked storage
  * subject of the server that sent it.
  */

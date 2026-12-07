@@ -25,7 +25,7 @@ export async function prepareTemplateDrive(store: Store): Promise<boolean> {
   const agent = store.getAgent();
   if (!agent) return stayLocal; // createDrive reports the missing identity.
   const home = await agent.privateDriveSubject();
-  if (store.isLocalOnlyDrive(home)) return stayLocal;
+  if (store.isUnhostedDrive(home)) return stayLocal;
 
   // A guest (started with Get started, before any sign-in) has no account,
   // so nothing can be hosted for it, and asking the control plane only fails
@@ -43,7 +43,7 @@ export async function prepareTemplateDrive(store: Store): Promise<boolean> {
     ((await localAgentIsDisposable(store, agent.subject)) ||
       !readManagedAccountBinding())
   ) {
-    store.registerLocalOnlyDrive(home);
+    store.registerUnhostedDrive(home);
 
     return stayLocal;
   }

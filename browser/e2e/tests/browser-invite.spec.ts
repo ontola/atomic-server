@@ -77,7 +77,7 @@ test('joins an unhosted drive through its signed browser invitation', async ({
         'Browser invite acceptance',
         {
           personal: false,
-          localOnly: true,
+          unhosted: true,
         },
       );
 

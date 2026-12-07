@@ -782,16 +782,16 @@ export function GettingStartedFlow({
         }
       }
 
-      // On an origin with no node the account's drive lives only here — a
+      // On an origin with no node no server hosts the account's drive — a
       // restored one exactly like one made here, and one whose data has not
       // arrived yet just as much: it is still the place this identity writes
       // to. Without this every commit would park in the outbox waiting for a
       // server that is not coming. The agent's own subject is deliberately
-      // not registered: `fetchPrivateDriveSubject` answers a local-only agent
+      // not registered: `fetchPrivateDriveSubject` answers an unhosted agent
       // with its secret's `initialDrive`, which for an account made elsewhere
       // is that server's URL, and handing that to `setDrive` moves the app.
       if (target && isOriginWithoutNode(store.getServerUrl())) {
-        store.registerLocalOnlyDrive(target);
+        store.registerUnhostedDrive(target);
       }
 
       setDrive(target ?? '');

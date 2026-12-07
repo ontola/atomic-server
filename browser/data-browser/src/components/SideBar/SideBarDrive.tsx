@@ -35,6 +35,8 @@ import { useIsPrivateDrive } from '../../hooks/useIsPrivateDrive';
 import { useVisibleDriveChildren } from '../../hooks/useVisibleDriveChildren';
 import { paths } from '../../routes/paths';
 import { useSyncStatus } from './syncStatus';
+import { useHasPairedDevice } from '../../hooks/useHasPairedDevice';
+import { useVaultBackedUp } from '../../helpers/managed/useVaultBackedUp';
 
 interface SideBarDriveProps {
   onItemClick: () => unknown;
@@ -65,7 +67,12 @@ export function SideBarDrive({ onItemClick }: SideBarDriveProps): JSX.Element {
   // Read through the status so the label follows sync turning on or off.
   const syncStatus = useSyncStatus();
   const onlyOnThisDevice =
-    !!syncStatus.drive && store.isLocalOnlyDrive(syncStatus.drive);
+    !!syncStatus.drive && store.isUnhostedDrive(syncStatus.drive);
+  // "Only on this device" is a data-loss warning, so it shows only when it is
+  // literally true: unhosted, no Cloud Vault backup (say nothing until that is
+  // known not to be there) and no paired device.
+  const backedUp = useVaultBackedUp(syncStatus.drive, onlyOnThisDevice);
+  const hasPairedDevice = useHasPairedDevice(syncStatus.drive ?? undefined);
 
   useEffect(() => {
     store.getResourceAncestry(currentResource.stable).then(result => {
@@ -86,11 +93,11 @@ export function SideBarDrive({ onItemClick }: SideBarDriveProps): JSX.Element {
           </div>
         </UiHint>
       </SideBarHeader>
-      {onlyOnThisDevice && (
-        <LocalOnlyNote
+      {onlyOnThisDevice && backedUp === false && !hasPairedDevice && (
+        <UnhostedNote
           clean
-          data-testid='sidebar-local-only'
-          title='This drive is not synced to your other devices. Open the sync settings.'
+          data-testid='sidebar-unhosted'
+          title='This drive is only stored on this device. Open the sync settings.'
           onClick={() => {
             onItemClick();
             navigate(`${paths.sync}&drive=${encodeURIComponent(drive)}`);
@@ -98,7 +105,7 @@ export function SideBarDrive({ onItemClick }: SideBarDriveProps): JSX.Element {
         >
           <span>Only on this device</span>
           <u>Sync</u>
-        </LocalOnlyNote>
+        </UnhostedNote>
       )}
       <SidebarSelectionProvider current={currentSubject} ancestry={ancestry}>
         <StyledScrollArea>
@@ -171,7 +178,7 @@ export function SideBarDrive({ onItemClick }: SideBarDriveProps): JSX.Element {
   );
 }
 
-const LocalOnlyNote = styled(Button)`
+const UnhostedNote = styled(Button)`
   display: flex;
   justify-content: space-between;
   gap: 0.5rem;

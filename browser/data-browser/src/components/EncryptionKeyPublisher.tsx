@@ -61,7 +61,7 @@ function startKeyPublication(store: Store, agent: Agent): () => void {
         db.supportsDurablePersistence !== false
           ? db.initError
           : undefined,
-      localOnly: store.isLocalOnlySubject(subject),
+      unhosted: store.isUnhostedSubject(subject),
       pending: !!entry,
       kind: save?.kind,
       error: save?.error,
@@ -75,7 +75,7 @@ function startKeyPublication(store: Store, agent: Agent): () => void {
 
   type Snapshot = ReturnType<typeof snapshot>;
   const ready = (s: Snapshot) =>
-    s.connected && s.hydrated && s.dbReady && !s.localOnly;
+    s.connected && s.hydrated && s.dbReady && !s.unhosted;
   const delivering = (s: Snapshot) =>
     s.pending || s.kind === 'saving' || s.kind === 'scheduled';
   let observed = snapshot();

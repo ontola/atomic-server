@@ -2,8 +2,8 @@ import { managedDriveTest as test, expect } from './deployment-fixtures';
 import { FRONTEND_URL } from './test-utils';
 import { mockManagedNode } from './managed-test-utils';
 
-for (const localOnly of [true, false]) {
-  test(`managed sync keeps server state honest (localOnly=${localOnly})`, async ({
+for (const unhosted of [true, false]) {
+  test(`managed sync keeps server state honest (unhosted=${unhosted})`, async ({
     page,
     browserDiagnostics,
   }) => {
@@ -17,7 +17,7 @@ for (const localOnly of [true, false]) {
       route.fulfill({ status: 204 }),
     );
 
-    const attachment = localOnly
+    const attachment = unhosted
       ? null
       : await page.evaluate(async () => {
           const store = window.store;
@@ -33,7 +33,7 @@ for (const localOnly of [true, false]) {
           return subject;
         });
 
-    if (localOnly) {
+    if (unhosted) {
       const drive = await page.evaluate(() => window.store.getDrive());
       const enrollment = {
         id: 'vault-test',
@@ -59,11 +59,11 @@ for (const localOnly of [true, false]) {
         }),
       );
       await page.evaluate(() =>
-        window.store.registerLocalOnlyDrive(window.store.getDrive()!),
+        window.store.registerUnhostedDrive(window.store.getDrive()!),
       );
     }
 
-    if (!localOnly) {
+    if (!unhosted) {
       // This case checks the expired Vault-session message independently of
       // the account identity returned by /me.
       await page.route('**/api/cloud-vault/drives', route => {
@@ -106,7 +106,7 @@ for (const localOnly of [true, false]) {
       page.getByText('Show this device', { exact: true }),
     ).toHaveCount(0);
 
-    if (localOnly) {
+    if (unhosted) {
       await expect(
         page.getByText(
           'Cloud Vault is on; browser sync connects your open devices.',
@@ -159,12 +159,12 @@ for (const localOnly of [true, false]) {
 
           return {
             error: '',
-            local: store.isLocalOnlyDrive(store.getDrive()!),
+            local: store.isUnhostedDrive(store.getDrive()!),
           };
         } catch (error) {
           return {
             error: String(error),
-            local: store.isLocalOnlyDrive(store.getDrive()!),
+            local: store.isUnhostedDrive(store.getDrive()!),
           };
         } finally {
           db.getResourceWithSnapshot = read;
@@ -185,7 +185,7 @@ for (const localOnly of [true, false]) {
       await expect(workspaceSync).toBeChecked();
       await workspaceSync.click();
       await page.waitForFunction(() =>
-        window.store.isLocalOnlyDrive(window.store.getDrive()!),
+        window.store.isUnhostedDrive(window.store.getDrive()!),
       );
       await expect(workspaceSync).not.toBeChecked();
       switched = true;
@@ -234,7 +234,7 @@ for (const localOnly of [true, false]) {
 
       await workspaceSync.click();
       await page.waitForFunction(
-        () => !window.store.isLocalOnlyDrive(window.store.getDrive()!),
+        () => !window.store.isUnhostedDrive(window.store.getDrive()!),
       );
       await expect(workspaceSync).toBeChecked();
       await expect.poll(() => writes.length).toBeGreaterThan(0);

@@ -312,14 +312,14 @@ that turned out to be already done, or blocked by a finding, say so inline.
   them to explicit saves; background drains retain their retry policy.
 - [x] Check queued saves against the captured Loro version so an acknowledged
   save can finish while newer edits remain queued. Preserve offline and
-  local-only durability semantics.
+  unhosted durability semantics.
 - [x] Cover refusals, retries, cancellation and concurrent edits in library tests.
 - [ ] Merge after PR validation.
 
 An attempted drain is not an acknowledgement. Callers must handle rejected
 saves and distinguish `offline` from `persisted` before starting server work
 that depends on the resource. `persisted` also denotes local database durability
-for local-only resources, which have no server acknowledgement.
+for unhosted resources, which have no server acknowledgement.
 
 ### Full-suite lifecycle regressions (September 12)
 
@@ -533,7 +533,7 @@ Findings referenced by number (F1–F12) are written up in
 ### September 12 paired SaaS recovery validation
 
 - [x] Reproduce a second browser opening a vault-only DID as a node 404 instead of an unlock screen. Add a failing helper regression and route signed-out DID not-found errors to unlock; preserve HTTP 404 and signed-in error handling.
-- [x] Reproduce restored vault-only drives repeatedly subscribing to a node that returned NotFound. Preserve local-only routing after a successful nonempty restore when node absence is known; transport errors and failed restores do not change routing. All 878 frontend unit tests pass.
+- [x] Reproduce restored vault-only drives repeatedly subscribing to a node that returned NotFound. Preserve unhosted routing after a successful nonempty restore when node absence is known; transport errors and failed restores do not change routing. All 878 frontend unit tests pass.
 - [x] Verify the paired SaaS vault-only second-browser journey: original profile and vault-only canary restored with strict diagnostics (1.7 minutes).
 - [ ] Pass full CI on the updated combined commit. The prior run on a9baad3ea was cancelled because this additional fix changes the head.
 

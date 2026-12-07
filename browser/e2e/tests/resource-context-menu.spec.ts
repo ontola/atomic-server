@@ -1,6 +1,7 @@
 import { test, expect, type Locator, type Page } from './fixtures';
 import {
   before,
+  expandAdvancedMenu,
   focusCell,
   newResource,
   waitForTableBuild,
@@ -65,6 +66,14 @@ test.describe('resource context menu', () => {
     await page.locator('[data-test="context-menu"]').click();
     const menu = page.getByRole('menu');
     await expect(menu).toBeVisible();
+    // Grouped, the menu is short enough to fit above the keyboard. Open the
+    // Advanced group so it is taller than the visible viewport becomes.
+    // Then tap the filter, which is what brings the keyboard up.
+    await expandAdvancedMenu(page);
+    await expect(page.getByTestId('menu-item-data')).toBeVisible();
+    const filter = page.getByRole('textbox', { name: 'Filter actions' });
+    await filter.focus();
+    await expect(filter).toBeFocused();
     const originalTop = (await menu.boundingBox())!.y;
 
     for (const height of [620, 480]) {
@@ -87,9 +96,7 @@ test.describe('resource context menu', () => {
     }
 
     expect((await menu.boundingBox())!.y).toBeLessThan(originalTop);
-    await expect(
-      page.getByRole('textbox', { name: 'Filter actions' }),
-    ).toBeFocused();
+    await expect(filter).toBeFocused();
   });
 
   test('sidebar link + table cell open the resource menu on right-click', async ({

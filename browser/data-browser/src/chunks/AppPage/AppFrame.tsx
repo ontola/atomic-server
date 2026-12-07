@@ -180,9 +180,9 @@ function AppFrameSession({
 
     let cancelled = false;
 
-    // No node holds a local-only drive either, so its apps run from the
+    // No node holds an unhosted drive either, so its apps run from the
     // source this device has.
-    if (store.noServer || store.isLocalOnlyDrive(drive)) {
+    if (store.noServer || store.isUnhostedDrive(drive)) {
       appSourceOf(store, drive, entrypoint)
         .then(source => {
           if (cancelled) return;

@@ -43,6 +43,7 @@ import {
   smoke,
   devDrive,
   makeDrivePublic,
+  expandAdvancedMenu,
 } from './test-utils';
 
 test.describe('data-browser', async () => {
@@ -726,6 +727,7 @@ test.describe('data-browser', async () => {
     await openSubject(page, parentResource);
     await page.click(contextMenu);
     await expect(page.getByTestId('menu-item-trash')).toHaveCount(0);
+    await expandAdvancedMenu(page);
     await expect(page.getByTestId('menu-item-restore')).toBeVisible();
     await page.getByTestId('menu-item-delete').click();
     // Confirm the destroy in the dialog. Scoping to `dialog[open]` is needed

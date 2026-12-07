@@ -54,7 +54,7 @@ describe('a drive the server refuses as not enrolled', () => {
 
     await store.makeDriveLocal(DRIVE);
 
-    expect(store.isLocalOnlyDrive(DRIVE)).toBe(true);
+    expect(store.isUnhostedDrive(DRIVE)).toBe(true);
     expect(store.isDriveRefusedByServer(DRIVE)).toBe(false);
     expect(outbox.size).toBe(0);
     expect(store.getSyncStatus().lastDriveSyncError).toBeUndefined();
@@ -70,7 +70,7 @@ describe('a drive the server refuses as not enrolled', () => {
     await expect(store.makeDriveLocal(DRIVE)).rejects.toThrow(
       'Connect to a server before disconnecting this drive.',
     );
-    expect(store.isLocalOnlyDrive(DRIVE)).toBe(false);
+    expect(store.isUnhostedDrive(DRIVE)).toBe(false);
   });
 
   it('reports a refused drive once, not once per resource', ({ expect }) => {
@@ -353,14 +353,14 @@ describe('the app resolving a refused drive before it is reported', () => {
     await drive.save().catch(() => undefined);
 
     // The same genesis, drained again and again until it is parked.
-    for (let i = 0; i < 12 && !store.isLocalOnlyDrive(drive.subject); i++) {
+    for (let i = 0; i < 12 && !store.isUnhostedDrive(drive.subject); i++) {
       const entry = store.outbox.getEntry(drive.subject);
       if (entry) entry.lastAttemptAt = 0;
       await store.syncDirtyResources();
       await settle();
     }
 
-    expect(store.isLocalOnlyDrive(drive.subject)).toBe(true);
+    expect(store.isUnhostedDrive(drive.subject)).toBe(true);
     expect(handler).toHaveBeenCalledTimes(1);
     expect(errors).toEqual([]);
     expect(failing).toEqual([]);
@@ -408,7 +408,7 @@ describe('the app resolving a refused drive before it is reported', () => {
     expect(errors).toHaveLength(1);
     expect(errors[0]).toContain('does not host this drive');
     expect(store.outbox.hasPending(drive.subject)).toBe(true);
-    expect(store.isLocalOnlyDrive(drive.subject)).toBe(false);
+    expect(store.isUnhostedDrive(drive.subject)).toBe(false);
     store.setServerConnected(false);
   });
 

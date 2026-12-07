@@ -181,11 +181,11 @@ if (initialDrive) {
 // origin itself — a server root that a node-less origin cannot serve, so the
 // sidebar showed "/" with an offline error and nowhere to write. The derived
 // drive is the one place this identity can write before anything has synced,
-// and it lives only here until it does, hence local-only. A node-backed origin
+// and no server hosts it until one does, hence unhosted. A node-backed origin
 // keeps the origin as its main drive (atomicdata.dev); this is not about
 // which drive is open but about there being no server behind it. Only the
-// drive is registered, not the agent: `fetchPrivateDriveSubject` treats a
-// local-only agent as one whose drive is its secret's `initialDrive`.
+// drive is registered, not the agent: `fetchPrivateDriveSubject` treats an
+// unhosted agent as one whose drive is its secret's `initialDrive`.
 if (
   initalAgent?.subject &&
   isOriginWithoutNode(serverUrl) &&
@@ -193,7 +193,7 @@ if (
 ) {
   try {
     const home = await initalAgent.privateDriveSubject();
-    store.registerLocalOnlyDrive(home);
+    store.registerUnhostedDrive(home);
     driveStorage.set(home);
     store.setDrive(home);
   } catch (e) {

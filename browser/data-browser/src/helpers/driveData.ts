@@ -41,7 +41,7 @@ export async function keepUnhostedRestoreLocal(
     }
   }
 
-  store.registerLocalOnlyDrive(drive);
+  store.registerUnhostedDrive(drive);
 }
 
 /**
@@ -55,8 +55,8 @@ export async function keepUnhostedRestoreLocal(
  * restored folders — so look again, local database first, now that the data
  * is there.
  *
- * On an origin with no node the restored drive lives only on this device,
- * like one made here; without registering it as such every later commit
+ * On an origin with no node no server hosts the restored drive, like one
+ * made here; without registering it as unhosted every later commit
  * would park in the outbox waiting for a server that does not exist.
  *
  * The pack also carries the drive's agent — the profile with the name typed
@@ -68,7 +68,7 @@ export async function reopenRestoredDrive(
   drive: string,
 ): Promise<void> {
   if (isOriginWithoutNode(store.getServerUrl())) {
-    store.registerLocalOnlyDrive(drive);
+    store.registerUnhostedDrive(drive);
   }
 
   await store.reloadResource(drive);
@@ -85,7 +85,7 @@ export async function reopenRestoredDrive(
  *
  * False on a device that just signed in with a secret: it holds the identity
  * but none of the account's data, which still lives wherever it was created.
- * Resolves locally first, so a local-only drive that never touched a server
+ * Resolves locally first, so an unhosted drive that never touched a server
  * still counts as present.
  *
  * Pass `refresh` once something should have changed — a peer sync landed, say.
@@ -101,7 +101,7 @@ export async function deviceHasDriveData(
     if (options?.refresh) {
       if (
         isOriginWithoutNode(store.getServerUrl()) ||
-        store.isLocalOnlyDrive(drive)
+        store.isUnhostedDrive(drive)
       ) {
         await store.reloadResource(drive);
       } else {
@@ -120,15 +120,15 @@ export async function deviceHasDriveData(
 }
 
 /**
- * Whether a server can answer queries about this drive. Not for a local-only
+ * Whether a server can answer queries about this drive. Not for an unhosted
  * drive (a browser-only drive, such as a guest's Welcome drive), and not on an origin with
  * no node behind it, where `/query` gets the app's HTML instead of data.
  */
 export function driveHasServer(
-  store: Pick<Store, 'getServerUrl' | 'isLocalOnlyDrive'>,
+  store: Pick<Store, 'getServerUrl' | 'isUnhostedDrive'>,
   drive: string,
 ): boolean {
   return (
-    !store.isLocalOnlyDrive(drive) && !isOriginWithoutNode(store.getServerUrl())
+    !store.isUnhostedDrive(drive) && !isOriginWithoutNode(store.getServerUrl())
   );
 }

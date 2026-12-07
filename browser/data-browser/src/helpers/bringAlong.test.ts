@@ -34,7 +34,7 @@ import { prepareIdentitySwitch, workToBring } from './bringAlong';
 
 const store = {
   getAgent: () => m.agent,
-  isLocalOnlyDrive: (subject: string) => m.guests.includes(subject),
+  isUnhostedDrive: (subject: string) => m.guests.includes(subject),
 } as never;
 const A = 'did:ad:agent:a';
 const B = 'did:ad:agent:b';

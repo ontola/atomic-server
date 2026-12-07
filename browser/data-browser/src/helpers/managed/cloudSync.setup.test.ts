@@ -18,7 +18,7 @@ const agentSubject = 'did:ad:agent:owner';
 
 function setup(local = true) {
   const store = {
-    isLocalOnlyDrive: vi.fn((subject: string) => local && subject === drive),
+    isUnhostedDrive: vi.fn((subject: string) => local && subject === drive),
     getAgent: vi.fn(() => ({ subject: agentSubject })),
     setServerUrl: vi.fn(),
     getResource: vi.fn(async () => ({})),

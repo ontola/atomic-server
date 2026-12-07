@@ -53,7 +53,7 @@ void main() {
     expect(made.landing, 'did:ad:doc');
     expect(made.secretStored, isTrue);
     // The identity is kept on the device before anything slow runs; the app
-    // opens the Welcome drive; no server is set, so nothing is local-only
+    // opens the Welcome drive; no server is set, so nothing is unhosted
     // flagged or sent.
     expect(calls, [
       'setup Me',

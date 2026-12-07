@@ -408,10 +408,10 @@ async function writeAsApp(
     return await noServerHost(store).appWrite(drive, app, request);
   }
 
-  // A drive that lives only on this device has no node to hold the app's key
+  // An unhosted drive has no node to hold the app's key
   // or take its writes. The person's own agent signs them here; the callers
   // above have already confined the write to the app's subtree.
-  if (store.isLocalOnlyDrive(drive)) {
+  if (store.isUnhostedDrive(drive)) {
     return await writeOnDevice(store, request);
   }
 
@@ -443,7 +443,7 @@ async function writeAsApp(
   return (await response.json()) as { subject: string };
 }
 
-/** `writeAsApp` for a local-only drive: the store saves it into the device's database. */
+/** `writeAsApp` for an unhosted drive: the store saves it into the device's database. */
 async function writeOnDevice(
   store: Store,
   request: NativeAppWrite,
@@ -518,7 +518,7 @@ async function destroyAsApp(
  */
 async function refresh(store: Store, subject: string): Promise<void> {
   // A write on this device went through this store already.
-  if (store.isLocalOnlySubject(subject)) return;
+  if (store.isUnhostedSubject(subject)) return;
 
   // Replace rather than merge: a merge keeps properties the write removed.
   // `applyIncoming` still refuses to clobber unsaved local edits.

@@ -1,5 +1,10 @@
 import { test, expect } from '@playwright/test';
-import { createFromCatalog, before, waitForSynced } from './test-utils';
+import {
+  createFromCatalog,
+  before,
+  expandAdvancedMenu,
+  waitForSynced,
+} from './test-utils';
 
 test('one-click website publishing, draft isolation and version recovery', async ({
   page,
@@ -39,6 +44,7 @@ test('one-click website publishing, draft isolation and version recovery', async
     page.getByRole('button', { name: 'Design with AI', exact: true }),
   ).toHaveCount(0);
   await page.getByRole('button', { name: 'More', exact: true }).click();
+  await expandAdvancedMenu(page);
   const popupPromise = page.waitForEvent('popup');
   await page.getByTestId('menu-item-website-view').click();
   const popup = await popupPromise;
@@ -89,6 +95,7 @@ test('one-click website publishing, draft isolation and version recovery', async
     page.getByRole('button', { name: 'Up to date', exact: true }),
   ).toBeDisabled();
   await page.getByRole('button', { name: 'More', exact: true }).click();
+  await expandAdvancedMenu(page);
   await page.getByTestId('menu-item-website-versions').click();
   await page
     .getByLabel('Previous version', { exact: true })
@@ -105,6 +112,7 @@ test('one-click website publishing, draft isolation and version recovery', async
   await page.keyboard.press('Escape');
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await page.getByRole('button', { name: 'More', exact: true }).click();
+  await expandAdvancedMenu(page);
   await page.getByTestId('menu-item-website-unpublish').click();
   await expect.poll(async () => (await getPublic()).status()).toBe(404);
   await expect(publish).toBeEnabled();

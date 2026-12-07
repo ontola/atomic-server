@@ -121,7 +121,7 @@ it('does not allow native onboarding while the node socket is disconnected', asy
 });
 
 describe('onboardingStorageMode', () => {
-  const base = { native: false, opfs: true, localOnly: true, signedIn: false };
+  const base = { native: false, opfs: true, unhosted: true, signedIn: false };
 
   it('checks the database in a browser with OPFS, and the node in the app', () => {
     expect(onboardingStorageMode(base)).toBe('check');
@@ -138,7 +138,7 @@ describe('onboardingStorageMode', () => {
 
   it('lets a browser without OPFS through where a server hosts the drives', () => {
     expect(
-      onboardingStorageMode({ ...base, opfs: false, localOnly: false }),
+      onboardingStorageMode({ ...base, opfs: false, unhosted: false }),
     ).toBe('server-only');
   });
 

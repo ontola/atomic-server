@@ -27,7 +27,7 @@ fixed the shape of the answer:
 
 The SaaS side already sells these as two tiers on a "trust spectrum" (`atomic-saas`
 `OSS_STRATEGY.md`: Blind = recovery + Cloud Vault; Trusted = Cloud Sync managed node) and
-`TIER_SWITCHING_FLOWS.md` §1 states it as a key matrix: Local-Only and Cloud Vault have no
+`TIER_SWITCHING_FLOWS.md` §1 states it as a key matrix: Unhosted and Cloud Vault have no
 host plaintext access; Hosted Server has plaintext "for index & query".
 
 ### What the server reads in plaintext today (verified)

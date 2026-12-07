@@ -77,7 +77,7 @@ and search / launcher actions.
 
 Suggested resources:
 
-- `CalendarAccount` — Google, Microsoft, CalDAV, local-only.
+- `CalendarAccount` — Google, Microsoft, CalDAV, unhosted.
 - `Calendar` — a provider calendar or local calendar.
 - `CalendarEvent` — the user-facing event object.
 - `CalendarOccurrence` — optional materialized instance for recurring events.
@@ -354,8 +354,8 @@ Needed runtime primitives:
 ### Milestone 1: Ontology and Local Views
 
 - Define Contact/Person, Calendar, and Mail classes/properties.
-- Build local-only contact list/page.
-- Build local-only calendar views over sample events.
+- Build unhosted contact list/page.
+- Build unhosted calendar views over sample events.
 - Build read-only mail thread view over imported fixture messages.
 - Add launcher result types for people, events, and mail threads.
 

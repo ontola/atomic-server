@@ -19,7 +19,7 @@ const store = {
     m.current = agent;
   },
   getServerUrl: () => 'https://app.example',
-  registerLocalOnlyDrive: vi.fn(),
+  registerUnhostedDrive: vi.fn(),
   uploadFiles: vi.fn(),
   createDrive: vi.fn(async () => ({ subject: 'did:ad:newdrive' })),
 };

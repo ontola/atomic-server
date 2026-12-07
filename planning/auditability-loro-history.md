@@ -158,7 +158,7 @@ attribution, tampering, two writers under both retentions, destroy fold),
 
 ## What not to do
 
-- Local-only blob table that live writes keep and clones never get
+- Unhosted blob table that live writes keep and clones never get
   (item 1 in *Next* is the fix, not optional).
 - “Unattributed is fine for new users.”
 - Re-index envelopes as Atomic resources / `/commits`.

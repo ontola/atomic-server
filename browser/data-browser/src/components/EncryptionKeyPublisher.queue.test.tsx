@@ -59,7 +59,7 @@ const store = {
   resources,
   getAgent: () => state.agent,
   getServerUrl: () => state.server,
-  isLocalOnlySubject: () => false,
+  isUnhostedSubject: () => false,
   get serverConnected() {
     return state.connected;
   },

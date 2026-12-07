@@ -1,7 +1,13 @@
 // @vitest-environment jsdom
 // @wc-ignore-file
 import React from 'react';
-import { act, cleanup, render, screen } from '@testing-library/react';
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+} from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { ThemeProvider } from 'styled-components';
 import { buildTheme } from '../../styling';
@@ -23,6 +29,7 @@ vi.mock('../../helpers/managed/accountProviders', async original => ({
   ...(await original<
     typeof import('../../helpers/managed/accountProviders')
   >()),
+  sendAccountEmailLink: async () => null,
   getAccountProviders: async () => state.providers,
 }));
 vi.mock('../../helpers/managed/deviceLink', async original => ({
@@ -156,4 +163,33 @@ it('offers the passkey only where this device has something to sign in with', as
   device(true);
   await show(<AccountSignInPanel portalUrl={PORTAL} onSignedIn={vi.fn()} />);
   expect(screen.getByRole('button', { name: /passkey/i })).toBeTruthy();
+});
+
+it('replaces the form with the confirmation once the email link is sent', async () => {
+  await show(
+    <AccountSignInPanel
+      portalUrl={PORTAL}
+      onSignedIn={vi.fn()}
+      initialEmail='me@example.com'
+    />,
+  );
+
+  await act(async () => {
+    fireEvent.submit(screen.getByRole('textbox').closest('form')!);
+  });
+
+  expect(screen.getByRole('status').textContent).toContain(
+    'We sent a link to me@example.com.',
+  );
+  expect(screen.queryByRole('textbox')).toBeNull();
+  expect(screen.queryByRole('link', { name: 'Apple' })).toBeNull();
+
+  await act(async () => {
+    screen.getByRole('button', { name: 'Back' }).click();
+  });
+
+  expect(screen.queryByRole('status')).toBeNull();
+  expect((screen.getByRole('textbox') as HTMLInputElement).value).toBe(
+    'me@example.com',
+  );
 });

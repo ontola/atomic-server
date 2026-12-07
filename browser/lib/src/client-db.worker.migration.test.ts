@@ -84,7 +84,7 @@ it('does nothing for a database that is already current', async () => {
   expect(db.migrateIndexKeysStep).not.toHaveBeenCalled();
 });
 
-it('moves chat messages into pages after the index rebuild, for the local-only drives only', async () => {
+it('moves chat messages into pages after the index rebuild, for the unhosted drives only', async () => {
   db.indexMigrationPending.mockReturnValue(false);
   db.messageMigrationPending.mockReturnValue(true);
   const steps = [
@@ -108,7 +108,7 @@ it('moves chat messages into pages after the index rebuild, for the local-only d
       id: 1,
       type: 'init',
       wasmUrl: 'data:text/javascript,export default async function() {}',
-      localOnlyDrives: ['did:ad:local'],
+      unhostedDrives: ['did:ad:local'],
     },
   });
   await vi.waitFor(() => expect(posted.some(m => m.id === 1)).toBe(true));
@@ -122,7 +122,7 @@ it('moves chat messages into pages after the index rebuild, for the local-only d
     ['messages', 500, 700, false],
     ['messages', 700, 700, true],
   ]);
-  // The page's local-only drives decide where pages are written.
+  // The page's unhosted drives decide where pages are written.
   expect(db.migrateMessagesStep).toHaveBeenCalledWith(
     500,
     JSON.stringify(['did:ad:local']),
@@ -130,7 +130,7 @@ it('moves chat messages into pages after the index rebuild, for the local-only d
   expect(posted.at(-1)).toMatchObject({ id: 1, type: 'ok' });
 });
 
-it('writes no pages when no drive is known to be local-only: it only cleans up', async () => {
+it('writes no pages when no drive is known to be unhosted: it only cleans up', async () => {
   db.indexMigrationPending.mockReturnValue(false);
   db.messageMigrationPending.mockReturnValue(true);
   db.migrateMessagesStep.mockResolvedValue(
@@ -181,7 +181,7 @@ it('moves the messages of AI chats after the group chats, with the same drives',
       id: 1,
       type: 'init',
       wasmUrl: 'data:text/javascript,export default async function() {}',
-      localOnlyDrives: ['did:ad:local'],
+      unhostedDrives: ['did:ad:local'],
     },
   });
   await vi.waitFor(() => expect(posted.some(m => m.id === 1)).toBe(true));

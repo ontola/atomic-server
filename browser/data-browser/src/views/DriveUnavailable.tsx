@@ -40,7 +40,7 @@ export function DriveUnavailable({
 }): JSX.Element {
   const store = useStore();
   const { agent } = useSettings();
-  const localOnly = store.isLocalOnlySubject(subject);
+  const unhosted = store.isUnhostedSubject(subject);
   // Only a request that really failed may blame the server.
   const serverFailed = isServerUnreachable(error);
   const [retrying, setRetrying] = useState(false);
@@ -55,7 +55,7 @@ export function DriveUnavailable({
       resumePeerLinks(store);
       await store.fetchResourceFromServer(subject);
     } catch {
-      // Still unreachable: this screen already says so. A local-only subject
+      // Still unreachable: this screen already says so. An unhosted subject
       // that isn't stored throws here on every attempt.
     } finally {
       setRetrying(false);
@@ -90,7 +90,7 @@ export function DriveUnavailable({
           <Lead>
             {vault
               ? 'Your private drive is kept on your devices. It will appear here once the server or your other device answers.'
-              : localOnly
+              : unhosted
                 ? "This drive isn't connected to a server, so it syncs directly between devices. Open it on a device that has it, and it will arrive here."
                 : serverFailed
                   ? "This device can't reach the drive's server, and it hasn't kept a copy of it. It will open as soon as the server answers."
@@ -101,11 +101,11 @@ export function DriveUnavailable({
           <Panel data-testid='drive-unavailable'>
             {!vault && (
               <Diagram aria-hidden>
-                <Node $muted={localOnly}>
-                  <Circle $dashed={localOnly}>
+                <Node $muted={unhosted}>
+                  <Circle $dashed={unhosted}>
                     <FaCloud />
                   </Circle>
-                  <span>{localOnly ? 'No server' : 'Server'}</span>
+                  <span>{unhosted ? 'No server' : 'Server'}</span>
                 </Node>
                 <Line />
                 <Devices>
@@ -129,7 +129,7 @@ export function DriveUnavailable({
               <Dot />
               <p>
                 <strong>
-                  {localOnly && !vault
+                  {unhosted && !vault
                     ? 'No device with this drive is reachable.'
                     : serverFailed
                       ? "The server isn't reachable."
@@ -143,7 +143,7 @@ export function DriveUnavailable({
             </Status>
           </Panel>
         )}
-        {!hasBackup && localOnly && !vault && (
+        {!hasBackup && unhosted && !vault && (
           <Hint>
             <FaCloud />
             <p>
