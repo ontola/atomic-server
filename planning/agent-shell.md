@@ -21,8 +21,15 @@ fewer tokens, on two models.
       `create`, `destroy`, `share`, `call`, `log`, `revert`, NDJSON in pipes.
 - [x] `tools/agent-bench`: 27 tasks on a seeded drive, variants `mcp` and
       `bash`, graded on the end state of the drive.
-- [ ] Live runs of both variants (needs a model API key), three runs each on
-      two models; read failed transcripts, fix one thing, rerun.
+- [x] Keyless model access for CI: Workload Identity Federation in the
+      harness (`lib/models/credentials.mjs`), a Docker sandbox for the bash
+      variant (`--sandbox docker`), a token budget (`--max-total-tokens`),
+      and `.github/workflows/agent-bench.yml` (manual, develop only).
+- [ ] Set up the federation rule and the four repository variables (see the
+      agent-bench README, "Running in CI"), then a first dispatch with one
+      task to prove the exchange.
+- [ ] Live runs of both variants, three runs each on two models; read failed
+      transcripts, fix one thing, rerun.
 - [ ] Criterion bench for an export call (`call_export`); reuse instances if
       the overhead is above 1 ms.
 - [ ] If bash wins: exports as resources with classes as signatures
@@ -33,6 +40,9 @@ fewer tokens, on two models.
       Cmd+K can call app functions.
 
 ## Known gaps
+
+- The CI numbers come from the sandbox image's tool set (no python or curl),
+  and every bash call pays a `docker exec` round trip in the latency columns.
 
 - CLI startup is 55 to 275 ms per call, mostly loading built-in ontologies
   that reading a resource needs. Lazy loading needs a store change in the lib.

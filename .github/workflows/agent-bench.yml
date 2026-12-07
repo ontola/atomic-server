@@ -1,0 +1,312 @@
+name: Agent bench
+
+# Runs tools/agent-bench against a real model: the same tasks through the
+# server's MCP tools and through bash + atomic-cli. Manual only. See
+# tools/agent-bench/README.md ("Running in CI").
+#
+# Auth is keyless: Anthropic Workload Identity Federation. The bench job asks
+# GitHub for an OIDC token (audience https://api.anthropic.com) and swaps it
+# for a short-lived Anthropic access token, inside the harness, in memory.
+# There is no ANTHROPIC_API_KEY anywhere. The federation rule only matches
+# runs of this repository on refs/heads/develop started by workflow_dispatch.
+# The four ids below are identifiers, not credentials: without a GitHub OIDC
+# token that satisfies the rule they open nothing. A repository variable of
+# the same name overrides each.
+#
+# SECURITY: the bench job runs shell commands a model writes. So:
+# - GitHub-hosted runners only (a throwaway VM), never Mancave;
+# - `id-token: write` only on the bench job. Everything that runs third-party
+#   build code (pnpm install with scripts, cargo build scripts) runs in the
+#   build job, which has no id-token permission and so no token-request env;
+# - the bash variant's commands run in a Docker sandbox: no route out, the
+#   host firewalled to the server's port, non-root, no capabilities, no
+#   access to the harness process, its environment or the checkout;
+# - the server is started with an empty environment;
+# - result files (transcripts) are scanned for credentials before upload.
+
+on:
+  workflow_dispatch:
+    inputs:
+      variants:
+        description: Which interfaces to run
+        type: choice
+        options: [both, mcp, bash]
+        default: both
+      model:
+        description: Model id
+        type: string
+        default: claude-opus-5-5
+      runs:
+        description: Runs per task
+        type: number
+        default: 3
+      group:
+        description: Only this task group (find, bulk, import, apps, history, rights); empty for all
+        type: string
+        default: ''
+      task:
+        description: Only this task id; empty for all
+        type: string
+        default: ''
+      token_budget:
+        description: Token budget per variant (input + output + cache reads + cache writes); the run stops, marked truncated, when it is used up
+        type: number
+        default: 20000000
+
+permissions: {}
+
+# One benchmark at a time: they share the federation rule's rate limits and
+# would muddle each other's latency numbers.
+concurrency:
+  group: agent-bench
+  cancel-in-progress: false
+
+env:
+  SERVER_PORT: '9917'
+
+jobs:
+  build:
+    name: Build server, CLI and @tomic/lib
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    steps:
+      - name: Check ref, inputs and repository variables
+        env:
+          REF: ${{ github.ref }}
+          MODEL: ${{ inputs.model }}
+          RUNS: ${{ inputs.runs }}
+          GROUP: ${{ inputs.group }}
+          TASK: ${{ inputs.task }}
+          BUDGET: ${{ inputs.token_budget }}
+          RULE: ${{ vars.ANTHROPIC_FEDERATION_RULE_ID || 'fdrl_01W8bNcSnFggQKWtxc389FaF' }}
+          ORG: ${{ vars.ANTHROPIC_ORGANIZATION_ID || 'ec6f0e88-1300-473e-a701-c024f45d781a' }}
+          SVAC: ${{ vars.ANTHROPIC_SERVICE_ACCOUNT_ID || 'svac_01Rg3EXZ8Hofm4GQqdzQZLch' }}
+          WRKSPC: ${{ vars.ANTHROPIC_WORKSPACE_ID || 'wrkspc_01Ke5zYtGx7U8s2A1NzdU2hW' }}
+        run: |
+          set -euo pipefail
+          if [ "$REF" != refs/heads/develop ]; then
+            echo "::error::agent-bench runs only from develop (this run is on $REF). The Anthropic federation rule only matches refs/heads/develop + workflow_dispatch, so any other ref would fail the token exchange. Dispatch it from develop."
+            exit 1
+          fi
+          missing=()
+          [ -n "$RULE" ]   || missing+=(ANTHROPIC_FEDERATION_RULE_ID)
+          [ -n "$ORG" ]    || missing+=(ANTHROPIC_ORGANIZATION_ID)
+          [ -n "$SVAC" ]   || missing+=(ANTHROPIC_SERVICE_ACCOUNT_ID)
+          [ -n "$WRKSPC" ] || missing+=(ANTHROPIC_WORKSPACE_ID)
+          if [ ${#missing[@]} -gt 0 ]; then
+            echo "::error::Set the repository variable(s) ${missing[*]} (Settings > Secrets and variables > Actions > Variables). They come from the Claude Console's Workload identity page; see tools/agent-bench/README.md."
+            exit 1
+          fi
+          [[ "$MODEL" =~ ^[a-z0-9][a-z0-9.-]{0,63}$ ]] || { echo "::error::model must look like claude-opus-5-5"; exit 1; }
+          if ! [[ "$RUNS" =~ ^[0-9]+$ ]] || [ "$RUNS" -lt 1 ] || [ "$RUNS" -gt 10 ]; then echo "::error::runs must be 1 to 10"; exit 1; fi
+          [[ "$GROUP" =~ ^[a-z-]*$ ]] || { echo "::error::group must be a group name"; exit 1; }
+          [[ "$TASK" =~ ^[a-z0-9-]*$ ]] || { echo "::error::task must be a task id"; exit 1; }
+          if ! [[ "$BUDGET" =~ ^[0-9]+$ ]] || [ "$BUDGET" -lt 1 ] || [ "$BUDGET" -gt 200000000 ]; then echo "::error::token_budget must be 1 to 200000000"; exit 1; fi
+
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@1.98.1 # keep in step with rust-toolchain.toml
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: agent-bench
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11.10.0
+
+      # The harness only needs @tomic/lib's dist (and, in the bench job, its
+      # runtime dependencies), not the frontend.
+      - name: Build @tomic/lib
+        working-directory: browser
+        run: |
+          pnpm install --frozen-lockfile --filter '@tomic/lib...'
+          pnpm --filter '@tomic/lib...' build
+
+      # A headless server: no frontend build (ATOMICSERVER_SKIP_JS_BUILD with a
+      # stub index.html, which the server's include_str! needs to compile) and
+      # no server-side JS plugin runtime (the apps tasks skip anyway; see the
+      # README's known gaps). Release, so it shares its dependencies with the
+      # release CLI and seeds faster.
+      - name: Build atomic-server and atomic-cli (release)
+        env:
+          ATOMICSERVER_SKIP_JS_BUILD: 'true'
+          ATOMICSERVER_SKIP_PLUGIN_RUNTIME: 'true'
+        run: |
+          mkdir -p server/assets_tmp
+          printf '<!doctype html><title>agent-bench</title>\n' > server/assets_tmp/index.html
+          cargo build --release --locked -p atomic-server -p atomic-cli
+
+      - name: Package
+        run: tar -czf "$RUNNER_TEMP/agent-bench-build.tgz" target/release/atomic-server target/release/atomic-cli browser/lib/dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: agent-bench-build
+          path: ${{ runner.temp }}/agent-bench-build.tgz
+          retention-days: 1
+
+  bench:
+    name: Bench ${{ matrix.variant }}
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 330
+    permissions:
+      contents: read
+      id-token: write # the OIDC token for the Anthropic federation exchange
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: ${{ fromJSON(inputs.variants == 'both' && '["mcp","bash"]' || format('["{0}"]', inputs.variants)) }}
+    env:
+      ANTHROPIC_FEDERATION_RULE_ID: ${{ vars.ANTHROPIC_FEDERATION_RULE_ID || 'fdrl_01W8bNcSnFggQKWtxc389FaF' }}
+      ANTHROPIC_ORGANIZATION_ID: ${{ vars.ANTHROPIC_ORGANIZATION_ID || 'ec6f0e88-1300-473e-a701-c024f45d781a' }}
+      ANTHROPIC_SERVICE_ACCOUNT_ID: ${{ vars.ANTHROPIC_SERVICE_ACCOUNT_ID || 'svac_01Rg3EXZ8Hofm4GQqdzQZLch' }}
+      ANTHROPIC_WORKSPACE_ID: ${{ vars.ANTHROPIC_WORKSPACE_ID || 'wrkspc_01Ke5zYtGx7U8s2A1NzdU2hW' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: agent-bench-build
+          path: ${{ runner.temp }}
+      - name: Unpack the build
+        run: tar -xzf "$RUNNER_TEMP/agent-bench-build.tgz"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11.10.0
+      # Only @tomic/lib's runtime dependencies, from the lockfile, with no
+      # install scripts: this job holds the id-token permission.
+      - name: Install @tomic/lib runtime dependencies
+        working-directory: browser
+        run: pnpm install --frozen-lockfile --prod --ignore-scripts --filter @tomic/lib
+
+      # Builds the sandbox image, an --internal Docker network with no route
+      # out, and firewalls the host side of its bridge to the server's port.
+      # The server listens on the bridge's gateway address, which the harness
+      # and the sandbox both use.
+      - name: Set up the sandbox
+        run: |
+          set -euo pipefail
+          gateway=$(tools/agent-bench/sandbox/setup.sh --lock-port "$SERVER_PORT")
+          echo "GATEWAY=$gateway" >> "$GITHUB_ENV"
+          echo "ATOMIC_BENCH_SERVER=http://$gateway:$SERVER_PORT" >> "$GITHUB_ENV"
+
+      # An empty environment: the server gets no GitHub or Anthropic variables.
+      - name: Start atomic-server
+        run: |
+          set -euo pipefail
+          dir="$RUNNER_TEMP/bench-server"
+          mkdir -p "$dir"
+          env -i PATH=/usr/bin:/bin HOME="$dir" ATOMIC_IP="$GATEWAY" ATOMIC_WRITE_RATE_LIMIT=0 \
+            nohup target/release/atomic-server --initialize --port "$SERVER_PORT" \
+            --data-dir "$dir/db" --config-dir "$dir/config" > "$dir/server.log" 2>&1 &
+          echo $! > "$dir/server.pid"
+          for _ in $(seq 120); do
+            [ "$(curl -s -o /dev/null -w '%{http_code}' "$ATOMIC_BENCH_SERVER")" = 200 ] && exit 0
+            sleep 1
+          done
+          echo "::error::atomic-server did not answer HTTP 200 within 120 s"
+          tail -50 "$dir/server.log"
+          exit 1
+
+      - name: Run ${{ matrix.variant }}
+        working-directory: tools/agent-bench
+        env:
+          VARIANT: ${{ matrix.variant }}
+          MODEL: ${{ inputs.model }}
+          RUNS: ${{ inputs.runs }}
+          GROUP: ${{ inputs.group }}
+          TASK: ${{ inputs.task }}
+          BUDGET: ${{ inputs.token_budget }}
+          ATOMIC_BENCH_SANDBOX: docker
+        run: |
+          set -euo pipefail
+          # Federation only: a key here would silently win over it.
+          if [ -n "${ANTHROPIC_API_KEY:-}${ANTHROPIC_AUTH_TOKEN:-}" ]; then
+            echo "::error::ANTHROPIC_API_KEY or ANTHROPIC_AUTH_TOKEN is set; this workflow authenticates with federation only."
+            exit 1
+          fi
+          args=(run --variant "$VARIANT" --model "$MODEL" --runs "$RUNS" --max-total-tokens "$BUDGET"
+                --cli ../../target/release/atomic-cli)
+          [ "$VARIANT" = bash ] && args+=(--sandbox docker)
+          [ -n "$GROUP" ] && args+=(--group "$GROUP")
+          [ -n "$TASK" ] && args+=(--task "$TASK")
+          node bench.mjs "${args[@]}"
+
+      # Transcripts could hold a credential if something printed one. The
+      # harness masks these patterns already (lib/redact.mjs); this is the
+      # check that it did. Keep the two patterns in step.
+      - name: Scan results for credentials
+        id: scan
+        if: ${{ !cancelled() }}
+        working-directory: tools/agent-bench
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          files=(results/*.json)
+          if [ ${#files[@]} -eq 0 ]; then
+            echo "No result files."
+            exit 0
+          fi
+          if grep -lE 'sk-ant-[A-Za-z0-9_-]|eyJ[A-Za-z0-9_-]{5,}\.eyJ[A-Za-z0-9_-]{5,}\.' "${files[@]}"; then
+            echo "::error::A result file holds something shaped like an Anthropic token or a JWT. Not uploading."
+            exit 1
+          fi
+
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() && steps.scan.outcome == 'success' }}
+        with:
+          name: agent-bench-results-${{ matrix.variant }}
+          path: tools/agent-bench/results/*.json
+          retention-days: 14
+          if-no-files-found: ignore
+
+      - name: Stop atomic-server
+        if: always()
+        run: |
+          pid_file="$RUNNER_TEMP/bench-server/server.pid"
+          if [ -f "$pid_file" ]; then kill "$(cat "$pid_file")" 2>/dev/null || true; fi
+
+  compare:
+    name: Compare
+    needs: bench
+    if: ${{ !cancelled() && inputs.variants == 'both' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: tools/agent-bench
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v4
+        with:
+          path: ${{ runner.temp }}/results
+          pattern: agent-bench-results-*
+          merge-multiple: true
+      - name: Compare mcp and bash
+        working-directory: tools/agent-bench
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          mcp=("$RUNNER_TEMP"/results/*-mcp-*.json)
+          bash_=("$RUNNER_TEMP"/results/*-bash-*.json)
+          if [ ${#mcp[@]} -ne 1 ] || [ ${#bash_[@]} -ne 1 ]; then
+            echo "::warning::Need one mcp and one bash result file (found ${#mcp[@]} and ${#bash_[@]}); no comparison."
+            echo "No comparison: a variant produced no result file." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          node bench.mjs compare "${mcp[0]}" "${bash_[0]}"

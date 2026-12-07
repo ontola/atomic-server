@@ -1,9 +1,14 @@
 // The agent loop: ask the model, run its tool calls, feed the results back,
-// until it answers without calling a tool or runs out of turns.
+// until it answers without calling a tool, runs out of turns, or (with
+// `tokenBudget`) has used up the tokens it may still spend.
+
+import { redactSecrets } from './redact.mjs';
 
 export const MAX_TURNS = 30;
 
-export async function agentLoop({ model, session, prompt, maxTurns = MAX_TURNS }) {
+const spent = u => u.input + u.output + u.cacheRead + u.cacheWrite;
+
+export async function agentLoop({ model, session, prompt, maxTurns = MAX_TURNS, tokenBudget = Infinity }) {
   const messages = [{ role: 'user', content: prompt }];
   const calls = [];
   const usage = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
@@ -23,12 +28,19 @@ export async function agentLoop({ model, session, prompt, maxTurns = MAX_TURNS }
       stopReason = reply.stopReason;
       break;
     }
+    if (spent(usage) >= tokenBudget) {
+      stopReason = 'token_budget';
+      break;
+    }
 
     // Sequential on purpose: shell commands may depend on each other's files.
     const results = [];
     for (const call of reply.toolCalls) {
       const t = Date.now();
-      const { output, isError } = await session.execute(call);
+      const { output: raw, isError } = await session.execute(call);
+      // Credentials never reach the model or the result file, even if a
+      // command found one.
+      const output = redactSecrets(raw);
       calls.push({ name: call.name, ms: Date.now() - t, isError });
       results.push({ type: 'tool_result', tool_use_id: call.id, content: output, ...(isError ? { is_error: true } : {}) });
     }
