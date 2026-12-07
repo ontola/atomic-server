@@ -286,6 +286,7 @@ msgid "Choose a default model"
 msgstr "Choisir un modèle par défaut"
 
 #: ../data-browser/src/chunks/AI/AISetupPanel.tsx
+#: ../data-browser/src/views/getting-started/AccountSignInPanel.tsx
 msgid "Back"
 msgstr "Retour"
 
@@ -11187,11 +11188,6 @@ msgstr "<0/> Propriétés"
 msgid "<0/> Instances"
 msgstr "<0/> Instances"
 
-#. 0: sentTo
-#: ../data-browser/src/views/getting-started/AccountSignInPanel.tsx
-msgid "We sent a link to {0}. Open it, then come back here: this page continues by itself."
-msgstr "Nous avons envoyé un lien à {0}. Ouvrez-le, puis revenez ici : cette page continuera automatiquement."
-
 #. 0: ' '
 #: ../data-browser/src/views/getting-started/AccountSignInPanel.tsx
 msgid "Finish in your browser, then approve the code{0} <0/>. This screen continues by itself."
@@ -14274,3 +14270,7 @@ msgstr ""
 #: ../data-browser/src/components/ConnectDevice.tsx
 msgid "Server address"
 msgstr ""
+
+#: ../data-browser/src/views/getting-started/AccountSignInPanel.tsx
+msgid "We sent a link to <0/>. Open it, then come back here: this page continues by itself."
+msgstr "Nous avons envoyé un lien à <0/>. Ouvrez-le, puis revenez ici : cette page continuera automatiquement."

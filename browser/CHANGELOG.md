@@ -48,6 +48,7 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 - The "Only on this device" note (sidebar and Sync settings) now shows only when it is true: the drive has no Cloud Vault backup and no paired device. Its tooltip says what it means. Relative times such as "Backed up 2 hours ago" follow the app language instead of the browser's.
 - The sidebar no longer says "Only on this device" for a drive that has a Cloud Vault backup, and the vault panel's "Backed up ..." time is translated.
 - Sync panel: other browsers linked over WebRTC show as an "Other browsers" device card and count as a connection.
+- Signing in with an email link: once the link is sent, the sign-in form gives way to a short confirmation with a Back button, instead of showing the confirmation below the whole form.
 
 ## [v0.41.2] - 2026-12-04
 

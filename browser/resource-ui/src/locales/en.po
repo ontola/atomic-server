@@ -286,6 +286,7 @@ msgid "Choose a default model"
 msgstr "Choose a default model"
 
 #: ../data-browser/src/chunks/AI/AISetupPanel.tsx
+#: ../data-browser/src/views/getting-started/AccountSignInPanel.tsx
 msgid "Back"
 msgstr "Back"
 
@@ -11193,11 +11194,6 @@ msgstr "<0/> Properties"
 msgid "<0/> Instances"
 msgstr "<0/> Instances"
 
-#. 0: sentTo
-#: ../data-browser/src/views/getting-started/AccountSignInPanel.tsx
-msgid "We sent a link to {0}. Open it, then come back here: this page continues by itself."
-msgstr "We sent a link to {0}. Open it, then come back here: this page continues by itself."
-
 #. 0: ' '
 #: ../data-browser/src/views/getting-started/AccountSignInPanel.tsx
 msgid "Finish in your browser, then approve the code{0} <0/>. This screen continues by itself."
@@ -14280,3 +14276,7 @@ msgstr "Type the address of a server you run, such as https://example.com."
 #: ../data-browser/src/components/ConnectDevice.tsx
 msgid "Server address"
 msgstr "Server address"
+
+#: ../data-browser/src/views/getting-started/AccountSignInPanel.tsx
+msgid "We sent a link to <0/>. Open it, then come back here: this page continues by itself."
+msgstr "We sent a link to <0/>. Open it, then come back here: this page continues by itself."
