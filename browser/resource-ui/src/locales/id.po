@@ -5834,6 +5834,7 @@ msgstr "Email untuk balasan (opsional) <0/>"
 msgid "Private"
 msgstr "Pribadi"
 
+#: ../data-browser/src/components/ResourceContextMenu/index.tsx
 #: src/components/forms/ResourceForm.tsx
 msgid "Advanced"
 msgstr "Lanjutan"
@@ -14172,6 +14173,7 @@ msgstr "{0} per bulan"
 #: ../data-browser/src/components/CloudVaultWatcher.tsx
 msgid "Upgrade to Cloud Server from {0}"
 msgstr "Tingkatkan ke Cloud Server mulai dari {0}"
+
 #. 0: recovery.owner_email; 1: accountEmail
 #: ../data-browser/src/helpers/managed/recovery.ts
 msgid "This backup belongs to {0}, but you are signed in as {1}."
@@ -14269,3 +14271,7 @@ msgstr ""
 #: ../data-browser/src/views/getting-started/AccountSignInPanel.tsx
 msgid "We sent a link to <0/>. Open it, then come back here: this page continues by itself."
 msgstr "Kami mengirim tautan ke <0/>. Buka tautan itu, lalu kembali ke sini: halaman ini akan berlanjut sendiri."
+
+#: ../data-browser/src/components/ResourceContextMenu/index.tsx
+msgid "Show or hide the other actions"
+msgstr ""

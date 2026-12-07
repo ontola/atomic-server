@@ -5830,6 +5830,7 @@ msgstr "Correo para recibir una respuesta (opcional) <0/>"
 msgid "Private"
 msgstr "Privado"
 
+#: ../data-browser/src/components/ResourceContextMenu/index.tsx
 #: src/components/forms/ResourceForm.tsx
 msgid "Advanced"
 msgstr "Avanzado"
@@ -14177,6 +14178,7 @@ msgstr "{0} al mes"
 #: ../data-browser/src/components/CloudVaultWatcher.tsx
 msgid "Upgrade to Cloud Server from {0}"
 msgstr "Mejorar a un servidor en la nube desde {0}"
+
 #. 0: recovery.owner_email; 1: accountEmail
 #: ../data-browser/src/helpers/managed/recovery.ts
 msgid "This backup belongs to {0}, but you are signed in as {1}."
@@ -14274,3 +14276,7 @@ msgstr ""
 #: ../data-browser/src/views/getting-started/AccountSignInPanel.tsx
 msgid "We sent a link to <0/>. Open it, then come back here: this page continues by itself."
 msgstr "Hemos enviado un enlace a <0/>. Ábrelo y vuelve aquí: esta página continúa sola."
+
+#: ../data-browser/src/components/ResourceContextMenu/index.tsx
+msgid "Show or hide the other actions"
+msgstr ""
