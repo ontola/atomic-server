@@ -428,7 +428,25 @@ export class Resource<C extends OptionalClass = any> {
 
   /** @internal */
   public setStore(store: Store): void {
+    const attaching = this._store !== store;
     this._store = store;
+
+    // A resource built before it had a store (hydrated from the local
+    // database, or parsed off the wire) filled its read cache without an
+    // origin to resolve `internal:` subjects against, and nothing rebuilt it
+    // afterwards. A migrated drive's rows then read `parent` as
+    // `internal:/<table>`, and a table dropped each one as it loaded.
+    if (attaching) this.localizeCachedSubjects(store.getServerUrl());
+  }
+
+  /** Resolve `internal:` subjects already in the read cache. See
+   *  {@link localizeInternalSubject}. */
+  private localizeCachedSubjects(origin: string): void {
+    for (const [key, value] of Object.entries(this.#cache)) {
+      const localized = localizeInternalSubjects(value, origin);
+
+      if (localized !== value) this.#cache[key] = localized;
+    }
   }
 
   /** Funnel `this` through the store's unified ingress.
