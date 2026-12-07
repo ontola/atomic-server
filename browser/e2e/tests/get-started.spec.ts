@@ -252,7 +252,7 @@ test(
       sidebar.getByRole('button', { name: 'Start here' }).first(),
     ).toBeVisible({ timeout: 60_000 });
     await page.keyboard.press('Escape');
-    const note = page.getByTestId('sidebar-local-only');
+    const note = page.getByTestId('sidebar-unhosted');
 
     // On a node the Get started drive is synced: no note. Asserted only after
     // the sidebar has its children and the drive is known to be on the server,
@@ -260,7 +260,7 @@ test(
     await driveIsOnTheServer(page);
     await expect(note).toHaveCount(0);
 
-    // The same drive marked local-only (what a node-less origin does, kept in
+    // The same drive marked unhosted (what a node-less origin does, kept in
     // localStorage): after a reload the note is there, and it leads to the
     // sync settings for this drive.
     const drive = await page.evaluate(() => {

@@ -319,7 +319,7 @@ test.describe('sync page devices', () => {
     await gotoSync(page);
 
     await page
-      .getByPlaceholder('Code or server address')
+      .getByPlaceholder('Server address')
       .fill(`atomic:node:${'a'.repeat(64)}?v=1`);
     await page.getByRole('button', { name: 'Connect', exact: true }).click();
 

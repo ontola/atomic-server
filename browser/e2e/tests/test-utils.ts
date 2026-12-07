@@ -2232,8 +2232,8 @@ export async function clickSidebarItem(text: string, page: Page) {
  * everything else is only rendered after this click. The toggle flips, so call
  * it once per opened menu.
  */
-export async function expandAdvancedMenu(page: Page) {
-  await page.getByTestId('menu-item-advanced').click();
+export async function expandAdvancedMenu(page: Page, timeout?: number) {
+  await page.getByTestId('menu-item-advanced').click({ timeout });
 }
 
 /**
@@ -2283,6 +2283,8 @@ export async function openWorkspaceDialog(
   // says so, instead of arriving as a click that could not reach its target.
   await currentDialog(page).waitFor({ state: 'hidden', timeout });
   await page.click(contextMenu, { timeout });
+  // Both sections sit behind the context menu's Advanced toggle.
+  await expandAdvancedMenu(page, timeout);
   await page.getByTestId(`menu-item-${section}`).click({ timeout });
 }
 
