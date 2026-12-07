@@ -24,7 +24,11 @@ import {
   type NodeStatus,
   driveUnhostedOnProvider,
 } from '../../helpers/driveSyncStatus';
-import { BrowserPeerPanel } from '../../components/BrowserPeerPanel';
+import {
+  BrowserPeerPanel,
+  usePeerLinkStatus,
+} from '../../components/BrowserPeerPanel';
+import { parseConnectedPeers } from '../../helpers/browserPeerSync';
 import { HostingHint } from '../../components/HostingHint';
 import { HostingPaymentRequiredError } from '../../helpers/managed/enrollment';
 import { DiscoverWorkspace } from '../../views/getting-started/DiscoverWorkspace';
@@ -1261,8 +1265,14 @@ export function SyncSettings({
   // display-only: reaching them is the server's job, not this tab's.
   const serverPeers =
     !isNode && showServerConn ? (managedInfo.peers ?? []) : [];
+  const browserPeers = parseConnectedPeers(
+    usePeerLinkStatus(status.drive ?? undefined),
+  );
   const connectionCount =
-    (showServerConn ? 1 : 0) + pairedPeers.length + serverPeers.length;
+    (showServerConn ? 1 : 0) +
+    pairedPeers.length +
+    serverPeers.length +
+    (browserPeers ? 1 : 0);
 
   // Every known server, in one stable list — the active one is *styled*, not
   // moved. Rendering the active server as its own card above the rest made the
@@ -2347,6 +2357,24 @@ export function SyncSettings({
               onRemove={removeServer}
             />
           ))}
+
+        {/* Other browsers linked over WebRTC, counted as one card. */}
+        {browserPeers && (
+          <SyncCard
+            icon={<FaLaptop />}
+            title='Other browsers'
+            status={{ tone: 'synced', label: 'Connected' }}
+            subtitle={
+              browserPeers.browsers === 1
+                ? 'Connected to 1 browser'
+                : `Connected to ${browserPeers.browsers} browsers`
+            }
+            facts={[
+              browserPeers.relayed > 0 && `${browserPeers.relayed} relayed`,
+              'Peer-to-peer',
+            ]}
+          />
+        )}
 
         {/* Paired devices (Iroh peers).
 

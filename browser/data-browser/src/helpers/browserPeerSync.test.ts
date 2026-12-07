@@ -24,6 +24,7 @@ import {
   NO_PEER_SIGNALING,
   driveSignalingUrl,
   peerSignalingUrlForDrive,
+  parseConnectedPeers,
 } from './browserPeerSync';
 
 afterEach(() => {
@@ -454,4 +455,27 @@ it('discovers a drive through its own service with no global one, and dials nobo
     }),
   );
   stopPeerLinks(store);
+});
+
+it('parses the connected status of other browsers', () => {
+  expect(parseConnectedPeers('Connected to 1 browser')).toEqual({
+    browsers: 1,
+    relayed: 0,
+  });
+  expect(parseConnectedPeers('Connected to 3 browsers (2 relayed)')).toEqual({
+    browsers: 3,
+    relayed: 2,
+  });
+});
+
+it('does not parse a status without connected browsers', () => {
+  for (const status of [
+    '',
+    'Not connected',
+    'Disconnected',
+    'Waiting for a peer',
+    'Too many peer sessions',
+    'Connected to browsers',
+  ])
+    expect(parseConnectedPeers(status)).toBeNull();
 });

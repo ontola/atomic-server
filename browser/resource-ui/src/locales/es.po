@@ -518,6 +518,7 @@ msgstr "No configurado"
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
+#: ../data-browser/src/components/Settings/SyncSettings.tsx
 #: ../data-browser/src/components/SideBar/syncStatus.tsx
 #: ../data-browser/src/components/SideBar/syncStatus.tsx
 #: ../data-browser/src/routes/ConnectAgentRoute.tsx
@@ -11516,10 +11517,6 @@ msgid "This is needed once after an update and takes a moment. Keep this tab ope
 msgstr "Esto es necesario una vez después de una actualización y tarda un momento. Mantén esta pestaña abierta."
 
 #: ../data-browser/src/components/ConnectDevice.tsx
-msgid "This looks like a pairing code. A browser tab can’t take one. Enter it on a device that runs the app, or type a server address here."
-msgstr "Esto parece un código de vinculación. Una pestaña del navegador no puede aceptarlo. Introdúcelo en un dispositivo que ejecute la aplicación o escribe aquí una dirección de servidor."
-
-#: ../data-browser/src/components/ConnectDevice.tsx
 msgid "That is not a pairing code or a server address."
 msgstr "Eso no es un código de vinculación ni una dirección de servidor."
 
@@ -11542,10 +11539,6 @@ msgstr "Mostrar este dispositivo"
 #: ../data-browser/src/components/ConnectDevice.tsx
 msgid "Paste a pairing code, or type the address of an always-on device."
 msgstr "Pega un código de vinculación o escribe la dirección de un dispositivo siempre encendido."
-
-#: ../data-browser/src/components/ConnectDevice.tsx
-msgid "Type the address of an always-on device."
-msgstr "Escribe la dirección de un dispositivo siempre encendido."
 
 #: ../data-browser/src/components/ConnectDevice.tsx
 msgid "Pairing code or server address"
@@ -14242,3 +14235,42 @@ msgstr "Las unidades sin servidor se guardan en tu navegador, y este navegador n
 #: ../data-browser/src/views/getting-started/chrome.tsx
 msgid "This browser can’t store data on this device"
 msgstr "Este navegador no puede guardar datos en este dispositivo"
+
+#: ../data-browser/src/components/Settings/SyncSettings.tsx
+msgid "Other browsers"
+msgstr ""
+
+#: ../data-browser/src/components/Settings/SyncSettings.tsx
+msgid "Connected to 1 browser"
+msgstr ""
+
+#. 0: browserPeers.browsers
+#: ../data-browser/src/components/Settings/SyncSettings.tsx
+msgid "Connected to {0} browsers"
+msgstr ""
+
+#. 0: browserPeers.relayed
+#: ../data-browser/src/components/Settings/SyncSettings.tsx
+msgid "{0} relayed"
+msgstr ""
+
+#: ../data-browser/src/components/Settings/SyncSettings.tsx
+msgid "Peer-to-peer"
+msgstr ""
+
+#: ../data-browser/src/components/ConnectDevice.tsx
+msgid "That is a device code. Open the Atomic app on that device to pair it; here you can only add a server address."
+msgstr ""
+
+#: ../data-browser/src/components/ConnectDevice.tsx
+msgid "Connect a server"
+msgstr ""
+
+#: ../data-browser/src/components/ConnectDevice.tsx
+msgid "Type the address of a server you run, such as https://example.com."
+msgstr ""
+
+#: ../data-browser/src/components/ConnectDevice.tsx
+#: ../data-browser/src/components/ConnectDevice.tsx
+msgid "Server address"
+msgstr ""
