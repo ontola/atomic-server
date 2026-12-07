@@ -541,6 +541,14 @@ search-only layout, table creation inside a folder, mobile layout and retaining 
 request from either input before a model is connected, plus nested website template creation.
 Actual model generation is not exercised by these tests.
 
+Cold dev-drive preparation has a finite 60-second local fixture budget. Catalog
+search/filter/keyboard assertions and template creation with a server-confirmed
+folder parent run as separate tests, preserving both outcomes without spending
+their shared body budget on preparation. In `get-started.spec.ts`, tests of later
+sidebar, invite and portal behavior prepare their fresh workspace in a bounded
+90-second fixture; the dedicated onboarding journey still covers the complete
+flow. Assertion limits, diagnostics and the normal body budget are unchanged.
+
 Local validation (2026-09-11): all 840 data-browser unit tests and all five
 new-resource Chromium E2Es pass, including nested website import. E2Es used
 the existing local backend and WASM assets, not a fresh Rust build.
