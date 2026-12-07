@@ -28,38 +28,70 @@ use atomic_lib::{
     Db, Resource, Subject, Value,
 };
 
-/// How far up the `parent` chain [drive_of] looks for a stamped `drive`.
+/// How far up the `parent` chain [drive_of] walks.
 const DRIVE_WALK_LIMIT: usize = 32;
 
-/// The drive `resource` lives in: its `drive` propval, else the first one up
-/// its `parent` chain, else (for an HTTP-style top ancestor) its server prefix.
-/// `None` when none of those answer, which [FormScope] treats as "not ours".
+/// One spelling per resource, for comparing subjects that may carry query
+/// params or a legacy `did:ad:` scheme.
+fn subject_key(subject: &str) -> String {
+    atomic_lib::identifiers::canonicalize_scheme(&Subject::from(subject.to_string()).pure_id())
+}
+
+/// The drive `resource` lives in: the top of its `parent` chain (for an
+/// HTTP-style or `internal:` top, its server prefix). `None` when that cannot
+/// be told, which [FormScope] treats as "not ours".
+///
+/// The `drive` propval is not trusted for this. It is a shortcut that whoever
+/// may write a resource can try to set, so it is only a cross-check: every
+/// stamp on the walked chain must name the resource itself or one of its
+/// ancestors. A stamp naming anything else means the stored data disagrees
+/// with the parent chain (a stamp stray before commits re-derived it, or a
+/// child stored before its parent), and the answer is `None`.
 pub async fn drive_of(store: &impl Storelike, resource: &Resource) -> Option<String> {
-    let mut current = resource.clone();
+    let mut chain: Vec<Resource> = vec![resource.clone()];
 
-    for _ in 0..DRIVE_WALK_LIMIT {
-        if let Some(drive) = current.get_drive() {
-            return Some(drive.to_string());
+    let top = loop {
+        if chain.len() > DRIVE_WALK_LIMIT {
+            return None;
         }
-
+        let current = chain.last().expect("the chain starts with the resource");
         let Ok(parent) = current.get(atomic_lib::urls::PARENT) else {
-            break;
+            break current.get_subject().to_string();
         };
-        let Ok(next) = store.get_resource(&parent.to_string().into()).await else {
-            break;
-        };
-        current = next;
+        let parent = parent.to_string();
+        if chain
+            .iter()
+            .any(|r| subject_key(r.get_subject().as_str()) == subject_key(&parent))
+        {
+            // A parent cycle has no top.
+            return None;
+        }
+        // A parent that is not here: where the resource lives is unknown.
+        let next = store.get_resource(&parent.into()).await.ok()?;
+        chain.push(next);
+    };
+
+    // Every stamp must point up its own chain.
+    let keys: Vec<String> = chain
+        .iter()
+        .map(|r| subject_key(r.get_subject().as_str()))
+        .collect();
+    for (i, r) in chain.iter().enumerate() {
+        if let Ok(stamp) = r.get(atomic_lib::urls::DRIVE_PROP) {
+            let stamp = subject_key(&stamp.to_string());
+            if !keys[i..].contains(&stamp) {
+                return None;
+            }
+        }
     }
 
-    // No stamp anywhere up the chain. An HTTP-style or `internal:` subject
-    // still names its server; an Atomic identifier names nothing but itself.
-    let subject = current.get_subject();
-
-    if atomic_lib::identifiers::is_atomic_identifier(subject.as_str()) {
-        return None;
+    // A parentless Atomic identifier is a top-level resource: its own drive.
+    // An HTTP-style or `internal:` subject names its server.
+    if atomic_lib::identifiers::is_atomic_identifier(&top) {
+        return Some(subject_key(&top));
     }
 
-    Some(drive_prefix_from_subject(subject).to_string())
+    Some(drive_prefix_from_subject(&Subject::from(top)).to_string())
 }
 
 /// What a published form may reach on behalf of its visitors.
@@ -3117,12 +3149,53 @@ mod tests {
         assert!(check_membership(&[open], &options).is_ok());
     }
 
-    /// A saved resource in `drive` (no parent), for [FormScope] tests.
-    async fn resource_in_drive(store: &Db, class: &str, drive: &str) -> Resource {
+    /// A well-formed DID subject for `label`: `did:ad:drive-mine` is not one.
+    fn did_for(label: &str) -> String {
+        let mut id: String = label
+            .trim_start_matches("did:ad:")
+            .chars()
+            .filter(char::is_ascii_alphanumeric)
+            .collect();
+        id.truncate(85);
+        while id.len() < 85 {
+            id.push('x');
+        }
+        format!("did:ad:{id}A")
+    }
+
+    /// A saved Drive root for `label`, for [FormScope] tests.
+    async fn make_drive(store: &Db, label: &str) -> String {
+        let mut drive = Resource::new(did_for(label));
+        drive
+            .set_unsafe(
+                urls::IS_A.into(),
+                Value::ResourceArray(vec![urls::DRIVE.to_string().into()]),
+            )
+            .unwrap();
+        drive
+            .set_unsafe(urls::NAME.into(), Value::String("Drive".into()))
+            .unwrap();
+        drive.save_locally(store).await.unwrap();
+        drive.get_subject().to_string()
+    }
+
+    /// A saved resource whose parent is `parent`, stamped with `stamp` when
+    /// given, for [FormScope] tests.
+    async fn resource_under(
+        store: &Db,
+        class: &str,
+        parent: &str,
+        stamp: Option<&str>,
+    ) -> Resource {
         let mut resource = Resource::new_instance(class, store).await.unwrap();
         resource
-            .set_unsafe(urls::DRIVE_PROP.into(), Value::AtomicUrl(drive.into()))
+            .set_unsafe(urls::PARENT.into(), Value::AtomicUrl(parent.into()))
             .unwrap();
+        if let Some(stamp) = stamp {
+            resource
+                .set_unsafe(urls::DRIVE_PROP.into(), Value::AtomicUrl(stamp.into()))
+                .unwrap();
+        }
         // Whatever the class requires; the value is not what's under test.
         resource
             .set_unsafe(urls::NAME.into(), Value::String("Probe".into()))
@@ -3132,6 +3205,16 @@ mod tests {
             .unwrap();
         resource.save_locally(store).await.unwrap();
         resource
+    }
+
+    /// A saved resource in `drive` (a direct child of it, stamped with it),
+    /// for [FormScope] tests. The drive root is created when missing.
+    async fn resource_in_drive(store: &Db, class: &str, drive: &str) -> Resource {
+        let drive = match store.get_resource(&did_for(drive).into()).await {
+            Ok(existing) => existing.get_subject().to_string(),
+            Err(_) => make_drive(store, drive).await,
+        };
+        resource_under(store, class, &drive, Some(&drive)).await
     }
 
     #[tokio::test]
@@ -3168,15 +3251,22 @@ mod tests {
         let (row_class, name_prop) =
             make_class_and_property(&store, "secret-row", "secret-name", urls::STRING).await;
         let theirs = make_table_with_rows(&store, &row_class, &name_prop, &["Payroll"]).await;
+        let secret_tag = resource_in_drive(&store, urls::TAG, "did:ad:drive-theirs").await;
+        let their_drive = secret_tag.get(urls::PARENT).unwrap().to_string();
         let mut their_table = store.get_resource(&theirs.clone().into()).await.unwrap();
         their_table
             .set_unsafe(
+                urls::PARENT.into(),
+                Value::AtomicUrl(their_drive.clone().into()),
+            )
+            .unwrap();
+        their_table
+            .set_unsafe(
                 urls::DRIVE_PROP.into(),
-                Value::AtomicUrl("did:ad:drive-theirs".into()),
+                Value::AtomicUrl(their_drive.into()),
             )
             .unwrap();
         their_table.save_locally(&store).await.unwrap();
-        let secret_tag = resource_in_drive(&store, urls::TAG, "did:ad:drive-theirs").await;
         let form = resource_in_drive(&store, urls::TAG, "did:ad:drive-mine").await;
 
         let field = |options: JsonValue| FormBlock::Field {
@@ -3224,6 +3314,113 @@ mod tests {
             };
             assert_eq!(options[OPTIONS_KEY], json!([]));
         }
+    }
+
+    /// The `drive` stamp is a propval a resource's writer controls. A form
+    /// stamped into another drive, whether it has no parent at all or
+    /// sits in its owner's own drive, must not reach that drive's private
+    /// resources or tables: the parent chain decides where it lives.
+    #[tokio::test]
+    async fn a_stray_drive_stamp_does_not_widen_the_form_scope() {
+        let store = init_store().await;
+        let (row_class, name_prop) =
+            make_class_and_property(&store, "owner-row", "owner-name", urls::STRING).await;
+        let mine = make_drive(&store, "did:ad:drive-other").await;
+        let theirs = make_drive(&store, "did:ad:drive-owner").await;
+
+        let table = make_table_with_rows(&store, &row_class, &name_prop, &["Payroll"]).await;
+        let mut owner_table = store.get_resource(&table.clone().into()).await.unwrap();
+        owner_table
+            .set_unsafe(urls::PARENT.into(), Value::AtomicUrl(theirs.clone().into()))
+            .unwrap();
+        owner_table
+            .set_unsafe(
+                urls::DRIVE_PROP.into(),
+                Value::AtomicUrl(theirs.clone().into()),
+            )
+            .unwrap();
+        owner_table.save_locally(&store).await.unwrap();
+        let owner_file = resource_under(&store, urls::TAG, &theirs, Some(&theirs)).await;
+
+        // A parentless form carrying only the stamp, and a form in the
+        // other's own drive whose stamp names the owner's.
+        let mut parentless = Resource::new_instance(urls::TAG, &store).await.unwrap();
+        parentless
+            .set_unsafe(
+                urls::DRIVE_PROP.into(),
+                Value::AtomicUrl(theirs.clone().into()),
+            )
+            .unwrap();
+        parentless
+            .set_unsafe(urls::SHORTNAME.into(), Value::Slug("stray".into()))
+            .unwrap();
+        parentless.save_locally(&store).await.unwrap();
+        let restamped = resource_under(&store, urls::TAG, &mine, Some(&theirs)).await;
+        // A form under a folder that is itself stamped into the owner's drive.
+        let folder = resource_under(&store, urls::TAG, &mine, Some(&theirs)).await;
+        let nested = resource_under(
+            &store,
+            urls::TAG,
+            &folder.get_subject().to_string(),
+            Some(&theirs),
+        )
+        .await;
+
+        for form in [&parentless, &restamped, &nested] {
+            let scope = FormScope::of(&store, form).await;
+            assert!(
+                !scope.owns(&store, &owner_table).await,
+                "a stray stamp must not put the owner's table in scope"
+            );
+            assert!(
+                !scope.may_show(&store, &owner_file).await,
+                "a stray stamp must not show the owner's resource"
+            );
+
+            let mut definition = FormDefinition {
+                version: 1,
+                id: String::new(),
+                name: "Probe".into(),
+                settings: json!({}),
+                styling: build_form_styling(form),
+                honeypot_field: HONEYPOT_FIELD.into(),
+                captcha: None,
+                pages: vec![FormPageDefinition {
+                    name: None,
+                    cover_image: None,
+                    image_position: None,
+                    conditions: vec![],
+                    blocks: vec![FormBlock::Field {
+                        maps_to: "https://example.com/p".into(),
+                        label: "Pick".into(),
+                        description: None,
+                        field_type: "dropdown".into(),
+                        required: false,
+                        options: json!({
+                            OPTIONS_SOURCE_KEY: { "table": table },
+                            OPTIONS_KEY: [{ "value": "row", "label": "Payroll" }],
+                        }),
+                        conditions: vec![],
+                    }],
+                }],
+            };
+            restrict_to_scope(&store, &scope, &mut definition).await;
+            let FormBlock::Field { options, .. } = &definition.pages[0].blocks[0] else {
+                unreachable!()
+            };
+            assert_eq!(options[OPTIONS_KEY], json!([]));
+        }
+
+        // The honest case still works: a form in the other's drive owns a
+        // table in that same drive.
+        let own_form = resource_under(&store, urls::TAG, &mine, Some(&mine)).await;
+        let own_table = resource_under(&store, urls::TAG, &mine, Some(&mine)).await;
+        assert!(
+            FormScope::of(&store, &own_form)
+                .await
+                .owns(&store, &own_table)
+                .await
+        );
     }
 
     #[tokio::test]
