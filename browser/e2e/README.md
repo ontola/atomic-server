@@ -106,6 +106,20 @@ under hosted onboarding. The other fixtures do not create an identity.
 For mocked portal navigation, disable service workers in the spec so routes
 can intercept the dashboard instead of the app's navigation fallback.
 
+### Preparation budgets
+
+Tests of behavior after a fresh workspace exists use bounded, spec-local
+preparation fixtures. `get-started.spec.ts` gives `workspacePage` 90 seconds to
+open the welcome workspace and reach its actual Start here title. The dedicated
+onboarding journey still measures the full flow within the normal test budget.
+Mobile viewport and denied clipboard configuration are applied before navigation.
+
+`new-resource-catalog.spec.ts` gives the unchanged `before()` preparation a
+separate 60-second fixture budget. Search/filter/keyboard coverage and creating
+a template inside a folder have separate test bodies. Their assertion limits
+and normal test budgets are unchanged. Preparation errors fail the fixture;
+they do not become skips or ignored persistence failures.
+
 ### Browser initialization scripts
 
 Playwright runs `addInitScript` in every frame and again during `about:blank`

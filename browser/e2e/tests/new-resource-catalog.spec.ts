@@ -1,25 +1,23 @@
-import { test, expect } from '@playwright/test';
+import { test as base, expect } from '@playwright/test';
 import { before, waitForTableBuild } from './test-utils';
-test.beforeEach(before);
 
-test('creation catalog searches templates and creates a selected table inside a folder', async ({
+// Cold drive preparation took 26 s in CI. Keep its finite budget separate
+// from catalog interactions and template persistence, retaining before()'s
+// discovery isolation, commit watcher, and failure-performance registration.
+const test = base.extend<{ catalogReady: void }>({
+  catalogReady: [
+    async ({ page }, use, testInfo) => {
+      await before({ page }, testInfo);
+      await use();
+    },
+    { auto: true, timeout: 60_000 },
+  ],
+});
+
+test('creation catalog searches and filters templates and selects one with the keyboard', async ({
   page,
 }) => {
-  const parent = await page.evaluate(async () => {
-    const store = window.store!;
-    const folder = await store.newResource({
-      parent: store.getDrive(),
-      isA: 'https://atomicdata.dev/classes/Folder',
-      propVals: { 'https://atomicdata.dev/properties/name': 'My workspace' },
-    });
-    await folder.save();
-
-    return folder.subject;
-  });
-  await page.goto(
-    new URL(`/app/new?parentSubject=${encodeURIComponent(parent)}`, page.url())
-      .href,
-  );
+  await page.goto(new URL('/app/new', page.url()).href);
   await expect(
     page.getByRole('heading', { name: 'Create something new' }),
   ).toBeVisible();
@@ -84,6 +82,32 @@ test('creation catalog searches templates and creates a selected table inside a 
   ).toHaveCount(0);
   await search.fill('zz-no-such-template');
   await expect(page.getByText(/No matches. Try another search/)).toBeVisible();
+  await search.fill('Reading list');
+  await search.press('Enter');
+  await expect(page.getByPlaceholder('New Table')).toHaveValue('Reading list');
+});
+
+test('creation catalog creates a selected table inside a folder', async ({
+  page,
+}) => {
+  const parent = await page.evaluate(async () => {
+    const store = window.store!;
+    const folder = await store.newResource({
+      parent: store.getDrive(),
+      isA: 'https://atomicdata.dev/classes/Folder',
+      propVals: { 'https://atomicdata.dev/properties/name': 'My workspace' },
+    });
+    await folder.save();
+
+    return folder.subject;
+  });
+  await page.goto(
+    new URL(`/app/new?parentSubject=${encodeURIComponent(parent)}`, page.url())
+      .href,
+  );
+  const search = page.getByRole('searchbox', {
+    name: 'Search templates and resource types',
+  });
   await search.fill('Reading list');
   await search.press('Enter');
   await expect(page.getByPlaceholder('New Table')).toHaveValue('Reading list');
