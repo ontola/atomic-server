@@ -243,6 +243,7 @@ function TableViewTabsContent({
               <AddViewMenu
                 createView={createView}
                 apps={apps}
+                offeredKinds={offeredKinds}
                 refreshApps={driveApps.refresh}
               />
             )}
