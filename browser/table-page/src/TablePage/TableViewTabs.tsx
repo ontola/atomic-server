@@ -9,7 +9,7 @@ import {
   useString,
   useTitle,
 } from '@tomic/react';
-import { useCallback, useContext, useMemo, useState, type JSX } from 'react';
+import { useCallback, useContext, useEffect, useMemo, useState, type JSX } from 'react';
 import { css, styled } from 'styled-components';
 import { ghostButtonStyles } from '@tomic/ui/components/Button';
 import {
@@ -63,7 +63,6 @@ import { usePropertyTitles } from './helpers/usePropertyTitles.js';
 import { ColumnFilterDropdown } from './ColumnFilterDropdown.js';
 import {
   normalizeViewKind,
-  VIEW_KINDS,
   VIEW_KIND_LABELS,
   VIEW_KIND_ICONS,
   ViewKind,
@@ -76,6 +75,7 @@ import {
 import { QuickAddDialog } from './QuickAddDialog.js';
 import type { QuickAddSpec } from './quickAdd.js';
 import { QuickFilterField } from './QuickFilterField.js';
+import { offeredViewKinds, parseViewCatalog, type ViewManifest } from './viewCatalog.js';
 
 /** Tabs sit in a row: a dragged one must not wander off it. */
 const keepHorizontal: Modifier = ({ transform }) => ({ ...transform, y: 0 });
@@ -168,6 +168,20 @@ function TableViewTabsContent({
   const tabs = views.length > 0 ? views : [undefined];
   const apps = appsForClass(driveApps.apps, rowClass);
   const typesBySubject = useViewTypes(views);
+  const [catalog, setCatalog] = useState<ViewManifest[]>();
+  useEffect(() => {
+    const controller = new AbortController();
+    void fetch('https://ontola.github.io/atomic-plugins/views/catalog.json', {
+      signal: controller.signal, credentials: 'omit',
+    }).then(response => {
+      if (!response.ok) throw new Error('View catalog unavailable');
+      return response.json();
+    }).then(value => {
+      if (!controller.signal.aborted) setCatalog(parseViewCatalog(value));
+    }).catch(() => undefined);
+    return () => controller.abort();
+  }, []);
+  const offeredKinds = useMemo(() => offeredViewKinds(catalog, allColumns), [catalog, allColumns]);
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
@@ -216,6 +230,7 @@ function TableViewTabsContent({
                 }
                 canDelete={!subject || canDeleteView(subject, typesBySubject)}
                 apps={apps}
+                offeredKinds={offeredKinds}
                 refreshApps={driveApps.refresh}
                 duplicateView={duplicateView}
                 deleteView={deleteView}
@@ -290,7 +305,9 @@ function AddViewMenu({
   createView,
   apps,
   refreshApps,
+  offeredKinds,
 }: {
+  offeredKinds: ViewKind[];
   createView: (kind?: ViewKind | string, label?: string) => void;
   apps: DriveApp[];
   /** Asks the drive for its apps again; called as the menu opens. */
@@ -298,7 +315,7 @@ function AddViewMenu({
 }): JSX.Element {
   const items = useMemo(
     (): DropdownItem[] => [
-      ...VIEW_KINDS.map(kind => {
+      ...offeredKinds.map(kind => {
         const Icon = VIEW_KIND_ICONS[kind];
 
         return {
@@ -317,7 +334,7 @@ function AddViewMenu({
         onClick: () => createView(app.subject, app.name),
       })),
     ],
-    [createView, apps],
+    [createView, apps, offeredKinds],
   );
 
   return (
@@ -431,6 +448,7 @@ function ViewTab({
   duplicateView,
   deleteView,
   classProperties,
+  offeredKinds,
   quickAdd,
   setQuickAdd,
 }: {
@@ -457,6 +475,7 @@ function ViewTab({
   duplicateView: (subject: string) => void;
   deleteView: (subject: string) => void;
   classProperties: Property[];
+  offeredKinds: ViewKind[];
   quickAdd: QuickAddSpec | undefined;
   setQuickAdd: (spec: QuickAddSpec | undefined) => void | Promise<void>;
 }): JSX.Element {
@@ -554,7 +573,7 @@ function ViewTab({
           header: true,
           onClick: () => undefined,
         },
-        ...VIEW_KINDS.map(kind => {
+        ...offeredKinds.map(kind => {
           const Icon = VIEW_KIND_ICONS[kind];
 
           return {
@@ -581,7 +600,7 @@ function ViewTab({
                 header: true,
                 onClick: () => undefined,
               },
-              ...VIEW_KINDS.filter(kind => kind !== ownType).map(kind => {
+              ...offeredKinds.filter(kind => kind !== ownType).map(kind => {
                 const Icon = VIEW_KIND_ICONS[kind];
 
                 return {
