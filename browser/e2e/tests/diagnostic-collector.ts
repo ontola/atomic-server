@@ -110,6 +110,25 @@ export class DiagnosticCollector {
     this.entries.push({ ...entry, expected: !!match });
   }
 
+  /** A position in the recorded entries, for {@link discardSince}. */
+  mark(): number {
+    return this.entries.length;
+  }
+
+  /**
+   * Drop unexpected entries recorded after `mark` that `isNoise` matches. Only
+   * for diagnostics the fixture itself causes (its teardown navigation), never
+   * for anything a test does.
+   */
+  discardSince(mark: number, isNoise: (entry: Readonly<Entry>) => boolean) {
+    this.entries = [
+      ...this.entries.slice(0, mark),
+      ...this.entries
+        .slice(mark)
+        .filter(entry => entry.expected || !isNoise(entry)),
+    ];
+  }
+
   snapshot() {
     const entries = this.entries.map(entry => ({ ...entry }));
     const expectations = this.expected.map(rule => ({

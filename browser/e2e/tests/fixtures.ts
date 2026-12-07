@@ -93,12 +93,33 @@ export const test = base.extend<{
             ...new Set(liveContexts().flatMap(context => context.pages())),
           ].filter(page => !page.isClosed());
 
+        // Every step is bounded: a teardown that waits forever turns any
+        // failure into "Tearing down exceeded the test timeout" and hides it.
+        // A step that runs out of time fails the test, unless `bestEffort`
+        // says the wait only lets late diagnostics arrive.
         const settle = async (
           phase: string,
           work: Array<() => Promise<unknown>>,
+          { timeoutMs = 10_000, bestEffort = false } = {},
         ) => {
           const results = await Promise.allSettled(
-            work.map(task => Promise.resolve().then(task)),
+            work.map(task => {
+              let timer: ReturnType<typeof setTimeout> | undefined;
+              const lapsed = new Promise((resolve, reject) => {
+                timer = setTimeout(
+                  () =>
+                    bestEffort
+                      ? resolve(undefined)
+                      : reject(new Error(`Timed out after ${timeoutMs}ms`)),
+                  timeoutMs,
+                );
+              });
+
+              return Promise.race([
+                Promise.resolve().then(task),
+                lapsed,
+              ]).finally(() => clearTimeout(timer));
+            }),
           );
 
           for (const result of results) {
@@ -146,22 +167,35 @@ export const test = base.extend<{
         // Removing mocks while the app is alive lets its next catalog/model
         // poll escape. Unloading BEFORE a held response arrives hides real 500
         // diagnostics. Deliver callbacks and HTTP bodies first, mocks intact.
-        await settle('Could not deliver browser routes', [
-          () => routes.drain(),
-        ]);
+        await settle(
+          'Could not deliver browser routes',
+          [() => routes.drain()],
+          {
+            timeoutMs: 20_000,
+          },
+        );
         await settle(
           'Could not finish browser diagnostic delivery',
           livePages().map(page => () => page.evaluate(() => Promise.resolve())),
+          { timeoutMs: 5_000, bestEffort: true },
         );
-        await settle('Could not deliver follow-up browser routes', [
-          () => routes.drain(),
-        ]);
+        await settle(
+          'Could not deliver follow-up browser routes',
+          [() => routes.drain()],
+          {
+            timeoutMs: 20_000,
+          },
+        );
         await Promise.all(
           livePages()
             .filter(page => !originalStates.has(page))
             .slice(0, Math.max(0, 5 - originalStates.size))
             .map(captureOriginal),
         );
+        // about:blank has an opaque origin, so a test's init script that
+        // touches storage throws there. That document only exists because
+        // teardown navigates to it; its storage errors are not test evidence.
+        const unloadMark = diagnostics.mark();
         await settle(
           'Could not unload browser pages',
           livePages().map(
@@ -183,6 +217,22 @@ export const test = base.extend<{
           [...ownedContexts].map(context => () => context.close()),
         );
         cleanupErrors.push(...routes.failures());
+        // Init scripts run after `commit`. Owned contexts are closed; a
+        // round trip on each remaining blank page lets its errors arrive.
+        await settle(
+          'Could not finish blank page diagnostic delivery',
+          livePages().map(page => () => page.evaluate(() => undefined)),
+          { timeoutMs: 5_000, bestEffort: true },
+        );
+        diagnostics.discardSince(
+          unloadMark,
+          entry =>
+            entry.kind === 'pageerror' &&
+            entry.url === 'about:blank' &&
+            /^SecurityError: Failed to read the '(?:local|session)Storage' property from 'Window'/.test(
+              entry.message,
+            ),
+        );
         const { entries, expectations, unexpected, missing } =
           diagnostics.snapshot();
         browser.newContext = newContext;
