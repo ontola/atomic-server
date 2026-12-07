@@ -14285,4 +14285,4 @@ msgstr "We hebben een link gestuurd naar <0/>. Open deze en kom hier terug: deze
 
 #: ../data-browser/src/components/ResourceContextMenu/index.tsx
 msgid "Show or hide the other actions"
-msgstr ""
+msgstr "De overige acties tonen of verbergen"

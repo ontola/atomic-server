@@ -14239,42 +14239,42 @@ msgstr "Dieser Browser kann auf diesem Gerät keine Daten speichern"
 
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "Other browsers"
-msgstr ""
+msgstr "Andere Browser"
 
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "Connected to 1 browser"
-msgstr ""
+msgstr "Mit 1 Browser verbunden"
 
 #. 0: browserPeers.browsers
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "Connected to {0} browsers"
-msgstr ""
+msgstr "Mit {0} Browsern verbunden"
 
 #. 0: browserPeers.relayed
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "{0} relayed"
-msgstr ""
+msgstr "{0} weitergeleitet"
 
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "Peer-to-peer"
-msgstr ""
+msgstr "Peer-to-Peer"
 
 #: ../data-browser/src/components/ConnectDevice.tsx
 msgid "That is a device code. Open the Atomic app on that device to pair it; here you can only add a server address."
-msgstr ""
+msgstr "Das ist ein Gerätecode. Öffne die Atomic-App auf diesem Gerät, um es zu koppeln; hier kannst du nur eine Serveradresse hinzufügen."
 
 #: ../data-browser/src/components/ConnectDevice.tsx
 msgid "Connect a server"
-msgstr ""
+msgstr "Server verbinden"
 
 #: ../data-browser/src/components/ConnectDevice.tsx
 msgid "Type the address of a server you run, such as https://example.com."
-msgstr ""
+msgstr "Gib die Adresse eines Servers ein, den du betreibst, zum Beispiel https://example.com."
 
 #: ../data-browser/src/components/ConnectDevice.tsx
 #: ../data-browser/src/components/ConnectDevice.tsx
 msgid "Server address"
-msgstr ""
+msgstr "Serveradresse"
 
 #: ../data-browser/src/views/getting-started/AccountSignInPanel.tsx
 msgid "We sent a link to <0/>. Open it, then come back here: this page continues by itself."
@@ -14282,4 +14282,4 @@ msgstr "Wir haben einen Link an <0/> gesendet. Öffne ihn und kehre dann hierher
 
 #: ../data-browser/src/components/ResourceContextMenu/index.tsx
 msgid "Show or hide the other actions"
-msgstr ""
+msgstr "Weitere Aktionen ein- oder ausblenden"

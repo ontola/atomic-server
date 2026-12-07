@@ -14236,42 +14236,42 @@ msgstr "Ce navigateur ne peut pas stocker de données sur cet appareil"
 
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "Other browsers"
-msgstr ""
+msgstr "Autres navigateurs"
 
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "Connected to 1 browser"
-msgstr ""
+msgstr "Connecté à 1 navigateur"
 
 #. 0: browserPeers.browsers
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "Connected to {0} browsers"
-msgstr ""
+msgstr "Connecté à {0} navigateurs"
 
 #. 0: browserPeers.relayed
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "{0} relayed"
-msgstr ""
+msgstr "{0} relayées"
 
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "Peer-to-peer"
-msgstr ""
+msgstr "Pair-à-pair"
 
 #: ../data-browser/src/components/ConnectDevice.tsx
 msgid "That is a device code. Open the Atomic app on that device to pair it; here you can only add a server address."
-msgstr ""
+msgstr "C’est un code d’appareil. Ouvrez l’app Atomic sur cet appareil pour l’associer ; ici, vous pouvez seulement ajouter l’adresse d’un serveur."
 
 #: ../data-browser/src/components/ConnectDevice.tsx
 msgid "Connect a server"
-msgstr ""
+msgstr "Connecter un serveur"
 
 #: ../data-browser/src/components/ConnectDevice.tsx
 msgid "Type the address of a server you run, such as https://example.com."
-msgstr ""
+msgstr "Saisissez l’adresse d’un serveur que vous gérez, par exemple https://example.com."
 
 #: ../data-browser/src/components/ConnectDevice.tsx
 #: ../data-browser/src/components/ConnectDevice.tsx
 msgid "Server address"
-msgstr ""
+msgstr "Adresse du serveur"
 
 #: ../data-browser/src/views/getting-started/AccountSignInPanel.tsx
 msgid "We sent a link to <0/>. Open it, then come back here: this page continues by itself."
@@ -14279,4 +14279,4 @@ msgstr "Nous avons envoyé un lien à <0/>. Ouvrez-le, puis revenez ici : cette 
 
 #: ../data-browser/src/components/ResourceContextMenu/index.tsx
 msgid "Show or hide the other actions"
-msgstr ""
+msgstr "Afficher ou masquer les autres actions"
