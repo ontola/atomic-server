@@ -50,6 +50,7 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 - Breaking rename in the JS libraries (details in `browser/CHANGELOG.md`): "local-only drive" is now "unhosted drive" (no server hosts it; it can still be backed up and synced between devices). `localOnly` -> `unhosted` in `createDrive`, `isLocalOnlyDrive` -> `isUnhostedDrive`, `registerLocalOnlyDrive` -> `registerUnhostedDrive`, and so on. Stored data is unchanged.
 - Sync panel: other browsers linked over WebRTC show as an "Other browsers" device card and count as a connection, so "No other devices yet" no longer appears while one is connected.
 - Signing in with an email link: once the link is sent, the sign-in form gives way to a short confirmation with a Back button, instead of showing the confirmation below the whole form.
+- Resource context menu: Edit, History and Share come first, all other actions sit behind an "Advanced" toggle (still found by the filter), and Move to Trash / Delete permanently are always last, in red.
 
 ## [v0.41.2] - 2026-12-04
 

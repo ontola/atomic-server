@@ -2226,7 +2226,20 @@ export async function clickSidebarItem(text: string, page: Page) {
   await page.getByTestId('sidebar').getByRole('link', { name: text }).click();
 }
 
-/** Click an item from the main, visible context menu */
+/**
+ * Reveal the actions behind the "Advanced" toggle of the open resource context
+ * menu. Edit, History, Share and the trash/delete actions are always listed;
+ * everything else is only rendered after this click. The toggle flips, so call
+ * it once per opened menu.
+ */
+export async function expandAdvancedMenu(page: Page) {
+  await page.getByTestId('menu-item-advanced').click();
+}
+
+/**
+ * Click an item from the main, visible context menu. Items that sit behind
+ * the "Advanced" toggle are revealed first.
+ */
 export async function contextMenuClick(text: string, page: Page) {
   await page.click(contextMenu);
   // Wait for the menu item to actually render in the opened menu rather than
@@ -2234,6 +2247,14 @@ export async function contextMenuClick(text: string, page: Page) {
   // but an explicit visibility wait makes the readiness signal clear and
   // avoids racing the menu's mount.
   const item = page.getByTestId(`menu-item-${text}`);
+  const toggle = page.getByTestId('menu-item-advanced');
+
+  await item.or(toggle).first().waitFor({ state: 'visible' });
+
+  if (!(await item.isVisible()) && (await toggle.isVisible())) {
+    await toggle.click();
+  }
+
   await item.waitFor({ state: 'visible' });
   await item.click();
 }

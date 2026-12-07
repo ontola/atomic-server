@@ -1,6 +1,11 @@
 import { before } from './session-fixtures';
 import { test, expect, type Page, type Locator } from './session-fixtures';
-import { createTableFromDialog, reloadReconnected, smoke } from './test-utils';
+import {
+  createTableFromDialog,
+  expandAdvancedMenu,
+  reloadReconnected,
+  smoke,
+} from './test-utils';
 
 const NAME_PROP = 'https://atomicdata.dev/properties/name';
 
@@ -501,6 +506,7 @@ test.describe('kanban', () => {
 
     // "Use in code" opens a dialog (for the card's own subject).
     await cardIn(todo, 'Action card').click({ button: 'right' });
+    await expandAdvancedMenu(page);
     await page.getByTestId('menu-item-useInCode').click();
     await expect(page.getByRole('dialog')).toBeVisible();
     await page.keyboard.press('Escape');
@@ -509,6 +515,7 @@ test.describe('kanban', () => {
     // "Start AI Chat" opens the AI sidebar — proves the menu is mounted inside
     // the AI-sidebar provider (it wasn't before, so this action no-oped).
     await cardIn(todo, 'Action card').click({ button: 'right' });
+    await expandAdvancedMenu(page);
     await page.getByTestId('menu-item-addToChat').click();
     await expect(page.getByTestId('ai-sidebar')).toHaveAttribute(
       'data-open',

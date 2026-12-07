@@ -1,5 +1,5 @@
 import { test, expect, type Locator } from '@playwright/test';
-import { before } from './test-utils';
+import { before, expandAdvancedMenu } from './test-utils';
 import {
   enableAIForTesting,
   openAISidebar,
@@ -149,6 +149,7 @@ test('mobile AI chat fills the width and keeps its composer above the keyboard',
   await panel
     .getByRole('button', { name: 'Chat resource actions', exact: true })
     .click();
+  await expandAdvancedMenu(page);
   await expect(page.getByRole('menuitem', { name: /Data View/ })).toBeVisible();
   await page.screenshot({
     path: 'test-results/ai-chat-resource-menu-open.png',

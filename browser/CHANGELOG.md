@@ -49,6 +49,7 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 - The sidebar no longer says "Only on this device" for a drive that has a Cloud Vault backup, and the vault panel's "Backed up ..." time is translated.
 - Sync panel: other browsers linked over WebRTC show as an "Other browsers" device card and count as a connection.
 - Signing in with an email link: once the link is sent, the sign-in form gives way to a short confirmation with a Back button, instead of showing the confirmation below the whole form.
+- Resource context menu: Edit, History and Share come first, all other actions sit behind an "Advanced" toggle (still found by the filter), and Move to Trash / Delete permanently are always last, in red.
 
 ## [v0.41.2] - 2026-12-04
 
