@@ -1,4 +1,8 @@
 import {
+  readStoredUnhostedDrives,
+  writeStoredUnhostedDrives,
+} from './unhosted-drives-storage.js';
+import {
   installOntologyBundle,
   type InstallOntologyReport,
 } from './ontology-bundle.js';
@@ -52,7 +56,7 @@ import {
   ErrorType,
   isTransportError,
   isUnreachableLoopbackSubject,
-  LOCAL_ONLY_NOT_FOUND_MESSAGE,
+  UNHOSTED_NOT_FOUND_MESSAGE,
   notInHostStoreMessage,
   NOT_AVAILABLE_LOCALLY_MESSAGE,
   NOT_AVAILABLE_SERVER_UNREACHABLE_MESSAGE,
@@ -315,7 +319,7 @@ export interface StoreOpts {
   noServer?: boolean;
   /**
    * Keep data in memory only, when no client database is attached: a save to
-   * a local-only Drive completes once the change is in the Store, with
+   * an unhosted Drive completes once the change is in the Store, with
    * receipt boundary `memory`, and nothing survives a restart. For scripts,
    * tests and the first steps of an app, before persistence is added (see
    * {@link Store.setClientDb}). Without it, such a save is refused, so an app
@@ -503,8 +507,8 @@ function searchDebug(...args: unknown[]): void {
 }
 
 export interface CreateDriveOpts {
-  /** Keep a newly created drive local until explicit hosting enrollment. */
-  localOnly?: boolean;
+  /** Create the drive unhosted: no server hosts it until explicit hosting enrollment. */
+  unhosted?: boolean;
   /** Shown on the drive page. Personal drives default to 'Your personal drive.'. */
   description?: string;
   /** Subdomain to serve the drive on (e.g. 'my-drive'). */
@@ -1094,21 +1098,19 @@ export class Store {
       this.drive = undefined;
     }
 
-    // Local-only drives (e.g. the demo workspace) survive reloads: their
+    // Unhosted drives (e.g. the demo workspace) survive reloads: their
     // resources live in OPFS, so the routing decisions that keep them off
     // the wire must be restored before any save/subscribe runs.
     if (typeof window !== 'undefined') {
       try {
-        const rawLocalOnly = localStorage.getItem('atomic.localOnlyDrives');
+        const stored = readStoredUnhostedDrives();
 
-        if (rawLocalOnly) {
+        if (stored.length > 0) {
           // Normalized on the way back in: an earlier build stored whatever
           // spelling the caller passed, and every reader looks with the
           // canonical form.
-          this.localOnlyDrives = new Set(
-            (JSON.parse(rawLocalOnly) as string[]).map(subject =>
-              this.normalizeSubject(subject),
-            ),
+          this.unhostedDrives = new Set(
+            stored.map(subject => this.normalizeSubject(subject)),
           );
         }
       } catch {
@@ -1324,24 +1326,26 @@ export class Store {
     return current;
   }
 
-  /** Drives that exist only on this client (e.g. the demo workspace).
-   *  Their resources are fully functional locally — OPFS persistence,
+  /** Unhosted drives: no server hosts them (e.g. the demo workspace, or any
+   *  drive made without a node). That says nothing about other copies: Cloud
+   *  Vault can back them up and browser peers or Iroh can sync them between
+   *  devices. Their resources are fully functional locally — OPFS persistence,
    *  commit history, presence — but never touch a server: no outbox
    *  drains, no websocket subscriptions, no server fetches. Persisted
-   *  to localStorage so a reload keeps treating them as local. */
-  private localOnlyDrives = new Set<string>();
+   *  to localStorage so a reload keeps treating them as unhosted. */
+  private unhostedDrives = new Set<string>();
 
-  /** Mark a drive as local-only. Must be called BEFORE the drive's first
+  /** Mark a drive as unhosted. Must be called BEFORE the drive's first
    *  `save()` — registration is what routes saves away from the outbox.
    *
    *  Normalized on the way in, because every reader normalizes before it
-   *  looks (`isLocalOnlyDrive`, `isLocalOnlySubject`): a caller's trailing
+   *  looks (`isUnhostedDrive`, `isUnhostedSubject`): a caller's trailing
    *  slash or `did:ad:` spelling would otherwise store a key nothing finds. */
-  public registerLocalOnlyDrive(drive: string): void {
+  public registerUnhostedDrive(drive: string): void {
     const normalized = this.normalizeSubject(drive);
 
-    this.localOnlyDrives.add(normalized);
-    this.persistLocalOnlyDrives();
+    this.unhostedDrives.add(normalized);
+    this.persistUnhostedDrives();
   }
 
   /** The drive a subject belongs to, for naming it to the person. */
@@ -1355,7 +1359,7 @@ export class Store {
    * either on the last drive sync or on a parked outbox entry of that drive.
    */
   public isDriveRefusedByServer(drive: string | undefined): boolean {
-    if (!drive || this.isLocalOnlyDrive(drive)) return false;
+    if (!drive || this.isUnhostedDrive(drive)) return false;
 
     if (
       this._lastDriveSyncError?.drive === drive &&
@@ -1390,8 +1394,8 @@ export class Store {
    * A drive the server refuses ({@link isDriveRefusedByServer}) skips the
    * verification: the server will not serve its copy, so this device's copy
    * is the only one there is, and waiting on its inventory or on the refused
-   * writes would never end. Those writes are dropped from the outbox, since a
-   * local-only drive is never pushed; turning sync on again resyncs the whole
+   * writes would never end. Those writes are dropped from the outbox, since an
+   * unhosted drive is never pushed; turning sync on again resyncs the whole
    * drive rather than replaying them. */
   public async makeDriveLocal(drive: string): Promise<void> {
     const normalized = this.normalizeSubject(drive);
@@ -1417,7 +1421,7 @@ export class Store {
       );
 
     if (this.isDriveRefusedByServer(drive)) {
-      this.registerLocalOnlyDrive(drive);
+      this.registerUnhostedDrive(drive);
       this.getDefaultWebSocket()?.unsubscribeFromDrive(drive);
 
       for (const entry of this.outbox.pending()) {
@@ -1426,7 +1430,7 @@ export class Store {
         if (
           subject === normalized ||
           this.driveOf(subject) === normalized ||
-          this.isLocalOnlySubject(entry.subject)
+          this.isUnhostedSubject(entry.subject)
         ) {
           this.outbox.discard(entry.subject);
         }
@@ -1504,46 +1508,43 @@ export class Store {
     // normalized one: `driveInventory` echoes the subjects it was asked about,
     // `verifyLocalDriveCopy` matches the drive against them, and the drive-wide
     // SUB this later drops was sent under `getDrive()`'s own spelling, which is
-    // not normalized either. `registerLocalOnlyDrive` normalizes for itself.
+    // not normalized either. `registerUnhostedDrive` normalizes for itself.
     const inventory = await ws.driveInventory(drive, '');
     await verifyLocalDriveCopy(db, drive, inventory);
     // A second inventory catches changes made while attachment verification ran.
     await verifyLocalDriveCopy(db, drive, await ws.driveInventory(drive, ''));
     current();
-    this.registerLocalOnlyDrive(drive);
+    this.registerUnhostedDrive(drive);
     ws.unsubscribeFromDrive(drive);
     this.emitSyncStatus();
   }
 
-  /** Forget a local-only drive (e.g. after deleting a demo workspace),
+  /** Forget an unhosted drive (e.g. after deleting a demo workspace),
    *  keeping the persisted registration set bounded. */
-  public unregisterLocalOnlyDrive(drive: string): void {
-    // Normalized to match what `registerLocalOnlyDrive` stored.
-    if (!this.localOnlyDrives.delete(this.normalizeSubject(drive))) return;
+  public unregisterUnhostedDrive(drive: string): void {
+    // Normalized to match what `registerUnhostedDrive` stored.
+    if (!this.unhostedDrives.delete(this.normalizeSubject(drive))) return;
 
-    this.persistLocalOnlyDrives();
+    this.persistUnhostedDrives();
   }
 
-  /** Remember the local-only drives across reloads. Full or blocked storage
+  /** Remember the unhosted drives across reloads. Full or blocked storage
    *  must not break the drive that was just registered, so a failure only
    *  costs the persistence. */
-  private persistLocalOnlyDrives(): void {
+  private persistUnhostedDrives(): void {
     if (typeof localStorage === 'undefined') return;
 
     try {
-      localStorage.setItem(
-        'atomic.localOnlyDrives',
-        JSON.stringify([...this.localOnlyDrives]),
-      );
+      writeStoredUnhostedDrives([...this.unhostedDrives]);
     } catch (e) {
-      console.warn('[Store] could not persist local-only drives:', e);
+      console.warn('[Store] could not persist unhosted drives:', e);
     }
   }
 
-  public isLocalOnlyDrive(drive: string): boolean {
+  public isUnhostedDrive(drive: string): boolean {
     // Normalized, like the write side: the set holds canonical keys, and a
     // caller may hold the `did:ad:` spelling or a trailing slash.
-    return this.localOnlyDrives.has(this.normalizeSubject(drive));
+    return this.unhostedDrives.has(this.normalizeSubject(drive));
   }
 
   /**
@@ -1565,19 +1566,19 @@ export class Store {
 
   /**
    * Live SUB / SYNC_VV / presence go to the home server. Skip drives it
-   * cannot serve: local-only workspaces, and HTTP drives that live on
+   * cannot serve: unhosted workspaces, and HTTP drives that live on
    * another origin (fetched cross-origin, never subscribed here).
    */
   public isLiveSyncedDrive(drive: string): boolean {
-    if (!drive || this.isLocalOnlyDrive(drive)) return false;
+    if (!drive || this.isUnhostedDrive(drive)) return false;
 
     return !this.isForeignOriginSubject(drive);
   }
 
   /**
-   * Promote a local-only drive to a synced one: stop excluding it, then run
+   * Promote an unhosted drive to a synced one: stop excluding it, then run
    * the normal drive reconcile against the connected server, which pushes the
-   * drive's resources up (a local-only drive was never a special code path —
+   * drive's resources up (an unhosted drive was never a special code path —
    * just one the sync engine was told to skip).
    *
    * Server-agnostic by design: a self-hosted server accepts the drive (open
@@ -1592,7 +1593,7 @@ export class Store {
   public async promoteLocalDrive(drive: string): Promise<void> {
     const normalized = this.normalizeSubject(drive);
 
-    if (!this.isLocalOnlyDrive(normalized)) return;
+    if (!this.isUnhostedDrive(normalized)) return;
 
     if (!this._serverConnected) {
       throw new AtomicError(
@@ -1602,8 +1603,8 @@ export class Store {
     }
 
     // Order matters: unregister first so the subscribe/reconcile below is no
-    // longer skipped by the local-only guards.
-    this.unregisterLocalOnlyDrive(normalized);
+    // longer skipped by the unhosted guards.
+    this.unregisterUnhostedDrive(normalized);
     this.subscribeWebSocket(normalized);
 
     const ws =
@@ -1615,31 +1616,31 @@ export class Store {
    * Put the signed-in agent's profile (name, picture) on the server that hosts
    * their personal drive.
    *
-   * Onboarding without a node keeps the agent resource local-only next to the
+   * Onboarding without a node keeps the agent resource unhosted next to the
    * drive. When that drive is later hosted, only the drive is promoted, so the
    * agent stayed behind: the node held a bare agent it made itself, and other
    * devices and collaborators saw no name. Once the personal drive is no
-   * longer local-only the agent resource is lifted too, merged with whatever
+   * longer unhosted the agent resource is lifted too, merged with whatever
    * the node holds (Loro merges the two documents; neither replaces the
    * other) and pushed. Safe to call repeatedly: it does nothing unless the
-   * agent is still registered local-only while its drive is hosted.
+   * agent is still registered unhosted while its drive is hosted.
    */
   public async publishAgentProfile(): Promise<void> {
     const agent = this.getAgent();
     if (!agent?.subject || this.noServer || !this._serverConnected) return;
 
     const subject = this.normalizeSubject(agent.subject);
-    if (!this.localOnlyDrives.has(subject)) return;
+    if (!this.unhostedDrives.has(subject)) return;
 
     const personal = await this.resolvePrivateDriveSubject(agent);
-    if (this.isLocalOnlyDrive(personal)) return;
+    if (this.isUnhostedDrive(personal)) return;
     if (this.getAgent()?.subject !== agent.subject) return;
 
     // Lifted for the duration of the push only: `save()` skips the server for
-    // a local-only subject. Registered again unless the push went through, so
+    // an unhosted subject. Registered again unless the push went through, so
     // a profile that was not loaded yet, or a node that could not be reached,
     // is tried again on the next connection instead of being given up on.
-    this.unregisterLocalOnlyDrive(subject);
+    this.unregisterUnhostedDrive(subject);
     let published = false;
 
     try {
@@ -1657,7 +1658,7 @@ export class Store {
           await profile.save();
           published = true;
 
-          // Files made while the profile was local-only (the picture, with
+          // Files made while the profile was unhosted (the picture, with
           // the profile as parent) were never queued: send them too.
           for (const child of [...this.resources.values()]) {
             if (
@@ -1678,7 +1679,7 @@ export class Store {
       console.warn('[Store] could not publish the agent profile:', e);
     }
 
-    if (!published) this.registerLocalOnlyDrive(subject);
+    if (!published) this.registerUnhostedDrive(subject);
   }
 
   /**
@@ -1709,7 +1710,7 @@ export class Store {
       );
     }
 
-    this.unregisterLocalOnlyDrive(normalized);
+    this.unregisterUnhostedDrive(normalized);
     this.subscribeWebSocket(normalized);
     void this.publishAgentProfile();
 
@@ -1761,19 +1762,19 @@ export class Store {
   }
 
   /**
-   * Whether a subject belongs to a local-only drive. Resolution mirrors
+   * Whether a subject belongs to an unhosted drive. Resolution mirrors
    * the server's rights check: the resource's stable `drive` propval
    * first, the in-memory parent chain as fallback. Best-effort — a
    * subject that isn't hydrated yet resolves through `driveOf` to
    * itself, so callers on cold paths should consult it AFTER local
    * (OPFS) hydration has run.
    */
-  public isLocalOnlySubject(subject: string): boolean {
-    if (this.localOnlyDrives.size === 0) return false;
+  public isUnhostedSubject(subject: string): boolean {
+    if (this.unhostedDrives.size === 0) return false;
 
     const normalized = this.normalizeSubject(subject);
 
-    if (this.localOnlyDrives.has(normalized)) return true;
+    if (this.unhostedDrives.has(normalized)) return true;
 
     const resource = this.resources.get(
       this.aliases.get(normalized) ?? normalized,
@@ -1782,16 +1783,16 @@ export class Store {
 
     // Normalized, because the set holds normalized keys and a propval is
     // whatever the server wrote: a `did:ad:` spelling of an `atomic:` drive
-    // would otherwise miss here and let a local-only resource try a POST.
+    // would otherwise miss here and let an unhosted resource try a POST.
     if (
       typeof drive === 'string' &&
-      this.localOnlyDrives.has(this.normalizeSubject(drive))
+      this.unhostedDrives.has(this.normalizeSubject(drive))
     ) {
       return true;
     }
 
     // `driveOf` returns a raw `parent` propval, so normalize that too.
-    return this.localOnlyDrives.has(
+    return this.unhostedDrives.has(
       this.normalizeSubject(this.driveOf(normalized)),
     );
   }
@@ -2140,11 +2141,11 @@ export class Store {
       return;
     }
 
-    // A drive can become local-only (the server refused it) after edits to
+    // A drive can become unhosted (the server refused it) after edits to
     // it were queued. Those entries must not reach the server: it would
     // refuse every one and the drain would retry forever. The data itself
     // already lives in the local database.
-    if (this.isLocalOnlySubject(subject)) {
+    if (this.isUnhostedSubject(subject)) {
       this.outbox.discard(subject);
       this.emitSyncStatus();
 
@@ -3739,7 +3740,7 @@ export class Store {
 
     // Creating a resource under a subject this store destroyed earlier is the
     // one thing that legitimately undoes a tombstone. Minted DIDs never
-    // collide, so in practice this is a caller-supplied subject: a local-only
+    // collide, so in practice this is a caller-supplied subject: an unhosted
     // drive rebuilt in place, or a test fixture.
     this.clearDestroyed(newSubject);
 
@@ -3886,7 +3887,7 @@ export class Store {
       subject: personalSubject,
     });
 
-    if (opts.localOnly) this.registerLocalOnlyDrive(drive.subject);
+    if (opts.unhosted) this.registerUnhostedDrive(drive.subject);
     await drive.save();
 
     if (personal) {
@@ -3968,7 +3969,7 @@ export class Store {
           throw agentResource.error;
         }
       } catch {
-        // Offline / local-only. An error stub is not usable — writing on
+        // Offline / unhosted. An error stub is not usable — writing on
         // it would mint a partial Agent Loro doc. The derived DID is
         // identity; the pointer is only a cache for older clients.
         agentResource = prior?.isReady() ? prior : undefined;
@@ -4149,7 +4150,7 @@ export class Store {
       if (
         !drive.get(prop) &&
         this.serverConnected &&
-        !this.isLocalOnlySubject(key)
+        !this.isUnhostedSubject(key)
       ) {
         try {
           const fresh = await this.fetchResourceFromServer(key);
@@ -4324,11 +4325,11 @@ export class Store {
       return this.withoutDestroyed(await localSearch);
     }
 
-    // A local-only drive is unknown to the host: asking it can only fail or
+    // An unhosted drive is unknown to the host: asking it can only fail or
     // come back empty, and the local index already has everything.
     const scoped = [parentScope ?? []].flat();
 
-    if (scoped.length > 0 && scoped.every(p => this.isLocalOnlyDrive(p))) {
+    if (scoped.length > 0 && scoped.every(p => this.isUnhostedDrive(p))) {
       return this.withoutDestroyed(await localSearch);
     }
 
@@ -4869,7 +4870,7 @@ export class Store {
       (!this.serverUrl ||
         new URL(subject).origin !== new URL(this.serverUrl).origin) &&
       !isEmbeddedVocabulary(subject) &&
-      !this.isLocalOnlySubject(subject)
+      !this.isUnhostedSubject(subject)
     ) {
       // Show the cached copy while the authority answers. Without this a
       // legacy `https://` drive (every profile, avatar and table on it) came
@@ -4949,11 +4950,11 @@ export class Store {
       hasLocalData = local === true;
     };
 
-    // Local-only subjects never exist on any server — the OPFS lookup
+    // Unhosted subjects never exist on any server — the OPFS lookup
     // above is authoritative. Without this guard a cache miss would GET
     // the subject from the server (a guaranteed 404 that also leaks
-    // local-only subjects onto the wire).
-    if (!this.canFetch(subject) || this.isLocalOnlySubject(subject)) {
+    // unhosted subjects onto the wire).
+    if (!this.canFetch(subject) || this.isUnhostedSubject(subject)) {
       await askOnceAttached();
 
       if (!hasLocalData) {
@@ -4964,10 +4965,7 @@ export class Store {
                 notInHostStoreMessage(subject),
                 ErrorType.NotFound,
               )
-            : new AtomicError(
-                LOCAL_ONLY_NOT_FOUND_MESSAGE,
-                ErrorType.Transport,
-              ),
+            : new AtomicError(UNHOSTED_NOT_FOUND_MESSAGE, ErrorType.Transport),
         );
       }
 
@@ -5001,8 +4999,8 @@ export class Store {
           } else {
             // Nothing cancels this 5s wait if the resource gets resolved by
             // some OTHER path in the meantime — e.g. a subject that isn't
-            // recognized as local-only (agent DIDs aren't parented under a
-            // drive, so `isLocalOnlySubject` misses them) but gets created
+            // recognized as unhosted (agent DIDs aren't parented under a
+            // drive, so `isUnhostedSubject` misses them) but gets created
             // and saved locally moments after this fetch started. Without
             // this check, the stale timeout below fires anyway and clobbers
             // that already-good resource back into an error state.
@@ -5234,7 +5232,7 @@ export class Store {
     // the server" is a read from it.
     if (
       !this.canFetch(normalizedSubject) ||
-      this.isLocalOnlySubject(normalizedSubject)
+      this.isUnhostedSubject(normalizedSubject)
     ) {
       const local = this.resources.get(normalizedSubject);
       // An override asks for what the database holds now: the host wrote
@@ -5252,7 +5250,7 @@ export class Store {
             notInHostStoreMessage(normalizedSubject),
             ErrorType.NotFound,
           )
-        : new AtomicError(LOCAL_ONLY_NOT_FOUND_MESSAGE, ErrorType.Transport);
+        : new AtomicError(UNHOSTED_NOT_FOUND_MESSAGE, ErrorType.Transport);
     }
 
     // In-flight dedup. SideBarDrive and DrivePage both call
@@ -5607,7 +5605,7 @@ export class Store {
     subject: string,
   ): Promise<HistoryAttribution | null> {
     // A drive that stays on this device has no history on the server.
-    if (!this.serverUrl || this.noServer || this.isLocalOnlySubject(subject))
+    if (!this.serverUrl || this.noServer || this.isUnhostedSubject(subject))
       return null;
 
     try {
@@ -5746,11 +5744,11 @@ export class Store {
       resource.loading === false &&
       !resource.error &&
       // Unlike `fetchResourceWithLocalFallback`, this recheck used to have no
-      // local-only guard: a local-only resource that (for whatever reason)
+      // unhosted guard: an unhosted resource that (for whatever reason)
       // carries a stale `incomplete` propval would get re-fetched from a
       // server it can never reach, on every render that omits
       // `allowIncomplete` — a guaranteed, silent failure.
-      !this.isLocalOnlySubject(resolved)
+      !this.isUnhostedSubject(resolved)
     ) {
       // In many cases, a user will always need a complete resource.
       // This checks if the resource is incomplete and fetches it if it is.
@@ -5788,7 +5786,7 @@ export class Store {
    * whatever is already in memory (or in flight) is reused, then the embedded
    * database is asked for the rest in parallel, and only what neither has
    * goes to the server, as one `GET_MANY` per chunk over the WebSocket (or as
-   * parallel single fetches where that is impossible: no socket, local-only
+   * parallel single fetches where that is impossible: no socket, unhosted
    * subjects). Each entry is what `getResource` would have produced, so a
    * missing subject comes back as a resource carrying `error` rather than as
    * an exception.
@@ -5847,7 +5845,7 @@ export class Store {
 
       const ws =
         supportsWebSockets() &&
-        !this.isLocalOnlySubject(resolved) &&
+        !this.isUnhostedSubject(resolved) &&
         !resolved.startsWith('_new:') &&
         !resolved.startsWith('_local:')
           ? this.getWebSocketForSubject(resolved)
@@ -6942,7 +6940,7 @@ export class Store {
 
   /**
    * Forget that `subject` was destroyed, for the rare case where one is
-   * legitimately created again under the same subject (a local-only drive
+   * legitimately created again under the same subject (an unhosted drive
    * rebuilt in place, a test fixture). Called by {@link newResource}; a
    * resource arriving from a query or a push never clears a tombstone,
    * because that is the resurrection this set exists to stop.
@@ -7661,7 +7659,7 @@ export class Store {
       normalized === unknownSubject ||
       normalized.includes('/commits/') ||
       isCommitSubject(normalized) ||
-      this.isLocalOnlySubject(normalized)
+      this.isUnhostedSubject(normalized)
     ) {
       return;
     }
@@ -7776,12 +7774,12 @@ export class Store {
       subject,
       callback,
       () => {
-        if (this._serverConnected && !this.isLocalOnlySubject(subject)) {
+        if (this._serverConnected && !this.isUnhostedSubject(subject)) {
           this.getWebSocketForSubject(subject)?.subscribeLoroSync(subject);
         }
       },
       () => {
-        if (this._serverConnected && !this.isLocalOnlySubject(subject)) {
+        if (this._serverConnected && !this.isUnhostedSubject(subject)) {
           this.getWebSocketForSubject(subject)?.unsubscribeLoroSync(subject);
         }
       },
@@ -7793,7 +7791,7 @@ export class Store {
   public broadcastLoroSyncUpdate(subject: string, update: Uint8Array): void {
     this.publishPeerEphemeral(subject, update, PeerEphemeralKind.DOC);
     if (!this._serverConnected) return;
-    if (this.isLocalOnlySubject(subject)) return;
+    if (this.isUnhostedSubject(subject)) return;
     this.getWebSocketForSubject(subject)?.sendLoroSyncUpdate(subject, update);
   }
 
@@ -7816,7 +7814,7 @@ export class Store {
   ): void {
     this.publishPeerEphemeral(subject, update, PeerEphemeralKind.LORO);
     if (!this._serverConnected) return;
-    if (this.isLocalOnlySubject(subject)) return;
+    if (this.isUnhostedSubject(subject)) return;
     this.getWebSocketForSubject(subject)?.sendLoroEphemeralUpdate(
       subject,
       update,
@@ -7930,7 +7928,7 @@ export class Store {
   public broadcastPresenceUpdate(drive: string, update: Uint8Array): void {
     this.publishPeerEphemeral(drive, update, PeerEphemeralKind.PRESENCE);
     if (!this._serverConnected) return;
-    // Local-only drives and foreign-origin HTTP drives have no live
+    // Unhosted drives and foreign-origin HTTP drives have no live
     // peers on the home websocket.
     if (!this.isLiveSyncedDrive(drive)) return;
     this.presenceWebSocket(drive)?.sendPresenceUpdate(drive, update);
@@ -8132,7 +8130,7 @@ export class Store {
     );
   }
 
-  /** @internal Settle a commit that will never be POSTed (local-only
+  /** @internal Settle a commit that will never be POSTed (unhosted
    *  drives sign locally). Transitions the `pending`
    *  entry `logPendingCommit` created so the Sync page doesn't show it
    *  as queued forever. */
@@ -8188,7 +8186,7 @@ export class Store {
     for (const listener of this.peerListeners) listener(subject, frame);
   }
 
-  public logLocalOnlyCommitSettled(commit: Commit): void {
+  public logUnhostedCommitSettled(commit: Commit): void {
     this.pushCommitLog(
       this.buildCommitLogEntry(commit, 'outgoing', 'sent'),
       commit.loroUpdate,

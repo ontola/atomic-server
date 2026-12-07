@@ -36,11 +36,11 @@ export async function saveAgentResource(
 }
 
 /**
- * Whether an identity started here lives only on this device: on a portal or
- * node-less origin nothing can host it. On a normal node it is made on that
+ * Whether an identity started here is unhosted: on a portal or node-less
+ * origin no server can host it. On a normal node it is made on that
  * server, and the desktop and Android apps keep it in their embedded node.
  */
-export function newIdentityIsLocalOnly(
+export function newIdentityIsUnhosted(
   store: Pick<Store, 'getServerUrl'>,
 ): boolean {
   return (
@@ -58,8 +58,8 @@ export function newIdentityIsLocalOnly(
  * before this resolves, so the reconcile gate never mistakes the identity for
  * an empty one.
  *
- * Local-only exactly when `NewIdentitySection` makes it so: on a portal or
- * node-less origin (hosted) nothing can host it, and local-only is what lets a
+ * Unhosted exactly when `NewIdentitySection` makes it so: on a portal or
+ * node-less origin (hosted) nothing can host it, and unhosted is what lets a
  * later sign-in bring this workspace along (`canBringAlong`); on a normal node
  * the identity and drive are made on that server.
  *
@@ -73,17 +73,17 @@ export async function startLocalIdentity(
     await new JSCryptoProvider(keys.privateKey).getPublicKey(),
   );
   const agent = new Agent(new JSCryptoProvider(keys.privateKey), did);
-  const localOnly = newIdentityIsLocalOnly(store);
+  const unhosted = newIdentityIsUnhosted(store);
 
   try {
     store.setAgent(agent);
-    // Registered before anything async so no consumer fetches a local-only
+    // Registered before anything async so no consumer fetches an unhosted
     // agent from a server that has never heard of it.
-    if (localOnly) store.registerLocalOnlyDrive(did);
+    if (unhosted) store.registerUnhostedDrive(did);
     await saveAgentResource(store, did);
 
     const drive = await store.ensurePrivateDrive(undefined, {
-      localOnly,
+      unhosted,
     });
     const secret = Agent.buildSecret(keys.privateKey, did, drive.subject);
 

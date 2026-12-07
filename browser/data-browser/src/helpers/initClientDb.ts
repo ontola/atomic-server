@@ -45,7 +45,7 @@ export function initClientDb(
   // NOT `SharedWorker`: the implementation moved to a dedicated Worker long
   // ago, and Android WebView has no SharedWorker — a stale SharedWorker guard
   // silently disabled the entire local database there, so every collection
-  // query fell back to the server and local-only drives rendered empty.
+  // query fell back to the server and unhosted drives rendered empty.
   // Missing locks/OPFS on insecure
   // contexts is handled inside ClientDbWorker with a clear message.
   if (typeof Worker === 'undefined') return;
@@ -215,7 +215,7 @@ async function startForIdentity(
     dbName,
     dbKey,
     // Adopt the pre-split single `atomic_data.redb` (which may hold
-    // local-only data with no server fallback) into whichever identity is
+    // unhosted data with no server fallback) into whichever identity is
     // active at upgrade time. No-ops once it's gone.
     migrateLegacy: true,
     discardUndecryptable,
@@ -239,7 +239,7 @@ async function startForIdentity(
     //      row): `signChanges` was called — flipping `new=false` and
     //      queueing a commit — but the outbox never drained it. Seeding these
     //      turns them into phantom children that accumulate every reload.
-    //   2. Offline-applied resources: the local-only save path already
+    //   2. Offline-applied resources: the unhosted save path already
     //      persists them directly via `clientDb.putResource`. Seeding
     //      again here is redundant.
     // Genuinely-saved resources have an empty pending queue by the time

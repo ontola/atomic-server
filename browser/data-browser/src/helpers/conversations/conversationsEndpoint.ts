@@ -70,7 +70,7 @@ export async function fetchMemberOf(store: Store): Promise<string[]> {
     // conversations for it.
     const agent = store.getAgent();
 
-    if (agent?.subject && store.isLocalOnlyDrive(agent.subject)) {
+    if (agent?.subject && store.isUnhostedDrive(agent.subject)) {
       return [];
     }
 

@@ -17,7 +17,7 @@ const lookups = new Map<string, Promise<string | undefined>>();
  * per resource, cached per edit time. `undefined` while loading or when no
  * envelope says; it never guesses. Does nothing unless `enabled`, and never
  * asks about a resource the server may not have (offline, still loading,
- * with edits waiting in the outbox, or in a local-only drive), which would
+ * with edits waiting in the outbox, or in an unhosted drive), which would
  * only answer 404.
  */
 export function useLastEditor(
@@ -29,13 +29,13 @@ export function useLastEditor(
   const resource = useResource(subject, { allowIncomplete: true });
   const connected = useServerConnected();
   const key = `${subject}@${at}`;
-  // A local-only drive never reaches the server, so asking would only 404.
+  // An unhosted drive never reaches the server, so asking would only 404.
   const ready =
     enabled &&
     connected &&
     !resource.loading &&
     !resource.hasPendingCommits &&
-    !store.isLocalOnlySubject(subject);
+    !store.isUnhostedSubject(subject);
   const [loaded, setLoaded] = useState<{
     key: string;
     editor: string | undefined;

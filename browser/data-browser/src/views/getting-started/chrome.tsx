@@ -11,7 +11,7 @@ import {
   ownStorageErrors,
 } from '../../helpers/onboardingStorage';
 import { getLocalServerOrigin, isRunningInTauri } from '../../helpers/tauri';
-import { newIdentityIsLocalOnly } from '../../helpers/startLocalIdentity';
+import { newIdentityIsUnhosted } from '../../helpers/startLocalIdentity';
 import { useSettings } from '../../helpers/AppSettings';
 import { openExternal } from '../../helpers/openExternal';
 import { DESKTOP_DOWNLOAD_URL } from '../../components/Logo';
@@ -38,7 +38,7 @@ export function Shell({ children, onSignIn, ...props }: ShellProps) {
   const mode = onboardingStorageMode({
     native,
     opfs: hasOpfs(),
-    localOnly: newIdentityIsLocalOnly(store),
+    unhosted: newIdentityIsUnhosted(store),
     signedIn: !!agent || signingIn,
   });
   const [state, setState] = useState<'checking' | 'ready' | 'failed'>(

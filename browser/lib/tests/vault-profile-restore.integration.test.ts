@@ -60,7 +60,7 @@ describe('Cloud Vault restore and the agent profile', () => {
 
     // Device 1, as NewIdentitySection does it on the hosted origin.
     const one = await deviceFor(agent);
-    one.store.registerLocalOnlyDrive(did);
+    one.store.registerUnhostedDrive(did);
     const profile = one.store.getResourceLoading(did, { newResource: true });
     await profile.set(core.properties.publicKey, agentPublicKey(did) ?? '');
     await profile.set(core.properties.isA, [core.classes.agent]);
@@ -130,7 +130,7 @@ describe('Cloud Vault restore and the agent profile', () => {
     const agent = new Agent(new JSCryptoProvider(keys.privateKey), did);
 
     const one = await deviceFor(agent);
-    one.store.registerLocalOnlyDrive(did);
+    one.store.registerUnhostedDrive(did);
     const profile = one.store.getResourceLoading(did, { newResource: true });
     await profile.set(core.properties.publicKey, agentPublicKey(did) ?? '');
     await profile.set(core.properties.isA, [core.classes.agent]);
@@ -163,7 +163,7 @@ describe('Cloud Vault restore and the agent profile', () => {
     const agent = new Agent(new JSCryptoProvider(keys.privateKey), did);
 
     const one = await deviceFor(agent);
-    one.store.registerLocalOnlyDrive(did);
+    one.store.registerUnhostedDrive(did);
     const profile = one.store.getResourceLoading(did, { newResource: true });
     await profile.set(core.properties.publicKey, agentPublicKey(did) ?? '');
     await profile.set(core.properties.isA, [core.classes.agent]);
@@ -180,7 +180,7 @@ describe('Cloud Vault restore and the agent profile', () => {
     // Device 2 already wrote the agent resource itself, like a first sign-in
     // that saved the bare identity: its own commit, its own Loro history.
     const two = await deviceFor(agent);
-    two.store.registerLocalOnlyDrive(did);
+    two.store.registerUnhostedDrive(did);
     const bare = two.store.getResourceLoading(did, { newResource: true });
     await bare.set(core.properties.publicKey, agentPublicKey(did) ?? '');
     await bare.set(core.properties.isA, [core.classes.agent]);
@@ -217,7 +217,7 @@ describe('Cloud Vault restore and the agent profile', () => {
       const agent = new Agent(new JSCryptoProvider(keys.privateKey), did);
 
       const one = await deviceFor(agent);
-      one.store.registerLocalOnlyDrive(did);
+      one.store.registerUnhostedDrive(did);
       const profile = one.store.getResourceLoading(did, { newResource: true });
       await profile.set(core.properties.publicKey, agentPublicKey(did) ?? '');
       await profile.set(core.properties.isA, [core.classes.agent]);
@@ -254,7 +254,7 @@ describe('Cloud Vault restore and the agent profile', () => {
       await raw(clientDb).vaultImport(key, 1, PSEUDONYM, DEVICE, [
         { objectKey: out.objectKey, sealed: out.sealed },
       ]);
-      two.registerLocalOnlyDrive(drive.subject);
+      two.registerUnhostedDrive(drive.subject);
       await two.reloadResource(drive.subject);
       await two.reloadResource(did);
 
@@ -273,14 +273,14 @@ describe('Cloud Vault restore and the agent profile', () => {
       const agent = new Agent(new JSCryptoProvider(keys.privateKey), did);
 
       const one = await deviceFor(agent);
-      one.store.registerLocalOnlyDrive(did);
+      one.store.registerUnhostedDrive(did);
       const profile = one.store.getResourceLoading(did, { newResource: true });
       await profile.set(core.properties.publicKey, agentPublicKey(did) ?? '');
       await profile.set(core.properties.isA, [core.classes.agent]);
       await profile.set(core.properties.name, 'Gus Returning');
       await profile.save();
       const drive = await one.store.createDrive("Gus's Drive", {
-        localOnly: true,
+        unhosted: true,
       } as never);
       await delay(300);
       await one.clientDb.flush();
@@ -334,7 +334,7 @@ describe('Cloud Vault restore and the agent profile', () => {
     }, 120_000);
 
     // The encryption-key publisher writes onto the agent resource of any
-    // device whose agent is not local-only, which is every device with a
+    // device whose agent is not unhosted, which is every device with a
     // node-hosted drive, two seconds after the agent is set.
     it.each(['before', 'after'] as const)(
       'keeps the name and the encryption key when the publisher runs %s the import',
@@ -346,7 +346,7 @@ describe('Cloud Vault restore and the agent profile', () => {
         const agent = new Agent(new JSCryptoProvider(keys.privateKey), did);
 
         const one = await deviceFor(agent);
-        one.store.registerLocalOnlyDrive(did);
+        one.store.registerUnhostedDrive(did);
         const profile = one.store.getResourceLoading(did, {
           newResource: true,
         });
@@ -381,7 +381,7 @@ describe('Cloud Vault restore and the agent profile', () => {
           await raw(clientDb).vaultImport(key, 1, PSEUDONYM, DEVICE, [
             { objectKey: out.objectKey, sealed: out.sealed },
           ]);
-          two.registerLocalOnlyDrive(drive.subject);
+          two.registerUnhostedDrive(drive.subject);
           await two.reloadResource(drive.subject);
           await two.reloadResource(did);
         };

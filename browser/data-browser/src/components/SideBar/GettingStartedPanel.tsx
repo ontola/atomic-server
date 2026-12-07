@@ -106,7 +106,7 @@ function Steps({
   // node stores is not only saved on this device, even for a guest.
   const syncStatus = useSyncStatus();
   const onlyOnThisDevice =
-    !!syncStatus.drive && store.isLocalOnlyDrive(syncStatus.drive);
+    !!syncStatus.drive && store.isUnhostedDrive(syncStatus.drive);
 
   // The hint's target has to be in view. From the sidebar drawer that means
   // closing it, for a target on the page. From the page it means opening it,

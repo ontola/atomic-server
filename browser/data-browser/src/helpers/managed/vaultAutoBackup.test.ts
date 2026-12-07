@@ -551,7 +551,7 @@ describe('restoreFromVault', () => {
 
       await restoreFromVault(store, DRIVE, deps);
 
-      expect(store.isLocalOnlyDrive(DRIVE)).toBe(
+      expect(store.isUnhostedDrive(DRIVE)).toBe(
         errorType === ErrorType.NotFound,
       );
     },
@@ -572,7 +572,7 @@ describe('restoreFromVault', () => {
 
       await restoreFromVault(store, DRIVE, fakeDeps());
 
-      return store.isLocalOnlyDrive(DRIVE);
+      return store.isUnhostedDrive(DRIVE);
     };
 
     // Enrollments list Cloud Server hosting only, so a self-hosted server
@@ -685,7 +685,7 @@ describe('restoreFromVault', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
 
     expect((await restoreFromVault(store, DRIVE, deps)).status).toBe('failed');
-    expect(store.isLocalOnlyDrive(DRIVE)).toBe(false);
+    expect(store.isUnhostedDrive(DRIVE)).toBe(false);
     // A real failure on a live page is still worth saying out loud.
     expect(warn).toHaveBeenCalledWith(
       '[cloud-vault] restore failed',
@@ -746,7 +746,7 @@ describe('watchForVaultBackups', () => {
     vi.useFakeTimers();
     const store = await signedInStore();
     store.setDrive(DRIVE);
-    store.registerLocalOnlyDrive(DRIVE);
+    store.registerUnhostedDrive(DRIVE);
     const deps = fakeDeps();
     const stop = watchForVaultBackups(store, deps, {
       idleMs: 1000,
@@ -767,8 +767,8 @@ describe('watchForVaultBackups', () => {
     vi.useFakeTimers();
     const store = await signedInStore();
     const other = 'did:ad:drive:other';
-    store.registerLocalOnlyDrive(DRIVE);
-    store.registerLocalOnlyDrive(other);
+    store.registerUnhostedDrive(DRIVE);
+    store.registerUnhostedDrive(other);
     store.setDrive(DRIVE);
     const deps = fakeDeps();
     const stop = watchForVaultBackups(store, deps, {
@@ -791,7 +791,7 @@ describe('watchForVaultBackups', () => {
     vi.useFakeTimers();
     const store = await signedInStore();
     store.setDrive(DRIVE);
-    store.registerLocalOnlyDrive(DRIVE);
+    store.registerUnhostedDrive(DRIVE);
     const deps = fakeDeps({ hasAccount: vi.fn(async () => false) });
     const stop = watchForVaultBackups(store, deps, {
       idleMs: 10,
@@ -847,7 +847,7 @@ describe('watchForVaultBackups', () => {
     vi.useFakeTimers();
     const store = await signedInStore();
     store.setDrive(DRIVE);
-    store.registerLocalOnlyDrive(DRIVE);
+    store.registerUnhostedDrive(DRIVE);
     const deps = fakeDeps({ hasAccount: vi.fn(async () => false) });
     const { win, listeners } = fakeWindow();
     const stop = watchForVaultBackups(store, deps, { idleMs: 10, window: win });
@@ -859,11 +859,11 @@ describe('watchForVaultBackups', () => {
     stop();
   });
 
-  it('backs the open local-only drive up once the edits stop', async () => {
+  it('backs the open unhosted drive up once the edits stop', async () => {
     vi.useFakeTimers();
     const store = await signedInStore();
     store.setDrive(DRIVE);
-    store.registerLocalOnlyDrive(DRIVE);
+    store.registerUnhostedDrive(DRIVE);
     const deps = fakeDeps();
     const { win } = fakeWindow();
     const stop = watchForVaultBackups(store, deps, {
@@ -887,7 +887,7 @@ describe('watchForVaultBackups', () => {
   });
 
   /** A drive on a server is that server's to keep; only ours get a copy. */
-  it('ignores edits in a drive that is neither local-only nor enrolled', async () => {
+  it('ignores edits in a drive that is neither unhosted nor enrolled', async () => {
     vi.useFakeTimers();
     const store = await signedInStore();
     store.setDrive(DRIVE);
@@ -902,7 +902,7 @@ describe('watchForVaultBackups', () => {
     stop();
   });
 
-  it('backs up an enrolled drive that is not local-only', async () => {
+  it('backs up an enrolled drive that is not unhosted', async () => {
     vi.useFakeTimers();
     const store = await signedInStore();
     store.setDrive(DRIVE);
@@ -922,7 +922,7 @@ describe('watchForVaultBackups', () => {
     vi.useFakeTimers();
     const store = await signedInStore();
     store.setDrive(DRIVE);
-    store.registerLocalOnlyDrive(DRIVE);
+    store.registerUnhostedDrive(DRIVE);
     const deps = fakeDeps();
     const { win, doc, listeners } = fakeWindow();
     const stop = watchForVaultBackups(store, deps, {
@@ -943,7 +943,7 @@ describe('watchForVaultBackups', () => {
     vi.useFakeTimers();
     const store = await signedInStore();
     store.setDrive(DRIVE);
-    store.registerLocalOnlyDrive(DRIVE);
+    store.registerUnhostedDrive(DRIVE);
     const deps = fakeDeps();
     const { win, listeners } = fakeWindow();
     const stop = watchForVaultBackups(store, deps, { idleMs: 10, window: win });
@@ -958,7 +958,7 @@ describe('watchForVaultBackups', () => {
 });
 
 describe('backUpOwnDrives', () => {
-  it("backs up the personal drive and the local-only drives its owner made, nobody else's", async () => {
+  it("backs up the personal drive and the unhosted drives its owner made, nobody else's", async () => {
     const store = await signedInStore();
     const me = store.getAgent()!;
     const drives: Record<string, Record<string, unknown>> = {
@@ -985,7 +985,7 @@ describe('backUpOwnDrives', () => {
         }) as never,
     );
     for (const drive of ['did:ad:welcome', 'did:ad:theirs'])
-      store.registerLocalOnlyDrive(drive);
+      store.registerUnhostedDrive(drive);
     const deps = fakeDeps();
 
     const outcomes = await backUpOwnDrives(store, me, deps);
@@ -1040,7 +1040,7 @@ describe('restoreListedDrives', () => {
       'did:ad:not-backed-up',
       'did:ad:already-here',
     ]);
-    store.registerLocalOnlyDrive('did:ad:already-here');
+    store.registerUnhostedDrive('did:ad:already-here');
     const deps = fakeDeps({
       listVaultDrives: vi.fn(async () => [
         enrollment,

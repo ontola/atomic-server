@@ -21,7 +21,7 @@ function setup(overrides: Partial<DiscoveryDeps> = {}) {
   const store = {
     getServerUrl: vi.fn(() => 'https://app.example'),
     setServerUrl: vi.fn(),
-    unregisterLocalOnlyDrive: vi.fn(),
+    unregisterUnhostedDrive: vi.fn(),
     waitForServerConnected: vi.fn(async () => true),
   };
   const persist = vi.fn();
@@ -46,7 +46,7 @@ describe('discoverHomeServer', () => {
     expect(await discoverHomeServer(store, DRIVE, persist, deps)).toBe(true);
     expect(store.setServerUrl).toHaveBeenCalledWith('https://b.example');
     expect(persist).toHaveBeenCalledWith('https://b.example');
-    expect(store.unregisterLocalOnlyDrive).toHaveBeenCalledWith(DRIVE);
+    expect(store.unregisterUnhostedDrive).toHaveBeenCalledWith(DRIVE);
   });
 
   it('keeps the announced order when several answer', async () => {
@@ -215,7 +215,7 @@ describe('discoverHomeServerForApp', () => {
     const store = {
       getServerUrl: () => 'https://app.example',
       setServerUrl: vi.fn(),
-      unregisterLocalOnlyDrive: vi.fn(),
+      unregisterUnhostedDrive: vi.fn(),
       waitForServerConnected: vi.fn(async () => true),
     };
 

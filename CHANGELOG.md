@@ -46,6 +46,8 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
   a local write, server or host acceptance, and a save that reached no new
   boundary. Existing `save()` result values are unchanged.
 - Updated dependencies to fix known vulnerabilities.
+- The sidebar no longer says "Only on this device" for a drive that is backed up to Cloud Vault (or linked to another device), and the vault panel's "Backed up ... ago" is translated.
+- Breaking rename in the JS libraries (details in `browser/CHANGELOG.md`): "local-only drive" is now "unhosted drive" (no server hosts it; it can still be backed up and synced between devices). `localOnly` -> `unhosted` in `createDrive`, `isLocalOnlyDrive` -> `isUnhostedDrive`, `registerLocalOnlyDrive` -> `registerUnhostedDrive`, and so on. Stored data is unchanged.
 
 ## [v0.41.2] - 2026-12-04
 

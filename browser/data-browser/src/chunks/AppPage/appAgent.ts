@@ -23,7 +23,7 @@ export async function handOverAppKey(
 
   // No node holds a device-only drive; its apps write as the person (see
   // `writeAsApp`), so there is no key to hand over.
-  if (store.isLocalOnlyDrive(options.drive)) return;
+  if (store.isUnhostedDrive(options.drive)) return;
 
   await handOverServerAppKey(store, options);
 }

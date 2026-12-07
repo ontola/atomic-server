@@ -42,7 +42,7 @@ export function useCreateDrive(): (options?: {
   return options => {
     inFlight ??= (async () => {
       try {
-        const localOnly = await prepareTemplateDrive(store);
+        const unhosted = await prepareTemplateDrive(store);
         const resource = await store.createDrive(
           nextDriveName(
             savedDrives.map(
@@ -54,7 +54,7 @@ export function useCreateDrive(): (options?: {
           ),
           {
             personal: false,
-            localOnly,
+            unhosted,
           },
         );
         await store.notifyResourceManuallyCreated(resource);

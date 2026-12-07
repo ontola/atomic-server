@@ -1,5 +1,6 @@
 import { useEffect, useState, type JSX } from 'react';
 import { styled } from 'styled-components';
+import { Price } from '../helpers/cloudServerPrice';
 import { getCloudServerPrice } from '../helpers/managed/accountProviders';
 import { hasManagedApi } from '../helpers/managed/api';
 import {
@@ -30,6 +31,7 @@ export function HostingHint({
 }): JSX.Element | null {
   const service = getAccountServiceUrl();
   const [price, setPrice] = useState<string>();
+  const amount = price ? <Price value={price} /> : null;
   const [hosted, setHosted] = useState(false);
 
   useEffect(() => {
@@ -90,7 +92,7 @@ export function HostingHint({
       {/* Apart: the catalog trims a message's leading space, which glued
           the price to the link. */}
       {price && ' '}
-      {price && <>from {price}</>}.
+      {price && <>from {amount}</>}.
     </Hint>
   );
 }

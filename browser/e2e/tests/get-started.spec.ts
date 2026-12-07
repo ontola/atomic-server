@@ -88,15 +88,15 @@ test(
                 'https://atomicdata.dev/properties/personalDrive',
               ),
               // This server is a normal node, so the identity and its home
-              // live on it. Local-only is for node-less origins (unit tests).
-              localOnly:
-                store.isLocalOnlyDrive(agent.subject) ||
-                store.isLocalOnlyDrive(home),
+              // live on it. Unhosted is for node-less origins (unit tests).
+              unhosted:
+                store.isUnhostedDrive(agent.subject) ||
+                store.isUnhostedDrive(home),
             };
           }),
         { timeout: 30_000 },
       )
-      .toEqual({ hasHome: true, localOnly: false });
+      .toEqual({ hasHome: true, unhosted: false });
 
     // The same identity survives a reload.
     const subject = await page.evaluate(() => window.store.getAgent()?.subject);
@@ -189,7 +189,7 @@ test(
 
     // Not linked to an account: the panel's last row offers the next step.
     // Its wording about where the work is stored is not pinned here: on this
-    // node the drive is on the server (see the first test, `localOnly: false`),
+    // node the drive is on the server (see the first test, `unhosted: false`),
     // so "Only saved on this device" would be untrue. That claim has its own
     // test below.
     const row = panel.getByTestId('guest-save-row');
@@ -220,7 +220,7 @@ async function driveIsOnTheServer(page: Page) {
         page.evaluate(() => {
           const drive = window.store.getDrive();
 
-          return !!drive && !window.store.isLocalOnlyDrive(drive);
+          return !!drive && !window.store.isUnhostedDrive(drive);
         }),
       { timeout: 30_000 },
     )
@@ -265,7 +265,7 @@ test(
     // sync settings for this drive.
     const drive = await page.evaluate(() => {
       const subject = window.store.getDrive()!;
-      window.store.registerLocalOnlyDrive(subject);
+      window.store.registerUnhostedDrive(subject);
 
       return subject;
     });

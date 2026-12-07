@@ -45,11 +45,11 @@ const published = (property: string) => PUBLISHED[property];
 
 /**
  * A store that models the one rule these tests are about: a save of a resource
- * in a local-only drive stays on this device, any other save is queued for the
+ * in an unhosted drive stays on this device, any other save is queued for the
  * server. `events` records the order of registration and saves.
  */
 function setup() {
-  const localOnly = new Set<string>();
+  const unhosted = new Set<string>();
   const outbox: string[] = [];
   const events: string[] = [];
   const props = new Map<string, unknown>();
@@ -61,7 +61,7 @@ function setup() {
     save: vi.fn(async () => {
       events.push('save');
 
-      if (!localOnly.has(GENESIS)) outbox.push(GENESIS);
+      if (!unhosted.has(GENESIS)) outbox.push(GENESIS);
     }),
   };
 
@@ -71,11 +71,11 @@ function setup() {
     serverConnected: true,
     readServerSnapshot: async () => PUBLISHED,
     outbox: { hasPending: () => false },
-    registerLocalOnlyDrive: vi.fn((drive: string) => {
+    registerUnhostedDrive: vi.fn((drive: string) => {
       events.push('register');
-      localOnly.add(drive);
+      unhosted.add(drive);
     }),
-    isLocalOnlyDrive: (drive: string) => localOnly.has(drive),
+    isUnhostedDrive: (drive: string) => unhosted.has(drive),
     getResource: vi.fn(async () => ({
       error: undefined,
       get: published,
@@ -102,7 +102,7 @@ function setup() {
     }),
   };
 
-  return { store, conversation, outbox, events, localOnly };
+  return { store, conversation, outbox, events, unhosted };
 }
 
 describe('startConversation', () => {
@@ -124,14 +124,14 @@ describe('startConversation', () => {
     });
 
     it('is browser-only before the first save, so no commit is queued', async () => {
-      const { store, outbox, events, localOnly } = setup();
+      const { store, outbox, events, unhosted } = setup();
 
       await startConversation(store as never, []);
 
-      expect(store.registerLocalOnlyDrive).toHaveBeenCalledExactlyOnceWith(
+      expect(store.registerUnhostedDrive).toHaveBeenCalledExactlyOnceWith(
         GENESIS,
       );
-      expect(localOnly.has(GENESIS)).toBe(true);
+      expect(unhosted.has(GENESIS)).toBe(true);
       expect(events).toEqual(['register', 'save', 'save']);
       expect(outbox).toEqual([]);
     });
@@ -198,7 +198,7 @@ describe('startConversation', () => {
 
   describe('a conversation with someone else', () => {
     it('is unchanged: two members, hosted, queued for the server', async () => {
-      const { store, conversation, outbox, localOnly } = setup();
+      const { store, conversation, outbox, unhosted } = setup();
 
       await startConversation(store as never, [OTHER]);
 
@@ -206,8 +206,8 @@ describe('startConversation', () => {
       expect(store.fetchResourceFromServer).toHaveBeenCalledExactlyOnceWith(
         OTHER,
       );
-      expect(store.registerLocalOnlyDrive).not.toHaveBeenCalled();
-      expect(localOnly.size).toBe(0);
+      expect(store.registerUnhostedDrive).not.toHaveBeenCalled();
+      expect(unhosted.size).toBe(0);
       expect(outbox).toEqual([GENESIS, GENESIS]);
       expect(conversation.get(core.properties.write)).toBeUndefined();
     });
@@ -267,7 +267,7 @@ describe('startConversation', () => {
       'Pick someone to message.',
     );
     expect(store.newResource).not.toHaveBeenCalled();
-    expect(store.registerLocalOnlyDrive).not.toHaveBeenCalled();
+    expect(store.registerUnhostedDrive).not.toHaveBeenCalled();
     expect(outbox).toEqual([]);
   });
 });

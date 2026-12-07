@@ -25,6 +25,7 @@
  * ```
  */
 
+import { readStoredUnhostedDrives } from './unhosted-drives-storage.js';
 import { randomUUID } from './uuid.js';
 import {
   publishIndexMigration,
@@ -89,26 +90,6 @@ function isStorageBlockedDbError(error: unknown): boolean {
 /** `name` of the init error when the browser refuses this site storage, so a
  *  caller that cannot work without it (the demo) can say so in its own words. */
 export const STORAGE_BLOCKED_ERROR_NAME = 'StorageBlockedError';
-
-/**
- * Drives that exist only in this browser, as `Store.registerLocalOnlyDrive`
- * stored them. A worker has no `localStorage`, so the page reads them for it.
- * Anything unreadable counts as none: the chat migration then writes no pages
- * and only drops cached messages that already have their entry, which is the
- * safe side.
- */
-function readLocalOnlyDrives(): string[] {
-  try {
-    const raw = localStorage.getItem('atomic.localOnlyDrives');
-    const parsed: unknown = raw ? JSON.parse(raw) : [];
-
-    return Array.isArray(parsed)
-      ? parsed.filter((d): d is string => typeof d === 'string')
-      : [];
-  } catch {
-    return [];
-  }
-}
 
 /** Whether this engine exposes the Origin Private File System. */
 export function hasOpfs(): boolean {
@@ -229,7 +210,8 @@ export interface ClientDbOptions {
   migrateLegacy?: boolean;
   /** When true, a `dbName` that cannot be decrypted with `dbKey` is discarded
    *  and recreated instead of failing the open. Off by default: the file may
-   *  hold a local-only drive that exists nowhere else, and a key that is
+   *  hold an unhosted drive whose only copy it is (not yet backed up or
+   *  synced to another device), and a key that is
    *  missing now is not necessarily gone (see `client-db-open.ts`). */
   discardUndecryptable?: boolean;
   /** The database's WebAssembly, already fetched and compiled. The page can
@@ -910,7 +892,10 @@ export class ClientDbWorker {
       dbKey: this.opts.dbKey,
       migrateLegacy: this.opts.migrateLegacy,
       discardUndecryptable: this.opts.discardUndecryptable,
-      localOnlyDrives: readLocalOnlyDrives(),
+      // A worker has no `localStorage`, so the page reads the unhosted drives
+      // for it. Unreadable counts as none: the chat migration then writes no
+      // pages and only drops cached messages that already have their entry.
+      unhostedDrives: readStoredUnhostedDrives(),
     })) as ClientDbInitTimings | undefined;
     endWorkerInit(timings);
 
@@ -1587,7 +1572,7 @@ export class ClientDbWorker {
    * Resolves `true` as soon as the database is open, `false` when it has
    * failed for good or is still not open after `timeoutMs`.
    *
-   * For writes whose local copy is the only copy (a local-only drive, an
+   * For writes whose local copy may be the only copy (an unhosted drive, an
    * offline save). A read can fall back to the server while the database opens
    * and should not wait; a write that has nowhere else to go should, because
    * `send()` rejects at once while the open is merely slow, and a load that

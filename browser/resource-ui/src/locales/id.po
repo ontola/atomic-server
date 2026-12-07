@@ -4754,9 +4754,7 @@ msgid "Could not start the entry"
 msgstr "Tidak dapat memulai entri"
 
 #. 0: days
-#. 0: Math.floor(hours / 24)
 #: ../table-page/src/TablePage/derivedColumns.ts
-#: ../data-browser/src/components/Vault/VaultPanel.tsx
 msgid "{0}d ago"
 msgstr "{0} hari lalu"
 
@@ -5204,16 +5202,6 @@ msgstr "Cadangkan sekarang"
 #: ../data-browser/src/components/Vault/VaultPanel.tsx
 msgid "Backups are paused. You can still restore what is already stored."
 msgstr "Pencadangan dijeda. Anda tetap dapat memulihkan yang sudah tersimpan."
-
-#. 0: minutes
-#: ../data-browser/src/components/Vault/VaultPanel.tsx
-msgid "{0} min ago"
-msgstr "{0} menit lalu"
-
-#. 0: hours
-#: ../data-browser/src/components/Vault/VaultPanel.tsx
-msgid "{0}h ago"
-msgstr "{0} jam lalu"
 
 #: ../data-browser/src/components/Vault/LinkProviderPanel.tsx
 msgid "That code expired. Start again when you are ready."
@@ -8309,7 +8297,7 @@ msgid "Pinned to <0/>"
 msgstr "Disematkan ke <0/>"
 
 #. 0: pending.release.url
-#. 0: price
+#. 0: amount
 #: ../data-browser/src/chunks/Plugins/InstallationReviewDialog.tsx
 #: ../data-browser/src/components/HostingHint.tsx
 msgid "from {0}"
@@ -10821,7 +10809,7 @@ msgstr "Tidak perlu perangkat lain tetap aktif"
 msgid "Nothing backed up to {0} yet"
 msgstr "Belum ada yang dicadangkan ke {0}"
 
-#. 0: formatWhen(enrollment.last_backup_at)
+#. 0: formatTimeAgo(new Date(enrollment.last_backup_at * 1000)) ?? 'just now'
 #: ../data-browser/src/components/Vault/VaultPanel.tsx
 msgid "Backed up {0}"
 msgstr "Dicadangkan {0}"
@@ -12407,10 +12395,6 @@ msgid "Sync this drive"
 msgstr "Sinkronkan drive ini"
 
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "This drive hasn’t been synced. It’s safe here, but not backed up and not on your other devices."
-msgstr "Drive ini belum disinkronkan. Drive aman di sini, tetapi belum dicadangkan dan belum ada di perangkat Anda yang lain."
-
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "These sync your other drives — not this drive."
 msgstr "Ini menyinkronkan drive Anda yang lain — bukan drive ini."
 
@@ -12425,11 +12409,6 @@ msgstr "Drive ini tidak berada di server. Orang yang Anda undang hanya dapat mem
 #: ../data-browser/src/components/Share/ShareDialog.tsx
 msgid "A Cloud Server keeps this drive online for everyone, so nobody has to keep a browser open."
 msgstr "Cloud Server menjaga drive ini tetap online untuk semua orang, sehingga tidak ada yang harus membiarkan browser tetap terbuka."
-
-#. 0: CLOUD_SERVER_PRICE
-#: ../data-browser/src/components/CloudVaultWatcher.tsx
-msgid "Upgrade to Cloud Server from {0}"
-msgstr "Tingkatkan ke Cloud Server mulai dari {0}"
 
 #: ../data-browser/src/components/SideBar/MessagesPanel.tsx
 #: ../data-browser/src/components/SideBar/MessagesPanel.tsx
@@ -14022,10 +14001,6 @@ msgstr "Ekspor ke PDF"
 msgid "Print this document to a PDF file"
 msgstr "Cetak dokumen ini ke file PDF"
 
-#: ../data-browser/src/components/SideBar/SideBarDrive.tsx
-msgid "This drive is not synced to your other devices. Open the sync settings."
-msgstr "Drive ini tidak disinkronkan ke perangkat Anda yang lain. Buka pengaturan sinkronisasi."
-
 #: ../data-browser/src/components/AI/AISettings.tsx
 msgid "Sign in to use Included AI, or add your own OpenRouter key or Ollama server below."
 msgstr "Masuk untuk memakai AI bawaan, atau tambahkan kunci OpenRouter atau server Ollama milikmu sendiri di bawah."
@@ -14191,6 +14166,23 @@ msgstr "<0/> meminta untuk terhubung ke Atomic di komputer ini. Setujui di aplik
 msgid "Open in Atomic"
 msgstr "Buka di Atomic"
 
+#: ../data-browser/src/components/SideBar/SideBarDrive.tsx
+msgid "This drive is only stored on this device. Open the sync settings."
+msgstr "Drive ini hanya tersimpan di perangkat ini. Buka pengaturan sinkronisasi."
+
+#: ../data-browser/src/components/Settings/SyncSettings.tsx
+msgid "Not backed up, and no other device has it yet."
+msgstr "Belum dicadangkan, dan belum ada perangkat lain yang memilikinya."
+
+#. 0: amount
+#: ../data-browser/src/helpers/cloudServerPrice.tsx
+msgid "{0} per month"
+msgstr "{0} per bulan"
+
+#. 0: amount
+#: ../data-browser/src/components/CloudVaultWatcher.tsx
+msgid "Upgrade to Cloud Server from {0}"
+msgstr "Tingkatkan ke Cloud Server mulai dari {0}"
 #. 0: recovery.owner_email; 1: accountEmail
 #: ../data-browser/src/helpers/managed/recovery.ts
 msgid "This backup belongs to {0}, but you are signed in as {1}."

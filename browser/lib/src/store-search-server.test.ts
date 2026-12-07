@@ -126,11 +126,11 @@ it('keeps the local hits when the hosted search fails', async () => {
   expect(await store.search('todo')).toEqual(['did:ad:todo-joep']);
 });
 
-it('does not ask the host about a local-only drive', async () => {
+it('does not ask the host about an unhosted drive', async () => {
   const drive = 'did:ad:drive:local';
   const store = new Store({ serverUrl: 'https://example.com' });
   store.setServerConnected(true);
-  store.registerLocalOnlyDrive(drive);
+  store.registerUnhostedDrive(drive);
   setLocal(store, () => ['did:ad:todo-joep']);
   const fetch = vi
     .spyOn(store, 'fetchResourceFromServer')

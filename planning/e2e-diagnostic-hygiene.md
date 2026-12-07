@@ -137,7 +137,7 @@ been deployed by this verification pass. Production remains held.
 
 Follow-up result: 16 affected browser tests passed, then the remaining cold-device
 Vault restore passed after correcting its setup. The server still holds the old
-drive, so recovery opens that drive; the test uses local-only mode to keep its
+drive, so recovery opens that drive; the test uses unhosted mode to keep its
 canary off the server, proves it is absent on the fresh device, then restores it
 using Sync's Vault action. This avoids injected connection-failure noise while
 still proving Vault supplied the missing data. Together the focused reruns cover

@@ -81,7 +81,7 @@ describe('evaluateServerReconciliation', () => {
     vi.restoreAllMocks();
   });
 
-  it('connects the restored drive before reading it and clears local-only routing', async () => {
+  it('connects the restored drive before reading it and clears unhosted routing', async () => {
     mockFetch({
       account: { email: 'a@example.com' },
       enrollments: [enrollment({})],
@@ -90,7 +90,7 @@ describe('evaluateServerReconciliation', () => {
     const store = {
       waitForServerConnected: vi.fn().mockResolvedValue(true),
       setServerUrl: (url: string) => events.push(url),
-      unregisterLocalOnlyDrive: (drive: string) => events.push(drive),
+      unregisterUnhostedDrive: (drive: string) => events.push(drive),
     };
     const persist = vi.fn();
     expect(await connectHostedDrive(store, 'did:ad:drive1', persist)).toBe(
@@ -110,7 +110,7 @@ describe('evaluateServerReconciliation', () => {
       const store = {
         waitForServerConnected: vi.fn().mockResolvedValue(true),
         setServerUrl: vi.fn(),
-        unregisterLocalOnlyDrive: vi.fn(),
+        unregisterUnhostedDrive: vi.fn(),
       };
       expect(await connectHostedDrive(store, 'did:ad:drive1', vi.fn())).toBe(
         false,
@@ -127,7 +127,7 @@ describe('evaluateServerReconciliation', () => {
     const store = {
       waitForServerConnected: vi.fn(),
       setServerUrl: vi.fn(),
-      unregisterLocalOnlyDrive: vi.fn(),
+      unregisterUnhostedDrive: vi.fn(),
     };
     expect(await connectHostedDrive(store, 'did:ad:other', vi.fn())).toBe(
       false,
@@ -147,7 +147,7 @@ describe('evaluateServerReconciliation', () => {
     const store = {
       waitForServerConnected: vi.fn(),
       setServerUrl: vi.fn(),
-      unregisterLocalOnlyDrive: vi.fn(),
+      unregisterUnhostedDrive: vi.fn(),
     };
     expect(await connectHostedDrive(store, 'did:ad:drive1', vi.fn(), 1)).toBe(
       false,
@@ -161,7 +161,7 @@ describe('evaluateServerReconciliation', () => {
     expect(store.setServerUrl).not.toHaveBeenCalled();
   });
 
-  it('is ok with no managed session (self-hosted / local-only)', async () => {
+  it('is ok with no managed session (self-hosted / unhosted)', async () => {
     mockFetch({ account: null });
 
     const result = await evaluateServerReconciliation(

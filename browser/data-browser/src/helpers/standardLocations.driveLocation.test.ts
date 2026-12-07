@@ -33,7 +33,7 @@ function device(opts: {
   const driveSet = vi.fn();
   const store = {
     serverConnected: opts.connected ?? true,
-    isLocalOnlySubject: () => false,
+    isUnhostedSubject: () => false,
     getResource: vi.fn(async (subject: string) => {
       if (subject === DRIVE) {
         return {

@@ -11,7 +11,7 @@ const store = new Store({ agent, inMemory: true });
 ```
 
 `inMemory: true` says that, for now, the Store keeps everything in memory.
-A save to a local-only Drive then completes as soon as the change is in the Store, and nothing survives a reload.
+A save to an unhosted Drive then completes as soon as the change is in the Store, and nothing survives a reload.
 Without it, and without the client database from [step 3](4-persist.md), the Store refuses such a save, so an app that meant to persist its data cannot report a save it would lose.
 This step runs the same in a browser and in Node.
 
@@ -21,13 +21,13 @@ A [Drive](../hierarchy.md) is the top-level container: the unit that gets shared
 Every Agent has a *personal* Drive whose identifier is derived from the Agent's key, so the same identity gets the same Drive on every device without anything to look up.
 
 ```ts
-const drive = await store.createDrive('Reading list', { localOnly: true });
+const drive = await store.createDrive('Reading list', { unhosted: true });
 store.setDrive(drive.subject);
 
 console.log(drive.subject); // atomic:…
 ```
 
-`localOnly: true` tells the sync engine to leave this Drive alone even if a server is connected later.
+`unhosted: true` means no server hosts this Drive, so the sync engine leaves it alone even if a server is connected later. It is not the same as "exists nowhere else": a backup or a paired device can still hold a copy.
 You will lift that in step 4.
 Without it, the Store would try to offer the Drive to whatever server it connects to, which is the right default for an app that always has one.
 

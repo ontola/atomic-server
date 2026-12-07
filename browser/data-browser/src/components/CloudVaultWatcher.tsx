@@ -3,7 +3,7 @@ import toast from 'react-hot-toast';
 import { styled } from 'styled-components';
 import { useStore } from '@tomic/react';
 import { useSettings } from '../helpers/AppSettings';
-import { CLOUD_SERVER_PRICE } from '../helpers/cloudServerPrice';
+import { CLOUD_SERVER_PRICE, Price } from '../helpers/cloudServerPrice';
 import { paths } from '../routes/paths';
 import { useNavigateWithTransition } from '../hooks/useNavigateWithTransition';
 import { Button } from '@tomic/ui/components/Button';
@@ -15,9 +15,11 @@ import {
   watchForVaultBackups,
 } from '../helpers/managed/vaultAutoBackup';
 
+const amount = <Price value={CLOUD_SERVER_PRICE} />;
+
 /**
  * Keeps the signed-in account's own drives (its personal drive and the
- * local-only drives it made) backed up in Cloud Vault while the app is open.
+ * unhosted drives it made) backed up in Cloud Vault while the app is open.
  * Renders nothing.
  *
  * Two jobs. At boot, and whenever the agent changes, it enrols those drives
@@ -56,7 +58,7 @@ export function CloudVaultWatcher() {
                   );
                 }}
               >
-                Upgrade to Cloud Server from {CLOUD_SERVER_PRICE}
+                Upgrade to Cloud Server from {amount}
               </UpgradeButton>
               <Button subtle onClick={() => toast.dismiss(t.id)}>
                 Not now

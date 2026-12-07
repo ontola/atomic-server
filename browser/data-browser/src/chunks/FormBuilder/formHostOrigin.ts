@@ -55,11 +55,11 @@ export function resolveFormHostOrigin(
 
 /**
  * The store's server URL when `drive` has a server (`driveHasServer`), else
- * `undefined`: a local-only drive has no endpoint to host a form, whatever
+ * `undefined`: an unhosted drive has no endpoint to host a form, whatever
  * the store's server URL says.
  */
 export function formServerUrl(
-  store: Pick<Store, 'getServerUrl' | 'isLocalOnlyDrive'>,
+  store: Pick<Store, 'getServerUrl' | 'isUnhostedDrive'>,
   drive: string | undefined,
 ): string | undefined {
   return drive !== undefined && driveHasServer(store, drive)

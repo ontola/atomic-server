@@ -38,7 +38,7 @@ CalendarView, not a claim that every provider field is present in the catalog.
 
 | Priority | Feature / existing support | Remaining work and acceptance criterion |
 | --- | --- | --- |
-| P0 | Source identity includes calendar namespace; repeated import reconciles IDs and preserves local-only fields. | Treat omitted optional fields explicitly: distinguish absent, cleared, and redacted. Verify all-day→timed→all-day and removed attendee/location updates cannot retain misleading source state. |
+| P0 | Source identity includes calendar namespace; repeated import reconciles IDs and preserves unhosted fields. | Treat omitted optional fields explicitly: distinguish absent, cleared, and redacted. Verify all-day→timed→all-day and removed attendee/location updates cannot retain misleading source state. |
 | P0 | All-day single/multi-day display and exclusive ends implemented. Raw start/end retained. | Add a unified event editor before outbound sync so projected date edits and provider JSON cannot disagree; expose validation errors for edited end≤start. |
 | P0 | Provider-expanded recurring instances are imported within a bounded fetch. | Integrate separate recurrence task: retain master identity, RRULE/RDATE/EXDATE, overrides, original start and cancellations. Prove no duplicate master/instance rendering and stable occurrence identity. |
 | P0 | Timed starts retain their supplied offset and timezone JSON. | Render duration and timed multi-day spans; choose calendar/viewer timezone explicitly. Test DST gaps/folds, midnight ends and events crossing the visible window. |

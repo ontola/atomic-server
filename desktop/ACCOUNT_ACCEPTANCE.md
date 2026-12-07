@@ -158,7 +158,7 @@ password manager; do not put them in logs, screenshots, or the repository.
    ```js
    const drive = window.store.getDrive();
    if (!drive) throw new Error('No selected drive');
-   window.store.registerLocalOnlyDrive(drive);
+   window.store.registerUnhostedDrive(drive);
    window.store.getDefaultWebSocket()?.close();
    ```
 

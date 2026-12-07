@@ -12,9 +12,9 @@ TablePage extraction (#2537).
 
 ## Contract and scope
 
-Extract the narrow required-local-persistence and local-only retry behavior
-already proposed in #1531. Offline/local-only saves must reject when no usable
-client database exists or its write fails. Retain signed local-only commits
+Extract the narrow required-local-persistence and unhosted retry behavior
+already proposed in #1531. Offline/unhosted saves must reject when no usable
+client database exists or its write fails. Retain signed unhosted commits
 across failure so retry stores and publishes the same genesis/history. Keep
 online acknowledgement successful when its optional local mirror fails.
 The internal persistence boolean still means outbox rows were written, not
@@ -29,7 +29,7 @@ unsaved parent. Until it lands, that branch remains an exception to interpreting
 
 - [x] Inspect current code, existing proposals and delegated architecture review.
 - [x] Reproduce missing/unsupported/failing database false success in unit tests.
-- [x] Require persistence for offline/local-only saves, preserve retry history.
+- [x] Require persistence for offline/unhosted saves, preserve retry history.
 - [x] Verify snapshot-only success, error recovery, peer publication ordering,
   and unchanged online mirror failure/timeout behavior.
 - [x] Document observable API signals and remaining receipt limitations.

@@ -770,18 +770,17 @@ impl ClientDb {
 
     /// Move the old messages of whole chats into pages, until about `limit`
     /// messages are done. Returns `{ "done": n, "total": n, "finished": bool }`
-    /// as JSON. `local_only_drives_json` is a JSON array of the drives that
-    /// exist only in this store: pages are written for those alone. A drive a
+    /// as JSON. `unhosted_drives_json` is a JSON array of the unhosted
+    /// drives (no server hosts them): pages are written for those alone. A drive a
     /// server hosts gets its pages from the server; for those this only drops
     /// cached `Message`s whose entry is already in a page it holds.
     #[wasm_bindgen(js_name = "migrateMessagesStep")]
     pub async fn migrate_messages_step(
         &self,
         limit: u32,
-        local_only_drives_json: &str,
+        unhosted_drives_json: &str,
     ) -> Result<String, JsError> {
-        let drives: Vec<String> =
-            serde_json::from_str(local_only_drives_json).map_err(to_js_err)?;
+        let drives: Vec<String> = serde_json::from_str(unhosted_drives_json).map_err(to_js_err)?;
         let create_in = atomic_lib::db::chat_migration_drive_set(drives);
         let step = self
             .db()
@@ -804,10 +803,9 @@ impl ClientDb {
     pub async fn migrate_ai_chats_step(
         &self,
         limit: u32,
-        local_only_drives_json: &str,
+        unhosted_drives_json: &str,
     ) -> Result<String, JsError> {
-        let drives: Vec<String> =
-            serde_json::from_str(local_only_drives_json).map_err(to_js_err)?;
+        let drives: Vec<String> = serde_json::from_str(unhosted_drives_json).map_err(to_js_err)?;
         let create_in = atomic_lib::db::chat_migration_drive_set(drives);
         let step = self
             .db()
@@ -1246,8 +1244,8 @@ pub fn argon2id_derive_key_js(
 /// Only ever called for the *current* identity's file, after that file failed
 /// to open with `WRONG_KEY_MARKER` and only when the JS caller opted in via
 /// `discardUndecryptable`. Being unreadable today is not on its own a reason to
-/// delete: the key may be recoverable, and a local-only drive has no copy
-/// anywhere else. `browser/lib/src/client-db-open.ts` holds that judgement.
+/// delete: the key may be recoverable, and an unhosted drive's copy here may
+/// be the only one (no backup or paired device yet). `browser/lib/src/client-db-open.ts` holds that judgement.
 /// Other agents' files are untouched: the caller passes the name it was about
 /// to open, and `validate_db_name` keeps that a plain filename in the OPFS root.
 #[wasm_bindgen(js_name = "deleteClientDb")]

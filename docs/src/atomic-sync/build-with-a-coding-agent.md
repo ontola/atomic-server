@@ -71,7 +71,7 @@ for (const subject of await children.getAllMembers()) {
 
 The list also holds the Drive's default ontology; the skill's example filters it out.
 
-To try the data layer before there is a node, leave the server out: `new Store({ agent, inMemory: true })` and `store.createDrive('Reading list', { localOnly: true })` give a Drive that lives in memory, in Node or a browser (a version after 0.41.2).
+To try the data layer before there is a node, leave the server out: `new Store({ agent, inMemory: true })` and `store.createDrive('Reading list', { unhosted: true })` give a Drive that lives in memory, in Node or a browser (a version after 0.41.2).
 See [step 2 of the local-first guide](../local-first-guide/3-store-and-drive.md).
 
 ## Or point it at the docs

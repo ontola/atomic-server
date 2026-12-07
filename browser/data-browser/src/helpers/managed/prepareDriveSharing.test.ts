@@ -8,7 +8,7 @@ const drive = 'did:ad:drive';
 
 function setup(local = false) {
   return {
-    isLocalOnlyDrive: () => local,
+    isUnhostedDrive: () => local,
     makeDriveLocal: vi.fn(async () => {}),
   };
 }
