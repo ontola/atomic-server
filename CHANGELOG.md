@@ -7,6 +7,8 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+## [v0.41.3] - 2026-12-07
+
 - Validate drive membership on commits: the server derives a resource's `drive` from its parent on every commit that changes it, and a resource without a resolvable parent may only name a drive its signer can append to. Forms resolve their drive through the parent chain.
 - `atomic-cli` gets commands for shells and scripts: `ls` (a resource's children), `cat` (whole resources, or a document's text with `--text`), `query --class --where --sort`, `call` (an app's export through `POST /host/call`, and `call --list`), `log` (a resource's versions with signer and time), `revert` (back to a version, as a new commit that keeps the current rights), and writes that work against the server for `atomic:` resources: `set SUBJECT prop=value...` (values read by the property's datatype, the drive's own shortnames understood), `remove`, `destroy SUBJECT...`, `create --class` (from arguments, `--json`, or NDJSON on stdin) and `share --read/--write/--revoke/--public`. Before, `set` failed with "Shortname not found" for these resources and never posted its commit. They print one JSON object per line in a pipe (`--as ndjson|json|pretty`), key properties by shortname (with a `class` key holding the class shortnames), never prompt, and say on stderr what went wrong and which command helps, with a non-zero exit code. Commands that do not read resources (`agent`, `log`, `call`) skip loading the built-in ontologies and start in a few milliseconds. The server answers `GET /host/exports?drive=` with the exports of a drive's apps, for a signed agent that can read the drive. The document-to-text reader moved from the server's MCP module to `atomic_lib::document_text`.
 - Linux desktop app (WebKitGTK) and other engines without OPFS no longer report an uncaught "undefined is not an object (evaluating 'arg0.getDirectory')" error or wait for a local cache that cannot open: the app detects it up front, logs one info line and reads from the server directly. #2770
@@ -53,6 +55,27 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 - Signing in with an email link: once the link is sent, the sign-in form gives way to a short confirmation with a Back button, instead of showing the confirmation below the whole form.
 - Resource context menu: Edit, History and Share come first, all other actions sit behind an "Advanced" toggle (still found by the filter), and Move to Trash / Delete permanently are always last, in red.
 - Signing in or restoring an identity right after a private drive answered 401 no longer shows that drive as not found for five minutes; only 404/410 answers are remembered, a refusal is asked again. (#2762)
+
+Merged pull requests:
+
+- Validate drive membership on commits #2793
+- Batch: #2759, #2766, #2767, #2769, #2771 #2791
+- agent-bench: run against a real model from GitHub Actions #2788
+- Fix e2e teardown: ignore about:blank storage errors, bound route drains #2787
+- Update dependencies #2758
+- Fix flaky diverged-reconcile test: use the sparse SYNC (hash v2) #2786
+- atomic-cli as a shell tool for agents, plus tools/agent-bench #2784
+- Keep the guest drive when Save your work registers #2783
+- Position the docs around Atomic Sync for app builders #2781
+- Sign-in fixes: keep the held identity on portal links, read pasted secrets, recover from a slow clock #2782
+- Keep a sync edit that arrives before its base instead of losing it #2779
+- Wrap conversation keys with X25519 + ML-KEM (X-Wing) #2778
+- Make sign-in and sync tests able to fail; read pasted secrets as they arrive #2776
+- npm release: repository URL for provenance #2777
+- Fix release publishing: atomic-server crate and iOS build #2773
+- Back up a Get started identity when it registers by email #2772
+- Run Table package CI only on manual dispatch #2768
+- Send text attachments to included AI, allow drop for all models, fix chat @ search drive #2765
 
 ## [v0.41.2] - 2026-12-04
 
