@@ -86,14 +86,16 @@ export function ColumnSpecHeading({
     >
       {/* Same handle as a stored column: where the column sits is part of the
        *  view's configuration too. */}
-      <DragIconButton
-        {...dragListeners}
-        {...dragAttributes}
-        title='Drag column'
-        aria-label='Drag column'
-      >
-        <FaGripVertical />
-      </DragIconButton>
+      {dragListeners && (
+        <DragIconButton
+          {...dragListeners}
+          {...dragAttributes}
+          title='Drag column'
+          aria-label='Drag column'
+        >
+          <FaGripVertical />
+        </DragIconButton>
+      )}
       <Label title={generatorTitle}>{spec.label}</Label>
       <MenuWrapper>
         <DropdownMenu Trigger={Trigger} items={items} />

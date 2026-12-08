@@ -4855,6 +4855,7 @@ msgstr "Setiap baris"
 
 #: ../table-page/src/DashboardPage/BlockConfigDialog.tsx
 #: ../table-page/src/TablePage/TableSummaryBar.tsx
+#: ../table-page/src/TablePage/Timer/TimerTableTools.tsx
 msgid "Rows"
 msgstr "Baris"
 
@@ -9525,6 +9526,7 @@ msgid "The most characters an answer may carry. Going over is shown as an error 
 msgstr "Jumlah karakter paling banyak yang boleh dimiliki jawaban. Kelebihan ditampilkan sebagai kesalahan, bukan diblokir, tetapi formulir tidak dapat dikirim sampai jumlahnya kembali di bawah batas."
 
 #: ../data-browser/src/chunks/FormBuilder/FieldOptions/TableInputOptions.tsx
+#: ../table-page/src/TablePage/NewColumnButton.tsx
 msgid "<0/> Add column"
 msgstr "<0/> Tambahkan kolom"
 
@@ -14141,28 +14143,41 @@ msgstr "Unduh berkas"
 #: ../table-page/src/TablePage/TableViewTabs.tsx
 #: ../table-page/src/TablePage/TableViewTabs.tsx
 msgid "{0} (requires setup)"
-msgstr ""
+msgstr "{0} (perlu penyiapan)"
 
 #: ../data-browser/src/chunks/AppPage/CollectionAppFrame.tsx
 msgid "The collection view did not start."
-msgstr ""
+msgstr "Tampilan koleksi tidak dapat dimulai."
 
 #: ../data-browser/src/chunks/AppPage/CollectionAppFrame.tsx
 msgid "The collection view failed."
-msgstr ""
+msgstr "Tampilan koleksi gagal dimuat."
 
 #: ../data-browser/src/chunks/AppPage/CollectionAppFrame.tsx
 msgid "This API is unavailable in a collection view."
-msgstr ""
+msgstr "API ini tidak tersedia dalam tampilan koleksi."
 
 #: ../data-browser/src/chunks/AppPage/CollectionAppFrame.tsx
 msgid "Reopen the view after changing accounts."
-msgstr ""
+msgstr "Buka kembali tampilan setelah berganti akun."
 
 #: ../data-browser/src/chunks/AppPage/CollectionAppFrame.tsx
 msgid "Open built-in view"
-msgstr ""
+msgstr "Buka tampilan bawaan"
 
 #: ../data-browser/src/chunks/AppPage/CollectionAppFrame.tsx
 msgid "Collection view"
-msgstr ""
+msgstr "Tampilan koleksi"
+
+#. 0: label
+#: ../table-page/src/TablePage/TableTotalsFooter.tsx
+msgid "Total {0}"
+msgstr "Total {0}"
+
+#: ../table-page/src/TablePage/Timer/TimerTableTools.tsx
+msgid "Column totals"
+msgstr "Total per kolom"
+
+#: ../table-page/src/TablePage/Timer/TimerTableTools.tsx
+msgid "Columns and totals"
+msgstr "Kolom dan total"

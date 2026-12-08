@@ -4857,6 +4857,7 @@ msgstr "Elke rij"
 
 #: ../table-page/src/DashboardPage/BlockConfigDialog.tsx
 #: ../table-page/src/TablePage/TableSummaryBar.tsx
+#: ../table-page/src/TablePage/Timer/TimerTableTools.tsx
 msgid "Rows"
 msgstr "Rijen"
 
@@ -9528,6 +9529,7 @@ msgid "The most characters an answer may carry. Going over is shown as an error 
 msgstr "Het grootste aantal tekens dat een antwoord mag bevatten. Een overschrijding wordt als fout getoond en niet geblokkeerd, maar het formulier kan pas worden ingediend als het antwoord weer kort genoeg is."
 
 #: ../data-browser/src/chunks/FormBuilder/FieldOptions/TableInputOptions.tsx
+#: ../table-page/src/TablePage/NewColumnButton.tsx
 msgid "<0/> Add column"
 msgstr "<0/> Kolom toevoegen"
 
@@ -14152,28 +14154,41 @@ msgstr "Bestand downloaden"
 #: ../table-page/src/TablePage/TableViewTabs.tsx
 #: ../table-page/src/TablePage/TableViewTabs.tsx
 msgid "{0} (requires setup)"
-msgstr ""
+msgstr "{0} (instellen vereist)"
 
 #: ../data-browser/src/chunks/AppPage/CollectionAppFrame.tsx
 msgid "The collection view did not start."
-msgstr ""
+msgstr "De collectieweergave is niet gestart."
 
 #: ../data-browser/src/chunks/AppPage/CollectionAppFrame.tsx
 msgid "The collection view failed."
-msgstr ""
+msgstr "De collectieweergave werkt niet."
 
 #: ../data-browser/src/chunks/AppPage/CollectionAppFrame.tsx
 msgid "This API is unavailable in a collection view."
-msgstr ""
+msgstr "Deze API is niet beschikbaar in een collectieweergave."
 
 #: ../data-browser/src/chunks/AppPage/CollectionAppFrame.tsx
 msgid "Reopen the view after changing accounts."
-msgstr ""
+msgstr "Open de weergave opnieuw nadat je van account bent gewisseld."
 
 #: ../data-browser/src/chunks/AppPage/CollectionAppFrame.tsx
 msgid "Open built-in view"
-msgstr ""
+msgstr "Ingebouwde weergave openen"
 
 #: ../data-browser/src/chunks/AppPage/CollectionAppFrame.tsx
 msgid "Collection view"
-msgstr ""
+msgstr "Collectieweergave"
+
+#. 0: label
+#: ../table-page/src/TablePage/TableTotalsFooter.tsx
+msgid "Total {0}"
+msgstr "Totaal voor {0}"
+
+#: ../table-page/src/TablePage/Timer/TimerTableTools.tsx
+msgid "Column totals"
+msgstr "Totalen per kolom"
+
+#: ../table-page/src/TablePage/Timer/TimerTableTools.tsx
+msgid "Columns and totals"
+msgstr "Kolommen en totalen"

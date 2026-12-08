@@ -14,6 +14,8 @@ import {
   DropdownItem,
 } from '@tomic/resource-ui/components/Dropdown/index';
 import { buildDefaultTrigger } from '@tomic/resource-ui/components/Dropdown/DefaultTrigger';
+import { Button } from '@tomic/ui/components/Button';
+import type { DropdownTriggerComponent } from '@tomic/ui/components/Dropdown/DropdownTrigger';
 import { NewPropertyDialog } from './PropertyForm/NewPropertyDialog.js';
 import { TablePageContext } from './tablePageContext.js';
 import { ExternalPropertyDialog } from './PropertyForm/ExternalPropertyDialog.js';
@@ -24,6 +26,27 @@ import { FaCode } from 'react-icons/fa6';
 
 const NewColumnTrigger = buildDefaultTrigger(<FaPlus />, () => 'Add column');
 
+const LabeledNewColumnTrigger: DropdownTriggerComponent = ({
+  onClick,
+  menuId,
+  isActive,
+  ref,
+  id,
+}) => (
+  <Button
+    ghost
+    id={id}
+    aria-controls={menuId}
+    aria-expanded={isActive}
+    aria-haspopup='menu'
+    onClick={onClick}
+    ref={ref}
+  >
+    <FaPlus aria-hidden='true' />
+    Add column
+  </Button>
+);
+
 const TextIcon = dataTypeIconMap.get(Datatype.STRING)!;
 const NumberIcon = dataTypeIconMap.get(Datatype.INTEGER)!;
 const DateIcon = dataTypeIconMap.get(Datatype.DATE)!;
@@ -33,7 +56,10 @@ const FileIcon = FaFile;
 const RelationIcon = dataTypeIconMap.get(Datatype.ATOMIC_URL)!;
 const LocalizedTextIcon = dataTypeIconMap.get(Datatype.LOCALIZEDTEXT)!;
 
-export const NewColumnButton: React.FC = () => {
+export const NewColumnButton: React.FC<{
+  showLabel?: boolean;
+  allowRowActions?: boolean;
+}> = ({ showLabel = false, allowRowActions = true }) => {
   const [showDialog, setShowDialog] = useState(false);
   const [showExternalDialog, setShowExternalDialog] = useState(false);
   const [showDerivedDialog, setShowDerivedDialog] = useState(false);
@@ -122,13 +148,17 @@ export const NewColumnButton: React.FC = () => {
         onClick: () => setShowDerivedDialog(true),
         icon: <FaCalculator />,
       },
-      {
-        id: 'action',
-        label: 'Action',
-        helper: 'A button on every row: "Watered", "Mark done", "+1".',
-        onClick: () => setShowActionDialog(true),
-        icon: <FaBolt />,
-      },
+      ...(allowRowActions
+        ? [
+            {
+              id: 'action',
+              label: 'Action',
+              helper: 'A button on every row: "Watered", "Mark done", "+1".',
+              onClick: () => setShowActionDialog(true),
+              icon: <FaBolt />,
+            },
+          ]
+        : []),
       {
         id: 'external',
         label: 'External Property',
@@ -136,7 +166,7 @@ export const NewColumnButton: React.FC = () => {
         icon: <FaHashtag />,
       },
     ];
-  }, []);
+  }, [openDialog, allowRowActions]);
 
   if (!canWrite) {
     return null;
@@ -144,7 +174,10 @@ export const NewColumnButton: React.FC = () => {
 
   return (
     <>
-      <DropdownMenu Trigger={NewColumnTrigger} items={items} />
+      <DropdownMenu
+        Trigger={showLabel ? LabeledNewColumnTrigger : NewColumnTrigger}
+        items={items}
+      />
       <NewPropertyDialog
         showDialog={showDialog}
         tableClassResource={tableClassResource}

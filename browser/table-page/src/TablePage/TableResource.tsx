@@ -74,6 +74,7 @@ import { DashboardView } from './Dashboard/DashboardView.js';
 import { useDashboardFrame } from './Dashboard/useDashboardFrame.js';
 import { IssuesView } from './Issues/IssuesView.js';
 import { TimerToolbar } from './Timer/TimerToolbar.js';
+import { TimerTableTools } from './Timer/TimerTableTools.js';
 import { useTimerColumns } from './Timer/useTimerColumns.js';
 import { useDerivedColumns } from './useDerivedColumns.js';
 import { useRowActions } from './useRowActions.js';
@@ -1741,86 +1742,97 @@ export const TableResource: React.FC<TableResourceProps> = ({
             viewBindings &&
             (viewKind !== 'dashboard' || dashboardFrame.capability) &&
             nativeFallback !== collectionFrameKey ? (
-            <AppViewWrapper>
-              <AppFrame
-                key={collectionFrameKey}
-                bundle={bundle}
-                collectionView={{
-                  table: resource,
-                  tableClass,
-                  collection: rowCollection,
-                  view: activeView,
-                  properties: allColumns,
-                  columns: uniqueColumnProperties,
-                  bindings: viewBindings,
-                  canWrite,
-                  sorting: {
-                    property: sorting.prop,
-                    descending: sorting.sortDesc,
-                    set: setSortBy,
-                  },
-                  presence: viewKind === 'kanban' ? presenceValue : undefined,
-                  dashboard: dashboardFrame.capability,
-                  timer:
-                    viewKind === 'timer' && activeView
-                      ? {
-                          exclusive: viewTimerExclusive,
-                          members: async () => {
-                            const allRows = new Collection(
-                              store,
-                              resource.subject.startsWith('http')
-                                ? new URL(resource.subject).origin
-                                : store.getServerUrl(),
-                              {
-                                property: core.properties.parent,
-                                value: resource.subject,
-                                drive: getTableDrive(store, resource),
-                                page_size: '100',
-                                include_nested: false,
-                              },
-                              true,
-                            );
-                            await allRows.refresh();
+            <>
+              {isTimer && !embedded && (
+                <NewColumnButton showLabel allowRowActions={false} />
+              )}
+              <AppViewWrapper>
+                <AppFrame
+                  key={collectionFrameKey}
+                  bundle={bundle}
+                  collectionView={{
+                    table: resource,
+                    tableClass,
+                    collection: rowCollection,
+                    view: activeView,
+                    properties: allColumns,
+                    columns: uniqueColumnProperties,
+                    bindings: viewBindings,
+                    canWrite,
+                    sorting: {
+                      property: sorting.prop,
+                      descending: sorting.sortDesc,
+                      set: setSortBy,
+                    },
+                    presence: viewKind === 'kanban' ? presenceValue : undefined,
+                    dashboard: dashboardFrame.capability,
+                    timer:
+                      viewKind === 'timer' && activeView
+                        ? {
+                            exclusive: viewTimerExclusive,
+                            members: async () => {
+                              const allRows = new Collection(
+                                store,
+                                resource.subject.startsWith('http')
+                                  ? new URL(resource.subject).origin
+                                  : store.getServerUrl(),
+                                {
+                                  property: core.properties.parent,
+                                  value: resource.subject,
+                                  drive: getTableDrive(store, resource),
+                                  page_size: '100',
+                                  include_nested: false,
+                                },
+                                true,
+                              );
+                              await allRows.refresh();
 
-                            return allRows.getAllMembers();
-                          },
-                          setExclusive: async exclusive => {
-                            const view = await store.getResource(activeView);
-                            const agent = store.getAgent();
-                            if (
-                              !agent ||
-                              view.error ||
-                              view.get(core.properties.parent) !==
-                                resource.subject ||
-                              !(await view.canWrite(agent.subject))[0] ||
-                              agent !== store.getAgent()
-                            )
-                              throw new Error('This view is read-only.');
-                            await view.set(
-                              dataBrowser.properties.viewTimerExclusive,
-                              exclusive,
-                            );
-                            await saveTableChange(view);
-                          },
-                        }
-                      : undefined,
-                  createRow: createFrameRow,
-                  setDefault: (property, value) =>
-                    setRowDefault(resource, property, value),
-                  navigate: subject => {
-                    void navigateWithTransition(
-                      links.constructOpenURL(subject),
-                    );
-                  },
-                  openRow: subject => {
-                    setExpandedRowSubject(subject);
-                    setShowExpandedRowDialog(true);
-                  },
-                }}
-                onFallback={() => setNativeFallback(collectionFrameKey)}
-                overlay={dashboardFrame.overlay}
-              />
-            </AppViewWrapper>
+                              return allRows.getAllMembers();
+                            },
+                            setExclusive: async exclusive => {
+                              const view = await store.getResource(activeView);
+                              const agent = store.getAgent();
+                              if (
+                                !agent ||
+                                view.error ||
+                                view.get(core.properties.parent) !==
+                                  resource.subject ||
+                                !(await view.canWrite(agent.subject))[0] ||
+                                agent !== store.getAgent()
+                              )
+                                throw new Error('This view is read-only.');
+                              await view.set(
+                                dataBrowser.properties.viewTimerExclusive,
+                                exclusive,
+                              );
+                              await saveTableChange(view);
+                            },
+                          }
+                        : undefined,
+                    createRow: createFrameRow,
+                    setDefault: (property, value) =>
+                      setRowDefault(resource, property, value),
+                    navigate: subject => {
+                      void navigateWithTransition(
+                        links.constructOpenURL(subject),
+                      );
+                    },
+                    openRow: subject => {
+                      setExpandedRowSubject(subject);
+                      setShowExpandedRowDialog(true);
+                    },
+                  }}
+                  onFallback={() => setNativeFallback(collectionFrameKey)}
+                  overlay={dashboardFrame.overlay}
+                />
+              </AppViewWrapper>
+              {isTimer && !embedded && (
+                <TimerTableTools
+                  columns={gridColumns}
+                  derivedColumns={derivedSpecs}
+                />
+              )}
+            </>
           ) : viewKind === 'dashboard' && embedded ? (
             // A dashboard inside a dashboard block would render itself again,
             // forever. Say so instead of hanging the page.

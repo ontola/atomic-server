@@ -2,6 +2,8 @@ import { test, expect, before, type Page } from './session-fixtures';
 import {
   createTableFromDialog,
   FRONTEND_URL,
+  inDialog,
+  pickTotal,
   SERVER_URL,
   reloadReconnected,
   waitForSynced,
@@ -132,6 +134,76 @@ test.describe('catalog collection views', () => {
     await page.getByTestId('collection-view-fallback').click();
     await expect(page.getByTestId('kanban-board')).toBeVisible();
   });
+
+  test('Timer uses native column and summary tools around its iframe', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await createTableFromDialog(page, {
+      template: /Time tracker/,
+      name: 'Sandboxed timer totals',
+    });
+    const timer = page.frameLocator(frameSelector);
+    const input = timer.getByTestId('timer-new-input');
+    await expect(input).toBeVisible({ timeout: 30_000 });
+
+    await page.getByRole('button', { name: 'Add column' }).click();
+    await page.getByTestId('menu-item-text').click();
+    await inDialog(page, async (dialog, closeDialogWith) => {
+      await dialog.getByPlaceholder('New Column').fill('Review notes');
+      await closeDialogWith('Create');
+    });
+    const notesHeading = timer.getByRole('columnheader', {
+      name: /Review notes/i,
+    });
+    await expect(notesHeading).toBeVisible();
+
+    await input.fill('Set up totals');
+    await input.press('Enter');
+    const entry = timer.getByRole('row').filter({ hasText: 'Set up totals' });
+    await entry.getByTestId('timer-stop').click();
+    await expect(entry.getByTestId('timer-resume')).toBeVisible();
+
+    const toggle = page.getByTestId('timer-tools-toggle');
+    await expect(toggle).toHaveText('Columns and totals');
+    await toggle.click();
+    const tools = page.getByTestId('timer-tools-totals');
+    const footer = tools.getByTestId('table-totals');
+    await pickTotal(
+      page,
+      footer.getByRole('button', { name: 'Total Duration' }),
+      'sum',
+    );
+    await expect(footer).toHaveText(/Sum.*0:00:\d{2}/);
+    await tools
+      .getByRole('columnheader', { name: /Review notes/i })
+      .getByRole('button', { name: 'Edit column' })
+      .click();
+    await page.getByTestId('menu-item-hide').click();
+    await expect(notesHeading).toHaveCount(0);
+
+    await footer.getByRole('button', { name: /the totals menu/ }).click();
+    await page.getByTestId('menu-item-breakdown').click();
+    await inDialog(page, async dialog => {
+      await dialog
+        .getByTestId('breakdown-column')
+        .selectOption({ label: 'Start' });
+      await dialog.getByTestId('breakdown-save').click();
+    });
+    const breakdown = page.getByTestId('table-breakdown');
+    await expect(breakdown).toContainText('1 rows');
+    await expect(breakdown).toHaveText(/0:00:\d{2}/);
+    await expect(page.getByRole('grid')).toHaveCount(0);
+
+    await waitForSynced(page);
+    await reloadReconnected(page);
+    await expect(timer.getByTestId('timer-view')).toBeVisible({
+      timeout: 30_000,
+    });
+    await expect(footer).toHaveText(/Sum.*0:00:\d{2}/);
+    await expect(breakdown).toContainText('1 rows');
+  });
+
   test('Calendar creates a row in the selected table', async ({ page }) => {
     await createTableFromDialog(page, {
       template: /Issue Tracker/,

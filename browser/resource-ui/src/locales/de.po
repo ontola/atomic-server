@@ -4854,6 +4854,7 @@ msgstr "Jede Zeile"
 
 #: ../table-page/src/DashboardPage/BlockConfigDialog.tsx
 #: ../table-page/src/TablePage/TableSummaryBar.tsx
+#: ../table-page/src/TablePage/Timer/TimerTableTools.tsx
 msgid "Rows"
 msgstr "Zeilen"
 
@@ -9525,6 +9526,7 @@ msgid "The most characters an answer may carry. Going over is shown as an error 
 msgstr "Die maximale Anzahl an Zeichen pro Antwort. Eine Überschreitung wird als Fehler angezeigt statt blockiert. Das Formular kann erst abgesendet werden, wenn der Wert wieder unter der Grenze liegt."
 
 #: ../data-browser/src/chunks/FormBuilder/FieldOptions/TableInputOptions.tsx
+#: ../table-page/src/TablePage/NewColumnButton.tsx
 msgid "<0/> Add column"
 msgstr "<0/> Spalte hinzufügen"
 
@@ -14149,28 +14151,41 @@ msgstr "Datei herunterladen"
 #: ../table-page/src/TablePage/TableViewTabs.tsx
 #: ../table-page/src/TablePage/TableViewTabs.tsx
 msgid "{0} (requires setup)"
-msgstr ""
+msgstr "{0} (Einrichtung erforderlich)"
 
 #: ../data-browser/src/chunks/AppPage/CollectionAppFrame.tsx
 msgid "The collection view did not start."
-msgstr ""
+msgstr "Die Sammlungsansicht wurde nicht gestartet."
 
 #: ../data-browser/src/chunks/AppPage/CollectionAppFrame.tsx
 msgid "The collection view failed."
-msgstr ""
+msgstr "Die Sammlungsansicht ist fehlgeschlagen."
 
 #: ../data-browser/src/chunks/AppPage/CollectionAppFrame.tsx
 msgid "This API is unavailable in a collection view."
-msgstr ""
+msgstr "Diese API ist in einer Sammlungsansicht nicht verfügbar."
 
 #: ../data-browser/src/chunks/AppPage/CollectionAppFrame.tsx
 msgid "Reopen the view after changing accounts."
-msgstr ""
+msgstr "Öffnen Sie die Ansicht nach dem Kontowechsel erneut."
 
 #: ../data-browser/src/chunks/AppPage/CollectionAppFrame.tsx
 msgid "Open built-in view"
-msgstr ""
+msgstr "Integrierte Ansicht öffnen"
 
 #: ../data-browser/src/chunks/AppPage/CollectionAppFrame.tsx
 msgid "Collection view"
-msgstr ""
+msgstr "Sammlungsansicht"
+
+#. 0: label
+#: ../table-page/src/TablePage/TableTotalsFooter.tsx
+msgid "Total {0}"
+msgstr "Summe für {0}"
+
+#: ../table-page/src/TablePage/Timer/TimerTableTools.tsx
+msgid "Column totals"
+msgstr "Spaltensummen"
+
+#: ../table-page/src/TablePage/Timer/TimerTableTools.tsx
+msgid "Columns and totals"
+msgstr "Spalten und Summen"

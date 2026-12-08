@@ -4857,6 +4857,7 @@ msgstr "Every row"
 
 #: ../table-page/src/DashboardPage/BlockConfigDialog.tsx
 #: ../table-page/src/TablePage/TableSummaryBar.tsx
+#: ../table-page/src/TablePage/Timer/TimerTableTools.tsx
 msgid "Rows"
 msgstr "Rows"
 
@@ -9528,6 +9529,7 @@ msgid "The most characters an answer may carry. Going over is shown as an error 
 msgstr "The most characters an answer may carry. Going over is shown as an error rather than blocked, but the form cannot be submitted until it is back under."
 
 #: ../data-browser/src/chunks/FormBuilder/FieldOptions/TableInputOptions.tsx
+#: ../table-page/src/TablePage/NewColumnButton.tsx
 msgid "<0/> Add column"
 msgstr "<0/> Add column"
 
@@ -14177,3 +14179,16 @@ msgstr "Open built-in view"
 #: ../data-browser/src/chunks/AppPage/CollectionAppFrame.tsx
 msgid "Collection view"
 msgstr "Collection view"
+
+#. 0: label
+#: ../table-page/src/TablePage/TableTotalsFooter.tsx
+msgid "Total {0}"
+msgstr "Total {0}"
+
+#: ../table-page/src/TablePage/Timer/TimerTableTools.tsx
+msgid "Column totals"
+msgstr "Column totals"
+
+#: ../table-page/src/TablePage/Timer/TimerTableTools.tsx
+msgid "Columns and totals"
+msgstr "Columns and totals"

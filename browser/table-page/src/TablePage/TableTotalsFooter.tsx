@@ -68,6 +68,7 @@ const CellTrigger: DropdownTriggerComponent = ({
       aria-haspopup='menu'
       onClick={onClick}
       ref={ref}
+      aria-label={title}
       title={title}
       type='button'
     >
@@ -114,8 +115,11 @@ function functionsFor(column: {
  */
 export function TableTotalsFooter({
   columns,
+  standalone = false,
 }: {
   columns: TableColumn[];
+  /** A summary table outside the editable Grid, with standard cell semantics. */
+  standalone?: boolean;
 }): JSX.Element {
   const {
     aggregates,
@@ -139,6 +143,7 @@ export function TableTotalsFooter({
   useEffect(() => setExtraRows(0), [storedRows]);
 
   const totalRows = storedRows + extraRows;
+  const cellRole = standalone ? 'cell' : undefined;
 
   const outcomeByKey = useMemo(
     () =>
@@ -175,6 +180,7 @@ export function TableTotalsFooter({
           data-testid={row === 0 ? 'table-totals' : `table-totals-${row}`}
         >
           <LeadCell
+            role={cellRole}
             aria-colindex={1}
             row={row}
             rowCount={rowCount}
@@ -196,7 +202,9 @@ export function TableTotalsFooter({
             return (
               <TotalCell
                 key={column.key}
+                role={cellRole}
                 aria-colindex={index + 2}
+                standalone={standalone}
                 column={column}
                 configured={configuredAt(column, row)}
                 outcomeByKey={outcomeByKey}
@@ -205,7 +213,7 @@ export function TableTotalsFooter({
               />
             );
           })}
-          <FillerCell aria-colindex={columns.length + 2} />
+          {!standalone && <FillerCell aria-colindex={columns.length + 2} />}
         </FooterRow>
       ))}
     </>
@@ -241,6 +249,7 @@ function LeadCell({
   }) => void;
   addRow: () => void;
   removeRow: () => void;
+  role?: 'cell';
 }): JSX.Element {
   const [showBreakdown, setShowBreakdown] = useState(false);
 
@@ -312,6 +321,7 @@ function TotalCell({
   outcomeByKey,
   onPick,
   readOnly,
+  standalone,
   ...rest
 }: {
   column: TableColumn;
@@ -319,6 +329,8 @@ function TotalCell({
   outcomeByKey: Map<string, { value: number | null; count: number }>;
   onPick: (fn: AggregateFunction | undefined) => void;
   readOnly: boolean;
+  standalone: boolean;
+  role?: 'cell';
 }): JSX.Element {
   const functions = functionsFor(column);
   const propertyLabel = useColumnLabel(column.property);
@@ -373,10 +385,12 @@ function TotalCell({
     <Cell {...rest}>
       <CellTriggerContext
         value={{
-          content: value ?? <Hint data-hint='true'>Σ</Hint>,
+          content: value ?? <Hint data-hint={!standalone}>Σ</Hint>,
           title: configured
             ? `${AGGREGATE_FUNCTION_LABELS[configured.function]} of ${label} — click to change`
-            : 'Total this column',
+            : standalone
+              ? `Total ${label}`
+              : 'Total this column',
         }}
       >
         <DropdownMenu Trigger={CellTrigger} items={items} />

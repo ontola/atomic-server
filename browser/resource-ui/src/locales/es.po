@@ -4851,6 +4851,7 @@ msgstr "Todas las filas"
 
 #: ../table-page/src/DashboardPage/BlockConfigDialog.tsx
 #: ../table-page/src/TablePage/TableSummaryBar.tsx
+#: ../table-page/src/TablePage/Timer/TimerTableTools.tsx
 msgid "Rows"
 msgstr "Filas"
 
@@ -9522,6 +9523,7 @@ msgid "The most characters an answer may carry. Going over is shown as an error 
 msgstr "El máximo de caracteres que puede contener una respuesta. Superarlo se muestra como un error en lugar de bloquearse, pero no se puede enviar el formulario hasta reducir la longitud."
 
 #: ../data-browser/src/chunks/FormBuilder/FieldOptions/TableInputOptions.tsx
+#: ../table-page/src/TablePage/NewColumnButton.tsx
 msgid "<0/> Add column"
 msgstr "<0/> Añadir columna"
 
@@ -14146,28 +14148,41 @@ msgstr "Descargar un archivo"
 #: ../table-page/src/TablePage/TableViewTabs.tsx
 #: ../table-page/src/TablePage/TableViewTabs.tsx
 msgid "{0} (requires setup)"
-msgstr ""
+msgstr "{0} (requiere configuración)"
 
 #: ../data-browser/src/chunks/AppPage/CollectionAppFrame.tsx
 msgid "The collection view did not start."
-msgstr ""
+msgstr "La vista de colección no se inició."
 
 #: ../data-browser/src/chunks/AppPage/CollectionAppFrame.tsx
 msgid "The collection view failed."
-msgstr ""
+msgstr "La vista de colección falló."
 
 #: ../data-browser/src/chunks/AppPage/CollectionAppFrame.tsx
 msgid "This API is unavailable in a collection view."
-msgstr ""
+msgstr "Esta API no está disponible en una vista de colección."
 
 #: ../data-browser/src/chunks/AppPage/CollectionAppFrame.tsx
 msgid "Reopen the view after changing accounts."
-msgstr ""
+msgstr "Vuelve a abrir la vista después de cambiar de cuenta."
 
 #: ../data-browser/src/chunks/AppPage/CollectionAppFrame.tsx
 msgid "Open built-in view"
-msgstr ""
+msgstr "Abrir vista integrada"
 
 #: ../data-browser/src/chunks/AppPage/CollectionAppFrame.tsx
 msgid "Collection view"
-msgstr ""
+msgstr "Vista de colección"
+
+#. 0: label
+#: ../table-page/src/TablePage/TableTotalsFooter.tsx
+msgid "Total {0}"
+msgstr "Total de {0}"
+
+#: ../table-page/src/TablePage/Timer/TimerTableTools.tsx
+msgid "Column totals"
+msgstr "Totales por columna"
+
+#: ../table-page/src/TablePage/Timer/TimerTableTools.tsx
+msgid "Columns and totals"
+msgstr "Columnas y totales"
