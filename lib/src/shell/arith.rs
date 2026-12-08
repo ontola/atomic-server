@@ -1,6 +1,8 @@
 //! Shell arithmetic: `$(( ))`, `(( ))` and `let`. 64-bit integers, the C
 //! operators, variables by name, and assignment.
 
+use std::cell::Cell;
+
 /// Where arithmetic reads and writes variables.
 pub trait Vars {
     fn get(&self, name: &str) -> Option<String>;
@@ -103,7 +105,13 @@ struct Eval<'a> {
     depth: usize,
     /// How many variables deep this expression is (`a` holds `b + 1`).
     refs: usize,
+    /// Characters of expressions that may still be read.
+    work: &'a Cell<usize>,
 }
+
+/// How many characters of expressions one evaluation may read, with the
+/// expressions its variables hold.
+const MAX_WORK: usize = 1_000_000;
 
 /// How many variables may refer to each other (`a='b+1' b='c+1'`).
 const MAX_REFS: usize = 16;
@@ -124,7 +132,8 @@ pub enum Error {
 
 /// Evaluates an expression; an empty one is 0.
 pub fn eval(expr: &str, vars: &mut dyn Vars) -> Result<i64, Error> {
-    eval_at(expr, vars, 0, 0).map_err(|message| {
+    let work = Cell::new(MAX_WORK);
+    eval_at(expr, vars, 0, 0, &work).map_err(|message| {
         if message.contains(&super::too_deep()) || message.contains("too long") {
             Error::Limit(message)
         } else {
@@ -133,10 +142,25 @@ pub fn eval(expr: &str, vars: &mut dyn Vars) -> Result<i64, Error> {
     })
 }
 
-fn eval_at(expr: &str, vars: &mut dyn Vars, depth: usize, refs: usize) -> Result<i64, String> {
+fn eval_at(
+    expr: &str,
+    vars: &mut dyn Vars,
+    depth: usize,
+    refs: usize,
+    work: &Cell<usize>,
+) -> Result<i64, String> {
     if refs > MAX_REFS {
         return Err("arithmetic: variables refer to each other too deeply".into());
     }
+    // Every expression that is read counts, the ones in variables as well:
+    // `a='b+b+b'`, `b='c+c+c'`, ... is three times the work at every level.
+    let Some(left) = work.get().checked_sub(expr.len().saturating_add(1)) else {
+        return Err(format!(
+            "arithmetic: too long: `{}` and the variables it reads hold more than {MAX_WORK} characters of expressions",
+            shown(expr)
+        ));
+    };
+    work.set(left);
     let toks = lex(expr)?;
     if toks.is_empty() {
         return Ok(0);
@@ -147,6 +171,7 @@ fn eval_at(expr: &str, vars: &mut dyn Vars, depth: usize, refs: usize) -> Result
         vars,
         depth,
         refs,
+        work,
     };
     let value = eval.comma()?;
     if eval.pos < eval.toks.len() {
@@ -187,7 +212,13 @@ impl Eval<'_> {
             Some(text) if text.trim().is_empty() => Ok(0),
             Some(text) => match text.trim().parse::<i64>() {
                 Ok(n) => Ok(n),
-                Err(_) => eval_at(&text, self.vars, self.depth, self.refs.saturating_add(1)),
+                Err(_) => eval_at(
+                    &text,
+                    self.vars,
+                    self.depth,
+                    self.refs.saturating_add(1),
+                    self.work,
+                ),
             },
         }
     }

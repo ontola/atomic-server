@@ -185,6 +185,8 @@ pub struct Parser {
     src: Vec<char>,
     pos: usize,
     depth: usize,
+    /// Characters the parser may still read a second time: see `rescan`.
+    rescans: usize,
 }
 
 type PResult<T> = Result<T, String>;
@@ -192,21 +194,13 @@ type PResult<T> = Result<T, String>;
 /// Parses the expansions in a piece of text (`$x`, `${x}`, `$(...)`), as
 /// inside double quotes. Used for arithmetic, where quotes are ordinary text.
 pub fn parse_expansions(text: &str) -> PResult<Vec<Part>> {
-    let mut parser = Parser {
-        src: text.chars().collect(),
-        pos: 0,
-        depth: 0,
-    };
+    let mut parser = Parser::new(text.chars().collect(), 0);
     parser.dq_parts(false)
 }
 
 /// Parses a whole script.
 pub fn parse(source: &str) -> PResult<Node> {
-    let mut parser = Parser {
-        src: source.chars().collect(),
-        pos: 0,
-        depth: 0,
-    };
+    let mut parser = Parser::new(source.chars().collect(), 0);
     let list = parser.list()?;
     parser.skip_blank_lines();
     if parser.pos < parser.src.len() {
@@ -231,6 +225,33 @@ fn is_meta(c: char) -> bool {
 }
 
 impl Parser {
+    fn new(src: Vec<char>, depth: usize) -> Self {
+        // Reading is linear but for two places that look ahead and come
+        // back: `$((` that turns out to be `$( (`, and a here-document, which
+        // is cut out of the text. Each may do so some sixty times over.
+        let rescans = src.len().saturating_mul(64).saturating_add(1 << 20);
+        Self {
+            src,
+            pos: 0,
+            depth,
+            rescans,
+        }
+    }
+
+    /// Counts characters that are read or moved again. A script made to
+    /// do that for every few characters is quadratic; it is refused.
+    fn rescan(&mut self, chars: usize) -> PResult<()> {
+        match self.rescans.checked_sub(chars) {
+            Some(left) => {
+                self.rescans = left;
+                Ok(())
+            }
+            None => {
+                Err("syntax error: too many here-documents or unclosed `$((` for one script".into())
+            }
+        }
+    }
+
     fn peek(&self) -> Option<char> {
         self.src.get(self.pos).copied()
     }
@@ -695,9 +716,11 @@ impl Parser {
             if self.peek().is_none() {
                 return Err("syntax error: `[[` without `]]`".into());
             }
+            // The right side of `=~` is a regex: `(`, `|` and `)` are part of it.
+            let regex = words.last().and_then(Word::literal) == Some("=~");
             let mut matched = false;
             for op in ["&&", "||", "(", ")", "<", ">"] {
-                if self.eat(op) {
+                if !regex && self.eat(op) {
                     words.push(Word::lit(op));
                     matched = true;
                     break;
@@ -706,13 +729,17 @@ impl Parser {
             if matched {
                 continue;
             }
-            // The right side of `=~` is a regex: `(`, `|` and `)` are part of it.
-            let regex = words.last().and_then(Word::literal) == Some("=~");
+            let before = self.pos;
             words.push(self.word_with(if regex {
                 WordMode::Regex
             } else {
                 WordMode::Normal
             })?);
+            if self.pos == before {
+                // `|`, `;` or `&` by itself: no word starts here, and going
+                // round again would never end.
+                return Err(format!("syntax error in `[[ ]]`. {}", self.unexpected()));
+            }
         }
         Ok(Node::Cond(words))
     }
@@ -920,15 +947,12 @@ impl Parser {
             ));
         }
         // Keep the newline that ends the command line.
+        self.rescan(self.src.len().saturating_sub(self.pos))?;
         self.src.drain(line_end + 1..at);
         if quoted {
             return Ok(Word(vec![Part::Quoted(body)]));
         }
-        let mut inner = Parser {
-            src: body.chars().collect(),
-            pos: 0,
-            depth: self.depth,
-        };
+        let mut inner = Parser::new(body.chars().collect(), self.depth);
         Ok(Word(vec![Part::Dq(inner.dq_parts(false)?)]))
     }
 
@@ -1112,11 +1136,7 @@ impl Parser {
                 }
             }
         }
-        let mut inner = Parser {
-            src: text.chars().collect(),
-            pos: 0,
-            depth: self.depth,
-        };
+        let mut inner = Parser::new(text.chars().collect(), self.depth);
         let node = inner.list()?;
         inner.skip_blank_lines();
         if inner.pos < inner.src.len() {
@@ -1162,6 +1182,7 @@ impl Parser {
                 if let Ok(expr) = self.until_double_paren() {
                     return Ok(Some(Part::Arith(expr)));
                 }
+                self.rescan(self.pos.saturating_sub(saved))?;
                 self.pos = saved;
             }
             self.pos += 1;
@@ -1255,11 +1276,7 @@ impl Parser {
         // The operand is parsed by a parser of its own, one level deeper:
         // `${a:-${a:-...}}` nests like commands do.
         let sub = |s: &str, depth: usize| -> PResult<Word> {
-            let mut parser = Parser {
-                src: s.chars().collect(),
-                pos: 0,
-                depth,
-            };
+            let mut parser = Parser::new(s.chars().collect(), depth);
             parser.enter()?;
             parser.word_with(WordMode::Free)
         };

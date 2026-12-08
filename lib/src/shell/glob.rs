@@ -2,6 +2,9 @@
 //! character literally. Used for `case`, `[[ x == p ]]`, `${x#p}` and for
 //! matching scratch file names.
 
+use super::pattern::Matcher;
+use super::Clock;
+
 enum Token {
     Star,
     Any,
@@ -88,42 +91,125 @@ fn named_class(name: &str) -> Vec<(char, char)> {
     }
 }
 
-fn token_matches(token: &Token, c: char) -> bool {
-    match token {
-        Token::Any => true,
-        Token::Char(x) => *x == c,
-        Token::Class { negate, ranges } => {
-            ranges.iter().any(|(a, b)| *a <= c && c <= *b) != *negate
+/// The regular expression for a token sequence, or `None` when it can
+/// match nothing (a class without members). `lazy` makes every `*` take as
+/// little as it can.
+fn source(tokens: &[Token], lazy: bool) -> Option<String> {
+    use std::fmt::Write as _;
+    let mut out = String::new();
+    for token in tokens {
+        match token {
+            Token::Star => out.push_str(if lazy { "(?s:.)*?" } else { "(?s:.)*" }),
+            Token::Any => out.push_str("(?s:.)"),
+            Token::Char(c) => {
+                let _ = write!(out, "\\u{{{:x}}}", u32::from(*c));
+            }
+            Token::Class { negate, ranges } => {
+                let valid: Vec<&(char, char)> = ranges.iter().filter(|(a, b)| a <= b).collect();
+                if valid.is_empty() {
+                    if !*negate {
+                        return None;
+                    }
+                    out.push_str("(?s:.)");
+                    continue;
+                }
+                out.push('[');
+                if *negate {
+                    out.push('^');
+                }
+                for (a, b) in valid {
+                    let _ = write!(out, "\\u{{{:x}}}-\\u{{{:x}}}", u32::from(*a), u32::from(*b));
+                }
+                out.push(']');
+            }
         }
-        Token::Star => true,
     }
+    Some(out)
 }
 
-/// Whether the whole of `text` matches `pattern`.
-pub fn matches(pattern: &str, text: &str) -> bool {
-    let tokens = tokens(pattern);
-    let text: Vec<char> = text.chars().collect();
-    let (mut p, mut t) = (0usize, 0usize);
-    let mut star: Option<(usize, usize)> = None;
-    while t < text.len() {
-        if p < tokens.len() && matches!(tokens[p], Token::Star) {
-            star = Some((p, t));
-            p += 1;
-        } else if p < tokens.len() && token_matches(&tokens[p], text[t]) {
-            p += 1;
-            t += 1;
-        } else if let Some((star_p, star_t)) = star {
-            p = star_p + 1;
-            t = star_t + 1;
-            star = Some((star_p, star_t + 1));
-        } else {
-            return false;
+/// Whether the whole of `text` matches `pattern`. An error when the
+/// pattern is too heavy for the text (see [`super::pattern`]).
+pub fn matches(pattern: &str, text: &str) -> Result<bool, String> {
+    if !has_special(pattern) {
+        return Ok(unescape(pattern) == text);
+    }
+    let Some(source) = source(&tokens(pattern), false) else {
+        return Ok(false);
+    };
+    Matcher::new(&format!("\\A(?:{source})\\z"), false)?.is_match(text)
+}
+
+/// `text` without the part at its start (or its end, for `suffix`) that
+/// matches `pattern`: the longest such part, or the shortest. `${x#p}`,
+/// `${x##p}`, `${x%p}`, `${x%%p}`. One search, linear in the text.
+pub fn trim<'t>(
+    pattern: &str,
+    text: &'t str,
+    suffix: bool,
+    longest: bool,
+) -> Result<&'t str, String> {
+    let mut tokens = tokens(pattern);
+    if suffix {
+        // The end of the text is the start of the text read backwards.
+        tokens.reverse();
+    }
+    let Some(source) = source(&tokens, !longest) else {
+        return Ok(text);
+    };
+    let matcher = Matcher::new(&format!("\\A(?:{source})"), false)?;
+    if !suffix {
+        let cut = matcher.find_at(text, 0)?.map_or(0, |(_, end)| end);
+        return Ok(text.get(cut..).unwrap_or(text));
+    }
+    let backwards: String = text.chars().rev().collect();
+    let cut = matcher.find_at(&backwards, 0)?.map_or(0, |(_, end)| end);
+    Ok(text.get(..text.len().saturating_sub(cut)).unwrap_or(text))
+}
+
+/// `text` with the first part that matches `pattern` (or every part, for
+/// `all`) replaced by `with`: `${x/p/with}`, `${x//p/with}`. A match is the
+/// longest at the leftmost place, and never empty. An error when the result
+/// would be longer than `limit`, or when the script's time is up.
+pub fn replace(
+    pattern: &str,
+    text: &str,
+    with: &str,
+    all: bool,
+    limit: usize,
+    clock: &Clock,
+) -> Result<String, String> {
+    let Some(source) = source(&tokens(pattern), false) else {
+        return Ok(text.to_string());
+    };
+    let matcher = Matcher::new(&source, false)?;
+    let mut out = String::new();
+    let mut copied = 0usize;
+    matcher.each(text, clock, |captures| {
+        let Some(whole) = captures.get(0) else {
+            return Ok(false);
+        };
+        if whole.start() == whole.end() {
+            return Ok(true);
         }
+        let between = text.get(copied..whole.start()).unwrap_or_default();
+        let size = out
+            .len()
+            .saturating_add(between.len())
+            .saturating_add(with.len());
+        if size > limit {
+            return Err(format!("the result would hold more than {limit} bytes"));
+        }
+        out.push_str(between);
+        out.push_str(with);
+        copied = whole.end();
+        Ok(all)
+    })?;
+    let rest = text.get(copied..).unwrap_or_default();
+    if out.len().saturating_add(rest.len()) > limit {
+        return Err(format!("the result would hold more than {limit} bytes"));
     }
-    while p < tokens.len() && matches!(tokens[p], Token::Star) {
-        p += 1;
-    }
-    p == tokens.len()
+    out.push_str(rest);
+    Ok(out)
 }
 
 /// Whether a pattern has anything but literal characters.
@@ -173,6 +259,10 @@ pub fn unescape(pattern: &str) -> String {
 mod tests {
     use super::*;
 
+    fn matches(pattern: &str, text: &str) -> bool {
+        super::matches(pattern, text).unwrap()
+    }
+
     #[test]
     fn patterns() {
         assert!(matches("*.csv", "invoices.csv"));
@@ -186,9 +276,15 @@ mod tests {
         assert!(matches(r"a\*b", "a*b"));
         assert!(!matches(r"a\*b", "axb"));
         assert!(matches("*", ""));
+        assert!(matches("*", "two\nlines"));
         assert!(matches("a*b*c", "a123b456c"));
         assert!(!matches("a*b*c", "a123b456"));
         assert!(matches("[", "["));
+        assert!(matches("?é.[^x]", "üé.y"));
+        assert!(!matches("[z-a]", "m"));
+        assert!(matches("[!z-a]", "m"));
+        assert!(matches("a.b+(c)|{d}^$", "a.b+(c)|{d}^$"));
+        assert!(matches("[]x]*[.-]", "]--"));
     }
 
     #[test]
@@ -197,5 +293,39 @@ mod tests {
         assert!(!has_special(r"a\*"));
         assert_eq!(unescape(&escape("a*[b]")), "a*[b]");
         assert!(matches(&escape("a*[b]"), "a*[b]"));
+    }
+
+    #[test]
+    fn trims() {
+        let trim = |pattern, text, suffix, longest| {
+            super::trim(pattern, text, suffix, longest)
+                .unwrap()
+                .to_string()
+        };
+        assert_eq!(trim("*/", "a/b/c.txt", false, false), "b/c.txt");
+        assert_eq!(trim("*/", "a/b/c.txt", false, true), "c.txt");
+        assert_eq!(trim(".*", "a.b.c", true, false), "a.b");
+        assert_eq!(trim(".*", "a.b.c", true, true), "a");
+        assert_eq!(trim("x*", "a.b.c", false, true), "a.b.c");
+        assert_eq!(trim("*", "abc", false, false), "abc");
+        assert_eq!(trim("*", "abc", true, true), "");
+        assert_eq!(trim("?é", "üéüé", true, false), "üé");
+        assert_eq!(trim("a*b*", "aXbYbZ", false, false), "YbZ");
+        assert_eq!(trim("*b*a", "ZbYbXa", true, false), "ZbY");
+        assert_eq!(trim("[z-a]", "abc", false, false), "abc");
+    }
+
+    #[test]
+    fn replaces() {
+        let replace = |pattern, text, with, all| {
+            super::replace(pattern, text, with, all, 1000, &Clock::unlimited()).unwrap()
+        };
+        assert_eq!(replace("b*", "abcabc", "X", false), "aX");
+        assert_eq!(replace("?", "abc", "X", true), "XXX");
+        assert_eq!(replace("[0-9]", "a1b22", "", true), "ab");
+        assert_eq!(replace("b", "abcabc", "é", true), "aécaéc");
+        assert_eq!(replace("*", "", "X", true), "");
+        assert_eq!(replace("a*c", "abcabc", "-", true), "-");
+        assert!(super::replace("?", "abc", "long", true, 5, &Clock::unlimited()).is_err());
     }
 }

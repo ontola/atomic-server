@@ -3,9 +3,8 @@
 //! writes text. Options follow GNU where models use them; an option that is
 //! not known is an error, never ignored.
 
-use regex::{Regex, RegexBuilder};
-
-use super::{Files, Output, Stdin};
+use super::pattern::Matcher;
+use super::{Clock, Files, Output, Stdin, TIMED_OUT};
 
 /// What a text command works with.
 pub struct Ctx<'a> {
@@ -14,7 +13,13 @@ pub struct Ctx<'a> {
     pub out: &'a mut Output,
     /// Milliseconds since 1970, for `date`.
     pub now_ms: i64,
+    /// The script's deadline. A command that loops reads it and stops; the
+    /// shell then ends the script.
+    pub clock: &'a Clock,
 }
+
+/// What a command exits with when it stopped because the time was up.
+const LATE: i32 = 124;
 
 type Run = fn(&mut Ctx, &[String]) -> i32;
 
@@ -204,6 +209,9 @@ fn printf(ctx: &mut Ctx, args: &[String]) -> i32 {
     };
     let mut rest = &args[1..];
     loop {
+        if ctx.clock.late() {
+            return LATE;
+        }
         let before = rest.len();
         let (text, status) = format_once(format, &mut rest, ctx.out.room());
         ctx.out.out(&text);
@@ -749,18 +757,8 @@ pub fn to_regex(pattern: &str, extended: bool) -> String {
     out
 }
 
-fn build_regex(pattern: &str, ignore_case: bool) -> Result<Regex, String> {
-    RegexBuilder::new(pattern)
-        .case_insensitive(ignore_case)
-        .size_limit(2 * 1024 * 1024)
-        .build()
-        .map_err(|e| {
-            let reason = e.to_string();
-            format!(
-                "bad pattern: {}",
-                reason.lines().last().unwrap_or(&reason).trim()
-            )
-        })
+fn build_regex(pattern: &str, ignore_case: bool) -> Result<Matcher, String> {
+    Matcher::new(pattern, ignore_case)
 }
 
 fn grep(ctx: &mut Ctx, args: &[String]) -> i32 {
@@ -895,7 +893,13 @@ fn grep(ctx: &mut Ctx, args: &[String]) -> i32 {
         let mut printed_until = 0usize;
         let mut pending_after = 0usize;
         for (index, line) in all.iter().enumerate() {
-            let hit = regex.is_match(line) != invert;
+            if ctx.clock.late() {
+                return LATE;
+            }
+            let hit = match regex.is_match(line) {
+                Ok(matched) => matched != invert,
+                Err(why) => return fail(ctx, "grep", &why),
+            };
             if !hit {
                 if pending_after > 0 && !count && !quiet && !list_files {
                     ctx.out.line(&format!("{prefix}{line}"));
@@ -925,11 +929,18 @@ fn grep(ctx: &mut Ctx, args: &[String]) -> i32 {
                 String::new()
             };
             if only && !invert {
-                for found in regex.find_iter(line) {
-                    if !found.as_str().is_empty() {
-                        ctx.out
-                            .line(&format!("{prefix}{numbered}{}", found.as_str()));
+                let out = &mut *ctx.out;
+                let each = regex.each(line, ctx.clock, |captures| {
+                    let found = captures.get(0).map_or("", |m| m.as_str());
+                    if !found.is_empty() {
+                        out.line(&format!("{prefix}{numbered}{found}"));
                     }
+                    Ok(!out.overflowed())
+                });
+                match each {
+                    Ok(()) => {}
+                    Err(why) if why == TIMED_OUT => return LATE,
+                    Err(why) => return fail(ctx, "grep", &why),
                 }
             } else {
                 ctx.out.line(&format!("{prefix}{numbered}{line}"));
@@ -981,6 +992,19 @@ fn ranges(list: &str) -> Result<Vec<(usize, usize)>, String> {
         .collect()
 }
 
+/// Ranges in order, with the ones that overlap joined.
+fn merged(mut ranges: Vec<(usize, usize)>) -> Vec<(usize, usize)> {
+    ranges.sort_unstable();
+    let mut out: Vec<(usize, usize)> = Vec::new();
+    for (from, to) in ranges {
+        match out.last_mut() {
+            Some((_, last)) if from <= *last => *last = (*last).max(to),
+            _ => out.push((from, to)),
+        }
+    }
+    out
+}
+
 fn cut(ctx: &mut Ctx, args: &[String]) -> i32 {
     let mut cleaned = Vec::new();
     let mut out_delim: Option<String> = None;
@@ -1021,12 +1045,23 @@ fn cut(ctx: &mut Ctx, args: &[String]) -> i32 {
         Ok(ranges) => ranges,
         Err(e) => return fail(ctx, "cut", &e),
     };
-    let wanted = |n: usize| ranges.iter().any(|(a, b)| *a <= n && n <= *b);
+    // Sorted and merged, so a long list costs a lookup, not a scan per field.
+    let ranges = merged(ranges);
+    let wanted = |n: usize| {
+        let after = ranges.partition_point(|(from, _)| *from <= n);
+        after
+            .checked_sub(1)
+            .and_then(|index| ranges.get(index))
+            .is_some_and(|(_, to)| n <= *to)
+    };
     let text = match input(ctx, "cut", &files) {
         Ok(text) => text,
         Err(status) => return status,
     };
     for line in lines(&text) {
+        if ctx.clock.late() || ctx.out.overflowed() {
+            return LATE;
+        }
         if by_field {
             if delimiter.is_empty() || !line.contains(delimiter.as_str()) {
                 if !only_delimited {
@@ -1057,7 +1092,7 @@ fn cut(ctx: &mut Ctx, args: &[String]) -> i32 {
 
 /// The characters of a `tr` set: ranges, classes and escapes spelled out.
 /// The most characters a `tr` set spells out: every character there is.
-const TR_SET_CHARS: usize = 0x11_0000;
+const TR_SET_CHARS: usize = 70_000;
 
 fn tr_set(set: &str) -> Result<Vec<char>, String> {
     let chars: Vec<char> = super::parse::unescape(set).chars().collect();
@@ -1133,40 +1168,44 @@ fn tr(ctx: &mut Ctx, args: &[String]) -> i32 {
         (Ok(set1), Ok(set2)) => (set1, set2),
         (Err(e), _) | (_, Err(e)) => return fail(ctx, "tr", &e),
     };
-    let in_set1 = |c: char| set1.contains(&c) != complement;
+    // Looked up for every character of the input: by hash, not by scanning.
+    let mut place1: std::collections::HashMap<char, usize> = std::collections::HashMap::new();
+    for (at, c) in set1.iter().enumerate() {
+        place1.entry(*c).or_insert(at);
+    }
+    let members2: std::collections::HashSet<char> = set2.iter().copied().collect();
+    let in_set1 = |c: char| place1.contains_key(&c) != complement;
     let text = ctx.stdin.read_all();
     let mut out = String::with_capacity(text.len());
-    let squeeze_set: &[char] = if delete || set2.is_empty() {
-        &set1
-    } else {
-        &set2
-    };
+    let squeeze_set1 = delete || set2.is_empty();
+    let last2 = set2.last().copied();
     let mut last: Option<char> = None;
     for c in text.chars() {
+        if ctx.clock.late() {
+            return LATE;
+        }
         let mapped = if delete {
             if in_set1(c) {
                 continue;
             }
             c
-        } else if !set2.is_empty() && in_set1(c) {
-            if complement {
-                *set2.last().expect("not empty")
-            } else {
-                let at = set1.iter().position(|x| *x == c).expect("in set");
-                *set2
-                    .get(at)
-                    .unwrap_or_else(|| set2.last().expect("not empty"))
+        } else if let (Some(last2), true) = (last2, in_set1(c)) {
+            match place1.get(&c) {
+                Some(at) if !complement => set2.get(*at).copied().unwrap_or(last2),
+                _ => last2,
             }
         } else {
             c
         };
         if squeeze && last == Some(mapped) {
             let squeezable = if delete && sets.len() > 1 {
-                set2.contains(&mapped)
+                members2.contains(&mapped)
             } else if complement && set2.is_empty() {
-                !set1.contains(&mapped)
+                !place1.contains_key(&mapped)
+            } else if squeeze_set1 {
+                place1.contains_key(&mapped)
             } else {
-                squeeze_set.contains(&mapped)
+                members2.contains(&mapped)
             };
             if squeezable {
                 continue;
@@ -1339,8 +1378,12 @@ fn sort(ctx: &mut Ctx, args: &[String]) -> i32 {
             ordering
         }
     };
-    let mut all = lines(&text);
-    all.sort_by(compare);
+    if keys.len() > SORT_KEYS {
+        return fail(ctx, "sort", &format!("at most {SORT_KEYS} -k keys"));
+    }
+    let Some(mut all) = sorted(lines(&text), ctx.clock, compare) else {
+        return LATE;
+    };
     if unique {
         all.dedup_by(|a, b| compare(&&**a, &&**b) == std::cmp::Ordering::Equal);
     }
@@ -1348,6 +1391,49 @@ fn sort(ctx: &mut Ctx, args: &[String]) -> i32 {
         ctx.out.line(line);
     }
     0
+}
+
+/// How many `-k` keys `sort` takes: every comparison reads them all.
+const SORT_KEYS: usize = 16;
+
+/// A stable merge sort that reads the clock: `None` when the time is up.
+/// The standard sort cannot stop half way, and a comparison here splits
+/// lines into fields, which is slow on long lines.
+fn sorted<'t>(
+    mut items: Vec<&'t str>,
+    clock: &Clock,
+    compare: impl Fn(&&'t str, &&'t str) -> std::cmp::Ordering,
+) -> Option<Vec<&'t str>> {
+    let mut merged: Vec<&'t str> = Vec::with_capacity(items.len());
+    let mut width = 1usize;
+    while width < items.len() {
+        merged.clear();
+        for pair in items.chunks(width.saturating_mul(2)) {
+            let (left, right) = pair.split_at(width.min(pair.len()));
+            let (mut left, mut right) = (left.iter().peekable(), right.iter().peekable());
+            loop {
+                if clock.late() {
+                    return None;
+                }
+                match (left.peek(), right.peek()) {
+                    (Some(a), Some(b)) => {
+                        // The left one first when they are equal: stable.
+                        if compare(b, a) == std::cmp::Ordering::Less {
+                            merged.extend(right.next());
+                        } else {
+                            merged.extend(left.next());
+                        }
+                    }
+                    (Some(_), None) => merged.extend(left.next()),
+                    (None, Some(_)) => merged.extend(right.next()),
+                    (None, None) => break,
+                }
+            }
+        }
+        std::mem::swap(&mut items, &mut merged);
+        width = width.saturating_mul(2);
+    }
+    Some(items)
 }
 
 /// Compares text with runs of digits as numbers (`v1.10` after `v1.9`).
@@ -1400,6 +1486,9 @@ fn uniq(ctx: &mut Ctx, args: &[String]) -> i32 {
     };
     let mut groups: Vec<(&str, usize)> = Vec::new();
     for line in lines(&text) {
+        if ctx.clock.late() {
+            return LATE;
+        }
         match groups.last_mut() {
             Some((last, n)) if *last == line || (ignore && last.eq_ignore_ascii_case(line)) => {
                 *n += 1
@@ -1696,12 +1785,12 @@ struct SedCommand {
 enum SedAddress {
     Line(usize),
     Last,
-    Pattern(Regex),
+    Pattern(Matcher),
 }
 
 enum SedAction {
     Substitute {
-        regex: Regex,
+        regex: Matcher,
         with: Vec<Replacement>,
         global: bool,
         print: bool,
@@ -1784,6 +1873,10 @@ fn sed_until(chars: &[char], i: &mut usize, delimiter: char) -> Result<String, S
     }
 }
 
+/// How many commands one `sed` script may hold. Each can carry two
+/// patterns, compiled before the first line is read.
+const SED_COMMANDS: usize = 100;
+
 fn sed_parse(script: &str, extended: bool) -> Result<Vec<SedCommand>, String> {
     let chars: Vec<char> = script.chars().collect();
     let mut commands = Vec::new();
@@ -1794,6 +1887,11 @@ fn sed_parse(script: &str, extended: bool) -> Result<Vec<SedCommand>, String> {
         }
         if i >= chars.len() {
             break;
+        }
+        if commands.len() >= SED_COMMANDS {
+            return Err(format!(
+                "more than {SED_COMMANDS} commands in one script. Use several sed calls."
+            ));
         }
         let start = sed_address(&chars, &mut i, extended)?;
         let mut end = None;
@@ -1914,12 +2012,13 @@ fn sed_replacement(text: &str) -> Vec<Replacement> {
 /// replacement that names a group a thousand times, on a line of megabytes,
 /// would otherwise be built first and refused afterwards.
 fn substitute(
-    regex: &Regex,
+    regex: &Matcher,
     line: &str,
     with: &[Replacement],
     global: bool,
     nth: usize,
     limit: usize,
+    clock: &Clock,
 ) -> Result<(String, bool), String> {
     let too_large = || format!("a line would grow past {limit} bytes");
     let mut out = String::new();
@@ -1934,11 +2033,13 @@ fn substitute(
     let mut seen = 0usize;
     let mut copied = 0usize;
     let mut changed = false;
-    for caps in regex.captures_iter(line) {
-        let Some(whole) = caps.get(0) else { continue };
+    regex.each(line, clock, |caps| {
+        let Some(whole) = caps.get(0) else {
+            return Ok(true);
+        };
         seen = seen.saturating_add(1);
         if seen < first {
-            continue;
+            return Ok(true);
         }
         changed = true;
         add(
@@ -1952,10 +2053,8 @@ fn substitute(
             }
         }
         copied = whole.end();
-        if !global {
-            break;
-        }
-    }
+        Ok(global)
+    })?;
     add(&mut out, line.get(copied..).unwrap_or_default())?;
     Ok((out, changed))
 }
@@ -2007,7 +2106,7 @@ fn sed(ctx: &mut Ctx, args: &[String]) -> i32 {
                     return 1;
                 }
             };
-            let edited = match sed_apply(&commands, &text, quiet, ctx.out.limit()) {
+            let edited = match sed_apply(&commands, &text, quiet, ctx.out.limit(), ctx.clock) {
                 Ok(edited) => edited,
                 Err(e) => return fail(ctx, "sed", &e),
             };
@@ -2022,7 +2121,7 @@ fn sed(ctx: &mut Ctx, args: &[String]) -> i32 {
         Ok(text) => text,
         Err(status) => return status,
     };
-    match sed_apply(&commands, &text, quiet, ctx.out.limit()) {
+    match sed_apply(&commands, &text, quiet, ctx.out.limit(), ctx.clock) {
         Ok(edited) => {
             ctx.out.out(&edited);
             0
@@ -2038,6 +2137,7 @@ fn sed_apply(
     text: &str,
     quiet: bool,
     limit: usize,
+    clock: &Clock,
 ) -> Result<String, String> {
     let all = lines(text);
     let total = all.len();
@@ -2053,25 +2153,30 @@ fn sed_apply(
         let mut deleted = false;
         let mut quit = false;
         for (command, in_range) in commands.iter().zip(active.iter_mut()) {
-            let hits = |address: &SedAddress, text: &str| match address {
-                SedAddress::Line(n) => *n == number,
-                SedAddress::Last => number == total,
-                SedAddress::Pattern(regex) => regex.is_match(text),
+            if clock.late() {
+                return Err(TIMED_OUT.into());
+            }
+            let hits = |address: &SedAddress, text: &str| -> Result<bool, String> {
+                Ok(match address {
+                    SedAddress::Line(n) => *n == number,
+                    SedAddress::Last => number == total,
+                    SedAddress::Pattern(regex) => regex.is_match(text)?,
+                })
             };
             let selected = match (&command.start, &command.end) {
                 (None, _) => true,
-                (Some(start), None) => hits(start, &current),
+                (Some(start), None) => hits(start, &current)?,
                 (Some(start), Some(end)) => {
                     if *in_range {
                         let ends = match end {
                             SedAddress::Line(n) => number >= *n,
-                            other => hits(other, &current),
+                            other => hits(other, &current)?,
                         };
                         if ends {
                             *in_range = false;
                         }
                         true
-                    } else if hits(start, &current) {
+                    } else if hits(start, &current)? {
                         // A range whose end line is already behind covers one line.
                         *in_range = !matches!(end, SedAddress::Line(n) if *n <= number);
                         true
@@ -2107,7 +2212,7 @@ fn sed_apply(
                     nth,
                 } => {
                     let (replaced, changed) =
-                        substitute(regex, &current, with, *global, *nth, limit)?;
+                        substitute(regex, &current, with, *global, *nth, limit, clock)?;
                     current = replaced;
                     if changed && *print {
                         out.push_str(&current);
@@ -2486,6 +2591,7 @@ mod tests {
                 files: &mut files,
                 out: &mut out,
                 now_ms: 1_780_000_000_000,
+                clock: &Clock::unlimited(),
             },
         )
         .expect("a text command");

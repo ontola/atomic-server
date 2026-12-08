@@ -16,7 +16,8 @@ use std::rc::Rc;
 
 use super::parse::{self, Node, Param, ParamOp, Part, RedirOp, Redirect, Simple, Word};
 use super::{
-    arith, glob, jq, text, truncate_output, Files, Host, Limits, Output, ShellResult, Stdin,
+    arith, glob, jq, pattern, text, truncate_output, Clock, Files, Host, Limits, Output,
+    ShellResult, Stdin,
 };
 
 /// How many buffers' worth of bytes may wait for inner commands.
@@ -67,6 +68,8 @@ pub struct Shell<H: Host> {
     steps: u64,
     iterations: u64,
     deadline: i64,
+    /// The deadline, for what loops inside one command.
+    clock: Clock,
     call_depth: usize,
     /// How deep the interpreter has called itself: see [`super::MAX_DEPTH`].
     depth: usize,
@@ -103,6 +106,7 @@ impl<H: Host> Shell<H> {
             steps: 0,
             iterations: 0,
             deadline: 0,
+            clock: Clock::unlimited(),
             call_depth: 0,
             depth: 0,
             held: 0,
@@ -178,7 +182,8 @@ impl<H: Host> Shell<H> {
         self.errexit = false;
         self.nounset = false;
         self.pipefail = false;
-        self.deadline = (self.now)() + self.limits.max_millis;
+        self.deadline = (self.now)().saturating_add(self.limits.max_millis);
+        self.clock = Clock::new(self.now, self.deadline);
         self.files.cwd = "/work".into();
 
         let mut out = Output::new(self.limits.max_buffer_bytes);
@@ -229,13 +234,28 @@ impl<H: Host> Shell<H> {
                 self.limits.max_steps
             )));
         }
-        if (self.now)() > self.deadline {
+        self.on_time()
+    }
+
+    /// Ends the script when its time is up. Read before every command and
+    /// after it, and inside whatever can take long within one.
+    fn on_time(&self) -> Result<(), Stop> {
+        if self.clock.late_now() {
             return Err(Stop::Fatal(format!(
                 "stopped: the script ran longer than {} ms. Split the work over several scripts.",
                 self.limits.max_millis
             )));
         }
         Ok(())
+    }
+
+    /// The field separators. Only the first few count: every character of
+    /// a value is looked up in them.
+    fn ifs(&self) -> String {
+        match self.vars.get("IFS") {
+            Some(ifs) => ifs.chars().take(32).collect(),
+            None => " \t\n".into(),
+        }
     }
 
     fn loop_tick(&mut self) -> Result<(), Stop> {
@@ -577,8 +597,11 @@ impl<H: Host> Shell<H> {
                     self.hold(waiting)?;
                     'arms: for (patterns, body) in arms {
                         for pattern in patterns {
+                            // Every pattern is compiled: thousands in one
+                            // `case` are thousands of steps in one command.
+                            self.on_time()?;
                             let pattern = self.expand_one(pattern, true, stdin, out).await?;
-                            if glob::matches(&pattern, &value) {
+                            if glob::matches(&pattern, &value).map_err(Stop::Fatal)? {
                                 status = self.exec(body, stdin, out).await?;
                                 break 'arms;
                             }
@@ -864,6 +887,10 @@ impl<H: Host> Shell<H> {
             let result = self.run_named(argv, stdin, out).await;
             self.held = mark;
             self.leave();
+            // A command that stopped because the time was up says so here.
+            if result.is_ok() {
+                self.on_time()?;
+            }
             result
         })
     }
@@ -946,13 +973,14 @@ impl<H: Host> Shell<H> {
                     return Ok(0);
                 }
                 let limit = self.limits.max_buffer_bytes;
-                return Ok(jq::run(args, stdin, &self.files, out, limit));
+                return Ok(jq::run(args, stdin, &self.files, out, limit, &self.clock));
             }
             let mut ctx = text::Ctx {
                 stdin,
                 files: &mut self.files,
                 out,
                 now_ms: (self.now)(),
+                clock: &self.clock,
             };
             if let Some(status) = text::run(name, args, &mut ctx) {
                 return Ok(status);
@@ -1319,11 +1347,7 @@ impl<H: Host> Shell<H> {
         if !raw {
             line = line.replace("\\\n", "").replace('\\', "");
         }
-        let ifs = self
-            .vars
-            .get("IFS")
-            .cloned()
-            .unwrap_or_else(|| " \t\n".into());
+        let ifs = self.ifs();
         let is_space = |c: char| ifs.contains(c) && c.is_whitespace();
         let mut rest = line.trim_matches(is_space);
         for (index, name) in names.iter().enumerate() {
@@ -1623,14 +1647,12 @@ impl<H: Host> Shell<H> {
             tokens.get(pos.saturating_add(2)),
         ) {
             let result = match op.as_str() {
-                "==" | "=" => Some(Ok(glob::matches(right, first))),
-                "!=" => Some(Ok(!glob::matches(right, first))),
+                "==" | "=" => Some(glob::matches(right, first)),
+                "!=" => Some(glob::matches(right, first).map(|matched| !matched)),
                 "=~" => Some(
-                    regex::RegexBuilder::new(right)
-                        .size_limit(2 * 1024 * 1024)
-                        .build()
-                        .map(|re| re.is_match(first))
-                        .map_err(|_| format!("bad regex `{right}`")),
+                    pattern::Matcher::new(right, false)
+                        .and_then(|matcher| matcher.is_match(first))
+                        .map_err(|why| format!("=~ `{}`: {why}", shown(right))),
                 ),
                 other => text::binary_test(first, other, right),
             };
@@ -1717,7 +1739,8 @@ impl<H: Host> Shell<H> {
             .paths()
             .filter(|path| {
                 // `*` does not cross a `/`.
-                path.matches('/').count() == full.matches('/').count() && glob::matches(&full, path)
+                path.matches('/').count() == full.matches('/').count()
+                    && glob::matches(&full, path).unwrap_or(false)
             })
             .map(|path| {
                 if absolute {
@@ -1858,12 +1881,7 @@ impl<H: Host> Shell<H> {
                 fields.unquoted(value);
             }
         } else {
-            let ifs = self
-                .vars
-                .get("IFS")
-                .cloned()
-                .unwrap_or_else(|| " \t\n".into());
-            fields.split(value, &ifs);
+            fields.split(value, &self.ifs());
         }
     }
 
@@ -1874,16 +1892,9 @@ impl<H: Host> Shell<H> {
         stdin: &mut Stdin,
         out: &mut Output,
     ) -> Result<String, Stop> {
+        // One word may hold thousands of these, each as long as its value.
+        self.on_time()?;
         let current = self.get_var(&param.name);
-        let too_long = |value: &str| -> Result<(), Stop> {
-            if value.len() > 100_000 {
-                return Err(Stop::Fatal(format!(
-                    "stopped: ${{{}}} is too long to match a pattern against. Use sed or jq.",
-                    param.name
-                )));
-            }
-            Ok(())
-        };
         Ok(match &param.op {
             ParamOp::Plain => match current {
                 Some(value) => value,
@@ -1945,33 +1956,9 @@ impl<H: Host> Shell<H> {
                             .to_string()
                     });
                 }
-                too_long(&value)?;
-                let cuts: Vec<usize> = value
-                    .char_indices()
-                    .map(|(i, _)| i)
-                    .chain([value.len()])
-                    .collect();
-                let order: Vec<usize> = match (*suffix, *longest) {
-                    // Prefix: the cut is where the match ends.
-                    (false, false) => cuts.clone(),
-                    (false, true) => cuts.iter().rev().copied().collect(),
-                    // Suffix: the cut is where the match starts.
-                    (true, false) => cuts.iter().rev().copied().collect(),
-                    (true, true) => cuts.clone(),
-                };
-                let mut result = value.clone();
-                for cut in order {
-                    let (head, tail) = value.split_at(cut);
-                    if *suffix && glob::matches(&pattern, tail) {
-                        result = head.to_string();
-                        break;
-                    }
-                    if !*suffix && glob::matches(&pattern, head) {
-                        result = tail.to_string();
-                        break;
-                    }
-                }
-                result
+                glob::trim(&pattern, &value, *suffix, *longest)
+                    .map_err(|why| Stop::Fatal(format!("stopped: ${{{}}}: {why}", param.name)))?
+                    .to_string()
             }
             ParamOp::Replace { all, pattern, with } => {
                 let value = current.unwrap_or_default();
@@ -2000,48 +1987,15 @@ impl<H: Host> Shell<H> {
                         value.replacen(&plain, &with, 1)
                     });
                 }
-                if value.len() > 10_000 {
-                    return Err(Stop::Fatal(format!(
-                        "stopped: ${{{}}} is too long for a pattern replacement. Use sed or jq.",
-                        param.name
-                    )));
-                }
-                let chars: Vec<char> = value.chars().collect();
-                let mut result = String::new();
-                let mut i = 0;
-                let mut replaced = false;
-                while i < chars.len() {
-                    let mut matched = None;
-                    if *all || !replaced {
-                        for end in (i + 1..=chars.len()).rev() {
-                            let candidate: String = chars[i..end].iter().collect();
-                            if glob::matches(&pattern, &candidate) {
-                                matched = Some(end);
-                                break;
-                            }
-                        }
-                    }
-                    match matched {
-                        Some(end) => {
-                            if result.len().saturating_add(with.len())
-                                > self.limits.max_buffer_bytes
-                            {
-                                return Err(Stop::Fatal(format!(
-                                    "stopped: ${{{}}} with the replacement would hold more than {} bytes",
-                                    param.name, self.limits.max_buffer_bytes
-                                )));
-                            }
-                            result.push_str(&with);
-                            replaced = true;
-                            i = end;
-                        }
-                        None => {
-                            result.push(chars[i]);
-                            i += 1;
-                        }
-                    }
-                }
-                result
+                glob::replace(
+                    &pattern,
+                    &value,
+                    &with,
+                    *all,
+                    self.limits.max_buffer_bytes,
+                    &self.clock,
+                )
+                .map_err(|why| Stop::Fatal(format!("stopped: ${{{}}}: {why}", param.name)))?
             }
             ParamOp::Substr { offset, length } => {
                 // The offset and the length are the script's numbers, up to

@@ -431,3 +431,186 @@ fn a_jq_program_has_a_size_and_a_depth() {
     ));
     assert!(!result.stderr.contains("unexpectedly"), "{}", result.stderr);
 }
+
+/// How far past the deadline one step may run. The longest thing that
+/// cannot be interrupted is one search of a pattern (see `pattern.rs`); an
+/// unoptimized build is several times slower than the server's.
+fn tolerance() -> std::time::Duration {
+    std::time::Duration::from_millis(if cfg!(debug_assertions) { 3_000 } else { 1_000 })
+}
+
+/// Scripts whose time goes into one command, or one expansion: the
+/// deadline has to hold inside it, not only between commands.
+fn slow_steps() -> Vec<(&'static str, String)> {
+    // 4 MB of zeros, and the same in lines.
+    let big = "x=$(printf '%04000000d' 0)";
+    let lines = "printf '%0100d\\n' {1..9999} {1..9999} {1..9999} > /tmp/lines";
+    let stars = "*0".repeat(40);
+    let mut steps: Vec<(&'static str, String)> = vec![
+        ("trim longest", format!("{big}; : ${{x##{stars}*1}}")),
+        ("trim shortest", format!("{big}; : ${{x#{stars}*1}}")),
+        ("trim suffix", format!("{big}; : ${{x%%1{stars}}} ${{x%1{stars}}}")),
+        ("replace all", format!("{big}; : ${{x//0{stars}1/y}}")),
+        ("replace each", format!("{big}; y=${{x//0/}}; echo ${{#y}}")),
+        ("replace classes", format!("{big}; : ${{x//[!1][!1]*[!0]/y}}")),
+        ("case", format!("{big}; case $x in {stars}*1) echo yes;; esac")),
+        ("[[ == ]]", format!("{big}; [[ $x == {stars}*1 ]]")),
+        ("[[ =~ ]]", format!("{big}; [[ $x =~ ^(0|00)*1$ ]]")),
+        ("[[ =~ ]] heavy", format!("{big}; [[ $x =~ (0|1)*0(0|1){{20}}2 ]]")),
+        ("grep heavy", format!("{big}; echo $x | grep -cE '(0|1)*0(0|1){{20}}2'")),
+        ("grep classes", format!("{big}; echo $x | grep -cE '(\\w|\\d)*\\w{{12}}x'")),
+        ("grep -o", format!("{big}; echo $x | grep -oE '.*x|0' | wc -l")),
+        ("grep -o lines", format!("{lines}; grep -oE '(.*x|0)' /tmp/lines | wc -l")),
+        ("sed g", format!("{big}; echo $x | sed -E 's/(.*x|0)/y/g' | wc -c")),
+        ("sed nth", format!("{big}; echo $x | sed -E 's/(.*x|0)/y/3999999' | wc -c")),
+        (
+            "sed commands",
+            format!("{lines}; sed '{}' /tmp/lines | wc -l", "s/1/2/;s/2/1/;".repeat(15_000)),
+        ),
+        (
+            "sed addresses",
+            format!("{lines}; sed -n '{}' /tmp/lines | wc -l", "/x.*y.*z/p;".repeat(20_000)),
+        ),
+        ("sort keys", format!("{lines}; sort -t0 {} /tmp/lines | wc -l", "-k2,90 ".repeat(16))),
+        ("sort -V", format!("{lines}; sort -V /tmp/lines /tmp/lines /tmp/lines | wc -l")),
+        ("sort -f", format!("{big}; printf '%s\\n' $x $x | sort -f | wc -l")),
+        (
+            "cut ranges",
+            format!(
+                "{lines}; cut -c {} /tmp/lines | wc -l",
+                (1..40_000).map(|n| (n * 2).to_string()).collect::<Vec<_>>().join(",")
+            ),
+        ),
+        ("tr sets", format!("{big}; echo $x | tr '\\001-\\U0000FFFF' '\\002-\\U0000FFFF' | wc -c")),
+        ("tr squeeze", format!("{big}; echo $x | tr -cs '\\001-\\U0000FFFF' x | wc -c")),
+        ("IFS", format!("{big}; IFS=$(printf '%s' {{1..10000}}); for w in $x; do :; done")),
+        ("uniq", format!("{lines}; uniq -c /tmp/lines /tmp/lines | wc -l")),
+        ("wc", format!("{big}; echo $x $x | wc -w")),
+        ("substrings", format!("{big}; : {}", "${x:1:1}".repeat(20_000))),
+        ("lengths", format!("{big}; : {}", "${#x}".repeat(40_000))),
+        ("upper case", format!("{big}; : {}", "${x^^}${x,,}".repeat(2_000))),
+        ("printf again", format!("printf '{}%.0s' {{1..10000}}", "%%".repeat(50_000))),
+        ("printf fields", "printf '%0999999d%.0s' {1..10000} | wc -c".to_string()),
+        (
+            "arithmetic chain",
+            format!(
+                "a='{0}'; b='{1}'; c='{2}'; d='{3}'; e='{4}'; f=1; echo $((a))",
+                "b+".repeat(4_000) + "b",
+                "c+".repeat(4_000) + "c",
+                "d+".repeat(4_000) + "d",
+                "e+".repeat(4_000) + "e",
+                "f+".repeat(4_000) + "f",
+            ),
+        ),
+        ("unclosed $((", "echo $((1) ) ".repeat(15_000)),
+        ("here-documents", format!("cat {}\nA\n", "<<A ".repeat(60_000))),
+        ("word of quotes", format!("echo {}", "\"\"''".repeat(60_000))),
+        ("comment", format!("#{}\n", "#".repeat(250_000))),
+        ("jq range", "jq -n '[range(1e9)] | length'".to_string()),
+        ("jq loop", "jq -n 'last(repeat(1))'".to_string()),
+        (
+            "jq match g",
+            "jq -n '[range(200000)] | map(tostring) | join(\"\") | [match(\"(.*x)|9\"; \"g\")] | length'"
+                .to_string(),
+        ),
+        (
+            "jq gsub",
+            format!("{big}; echo $x | jq -R 'gsub(\"(?<a>.*x)|0\"; \"y\") | length'"),
+        ),
+        (
+            "jq heavy test",
+            format!("{big}; echo $x | jq -R 'test(\"(0|1)*0(0|1){{20}}2\")'"),
+        ),
+        (
+            "jq many patterns",
+            "jq -n '[range(100000) | tostring | test(\"(a|b)*\" + . + \"{50}\")] | length'".to_string(),
+        ),
+        (
+            "jq groups",
+            format!(
+                "{big}; echo $x | jq -R '[match(\"{}0*{}\"; \"g\")] | length'",
+                "(".repeat(100),
+                ")".repeat(100)
+            ),
+        ),
+        ("jq sort", "jq -n '[range(1500000) | -.] | sort | length'".to_string()),
+        ("jq twice", "jq -n '[range(1e9)] | length'; jq -n '[range(1e9)] | length'".to_string()),
+        (
+            "xargs",
+            format!("{lines}; xargs -n 1 echo < /tmp/lines | wc -l"),
+        ),
+        (
+            "case patterns",
+            format!("{big}; case $x in {}1) echo yes;; esac", "*0*0*1|".repeat(30_000)),
+        ),
+        (
+            "sed many commands",
+            format!("{lines}; sed -n '{}' /tmp/lines | wc -l", "/x.*y.*z/p;".repeat(100)),
+        ),
+        ("glob files", format!("touch /tmp/{{1..60}}; echo /tmp/{stars}{stars}{stars}*x")),
+    ];
+    steps.push((
+        "brace product",
+        format!("echo {}", "{0,1}".repeat(13)) + &"{a,b}".repeat(3),
+    ));
+    steps
+}
+
+#[test]
+fn one_slow_step_ends_within_the_deadline() {
+    let limits = Limits {
+        max_millis: 1_000,
+        ..Limits::default()
+    };
+    let mut slowest = (std::time::Duration::ZERO, "");
+    for (name, script) in slow_steps() {
+        let started = std::time::Instant::now();
+        let result = run_with(&script, limits.clone());
+        let took = started.elapsed();
+        if took > slowest.0 {
+            slowest = (took, name);
+        }
+        println!(
+            "STEP {name}: {took:?}, exit {}: {}",
+            result.exit_code,
+            result
+                .stderr
+                .chars()
+                .take(100)
+                .collect::<String>()
+                .replace('\n', " ")
+        );
+        assert!(
+            took < std::time::Duration::from_millis(1_000) + tolerance(),
+            "{name} took {took:?}: {}",
+            result.stderr.chars().take(200).collect::<String>()
+        );
+    }
+    println!("STEP slowest: {} at {:?}", slowest.1, slowest.0);
+}
+
+/// `|`, `;` and `&` start no word inside `[[ ]]`: the parser used to go
+/// round on them for ever, growing its list of words until memory ran out.
+#[test]
+fn a_stray_operator_in_a_condition_is_a_syntax_error() {
+    for script in [
+        "[[ a | b ]]",
+        "[[ a ; ]]",
+        "[[ a & b ]]",
+        "[[ a =~ b | c ]]",
+    ] {
+        let result = run(script);
+        assert_eq!(result.exit_code, 2, "{script}: {}", result.output);
+        assert!(
+            result.stderr.contains("syntax error"),
+            "{script}: {}",
+            result.stderr
+        );
+    }
+    assert_eq!(run("[[ ab =~ ^(a|b)+$ ]] && echo yes").stdout, "yes\n");
+    assert_eq!(run("[[ ab =~ (a|b){2} ]] && echo yes").stdout, "yes\n");
+    assert_eq!(
+        run("[[ ( a == a ) && ! ( a == b ) ]] && echo yes").stdout,
+        "yes\n"
+    );
+}

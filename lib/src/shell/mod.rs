@@ -30,6 +30,7 @@ mod glob;
 mod interp;
 pub mod jq;
 pub mod parse;
+mod pattern;
 pub mod text;
 
 use std::collections::BTreeMap;
@@ -80,6 +81,59 @@ pub fn on_stack<R: Send>(run: impl FnOnce() -> R + Send) -> Result<R, String> {
 #[cfg(target_arch = "wasm32")]
 pub fn on_stack<R>(run: impl FnOnce() -> R) -> Result<R, String> {
     Ok(run())
+}
+
+/// What a command says when it stops because the script's time is up.
+pub(crate) const TIMED_OUT: &str = "stopped: the script's time is up";
+
+/// The script's deadline, for whatever loops inside one command. Reading
+/// the time costs little but not nothing, so [`Clock::late`] looks only
+/// every 64th call; once late, always late.
+pub struct Clock {
+    now: fn() -> i64,
+    deadline: i64,
+    calls: std::cell::Cell<u32>,
+    late: std::cell::Cell<bool>,
+}
+
+impl Clock {
+    pub(crate) fn new(now: fn() -> i64, deadline: i64) -> Self {
+        Self {
+            now,
+            deadline,
+            calls: std::cell::Cell::new(0),
+            late: std::cell::Cell::new(false),
+        }
+    }
+
+    /// A clock that is never late, for a caller without a deadline.
+    pub fn unlimited() -> Self {
+        Self::new(|| 0, i64::MAX)
+    }
+
+    /// Milliseconds until the deadline; negative when it has passed.
+    pub fn left(&self) -> i64 {
+        self.deadline.saturating_sub((self.now)())
+    }
+
+    /// Whether the deadline has passed, read now.
+    pub fn late_now(&self) -> bool {
+        if !self.late.get() && (self.now)() > self.deadline {
+            self.late.set(true);
+        }
+        self.late.get()
+    }
+
+    /// Whether the deadline has passed, read every 64th call: for a loop
+    /// whose turns are short.
+    pub fn late(&self) -> bool {
+        let calls = self.calls.get().wrapping_add(1);
+        self.calls.set(calls);
+        if calls.is_multiple_of(64) {
+            return self.late_now();
+        }
+        self.late.get()
+    }
 }
 
 /// The error for one level too many.

@@ -21,6 +21,7 @@
 //!   program runs on its own thread with a large stack for the same reason.
 
 use std::cell::Cell;
+use std::rc::Rc;
 
 use jaq_core::box_iter::box_once;
 use jaq_core::load::lex::StrPart;
@@ -29,9 +30,10 @@ use jaq_core::load::{self, Arena, File, Loader};
 use jaq_core::native::{self, bome, v};
 use jaq_core::ops::Math;
 use jaq_core::path::{Part, Path};
-use jaq_core::{data, Compiler, Ctx, DataT, Error, Exn, Native, Vars};
+use jaq_core::{data, Compiler, Ctx, DataT, Error, Exn, Native, ValR, Vars};
 use jaq_json::{read, write, Val};
 
+use super::pattern::{Flags, Matcher};
 use super::{Files, Output, Stdin};
 
 /// Values one program may yield from its generators (`.[]`, `..`, array
@@ -93,12 +95,171 @@ fn on_time() -> Result<(), Error<Val>> {
         // Stays in the past, so whatever catches this error fails again.
         STEPS_LEFT.with(|left| left.set(0));
         TURNS_LEFT.with(|left| left.set(0));
-        return Err(Error::str(format!(
-            "this jq program ran longer than {} s. Narrow the input first.",
-            MAX_MILLIS / 1000
-        )));
+        return Err(late());
     }
     Ok(())
+}
+
+fn late() -> Error<Val> {
+    Error::str(format!(
+        "this jq program ran out of time (a program has {} s, and no more than the script has left). Narrow the input first.",
+        MAX_MILLIS / 1000
+    ))
+}
+
+thread_local! {
+    /// The patterns a program used last, compiled: `map(test("x"))` asks
+    /// for the same one for every item.
+    static PATTERNS: std::cell::RefCell<Vec<(String, String, Rc<Matcher>)>> =
+        const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// `matches`, `split_matches` and `split_`, which `test`, `match`,
+/// `capture`, `scan`, `split`, `sub` and `gsub` are made of. The library's
+/// own run on an engine that cannot be interrupted and is quadratic with
+/// "g"; these use the shell's patterns: a known cost for one search, and the
+/// clock between two.
+fn regex(input: &Val, re: &Val, flags: &Val, mismatches: bool, matches: bool) -> ValR<Val> {
+    use jaq_core::ValT as _;
+    use jaq_std::ValT as _;
+    let as_text = |value: &'_ Val| -> Result<String, Error<Val>> {
+        let bytes = value.try_as_utf8_bytes()?;
+        Ok(String::from_utf8_lossy(bytes).into_owned())
+    };
+    let flags = as_text(flags)?;
+    let flags = flags.as_str();
+    let mut global = false;
+    let mut skip_empty = false;
+    let mut how = Flags::default();
+    for flag in flags.chars() {
+        match flag {
+            'g' => global = true,
+            'n' => skip_empty = true,
+            'i' => how.ignore_case = true,
+            'm' => how.multi_line = true,
+            's' => how.dot_matches_new_line = true,
+            'l' => how.swap_greed = true,
+            'x' => how.ignore_whitespace = true,
+            'p' => {
+                how.multi_line = true;
+                how.dot_matches_new_line = true;
+            }
+            other => return Err(Error::str(format!("invalid regex flag: {other}"))),
+        }
+    }
+    let re = as_text(re)?;
+    let re = re.as_str();
+    let known = PATTERNS.with(|patterns| {
+        patterns
+            .borrow()
+            .iter()
+            .find(|(pattern, with, _)| pattern == re && with == flags)
+            .map(|(_, _, matcher)| matcher.clone())
+    });
+    let matcher = match known {
+        Some(matcher) => matcher,
+        None => {
+            let matcher = Rc::new(
+                Matcher::with(re, how)
+                    .map_err(|why| Error::str(format!("invalid regex: {why}")))?,
+            );
+            PATTERNS.with(|patterns| {
+                let mut patterns = patterns.borrow_mut();
+                if patterns.len() >= 8 {
+                    patterns.remove(0);
+                }
+                patterns.push((re.to_string(), flags.to_string(), matcher.clone()));
+            });
+            matcher
+        }
+    };
+    let bytes = input.try_as_utf8_bytes()?;
+    let text = std::str::from_utf8(bytes).map_err(|_| Error::str("the text is not UTF-8"))?;
+    let sub = |from: usize, to: usize| input.as_sub_str(bytes.get(from..to).unwrap_or_default());
+    let clock = super::Clock::new(crate::utils::now, DEADLINE.with(Cell::get));
+    let names: Vec<Option<&str>> = matcher.regex().capture_names().collect();
+
+    let mut out: Vec<Val> = Vec::new();
+    let mut failed: Option<Error<Val>> = None;
+    let mut copied = 0usize;
+    // Where the characters are counted up to: `(bytes, characters)`.
+    let mut counted = (0usize, 0usize);
+    let done = matcher.each(text, &clock, |captures| {
+        let Some(whole) = captures.get(0) else {
+            return Ok(false);
+        };
+        if skip_empty && whole.start() == whole.end() {
+            return Ok(true);
+        }
+        if mismatches {
+            out.push(sub(copied, whole.start()));
+            copied = whole.end();
+        }
+        if matches {
+            // Offsets and lengths are in characters. Count once, from the
+            // start of this match, over the ends of all its groups in order.
+            let groups: Vec<(usize, usize, usize)> = captures
+                .iter()
+                .enumerate()
+                .filter_map(|(index, group)| group.map(|g| (index, g.start(), g.end())))
+                .collect();
+            let mut ends: Vec<usize> = groups.iter().flat_map(|(_, a, b)| [*a, *b]).collect();
+            ends.sort_unstable();
+            ends.dedup();
+            let mut chars_at: Vec<(usize, usize)> = Vec::with_capacity(ends.len());
+            for end in ends {
+                let more = text
+                    .get(counted.0..end)
+                    .map_or(0, |part| part.chars().count());
+                counted = (end, counted.1.saturating_add(more));
+                chars_at.push(counted);
+            }
+            let chars = |byte: usize| {
+                chars_at
+                    .binary_search_by_key(&byte, |(at, _)| *at)
+                    .map_or(0, |found| chars_at.get(found).map_or(0, |(_, c)| *c))
+            };
+            let mut found: Vec<Val> = Vec::with_capacity(groups.len());
+            for (index, from, to) in groups {
+                let offset = chars(from);
+                let length = chars(to).saturating_sub(offset);
+                let mut fields = vec![
+                    ("offset", Val::from(offset as isize)),
+                    ("length", Val::from(length as isize)),
+                    ("string", sub(from, to)),
+                ];
+                if let Some(Some(name)) = names.get(index) {
+                    fields.push(("name", Val::from(name.to_string())));
+                }
+                let object = Val::from_map(
+                    fields
+                        .into_iter()
+                        .map(|(key, value)| (Val::from(key.to_string()), value)),
+                );
+                match object {
+                    Ok(object) => found.push(object),
+                    Err(error) => {
+                        failed = Some(error);
+                        return Ok(false);
+                    }
+                }
+            }
+            out.push(found.into_iter().collect());
+        }
+        Ok(global)
+    });
+    if let Some(error) = failed {
+        return Err(error);
+    }
+    match done {
+        Ok(()) => {}
+        Err(why) if why == super::TIMED_OUT => return Err(late()),
+        Err(why) => return Err(Error::str(why)),
+    }
+    if mismatches {
+        out.push(sub(copied, text.len()));
+    }
+    Ok(out.into_iter().collect())
 }
 
 /// Refuses a value heavier than [`MAX_WEIGHT`]. Walks no further than that.
@@ -190,7 +351,48 @@ fn own_funs<D: for<'a> DataT<V<'a> = Val>>() -> impl Iterator<Item = native::Fun
         v(0),
         Native::new(|_| bome(Ok(Val::from(crate::utils::now() as f64 / 1000.0)))),
     );
-    [tick, turn, cap, mul, now].into_iter()
+    let regex_fun = |name: &'static str, mismatches: bool, matches: bool| -> native::Fun<D> {
+        match (mismatches, matches) {
+            (false, _) => (
+                name,
+                v(2),
+                Native::new(|mut cv| {
+                    let flags = cv.0.pop_var();
+                    let re = cv.0.pop_var();
+                    bome(regex(&cv.1, &re, &flags, false, true))
+                }),
+            ),
+            (true, true) => (
+                name,
+                v(2),
+                Native::new(|mut cv| {
+                    let flags = cv.0.pop_var();
+                    let re = cv.0.pop_var();
+                    bome(regex(&cv.1, &re, &flags, true, true))
+                }),
+            ),
+            (true, false) => (
+                name,
+                v(2),
+                Native::new(|mut cv| {
+                    let flags = cv.0.pop_var();
+                    let re = cv.0.pop_var();
+                    bome(regex(&cv.1, &re, &flags, true, false))
+                }),
+            ),
+        }
+    };
+    [
+        tick,
+        turn,
+        cap,
+        mul,
+        now,
+        regex_fun("matches", false, true),
+        regex_fun("split_matches", true, true),
+        regex_fun("split_", true, false),
+    ]
+    .into_iter()
 }
 
 fn call(name: &str) -> Term<&str> {
@@ -403,6 +605,8 @@ struct Job {
     named: Vec<(String, String, bool)>,
     positional: Vec<(String, bool)>,
     limit: usize,
+    /// How long the program may run.
+    millis: i64,
 }
 
 #[derive(Default)]
@@ -419,9 +623,14 @@ pub fn run(
     files: &Files,
     out: &mut Output,
     limit: usize,
+    clock: &super::Clock,
 ) -> i32 {
     let job = match job(args, stdin, files, limit) {
-        Ok(job) => job,
+        // One deadline for the whole script: `jq` gets what is left of it.
+        Ok(job) => Job {
+            millis: MAX_MILLIS.min(clock.left()),
+            ..job
+        },
         Err(message) => {
             out.err_line(&format!("jq: {message}"));
             return 2;
@@ -477,6 +686,7 @@ fn job(args: &[String], stdin: &mut Stdin, files: &Files, limit: usize) -> Resul
         named: Vec::new(),
         positional: Vec::new(),
         limit,
+        millis: MAX_MILLIS,
     };
     let mut program = None;
     let mut paths: Vec<&String> = Vec::new();
@@ -798,6 +1008,8 @@ fn execute_into(job: &Job, done: &mut Done) -> Result<i32, Failure> {
         .chain(jaq_json::funs::<D>())
         .filter_map(|(name, arity, native)| match name {
             "env" | "now" | "halt" | "debug_empty" | "stderr_empty" | "input" | "inputs" => None,
+            // Replaced by the ones in `own_funs`.
+            "matches" | "split_matches" | "split_" => None,
             "range" => Some(("_range", arity, native)),
             _ => Some((name, arity, native)),
         });
@@ -828,7 +1040,7 @@ fn execute_into(job: &Job, done: &mut Done) -> Result<i32, Failure> {
 
     STEPS_LEFT.with(|left| left.set(STEPS));
     TURNS_LEFT.with(|left| left.set(TURNS));
-    DEADLINE.with(|deadline| deadline.set(crate::utils::now() + MAX_MILLIS));
+    DEADLINE.with(|deadline| deadline.set(crate::utils::now().saturating_add(job.millis)));
     let pp = write::Pp {
         indent: (!job.compact).then(|| job.indent.clone()),
         sort_keys: job.sort_keys,
@@ -946,6 +1158,7 @@ mod tests {
             files,
             &mut out,
             1 << 20,
+            &crate::shell::Clock::unlimited(),
         );
         (out.stdout(), out.stderr(), status)
     }
@@ -1276,6 +1489,7 @@ mod tests {
             &Files::new(1 << 20, 8),
             &mut out,
             10_000,
+            &crate::shell::Clock::unlimited(),
         );
         assert_eq!(status, 5);
         assert!(
