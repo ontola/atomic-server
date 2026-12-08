@@ -4,6 +4,8 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 ## UNRELEASED
 
+- Leaving a conversation while its change is still being sent no longer shows a 'Save is still queued' error.
+
 ## [v0.41.3] - 2026-12-07
 
 - Signing in with an older agent secret (one issued as `https://atomicdata.dev/agents/…`) on a server or the desktop app that is not that server brings the old account's name, description and drives along again. The migration read the new, empty `atomic:agent:` profile of the agent signing in before the old server, so it found nothing to copy.
