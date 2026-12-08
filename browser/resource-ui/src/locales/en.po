@@ -2598,6 +2598,7 @@ msgstr "There are no tags yet."
 msgid "Open tag page"
 msgstr "Open tag page"
 
+#: ../data-browser/src/actions/resourceActions.tsx
 #: ../data-browser/src/components/ShareLink.tsx
 msgid "Link copied to clipboard"
 msgstr "Link copied to clipboard"
@@ -14286,3 +14287,11 @@ msgstr "We sent a link to <0/>. Open it, then come back here: this page continue
 #: ../data-browser/src/components/ResourceContextMenu/index.tsx
 msgid "Show or hide the other actions"
 msgstr "Show or hide the other actions"
+
+#: ../data-browser/src/actions/resourceActions.tsx
+msgid "Copy link"
+msgstr "Copy link"
+
+#: ../data-browser/src/actions/resourceActions.tsx
+msgid "Copy the link to this resource."
+msgstr "Copy the link to this resource."

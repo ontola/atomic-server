@@ -2598,6 +2598,7 @@ msgstr "Il n'y a pas encore d'étiquettes."
 msgid "Open tag page"
 msgstr "Ouvrir la page des tags"
 
+#: ../data-browser/src/actions/resourceActions.tsx
 #: ../data-browser/src/components/ShareLink.tsx
 msgid "Link copied to clipboard"
 msgstr "Lien copié dans le presse-papiers"
@@ -14280,3 +14281,11 @@ msgstr "Nous avons envoyé un lien à <0/>. Ouvrez-le, puis revenez ici : cette 
 #: ../data-browser/src/components/ResourceContextMenu/index.tsx
 msgid "Show or hide the other actions"
 msgstr "Afficher ou masquer les autres actions"
+
+#: ../data-browser/src/actions/resourceActions.tsx
+msgid "Copy link"
+msgstr "Copier le lien"
+
+#: ../data-browser/src/actions/resourceActions.tsx
+msgid "Copy the link to this resource."
+msgstr "Copier le lien vers cette ressource."

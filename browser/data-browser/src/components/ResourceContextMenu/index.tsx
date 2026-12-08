@@ -95,6 +95,7 @@ export const ContextMenuOptions = {
   Edit: 'edit',
   Scope: 'scope',
   Share: 'share',
+  CopyLink: 'copyLink',
   Tags: 'tags',
   Delete: 'delete',
   Restore: 'restore',

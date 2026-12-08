@@ -2597,6 +2597,7 @@ msgstr "Belum ada tag."
 msgid "Open tag page"
 msgstr "Buka halaman tag"
 
+#: ../data-browser/src/actions/resourceActions.tsx
 #: ../data-browser/src/components/ShareLink.tsx
 msgid "Link copied to clipboard"
 msgstr "Tautan disalin ke papan klip"
@@ -14275,3 +14276,11 @@ msgstr "Kami mengirim tautan ke <0/>. Buka tautan itu, lalu kembali ke sini: hal
 #: ../data-browser/src/components/ResourceContextMenu/index.tsx
 msgid "Show or hide the other actions"
 msgstr "Tampilkan atau sembunyikan tindakan lainnya"
+
+#: ../data-browser/src/actions/resourceActions.tsx
+msgid "Copy link"
+msgstr "Salin tautan"
+
+#: ../data-browser/src/actions/resourceActions.tsx
+msgid "Copy the link to this resource."
+msgstr "Salin tautan ke sumber daya ini."
