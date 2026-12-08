@@ -360,10 +360,9 @@ the docker socket, the read-only root).
 
 ## Known gaps
 
-- **No live model run has been done.** There was no API key or federation
-  rule where this was built; the adapter and the federation exchange are
-  covered by unit tests against a fake API only. Expect to fix something on
-  the first real run.
+- **One live round so far** (Opus 5.5, run 48025208613; findings and the
+  defects it exposed in `planning/agent-shell.md`). A second model is still
+  to run.
 - **apps**: installing the statement app over HTTP does not work yet.
   `POST /plugin-release-package` loads every package as a server module to ask
   which classes it extends, and the `sandboxed-app` statement component

@@ -25,10 +25,12 @@ fewer tokens, on two models.
       harness (`lib/models/credentials.mjs`), a Docker sandbox for the bash
       variant (`--sandbox docker`), a token budget (`--max-total-tokens`),
       and `.github/workflows/agent-bench.yml` (manual, develop only).
-- [ ] Set up the federation rule and the four repository variables (see the
+- [x] Set up the federation rule and the four repository variables (see the
       agent-bench README, "Running in CI"), then a first dispatch with one
       task to prove the exchange.
-- [ ] Live runs of both variants, three runs each on two models; read failed
+- [x] First live round: Opus 5.5, 20 shared tasks x 3 runs (Agent bench run
+      48025208613). Results below; its three defects are fixed.
+- [ ] Rerun Opus 5.5 after the fixes, then a second model; read failed
       transcripts, fix one thing, rerun.
 - [ ] Criterion bench for an export call (`call_export`); reuse instances if
       the overhead is above 1 ms.
@@ -38,6 +40,38 @@ fewer tokens, on two models.
       three duplicated tool sets go.
 - [ ] If not: keep the typed tools; exports as resources so the assistant and
       Cmd+K can call app functions.
+
+## First round (Opus 5.5, run 48025208613)
+
+On the 20 tasks both variants ran (apps skip for both, history for MCP), 3
+runs each: **bash passed 93% (56 of 60), MCP 85% (51 of 60), and bash used
+45% fewer tokens per run** (about 45k against 82k; turns 7.2 against 6.6).
+That meets the decision rule on one model. Three defects distorted it:
+
+- **Checker too strict.** `find-overdue-report` failed 6 of 6 in both
+  variants, and bash `find-anna-open` once, on right answers: the model
+  listed the names, then named the tasks that did not count ("two others
+  are past due but done: ..."). The tasks graded by `exactNames` now ask for
+  an `ANSWER:` line followed by the names, and only that part is graded.
+- **`atomic-cli search` failed on every query** ("Requested subject not
+  found in returned resources"): the Rust client compared the endpoint's
+  subject without its query string with the URL it asked for. Fixed; search
+  now prints `ls`-style lines scoped to the configured drive. The bash runs
+  fell back to `ls` and `cat`, so this cost turns, not passes.
+- **MCP `search` found no person or project.** The bench ontology (from JSON
+  Schema, `ensure_ontology`) gives `name` its own `atomic:prop:` Property,
+  which the search index did not read, so those resources had no searchable
+  text. And an unscoped search ranked every drive on the server, then
+  dropped what the agent could not read, so with many seeded workspaces a
+  common word ("Finance") found nothing. The other six MCP failures trace
+  to this: in `rights-share-read` (3) and `rights-revoke` (2) the model
+  could not find Bram's agent and stopped without a change, and one
+  `rights-share-edit` ran out of turns searching. Bash lost no runs besides
+  the four checker false negatives. The index now reads an ontology's own `name`, `title`
+  and `description`; MCP search defaults to the shared drives.
+
+Also: the bash variant spent its first turn on `atomic-cli --help` in every
+run; its system prompt now has a 15-line command overview.
 
 ## Known gaps
 
@@ -50,5 +84,15 @@ fewer tokens, on two models.
   loads every package as a server module), so the three `apps` tasks skip.
 - MCP has no history tools, so the four `history` tasks skip for `mcp`.
 - `log` shows a signer only where the server kept the attribution.
+- The first round's numbers include the three defects above; the rerun
+  decides. The overview in the bash prompt also shifts tokens: compare
+  against the rerun, not against round one.
+- `GET /search` over HTTP without `parents` still ranks the whole server and
+  filters on rights afterwards (three times the limit), so on a busy server
+  a common word can come back empty. `atomic-cli` and MCP now always scope;
+  the app scopes to a drive too.
+- The search index reads an ontology's own `name` only when the Property is
+  in the store at indexing time. In the browser, resources indexed before
+  this change are picked up when next written (the server rebuilds once).
 - Readable paths (`/drive/folder/name`) are still strategy
   (`main-drive-and-paths.md`); commands take subjects.
