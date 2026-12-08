@@ -35,6 +35,10 @@ pub(crate) async fn shared_drive() -> &'static str {
 #[tokio::test]
 async fn the_agent_profile_is_saved_and_read_back() {
     shared_drive().await;
+    // The real-server test drains this shared agent's outbox over its
+    // WebSocket; without the lock it can send the profile commit before the
+    // `has_pending` check below.
+    let _guard = PRIVATE_DRIVE.lock().await;
     set_agent_profile("Pelican".into(), "Likes fish".into(), None)
         .await
         .unwrap();
