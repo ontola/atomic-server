@@ -11582,10 +11582,6 @@ msgid "New changes stay on this device until there is room. Free up space or mov
 msgstr "Nieuwe wijzigingen blijven op dit apparaat totdat er ruimte is. Maak ruimte vrij of kies een groter abonnement, dan worden ze gesynchroniseerd."
 
 #: ../data-browser/src/helpers/syncProblem.ts
-msgid "Your account has no write access there. Your changes stay on this device. Ask the owner to give you access."
-msgstr "Je account heeft daar geen schrijftoegang. Je wijzigingen blijven op dit apparaat. Vraag de eigenaar om je toegang te geven."
-
-#: ../data-browser/src/helpers/syncProblem.ts
 msgid "This is a problem on our side, not something you did. Your changes are safe on this device and will sync once it is fixed."
 msgstr "Dit is een probleem aan onze kant, niet iets wat jij hebt gedaan. Je wijzigingen staan veilig op dit apparaat en worden gesynchroniseerd zodra het is opgelost."
 
@@ -14286,3 +14282,15 @@ msgstr "We hebben een link gestuurd naar <0/>. Open deze en kom hier terug: deze
 #: ../data-browser/src/components/ResourceContextMenu/index.tsx
 msgid "Show or hide the other actions"
 msgstr "De overige acties tonen of verbergen"
+
+#: ../data-browser/src/components/SyncProblemBanner.tsx
+msgid "Signed-in identity: <0/>"
+msgstr "Ingelogde identiteit: <0/>"
+
+#: ../data-browser/src/components/SyncProblemBanner.tsx
+msgid "Review or switch identity"
+msgstr "Identiteit bekijken of wisselen"
+
+#: ../data-browser/src/helpers/syncProblem.ts
+msgid "Your changes stay on this device under the identity that signed them. Ask the drive owner to grant that identity write access, then try again."
+msgstr "Je wijzigingen blijven op dit apparaat bij de identiteit die ze heeft ondertekend. Vraag de eigenaar van de drive om die identiteit schrijfrechten te geven en probeer het opnieuw."

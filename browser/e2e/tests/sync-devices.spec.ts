@@ -1,3 +1,6 @@
+import { once } from 'node:events';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { test, expect, type Page } from './fixtures';
 import {
   before,
@@ -43,74 +46,79 @@ test.describe('sync page devices', () => {
     page,
     browserDiagnostics,
   }, testInfo) => {
-    const portal = 'https://sync-provider.example';
+    let linkRequests = 0;
+    let approved = false;
+    // A real loopback origin exercises CORS and lets Chromium deliver the
+    // concurrent account metadata reads that follow device approval.
+    const service = createServer((request, response) => {
+      const path = request.url ?? '';
+      response.setHeader(
+        'access-control-allow-origin',
+        new URL(FRONTEND_URL).origin,
+      );
+      response.setHeader('access-control-allow-methods', 'GET,POST,OPTIONS');
+      response.setHeader(
+        'access-control-allow-headers',
+        'content-type,authorization',
+      );
+
+      const answer = (status: number, body?: unknown) => {
+        if (body !== undefined)
+          response.setHeader('content-type', 'application/json');
+        response.writeHead(status);
+        response.end(body === undefined ? undefined : JSON.stringify(body));
+      };
+
+      if (request.method === 'OPTIONS' || path === '/api/recovery-secret')
+        return answer(204);
+
+      if (path === '/api/me') {
+        return request.headers.authorization ===
+          'Bearer sync-test-managed-token'
+          ? answer(200, { email: 'linked@example.com' })
+          : answer(401);
+      }
+
+      if (path === '/api/auth/providers')
+        return answer(200, { google: true, apple: false, github: false });
+
+      if (path === '/api/device-link' && request.method === 'POST') {
+        linkRequests++;
+
+        return answer(200, {
+          device_code: 'sync-test-device',
+          user_code: 'ABCD-EFGH',
+          expires_in: 600,
+          interval: 1,
+        });
+      }
+
+      if (path.startsWith('/api/device-link/'))
+        return answer(
+          200,
+          approved
+            ? { state: 'approved', token: 'sync-test-managed-token' }
+            : { state: 'pending' },
+        );
+      answer(200, []);
+    });
+    await once(service.listen(0, '127.0.0.1'), 'listening');
+    const { port } = service.address() as AddressInfo;
+    const portal = 'http://127.0.0.1:' + port;
+    page.once('close', () => {
+      service.close();
+      service.closeAllConnections();
+    });
     browserDiagnostics.expect(
       'error',
       /^Failed to load resource: the server responded with a status of 401 \(Unauthorized\)$/,
       'The pilot account endpoint rejects the initial request before a device bearer exists.',
       1,
-      /^https:\/\/sync-provider\.example\/api\/me$/,
+      new RegExp(portal.replaceAll('.', '\\.') + '/api/me$'),
     );
-    let linkRequests = 0;
-    let approved = false;
     await page.addInitScript(portalUrl => {
       Object.assign(window, { __ATOMIC_MANAGED__: { portalUrl } });
     }, portal);
-    await page.route(`${portal}/api/**`, route => {
-      const request = route.request();
-      const path = new URL(request.url()).pathname;
-      const headers = {
-        'access-control-allow-origin': new URL(FRONTEND_URL).origin,
-        'access-control-allow-methods': 'GET,POST,OPTIONS',
-        'access-control-allow-headers': 'content-type,authorization',
-      };
-
-      if (request.method() === 'OPTIONS') {
-        return route.fulfill({ status: 204, headers });
-      }
-
-      if (path === '/api/me') {
-        return request.headers().authorization ===
-          'Bearer sync-test-managed-token'
-          ? route.fulfill({ headers, json: { email: 'linked@example.com' } })
-          : route.fulfill({ status: 401, headers });
-      }
-
-      if (path === '/api/auth/providers') {
-        return route.fulfill({
-          headers,
-          json: { google: true, apple: false, github: false },
-        });
-      }
-
-      if (path === '/api/device-link' && request.method() === 'POST') {
-        linkRequests += 1;
-
-        return route.fulfill({
-          headers,
-          json: {
-            device_code: 'sync-test-device',
-            user_code: 'ABCD-EFGH',
-            expires_in: 600,
-            interval: 1,
-          },
-        });
-      }
-
-      // Nothing stored yet: what the portal answers before a backup exists.
-      if (path === '/api/recovery-secret') {
-        return route.fulfill({ status: 204, headers });
-      }
-
-      return route.fulfill({
-        headers,
-        json: path.startsWith('/api/device-link/')
-          ? approved
-            ? { state: 'approved', token: 'sync-test-managed-token' }
-            : { state: 'pending' }
-          : [],
-      });
-    });
     await gotoAccount(page);
     const provider = page.getByTestId('provider-card');
     await expect(provider.getByTestId('provider-account')).toContainText(
@@ -137,7 +145,7 @@ test.describe('sync page devices', () => {
     expect(linkRequests).toBe(1);
     await expect(
       provider.getByRole('link', {
-        name: 'sync-provider.example/link',
+        name: new URL(portal).host + '/link',
         exact: true,
       }),
     ).toHaveAttribute('href', `${portal}/link?code=ABCD-EFGH`);

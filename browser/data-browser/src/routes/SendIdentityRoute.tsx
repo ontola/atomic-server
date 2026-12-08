@@ -340,7 +340,8 @@ function SendIdentityPage() {
                 <UnlockBackupForm
                   methods={phase.methods}
                   busy={busy}
-                  error={error ?? phase.reason}
+                  reason={phase.reason}
+                  error={error}
                   onUnlock={(method, input) =>
                     void unlockStep(phase, method, input)
                   }

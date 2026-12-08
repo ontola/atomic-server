@@ -2184,6 +2184,7 @@ export function SyncSettings({
       {syncProblem && (
         <SyncProblemBanner
           problem={syncProblem}
+          activeAgent={store.getAgent()?.subject}
           notified={isErrorReportingEnabled()}
           retrying={syncRetrying}
           onTryAgain={() => void tryAgainSync()}

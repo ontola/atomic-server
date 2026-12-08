@@ -180,6 +180,21 @@ describe('unlockForSend and sendIdentity', () => {
     ).rejects.toThrow(/not a valid secret/);
   });
 
+  it('shows the contact address when the backup is keyed by account ID', async () => {
+    const { unlockForSend } = await import('./sendIdentity');
+    const other = await secretOf();
+    const recovery = {
+      ...backup(['recovery-code']),
+      owner_email: 'acct_123',
+      owner_address: 'owner@example.com',
+    };
+
+    managedFetch.mockResolvedValueOnce(new Response('null'));
+    await expect(
+      unlockForSend(recovery, 'secret', other.secret),
+    ).rejects.toThrow(/backup on owner@example\.com holds/);
+  });
+
   it('accepts the agent signed in here', async () => {
     const { unlockForSend } = await import('./sendIdentity');
     const mine = await secretOf();

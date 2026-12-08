@@ -11576,10 +11576,6 @@ msgid "New changes stay on this device until there is room. Free up space or mov
 msgstr "Los cambios nuevos se quedan en este dispositivo hasta que haya espacio. Libera espacio o cambia a un plan mayor y se sincronizarán."
 
 #: ../data-browser/src/helpers/syncProblem.ts
-msgid "Your account has no write access there. Your changes stay on this device. Ask the owner to give you access."
-msgstr "Tu cuenta no tiene acceso de escritura allí. Tus cambios se quedan en este dispositivo. Pide al propietario que te dé acceso."
-
-#: ../data-browser/src/helpers/syncProblem.ts
 msgid "This is a problem on our side, not something you did. Your changes are safe on this device and will sync once it is fixed."
 msgstr "Este es un problema nuestro, no algo que hayas hecho. Tus cambios están seguros en este dispositivo y se sincronizarán cuando se solucione."
 
@@ -14280,3 +14276,15 @@ msgstr "Hemos enviado un enlace a <0/>. Ábrelo y vuelve aquí: esta página con
 #: ../data-browser/src/components/ResourceContextMenu/index.tsx
 msgid "Show or hide the other actions"
 msgstr "Mostrar u ocultar las demás acciones"
+
+#: ../data-browser/src/components/SyncProblemBanner.tsx
+msgid "Signed-in identity: <0/>"
+msgstr "Identidad con la que has iniciado sesión: <0/>"
+
+#: ../data-browser/src/components/SyncProblemBanner.tsx
+msgid "Review or switch identity"
+msgstr "Revisar o cambiar de identidad"
+
+#: ../data-browser/src/helpers/syncProblem.ts
+msgid "Your changes stay on this device under the identity that signed them. Ask the drive owner to grant that identity write access, then try again."
+msgstr "Tus cambios se quedan en este dispositivo con la identidad que los firmó. Pide al propietario del drive que dé acceso de escritura a esa identidad y vuelve a intentarlo."
