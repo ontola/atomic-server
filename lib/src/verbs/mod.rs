@@ -111,6 +111,23 @@ pub trait Io {
     fn note(&self, text: &str);
     /// All of stdin.
     fn stdin(&self) -> AtomicResult<String>;
+    /// Why a verb should stop now, when its caller has a budget that ran
+    /// out (time, output). A verb asks before every row it reads or writes.
+    fn stop(&self) -> Option<String> {
+        None
+    }
+    /// The most rows one call may ask for.
+    fn most_rows(&self) -> usize {
+        usize::MAX
+    }
+}
+
+/// Ends the verb when its caller's budget has run out.
+pub(crate) fn halt<B: Backend>(cx: Cx<'_, B>) -> AtomicResult<()> {
+    match cx.io.stop() {
+        Some(why) => Err(why.into()),
+        None => Ok(()),
+    }
 }
 
 /// What every verb gets: its backend and its streams.

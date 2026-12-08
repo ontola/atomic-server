@@ -15,7 +15,7 @@
 
 use serde_json::{json, Value};
 
-use super::{emit, note, Backend, Cx, Format};
+use super::{emit, halt, note, Backend, Cx, Format};
 use crate::{errors::AtomicResult, history::VersionID, loro::AtomicLoroDoc, Storelike};
 
 /// One change in the oplog, the unit versions are made of.
@@ -216,6 +216,7 @@ pub async fn log<B: Backend>(
     // Newest first; each version is compared with the one before it.
     let mut newer: Option<(usize, State)> = None;
     for index in 0..all.len().min(MAX_COMPARED) {
+        halt(cx)?;
         if rows.len() >= limit {
             break;
         }

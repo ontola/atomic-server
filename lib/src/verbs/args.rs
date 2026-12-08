@@ -4,9 +4,9 @@
 use std::collections::HashMap;
 
 use super::{
-    build_args, call, cat, create, destroy, drive_or_default, list_exports, log, ls, query, remove,
-    revert, search, set, share, Backend, CatOpts, CreateOpts, Cx, Format, QueryOpts, SearchArgs,
-    ShareOpts,
+    build_args, call, cat, create, destroy, drive_or_default, list_exports, log, ls, note, query,
+    remove, revert, search, set, share, Backend, CatOpts, CreateOpts, Cx, Format, QueryOpts,
+    SearchArgs, ShareOpts,
 };
 use crate::errors::AtomicResult;
 
@@ -135,13 +135,26 @@ fn need(verb: &str, what: &str) -> crate::errors::AtomicError {
     format!("{verb} needs {what}. Usage: {}", usage(verb)).into()
 }
 
+/// `--limit`, no higher than the caller allows; says so when it gives less.
+fn rows<B: Backend>(cx: Cx<'_, B>, parsed: &Parsed, default: usize) -> AtomicResult<usize> {
+    let asked = parsed.number("limit", default)?;
+    let most = cx.io.most_rows();
+    if asked > most {
+        note!(
+            cx,
+            "--limit {asked} is more than one call gives here: at most {most} rows. Narrow with --where or --parent to reach the rest."
+        );
+    }
+    Ok(asked.min(most))
+}
+
 /// Runs a verb with its command-line arguments.
 pub async fn run<B: Backend>(cx: Cx<'_, B>, verb: &str, args: &[String]) -> AtomicResult<()> {
     match verb {
         "ls" => {
             let parsed = Parsed::new(verb, args, &["limit", "as"], &[])?;
             let subject = parsed.rest.first().cloned();
-            ls(cx, subject, parsed.number("limit", 500)?, parsed.format()?).await
+            ls(cx, subject, rows(cx, &parsed, 500)?, parsed.format()?).await
         }
         "cat" => {
             let parsed = Parsed::new(verb, args, &["as", "at"], &["text", "full-urls"])?;
@@ -169,7 +182,7 @@ pub async fn run<B: Backend>(cx: Cx<'_, B>, verb: &str, args: &[String]) -> Atom
                 drive: parsed.one("drive"),
                 sort: parsed.one("sort"),
                 desc: parsed.has("desc"),
-                limit: parsed.number("limit", 100)?,
+                limit: rows(cx, &parsed, 100)?,
                 full_urls: parsed.has("full-urls"),
             };
             query(cx, opts, parsed.format()?).await
@@ -183,7 +196,7 @@ pub async fn run<B: Backend>(cx: Cx<'_, B>, verb: &str, args: &[String]) -> Atom
                 query: parsed.rest.join(" "),
                 parent: parsed.one("parent"),
                 drive: parsed.one("drive"),
-                limit: parsed.number("limit", 20)?,
+                limit: rows(cx, &parsed, 20)?,
             };
             search(cx, args, parsed.format()?).await
         }
@@ -248,7 +261,7 @@ pub async fn run<B: Backend>(cx: Cx<'_, B>, verb: &str, args: &[String]) -> Atom
         "log" => {
             let parsed = Parsed::new(verb, args, &["limit", "as"], &[])?;
             let subject = parsed.rest.first().ok_or_else(|| need(verb, "a subject"))?;
-            log(cx, subject, parsed.number("limit", 50)?, parsed.format()?).await
+            log(cx, subject, rows(cx, &parsed, 50)?, parsed.format()?).await
         }
         "revert" => {
             let parsed = Parsed::new(verb, args, &[], &[])?;

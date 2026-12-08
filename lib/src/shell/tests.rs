@@ -33,7 +33,14 @@ impl Host for Echo {
         matches!(name, "ls" | "cat" | "query" | "set")
     }
 
-    async fn run(&self, name: &str, args: &[String], stdin: &mut Stdin, out: &mut Output) -> i32 {
+    async fn run(
+        &self,
+        name: &str,
+        args: &[String],
+        stdin: &mut Stdin,
+        out: &mut Output,
+        _: &crate::shell::Clock,
+    ) -> i32 {
         if name == "set" {
             out.err_line("set: you may not write here");
             return 1;

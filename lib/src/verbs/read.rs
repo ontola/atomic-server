@@ -4,8 +4,8 @@
 use serde_json::{json, Value};
 
 use super::{
-    did_you_mean, drive_or_default, emit, human_resource, keyed_by_shortname, note, Backend, Cx,
-    Format,
+    did_you_mean, drive_or_default, emit, halt, human_resource, keyed_by_shortname, note, Backend,
+    Cx, Format,
 };
 use crate::{
     errors::AtomicResult, schema::Property, urls, Resource, Storelike, Value as AtomicValue,
@@ -25,6 +25,7 @@ pub async fn collection_members<B: Backend>(
         .cloned()
         .unwrap_or_default();
     for member in listed {
+        halt(cx)?;
         match member {
             // A member the server did not nest: fetch it.
             Value::String(subject) => {
@@ -148,6 +149,7 @@ pub async fn ls<B: Backend>(
 
     let mut rows = Vec::new();
     for member in &members {
+        halt(cx)?;
         rows.push(json!({
             "@id": member.get("@id").cloned().unwrap_or(Value::Null),
             "name": display_name(member, cx.b.store()).await,
@@ -198,6 +200,7 @@ pub async fn cat<B: Backend>(
     let p = cx.b.prefix();
     let mut rows = Vec::new();
     for subject in subjects {
+        halt(cx)?;
         let mut resource = cx.b.get_json(subject).await?;
         if let Some(version) = &opts.at {
             resource = super::history::json_at(&resource, subject, version, p)?;
@@ -305,6 +308,7 @@ pub async fn query<B: Backend>(cx: Cx<'_, B>, opts: QueryOpts, format: Format) -
 
     let mut rows = Vec::new();
     for member in members.iter().take(opts.limit) {
+        halt(cx)?;
         let mut row = keyed_by_shortname(member, cx.b.store(), opts.full_urls).await;
         if !opts.full_urls {
             add_class(&mut row, member, cx.b.store()).await;
@@ -510,6 +514,7 @@ pub async fn search<B: Backend>(
     let hits = cx.b.search(&args.query, &scope, args.limit).await?;
     let mut rows = Vec::new();
     for resource in &hits {
+        halt(cx)?;
         rows.push(json!({
             "@id": resource.get("@id").cloned().unwrap_or(Value::Null),
             "name": display_name(resource, cx.b.store()).await,

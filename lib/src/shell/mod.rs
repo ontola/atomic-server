@@ -202,7 +202,15 @@ pub trait Host {
     fn has(&self, name: &str) -> bool;
 
     /// Runs a command and returns its exit code. Only called when `has(name)`.
-    async fn run(&self, name: &str, args: &[String], stdin: &mut Stdin, out: &mut Output) -> i32;
+    /// `clock` is the script's deadline: a command that loops reads it.
+    async fn run(
+        &self,
+        name: &str,
+        args: &[String],
+        stdin: &mut Stdin,
+        out: &mut Output,
+        clock: &Clock,
+    ) -> i32;
 
     /// Lines for `help`: the host's commands, one per line.
     fn overview(&self) -> String {
@@ -219,7 +227,7 @@ impl Host for NoHost {
         false
     }
 
-    async fn run(&self, _: &str, _: &[String], _: &mut Stdin, _: &mut Output) -> i32 {
+    async fn run(&self, _: &str, _: &[String], _: &mut Stdin, _: &mut Output, _: &Clock) -> i32 {
         127
     }
 }

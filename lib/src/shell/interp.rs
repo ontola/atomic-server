@@ -912,7 +912,7 @@ impl<H: Host> Shell<H> {
                     .first()
                     .is_some_and(|a| !a.starts_with('-') && !a.starts_with('+'));
             if verb_set {
-                return Ok(self.host.run(name, args, stdin, out).await);
+                return Ok(self.host.run(name, args, stdin, out, &self.clock).await);
             }
             if let Some(result) = self.builtin(name, args, stdin, out).await {
                 return result;
@@ -920,9 +920,10 @@ impl<H: Host> Shell<H> {
             // The data verbs also answer to their CLI name.
             if name == "atomic-cli" || name == "atomic" {
                 return match args.first() {
-                    Some(verb) if self.host.has(verb) => {
-                        Ok(self.host.run(verb, &args[1..], stdin, out).await)
-                    }
+                    Some(verb) if self.host.has(verb) => Ok(self
+                        .host
+                        .run(verb, &args[1..], stdin, out, &self.clock)
+                        .await),
                     Some(verb) if verb == "--help" || verb == "help" => {
                         out.out(&self.help());
                         Ok(0)
@@ -965,7 +966,7 @@ impl<H: Host> Shell<H> {
                     _ => true,
                 };
             if to_host {
-                return Ok(self.host.run(name, args, stdin, out).await);
+                return Ok(self.host.run(name, args, stdin, out, &self.clock).await);
             }
             if name == "jq" {
                 if args.iter().any(|a| a == "--help" || a == "-h") {

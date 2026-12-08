@@ -6,7 +6,7 @@
 use serde_json::{json, Value};
 
 use super::{
-    drive_or_default, note,
+    drive_or_default, halt, note,
     read::{drive_of, resolve_class, resolve_property},
     Backend, Cx,
 };
@@ -177,6 +177,7 @@ pub async fn property_value<B: Backend>(
 /// `destroy SUBJECT...`: one commit each, one line per destroyed subject.
 pub async fn destroy<B: Backend>(cx: Cx<'_, B>, subjects: &[String]) -> AtomicResult<()> {
     for given in subjects {
+        halt(cx)?;
         let subject = subject_arg(cx, given)?;
         let mut resource = fetch(cx, &subject).await?;
         let commit = resource
@@ -225,6 +226,7 @@ pub async fn create<B: Backend>(cx: Cx<'_, B>, opts: CreateOpts) -> AtomicResult
 
     let mut resources = Vec::new();
     for input in &inputs {
+        halt(cx)?;
         let mut resource = Resource::new_instance(&class, cx.b.store()).await?;
         resource.set_unsafe(
             urls::PARENT.into(),
@@ -276,6 +278,7 @@ pub async fn create<B: Backend>(cx: Cx<'_, B>, opts: CreateOpts) -> AtomicResult
     }
 
     for (done, mut resource) in resources.into_iter().enumerate() {
+        halt(cx)?;
         let commit = resource
             .sign_genesis_pending(cx.b.agent()?, cx.b.store())
             .await?;

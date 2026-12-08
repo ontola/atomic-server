@@ -508,3 +508,63 @@ async fn timings() {
         println!("{:>10.3?} median  {script}", times[10]);
     }
 }
+
+/// A data command reads the script's clock before every row: a query over
+/// many rows does not run on past the deadline, and `--limit` has a most.
+#[tokio::test]
+async fn a_data_command_stops_at_the_deadline() {
+    use std::sync::atomic::{AtomicI64, Ordering};
+    // Every look at the clock is a millisecond later.
+    static NOW: AtomicI64 = AtomicI64::new(0);
+    fn now() -> i64 {
+        NOW.fetch_add(1, Ordering::Relaxed)
+    }
+
+    let w = world("verbs_deadline").await;
+    ok(
+        &w,
+        &w.owner,
+        "for i in {1..60}; do echo \"{\\\"name\\\":\\\"n$i\\\"}\"; done | create --class folder --json - > /dev/null",
+    )
+    .await;
+    let all = ok(&w, &w.owner, "query --class folder --limit 999999").await;
+    assert_eq!(rows(&all).len(), 64);
+
+    let late = |script: &'static str| {
+        let backend = DbBackend::new(&w.db, w.owner.subject.as_str(), ORIGIN)
+            .with_drive(Some(w.drive.clone()))
+            .with_signer(w.owner.clone());
+        let limits = Limits {
+            max_millis: 30,
+            ..Limits::default()
+        };
+        let mut shell = Shell::new(ShellHost { backend }, limits).with_variable("DRIVE", &w.drive);
+        shell.set_clock(now);
+        async move { shell.run(script).await }
+    };
+    for script in [
+        "query --class folder --limit 100",
+        "ls $(query --class folder --where name=Plans | jq -r '.[\"@id\"]'); query --class folder | jq -r '.[\"@id\"]' | xargs cat",
+        "jq -nc 'range(60) | {name: \"m\\(.)\"}' | create --class folder --json -",
+    ] {
+        let result = late(script).await;
+        assert_eq!(result.exit_code, 124, "{script}: {}", result.output);
+        assert!(
+            result.stderr.contains("stopped: the script's time is up"),
+            "{script}: {}",
+            result.stderr
+        );
+        assert!(rows(&result.stdout).len() < 30, "{script}: {}", result.stdout);
+    }
+    // Nothing was created after the time was up.
+    let after = ok(&w, &w.owner, "query --class folder --limit 999999 | wc -l").await;
+    assert!(after.trim().parse::<usize>().unwrap() < 64 + 30, "{after}");
+
+    let capped = sh(&w, &w.owner, false, "query --class folder --limit 999999").await;
+    assert!(
+        capped.stderr.contains("at most 5000 rows"),
+        "{}",
+        capped.stderr
+    );
+    assert_eq!(capped.exit_code, 0);
+}
