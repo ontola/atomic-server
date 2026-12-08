@@ -253,7 +253,10 @@ macro_rules! json_routes {
 // precedence over a later route.
 fn configure_wasm_plugin_routes(app: &mut actix_web::web::ServiceConfig) {
     #[cfg(not(feature = "wasm-plugins"))]
-    let _ = app;
+    app.service(
+        web::resource("/plugin-ui")
+            .route(web::get().to(handlers::collection_frame::handle_collection_frame)),
+    );
     #[cfg(feature = "wasm-plugins")]
     {
         app.service(web::resource("/plugin-ui").to(handlers::plugin_ui::handle_plugin_ui));

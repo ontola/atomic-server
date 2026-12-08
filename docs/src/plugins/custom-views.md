@@ -222,7 +222,8 @@ store.onThemeChange(({ colorScheme }) => chart.setDark(colorScheme === 'dark'));
 The Table page can open a catalog module as a collection view. A bundle has a
 version, a URL on the configured catalog origin, and the SHA-256 digest of the
 JavaScript bytes. The browser verifies the digest before handing the module to
-a sandboxed AppFrame. The module exports `async function view({ root, store })`.
+a sandboxed AppFrame. Collection frames are available on lightweight server
+builds as well. The module exports `async function view({ root, store })`.
 Keep it self-contained, including any dependencies.
 
 The parent page owns saved views, their property bindings, sorting, filters and

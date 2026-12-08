@@ -16,6 +16,7 @@ mod app_endpoints_test;
 pub mod app_write;
 pub mod blob;
 pub mod client_reports;
+pub mod collection_frame;
 pub mod commit;
 pub mod download;
 pub mod drive_usage;
