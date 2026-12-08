@@ -32,24 +32,24 @@ packages:
       relative: true
     source: path
     version: "0.1.0"
-  atomic_flutter:
+  atomic_sync:
     dependency: "direct main"
     description:
-      path: "../packages/atomic_flutter"
+      path: "../packages/atomic_sync"
       relative: true
     source: path
     version: "0.1.0"
-  atomic_store:
+  atomic_sync_flutter:
     dependency: "direct main"
     description:
-      path: "../packages/atomic_store"
+      path: "../packages/atomic_sync_flutter"
       relative: true
     source: path
     version: "0.1.0"
-  atomic_store_flutter:
+  atomic_sync_ui:
     dependency: "direct main"
     description:
-      path: "../packages/atomic_store_flutter"
+      path: "../packages/atomic_sync_ui"
       relative: true
     source: path
     version: "0.1.0"

@@ -1,7 +1,7 @@
 import 'dart:io' show Platform;
 
 import 'package:flutter/material.dart';
-import 'package:atomic_flutter/atomic_flutter.dart' as shared;
+import 'package:atomic_sync_ui/atomic_sync_ui.dart' as shared;
 import 'account_store.dart';
 import 'atomic_client.dart';
 import 'own_profile.dart';

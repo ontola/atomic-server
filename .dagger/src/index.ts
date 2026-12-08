@@ -673,7 +673,7 @@ export class AtomicServer {
           dag.cacheVolume('flutter-pub-cache'),
         )
         .withDirectory('/workspace/flutter', this.source.directory('flutter'))
-        // `flutter/pubspec.yaml` points at ../packages/atomic_flutter.
+        // `flutter/pubspec.yaml` points at ../packages/atomic_sync_ui.
         .withDirectory(
           '/workspace/packages',
           this.source.directory('packages'),
@@ -919,7 +919,7 @@ export class AtomicServer {
 
   /**
    * Flutter unit/widget tests + static analysis. The FFI plugin (cargokit)
-   * compiles `packages/atomic_store_flutter/rust` against repo-root `lib/` (`atomic_lib`);
+   * compiles `packages/atomic_sync_flutter/rust` against repo-root `lib/` (`atomic_lib`);
    * both trees are mounted under `/workspace/`.
    */
   @func()
@@ -978,10 +978,10 @@ export class AtomicServer {
       ])
       .withDirectory('/workspace/lib', this.source.directory('lib'))
       .withDirectory('/workspace/flutter', this.source.directory('flutter'))
-      // `flutter/pubspec.yaml` points at ../packages/atomic_flutter.
+      // `flutter/pubspec.yaml` points at ../packages/atomic_sync_ui.
       .withDirectory('/workspace/packages', this.source.directory('packages'))
       .withMountedCache(
-        '/workspace/packages/atomic_store_flutter/rust/target',
+        '/workspace/packages/atomic_sync_flutter/rust/target',
         flutterRustTarget,
         {
           sharing: CacheSharingMode.Locked,
@@ -1041,7 +1041,7 @@ export class AtomicServer {
       '-lc',
       `${pathPrefix} && ` +
         'if [ ! -x "$HOME/.cargo/bin/rustc" ]; then curl --proto "=https" --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal; fi && ' +
-        'cargo test --manifest-path ../packages/atomic_store_flutter/rust/Cargo.toml',
+        'cargo test --manifest-path ../packages/atomic_sync_flutter/rust/Cargo.toml',
     ]).stdout();
   }
 
@@ -1669,9 +1669,9 @@ export class AtomicServer {
       // data-browser's identityHandback.test.ts opens the vector the Dart
       // package tests against, by repository-root path. Mount only that file.
       .withFile(
-        '/packages/atomic_flutter/test/fixtures/identity_handback_vector.json',
+        '/packages/atomic_sync_ui/test/fixtures/identity_handback_vector.json',
         this.source.file(
-          'packages/atomic_flutter/test/fixtures/identity_handback_vector.json',
+          'packages/atomic_sync_ui/test/fixtures/identity_handback_vector.json',
         ),
       )
       // Fixtures shared by the Rust and TS twins (class constraints, lenses,

@@ -1,4 +1,4 @@
-import 'package:atomic_flutter/atomic_flutter.dart' show showErrorSnack;
+import 'package:atomic_sync_ui/atomic_sync_ui.dart' show showErrorSnack;
 import 'package:flutter/material.dart';
 
 /// What happened to a local store that could not be opened, as the bridge's

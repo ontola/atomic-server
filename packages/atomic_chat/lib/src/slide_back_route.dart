@@ -1,4 +1,4 @@
-import 'package:atomic_flutter/atomic_flutter.dart' show AppColors;
+import 'package:atomic_sync_ui/atomic_sync_ui.dart' show AppColors;
 import 'package:flutter/material.dart';
 import 'package:flutter/physics.dart';
 

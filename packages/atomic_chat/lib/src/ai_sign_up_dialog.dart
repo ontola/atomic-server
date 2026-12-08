@@ -1,4 +1,4 @@
-import 'package:atomic_flutter/atomic_flutter.dart' show ErrorText;
+import 'package:atomic_sync_ui/atomic_sync_ui.dart' show ErrorText;
 import 'package:flutter/material.dart';
 
 import 'hosted_ai.dart';

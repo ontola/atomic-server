@@ -3,8 +3,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
-import 'package:atomic_store_flutter/bridge/frb_generated.dart';
-import 'package:atomic_store_flutter/atomic_store_flutter.dart'
+import 'package:atomic_sync_flutter/bridge/frb_generated.dart';
+import 'package:atomic_sync_flutter/atomic_sync_flutter.dart'
     show nativeLibrary;
 import 'package:atomic_chat/atomic_chat.dart'
     show
@@ -28,7 +28,7 @@ import 'screens/pair_screen.dart';
 import 'screens/store_recovery_screen.dart';
 import 'screens/sync_screen.dart';
 import 'package:share_plus/share_plus.dart';
-import 'package:atomic_flutter/atomic_flutter.dart'
+import 'package:atomic_sync_ui/atomic_sync_ui.dart'
     show AppScrollBehavior, Perf, withCalmInteraction;
 import 'theme.dart';
 import 'atomic/atomic_client.dart';

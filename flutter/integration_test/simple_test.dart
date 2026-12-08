@@ -1,8 +1,8 @@
 import 'dart:io';
 import 'package:atomic_app/atomic/atomic_client.dart';
 import 'package:atomic_app/atomic/settings_backend.dart';
-import 'package:atomic_store_flutter/bridge/frb_generated.dart';
-import 'package:atomic_store_flutter/atomic_store_flutter.dart' show nativeLibrary;
+import 'package:atomic_sync_flutter/bridge/frb_generated.dart';
+import 'package:atomic_sync_flutter/atomic_sync_flutter.dart' show nativeLibrary;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 

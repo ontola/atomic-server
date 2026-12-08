@@ -2,7 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
-import 'package:atomic_flutter/atomic_flutter.dart'
+import 'package:atomic_sync_ui/atomic_sync_ui.dart'
     show AppColors, AppColorsExt;
 
 /// The one set of chat type and bubble metrics, shared by the AI chat, chat

@@ -66,8 +66,8 @@ lookup by agent stays on proven `AGENT_LINKS` only.
       deposit endpoint; poll returns `sealed_identity`; tests.
 - [x] data-browser: `/app/send-identity` route reusing restore UI + sealing; vitest
       for the seal against a fixed vector.
-- [x] atomic_flutter: X25519 + open + verify (`cryptography` package), same vector.
+- [x] atomic_sync_ui: X25519 + open + verify (`cryptography` package), same vector.
 - [x] Flutter login: use it for "Sign in with atomic.place"; keep
       `AtomicNoAssistedRecovery` paste fallback for old portals.
-- [x] Shared test vector: `packages/atomic_flutter/test/fixtures/identity_handback_vector.json`,
+- [x] Shared test vector: `packages/atomic_sync_ui/test/fixtures/identity_handback_vector.json`,
       read by the vitest `identityHandback.test.ts` and the Dart `identity_handback_test.dart`.

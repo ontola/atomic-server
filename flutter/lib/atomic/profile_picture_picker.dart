@@ -1,4 +1,4 @@
-import 'package:atomic_flutter/atomic_flutter.dart' show ProfilePicture;
+import 'package:atomic_sync_ui/atomic_sync_ui.dart' show ProfilePicture;
 import 'package:file_selector/file_selector.dart';
 
 import '../assistant/file_attachment_picker.dart' show mediaTypeOf;

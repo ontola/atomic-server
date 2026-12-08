@@ -38,4 +38,4 @@ A mobile app for granting permissions to your data and signing things. See [gith
 
 ### Atomic-Dart as a pub.dev package
 
-The [Flutter SDK](flutter.md) exists as two packages in the repository, `atomic_store` and `atomic_store_flutter`. What remains is publishing them to pub.dev, so apps can depend on a version instead of a git ref.
+The [Flutter SDK](flutter.md) exists as two packages in the repository, `atomic_sync` and `atomic_sync_flutter`. What remains is publishing them to pub.dev, so apps can depend on a version instead of a git ref.

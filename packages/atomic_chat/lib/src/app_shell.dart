@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
-import 'package:atomic_flutter/atomic_flutter.dart' show AppColorsExt, HoldFan, AtomicSpinner;
+import 'package:atomic_sync_ui/atomic_sync_ui.dart' show AppColorsExt, HoldFan, AtomicSpinner;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';

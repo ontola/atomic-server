@@ -12,34 +12,34 @@ On Android, iOS, macOS and Linux it goes through `dart:ffi`. Flutter web is not 
 
 The SDK is two Dart packages in the repository:
 
-- [`atomic_store`](https://github.com/ontola/atomic-server/tree/develop/packages/atomic_store) is pure Dart, with no Flutter and no native code.
+- [`atomic_sync`](https://github.com/ontola/atomic-server/tree/develop/packages/atomic_sync) is pure Dart, with no Flutter and no native code.
   It has a `Store` and `Resource` API that mirrors `@tomic/lib` (`getResource`, `newResource`, `search`, `watch`, `resource.set`, `save`), over a `StoreBackend` you can swap.
-- [`atomic_store_flutter`](https://github.com/ontola/atomic-server/tree/develop/packages/atomic_store_flutter) is an FFI plugin that builds `atomic_lib` for you and gives you a working `Store` through `AtomicFlutter.open`.
+- [`atomic_sync_flutter`](https://github.com/ontola/atomic-server/tree/develop/packages/atomic_sync_flutter) is an FFI plugin that builds `atomic_lib` for you and gives you a working `Store` through `AtomicFlutter.open`.
   You never touch Rust or `flutter_rust_bridge`.
 
 Neither is on pub.dev yet.
 Depend on a git ref or a path, and pin the ref.
 The first native build compiles `atomic_lib` and takes about 10 minutes.
-Web is not supported by `atomic_store_flutter`, because a browser has no native node; use a different `StoreBackend` there.
+Web is not supported by `atomic_sync_flutter`, because a browser has no native node; use a different `StoreBackend` there.
 
 ## Add it to your app
 
 ```yaml
 dependencies:
-  atomic_store_flutter:
+  atomic_sync_flutter:
     git:
       url: https://github.com/ontola/atomic-server
-      path: packages/atomic_store_flutter
-  atomic_store:
+      path: packages/atomic_sync_flutter
+  atomic_sync:
     git:
       url: https://github.com/ontola/atomic-server
-      path: packages/atomic_store
+      path: packages/atomic_sync
   path_provider: ^2.1.5
 ```
 
 The Rust crate reaches `atomic_lib` through a relative path, so the dependency must come from a full checkout of this repository.
 A git dependency clones all of it, so that holds.
-The [package README](https://github.com/ontola/atomic-server/tree/develop/packages/atomic_store_flutter) lists the prerequisites (Flutter version, Rust via rustup, Android NDK or Xcode, Linux build packages).
+The [package README](https://github.com/ontola/atomic-server/tree/develop/packages/atomic_sync_flutter) lists the prerequisites (Flutter version, Rust via rustup, Android NDK or Xcode, Linux build packages).
 
 ## What the node gives you
 
@@ -64,8 +64,8 @@ The node does not reconnect on its own: call `connect` or `resume` again after a
 ## A minimal flow
 
 ```dart
-import 'package:atomic_store/atomic_store.dart';
-import 'package:atomic_store_flutter/atomic_store_flutter.dart';
+import 'package:atomic_sync/atomic_sync.dart';
+import 'package:atomic_sync_flutter/atomic_sync_flutter.dart';
 
 await AtomicFlutter.init(); // once, in main()
 
@@ -105,7 +105,7 @@ For a second device of the same person, open with the same secret and a new path
 `node.driveNeedsSync` is then `true`: the Drive arrives when you `connect` to a server that holds it, or `pair` with a device that has it.
 `node.sync.discover(drive)` looks up servers for a Drive through its public record, and each must prove it hosts the Drive.
 
-The package also has a runnable [example app](https://github.com/ontola/atomic-server/tree/develop/packages/atomic_store_flutter/example) of about 100 lines.
+The package also has a runnable [example app](https://github.com/ontola/atomic-server/tree/develop/packages/atomic_sync_flutter/example) of about 100 lines.
 
 ## Reacting to changes
 
@@ -127,7 +127,7 @@ Local and synced writes are both seen.
 
 ## Testing without the native library
 
-`atomic_store` has `InMemoryBackend` in `package:atomic_store/testing.dart`, and `atomic_store_flutter` has fakes of each node part in `package:atomic_store_flutter/testing.dart`.
+`atomic_sync` has `InMemoryBackend` in `package:atomic_sync/testing.dart`, and `atomic_sync_flutter` has fakes of each node part in `package:atomic_sync_flutter/testing.dart`.
 Take the interface (`Peers`, `ServerSync`, `Drives`, `Identity`, `Sharing`) in your widgets and pass `node.peers` and friends in production.
 
 ```dart
@@ -144,7 +144,7 @@ The package READMEs have recipes for testing streams and widgets.
 - Accepting an invite on the receiving side.
   The node creates invite links; accepting happens in the server's web app (`/app/invite`) or its `/invites` endpoint.
 - Files and blobs, and history (time travel over a Resource's Loro oplog).
-  They exist in the raw bridge (`package:atomic_store_flutter/bridge/api/...`, generated and unstable) but have no typed Dart wrapper.
+  They exist in the raw bridge (`package:atomic_sync_flutter/bridge/api/...`, generated and unstable) but have no typed Dart wrapper.
 - Which server to use and remembering it.
   `open` remembers the agent secret in the OS keychain; `AtomicAccountButton` opens the account panel.
   Signing in through the atomic.place website is not in the package.

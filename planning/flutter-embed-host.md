@@ -55,7 +55,7 @@ Each step ships on its own and has a test that fails without it.
   its own in-memory store, `host::test_support::Device`); the bridge keeps
   one end-to-end test per function.
 - [x] **0b. The Dart host parts in a package.** The assistant screens moved
-  from the app to `packages/atomic_chat` (depends on `atomic_flutter`, never on
+  from the app to `packages/atomic_chat` (depends on `atomic_sync_ui`, never on
   the app or the bridge), so another Flutter app can use them: the shell and
   bottom bar, home, AI chat, conversations, search, `ResourceView` /
   `EmbedServer` / `ResourceWebView`, the native view registry
@@ -65,12 +65,12 @@ Each step ships on its own and has a test that fails without it.
   `atomic_lib::host` is read by `AssistantJson` in the package. App-owned
   pages are parameters (`AppShell.profile`, `ChatsScreen.onOpenGallery`). The
   embed bundle stays an app asset (`scripts/build_embed.sh`), served from
-  `EmbedServer.assetRoot`. `AppColors` moved to `atomic_flutter`. Tests moved
+  `EmbedServer.assetRoot`. `AppColors` moved to `atomic_sync_ui`. Tests moved
   with the code (`packages/atomic_chat/test`, on fakes); CI runs both packages
   (`atomic-flutter.yml`).
 - [x] **0c. More from the bottom bar.** A reusable `HoldFan` (tap = default,
   touch-and-hold-drag = a vertical list of choices;
-  `packages/atomic_flutter`) on New (AI chat, AI voice, Document, Other) and
+  `packages/atomic_sync_ui`) on New (AI chat, AI voice, Document, Other) and
   Search (all drives, the four drives used last, More…). New document is
   native: `NewDocumentSheet` → `AssistantApi.createResource` →
   `create_resource_of_class` (bridge) → `atomic_lib::host::create` (a

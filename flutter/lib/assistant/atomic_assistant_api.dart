@@ -2,7 +2,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:atomic_chat/atomic_chat.dart';
-import 'package:atomic_flutter/atomic_flutter.dart' show AtomicAiUsageTotal;
+import 'package:atomic_sync_ui/atomic_sync_ui.dart' show AtomicAiUsageTotal;
 import 'package:flutter/foundation.dart' show Listenable, debugPrint;
 import 'package:flutter/material.dart'
     show BuildContext, MaterialPageRoute, Navigator;
@@ -12,9 +12,9 @@ import '../atomic/atomic_client.dart';
 import '../atomic/own_ai.dart';
 import '../atomic/own_profile.dart';
 import '../screens/ai_settings_screen.dart';
-import 'package:atomic_store_flutter/bridge/api/assistant.dart'
+import 'package:atomic_sync_flutter/bridge/api/assistant.dart'
     as ffi_assistant;
-import 'package:atomic_store_flutter/bridge/api/simple/drive.dart'
+import 'package:atomic_sync_flutter/bridge/api/simple/drive.dart'
     as ffi_simple;
 import 'fake_ai.dart';
 import 'sentry_feedback.dart';

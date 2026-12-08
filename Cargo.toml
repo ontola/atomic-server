@@ -21,7 +21,7 @@ members = [
   "tools/cargo-bin",
   "tools/loadtest",
 ]
-exclude = ["packages/atomic_store_flutter/rust", "server/vendor/actix-http"]
+exclude = ["packages/atomic_sync_flutter/rust", "server/vendor/actix-http"]
 
 [patch.crates-io]
 # Keep CI and repository-built binaries on the reviewed HTTP/1 timeout fix.

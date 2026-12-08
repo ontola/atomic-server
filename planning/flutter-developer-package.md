@@ -4,17 +4,17 @@ Goal: a third-party app (or an AI agent) adds one Flutter package and has a
 working `Store` on the Rust `atomic_lib` node, with no Rust or
 `flutter_rust_bridge` knowledge.
 
-Result: `packages/atomic_store_flutter` (entry point `AtomicFlutter.init()` /
-`AtomicFlutter.open(...)`), example in `packages/atomic_store_flutter/example`.
+Result: `packages/atomic_sync_flutter` (entry point `AtomicFlutter.init()` /
+`AtomicFlutter.open(...)`), example in `packages/atomic_sync_flutter/example`.
 
 - [x] Move the Rust crate (`flutter/rust`), the cargokit FFI plugin
       (`flutter/rust_builder`), the generated Dart (`flutter/lib/bridge`),
       `flutter_rust_bridge.yaml` and `BridgeStoreBackend` into the package (git mv)
-- [x] Plugin and package renamed `atomic_store_flutter` (podspecs, gradle,
+- [x] Plugin and package renamed `atomic_sync_flutter` (podspecs, gradle,
       CMake); crate and native library keep the name `atomic_flutter_rust`
 - [x] `AtomicFlutter` / `AtomicNode` entry point; public generated bridge in `lib/bridge/`
 - [x] App depends on the package; imports switched to
-      `package:atomic_store_flutter/...`; `rust_init*` removed (unused)
+      `package:atomic_sync_flutter/...`; `rust_init*` removed (unused)
 - [x] Root `Cargo.toml` exclude, dagger `flutterTest`, workflows, docs updated
 - [x] Regenerate with codegen 2.12.0; `git diff` clean after a second run
 - [x] `example/` (hello_atomic) passes `flutter analyze`; CI job `example`
@@ -58,8 +58,8 @@ server's `InviteToken::signable_json`: sorted keys, no whitespace) and the Dart
 - [x] `PairingCode` (format/parse of QR text, moved out of the app's pair screen)
 - [x] `node.peers` (`Peers`), `node.sync` (`ServerSync`, `HomeServerDiscovery`),
       `node.drives`, `node.identity`, `node.sharing` (`Sharing`)
-- [x] Fakes: `package:atomic_store_flutter/testing.dart`
-- [x] `atomic_store`: `Store.drive` assignable (a drive switch is followed),
+- [x] Fakes: `package:atomic_sync_flutter/testing.dart`
+- [x] `atomic_sync`: `Store.drive` assignable (a drive switch is followed),
       `Props.read/write/append/publicAgent`
 - [x] App swap: `PairScreen.parsePeerInfo`/`formatQrValue` -> `PairingCode`;
       `AtomicClient.discoverHomeServer`/`verifiedDriveOrigins` -> `HomeServerDiscovery`

@@ -4,7 +4,7 @@ The assistant screens of the atomic.place Flutter app, as a package another
 Flutter app can use: the home (drives, recents, activity, AI chats, favorites,
 messages), AI chat with the linked account's hosted AI and voice,
 conversations (DMs and group chats), search, and resources drawn by the web
-app's embedded renderer. It depends on `atomic_flutter` (account client,
+app's embedded renderer. It depends on `atomic_sync_ui` (account client,
 `AppColors` theme tokens) and on Flutter plugins (web view, speech, TTS,
 recording), never on a native bridge or on the app.
 
@@ -35,7 +35,7 @@ MaterialApp(
 | Screens | `ChatsScreen` (home sections, `timeAgo`, `groupChatsByAge`), `ChatScreen` (also `voiceMode`), `ConversationScreen`, `SearchScreen` (also `scopeDrive`), `NewDocumentSheet` |
 | Resources | `openResourceView` and the native view registry, `ResourceView`, `EmbedServer`, `ResourceWebView`, `ResourceRow`, `iconForClass` |
 | AI and voice | `HostedAi`, `voice.dart`, `hosted_voice.dart` (the `voice_*` SharedPreferences keys), `VoiceSettings` (the voice section of the host's AI settings) |
-| Small widgets | `HoldFan` (from `atomic_flutter`, re-exported) |
+| Small widgets | `HoldFan` (from `atomic_sync_ui`, re-exported) |
 
 ## The bottom bar
 
@@ -67,7 +67,7 @@ New lists its kinds on a tap; Search has more choices on touch and hold:
 
 A button with a default action on tap and more on touch-and-hold, or (with
 `tapOpensMenu`, as on New) a list on tap and the same list to drag through on
-hold. It lives in `atomic_flutter` (no dependency on this package) and is
+hold. It lives in `atomic_sync_ui` (no dependency on this package) and is
 re-exported here. Choices are always one vertical list (`HoldFanLayout.list`
 above the button, `.side` to the right of a rail button); there is no fan.
 
@@ -133,7 +133,7 @@ with `registerNativeView(className, builder)` (a class URL works too; null
 removes it).
 
 **Theme.** The screens read `context.appColors`: register `AppColors.light` /
-`AppColors.dark` (from `atomic_flutter`, re-exported here) in the theme.
+`AppColors.dark` (from `atomic_sync_ui`, re-exported here) in the theme.
 
 **Platform setup.** The host app grants what the plugins need: the
 microphone and speech permissions for voice (`RECORD_AUDIO`,

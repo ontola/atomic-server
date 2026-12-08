@@ -4,7 +4,7 @@ import 'dart:io';
 import 'atomic/store_location.dart';
 import 'dart:math' as math;
 
-import 'package:atomic_flutter/atomic_flutter.dart' show Perf;
+import 'package:atomic_sync_ui/atomic_sync_ui.dart' show Perf;
 import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';
 

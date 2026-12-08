@@ -1,4 +1,4 @@
-import 'package:atomic_flutter/atomic_flutter.dart';
+import 'package:atomic_sync_ui/atomic_sync_ui.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 

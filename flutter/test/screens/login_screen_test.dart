@@ -4,7 +4,7 @@ import 'dart:convert';
 import 'package:atomic_app/atomic/get_started.dart';
 import 'package:atomic_app/screens/login_screen.dart';
 import 'package:atomic_app/theme.dart';
-import 'package:atomic_flutter/atomic_flutter.dart' as shared;
+import 'package:atomic_sync_ui/atomic_sync_ui.dart' as shared;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:ed25519_edwards/ed25519_edwards.dart' as ed;
