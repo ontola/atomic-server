@@ -254,7 +254,7 @@ built-in view kinds when a bundle or catalog becomes unavailable.
 
 ## Related resources in a catalog collection view
 
-A catalog-distributed collection view can declare inverse relations for its rows in the selected `bundle`. For example:
+A catalog-distributed collection view declares inverse relations for its rows under `bundle.related`. This declaration lets a view read Messages that point to an active row.
 
 ```json
 {
