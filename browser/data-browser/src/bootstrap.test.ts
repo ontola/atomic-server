@@ -48,6 +48,26 @@ describe('bootstrap', () => {
     }
   });
 
+  // Every select column and choice question writes `allowsOnly`, and a write
+  // reads the Property's datatype first. Without it bundled, that read went
+  // to atomicdata.dev and stalled the write for 30 seconds where the host was
+  // unreachable.
+  it('makes allowsOnly available before network access', () => {
+    const store = new Store({
+      serverUrl: 'https://example.com',
+      connect: false,
+    });
+    bootstrap(store);
+
+    const property = store.resources.get(core.properties.allowsOnly);
+
+    expect(property).toBeDefined();
+    expect(property?.isReady()).toBe(true);
+    expect(property?.get(core.properties.datatype)).toBe(
+      'https://atomicdata.dev/datatypes/resourceArray',
+    );
+  });
+
   it('leaves the public agent usable without a fetch', () => {
     const store = new Store({
       serverUrl: 'https://example.com',

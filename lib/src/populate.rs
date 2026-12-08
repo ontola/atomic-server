@@ -494,6 +494,41 @@ mod tests {
         assert_eq!(a.len(), 64, "blake3 hex");
     }
 
+    /// The browser cannot run `base_models()`: it seeds its store from
+    /// `default_base_models.json` and `default_store.json`
+    /// (`data-browser/src/bootstrap.ts`). A base model missing from both is
+    /// fetched from the public atomicdata.dev on first use. `allowsOnly` was:
+    /// creating a select column or a choice question waited on that fetch,
+    /// 30 seconds where the host is unreachable.
+    #[test]
+    fn every_base_model_is_in_the_browser_bootstrap_json() {
+        let mut json: Vec<serde_json::Value> = Vec::new();
+        for file in [
+            include_str!("../defaults/default_base_models.json"),
+            include_str!("../defaults/default_store.json"),
+        ] {
+            json.extend(
+                serde_json::from_str::<Vec<serde_json::Value>>(file)
+                    .expect("bundled defaults parse"),
+            );
+        }
+        let bundled: std::collections::HashSet<&str> = json
+            .iter()
+            .filter_map(|r| r.get("@id").and_then(|id| id.as_str()))
+            .collect();
+        let (properties, classes) = base_models();
+        let missing: Vec<&str> = properties
+            .iter()
+            .map(|p| p.subject.as_str())
+            .chain(classes.iter().map(|c| c.subject.as_str()))
+            .filter(|subject| !bundled.contains(subject))
+            .collect();
+        assert!(
+            missing.is_empty(),
+            "base models missing from default_base_models.json: {missing:?}"
+        );
+    }
+
     /// App creation and endpoint caching must not need the public vocabulary
     /// host. A missing Property otherwise turns validation into a network read.
     #[tokio::test]
