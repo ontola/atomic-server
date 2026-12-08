@@ -106,7 +106,7 @@ fn pipes_lists_and_status() {
         sh("echo '{\"a\":[1,2]}' | jq -c '.a | map(. * 2)'"),
         "[2,4]\n"
     );
-    assert_eq!(sh("seq 3 | wc -l | tr -d ' '"), "3\n");
+    assert_eq!(sh("printf '%s\\n' 1 2 3 | wc -l | tr -d ' '"), "3\n");
 }
 
 #[test]
@@ -154,11 +154,14 @@ fn control_flow() {
         "1 a\n2 b\n"
     );
     assert_eq!(
-        sh("n=0; while read line; do n=$((n + 1)); done < <(seq 4); echo $n"),
+        sh("n=0; while read line; do n=$((n + 1)); done < <(printf '%s\\n' 1 2 3 4); echo $n"),
         "4\n"
     );
-    assert_eq!(sh("seq 3 | xargs echo"), "1 2 3\n");
-    assert_eq!(sh("seq 2 | xargs -I{} echo item {}"), "item 1\nitem 2\n");
+    assert_eq!(sh("echo 1 2 3 | xargs echo"), "1 2 3\n");
+    assert_eq!(
+        sh("printf '%s\\n' 1 2 | xargs -I{} echo item {}"),
+        "item 1\nitem 2\n"
+    );
     assert_eq!(
         sh("printf 'x\\ny\\n' | xargs -n1 echo got"),
         "got x\ngot y\n"
@@ -392,7 +395,7 @@ fn output_is_cut_with_a_notice() {
         max_output_bytes: 200,
         ..Limits::default()
     };
-    let result = run_with("seq 1 2000", limits);
+    let result = run_with("printf '%s\\n' {1..2000}", limits);
     assert!(result.truncated);
     assert!(result.output.len() < 500, "{}", result.output.len());
     assert!(result.output.contains("truncated"), "{}", result.output);
@@ -409,7 +412,7 @@ fn memory_is_bounded() {
         max_buffer_bytes: 10_000,
         ..Limits::default()
     };
-    let result = run_with("seq 1 100000 | wc -l", limits);
+    let result = run_with("printf '%s\\n' {1..5000} | wc -l", limits);
     assert_ne!(result.exit_code, 0);
     assert!(
         result.stderr.contains("wrote more than 10000 bytes"),
@@ -422,7 +425,7 @@ fn memory_is_bounded() {
         max_files: 3,
         ..Limits::default()
     };
-    let result = run_with("seq 1 1000 > /tmp/big", limits.clone());
+    let result = run_with("printf '%s\\n' {1..1000} > /tmp/big", limits.clone());
     assert_ne!(result.exit_code, 0);
     let result = run_with(
         "for i in 1 2 3 4 5; do echo $i > /tmp/f$i || exit 9; done",

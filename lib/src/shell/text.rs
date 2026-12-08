@@ -21,28 +21,20 @@ type Run = fn(&mut Ctx, &[String]) -> i32;
 /// Name, usage (for `--help` and `help`), implementation.
 const COMMANDS: &[(&str, &str, Run)] = &[
     ("base64", "base64 [-d] [FILE]            encode or decode base64", base64),
-    ("basename", "basename PATH [SUFFIX]        the last part of a path", basename),
     ("cat", "cat [-n] [FILE...]            print files or stdin", cat),
     ("cut", "cut -d DELIM -f LIST | -c LIST [FILE...]   fields or characters of each line (LIST: 1,3-5,7-)", cut),
     ("date", "date [-u] [-d WHEN] [+FORMAT] the time; WHEN is a date, @seconds or like '2026-01-31 +7 days'", date),
-    ("dirname", "dirname PATH                  a path without its last part", dirname),
     ("echo", "echo [-n] [-e] [TEXT...]      print the arguments", echo),
     ("false", "false                         fail", |_, _| 1),
     ("grep", "grep [-ivcnoqwxEFP] [-m N] [-A N] [-B N] [-e] PATTERN [FILE...]   lines that match", grep),
     ("head", "head [-n N | -N | -c N] [FILE...]   the first lines (default 10); -n -N: all but the last N", head),
     ("ls", "ls [-l] [PATH...]             scratch files (with a subject or no argument: the resources in a drive or folder)", ls),
     ("mkdir", "mkdir [-p] DIR...             accepted; the scratch space has no real directories", |_, _| 0),
-    ("nl", "nl [FILE]                     number the lines", nl),
-    ("paste", "paste -s [-d DELIM] [FILE...] join all lines into one", paste),
     ("printf", "printf FORMAT [ARG...]        formatted text: %s %d %i %f %x %o %c %b %%, with width and precision", printf),
-    ("rev", "rev [FILE...]                 reverse each line", rev),
     ("rm", "rm [-rf] FILE...              remove scratch files", rm),
     ("sed", "sed [-n] [-E] [-i] [-e] SCRIPT [FILE...]   s/re/text/[gip], d, p, q with line, $ and /re/ addresses", sed),
-    ("seq", "seq [FIRST [STEP]] LAST       numbers, one per line", seq),
-    ("sha256sum", "sha256sum [FILE...]           SHA-256 of the input, in hex", sha256sum),
     ("sleep", "sleep N                       returns at once: there is nothing to wait for", |_, _| 0),
     ("sort", "sort [-nrufh] [-t SEP] [-k N[,M]] [FILE...]   sort lines", sort),
-    ("tac", "tac [FILE...]                 lines in reverse order", tac),
     ("tail", "tail [-n N | -N | -n +N | -c N] [FILE...]   the last lines (default 10); +N: from line N", tail),
     ("tee", "tee [-a] FILE...              copy stdin to stdout and to files", tee),
     ("test", "test EXPR, [ EXPR ]           -z -n = != -eq -ne -lt -le -gt -ge -e -f -s -d ! -a -o", test),
@@ -1358,75 +1350,6 @@ fn uniq(ctx: &mut Ctx, args: &[String]) -> i32 {
     0
 }
 
-fn seq(ctx: &mut Ctx, args: &[String]) -> i32 {
-    let (flags, numbers) = match options(args, "s") {
-        Ok(parsed) => parsed,
-        // A negative number is not an option.
-        Err(_) => (Vec::new(), args.to_vec()),
-    };
-    let mut separator = "\n".to_string();
-    let mut pad = false;
-    let mut numbers = numbers;
-    for (flag, value) in flags {
-        match flag {
-            's' => separator = value.unwrap_or_default(),
-            'w' => pad = true,
-            // `-1`, `-5`: a negative number.
-            other if other.is_ascii_digit() => {
-                numbers = args.iter().filter(|a| *a != "-w").cloned().collect();
-                break;
-            }
-            other => return fail(ctx, "seq", &format!("unknown option -{other}")),
-        }
-    }
-    let parsed: Result<Vec<f64>, _> = numbers.iter().map(|n| n.parse::<f64>()).collect();
-    let (first, step, last) = match parsed.as_deref() {
-        Ok([last]) => (1.0, 1.0, *last),
-        Ok([first, last]) => (*first, 1.0, *last),
-        Ok([first, step, last]) => (*first, *step, *last),
-        _ => return fail(ctx, "seq", "usage: seq [FIRST [STEP]] LAST, with numbers"),
-    };
-    if step == 0.0 {
-        return fail(ctx, "seq", "the step cannot be 0");
-    }
-    let decimals = numbers
-        .iter()
-        .map(|n| n.split_once('.').map_or(0, |(_, d)| d.len()))
-        .max()
-        .unwrap_or(0);
-    let width = if pad {
-        format!("{:.*}", decimals, last)
-            .len()
-            .max(format!("{:.*}", decimals, first).len())
-    } else {
-        0
-    };
-    let mut value = first;
-    let mut printed = false;
-    let mut i = 0u64;
-    while (step > 0.0 && value <= last + 1e-9) || (step < 0.0 && value >= last - 1e-9) {
-        if printed {
-            ctx.out.out(&separator);
-        }
-        ctx.out.out(&format!(
-            "{:0>width$.decimals$}",
-            value,
-            width = width,
-            decimals = decimals
-        ));
-        printed = true;
-        i += 1;
-        value = first + step * i as f64;
-        if ctx.out.overflowed() {
-            break;
-        }
-    }
-    if printed {
-        ctx.out.out("\n");
-    }
-    0
-}
-
 fn tee(ctx: &mut Ctx, args: &[String]) -> i32 {
     let append = args.iter().any(|a| a == "-a" || a == "--append");
     let text = ctx.stdin.read_all();
@@ -1442,87 +1365,6 @@ fn tee(ctx: &mut Ctx, args: &[String]) -> i32 {
     }
     ctx.out.out(&text);
     status
-}
-
-fn tac(ctx: &mut Ctx, args: &[String]) -> i32 {
-    let text = match input(ctx, "tac", args) {
-        Ok(text) => text,
-        Err(status) => return status,
-    };
-    for line in lines(&text).iter().rev() {
-        ctx.out.line(line);
-    }
-    0
-}
-
-fn rev(ctx: &mut Ctx, args: &[String]) -> i32 {
-    let text = match input(ctx, "rev", args) {
-        Ok(text) => text,
-        Err(status) => return status,
-    };
-    for line in lines(&text) {
-        ctx.out.line(&line.chars().rev().collect::<String>());
-    }
-    0
-}
-
-fn nl(ctx: &mut Ctx, args: &[String]) -> i32 {
-    let files: Vec<String> = args
-        .iter()
-        .filter(|a| !a.starts_with('-'))
-        .cloned()
-        .collect();
-    let text = match input(ctx, "nl", &files) {
-        Ok(text) => text,
-        Err(status) => return status,
-    };
-    let mut n = 0;
-    for line in lines(&text) {
-        if line.is_empty() {
-            ctx.out.line("");
-        } else {
-            n += 1;
-            ctx.out.line(&format!("{n:>6}\t{line}"));
-        }
-    }
-    0
-}
-
-fn paste(ctx: &mut Ctx, args: &[String]) -> i32 {
-    let (flags, files) = match options(args, "d") {
-        Ok(parsed) => parsed,
-        Err(e) => return fail(ctx, "paste", &e),
-    };
-    let mut delimiter = "\t".to_string();
-    let mut serial = false;
-    for (flag, value) in flags {
-        match flag {
-            'd' => delimiter = super::parse::unescape(&value.unwrap_or_default()),
-            's' => serial = true,
-            other => return fail(ctx, "paste", &format!("unknown option -{other}")),
-        }
-    }
-    if !serial {
-        return fail(
-            ctx,
-            "paste",
-            "only `paste -s` (join all lines) is supported",
-        );
-    }
-    let text = match input(ctx, "paste", &files) {
-        Ok(text) => text,
-        Err(status) => return status,
-    };
-    let delimiters: Vec<char> = delimiter.chars().collect();
-    let mut out = String::new();
-    for (i, line) in lines(&text).iter().enumerate() {
-        if i > 0 && !delimiters.is_empty() {
-            out.push(delimiters[(i - 1) % delimiters.len()]);
-        }
-        out.push_str(line);
-    }
-    ctx.out.line(&out);
-    0
 }
 
 fn base64(ctx: &mut Ctx, args: &[String]) -> i32 {
@@ -1566,68 +1408,6 @@ fn base64(ctx: &mut Ctx, args: &[String]) -> i32 {
         ctx.out
             .line(&base64::engine::general_purpose::STANDARD.encode(text.as_bytes()));
     }
-    0
-}
-
-fn sha256sum(ctx: &mut Ctx, args: &[String]) -> i32 {
-    use sha2::{Digest, Sha256};
-    let files: Vec<String> = args
-        .iter()
-        .filter(|a| !a.starts_with('-'))
-        .cloned()
-        .collect();
-    let hex_of = |text: &str| hex::encode(Sha256::digest(text.as_bytes()));
-    if files.is_empty() {
-        let text = ctx.stdin.read_all();
-        ctx.out.line(&format!("{}  -", hex_of(&text)));
-        return 0;
-    }
-    let mut status = 0;
-    for file in &files {
-        match ctx.files.read(file) {
-            Ok(text) => ctx.out.line(&format!("{}  {file}", hex_of(&text))),
-            Err(e) => {
-                ctx.out.err_line(&format!("sha256sum: {e}"));
-                status = 1;
-            }
-        }
-    }
-    status
-}
-
-fn basename(ctx: &mut Ctx, args: &[String]) -> i32 {
-    let Some(path) = args.first() else {
-        return fail(ctx, "basename", "usage: basename PATH [SUFFIX]");
-    };
-    let mut name = path
-        .trim_end_matches('/')
-        .rsplit('/')
-        .next()
-        .unwrap_or("")
-        .to_string();
-    if let Some(suffix) = args.get(1) {
-        if name != *suffix {
-            name = name
-                .strip_suffix(suffix.as_str())
-                .unwrap_or(&name)
-                .to_string();
-        }
-    }
-    ctx.out.line(&name);
-    0
-}
-
-fn dirname(ctx: &mut Ctx, args: &[String]) -> i32 {
-    let Some(path) = args.first() else {
-        return fail(ctx, "dirname", "usage: dirname PATH");
-    };
-    let trimmed = path.trim_end_matches('/');
-    let dir = match trimmed.rfind('/') {
-        Some(0) => "/",
-        Some(at) => &trimmed[..at],
-        None => ".",
-    };
-    ctx.out.line(dir);
     0
 }
 
@@ -2653,24 +2433,26 @@ mod tests {
 
     #[test]
     fn small_tools() {
-        assert_eq!(ok("seq", &["3"], ""), "1\n2\n3\n");
-        assert_eq!(ok("seq", &["2", "4"], ""), "2\n3\n4\n");
-        assert_eq!(ok("seq", &["1", "2", "5"], ""), "1\n3\n5\n");
-        assert_eq!(ok("seq", &["3", "-1", "1"], ""), "3\n2\n1\n");
-        assert_eq!(ok("seq", &["-s", ",", "3"], ""), "1,2,3\n");
-        assert_eq!(ok("tac", &[], "a\nb\n"), "b\na\n");
-        assert_eq!(ok("rev", &[], "abc\n"), "cba\n");
-        assert_eq!(ok("paste", &["-sd,"], "a\nb\nc\n"), "a,b,c\n");
         assert_eq!(ok("base64", &[], "hi\n"), "aGkK\n");
         assert_eq!(ok("base64", &["-d"], "aGkK\n"), "hi\n");
-        assert_eq!(ok("basename", &["/tmp/x.csv", ".csv"], ""), "x\n");
-        assert_eq!(ok("dirname", &["/tmp/x.csv"], ""), "/tmp\n");
         assert_eq!(ok("cat", &["f.txt", "-"], "z\n"), "a\nb\nc\nz\n");
         assert_eq!(
             ok("cat", &["-n", "f.txt"], ""),
             "     1\ta\n     2\tb\n     3\tc\n"
         );
-        assert!(ok("sha256sum", &[], "").starts_with("e3b0c442"));
+        // Dropped: no bench run used them (planning/agent-shell.md).
+        for gone in [
+            "seq",
+            "tac",
+            "rev",
+            "nl",
+            "paste",
+            "sha256sum",
+            "basename",
+            "dirname",
+        ] {
+            assert!(!has(gone), "{gone}");
+        }
         assert_eq!(ok("grep", &["--help"], "").lines().count(), 1);
     }
 

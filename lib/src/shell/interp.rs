@@ -817,6 +817,11 @@ impl<H: Host> Shell<H> {
                 }
                 "curl" | "wget" => " There is no network here.",
                 "bc" => " Use $(( )) for whole numbers, jq for decimals: jq -n '1.5 * 2'.",
+                "seq" => " Use a brace range: for i in {1..5}.",
+                "eval" | "source" | "." | "sh" | "bash" | "let" => {
+                    " A script cannot run another script: write the commands where they are needed."
+                }
+                "basename" | "dirname" => " Use ${path##*/} and ${path%/*}.",
                 _ => "",
             };
             out.err_line(&format!(
@@ -866,24 +871,6 @@ impl<H: Host> Shell<H> {
             }
             other => other,
         }
-    }
-
-    /// Runs a string as a script in this shell (`eval`, `sh -c`).
-    async fn eval(&mut self, script: &str, stdin: &mut Stdin, out: &mut Output) -> Exec {
-        if self.call_depth >= self.limits.max_call_depth {
-            return Err(Stop::Fatal("stopped: eval is nested too deeply".into()));
-        }
-        let node = match parse::parse(script) {
-            Ok(node) => node,
-            Err(message) => {
-                out.err_line(&format!("sh: {message}"));
-                return Ok(2);
-            }
-        };
-        self.call_depth += 1;
-        let result = self.exec(&node, stdin, out).await;
-        self.call_depth -= 1;
-        result
     }
 
     fn help(&self) -> String {
@@ -1031,53 +1018,7 @@ impl<H: Host> Shell<H> {
                     Ok(0)
                 }
             }
-            "let" => {
-                let mut last = 0;
-                for arg in args {
-                    match self.arith(arg, stdin, out).await {
-                        Ok(value) => last = value,
-                        Err(stop) => return Some(Err(stop)),
-                    }
-                }
-                Ok(i32::from(last == 0))
-            }
             "read" => self.read(args, stdin, out),
-            "eval" => self.eval(&args.join(" "), stdin, out).await,
-            "sh" | "bash" => match args {
-                [flag, script, rest @ ..] if flag == "-c" => {
-                    let saved = std::mem::replace(
-                        &mut self.positional,
-                        rest.iter().skip(1).cloned().collect(),
-                    );
-                    let result = self.eval(script, stdin, out).await;
-                    self.positional = saved;
-                    match result {
-                        Err(Stop::Exit(status)) => Ok(status),
-                        other => other,
-                    }
-                }
-                [] => {
-                    let script = stdin.read_all();
-                    self.eval(&script, &mut Stdin::empty(), out).await
-                }
-                _ => {
-                    out.err_line(&format!("{name}: only `{name} -c 'script'` is supported: there are no script files to run"));
-                    Ok(2)
-                }
-            },
-            "source" | "." => {
-                let Some(path) = args.first() else {
-                    out.err_line("source: a file is needed");
-                    return Some(Ok(2));
-                };
-                match self.files.read(path) {
-                    Ok(script) => self.eval(&script, stdin, out).await,
-                    Err(e) => {
-                        out.err_line(&format!("source: {e}"));
-                        Ok(1)
-                    }
-                }
-            }
             "command" | "builtin" | "time" | "nohup" | "exec" => {
                 let rest: Vec<String> = args
                     .iter()
@@ -1152,7 +1093,6 @@ impl<H: Host> Shell<H> {
                         | "pwd"
                         | "export"
                         | "local"
-                        | "eval"
                         | "set"
                         | "unset"
                         | "exit"
@@ -1160,7 +1100,6 @@ impl<H: Host> Shell<H> {
                         | "break"
                         | "continue"
                         | "shift"
-                        | "let"
                         | "help"
                         | "env"
                         | "type"

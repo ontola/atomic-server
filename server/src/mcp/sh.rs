@@ -99,7 +99,7 @@ pub fn spec(write: bool) -> Value {
          Bash grammar with built-in commands only: no file system, no network, no other programs. \
          Data commands print one JSON object per line, keyed by property shortname, with the subject as @id; pipe them into jq.\n\
          {HELP}\n\
-         Text: jq grep sed head tail wc sort uniq cut tr echo printf cat test seq xargs date. \
+         Text: jq grep sed head tail wc sort uniq cut tr echo printf cat test xargs date base64 tee. \
          Shell: pipes, ; && ||, variables, $(...), $((...)), for, while read, if, case, functions, > >> < <<EOF. \
          Files written with > are kept in a scratch space between calls. COMMAND --help has the options; help lists everything.\n\
          $DRIVE is the drive commands work in unless you pass --drive or a subject, $DRIVES every drive shared with this connection, $AGENT who you are. \
@@ -560,12 +560,12 @@ mod tests {
         assert_eq!(ran.exit_code, 124, "{}", ran.output);
         let ran = sh(&appstate, &grant, "jq -n 'repeat(1)'").await;
         assert_ne!(ran.exit_code, 0);
-        let ran = sh(&appstate, &grant, "seq 1 100000").await;
+        let ran = sh(&appstate, &grant, "printf '%s\\n' {1..10000}").await;
         assert!(ran.output.len() < 20_000, "{}", ran.output.len());
         assert!(started.elapsed() < Duration::from_secs(30));
 
         // The scratch space is small and per connection.
-        let ran = sh(&appstate, &grant, "seq 1 200000 > /tmp/big").await;
+        let ran = sh(&appstate, &grant, "printf '%0600000d' 1 > /tmp/big").await;
         assert_ne!(ran.exit_code, 0);
         sh(&appstate, &grant, "echo mine > /tmp/note").await;
         let other = super::tests::grant(&appstate, true);

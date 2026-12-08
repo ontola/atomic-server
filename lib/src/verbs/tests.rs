@@ -480,7 +480,7 @@ async fn timings() {
     ok(
         &world,
         &world.owner,
-        "for i in $(seq 1 50); do create --class folder name=F$i > /dev/null; done",
+        "for i in {1..50}; do create --class folder name=F$i > /dev/null; done",
     )
     .await;
     for script in [

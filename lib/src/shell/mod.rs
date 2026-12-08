@@ -55,7 +55,7 @@ pub struct Limits {
     pub max_files_bytes: usize,
     /// How many scratch files.
     pub max_files: usize,
-    /// Nested function calls and `eval`s.
+    /// Nested function calls.
     pub max_call_depth: usize,
 }
 
