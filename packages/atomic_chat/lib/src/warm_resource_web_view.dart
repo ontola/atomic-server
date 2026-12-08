@@ -3,7 +3,7 @@ import 'dart:convert';
 import 'dart:io' show Platform;
 import 'dart:math' show Random;
 
-import 'package:atomic_flutter/atomic_flutter.dart' show Perf;
+import 'package:atomic_sync_ui/atomic_sync_ui.dart' show Perf;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';

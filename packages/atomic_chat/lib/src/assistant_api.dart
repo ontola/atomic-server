@@ -1,6 +1,6 @@
 import 'dart:typed_data';
 
-import 'package:atomic_flutter/atomic_flutter.dart' show AtomicAiUsageTotal;
+import 'package:atomic_sync_ui/atomic_sync_ui.dart' show AtomicAiUsageTotal;
 import 'package:flutter/foundation.dart' show Listenable, VoidCallback;
 import 'package:flutter/widgets.dart' show BuildContext;
 import 'chat_parts.dart';

@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
-import 'package:atomic_flutter/atomic_flutter.dart' as shared;
+import 'package:atomic_sync_ui/atomic_sync_ui.dart' as shared;
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 

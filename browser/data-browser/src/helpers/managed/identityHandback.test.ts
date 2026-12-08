@@ -3,12 +3,12 @@ import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { fromBase64Url, isValidAppKey, sealIdentity } from './identityHandback';
 
-// The Dart side opens the same vector (packages/atomic_flutter).
+// The Dart side opens the same vector (packages/atomic_sync_ui).
 const vector = JSON.parse(
   readFileSync(
     resolve(
       __dirname,
-      '../../../../../packages/atomic_flutter/test/fixtures/identity_handback_vector.json',
+      '../../../../../packages/atomic_sync_ui/test/fixtures/identity_handback_vector.json',
     ),
     'utf8',
   ),

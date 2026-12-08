@@ -6,20 +6,20 @@
 //   node tools/flutter-i18n.mjs --check  fail if any of that is out of date
 //
 // Reads `t('...')` and `tOf(context)('...')` calls in packages/*/lib/**/*.dart,
-// keeps packages/atomic_flutter/locales/<lang>.po (new entries are seeded from
+// keeps packages/atomic_sync_ui/locales/<lang>.po (new entries are seeded from
 // browser/resource-ui/src/locales/<lang>.po when the web app has the same
 // sentence, else left empty = English; unused ones become obsolete `#~`) and
-// writes packages/atomic_flutter/lib/src/translations.g.dart (committed:
-// the packages are git dependencies, so there is no build step).
+// writes packages/atomic_sync_ui/lib/src/translations.g.dart (committed:
+// the packages ship as published, so there is no build step).
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const LANGS = ['nl', 'de', 'fr', 'es', 'id'];
-const PO_DIR = path.join(root, 'packages/atomic_flutter/locales');
+const PO_DIR = path.join(root, 'packages/atomic_sync_ui/locales');
 const WEB_DIR = path.join(root, 'browser/resource-ui/src/locales');
-const GENERATED = path.join(root, 'packages/atomic_flutter/lib/src/translations.g.dart');
+const GENERATED = path.join(root, 'packages/atomic_sync_ui/lib/src/translations.g.dart');
 const check = process.argv.includes('--check');
 const errors = [];
 

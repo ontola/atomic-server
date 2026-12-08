@@ -7,6 +7,13 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+- Adding a select column (a table template such as Expenses, or a new column) or a choice question in the form builder no longer waits on atomicdata.dev. The browser bundles the `allowsOnly` Property; it used to fetch it from the public host first, and stalled for 30 seconds where that host was unreachable.
+
+- iOS TestFlight builds no longer land on "Missing Compliance": `Info.plist` now declares `ITSAppUsesNonExemptEncryption`, so the encryption questionnaire is not asked again for every build.
+- Table formulas can read a column of a linked row (`project.rate`, up to three links deep) and use another computed column of the same view, in cells, filters and totals alike. The formula dialog links to the new Formulas section of the tables docs. #1992
+- `nix run github:ontola/atomic-server` builds again: the flake no longer trips over cargo-auditable and includes the file `build.rs` embeds.
+- The Flutter / Dart packages are on pub.dev as Atomic Sync: `flutter pub add atomic_sync_flutter atomic_sync`. They were renamed (`atomic_store` is now `atomic_sync`, `atomic_store_flutter` is `atomic_sync_flutter`, and `atomic_flutter` is `atomic_sync_ui`), the published bridge takes `atomic_lib` from crates.io, and each release attaches signed precompiled native libraries for Android, iOS, macOS and Linux, so an app needs no checkout of this repository and, without rustup, no Rust. Apps that pin these packages by git ref must change their imports and dependency names; on iOS and macOS run `pod install` again. The release workflow publishes them (`tools/prepare-dart-publish.mjs`, docs: Flutter, 'Releasing the packages').
+
 - Sandboxed collection views can read declared relations. The Issues list shows comment counts and unread indicators through the same scoped API.
 
 - The sandboxed Timer uses the same table grid and timer controls as the built-in view, with totals aligned under their columns.
@@ -21,6 +28,10 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 - Drive apps can upload files and preview files they can read, up to 50 MB. #2739
 - Drive apps can open confirmed external links, receive launch inputs, and remember local preferences per account and installation. #2737
 
+- The resource menu has a new "Copy link" action that copies the resource's link to the clipboard.
+- Docs: the sidebar puts building first. "Build with Atomic Sync" opens with the quick start and the sync libraries (CLIs listed separately as tools), the app-building pages are "Build apps for atomic.place", the comparisons sit under "Compared to other tools", and "Use Atomic Data" is now "Interoperability" inside the format reference. "Client libraries" is now "Sync libraries and tools".
+- After connecting an app, the Connected page has a button that takes you back to your drive, instead of only a link to account settings.
+- The storage line on the Sync page no longer fails when object storage refuses to report the size of one file. That file is left out of the total and the error is logged.
 - Leaving a conversation while its change is still being sent no longer shows a 'Save is still queued' error.
 
 ## [v0.41.3] - 2026-12-07

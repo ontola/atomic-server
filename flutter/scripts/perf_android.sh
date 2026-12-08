@@ -38,7 +38,7 @@
 #              jump to latest, send with FAKE_AI=1; not in the default list)
 #
 # Reads the app's `[perf]`, `[warm]` and `[chat]` lines in logcat (profile and
-# debug builds print them; see packages/atomic_flutter/lib/src/perf.dart).
+# debug builds print them; see packages/atomic_sync_ui/lib/src/perf.dart).
 # The app must be signed in (Home showing) before running.
 set -euo pipefail
 

@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:atomic_chat/atomic_chat.dart' show AppTopBar;
-import 'package:atomic_flutter/atomic_flutter.dart'
+import 'package:atomic_sync_ui/atomic_sync_ui.dart'
     show
         AtomicSpinner,
         SyncActionButton,
@@ -13,7 +13,7 @@ import 'package:atomic_flutter/atomic_flutter.dart'
         SyncToneColors,
         syncColors;
 import 'package:flutter/services.dart';
-import 'package:atomic_store_flutter/atomic_store_flutter.dart' show PairingCode;
+import 'package:atomic_sync_flutter/atomic_sync_flutter.dart' show PairingCode;
 import 'package:qr_flutter/qr_flutter.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 import '../atomic/atomic_client.dart';

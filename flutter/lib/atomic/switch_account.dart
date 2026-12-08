@@ -1,5 +1,5 @@
-import 'package:atomic_store_flutter/bridge/api/error.dart' as bridge;
-import 'package:atomic_store_flutter/bridge/api/resources.dart' as bridge;
+import 'package:atomic_sync_flutter/bridge/api/error.dart' as bridge;
+import 'package:atomic_sync_flutter/bridge/api/resources.dart' as bridge;
 
 import 'atomic_client.dart';
 

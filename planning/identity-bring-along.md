@@ -72,7 +72,7 @@ Sign out, and opens the same sign-in options as the login screen.
 - `atomic_lib`: `bring_along(db, from: &Agent, to: &str) -> BringAlong { drives }`
   and the "has work" check, with tests (two agents, private and shared
   drives, a drive A cannot write, idempotent re-run).
-- Bridge + `atomic_store_flutter`: `node.identity.signIn(secret)` brings A
+- Bridge + `atomic_sync_flutter`: `node.identity.signIn(secret)` brings A
   along when the node holds A with work, and reports what it brought.
   `FakeIdentity` mirrors it.
 - Flutter app: "Sign in" in settings, the result line, archive of A's secret.

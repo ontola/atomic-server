@@ -7,7 +7,7 @@
 > `packages/atomic_chat/lib/src/app_shell.dart` (`ShellLayout`,
 > `_SplitPanes`, `_PaneHandle`), `app_bottom_bar.dart` (`AppBottomBar`,
 > `ShellActions`), `chats_screen.dart` (`_Section`), `search_screen.dart`
-> (`SearchKind`), `atomic_flutter/lib/src/hold_fan.dart`; tests in
+> (`SearchKind`), `atomic_sync_ui/lib/src/hold_fan.dart`; tests in
 > `packages/atomic_chat/test/tablet_layout_test.dart`.
 
 ## Design

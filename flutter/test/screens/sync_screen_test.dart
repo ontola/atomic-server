@@ -1,8 +1,8 @@
 import 'dart:async';
 import 'dart:convert';
 
-import 'package:atomic_flutter/atomic_flutter.dart' as shared;
-import 'package:atomic_flutter/atomic_flutter.dart' show SyncCard;
+import 'package:atomic_sync_ui/atomic_sync_ui.dart' as shared;
+import 'package:atomic_sync_ui/atomic_sync_ui.dart' show SyncCard;
 import 'package:atomic_chat/atomic_chat.dart'
     show BackgroundActivity, BackgroundState, ProfileAvatar, ResourceWebView;
 import 'package:atomic_app/atomic/account_store.dart';

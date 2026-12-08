@@ -15,6 +15,9 @@ import {
 } from '@tomic/ui/helpers/dates/calendarDate';
 import {
   dependsOnNow,
+  expressionPaths,
+  pathKey,
+  readPath,
   formatDerivedValue,
   toExpression,
   type DerivedColumnSpec,
@@ -162,7 +165,7 @@ export function toAggregation(
       }
 
       const spec = specById.get(derived);
-      const expression = spec && toExpression(spec);
+      const expression = spec && toExpression(spec, derivedColumns);
 
       // The column it named is gone (or still incomplete). Asking anyway would
       // return an empty number and read as a broken total, so don't ask.
@@ -179,7 +182,7 @@ export function toAggregation(
       ? specById.get(aggregate.derived)
       : undefined;
 
-    return spec ? dependsOnNow(spec) : false;
+    return spec ? dependsOnNow(spec, derivedColumns) : false;
   });
 
   return {
@@ -438,6 +441,8 @@ export function aggregateRows(
   rows: Iterable<RowValueReader>,
   aggregation: Aggregation,
   loadAtomicWasm?: Parameters<typeof evaluateFormula>[3],
+  /** Gives the resource a reference points to, for a formula that reads through one. */
+  load: Parameters<typeof readPath>[2] = () => undefined,
 ): AggregateOutcome[] {
   const { aggregates, group_by: grouping } = aggregation;
   const now = aggregation.now_ms ?? Date.now();
@@ -453,11 +458,10 @@ export function aggregateRows(
 
       if (aggregate.expression) {
         // The same formula the store evaluates (`toExpression`), over this row.
-        const { vars } = aggregate.expression;
         const values: Record<string, unknown> = {};
 
-        for (const property of Object.values(vars)) {
-          values[property] = read(property);
+        for (const path of expressionPaths(aggregate.expression)) {
+          values[pathKey(path)] = readPath(read, path, load);
         }
 
         number = evaluateFormula(

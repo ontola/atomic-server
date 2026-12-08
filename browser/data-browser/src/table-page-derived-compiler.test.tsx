@@ -65,7 +65,11 @@ it('recomputes a compiled derived cell when the formula engine loads after a sta
       formatDerivedValue: (_spec: DerivedColumnSpec, value: number) =>
         value === 0 ? 'today' : String(value),
       isLive: () => false,
-      specProperties: (value: DerivedColumnSpec) => Object.values(value.vars),
+      pathKey: (path: string[]) => path.join(' '),
+      readPath: (read: (property: string) => unknown, path: string[]) =>
+        read(path[0]),
+      specPaths: (value: DerivedColumnSpec) =>
+        Object.values(value.vars).map(binding => [binding as string]),
     },
     './formulaEngine.js': {
       useFormulaReady: () =>

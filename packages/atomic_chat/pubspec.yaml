@@ -7,8 +7,8 @@ environment:
   sdk: '>=3.4.0 <4.0.0'
   flutter: '>=3.44.0'
 dependencies:
-  atomic_flutter:
-    path: ../atomic_flutter
+  atomic_sync_ui:
+    path: ../atomic_sync_ui
   flutter:
     sdk: flutter
   flutter_svg: ^2.2.0

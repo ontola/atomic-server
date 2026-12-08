@@ -4,7 +4,7 @@ import type {
   FramePoint,
   TimerGridHost,
 } from '@tomic/resource-ui/collectionView';
-import type { AggregateFunction, Property } from '@tomic/react';
+import { useStore, type AggregateFunction, type Property } from '@tomic/react';
 import { usePropertyTitles } from '../helpers/usePropertyTitles.js';
 import {
   computeDerived,
@@ -57,6 +57,7 @@ export function useTimerGrid({
     [],
   );
   const formulaReady = useFormulaReady(enabled);
+  const store = useStore();
   const {
     aggregates,
     aggregateOutcomes,
@@ -94,7 +95,9 @@ export function useTimerGrid({
       rowAction: column.rowAction && isRowActionComplete(column.rowAction),
       liveDuration:
         column.derived?.valueKind === 'duration' &&
-        column.derived.formula === 'coalesce(end, now()) - start'
+        column.derived.formula === 'coalesce(end, now()) - start' &&
+        typeof column.derived.vars.start === 'string' &&
+        typeof column.derived.vars.end === 'string'
           ? { start: column.derived.vars.start, end: column.derived.vars.end }
           : undefined,
       totals: functionsFor(column),
@@ -132,14 +135,21 @@ export function useTimerGrid({
       computed(row) {
         if (!formulaReady) return {};
 
+        const specs = columns.flatMap(column =>
+          column.derived ? [column.derived] : [],
+        );
+
         return Object.fromEntries(
           columns.flatMap(column => {
             const spec = column.derived;
             if (!spec) return [];
             const value = computeDerived(
               spec,
-              rowValuesOf(row, spec),
+              rowValuesOf(row, spec, specs, subject =>
+                store.getResourceLoading(subject),
+              ),
               Date.now(),
+              specs,
             );
 
             return value === undefined
@@ -292,6 +302,7 @@ export function useTimerGrid({
     resize,
     reorder,
     viewKey,
+    store,
   ]);
 
   return { grid, menu: activeMenu, closeMenu };

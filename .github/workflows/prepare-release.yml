@@ -100,7 +100,7 @@ jobs:
           set -euo pipefail
           node scripts/bump-version.mjs "$OLD" "$NEW"
           cargo update --workspace
-          cargo update -p atomic_lib --manifest-path packages/atomic_store_flutter/rust/Cargo.toml
+          cargo update -p atomic_lib --manifest-path packages/atomic_sync_flutter/rust/Cargo.toml
           (cd browser && pnpm install --lockfile-only)
           node scripts/bump-version.mjs --check "$NEW"
           node scripts/prepare-release.mjs "$NEW"

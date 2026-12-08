@@ -95,7 +95,7 @@ Not possible today: (a) one side forgets, (2) only the scanner's active drive
 is synced, and (5)/(8) leak instead of share.
 
 **(d) Why Polle is missing from Joep's Devices list.** The list is
-`ServerSettingsSection` (`packages/atomic_flutter/lib/src/server_settings_section.dart:349-351`):
+`ServerSettingsSection` (`packages/atomic_sync_ui/lib/src/server_settings_section.dart:349-351`):
 the known servers plus `backend.getKnownPeers()` (`get_known_peers_json`,
 `simple.rs:1721`, i.e. the `KnownPeer` list in `Tree::PluginMeta`
 `_iroh_known_peers_v2`). Live but unknown peers are not listed. Joep's device
@@ -206,7 +206,7 @@ that syncs every shared drive with the peer (step 5).
 
 ## Dart side (done on the Flutter branch)
 
-- `PairedDevice` (`packages/atomic_flutter/lib/src/paired_device.dart`) reads
+- `PairedDevice` (`packages/atomic_sync_ui/lib/src/paired_device.dart`) reads
   a `getKnownPeers()` row, including the fields above when present (`agent`,
   `agent_name`, `relation`, `last_sent`, `last_received`, `drives`). Unknown
   fields are tolerated, and absent ones fall back to today's behaviour.
