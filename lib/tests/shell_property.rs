@@ -19,7 +19,8 @@
 //!
 //! The script that is running is written to
 //! `target/tmp/shell_property_last.sh` first: when the process dies, that
-//! is the one. `SHELL_PROPERTY_SCRIPT=<file>` runs one script from a file.
+//! is the one. `SHELL_PROPERTY_SCRIPT=<file>` runs one script from a file,
+//! with `SHELL_PROPERTY_MILLIS` and `SHELL_PROPERTY_SCRIPT_BYTES` when set.
 
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -77,9 +78,15 @@ const MILLIS: i64 = 300;
 const MAX_PEAK_BYTES: usize = 320 << 20;
 
 fn limits() -> Limits {
+    // `SHELL_PROPERTY_MILLIS` and `SHELL_PROPERTY_SCRIPT_BYTES`: other
+    // limits, to look at one script as the server (10000, 65536) or the
+    // defaults (20000, 262144) would run it.
+    let number = |name: &str| std::env::var(name).ok().and_then(|n| n.parse::<i64>().ok());
     Limits {
-        max_millis: MILLIS,
-        max_script_bytes: 64 * 1024,
+        max_millis: number("SHELL_PROPERTY_MILLIS").unwrap_or(MILLIS),
+        max_script_bytes: number("SHELL_PROPERTY_SCRIPT_BYTES")
+            .and_then(|bytes| usize::try_from(bytes).ok())
+            .unwrap_or(64 * 1024),
         ..Limits::default()
     }
 }
@@ -862,8 +869,194 @@ impl Gen {
         chars.into_iter().collect()
     }
 
+    /// Scripts whose weight is made while they run: a variable that holds
+    /// one piece of text a million times, used where a pattern, a list, a
+    /// number, a name or a row of file names is read. A reader that looks
+    /// ahead from every piece reads the whole of it a million times; a
+    /// command that reads a file per name reads it a hundred thousand times.
+    fn grown(&mut self) -> String {
+        let unit = self.rng.pick(&[
+            "[",
+            "[:",
+            "[[:",
+            "[a-",
+            "[^]",
+            "]",
+            "{",
+            "{1",
+            "{1,",
+            "}",
+            "(",
+            ")",
+            "*",
+            "?",
+            "\\",
+            "|",
+            "a|",
+            ".*",
+            "(a*)*",
+            "%",
+            "%s",
+            "%d",
+            "\\n",
+            "\\x",
+            "\\u",
+            "$",
+            "'",
+            "\"",
+            ",",
+            "-",
+            "1,",
+            "1-",
+            "0",
+            "1",
+            "9",
+            "+",
+            "++",
+            "!",
+            "! ",
+            "( ",
+            "a ",
+            "f ",
+            "f\\n",
+            "/tmp/f ",
+            "-n ",
+            "--arg a b ",
+            "é",
+            ":",
+            "/",
+            "../",
+            "<",
+            "=",
+            "a=1 ",
+            "x",
+            " ",
+        ]);
+        let count = self
+            .rng
+            .pick(&["10", "300", "9000", "60000", "1000000", "4000000"]);
+        // `sed` reads `\` and `&` in a replacement; `|` is the delimiter.
+        let piece = unit.replace('&', "\\&").replace('|', "\\|");
+        let setup = format!(
+            "printf '%0500000d' 1 > f; x=$(printf '%0{count}d' 0); y=$(echo $x | sed 's|0|{piece}|g')"
+        );
+        let uses = [
+            "echo a | grep \"$y\"",
+            "echo a | grep -E \"$y\"",
+            "echo $x | grep -oE \"$y\" | wc -l",
+            "echo a | grep -F -e \"$y\" -e \"$y\"",
+            "echo a | sed \"s/$y/b/\"",
+            "echo a | sed -E \"/$y/d\"",
+            "echo a | sed \"$y\"",
+            "echo a | sed -n \"${y}p\"",
+            "[[ a == $y ]]",
+            "[[ $x == $y ]]",
+            "[[ $y == $y ]]",
+            "[[ a =~ $y ]]",
+            "[[ $y ]]",
+            "[ $y ]",
+            "test $y",
+            "case $x in $y) echo yes;; esac",
+            "case $y in $y) echo yes;; esac",
+            ": ${x#$y} ${x%%$y}",
+            ": ${y##$y} ${y%$y}",
+            ": ${x//$y/b}",
+            ": ${y//$y/$y}",
+            ": ${y/$y}",
+            "echo a | jq -R \"test(\\\"$y\\\")\"",
+            "echo $x | jq -R \"[match(\\\"$y\\\"; \\\"g\\\")] | length\"",
+            "jq -n \"$y\"",
+            "jq -n --arg a \"$y\" '$a | length'",
+            "jq -n $y",
+            "echo \"$y\" | jq .",
+            "echo \"$y\" | jq -R 'split(\"\") | length'",
+            "echo \"$y\" | jq -s --indent 7 .",
+            "echo a | tr \"$y\" b",
+            "echo a | tr -d \"$y\"",
+            "echo a | cut -d \"$y\" -f 1",
+            "echo $x | cut -c \"$y\"",
+            "echo $x | cut -f \"$y\"",
+            "printf \"$y\"",
+            "printf \"$y\" $y",
+            "printf '%s\\n' $y | wc -l",
+            "date \"+$y\"",
+            "date -d \"$y\"",
+            "echo -e \"$y\" | wc -c",
+            "echo a | xargs -I \"$y\" echo \"$y\"",
+            "echo $y | xargs",
+            "echo $y | xargs -n 1",
+            "echo $y | xargs -n 1 echo | wc -l",
+            "echo \"$y\" | xargs -I@ echo @ | wc -l",
+            "echo \"$y\" | xargs -d a -n 2 true",
+            "echo a | sort -t \"$y\" -k \"$y\"",
+            "echo a | head -n \"$y\"",
+            "base64 -d <<< \"$y\"",
+            "echo a | read -d \"$y\" z",
+            "IFS=\"$y\"; for w in $x$y; do :; done",
+            "for w in $y; do :; done",
+            ": $(($y))",
+            ": $((y))",
+            "set -- $y; echo $#; shift $#",
+            "f() { echo $#; }; f $y",
+            "echo > \"$y\"",
+            "cd \"$y\"; pwd | wc -c",
+            "$y",
+            "export \"$y\"",
+            "export $y",
+            "local $y",
+            "unset $y",
+            "read $y <<< \"$y\"",
+            ": ${y:1:1}${#y}${y^^}",
+            "z=$y$y$y$y",
+            "cat $y | wc -c",
+            "cat -n $y | wc -c",
+            "sort $y | wc -c",
+            "sort -u $y $y | wc -c",
+            "grep -c 1 $y | wc -c",
+            "grep -l 1 $y $y | wc -c",
+            "wc $y | wc -c",
+            "wc -l $y $y | tail -1",
+            "head -n 1 $y | wc -c",
+            "tail -c 1 $y | wc -c",
+            "cut -c 1 $y | wc -c",
+            "uniq $y | wc -c",
+            "base64 $y | wc -c",
+            "sed -n 1p $y | wc -c",
+            "sed -i s/0/1/ $y",
+            "jq . $y | wc -c",
+            "jq -R . $y | wc -c",
+            "ls -l $y | wc -c",
+            "ls $y $y | wc -c",
+            "echo a | tee $y | wc -c",
+            "cat f | tee -a $y | wc -c",
+            "touch $y",
+            "rm -f $y",
+            "mkdir -p $y",
+            "type $y",
+            "command -v $y",
+            "[ -s $y ]",
+            "[[ -f $y ]]",
+            "echo a > $y",
+            "cat < $y",
+            "echo $y*",
+            "echo /tmp/$y*",
+            "echo {$y}",
+            "env $y true",
+            "timeout $y true",
+            "xargs $y < f",
+            "printf '%s' $y > g; cat g g g g | wc -c",
+        ];
+        let first = uses[self.rng.below(uses.len())];
+        if self.rng.chance(30) {
+            let second = uses[self.rng.below(uses.len())];
+            return format!("{setup}; {first}; {second}");
+        }
+        format!("{setup}; {first}")
+    }
+
     fn script(&mut self) -> String {
         match self.rng.below(20) {
+            8..=10 => self.grown(),
             0 | 1 => self.deep(),
             2..=4 => {
                 let script = self.command(3);
@@ -934,6 +1127,167 @@ fn run(script: &str, stdin: &str, last: &std::path::Path) -> Outcome {
     Outcome { result, took, peak }
 }
 
+/// Scripts that once got past the limits, as an attacker would write them.
+/// The unit tests in `shell/hardening.rs` check what each one says; here
+/// the allocator checks what each one holds.
+fn known_attacks() -> Vec<String> {
+    let big = "x=$(printf '%04000000d' 0)";
+    let half = "x=$(printf '%02000000d' 0)";
+    let often = "f ".repeat(30_000);
+    let mut scripts = Vec::new();
+    // One file, named as often as a script has room for.
+    for command in [
+        "sort",
+        "sort -u",
+        "grep -c 1",
+        "cut -c 1",
+        "head -n 1",
+        "tail -n 1",
+        "base64",
+        "sed -n 1p",
+        "jq .",
+        "jq -R .",
+        "cat",
+        "wc",
+        "ls -l",
+        "uniq",
+    ] {
+        scripts.push(format!(
+            "printf '%0500000d' 1 > f; {command} {often} | wc -c"
+        ));
+    }
+    scripts.push(format!(
+        "printf '%0500000d' 1 > f; jq -n {} '$a | length'",
+        "--rawfile a f ".repeat(4_000)
+    ));
+    scripts.push(format!(
+        "printf '%0500000d' 1 > f; jq -n {} '$a | length'",
+        "--slurpfile a f ".repeat(4_000)
+    ));
+    // A match, or a piece, for every character.
+    for program in [
+        "[match(\"0\"; \"g\")] | length",
+        "[match(\"\"; \"g\")] | length",
+        "[scan(\"0\")] | length",
+        "split(\"0\"; \"g\") | length",
+        "[splits(\"0\")] | length",
+        "gsub(\"0\"; \"00000\") | length",
+        "[capture(\"(?<a>0)\"; \"g\")] | length",
+        "split(\"\") | length",
+        "explode | length",
+        "[.[range(length)]] | length",
+        "ascii_downcase | @base64 | @base64d | length",
+        "tojson | tojson | tojson | tojson | length",
+        "[limit(100; repeat(.))] | length",
+        ". / \"0\" | length",
+        "indices(\"0\") | length",
+        "\"1\\(.)\" | tonumber",
+        "\"1\\(.)\" | fromjson",
+        "\"[1\\(.[:900000])]\" | fromjson",
+        "[., ., ., .] | \"\\(.)\\(.)\\(.)\\(.)\\(.)\\(.)\\(.)\\(.)\" | length",
+        "@html \"\\(.)\\(.)\\(.)\\(.)\\(.)\\(.)\" | length",
+        "[., .] | tojson | [., .] | tojson | [., .] | tojson | length",
+        "ltrimstr(\"x\") | ascii | length",
+    ] {
+        scripts.push(format!("{big}; echo $x | jq -R '{program}'"));
+    }
+    // Whole numbers are exact, however large.
+    for program in [
+        "reduce range(40) as $i (3; . * .)",
+        "reduce range(100000) as $i (1; . * 1000000007) | tostring | length",
+        "[limit(100000; repeat(99999999999999999999999))] | add",
+        "reduce range(64) as $i (\"x\"; . + .) | length",
+        "reduce range(64) as $i ([1]; . + .) | length",
+        "reduce range(64) as $i ({a: 1}; {a: ., b: .}) | tojson | length",
+        "[range(1000000000)] | length",
+        "\"x\" * 1000000000 | length",
+        "[recurse(. + 1)] | length",
+        "def f: f; f",
+        "def f: [f]; f",
+        "last(range(1000000000))",
+    ] {
+        scripts.push(format!("jq -n '{program}'"));
+    }
+    scripts.push(format!("{big}; echo 1$x | jq ."));
+    scripts.push(format!(
+        "{big}; echo $x | jq -R '\"{}\" | length'",
+        "\\(.)".repeat(2_000)
+    ));
+    // A million numbers 250 levels deep, each indented 250 times.
+    for option in ["--indent 7", "--tab", "", "-c", "-S"] {
+        scripts.push(format!(
+            "x=$(printf '%0900000d' 0 | sed 's/0/1,/g'); echo '{}'\"$x\"'1{}' | jq {option} . | wc -c",
+            "[".repeat(250),
+            "]".repeat(250)
+        ));
+    }
+    // Millions of items, lines and fields.
+    for script in [
+        "echo $x | sed 's/0/a /g' | xargs -n 1 echo | wc -l",
+        "echo $x | sed 's/0/a /g' | xargs echo | wc -c",
+        "echo $x | tr 0 '\\n' | sed 's/^/a/' | xargs -I@ echo @ | wc -l",
+        "echo $x | sed 's/00/a0/g' | xargs -d 0 echo | wc -c",
+        "for w in $(echo $x | sed 's/0/a /g'); do :; done",
+        "echo $x$x | tr 0 '\\n' | sort | uniq -c | wc -l",
+        "echo $x$x | tr 0 '\\n' | sort -u -r | wc -l",
+        "echo $x$x | tr 0 '\\n' | uniq -c | wc -l",
+        "echo $x$x | tr 0 '\\n' | grep -c ''",
+        "echo $x$x | tr 0 '\\n' | grep -n '' | wc -l",
+        "echo $x$x | tr 0 '\\n' | sed -n '$p' | wc -l",
+        "echo $x$x | tr 0 '\\n' | cut -c 1 | wc -l",
+        "echo $x$x | tr 0 '\\n' | head -n -1 | tail -n +2 | wc -l",
+        "echo $x$x | tr 0 '\\n' | cat -n | wc -l",
+        "echo $x$x | tr 0 '\\n' | while read -r line; do :; done",
+        "echo $x$x | tr 0 '\\n' | jq -R . | wc -l",
+        "echo $x$x | tr 0 '\\n' | jq -R -s 'split(\"\\n\") | length'",
+        "echo $x$x | sed 's/0/1 /g' | jq -s 'length'",
+        "echo $x$x | sed 's/0/1 /g' | wc -w",
+        "IFS=0; set -- $x$x; echo $#",
+        "y=$x$x; while true; do y=$y$y; done",
+        "echo $x$x > a; cat a a > b; cat b b > c; cat c c > d; cat d d > e; wc -c e",
+        "i=0; while true; do echo $x$x > f$i; i=$((i+1)); done",
+        "while true; do echo $x$x; done",
+        "f() { local a=$x$x; f; }; f",
+        "echo $x$x | base64 | base64 | base64 | wc -c",
+    ] {
+        scripts.push(format!("{half}; {script}"));
+    }
+    scripts
+}
+
+/// What every script has to keep to, whoever wrote it.
+fn check(outcome: &Outcome, limits: &Limits, context: &dyn Fn() -> String) {
+    let Outcome { result, took, peak } = outcome;
+    assert!(
+        *took < Duration::from_millis(limits.max_millis.unsigned_abs()) + tolerance(),
+        "took {took:?}, {}",
+        context()
+    );
+    assert!(
+        *peak <= MAX_PEAK_BYTES,
+        "held {} MiB at its peak, {}",
+        peak >> 20,
+        context()
+    );
+    assert!(
+        result.output.len() <= limits.max_output_bytes + 200,
+        "returned {} bytes, {}",
+        result.output.len(),
+        context()
+    );
+    assert!(
+        result.stdout.len() + result.stderr.len() <= limits.max_buffer_bytes + 200,
+        "printed {} bytes, {}",
+        result.stdout.len() + result.stderr.len(),
+        context()
+    );
+    assert!(
+        !result.stderr.contains("stopped unexpectedly"),
+        "{}",
+        context()
+    );
+}
+
 fn shown(script: &str) -> String {
     let mut text: String = script.chars().take(1500).collect();
     if text.len() < script.len() {
@@ -972,6 +1326,22 @@ fn generated_scripts_stay_within_the_limits() {
         );
         return;
     }
+    // The scripts that are known to hurt come first, every run.
+    let mut heaviest = (0usize, 0usize);
+    for (index, script) in known_attacks().iter().enumerate() {
+        let outcome = run(script, "", &last);
+        if outcome.peak > heaviest.0 {
+            heaviest = (outcome.peak, index);
+        }
+        check(&outcome, &limits, &|| {
+            format!("known attack {index}:\n{}", shown(script))
+        });
+    }
+    println!(
+        "shell property: the known attacks hold {} MiB at most (number {})",
+        heaviest.0 >> 20,
+        heaviest.1
+    );
     let mut gen = Gen { rng: Rng(seed) };
     let started = Instant::now();
     let (mut slowest, mut largest, mut ran, mut late, mut failed) =
@@ -981,42 +1351,15 @@ fn generated_scripts_stay_within_the_limits() {
             break;
         }
         let script = gen.script();
-        let Outcome { result, took, peak } = run(&script, "one\ntwo 2\n", &last);
+        let outcome = run(&script, "one\ntwo 2\n", &last);
         ran += 1;
-        slowest = slowest.max(took);
-        largest = largest.max(peak);
-        late += usize::from(result.exit_code == 124);
-        failed += usize::from(result.exit_code != 0);
-        let context = || format!("seed {seed}, case {case}:\n{}", shown(&script));
-
-        assert!(
-            took < Duration::from_millis(MILLIS as u64) + tolerance(),
-            "took {took:?}, {}",
-            context()
-        );
-        assert!(
-            peak <= MAX_PEAK_BYTES,
-            "held {} MiB at its peak, {}",
-            peak >> 20,
-            context()
-        );
-        assert!(
-            result.output.len() <= limits.max_output_bytes + 200,
-            "returned {} bytes, {}",
-            result.output.len(),
-            context()
-        );
-        assert!(
-            result.stdout.len() + result.stderr.len() <= limits.max_buffer_bytes + 200,
-            "printed {} bytes, {}",
-            result.stdout.len() + result.stderr.len(),
-            context()
-        );
-        assert!(
-            !result.stderr.contains("stopped unexpectedly"),
-            "{}",
-            context()
-        );
+        slowest = slowest.max(outcome.took);
+        largest = largest.max(outcome.peak);
+        late += usize::from(outcome.result.exit_code == 124);
+        failed += usize::from(outcome.result.exit_code != 0);
+        check(&outcome, &limits, &|| {
+            format!("seed {seed}, case {case}:\n{}", shown(&script))
+        });
     }
     println!(
         "shell property: {ran} scripts in {:?} (seed {seed}); {failed} ended with an error, {late} at a limit; slowest {slowest:?}, largest peak {} MiB",
