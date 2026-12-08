@@ -73,6 +73,8 @@ import { useCalendarRowProps } from './Calendar/useCalendarRowProps.js';
 import { DashboardView } from './Dashboard/DashboardView.js';
 import { useDashboardFrame } from './Dashboard/useDashboardFrame.js';
 import { IssuesView } from './Issues/IssuesView.js';
+import { useTimerGrid } from './Timer/useTimerGrid.js';
+import { TimerGridMenus } from './Timer/TimerGridMenus.js';
 import { TimerToolbar } from './Timer/TimerToolbar.js';
 import { TimerTableTools } from './Timer/TimerTableTools.js';
 import { useTimerColumns } from './Timer/useTimerColumns.js';
@@ -1644,6 +1646,16 @@ export const TableResource: React.FC<TableResourceProps> = ({
     ],
   );
 
+  const timerGrid = useTimerGrid({
+    enabled: isTimer && bundle?.layout === 'timer-grid',
+    columns: gridColumns,
+    sizes: gridColumnSizes,
+    context: tablePageContext,
+    resize: handleColumnResize,
+    reorder: handleColumnReorder,
+    viewKey: collectionFrameKey,
+  });
+
   return (
     <TablePageContext value={tablePageContext}>
       {columnRemoval && (
@@ -1743,7 +1755,7 @@ export const TableResource: React.FC<TableResourceProps> = ({
             (viewKind !== 'dashboard' || dashboardFrame.capability) &&
             nativeFallback !== collectionFrameKey ? (
             <>
-              {isTimer && !embedded && (
+              {isTimer && !embedded && !timerGrid.grid && (
                 <>
                   <NewColumnButton showLabel allowRowActions={false} />
                   <TimerTableTools
@@ -1772,6 +1784,7 @@ export const TableResource: React.FC<TableResourceProps> = ({
                     },
                     presence: viewKind === 'kanban' ? presenceValue : undefined,
                     dashboard: dashboardFrame.capability,
+                    timerGrid: timerGrid.grid,
                     timer:
                       viewKind === 'timer' && activeView
                         ? {
@@ -1832,6 +1845,25 @@ export const TableResource: React.FC<TableResourceProps> = ({
                   overlay={dashboardFrame.overlay}
                 />
               </AppViewWrapper>
+              {timerGrid.grid && (
+                <TimerGridMenus
+                  menu={timerGrid.menu}
+                  closeMenu={timerGrid.closeMenu}
+                  columns={gridColumns}
+                />
+              )}
+              {timerGrid.grid &&
+                viewAggregates.length > 0 &&
+                viewGroupByColumn && (
+                  <TableSummaryBar
+                    aggregates={viewAggregates}
+                    outcomes={aggregateOutcomes}
+                    classProperties={allColumns}
+                    derivedColumns={derivedSpecs}
+                    groupByColumn={viewGroupByColumn}
+                    granularity={viewGroupGranularity}
+                  />
+                )}
             </>
           ) : viewKind === 'dashboard' && embedded ? (
             // A dashboard inside a dashboard block would render itself again,

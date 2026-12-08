@@ -13,6 +13,7 @@ import {
   DropdownMenu,
   DropdownItem,
 } from '@tomic/resource-ui/components/Dropdown/index';
+import { AutoOpenTrigger } from '@tomic/ui/components/Dropdown/AutoOpenTrigger';
 import { buildDefaultTrigger } from '@tomic/resource-ui/components/Dropdown/DefaultTrigger';
 import { Button } from '@tomic/ui/components/Button';
 import type { DropdownTriggerComponent } from '@tomic/ui/components/Dropdown/DropdownTrigger';
@@ -59,7 +60,16 @@ const LocalizedTextIcon = dataTypeIconMap.get(Datatype.LOCALIZEDTEXT)!;
 export const NewColumnButton: React.FC<{
   showLabel?: boolean;
   allowRowActions?: boolean;
-}> = ({ showLabel = false, allowRowActions = true }) => {
+  external?: boolean;
+  anchorPoint?: { x: number; y: number };
+  onCloseMenu?(): void;
+}> = ({
+  showLabel = false,
+  allowRowActions = true,
+  external,
+  anchorPoint,
+  onCloseMenu,
+}) => {
   const [showDialog, setShowDialog] = useState(false);
   const [showExternalDialog, setShowExternalDialog] = useState(false);
   const [showDerivedDialog, setShowDerivedDialog] = useState(false);
@@ -174,10 +184,22 @@ export const NewColumnButton: React.FC<{
 
   return (
     <>
-      <DropdownMenu
-        Trigger={showLabel ? LabeledNewColumnTrigger : NewColumnTrigger}
-        items={items}
-      />
+      {(!external || anchorPoint) && (
+        <DropdownMenu
+          Trigger={
+            external
+              ? AutoOpenTrigger
+              : showLabel
+                ? LabeledNewColumnTrigger
+                : NewColumnTrigger
+          }
+          anchorPoint={anchorPoint}
+          bindActive={
+            external ? active => !active && onCloseMenu?.() : undefined
+          }
+          items={items}
+        />
+      )}
       <NewPropertyDialog
         showDialog={showDialog}
         tableClassResource={tableClassResource}

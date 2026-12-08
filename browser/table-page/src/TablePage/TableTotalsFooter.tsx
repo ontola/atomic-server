@@ -1,4 +1,3 @@
-import { resourceTheme } from '@tomic/resource-ui/theme';
 import {
   createContext,
   useContext,
@@ -7,7 +6,6 @@ import {
   useState,
   type JSX,
 } from 'react';
-import { styled } from 'styled-components';
 import type { AggregateFunction, Property } from '@tomic/react';
 import {
   DropdownMenu,
@@ -17,8 +15,18 @@ import type {
   DropdownTriggerComponent,
   DropdownTriggerProps,
 } from '@tomic/ui/components/Dropdown/DropdownTrigger';
-import { TableRow } from '@tomic/table';
-import { TableHeadingWrapper } from '@tomic/table';
+import {
+  TotalsRow as FooterRow,
+  TotalsCell as Cell,
+  TotalsButton as CellButton,
+  TotalsCountCell as CountCell,
+  TotalsFillerCell as FillerCell,
+  TotalsValue as Value,
+  TotalsLabel as Label,
+  TotalsAmount as Amount,
+  TotalsUnavailable as Unavailable,
+  TotalsHint as Hint,
+} from '@tomic/table';
 import { TablePageContext, type AggregateTarget } from './tablePageContext.js';
 import type { TableColumn } from './useTableColumns.js';
 import { BreakdownDialog } from './BreakdownDialog.js';
@@ -78,7 +86,7 @@ const CellTrigger: DropdownTriggerComponent = ({
 };
 
 /** Which statistics make sense for a column, in menu order. */
-function functionsFor(column: {
+export function functionsFor(column: {
   property?: Property;
   derived?: DerivedColumnSpec;
 }): AggregateFunction[] {
@@ -410,121 +418,3 @@ function targetOf(column: TableColumn): AggregateTarget | undefined {
 
   return column.derived ? { derived: column.derived.id } : undefined;
 }
-
-/**
- * Reads as a summary, not as another row of data: its own raised background and
- * a firm line above it, with the row borders `TableRow` draws suppressed.
- *
- * Hovering anywhere along a row reveals every column's affordance at once, so
- * the totals stay discoverable without a permanent line of symbols under an
- * otherwise quiet table.
- */
-const FooterRow = styled(TableRow)`
-  background-color: ${p => resourceTheme(p.theme).colors.bg1};
-
-  & > div {
-    border-bottom: none;
-    border-right: 1px solid ${p => resourceTheme(p.theme).colors.bg2};
-
-    &:last-child {
-      border-right: none;
-    }
-  }
-
-  /* Each extra totals row is separated from the one above it. */
-  & + & > div {
-    border-top: 1px solid ${p => resourceTheme(p.theme).colors.bg2};
-  }
-
-  span[data-hint='true'] {
-    opacity: 0;
-  }
-
-  &:hover span[data-hint='true'] {
-    opacity: 0.6;
-  }
-
-  & > div:hover span[data-hint='true'] {
-    opacity: 1;
-  }
-`;
-
-const Cell = styled(TableHeadingWrapper)`
-  background-color: transparent;
-  font-weight: normal;
-  padding: 0;
-  overflow: hidden;
-`;
-
-/** Fills its cell so the whole area is the click target. */
-const CellButton = styled.button`
-  all: unset;
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  width: 100%;
-  height: 100%;
-  padding-inline: var(--table-inner-padding);
-  cursor: pointer;
-  overflow: hidden;
-
-  &:focus-visible {
-    outline: 2px solid ${p => resourceTheme(p.theme).colors.main};
-    outline-offset: -2px;
-  }
-`;
-
-const CountCell = styled(TableHeadingWrapper)`
-  background-color: transparent;
-  font-weight: normal;
-  white-space: nowrap;
-  font-size: 0.8rem;
-  justify-content: flex-end;
-  padding: 0;
-  color: ${p => resourceTheme(p.theme).colors.textLight};
-`;
-
-const FillerCell = styled(TableHeadingWrapper)`
-  background-color: transparent;
-`;
-
-const Value = styled.span`
-  display: flex;
-  align-items: baseline;
-  gap: 0.4rem;
-  overflow: hidden;
-  white-space: nowrap;
-`;
-
-const Label = styled.span`
-  font-size: 0.7rem;
-  text-transform: uppercase;
-  letter-spacing: 0.03em;
-  /* textLight, not textLight2: in dark mode the latter is darkened almost to
-   * the background, which left this label unreadable. */
-  color: ${p => resourceTheme(p.theme).colors.textLight};
-`;
-
-const Amount = styled.span`
-  font-variant-numeric: tabular-nums;
-  font-weight: bold;
-  color: ${p => resourceTheme(p.theme).colors.text};
-`;
-
-/** A column that cannot carry a total, marked as such on hover. */
-const Unavailable = styled.span`
-  color: ${p => resourceTheme(p.theme).colors.textLight};
-  opacity: 0;
-  transition: opacity 0.1s;
-  padding-inline: var(--table-inner-padding);
-  cursor: help;
-
-  [role='row']:hover & {
-    opacity: 0.45;
-  }
-`;
-
-const Hint = styled.span`
-  transition: opacity 0.1s;
-  color: ${p => resourceTheme(p.theme).colors.textLight};
-`;

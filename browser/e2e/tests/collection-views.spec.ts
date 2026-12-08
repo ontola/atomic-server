@@ -3,7 +3,6 @@ import {
   createTableFromDialog,
   FRONTEND_URL,
   inDialog,
-  pickTotal,
   SERVER_URL,
   reloadReconnected,
   waitForSynced,
@@ -135,7 +134,7 @@ test.describe('catalog collection views', () => {
     await expect(page.getByTestId('kanban-board')).toBeVisible();
   });
 
-  test('Timer uses native column and summary tools around its iframe', async ({
+  test('Timer aligns totals with the sandboxed grid and opens native column dialogs', async ({
     page,
   }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
@@ -147,7 +146,7 @@ test.describe('catalog collection views', () => {
     const input = timer.getByTestId('timer-new-input');
     await expect(input).toBeVisible({ timeout: 30_000 });
 
-    await page.getByRole('button', { name: 'Add column' }).click();
+    await timer.getByRole('button', { name: 'Add column' }).click();
     await page.getByTestId('menu-item-text').click();
     await inDialog(page, async (dialog, closeDialogWith) => {
       await dialog.getByPlaceholder('New Column').fill('Review notes');
@@ -164,26 +163,32 @@ test.describe('catalog collection views', () => {
     await entry.getByTestId('timer-stop').click();
     await expect(entry.getByTestId('timer-resume')).toBeVisible();
 
-    const toggle = page.getByTestId('timer-tools-toggle');
-    await expect(toggle).toHaveText('Columns and totals');
-    await toggle.click();
-    const tools = page.getByTestId('timer-tools-totals');
-    const footer = tools.getByTestId('table-totals');
-    await pickTotal(
-      page,
-      footer.getByRole('button', { name: 'Total Duration' }),
-      'sum',
-    );
+    const nameCell = entry.getByRole('gridcell', { name: 'Set up totals' });
+    await nameCell.click();
+    await nameCell.press('Enter');
+    const nameEditor = timer.getByRole('textbox', {
+      name: 'Edit Name for Set up totals',
+    });
+    await nameEditor.fill('Edited timer entry');
+    await nameEditor.press('Enter');
+    await expect(
+      timer.getByRole('gridcell', { name: 'Edited timer entry' }),
+    ).toBeVisible();
+
+    await expect(page.getByTestId('timer-tools-toggle')).toHaveCount(0);
+    await expect(timer.getByRole('grid')).toBeVisible();
+    const footer = timer.getByTestId('table-totals');
+    await footer.getByRole('button', { name: 'Total Duration' }).click();
+    await timer.getByTestId('menu-item-sum').click();
     await expect(footer).toHaveText(/Sum.*0:00:\d{2}/);
-    await tools
-      .getByRole('columnheader', { name: /Review notes/i })
-      .getByRole('button', { name: 'Edit column' })
+    await notesHeading
+      .getByRole('button', { name: 'Edit Review notes' })
       .click();
     await page.getByTestId('menu-item-hide').click();
     await expect(notesHeading).toHaveCount(0);
 
     await footer.getByRole('button', { name: /the totals menu/ }).click();
-    await page.getByTestId('menu-item-breakdown').click();
+    await timer.getByTestId('menu-item-breakdown').click();
     await inDialog(page, async dialog => {
       await dialog
         .getByTestId('breakdown-column')
@@ -266,7 +271,8 @@ test.describe('catalog collection views', () => {
     await expect(entry.getByTestId('timer-resume')).toHaveCount(1);
     await expect(entry.getByTestId('timer-stop')).toHaveCount(1);
     const completed = frame
-      .locator('tr:has([data-testid="timer-resume"])')
+      .getByRole('row')
+      .filter({ has: frame.getByTestId('timer-resume') })
       .filter({ hasText: 'Tracked work' });
     await expect(completed.getByTestId('derived-duration')).toHaveText(
       duration ?? '',

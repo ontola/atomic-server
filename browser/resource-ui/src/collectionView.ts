@@ -1,6 +1,22 @@
 import type { ReactNode } from 'react';
 import type { Collection, JSONValue, Property, Resource } from '@tomic/react';
 
+export interface FramePoint {
+  x: number;
+  y: number;
+}
+
+export interface TimerGridHost {
+  snapshot: unknown;
+  computed(row: Resource): Record<string, string>;
+  rowAction(key: string, row: Resource): Promise<void>;
+  request(
+    command: string,
+    args: Record<string, unknown>,
+    point?: FramePoint,
+  ): unknown;
+}
+
 export interface CollectionViewHost {
   table: Resource;
   tableClass: Resource;
@@ -24,6 +40,7 @@ export interface CollectionViewHost {
     members(): Promise<string[]>;
     setExclusive(exclusive: boolean): Promise<void>;
   };
+  timerGrid?: TimerGridHost;
   dashboard?: {
     snapshot: unknown;
     request(
@@ -39,6 +56,7 @@ export interface CollectionViewHost {
 }
 
 export interface CollectionViewBundle {
+  layout?: 'timer-grid';
   url: string;
   sha256: string;
   version: string;

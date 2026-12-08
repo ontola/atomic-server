@@ -9,7 +9,10 @@ import {
   type Resource,
   type Store,
 } from '@tomic/lib';
-import type { CollectionViewHost } from '@tomic/resource-ui/collectionView';
+import type {
+  CollectionViewHost,
+  FramePoint,
+} from '@tomic/resource-ui/collectionView';
 import { optionSubjects } from '@tomic/resource-ui/helpers/withConstraint';
 import { colorForAgent } from '@tomic/resource-ui/components/Presence/AgentAvatar';
 
@@ -86,6 +89,7 @@ export async function collectionRequest(
   args: Record<string, unknown>,
   active: () => boolean,
   locale?: string,
+  framePoint?: (x: number, y: number) => FramePoint | undefined,
 ): Promise<unknown> {
   const action = args.action;
 
@@ -100,6 +104,75 @@ export async function collectionRequest(
       throw new Error('This column is unavailable for sorting.');
 
     return context.sorting.set(property);
+  }
+
+  if (action === 'timerGrid') {
+    if (
+      !context.timerGrid ||
+      !isRecord(args.params) ||
+      typeof args.command !== 'string'
+    ) {
+      throw new Error('No grid is available for this view.');
+    }
+
+    const point =
+      args.command === 'columnMenu' &&
+      typeof args.params.x === 'number' &&
+      typeof args.params.y === 'number'
+        ? framePoint?.(args.params.x, args.params.y)
+        : undefined;
+    if (!active()) return;
+
+    if (args.command === 'columnMenu' && point) {
+      return context.timerGrid.request(args.command, args.params, point);
+    }
+
+    if (
+      !context.canWrite ||
+      !(await canWrite(store, context.table)) ||
+      !active()
+    ) {
+      throw new Error('This view cannot change the grid.');
+    }
+
+    if (args.command === 'rowAction') {
+      const { key, subject } = args.params;
+
+      if (
+        typeof key !== 'string' ||
+        typeof subject !== 'string' ||
+        !(await context.collection.getAllMembers()).includes(subject)
+      ) {
+        throw new Error('This row is outside the active collection.');
+      }
+
+      const row = await store.getResource(subject);
+
+      if (
+        !(await canWrite(store, row)) ||
+        !active() ||
+        !belongsTo(context, row)
+      ) {
+        throw new Error('This row is read-only.');
+      }
+
+      return context.timerGrid.rowAction(key, row);
+    }
+
+    if (args.command !== 'resize' && context.view) {
+      const view = await store.getResource(context.view);
+
+      if (
+        view.error ||
+        view.get(core.properties.parent) !== context.table.subject ||
+        !(await canWrite(store, view)) ||
+        !active()
+      ) {
+        throw new Error('This view is read-only.');
+      }
+    }
+
+    return context.timerGrid.request(args.command, args.params);
   }
 
   if (action === 'dashboard') {
@@ -164,6 +237,7 @@ export async function collectionRequest(
               ),
             ),
             canWrite: writable && (await canWrite(store, row)),
+            computed: context.timerGrid?.computed(row),
           };
         }),
       );
@@ -237,6 +311,7 @@ export async function collectionRequest(
       presence,
       config: {
         exclusive: context.timer?.exclusive,
+        timerGrid: context.timerGrid?.snapshot,
         dashboard: context.dashboard?.snapshot,
       },
       rows,

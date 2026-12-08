@@ -260,6 +260,8 @@ export const store = {
     sort: property => send('collection', { action: 'sort', property }),
     setConfig: config => send('collection', { action: 'setConfig', config }),
     timerAction: params => send('collection', { action: 'timer', params }),
+    timerGrid: (command, params = {}) =>
+      send('collection', { action: 'timerGrid', command, params }),
     dashboard: (command, params = {}) =>
       send('collection', { action: 'dashboard', command, params }),
     subscribe(listener) {

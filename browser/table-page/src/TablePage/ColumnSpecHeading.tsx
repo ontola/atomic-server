@@ -22,6 +22,7 @@ export interface ColumnSpecHeadingProps {
   dragAttributes?: DraggableAttributes;
   /** Tooltip on the label, from the generator registry. */
   generatorTitle?: string;
+  externalMenu?: { point?: { x: number; y: number }; close(): void };
   /** Trigger of the edit menu, built once per caller with its own aria label. */
   Trigger: ReturnType<typeof buildDefaultTrigger>;
   removeTitle: string;
@@ -48,6 +49,7 @@ export function ColumnSpecHeading({
   dragListeners,
   dragAttributes,
   generatorTitle,
+  externalMenu,
   Trigger,
   removeTitle,
   removeBody,
@@ -77,6 +79,8 @@ export function ColumnSpecHeading({
     return <Wrapper>{spec.label}</Wrapper>;
   }
 
+  const point = externalMenu?.point ?? menuPoint;
+
   return (
     <Wrapper
       onContextMenu={e => {
@@ -84,28 +88,36 @@ export function ColumnSpecHeading({
         setMenuPoint({ x: e.clientX, y: e.clientY });
       }}
     >
-      {/* Same handle as a stored column: where the column sits is part of the
-       *  view's configuration too. */}
-      {dragListeners && (
-        <DragIconButton
-          {...dragListeners}
-          {...dragAttributes}
-          title='Drag column'
-          aria-label='Drag column'
-        >
-          <FaGripVertical />
-        </DragIconButton>
+      {!externalMenu && (
+        <>
+          {/* Same handle as a stored column: where the column sits is part of the
+           *  view's configuration too. */}
+          {dragListeners && (
+            <DragIconButton
+              {...dragListeners}
+              {...dragAttributes}
+              title='Drag column'
+              aria-label='Drag column'
+            >
+              <FaGripVertical />
+            </DragIconButton>
+          )}
+          <Label title={generatorTitle}>{spec.label}</Label>
+          <MenuWrapper>
+            <DropdownMenu Trigger={Trigger} items={items} />
+          </MenuWrapper>
+        </>
       )}
-      <Label title={generatorTitle}>{spec.label}</Label>
-      <MenuWrapper>
-        <DropdownMenu Trigger={Trigger} items={items} />
-      </MenuWrapper>
-      {menuPoint && (
+      {point && (
         <DropdownMenu
           Trigger={AutoOpenTrigger}
           items={items}
-          anchorPoint={menuPoint}
-          bindActive={active => !active && setMenuPoint(undefined)}
+          anchorPoint={point}
+          bindActive={active => {
+            if (active) return;
+            setMenuPoint(undefined);
+            externalMenu?.close();
+          }}
         />
       )}
       {showEdit && renderEditDialog({ bindShow: setShowEdit })}

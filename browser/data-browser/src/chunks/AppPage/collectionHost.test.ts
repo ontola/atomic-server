@@ -130,6 +130,37 @@ describe('scoped collection view host', () => {
     expect(filtered.save).not.toHaveBeenCalled();
   });
 
+  it('limits Timer grid row actions to writable rows in the active table', async () => {
+    const { store, context, mine, readonly, other, filtered } = fixture();
+    const rowAction = vi.fn();
+    context.timerGrid = {
+      snapshot: {},
+      computed: () => ({}),
+      rowAction,
+      request: vi.fn(),
+    };
+    const run = (subject: string) =>
+      collectionRequest(
+        store,
+        context,
+        {
+          action: 'timerGrid',
+          command: 'rowAction',
+          params: { key: 'action:increment', subject },
+        },
+        active,
+      );
+
+    for (const resource of [readonly, other, filtered]) {
+      await expect(run(resource.subject)).rejects.toThrow();
+    }
+
+    expect(rowAction).not.toHaveBeenCalled();
+
+    await run(mine.subject);
+    expect(rowAction).toHaveBeenCalledWith('action:increment', mine);
+  });
+
   it('cannot create rows with a frame-selected parent or write after frame disposal', async () => {
     const { store, context, mine } = fixture();
     await expect(

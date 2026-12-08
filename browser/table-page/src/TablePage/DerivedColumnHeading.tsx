@@ -6,7 +6,10 @@ import type { SyntheticListenerMap } from '@dnd-kit/core/dist/hooks/utilities';
 import { TablePageContext } from './tablePageContext.js';
 import { DerivedColumnDialog } from './DerivedColumnDialog.js';
 import type { DerivedColumnSpec } from './derivedColumns.js';
-import { ColumnSpecHeading } from './ColumnSpecHeading.js';
+import {
+  ColumnSpecHeading,
+  type ColumnSpecHeadingProps,
+} from './ColumnSpecHeading.js';
 
 const Trigger = buildDefaultTrigger(
   <FaEllipsisVertical />,
@@ -23,11 +26,13 @@ export function DerivedColumnHeading({
   readOnly,
   dragListeners,
   dragAttributes,
+  externalMenu,
 }: {
   spec: DerivedColumnSpec;
   readOnly: boolean;
   dragListeners?: SyntheticListenerMap;
   dragAttributes?: DraggableAttributes;
+  externalMenu?: ColumnSpecHeadingProps['externalMenu'];
 }): JSX.Element {
   const { classProperties, updateDerivedColumn, removeDerivedColumn } =
     useContext(TablePageContext);
@@ -35,6 +40,7 @@ export function DerivedColumnHeading({
   return (
     <ColumnSpecHeading
       spec={spec}
+      externalMenu={externalMenu}
       readOnly={readOnly}
       dragListeners={dragListeners}
       dragAttributes={dragAttributes}

@@ -237,6 +237,20 @@ export function CollectionAppFrame({
               args,
               isActive,
               localeRef.current,
+              (x, y) => {
+                if (
+                  !Number.isFinite(x) ||
+                  !Number.isFinite(y) ||
+                  x < 0 ||
+                  y < 0 ||
+                  x > element.clientWidth ||
+                  y > element.clientHeight
+                )
+                  return;
+                const rect = element.getBoundingClientRect();
+
+                return { x: rect.left + x, y: rect.top + y };
+              },
             ).then(
               result => {
                 if (!isActive()) return;

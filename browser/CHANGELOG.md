@@ -4,6 +4,8 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 ## UNRELEASED
 
+- The sandboxed Timer uses the same table grid and timer controls as the built-in view, with totals aligned under their columns.
+
 - Form builder waits for a new field to finish saving before allowing another addition, preventing overlapping Add operations. #2795
 
 - Settings keeps Drive controls usable while the Account section is still loading, and keeps Account controls visible while Drive settings loads. #2795

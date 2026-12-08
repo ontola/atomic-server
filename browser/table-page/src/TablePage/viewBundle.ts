@@ -6,7 +6,7 @@ export function resolveViewBundle(
   spec: unknown,
 ): CollectionViewBundle | undefined {
   if (!spec || typeof spec !== 'object') return;
-  const { url, sha256, version } = spec as Record<string, unknown>;
+  const { url, sha256, version, layout } = spec as Record<string, unknown>;
 
   if (
     typeof url !== 'string' ||
@@ -34,7 +34,12 @@ export function resolveViewBundle(
       return;
     }
 
-    return { url: bundle.href, sha256, version };
+    return {
+      url: bundle.href,
+      sha256,
+      version,
+      ...(layout === 'timer-grid' ? { layout } : {}),
+    };
   } catch {
     return;
   }
