@@ -118,6 +118,7 @@
       - [Classes](schema/classes.md)
       - [Datatypes](schema/datatypes.md)
       - [Property identity](schema/property-identity.md)
+      - [Content-addressed ontology bundles (proposed)](schema/content-addressed-ontology-bundles.md)
       - [Lenses](schema/lenses.md)
       - [JSON Schema](schema/json-schema.md)
       - [Translations & Localization](schema/translations.md)

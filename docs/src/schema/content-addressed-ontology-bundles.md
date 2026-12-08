@@ -1,0 +1,46 @@
+{{#title Atomic Data: Content-addressed ontology bundles}}
+# Content-addressed ontology bundles
+
+_Status: proposed draft for architectural discussion. This proposal is not implemented and does not change the current requirements for Atomic Properties, Classes, constraints, or ontology bundle installation._
+
+This proposal describes immutable, verifiable ontology revisions generated from OpenAPI Documents (OADs) and enriched with OpenAPI Overlays. It proposes content-addressed Properties, Classes, and bundle manifests so independently generated schemas can share identifiers, coexist by revision, and travel with data through Atomic Sync.
+
+The full design rationale, migration discussion, GitHub Issues example, and open questions are in the [planning proposal](../../../planning/content-addressed-ontology-bundles.md).
+
+## Current behavior
+
+The current [Property identity](property-identity.md) hashes the ontology namespace, shortname, and datatype under `atomic property identity v1`. `classtype` and validation constraints are not part of that identity. Current [Classes](classes.md) are editable resources, and target Class constraints are contextual to a Class. Current [ontology bundle installation](classes.md#shipping-an-ontology-with-an-app) seeds local resources without commits or sync.
+
+## Proposed Property identity extension
+
+Retain v1 verification unchanged. Define a v2 identity format for Properties that specify `classtype`, using canonical JSON (JCS) and BLAKE3 derive-key context `atomic property identity v2`. The v2 object may include the normalized `classtype` as a symbolic reference such as `#user` or as an absolute Class identifier. A symbolic reference is hashed literally and resolved only in the consuming bundle's Class mapping. It is not replaced by a Class hash before hashing.
+
+The compatibility policy for v2 Properties without `classtype` is unresolved. The proposal must select either an always-versioned v2 identity or a canonical fallback to v1 when no new field is present before implementation. No existing Property identifier may be reinterpreted.
+
+## Proposed Class and bundle identities
+
+Class definitions refer to Property identifiers and include required and recommended Properties and validation-relevant class constraints. Class hashes use canonical representations and a Class-specific BLAKE3 derive-key context. Since symbolic Class references remain text in Property definitions, Classes can refer to themselves or one another without cyclic hashes.
+
+A content-addressed ontology bundle includes a stable logical ontology namespace, a local-name-to-Class-ID mapping, and the complete definitions needed to verify and resolve its Classes and Properties. Its own hash identifies one exact revision. Consumers select the bundle by exact ID; no latest-revision fallback is defined. Exact field sets, prefixes, and canonical ordering remain under discussion; see the [design proposal](../../planning/content-addressed-ontology-bundles.md#proposed-model).
+
+## Proposed resolution and verification
+
+Resolve `#user` against the Class mapping of the explicitly selected bundle. Absolute Class identifiers name a specific Class. Installation verifies every member hash and rejects incomplete closures, duplicate normalized names, malformed definitions, or unresolved symbols atomically. Multiple bundle revisions can coexist because their IDs differ.
+
+The precise policy for absolute references outside the bundle's included definitions remains an open question. Until that is settled, implementations should not fetch an unresolved term implicitly during offline installation.
+
+## Proposed Property versus Class constraints
+
+Permit an intrinsic target `classtype` on an immutable Property, while retaining Class-level contextual constraints. Existing Properties retain their v1 IDs and Class constraints. The proposal suggests that intrinsic and contextual target constraints can only narrow the allowed values together, but the exact rules for incompatible or multiple Class constraints need architectural agreement. See [Class constraints, and what they mean for forms](../../../planning/class-constraints-and-forms.md) for the earlier decision that constraints live on the Class.
+
+## Proposed generated publication and sync
+
+Generated definitions are published under `https://ontola.github.io/atomic-plugins/ontology/generated/`, with hash-addressed Property and Class entries, bundle JSON manifests, and readable source indexes. The Integration API Proxy catalog entry links its OAD, overlays, and exact bundle revision.
+
+An installed integration carries its bundle in its app resource or as a content-addressed blob referenced by that resource. The bundle then replicates through ordinary Atomic Sync. Receiving peers verify and materialize definitions locally under their global IDs, without requiring GitHub Pages, the catalog proxy, or the upstream API. This proposal extends the existing [app ontology bundle mechanism](classes.md#shipping-an-ontology-with-an-app); it does not change drive ownership.
+
+## Generation boundary
+
+Generation preserves source field names, except for required Atomic slug normalization. It performs no semantic translation, generated semantic labeling, or schema.org alignment. Entity relationships require explicit declarations from enriched OADs; `$ref` alone is not enough. This is separate from future ontology translation through lenses.
+
+All sections on this page are proposals for discussion. They should become normative only after the open architecture questions are resolved and a follow-on implementation is approved.
