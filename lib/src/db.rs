@@ -701,6 +701,11 @@ impl Db {
         // migrations index what they add, and an index that is no longer
         // empty used to hide that a migrated store had never been indexed.
         crate::search::maybe_rebuild_search_index(&self)?;
+        // Once: resources named through an ontology's own `name` Property
+        // were left out of the index before it read those Properties. The
+        // browser picks them up when they are next written.
+        #[cfg(not(target_arch = "wasm32"))]
+        crate::search::rebuild_search_index_once(&self, "ontology-titles")?;
 
         // Runs on every open, but only writes when the embedded defaults
         // (`lib/defaults/*.json` + base models) changed since this store was
