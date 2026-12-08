@@ -75,7 +75,7 @@ pub async fn search(
         };
         rows.push(json!({
             "@id": subject,
-            "name": display_name(&resource),
+            "name": display_name(&resource, &context.store).await,
             "class": class_names(&resource, &context.store).await,
         }));
     }
