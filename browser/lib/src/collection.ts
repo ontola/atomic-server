@@ -215,9 +215,16 @@ export type AggregateFunction = 'sum' | 'count' | 'avg' | 'min' | 'max';
 export interface Expression {
   kind: 'formula';
   formula: string;
-  /** Identifier used in the formula → property subject. */
-  vars: Record<string, string>;
+  /** Identifier used in the formula → what it reads. */
+  vars: Record<string, ExpressionBinding>;
 }
+
+/**
+ * What a formula variable reads: a property of the row, a path of properties
+ * read through references (`project.rate` is `{ path: [project, rate] }`), or
+ * another formula over the same row (one computed column used by another).
+ */
+export type ExpressionBinding = string | { path: string[] } | Expression;
 
 /** Break the statistics down per distinct value of a property. */
 export interface AggregateGrouping {

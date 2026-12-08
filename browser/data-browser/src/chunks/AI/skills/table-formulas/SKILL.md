@@ -38,6 +38,34 @@ columns that slug alike get `_2` on the second. Only columns holding numbers,
 dates, datetimes or checkboxes can be read; an unknown name is rejected with the
 list of valid ones.
 
+## Reading through a relation
+
+A relation column links a row to a row of another table. Read a column of that
+linked row with a dot: `project.rate` is the Rate column of the row the Project
+column points at, so `hours * project.rate` is an amount at that project's
+rate. Chain dots to go further (`project.client.discount`), at most three links
+deep. Only a relation that holds one link can be followed: a multi-link column,
+a link that is empty, or a row that is not available makes the value empty,
+exactly like a missing column. The relation column must name its target class
+(`targetClass` in `create_table`), otherwise there is nothing to look the name
+up in.
+
+## Using another computed column
+
+A formula can use another computed column of the same view by the slug of its
+name, so you can build a value in steps:
+
+```json
+[
+  { "name": "Line total", "formula": "hours * project.rate" },
+  { "name": "With VAT", "formula": "line_total * 1.21" }
+]
+```
+
+Filters and totals work on both. A column may not use itself, directly or
+through others: that is rejected with the loop it found. When a computed column
+slugs like a stored column, the computed one gets `_2`.
+
 ## Syntax
 
 Numbers, `+ - * / %`, comparisons `< <= > >= == !=`, `&&`, `||`, `!`, and
@@ -71,6 +99,9 @@ or 0. A comparison or boolean result is 1 (true) or 0 (false).
   `valueKind: "boolean"`. For the count itself use
   `daysUntilAnniversary(birthday)`.
 - **Overdue flag:** `now() > due`, `valueKind: "boolean"`.
+- **Amount at the linked project's rate:** `hours * project.rate`.
+- **Step by step:** `Line total` = `quantity * price`, then
+  `Total with VAT` = `line_total * 1.21`.
 
 ## Numeric gotchas
 

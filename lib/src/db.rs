@@ -4604,20 +4604,86 @@ impl Db {
             return Ok(subjects);
         }
 
-        Ok(subjects
-            .into_iter()
-            .filter(|subject| {
-                let Ok(resource) = self.get_resource_shallow(subject) else {
-                    // Nothing to evaluate against: a row we can't read can't be
-                    // shown to satisfy a constraint.
-                    return false;
-                };
+        let rights_cache = std::sync::Mutex::new(crate::hierarchy::RightsCache::default());
+        let mut matching = Vec::with_capacity(subjects.len());
 
-                q.expression_filters
-                    .iter()
-                    .all(|filter| filter.matches(&resource))
-            })
-            .collect())
+        for subject in subjects {
+            let Ok(resource) = self.get_resource_shallow(&subject) else {
+                // Nothing to evaluate against: a row we can't read can't be
+                // shown to satisfy a constraint.
+                continue;
+            };
+
+            let keep = self
+                .evaluate_following(&q.for_agent, &rights_cache, |load| {
+                    q.expression_filters
+                        .iter()
+                        .all(|filter| filter.matches_with(&resource, load))
+                })
+                .await;
+
+            if keep {
+                matching.push(subject);
+            }
+        }
+
+        Ok(matching)
+    }
+
+    /// Runs `evaluate` (formulas over one row) with the references their paths
+    /// follow read from this store, as far as `for_agent` may read them: a
+    /// resource the store lacks or the reader may not see makes its path empty.
+    ///
+    /// Rights are async and the evaluator is not, so the first pass loads what
+    /// it meets and the hops are checked afterwards; only when one is refused
+    /// does it run again without it. A row whose formulas follow nothing costs
+    /// no rights check at all.
+    async fn evaluate_following<T>(
+        &self,
+        for_agent: &ForAgent,
+        rights_cache: &std::sync::Mutex<crate::hierarchy::RightsCache>,
+        evaluate: impl Fn(&dyn Fn(&str) -> Option<Resource>) -> T,
+    ) -> T {
+        let visited = std::cell::RefCell::new(Vec::<(String, Resource)>::new());
+        let first = evaluate(&|subject| {
+            let resource = self.get_resource_shallow(&subject.into()).ok()?;
+            visited
+                .borrow_mut()
+                .push((subject.to_string(), resource.clone()));
+            Some(resource)
+        });
+        let visited = visited.into_inner();
+
+        if visited.is_empty() || *for_agent == ForAgent::Sudo {
+            return first;
+        }
+
+        let mut denied = std::collections::HashSet::new();
+        for (subject, resource) in &visited {
+            if crate::hierarchy::check_rights_cached(
+                self,
+                resource,
+                for_agent,
+                crate::hierarchy::Right::Read,
+                Some(rights_cache),
+            )
+            .await
+            .is_err()
+            {
+                denied.insert(subject.clone());
+            }
+        }
+
+        if denied.is_empty() {
+            return first;
+        }
+
+        evaluate(&|subject| {
+            if denied.contains(subject) {
+                return None;
+            }
+            self.get_resource_shallow(&subject.into()).ok()
+        })
     }
 
     /// The paged answer to a query with a constraint on a computed value.
@@ -4686,6 +4752,8 @@ impl Db {
             })
             .collect();
 
+        let rights_cache = std::sync::Mutex::new(crate::hierarchy::RightsCache::default());
+
         for subject in subjects {
             let Ok(resource) = self.get_resource_shallow(&subject) else {
                 continue;
@@ -4695,20 +4763,26 @@ impl Db {
                 crate::aggregate::group_key(&resource, grouping).unwrap_or_default()
             });
 
-            for (index, aggregate) in aggregation.aggregates.iter().enumerate() {
-                // A computed value stands in for a stored one: `Some(None)` means
-                // "this row has nothing to contribute", which is exactly how a
-                // missing property already reads below.
-                let computed = compiled[index].as_ref().map(|compiled| {
-                    compiled.as_ref().and_then(|compiled| {
-                        compiled.evaluate(&|p| {
-                            resource
-                                .get(p)
-                                .ok()
-                                .and_then(|value| compiled.instant(value))
+            // A computed value stands in for a stored one: `Some(None)` means
+            // "this row has nothing to contribute", which is exactly how a
+            // missing property already reads below.
+            let computed_values: Vec<Option<Option<f64>>> = self
+                .evaluate_following(&q.for_agent, &rights_cache, |load| {
+                    compiled
+                        .iter()
+                        .map(|compiled| {
+                            compiled.as_ref().map(|compiled| {
+                                compiled
+                                    .as_ref()
+                                    .and_then(|compiled| compiled.evaluate_row(&resource, load))
+                            })
                         })
-                    })
-                });
+                        .collect()
+                })
+                .await;
+
+            for (index, aggregate) in aggregation.aggregates.iter().enumerate() {
+                let computed = computed_values[index];
 
                 let stored = if computed.is_some() {
                     None

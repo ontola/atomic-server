@@ -2,9 +2,14 @@ import { beforeAll, describe, it, expect, vi } from 'vitest';
 import type { JSONValue } from '@tomic/react';
 import {
   bindFormula,
+  chainProblem,
   columnSlug,
   columnSlugs,
   computeDerived,
+  readPath,
+  rowValuesOf,
+  specPaths,
+  toExpression,
   dependsOnNow,
   formatDerivedValue,
   formulaIdentifiers,
@@ -227,6 +232,10 @@ describe('naming columns in a formula', () => {
         'if(a > 1.5e3 && !flag, math::floor(b), coalesce(a, now()))',
       ),
     ).toEqual(['a', 'flag', 'b']);
+    expect(formulaIdentifiers('hours * project.client.rate + 0.5')).toEqual([
+      'hours',
+      'project.client.rate',
+    ]);
   });
 
   it('binds them, and suggests the closest column for a typo', () => {
@@ -385,5 +394,153 @@ describe('readInstant', () => {
     expect(readInstant({ d: '2026-01-01T10:00:00.000Z' }, 'd')).toBe(
       Date.UTC(2026, 0, 1, 10),
     );
+  });
+});
+
+describe('reading through a reference', () => {
+  const PROJECT = 'https://example.com/property/project';
+  const RATE = 'https://example.com/property/rate';
+  const HOURS = 'https://example.com/property/hours';
+  const resources: Record<string, Record<string, JSONValue>> = {
+    'https://example.com/p1': { [RATE]: 80 },
+  };
+  const load = (subject: string) =>
+    resources[subject]
+      ? { get: (property: string) => resources[subject][property] }
+      : undefined;
+  const amount: DerivedColumnSpec = {
+    id: 'amount',
+    label: 'Amount',
+    formula: 'hours * project.rate',
+    vars: { hours: HOURS, 'project.rate': { path: [PROJECT, RATE] } },
+  };
+
+  it('binds a dotted name and sends the store a path', () => {
+    const slugs = columnSlugs([
+      ['hours', HOURS],
+      ['project.rate', { path: [PROJECT, RATE] }],
+    ]);
+
+    expect(bindFormula(amount.formula, slugs).vars).toEqual(amount.vars);
+    expect(toExpression(amount)).toEqual({
+      kind: 'formula',
+      formula: 'hours * project.rate',
+      vars: { hours: HOURS, 'project.rate': { path: [PROJECT, RATE] } },
+    });
+    expect(specPaths(amount)).toEqual([[HOURS], [PROJECT, RATE]]);
+  });
+
+  it('follows the reference, and is empty when it cannot', () => {
+    const row = (values: Record<string, JSONValue>) =>
+      ({ get: (property: string) => values[property] }) as never;
+    const values = rowValuesOf(
+      row({ [HOURS]: 3, [PROJECT]: 'https://example.com/p1' }),
+      amount,
+      [],
+      load,
+    );
+
+    expect(computeDerived(amount, values, NOW)).toBe(240);
+
+    for (const project of ['https://example.com/gone', ['x'], undefined]) {
+      expect(
+        readPath(
+          property => ({ [PROJECT]: project })[property],
+          [PROJECT, RATE],
+          load,
+        ),
+      ).toBeUndefined();
+    }
+  });
+});
+
+describe('a computed column using another', () => {
+  const HOURS = 'https://example.com/property/hours';
+  const line: DerivedColumnSpec = {
+    id: 'line',
+    label: 'Line total',
+    formula: 'hours * 85',
+    vars: { hours: HOURS },
+  };
+  const vat: DerivedColumnSpec = {
+    id: 'vat',
+    label: 'With VAT',
+    formula: 'line_total * 1.21',
+    vars: { line_total: { column: 'line' } },
+  };
+
+  it('inlines the other column as a nested formula for the store', () => {
+    expect(toExpression(vat, [line, vat])).toEqual({
+      kind: 'formula',
+      formula: 'line_total * 1.21',
+      vars: {
+        line_total: {
+          kind: 'formula',
+          formula: 'hours * 85',
+          vars: { hours: HOURS },
+        },
+      },
+    });
+    expect(specPaths(vat, [line, vat])).toEqual([[HOURS]]);
+    expect(computeDerived(vat, { [HOURS]: 2 }, NOW, [line, vat])).toBeCloseTo(
+      205.7,
+    );
+    expect(validateFormula(toExpression(vat, [line, vat])!)).toBeNull();
+  });
+
+  it('names a loop and a column that is gone', () => {
+    const loopA: DerivedColumnSpec = {
+      ...line,
+      formula: 'with_vat + 1',
+      vars: { with_vat: { column: 'vat' } },
+    };
+
+    expect(chainProblem(vat, [loopA, vat])).toBe(
+      '"With VAT" uses itself through "Line total".',
+    );
+    expect(toExpression(vat, [loopA, vat])).toBeUndefined();
+    expect(
+      chainProblem({ ...vat, vars: { line_total: { column: 'vat' } } }, [vat]),
+    ).toBe('"With VAT" uses itself.');
+    expect(chainProblem(vat, [vat])).toBe(
+      'The computed column "line_total" is gone.',
+    );
+    expect(chainProblem(vat, [line, vat])).toBeUndefined();
+
+    // A column that only uses a loop names the loop, not itself.
+    const b: DerivedColumnSpec = {
+      ...line,
+      id: 'b',
+      label: 'B',
+      formula: 'c',
+      vars: { c: { column: 'c' } },
+    };
+    const c: DerivedColumnSpec = {
+      ...b,
+      id: 'c',
+      label: 'C',
+      formula: 'b',
+      vars: { b: { column: 'b' } },
+    };
+    const a: DerivedColumnSpec = {
+      ...b,
+      id: 'a',
+      label: 'A',
+      formula: 'b',
+      vars: { b: { column: 'b' } },
+    };
+    expect(chainProblem(a, [a, b, c])).toBe('"B" uses itself through "C".');
+  });
+
+  it('a computed column slug that clashes with a stored one gets _2', () => {
+    expect(
+      columnSlugs([
+        ['Total', 'https://example.com/property/total'],
+        ['Total', { column: 'total' }],
+      ]),
+    ).toEqual({
+      total: 'https://example.com/property/total',
+      total_2: { column: 'total' },
+    });
   });
 });

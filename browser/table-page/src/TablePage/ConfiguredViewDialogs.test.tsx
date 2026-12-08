@@ -21,6 +21,9 @@ import { Datatype } from '@tomic/react';
 vi.mock('@tomic/react', async importOriginal => ({
   ...(await importOriginal<typeof import('@tomic/react')>()),
   useResource: () => ({ title: 'Done' }),
+  // The formula dialog loads the names it offers from the store; there is no
+  // table around it here, so it never asks.
+  useStore: () => ({}),
   useString: () => [undefined],
   useTitle: () => ['Done'],
 }));

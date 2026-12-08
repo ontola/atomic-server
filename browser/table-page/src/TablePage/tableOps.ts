@@ -11,6 +11,7 @@ import { normalizeViewKind, type ViewKind } from './tableViewKinds.js';
 import { parseDerivedColumnSpecs } from './derivedColumns.js';
 import {
   buildViewPropVals,
+  pathFormulaNames,
   createColumnOnClass,
   specRowDefaults,
   type TableColumnSpec,
@@ -197,6 +198,12 @@ export async function configureView(
   },
 ): Promise<void> {
   const { table, view, config, map } = opts;
+  const pathNames = await pathFormulaNames(
+    store,
+    table.get(core.properties.classtype) as string,
+    Object.values(map.byName),
+    [config],
+  );
 
   const propVals = buildViewPropVals(
     {
@@ -215,6 +222,7 @@ export async function configureView(
       // view already has.
       partial: true,
       // So a total can name a computed column this call isn't re-declaring.
+      pathNames,
       existingDerivedColumns: parseDerivedColumnSpecs(
         view.get(dataBrowser.properties.viewDerivedColumns) as
           | JSONValue

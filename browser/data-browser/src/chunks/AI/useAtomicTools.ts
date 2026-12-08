@@ -196,7 +196,7 @@ const derivedColumnSchema = z.object({
   formula: z
     .string()
     .describe(
-      "A formula over this table's columns, each written as the lowercase slug of its name ('Last watered' is last_watered), e.g. `coalesce(end, now()) - start`, `quantity * price`, `days(now() - last_contact)`, `addDays(last_done, every_days)`, `daysUntilAnniversary(birthday) <= 14`. Functions: now(), coalesce(a, b), days(ms), addDays(ms, n), daysUntilAnniversary(date), min, max, if(test, a, b), math::floor. Dates are milliseconds; a row missing a column used in the formula has an empty cell. Integer arithmetic stays integer, so write 1.0/2, not 1/2. Read the table-formulas skill for more.",
+      "A formula over this table's columns, each written as the lowercase slug of its name ('Last watered' is last_watered), e.g. `coalesce(end, now()) - start`, `quantity * price`, `days(now() - last_contact)`, `addDays(last_done, every_days)`, `daysUntilAnniversary(birthday) <= 14`. Functions: now(), coalesce(a, b), days(ms), addDays(ms, n), daysUntilAnniversary(date), min, max, if(test, a, b), math::floor. Dates are milliseconds; a row missing a column used in the formula has an empty cell. Integer arithmetic stays integer, so write 1.0/2, not 1/2. Read through a relation column with a dot, `project.rate` (the Rate column of the row the Project column links to, up to three links deep), and use another computed column of the same view by the slug of its name, e.g. `line_total * 1.21`; a loop is rejected. Read the table-formulas skill for more.",
     ),
   valueKind: z
     .enum(['duration', 'days', 'number', 'date', 'boolean'])

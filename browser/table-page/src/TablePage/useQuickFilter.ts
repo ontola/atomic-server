@@ -4,6 +4,7 @@ import {
   urls,
   dataBrowser,
   useResources,
+  useStore,
   type AggregateOutcome,
   type Aggregation,
   type Collection,
@@ -229,6 +230,7 @@ export function useQuickFilterAggregates(
   outcomes: AggregateOutcome[],
 ): AggregateOutcome[] {
   const { loadAtomicWasm } = useResourceUIHost();
+  const store = useStore();
   const rows = useResources(
     quickFilter.active && aggregation ? quickFilter.matches : EMPTY,
   );
@@ -246,7 +248,9 @@ export function useQuickFilterAggregates(
         : [];
     });
 
-    return aggregateRows(readers, aggregation, loadAtomicWasm);
+    return aggregateRows(readers, aggregation, loadAtomicWasm, subject =>
+      store.getResourceLoading(subject),
+    );
   }, [
     quickFilter.active,
     quickFilter.matches,
@@ -254,6 +258,7 @@ export function useQuickFilterAggregates(
     outcomes,
     rows,
     loadAtomicWasm,
+    store,
   ]);
 }
 

@@ -20,7 +20,9 @@ import {
   computeDerived,
   formatDerivedValue,
   isLive,
-  specProperties,
+  pathKey,
+  readPath,
+  specPaths,
   type DerivedColumnSpec,
 } from './derivedColumns.js';
 import { useFormulaReady } from './formulaEngine.js';
@@ -91,7 +93,7 @@ export function useDerivedColumns(specs: DerivedColumnSpec[]): TableColumn[] {
 
     return stable.map((spec): TableColumn => {
       const Cell = ({ subject }: { subject: string }): JSX.Element => (
-        <DerivedCell subject={subject} spec={spec} />
+        <DerivedCell subject={subject} spec={spec} specs={stable} />
       );
 
       return {
@@ -108,9 +110,11 @@ export function useDerivedColumns(specs: DerivedColumnSpec[]): TableColumn[] {
 }
 
 /**
- * The current values of some of a row's properties, re-read whenever the row
- * changes — as many as the formula names, in one hook call, so the number of
- * hooks never depends on the formula (the rules of hooks).
+ * The current values of the paths a formula reads off a row, re-read whenever
+ * the row or a resource a path passes through changes — as many as the formula
+ * names, in one hook call, so the number of hooks never depends on the formula
+ * (the rules of hooks). A referenced resource that is not loaded yet reads as
+ * empty and starts loading; its arrival re-renders the cell.
  *
  * Reading `resource.get(...)` during render instead made the React Compiler
  * memoize the result on the resource proxy's identity, which never changes
@@ -120,54 +124,87 @@ export function useDerivedColumns(specs: DerivedColumnSpec[]): TableColumn[] {
  */
 function useRowValues(
   subject: string,
-  properties: string[],
+  paths: string[][],
 ): Record<string, JSONValue | undefined> {
   const store = useStore();
   const resource = useResource(subject);
   const stable = resource.stable;
+  // The resources the paths went through on the last read, newline-joined.
+  const [linked, setLinked] = useState('');
   const subscribe = useCallback(
     (notify: () => void) => {
-      const unsubscribeStore = store.subscribe(subject, () => notify());
-      const unsubscribeLocal = stable.on(ResourceEvents.LocalChange, notify);
+      const unsubscribers = [
+        store.subscribe(subject, () => notify()),
+        stable.on(ResourceEvents.LocalChange, notify),
+        ...linked
+          .split('\n')
+          .filter(Boolean)
+          .map(linkedSubject => store.subscribe(linkedSubject, () => notify())),
+      ];
 
-      return () => {
-        unsubscribeStore();
-        unsubscribeLocal();
-      };
+      return () => unsubscribers.forEach(unsubscribe => unsubscribe());
     },
-    [store, subject, stable],
+    [store, subject, stable, linked],
   );
-  const read = () =>
-    JSON.stringify(properties.map(property => resource.get(property) ?? null));
-  const json = useSyncExternalStore(subscribe, read, read);
 
-  return useMemo(() => {
-    const values = JSON.parse(json) as JSONValue[];
-
-    return Object.fromEntries(
-      properties.map((property, i) => [property, values[i] ?? undefined]),
+  const read = () => {
+    const visited: string[] = [];
+    const values = Object.fromEntries(
+      paths.map(path => [
+        pathKey(path),
+        readPath(
+          property => resource.get(property),
+          path,
+          linkedSubject => store.getResourceLoading(linkedSubject),
+          visited,
+        ) ?? null,
+      ]),
     );
-  }, [json]);
+
+    return JSON.stringify([values, [...new Set(visited)].join('\n')]);
+  };
+
+  const json = useSyncExternalStore(subscribe, read, read);
+  const [values, visited] = useMemo(
+    () => JSON.parse(json) as [Record<string, JSONValue | null>, string],
+    [json],
+  );
+
+  useEffect(() => {
+    if (visited !== linked) setLinked(visited);
+  }, [visited, linked]);
+
+  return useMemo(
+    () =>
+      Object.fromEntries(
+        Object.entries(values).map(([key, value]) => [key, value ?? undefined]),
+      ),
+    [values],
+  );
 }
 
 function DerivedCell({
   subject,
   spec,
+  specs,
 }: {
   subject: string;
   spec: DerivedColumnSpec;
+  /** The view's computed columns, which this one may use. */
+  specs: DerivedColumnSpec[];
 }): JSX.Element {
-  const values = useRowValues(subject, specProperties(spec));
+  const values = useRowValues(subject, specPaths(spec, specs));
   // The evaluator loads lazily: until it has, a cell is empty rather than wrong.
   const ready = useFormulaReady();
 
   // A running duration ticks; a finished one reads the same at any instant.
   const live =
     ready &&
-    isLive(spec) &&
-    computeDerived(spec, values, 0) !== computeDerived(spec, values, 1);
+    isLive(spec, specs) &&
+    computeDerived(spec, values, 0, specs) !==
+      computeDerived(spec, values, 1, specs);
   const now = useNow(live);
-  const value = ready ? computeDerived(spec, values, now) : undefined;
+  const value = ready ? computeDerived(spec, values, now, specs) : undefined;
 
   return (
     <Value $live={live} data-testid={`derived-${spec.id}`}>

@@ -2,11 +2,18 @@ import { before } from './session-fixtures';
 import { test, expect, type Page } from './session-fixtures';
 import {
   createTableFromDialog,
+  FRONTEND_URL,
   inDialog,
+  pickTotal,
   setGridCell,
   waitForGridMounted,
   waitForSynced,
 } from './test-utils';
+import {
+  enableAIForTesting,
+  sendChatMessage,
+  setupScriptedToolCallMocks,
+} from './ai-mock';
 
 /** The grid row containing `text`. */
 const row = (page: Page, text: string) =>
@@ -39,6 +46,54 @@ async function setCell(
   _opts: { replace?: boolean } = {},
 ) {
   await setGridCell(page, rowIndex, columnIndex, value, { match: /\S/ });
+}
+
+/**
+ * In the page: sets `column` (by shortname, on the table's row class) of the
+ * row named `row` to `value`, or to the subject of the row named `value.row`.
+ * Returns the table's subject.
+ */
+async function setOnRow({
+  table,
+  row: rowName,
+  column,
+  value,
+}: {
+  table: string;
+  row: string;
+  column: string;
+  value: number | { row: string };
+}): Promise<string> {
+  const NAME = 'https://atomicdata.dev/properties/name';
+  const all = [...window.store.resources.values()];
+  const named = (name: string) =>
+    all.find(resource => resource?.get?.(NAME) === name);
+  const tableResource = named(table)!;
+  const klass = await window.store.getResource(
+    tableResource.get('https://atomicdata.dev/properties/classtype') as string,
+  );
+  const columns = (klass.get('https://atomicdata.dev/properties/recommends') ??
+    []) as string[];
+  let property = '';
+
+  for (const subject of columns) {
+    const candidate = await window.store.getResource(subject);
+
+    if (
+      candidate.get('https://atomicdata.dev/properties/shortname') === column
+    ) {
+      property = subject;
+    }
+  }
+
+  const target = named(rowName)!;
+  await target.set(
+    property,
+    typeof value === 'number' ? value : named(value.row)!.subject,
+  );
+  await target.save();
+
+  return tableResource.subject;
 }
 
 test.describe('computed columns', () => {
@@ -400,5 +455,126 @@ test.describe('computed columns', () => {
 
     await expect(row(page, 'Short task')).toBeVisible({ timeout: 15_000 });
     await expect(row(page, 'Long task')).toBeVisible();
+  });
+});
+
+// Its own block: the assistant mock has to be in place before the first page
+// load, so this test signs in itself rather than in a shared `beforeEach`.
+test.describe('computed columns through links', () => {
+  test('a formula reads through a link, and another computed column uses it', async ({
+    page,
+  }) => {
+    test.slow();
+    await page.setViewportSize({ width: 1600, height: 900 });
+
+    // Two tables, built by the assistant tools so the link column knows which
+    // class it points at: Projects with a Rate, and Entries linking to one.
+    /** The value of `key` in the first tool result that has one. */
+    const fromResults = (results: string[], key: string) => {
+      for (const result of results) {
+        const match = new RegExp(`"${key}"\\s*:\\s*"([^"]+)"`).exec(result);
+
+        if (match) return match[1];
+      }
+
+      throw new Error(`No ${key} in tool results: ${results.join(' | ')}`);
+    };
+
+    await setupScriptedToolCallMocks(
+      page,
+      [
+        {
+          tool: 'create_table',
+          args: {
+            name: 'Projects',
+            columns: [{ name: 'Rate', type: 'number' }],
+            rows: [{ name: 'Acme', Rate: 80 }],
+          },
+        },
+        {
+          tool: 'create_table',
+          args: results => ({
+            name: 'Entries',
+            columns: [
+              { name: 'Hours', type: 'number' },
+              {
+                name: 'Project',
+                type: 'relation',
+                targetClass: fromResults(results, 'class'),
+              },
+            ],
+            rows: [{ name: 'Write docs', Hours: 3 }],
+          }),
+        },
+      ],
+      'Made both tables.',
+    );
+    await enableAIForTesting(page);
+    await before({ page });
+    await sendChatMessage(page, 'Make projects with a rate, and entries');
+    await expect(page.getByText('Made both tables.')).toBeVisible({
+      timeout: 60_000,
+    });
+
+    // Link the entry to the project. The picker is not what this test is
+    // about, so set the link on the resource directly.
+    const entries = await page.evaluate(setOnRow, {
+      table: 'Entries',
+      row: 'Write docs',
+      column: 'project',
+      value: { row: 'Acme' },
+    });
+
+    await page.goto(
+      `${FRONTEND_URL}/app/show?subject=${encodeURIComponent(entries)}`,
+    );
+    await waitForGridMounted(page);
+    await expect(row(page, 'Write docs')).toBeVisible({ timeout: 15_000 });
+
+    // Read the project's rate through the link...
+    await addComputedColumn(page, {
+      name: 'Amount',
+      formula: 'hours * project.rate',
+    });
+    await expect(row(page, 'Write docs').getByTestId(/^derived-/)).toHaveText(
+      '240',
+      { timeout: 15_000 },
+    );
+
+    // ...and build on that column in a second one.
+    await addComputedColumn(page, {
+      name: 'With VAT',
+      formula: 'amount * 1.21',
+    });
+    const cells = row(page, 'Write docs').getByTestId(/^derived-/);
+    await expect(cells).toHaveCount(2);
+    await expect(cells.nth(0)).toHaveText('240');
+    await expect(cells.nth(1)).toHaveText('290.40', { timeout: 15_000 });
+
+    // The store totals the chained column the same way, link and all.
+    const vatColumn = await page
+      .locator('[role="columnheader"]')
+      .filter({ hasText: 'With VAT' })
+      .first()
+      .getAttribute('aria-colindex');
+    const footer = page.getByTestId('table-totals');
+    await pickTotal(
+      page,
+      footer.locator(`[aria-colindex="${vatColumn}"]`),
+      'sum',
+    );
+    await expect(
+      footer.locator(`[aria-colindex="${vatColumn}"]`),
+    ).toContainText('290.4', { timeout: 30_000 });
+
+    // A change to the linked project reaches the cells without a reload.
+    await page.evaluate(setOnRow, {
+      table: 'Projects',
+      row: 'Acme',
+      column: 'rate',
+      value: 100,
+    });
+    await expect(cells.nth(0)).toHaveText('300', { timeout: 15_000 });
+    await expect(cells.nth(1)).toHaveText('363', { timeout: 15_000 });
   });
 });
