@@ -25,6 +25,7 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 - Drive apps can open confirmed external links, receive launch inputs, and remember local preferences per account and installation. #2737
 
 - The resource menu has a new "Copy link" action that copies the resource's link to the clipboard.
+- Docs: the sidebar puts building first. "Build with Atomic Sync" opens with the quick start and the sync libraries (CLIs listed separately as tools), the app-building pages are "Build apps for atomic.place", the comparisons sit under "Compared to other tools", and "Use Atomic Data" is now "Interoperability" inside the format reference. "Client libraries" is now "Sync libraries and tools".
 - Leaving a conversation while its change is still being sent no longer shows a 'Save is still queued' error.
 
 ## [v0.41.3] - 2026-12-07
