@@ -35,7 +35,7 @@
   {
     "name": "search",
     "title": "Search",
-    "description": "Full-text search for resources by words in their name, description or document text. Matches whole words and word starts. Searches the drives shared with you, or inside `parents` (drive or folder subjects) when given. An empty query finds nothing: to list what is in a folder, use `query` with `parents`.",
+    "description": "Full-text search for resources by words in their name, description or other text. Matches whole words. Give `parents` (drive or folder subjects) to search inside them; with an empty query it lists everything inside `parents`.",
     "effect": "read",
     "inputSchema": {
       "properties": {

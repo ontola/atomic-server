@@ -22,8 +22,6 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 - Drive apps can open confirmed external links, receive launch inputs, and remember local preferences per account and installation. #2737
 
 - Leaving a conversation while its change is still being sent no longer shows a 'Save is still queued' error.
-- Search finds resources named through an ontology made from JSON Schema (`ensure_ontology`, the MCP tool): such an ontology gives `name` (and `title`, `description`) a Property of its own, which the search index did not read, so a person or project created that way had no searchable text. A server rebuilds its search index once to pick up existing ones. MCP `search` without `parents` now searches the drives shared with the connection, and names such resources in its hits; before, it ranked every drive on the server and dropped the matches it could not read afterwards, so a common word ("Finance") often returned nothing.
-- `atomic-cli search` works again: it failed on every query with "Requested subject not found in returned resources", because the Rust client compared the search endpoint's subject without its query string. It now searches the configured drive (`--drive` for another, `--parent` for a folder) and prints one line per hit like `ls` (`@id`, `name`, `class`; NDJSON in a pipe, `--as json|pretty`, `--limit`). `ls` and `search` show the name of a resource whose class comes from a JSON Schema ontology, instead of `null`.
 
 ## [v0.41.3] - 2026-12-07
 
