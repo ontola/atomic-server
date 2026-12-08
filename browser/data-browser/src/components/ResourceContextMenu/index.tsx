@@ -81,6 +81,7 @@ const PRIMARY_IDS: string[] = [
   'edit',
   'history',
   'share',
+  'copyLink',
   'move',
   'comment',
   'favorite',
