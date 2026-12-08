@@ -91,6 +91,8 @@ pub mod schema;
 pub mod search;
 /// **Internal:** interchange helpers; outside the application API contract.
 pub mod serialize;
+#[cfg(feature = "shell")]
+pub mod shell;
 pub mod store;
 pub mod storelike;
 pub mod subject;

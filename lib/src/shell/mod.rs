@@ -1,0 +1,432 @@
+//! A small shell for AI agents, built into the library so it runs wherever
+//! Atomic runs: in the server, in the browser (WASM) and on phones. See
+//! `planning/agent-shell.md`.
+//!
+//! The grammar is bash's, so a model writes what it would write in bash:
+//! pipes, `;`, `&&`, `||`, variables, `$(...)`, quoting, loops, `if`, `case`,
+//! functions and redirects. There is no operating system underneath:
+//!
+//! - every command is a builtin: the text tools in [`text`] (`grep`, `head`,
+//!   `sort`, `sed`, ...), `jq` ([`jq`], the `jaq` crates) and whatever the
+//!   [`Host`] adds (the data verbs, see [`crate::verbs`]);
+//! - files are an in-memory scratch space ([`Files`]) that belongs to the
+//!   [`Shell`] value; nothing touches the real file system, and there are no
+//!   processes, no network and no environment variables;
+//! - a script runs within [`Limits`]: a time and step budget, a loop cap and
+//!   bounded buffers. Going over ends the script with a message on stderr.
+//!
+//! ```
+//! # use atomic_lib::shell::{Shell, NoHost, Limits};
+//! # tokio::runtime::Builder::new_current_thread().build().unwrap().block_on(async {
+//! let mut shell = Shell::new(NoHost, Limits::default());
+//! let result = shell.run("for n in 3 1 2; do echo $n; done | sort | head -2").await;
+//! assert_eq!(result.stdout, "1\n2\n");
+//! assert_eq!(result.exit_code, 0);
+//! # });
+//! ```
+
+mod arith;
+mod glob;
+mod interp;
+pub mod jq;
+pub mod parse;
+pub mod text;
+
+use std::collections::BTreeMap;
+
+pub use interp::Shell;
+
+/// What a script may use. The defaults suit one tool call of a model.
+#[derive(Debug, Clone)]
+pub struct Limits {
+    /// The longest script, in bytes.
+    pub max_script_bytes: usize,
+    /// Commands a script may run.
+    pub max_steps: u64,
+    /// Loop iterations, over all loops of a script.
+    pub max_loop_iterations: u64,
+    /// Wall-clock time, checked before every command.
+    pub max_millis: i64,
+    /// What [`ShellResult::output`] holds at most; the rest is cut with a notice.
+    pub max_output_bytes: usize,
+    /// The largest pipe buffer, variable or file.
+    pub max_buffer_bytes: usize,
+    /// All scratch files together.
+    pub max_files_bytes: usize,
+    /// How many scratch files.
+    pub max_files: usize,
+    /// Nested function calls and `eval`s.
+    pub max_call_depth: usize,
+}
+
+impl Default for Limits {
+    fn default() -> Self {
+        Self {
+            max_script_bytes: 256 * 1024,
+            max_steps: 20_000,
+            max_loop_iterations: 10_000,
+            max_millis: 20_000,
+            max_output_bytes: 16_000,
+            max_buffer_bytes: 4 * 1024 * 1024,
+            max_files_bytes: 4 * 1024 * 1024,
+            max_files: 64,
+            max_call_depth: 32,
+        }
+    }
+}
+
+/// What a script printed and how it ended.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ShellResult {
+    /// Everything written to stdout, uncut.
+    pub stdout: String,
+    /// Everything written to stderr, uncut.
+    pub stderr: String,
+    /// Stdout and stderr in the order they were written, as a terminal shows
+    /// them, cut to [`Limits::max_output_bytes`] with a notice.
+    pub output: String,
+    pub exit_code: i32,
+    /// Whether `output` was cut.
+    pub truncated: bool,
+}
+
+/// The commands a shell has besides its own: the data verbs. `NoHost` has none.
+#[async_trait::async_trait(?Send)]
+pub trait Host {
+    /// Whether `name` is one of this host's commands.
+    fn has(&self, name: &str) -> bool;
+
+    /// Runs a command and returns its exit code. Only called when `has(name)`.
+    async fn run(&self, name: &str, args: &[String], stdin: &mut Stdin, out: &mut Output) -> i32;
+
+    /// Lines for `help`: the host's commands, one per line.
+    fn overview(&self) -> String {
+        String::new()
+    }
+}
+
+/// A shell with the text commands only.
+pub struct NoHost;
+
+#[async_trait::async_trait(?Send)]
+impl Host for NoHost {
+    fn has(&self, _name: &str) -> bool {
+        false
+    }
+
+    async fn run(&self, _: &str, _: &[String], _: &mut Stdin, _: &mut Output) -> i32 {
+        127
+    }
+}
+
+/// What a command reads: text, consumed from the front. A `while read` loop
+/// and the commands inside it share one.
+#[derive(Debug, Default)]
+pub struct Stdin {
+    data: String,
+    pos: usize,
+}
+
+impl Stdin {
+    pub fn new(data: String) -> Self {
+        Self { data, pos: 0 }
+    }
+
+    pub fn empty() -> Self {
+        Self::default()
+    }
+
+    /// Everything that is left.
+    pub fn read_all(&mut self) -> String {
+        let rest = self.data[self.pos..].to_string();
+        self.pos = self.data.len();
+        rest
+    }
+
+    /// The next line without its newline, and whether a newline ended it.
+    /// `None` at the end.
+    pub fn read_line(&mut self) -> Option<(String, bool)> {
+        self.read_until('\n')
+    }
+
+    /// Like `read_line`, for another delimiter.
+    pub fn read_until(&mut self, delimiter: char) -> Option<(String, bool)> {
+        if self.pos >= self.data.len() {
+            return None;
+        }
+        let rest = &self.data[self.pos..];
+        match rest.find(delimiter) {
+            Some(at) => {
+                let line = rest[..at].to_string();
+                self.pos += at + delimiter.len_utf8();
+                Some((line, true))
+            }
+            None => {
+                let line = rest.to_string();
+                self.pos = self.data.len();
+                Some((line, false))
+            }
+        }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.pos >= self.data.len()
+    }
+}
+
+/// What a command writes: stdout and stderr chunks in the order they were
+/// written. It stops taking text at its limit and remembers that it did.
+#[derive(Debug)]
+pub struct Output {
+    chunks: Vec<(bool, String)>,
+    bytes: usize,
+    limit: usize,
+    overflow: bool,
+}
+
+impl Output {
+    pub fn new(limit: usize) -> Self {
+        Self {
+            chunks: Vec::new(),
+            bytes: 0,
+            limit,
+            overflow: false,
+        }
+    }
+
+    fn push(&mut self, is_err: bool, text: &str) {
+        if text.is_empty() {
+            return;
+        }
+        if self.bytes + text.len() > self.limit {
+            self.overflow = true;
+            return;
+        }
+        self.bytes += text.len();
+        match self.chunks.last_mut() {
+            Some((last, chunk)) if *last == is_err => chunk.push_str(text),
+            _ => self.chunks.push((is_err, text.to_string())),
+        }
+    }
+
+    /// Writes to stdout.
+    pub fn out(&mut self, text: &str) {
+        self.push(false, text);
+    }
+
+    /// Writes a line to stdout.
+    pub fn line(&mut self, text: &str) {
+        self.push(false, text);
+        self.push(false, "\n");
+    }
+
+    /// Writes to stderr.
+    pub fn err(&mut self, text: &str) {
+        self.push(true, text);
+    }
+
+    /// Writes a line to stderr.
+    pub fn err_line(&mut self, text: &str) {
+        self.push(true, text);
+        self.push(true, "\n");
+    }
+
+    /// Whether text was dropped because the limit was reached.
+    pub fn overflowed(&self) -> bool {
+        self.overflow
+    }
+
+    pub fn limit(&self) -> usize {
+        self.limit
+    }
+
+    pub fn stdout(&self) -> String {
+        self.stream(false)
+    }
+
+    pub fn stderr(&self) -> String {
+        self.stream(true)
+    }
+
+    fn stream(&self, is_err: bool) -> String {
+        self.chunks
+            .iter()
+            .filter(|(e, _)| *e == is_err)
+            .map(|(_, text)| text.as_str())
+            .collect()
+    }
+
+    /// Both streams, interleaved as written.
+    pub fn combined(&self) -> String {
+        self.chunks.iter().map(|(_, text)| text.as_str()).collect()
+    }
+
+    pub(crate) fn into_chunks(self) -> (Vec<(bool, String)>, bool) {
+        (self.chunks, self.overflow)
+    }
+
+    pub(crate) fn mark_overflow(&mut self) {
+        self.overflow = true;
+    }
+}
+
+/// The scratch file space: paths to text, in memory. `/dev/null` is the only
+/// device. Relative paths are under the working directory, `/work` at first.
+#[derive(Debug, Clone)]
+pub struct Files {
+    map: BTreeMap<String, String>,
+    pub(crate) cwd: String,
+    max_bytes: usize,
+    max_files: usize,
+}
+
+impl Files {
+    pub fn new(max_bytes: usize, max_files: usize) -> Self {
+        Self {
+            map: BTreeMap::new(),
+            cwd: "/work".into(),
+            max_bytes,
+            max_files,
+        }
+    }
+
+    /// An absolute path without `.`, `..` or doubled slashes.
+    pub fn resolve(&self, path: &str) -> String {
+        let joined = if path.starts_with('/') {
+            path.to_string()
+        } else if let Some(rest) = path.strip_prefix("~/") {
+            format!("/work/{rest}")
+        } else {
+            format!("{}/{}", self.cwd, path)
+        };
+        let mut parts: Vec<&str> = Vec::new();
+        for part in joined.split('/') {
+            match part {
+                "" | "." => {}
+                ".." => {
+                    parts.pop();
+                }
+                other => parts.push(other),
+            }
+        }
+        format!("/{}", parts.join("/"))
+    }
+
+    pub fn exists(&self, path: &str) -> bool {
+        let path = self.resolve(path);
+        path == "/dev/null" || self.map.contains_key(&path)
+    }
+
+    /// Whether files live under `path` (the scratch space has no real directories).
+    pub fn is_dir(&self, path: &str) -> bool {
+        let path = self.resolve(path);
+        if path == "/" || path == "/tmp" || path == "/work" || path == self.cwd {
+            return true;
+        }
+        let prefix = format!("{path}/");
+        self.map.keys().any(|k| k.starts_with(&prefix))
+    }
+
+    pub fn read(&self, path: &str) -> Result<String, String> {
+        let resolved = self.resolve(path);
+        if resolved == "/dev/null" {
+            return Ok(String::new());
+        }
+        self.map.get(&resolved).cloned().ok_or_else(|| {
+            if self.is_dir(path) {
+                format!("{path}: Is a directory")
+            } else {
+                format!("{path}: No such file or directory")
+            }
+        })
+    }
+
+    pub fn write(&mut self, path: &str, text: &str, append: bool) -> Result<(), String> {
+        let resolved = self.resolve(path);
+        if resolved == "/dev/null" {
+            return Ok(());
+        }
+        if resolved.starts_with("/dev/") || resolved.starts_with("/proc/") || resolved == "/" {
+            return Err(format!("{path}: Permission denied"));
+        }
+        let existing = self.map.get(&resolved).map_or(0, String::len);
+        let others: usize = self.map.values().map(String::len).sum::<usize>() - existing;
+        let new_len = if append {
+            existing + text.len()
+        } else {
+            text.len()
+        };
+        if others + new_len > self.max_bytes {
+            return Err(format!(
+                "{path}: No space left: the scratch files may hold {} bytes together",
+                self.max_bytes
+            ));
+        }
+        if existing == 0 && !self.map.contains_key(&resolved) && self.map.len() >= self.max_files {
+            return Err(format!(
+                "{path}: No space left: at most {} scratch files",
+                self.max_files
+            ));
+        }
+        let entry = self.map.entry(resolved).or_default();
+        if !append {
+            entry.clear();
+        }
+        entry.push_str(text);
+        Ok(())
+    }
+
+    pub fn remove(&mut self, path: &str) -> bool {
+        let resolved = self.resolve(path);
+        self.map.remove(&resolved).is_some()
+    }
+
+    /// Removes every file under a directory; returns how many.
+    pub fn remove_dir(&mut self, path: &str) -> usize {
+        let prefix = format!("{}/", self.resolve(path));
+        let before = self.map.len();
+        self.map.retain(|k, _| !k.starts_with(&prefix));
+        before - self.map.len()
+    }
+
+    /// All paths, sorted.
+    pub fn paths(&self) -> impl Iterator<Item = &String> {
+        self.map.keys()
+    }
+
+    pub fn len(&self) -> usize {
+        self.map.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.map.is_empty()
+    }
+
+    /// The bytes all files hold together.
+    pub fn bytes(&self) -> usize {
+        self.map.values().map(String::len).sum()
+    }
+}
+
+/// Cuts `text` to `max` bytes (on a character boundary) with a notice that
+/// says how much is missing and what to do about it.
+pub fn truncate_output(text: &str, max: usize) -> (String, bool) {
+    if text.len() <= max {
+        return (text.to_string(), false);
+    }
+    let mut end = max;
+    while !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    let cut = text.len() - end;
+    (
+        format!(
+            "{}\n[output truncated: {cut} more bytes. Narrow it down with jq, grep, head or wc, or write it to a file and read parts of it.]\n",
+            &text[..end]
+        ),
+        true,
+    )
+}
+
+#[cfg(test)]
+mod tests;
