@@ -110,10 +110,10 @@ pub mod urls;
 pub mod utils;
 /// **Internal:** schema validation helpers; outside the application API contract.
 pub mod validate;
-pub mod verbs;
 pub mod values;
 /// **Internal:** vault and recovery helpers; outside the application API contract.
 pub mod vault;
+pub mod verbs;
 
 pub use atoms::Atom;
 pub use commit::Commit;

@@ -26,14 +26,15 @@ pub const HELP: &str = "\
   create --class CLASS [--parent SUBJECT] prop=value...   new resources (--json - reads NDJSON)
   destroy SUBJECT...                      delete resources
   share SUBJECT --read AGENT | --write AGENT | --revoke AGENT | --public   rights
-  log SUBJECT, revert SUBJECT VERSION     history
+  log SUBJECT                             versions, newest first, each with what it changed ({from, to} per property)
+  cat --at VERSION SUBJECT                the resource at a version; revert SUBJECT VERSION makes it current again
   call INTERFACE FUNCTION, call --list    an app's exports";
 
 /// One verb's options, for `VERB --help`.
 pub fn help(verb: &str) -> Option<&'static str> {
     Some(match verb {
         "ls" => "ls [SUBJECT] [--limit N] [--as ndjson|json|pretty]\n  The children of a resource (default: the drive), as {@id, name, class} lines.",
-        "cat" => "cat SUBJECT... [--text] [--full-urls] [--as ndjson|json|pretty]\n  Whole resources, keyed by property shortname. --text prints a document's body as Markdown.",
+        "cat" => "cat SUBJECT... [--text] [--at VERSION] [--full-urls] [--as ndjson|json|pretty]\n  Whole resources, keyed by property shortname. --text prints a document's body as Markdown.\n  --at VERSION prints the resource as it was at a version from log, without changing anything.",
         "query" => "query --class CLASS [--where COND]... [--parent SUBJECT] [--drive DRIVE] [--sort PROP] [--desc] [--limit N] [--full-urls] [--as FORMAT]\n  Resources of a class. COND is prop=value, also > >= < <= and ~ (contains). Repeat --where; all must hold.\n  List the classes with: query --class class",
         "search" => "search WORDS [--parent SUBJECT] [--drive DRIVE] [--limit N] [--as FORMAT]\n  Full-text search in names, descriptions and document text, best hit first.",
         "create" => "create --class CLASS [--parent SUBJECT] (prop=value... | --json OBJECT | --json -)\n  New resources. --json - reads one JSON object per line (or one array) from stdin and creates each.\n  Prints {@id, name} per resource.",
@@ -42,7 +43,7 @@ pub fn help(verb: &str) -> Option<&'static str> {
         "destroy" => "destroy SUBJECT...\n  Deletes resources.",
         "share" => "share SUBJECT [--read AGENT]... [--write AGENT]... [--revoke AGENT]... [--public]\n  Changes who may read and write. AGENT is an agent id, or public.",
         "call" => "call INTERFACE FUNCTION [--arg key=value]... [--json OBJECT|-] [--drive DRIVE]\ncall --list [--drive DRIVE]\n  Runs an app's export, or lists what the drive's apps offer.",
-        "log" => "log SUBJECT [--limit N] [--as FORMAT]\n  The versions of a resource, newest first: {version, signer, time}.",
+        "log" => "log SUBJECT [--limit N] [--as FORMAT]\n  The versions of a resource, newest first: {version, signer, time, changed}.\n  changed has {from, to} per property that the version changed; the document body is `text`.\n  Long values are cut; cat --at VERSION has the whole resource at a version.",
         "revert" => "revert SUBJECT VERSION\n  Makes the resource equal to an earlier version (from log), as a new commit. Rights are left as they are.",
         _ => return None,
     })
@@ -144,13 +145,14 @@ pub async fn run<B: Backend>(cx: Cx<'_, B>, verb: &str, args: &[String]) -> Atom
             ls(cx, subject, parsed.number("limit", 500)?, parsed.format()?).await
         }
         "cat" => {
-            let parsed = Parsed::new(verb, args, &["as"], &["text", "full-urls"])?;
+            let parsed = Parsed::new(verb, args, &["as", "at"], &["text", "full-urls"])?;
             if parsed.rest.is_empty() {
                 return Err(need(verb, "a subject"));
             }
             let opts = CatOpts {
                 text: parsed.has("text"),
                 full_urls: parsed.has("full-urls"),
+                at: parsed.one("at"),
             };
             cat(cx, &parsed.rest, opts, parsed.format()?).await
         }

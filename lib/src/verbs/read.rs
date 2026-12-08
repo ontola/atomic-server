@@ -185,6 +185,8 @@ pub struct CatOpts {
     /// Print the document body as Markdown instead of the properties.
     pub text: bool,
     pub full_urls: bool,
+    /// Print the resource as it was at this version (from `log`).
+    pub at: Option<String>,
 }
 
 pub async fn cat<B: Backend>(
@@ -196,7 +198,10 @@ pub async fn cat<B: Backend>(
     let p = cx.b.prefix();
     let mut rows = Vec::new();
     for subject in subjects {
-        let resource = cx.b.get_json(subject).await?;
+        let mut resource = cx.b.get_json(subject).await?;
+        if let Some(version) = &opts.at {
+            resource = super::history::json_at(&resource, subject, version, p)?;
+        }
         if opts.text {
             cx.io.line(&document_text(&resource, subject, p)?);
             continue;

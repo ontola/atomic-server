@@ -353,3 +353,117 @@ async fn nothing_is_fetched_from_another_host() {
     .await;
     assert!(result.stdout.is_empty());
 }
+
+/// Writes a document's body the way the MCP `edit_resource` tool does.
+async fn write_body(world: &World, subject: &str, text: &str) {
+    let backend = DbBackend::new(&world.db, world.owner.subject.as_str(), ORIGIN);
+    let mut resource = backend.fetch(subject).await.unwrap();
+    crate::document_markdown::write_document_text(resource.live_doc().unwrap().doc(), text)
+        .unwrap();
+    let commit = resource
+        .sign_pending(&world.owner, &world.db)
+        .await
+        .unwrap()
+        .unwrap();
+    backend.post_commit(&commit, subject).await.unwrap();
+}
+
+/// The agent benchmark's two history tasks: undo only the last edit of a
+/// document's body, and say what changed. Both need every edit in `log`,
+/// with what it changed.
+#[tokio::test]
+async fn log_lists_every_edit_with_what_it_changed() {
+    let w = world("verbs_history").await;
+    let doc = ok(
+        &w,
+        &w.owner,
+        "create --class document name=Notes | jq -r '.[\"@id\"]'",
+    )
+    .await
+    .trim()
+    .to_string();
+    write_body(&w, &doc, "First draft").await;
+    write_body(&w, &doc, "Second draft").await;
+    ok(&w, &w.owner, &format!("set {doc} name='Meeting notes'")).await;
+    write_body(&w, &doc, "Third draft").await;
+
+    let log = rows(&ok(&w, &w.owner, &format!("log {doc}")).await);
+    let changed: Vec<String> = log
+        .iter()
+        .map(|row| {
+            let mut keys: Vec<&str> = row["changed"]
+                .as_object()
+                .expect("changed")
+                .keys()
+                .map(String::as_str)
+                .collect();
+            keys.sort();
+            keys.join(",")
+        })
+        .collect();
+    assert_eq!(
+        &changed[..4],
+        ["text", "name", "text", "text"],
+        "newest first: {log:?}"
+    );
+    assert_eq!(log[0]["changed"]["text"]["to"], "Third draft");
+    assert_eq!(log[0]["changed"]["text"]["from"], "Second draft");
+    assert_eq!(
+        log[1]["changed"]["name"],
+        serde_json::json!({"from": "Notes", "to": "Meeting notes"})
+    );
+    // Every edit made through a commit names who signed it.
+    assert_eq!(log[0]["signer"], w.owner.subject.as_str());
+
+    // An old version can be read without changing anything.
+    let before_last = log[1]["version"].as_str().unwrap();
+    assert_eq!(
+        ok(
+            &w,
+            &w.owner,
+            &format!("cat --text --at {before_last} {doc}")
+        )
+        .await,
+        "Second draft\n"
+    );
+    assert_eq!(
+        ok(
+            &w,
+            &w.owner,
+            &format!(
+                "cat --at {} {doc} | jq -r .name",
+                log[2]["version"].as_str().unwrap()
+            )
+        )
+        .await,
+        "Notes\n"
+    );
+    assert_eq!(
+        ok(&w, &w.owner, &format!("cat --text {doc}")).await,
+        "Third draft\n"
+    );
+
+    // Undo only the last edit.
+    ok(&w, &w.owner, &format!("revert {doc} {before_last}")).await;
+    assert_eq!(
+        ok(&w, &w.owner, &format!("cat --text {doc}")).await,
+        "Second draft\n"
+    );
+    assert_eq!(
+        ok(&w, &w.owner, &format!("cat {doc} | jq -r .name")).await,
+        "Meeting notes\n"
+    );
+    let after = rows(&ok(&w, &w.owner, &format!("log {doc}")).await);
+    assert_eq!(after.len(), log.len() + 1);
+    assert_eq!(after[0]["changed"]["text"]["to"], "Second draft");
+
+    // A stranger gets neither the log nor an old version.
+    let refused = sh(
+        &w,
+        &w.stranger,
+        true,
+        &format!("log {doc}; cat --at {before_last} {doc}"),
+    )
+    .await;
+    assert!(refused.stdout.is_empty(), "{}", refused.stdout);
+}

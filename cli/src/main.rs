@@ -249,6 +249,9 @@ enum Commands {
         /// Print a document's body as Markdown instead of its properties
         #[arg(long)]
         text: bool,
+        /// Print the resource as it was at this version (from `atomic-cli log`)
+        #[arg(long)]
+        at: Option<String>,
         /// Key properties by their URL instead of their shortname
         #[arg(long)]
         full_urls: bool,
@@ -327,10 +330,13 @@ enum Commands {
     },
     /// Show the versions of a resource, newest first
     #[command(after_help = "\
-        One line per version: an id to pass to `revert`, the signer (when the server \
-        kept it) and the time. \n\n\
+        One line per version: an id to pass to `revert` or `cat --at`, the signer \
+        (when the server kept it), the time, and `changed`: per property the \
+        value before and after (`text` is a document's body). Versions that \
+        changed nothing are left out. \n\n\
         Examples: \n\n\
         $ atomic-cli log atomic:<subject>\n\
+        $ atomic-cli log atomic:<subject> --limit 1 | jq .changed\n\
         $ atomic-cli log atomic:<subject> --limit 2 | jq -r .version\
     ")]
     Log {
@@ -624,7 +630,6 @@ fn needs_builtin_ontologies(command: &Commands) -> bool {
         Commands::Agent
             | Commands::List
             | Commands::Call { .. }
-            | Commands::Log { .. }
             | Commands::Schema {
                 command: SchemaCommands::Lock { .. } | SchemaCommands::Check { .. }
             }
@@ -778,11 +783,16 @@ async fn exec_command(context: &mut Context) -> AtomicResult<()> {
         Commands::Cat {
             subjects,
             text,
+            at,
             full_urls,
             as_,
         } => {
             let backend = RemoteBackend::connect(context)?;
-            let opts = verbs::CatOpts { text, full_urls };
+            let opts = verbs::CatOpts {
+                text,
+                full_urls,
+                at,
+            };
             verbs::cat(backend.cx(), &subjects, opts, print::output_format(as_)).await?;
         }
         Commands::Query {

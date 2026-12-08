@@ -461,8 +461,19 @@ async fn log_and_revert() {
         .iter()
         .all(|v| v["version"].as_str().unwrap().contains('@')));
     assert!(log[0]["time"].as_str().unwrap().ends_with('Z'));
+    // The newest version says what it changed.
+    assert_eq!(
+        log[0]["changed"]["name"],
+        serde_json::json!({"from": "Fix bug", "to": "Fix the bug"})
+    );
     let older = log[1]["version"].as_str().unwrap().to_string();
     assert_eq!(s.lines(&["log", task, "--limit", "1"]).len(), 1);
+    // An old version can be read without reverting to it.
+    assert_eq!(
+        s.lines(&["cat", task, "--at", &older])[0]["name"],
+        "Fix bug"
+    );
+    assert_eq!(s.lines(&["cat", task])[0]["name"], "Fix the bug");
 
     let reverted = s.lines(&["revert", task, &older]);
     assert_eq!(reverted[0]["revertedTo"], older.as_str());

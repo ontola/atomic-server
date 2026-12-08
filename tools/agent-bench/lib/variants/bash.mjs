@@ -85,7 +85,8 @@ atomic-cli commands. They work in that drive unless you pass another subject:
   create --class CLASS [--parent SUBJECT] prop=value...   new resources (--json - reads NDJSON)
   destroy SUBJECT...                      delete resources
   share SUBJECT --read AGENT | --write AGENT | --revoke AGENT | --public   rights
-  log SUBJECT, revert SUBJECT VERSION     history
+  log SUBJECT                             versions, newest first, each with what it changed ({from, to} per property)
+  cat --at VERSION SUBJECT                the resource at a version; revert SUBJECT VERSION makes it current again
   call INTERFACE FUNCTION, call --list    an app's exports
 In a pipe every command prints one JSON object per line, keyed by property shortname, for jq. Errors go to stderr with a non-zero exit code. \`atomic-cli <command> --help\` shows a command's options and examples.
 

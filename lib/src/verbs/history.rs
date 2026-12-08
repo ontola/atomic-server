@@ -1,8 +1,10 @@
 //! `log` and `revert`: a resource's history, read from
 //! the Loro state the server sends with every resource, the way the History
 //! page reads it. Versions are bucketed by change message (the token every
-//! commit carries); a version's id is the last operation of its bucket,
-//! `<counter>@<peer>`. Signers come from the server's signed envelopes
+//! commit carries; a change without one is a version of its own); a
+//! version's id is the last operation of its bucket, `<counter>@<peer>`.
+//! `log` says what each version changed and leaves out the ones that changed
+//! nothing. Signers come from the server's signed envelopes
 //! (`GET /history-attribution`), where it kept them.
 //!
 //! `revert` never rewrites history: it writes new operations on top that make
@@ -14,7 +16,7 @@
 use serde_json::{json, Value};
 
 use super::{emit, note, Backend, Cx, Format};
-use crate::{errors::AtomicResult, history::VersionID, loro::AtomicLoroDoc};
+use crate::{errors::AtomicResult, history::VersionID, loro::AtomicLoroDoc, Storelike};
 
 /// One change in the oplog, the unit versions are made of.
 struct Step {
@@ -55,7 +57,13 @@ pub fn versions(doc: &AtomicLoroDoc) -> Vec<Version> {
 
     let mut buckets: std::collections::HashMap<String, Step> = std::collections::HashMap::new();
     for step in steps {
-        buckets.insert(step.message.clone().unwrap_or_default(), step);
+        // A change without a message is a version of its own. Sharing one
+        // bucket hid all but the newest of them.
+        let key = match &step.message {
+            Some(message) => format!("m:{message}"),
+            None => format!("c:{}@{}", step.last, step.peer),
+        };
+        buckets.insert(key, step);
     }
     let mut out: Vec<Version> = buckets
         .into_values()
@@ -97,6 +105,96 @@ fn doc_of(resource: &Value, subject: &str) -> AtomicResult<AtomicLoroDoc> {
     AtomicLoroDoc::from_snapshot(&bytes)
 }
 
+/// What a resource held at one version: its properties by URL, and its
+/// document body as Markdown.
+struct State {
+    properties: serde_json::Map<String, Value>,
+    text: String,
+}
+
+impl State {
+    fn empty() -> Self {
+        Self {
+            properties: serde_json::Map::new(),
+            text: String::new(),
+        }
+    }
+
+    fn of(doc: &AtomicLoroDoc) -> Self {
+        use ::loro::ToJson;
+        let properties = match doc
+            .doc()
+            .get_map("properties")
+            .get_deep_value()
+            .to_json_value()
+        {
+            Value::Object(map) => map,
+            _ => serde_json::Map::new(),
+        };
+        Self {
+            properties,
+            text: crate::document_text::read_document_text(doc.doc()),
+        }
+    }
+}
+
+/// The longest value `log` shows; `cat --at VERSION` has the whole one.
+const SHOWN: usize = 300;
+
+fn shortened(value: &Value) -> Value {
+    match value {
+        Value::String(text) if text.chars().count() > SHOWN => {
+            json!(format!(
+                "{}...",
+                text.chars().take(SHOWN).collect::<String>()
+            ))
+        }
+        other => other.clone(),
+    }
+}
+
+/// `{property: {from, to}}` for what differs between two states. A property
+/// that was not there has no `from`; one that is gone has no `to`. The
+/// document body is `text`.
+async fn changed<B: Backend>(cx: Cx<'_, B>, before: &State, after: &State) -> Value {
+    let mut out = serde_json::Map::new();
+    let mut urls: Vec<&String> = before
+        .properties
+        .keys()
+        .chain(after.properties.keys())
+        .collect();
+    urls.sort();
+    urls.dedup();
+    for url in urls {
+        let (from, to) = (before.properties.get(url), after.properties.get(url));
+        if from == to {
+            continue;
+        }
+        let name = match cx.b.store().get_property(url).await {
+            Ok(property) if !out.contains_key(&property.shortname) => property.shortname,
+            _ => url.clone(),
+        };
+        let mut change = serde_json::Map::new();
+        if let Some(from) = from {
+            change.insert("from".into(), shortened(from));
+        }
+        if let Some(to) = to {
+            change.insert("to".into(), shortened(to));
+        }
+        out.insert(name, Value::Object(change));
+    }
+    if before.text != after.text {
+        out.insert(
+            "text".into(),
+            json!({"from": shortened(&json!(before.text)), "to": shortened(&json!(after.text))}),
+        );
+    }
+    Value::Object(out)
+}
+
+/// The most versions `log` compares, however many it is asked to print.
+const MAX_COMPARED: usize = 500;
+
 pub async fn log<B: Backend>(
     cx: Cx<'_, B>,
     subject: &str,
@@ -107,33 +205,87 @@ pub async fn log<B: Backend>(
     let doc = doc_of(&resource, subject)?;
     let signers = cx.b.signers(subject).await;
 
-    let rows: Vec<Value> = versions(&doc)
-        .into_iter()
-        .take(limit)
-        .map(|version| {
-            let signer = version.message.as_ref().and_then(|m| {
-                signers.get(m).cloned().or_else(|| {
-                    // The founding change names its creator, proven by the
-                    // resource's genesis certificate.
-                    crate::identifiers::is_agent_id(m).then(|| m.clone())
-                })
-            });
-            json!({
-                "version": version.id,
-                "signer": signer,
-                "time": iso_time(version.timestamp_ms),
+    let all = versions(&doc);
+    let state_at = |version: &Version| -> State {
+        parse_version(&version.id, "")
+            .and_then(|at| doc.fork_at(&at))
+            .map(|old| State::of(&old))
+            .unwrap_or_else(|_| State::empty())
+    };
+    let mut rows: Vec<Value> = Vec::new();
+    // Newest first; each version is compared with the one before it.
+    let mut newer: Option<(usize, State)> = None;
+    for index in 0..all.len().min(MAX_COMPARED) {
+        if rows.len() >= limit {
+            break;
+        }
+        let state = match newer.take() {
+            Some((at, state)) if at == index => state,
+            _ => state_at(&all[index]),
+        };
+        let before = match all.get(index + 1) {
+            Some(older) => state_at(older),
+            None => State::empty(),
+        };
+        let what = changed(cx, &before, &state).await;
+        newer = Some((index + 1, before));
+        // A change that left the resource as it was (a merge, a tag written
+        // twice) is not a version anyone asks about.
+        if what.as_object().is_some_and(|w| w.is_empty()) {
+            continue;
+        }
+        let version = &all[index];
+        let signer = version.message.as_ref().and_then(|m| {
+            signers.get(m).cloned().or_else(|| {
+                // The founding change names its creator, proven by the
+                // resource's genesis certificate.
+                crate::identifiers::is_agent_id(m).then(|| m.clone())
             })
-        })
-        .collect();
+        });
+        rows.push(json!({
+            "version": version.id,
+            "signer": signer,
+            "time": iso_time(version.timestamp_ms),
+            "changed": what,
+        }));
+    }
     emit(cx.io, &rows, format, false, |row| {
         format!(
-            "{: <22} {} {}",
+            "{: <22} {} {}  changed: {}",
             row["version"].as_str().unwrap_or_default(),
             row["time"].as_str().unwrap_or_default(),
             row["signer"].as_str().unwrap_or("(signer unknown)"),
+            row["changed"]
+                .as_object()
+                .map(|c| c.keys().cloned().collect::<Vec<_>>().join(", "))
+                .unwrap_or_default(),
         )
     });
     Ok(())
+}
+
+/// A resource's JSON-AD as it was at `version`: its properties then, and its
+/// Loro state then (so the document body can be read from it).
+pub fn json_at(resource: &Value, subject: &str, version: &str, p: &str) -> AtomicResult<Value> {
+    use base64::Engine;
+    let doc = doc_of(resource, subject)?;
+    let old = doc.fork_at(&parse_version(version, p)?).map_err(|_| {
+        format!("{subject} has no version {version}. List its versions with: {p}log {subject}")
+    })?;
+    let state = State::of(&old);
+    if state.properties.is_empty() {
+        return Err(format!(
+            "{subject} has no version {version}. List its versions with: {p}log {subject}"
+        )
+        .into());
+    }
+    let mut json = state.properties;
+    json.insert("@id".into(), json!(subject));
+    json.insert(
+        crate::urls::LORO_UPDATE.into(),
+        json!(base64::engine::general_purpose::STANDARD.encode(old.export_snapshot())),
+    );
+    Ok(Value::Object(json))
 }
 
 pub async fn revert<B: Backend>(cx: Cx<'_, B>, subject: &str, version: &str) -> AtomicResult<()> {
@@ -250,5 +402,37 @@ mod tests {
         doc.doc().revert_to(&first.to_frontiers().unwrap()).unwrap();
         assert_eq!(doc.doc().get_deep_value(), old.doc().get_deep_value());
         assert!(parse_version("nope", "").is_err());
+    }
+
+    /// A change without a message (a document body written before the
+    /// commit was tagged, a node's own bookkeeping) is a version of its own.
+    /// They used to share one bucket, so only the newest of them was listed.
+    #[test]
+    fn changes_without_a_message_are_versions_too() {
+        let doc = AtomicLoroDoc::new();
+        doc.doc()
+            .get_map("properties")
+            .insert("name", "first")
+            .unwrap();
+        doc.commit_with_message("c-1");
+        // Each later edit loads the state anew, as a server does per request.
+        let edit = |doc: AtomicLoroDoc, name: &str| {
+            let next = AtomicLoroDoc::from_snapshot(&doc.export_snapshot()).unwrap();
+            next.doc()
+                .get_map("properties")
+                .insert("name", name)
+                .unwrap();
+            next.doc().commit();
+            next
+        };
+        let doc = edit(doc, "second");
+        let doc = edit(doc, "third");
+
+        let list = versions(&doc);
+        assert_eq!(list.len(), 3, "one version per edit");
+        let second = parse_version(&list[1].id, "").unwrap();
+        let name =
+            |doc: &AtomicLoroDoc| format!("{:?}", doc.doc().get_map("properties").get_deep_value());
+        assert!(name(&doc.fork_at(&second).unwrap()).contains("second"));
     }
 }
