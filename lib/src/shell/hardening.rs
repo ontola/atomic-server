@@ -237,10 +237,6 @@ fn recursion_at_run_time_ends_with_an_error() {
     refused("f() { echo $(f); }; f", "deep");
     refused("f() { g; }; g() { f; }; f", "deep");
     refused(
-        &format!("{}true", "command ".repeat(20_000)),
-        "nested too deeply",
-    );
-    refused(
         &format!("echo x | {}echo", "xargs ".repeat(20_000)),
         "nested too deeply",
     );
@@ -549,9 +545,9 @@ fn slow_steps() -> Vec<(&'static str, String)> {
         ),
         (
             "many globs",
-            format!("touch /tmp/f; echo /tmp/*{{1..9000}}{}", "x".repeat(400)),
+            format!(": > /tmp/f; echo /tmp/*{{1..9000}}{}", "x".repeat(400)),
         ),
-        ("glob files", format!("touch /tmp/{{1..60}}; echo /tmp/{stars}{stars}{stars}*x")),
+        ("glob files", format!("for i in {{1..60}}; do : > /tmp/$i; done; echo /tmp/{stars}{stars}{stars}*x")),
     ];
     // One file, named as often as a script has room for.
     let often = "f ".repeat(30_000);
@@ -561,7 +557,6 @@ fn slow_steps() -> Vec<(&'static str, String)> {
         ("wc a file often", "wc"),
         ("ls a file often", "ls -l"),
         ("sed -i a file often", "sed -i s/0/1/g"),
-        ("touch a file often", "touch"),
     ] {
         steps.push((
             name,

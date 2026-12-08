@@ -859,7 +859,7 @@ impl<H: Host> Shell<H> {
         // `read` and friends assign on purpose; only undo what the prefix set.
         let keeps = matches!(
             argv.first().map(String::as_str),
-            Some("export" | "local" | "declare" | "readonly" | "typeset")
+            Some("export" | "local" | "declare")
         );
         if !keeps {
             for (name, old) in saved.into_iter().rev() {
@@ -1121,11 +1121,7 @@ impl<H: Host> Shell<H> {
                     Ok(1)
                 }
             }
-            "pwd" => {
-                out.line(&self.files.cwd.clone());
-                Ok(0)
-            }
-            "export" | "local" | "declare" | "typeset" | "readonly" => {
+            "export" | "local" | "declare" => {
                 for arg in args.iter().filter(|a| !a.starts_with('-')) {
                     let (var, value) = match arg.split_once('=') {
                         Some((var, value)) => (var, Some(value.to_string())),
@@ -1215,61 +1211,7 @@ impl<H: Host> Shell<H> {
                 }
             }
             "read" => self.read(args, stdin, out),
-            "command" | "builtin" | "time" | "nohup" | "exec" => {
-                let rest: Vec<String> = args
-                    .iter()
-                    .skip_while(|a| a.starts_with('-') && name != "exec")
-                    .cloned()
-                    .collect();
-                if name == "command" && args.first().is_some_and(|a| a == "-v" || a == "-V") {
-                    return Some(self.which(&rest, out));
-                }
-                if rest.is_empty() {
-                    Ok(0)
-                } else {
-                    self.run_argv(&rest, stdin, out).await
-                }
-            }
-            "timeout" => {
-                // The script's own budget is the limit; the duration is skipped.
-                let rest: Vec<String> = args
-                    .iter()
-                    .skip_while(|a| a.starts_with('-'))
-                    .skip(1)
-                    .cloned()
-                    .collect();
-                if rest.is_empty() {
-                    Ok(0)
-                } else {
-                    self.run_argv(&rest, stdin, out).await
-                }
-            }
-            "type" | "which" | "hash" => self.which(args, out),
-            "env" | "printenv" => {
-                // There is no process environment here: the shell's variables.
-                if let Some(at) = args
-                    .iter()
-                    .position(|a| !a.contains('=') && !a.starts_with('-'))
-                {
-                    if name == "env" {
-                        return Some(self.run_argv(&args[at..], stdin, out).await);
-                    }
-                    return Some(match self.vars.get(&args[at]) {
-                        Some(value) => {
-                            out.line(&value.clone());
-                            Ok(0)
-                        }
-                        None => Ok(1),
-                    });
-                }
-                let mut names: Vec<&String> = self.vars.keys().collect();
-                names.sort();
-                for var in names {
-                    out.line(&format!("{var}={}", self.vars[var]));
-                }
-                Ok(0)
-            }
-            "wait" | "trap" | "ulimit" | "umask" | "shopt" | "chmod" | "sync" => Ok(0),
+            "which" => self.which(args, out),
             "xargs" => self.xargs(args, stdin, out).await,
             _ => return None,
         })
@@ -1286,7 +1228,6 @@ impl<H: Host> Shell<H> {
                     "jq" | "xargs"
                         | "read"
                         | "cd"
-                        | "pwd"
                         | "export"
                         | "local"
                         | "set"
@@ -1297,8 +1238,6 @@ impl<H: Host> Shell<H> {
                         | "continue"
                         | "shift"
                         | "help"
-                        | "env"
-                        | "type"
                         | "which"
                 );
             if known {

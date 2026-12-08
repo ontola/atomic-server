@@ -43,7 +43,6 @@ const COMMANDS: &[(&str, &str, Run)] = &[
     ("tail", "tail [-n N | -N | -n +N | -c N] [FILE...]   the last lines (default 10); +N: from line N", tail),
     ("tee", "tee [-a] FILE...              copy stdin to stdout and to files", tee),
     ("test", "test EXPR, [ EXPR ]           -z -n = != -eq -ne -lt -le -gt -ge -e -f -s -d ! -a -o", test),
-    ("touch", "touch FILE...                 create empty scratch files", touch),
     ("tr", "tr [-d] [-s] [-c] SET1 [SET2] translate or delete characters (a-z, [:upper:], \\n)", tr),
     ("true", "true                          succeed", |_, _| 0),
     ("uniq", "uniq [-c] [-d] [-u] [-i] [FILE]   collapse repeated neighbouring lines", uniq),
@@ -1650,19 +1649,6 @@ fn base64(ctx: &mut Ctx, args: &[String]) -> i32 {
             .line(&base64::engine::general_purpose::STANDARD.encode(text.as_bytes()));
     }
     0
-}
-
-fn touch(ctx: &mut Ctx, args: &[String]) -> i32 {
-    let mut status = 0;
-    for file in args.iter().filter(|a| !a.starts_with('-')) {
-        if !ctx.files.exists(file) {
-            if let Err(e) = ctx.files.write(file, "", false) {
-                ctx.out.err_line(&format!("touch: {e}"));
-                status = 1;
-            }
-        }
-    }
-    status
 }
 
 fn rm(ctx: &mut Ctx, args: &[String]) -> i32 {

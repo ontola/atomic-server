@@ -622,8 +622,8 @@ impl Gen {
                     "set -u",
                     "set -o pipefail",
                     "which",
-                    "type",
-                    "command",
+                    "unset",
+                    "export",
                     "help"
                 ]),
                 self.rng.pick(&["", "a", "1", "x=1", &n])
@@ -648,7 +648,7 @@ impl Gen {
             35 => format!("sleep {n}"),
             36 => format!("echo {}", "$x".repeat(1 + self.rng.below(400))),
             37 => format!(
-                "mkdir -p /tmp/{}; touch /tmp/{{1..{}}}",
+                "mkdir -p /tmp/{}; for i in {{1..{}}}; do : > /tmp/$i; done",
                 "d/".repeat(self.rng.below(600)),
                 self.rng.below(100)
             ),
@@ -1029,11 +1029,11 @@ impl Gen {
             "ls $y $y | wc -c",
             "echo a | tee $y | wc -c",
             "cat f | tee -a $y | wc -c",
-            "touch $y",
+            ": > $y",
             "rm -f $y",
             "mkdir -p $y",
-            "type $y",
-            "command -v $y",
+            "which $y",
+            "which $y $y",
             "[ -s $y ]",
             "[[ -f $y ]]",
             "echo a > $y",
@@ -1041,8 +1041,8 @@ impl Gen {
             "echo $y*",
             "echo /tmp/$y*",
             "echo {$y}",
-            "env $y true",
-            "timeout $y true",
+            "export $y",
+            "unset $y",
             "xargs $y < f",
             "printf '%s' $y > g; cat g g g g | wc -c",
         ];
