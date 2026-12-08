@@ -4,6 +4,8 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 ## UNRELEASED
 
+- Settings keeps Drive controls usable while the Account section is still loading, and keeps Account controls visible while Drive settings loads. #2795
+
 - Quick-add keeps failed entries available to restore while you stay in the same table view (#2550).
 - Table row actions preserve unfinished numeric input and prevent saving a removed tag (#2552).
 - Drive apps can request confirmed HTML imports and file exports, and link directly to notes. #2740

@@ -1152,6 +1152,18 @@ read-modify-write the same Loro snapshot and end in a replace — was fixed
 operations before the fix and now keeps all of them, with a sequential control
 that isolates concurrency as the cause.
 
+The full `develop-tablepage` run on `1fffae14d` (2026-12-07) recovered three
+additional UI-readiness failures in its final failed-only retry: Calendar view
+provisioning, adding the Date field after fifteen other form fields, and the
+second Settings/My drives visit. They remain tracked in #2795. The mounted
+`routes/AppSettings.readiness.test.tsx` regression holds Account or Drive
+suspended while requiring the ready sibling to remain usable; it exposes the
+shared Suspense boundary defect in both directions. Separate boundaries fix
+that coupling without changing UI timeouts. This is a reproduced contributing
+defect, not proof that it was the sole cause of the historical My drives flake.
+The calendar and form delays still need matching-app reproduction; no timeout
+increase or test skip stands in for their repair.
+
 Browser CI has six currently tracked flaky journeys (2026-11-27). Keep them
 enabled and distinguish a reproduced cause from a successful retry:
 
