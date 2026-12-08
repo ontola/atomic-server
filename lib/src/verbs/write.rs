@@ -1,62 +1,35 @@
-//! The write commands: `set`, `remove`, `edit`, `destroy`, `create` and
-//! `share`. Each one reads the resource from the server as the configured
-//! agent, edits it on top of its existing Loro state, signs the change as one
+//! The verbs that write: `set`, `remove`, `destroy`, `create` and `share`.
+//! Each one reads the resource as the agent, edits it on top of its existing Loro state, signs the change as one
 //! commit and posts it to the server, which checks the rights. Nothing is
 //! written locally, and any failure exits non-zero.
 
-use atomic_lib::{
+use serde_json::{json, Value};
+
+use super::{
+    drive_or_default, note,
+    read::{drive_of, resolve_class, resolve_property},
+    Backend, Cx,
+};
+use crate::{
     datatype::DataType, errors::AtomicResult, schema::Property, urls, Resource, Storelike,
     Value as AtomicValue,
 };
-use serde_json::{json, Value};
 
-use crate::{
-    ls::drive_of,
-    print::out,
-    query::{resolve_class, resolve_property},
-    remote::Remote,
-    Context,
-};
-
-/// A subject from a subject or a bookmark (`atomic-cli list`).
-pub fn subject_arg(context: &Context, given: &str) -> AtomicResult<String> {
+/// A subject from a subject or a bookmark.
+pub fn subject_arg<B: Backend>(cx: Cx<'_, B>, given: &str) -> AtomicResult<String> {
     if given.contains(':') {
         return Ok(given.to_string());
     }
-    context
-        .mapping
-        .lock()
-        .unwrap()
-        .get(given)
-        .cloned()
-        .ok_or_else(|| {
-            format!("'{given}' is not a subject (like atomic:<id>) or a bookmark. Find subjects with: atomic-cli ls").into()
-        })
+    let p = cx.b.prefix();
+    cx.b.bookmark(given).ok_or_else(|| {
+        format!("'{given}' is not a subject (like atomic:<id>) or a bookmark. Find subjects with: {p}ls").into()
+    })
 }
 
-/// The resource as the server has it now, Loro state included, read as the
-/// CLI's agent. Errors say who may not read what.
-pub async fn fetch(context: &Context, remote: &Remote, subject: &str) -> AtomicResult<Resource> {
-    let error = match context
-        .store
-        .fetch_resource(subject, Some(&remote.agent))
-        .await
-    {
-        Ok(resource) => return Ok(resource),
-        Err(e) => e,
-    };
-    // A readable reason when the server refused (not found, no rights).
-    let json = remote.get_resource_json(subject).await?;
-    // Readable, but a property's definition is not (it lives where this agent
-    // has no access): build the resource from its Loro state alone.
-    use base64::Engine;
-    let snapshot = json
-        .get(urls::LORO_UPDATE)
-        .and_then(Value::as_str)
-        .and_then(|b| base64::engine::general_purpose::STANDARD.decode(b).ok())
-        .ok_or_else(|| format!("Could not read {subject}: {error}"))?;
-    let last_commit = json.get(urls::LAST_COMMIT).and_then(Value::as_str);
-    Resource::from_loro_snapshot(subject, snapshot, last_commit, None, None)
+/// The resource as the backend has it now, Loro state included, read as the
+/// agent. Errors say who may not read what.
+pub async fn fetch<B: Backend>(cx: Cx<'_, B>, subject: &str) -> AtomicResult<Resource> {
+    cx.b.fetch(subject).await
 }
 
 /// The drive a resource is in, if the server says.
@@ -68,16 +41,15 @@ fn drive_of_resource(resource: &Resource) -> Option<String> {
 }
 
 /// Signs what changed and posts it. `false` when nothing changed.
-async fn commit(
-    context: &Context,
-    remote: &Remote,
+async fn commit<B: Backend>(
+    cx: Cx<'_, B>,
     resource: &mut Resource,
     subject: &str,
 ) -> AtomicResult<bool> {
-    let Some(commit) = resource.sign_pending(&remote.agent, &context.store).await? else {
+    let Some(commit) = resource.sign_pending(cx.b.agent()?, cx.b.store()).await? else {
         return Ok(false);
     };
-    remote.post_commit(&commit, &context.store, subject).await?;
+    cx.b.post_commit(&commit, subject).await?;
     Ok(true)
 }
 
@@ -127,59 +99,50 @@ pub fn pairs(args: &[String]) -> AtomicResult<Vec<(String, String)>> {
 }
 
 /// `set SUBJECT PROPERTY VALUE` and `set SUBJECT prop=value...`.
-pub async fn set(
-    context: &Context,
-    remote: &Remote,
-    subject: &str,
-    args: &[String],
-) -> AtomicResult<()> {
-    let subject = subject_arg(context, subject)?;
+pub async fn set<B: Backend>(cx: Cx<'_, B>, subject: &str, args: &[String]) -> AtomicResult<()> {
+    let subject = subject_arg(cx, subject)?;
     let pairs = pairs(args)?;
-    let mut resource = fetch(context, remote, &subject).await?;
+    let mut resource = fetch(cx, &subject).await?;
     let drive = drive_of_resource(&resource);
     let mut row = serde_json::Map::new();
     row.insert("@id".into(), json!(subject));
     for (name, raw) in &pairs {
-        let property = resolve_property(context, remote, drive.as_deref(), &resource, name).await?;
+        let property = resolve_property(cx, drive.as_deref(), &resource, name).await?;
         let value = parse_value(raw, &property)?;
         row.insert(property.shortname.clone(), shown(&value));
         write_value(&mut resource, &property, &value)?;
     }
-    if !commit(context, remote, &mut resource, &subject).await? {
-        eprintln!("{subject} already had these values; nothing was saved.");
+    if !commit(cx, &mut resource, &subject).await? {
+        note!(cx, "{subject} already had these values; nothing was saved.");
     }
-    out(&Value::Object(row).to_string());
+    cx.io.line(&Value::Object(row).to_string());
     Ok(())
 }
 
 /// `remove SUBJECT PROPERTY...`
-pub async fn remove(
-    context: &Context,
-    remote: &Remote,
+pub async fn remove<B: Backend>(
+    cx: Cx<'_, B>,
     subject: &str,
     properties: &[String],
 ) -> AtomicResult<()> {
-    let subject = subject_arg(context, subject)?;
-    let mut resource = fetch(context, remote, &subject).await?;
+    let p = cx.b.prefix();
+    let subject = subject_arg(cx, subject)?;
+    let mut resource = fetch(cx, &subject).await?;
     let drive = drive_of_resource(&resource);
     let mut removed = Vec::new();
     for name in properties {
-        let property = resolve_property(context, remote, drive.as_deref(), &resource, name).await?;
+        let property = resolve_property(cx, drive.as_deref(), &resource, name).await?;
         if resource.get(&property.subject).is_err() {
             return Err(format!(
-                "{subject} has no {} to remove; nothing was saved. See its properties with: atomic-cli cat {subject}",
+                "{subject} has no {} to remove; nothing was saved. See its properties with: {p}cat {subject}",
                 property.shortname
             )
             .into());
         }
-        for class in resource
-            .get_classes(&context.store)
-            .await
-            .unwrap_or_default()
-        {
+        for class in resource.get_classes(cx.b.store()).await.unwrap_or_default() {
             if class.requires.contains(&property.subject) {
                 return Err(format!(
-                    "{} is required for class {}, so it cannot be removed; nothing was saved. Set another value with: atomic-cli set {subject} {} <value>",
+                    "{} is required for class {}, so it cannot be removed; nothing was saved. Set another value with: {p}set {subject} {} <value>",
                     property.shortname, class.shortname, property.shortname
                 )
                 .into());
@@ -188,45 +151,40 @@ pub async fn remove(
         resource.live_doc()?.remove_property(&property.subject)?;
         removed.push(property.shortname);
     }
-    commit(context, remote, &mut resource, &subject).await?;
-    out(&json!({"@id": subject, "removed": removed}).to_string());
+    commit(cx, &mut resource, &subject).await?;
+    cx.io
+        .line(&json!({"@id": subject, "removed": removed}).to_string());
     Ok(())
 }
 
-/// `edit SUBJECT PROPERTY`: the current value in $EDITOR, then `set`.
-#[cfg(feature = "native")]
-pub async fn edit(
-    context: &Context,
-    remote: &Remote,
+/// A property of a resource by shortname: its subject and current value as
+/// text. For an editor that shows the value and then calls [`set`].
+pub async fn property_value<B: Backend>(
+    cx: Cx<'_, B>,
     subject: &str,
     name: &str,
-) -> AtomicResult<()> {
-    let subject = subject_arg(context, subject)?;
-    let resource = fetch(context, remote, &subject).await?;
+) -> AtomicResult<(String, String)> {
+    let resource = fetch(cx, subject).await?;
     let drive = drive_of_resource(&resource);
-    let property = resolve_property(context, remote, drive.as_deref(), &resource, name).await?;
+    let property = resolve_property(cx, drive.as_deref(), &resource, name).await?;
     let current = resource
         .get(&property.subject)
         .map(|v| v.to_string())
         .unwrap_or_default();
-    let edited = edit::edit(current)?;
-    // An editor adds a newline at the end; a number or slug cannot have one.
-    let value = edited.trim_end_matches('\n').to_string();
-    set(context, remote, &subject, &[property.subject, value]).await
+    Ok((property.subject, current))
 }
 
 /// `destroy SUBJECT...`: one commit each, one line per destroyed subject.
-pub async fn destroy(context: &Context, remote: &Remote, subjects: &[String]) -> AtomicResult<()> {
+pub async fn destroy<B: Backend>(cx: Cx<'_, B>, subjects: &[String]) -> AtomicResult<()> {
     for given in subjects {
-        let subject = subject_arg(context, given)?;
-        let mut resource = fetch(context, remote, &subject).await?;
+        let subject = subject_arg(cx, given)?;
+        let mut resource = fetch(cx, &subject).await?;
         let commit = resource
-            .sign_destroy_pending(&remote.agent, &context.store)
+            .sign_destroy_pending(cx.b.agent()?, cx.b.store())
             .await?;
-        remote
-            .post_commit(&commit, &context.store, &subject)
-            .await?;
-        out(&json!({"@id": subject, "destroyed": true}).to_string());
+        cx.b.post_commit(&commit, &subject).await?;
+        cx.io
+            .line(&json!({"@id": subject, "destroyed": true}).to_string());
     }
     Ok(())
 }
@@ -248,26 +206,26 @@ struct Input {
 /// `create --class C [--parent P] (prop=value... | --json OBJECT | --json -)`.
 /// Everything is checked before anything is written; then one genesis commit
 /// per resource, printed as `{"@id", "name"}` lines in input order.
-pub async fn create(context: &Context, remote: &Remote, opts: CreateOpts) -> AtomicResult<()> {
-    let inputs = read_inputs(&opts)?;
+pub async fn create<B: Backend>(cx: Cx<'_, B>, opts: CreateOpts) -> AtomicResult<()> {
+    let inputs = read_inputs(cx, &opts)?;
     let parent = match &opts.parent {
-        Some(p) => subject_arg(context, p)?,
-        None => remote.drive(None)?,
+        Some(p) => subject_arg(cx, p)?,
+        None => drive_or_default(cx, None)?,
     };
     // Also checks the parent can be read.
-    let drive = drive_of(remote, &parent)
+    let drive = drive_of(cx, &parent)
         .await?
         .unwrap_or_else(|| parent.clone());
-    let class = resolve_class(context, remote, &drive, &opts.class).await?;
-    let class_def = context
-        .store
-        .get_class(&class)
-        .await
-        .map_err(|e| format!("Could not read class {class}: {e}"))?;
+    let class = resolve_class(cx, &drive, &opts.class).await?;
+    let class_def =
+        cx.b.store()
+            .get_class(&class)
+            .await
+            .map_err(|e| format!("Could not read class {class}: {e}"))?;
 
     let mut resources = Vec::new();
     for input in &inputs {
-        let mut resource = Resource::new_instance(&class, &context.store).await?;
+        let mut resource = Resource::new_instance(&class, cx.b.store()).await?;
         resource.set_unsafe(
             urls::PARENT.into(),
             AtomicValue::AtomicUrl(parent.clone().into()),
@@ -287,19 +245,19 @@ pub async fn create(context: &Context, remote: &Remote, opts: CreateOpts) -> Ato
             if raw.is_null() {
                 continue;
             }
-            let property = resolve_property(context, remote, Some(&drive), &resource, name)
+            let property = resolve_property(cx, Some(&drive), &resource, name)
                 .await
                 .map_err(|e| format!("{}: {e}", input.origin))?;
             let value = json_value(raw, &property).map_err(|e| format!("{}: {e}", input.origin))?;
             resource
-                .set(property.subject.clone(), value, &context.store)
+                .set(property.subject.clone(), value, cx.b.store())
                 .await
                 .map_err(|e| format!("{}: {e}", input.origin))?;
         }
         let mut missing = Vec::new();
         for required in &class_def.requires {
             if resource.get(required).is_err() {
-                missing.push(match context.store.get_property(required).await {
+                missing.push(match cx.b.store().get_property(required).await {
                     Ok(p) => p.shortname,
                     Err(_) => required.clone(),
                 });
@@ -319,43 +277,39 @@ pub async fn create(context: &Context, remote: &Remote, opts: CreateOpts) -> Ato
 
     for (done, mut resource) in resources.into_iter().enumerate() {
         let commit = resource
-            .sign_genesis_pending(&remote.agent, &context.store)
+            .sign_genesis_pending(cx.b.agent()?, cx.b.store())
             .await?;
         let subject = commit.subject.to_string();
-        remote
-            .post_commit(
-                &commit,
-                &context.store,
-                &format!("a new {} in {parent}", class_def.shortname),
-            )
-            .await
-            .map_err(|e| {
-                if done == 0 {
-                    e
-                } else {
-                    format!(
-                        "{e}\nThe first {done} were created (printed above); the rest were not."
-                    )
+        cx.b.post_commit(
+            &commit,
+            &format!("a new {} in {parent}", class_def.shortname),
+        )
+        .await
+        .map_err(|e| {
+            if done == 0 {
+                e
+            } else {
+                format!("{e}\nThe first {done} were created (printed above); the rest were not.")
                     .into()
-                }
-            })?;
+            }
+        })?;
         let mut row = json!({"@id": subject});
-        if let Some(name) = name_of(context, &resource).await {
+        if let Some(name) = name_of(cx, &resource).await {
             row["name"] = json!(name);
         }
-        out(&row.to_string());
+        cx.io.line(&row.to_string());
     }
     Ok(())
 }
 
 /// The value of the resource's `name` (the built-in one or a drive's own
 /// property called name).
-async fn name_of(context: &Context, resource: &Resource) -> Option<String> {
+async fn name_of<B: Backend>(cx: Cx<'_, B>, resource: &Resource) -> Option<String> {
     if let Ok(name) = resource.get(urls::NAME) {
         return Some(name.to_string());
     }
     for (property, value) in resource.get_propvals() {
-        if let Ok(p) = context.store.get_property(property).await {
+        if let Ok(p) = cx.b.store().get_property(property).await {
             if p.shortname == "name" {
                 return Some(value.to_string());
             }
@@ -366,7 +320,7 @@ async fn name_of(context: &Context, resource: &Resource) -> Option<String> {
 
 /// The resources to create, from `prop=value` arguments, a JSON object, or
 /// NDJSON (or one JSON array) on stdin.
-fn read_inputs(opts: &CreateOpts) -> AtomicResult<Vec<Input>> {
+fn read_inputs<B: Backend>(cx: Cx<'_, B>, opts: &CreateOpts) -> AtomicResult<Vec<Input>> {
     match (&opts.json, opts.pairs.is_empty()) {
         (Some(_), false) => Err(
             "Give the properties either as prop=value arguments or with --json, not both.".into(),
@@ -378,12 +332,7 @@ fn read_inputs(opts: &CreateOpts) -> AtomicResult<Vec<Input>> {
                 .map(|(p, v)| (p, Value::String(v)))
                 .collect(),
         }]),
-        (Some(json), true) if json == "-" => {
-            let mut text = String::new();
-            std::io::Read::read_to_string(&mut std::io::stdin(), &mut text)
-                .map_err(|e| format!("Could not read stdin: {e}"))?;
-            parse_inputs(&text)
-        }
+        (Some(json), true) if json == "-" => parse_inputs(&cx.io.stdin()?),
         (Some(json), true) => {
             let value: Value = serde_json::from_str(json)
                 .map_err(|e| format!("--json is not valid JSON ({e}). Give one object, like --json '{{\"name\": \"x\"}}', or --json - to read lines from stdin."))?;
@@ -467,7 +416,7 @@ fn datatype_name(datatype: &DataType) -> String {
     url.rsplit('/').next().unwrap_or(&url).to_string()
 }
 
-fn bad_value(raw: &str, property: &Property) -> atomic_lib::errors::AtomicError {
+fn bad_value(raw: &str, property: &Property) -> crate::errors::AtomicError {
     format!(
         "'{raw}' is not a valid value for {}, which is a {}: give {}. Nothing was saved.",
         property.shortname,
@@ -525,7 +474,7 @@ pub fn json_value(raw: &Value, property: &Property) -> AtomicResult<AtomicValue>
             Ok(AtomicValue::String(n.to_string()))
         }
         (Value::Array(_), DataType::ResourceArray) | (_, DataType::Json) => {
-            atomic_lib::values::json_to_value(raw.clone(), &property.data_type)
+            crate::values::json_to_value(raw.clone(), &property.data_type)
                 .map_err(|_| bad_value(&raw.to_string(), property))
         }
         (Value::Number(_) | Value::Bool(_), _) => parse_value(&raw.to_string(), property),
@@ -593,34 +542,30 @@ pub struct ShareOpts {
 }
 
 /// An agent argument: an agent id, or `public` for everyone.
-fn agent_arg(given: &str) -> AtomicResult<String> {
+fn agent_arg(given: &str, p: &str) -> AtomicResult<String> {
     if given == "public" || given == urls::PUBLIC_AGENT {
         return Ok(urls::PUBLIC_AGENT.to_string());
     }
-    if atomic_lib::identifiers::is_agent_id(given)
+    if crate::identifiers::is_agent_id(given)
         || given.starts_with("http://")
         || given.starts_with("https://")
     {
         return Ok(given.to_string());
     }
     Err(format!(
-        "'{given}' is not an agent. Agents look like atomic:agent:<key> (or 'public' for everyone). For a person, look up their agent id with: atomic-cli cat <person>"
+        "'{given}' is not an agent. Agents look like atomic:agent:<key> (or 'public' for everyone). For a person, look up their agent id with: {p}cat <person>"
     )
     .into())
 }
 
 /// `share SUBJECT --read A --write B --revoke C --public`: one commit.
-pub async fn share(
-    context: &Context,
-    remote: &Remote,
-    subject: &str,
-    opts: ShareOpts,
-) -> AtomicResult<()> {
-    let subject = subject_arg(context, subject)?;
+pub async fn share<B: Backend>(cx: Cx<'_, B>, subject: &str, opts: ShareOpts) -> AtomicResult<()> {
+    let p = cx.b.prefix();
+    let subject = subject_arg(cx, subject)?;
     let mut read: Vec<String> = opts
         .read
         .iter()
-        .map(|a| agent_arg(a))
+        .map(|a| agent_arg(a, p))
         .collect::<AtomicResult<_>>()?;
     if opts.public {
         read.push(urls::PUBLIC_AGENT.to_string());
@@ -628,12 +573,12 @@ pub async fn share(
     let write: Vec<String> = opts
         .write
         .iter()
-        .map(|a| agent_arg(a))
+        .map(|a| agent_arg(a, p))
         .collect::<AtomicResult<_>>()?;
     let revoke: Vec<String> = opts
         .revoke
         .iter()
-        .map(|a| agent_arg(a))
+        .map(|a| agent_arg(a, p))
         .collect::<AtomicResult<_>>()?;
     if read.is_empty() && write.is_empty() && revoke.is_empty() {
         return Err(
@@ -641,7 +586,7 @@ pub async fn share(
         );
     }
 
-    let mut resource = fetch(context, remote, &subject).await?;
+    let mut resource = fetch(cx, &subject).await?;
     for agent in &revoke {
         let listed = [urls::READ, urls::WRITE].iter().any(|p| {
             resource
@@ -651,8 +596,9 @@ pub async fn share(
                 .is_some_and(|list| list.contains(agent))
         });
         if !listed {
-            eprintln!(
-                "{agent} is not listed on {subject} itself. Rights given on a parent still apply; see them with: atomic-cli cat <parent>"
+            note!(
+                cx,
+                "{agent} is not listed on {subject} itself. Rights given on a parent still apply; see them with: {p}cat <parent>"
             );
         }
     }
@@ -680,10 +626,14 @@ pub async fn share(
         }
         lists.push(list);
     }
-    if !commit(context, remote, &mut resource, &subject).await? {
-        eprintln!("The rights of {subject} were already like this; nothing was saved.");
+    if !commit(cx, &mut resource, &subject).await? {
+        note!(
+            cx,
+            "The rights of {subject} were already like this; nothing was saved."
+        );
     }
-    out(&json!({"@id": subject, "read": lists[0], "write": lists[1]}).to_string());
+    cx.io
+        .line(&json!({"@id": subject, "read": lists[0], "write": lists[1]}).to_string());
     Ok(())
 }
 

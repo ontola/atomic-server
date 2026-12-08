@@ -1,12 +1,22 @@
-//! What the shell-oriented commands (`ls`, `cat`, `query`, `call`, `log`,
-//! `revert`) share: the configured server and agent, signed HTTP requests, and
-//! error messages that say what to do next.
+//! The server side of the shell-oriented commands (`ls`, `cat`, `query`,
+//! `set`, `call`, `log`, ...). The commands themselves are
+//! `atomic_lib::verbs`; this is their [`Backend`] over HTTP: the configured
+//! server and agent, signed requests, and error messages that say what to do
+//! next.
 //!
 //! Unlike [crate::Context::read_config] this never prompts, so the commands
 //! work in a pipe or a script.
 
-use atomic_lib::{agents::Agent, errors::AtomicResult, urls, Storelike};
-use serde_json::Value;
+use std::collections::HashMap;
+
+use atomic_lib::{
+    agents::Agent,
+    errors::AtomicResult,
+    urls,
+    verbs::{Backend, Cx, Io},
+    Resource, Storelike, Value as AtomicValue,
+};
+use serde_json::{Map, Value};
 
 use crate::Context;
 
@@ -63,14 +73,6 @@ pub fn connect(context: &Context) -> AtomicResult<Remote> {
 }
 
 impl Remote {
-    /// The drive to work in: the one given, else the configured one.
-    pub fn drive(&self, given: Option<String>) -> AtomicResult<String> {
-        given.or_else(|| self.drive.clone()).ok_or_else(|| {
-            "No drive given and none in the config. Pass --drive <subject>; the drives you can read are listed by: atomic-cli query --class drive --drive <any drive>"
-                .into()
-        })
-    }
-
     /// The URL to fetch a subject at: a `did:ad:` goes through the server.
     pub fn url_for(&self, subject: &str) -> String {
         if atomic_lib::identifiers::is_atomic_identifier(subject) {
@@ -213,60 +215,242 @@ pub fn server_reason(body: &Value) -> String {
     }
 }
 
-/// The closest of `candidates` to `wanted`, if it is close enough to be a typo.
-pub fn did_you_mean<'a>(
-    wanted: &str,
-    candidates: impl Iterator<Item = &'a str>,
-) -> Option<&'a str> {
-    let wanted = wanted.to_lowercase();
-    candidates
-        .map(|c| (edit_distance(&wanted, &c.to_lowercase()), c))
-        .filter(|(d, c)| *d <= 2.max(c.len() / 4))
-        .min_by_key(|(d, _)| *d)
-        .map(|(_, c)| c)
+/// The verbs' backend: the configured server over HTTP, with the CLI's
+/// in-memory store for classes and properties.
+pub struct RemoteBackend<'a> {
+    context: &'a Context,
+    remote: Remote,
 }
 
-/// Edits to turn `a` into `b`, a swap of two neighbours counting as one
-/// (optimal string alignment), so `taks` is one edit from `task`.
-fn edit_distance(a: &str, b: &str) -> usize {
-    let a: Vec<char> = a.chars().collect();
-    let b: Vec<char> = b.chars().collect();
-    let mut d = vec![vec![0usize; b.len() + 1]; a.len() + 1];
-    for (i, row) in d.iter_mut().enumerate() {
-        row[0] = i;
+/// Stdout, stderr and stdin of the process.
+pub struct Stdio;
+
+impl Io for Stdio {
+    fn line(&self, text: &str) {
+        crate::print::out(text);
     }
-    for (j, cell) in d[0].iter_mut().enumerate() {
-        *cell = j;
+
+    fn note(&self, text: &str) {
+        eprintln!("{text}");
     }
-    for i in 1..=a.len() {
-        for j in 1..=b.len() {
-            let cost = usize::from(a[i - 1] != b[j - 1]);
-            d[i][j] = (d[i - 1][j] + 1)
-                .min(d[i][j - 1] + 1)
-                .min(d[i - 1][j - 1] + cost);
-            if i > 1 && j > 1 && a[i - 1] == b[j - 2] && a[i - 2] == b[j - 1] {
-                d[i][j] = d[i][j].min(d[i - 2][j - 2] + 1);
-            }
+
+    fn stdin(&self) -> AtomicResult<String> {
+        let mut text = String::new();
+        std::io::Read::read_to_string(&mut std::io::stdin(), &mut text)
+            .map_err(|e| format!("Could not read stdin: {e}"))?;
+        Ok(text)
+    }
+}
+
+impl<'a> RemoteBackend<'a> {
+    /// Reads the config; see [`connect`].
+    pub fn connect(context: &'a Context) -> AtomicResult<Self> {
+        Ok(Self {
+            context,
+            remote: connect(context)?,
+        })
+    }
+
+    /// What a verb takes: this backend with the process's streams.
+    pub fn cx(&self) -> Cx<'_, Self> {
+        Cx {
+            b: self,
+            io: &Stdio,
         }
     }
-    d[a.len()][b.len()]
+
+    fn url(&self, path: &str, params: &[(&str, String)]) -> AtomicResult<String> {
+        let mut url = url::Url::parse(&format!("{}{path}", self.remote.server))
+            .map_err(|e| format!("The server URL {} is not valid: {e}", self.remote.server))?;
+        {
+            let mut pairs = url.query_pairs_mut();
+            for (key, value) in params {
+                pairs.append_pair(key, value);
+            }
+        }
+        Ok(url.to_string())
+    }
+}
+
+#[async_trait::async_trait(?Send)]
+impl Backend for RemoteBackend<'_> {
+    type Store = atomic_lib::Store;
+
+    fn store(&self) -> &Self::Store {
+        &self.context.store
+    }
+
+    fn agent(&self) -> AtomicResult<&Agent> {
+        Ok(&self.remote.agent)
+    }
+
+    fn default_drive(&self) -> Option<String> {
+        self.remote.drive.clone()
+    }
+
+    fn prefix(&self) -> &str {
+        "atomic-cli "
+    }
+
+    fn bookmark(&self, name: &str) -> Option<String> {
+        self.context.mapping.lock().unwrap().get(name).cloned()
+    }
+
+    /// The built-in terms, plus what earlier requests brought into the store.
+    fn known_terms(&self, kind: &str) -> Vec<(String, String)> {
+        let mut known = Vec::new();
+        for resource in self.context.store.all_resources(false) {
+            if resource.has_class(kind) {
+                if let Ok(AtomicValue::Slug(s) | AtomicValue::String(s)) =
+                    resource.get(urls::SHORTNAME)
+                {
+                    known.push((s.clone(), resource.get_subject().to_string()));
+                }
+            }
+        }
+        known
+    }
+
+    async fn get_json(&self, subject: &str) -> AtomicResult<Value> {
+        self.remote.get_resource_json(subject).await
+    }
+
+    async fn query(&self, params: &[(&str, String)], what: &str) -> AtomicResult<Value> {
+        self.remote.get(&self.url("/query", params)?, what).await
+    }
+
+    async fn search(&self, text: &str, scope: &str, limit: usize) -> AtomicResult<Vec<Value>> {
+        let url = self.url(
+            "/search",
+            &[
+                ("q", text.to_string()),
+                ("include", "true".to_string()),
+                ("limit", limit.to_string()),
+                ("parents", scope.to_string()),
+            ],
+        )?;
+        let body = self.remote.get(&url, "the search").await?;
+        // With `include=true` the answer is an array: the hits, then the endpoint
+        // resource listing them in ranked order. A lone object is the endpoint.
+        let resources = match body {
+            Value::Array(list) => list,
+            object @ Value::Object(_) => vec![object],
+            _ => Vec::new(),
+        };
+        let ranked: Vec<&str> = resources
+            .iter()
+            .find_map(|r| r.get(urls::ENDPOINT_RESULTS).and_then(Value::as_array))
+            .map(|list| list.iter().filter_map(Value::as_str).collect())
+            .unwrap_or_default();
+        let mut hits = Vec::new();
+        for subject in ranked {
+            let included = resources
+                .iter()
+                .find(|r| r.get("@id").and_then(Value::as_str) == Some(subject));
+            match included {
+                Some(resource) => hits.push(resource.clone()),
+                None => {
+                    if let Ok(resource) = self.remote.get_resource_json(subject).await {
+                        hits.push(resource);
+                    }
+                }
+            }
+        }
+        Ok(hits)
+    }
+
+    async fn fetch(&self, subject: &str) -> AtomicResult<Resource> {
+        let error = match self
+            .context
+            .store
+            .fetch_resource(subject, Some(&self.remote.agent))
+            .await
+        {
+            Ok(resource) => return Ok(resource),
+            Err(e) => e,
+        };
+        // A readable reason when the server refused (not found, no rights).
+        let json = self.remote.get_resource_json(subject).await?;
+        // Readable, but a property's definition is not (it lives where this agent
+        // has no access): build the resource from its Loro state alone.
+        use base64::Engine;
+        let snapshot = json
+            .get(urls::LORO_UPDATE)
+            .and_then(Value::as_str)
+            .and_then(|b| base64::engine::general_purpose::STANDARD.decode(b).ok())
+            .ok_or_else(|| format!("Could not read {subject}: {error}"))?;
+        let last_commit = json.get(urls::LAST_COMMIT).and_then(Value::as_str);
+        Resource::from_loro_snapshot(subject, snapshot, last_commit, None, None)
+    }
+
+    async fn post_commit(&self, commit: &atomic_lib::Commit, what: &str) -> AtomicResult<()> {
+        self.remote
+            .post_commit(commit, &self.context.store, what)
+            .await
+    }
+
+    /// Signer per change token, from the envelopes the server kept.
+    async fn signers(&self, subject: &str) -> HashMap<String, String> {
+        let mut by_token = HashMap::new();
+        let Ok(url) = self.url("/history-attribution", &[("subject", subject.to_string())]) else {
+            return by_token;
+        };
+        let Ok(report) = self.remote.get(&url, subject).await else {
+            return by_token;
+        };
+        for attribution in report["attributions"].as_array().into_iter().flatten() {
+            let (Some(signer), true) = (
+                attribution["signer"].as_str(),
+                attribution["verified"].as_bool().unwrap_or(false),
+            ) else {
+                continue;
+            };
+            for token in attribution["tokens"].as_array().into_iter().flatten() {
+                if let Some(token) = token.as_str() {
+                    by_token.insert(token.to_string(), signer.to_string());
+                }
+            }
+        }
+        by_token
+    }
+
+    /// The signed `POST /host/call`, the same request the data browser sends.
+    async fn call_export(
+        &self,
+        drive: &str,
+        interface: &str,
+        function: &str,
+        args: Map<String, Value>,
+    ) -> AtomicResult<Value> {
+        let body = atomic_lib::verbs::call_body(drive, interface, function, args).to_string();
+        let answer = self
+            .remote
+            .post(
+                "/host/call",
+                body.as_bytes(),
+                &format!("{interface} {function}"),
+            )
+            .await?;
+        Ok(answer.get("result").cloned().unwrap_or(Value::Null))
+    }
+
+    async fn exports(&self, drive: &str) -> AtomicResult<Vec<Value>> {
+        let url = self.url("/host/exports", &[("drive", drive.to_string())])?;
+        let answer = self
+            .remote
+            .get(&url, &format!("the exports of {drive}"))
+            .await?;
+        Ok(answer
+            .get("exports")
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default())
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn suggests_a_close_name() {
-        let names = ["task", "folder", "document"];
-        assert_eq!(did_you_mean("taks", names.iter().copied()), Some("task"));
-        assert_eq!(
-            did_you_mean("taks", ["tag", "task"].into_iter()),
-            Some("task")
-        );
-        assert_eq!(did_you_mean("Foldr", names.iter().copied()), Some("folder"));
-        assert_eq!(did_you_mean("zebra", names.iter().copied()), None);
-    }
 
     #[test]
     fn reads_the_server_reason() {

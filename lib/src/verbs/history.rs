@@ -1,4 +1,4 @@
-//! `atomic-cli log` and `atomic-cli revert`: a resource's history, read from
+//! `log` and `revert`: a resource's history, read from
 //! the Loro state the server sends with every resource, the way the History
 //! page reads it. Versions are bucketed by change message (the token every
 //! commit carries); a version's id is the last operation of its bucket,
@@ -11,16 +11,10 @@
 //! commit, so the server checks write rights as for any edit. The rights
 //! properties (`read`, `write`, `append`) are not reverted.
 
-use std::collections::HashMap;
-
-use atomic_lib::{errors::AtomicResult, history::VersionID, loro::AtomicLoroDoc, Storelike};
 use serde_json::{json, Value};
 
-use crate::{
-    print::{emit, out, OutputFormat},
-    remote::Remote,
-    Context,
-};
+use super::{emit, note, Backend, Cx, Format};
+use crate::{errors::AtomicResult, history::VersionID, loro::AtomicLoroDoc};
 
 /// One change in the oplog, the unit versions are made of.
 struct Step {
@@ -43,7 +37,7 @@ pub struct Version {
 /// Versions of a doc, newest first.
 pub fn versions(doc: &AtomicLoroDoc) -> Vec<Version> {
     let mut steps = Vec::new();
-    let frontiers: Vec<loro::ID> = doc.doc().oplog_frontiers().iter().collect();
+    let frontiers: Vec<::loro::ID> = doc.doc().oplog_frontiers().iter().collect();
     let _ = doc
         .doc()
         .travel_change_ancestors(&frontiers, &mut |change| {
@@ -59,7 +53,7 @@ pub fn versions(doc: &AtomicLoroDoc) -> Vec<Version> {
     // Causal order; concurrent changes tie on lamport and are ordered by peer.
     steps.sort_by_key(|s| (s.lamport, s.peer, s.last));
 
-    let mut buckets: HashMap<String, Step> = HashMap::new();
+    let mut buckets: std::collections::HashMap<String, Step> = std::collections::HashMap::new();
     for step in steps {
         buckets.insert(step.message.clone().unwrap_or_default(), step);
     }
@@ -67,7 +61,7 @@ pub fn versions(doc: &AtomicLoroDoc) -> Vec<Version> {
         .into_values()
         .map(|s| Version {
             id: format!("{}@{}", s.last, s.peer),
-            timestamp_ms: atomic_lib::loro::normalize_change_timestamp_ms(s.timestamp),
+            timestamp_ms: crate::loro::normalize_change_timestamp_ms(s.timestamp),
             message: s.message,
             lamport: s.lamport,
         })
@@ -77,14 +71,14 @@ pub fn versions(doc: &AtomicLoroDoc) -> Vec<Version> {
 }
 
 /// `12@3456` back into a version.
-pub fn parse_version(id: &str) -> AtomicResult<VersionID> {
-    let parsed = id
-        .split_once('@')
-        .and_then(|(counter, peer)| Some(loro::ID::new(peer.parse().ok()?, counter.parse().ok()?)));
+pub fn parse_version(id: &str, p: &str) -> AtomicResult<VersionID> {
+    let parsed = id.split_once('@').and_then(|(counter, peer)| {
+        Some(::loro::ID::new(peer.parse().ok()?, counter.parse().ok()?))
+    });
     match parsed {
-        Some(op) => Ok(VersionID::from_frontiers(&loro::Frontiers::from_id(op))),
+        Some(op) => Ok(VersionID::from_frontiers(&::loro::Frontiers::from_id(op))),
         None => Err(format!(
-            "'{id}' is not a version id. Version ids look like 12@3456; atomic-cli log <subject> lists them."
+            "'{id}' is not a version id. Version ids look like 12@3456; {p}log <subject> lists them."
         )
         .into()),
     }
@@ -94,7 +88,7 @@ pub fn parse_version(id: &str) -> AtomicResult<VersionID> {
 fn doc_of(resource: &Value, subject: &str) -> AtomicResult<AtomicLoroDoc> {
     use base64::Engine;
     let encoded = resource
-        .get(atomic_lib::urls::LORO_UPDATE)
+        .get(crate::urls::LORO_UPDATE)
         .and_then(Value::as_str)
         .ok_or_else(|| format!("The server sent no history for {subject}."))?;
     let bytes = base64::engine::general_purpose::STANDARD
@@ -103,43 +97,15 @@ fn doc_of(resource: &Value, subject: &str) -> AtomicResult<AtomicLoroDoc> {
     AtomicLoroDoc::from_snapshot(&bytes)
 }
 
-/// Signer per change token, from the envelopes the server kept. Empty when
-/// it kept none or the agent may not read them.
-async fn signers(remote: &Remote, subject: &str) -> HashMap<String, String> {
-    let mut url = match url::Url::parse(&format!("{}/history-attribution", remote.server)) {
-        Ok(url) => url,
-        Err(_) => return HashMap::new(),
-    };
-    url.query_pairs_mut().append_pair("subject", subject);
-    let Ok(report) = remote.get(url.as_str(), subject).await else {
-        return HashMap::new();
-    };
-    let mut by_token = HashMap::new();
-    for attribution in report["attributions"].as_array().into_iter().flatten() {
-        let (Some(signer), true) = (
-            attribution["signer"].as_str(),
-            attribution["verified"].as_bool().unwrap_or(false),
-        ) else {
-            continue;
-        };
-        for token in attribution["tokens"].as_array().into_iter().flatten() {
-            if let Some(token) = token.as_str() {
-                by_token.insert(token.to_string(), signer.to_string());
-            }
-        }
-    }
-    by_token
-}
-
-pub async fn log(
-    remote: &Remote,
+pub async fn log<B: Backend>(
+    cx: Cx<'_, B>,
     subject: &str,
     limit: usize,
-    format: OutputFormat,
+    format: Format,
 ) -> AtomicResult<()> {
-    let resource = remote.get_resource_json(subject).await?;
+    let resource = cx.b.get_json(subject).await?;
     let doc = doc_of(&resource, subject)?;
-    let signers = signers(remote, subject).await;
+    let signers = cx.b.signers(subject).await;
 
     let rows: Vec<Value> = versions(&doc)
         .into_iter()
@@ -149,7 +115,7 @@ pub async fn log(
                 signers.get(m).cloned().or_else(|| {
                     // The founding change names its creator, proven by the
                     // resource's genesis certificate.
-                    atomic_lib::identifiers::is_agent_id(m).then(|| m.clone())
+                    crate::identifiers::is_agent_id(m).then(|| m.clone())
                 })
             });
             json!({
@@ -159,7 +125,7 @@ pub async fn log(
             })
         })
         .collect();
-    emit(&rows, format, false, |row| {
+    emit(cx.io, &rows, format, false, |row| {
         format!(
             "{: <22} {} {}",
             row["version"].as_str().unwrap_or_default(),
@@ -170,34 +136,31 @@ pub async fn log(
     Ok(())
 }
 
-pub async fn revert(
-    context: &Context,
-    remote: &Remote,
-    subject: &str,
-    version: &str,
-) -> AtomicResult<()> {
-    let target = parse_version(version)?;
-    let mut resource = context
-        .store
-        .fetch_resource(subject, Some(&remote.agent))
-        .await
-        .map_err(|e| format!("Could not read {subject}: {e}"))?;
+pub async fn revert<B: Backend>(cx: Cx<'_, B>, subject: &str, version: &str) -> AtomicResult<()> {
+    let p = cx.b.prefix();
+    let target = parse_version(version, p)?;
+    let agent = cx.b.agent()?;
+    let mut resource =
+        cx.b.fetch(subject)
+            .await
+            .map_err(|e| format!("Could not read {subject}: {e}"))?;
     // Who may read and write stays as it is now: a revert must not hand
     // access back to someone it was taken from, nor take it from anyone.
-    let rights: Vec<(&str, Option<atomic_lib::Value>)> = RIGHTS
+    let rights: Vec<(&str, Option<crate::Value>)> = RIGHTS
         .iter()
         .map(|p| (*p, resource.get(p).ok().cloned()))
         .collect();
     let live = resource.live_doc()?;
     let old = live.fork_at(&target).map_err(|_| {
-        format!(
-            "{subject} has no version {version}. List its versions with: atomic-cli log {subject}"
-        )
+        format!("{subject} has no version {version}. List its versions with: {p}log {subject}")
     })?;
     keep_rights(&old, &rights)?;
     let wanted = old.doc().get_deep_value();
     if live.doc().get_deep_value() == wanted {
-        eprintln!("{subject} is already at version {version}; nothing to do.");
+        note!(
+            cx,
+            "{subject} is already at version {version}; nothing to do."
+        );
         return Ok(());
     }
     live.doc()
@@ -211,27 +174,21 @@ pub async fn revert(
         .into());
     }
     let commit = resource
-        .sign_pending(&remote.agent, &context.store)
+        .sign_pending(agent, cx.b.store())
         .await?
         .ok_or("Nothing changed; nothing was saved.")?;
-    remote.post_commit(&commit, &context.store, subject).await?;
+    cx.b.post_commit(&commit, subject).await?;
     let new_version = versions(resource.live_doc()?).first().map(|v| v.id.clone());
-    out(&json!({"@id": subject, "revertedTo": version, "version": new_version}).to_string());
+    cx.io
+        .line(&json!({"@id": subject, "revertedTo": version, "version": new_version}).to_string());
     Ok(())
 }
 
 /// The properties a revert leaves alone.
-const RIGHTS: [&str; 3] = [
-    atomic_lib::urls::READ,
-    atomic_lib::urls::WRITE,
-    atomic_lib::urls::APPEND,
-];
+const RIGHTS: [&str; 3] = [crate::urls::READ, crate::urls::WRITE, crate::urls::APPEND];
 
 /// Sets the rights properties in `doc` to `rights` (absent stays absent).
-fn keep_rights(
-    doc: &AtomicLoroDoc,
-    rights: &[(&str, Option<atomic_lib::Value>)],
-) -> AtomicResult<()> {
+fn keep_rights(doc: &AtomicLoroDoc, rights: &[(&str, Option<crate::Value>)]) -> AtomicResult<()> {
     for (property, value) in rights {
         match value {
             Some(value) => doc.set_property(property, value)?,
@@ -287,11 +244,11 @@ mod tests {
         let list = versions(&doc);
         assert_eq!(list.len(), 2);
         assert_eq!(list[0].message.as_deref(), Some("c-2"));
-        let first = parse_version(&list[1].id).unwrap();
+        let first = parse_version(&list[1].id, "").unwrap();
         let old = doc.fork_at(&first).unwrap();
 
         doc.doc().revert_to(&first.to_frontiers().unwrap()).unwrap();
         assert_eq!(doc.doc().get_deep_value(), old.doc().get_deep_value());
-        assert!(parse_version("nope").is_err());
+        assert!(parse_version("nope", "").is_err());
     }
 }

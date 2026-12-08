@@ -1,0 +1,355 @@
+//! The verbs in-process, through the shell: a `Db`, three agents and the
+//! rights between them.
+
+use super::{Backend, DbBackend, ShellHost};
+use crate::{
+    agents::Agent,
+    shell::{Limits, Shell, ShellResult},
+    urls, Db, Resource, Value,
+};
+
+struct World {
+    db: Db,
+    owner: Agent,
+    reader: Agent,
+    stranger: Agent,
+    drive: String,
+}
+
+const ORIGIN: &str = "http://localhost";
+
+/// Runs a script as `agent`; `write` gives the connection its signing key.
+async fn sh(world: &World, agent: &Agent, write: bool, script: &str) -> ShellResult {
+    let mut backend = DbBackend::new(&world.db, agent.subject.as_str(), ORIGIN)
+        .with_drive(Some(world.drive.clone()));
+    if write {
+        backend = backend.with_signer(agent.clone());
+    }
+    Shell::new(ShellHost { backend }, Limits::default())
+        .run(script)
+        .await
+}
+
+async fn ok(world: &World, agent: &Agent, script: &str) -> String {
+    let result = sh(world, agent, true, script).await;
+    assert_eq!(result.exit_code, 0, "`{script}` failed: {}", result.stderr);
+    result.stdout
+}
+
+fn rows(text: &str) -> Vec<serde_json::Value> {
+    text.lines()
+        .map(|line| serde_json::from_str(line).expect(line))
+        .collect()
+}
+
+/// A drive owned by `owner` with a folder `Plans` holding three folders, and
+/// `reader` given read on the drive.
+async fn world(name: &str) -> World {
+    let db = Db::init_temp(name).await.unwrap();
+    crate::test_utils::setup_test_env(&db).await.unwrap();
+    let owner = Agent::new(Some("owner")).unwrap();
+    let reader = Agent::new(Some("reader")).unwrap();
+    let stranger = Agent::new(Some("stranger")).unwrap();
+
+    let mut drive = Resource::new_instance(urls::DRIVE, &db).await.unwrap();
+    drive
+        .set(urls::NAME.into(), Value::String("Work".into()), &db)
+        .await
+        .unwrap();
+    let commit = drive.sign_genesis_pending(&owner, &db).await.unwrap();
+    let subject = commit.subject.to_string();
+    DbBackend::new(&db, owner.subject.as_str(), ORIGIN)
+        .post_commit(&commit, "the drive")
+        .await
+        .unwrap();
+
+    let world = World {
+        db,
+        owner,
+        reader,
+        stranger,
+        drive: subject,
+    };
+    ok(
+        &world,
+        &world.owner,
+        &format!("share {} --read {}", world.drive, world.reader.subject),
+    )
+    .await;
+    ok(
+        &world,
+        &world.owner,
+        "plans=$(create --class folder name=Plans | jq -r '.[\"@id\"]')
+printf '%s\\n' '{\"name\":\"Alpha\",\"description\":\"first quarter budget\"}' '{\"name\":\"Beta\",\"description\":\"second quarter\"}' '{\"name\":\"Gamma\"}' | create --class folder --parent \"$plans\" --json - > /dev/null",
+    )
+    .await;
+    world
+}
+
+#[tokio::test]
+async fn reads_writes_and_history_as_the_owner() {
+    let w = world("verbs_owner").await;
+
+    let listing = rows(&ok(&w, &w.owner, "ls").await);
+    assert_eq!(listing.len(), 1);
+    assert_eq!(listing[0]["name"], "Plans");
+    assert_eq!(listing[0]["class"][0], "folder");
+    let plans = listing[0]["@id"].as_str().unwrap().to_string();
+
+    let names = ok(&w, &w.owner, &format!("ls {plans} | jq -r .name")).await;
+    assert_eq!(names, "Alpha\nBeta\nGamma\n");
+
+    let found = ok(
+        &w,
+        &w.owner,
+        "query --class folder --where name=Beta | jq -r '.name + \":\" + .description'",
+    )
+    .await;
+    assert_eq!(found, "Beta:second quarter\n");
+    let count = ok(
+        &w,
+        &w.owner,
+        "query --class folder --where 'name~a' --sort name --desc | jq -r .name",
+    )
+    .await;
+    assert_eq!(count, "Plans\nGamma\nBeta\nAlpha\n");
+
+    // set, cat, remove, in one script with a variable.
+    let after = ok(
+        &w,
+        &w.owner,
+        "id=$(query --class folder --where name=Gamma | jq -r '.[\"@id\"]')
+set \"$id\" description='third quarter' name=Gamma2 > /dev/null
+cat \"$id\" | jq -r '.name, .description, .class[0]'
+remove \"$id\" description | jq -c .removed
+cat \"$id\" | jq 'has(\"description\")'",
+    )
+    .await;
+    assert_eq!(
+        after,
+        "Gamma2\nthird quarter\nfolder\n[\"description\"]\nfalse\n"
+    );
+
+    // log lists the versions; revert brings the old name back.
+    let reverted = ok(
+        &w,
+        &w.owner,
+        "id=$(query --class folder --where name=Gamma2 | jq -r '.[\"@id\"]')
+first=$(log \"$id\" | tail -1 | jq -r .version)
+revert \"$id\" \"$first\" > /dev/null
+cat \"$id\" | jq -r .name",
+    )
+    .await;
+    assert_eq!(reverted, "Gamma\n");
+
+    // destroy, and what errors look like.
+    let gone = ok(
+        &w,
+        &w.owner,
+        "id=$(query --class folder --where name=Gamma | jq -r '.[\"@id\"]')
+destroy \"$id\" | jq -c .destroyed
+query --class folder --where name=Gamma | wc -l | tr -d ' '",
+    )
+    .await;
+    assert_eq!(gone, "true\n0\n");
+
+    let wrong = sh(&w, &w.owner, true, "query --class foldr").await;
+    assert_eq!(wrong.exit_code, 1);
+    assert!(
+        wrong.stderr.contains("Did you mean 'folder'?"),
+        "{}",
+        wrong.stderr
+    );
+    assert!(
+        wrong.stderr.contains("query --class class"),
+        "{}",
+        wrong.stderr
+    );
+    assert!(!wrong.stderr.contains("atomic-cli"), "{}", wrong.stderr);
+    let usage = sh(&w, &w.owner, true, "query").await;
+    assert!(
+        usage.stderr.contains("query needs --class"),
+        "{}",
+        usage.stderr
+    );
+    assert!(ok(&w, &w.owner, "query --help")
+        .await
+        .starts_with("query --class CLASS"));
+    assert!(ok(&w, &w.owner, "help").await.contains("ls [SUBJECT]"));
+}
+
+#[tokio::test]
+async fn search_finds_text_in_the_drive() {
+    let w = world("verbs_search").await;
+    let hits = ok(&w, &w.owner, "search budget | jq -r .name").await;
+    assert_eq!(hits, "Alpha\n");
+    let none = ok(&w, &w.stranger, "search budget | wc -l | tr -d ' '").await;
+    assert_eq!(none, "0\n");
+}
+
+#[tokio::test]
+async fn a_reader_reads_but_cannot_write() {
+    let w = world("verbs_reader").await;
+    let plans = ok(&w, &w.reader, "ls | jq -r '.[\"@id\"]'")
+        .await
+        .trim()
+        .to_string();
+    assert!(!plans.is_empty());
+    assert_eq!(
+        ok(&w, &w.reader, &format!("ls {plans} | wc -l | tr -d ' '")).await,
+        "3\n"
+    );
+
+    // Even with its own signing key the store refuses the commit.
+    for script in [
+        format!("set {plans} name=Hacked"),
+        format!("remove {plans} name"),
+        format!("destroy {plans}"),
+        format!("share {plans} --write {}", w.reader.subject),
+        format!("create --class folder --parent {plans} name=Mine"),
+        format!("revert {plans} 0@1"),
+    ] {
+        let result = sh(&w, &w.reader, true, &script).await;
+        assert_ne!(
+            result.exit_code, 0,
+            "`{script}` was allowed: {}",
+            result.stdout
+        );
+        assert!(
+            result.stdout.is_empty(),
+            "`{script}` printed {}",
+            result.stdout
+        );
+    }
+    let refused = sh(&w, &w.reader, true, &format!("set {plans} name=Hacked")).await;
+    assert!(
+        refused.stderr.contains("may not write"),
+        "{}",
+        refused.stderr
+    );
+    assert!(
+        refused.stderr.contains(w.reader.subject.as_str()),
+        "{}",
+        refused.stderr
+    );
+    assert_eq!(
+        ok(&w, &w.owner, &format!("cat {plans} | jq -r .name")).await,
+        "Plans\n"
+    );
+    assert_eq!(
+        ok(&w, &w.owner, &format!("ls {plans} | wc -l | tr -d ' '")).await,
+        "3\n"
+    );
+}
+
+#[tokio::test]
+async fn a_read_only_connection_cannot_write_even_as_the_owner() {
+    let w = world("verbs_read_only").await;
+    let plans = ok(&w, &w.owner, "ls | jq -r '.[\"@id\"]'")
+        .await
+        .trim()
+        .to_string();
+    let result = sh(
+        &w,
+        &w.owner,
+        false,
+        &format!("set {plans} name=Changed; echo status=$?"),
+    )
+    .await;
+    assert!(result.stderr.contains("read-only"), "{}", result.stderr);
+    assert_eq!(result.stdout, "status=1\n");
+    let result = sh(&w, &w.owner, false, "create --class folder name=New").await;
+    assert_eq!(result.exit_code, 1);
+    let read = sh(&w, &w.owner, false, &format!("cat {plans} | jq -r .name")).await;
+    assert_eq!(read.stdout, "Plans\n");
+}
+
+#[tokio::test]
+async fn a_stranger_sees_nothing() {
+    let w = world("verbs_stranger").await;
+    let plans = ok(&w, &w.owner, "ls | jq -r '.[\"@id\"]'")
+        .await
+        .trim()
+        .to_string();
+    let alpha = ok(
+        &w,
+        &w.owner,
+        "query --class folder --where name=Alpha | jq -r '.[\"@id\"]'",
+    )
+    .await
+    .trim()
+    .to_string();
+
+    for script in [
+        "ls".to_string(),
+        format!("ls {plans}"),
+        format!("cat {plans}"),
+        format!("cat {alpha}"),
+        format!("cat --text {alpha}"),
+        format!("log {alpha}"),
+        "query --class folder".to_string(),
+        format!("query --class folder --parent {plans}"),
+        "search quarter".to_string(),
+        format!("search Alpha --parent {plans}"),
+        format!("set {alpha} name=Mine"),
+        format!("destroy {alpha}"),
+        format!("share {alpha} --public"),
+    ] {
+        let result = sh(&w, &w.stranger, true, &script).await;
+        for secret in ["Alpha", "Beta", "Plans", "quarter", "budget"] {
+            assert!(
+                !result.output.contains(secret),
+                "`{script}` leaked {secret}: {}",
+                result.output
+            );
+        }
+        assert!(
+            result.stdout.is_empty(),
+            "`{script}` printed {}",
+            result.stdout
+        );
+    }
+    let refused = sh(&w, &w.stranger, true, &format!("cat {alpha}")).await;
+    assert_eq!(refused.exit_code, 1);
+    assert!(
+        refused.stderr.contains("may not read"),
+        "{}",
+        refused.stderr
+    );
+    // Still there for the owner.
+    assert_eq!(
+        ok(&w, &w.owner, &format!("cat {alpha} | jq -r .name")).await,
+        "Alpha\n"
+    );
+}
+
+#[tokio::test]
+async fn nothing_is_fetched_from_another_host() {
+    let w = world("verbs_no_fetch").await;
+    let started = std::time::Instant::now();
+    for script in [
+        "cat https://example.com/some/resource",
+        "ls https://example.com/folder",
+        "log https://example.com/x",
+        "set https://example.com/x name=y",
+        "create --class folder https://example.com/properties/unknown=1",
+    ] {
+        let result = sh(&w, &w.owner, true, script).await;
+        assert_ne!(result.exit_code, 0, "`{script}`: {}", result.output);
+    }
+    // No request went out: a refused lookup is immediate.
+    assert!(
+        started.elapsed().as_secs() < 5,
+        "took {:?}",
+        started.elapsed()
+    );
+    // An unknown class or property URL is not looked up elsewhere either.
+    let result = sh(
+        &w,
+        &w.owner,
+        true,
+        "query --class https://example.com/classes/Thing",
+    )
+    .await;
+    assert!(result.stdout.is_empty());
+}

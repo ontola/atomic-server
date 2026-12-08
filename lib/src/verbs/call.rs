@@ -1,17 +1,10 @@
-//! `atomic-cli call <interface> <function>`: run an app's export through the
-//! signed `POST /host/call`, the same request the data browser sends. The
-//! server bounds the app by this agent's rights. `--list` reads the exports a
-//! drive's apps declare from `GET /host/exports`.
+//! `call INTERFACE FUNCTION`: run an app's export, bounded by the agent's
+//! rights. `call --list` shows what the apps in a drive declare.
 
-use std::io::Read;
-
-use atomic_lib::errors::AtomicResult;
 use serde_json::{json, Map, Value};
 
-use crate::{
-    print::{emit, out, OutputFormat},
-    remote::Remote,
-};
+use super::{emit, Backend, Cx, Format};
+use crate::errors::AtomicResult;
 
 /// The JSON body of `POST /host/call`.
 pub fn call_body(drive: &str, interface: &str, function: &str, args: Map<String, Value>) -> Value {
@@ -29,7 +22,7 @@ pub fn call_body(drive: &str, interface: &str, function: &str, args: Map<String,
 pub fn build_args(
     json_arg: Option<&str>,
     pairs: &[String],
-    stdin: impl FnOnce() -> std::io::Result<String>,
+    stdin: impl FnOnce() -> AtomicResult<String>,
 ) -> AtomicResult<Map<String, Value>> {
     let mut args = match json_arg {
         None => Map::new(),
@@ -56,43 +49,31 @@ pub fn build_args(
     Ok(args)
 }
 
-pub async fn call(
-    remote: &Remote,
+pub async fn call<B: Backend>(
+    cx: Cx<'_, B>,
     drive: &str,
     interface: &str,
     function: &str,
     args: Map<String, Value>,
 ) -> AtomicResult<()> {
-    let body = call_body(drive, interface, function, args).to_string();
-    let answer = remote
-        .post(
-            "/host/call",
-            body.as_bytes(),
-            &format!("{interface} {function}"),
-        )
-        .await
-        .map_err(|e| {
-            format!(
-                "{e}\nSee what the drive's apps offer with: atomic-cli call --list --drive {drive}"
-            )
-        })?;
-    out(&answer.get("result").unwrap_or(&Value::Null).to_string());
+    let p = cx.b.prefix();
+    let result =
+        cx.b.call_export(drive, interface, function, args)
+            .await
+            .map_err(|e| {
+                format!("{e}\nSee what the drive's apps offer with: {p}call --list --drive {drive}")
+            })?;
+    cx.io.line(&result.to_string());
     Ok(())
 }
 
-pub async fn list(remote: &Remote, drive: &str, format: OutputFormat) -> AtomicResult<()> {
-    let mut url = url::Url::parse(&format!("{}/host/exports", remote.server))
-        .map_err(|e| format!("Invalid server URL: {e}"))?;
-    url.query_pairs_mut().append_pair("drive", drive);
-    let answer = remote
-        .get(url.as_str(), &format!("the exports of {drive}"))
-        .await?;
-    let exports = answer
-        .get("exports")
-        .and_then(Value::as_array)
-        .cloned()
-        .unwrap_or_default();
-    emit(&exports, format, false, |export| {
+pub async fn list_exports<B: Backend>(
+    cx: Cx<'_, B>,
+    drive: &str,
+    format: Format,
+) -> AtomicResult<()> {
+    let exports = cx.b.exports(drive).await?;
+    emit(cx.io, &exports, format, false, |export| {
         format!(
             "{} {}  ({})  {}",
             export["interface"].as_str().unwrap_or_default(),
@@ -102,12 +83,6 @@ pub async fn list(remote: &Remote, drive: &str, format: OutputFormat) -> AtomicR
         )
     });
     Ok(())
-}
-
-pub fn read_stdin() -> std::io::Result<String> {
-    let mut text = String::new();
-    std::io::stdin().read_to_string(&mut text)?;
-    Ok(text)
 }
 
 #[cfg(test)]
