@@ -102,7 +102,7 @@ pub fn spec(write: bool) -> Value {
          Text: jq grep sed head tail wc sort uniq cut tr echo printf cat test seq xargs date. \
          Shell: pipes, ; && ||, variables, $(...), $((...)), for, while read, if, case, functions, > >> < <<EOF. \
          Files written with > are kept in a scratch space between calls. COMMAND --help has the options; help lists everything.\n\
-         $DRIVE is the default drive, $DRIVES every drive shared with this connection, $AGENT who you are. \
+         $DRIVE is the drive commands work in unless you pass --drive or a subject, $DRIVES every drive shared with this connection, $AGENT who you are. \
          Example: query --class document --limit 5 | jq -r '.name'"
     );
     json!({
@@ -250,9 +250,14 @@ async fn run(
 ) -> Result<Ran, String> {
     let agent = grant.agent.as_str();
     let for_agent = ForAgent::AgentSubject(Subject::from_raw(agent, None));
-    let drives: Vec<String> = super::tools::shared_drives(appstate, &for_agent, agent)
+    // Every shared drive, the ones the connection may edit first: the list
+    // comes in no particular order, and a script that names no drive should
+    // work where it can also write.
+    let mut shared = super::tools::shared_drives(appstate, &for_agent, agent)
         .await
-        .unwrap_or_default()
+        .unwrap_or_default();
+    shared.sort_by_key(|drive| drive["canEdit"] != json!(true));
+    let drives: Vec<String> = shared
         .iter()
         .filter_map(|drive| drive["subject"].as_str().map(str::to_string))
         .collect();
@@ -423,6 +428,15 @@ mod tests {
         assert_eq!(ran.exit_code, 0, "{}", ran.output);
         assert_eq!(ran.stdout, "Roadmap\nRoadmap\n");
 
+        // Conditions and sorting go through the query index.
+        let ran = sh(
+            &appstate,
+            &grant,
+            "create --class folder name=Archive >/dev/null; query --class folder --where name=Roadmap | jq -r .name; query --class folder --sort name --desc | jq -r .name",
+        )
+        .await;
+        assert_eq!(ran.stdout, "Roadmap\nRoadmap\nArchive\n", "{}", ran.output);
+
         // The commit is the issued agent's.
         let saved = appstate
             .store
@@ -437,6 +451,13 @@ mod tests {
         )
         .await;
         assert_eq!(ran.stdout.trim(), grant.agent, "{}", ran.output);
+
+        // A second drive that is only readable does not become the default.
+        for _ in 0..3 {
+            shared_drive(&appstate, &grant.agent, false).await;
+        }
+        let ran = sh(&appstate, &grant, "echo $DRIVE; echo $DRIVES | wc -w").await;
+        assert_eq!(ran.stdout, format!("{drive}\n4\n"), "{}", ran.output);
 
         // A failing script says how it ended.
         let ran = sh(&appstate, &grant, "cat did:ad:nothing-here; exit 3").await;
