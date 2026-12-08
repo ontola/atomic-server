@@ -80,7 +80,7 @@ pub fn index_resource(
     let id = doc_id(&subject);
     let previous = load_doc_by_id(store, id, true)?;
 
-    let fields = extract_fields(resource);
+    let fields = extract_fields(store, resource);
     if fields.iter().all(|(_, text)| text.is_empty()) {
         if let Some(previous) = previous {
             remove_doc(id, &previous, transaction);
@@ -1151,15 +1151,65 @@ fn skip_resource(resource: &Resource) -> bool {
     resource.is_native()
 }
 
-fn extract_fields(resource: &Resource) -> Vec<(Field, String)> {
-    let title = title_text(resource);
-    let description = description_text(resource);
+fn extract_fields(store: &Db, resource: &Resource) -> Vec<(Field, String)> {
+    let mut title = title_text(resource);
+    let mut description = description_text(resource);
+    if title.is_empty() || description.is_empty() {
+        let (own_title, own_description) = ontology_text(store, resource);
+        if title.is_empty() {
+            title = own_title;
+        }
+        if description.is_empty() {
+            description = own_description;
+        }
+    }
     let body = body_text(resource);
     vec![
         (Field::Title, title),
         (Field::Description, description),
         (Field::Body, body),
     ]
+}
+
+/// Shortnames of an ontology's own Properties that count as a title, best
+/// first, and as a description.
+const TITLE_SHORTNAMES: [&str; 2] = ["name", "title"];
+const DESCRIPTION_SHORTNAMES: [&str; 1] = ["description"];
+
+/// Title and description from an ontology's own Properties. An ontology made
+/// from JSON Schema (`ensure_ontology`) gives `name` a content-addressed
+/// `atomic:prop:` Property of its own rather than the core `name`, so a
+/// person or project named through it would otherwise have no searchable
+/// text at all. The Property must be in the store when the resource is
+/// indexed; it is, for an ontology in the same drive, which is written first.
+fn ontology_text(store: &Db, resource: &Resource) -> (String, String) {
+    let mut title: Option<(usize, String)> = None;
+    let mut description = String::new();
+    for (property, value) in resource.get_propvals() {
+        if !crate::property_identity::is_property_id(property) {
+            continue;
+        }
+        let text = stringy(value);
+        if text.is_empty() {
+            continue;
+        }
+        let Ok(propvals) = store.get_propvals(&crate::identifiers::canonicalize_scheme(property))
+        else {
+            continue;
+        };
+        let Some(Value::Slug(shortname) | Value::String(shortname)) = propvals.get(urls::SHORTNAME)
+        else {
+            continue;
+        };
+        if let Some(rank) = TITLE_SHORTNAMES.iter().position(|s| s == shortname) {
+            if title.as_ref().is_none_or(|(best, _)| rank < *best) {
+                title = Some((rank, text));
+            }
+        } else if DESCRIPTION_SHORTNAMES.contains(&shortname.as_str()) {
+            description = text;
+        }
+    }
+    (title.map(|(_, t)| t).unwrap_or_default(), description)
 }
 
 fn title_text(resource: &Resource) -> String {

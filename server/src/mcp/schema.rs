@@ -613,6 +613,74 @@ mod tests {
         assert_eq!(created["created"].as_array().unwrap().len(), 1);
     }
 
+    /// The agent-bench found no person by name: a JSON Schema ontology gives
+    /// `name` a Property of its own, which the search index did not read, and
+    /// an unscoped search ranked other drives' matches first, then dropped
+    /// them as unreadable and returned nothing.
+    #[actix_rt::test]
+    async fn search_finds_ontology_named_resources_in_shared_drives() {
+        let appstate = appstate().await;
+        let grant = grant(&appstate, true);
+        let drive = shared_drive(&appstate, &grant.agent, true).await;
+        let schema = json!({"title": "studio", "$defs": {"person": {
+            "type": "object",
+            "properties": {"name": {"type": "string"}, "email": {"type": "string"}},
+            "required": ["name"]
+        }}});
+        let ontology = call(
+            &appstate,
+            &grant,
+            "ensure_ontology",
+            json!({"drive": drive, "schema": schema, "shortname": "studio"}),
+        )
+        .await
+        .unwrap();
+        let person = ontology["classes"]["person"].as_str().unwrap().to_string();
+        let created = call(
+            &appstate,
+            &grant,
+            "create_resource",
+            json!({"resources": [
+                {"@class": person, "@parent": drive, "name": "Bram de Wit", "email": "bram@studio.example"},
+                {"@class": "folder", "@parent": drive, "name": "Finance"}
+            ]}),
+        )
+        .await
+        .unwrap();
+        let bram = created["created"][0].as_str().unwrap().to_string();
+        let finance = created["created"][1].as_str().unwrap().to_string();
+
+        // Better matches in a drive this agent cannot read: more than the
+        // three-fold over-fetch, and each scoring higher (the word twice).
+        let other = atomic_lib::test_utils::create_test_drive(&appstate.store)
+            .await
+            .unwrap()
+            .to_string();
+        for _ in 0..35 {
+            appstate
+                .store
+                .create_resource(urls::FOLDER, &other, "Finance finance", None)
+                .await
+                .unwrap();
+        }
+
+        let found = call(&appstate, &grant, "search", json!({"query": "Finance"}))
+            .await
+            .unwrap();
+        assert_eq!(found, json!([{"subject": finance, "name": "Finance"}]));
+
+        for query in ["Bram", "Wit", "Bram de Wit"] {
+            let found = call(&appstate, &grant, "search", json!({"query": query}))
+                .await
+                .unwrap();
+            assert_eq!(
+                found,
+                json!([{"subject": bram, "name": "Bram de Wit"}]),
+                "{query}"
+            );
+        }
+    }
+
     #[actix_rt::test]
     async fn ensure_ontology_reports_import_errors_with_the_pointer() {
         let appstate = appstate().await;

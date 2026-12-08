@@ -69,12 +69,34 @@ pub async fn drive_of(remote: &Remote, subject: &str) -> AtomicResult<Option<Str
     })
 }
 
-/// What a person calls a resource: its name, shortname or filename.
-fn display_name(resource: &Value) -> Value {
-    [urls::NAME, urls::SHORTNAME, urls::FILENAME]
+/// What a person calls a resource: its name, shortname or filename, else its
+/// ontology's own `name` (or `title`) Property, which is what a class made
+/// from JSON Schema has.
+pub async fn display_name(resource: &Value, store: &impl Storelike) -> Value {
+    if let Some(name) = [urls::NAME, urls::SHORTNAME, urls::FILENAME]
         .iter()
         .find_map(|p| resource.get(*p).filter(|v| v.is_string()).cloned())
-        .unwrap_or(Value::Null)
+    {
+        return name;
+    }
+    let Some(object) = resource.as_object() else {
+        return Value::Null;
+    };
+    for wanted in ["name", "title"] {
+        for (property, value) in object {
+            if !value.is_string() || !atomic_lib::property_identity::is_property_id(property) {
+                continue;
+            }
+            if store
+                .get_property(property)
+                .await
+                .is_ok_and(|p| p.shortname == wanted)
+            {
+                return value.clone();
+            }
+        }
+    }
+    Value::Null
 }
 
 /// The shortnames of a resource's classes.
@@ -142,7 +164,7 @@ pub async fn ls(
     for member in &members {
         rows.push(json!({
             "@id": member.get("@id").cloned().unwrap_or(Value::Null),
-            "name": display_name(member),
+            "name": display_name(member, &context.store).await,
             "class": class_names(member, &context.store).await,
         }));
     }
@@ -152,22 +174,25 @@ pub async fn ls(
             .map(str::to_lowercase)
             .unwrap_or_default()
     });
-    emit(&rows, format, false, |row| {
-        format!(
-            "{: <30} {: <14} {}",
-            row["name"].as_str().unwrap_or("(no name)"),
-            row["class"]
-                .as_array()
-                .map(|c| c
-                    .iter()
-                    .filter_map(Value::as_str)
-                    .collect::<Vec<_>>()
-                    .join(","))
-                .unwrap_or_default(),
-            row["@id"].as_str().unwrap_or_default()
-        )
-    });
+    emit(&rows, format, false, listing_line);
     Ok(())
+}
+
+/// A `{@id, name, class}` row of `ls` or `search`, for a person.
+pub fn listing_line(row: &Value) -> String {
+    format!(
+        "{: <30} {: <14} {}",
+        row["name"].as_str().unwrap_or("(no name)"),
+        row["class"]
+            .as_array()
+            .map(|c| c
+                .iter()
+                .filter_map(Value::as_str)
+                .collect::<Vec<_>>()
+                .join(","))
+            .unwrap_or_default(),
+        row["@id"].as_str().unwrap_or_default()
+    )
 }
 
 pub async fn cat(
