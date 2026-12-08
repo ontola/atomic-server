@@ -66,6 +66,11 @@ debug = false
 debug-assertions = true
 overflow-checks = true
 
+# Cargo only reads profiles at the workspace root; plugin-runtime is a wasm
+# component and wants a small binary.
+[profile.release.package.atomic-plugin-runtime]
+opt-level = "s"
+
 [profile.dev.package."*"]
 debug = false
 

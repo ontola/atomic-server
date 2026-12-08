@@ -7,6 +7,8 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+- `nix run github:ontola/atomic-server` builds again: the flake no longer trips over cargo-auditable and includes the file `build.rs` embeds.
+
 - Sandboxed collection views can read declared relations. The Issues list shows comment counts and unread indicators through the same scoped API.
 
 - The sandboxed Timer uses the same table grid and timer controls as the built-in view, with totals aligned under their columns.
