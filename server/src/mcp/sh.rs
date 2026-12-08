@@ -233,13 +233,15 @@ pub async fn call(
     let grant = grant.clone();
     let handle = tokio::runtime::Handle::current();
     let ran = tokio::task::spawn_blocking(move || {
-        handle.block_on(run(&appstate, &origin, &grant, &script))
+        // On a stack sized for the shell's depth limit, not on what a
+        // blocking thread happens to have.
+        atomic_lib::shell::on_stack(|| handle.block_on(run(&appstate, &origin, &grant, &script)))
     })
     .await
     .map_err(|_| "The script stopped unexpectedly.".to_string());
     drop(permit);
 
-    ran?
+    ran??
 }
 
 async fn run(

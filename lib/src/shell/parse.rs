@@ -181,9 +181,6 @@ impl Word {
 /// Words that end a list when they stand where a command would start.
 const CLOSERS: [&str; 8] = ["then", "do", "done", "fi", "else", "elif", "esac", "}"];
 
-/// How deep commands may nest (`$(...)` inside `$(...)`, `if` inside `for`).
-const MAX_DEPTH: usize = 64;
-
 pub struct Parser {
     src: Vec<char>,
     pos: usize,
@@ -335,12 +332,23 @@ impl Parser {
         }
     }
 
+    /// One level deeper. Every way the parser can call itself goes through
+    /// here: a command list, a function body, the word inside `${...}`.
+    fn enter(&mut self) -> PResult<()> {
+        self.depth = self.depth.saturating_add(1);
+        if self.depth > super::MAX_DEPTH {
+            return Err(format!("syntax error: {}", super::too_deep()));
+        }
+        Ok(())
+    }
+
+    fn leave(&mut self) {
+        self.depth = self.depth.saturating_sub(1);
+    }
+
     /// Commands up to a closing word, `)`, `;;` or the end.
     fn list(&mut self) -> PResult<Node> {
-        self.depth += 1;
-        if self.depth > MAX_DEPTH {
-            return Err("syntax error: commands are nested too deeply".into());
-        }
+        self.enter()?;
         let mut nodes = Vec::new();
         loop {
             self.skip_blank_lines();
@@ -359,7 +367,7 @@ impl Parser {
                 _ => return Err(self.unexpected()),
             }
         }
-        self.depth -= 1;
+        self.leave();
         Ok(match nodes.len() {
             1 => nodes.remove(0),
             _ => Node::List(nodes),
@@ -529,7 +537,10 @@ impl Parser {
 
     fn function_body(&mut self, name: String) -> PResult<Node> {
         self.skip_blank_lines();
+        // `f() g() h() ...`: a body is a command, which may be a definition.
+        self.enter()?;
         let body = self.command()?;
+        self.leave();
         Ok(Node::Function {
             name,
             body: Rc::new(body),
@@ -1241,12 +1252,15 @@ impl Parser {
         if rest.starts_with('[') {
             return Err(format!("arrays are not supported: ${{{text}}}"));
         }
+        // The operand is parsed by a parser of its own, one level deeper:
+        // `${a:-${a:-...}}` nests like commands do.
         let sub = |s: &str, depth: usize| -> PResult<Word> {
             let mut parser = Parser {
                 src: s.chars().collect(),
                 pos: 0,
                 depth,
             };
+            parser.enter()?;
             parser.word_with(WordMode::Free)
         };
         let depth = self.depth;
@@ -1637,7 +1651,7 @@ mod tests {
         assert!(parse("echo $(").is_err());
         assert!(parse("echo )").is_err());
         assert!(parse("| head").is_err());
-        let deep = format!("{}echo{}", "$(".repeat(100), ")".repeat(100));
+        let deep = format!("{}echo{}", "$(".repeat(1000), ")".repeat(1000));
         assert!(parse(&deep).unwrap_err().contains("nested"));
     }
 

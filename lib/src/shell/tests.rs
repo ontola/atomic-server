@@ -412,7 +412,10 @@ fn memory_is_bounded() {
         max_buffer_bytes: 10_000,
         ..Limits::default()
     };
-    let result = run_with("printf '%s\\n' {1..5000} | wc -l", limits);
+    let result = run_with(
+        "i=0; while [ $i -lt 1000 ]; do echo 0123456789abcdef; i=$((i + 1)); done | wc -l",
+        limits,
+    );
     assert_ne!(result.exit_code, 0);
     assert!(
         result.stderr.contains("wrote more than 10000 bytes"),

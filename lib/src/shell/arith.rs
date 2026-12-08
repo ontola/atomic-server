@@ -21,6 +21,12 @@ const OPS: [&str; 37] = [
 ];
 
 fn lex(expr: &str) -> Result<Vec<Tok>, String> {
+    // Counted in bytes first, so a huge value is not even walked.
+    if expr.len() > MAX_CHARS.saturating_mul(4) || expr.chars().count() > MAX_CHARS {
+        return Err(format!(
+            "arithmetic: the expression is too long (more than {MAX_CHARS} characters)"
+        ));
+    }
     let chars: Vec<char> = expr.chars().collect();
     let mut out = Vec::new();
     let mut i = 0;
@@ -53,13 +59,18 @@ fn lex(expr: &str) -> Result<Vec<Tok>, String> {
             continue;
         }
         for op in OPS {
-            if chars[i..].iter().take(op.len()).collect::<String>() == op {
+            // The operators are ASCII, so their length in bytes is in chars.
+            let end = i.saturating_add(op.len());
+            if chars
+                .get(i..end)
+                .is_some_and(|found| found.iter().copied().eq(op.chars()))
+            {
                 out.push(Tok::Op(op));
-                i += op.len();
+                i = end;
                 continue 'outer;
             }
         }
-        return Err(format!("arithmetic: unexpected `{c}` in `{expr}`"));
+        return Err(format!("arithmetic: unexpected `{c}` in `{}`", shown(expr)));
     }
     Ok(out)
 }
@@ -87,16 +98,43 @@ struct Eval<'a> {
     toks: Vec<Tok>,
     pos: usize,
     vars: &'a mut dyn Vars,
+    /// How deep the evaluator has called itself, counted across the
+    /// expressions that variables hold: one limit for all of it.
     depth: usize,
+    /// How many variables deep this expression is (`a` holds `b + 1`).
+    refs: usize,
+}
+
+/// How many variables may refer to each other (`a='b+1' b='c+1'`).
+const MAX_REFS: usize = 16;
+
+/// The longest expression, in characters. A whole expression is one step of
+/// the shell, so its size bounds how long that step takes.
+pub const MAX_CHARS: usize = 10_000;
+
+/// Why an expression has no value.
+#[derive(Debug, PartialEq)]
+pub enum Error {
+    /// The expression is wrong (`1 +`, `1 / 0`): the command fails and the
+    /// script goes on, as in bash.
+    Bad(String),
+    /// The expression is over a limit of the shell: the script stops.
+    Limit(String),
 }
 
 /// Evaluates an expression; an empty one is 0.
-pub fn eval(expr: &str, vars: &mut dyn Vars) -> Result<i64, String> {
-    eval_depth(expr, vars, 0)
+pub fn eval(expr: &str, vars: &mut dyn Vars) -> Result<i64, Error> {
+    eval_at(expr, vars, 0, 0).map_err(|message| {
+        if message.contains(&super::too_deep()) || message.contains("too long") {
+            Error::Limit(message)
+        } else {
+            Error::Bad(message)
+        }
+    })
 }
 
-fn eval_depth(expr: &str, vars: &mut dyn Vars, depth: usize) -> Result<i64, String> {
-    if depth > 16 {
+fn eval_at(expr: &str, vars: &mut dyn Vars, depth: usize, refs: usize) -> Result<i64, String> {
+    if refs > MAX_REFS {
         return Err("arithmetic: variables refer to each other too deeply".into());
     }
     let toks = lex(expr)?;
@@ -108,12 +146,22 @@ fn eval_depth(expr: &str, vars: &mut dyn Vars, depth: usize) -> Result<i64, Stri
         pos: 0,
         vars,
         depth,
+        refs,
     };
     let value = eval.comma()?;
     if eval.pos < eval.toks.len() {
-        return Err(format!("arithmetic: syntax error in `{expr}`"));
+        return Err(format!("arithmetic: syntax error in `{}`", shown(expr)));
     }
     Ok(value)
+}
+
+/// The start of an expression, for an error message.
+fn shown(expr: &str) -> String {
+    let mut text: String = expr.chars().take(60).collect();
+    if text.len() < expr.len() {
+        text.push_str("...");
+    }
+    text
 }
 
 impl Eval<'_> {
@@ -126,7 +174,7 @@ impl Eval<'_> {
 
     fn eat(&mut self, op: &str) -> bool {
         if self.peek_op() == Some(op) {
-            self.pos += 1;
+            self.pos = self.pos.saturating_add(1);
             true
         } else {
             false
@@ -139,9 +187,19 @@ impl Eval<'_> {
             Some(text) if text.trim().is_empty() => Ok(0),
             Some(text) => match text.trim().parse::<i64>() {
                 Ok(n) => Ok(n),
-                Err(_) => eval_depth(&text, self.vars, self.depth + 1),
+                Err(_) => eval_at(&text, self.vars, self.depth, self.refs.saturating_add(1)),
             },
         }
+    }
+
+    /// One level deeper: `assign`, `binary` and `unary` are how the evaluator
+    /// calls itself (`a=a=1`, `2**2**2`, `!!1`, and `(` through all three).
+    fn enter(&mut self) -> Result<(), String> {
+        self.depth = self.depth.saturating_add(1);
+        if self.depth > super::MAX_DEPTH {
+            return Err(format!("arithmetic: {}", super::too_deep()));
+        }
+        Ok(())
     }
 
     fn comma(&mut self) -> Result<i64, String> {
@@ -153,19 +211,26 @@ impl Eval<'_> {
     }
 
     fn assign(&mut self) -> Result<i64, String> {
+        self.enter()?;
+        let value = self.assign_inner();
+        self.depth = self.depth.saturating_sub(1);
+        value
+    }
+
+    fn assign_inner(&mut self) -> Result<i64, String> {
         if let (Some(Tok::Name(name)), Some(Tok::Op(op))) = (
             self.toks.get(self.pos).cloned(),
-            self.toks.get(self.pos + 1).cloned(),
+            self.toks.get(self.pos.saturating_add(1)).cloned(),
         ) {
             let binary = match op {
                 "=" => Some(""),
                 "+=" | "-=" | "*=" | "/=" | "%=" | "<<=" | ">>=" | "&=" | "|=" | "^=" => {
-                    Some(&op[..op.len() - 1])
+                    Some(op.strip_suffix('=').unwrap_or(op))
                 }
                 _ => None,
             };
             if let Some(binary) = binary {
-                self.pos += 2;
+                self.pos = self.pos.saturating_add(2);
                 let right = self.assign()?;
                 let value = if binary.is_empty() {
                     right
@@ -194,21 +259,39 @@ impl Eval<'_> {
     }
 
     fn binary(&mut self, min: u8) -> Result<i64, String> {
+        self.enter()?;
+        let value = self.binary_inner(min);
+        self.depth = self.depth.saturating_sub(1);
+        value
+    }
+
+    fn binary_inner(&mut self, min: u8) -> Result<i64, String> {
         let mut left = self.unary()?;
         while let Some(op) = self.peek_op() {
             let Some(prec) = precedence(op) else { break };
             if prec < min {
                 break;
             }
-            self.pos += 1;
+            self.pos = self.pos.saturating_add(1);
             // `**` binds to the right.
-            let right = self.binary(if op == "**" { prec } else { prec + 1 })?;
+            let right = self.binary(if op == "**" {
+                prec
+            } else {
+                prec.saturating_add(1)
+            })?;
             left = apply(op, left, right)?;
         }
         Ok(left)
     }
 
     fn unary(&mut self) -> Result<i64, String> {
+        self.enter()?;
+        let value = self.unary_inner();
+        self.depth = self.depth.saturating_sub(1);
+        value
+    }
+
+    fn unary_inner(&mut self) -> Result<i64, String> {
         if self.eat("!") {
             return Ok(i64::from(self.unary()? == 0));
         }
@@ -226,7 +309,7 @@ impl Eval<'_> {
                 let Some(Tok::Name(name)) = self.toks.get(self.pos).cloned() else {
                     return Err(format!("arithmetic: `{op}` needs a variable"));
                 };
-                self.pos += 1;
+                self.pos = self.pos.saturating_add(1);
                 let value = self.value_of(&name)?.wrapping_add(delta);
                 self.vars.set(&name, value.to_string())?;
                 return Ok(value);
@@ -238,11 +321,11 @@ impl Eval<'_> {
     fn primary(&mut self) -> Result<i64, String> {
         match self.toks.get(self.pos).cloned() {
             Some(Tok::Num(n)) => {
-                self.pos += 1;
+                self.pos = self.pos.saturating_add(1);
                 Ok(n)
             }
             Some(Tok::Name(name)) => {
-                self.pos += 1;
+                self.pos = self.pos.saturating_add(1);
                 let value = self.value_of(&name)?;
                 for (op, delta) in [("++", 1), ("--", -1)] {
                     if self.eat(op) {
@@ -253,7 +336,7 @@ impl Eval<'_> {
                 Ok(value)
             }
             Some(Tok::Op("(")) => {
-                self.pos += 1;
+                self.pos = self.pos.saturating_add(1);
                 let value = self.comma()?;
                 if !self.eat(")") {
                     return Err("arithmetic: `(` without `)`".into());
@@ -301,10 +384,11 @@ fn apply(op: &str, a: i64, b: i64) -> Result<i64, String> {
             if b < 0 {
                 return Err("arithmetic: exponent less than 0".into());
             }
-            a.wrapping_pow(b.min(u32::MAX as i64) as u32)
+            a.wrapping_pow(u32::try_from(b).unwrap_or(u32::MAX))
         }
-        "<<" => a.wrapping_shl(b as u32),
-        ">>" => a.wrapping_shr(b as u32),
+        // The count wraps at 64, as the processor does it.
+        "<<" => a.wrapping_shl(b.rem_euclid(64) as u32),
+        ">>" => a.wrapping_shr(b.rem_euclid(64) as u32),
         "<" => i64::from(a < b),
         ">" => i64::from(a > b),
         "<=" => i64::from(a <= b),
@@ -343,7 +427,11 @@ mod tests {
             ("n".into(), "5".into()),
             ("e".into(), "n + 1".into()),
         ]));
-        let mut run = |e: &str| eval(e, &mut vars);
+        let mut run = |e: &str| {
+            eval(e, &mut vars).map_err(|e| match e {
+                Error::Bad(message) | Error::Limit(message) => message,
+            })
+        };
         assert_eq!(run("1 + 2 * 3"), Ok(7));
         assert_eq!(run("(1 + 2) * 3"), Ok(9));
         assert_eq!(run("2 ** 3 ** 2"), Ok(512));
@@ -370,6 +458,11 @@ mod tests {
         assert_eq!(eval("i += 10, i * 2", &mut vars), Ok(30));
         assert_eq!(vars.0["i"], "15");
         vars.0.insert("a".into(), "a".into());
-        assert!(eval("a", &mut vars).unwrap_err().contains("deeply"));
+        assert!(matches!(eval("a", &mut vars), Err(Error::Bad(m)) if m.contains("deeply")));
+        // Nesting past the limit stops the script; it does not overflow.
+        let deep = format!("{}1", "!".repeat(100_000));
+        assert!(matches!(eval(&deep, &mut vars), Err(Error::Limit(_))));
+        let long = "1+".repeat(MAX_CHARS);
+        assert!(matches!(eval(&long, &mut vars), Err(Error::Limit(_))));
     }
 }

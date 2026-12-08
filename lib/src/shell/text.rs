@@ -205,7 +205,7 @@ fn printf(ctx: &mut Ctx, args: &[String]) -> i32 {
     let mut rest = &args[1..];
     loop {
         let before = rest.len();
-        let (text, status) = format_once(format, &mut rest);
+        let (text, status) = format_once(format, &mut rest, ctx.out.room());
         ctx.out.out(&text);
         if let Some(message) = status {
             ctx.out.err_line(&format!("printf: {message}"));
@@ -219,7 +219,13 @@ fn printf(ctx: &mut Ctx, args: &[String]) -> i32 {
     0
 }
 
-fn format_once(format: &str, args: &mut &[String]) -> (String, Option<String>) {
+/// The most digits `printf` prints after the point: more than an f64 holds.
+const MAX_PRECISION: usize = 1000;
+
+/// One pass over the format. `room` is how many bytes the output still
+/// takes: a width or a precision is the script's number, so it is checked
+/// against that before anything is padded.
+fn format_once(format: &str, args: &mut &[String], room: usize) -> (String, Option<String>) {
     let mut out = String::new();
     let mut error = None;
     let chars: Vec<char> = format.chars().collect();
@@ -292,6 +298,11 @@ fn format_once(format: &str, args: &mut &[String]) -> (String, Option<String>) {
         }
         if chars.get(i) == Some(&'*') {
             width = next(args);
+            // A negative width from an argument means left-justified.
+            if let Some(positive) = width.trim().strip_prefix('-') {
+                left = true;
+                width = positive.to_string();
+            }
             i += 1;
         }
         let mut precision = None;
@@ -302,9 +313,31 @@ fn format_once(format: &str, args: &mut &[String]) -> (String, Option<String>) {
                 digits.push(chars[i]);
                 i += 1;
             }
-            precision = Some(digits.parse::<usize>().unwrap_or(0));
+            if chars.get(i) == Some(&'*') {
+                digits = next(args);
+                i += 1;
+            }
+            // Too many digits to be a number is too large as well.
+            precision = Some(match digits.trim() {
+                "" => 0,
+                digits => digits.parse::<usize>().unwrap_or(usize::MAX),
+            });
         }
-        let width: usize = width.parse().unwrap_or(0);
+        let width: usize = match width.trim() {
+            "" => 0,
+            digits => digits.parse().unwrap_or(usize::MAX),
+        };
+        if width > room.saturating_sub(out.len()) {
+            error = Some(format!(
+                "a field {} wide does not fit: the output may hold {room} bytes",
+                if width == usize::MAX {
+                    "that".to_string()
+                } else {
+                    width.to_string()
+                }
+            ));
+            break;
+        }
         let Some(conv) = chars.get(i).copied() else {
             out.push('%');
             break;
@@ -348,6 +381,12 @@ fn format_once(format: &str, args: &mut &[String]) -> (String, Option<String>) {
                 }
             }
             'f' | 'F' | 'e' | 'g' | 'G' => {
+                if precision.is_some_and(|p| p > MAX_PRECISION) {
+                    error = Some(format!(
+                        "a precision above {MAX_PRECISION} is not supported"
+                    ));
+                    break;
+                }
                 let raw = next(args);
                 let trimmed = raw.trim();
                 let n: f64 = if trimmed.is_empty() {
@@ -375,23 +414,28 @@ fn format_once(format: &str, args: &mut &[String]) -> (String, Option<String>) {
                 String::new()
             }
         };
-        let len = body.chars().count();
-        if len >= width {
+        // The width was checked against the room above, so the padding fits.
+        let pad = width.saturating_sub(body.chars().count());
+        if pad == 0 {
             out.push_str(&body);
         } else if left {
             out.push_str(&body);
-            out.push_str(&" ".repeat(width - len));
+            out.push_str(&" ".repeat(pad));
         } else if zero && !matches!(conv, 's' | 'b' | 'c') {
             let (sign, digits) = match body.strip_prefix('-') {
                 Some(d) => ("-", d),
                 None => ("", body.as_str()),
             };
             out.push_str(sign);
-            out.push_str(&"0".repeat(width - len));
+            out.push_str(&"0".repeat(pad));
             out.push_str(digits);
         } else {
-            out.push_str(&" ".repeat(width - len));
+            out.push_str(&" ".repeat(pad));
             out.push_str(&body);
+        }
+        if out.len() > room {
+            // The caller's buffer refuses it and the script stops there.
+            break;
         }
     }
     (out, error)
@@ -476,15 +520,15 @@ fn head_tail(ctx: &mut Ctx, args: &[String], is_head: bool) -> i32 {
             bytes = true;
             count = v.to_string();
         } else if arg == "-q" || arg == "-f" || arg == "-F" {
-        } else if arg.len() > 1
-            && arg[1..].chars().all(|c| c.is_ascii_digit())
-            && arg.starts_with('-')
+        } else if let Some(digits) = arg
+            .strip_prefix('-')
+            .filter(|d| !d.is_empty() && d.chars().all(|c| c.is_ascii_digit()))
         {
-            count = arg[1..].to_string();
-        } else if arg.len() > 1
-            && arg.starts_with('+')
-            && !is_head
-            && arg[1..].chars().all(|c| c.is_ascii_digit())
+            count = digits.to_string();
+        } else if !is_head
+            && arg
+                .strip_prefix('+')
+                .is_some_and(|d| !d.is_empty() && d.chars().all(|c| c.is_ascii_digit()))
         {
             count = arg.to_string();
         } else if arg.starts_with('-') && arg.len() > 1 {
@@ -495,7 +539,7 @@ fn head_tail(ctx: &mut Ctx, args: &[String], is_head: bool) -> i32 {
         i += 1;
     }
     let (sign, digits) = match count.chars().next() {
-        Some(c @ ('+' | '-')) => (Some(c), &count[1..]),
+        Some(c @ ('+' | '-')) => (Some(c), count.strip_prefix(c).unwrap_or_default()),
         _ => (None, count.as_str()),
     };
     let Ok(n) = digits.parse::<usize>() else {
@@ -506,13 +550,23 @@ fn head_tail(ctx: &mut Ctx, args: &[String], is_head: bool) -> i32 {
         Err(status) => return status,
     };
     if bytes {
-        let chars: Vec<char> = text.chars().collect();
-        let picked: String = if is_head {
-            chars.iter().take(n).collect()
+        // Counted in characters, so a cut never splits one.
+        let picked = if is_head {
+            match text.char_indices().nth(n) {
+                Some((end, _)) => text.get(..end).unwrap_or_default(),
+                None => text.as_str(),
+            }
         } else {
-            chars[chars.len().saturating_sub(n)..].iter().collect()
+            match n
+                .checked_sub(1)
+                .and_then(|back| text.char_indices().rev().nth(back))
+            {
+                Some((start, _)) => text.get(start..).unwrap_or_default(),
+                None if n == 0 => "",
+                None => text.as_str(),
+            }
         };
-        ctx.out.out(&picked);
+        ctx.out.out(picked);
         return 0;
     }
     let all = lines(&text);
@@ -1002,7 +1056,10 @@ fn cut(ctx: &mut Ctx, args: &[String]) -> i32 {
 }
 
 /// The characters of a `tr` set: ranges, classes and escapes spelled out.
-fn tr_set(set: &str) -> Vec<char> {
+/// The most characters a `tr` set spells out: every character there is.
+const TR_SET_CHARS: usize = 0x11_0000;
+
+fn tr_set(set: &str) -> Result<Vec<char>, String> {
     let chars: Vec<char> = super::parse::unescape(set).chars().collect();
     let mut out = Vec::new();
     let mut i = 0;
@@ -1034,14 +1091,22 @@ fn tr_set(set: &str) -> Vec<char> {
             }
         }
         if chars.get(i + 1) == Some(&'-') && i + 2 < chars.len() && chars[i] <= chars[i + 2] {
+            // A range can be a million characters, and a set many ranges.
+            let span = (chars[i + 2] as usize).saturating_sub(chars[i] as usize);
+            if out.len().saturating_add(span) > TR_SET_CHARS {
+                return Err("the set is too large".into());
+            }
             out.extend(chars[i]..=chars[i + 2]);
             i += 3;
         } else {
             out.push(chars[i]);
             i += 1;
         }
+        if out.len() > TR_SET_CHARS {
+            return Err("the set is too large".into());
+        }
     }
-    out
+    Ok(out)
 }
 
 fn tr(ctx: &mut Ctx, args: &[String]) -> i32 {
@@ -1061,8 +1126,13 @@ fn tr(ctx: &mut Ctx, args: &[String]) -> i32 {
     let Some(first) = sets.first() else {
         return fail(ctx, "tr", "usage: tr [-d] [-s] [-c] SET1 [SET2]");
     };
-    let set1 = tr_set(first);
-    let set2 = sets.get(1).map(|s| tr_set(s)).unwrap_or_default();
+    let (set1, set2) = match (
+        tr_set(first),
+        sets.get(1).map(|s| tr_set(s)).unwrap_or(Ok(Vec::new())),
+    ) {
+        (Ok(set1), Ok(set2)) => (set1, set2),
+        (Err(e), _) | (_, Err(e)) => return fail(ctx, "tr", &e),
+    };
     let in_set1 = |c: char| set1.contains(&c) != complement;
     let text = ctx.stdin.read_all();
     let mut out = String::with_capacity(text.len());
@@ -1501,43 +1571,54 @@ fn ls(ctx: &mut Ctx, args: &[String]) -> i32 {
 fn test(ctx: &mut Ctx, args: &[String]) -> i32 {
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
     let mut pos = 0;
-    match test_or(&args, &mut pos, ctx.files) {
+    match test_or(&args, &mut pos, ctx.files, 0) {
         Ok(value) if pos == args.len() => i32::from(!value),
-        Ok(_) => fail(ctx, "test", &format!("unexpected `{}`", args[pos])),
+        Ok(_) => {
+            let found: String = args
+                .get(pos)
+                .map(|a| a.chars().take(40).collect())
+                .unwrap_or_default();
+            fail(ctx, "test", &format!("unexpected `{found}`"))
+        }
         Err(e) => fail(ctx, "test", &e),
     }
 }
 
-fn test_or(args: &[&str], pos: &mut usize, files: &Files) -> Result<bool, String> {
-    let mut value = test_and(args, pos, files)?;
+/// `depth` counts the `!` and `(` this is inside of: they are how these
+/// functions call each other.
+fn test_or(args: &[&str], pos: &mut usize, files: &Files, depth: usize) -> Result<bool, String> {
+    let mut value = test_and(args, pos, files, depth)?;
     while args.get(*pos) == Some(&"-o") {
-        *pos += 1;
-        value = test_and(args, pos, files)? || value;
+        *pos = pos.saturating_add(1);
+        value = test_and(args, pos, files, depth)? || value;
     }
     Ok(value)
 }
 
-fn test_and(args: &[&str], pos: &mut usize, files: &Files) -> Result<bool, String> {
-    let mut value = test_not(args, pos, files)?;
+fn test_and(args: &[&str], pos: &mut usize, files: &Files, depth: usize) -> Result<bool, String> {
+    let mut value = test_not(args, pos, files, depth)?;
     while args.get(*pos) == Some(&"-a") {
-        *pos += 1;
-        value = test_not(args, pos, files)? && value;
+        *pos = pos.saturating_add(1);
+        value = test_not(args, pos, files, depth)? && value;
     }
     Ok(value)
 }
 
-fn test_not(args: &[&str], pos: &mut usize, files: &Files) -> Result<bool, String> {
-    if args.get(*pos) == Some(&"!") && args.len() - *pos > 1 {
-        *pos += 1;
-        return Ok(!test_not(args, pos, files)?);
+fn test_not(args: &[&str], pos: &mut usize, files: &Files, depth: usize) -> Result<bool, String> {
+    if depth > super::MAX_DEPTH {
+        return Err(super::too_deep());
+    }
+    if args.get(*pos) == Some(&"!") && args.len().saturating_sub(*pos) > 1 {
+        *pos = pos.saturating_add(1);
+        return Ok(!test_not(args, pos, files, depth.saturating_add(1))?);
     }
     if args.get(*pos) == Some(&"(") {
-        *pos += 1;
-        let value = test_or(args, pos, files)?;
+        *pos = pos.saturating_add(1);
+        let value = test_or(args, pos, files, depth.saturating_add(1))?;
         if args.get(*pos) != Some(&")") {
             return Err("`(` without `)`".into());
         }
-        *pos += 1;
+        *pos = pos.saturating_add(1);
         return Ok(value);
     }
     test_primary(args, pos, files)
@@ -1585,23 +1666,23 @@ pub fn unary_test(op: &str, operand: &str, files: &Files) -> Option<bool> {
 
 fn test_primary(args: &[&str], pos: &mut usize, files: &Files) -> Result<bool, String> {
     let left = args.get(*pos).ok_or("an operand is missing")?;
-    if let Some(op) = args.get(*pos + 1) {
-        if let Some(right) = args.get(*pos + 2) {
+    if let Some(op) = args.get(pos.saturating_add(1)) {
+        if let Some(right) = args.get(pos.saturating_add(2)) {
             if let Some(result) = binary_test(left, op, right) {
-                *pos += 3;
+                *pos = pos.saturating_add(3);
                 return result;
             }
         }
     }
-    if let Some(operand) = args.get(*pos + 1) {
+    if let Some(operand) = args.get(pos.saturating_add(1)) {
         if left.starts_with('-') && left.len() == 2 {
             if let Some(value) = unary_test(left, operand, files) {
-                *pos += 2;
+                *pos = pos.saturating_add(2);
                 return Ok(value);
             }
         }
     }
-    *pos += 1;
+    *pos = pos.saturating_add(1);
     Ok(!left.is_empty())
 }
 
@@ -1621,7 +1702,7 @@ enum SedAddress {
 enum SedAction {
     Substitute {
         regex: Regex,
-        with: String,
+        with: Vec<Replacement>,
         global: bool,
         print: bool,
         nth: usize,
@@ -1758,7 +1839,11 @@ fn sed_parse(script: &str, extended: bool) -> Result<Vec<SedCommand>, String> {
                         'p' => print = true,
                         'i' | 'I' => ignore = true,
                         d if d.is_ascii_digit() => {
-                            nth = nth * 10 + d.to_digit(10).unwrap_or(0) as usize
+                            // The script's number: as many digits as it likes.
+                            nth = nth
+                                .checked_mul(10)
+                                .and_then(|n| n.checked_add(d.to_digit(10).unwrap_or(0) as usize))
+                                .ok_or("the occurrence number after `s///` is too large")?
                         }
                         _ => break,
                     }
@@ -1789,26 +1874,90 @@ fn sed_parse(script: &str, extended: bool) -> Result<Vec<SedCommand>, String> {
     Ok(commands)
 }
 
-/// A sed replacement (`&`, `\1`, `\n`) as a `regex` replacement.
-fn sed_replacement(text: &str) -> String {
-    let mut out = String::new();
+/// A piece of a sed replacement: text, or what a group matched (`&` is 0).
+enum Replacement {
+    Text(String),
+    Group(usize),
+}
+
+/// A sed replacement (`&`, `\1`, `\n`) in pieces.
+fn sed_replacement(text: &str) -> Vec<Replacement> {
+    let mut parts: Vec<Replacement> = Vec::new();
+    let push = |parts: &mut Vec<Replacement>, c: char| match parts.last_mut() {
+        Some(Replacement::Text(text)) => text.push(c),
+        _ => parts.push(Replacement::Text(c.to_string())),
+    };
     let mut chars = text.chars();
     while let Some(c) = chars.next() {
         match c {
             '\\' => match chars.next() {
-                Some(d) if d.is_ascii_digit() => out.push_str(&format!("${{{d}}}")),
-                Some('n') => out.push('\n'),
-                Some('t') => out.push('\t'),
-                Some('&') => out.push('&'),
-                Some(other) => out.push(other),
-                None => out.push('\\'),
+                Some(d) if d.is_ascii_digit() => {
+                    parts.push(Replacement::Group(d.to_digit(10).unwrap_or(0) as usize))
+                }
+                Some('n') => push(&mut parts, '\n'),
+                Some('t') => push(&mut parts, '\t'),
+                Some(other) => push(&mut parts, other),
+                None => push(&mut parts, '\\'),
             },
-            '&' => out.push_str("${0}"),
-            '$' => out.push_str("$$"),
-            other => out.push(other),
+            '&' => parts.push(Replacement::Group(0)),
+            other => push(&mut parts, other),
         }
     }
-    out
+    parts
+}
+
+/// `s/regex/with/` on one line: the new line and whether anything matched.
+/// `nth`: only that match (and the later ones with `global`); 0 is the first,
+/// or all with `global`.
+///
+/// The result is checked against `limit` before each piece is added: a
+/// replacement that names a group a thousand times, on a line of megabytes,
+/// would otherwise be built first and refused afterwards.
+fn substitute(
+    regex: &Regex,
+    line: &str,
+    with: &[Replacement],
+    global: bool,
+    nth: usize,
+    limit: usize,
+) -> Result<(String, bool), String> {
+    let too_large = || format!("a line would grow past {limit} bytes");
+    let mut out = String::new();
+    let add = |out: &mut String, piece: &str| -> Result<(), String> {
+        if out.len().saturating_add(piece.len()) > limit {
+            return Err(too_large());
+        }
+        out.push_str(piece);
+        Ok(())
+    };
+    let first = nth.max(1);
+    let mut seen = 0usize;
+    let mut copied = 0usize;
+    let mut changed = false;
+    for caps in regex.captures_iter(line) {
+        let Some(whole) = caps.get(0) else { continue };
+        seen = seen.saturating_add(1);
+        if seen < first {
+            continue;
+        }
+        changed = true;
+        add(
+            &mut out,
+            line.get(copied..whole.start()).unwrap_or_default(),
+        )?;
+        for part in with {
+            match part {
+                Replacement::Text(text) => add(&mut out, text)?,
+                Replacement::Group(n) => add(&mut out, caps.get(*n).map_or("", |m| m.as_str()))?,
+            }
+        }
+        copied = whole.end();
+        if !global {
+            break;
+        }
+    }
+    add(&mut out, line.get(copied..).unwrap_or_default())?;
+    Ok((out, changed))
 }
 
 fn sed(ctx: &mut Ctx, args: &[String]) -> i32 {
@@ -1858,7 +2007,10 @@ fn sed(ctx: &mut Ctx, args: &[String]) -> i32 {
                     return 1;
                 }
             };
-            let edited = sed_apply(&commands, &text, quiet);
+            let edited = match sed_apply(&commands, &text, quiet, ctx.out.limit()) {
+                Ok(edited) => edited,
+                Err(e) => return fail(ctx, "sed", &e),
+            };
             if let Err(e) = ctx.files.write(file, &edited, false) {
                 ctx.out.err_line(&format!("sed: {e}"));
                 return 1;
@@ -1870,18 +2022,34 @@ fn sed(ctx: &mut Ctx, args: &[String]) -> i32 {
         Ok(text) => text,
         Err(status) => return status,
     };
-    ctx.out.out(&sed_apply(&commands, &text, quiet));
-    0
+    match sed_apply(&commands, &text, quiet, ctx.out.limit()) {
+        Ok(edited) => {
+            ctx.out.out(&edited);
+            0
+        }
+        Err(e) => fail(ctx, "sed", &e),
+    }
 }
 
-fn sed_apply(commands: &[SedCommand], text: &str, quiet: bool) -> String {
+/// Runs a sed script over `text`. The output may hold `limit` bytes: `p`
+/// and a replacement can each make it larger than the input.
+fn sed_apply(
+    commands: &[SedCommand],
+    text: &str,
+    quiet: bool,
+    limit: usize,
+) -> Result<String, String> {
     let all = lines(text);
     let total = all.len();
     let mut active = vec![false; commands.len()];
     let mut out = String::new();
+    let too_large = || format!("the output would be larger than {limit} bytes");
     'lines: for (index, line) in all.iter().enumerate() {
-        let number = index + 1;
+        let number = index.saturating_add(1);
         let mut current = line.to_string();
+        if out.len() > limit {
+            return Err(too_large());
+        }
         let mut deleted = false;
         let mut quit = false;
         for (command, in_range) in commands.iter().zip(active.iter_mut()) {
@@ -1921,6 +2089,9 @@ fn sed_apply(commands: &[SedCommand], text: &str, quiet: bool) -> String {
                     break;
                 }
                 SedAction::Print => {
+                    if out.len().saturating_add(current.len()) > limit {
+                        return Err(too_large());
+                    }
                     out.push_str(&current);
                     out.push('\n');
                 }
@@ -1935,26 +2106,8 @@ fn sed_apply(commands: &[SedCommand], text: &str, quiet: bool) -> String {
                     print,
                     nth,
                 } => {
-                    let replaced = if *global && *nth == 0 {
-                        regex.replace_all(&current, with.as_str()).to_string()
-                    } else if *nth > 1 {
-                        let mut seen = 0;
-                        regex
-                            .replace_all(&current, |caps: &regex::Captures| {
-                                seen += 1;
-                                if seen == *nth || (*global && seen > *nth) {
-                                    let mut expanded = String::new();
-                                    caps.expand(with, &mut expanded);
-                                    expanded
-                                } else {
-                                    caps[0].to_string()
-                                }
-                            })
-                            .to_string()
-                    } else {
-                        regex.replace(&current, with.as_str()).to_string()
-                    };
-                    let changed = regex.is_match(&current);
+                    let (replaced, changed) =
+                        substitute(regex, &current, with, *global, *nth, limit)?;
                     current = replaced;
                     if changed && *print {
                         out.push_str(&current);
@@ -1971,7 +2124,10 @@ fn sed_apply(commands: &[SedCommand], text: &str, quiet: bool) -> String {
             break 'lines;
         }
     }
-    out
+    if out.len() > limit {
+        return Err(too_large());
+    }
+    Ok(out)
 }
 
 /// Days since 1970-01-01 for a date (Howard Hinnant's algorithm).
@@ -2022,16 +2178,27 @@ const MONTHS: [&str; 12] = [
     "December",
 ];
 
+/// The times `date` works with: the years 0 to 9999. A time is the script's
+/// number (`@9223372036854775807`, `+99999999999 years`), so every step is
+/// checked and anything outside is refused instead of computed.
+const MIN_SECS: i64 = -62_167_219_200;
+const MAX_SECS: i64 = 253_402_300_799;
+
+fn in_range(secs: i64) -> Option<i64> {
+    (MIN_SECS..=MAX_SECS).contains(&secs).then_some(secs)
+}
+
 /// `2026-01-31`, `2026-01-31T10:00:00Z`, `@seconds`, `now`, `today`,
 /// `tomorrow`, `yesterday`, each with `+7 days`, `-1 month`, `3 weeks ago`
-/// after it. Seconds since 1970 (UTC).
+/// after it. Seconds since 1970 (UTC). `None`: not a date, or outside the
+/// years 0 to 9999.
 fn parse_when(text: &str, now: i64) -> Option<i64> {
     let text = text.trim();
     let mut words: Vec<&str> = text.split_whitespace().collect();
-    let mut secs = now;
+    let mut secs = in_range(now)?;
     if let Some(first) = words.first().copied() {
         let lower = first.to_lowercase();
-        let day_start = now - now.rem_euclid(86_400);
+        let day_start = now.checked_sub(now.rem_euclid(86_400))?;
         let base = if let Some(epoch) = first.strip_prefix('@') {
             Some(epoch.parse::<i64>().ok()?)
         } else if lower == "now" {
@@ -2039,9 +2206,9 @@ fn parse_when(text: &str, now: i64) -> Option<i64> {
         } else if lower == "today" {
             Some(day_start)
         } else if lower == "tomorrow" {
-            Some(day_start + 86_400)
+            Some(day_start.checked_add(86_400)?)
         } else if lower == "yesterday" {
-            Some(day_start - 86_400)
+            Some(day_start.checked_sub(86_400)?)
         } else if first.chars().next().is_some_and(|c| c.is_ascii_digit()) && first.contains('-') {
             let (date, time) = match first.split_once('T') {
                 Some((d, t)) => (d, Some(t.to_string())),
@@ -2051,10 +2218,14 @@ fn parse_when(text: &str, now: i64) -> Option<i64> {
             let y: i64 = parts.next()?.parse().ok()?;
             let m: i64 = parts.next()?.parse().ok()?;
             let d: i64 = parts.next()?.parse().ok()?;
-            if parts.next().is_some() || !(1..=12).contains(&m) || !(1..=31).contains(&d) {
+            if parts.next().is_some()
+                || !(0..=9999).contains(&y)
+                || !(1..=12).contains(&m)
+                || !(1..=31).contains(&d)
+            {
                 return None;
             }
-            let mut value = days_from_civil(y, m, d) * 86_400;
+            let mut value = days_from_civil(y, m, d).checked_mul(86_400)?;
             // The time may be the next word: `2026-01-31 10:00`.
             let time = time.or_else(|| {
                 let next = words
@@ -2073,25 +2244,31 @@ fn parse_when(text: &str, now: i64) -> Option<i64> {
                 let h: i64 = parts.next()?.parse().ok()?;
                 let min: i64 = parts.next().unwrap_or("0").parse().ok()?;
                 let s: i64 = parts.next().unwrap_or("0").parse().ok()?;
-                value += h * 3600 + min * 60 + s;
+                if !(0..=24).contains(&h) || !(0..=59).contains(&min) || !(0..=60).contains(&s) {
+                    return None;
+                }
+                value = value
+                    .checked_add(h.checked_mul(3600)?)?
+                    .checked_add(min.checked_mul(60)?)?
+                    .checked_add(s)?;
             }
             Some(value)
         } else {
             None
         };
         if let Some(base) = base {
-            secs = base;
+            secs = in_range(base)?;
             words.remove(0);
         }
     }
     // Relative parts: [+-]N unit [ago]
-    let mut i = 0;
+    let mut i = 0usize;
     while i < words.len() {
-        let mut word = words[i].to_string();
+        let mut word = words.get(i)?.to_string();
         let mut sign = 1i64;
         if word == "+" || word == "-" {
             sign = if word == "-" { -1 } else { 1 };
-            i += 1;
+            i = i.saturating_add(1);
             word = words.get(i)?.to_string();
         }
         if word == "next" || word == "last" {
@@ -2099,41 +2276,79 @@ fn parse_when(text: &str, now: i64) -> Option<i64> {
             word = "1".into();
         }
         let n: i64 = word.parse().ok()?;
-        let unit = words.get(i + 1)?.to_lowercase();
+        let unit = words.get(i.saturating_add(1))?.to_lowercase();
         let unit = unit.trim_end_matches('s');
-        i += 2;
-        let mut amount = sign * n;
+        i = i.saturating_add(2);
+        let mut amount = sign.checked_mul(n)?;
         if words.get(i).is_some_and(|w| w.eq_ignore_ascii_case("ago")) {
-            amount = -amount;
-            i += 1;
+            amount = amount.checked_neg()?;
+            i = i.saturating_add(1);
         }
-        match unit {
-            "second" | "sec" => secs += amount,
-            "minute" | "min" => secs += amount * 60,
-            "hour" => secs += amount * 3600,
-            "day" => secs += amount * 86_400,
-            "week" => secs += amount * 7 * 86_400,
-            "fortnight" => secs += amount * 14 * 86_400,
-            "month" | "year" => {
-                let (y, m, d) = civil_from_days(secs.div_euclid(86_400));
-                let months = y * 12 + (m - 1) + if unit == "year" { amount * 12 } else { amount };
-                let days = days_from_civil(months.div_euclid(12), months.rem_euclid(12) + 1, d);
-                secs = days * 86_400 + secs.rem_euclid(86_400);
-            }
+        let seconds_each = match unit {
+            "second" | "sec" => Some(1),
+            "minute" | "min" => Some(60),
+            "hour" => Some(3600),
+            "day" => Some(86_400),
+            "week" => Some(7 * 86_400),
+            "fortnight" => Some(14 * 86_400),
+            "month" | "year" => None,
             _ => return None,
-        }
+        };
+        secs = match seconds_each {
+            Some(each) => secs.checked_add(amount.checked_mul(each)?)?,
+            None => {
+                let (y, m, d) = civil_from_days(secs.div_euclid(86_400));
+                let step = if unit == "year" {
+                    amount.checked_mul(12)?
+                } else {
+                    amount
+                };
+                let months = y
+                    .checked_mul(12)?
+                    .checked_add(m.checked_sub(1)?)?
+                    .checked_add(step)?;
+                let year = months.div_euclid(12);
+                if !(0..=9999).contains(&year) {
+                    return None;
+                }
+                let days = days_from_civil(year, months.rem_euclid(12).checked_add(1)?, d);
+                days.checked_mul(86_400)?
+                    .checked_add(secs.rem_euclid(86_400))?
+            }
+        };
+        secs = in_range(secs)?;
     }
     Some(secs)
 }
 
-/// Formats seconds since 1970 (UTC) with `strftime` conversions.
+fn weekday_name(weekday: i64) -> &'static str {
+    usize::try_from(weekday)
+        .ok()
+        .and_then(|day| WEEKDAYS.get(day))
+        .copied()
+        .unwrap_or("")
+}
+
+fn month_name(month: i64) -> &'static str {
+    usize::try_from(month.saturating_sub(1))
+        .ok()
+        .and_then(|month| MONTHS.get(month))
+        .copied()
+        .unwrap_or("")
+}
+
+/// Formats seconds since 1970 (UTC) with `strftime` conversions. A time
+/// outside the years 0 to 9999 is formatted as the nearest one inside.
 pub fn format_time(format: &str, secs: i64) -> String {
+    let secs = secs.clamp(MIN_SECS, MAX_SECS);
     let days = secs.div_euclid(86_400);
     let rem = secs.rem_euclid(86_400);
     let (y, m, d) = civil_from_days(days);
     let (h, min, s) = (rem / 3600, rem % 3600 / 60, rem % 60);
-    let weekday = (days + 4).rem_euclid(7) as usize;
-    let year_day = days - days_from_civil(y, 1, 1) + 1;
+    let weekday = days.saturating_add(4).rem_euclid(7);
+    let year_day = days
+        .saturating_sub(days_from_civil(y, 1, 1))
+        .saturating_add(1);
     let mut out = String::new();
     let mut chars = format.chars();
     while let Some(c) = chars.next() {
@@ -2172,10 +2387,10 @@ pub fn format_time(format: &str, secs: i64) -> String {
             'j' => out.push_str(&format!("{year_day:03}")),
             'u' => out.push_str(&(if weekday == 0 { 7 } else { weekday }).to_string()),
             'w' => out.push_str(&weekday.to_string()),
-            'a' => out.push_str(&WEEKDAYS[weekday][..3]),
-            'A' => out.push_str(WEEKDAYS[weekday]),
-            'b' | 'h' => out.push_str(&MONTHS[(m - 1) as usize][..3]),
-            'B' => out.push_str(MONTHS[(m - 1) as usize]),
+            'a' => out.push_str(weekday_name(weekday).get(..3).unwrap_or_default()),
+            'A' => out.push_str(weekday_name(weekday)),
+            'b' | 'h' => out.push_str(month_name(m).get(..3).unwrap_or_default()),
+            'B' => out.push_str(month_name(m)),
             'F' => out.push_str(&format!("{y}-{m:02}-{d:02}")),
             'T' => out.push_str(&format!("{h:02}:{min:02}:{s:02}")),
             'R' => out.push_str(&format!("{h:02}:{min:02}")),
@@ -2243,6 +2458,10 @@ fn date(ctx: &mut Ctx, args: &[String]) -> i32 {
             );
         }
         i += 1;
+    }
+    // A conversion can be ten times its own size (`%A`).
+    if format.len().saturating_mul(10) > ctx.out.room() {
+        return fail(ctx, "date", "the format is too long");
     }
     ctx.out.line(&format_time(&format, secs));
     0

@@ -46,6 +46,12 @@ const MAX_WEIGHT: usize = 16 << 20;
 const MAX_MILLIS: i64 = 5_000;
 /// How deep the JSON read by `jq` may nest.
 const MAX_NESTING: usize = 256;
+/// The longest program, in bytes. A chain of operators (`1+1+1+...`) or of
+/// keywords (`try try try ...`) nests as deep as it is long, in the parser,
+/// in the rewriting below, in the compiler and when it runs; brackets are
+/// counted by themselves, against the shell's [`super::MAX_DEPTH`]. The
+/// longest program in the bench runs has 207 bytes.
+const MAX_PROGRAM_BYTES: usize = 16 * 1024;
 /// Stack for the thread a program runs on (native only). Reserved, not used:
 /// a deep value is dropped and printed recursively.
 #[cfg(not(target_arch = "wasm32"))]
@@ -650,7 +656,36 @@ fn execute(job: Job) -> Done {
 
 type Failure = (i32, String);
 
+/// How deep the brackets of a program nest. Counted over the whole text,
+/// strings included: a string may hold a program (`"\(...)"`).
+fn bracket_depth(program: &str) -> usize {
+    let (mut depth, mut deepest) = (0usize, 0usize);
+    for byte in program.bytes() {
+        match byte {
+            b'(' | b'[' | b'{' => {
+                depth = depth.saturating_add(1);
+                deepest = deepest.max(depth);
+            }
+            b')' | b']' | b'}' => depth = depth.saturating_sub(1),
+            _ => {}
+        }
+    }
+    deepest
+}
+
 fn execute_into(job: &Job, done: &mut Done) -> Result<i32, Failure> {
+    if job.program.len() > MAX_PROGRAM_BYTES {
+        return Err((
+            3,
+            format!(
+                "the filter is too long: {} bytes, the most is {MAX_PROGRAM_BYTES}. Split the work over several jq calls.",
+                job.program.len()
+            ),
+        ));
+    }
+    if bracket_depth(&job.program) > super::MAX_DEPTH {
+        return Err((3, format!("the filter is {}", super::too_deep())));
+    }
     if defines_function(&job.program) {
         return Err((
             3,

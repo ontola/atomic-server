@@ -19,6 +19,12 @@ use super::{
     arith, glob, jq, text, truncate_output, Files, Host, Limits, Output, ShellResult, Stdin,
 };
 
+/// How many buffers' worth of bytes may wait for inner commands.
+const HELD_BUFFERS: usize = 4;
+
+/// How many variables a script may have.
+const MAX_VARS: usize = 10_000;
+
 /// Why execution left the normal path.
 enum Stop {
     Break(u32),
@@ -62,6 +68,14 @@ pub struct Shell<H: Host> {
     iterations: u64,
     deadline: i64,
     call_depth: usize,
+    /// How deep the interpreter has called itself: see [`super::MAX_DEPTH`].
+    depth: usize,
+    /// Bytes that wait while an inner command runs: the output so far, piped
+    /// input, arguments, saved variables. Bounded, so nesting cannot multiply
+    /// the buffer limit.
+    held: usize,
+    /// Bytes of the values `local` put aside, until the function returns.
+    parked: usize,
     /// Above zero while a condition is evaluated: `set -e` does not apply.
     cond_depth: usize,
     errexit: bool,
@@ -90,6 +104,9 @@ impl<H: Host> Shell<H> {
             iterations: 0,
             deadline: 0,
             call_depth: 0,
+            depth: 0,
+            held: 0,
+            parked: 0,
             cond_depth: 0,
             errexit: false,
             nounset: false,
@@ -141,7 +158,10 @@ impl<H: Host> Shell<H> {
         self.vars.clear();
         self.var_bytes = 0;
         for (name, value) in &self.presets {
-            self.var_bytes += value.len();
+            self.var_bytes = self
+                .var_bytes
+                .saturating_add(name.len())
+                .saturating_add(value.len());
             self.vars.insert(name.clone(), value.clone());
         }
         self.functions.clear();
@@ -151,6 +171,9 @@ impl<H: Host> Shell<H> {
         self.steps = 0;
         self.iterations = 0;
         self.call_depth = 0;
+        self.depth = 0;
+        self.held = 0;
+        self.parked = 0;
         self.cond_depth = 0;
         self.errexit = false;
         self.nounset = false;
@@ -263,21 +286,89 @@ impl<H: Host> Shell<H> {
                 self.limits.max_buffer_bytes
             )));
         }
-        let old = self.vars.get(name).map_or(0, String::len);
-        self.var_bytes = self.var_bytes - old + value.len();
-        if self.var_bytes > self.limits.max_buffer_bytes * 2 || self.vars.len() > 10_000 {
+        // A name counts too: `read` and `export` take one from data.
+        let (old, new) = match self.vars.get(name) {
+            Some(old) => (old.len(), value.len()),
+            None => (0, name.len().saturating_add(value.len())),
+        };
+        let total = self.var_bytes.saturating_sub(old).saturating_add(new);
+        if total > self.limits.max_buffer_bytes.saturating_mul(2) || self.vars.len() >= MAX_VARS {
             return Err(Stop::Fatal(
                 "stopped: the variables together hold too much. Keep large data in a pipe or a file.".into(),
             ));
         }
+        self.var_bytes = total;
         self.vars.insert(name.to_string(), value);
         Ok(())
     }
 
     fn unset_var(&mut self, name: &str) {
         if let Some(old) = self.vars.remove(name) {
-            self.var_bytes -= old.len();
+            self.var_bytes = self
+                .var_bytes
+                .saturating_sub(old.len())
+                .saturating_sub(name.len());
         }
+    }
+
+    /// One level deeper. Everything through which the interpreter calls
+    /// itself comes here first: a command, a command by name (`command
+    /// command ...`, `xargs xargs ...`), a parameter expansion and
+    /// arithmetic. Past the limit the script stops; the stack never decides.
+    fn enter(&mut self) -> Result<(), Stop> {
+        if self.depth >= super::MAX_DEPTH {
+            return Err(Stop::Fatal(format!("stopped: {}", super::too_deep())));
+        }
+        self.depth = self.depth.saturating_add(1);
+        Ok(())
+    }
+
+    fn leave(&mut self) {
+        self.depth = self.depth.saturating_sub(1);
+    }
+
+    /// Counts bytes that stay in memory while an inner command runs.
+    fn hold(&mut self, bytes: usize) -> Result<(), Stop> {
+        let total = self.held.saturating_add(bytes);
+        let most = self.limits.max_buffer_bytes.saturating_mul(HELD_BUFFERS);
+        if total.saturating_add(self.parked) > most {
+            return Err(Stop::Fatal(format!(
+                "stopped: more than {most} bytes are waiting for inner commands (output so far, piped input, arguments, saved variables). Nest less, or pass less data along."
+            )));
+        }
+        self.held = total;
+        Ok(())
+    }
+
+    fn release(&mut self, bytes: usize) {
+        self.held = self.held.saturating_sub(bytes);
+    }
+
+    /// A fresh buffer for a command inside another one. What the outer
+    /// buffer holds waits until the inner command is done.
+    fn nested_buffer(&mut self, out: &Output) -> Result<(Output, usize), Stop> {
+        let waiting = out.bytes();
+        self.hold(waiting)?;
+        Ok((Output::new(self.limits.max_buffer_bytes), waiting))
+    }
+
+    fn fields(&self, no_split: bool) -> Fields {
+        Fields {
+            no_split,
+            limit: self.limits.max_buffer_bytes,
+            ..Fields::default()
+        }
+    }
+
+    /// Stops the script when an expansion went over the buffer limit.
+    fn check_fields(&self, fields: &Fields) -> Result<(), Stop> {
+        if fields.overflow {
+            return Err(Stop::Fatal(format!(
+                "stopped: a command line expands to more than {} bytes. Pipe the data instead of passing it as arguments.",
+                fields.limit
+            )));
+        }
+        Ok(())
     }
 
     fn exec<'a>(
@@ -287,6 +378,19 @@ impl<H: Host> Shell<H> {
         out: &'a mut Output,
     ) -> Fut<'a, Exec> {
         Box::pin(async move {
+            self.enter()?;
+            // Whatever the command left waiting is let go when it returns,
+            // also when it ends early (`break`, `exit`, a failed step).
+            let mark = self.held;
+            let result = self.exec_node(node, stdin, out).await;
+            self.held = mark;
+            self.leave();
+            result
+        })
+    }
+
+    async fn exec_node(&mut self, node: &Node, stdin: &mut Stdin, out: &mut Output) -> Exec {
+        {
             let status = match node {
                 Node::Simple(simple) => {
                     let status = if simple.redirects.is_empty() {
@@ -406,6 +510,8 @@ impl<H: Host> Shell<H> {
                         None => self.positional.clone(),
                     };
                     let mut status = 0;
+                    let waiting = bytes_of(&items);
+                    self.hold(waiting)?;
                     for item in items {
                         self.loop_tick()?;
                         self.tick()?;
@@ -426,6 +532,7 @@ impl<H: Host> Shell<H> {
                             Err(stop) => return Err(stop),
                         }
                     }
+                    self.release(waiting);
                     self.status = status;
                     status
                 }
@@ -466,6 +573,8 @@ impl<H: Host> Shell<H> {
                 Node::Case { word, arms } => {
                     let value = self.expand_one(word, false, stdin, out).await?;
                     let mut status = 0;
+                    let waiting = value.len();
+                    self.hold(waiting)?;
                     'arms: for (patterns, body) in arms {
                         for pattern in patterns {
                             let pattern = self.expand_one(pattern, true, stdin, out).await?;
@@ -475,6 +584,7 @@ impl<H: Host> Shell<H> {
                             }
                         }
                     }
+                    self.release(waiting);
                     self.status = status;
                     status
                 }
@@ -483,6 +593,9 @@ impl<H: Host> Shell<H> {
                         return self.exec(body, stdin, out).await;
                     }
                     // A subshell: what it sets and where it goes stays inside.
+                    // The copy is memory that nesting would multiply.
+                    let waiting = self.var_bytes.saturating_add(bytes_of(&self.positional));
+                    self.hold(waiting)?;
                     let saved = (
                         self.vars.clone(),
                         self.var_bytes,
@@ -491,6 +604,7 @@ impl<H: Host> Shell<H> {
                     );
                     let result = self.exec(body, stdin, out).await;
                     (self.vars, self.var_bytes, self.files.cwd, self.positional) = saved;
+                    self.release(waiting);
                     let status = match result {
                         Ok(status) | Err(Stop::Exit(status)) => status,
                         Err(stop) => return Err(stop),
@@ -515,7 +629,7 @@ impl<H: Host> Shell<H> {
                 }
             };
             Ok(status)
-        })
+        }
     }
 
     fn errexit_check(&self, status: i32) -> Result<(), Stop> {
@@ -533,25 +647,33 @@ impl<H: Host> Shell<H> {
         let mut status = 0;
         let mut failed = 0;
         for (index, stage) in stages.iter().enumerate() {
-            let last = index + 1 == stages.len();
+            let last = index.saturating_add(1) == stages.len();
             let mut piped;
+            let mut waiting = 0;
             let input: &mut Stdin = match carried.take() {
                 Some(text) => {
+                    waiting = text.len();
                     piped = Stdin::new(text);
                     &mut piped
                 }
                 None => &mut *stdin,
             };
+            // What was piped in waits while the stage runs.
+            self.hold(waiting)?;
             if last {
-                status = match self.exec(stage, input, out).await {
+                let result = self.exec(stage, input, out).await;
+                self.release(waiting);
+                status = match result {
                     Ok(status) | Err(Stop::Exit(status)) => status,
                     Err(stop) => return Err(stop),
                 };
             } else {
-                let mut buffer = Output::new(self.limits.max_buffer_bytes);
+                let (mut buffer, outer) = self.nested_buffer(out)?;
                 self.cond_depth += 1;
                 let result = self.exec(stage, input, &mut buffer).await;
                 self.cond_depth -= 1;
+                self.release(outer);
+                self.release(waiting);
                 let stage_status = match result {
                     Ok(status) | Err(Stop::Exit(status)) => status,
                     Err(stop) => {
@@ -640,7 +762,9 @@ impl<H: Host> Shell<H> {
                 }
             }
         }
-        let mut buffer = Output::new(self.limits.max_buffer_bytes);
+        let (mut buffer, outer) = self.nested_buffer(out)?;
+        let waiting = input.as_ref().map_or(0, Stdin::len);
+        self.hold(waiting)?;
         let reader: &mut Stdin = match input.as_mut() {
             Some(own) => own,
             None => stdin,
@@ -650,6 +774,8 @@ impl<H: Host> Shell<H> {
             (None, Some(node)) => self.exec(node, reader, &mut buffer).await,
             (None, None) => Ok(0),
         };
+        self.release(waiting);
+        self.release(outer);
         let (chunks, overflow) = buffer.into_chunks();
         for (is_err, chunk) in chunks {
             match &dests[usize::from(is_err)] {
@@ -688,21 +814,29 @@ impl<H: Host> Shell<H> {
             }
             return Ok(status);
         }
-        // `VAR=x command`: set for this command only.
+        // `VAR=x command`: set for this command only. The arguments and the
+        // values put aside wait while the command runs.
+        let mut waiting = bytes_of(&argv);
+        self.hold(waiting)?;
         let mut saved = Vec::new();
         for (name, append, word) in &simple.assigns {
             let mut value = self.expand_one(word, false, stdin, out).await?;
             if *append {
                 value = format!("{}{value}", self.get_var(name).unwrap_or_default());
             }
-            saved.push((name.clone(), self.vars.get(name).cloned()));
+            let old = self.vars.get(name).cloned();
+            let size = old.as_ref().map_or(0, String::len);
+            self.hold(size)?;
+            waiting = waiting.saturating_add(size);
+            saved.push((name.clone(), old));
             self.set_var(name, value)?;
         }
         let result = self.run_argv(&argv, stdin, out).await;
+        self.release(waiting);
         // `read` and friends assign on purpose; only undo what the prefix set.
         let keeps = matches!(
-            argv[0].as_str(),
-            "export" | "local" | "declare" | "readonly" | "typeset"
+            argv.first().map(String::as_str),
+            Some("export" | "local" | "declare" | "readonly" | "typeset")
         );
         if !keeps {
             for (name, old) in saved.into_iter().rev() {
@@ -725,8 +859,21 @@ impl<H: Host> Shell<H> {
         out: &'a mut Output,
     ) -> Fut<'a, Exec> {
         Box::pin(async move {
-            let name = argv[0].as_str();
-            let args = &argv[1..];
+            self.enter()?;
+            let mark = self.held;
+            let result = self.run_named(argv, stdin, out).await;
+            self.held = mark;
+            self.leave();
+            result
+        })
+    }
+
+    async fn run_named(&mut self, argv: &[String], stdin: &mut Stdin, out: &mut Output) -> Exec {
+        {
+            let Some((name, args)) = argv.split_first() else {
+                return Ok(0);
+            };
+            let name = name.as_str();
             if let Some(body) = self.functions.get(name).cloned() {
                 return self.call_function(&body, args, stdin, out).await;
             }
@@ -828,7 +975,7 @@ impl<H: Host> Shell<H> {
                 "sh: {name}: command not found. This shell has only built-in commands; `help` lists them.{hint}"
             ));
             Ok(127)
-        })
+        }
     }
 
     /// Whether an argument names a resource, not a scratch file.
@@ -854,15 +1001,21 @@ impl<H: Host> Shell<H> {
         }
         self.call_depth += 1;
         let saved = std::mem::replace(&mut self.positional, args.to_vec());
+        let waiting = bytes_of(&saved);
+        self.hold(waiting)?;
         self.locals.push(Vec::new());
         let result = self.exec(body, stdin, out).await;
         for (name, old) in self.locals.pop().unwrap_or_default().into_iter().rev() {
             match old {
-                Some(value) => self.set_var(&name, value)?,
+                Some(value) => {
+                    self.parked = self.parked.saturating_sub(value.len());
+                    self.set_var(&name, value)?
+                }
                 None => self.unset_var(&name),
             }
         }
         self.positional = saved;
+        self.release(waiting);
         self.call_depth -= 1;
         match result {
             Err(Stop::Return(status)) => {
@@ -933,8 +1086,12 @@ impl<H: Host> Shell<H> {
             }
             "cd" => {
                 let target = args.first().map(String::as_str).unwrap_or("/work");
-                self.files.cwd = self.files.resolve(target);
-                Ok(0)
+                if self.files.change_dir(target) {
+                    Ok(0)
+                } else {
+                    out.err_line("cd: File name too long");
+                    Ok(1)
+                }
             }
             "pwd" => {
                 out.line(&self.files.cwd.clone());
@@ -948,8 +1105,19 @@ impl<H: Host> Shell<H> {
                     };
                     if name == "local" {
                         let old = self.vars.get(var).cloned();
-                        if let Some(frame) = self.locals.last_mut() {
-                            if !frame.iter().any(|(n, _)| n == var) {
+                        let known = self
+                            .locals
+                            .last()
+                            .is_none_or(|frame| frame.iter().any(|(n, _)| n == var));
+                        if !known {
+                            // The value put aside waits until the function returns.
+                            self.parked = self
+                                .parked
+                                .saturating_add(old.as_ref().map_or(0, String::len));
+                            if let Err(stop) = self.hold(0) {
+                                return Some(Err(stop));
+                            }
+                            if let Some(frame) = self.locals.last_mut() {
                                 frame.push((var.to_string(), old));
                             }
                         }
@@ -1226,9 +1394,14 @@ impl<H: Host> Shell<H> {
                 "-r" | "--no-run-if-empty" => skip_empty = true,
                 "-0" => delimiter = Some('\0'),
                 "-t" => {}
-                _ if arg.starts_with("-I") => replace = Some(arg[2..].to_string()),
-                _ if arg.starts_with("-n") && arg[2..].parse::<usize>().is_ok() => {
-                    per_call = arg[2..].parse().ok()
+                _ if arg.starts_with("-I") => {
+                    replace = Some(arg.strip_prefix("-I").unwrap_or_default().to_string())
+                }
+                _ if arg
+                    .strip_prefix("-n")
+                    .is_some_and(|n| n.parse::<usize>().is_ok()) =>
+                {
+                    per_call = arg.strip_prefix("-n").and_then(|n| n.parse().ok())
                 }
                 _ if arg.starts_with('-') && arg.len() > 1 => {
                     out.err_line(&format!("xargs: unknown option {arg}"));
@@ -1238,10 +1411,9 @@ impl<H: Host> Shell<H> {
             }
             i += 1;
         }
-        let command: Vec<String> = if i < args.len() {
-            args[i..].to_vec()
-        } else {
-            vec!["echo".into()]
+        let command: Vec<String> = match args.get(i..) {
+            Some(rest) if !rest.is_empty() => rest.to_vec(),
+            _ => vec!["echo".into()],
         };
         let input = stdin.read_all();
         let items: Vec<String> = if let Some(d) = delimiter {
@@ -1268,14 +1440,30 @@ impl<H: Host> Shell<H> {
             _ => vec![items],
         };
         let mut status = 0;
+        self.hold(input.len())?;
         for batch in batches {
             self.loop_tick()?;
             self.tick()?;
             let argv: Vec<String> = match &replace {
-                Some(token) => command
-                    .iter()
-                    .map(|part| part.replace(token.as_str(), &batch[0]))
-                    .collect(),
+                Some(token) => {
+                    let item = batch.first().map(String::as_str).unwrap_or_default();
+                    // Checked before it is built: every `{}` becomes the item.
+                    let size = command.iter().fold(0usize, |size, part| {
+                        let hits = part.matches(token.as_str()).count();
+                        size.saturating_add(part.len())
+                            .saturating_add(hits.saturating_mul(item.len()))
+                    });
+                    if size > self.limits.max_buffer_bytes {
+                        return Err(Stop::Fatal(format!(
+                            "stopped: xargs -I would build a command line of more than {} bytes",
+                            self.limits.max_buffer_bytes
+                        )));
+                    }
+                    command
+                        .iter()
+                        .map(|part| part.replace(token.as_str(), item))
+                        .collect()
+                }
                 None => command.iter().cloned().chain(batch).collect(),
             };
             match self.run_argv(&argv, &mut Stdin::empty(), out).await {
@@ -1298,8 +1486,13 @@ impl<H: Host> Shell<H> {
     ) -> Result<i64, Stop> {
         let text = if expr.contains('$') || expr.contains('`') {
             let parts = parse::parse_expansions(expr).map_err(Stop::Fatal)?;
-            self.expand_one(&Word(vec![Part::Dq(parts)]), false, stdin, out)
-                .await?
+            // `$(( ${a:-$(( ... ))} ))` comes back here: one level deeper.
+            self.enter()?;
+            let text = self
+                .expand_one(&Word(vec![Part::Dq(parts)]), false, stdin, out)
+                .await;
+            self.leave();
+            text?
         } else {
             expr.to_string()
         };
@@ -1316,7 +1509,8 @@ impl<H: Host> Shell<H> {
         }
         match arith::eval(&text, &mut Scope(self)) {
             Ok(value) => Ok(value),
-            Err(message) => {
+            Err(arith::Error::Limit(message)) => Err(Stop::Fatal(format!("stopped: {message}"))),
+            Err(arith::Error::Bad(message)) => {
                 out.err_line(&format!("sh: {message}"));
                 // The command fails; the script goes on, as in bash.
                 self.status = 1;
@@ -1346,10 +1540,11 @@ impl<H: Host> Shell<H> {
             tokens.push((self.expand_one(word, as_pattern, stdin, out).await?, false));
         }
         let mut pos = 0;
-        match self.cond_or(&tokens, &mut pos) {
+        match self.cond_or(&tokens, &mut pos, 0) {
             Ok(value) if pos == tokens.len() => Ok(i32::from(!value)),
             Ok(_) => {
-                out.err_line(&format!("sh: [[: unexpected `{}`", tokens[pos].0));
+                let found = tokens.get(pos).map(|(t, _)| t.as_str()).unwrap_or_default();
+                out.err_line(&format!("sh: [[: unexpected `{}`", shown(found)));
                 Ok(2)
             }
             Err(message) => {
@@ -1359,51 +1554,74 @@ impl<H: Host> Shell<H> {
         }
     }
 
-    fn cond_or(&self, tokens: &[(String, bool)], pos: &mut usize) -> Result<bool, String> {
-        let mut value = self.cond_and(tokens, pos)?;
+    /// `depth` counts the `!` and `(` this is inside of: they are how the
+    /// three functions call each other.
+    fn cond_or(
+        &self,
+        tokens: &[(String, bool)],
+        pos: &mut usize,
+        depth: usize,
+    ) -> Result<bool, String> {
+        let mut value = self.cond_and(tokens, pos, depth)?;
         while tokens.get(*pos).is_some_and(|(t, op)| *op && t == "||") {
-            *pos += 1;
-            value = self.cond_and(tokens, pos)? || value;
+            *pos = pos.saturating_add(1);
+            value = self.cond_and(tokens, pos, depth)? || value;
         }
         Ok(value)
     }
 
-    fn cond_and(&self, tokens: &[(String, bool)], pos: &mut usize) -> Result<bool, String> {
-        let mut value = self.cond_primary(tokens, pos)?;
+    fn cond_and(
+        &self,
+        tokens: &[(String, bool)],
+        pos: &mut usize,
+        depth: usize,
+    ) -> Result<bool, String> {
+        let mut value = self.cond_primary(tokens, pos, depth)?;
         while tokens.get(*pos).is_some_and(|(t, op)| *op && t == "&&") {
-            *pos += 1;
-            value = self.cond_primary(tokens, pos)? && value;
+            *pos = pos.saturating_add(1);
+            value = self.cond_primary(tokens, pos, depth)? && value;
         }
         Ok(value)
     }
 
-    fn cond_primary(&self, tokens: &[(String, bool)], pos: &mut usize) -> Result<bool, String> {
+    fn cond_primary(
+        &self,
+        tokens: &[(String, bool)],
+        pos: &mut usize,
+        depth: usize,
+    ) -> Result<bool, String> {
+        if depth > super::MAX_DEPTH {
+            return Err(super::too_deep());
+        }
         let Some((first, first_is_op)) = tokens.get(*pos) else {
             return Err("an operand is missing".into());
         };
         if *first_is_op && first == "!" {
-            *pos += 1;
-            return Ok(!self.cond_primary(tokens, pos)?);
+            *pos = pos.saturating_add(1);
+            return Ok(!self.cond_primary(tokens, pos, depth.saturating_add(1))?);
         }
         if *first_is_op && first == "(" {
-            *pos += 1;
-            let value = self.cond_or(tokens, pos)?;
+            *pos = pos.saturating_add(1);
+            let value = self.cond_or(tokens, pos, depth.saturating_add(1))?;
             if !tokens.get(*pos).is_some_and(|(t, op)| *op && t == ")") {
                 return Err("`(` without `)`".into());
             }
-            *pos += 1;
+            *pos = pos.saturating_add(1);
             return Ok(value);
         }
         // A unary test: -z x, -f path.
         if *first_is_op && first.starts_with('-') {
-            if let Some((operand, false)) = tokens.get(*pos + 1) {
+            if let Some((operand, false)) = tokens.get(pos.saturating_add(1)) {
                 if let Some(value) = text::unary_test(first, operand, &self.files) {
-                    *pos += 2;
+                    *pos = pos.saturating_add(2);
                     return Ok(value);
                 }
             }
         }
-        if let (Some((op, true)), Some((right, _))) = (tokens.get(*pos + 1), tokens.get(*pos + 2)) {
+        if let (Some((op, true)), Some((right, _))) = (
+            tokens.get(pos.saturating_add(1)),
+            tokens.get(pos.saturating_add(2)),
+        ) {
             let result = match op.as_str() {
                 "==" | "=" => Some(Ok(glob::matches(right, first))),
                 "!=" => Some(Ok(!glob::matches(right, first))),
@@ -1417,11 +1635,11 @@ impl<H: Host> Shell<H> {
                 other => text::binary_test(first, other, right),
             };
             if let Some(result) = result {
-                *pos += 3;
+                *pos = pos.saturating_add(3);
                 return result;
             }
         }
-        *pos += 1;
+        *pos = pos.saturating_add(1);
         Ok(!first.is_empty())
     }
 
@@ -1433,31 +1651,53 @@ impl<H: Host> Shell<H> {
         out: &'a mut Output,
     ) -> Fut<'a, Result<Vec<String>, Stop>> {
         Box::pin(async move {
-            let mut fields = Fields::default();
+            let mut fields = self.fields(false);
             for word in words {
                 // `{1..5}` and `{a,b}` in a plain word.
-                let alternatives = match word.literal().map(brace_expand) {
-                    Some(list) if list.len() > 1 => {
-                        list.into_iter().map(|s| Word(vec![Part::Lit(s)])).collect()
-                    }
-                    _ => vec![word.clone()],
+                let expanded = match word.literal() {
+                    Some(literal) => brace_expand(literal, self.limits.max_buffer_bytes)
+                        .map_err(|e| Stop::Fatal(format!("stopped: {e}")))?,
+                    None => None,
                 };
-                for word in &alternatives {
-                    self.expand_into(&word.0, false, &mut fields, stdin, out)
-                        .await?;
-                    fields.end();
+                match expanded {
+                    Some(list) => {
+                        for text in &list {
+                            fields.literal(text);
+                            fields.end();
+                        }
+                    }
+                    None => {
+                        self.expand_into(&word.0, false, &mut fields, stdin, out)
+                            .await?;
+                        fields.end();
+                    }
                 }
+                self.check_fields(&fields)?;
             }
             let mut argv = Vec::new();
+            let mut size = 0usize;
             for field in fields.done {
                 if field.glob && glob::has_special(&field.pattern) {
                     let matches = self.glob_files(&field.pattern);
                     if !matches.is_empty() {
+                        // Every match is a file name: counted like the rest.
+                        size = size.saturating_add(bytes_of(&matches));
+                        if size > self.limits.max_buffer_bytes {
+                            fields.overflow = true;
+                            break;
+                        }
                         argv.extend(matches);
                         continue;
                     }
                 }
+                size = size.saturating_add(field.text.len());
                 argv.push(field.text);
+            }
+            if fields.overflow {
+                return Err(Stop::Fatal(format!(
+                    "stopped: a command line expands to more than {} bytes. Pipe the data instead of passing it as arguments.",
+                    fields.limit
+                )));
             }
             Ok(argv)
         })
@@ -1499,13 +1739,11 @@ impl<H: Host> Shell<H> {
         out: &'a mut Output,
     ) -> Fut<'a, Result<String, Stop>> {
         Box::pin(async move {
-            let mut fields = Fields {
-                no_split: true,
-                ..Fields::default()
-            };
+            let mut fields = self.fields(true);
             self.expand_into(&word.0, false, &mut fields, stdin, out)
                 .await?;
             fields.end();
+            self.check_fields(&fields)?;
             Ok(fields
                 .done
                 .into_iter()
@@ -1557,12 +1795,22 @@ impl<H: Host> Shell<H> {
                             }
                             continue;
                         }
-                        let value = self.param(param, stdin, out).await?;
-                        self.push_value(&value, quoted, fields);
+                        // What is expanded so far waits while the operand
+                        // (`${a:-$(...)}`) runs, one level deeper.
+                        let mark = self.held;
+                        self.hold(fields.bytes)?;
+                        self.enter()?;
+                        let value = self.param(param, stdin, out).await;
+                        self.leave();
+                        self.held = mark;
+                        self.push_value(&value?, quoted, fields);
                     }
                     Part::Cmd(node) => {
-                        let mut buffer = Output::new(self.limits.max_buffer_bytes);
+                        let mark = self.held;
+                        self.hold(fields.bytes)?;
+                        let (mut buffer, _) = self.nested_buffer(out)?;
                         let result = self.exec(node, stdin, &mut buffer).await;
+                        self.held = mark;
                         out.err(&buffer.stderr());
                         match result {
                             Ok(status) | Err(Stop::Exit(status)) => self.status = status,
@@ -1577,15 +1825,18 @@ impl<H: Host> Shell<H> {
                         self.push_value(&value.to_string(), quoted, fields);
                     }
                     Part::ProcSub(node) => {
-                        let mut buffer = Output::new(self.limits.max_buffer_bytes);
+                        let mark = self.held;
+                        self.hold(fields.bytes)?;
+                        let (mut buffer, _) = self.nested_buffer(out)?;
                         let result = self.exec(node, stdin, &mut buffer).await;
+                        self.held = mark;
                         out.err(&buffer.stderr());
                         if let Err(stop) = result {
                             if !matches!(stop, Stop::Exit(_)) {
                                 return Err(stop);
                             }
                         }
-                        self.proc_subs += 1;
+                        self.proc_subs = self.proc_subs.wrapping_add(1);
                         let path = format!("/tmp/.procsub-{}", self.proc_subs % 8);
                         self.files
                             .write(&path, &buffer.stdout(), false)
@@ -1593,6 +1844,7 @@ impl<H: Host> Shell<H> {
                         fields.quoted(&path);
                     }
                 }
+                self.check_fields(fields)?;
             }
             Ok(())
         })
@@ -1730,6 +1982,18 @@ impl<H: Host> Shell<H> {
                 }
                 if !glob::has_special(&pattern) {
                     let plain = glob::unescape(&pattern);
+                    // Checked before it is built: every match becomes `with`.
+                    let hits = match *all {
+                        true => value.matches(plain.as_str()).count(),
+                        false => 1,
+                    };
+                    let size = value.len().saturating_add(hits.saturating_mul(with.len()));
+                    if size > self.limits.max_buffer_bytes {
+                        return Err(Stop::Fatal(format!(
+                            "stopped: ${{{}}} with the replacement would hold more than {} bytes",
+                            param.name, self.limits.max_buffer_bytes
+                        )));
+                    }
                     return Ok(if *all {
                         value.replace(&plain, &with)
                     } else {
@@ -1759,6 +2023,14 @@ impl<H: Host> Shell<H> {
                     }
                     match matched {
                         Some(end) => {
+                            if result.len().saturating_add(with.len())
+                                > self.limits.max_buffer_bytes
+                            {
+                                return Err(Stop::Fatal(format!(
+                                    "stopped: ${{{}}} with the replacement would hold more than {} bytes",
+                                    param.name, self.limits.max_buffer_bytes
+                                )));
+                            }
                             result.push_str(&with);
                             replaced = true;
                             i = end;
@@ -1772,25 +2044,32 @@ impl<H: Host> Shell<H> {
                 result
             }
             ParamOp::Substr { offset, length } => {
+                // The offset and the length are the script's numbers, up to
+                // the ends of an i64: nothing here may overflow or index
+                // outside the value.
                 let chars: Vec<char> = current.unwrap_or_default().chars().collect();
-                let len = chars.len() as i64;
+                let len = i64::try_from(chars.len()).unwrap_or(i64::MAX);
                 let mut start = self.arith(offset, stdin, out).await?;
                 if start < 0 {
-                    start = (len + start).max(0);
+                    start = len.saturating_add(start).max(0);
                 }
                 let start = start.min(len);
                 let end = match length {
                     Some(length) => {
                         let n = self.arith(length, stdin, out).await?;
                         if n < 0 {
-                            (len + n).max(start)
+                            len.saturating_add(n).max(start)
                         } else {
-                            (start + n).min(len)
+                            start.saturating_add(n).min(len)
                         }
                     }
                     None => len,
                 };
-                chars[start as usize..end as usize].iter().collect()
+                let range = usize::try_from(start).unwrap_or(0)..usize::try_from(end).unwrap_or(0);
+                chars
+                    .get(range)
+                    .map(|part| part.iter().collect())
+                    .unwrap_or_default()
             }
             ParamOp::Case { upper } => {
                 let value = current.unwrap_or_default();
@@ -1813,21 +2092,48 @@ struct Field {
     glob: bool,
 }
 
+/// What one field costs besides its text, so that empty fields count too.
+const FIELD_COST: usize = 32;
+
 #[derive(Default)]
 struct Fields {
     done: Vec<Field>,
     current: Option<Field>,
     /// For a word that stays one string: an assignment, a redirect target.
     no_split: bool,
+    /// The text of all fields so far, and the most it may become. Text that
+    /// does not fit is dropped and `overflow` is set: the caller stops the
+    /// script. Nothing is appended first and measured afterwards.
+    bytes: usize,
+    limit: usize,
+    overflow: bool,
 }
 
 impl Fields {
+    /// Whether `more` bytes still fit; counts them when they do.
+    fn room(&mut self, more: usize) -> bool {
+        let total = self.bytes.saturating_add(more);
+        if total > self.limit {
+            self.overflow = true;
+            return false;
+        }
+        self.bytes = total;
+        true
+    }
+
     fn field(&mut self) -> &mut Field {
+        if self.current.is_none() && !self.room(FIELD_COST) {
+            // Over the limit: the field exists so that callers have one,
+            // and nothing more is added to it.
+        }
         self.current.get_or_insert_with(Field::default)
     }
 
     /// Quoted text: taken as it is. An empty quoted string still makes an argument.
     fn quoted(&mut self, text: &str) {
+        if !self.room(text.len()) {
+            return;
+        }
         let field = self.field();
         field.text.push_str(text);
         field.pattern.push_str(&glob::escape(text));
@@ -1835,6 +2141,9 @@ impl Fields {
 
     /// Unquoted text from the script.
     fn literal(&mut self, text: &str) {
+        if !self.room(text.len()) {
+            return;
+        }
         let field = self.field();
         field.text.push_str(text);
         field.pattern.push_str(text);
@@ -1860,6 +2169,9 @@ impl Fields {
             if !piece.is_empty() {
                 self.literal(&std::mem::take(&mut piece));
             }
+            if self.overflow {
+                return;
+            }
             if c.is_whitespace() {
                 self.end();
             } else {
@@ -1880,37 +2192,157 @@ impl Fields {
     }
 }
 
-/// `{1..5}` and `{a,b}` in a literal word. Returns the word itself when there
-/// is nothing to expand.
-fn brace_expand(word: &str) -> Vec<String> {
-    let Some(open) = word.find('{') else {
-        return vec![word.to_string()];
-    };
-    let Some(close) = word[open..].find('}').map(|i| i + open) else {
-        return vec![word.to_string()];
-    };
-    let (before, inner, after) = (&word[..open], &word[open + 1..close], &word[close + 1..]);
-    let items: Vec<String> = if let Some((from, to)) = inner.split_once("..") {
-        match (from.parse::<i64>(), to.parse::<i64>()) {
-            (Ok(a), Ok(b)) if (a - b).abs() <= 10_000 => {
-                if a <= b {
-                    (a..=b).map(|n| n.to_string()).collect()
-                } else {
-                    (b..=a).rev().map(|n| n.to_string()).collect()
-                }
-            }
-            _ => return vec![word.to_string()],
+/// The most words one brace expansion makes: `{1..10000}`, or the product
+/// of `{a,b}{c,d}...`.
+const BRACE_WORDS: usize = 10_000;
+
+/// One piece of a word with braces: text, or the alternatives of a group.
+enum Brace<'a> {
+    Text(&'a str),
+    Group(Vec<String>),
+}
+
+/// The alternatives of `{...}`: `1..5` or `a,b`. `None` when the braces are
+/// ordinary text; an error when there would be too many.
+fn brace_items(inner: &str) -> Result<Option<Vec<String>>, String> {
+    if let Some((from, to)) = inner.split_once("..") {
+        let (Ok(a), Ok(b)) = (from.parse::<i64>(), to.parse::<i64>()) else {
+            return Ok(None);
+        };
+        // The ends are the script's numbers: their distance does not fit an
+        // i64 when they are far apart.
+        let span = a.abs_diff(b);
+        if span >= BRACE_WORDS as u64 {
+            return Err(format!(
+                "the brace range {{{a}..{b}}} makes more than {BRACE_WORDS} words"
+            ));
         }
-    } else if inner.contains(',') {
-        inner.split(',').map(str::to_string).collect()
-    } else {
-        return vec![word.to_string()];
-    };
+        let numbers: Vec<String> = if a <= b {
+            (a..=b).map(|n| n.to_string()).collect()
+        } else {
+            (b..=a).rev().map(|n| n.to_string()).collect()
+        };
+        return Ok(Some(numbers));
+    }
+    if !inner.contains(',') {
+        return Ok(None);
+    }
+    let items: Vec<String> = inner
+        .split(',')
+        .take(BRACE_WORDS.saturating_add(1))
+        .map(str::to_string)
+        .collect();
+    if items.len() > BRACE_WORDS {
+        return Err(format!("a brace list makes more than {BRACE_WORDS} words"));
+    }
+    Ok(Some(items))
+}
+
+/// `{1..5}` and `{a,b}` in a literal word, as bash orders them
+/// (`{a,b}{1,2}` is `a1 a2 b1 b2`). `None` when there is nothing to expand.
+///
+/// The number of words and their bytes together are worked out before any
+/// word is built, and refused past [`BRACE_WORDS`] and `max_bytes`: a range
+/// next to a long word, or a row of groups, multiplies.
+fn brace_expand(word: &str, max_bytes: usize) -> Result<Option<Vec<String>>, String> {
+    let mut pieces: Vec<Brace> = Vec::new();
+    let mut rest = word;
+    let mut text_start = 0usize;
+    let mut scan = 0usize;
+    while let Some(open) = rest.get(scan..).and_then(|r| r.find('{')) {
+        let open = scan.saturating_add(open);
+        let after_open = open.saturating_add(1);
+        let Some(close) = rest.get(after_open..).and_then(|r| r.find('}')) else {
+            break;
+        };
+        let close = after_open.saturating_add(close);
+        let inner = rest.get(after_open..close).unwrap_or_default();
+        match brace_items(inner)? {
+            Some(items) => {
+                let before = rest.get(text_start..open).unwrap_or_default();
+                if !before.is_empty() {
+                    pieces.push(Brace::Text(before));
+                }
+                pieces.push(Brace::Group(items));
+                rest = rest.get(close.saturating_add(1)..).unwrap_or_default();
+                text_start = 0;
+                scan = 0;
+            }
+            // Not a group: the `{` is text, the search goes on behind it.
+            None => scan = after_open,
+        }
+    }
+    if !pieces.iter().any(|piece| matches!(piece, Brace::Group(_))) {
+        return Ok(None);
+    }
+    let tail = rest.get(text_start..).unwrap_or_default();
+    if !tail.is_empty() {
+        pieces.push(Brace::Text(tail));
+    }
+
+    // How many words, and how many bytes in all of them.
+    let mut words = 1usize;
+    for piece in &pieces {
+        if let Brace::Group(items) = piece {
+            words = words.saturating_mul(items.len());
+            if words > BRACE_WORDS {
+                return Err(format!(
+                    "a brace expansion makes more than {BRACE_WORDS} words"
+                ));
+            }
+        }
+    }
+    let mut bytes = 0usize;
+    for piece in &pieces {
+        let share = match piece {
+            // Text is in every word.
+            Brace::Text(text) => words.saturating_mul(text.len()),
+            // Each alternative is in `words / alternatives` words.
+            Brace::Group(items) => {
+                let each = words.checked_div(items.len()).unwrap_or(0);
+                each.saturating_mul(bytes_of(items))
+            }
+        };
+        bytes = bytes.saturating_add(share);
+    }
+    if bytes > max_bytes {
+        return Err(format!(
+            "a brace expansion makes {words} words of more than {max_bytes} bytes together"
+        ));
+    }
+
+    let mut out: Vec<String> = vec![String::new()];
+    for piece in &pieces {
+        match piece {
+            Brace::Text(text) => out.iter_mut().for_each(|word| word.push_str(text)),
+            Brace::Group(items) => {
+                let mut next = Vec::with_capacity(out.len().saturating_mul(items.len()));
+                for word in &out {
+                    for item in items {
+                        next.push(format!("{word}{item}"));
+                    }
+                }
+                out = next;
+            }
+        }
+    }
+    Ok(Some(out))
+}
+
+/// The bytes a list of strings holds.
+fn bytes_of(items: &[String]) -> usize {
     items
-        .into_iter()
-        .flat_map(|item| brace_expand(&format!("{before}{item}{after}")))
-        .take(10_001)
-        .collect()
+        .iter()
+        .fold(0usize, |sum, item| sum.saturating_add(item.len()))
+}
+
+/// The start of a piece of the script, for an error message.
+fn shown(text: &str) -> String {
+    let mut short: String = text.chars().take(40).collect();
+    if short.len() < text.len() {
+        short.push_str("...");
+    }
+    short
 }
 
 /// Whitespace-separated items, with quotes and backslashes as xargs reads them.

@@ -36,6 +36,57 @@ use std::collections::BTreeMap;
 
 pub use interp::Shell;
 
+/// How deep a script may nest, counted the same way everywhere something
+/// recurses: commands in commands (`$(...)`, `( )`, `{ }`, `if`, loops,
+/// `case`, function bodies and calls), `${a:-${b:-...}}`, `[[ ! ( ... ) ]]`,
+/// `test`, arithmetic, and a `jq` program. One level past it is an error
+/// with a non-zero exit code, never a stack overflow: [`STACK_BYTES`] is
+/// sized so that the deepest script the limit allows fits several times over
+/// (`hardening::the_deepest_script_fits_the_stack_with_room` measures it).
+///
+/// WASM has one small stack (1 MiB by default) and no way to ask for
+/// another, so the limit is lower there.
+#[cfg(not(target_arch = "wasm32"))]
+pub const MAX_DEPTH: usize = 200;
+#[cfg(target_arch = "wasm32")]
+pub const MAX_DEPTH: usize = 40;
+
+/// The stack a script runs on when the caller uses [`on_stack`]. Reserved
+/// address space, not memory: only the pages a script touches are committed.
+#[cfg(not(target_arch = "wasm32"))]
+pub const STACK_BYTES: usize = 64 << 20;
+
+/// Runs `run` on a thread of its own with a stack of [`STACK_BYTES`], and
+/// waits for it. Build the [`Shell`] and run the script inside: the depth
+/// limit is chosen for this stack, not for whatever the calling thread has
+/// left (a tokio worker has 2 MiB). A panic comes back as an error instead of
+/// unwinding into the caller.
+///
+/// WASM has no threads; there the caller's stack is all there is, and
+/// `on_stack` only calls `run`.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn on_stack<R: Send>(run: impl FnOnce() -> R + Send) -> Result<R, String> {
+    std::thread::scope(|scope| {
+        std::thread::Builder::new()
+            .name("shell".into())
+            .stack_size(STACK_BYTES)
+            .spawn_scoped(scope, run)
+            .map_err(|e| format!("could not start a thread for the script: {e}"))?
+            .join()
+            .map_err(|_| "the script stopped unexpectedly".to_string())
+    })
+}
+
+#[cfg(target_arch = "wasm32")]
+pub fn on_stack<R>(run: impl FnOnce() -> R) -> Result<R, String> {
+    Ok(run())
+}
+
+/// The error for one level too many.
+pub(crate) fn too_deep() -> String {
+    format!("nested too deeply: more than {MAX_DEPTH} levels")
+}
+
 /// What a script may use. The defaults suit one tool call of a model.
 #[derive(Debug, Clone)]
 pub struct Limits {
@@ -155,10 +206,10 @@ impl Stdin {
             return None;
         }
         let rest = &self.data[self.pos..];
-        match rest.find(delimiter) {
-            Some(at) => {
-                let line = rest[..at].to_string();
-                self.pos += at + delimiter.len_utf8();
+        match rest.split_once(delimiter) {
+            Some((line, after)) => {
+                let line = line.to_string();
+                self.pos = self.data.len().saturating_sub(after.len());
                 Some((line, true))
             }
             None => {
@@ -171,6 +222,11 @@ impl Stdin {
 
     pub fn is_empty(&self) -> bool {
         self.pos >= self.data.len()
+    }
+
+    /// The bytes that are left to read.
+    pub fn len(&self) -> usize {
+        self.data.len().saturating_sub(self.pos)
     }
 }
 
@@ -198,11 +254,12 @@ impl Output {
         if text.is_empty() {
             return;
         }
-        if self.bytes + text.len() > self.limit {
+        let total = self.bytes.saturating_add(text.len());
+        if total > self.limit {
             self.overflow = true;
             return;
         }
-        self.bytes += text.len();
+        self.bytes = total;
         match self.chunks.last_mut() {
             Some((last, chunk)) if *last == is_err => chunk.push_str(text),
             _ => self.chunks.push((is_err, text.to_string())),
@@ -240,6 +297,16 @@ impl Output {
         self.limit
     }
 
+    /// The bytes written so far, both streams.
+    pub fn bytes(&self) -> usize {
+        self.bytes
+    }
+
+    /// How much more fits.
+    pub fn room(&self) -> usize {
+        self.limit.saturating_sub(self.bytes)
+    }
+
     pub fn stdout(&self) -> String {
         self.stream(false)
     }
@@ -269,6 +336,9 @@ impl Output {
         self.overflow = true;
     }
 }
+
+/// The longest path of a scratch file or the working directory.
+const MAX_PATH_BYTES: usize = 1024;
 
 /// The scratch file space: paths to text, in memory. `/dev/null` is the only
 /// device. Relative paths are under the working directory, `/work` at first.
@@ -349,14 +419,21 @@ impl Files {
         if resolved.starts_with("/dev/") || resolved.starts_with("/proc/") || resolved == "/" {
             return Err(format!("{path}: Permission denied"));
         }
+        // A name is memory too, and it is not part of the byte budget.
+        if resolved.len() > MAX_PATH_BYTES {
+            let start: String = path.chars().take(40).collect();
+            return Err(format!(
+                "{start}...: File name too long (the most is {MAX_PATH_BYTES} bytes)"
+            ));
+        }
         let existing = self.map.get(&resolved).map_or(0, String::len);
-        let others: usize = self.map.values().map(String::len).sum::<usize>() - existing;
+        let others = self.bytes().saturating_sub(existing);
         let new_len = if append {
-            existing + text.len()
+            existing.saturating_add(text.len())
         } else {
             text.len()
         };
-        if others + new_len > self.max_bytes {
+        if others.saturating_add(new_len) > self.max_bytes {
             return Err(format!(
                 "{path}: No space left: the scratch files may hold {} bytes together",
                 self.max_bytes
@@ -386,7 +463,7 @@ impl Files {
         let prefix = format!("{}/", self.resolve(path));
         let before = self.map.len();
         self.map.retain(|k, _| !k.starts_with(&prefix));
-        before - self.map.len()
+        before.saturating_sub(self.map.len())
     }
 
     /// All paths, sorted.
@@ -404,7 +481,20 @@ impl Files {
 
     /// The bytes all files hold together.
     pub fn bytes(&self) -> usize {
-        self.map.values().map(String::len).sum()
+        self.map
+            .values()
+            .fold(0usize, |sum, text| sum.saturating_add(text.len()))
+    }
+
+    /// Changes the working directory. `false` when the path is too long to
+    /// be one.
+    pub(crate) fn change_dir(&mut self, path: &str) -> bool {
+        let resolved = self.resolve(path);
+        if resolved.len() > MAX_PATH_BYTES {
+            return false;
+        }
+        self.cwd = resolved;
+        true
     }
 }
 
@@ -415,14 +505,14 @@ pub fn truncate_output(text: &str, max: usize) -> (String, bool) {
         return (text.to_string(), false);
     }
     let mut end = max;
-    while !text.is_char_boundary(end) {
-        end -= 1;
+    while end > 0 && !text.is_char_boundary(end) {
+        end = end.saturating_sub(1);
     }
-    let cut = text.len() - end;
+    let (kept, cut) = text.split_at(end);
     (
         format!(
-            "{}\n[output truncated: {cut} more bytes. Narrow it down with jq, grep, head or wc, or write it to a file and read parts of it.]\n",
-            &text[..end]
+            "{kept}\n[output truncated: {} more bytes. Narrow it down with jq, grep, head or wc, or write it to a file and read parts of it.]\n",
+            cut.len()
         ),
         true,
     )
@@ -430,3 +520,6 @@ pub fn truncate_output(text: &str, max: usize) -> (String, bool) {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod hardening;
