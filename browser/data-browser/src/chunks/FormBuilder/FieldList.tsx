@@ -2,7 +2,7 @@ import { useTableFormColumns } from '@tomic/resource-ui/chunks/FormBuilder/useTa
 import { useFormQuestions } from './useFormQuestions';
 import toast from 'react-hot-toast';
 import { Resource, forms, useArray, useResource, useStore } from '@tomic/react';
-import type { JSX } from 'react';
+import { useLayoutEffect, useRef, useState, type JSX } from 'react';
 import { styled } from 'styled-components';
 import { Column } from '@tomic/ui/components/Row';
 import { AddFieldMenu } from './AddFieldMenu';
@@ -47,10 +47,38 @@ export function FieldList({
     p => !questions.some(q => q.mapsTo === p.subject),
   );
 
+  const [adding, setAdding] = useState(false);
+  const addingRef = useRef(false);
+  const menuRef = useRef<HTMLFieldSetElement>(null);
+  const pendingFocus = useRef<HTMLElement | undefined>(undefined);
+
+  useLayoutEffect(() => {
+    if (adding) return;
+    const target = pendingFocus.current;
+    pendingFocus.current = undefined;
+
+    // Disabling a focused trigger blurs it. Restore only abandoned focus;
+    // another field or control the person chose must keep its focus.
+    if (document.activeElement === document.body && target?.isConnected) {
+      target.focus();
+    }
+  }, [adding]);
+
   const handleAdd = async (
     type: AddableFieldType,
     existingProperty?: Resource,
   ) => {
+    // Publishing the row precedes the final page save. Do not start a second
+    // read-modify-write while that first addition is still being persisted.
+    if (addingRef.current) return;
+    const focused = document.activeElement;
+    pendingFocus.current =
+      focused instanceof HTMLElement && menuRef.current?.contains(focused)
+        ? focused
+        : undefined;
+    addingRef.current = true;
+    setAdding(true);
+
     try {
       const field = await createField(page, {
         type,
@@ -61,6 +89,9 @@ export function FieldList({
     } catch (error) {
       toast.error((error as Error).message);
     }
+
+    addingRef.current = false;
+    setAdding(false);
   };
 
   const handleDelete = async (subject: string) => {
@@ -86,7 +117,7 @@ export function FieldList({
           />
         )}
       />
-      <MenuWrapper>
+      <MenuWrapper ref={menuRef} disabled={adding} aria-busy={adding}>
         <AddFieldMenu
           onAdd={handleAdd}
           columns={ownsSchema ? undefined : unused}
@@ -97,6 +128,10 @@ export function FieldList({
   );
 }
 
-const MenuWrapper = styled.div`
+const MenuWrapper = styled.fieldset`
   align-self: flex-start;
+  border: 0;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
 `;

@@ -1161,8 +1161,16 @@ suspended while requiring the ready sibling to remain usable; it exposes the
 shared Suspense boundary defect in both directions. Separate boundaries fix
 that coupling without changing UI timeouts. This is a reproduced contributing
 defect, not proof that it was the sole cause of the historical My drives flake.
-The calendar and form delays still need matching-app reproduction; no timeout
-increase or test skip stands in for their repair.
+The Calendar tab-switch case prepares a real Date column through the UI before
+exercising its menu; the separate automatic Date/item/reload journey is unchanged.
+`CalendarView.readiness.test.tsx` distinguishes a pending date-property creation
+from collection loading and requires eventual readiness. `FieldList.pending.test.tsx`
+holds field creation pending and verifies that a second activation cannot start,
+then checks re-enabling after success and refusal. The Add control stays disabled
+through the final page save. Bounded form phase timings and a redacted failure-only
+attachment identify which creation/save stage is pending, without recording labels,
+answers or resource bodies. Matching-app validation of these two cases is tracked
+in #2795; no assertion, timeout, retry or skip is weakened by these changes.
 
 Browser CI has six currently tracked flaky journeys (2026-11-27). Keep them
 enabled and distinguish a reproduced cause from a successful retry:
