@@ -1,13 +1,46 @@
-import { test, expect, before } from './session-fixtures';
+import { test, expect, before, type Page } from './session-fixtures';
 import {
   createTableFromDialog,
   FRONTEND_URL,
   SERVER_URL,
   reloadReconnected,
+  waitForSynced,
 } from './test-utils';
 
 const catalog = process.env.ATOMIC_VIEW_CATALOG_URL;
 const frameSelector = '[data-testid="collection-view-frame"]';
+
+async function configureCatalog(page: Page) {
+  await page.route(
+    /(?:fonts\.googleapis\.com|\/@webfonts\/webfonts\.css)/,
+    route => route.fulfill({ contentType: 'text/css', body: '' }),
+  );
+  await page.route(
+    'https://atomicdata.dev/properties/allowsOnly',
+    async route => {
+      const url = new URL('/path', SERVER_URL);
+      url.searchParams.set('path', route.request().url());
+      const response = await page.request.get(url.href, {
+        headers: { Accept: 'application/ad+json' },
+      });
+      const resource = await response.json();
+      resource['@id'] = route.request().url();
+      await route.fulfill({
+        contentType: 'application/ad+json',
+        headers: { 'Access-Control-Allow-Origin': '*' },
+        json: resource,
+      });
+    },
+  );
+
+  await page.addInitScript(
+    ({ url, origin }) => {
+      if (url && window === window.top && location.origin === origin)
+        localStorage.setItem('view-catalog-url', url);
+    },
+    { url: catalog, origin: new URL(FRONTEND_URL).origin },
+  );
+}
 
 test.describe('catalog collection views', () => {
   test.skip(
@@ -25,35 +58,7 @@ test.describe('catalog collection views', () => {
       { optional: true },
     );
     test.setTimeout(120_000);
-    await page.route(
-      /(?:fonts\.googleapis\.com|\/@webfonts\/webfonts\.css)/,
-      route => route.fulfill({ contentType: 'text/css', body: '' }),
-    );
-    await page.route(
-      'https://atomicdata.dev/properties/allowsOnly',
-      async route => {
-        const url = new URL('/path', SERVER_URL);
-        url.searchParams.set('path', route.request().url());
-        const response = await page.request.get(url.href, {
-          headers: { Accept: 'application/ad+json' },
-        });
-        const resource = await response.json();
-        resource['@id'] = route.request().url();
-        await route.fulfill({
-          contentType: 'application/ad+json',
-          headers: { 'Access-Control-Allow-Origin': '*' },
-          json: resource,
-        });
-      },
-    );
-
-    await page.addInitScript(
-      ({ url, origin }) => {
-        if (url && window === window.top && location.origin === origin)
-          localStorage.setItem('view-catalog-url', url);
-      },
-      { url: catalog, origin: new URL(FRONTEND_URL).origin },
-    );
+    await configureCatalog(page);
     await before({ page });
   });
 
@@ -132,9 +137,16 @@ test.describe('catalog collection views', () => {
       template: /Issue Tracker/,
       name: 'Sandboxed schedule',
     });
+    const frame = page.frameLocator(frameSelector);
+    await expect(frame.getByTestId('kanban-board')).toBeVisible({
+      timeout: 30_000,
+    });
+    await waitForSynced(page);
     await page.getByRole('button', { name: 'Add view' }).click();
     await page.getByTestId('menu-item-calendar').click();
-    const frame = page.frameLocator(frameSelector);
+    await expect(page.getByRole('tab', { name: 'Calendar' })).toBeVisible({
+      timeout: 45_000,
+    });
     await expect(frame.getByTestId('calendar-view')).toBeVisible({
       timeout: 30_000,
     });
@@ -187,5 +199,125 @@ test.describe('catalog collection views', () => {
     await expect(completed.getByTestId('derived-duration')).toHaveText(
       duration ?? '',
     );
+
+    await input.fill('Another timer');
+    await input.press('Enter');
+    const another = frame.getByRole('row').filter({ hasText: 'Another timer' });
+    await expect(another.getByTestId('timer-stop')).toBeVisible();
+    await expect(entry.getByTestId('timer-stop')).toHaveCount(0);
+  });
+  test('a read-only viewer sees the owner close an issue without a reload', async ({
+    browser,
+    page,
+  }) => {
+    const fixture = await page.evaluate(async () => {
+      const store = window.store;
+      const prefix = 'https://atomicdata.dev/';
+
+      const save = async (
+        className: string,
+        parent: string,
+        properties: Record<string, string | number | boolean | string[]>,
+      ) => {
+        const resource = await store.newResource({
+          parent,
+          isA: prefix + 'classes/' + className,
+          propVals: Object.fromEntries(
+            Object.entries(properties).map(([key, value]) => [
+              prefix + 'properties/' + key,
+              value,
+            ]),
+          ),
+        });
+        await resource.save();
+
+        return resource.subject;
+      };
+
+      const drive = await store.getResource(store.getDrive()!);
+      await drive.set('https://atomicdata.dev/properties/read', [
+        'https://atomicdata.dev/agents/publicAgent',
+      ]);
+      await drive.save();
+      const status = await save('Property', drive.subject, {
+        shortname: 'closed',
+        description: 'Whether the issue is closed',
+        datatype: prefix + 'datatypes/boolean',
+      });
+      const rowClass = await save('Class', drive.subject, {
+        shortname: 'issue',
+        description: 'A shared issue',
+        recommends: [prefix + 'properties/name', status],
+      });
+      const table = await save('Table', drive.subject, {
+        name: 'Shared sandboxed tracker',
+        classtype: rowClass,
+      });
+      const view = await save('View', table, {
+        name: 'Issues',
+        'view-kind': 'issues',
+        'view-group-by': status,
+      });
+      const tableResource = await store.getResource(table);
+      await tableResource.set('https://atomicdata.dev/properties/table-views', [
+        view,
+      ]);
+      await tableResource.set(
+        'https://atomicdata.dev/properties/table-default-view',
+        view,
+      );
+      await tableResource.save();
+      const row = await store.newResource({
+        parent: table,
+        isA: rowClass,
+        propVals: {
+          'https://atomicdata.dev/properties/name': 'Watch this issue',
+          'https://atomicdata.dev/properties/createdAt': Date.now(),
+          [status]: false,
+        },
+      });
+      await row.save();
+
+      return { table, view };
+    });
+    await waitForSynced(page);
+    const url = new URL('/app/show', FRONTEND_URL);
+    url.searchParams.set('subject', fixture.table);
+    url.searchParams.set('view', fixture.view);
+    await page.goto(url.href);
+    const ownerFrame = page.frameLocator(frameSelector);
+    const close = ownerFrame.getByRole('button', {
+      name: 'Close Watch this issue',
+    });
+    await expect(close).toBeVisible({ timeout: 30_000 });
+
+    const reader = await browser.newContext();
+
+    try {
+      const viewer = await reader.newPage();
+      await configureCatalog(viewer);
+      await viewer.goto(url.href);
+      const viewerFrame = viewer.frameLocator(frameSelector);
+      await expect(
+        viewerFrame.getByRole('button', { name: 'Open Watch this issue' }),
+      ).toBeVisible({ timeout: 30_000 });
+      await expect(
+        viewerFrame.getByRole('button', { name: /^New |^Close / }),
+      ).toHaveCount(0);
+
+      await close.click();
+      await expect(
+        viewerFrame.getByRole('button', { name: /1 Closed/ }),
+      ).toBeVisible({ timeout: 30_000 });
+      await viewerFrame.getByRole('button', { name: /Closed/ }).click();
+      await expect(
+        viewerFrame.getByRole('button', { name: 'Open Watch this issue' }),
+      ).toBeVisible();
+      await expect(
+        viewerFrame.getByRole('button', { name: /Reopen Watch this issue/ }),
+      ).toHaveCount(0);
+    } finally {
+      await reader.close();
+    }
   });
 });
