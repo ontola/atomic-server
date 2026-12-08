@@ -1,9 +1,11 @@
 # agent-bench
 
 Does an AI agent work better on Atomic data through the typed MCP tools the
-server serves at `POST /mcp`, or through a plain bash shell with a Unix-style
-`atomic-cli`? ("Is Bash All You Need?", arXiv 2609.11999, found bash-only
-agents beating typed tools with 19 to 72% fewer tokens.)
+server serves at `POST /mcp`, through a plain bash shell with a Unix-style
+`atomic-cli`, or through the server's own `sh` tool (the same commands in a
+shell that lives in `atomic_lib`, see `planning/agent-shell.md`)? ("Is Bash
+All You Need?", arXiv 2609.11999, found bash-only agents beating typed tools
+with 19 to 72% fewer tokens.)
 
 The harness runs the same model on the same fixed tasks through each interface
 and grades the **end state of the drive**. Everything is a resource, so a check
@@ -32,7 +34,8 @@ node bench.mjs tasks                                   # list the tasks
 node bench.mjs seed --actor bash                       # seed one workspace, print subjects and keys
 ANTHROPIC_API_KEY=... node bench.mjs run --variant mcp  --runs 3
 ANTHROPIC_API_KEY=... node bench.mjs run --variant bash --runs 3
-node bench.mjs compare results/<mcp>.json results/<bash>.json
+ANTHROPIC_API_KEY=... node bench.mjs run --variant sh   --runs 3
+node bench.mjs compare results/<mcp>.json results/<bash>.json   # or all three files
 ```
 
 Real runs of the bash variant belong in the Docker sandbox (`--sandbox
@@ -97,7 +100,8 @@ Tool output, final answers and whole result files pass through
 ## Running in CI
 
 `.github/workflows/agent-bench.yml`, started by hand (Actions > Agent bench >
-Run workflow) **from `develop` only**. Inputs: `variants` (both, mcp, bash),
+Run workflow) **from `develop` only**. Inputs: `variants` (both = mcp and
+bash, mcp, bash, sh, all = the three),
 `model`, `runs`, `group`, `task`, `token_budget` (per variant, default
 20,000,000). Three jobs:
 
@@ -109,12 +113,14 @@ Run workflow) **from `develop` only**. Inputs: `variants` (both, mcp, bash),
   server-side JS plugin runtime; the apps tasks skip anyway).
 - **bench**, one per variant, in parallel, `id-token: write`: installs only
   `@tomic/lib`'s runtime dependencies (`--prod --ignore-scripts`), sets up the
-  sandbox, starts the server with an empty environment on the sandbox
-  network's gateway, runs `bench.mjs run` (bash with `--sandbox docker`),
+  sandbox (bash only; for mcp and sh the server listens on loopback and no
+  container exists), starts the server with an empty environment, runs
+  `bench.mjs run` (bash with `--sandbox docker`),
   scans the result files for `sk-ant-` and JWT shapes and uploads them as
   `agent-bench-results-<variant>` (14 days). The tables go to the run's
   summary page.
-- **compare**: when both ran, `bench.mjs compare` into the summary.
+- **compare**: for `both` and `all`, `bench.mjs compare` into the summary
+  (with three files: every pair).
 
 One benchmark runs at a time (`concurrency: agent-bench`).
 
@@ -166,9 +172,15 @@ tokens, wall time, and p50/p95 tool latency.
 **Bash wins if its pass rate is at least the mcp pass rate AND its mean tokens
 per run are at least 20% lower.** Otherwise keep MCP.
 
+The same rule holds for any pair: the later one of mcp, bash, sh is the
+challenger. `compare` takes two files, or three (one per variant) and then
+prints mcp and bash, mcp and sh, bash and sh. For sh against bash the
+interesting numbers are the pass rate (did the model miss a command the
+shell lacks?) and the tool latency, more than the tokens.
+
 ## Variants
 
-Both get the same task prompt and a short system prompt (drive subject,
+All get the same task prompt and a short system prompt (drive subject,
 today's date, "answer briefly"). The MCP tools describe themselves in their
 schemas; the bash variant gets a 15-line overview of `atomic-cli` in its
 place (commands, NDJSON in pipes, `cat --text`, `--help` per command), so it
@@ -188,10 +200,19 @@ discovers.
   `lib/variants/bash.mjs`) lists the commands; `atomic-cli <command> --help`
   has the rest.
 
+- **sh**: one tool, `sh`, with a `script` string: the server's MCP tool of
+  that name, with the description the server gives it (the command overview
+  is in there, so the system prompt has none). The script runs inside the
+  server as the acting agent, in the shell of `atomic_lib`: the data commands
+  without the `atomic-cli` prefix, jq and the text commands built in, no
+  processes, no files besides a scratch space in memory, no network. Task
+  files are written into that scratch space before the first call. The same
+  8000-character cut as bash; the server stops a script after 10 s. No
+  sandbox: there is nothing to isolate. The mcp variant leaves this tool out
+  of its list, so it keeps measuring the typed tools.
+
 A variant is one file in `lib/variants/` exporting `{ name, actor, prepare(ctx, opts) }`;
 `prepare` returns `{ system, tools, capabilities, execute(call), close() }`.
-A third variant (an embedded shell) is one more file plus a line in
-`lib/variants/index.mjs`.
 
 ## Seeding and identities
 
@@ -214,8 +235,8 @@ Who does what:
   `/oauth/approve`, `/oauth/token` with PKCE). It creates all data with
   `create_resource`, runs a task's `setup`, then is removed from every drive ACL.
   (Resources it created still list it as their creator.)
-- **actor**: who the model acts as. For `mcp` another issued agent (an access
-  token), for `bash` a plain key written to the CLI config. Write on the
+- **actor**: who the model acts as. For `mcp` and `sh` another issued agent
+  (an access token), for `bash` a plain key written to the CLI config. Write on the
   workspace drive, read on the handbook drive, nothing on Management. The
   person "Sam Bakker" in Team carries the actor's agent id.
 - **grader**: a read-only issued agent, minted and granted only when the first
@@ -287,7 +308,8 @@ ATOMIC_BENCH_SERVER=http://172.31.250.1:9917 ATOMIC_BENCH_SANDBOX=docker node --
 ```
 
 The unit tests cover truncation, the bash runner (exit code, timeout),
-metrics, `compare`, number parsing, the loop and the Anthropic response shape;
+metrics, `compare` (pairs and three files), the sh variant's here-documents,
+number parsing, the loop and the Anthropic response shape;
 `test/credentials.test.mjs` covers credentials and federation (refresh over a
 three-hour run with a fake clock, a fresh JWT per exchange, errors and logs
 without tokens), redaction, the token budget and the sandbox's `docker`
@@ -295,7 +317,7 @@ arguments.
 The server tests seed real workspaces and drive the real loop with a scripted
 model, a right and a wrong run per supported group (find, bulk, import,
 rights through MCP; find, bulk, import, rights, history and the shell
-environment through bash).
+environment through bash, and the same through sh).
 `ATOMIC_BENCH_CLI` overrides the CLI path.
 
 ## Isolation: read this before a real run
@@ -371,13 +393,17 @@ the docker socket, the read-only root).
   apps tasks are skipped until a server can install a sandboxed app over HTTP.
 - **history** through MCP: the MCP tools have no history or revert tool, so the
   history tasks are skipped for `mcp`. They run for `bash` when `atomic-cli`
-  has `log` and `revert`.
+  has `log` and `revert`, and for `sh` (its description lists both).
+- **sh** has not run against a real model yet. Its tests use a scripted
+  model; the list of shell features it lacks (awk, arrays, ...) is in
+  `planning/agent-shell.md`.
 - MCP `get_resource` returns each resource's base64 `loro-update`; that costs
   the MCP variant tokens. It is what the server serves, so it is measured as is.
 - With two drives shared (workspace and handbook), the MCP tools' default
   drive is whichever `list_drives` lists first, and that order is not stable:
   `query` with `class: "task"` and no `parents` sometimes answers "Unknown
-  class". A model has to learn to pass `parents`. Measured as is.
+  class". A model has to learn to pass `parents`. Measured as is. The `sh`
+  tool takes the first drive the connection may edit instead (`$DRIVE`).
 - The MCP actor cannot ask who it is (there is no "whoami" tool), so no task
   says "assigned to me".
 - `reportsNoAccess` (refusal tasks) is a word match on the final answer. It is
