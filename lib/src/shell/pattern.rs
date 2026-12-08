@@ -35,7 +35,7 @@ const WORK: usize = 4 << 20;
 const MAX_PROGRAM_BYTES: usize = 2 << 20;
 
 /// The longest pattern.
-const MAX_PATTERN_BYTES: usize = 64 * 1024;
+pub const MAX_PATTERN_BYTES: usize = 64 * 1024;
 
 /// How a pattern reads, beyond the pattern itself.
 #[derive(Clone, Copy, Default)]
@@ -137,6 +137,18 @@ impl Matcher {
             ));
         }
         Ok(())
+    }
+
+    /// Whether the script's time is up, asked before a search over `bytes`
+    /// of text in a loop. The clock is read at once when this search is a
+    /// long one, and every 64th time otherwise: 64 searches that each take
+    /// the longest a search may take would be a minute, not a second.
+    pub fn late(&self, bytes: usize, clock: &Clock) -> bool {
+        if bytes.saturating_mul(self.weight) > WORK / 64 {
+            clock.late_now()
+        } else {
+            clock.late()
+        }
     }
 
     pub fn is_match(&self, text: &str) -> Result<bool, String> {

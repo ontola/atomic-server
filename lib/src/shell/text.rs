@@ -92,25 +92,42 @@ fn fail(ctx: &mut Ctx, command: &str, message: &str) -> i32 {
 }
 
 /// The text of the named files, or stdin when there are none (or `-`).
+///
+/// Together they may hold what one buffer holds: a file can be named
+/// thousands of times in one command, and the text would be as many times
+/// its size.
 fn input(ctx: &mut Ctx, command: &str, files: &[String]) -> Result<String, i32> {
     if files.is_empty() {
         return Ok(ctx.stdin.read_all());
     }
+    let limit = ctx.out.limit();
     let mut text = String::new();
     for file in files {
+        let size = match file.as_str() {
+            "-" => ctx.stdin.len(),
+            path => match ctx.files.size(path) {
+                Ok(size) => size,
+                Err(e) => {
+                    ctx.out.err_line(&format!("{command}: {e}"));
+                    return Err(1);
+                }
+            },
+        };
+        if text.len().saturating_add(size) > limit {
+            ctx.out.err_line(&too_much_input(command, limit));
+            return Err(1);
+        }
         if file == "-" {
             text.push_str(&ctx.stdin.read_all());
-            continue;
-        }
-        match ctx.files.read(file) {
-            Ok(content) => text.push_str(&content),
-            Err(e) => {
-                ctx.out.err_line(&format!("{command}: {e}"));
-                return Err(1);
-            }
+        } else if let Ok(content) = ctx.files.get(file) {
+            text.push_str(content);
         }
     }
     Ok(text)
+}
+
+fn too_much_input(command: &str, limit: usize) -> String {
+    format!("{command}: the files hold more than {limit} bytes together. Give fewer files, or one at a time.")
 }
 
 /// Lines without their newline; a final newline does not make an empty line.
@@ -470,6 +487,14 @@ fn cat(ctx: &mut Ctx, args: &[String]) -> i32 {
     };
     let mut n = 0;
     for file in &targets {
+        // A file can be named thousands of times; what does not fit in the
+        // output is not read either.
+        if ctx.clock.late_now() {
+            return LATE;
+        }
+        if ctx.out.overflowed() {
+            break;
+        }
         let text = if file == "-" {
             ctx.stdin.read_all()
         } else {
@@ -484,6 +509,9 @@ fn cat(ctx: &mut Ctx, args: &[String]) -> i32 {
         };
         if numbered {
             for line in lines(&text) {
+                if ctx.out.overflowed() {
+                    break;
+                }
                 n += 1;
                 ctx.out.line(&format!("{n:>6}\t{line}"));
             }
@@ -641,11 +669,15 @@ fn wc(ctx: &mut Ctx, args: &[String]) -> i32 {
     let mut status = 0;
     let mut totals = vec![0usize; count("").len()];
     for file in &files {
-        match ctx.files.read(file) {
+        // Every file is read from end to end, and one can be named often.
+        if ctx.clock.late_now() {
+            return LATE;
+        }
+        match ctx.files.get(file) {
             Ok(text) => {
-                let counts = count(&text);
+                let counts = count(text);
                 for (total, c) in totals.iter_mut().zip(&counts) {
-                    *total += c;
+                    *total = total.saturating_add(*c);
                 }
                 ctx.out.line(&render(&counts, Some(file)));
             }
@@ -661,10 +693,51 @@ fn wc(ctx: &mut Ctx, args: &[String]) -> i32 {
     status
 }
 
+/// For every index of a pattern, where a bracket expression that is being
+/// read there ends: the index of its `]`, or `None` when it never closes.
+/// Worked out once, from the back, so that a pattern of `[[[[...` is not
+/// read to its end again for every `[`.
+fn bracket_ends(chars: &[char]) -> Vec<Option<usize>> {
+    let len = chars.len();
+    // The first `]` at or after an index.
+    let mut next_close: Vec<Option<usize>> = vec![None; len.saturating_add(3)];
+    let mut ends: Vec<Option<usize>> = vec![None; len.saturating_add(3)];
+    for j in (0..len).rev() {
+        let after = j.saturating_add(1);
+        next_close[j] = if chars[j] == ']' {
+            Some(j)
+        } else {
+            next_close[after]
+        };
+        ends[j] = if chars[j] == ']' {
+            Some(j)
+        } else if chars[j] == '[' && chars.get(after) == Some(&':') {
+            // `[:alpha:]` inside the brackets: on from behind its `]`.
+            match next_close[j.saturating_add(2)] {
+                Some(close) => ends[close.saturating_add(1)],
+                None => None,
+            }
+        } else {
+            ends[after]
+        };
+    }
+    ends
+}
+
 /// A grep or sed pattern as a `regex` pattern. Basic syntax (the default of
 /// both) has `\(`, `\|`, `\+` as operators and the bare characters as text.
+/// Linear in the pattern, which may be as long as a variable.
 pub fn to_regex(pattern: &str, extended: bool) -> String {
+    if pattern.len() > super::pattern::MAX_PATTERN_BYTES {
+        // Refused for its size where it is compiled; not worth translating.
+        return pattern.to_string();
+    }
     let chars: Vec<char> = pattern.chars().collect();
+    let ends = if chars.contains(&'[') {
+        bracket_ends(&chars)
+    } else {
+        Vec::new()
+    };
     let mut out = String::new();
     let mut i = 0;
     while i < chars.len() {
@@ -679,20 +752,12 @@ pub fn to_regex(pattern: &str, extended: bool) -> String {
                 if chars.get(j) == Some(&']') {
                     j += 1;
                 }
-                while j < chars.len() && chars[j] != ']' {
-                    if chars[j] == '[' && chars.get(j + 1) == Some(&':') {
-                        j = (j + 2..chars.len())
-                            .find(|&k| chars[k] == ']')
-                            .unwrap_or(chars.len());
-                    }
-                    j += 1;
-                }
-                if j >= chars.len() {
+                let Some(j) = ends.get(j).copied().flatten() else {
                     // It never closes: a literal `[`.
                     out.push_str("\\[");
                     i += 1;
                     continue;
-                }
+                };
                 let mut k = i + 1;
                 out.push('[');
                 if chars[k] == '^' {
@@ -744,10 +809,11 @@ pub fn to_regex(pattern: &str, extended: bool) -> String {
             }
             // A `{` that is not a repetition count is text in grep -E too.
             '{' if extended => {
-                let rest: String = chars[i + 1..].iter().take_while(|c| **c != '}').collect();
-                let is_count = !rest.is_empty()
-                    && rest.chars().all(|c| c.is_ascii_digit() || c == ',')
-                    && chars.get(i + 1 + rest.chars().count()) == Some(&'}');
+                let digits = chars[i + 1..]
+                    .iter()
+                    .take_while(|c| c.is_ascii_digit() || **c == ',')
+                    .count();
+                let is_count = digits > 0 && chars.get(i + 1 + digits) == Some(&'}');
                 out.push_str(if is_count { "{" } else { "\\{" });
             }
             other => out.push(other),
@@ -864,7 +930,19 @@ fn grep(ctx: &mut Ctx, args: &[String]) -> i32 {
         vec![(None, ctx.stdin.read_all())]
     } else {
         let mut sources = Vec::new();
+        // Together the files may hold what one buffer holds: see `input`.
+        let limit = ctx.out.limit();
+        let mut held = 0usize;
         for file in &rest {
+            let size = match file.as_str() {
+                "-" => ctx.stdin.len(),
+                path => ctx.files.size(path).unwrap_or(0),
+            };
+            held = held.saturating_add(size);
+            if held > limit {
+                ctx.out.err_line(&too_much_input("grep", limit));
+                return 2;
+            }
             if file == "-" {
                 sources.push((None, ctx.stdin.read_all()));
                 continue;
@@ -893,7 +971,7 @@ fn grep(ctx: &mut Ctx, args: &[String]) -> i32 {
         let mut printed_until = 0usize;
         let mut pending_after = 0usize;
         for (index, line) in all.iter().enumerate() {
-            if ctx.clock.late() {
+            if regex.late(line.len(), ctx.clock) || ctx.out.overflowed() {
                 return LATE;
             }
             let hit = match regex.is_match(line) {
@@ -1517,6 +1595,10 @@ fn tee(ctx: &mut Ctx, args: &[String]) -> i32 {
         .iter()
         .filter(|a| !a.starts_with('-') || a.as_str() == "-")
     {
+        // The text is copied for every name.
+        if ctx.clock.late_now() {
+            return LATE;
+        }
         if let Err(e) = ctx.files.write(file, &text, append) {
             ctx.out.err_line(&format!("tee: {e}"));
             status = 1;
@@ -1614,7 +1696,7 @@ fn ls(ctx: &mut Ctx, args: &[String]) -> i32 {
     for target in &targets {
         let resolved = ctx.files.resolve(target);
         if ctx.files.exists(target) && resolved != "/dev/null" {
-            let size = ctx.files.read(target).map(|t| t.len()).unwrap_or(0);
+            let size = ctx.files.size(target).unwrap_or(0);
             ctx.out.line(&if long {
                 format!("{size:>8} {target}")
             } else {
@@ -1635,7 +1717,7 @@ fn ls(ctx: &mut Ctx, args: &[String]) -> i32 {
                     None => (rest.to_string(), true),
                 };
                 if !names.iter().any(|(n, _)| *n == name) {
-                    let size = is_file.then(|| ctx.files.read(path).map(|t| t.len()).unwrap_or(0));
+                    let size = is_file.then(|| ctx.files.size(path).unwrap_or(0));
                     names.push((name, size));
                 }
             }
@@ -1746,7 +1828,7 @@ pub fn unary_test(op: &str, operand: &str, files: &Files) -> Option<bool> {
             files.exists(operand) && files.resolve(operand) != "/dev/null"
                 || (op == "-e" && files.is_dir(operand))
         }
-        "-s" => files.read(operand).is_ok_and(|t| !t.is_empty()),
+        "-s" => files.size(operand).is_ok_and(|size| size > 0),
         "-d" => files.is_dir(operand),
         "-x" | "-L" | "-h" => false,
         _ => return None,
@@ -2099,6 +2181,10 @@ fn sed(ctx: &mut Ctx, args: &[String]) -> i32 {
             return fail(ctx, "sed", "-i needs a file");
         }
         for file in &rest {
+            // Every file is edited from end to end, and one can be named often.
+            if ctx.clock.late_now() {
+                return LATE;
+            }
             let text = match ctx.files.read(file) {
                 Ok(text) => text,
                 Err(e) => {
@@ -2160,7 +2246,12 @@ fn sed_apply(
                 Ok(match address {
                     SedAddress::Line(n) => *n == number,
                     SedAddress::Last => number == total,
-                    SedAddress::Pattern(regex) => regex.is_match(text)?,
+                    SedAddress::Pattern(regex) => {
+                        if regex.late(text.len(), clock) {
+                            return Err(TIMED_OUT.into());
+                        }
+                        regex.is_match(text)?
+                    }
                 })
             };
             let selected = match (&command.start, &command.end) {
@@ -2843,5 +2934,154 @@ mod tests {
         assert_eq!(run_with("ls", &["/nope"], "").2, 2);
         assert_eq!(run_with("rm", &["nope"], "").2, 1);
         assert_eq!(run_with("rm", &["-f", "nope"], "").2, 0);
+    }
+
+    /// `to_regex` as it was before it read a pattern once: every `[` looks
+    /// for its `]` by itself, and every `{` for its `}`.
+    fn to_regex_by_scanning(pattern: &str, extended: bool) -> String {
+        let chars: Vec<char> = pattern.chars().collect();
+        let mut out = String::new();
+        let mut i = 0;
+        while i < chars.len() {
+            let c = chars[i];
+            match c {
+                '[' => {
+                    let mut j = i + 1;
+                    if chars.get(j) == Some(&'^') {
+                        j += 1;
+                    }
+                    if chars.get(j) == Some(&']') {
+                        j += 1;
+                    }
+                    while j < chars.len() && chars[j] != ']' {
+                        if chars[j] == '[' && chars.get(j + 1) == Some(&':') {
+                            j = (j + 2..chars.len())
+                                .find(|&k| chars[k] == ']')
+                                .unwrap_or(chars.len());
+                        }
+                        j += 1;
+                    }
+                    if j >= chars.len() {
+                        out.push_str("\\[");
+                        i += 1;
+                        continue;
+                    }
+                    let mut k = i + 1;
+                    out.push('[');
+                    if chars[k] == '^' {
+                        out.push('^');
+                        k += 1;
+                    }
+                    if chars[k] == ']' && k < j {
+                        out.push_str("\\]");
+                        k += 1;
+                    }
+                    while k < j {
+                        match chars[k] {
+                            '[' if chars.get(k + 1) == Some(&':') => {
+                                let end = (k + 2..=j).find(|&e| chars[e] == ']').unwrap_or(j);
+                                out.extend(&chars[k..=end]);
+                                k = end;
+                            }
+                            '[' => out.push_str("\\["),
+                            '\\' => out.push_str("\\\\"),
+                            '&' | '~' => {
+                                out.push('\\');
+                                out.push(chars[k]);
+                            }
+                            other => out.push(other),
+                        }
+                        k += 1;
+                    }
+                    out.push(']');
+                    i = j + 1;
+                    continue;
+                }
+                '\\' => {
+                    i += 1;
+                    match chars.get(i) {
+                        Some(n @ ('(' | ')' | '|' | '{' | '}' | '+' | '?')) if !extended => {
+                            out.push(*n)
+                        }
+                        Some('<') | Some('>') => out.push_str("\\b"),
+                        Some(n) => {
+                            out.push('\\');
+                            out.push(*n);
+                        }
+                        None => out.push_str("\\\\"),
+                    }
+                }
+                '(' | ')' | '|' | '{' | '}' | '+' | '?' if !extended => {
+                    out.push('\\');
+                    out.push(c);
+                }
+                '{' if extended => {
+                    let rest: String = chars[i + 1..].iter().take_while(|c| **c != '}').collect();
+                    let is_count = !rest.is_empty()
+                        && rest.chars().all(|c| c.is_ascii_digit() || c == ',')
+                        && chars.get(i + 1 + rest.chars().count()) == Some(&'}');
+                    out.push_str(if is_count { "{" } else { "\\{" });
+                }
+                other => out.push(other),
+            }
+            i += 1;
+        }
+        out
+    }
+
+    /// The translation reads a pattern once now. It has to say what the
+    /// slow one said, for every pattern: all short ones over the characters
+    /// that matter, and long random ones.
+    #[test]
+    fn to_regex_reads_once_and_means_the_same() {
+        let alphabet = ['[', ']', '^', ':', '\\', '{', '}', ',', '1', 'a', '&'];
+        let mut checked = 0usize;
+        for length in 0..=6usize {
+            let mut digits = vec![0usize; length];
+            loop {
+                let pattern: String = digits.iter().map(|d| alphabet[*d]).collect();
+                for extended in [false, true] {
+                    assert_eq!(
+                        to_regex(&pattern, extended),
+                        to_regex_by_scanning(&pattern, extended),
+                        "{pattern}"
+                    );
+                }
+                checked += 1;
+                let Some(at) = digits.iter().position(|d| d + 1 < alphabet.len()) else {
+                    break;
+                };
+                digits[at] += 1;
+                digits[..at].iter_mut().for_each(|d| *d = 0);
+            }
+        }
+        assert!(checked > 1_000_000, "{checked}");
+        let mut seed = 7u64;
+        for _ in 0..2_000 {
+            let pattern: String = (0..60)
+                .map(|_| {
+                    seed = seed
+                        .wrapping_mul(6_364_136_223_846_793_005)
+                        .wrapping_add(1_442_695_040_888_963_407);
+                    alphabet[(seed >> 33) as usize % alphabet.len()]
+                })
+                .collect();
+            for extended in [false, true] {
+                assert_eq!(
+                    to_regex(&pattern, extended),
+                    to_regex_by_scanning(&pattern, extended),
+                    "{pattern}"
+                );
+            }
+        }
+        // As long as a pattern may be, and made to be read again and again.
+        let started = std::time::Instant::now();
+        for unit in ["[", "[:", "[[:", "{", "{1", "[^]", "[a[:"] {
+            let pattern = unit.repeat(super::super::pattern::MAX_PATTERN_BYTES / unit.len());
+            for tail in ["", "]", "}", ":]"] {
+                to_regex(&format!("{pattern}{tail}"), true);
+            }
+        }
+        assert!(started.elapsed().as_secs() < 5, "{:?}", started.elapsed());
     }
 }

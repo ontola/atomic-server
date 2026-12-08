@@ -1440,31 +1440,52 @@ impl<H: Host> Shell<H> {
             _ => vec!["echo".into()],
         };
         let input = stdin.read_all();
+        // No more items than a command line holds; one more shows there
+        // were too many, without listing millions of them first.
+        let most = (self.limits.max_buffer_bytes / FIELD_COST).saturating_add(1);
         let items: Vec<String> = if let Some(d) = delimiter {
             input
                 .split(d)
                 .filter(|s| !s.is_empty())
+                .take(most)
                 .map(|s| s.trim_end_matches('\n').to_string())
                 .collect()
         } else if replace.is_some() || by_line {
             input
                 .lines()
                 .filter(|l| !l.trim().is_empty())
+                .take(most)
                 .map(str::to_string)
                 .collect()
         } else {
-            split_quoted(&input)
+            split_quoted(&input, most)
         };
         if items.is_empty() && (skip_empty || replace.is_some()) {
             return Ok(0);
         }
-        let batches: Vec<Vec<String>> = match (&replace, per_call) {
-            (Some(_), _) => items.into_iter().map(|item| vec![item]).collect(),
-            (None, Some(n)) if n > 0 => items.chunks(n).map(<[String]>::to_vec).collect(),
-            _ => vec![items],
+        // Items are arguments: counted like the words of a command line,
+        // so that millions of one-letter items are refused, not listed.
+        let size = bytes_of(&items).saturating_add(items.len().saturating_mul(FIELD_COST));
+        if size > self.limits.max_buffer_bytes {
+            return Err(Stop::Fatal(format!(
+                "stopped: xargs read more items than fit a command line of {} bytes. Give it less, or use a `while read` loop.",
+                self.limits.max_buffer_bytes
+            )));
+        }
+        let per_batch = match (&replace, per_call) {
+            (Some(_), _) => 1,
+            (None, Some(n)) if n > 0 => n,
+            _ => items.len().max(1),
         };
         let mut status = 0;
         self.hold(input.len())?;
+        // With no items the command still runs once, as in xargs.
+        let none: [String; 0] = [];
+        let batches: Vec<&[String]> = if items.is_empty() && !matches!(per_call, Some(n) if n > 0) {
+            vec![&none[..]]
+        } else {
+            items.chunks(per_batch).collect()
+        };
         for batch in batches {
             self.loop_tick()?;
             self.tick()?;
@@ -1488,7 +1509,7 @@ impl<H: Host> Shell<H> {
                         .map(|part| part.replace(token.as_str(), item))
                         .collect()
                 }
-                None => command.iter().cloned().chain(batch).collect(),
+                None => command.iter().chain(batch).cloned().collect(),
             };
             match self.run_argv(&argv, &mut Stdin::empty(), out).await {
                 Ok(0) => {}
@@ -2163,6 +2184,10 @@ impl Fields {
 /// of `{a,b}{c,d}...`.
 const BRACE_WORDS: usize = 10_000;
 
+/// How many `{` of one word may be plain text before the rest of the word
+/// is taken as text too.
+const BRACE_PLAIN: usize = 64;
+
 /// One piece of a word with braces: text, or the alternatives of a group.
 enum Brace<'a> {
     Text(&'a str),
@@ -2216,7 +2241,13 @@ fn brace_expand(word: &str, max_bytes: usize) -> Result<Option<Vec<String>>, Str
     let mut rest = word;
     let mut text_start = 0usize;
     let mut scan = 0usize;
+    // Every `{` that turns out to be text is read up to its `}`: a word of
+    // nothing but `{` would be read as often as it is long.
+    let mut plain = 0usize;
     while let Some(open) = rest.get(scan..).and_then(|r| r.find('{')) {
+        if plain > BRACE_PLAIN {
+            break;
+        }
         let open = scan.saturating_add(open);
         let after_open = open.saturating_add(1);
         let Some(close) = rest.get(after_open..).and_then(|r| r.find('}')) else {
@@ -2236,7 +2267,10 @@ fn brace_expand(word: &str, max_bytes: usize) -> Result<Option<Vec<String>>, Str
                 scan = 0;
             }
             // Not a group: the `{` is text, the search goes on behind it.
-            None => scan = after_open,
+            None => {
+                scan = after_open;
+                plain = plain.saturating_add(1);
+            }
         }
     }
     if !pieces.iter().any(|piece| matches!(piece, Brace::Group(_))) {
@@ -2312,8 +2346,9 @@ fn shown(text: &str) -> String {
     short
 }
 
-/// Whitespace-separated items, with quotes and backslashes as xargs reads them.
-fn split_quoted(text: &str) -> Vec<String> {
+/// Whitespace-separated items, with quotes and backslashes as xargs reads
+/// them. No more than `most`: the caller refuses that many.
+fn split_quoted(text: &str, most: usize) -> Vec<String> {
     let mut items = Vec::new();
     let mut current = String::new();
     let mut has = false;
@@ -2337,6 +2372,9 @@ fn split_quoted(text: &str) -> Vec<String> {
                 if has || !current.is_empty() {
                     items.push(std::mem::take(&mut current));
                     has = false;
+                    if items.len() >= most {
+                        return items;
+                    }
                 }
             }
             (None, _) => current.push(c),

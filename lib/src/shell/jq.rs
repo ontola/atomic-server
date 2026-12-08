@@ -31,7 +31,7 @@ use jaq_core::native::{self, bome, v};
 use jaq_core::ops::Math;
 use jaq_core::path::{Part, Path};
 use jaq_core::{data, Compiler, Ctx, DataT, Error, Exn, Native, ValR, Vars};
-use jaq_json::{read, write, Val};
+use jaq_json::{read, write, Num, Val};
 
 use super::pattern::{Flags, Matcher};
 use super::{Files, Output, Stdin};
@@ -48,6 +48,15 @@ const MAX_WEIGHT: usize = 16 << 20;
 const MAX_MILLIS: i64 = 5_000;
 /// How deep the JSON read by `jq` may nest.
 const MAX_NESTING: usize = 256;
+/// The longest row of digits in JSON that `jq` reads, and the largest whole
+/// number it keeps. The library keeps whole numbers exact however large:
+/// reading one of a million digits takes seconds, and one squared forty
+/// times never ends. 300 digits is as far as a float goes.
+const MAX_DIGITS: usize = 300;
+const MAX_INT_BITS: u64 = 1024;
+/// The longest text that is taken apart in one call (`explode`, `indices`,
+/// `fromjson`): the pieces are many times the size of the text.
+const MAX_APART_BYTES: usize = MAX_WEIGHT / 16;
 /// The longest program, in bytes. A chain of operators (`1+1+1+...`) or of
 /// keywords (`try try try ...`) nests as deep as it is long, in the parser,
 /// in the rewriting below, in the compiler and when it runs; brackets are
@@ -181,6 +190,16 @@ fn regex(input: &Val, re: &Val, flags: &Val, mismatches: bool, matches: bool) ->
 
     let mut out: Vec<Val> = Vec::new();
     let mut failed: Option<Error<Val>> = None;
+    // What the matches weigh together: a pattern can match at every
+    // character, and each match is a list of objects.
+    let mut room = MAX_WEIGHT;
+    let mut keep = |out: &mut Vec<Val>, value: Val| -> Result<(), Error<Val>> {
+        if !weighs_at_most(&value, &mut room) {
+            return Err(too_heavy());
+        }
+        out.push(value);
+        Ok(())
+    };
     let mut copied = 0usize;
     // Where the characters are counted up to: `(bytes, characters)`.
     let mut counted = (0usize, 0usize);
@@ -192,7 +211,10 @@ fn regex(input: &Val, re: &Val, flags: &Val, mismatches: bool, matches: bool) ->
             return Ok(true);
         }
         if mismatches {
-            out.push(sub(copied, whole.start()));
+            if let Err(error) = keep(&mut out, sub(copied, whole.start())) {
+                failed = Some(error);
+                return Ok(false);
+            }
             copied = whole.end();
         }
         if matches {
@@ -244,7 +266,10 @@ fn regex(input: &Val, re: &Val, flags: &Val, mismatches: bool, matches: bool) ->
                     }
                 }
             }
-            out.push(found.into_iter().collect());
+            if let Err(error) = keep(&mut out, found.into_iter().collect()) {
+                failed = Some(error);
+                return Ok(false);
+            }
         }
         Ok(global)
     });
@@ -257,21 +282,32 @@ fn regex(input: &Val, re: &Val, flags: &Val, mismatches: bool, matches: bool) ->
         Err(why) => return Err(Error::str(why)),
     }
     if mismatches {
-        out.push(sub(copied, text.len()));
+        keep(&mut out, sub(copied, text.len()))?;
     }
     Ok(out.into_iter().collect())
 }
 
 /// Refuses a value heavier than [`MAX_WEIGHT`]. Walks no further than that.
 fn weigh(value: &Val) -> Result<(), Error<Val>> {
+    if let Val::Num(Num::BigInt(int)) = value {
+        if int.bits() > MAX_INT_BITS {
+            return Err(Error::str(format!(
+                "a whole number grew past {MAX_INT_BITS} bits. Whole numbers are kept exact here; multiply by 1.0 to go on with a float."
+            )));
+        }
+    }
     let mut left = MAX_WEIGHT;
     if !weighs_at_most(value, &mut left) {
-        return Err(Error::str(format!(
-            "a value grew larger than {} MiB. Select less, or work on one item at a time.",
-            MAX_WEIGHT >> 20
-        )));
+        return Err(too_heavy());
     }
     on_time()
+}
+
+fn too_heavy() -> Error<Val> {
+    Error::str(format!(
+        "a value grew larger than {} MiB. Select less, or work on one item at a time.",
+        MAX_WEIGHT >> 20
+    ))
 }
 
 /// Takes the weight of `value` off `left`; `false` when it is heavier.
@@ -280,7 +316,12 @@ fn weighs_at_most(value: &Val, left: &mut usize) -> bool {
     let mut todo = vec![value];
     while let Some(value) = todo.pop() {
         let cost = match value {
-            Val::TStr(bytes) | Val::BStr(bytes) => 16 + bytes.len(),
+            Val::TStr(bytes) | Val::BStr(bytes) => bytes.len().saturating_add(16),
+            // Exact whole numbers and decimals kept as text have a size.
+            Val::Num(Num::BigInt(int)) => {
+                usize::try_from(int.bits() / 8).map_or(usize::MAX, |bytes| bytes.saturating_add(16))
+            }
+            Val::Num(Num::Dec(text)) => text.len().saturating_add(16),
             Val::Arr(items) => {
                 todo.extend(items.iter());
                 16
@@ -321,6 +362,54 @@ fn multiply(a: Val, b: Val) -> Result<Val, Error<Val>> {
     a * b
 }
 
+/// `a / b`, refusing a text split into more pieces than a value may hold
+/// before they are made: each piece is small as text and large as a value.
+fn divide(a: Val, b: Val) -> Result<Val, Error<Val>> {
+    if let (Val::TStr(text) | Val::BStr(text), Val::TStr(by) | Val::BStr(by)) = (&a, &b) {
+        let pieces = if by.is_empty() {
+            text.len()
+        } else {
+            text.len() / by.len()
+        };
+        // At most this many: checked exactly only when it could matter.
+        if pieces.saturating_mul(16).saturating_add(text.len()) > MAX_WEIGHT {
+            let exact = if by.is_empty() {
+                text.len()
+            } else {
+                let (text, by): (&[u8], &[u8]) = (text, by);
+                text.windows(by.len()).filter(|part| *part == by).count()
+            };
+            if exact.saturating_mul(16).saturating_add(text.len()) > MAX_WEIGHT {
+                return Err(too_heavy());
+            }
+        }
+    }
+    a / b
+}
+
+/// Refuses a text that is too long to take apart in one call.
+fn short(value: &Val) -> Result<(), Error<Val>> {
+    match value {
+        Val::TStr(text) | Val::BStr(text) if text.len() > MAX_APART_BYTES => {
+            Err(Error::str(format!(
+                "a text of {} bytes is too long to take apart at once (the most is {MAX_APART_BYTES}). Select less first.",
+                text.len()
+            )))
+        }
+        _ => Ok(()),
+    }
+}
+
+/// Refuses JSON in a text that `fromjson` should not read: too long, too
+/// deep, or with a number of too many digits.
+fn readable(value: &Val) -> Result<(), Error<Val>> {
+    short(value)?;
+    if let Val::TStr(text) | Val::BStr(text) = value {
+        check_json(text).map_err(Error::str)?;
+    }
+    Ok(())
+}
+
 /// The native functions this module adds. The guards pass their input on
 /// unchanged, also where a path is asked for (`path(..)`, `.[] |= f`).
 fn own_funs<D: for<'a> DataT<V<'a> = Val>>() -> impl Iterator<Item = native::Fun<D>> {
@@ -353,6 +442,43 @@ fn own_funs<D: for<'a> DataT<V<'a> = Val>>() -> impl Iterator<Item = native::Fun
             let b = cv.0.pop_var();
             let a = cv.0.pop_var();
             bome(multiply(a, b))
+        }),
+    );
+    let div: native::Fun<D> = (
+        "_div",
+        v(2),
+        Native::new(|mut cv| {
+            let b = cv.0.pop_var();
+            let a = cv.0.pop_var();
+            bome(divide(a, b))
+        }),
+    );
+    let short_fun: native::Fun<D> = (
+        "_short",
+        v(0),
+        Native::new(|cv| bome(short(&cv.1).map(|()| cv.1))),
+    );
+    let readable_fun: native::Fun<D> = (
+        "_readable",
+        v(0),
+        Native::new(|cv| bome(readable(&cv.1).map(|()| cv.1))),
+    );
+    // One part of a text with several `\(...)`: it may weigh its share.
+    let share: native::Fun<D> = (
+        "_share",
+        v(1),
+        Native::new(|mut cv| {
+            use jaq_std::ValT as _;
+            let parts = cv.0.pop_var().as_f64().unwrap_or(1.0).max(1.0) as usize;
+            let mut left = MAX_WEIGHT / parts;
+            bome(if weighs_at_most(&cv.1, &mut left) {
+                Ok(cv.1)
+            } else {
+                Err(Error::str(format!(
+                    "the values put into one text are larger than {} MiB together. Select less.",
+                    MAX_WEIGHT >> 20
+                )))
+            })
         }),
     );
     let now: native::Fun<D> = (
@@ -396,6 +522,10 @@ fn own_funs<D: for<'a> DataT<V<'a> = Val>>() -> impl Iterator<Item = native::Fun
         turn,
         cap,
         mul,
+        div,
+        short_fun,
+        readable_fun,
+        share,
         now,
         regex_fun("matches", false, true),
         regex_fun("split_matches", true, true),
@@ -423,9 +553,25 @@ fn guarded<'s>(term: Term<&'s str>) -> Term<&'s str> {
         Term::Str(format, parts) => {
             let plain =
                 format.is_none() && parts.iter().all(|part| !matches!(part, StrPart::Term(_)));
+            // The text is built before it can be weighed, and a program
+            // has room for thousands of `\(.)`: each value may weigh its
+            // share, so that all of them together fit.
+            let terms = parts
+                .iter()
+                .filter(|part| matches!(part, StrPart::Term(_)))
+                .count();
+            let share = SHARES
+                .iter()
+                .find(|(most, _)| terms <= *most)
+                .map_or("65536", |(_, text)| *text);
             let parts = parts
                 .into_iter()
                 .map(|part| match part {
+                    StrPart::Term(term) if terms > 1 => StrPart::Term(Term::BinOp(
+                        Box::new(guarded(term)),
+                        BinaryOp::Pipe(None),
+                        Box::new(Term::Call("_share", vec![Term::Num(share)])),
+                    )),
                     StrPart::Term(term) => StrPart::Term(guarded(term)),
                     other => other,
                 })
@@ -461,6 +607,7 @@ fn guarded<'s>(term: Term<&'s str>) -> Term<&'s str> {
                     right,
                 ),
                 BinaryOp::Math(Math::Mul) => then(Term::Call("_mul", vec![left, right]), "_cap"),
+                BinaryOp::Math(Math::Div) => then(Term::Call("_div", vec![left, right]), "_cap"),
                 BinaryOp::Math(math) => then(plain(left, BinaryOp::Math(math), right), "_cap"),
                 // `l += r` is `r as $x | l |= . + $x`: spelled out, so the
                 // sum is guarded like any other.
@@ -549,9 +696,29 @@ fn guarded_def(def: Def<&str>) -> Def<&str> {
     }
 }
 
-/// `range` counts every value it yields. It replaces the native one, so it
-/// comes before every definition that uses it.
-const RANGE: &str = "def range($from; $to; $by): _range($from; $to; $by) | _tick;";
+/// How many values one text may hold, and that number as a program spells
+/// it: the next one up from the number of `\(...)` in the text.
+const SHARES: [(usize, &str); 9] = [
+    (1, "1"),
+    (2, "2"),
+    (4, "4"),
+    (16, "16"),
+    (64, "64"),
+    (256, "256"),
+    (1024, "1024"),
+    (4096, "4096"),
+    (16384, "16384"),
+];
+
+/// `range` counts every value it yields, and what takes a text apart
+/// looks at its size first. They replace the native ones, so they come
+/// before every definition that uses them.
+const RANGE: &str = r#"
+def range($from; $to; $by): _range($from; $to; $by) | _tick;
+def fromjson: _readable | _fromjson;
+def explode: _short | _explode;
+def indices($i): _short | _indices($i);
+"#;
 
 /// The loops, placed where the library defines its own.
 const LOOPS: &str = r#"
@@ -698,6 +865,18 @@ fn job(args: &[String], stdin: &mut Stdin, files: &Files, limit: usize) -> Resul
         millis: MAX_MILLIS,
     };
     let mut program = None;
+    // What is read from files, all options together: a file can be named
+    // thousands of times in one call.
+    let mut read = 0usize;
+    let mut reading = |bytes: usize| -> Result<(), String> {
+        read = read.saturating_add(bytes);
+        if read > limit {
+            return Err(format!(
+                "the files hold more than {limit} bytes together. Give fewer files, or one at a time."
+            ));
+        }
+        Ok(())
+    };
     let mut paths: Vec<&String> = Vec::new();
     let mut rest_positional: Option<bool> = None;
     let mut iter = args.iter();
@@ -731,6 +910,7 @@ fn job(args: &[String], stdin: &mut Stdin, files: &Files, limit: usize) -> Resul
             "--slurpfile" | "--rawfile" => {
                 let name = value("a name and a file")?;
                 let path = value("a name and a file")?;
+                reading(files.size(&path)?)?;
                 let text = files.read(&path).map_err(|e| e.to_string())?;
                 if arg == "--rawfile" {
                     job.named.push((name, text, false));
@@ -791,8 +971,9 @@ fn job(args: &[String], stdin: &mut Stdin, files: &Files, limit: usize) -> Resul
         job.input = stdin.read_all();
     } else {
         for path in paths {
-            let text = files.read(path)?;
-            job.input.push_str(&text);
+            reading(files.size(path)?.saturating_add(1))?;
+            let text = files.get(path)?;
+            job.input.push_str(text);
             if !text.ends_with('\n') {
                 job.input.push('\n');
             }
@@ -801,10 +982,27 @@ fn job(args: &[String], stdin: &mut Stdin, files: &Files, limit: usize) -> Resul
     Ok(job)
 }
 
-/// Refuses JSON that nests deeper than a recursive reader can take.
+/// Refuses JSON that nests deeper than a recursive reader can take, or
+/// that holds a number of more digits than a float has: such a number is
+/// kept exact, and reading a million digits takes seconds.
 fn check_nesting(text: &str) -> Result<(), String> {
+    check_json(text.as_bytes())
+}
+
+fn check_json(text: &[u8]) -> Result<(), String> {
     let (mut depth, mut in_string, mut escaped) = (0usize, false, false);
-    for byte in text.bytes() {
+    let mut digits = 0usize;
+    for byte in text.iter().copied() {
+        if byte.is_ascii_digit() && !in_string {
+            digits = digits.saturating_add(1);
+            if digits > MAX_DIGITS {
+                return Err(format!(
+                    "the input holds a number of more than {MAX_DIGITS} digits"
+                ));
+            }
+            continue;
+        }
+        digits = 0;
         if in_string {
             match byte {
                 _ if escaped => escaped = false,
@@ -1040,6 +1238,9 @@ fn execute_into(job: &Job, done: &mut Done) -> Result<i32, Failure> {
             // Replaced by the ones in `own_funs`.
             "matches" | "split_matches" | "split_" => None,
             "range" => Some(("_range", arity, native)),
+            "fromjson" => Some(("_fromjson", arity, native)),
+            "explode" => Some(("_explode", arity, native)),
+            "indices" => Some(("_indices", arity, native)),
             _ => Some((name, arity, native)),
         });
     let own = own_funs::<D>();
@@ -1092,13 +1293,30 @@ fn execute_into(job: &Job, done: &mut Done) -> Result<i32, Failure> {
                 }
             };
             last = Some(!matches!(value, Val::Null | Val::Bool(false)));
+            let too_large = || {
+                (
+                    5,
+                    format!(
+                        "the output is larger than {} bytes. Select less.",
+                        job.limit
+                    ),
+                )
+            };
             match &value {
                 Val::TStr(text) | Val::BStr(text) if job.raw_output => {
+                    if buffer.len().saturating_add(text.len()) > job.limit {
+                        return Err(too_large());
+                    }
                     buffer.extend_from_slice(text)
                 }
                 other => {
-                    if write::write(&mut buffer, &pp, 0, other).is_err() {
-                        return Err((5, "could not write the result".into()));
+                    // Stopped while it is written, not measured afterwards.
+                    let mut capped = Capped {
+                        buffer: &mut buffer,
+                        limit: job.limit,
+                    };
+                    if write::write(&mut capped, &pp, 0, other).is_err() {
+                        return Err(too_large());
                     }
                 }
             }
@@ -1107,13 +1325,7 @@ fn execute_into(job: &Job, done: &mut Done) -> Result<i32, Failure> {
             }
             if buffer.len() > job.limit {
                 buffer.clear();
-                return Err((
-                    5,
-                    format!(
-                        "the output is larger than {} bytes. Select less.",
-                        job.limit
-                    ),
-                ));
+                return Err(too_large());
             }
         }
     }
@@ -1123,6 +1335,28 @@ fn execute_into(job: &Job, done: &mut Done) -> Result<i32, Failure> {
         (true, Some(false)) => 1,
         (true, None) => 4,
     })
+}
+
+/// Takes what a program prints, up to a limit. A value that passed its
+/// weight can still print as gigabytes: a million numbers 250 levels deep
+/// are each indented 250 times.
+struct Capped<'b> {
+    buffer: &'b mut Vec<u8>,
+    limit: usize,
+}
+
+impl std::io::Write for Capped<'_> {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        if self.buffer.len().saturating_add(bytes.len()) > self.limit {
+            return Err(std::io::Error::other("too large"));
+        }
+        self.buffer.extend_from_slice(bytes);
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
 }
 
 /// The native functions are named by `'static` strings; the compiler wants

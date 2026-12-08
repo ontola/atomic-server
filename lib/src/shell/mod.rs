@@ -452,17 +452,27 @@ impl Files {
     }
 
     pub fn read(&self, path: &str) -> Result<String, String> {
+        self.get(path).map(str::to_string)
+    }
+
+    /// A file's text, without copying it.
+    pub fn get(&self, path: &str) -> Result<&str, String> {
         let resolved = self.resolve(path);
         if resolved == "/dev/null" {
-            return Ok(String::new());
+            return Ok("");
         }
-        self.map.get(&resolved).cloned().ok_or_else(|| {
+        self.map.get(&resolved).map(String::as_str).ok_or_else(|| {
             if self.is_dir(path) {
                 format!("{path}: Is a directory")
             } else {
                 format!("{path}: No such file or directory")
             }
         })
+    }
+
+    /// How many bytes a file holds.
+    pub fn size(&self, path: &str) -> Result<usize, String> {
+        self.get(path).map(str::len)
     }
 
     pub fn write(&mut self, path: &str, text: &str, append: bool) -> Result<(), String> {

@@ -553,6 +553,81 @@ fn slow_steps() -> Vec<(&'static str, String)> {
         ),
         ("glob files", format!("touch /tmp/{{1..60}}; echo /tmp/{stars}{stars}{stars}*x")),
     ];
+    // One file, named as often as a script has room for.
+    let often = "f ".repeat(30_000);
+    for (name, command) in [
+        ("cat a file often", "cat"),
+        ("cat -n a file often", "cat -n"),
+        ("wc a file often", "wc"),
+        ("ls a file often", "ls -l"),
+        ("sed -i a file often", "sed -i s/0/1/g"),
+        ("touch a file often", "touch"),
+    ] {
+        steps.push((
+            name,
+            format!("printf '%0500000d' 1 > f; {command} {often} >/dev/null"),
+        ));
+    }
+    steps.push((
+        "tee a file often",
+        format!("printf '%0500000d' 1 | tee {often} >/dev/null"),
+    ));
+    // Lines that each take a pattern long, but not too long to be refused:
+    // the clock has to be read between two of them, not every 64th.
+    let mut seed = 5u64;
+    let bits: String = (0..60_000)
+        .map(|_| {
+            seed = seed
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
+            if seed >> 63 == 0 {
+                '0'
+            } else {
+                '1'
+            }
+        })
+        .collect();
+    let heavy_lines = format!("x={bits}; printf '%s\\n' {} > /tmp/l", "$x ".repeat(64));
+    steps.push((
+        "grep heavy lines",
+        format!("{heavy_lines}; grep -cE '(0|1)*0(0|1){{300}}2' /tmp/l"),
+    ));
+    steps.push((
+        "sed heavy addresses",
+        format!("{heavy_lines}; sed -n -E '/(0|1)*0(0|1){{300}}2/p' /tmp/l | wc -l"),
+    ));
+    // Patterns as long as a variable, made of what a pattern reader looks
+    // ahead for.
+    for (name, unit) in [("[", "["), ("[:", "[:"), ("{", "{"), ("[a-", "[a-")] {
+        let long = format!(
+            "x=$(printf '%0{}d' 0); y=$(echo $x | sed 's/0/{unit}/g')",
+            3_900_000 / unit.len()
+        );
+        steps.push((
+            match name {
+                "[" => "patterns of [",
+                "[:" => "patterns of [:",
+                "{" => "patterns of {",
+                _ => "patterns of [a-",
+            },
+            format!(
+                "{long}; echo a | grep -E \"$y\"; echo a | sed \"s/$y/b/\"; [[ a == $y ]]; case a in $y) :;; esac; : ${{y#$y}} ${{y//$y/}}"
+            ),
+        ));
+        let short = unit.repeat(9_000 / unit.len());
+        steps.push((
+            match name {
+                "[" => "shorter patterns of [",
+                "[:" => "shorter patterns of [:",
+                "{" => "shorter patterns of {",
+                _ => "shorter patterns of [a-",
+            },
+            format!(
+                "y='{short}'; echo a | grep -E \"$y\"; echo a | sed \"s/$y]/b/\"; [[ a == $y ]]; case a in $y]) :;; esac; : ${{y#$y}} ${{y//$y]/}}"
+            ),
+        ));
+    }
+    steps.push(("a word of {", format!("echo {}}}", "{".repeat(250_000))));
     steps.push((
         "brace product",
         format!("echo {}", "{0,1}".repeat(13)) + &"{a,b}".repeat(3),
@@ -645,5 +720,180 @@ fn jq_weighs_its_input() {
     assert_eq!(
         run("printf '%s\\n' {1..5000} | jq -s length").stdout,
         "5000\n"
+    );
+}
+
+/// One file can be named thousands of times in one command. What reads
+/// its files into one text takes no more than a buffer holds: thirty
+/// thousand times half a megabyte is fifteen gigabytes.
+#[test]
+fn a_file_named_often_is_not_read_into_one_text() {
+    let often = "f ".repeat(30_000);
+    for command in [
+        "sort",
+        "grep -c 1",
+        "cut -c 1",
+        "head -n 1",
+        "tail -n 1",
+        "base64",
+        "sed -n 1p",
+        "jq .",
+    ] {
+        let result = run(&format!(
+            "printf '%0500000d' 1 > f; {command} {often} | wc -c"
+        ));
+        assert!(
+            result.stderr.contains("hold more than"),
+            "{command}: {}",
+            result.stderr.chars().take(300).collect::<String>()
+        );
+    }
+    let result = run(&format!(
+        "printf '%0500000d' 1 > f; jq -n {} '$a | length'",
+        "--rawfile a f ".repeat(4_000)
+    ));
+    assert!(
+        result.stderr.contains("hold more than"),
+        "{}",
+        result.stderr
+    );
+    let result = run(&format!(
+        "echo '[1]' > f; jq -n {} '$a | length'",
+        "--slurpfile a f ".repeat(4_000)
+    ));
+    assert_eq!(result.stdout, "1\n", "{}", result.stderr);
+    // A few files, and one named a few times, are read as before.
+    assert_eq!(
+        run("printf 'b\\na\\n' > f; printf 'c\\n' > g; sort f g f | tr -d '\\n'; grep -c a f g f | tr '\\n' ' '; cat f g | jq -R . | wc -l")
+            .stdout,
+        "aabbcf:1 g:0 f:1 3\n"
+    );
+}
+
+/// `xargs` takes no more items than a command line holds, and what `jq`
+/// finds or prints is counted while it is made, not afterwards.
+#[test]
+fn lists_made_from_data_are_counted_as_they_grow() {
+    let half = "x=$(printf '%02000000d' 0)";
+    let big = "x=$(printf '%04000000d' 0)";
+    refused(
+        &format!("{half}; echo $x | sed 's/0/a /g' | xargs -n 1 echo | wc -l"),
+        "more items",
+    );
+    refused(
+        &format!("{half}; echo $x | tr 0 '\\n' | sed 's/^/a/' | xargs -I@ echo @"),
+        "more items",
+    );
+    refused(
+        &format!("{big}; echo $x | sed 's/00/a0/g' | xargs -d 0 echo"),
+        "more items",
+    );
+    assert_eq!(
+        run("printf '%s\\n' a b c | xargs -n 2 echo; echo | xargs echo none; echo | xargs -n 2 echo none")
+            .stdout,
+        "a b\nc\nnone\n"
+    );
+    for program in [
+        "[match(\"0\"; \"g\")] | length",
+        "[match(\"\"; \"g\")] | length",
+        "[scan(\"0\")] | length",
+        "split(\"0\"; \"g\") | length",
+        "[splits(\"0\")] | length",
+        "gsub(\"0\"; \"00000\") | length",
+    ] {
+        let result = run(&format!("{big}; echo $x | jq -R '{program}'"));
+        assert!(
+            result.stderr.contains("grew larger"),
+            "{program}: {}",
+            result.output
+        );
+    }
+    assert_eq!(
+        run("echo a1b22c | jq -R -c '[match(\"[0-9]+\"; \"g\").string], split(\"[0-9]+\"; \"g\")'")
+            .stdout,
+        "[\"1\",\"22\"]\n[\"a\",\"b\",\"c\"]\n"
+    );
+    // A million numbers 250 levels deep: small as a value, gigabytes when
+    // every one is indented 250 times.
+    for option in ["--indent 7", "--tab", ""] {
+        let result = run(&format!(
+            "x=$(printf '%0900000d' 0 | sed 's/0/1,/g'); echo '{}'\"$x\"'1{}' | jq {option} . | wc -c",
+            "[".repeat(250),
+            "]".repeat(250)
+        ));
+        assert!(
+            result.stderr.contains("output is larger"),
+            "{option}: {}",
+            result.output
+        );
+    }
+}
+
+/// jq keeps whole numbers exact and takes a text apart into values many
+/// times its size: each of these ran for minutes or took gigabytes.
+#[test]
+fn jq_numbers_and_pieces_have_a_size() {
+    let big = "x=$(printf '%04000000d' 0)";
+    let cases: Vec<(String, &str)> = vec![
+        (
+            "jq -n 'reduce range(40) as $i (3; . * .)'".into(),
+            "1024 bits",
+        ),
+        (
+            "jq -n 'reduce range(100000) as $i (1; . * 1000000007) | tostring | length'".into(),
+            "1024 bits",
+        ),
+        (format!("{big}; echo 1$x | jq ."), "digits"),
+        (format!("{big}; echo 1$x | jq -R 'tonumber'"), ""),
+        (format!("{big}; echo 1$x | jq -R 'fromjson'"), "too long"),
+        (
+            "x=$(printf '%0900000d' 0); echo \"[1$x]\" | jq -R 'fromjson'".into(),
+            "digits",
+        ),
+        (
+            "printf '%0300d' 0 | sed 's/0/[/g' | jq -R 'fromjson'".into(),
+            "nests",
+        ),
+        (
+            format!("{big}; echo $x | jq -R 'split(\"\") | length'"),
+            "grew larger",
+        ),
+        (
+            format!("{big}; echo $x | jq -R '. / \"0\" | length'"),
+            "grew larger",
+        ),
+        (
+            format!("{big}; echo $x | jq -R 'explode | length'"),
+            "too long",
+        ),
+        (
+            format!("{big}; echo $x | jq -R 'indices(\"0\") | length'"),
+            "too long",
+        ),
+        (
+            format!(
+                "{big}; echo $x | jq -R '\"{}\" | length'",
+                "\\(.)".repeat(2000)
+            ),
+            "larger than",
+        ),
+    ];
+    for (script, why) in cases {
+        let started = std::time::Instant::now();
+        let result = run(&script);
+        let shown: String = script.chars().take(90).collect();
+        assert_ne!(result.exit_code, 0, "{shown}: {}", result.output);
+        assert!(result.stderr.contains(why), "{shown}: {}", result.stderr);
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(5),
+            "{shown}: took {:?}",
+            started.elapsed()
+        );
+    }
+    // What stays possible.
+    assert_eq!(
+        run("echo '\"a,b\"' | jq -c '. / \",\", explode, indices(\"b\"), (\"[1,2]\" | fromjson), \"\\(.)-\\(.)\"'; jq -n '100000000000000000000 * 100000000000000000000, (\"12\" | tonumber)'")
+            .stdout,
+        "[\"a\",\"b\"]\n[97,44,98]\n[2]\n[1,2]\n\"a,b-a,b\"\n10000000000000000000000000000000000000000\n12\n"
     );
 }
