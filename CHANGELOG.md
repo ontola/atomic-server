@@ -7,6 +7,8 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+## [v0.41.4] - 2026-12-08
+
 - Sandboxed collection views can read declared relations. The Issues list shows comment counts and unread indicators through the same scoped API.
 
 - The sandboxed Timer uses the same table grid and timer controls as the built-in view, with totals aligned under their columns.
@@ -22,6 +24,14 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 - Drive apps can open confirmed external links, receive launch inputs, and remember local preferences per account and installation. #2737
 
 - Leaving a conversation while its change is still being sent no longer shows a 'Save is still queued' error.
+
+Merged pull requests:
+
+- Revert #2801: develop e2e red on forms and table templates #2808
+- Fix search for ontology-named resources, MCP search scope and atomic-cli search #2801
+- Fix flaky Flutter bridge profile test: hold the shared lock #2798
+- Build all public npm packages and fix template CLI help #2774
+- Don't show 'Save is still queued' when leaving a chat #2797
 
 ## [v0.41.3] - 2026-12-07
 
