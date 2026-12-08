@@ -7,6 +7,7 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+- A tab notices an account sign-in from another tab (such as the email verification link) when you return to it. Device linking names the account by its email and explains why automatic unlock failed above the secret field. The Sync panel shows which identity signed refused changes, groups those notifications per drive and offers a retry once access is granted.
 - Leaving a conversation while its change is still being sent no longer shows a 'Save is still queued' error.
 
 ## [v0.41.3] - 2026-12-07

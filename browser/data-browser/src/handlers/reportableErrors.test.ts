@@ -1,3 +1,4 @@
+import { OutboxPermissionError } from '@tomic/lib';
 import { describe, expect, it, vi } from 'vitest';
 import toast from 'react-hot-toast';
 import {
@@ -19,6 +20,17 @@ describe('toastReportableError', () => {
     expect(ERROR_TOAST_DURATION).toBeGreaterThanOrEqual(8000);
     expect(reportableErrorForToast(id)).toBe(error);
     spy.mockRestore();
+  });
+
+  it('keeps one permission toast per drive when several changes are parked', () => {
+    const first = toastReportableError(new OutboxPermissionError('a', 'First'));
+    const last = new OutboxPermissionError('a', 'Second');
+
+    expect(toastReportableError(last)).toBe(first);
+    expect(reportableErrorForToast(first)).toBe(last);
+    expect(
+      toastReportableError(new OutboxPermissionError('b', 'Third')),
+    ).not.toBe(first);
   });
 
   it('forgets old errors instead of keeping every toast forever', () => {

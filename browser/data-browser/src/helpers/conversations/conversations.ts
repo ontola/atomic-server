@@ -158,27 +158,22 @@ async function memberFor(
   store: Store,
   agent: string,
 ): Promise<ConversationMember> {
-  let resource: Resource;
+  let key: unknown;
+  let hybridKey: unknown;
 
   try {
-    resource = await store.fetchResourceFromServer(agent);
+    // An ordinary refresh may return the cached profile when disconnected.
+    // Only the server can confirm that a recipient currently has no key.
+    const snapshot = await store.readServerSnapshot(agent);
+    key = snapshot[conversations.properties.encryptionKey];
+    hybridKey = snapshot[conversations.properties.hybridEncryptionKey];
   } catch (error) {
     throw new AgentLookupError(agent, error);
   }
 
-  // A failed fetch comes back as a resource carrying the error, with no
-  // properties. That is not "no key".
-  if (resource.error) {
-    throw new AgentLookupError(agent, resource.error);
-  }
-
-  const key = resource.get(conversations.properties.encryptionKey);
-
   if (typeof key !== 'string' || key === '') {
     throw new NoEncryptionKeyError(agent);
   }
-
-  const hybridKey = resource.get(conversations.properties.hybridEncryptionKey);
 
   return typeof hybridKey === 'string' && hybridKey !== ''
     ? { agent, encryptionKey: key, hybridKey }
@@ -222,8 +217,14 @@ export async function startConversation(
     throw new Error('Pick someone to message.');
   }
 
-  // Other people need a remotely accepted public key. A private note can
-  // derive its key offline and checkpoints it with the local conversation.
+  // Check recipients before confirming our own published key. Both need
+  // the server, and an offline lookup should identify the recipient and
+  // offer the same recovery as any other failed lookup. Other people need a
+  // remotely accepted public key. A private note can derive its key offline
+  // and checkpoints it with the local conversation.
+  const otherMembers = await Promise.all(
+    memberSubjects.slice(1).map(other => memberFor(store, other)),
+  );
   const myKey = noteToSelf
     ? await encryptionKeyFor(agent!)
     : await ensureEncryptionKey(store, agent!);
@@ -233,9 +234,7 @@ export async function startConversation(
       encryptionKey: myKey,
       hybridKey: await hybridKeyFor(agent!),
     },
-    ...(await Promise.all(
-      memberSubjects.slice(1).map(other => memberFor(store, other)),
-    )),
+    ...otherMembers,
   ];
   const keyring = await addEpoch(members);
 

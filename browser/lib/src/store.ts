@@ -51,6 +51,7 @@ import {
 import { datatypeFromUrl, type Datatype } from './datatypes.js';
 import {
   AtomicError,
+  OutboxPermissionError,
   asError,
   RequestCancelledError,
   ErrorType,
@@ -6332,7 +6333,8 @@ export class Store {
         : 'edit this';
 
       this.notifyError(
-        new Error(
+        new OutboxPermissionError(
+          this.driveOfSubject(subject) ?? subject,
           `You are not allowed to ${action}, so ${what} was not synced. ` +
             `It is kept on this device. Ask the owner of the drive for ` +
             `access, or move it somewhere you can edit. Review it on the ` +

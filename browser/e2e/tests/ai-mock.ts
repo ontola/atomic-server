@@ -674,6 +674,7 @@ export async function enableAIForTesting(page: Page) {
     await route.fulfill({ json: { jsonrpc: '2.0', id: request.id, result } });
   });
   await page.addInitScript(() => {
+    if (window !== window.top || location.protocol === 'about:') return;
     localStorage.setItem('atomic.ai.enabled', JSON.stringify(true));
     localStorage.setItem(
       'atomic.ai.openrouter-api-key',

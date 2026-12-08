@@ -65,6 +65,7 @@ test.describe('assistant CSV import', () => {
     await page
       .getByText('Atomic Data', { exact: true })
       .click({ timeout: 15_000 });
+    await expect(input).toBeFocused();
     await page.keyboard.type('bakery-stock');
     await page
       .getByText('bakery-stock.csv', { exact: true })

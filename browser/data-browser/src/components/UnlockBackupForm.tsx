@@ -8,6 +8,7 @@ import { CardError } from '../views/getting-started/chrome';
 type Props = {
   methods: UnlockMethod[];
   busy: boolean;
+  reason?: string;
   error?: string;
   onUnlock: (method: UnlockMethod, input?: string) => void;
 };
@@ -17,7 +18,13 @@ type Props = {
  * a recovery code, a v1 recovery password or the agent secret itself. A secret
  * is recognisable, so nobody has to pick which.
  */
-export function UnlockBackupForm({ methods, busy, error, onUnlock }: Props) {
+export function UnlockBackupForm({
+  methods,
+  busy,
+  reason,
+  error,
+  onUnlock,
+}: Props) {
   const [value, setValue] = useState('');
 
   function submit(input: string) {
@@ -37,6 +44,7 @@ export function UnlockBackupForm({ methods, busy, error, onUnlock }: Props) {
   // field and buttons at the same height, width and corners.
   return (
     <ServiceTheme className='atomic-signin'>
+      {reason && !error ? <CardError role='alert'>{reason}</CardError> : null}
       {methods.includes('passkey') ? (
         <button
           type='button'
