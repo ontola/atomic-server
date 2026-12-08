@@ -47,6 +47,10 @@ const uploadSourcemaps = Boolean(process.env.SENTRY_AUTH_TOKEN) && !isVitest;
 
 const repoLibDefaults = path.resolve(__dirname, '../../lib/defaults');
 const ciLibDefaults = path.resolve(__dirname, '../lib-defaults');
+const collectionFrameShell = path.resolve(
+  __dirname,
+  '../../server/src/handlers/collection_frame.html.txt',
+);
 const libDefaultsDir = fs.existsSync(
   path.join(repoLibDefaults, 'default_base_models.json'),
 )
@@ -793,10 +797,10 @@ export default defineConfig(({ mode }) => {
         allow: [
           searchForWorkspaceRoot(__dirname),
           // The local-only collection frame reuses the server's CSP shell.
-          path.resolve(
-            __dirname,
-            '../../server/src/handlers/collection_frame.html.txt',
-          ),
+          // Vite 8 checks both the file and its query-bearing transform ID.
+          // Keep this grant restricted to the shell and its raw import.
+          collectionFrameShell,
+          `${collectionFrameShell}?raw`,
         ],
       },
       // Kept in step with VITE_ATOMIC_SERVER_URL in .env.development — these

@@ -167,6 +167,56 @@ test('lint source setup avoids WASM while build setup includes it', async () => 
   );
 });
 
+test('JS CI mounts the real collection frame raw import without exposing server sources', () => {
+  const modulePath =
+    'browser/data-browser/src/chunks/AppPage/CollectionAppFrame.tsx';
+  const moduleSource = readFileSync(
+    new URL(`../${modulePath}`, import.meta.url),
+    'utf8',
+  );
+  const rawImports = [
+    ...moduleSource.matchAll(/\bimport\s+\w+\s+from\s+['"]([^'"]+\?raw)['"]/g),
+  ].filter(([, specifier]) =>
+    specifier.endsWith('/collection_frame.html.txt?raw'),
+  );
+  assert.equal(rawImports.length, 1);
+
+  const relativeFile = rawImports[0][1].split('?')[0];
+  const containerFile = nodePath.posix.resolve(
+    nodePath.posix.dirname(`/app/${modulePath.slice('browser/'.length)}`),
+    relativeFile,
+  );
+  const repositoryFile = nodePath.posix.normalize(
+    nodePath.posix.join(nodePath.posix.dirname(modulePath), relativeFile),
+  );
+  const shellFile = makeChain('collection-frame-shell');
+  const pipeline = new AtomicServer({
+    ...source(),
+    file: path =>
+      path === repositoryFile ? shellFile : makeChain('other-source-file'),
+  });
+
+  resetCalls();
+  pipeline.jsSource();
+
+  const mounts = recordedCalls();
+  assert.ok(
+    mounts.some(
+      ([name, path, file]) =>
+        name === 'withFile' && path === containerFile && file === shellFile,
+    ),
+    `The actual raw import needs ${repositoryFile} mounted at ${containerFile}`,
+  );
+  assert.equal(
+    mounts.some(
+      ([name, path]) =>
+        name === 'withDirectory' && /^\/server(?:\/|$)/.test(path),
+    ),
+    false,
+    'Only the shared shell should be exposed, not the server source directory',
+  );
+});
+
 test('end-to-end applies overrides to the actual shard run and clone setting', async () => {
   const pipeline = new AtomicServer(source());
   let cloned;
