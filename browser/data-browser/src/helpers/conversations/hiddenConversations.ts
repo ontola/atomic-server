@@ -1,4 +1,4 @@
-import { conversations, type Store } from '@tomic/react';
+import { conversations, SaveQueuedError, type Store } from '@tomic/react';
 import { useSyncExternalStore } from 'react';
 import { fetchPrivateDriveSubject } from '../privateDrive';
 import { fetchMemberOf } from './conversationsEndpoint';
@@ -139,7 +139,14 @@ export async function leaveConversation(
       conversations.properties.conversations,
       listed.filter(s => !leaving.includes(s)),
     );
-    await privateDrive.save();
+
+    try {
+      await privateDrive.save();
+    } catch (e) {
+      // Only the server has not acknowledged yet; the commit is queued and
+      // retried, and the conversation is already hidden on this device.
+      if (!(e instanceof SaveQueuedError)) throw e;
+    }
   }
 }
 

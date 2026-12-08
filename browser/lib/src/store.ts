@@ -78,6 +78,7 @@ import type { OptionalClass, UnknownClass } from './ontology.js';
 import { JSONADParser } from './parse.js';
 import {
   Resource,
+  SaveQueuedError,
   unknownSubject,
   type ResourceReadState,
 } from './resource.js';
@@ -6358,6 +6359,9 @@ export class Store {
    * This is called when Errors occur in some of the library functions.
    */
   public notifyError(e: unknown): void {
+    // A queued save is pending, not failed; the save status UI shows it.
+    if (e instanceof SaveQueuedError) return;
+
     const error = asError(e);
 
     if (this.eventManager.hasSubscriptions(StoreEvents.Error)) {
