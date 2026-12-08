@@ -1,6 +1,13 @@
-import { useEffect, useState, type JSX } from 'react';
+import { useContext, useEffect, useState, type JSX } from 'react';
 import { styled } from 'styled-components';
-import { Datatype, useResource, useTitle, type Property } from '@tomic/react';
+import {
+  Datatype,
+  unknownSubject,
+  useResource,
+  useStore,
+  useTitle,
+  type Property,
+} from '@tomic/react';
 import {
   Dialog,
   DialogActions,
@@ -18,13 +25,22 @@ import {
 } from '@tomic/ui/components/forms/InputStyles';
 import {
   bindFormula,
+  chainProblem,
   columnSlugs,
+  formulaNames,
   inferValueKind,
   isFormulaProperty,
+  toExpression,
   type DerivedColumnSpec,
   type DerivedValueKind,
+  type FormulaNames,
 } from './derivedColumns.js';
 import { useFormulaReady, validateFormula } from './formulaEngine.js';
+import { TablePageContext } from './tablePageContext.js';
+import { resourceTheme } from '@tomic/resource-ui/theme';
+
+/** The user docs on formulas, linked from the dialog. */
+const FORMULA_DOCS = 'https://docs.atomicdata.dev/app/tables.html#formulas';
 
 interface DerivedColumnDialogProps {
   open: boolean;
@@ -88,11 +104,44 @@ export function DerivedColumnDialog({
     },
   ];
 
-  const slugs = columnSlugs(
-    classProperties
-      .filter(isFormulaProperty)
-      .map(property => [property.shortname, property.subject]),
-  );
+  const store = useStore();
+  const { tableClassSubject, derivedColumns } = useContext(TablePageContext);
+  const others = derivedColumns.filter(spec => spec.id !== draftId);
+  const othersKey = others.map(spec => `${spec.id}:${spec.label}`).join('\n');
+  // Without the names reached through references and the other computed
+  // columns (loading, or no table around this dialog), the row's own columns.
+  const [named, setNamed] = useState<FormulaNames>();
+
+  useEffect(() => {
+    if (!open || tableClassSubject === unknownSubject) {
+      return;
+    }
+
+    let current = true;
+
+    formulaNames(store, tableClassSubject, classProperties, others).then(
+      result => current && setNamed(result),
+      () => undefined,
+    );
+
+    return () => {
+      current = false;
+    };
+  }, [open, store, tableClassSubject, classProperties, othersKey]);
+
+  // The column itself is a name too, last, so using it reads as a loop rather
+  // than as an unknown column.
+  const slugs = columnSlugs([
+    ...Object.entries(
+      named?.names ??
+        columnSlugs(
+          classProperties
+            .filter(isFormulaProperty)
+            .map(property => [property.shortname, property.subject]),
+        ),
+    ),
+    [label.trim() || 'column', { column: draftId }],
+  ]);
 
   // Reset to the spec being edited (or a fresh one) every time it opens, so a
   // cancelled edit doesn't leak into the next one.
@@ -106,34 +155,61 @@ export function DerivedColumnDialog({
     setLabel(editing?.label ?? '');
     // A column stored with generated names (`v0`) is shown by its columns' slugs.
     const slugOf = Object.fromEntries(
-      Object.entries(slugs).map(([slug, subject]) => [subject, slug]),
+      Object.entries(slugs).flatMap(([slug, binding]) =>
+        typeof binding === 'string' ? [[binding, slug]] : [],
+      ),
     );
     setFormula(
-      (editing?.formula ?? '').replace(
-        /\b[A-Za-z_]\w*\b/g,
-        name => slugOf[editing?.vars[name] ?? ''] ?? name,
-      ),
+      (editing?.formula ?? '').replace(/\b[A-Za-z_]\w*\b/g, name => {
+        const binding = editing?.vars[name];
+
+        return (typeof binding === 'string' && slugOf[binding]) || name;
+      }),
     );
     setValueKind(editing?.valueKind);
     show();
   }, [open]);
 
+  // The hint: the row's columns, those one link away, and the other computed
+  // columns. Deeper paths bind too, but would make the list unreadable.
+  const usable = Object.entries(slugs)
+    .filter(
+      ([name, binding]) =>
+        (!name.includes('.') || named?.reachable.includes(name)) &&
+        !(
+          typeof binding === 'object' &&
+          'column' in binding &&
+          binding.column === draftId
+        ),
+    )
+    .map(([name]) => name)
+    .join(', ');
   const { vars, unknown } = bindFormula(formula, slugs);
   const [[missing, suggestion] = []] = unknown;
-  const readsInstants = Object.values(vars).every(subject =>
-    [Datatype.TIMESTAMP, Datatype.DATE].includes(
-      classProperties.find(p => p.subject === subject)?.datatype as Datatype,
-    ),
+  const readsInstants = Object.values(vars).every(
+    binding =>
+      typeof binding === 'string' &&
+      [Datatype.TIMESTAMP, Datatype.DATE].includes(
+        classProperties.find(p => p.subject === binding)?.datatype as Datatype,
+      ),
   );
   const shownAs =
     inferValueKind(formula, readsInstants && Object.keys(vars).length > 0) ??
     valueKind;
 
+  // The spec this dialog would save, with the view's other computed columns,
+  // so a chain is checked the way the store will evaluate it.
+  const draft: DerivedColumnSpec = {
+    id: draftId,
+    label: label.trim(),
+    formula,
+    vars,
+  };
+  const expression = toExpression(draft, others);
   const problem = missing
     ? `There is no column "${missing}".${suggestion ? ` Did you mean "${suggestion}"?` : ''}`
-    : ready &&
-      formula.trim() &&
-      validateFormula({ kind: 'formula', formula, vars });
+    : (chainProblem(draft, others) ??
+      (ready && expression && validateFormula(expression)));
   const valid =
     ready && formula.trim() !== '' && label.trim() !== '' && problem === null;
 
@@ -169,7 +245,7 @@ export function DerivedColumnDialog({
         <Field
           label='Formula'
           helper={`Combine columns with + - * / and functions: now(), coalesce(a, b), days(ms), addDays(date, n), daysUntilAnniversary(date), min, max, if(test, a, b). Dates are milliseconds, a missing value leaves the cell empty, and 1/2 is 0 (write 1.0/2). Columns you can use: ${
-            Object.keys(slugs).join(', ') || 'none yet'
+            usable || 'none yet'
           }.`}
           helperAlwaysVisible
           error={problem ? new Error(problem) : undefined}
@@ -184,6 +260,13 @@ export function DerivedColumnDialog({
             />
           </InputWrapper>
         </Field>
+        <Help>
+          Read a column through a link with a dot, like{' '}
+          <code>project.rate</code>, or use another computed column by its name.
+          <HelpLink href={FORMULA_DOCS} target='_blank' rel='noreferrer'>
+            How formulas work
+          </HelpLink>
+        </Help>
         <Examples>
           {examples.map(example => (
             <Button
@@ -245,6 +328,16 @@ export function PropertyOption({
     <option value={property.subject}>{title || property.shortname}</option>
   );
 }
+
+const Help = styled.p`
+  margin: 0 0 0.5rem;
+  font-size: 0.9em;
+  color: ${p => resourceTheme(p.theme).colors.textLight};
+`;
+
+const HelpLink = styled.a`
+  margin-inline-start: 0.5ch;
+`;
 
 const Examples = styled.div`
   display: flex;

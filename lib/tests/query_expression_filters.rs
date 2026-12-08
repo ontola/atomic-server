@@ -260,3 +260,143 @@ async fn a_running_row_is_measured_against_the_callers_clock() {
         .unwrap();
     assert_eq!(result.subjects.len(), 0);
 }
+
+/// A formula can read through a reference: each entry points at a project, and
+/// "hours × project rate" reads the rate off the project. Filters and totals
+/// follow the same path the cells do; an entry whose project the store does not
+/// have is empty, not zero.
+#[tokio::test]
+async fn a_path_through_a_reference_filters_and_totals() {
+    use atomic_lib::expression::Binding;
+
+    const PROJECT: &str = "https://example.com/properties/project";
+    const HOURS: &str = urls::CREATED_AT;
+    const RATE: &str = urls::FILESIZE;
+
+    let store = Db::init_temp("expression_filter_path").await.unwrap();
+    let (_agent, drive) = store.setup("Alice").await.unwrap();
+    // The entries are public, and of the projects only "Dear" is.
+    let public = Value::ResourceArray(vec![urls::PUBLIC_AGENT.into()]);
+    let projects = store
+        .create_resource(urls::FOLDER, &drive, "Projects", None)
+        .await
+        .unwrap();
+    let cheap = store
+        .create_resource(
+            urls::FOLDER,
+            &projects,
+            "Cheap",
+            Some(vec![(RATE, Value::Integer(10))]),
+        )
+        .await
+        .unwrap();
+    let dear = store
+        .create_resource(
+            urls::FOLDER,
+            &projects,
+            "Dear",
+            Some(vec![
+                (RATE, Value::Integer(100)),
+                (urls::READ, public.clone()),
+            ]),
+        )
+        .await
+        .unwrap();
+    let table = store
+        .create_resource(
+            urls::FOLDER,
+            &drive,
+            "Entries",
+            Some(vec![(urls::READ, public.clone())]),
+        )
+        .await
+        .unwrap();
+
+    for (hours, project) in [
+        (2, cheap.clone()),
+        (3, dear.clone()),
+        (1, dear.clone()),
+        (5, "did:ad:not-in-this-store".to_string()),
+    ] {
+        store
+            .create_resource(
+                urls::FOLDER,
+                &table,
+                &format!("{hours}h"),
+                Some(vec![
+                    (HOURS, Value::Timestamp(hours)),
+                    (PROJECT, Value::AtomicUrl(project.into())),
+                ]),
+            )
+            .await
+            .unwrap();
+    }
+
+    let amount = Expression {
+        formula: "hours * project.rate".into(),
+        vars: [
+            ("hours".to_string(), Binding::property(HOURS)),
+            (
+                "project.rate".to_string(),
+                Binding::Path(vec![PROJECT.into(), RATE.into()]),
+            ),
+        ]
+        .into(),
+    };
+    assert!(amount.validate().is_ok());
+
+    let mut query = query_for(&table);
+    query.expression_filters = vec![ExpressionFilter {
+        expression: amount.clone(),
+        operator: FilterOperator::GreaterThan,
+        value: 50.0,
+        now_ms: None,
+        tz_offset_minutes: 0,
+    }];
+    let result = store.query(&query).await.unwrap();
+    assert_eq!(
+        result.count, 2,
+        "300 and 100; 20 is too little, and the entry whose project is missing has no amount"
+    );
+
+    let mut totals = query_for(&table);
+    totals.aggregation = Some(Aggregation {
+        aggregates: vec![Aggregate {
+            id: None,
+            property: None,
+            expression: Some(amount),
+            function: AggregateFunction::Sum,
+        }],
+        group_by: None,
+        now_ms: None,
+        tz_offset_minutes: 0,
+    });
+    let result = store.query(&totals).await.unwrap();
+    let outcome = &result.aggregates[0];
+    assert_eq!(outcome.value, Some(420.0), "20 + 300 + 100");
+    assert_eq!(outcome.count, 3, "the entry without a project is left out");
+
+    // A reader who may not see a project gets an empty value for it, never its
+    // rate: anonymously, only the public project's entries add up.
+    totals.for_agent = urls::PUBLIC_AGENT.into();
+    let result = store.query(&totals).await.unwrap();
+    assert_eq!(result.count, 4, "every entry is public");
+    let outcome = &result.aggregates[0];
+    assert_eq!(outcome.value, Some(400.0), "300 + 100, not the private 20");
+    assert_eq!(outcome.count, 2);
+
+    let mut cheap_only = query_for(&table);
+    cheap_only.for_agent = urls::PUBLIC_AGENT.into();
+    cheap_only.expression_filters = vec![ExpressionFilter {
+        expression: query.expression_filters[0].expression.clone(),
+        operator: FilterOperator::LessThan,
+        value: 50.0,
+        now_ms: None,
+        tz_offset_minutes: 0,
+    }];
+    let result = store.query(&cheap_only).await.unwrap();
+    assert_eq!(
+        result.count, 0,
+        "the private rate does not leak through a filter"
+    );
+}
