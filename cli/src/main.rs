@@ -196,27 +196,31 @@ enum Commands {
         #[arg(long)]
         public: bool,
     },
-    /// Full text search
+    /// Full-text search in the drive, one line per hit (like `ls`)
     #[command(after_help = "\
+        Matches words in names, descriptions and document text, best first. \
+        Searches the drive in the config unless --parent or --drive says otherwise. \n\n\
         Examples: \n\n\
-        $ atomic-cli search invoice\n\
-        $ atomic-cli search \"expense policy\" --parent atomic:<drive>\
+        $ atomic-cli search wifi\n\
+        $ atomic-cli search \"expense policy\" --parent atomic:<folder>\n\
+        $ atomic-cli search bram | jq -r 'select(.class[] == \"person\") | .\"@id\"'\
     ")]
     Search {
-        /// The search query
+        /// The words to search for
         #[arg(required = true)]
         query: String,
-        /// Subject URL of the parent Resource to filter by
+        /// Only inside this resource (a folder, say)
         #[arg(long)]
         parent: Option<String>,
-        /// Server URL to search on
-        /// Will query this + `/search` if provided.
-        /// Defaults to the server in the config.
+        /// The drive to search. Defaults to the drive in the config.
         #[arg(long)]
-        server: Option<String>,
-        /// Serialization format
-        #[arg(long, value_enum, default_value = "pretty")]
-        as_: SerializeOptions,
+        drive: Option<String>,
+        /// The most hits to print
+        #[arg(long, default_value = "20")]
+        limit: usize,
+        /// ndjson (default in a pipe), json or pretty (default on a terminal)
+        #[arg(long = "as", value_enum)]
+        as_: Option<OutputFormat>,
     },
     /// List the children of a resource (default: the configured drive)
     #[command(after_help = "\
@@ -749,10 +753,18 @@ async fn exec_command(context: &mut Context) -> AtomicResult<()> {
         Commands::Search {
             query,
             parent,
-            server,
+            drive,
+            limit,
             as_,
         } => {
-            search::search(context, query, parent, server, &as_).await?;
+            let remote = remote::connect(context)?;
+            let args = search::SearchArgs {
+                query,
+                parent,
+                drive,
+                limit,
+            };
+            search::search(context, &remote, args, print::output_format(as_)).await?;
         }
         Commands::Ls {
             subject,

@@ -70,7 +70,7 @@ pub async fn drive_of(remote: &Remote, subject: &str) -> AtomicResult<Option<Str
 }
 
 /// What a person calls a resource: its name, shortname or filename.
-fn display_name(resource: &Value) -> Value {
+pub fn display_name(resource: &Value) -> Value {
     [urls::NAME, urls::SHORTNAME, urls::FILENAME]
         .iter()
         .find_map(|p| resource.get(*p).filter(|v| v.is_string()).cloned())
@@ -152,22 +152,25 @@ pub async fn ls(
             .map(str::to_lowercase)
             .unwrap_or_default()
     });
-    emit(&rows, format, false, |row| {
-        format!(
-            "{: <30} {: <14} {}",
-            row["name"].as_str().unwrap_or("(no name)"),
-            row["class"]
-                .as_array()
-                .map(|c| c
-                    .iter()
-                    .filter_map(Value::as_str)
-                    .collect::<Vec<_>>()
-                    .join(","))
-                .unwrap_or_default(),
-            row["@id"].as_str().unwrap_or_default()
-        )
-    });
+    emit(&rows, format, false, listing_line);
     Ok(())
+}
+
+/// A `{@id, name, class}` row of `ls` or `search`, for a person.
+pub fn listing_line(row: &Value) -> String {
+    format!(
+        "{: <30} {: <14} {}",
+        row["name"].as_str().unwrap_or("(no name)"),
+        row["class"]
+            .as_array()
+            .map(|c| c
+                .iter()
+                .filter_map(Value::as_str)
+                .collect::<Vec<_>>()
+                .join(","))
+            .unwrap_or_default(),
+        row["@id"].as_str().unwrap_or_default()
+    )
 }
 
 pub async fn cat(
