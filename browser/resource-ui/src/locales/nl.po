@@ -2598,6 +2598,7 @@ msgstr "Er zijn nog geen tags."
 msgid "Open tag page"
 msgstr "Tagpagina openen"
 
+#: ../data-browser/src/actions/resourceActions.tsx
 #: ../data-browser/src/components/ShareLink.tsx
 msgid "Link copied to clipboard"
 msgstr "Link naar klembord gekopieerd"
@@ -14392,3 +14393,10 @@ msgstr "Kolommen en totalen"
 #: ../data-browser/src/chunks/AppPage/CollectionAppFrame.tsx
 msgid "The active collection changed."
 msgstr "De actieve collectie is gewijzigd."
+#: ../data-browser/src/actions/resourceActions.tsx
+msgid "Copy link"
+msgstr "Link kopiëren"
+
+#: ../data-browser/src/actions/resourceActions.tsx
+msgid "Copy the link to this resource."
+msgstr "Kopieer de link naar deze resource."

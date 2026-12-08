@@ -20,6 +20,7 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 - Drive apps can upload files and preview files they can read, up to 50 MB. #2739
 - Drive apps can open confirmed external links, receive launch inputs, and remember local preferences per account and installation. #2737
 
+- Add a "Copy link" action to the resource context menu.
 - Leaving a conversation while its change is still being sent no longer shows a 'Save is still queued' error.
 
 ## [v0.41.3] - 2026-12-07

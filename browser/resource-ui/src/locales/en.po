@@ -2598,6 +2598,7 @@ msgstr "There are no tags yet."
 msgid "Open tag page"
 msgstr "Open tag page"
 
+#: ../data-browser/src/actions/resourceActions.tsx
 #: ../data-browser/src/components/ShareLink.tsx
 msgid "Link copied to clipboard"
 msgstr "Link copied to clipboard"
@@ -14392,3 +14393,10 @@ msgstr "Columns and totals"
 #: ../data-browser/src/chunks/AppPage/CollectionAppFrame.tsx
 msgid "The active collection changed."
 msgstr "The active collection changed."
+#: ../data-browser/src/actions/resourceActions.tsx
+msgid "Copy link"
+msgstr "Copy link"
+
+#: ../data-browser/src/actions/resourceActions.tsx
+msgid "Copy the link to this resource."
+msgstr "Copy the link to this resource."

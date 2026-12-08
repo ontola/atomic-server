@@ -2597,6 +2597,7 @@ msgstr "Belum ada tag."
 msgid "Open tag page"
 msgstr "Buka halaman tag"
 
+#: ../data-browser/src/actions/resourceActions.tsx
 #: ../data-browser/src/components/ShareLink.tsx
 msgid "Link copied to clipboard"
 msgstr "Tautan disalin ke papan klip"
@@ -14381,3 +14382,10 @@ msgstr "Kolom dan total"
 #: ../data-browser/src/chunks/AppPage/CollectionAppFrame.tsx
 msgid "The active collection changed."
 msgstr "Koleksi aktif telah berubah."
+#: ../data-browser/src/actions/resourceActions.tsx
+msgid "Copy link"
+msgstr "Salin tautan"
+
+#: ../data-browser/src/actions/resourceActions.tsx
+msgid "Copy the link to this resource."
+msgstr "Salin tautan ke sumber daya ini."
