@@ -623,3 +623,27 @@ fn a_stray_operator_in_a_condition_is_a_syntax_error() {
         "yes\n"
     );
 }
+
+/// Text that is small as text and large as values: `jq` weighs its input
+/// as it reads it, before a program runs.
+#[test]
+fn jq_weighs_its_input() {
+    let big = "x=$(printf '%04000000d' 0)";
+    let half = "x=$(printf '%02000000d' 0)";
+    for script in [
+        format!("{big}; echo $x | tr 0 '\\n' | jq -R . | wc -l"),
+        format!("{half}; echo $x | sed 's/0/0,/g; s/^/[/; s/,$/]/' | jq length"),
+        format!("{half}; echo $x | sed 's/0/0 /g' | jq -c . | wc -l"),
+    ] {
+        let result = run(&script);
+        assert!(
+            result.stderr.contains("more than jq takes"),
+            "{}",
+            result.stderr
+        );
+    }
+    assert_eq!(
+        run("printf '%s\\n' {1..5000} | jq -s length").stdout,
+        "5000\n"
+    );
+}

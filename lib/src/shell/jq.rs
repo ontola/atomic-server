@@ -265,6 +265,18 @@ fn regex(input: &Val, re: &Val, flags: &Val, mismatches: bool, matches: bool) ->
 /// Refuses a value heavier than [`MAX_WEIGHT`]. Walks no further than that.
 fn weigh(value: &Val) -> Result<(), Error<Val>> {
     let mut left = MAX_WEIGHT;
+    if !weighs_at_most(value, &mut left) {
+        return Err(Error::str(format!(
+            "a value grew larger than {} MiB. Select less, or work on one item at a time.",
+            MAX_WEIGHT >> 20
+        )));
+    }
+    on_time()
+}
+
+/// Takes the weight of `value` off `left`; `false` when it is heavier.
+/// Walks no further than that.
+fn weighs_at_most(value: &Val, left: &mut usize) -> bool {
     let mut todo = vec![value];
     while let Some(value) = todo.pop() {
         let cost = match value {
@@ -282,15 +294,12 @@ fn weigh(value: &Val) -> Result<(), Error<Val>> {
             }
             _ => 16,
         };
-        if cost > left {
-            return Err(Error::str(format!(
-                "a value grew larger than {} MiB. Select less, or work on one item at a time.",
-                MAX_WEIGHT >> 20
-            )));
+        match left.checked_sub(cost) {
+            Some(rest) => *left = rest,
+            None => return false,
         }
-        left -= cost;
     }
-    on_time()
+    true
 }
 
 /// `a * b`, refusing a string repeated into something too large before it
@@ -935,17 +944,37 @@ fn execute_into(job: &Job, done: &mut Done) -> Result<i32, Failure> {
     values.push(to_val(&args.to_string()).map_err(|e| (2, e))?);
 
     // Inputs.
+    // The input is weighed as it is read, like the values a program
+    // builds: millions of empty lines or of small numbers are small as text
+    // and large as values.
     let mut inputs: Vec<Val> = Vec::new();
+    let mut left = MAX_WEIGHT;
+    let mut take = |inputs: &mut Vec<Val>, value: Val| -> Result<(), Failure> {
+        if !weighs_at_most(&value, &mut left) {
+            return Err((
+                2,
+                format!(
+                    "the input holds more than jq takes at once ({} MiB as values, 16 bytes for each one). Select less first, with head or grep.",
+                    MAX_WEIGHT >> 20
+                ),
+            ));
+        }
+        inputs.push(value);
+        Ok(())
+    };
     if job.raw_input {
         if job.slurp {
-            inputs.push(Val::from(job.input.clone()));
+            take(&mut inputs, Val::from(job.input.clone()))?;
         } else {
-            inputs.extend(job.input.lines().map(|line| Val::from(line.to_string())));
+            for line in job.input.lines() {
+                take(&mut inputs, Val::from(line.to_string()))?;
+            }
         }
     } else {
         check_nesting(&job.input).map_err(|e| (2, e))?;
         for item in read::parse_many(job.input.as_bytes()) {
-            inputs.push(item.map_err(|e| (2, format!("the input is not JSON: {e}")))?);
+            let value = item.map_err(|e| (2, format!("the input is not JSON: {e}")))?;
+            take(&mut inputs, value)?;
         }
         if job.slurp {
             inputs = vec![inputs.into_iter().collect()];

@@ -909,7 +909,7 @@ struct Outcome {
     peak: usize,
 }
 
-fn run(script: &str, last: &std::path::Path) -> Outcome {
+fn run(script: &str, stdin: &str, last: &std::path::Path) -> Outcome {
     // Written first: if the process dies, this is the script that did it.
     let _ = std::fs::write(last, script);
     let before = LIVE.load(Ordering::Relaxed);
@@ -923,7 +923,7 @@ fn run(script: &str, last: &std::path::Path) -> Outcome {
                 let mut shell = Shell::new(NoHost, limits());
                 // What a script may find in its scratch space.
                 let _ = shell.files().write("/tmp/f", "b 2\na 1\nc 3\n", false);
-                shell.run_with_stdin(script, "one\ntwo 2\n".into()).await
+                shell.run_with_stdin(script, stdin.into()).await
             })
     });
     let took = started.elapsed();
@@ -963,7 +963,7 @@ fn generated_scripts_stay_within_the_limits() {
     // One script from a file, to look at a failure by itself.
     if let Ok(path) = std::env::var("SHELL_PROPERTY_SCRIPT") {
         let script = std::fs::read_to_string(&path).expect("the script file");
-        let Outcome { result, took, peak } = run(&script, &last);
+        let Outcome { result, took, peak } = run(&script, "", &last);
         println!(
             "exit {} in {took:?}, peak {} MiB\n{}",
             result.exit_code,
@@ -981,7 +981,7 @@ fn generated_scripts_stay_within_the_limits() {
             break;
         }
         let script = gen.script();
-        let Outcome { result, took, peak } = run(&script, &last);
+        let Outcome { result, took, peak } = run(&script, "one\ntwo 2\n", &last);
         ran += 1;
         slowest = slowest.max(took);
         largest = largest.max(peak);
