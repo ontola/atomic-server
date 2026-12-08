@@ -1,5 +1,8 @@
 ## Unreleased
 
+* Renamed from `atomic_store` to `atomic_sync` and published on pub.dev
+  (`dart pub add atomic_sync`). Change `package:atomic_store/atomic_store.dart`
+  to `package:atomic_sync/atomic_sync.dart`.
 * `Store.installOntology` stores an app's ontology bundle in the local store
   as if it had been fetched (no network, no commit, nothing syncs), so its
   classes and properties resolve offline. `StoreBackend.installOntology` is

@@ -1,4 +1,4 @@
-name: Release (github, dockerhub, crates.io, npm)
+name: Release (github, dockerhub, crates.io, npm, pub.dev)
 
 # Least privilege per job below; nothing here needs more than `contents`.
 # Creating the release and attaching assets need `contents: write`; the
@@ -16,6 +16,15 @@ on:
         description: Existing release tag whose missing crates should be published
         required: true
         type: string
+      dart_dry_run:
+        description: >-
+          Dart packages: only validate (`pub publish --dry-run`) and skip the
+          precompiled binaries. Untick to publish the tag's missing versions
+          to pub.dev (needs "workflow_dispatch" allowed in each package's
+          pub.dev automated publishing settings).
+        required: false
+        default: true
+        type: boolean
 
 jobs:
   crates:
@@ -318,6 +327,238 @@ jobs:
 
           if [ "${#new_packages[@]}" -gt 0 ]; then
             echo "::error::Not on npm yet, so Trusted Publishing cannot publish them: ${new_packages[*]}. The owner publishes each once (in browser: pnpm run -r build, then pnpm publish --access public --no-git-checks in browser/<pkg>; pnpm, not npm, so workspace:* deps are rewritten), adds a Trusted Publisher for release.yml, then re-runs this job."
+            exit 1
+          fi
+
+  # The Dart packages on pub.dev: atomic_sync, atomic_sync_ui and
+  # atomic_sync_flutter. Three jobs, because the precompiled native libraries
+  # and the published packages must come from one set of files.
+  #
+  # In the repository the packages reach each other and atomic_lib by path and
+  # say `publish_to: none`; tools/prepare-dart-publish.mjs rewrites them into
+  # their published form (hosted dependencies, atomic_lib from crates.io, the
+  # cargokit.yaml that turns precompiled binaries on). cargokit finds a
+  # precompiled binary by a hash of rust/src, Cargo.toml, Cargo.lock and
+  # cargokit.yaml, so `dart-precompile` builds from exactly the files
+  # `dart-prepare` wrote, and `dart-publish` uploads those same files.
+  dart-prepare:
+    name: Prepare the Dart packages for pub.dev
+    # The published bridge crate pins atomic_lib =<version> from crates.io, and
+    # its Cargo.lock can only be written once that version is there.
+    needs: crates
+    # Deliberately NOT CI_RUNNER, same reason as `crates`.
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+      - uses: dtolnay/rust-toolchain@1.98.1 # keep in step with rust-toolchain.toml
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      # The sparse index can trail a fresh `cargo publish` by a little while.
+      - name: Wait for atomic_lib on crates.io
+        env:
+          RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          set -euo pipefail
+          version="${RELEASE_TAG#v}"
+          for _ in $(seq 60); do
+            if curl --fail --silent https://index.crates.io/at/om/atomic_lib | grep -q "\"vers\":\"${version}\""; then
+              exit 0
+            fi
+            sleep 10
+          done
+          echo "::error::atomic_lib ${version} is not on crates.io."
+          exit 1
+
+      # Without the CARGOKIT_PUBLIC_KEY variable there is no cargokit.yaml: the
+      # packages still publish, and every app builds the Rust library from
+      # source (which needs rustup on the developer's machine).
+      - name: Rewrite the packages into their published form
+        env:
+          RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+          CARGOKIT_PUBLIC_KEY: ${{ vars.CARGOKIT_PUBLIC_KEY }}
+        run: node tools/prepare-dart-publish.mjs "${RELEASE_TAG#v}" --repository "${GITHUB_REPOSITORY}"
+
+      # A tarball, not the directories: upload-artifact drops the executable
+      # bit (cargokit runs run_build_tool.sh directly) and hidden files.
+      - name: Pack the prepared packages
+        run: tar -czf dart-packages.tgz -C packages atomic_sync atomic_sync_ui atomic_sync_flutter
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dart-packages
+          path: dart-packages.tgz
+          retention-days: 7
+
+  # Signed native libraries for cargokit, as assets of a `precompiled_<hash>`
+  # GitHub release (cargokit's build_tool creates it). An app whose machine has
+  # no rustup downloads them; with rustup, cargokit builds from source unless
+  # the app opts in (`use_precompiled_binaries: true` in cargokit_options.yaml).
+  # A run on the same files skips the targets that are already uploaded.
+  #
+  # Only when the key pair is configured: the public key is the repository
+  # VARIABLE `CARGOKIT_PUBLIC_KEY` (it ends up in the published cargokit.yaml),
+  # the private key the SECRET `CARGOKIT_PRIVATE_KEY`. Both come from
+  # `dart run build_tool gen-key` in packages/atomic_sync_flutter/cargokit/build_tool.
+  # Linux is built for x86_64 only (cargokit cannot cross-compile there), with
+  # the runner's glibc; other Linux machines build from source.
+  dart-precompile:
+    name: Precompile the native library (${{ matrix.os }})
+    needs: dart-prepare
+    if: vars.CARGOKIT_PUBLIC_KEY != '' && !(github.event_name == 'workflow_dispatch' && inputs.dart_dry_run)
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Linux x86_64 and the four Android ABIs.
+          - os: ubuntu-latest
+            android: true
+          # macOS (arm64, x86_64) and iOS (device, both simulators).
+          - os: macos-latest
+          # Windows (x64, arm64). Not verified to build yet: a failure here
+          # must not hold back the release, Windows then builds from source.
+          - os: windows-latest
+            optional: true
+    continue-on-error: ${{ matrix.optional == true }}
+    # Hosted, not CI_RUNNER: macOS and Windows have to be, and a release must
+    # not wait on one machine being switched on.
+    runs-on: ${{ matrix.os }}
+    # Fat LTO and one codegen unit per target (rust/Cargo.toml), five targets
+    # per runner.
+    timeout-minutes: 300
+    permissions:
+      # Creates the precompiled_<hash> release and uploads its assets.
+      contents: write
+    steps:
+      - name: The private key must be set too
+        env:
+          PRIVATE_KEY: ${{ secrets.CARGOKIT_PRIVATE_KEY }}
+        shell: bash
+        run: |
+          if [ -z "$PRIVATE_KEY" ]; then
+            echo "::error::vars.CARGOKIT_PUBLIC_KEY is set but secrets.CARGOKIT_PRIVATE_KEY is not, so the published cargokit.yaml would point at binaries nobody can sign."
+            exit 1
+          fi
+      - uses: actions/download-artifact@v4
+        with:
+          name: dart-packages
+      - name: Unpack the prepared packages
+        shell: bash
+        run: mkdir packages && tar -xzf dart-packages.tgz -C packages
+      # cargokit reads the channel from rust/rust-toolchain.toml and adds the
+      # targets itself; this only makes sure rustup and that toolchain exist.
+      - uses: dtolnay/rust-toolchain@1.98.1 # keep in step with rust-toolchain.toml
+      - uses: dart-lang/setup-dart@v1
+      - name: Precompile and upload
+        working-directory: packages/atomic_sync_flutter/cargokit/build_tool
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PRIVATE_KEY: ${{ secrets.CARGOKIT_PRIVATE_KEY }}
+        run: |
+          set -euo pipefail
+          dart pub get
+          args=(precompile-binaries -v --manifest-dir=../../rust --repository="${GITHUB_REPOSITORY}")
+          if [ "${{ matrix.android == true }}" = true ]; then
+            # NDK as the atomic.place app uses; cargokit installs it when the
+            # runner lacks it. minSdk 24 is Flutter's own minimum.
+            args+=(--android-sdk-location="${ANDROID_HOME}" --android-ndk-version=27.0.12077973 --android-min-sdk-version=24)
+          fi
+          dart run build_tool "${args[@]}"
+
+  # pub.dev automated publishing: no stored token. Each package's admin page on
+  # pub.dev trusts this repository with tag pattern `v{{version}}` (and,
+  # optionally, the `pub-dev` environment below), so a `vX.Y.Z` tag push gets
+  # an OIDC token for it. Automated publishing can only be switched on for a
+  # package that exists, so the first version of each is published by hand.
+  dart-publish:
+    name: Publish the Dart packages to pub.dev
+    needs: [dart-prepare, dart-precompile]
+    # Runs when precompiling succeeded or was skipped (no key, or a dry run).
+    # A failed precompile stops the publish: pub.dev versions are permanent,
+    # and the published cargokit.yaml would point at missing binaries.
+    if: >-
+      always() && needs.dart-prepare.result == 'success' &&
+      (needs.dart-precompile.result == 'success' || needs.dart-precompile.result == 'skipped')
+    # Deliberately NOT CI_RUNNER, same reason as `crates`.
+    runs-on: ubuntu-latest
+    environment: pub-dev
+    permissions:
+      contents: read
+      # The OIDC token pub.dev accepts instead of a credential.
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: dart-packages
+      # Outside a git checkout, like a package from the pub cache: pub then
+      # applies only the packages' own .gitignore files.
+      - name: Unpack the prepared packages
+        run: mkdir packages && tar -xzf dart-packages.tgz -C packages
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.44.7'
+          channel: stable
+      - name: Publish missing versions (dependencies first)
+        env:
+          RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dart_dry_run }}
+        run: |
+          set -euo pipefail
+          version="${RELEASE_TAG#v}"
+
+          on_pub() { # on_pub <package> [<version>]: exists (with that version)?
+            curl --fail --silent "https://pub.dev/api/packages/$1" -o /tmp/pub.json || return 1
+            [ -z "${2:-}" ] && return 0
+            python3 -c 'import json,sys; sys.exit(not any(v["version"] == sys.argv[1] for v in json.load(open("/tmp/pub.json"))["versions"]))' "$2"
+          }
+
+          # A fresh token per package: the OIDC token is short-lived, and the
+          # wait for a dependency to show up below can take minutes.
+          pub_token() {
+            PUB_TOKEN=$(curl --fail --silent --show-error \
+              -H "Authorization: bearer ${ACTIONS_ID_TOKEN_REQUEST_TOKEN}" \
+              "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=https://pub.dev" | python3 -c 'import json,sys; print(json.load(sys.stdin)["value"])')
+            export PUB_TOKEN
+            flutter pub token add https://pub.dev --env-var PUB_TOKEN
+          }
+
+          new_packages=()
+          for package in atomic_sync atomic_sync_ui atomic_sync_flutter; do
+            if [ "$DRY_RUN" = true ]; then
+              # Before atomic_sync and atomic_sync_ui have this version on
+              # pub.dev, atomic_sync_flutter cannot resolve its dependencies;
+              # tools/prepare-dart-publish.mjs has checked its files instead.
+              if [ "$package" = atomic_sync_flutter ] && ! { on_pub atomic_sync "$version" && on_pub atomic_sync_ui "$version"; }; then
+                echo "::notice::Skipping the atomic_sync_flutter dry run: its dependencies ${version} are not on pub.dev yet."
+                continue
+              fi
+              (cd "packages/$package" && flutter pub publish --dry-run)
+              continue
+            fi
+            if on_pub "$package" "$version"; then
+              echo "$package $version is already on pub.dev; skipping"
+              continue
+            fi
+            if ! on_pub "$package"; then
+              new_packages+=("$package")
+              continue
+            fi
+            if [ "$package" = atomic_sync_flutter ]; then
+              for dep in atomic_sync atomic_sync_ui; do
+                for _ in $(seq 30); do on_pub "$dep" "$version" && break; sleep 10; done
+              done
+            fi
+            pub_token
+            (cd "packages/$package" && flutter pub publish --force)
+          done
+
+          if [ "${#new_packages[@]}" -gt 0 ]; then
+            echo "::error::Not on pub.dev yet, so automated publishing cannot publish them: ${new_packages[*]}. The owner publishes each once by hand (see docs/src/flutter.md, 'Releasing the packages'), turns on automated publishing for this repository with tag pattern v{{version}}, then re-runs this job."
             exit 1
           fi
 

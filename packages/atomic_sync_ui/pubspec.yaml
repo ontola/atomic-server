@@ -1,5 +1,5 @@
 name: atomic_sync_ui
-description: Shared Atomic account, device sync, and drive settings UI from the Atomic app.
+description: Flutter widgets for Atomic Sync apps, shared with atomic.place, such as the account, device pairing and drive settings UI.
 version: 0.1.0
 publish_to: none
 

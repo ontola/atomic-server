@@ -1,10 +1,10 @@
 name: Atomic Flutter package
 on:
   pull_request:
-    paths: ['packages/atomic_sync_ui/**', 'packages/atomic_chat/**', 'packages/atomic_sync/**', 'packages/atomic_sync_flutter/**', 'flutter/**', 'lib/**', 'tools/flutter-i18n.mjs', '.github/workflows/atomic-flutter.yml']
+    paths: ['packages/atomic_sync_ui/**', 'packages/atomic_chat/**', 'packages/atomic_sync/**', 'packages/atomic_sync_flutter/**', 'flutter/**', 'lib/**', 'tools/flutter-i18n.mjs', 'tools/prepare-dart-publish.mjs', '.github/workflows/atomic-flutter.yml']
   push:
     branches: [develop]
-    paths: ['packages/atomic_sync_ui/**', 'packages/atomic_chat/**', 'packages/atomic_sync/**', 'packages/atomic_sync_flutter/**', 'flutter/**', 'lib/**', 'tools/flutter-i18n.mjs', '.github/workflows/atomic-flutter.yml']
+    paths: ['packages/atomic_sync_ui/**', 'packages/atomic_chat/**', 'packages/atomic_sync/**', 'packages/atomic_sync_flutter/**', 'flutter/**', 'lib/**', 'tools/flutter-i18n.mjs', 'tools/prepare-dart-publish.mjs', '.github/workflows/atomic-flutter.yml']
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
@@ -118,3 +118,31 @@ jobs:
         working-directory: packages/atomic_sync_flutter
       - name: Fail when the committed bindings are stale
         run: git diff --exit-code -- packages/atomic_sync_flutter/lib/bridge packages/atomic_sync_flutter/rust/src/frb_generated.rs
+  publish-check:
+    # What the release (release.yml, dart-*) sends to pub.dev, checked on every
+    # change: the packages rewritten into their published form, then
+    # `pub publish --dry-run` outside the git checkout, as in the release.
+    # atomic_sync_flutter is not dry-run here: it depends on this version of
+    # atomic_sync and atomic_sync_ui, which are not on pub.dev before the
+    # release, so pub cannot resolve it. The prepare script checks its files
+    # (pubspec, Cargo.toml, what cargokit needs) instead. --skip-cargo, because
+    # atomic_lib at this version reaches crates.io only with the release.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.44.7'
+          channel: stable
+          cache: true
+      - name: Rewrite the packages into their published form
+        run: |
+          set -euo pipefail
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' lib/Cargo.toml | head -1)
+          node tools/prepare-dart-publish.mjs "$version" --skip-cargo
+          mkdir "$RUNNER_TEMP/dart"
+          tar -cf - -C packages atomic_sync atomic_sync_ui atomic_sync_flutter | tar -xf - -C "$RUNNER_TEMP/dart"
+      - run: flutter pub publish --dry-run
+        working-directory: ${{ runner.temp }}/dart/atomic_sync
+      - run: flutter pub publish --dry-run
+        working-directory: ${{ runner.temp }}/dart/atomic_sync_ui

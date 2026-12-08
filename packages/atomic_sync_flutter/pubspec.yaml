@@ -1,14 +1,13 @@
 name: atomic_sync_flutter
 description: >-
-  Atomic Data for Flutter apps: a working Store backed by the Rust atomic_lib
-  node (local redb database, signed commits, search, optional server sync).
-  Builds the native library for you; add it as a path or git dependency.
+  Atomic Sync for Flutter: a local-first Store on the Rust atomic_lib node,
+  with a local database, signed commits, search and sync between devices.
 version: 0.1.0
 publish_to: none
 
 environment:
   sdk: '>=3.4.0 <4.0.0'
-  flutter: '>=3.24.0'
+  flutter: '>=3.44.0'
 
 dependencies:
   flutter:
