@@ -241,6 +241,12 @@ impl<H: Host> Shell<H> {
     /// after it, and inside whatever can take long within one.
     fn on_time(&self) -> Result<(), Stop> {
         if self.clock.late_now() {
+            if self.clock.heavy() {
+                return Err(Stop::Fatal(format!(
+                    "stopped: the script held more than {} MiB of memory. Work on less at a time.",
+                    super::MAX_HELD_BYTES >> 20
+                )));
+            }
             return Err(Stop::Fatal(format!(
                 "stopped: the script ran longer than {} ms. Split the work over several scripts.",
                 self.limits.max_millis

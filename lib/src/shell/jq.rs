@@ -77,6 +77,8 @@ thread_local! {
     static TURNS_LEFT: Cell<u64> = const { Cell::new(0) };
     static DEADLINE: Cell<i64> = const { Cell::new(0) };
     static CHECKS: Cell<u32> = const { Cell::new(0) };
+    /// What the thread held when the program started.
+    static HELD_AT_START: Cell<isize> = const { Cell::new(0) };
 }
 
 fn spend(counter: &'static std::thread::LocalKey<Cell<u64>>) -> Result<(), Error<Val>> {
@@ -93,8 +95,20 @@ fn spend(counter: &'static std::thread::LocalKey<Cell<u64>>) -> Result<(), Error
     on_time()
 }
 
-/// Reads the clock every 256th call.
+/// Reads the clock every 256th call, and what the thread holds every
+/// time: each value is within its limit, but a program can keep many.
 fn on_time() -> Result<(), Error<Val>> {
+    if super::held().saturating_sub(HELD_AT_START.with(Cell::get))
+        > isize::try_from(super::MAX_HELD_BYTES).unwrap_or(isize::MAX)
+    {
+        // Stays so, so whatever catches this error fails again.
+        STEPS_LEFT.with(|left| left.set(0));
+        TURNS_LEFT.with(|left| left.set(0));
+        return Err(Error::str(format!(
+            "this jq program holds more than {} MiB of memory. Select less, or work on one item at a time.",
+            super::MAX_HELD_BYTES >> 20
+        )));
+    }
     let due = CHECKS.with(|checks| {
         let count = checks.get().wrapping_add(1);
         checks.set(count);
@@ -1268,6 +1282,7 @@ fn execute_into(job: &Job, done: &mut Done) -> Result<i32, Failure> {
             (3, lines.join("; "))
         })?;
 
+    HELD_AT_START.with(|held| held.set(super::held()));
     STEPS_LEFT.with(|left| left.set(STEPS));
     TURNS_LEFT.with(|left| left.set(TURNS));
     DEADLINE.with(|deadline| deadline.set(crate::utils::now().saturating_add(job.millis)));

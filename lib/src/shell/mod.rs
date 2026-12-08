@@ -29,6 +29,7 @@ mod arith;
 mod glob;
 mod interp;
 pub mod jq;
+mod memory;
 pub mod parse;
 mod pattern;
 pub mod text;
@@ -36,6 +37,7 @@ pub mod text;
 use std::collections::BTreeMap;
 
 pub use interp::Shell;
+pub use memory::{counted, held, Counted, MAX_HELD_BYTES};
 
 /// How deep a script may nest, counted the same way everywhere something
 /// recurses: commands in commands (`$(...)`, `( )`, `{ }`, `if`, loops,
@@ -94,6 +96,10 @@ pub struct Clock {
     deadline: i64,
     calls: std::cell::Cell<u32>,
     late: std::cell::Cell<bool>,
+    /// What the thread held when the script started, and whether the
+    /// script was stopped for holding too much rather than for its time.
+    meter: memory::Meter,
+    heavy: std::cell::Cell<bool>,
 }
 
 impl Clock {
@@ -103,6 +109,23 @@ impl Clock {
             deadline,
             calls: std::cell::Cell::new(0),
             late: std::cell::Cell::new(false),
+            meter: memory::Meter::start(),
+            heavy: std::cell::Cell::new(false),
+        }
+    }
+
+    /// Whether the script was stopped because it held too much memory
+    /// ([`MAX_HELD_BYTES`]): it is "late" from then on, so that every loop
+    /// that reads the clock ends.
+    pub fn heavy(&self) -> bool {
+        self.heavy.get()
+    }
+
+    /// Looks at what the script holds; cheap, so every clock read does.
+    fn weigh(&self) {
+        if !self.late.get() && self.meter.over() {
+            self.heavy.set(true);
+            self.late.set(true);
         }
     }
 
@@ -118,6 +141,7 @@ impl Clock {
 
     /// Whether the deadline has passed, read now.
     pub fn late_now(&self) -> bool {
+        self.weigh();
         if !self.late.get() && (self.now)() > self.deadline {
             self.late.set(true);
         }
@@ -132,6 +156,7 @@ impl Clock {
         if calls.is_multiple_of(64) {
             return self.late_now();
         }
+        self.weigh();
         self.late.get()
     }
 }

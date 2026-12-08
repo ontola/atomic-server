@@ -1171,14 +1171,19 @@ fn cut(ctx: &mut Ctx, args: &[String]) -> i32 {
 /// The most characters a `tr` set spells out: every character there is.
 const TR_SET_CHARS: usize = 70_000;
 
+/// The longest name between `[:` and `:]`, with room to spare.
+const TR_CLASS_NAME: usize = 16;
+
 fn tr_set(set: &str) -> Result<Vec<char>, String> {
     let chars: Vec<char> = super::parse::unescape(set).chars().collect();
     let mut out = Vec::new();
     let mut i = 0;
     while i < chars.len() {
         if chars[i] == '[' && chars.get(i + 1) == Some(&':') {
-            if let Some(end) =
-                (i + 2..chars.len()).find(|&j| chars[j] == ':' && chars.get(j + 1) == Some(&']'))
+            // A class name is short: looking further for its end would
+            // read the rest of the set again for every `[:` in it.
+            if let Some(end) = (i + 2..chars.len().min(i + 2 + TR_CLASS_NAME))
+                .find(|&j| chars[j] == ':' && chars.get(j + 1) == Some(&']'))
             {
                 let name: String = chars[i + 2..end].iter().collect();
                 let class: Vec<char> = match name.as_str() {

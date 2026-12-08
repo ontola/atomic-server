@@ -93,6 +93,11 @@ pub mod search;
 pub mod serialize;
 #[cfg(feature = "shell")]
 pub mod shell;
+
+/// The unit tests count what a script holds, as a server does.
+#[cfg(all(test, feature = "shell"))]
+#[global_allocator]
+static ALLOCATOR: shell::Counted<std::alloc::System> = shell::Counted(std::alloc::System);
 pub mod store;
 pub mod storelike;
 pub mod subject;

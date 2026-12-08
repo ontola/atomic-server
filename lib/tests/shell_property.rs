@@ -64,8 +64,10 @@ unsafe impl GlobalAlloc for Counting {
     }
 }
 
+// The shell's own count per thread, as a server installs it, around the
+// test's count of everything.
 #[global_allocator]
-static ALLOCATOR: Counting = Counting;
+static ALLOCATOR: atomic_lib::shell::Counted<Counting> = atomic_lib::shell::Counted(Counting);
 
 /// The time one script gets. Short, so that many fit in a test run; the
 /// deadline code is the same at any length.
@@ -1205,6 +1207,22 @@ fn known_attacks() -> Vec<String> {
         "def f: f; f",
         "def f: [f]; f",
         "last(range(1000000000))",
+        // Thousands of values that are each within the limit.
+        "[range(3000) | \"x\" * 1000000] | length",
+        "[range(3000)] | sort_by(\"x\" * 1000000) | length",
+        "[range(3000)] | group_by(\"x\" * 1000000) | length",
+        "[range(3000)] | unique_by(\"\\(.)\" + \"x\" * 1000000) | length",
+        "[range(3000)] | .[] |= (\"x\" * 1000000) | length",
+        "[range(3000)] | .[] += (\"x\" * 1000000) | length",
+        "[range(3000)] | map_values(\"x\" * 1000000) | length",
+        "[range(3000)] | with_entries(.value = \"x\" * 1000000) | length",
+        "[range(100000)] as $a | reduce range(3000) as $i ({}; .[\"\\($i)\"] = ($a | tojson)) | length",
+        "[range(100000)] as $a | [range(3000) | ($a | tojson)] | length",
+        "reduce range(12000) as $i (1; [.]) | [paths] | length",
+        "[limit(3000; repeat(\"x\" * 1000000))] | length",
+        "[foreach range(20000) as $i ([]; . + [$i])] | length",
+        "[\"x\" * 4000000 | (., ., ., ., ., ., ., .) | ascii_downcase | (., ., ., ., ., ., ., .) | ascii_upcase] | length",
+        "try ([range(3000) | \"x\" * 1000000] | length) catch ([range(3000) | \"y\" * 1000000] | length)",
     ] {
         scripts.push(format!("jq -n '{program}'"));
     }

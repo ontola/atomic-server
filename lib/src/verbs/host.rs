@@ -22,7 +22,7 @@ struct Streams<'a> {
 /// The most rows one data command gives a script. A row costs about a
 /// millisecond to read and key, and the store answers a query in one piece,
 /// which the deadline cannot interrupt.
-const MOST_ROWS: usize = 5_000;
+const MOST_ROWS: usize = 2_000;
 
 impl Io for Streams<'_> {
     fn line(&self, text: &str) {

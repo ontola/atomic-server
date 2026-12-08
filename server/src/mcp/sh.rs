@@ -14,6 +14,11 @@
 //! and inside them, and a script that runs out stops within about a second
 //! of its deadline (`planning/agent-shell.md` has the numbers). A caller
 //! is answered after [`WAIT`] + [`MAX_MILLIS`] + [`GRACE`] at the latest.
+//!
+//! What a script holds in memory is measured, not estimated: the binary's
+//! allocator counts per thread (`atomic_lib::shell::Counted`, installed in
+//! `bin.rs`), and a script that holds more than
+//! `atomic_lib::shell::MAX_HELD_BYTES` is stopped.
 
 use std::{
     collections::{HashMap, HashSet},
@@ -731,6 +736,31 @@ mod tests {
             took < Duration::from_millis(MAX_MILLIS.unsigned_abs()) + Duration::from_secs(3),
             "{took:?}"
         );
+    }
+
+    #[actix_rt::test]
+    async fn a_script_that_holds_too_much_is_stopped() {
+        // The server counts what each thread holds (`bin.rs`, and `lib.rs`
+        // for these tests): without that, this limit is not there.
+        assert!(atomic_lib::shell::counted());
+        let appstate = appstate().await;
+        let grant = grant(&appstate, true);
+        // Three thousand texts of a megabyte, each within jq's limit for
+        // one value, kept as sort keys: 3 GiB before this was measured.
+        let started = Instant::now();
+        let ran = sh(
+            &appstate,
+            &grant,
+            "jq -n '[range(3000)] | sort_by(\"x\" * 1000000) | length'",
+        )
+        .await;
+        assert_ne!(ran.exit_code, 0, "{}", ran.output);
+        assert!(
+            ran.output.contains("holds more than 256 MiB"),
+            "{}",
+            ran.output
+        );
+        assert!(started.elapsed() < Duration::from_secs(5));
     }
 
     #[actix_rt::test]

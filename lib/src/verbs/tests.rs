@@ -562,7 +562,7 @@ async fn a_data_command_stops_at_the_deadline() {
 
     let capped = sh(&w, &w.owner, false, "query --class folder --limit 999999").await;
     assert!(
-        capped.stderr.contains("at most 5000 rows"),
+        capped.stderr.contains("at most 2000 rows"),
         "{}",
         capped.stderr
     );

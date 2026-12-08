@@ -563,6 +563,11 @@ fn slow_steps() -> Vec<(&'static str, String)> {
             format!("printf '%0500000d' 1 > f; {command} {often} >/dev/null"),
         ));
     }
+    // A set of class openers that never close: found by the property test.
+    steps.push((
+        "tr set of [[:",
+        "x=$(printf '%01000000d' 0); y=$(echo $x | sed 's|0|[[:|g'); echo a | tr -d \"$y\"".into(),
+    ));
     steps.push((
         "tee a file often",
         format!("printf '%0500000d' 1 | tee {often} >/dev/null"),
@@ -890,5 +895,55 @@ fn jq_numbers_and_pieces_have_a_size() {
         run("echo '\"a,b\"' | jq -c '. / \",\", explode, indices(\"b\"), (\"[1,2]\" | fromjson), \"\\(.)-\\(.)\"'; jq -n '100000000000000000000 * 100000000000000000000, (\"12\" | tonumber)'")
             .stdout,
         "[\"a\",\"b\"]\n[97,44,98]\n[2]\n[1,2]\n\"a,b-a,b\"\n10000000000000000000000000000000000000000\n12\n"
+    );
+}
+
+/// Every value is within its limit, and a program keeps thousands of them:
+/// in a collection that is weighed when it is done, as keys of a sort, in
+/// the variables of a recursion, in an object that grows by assignment.
+/// Each of these held 1 to 3 GiB. What a script holds is measured.
+#[test]
+fn a_script_that_holds_too_much_is_stopped() {
+    assert!(crate::shell::counted(), "the tests count allocations");
+    for program in [
+        "[range(3000) | \"x\" * 1000000] | length",
+        "[range(3000)] | sort_by(\"x\" * 1000000) | length",
+        "[range(3000)] | group_by(\"x\" * 1000000) | length",
+        "[range(3000)] | unique_by(\"\\(.)\" + \"x\" * 1000000) | length",
+        "[range(3000)] | .[] |= (\"x\" * 1000000) | length",
+        "[range(3000)] | map_values(\"x\" * 1000000) | length",
+        "[range(100000)] as $a | reduce range(3000) as $i ({}; .[\"\\($i)\"] = ($a | tojson)) | length",
+        "[range(100000)] as $a | [range(3000) | ($a | tojson)] | length",
+        "reduce range(12000) as $i (1; [.]) | [paths] | length",
+        "[limit(3000; repeat(\"x\" * 1000000))] | length",
+        "[foreach range(20000) as $i ([]; . + [$i])] | length",
+        "try ([range(3000) | \"x\" * 1000000] | length) catch ([range(3000) | \"y\" * 1000000] | length)",
+    ] {
+        let started = std::time::Instant::now();
+        let before = crate::shell::held();
+        let result = run(&format!("jq -n '{program}'"));
+        assert_ne!(result.exit_code, 0, "{program}: {}", result.output);
+        assert!(
+            result.stderr.contains("holds more than")
+                || result.stderr.contains("grew larger")
+                || result.stderr.contains("step budget"),
+            "{program}: {}",
+            result.stderr
+        );
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(8),
+            "{program}: {:?}",
+            started.elapsed()
+        );
+        // Nothing of it stays behind on this thread.
+        assert!(
+            crate::shell::held().saturating_sub(before) < 8 << 20,
+            "{program}"
+        );
+    }
+    // What stays possible: sixteen values of a megabyte, sorted by one.
+    assert_eq!(
+        run("jq -n '[range(16) | \"x\" * 1000000] | sort_by(length) | map(length) | add'").stdout,
+        "16000000\n"
     );
 }
