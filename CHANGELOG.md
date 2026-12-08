@@ -26,6 +26,8 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 - The resource menu has a new "Copy link" action that copies the resource's link to the clipboard.
 - Docs: the sidebar puts building first. "Build with Atomic Sync" opens with the quick start and the sync libraries (CLIs listed separately as tools), the app-building pages are "Build apps for atomic.place", the comparisons sit under "Compared to other tools", and "Use Atomic Data" is now "Interoperability" inside the format reference. "Client libraries" is now "Sync libraries and tools".
+- After connecting an app, the Connected page has a button that takes you back to your drive, instead of only a link to account settings.
+- The storage line on the Sync page no longer fails when object storage refuses to report the size of one file. That file is left out of the total and the error is logged.
 - Leaving a conversation while its change is still being sent no longer shows a 'Save is still queued' error.
 
 ## [v0.41.3] - 2026-12-07

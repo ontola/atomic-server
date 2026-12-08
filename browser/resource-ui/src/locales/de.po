@@ -8687,6 +8687,7 @@ msgstr "{0} in neuem Tab öffnen"
 msgid "This page no longer exists"
 msgstr "Diese Seite existiert nicht mehr"
 
+#: ../data-browser/src/routes/ConnectAgentRoute.tsx
 #: ../data-browser/src/views/ErrorPage.tsx
 msgid "Open your drive"
 msgstr "Dein Laufwerk öffnen"
@@ -11690,11 +11691,6 @@ msgstr "Wenn du es erlaubst, kehrst du zu {0} zurück. Der Name wird von der App
 msgid "This link is missing the app's key. Start again from the app that sent you here."
 msgstr "In diesem Link fehlt der Schlüssel der App. Beginne erneut in der App, die dich hierhergeschickt hat."
 
-#. 0: name; 1: write ? 'read and edit' \\: 'read'
-#: ../data-browser/src/routes/ConnectAgentRoute.tsx
-msgid "{0} can now {1} what you shared. You can go back to it. To stop it, revoke it under Connected apps in your account settings."
-msgstr "{0} kann jetzt die von dir geteilten Inhalte {1}. Du kannst zur App zurückkehren. Um den Zugriff zu beenden, widerrufe ihn unter „Verbundene Apps“ in deinen Kontoeinstellungen."
-
 #: ../data-browser/src/routes/ConnectAgentRoute.tsx
 msgid "Account settings"
 msgstr "Kontoeinstellungen"
@@ -14397,3 +14393,11 @@ msgstr "Link kopieren"
 #: ../data-browser/src/actions/resourceActions.tsx
 msgid "Copy the link to this resource."
 msgstr "Den Link zu dieser Ressource kopieren."
+#: ../data-browser/src/routes/ConnectAgentRoute.tsx
+msgid "Open Atomic"
+msgstr "Atomic öffnen"
+
+#. 0: name; 1: write ? 'read and edit' \\: 'read'
+#: ../data-browser/src/routes/ConnectAgentRoute.tsx
+msgid "{0} can now {1} what you shared. To stop it, revoke it under Connected apps in your account settings."
+msgstr "{0} kann jetzt die von dir geteilten Inhalte {1}. Um den Zugriff zu beenden, widerrufe ihn unter „Verbundene Apps“ in deinen Kontoeinstellungen."

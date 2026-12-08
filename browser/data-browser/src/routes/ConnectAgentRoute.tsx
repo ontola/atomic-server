@@ -7,6 +7,7 @@ import {
   useStore,
 } from '@tomic/react';
 import { Button } from '@tomic/ui/components/Button';
+import { Row } from '@tomic/ui/components/Row';
 import {
   ConnectAppForm,
   ConnectPage,
@@ -15,6 +16,7 @@ import {
 } from '../components/ConnectAppForm';
 import { useSettings } from '../helpers/AppSettings';
 import { grantFailureMessage } from '../helpers/connectableDrives';
+import { constructOpenURL } from '../helpers/navigation';
 import { rememberConnectedApp } from '../helpers/connectedApps';
 import { signInPath } from '../helpers/returnPath';
 import { useNavigateWithTransition } from '../hooks/useNavigateWithTransition';
@@ -131,13 +133,20 @@ function ConnectAgentPage() {
       <ConnectPage>
         <h1>Connected</h1>
         <p data-test='connect-agent-done'>
-          {name} can now {write ? 'read and edit' : 'read'} what you shared. You
-          can go back to it. To stop it, revoke it under Connected apps in your
-          account settings.
+          {name} can now {write ? 'read and edit' : 'read'} what you shared. To
+          stop it, revoke it under Connected apps in your account settings.
         </p>
-        <Button subtle onClick={() => navigate(paths.accountSettings)}>
-          Account settings
-        </Button>
+        <Row>
+          <Button
+            data-test='connect-agent-open-app'
+            onClick={() => navigate(drive ? constructOpenURL(drive) : '/')}
+          >
+            {drive ? 'Open your drive' : 'Open Atomic'}
+          </Button>
+          <Button subtle onClick={() => navigate(paths.accountSettings)}>
+            Account settings
+          </Button>
+        </Row>
       </ConnectPage>
     );
   }
