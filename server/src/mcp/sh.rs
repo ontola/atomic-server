@@ -7,12 +7,16 @@
 //! no files, processes or network of its own; what a script can reach is the
 //! store, as that agent, and a scratch space in memory.
 //!
-//! A script is CPU work, so it runs on the blocking pool with a few at a
-//! time, and the shell's own budgets (steps, loops, time, output, memory) end
-//! one that does not stop by itself.
+//! A script is CPU work, so it runs on a thread of its own, a few at a time
+//! on this node and one at a time per connection. A thread cannot be
+//! stopped from outside, so what ends a script is the shell itself: its
+//! budgets (steps, loops, time, output, memory) are checked between commands
+//! and inside them, and a script that runs out stops within about a second
+//! of its deadline (`planning/agent-shell.md` has the numbers). A caller
+//! is answered after [`WAIT`] + [`MAX_MILLIS`] + [`GRACE`] at the latest.
 
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     sync::{LazyLock, Mutex},
     time::{Duration, Instant},
 };
@@ -25,7 +29,7 @@ use atomic_lib::{
     Subject,
 };
 use serde_json::{json, Value};
-use tokio::sync::Semaphore;
+use tokio::sync::{Semaphore, SemaphorePermit};
 
 use super::tokens::Grant;
 use crate::appstate::AppState;
@@ -36,9 +40,19 @@ pub const NAME: &str = "sh";
 const AT_ONCE: usize = 4;
 /// How long a call waits for its turn.
 const WAIT: Duration = Duration::from_secs(20);
-/// One script's time. Shorter than the shell's default: this is a server.
+/// One script's time, `jq` included. Shorter than the shell's default: this
+/// is a server.
 const MAX_MILLIS: i64 = 10_000;
+/// How long past its time a script is waited for. The shell stops within
+/// about a second; a script that has not come back by then is left to
+/// finish by itself, and keeps its place until it does.
+const GRACE: Duration = Duration::from_secs(5);
+/// The longest script. The longest a bench run sent has 1.4 KB.
+const SCRIPT_BYTES: usize = 64 * 1024;
 /// The scratch files of one connection, and how many connections have some.
+/// A connection is its issued agent: one per grant. Only one script of an
+/// agent runs at a time (see [`Turn`]), so the files are taken out, used and
+/// put back by one script, never by two.
 const SCRATCH_BYTES: usize = 512 * 1024;
 const SCRATCH_FILES: usize = 32;
 const SCRATCH_CONNECTIONS: usize = 128;
@@ -47,11 +61,49 @@ const SCRATCH_KEPT: Duration = Duration::from_secs(30 * 60);
 
 static RUNNING: Semaphore = Semaphore::const_new(AT_ONCE);
 
+/// The agents with a script running or waiting for its turn.
+static BUSY: LazyLock<Mutex<HashSet<String>>> = LazyLock::new(|| Mutex::new(HashSet::new()));
+
+/// One agent's turn: no second script of the same agent starts, or waits,
+/// while this lives. It moves into the thread that runs the script, so the
+/// turn ends when the script does, not when the caller stops listening.
+struct Turn {
+    agent: String,
+    /// The place among the scripts of this node, once the turn has one.
+    permit: Option<SemaphorePermit<'static>>,
+}
+
+impl Turn {
+    fn take(agent: &str) -> Result<Self, String> {
+        let mut busy = BUSY.lock().unwrap_or_else(|e| e.into_inner());
+        if !busy.insert(agent.to_string()) {
+            return Err(
+                "This connection is still running a script. One script runs at a time: wait for it to finish, then try again."
+                    .into(),
+            );
+        }
+        Ok(Self {
+            agent: agent.to_string(),
+            permit: None,
+        })
+    }
+}
+
+impl Drop for Turn {
+    fn drop(&mut self) {
+        self.permit.take();
+        BUSY.lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(&self.agent);
+    }
+}
+
 type Scratch = HashMap<String, (Files, Instant)>;
 static SCRATCH: LazyLock<Mutex<Scratch>> = LazyLock::new(|| Mutex::new(HashMap::new()));
 
 fn limits() -> Limits {
     Limits {
+        max_script_bytes: SCRIPT_BYTES,
         max_millis: MAX_MILLIS,
         max_files_bytes: SCRATCH_BYTES,
         max_files: SCRATCH_FILES,
@@ -101,7 +153,7 @@ pub fn spec(write: bool) -> Value {
          {HELP}\n\
          Text: jq grep sed head tail wc sort uniq cut tr echo printf cat test xargs date base64 tee. \
          Shell: pipes, ; && ||, variables, $(...), $((...)), for, while read, if, case, functions, > >> < <<EOF. \
-         Files written with > are kept in a scratch space between calls. COMMAND --help has the options; help lists everything.\n\
+         Files written with > are kept in a scratch space of this connection between calls; one script runs at a time. COMMAND --help has the options; help lists everything.\n\
          $DRIVE is the drive commands work in unless you pass --drive or a subject, $DRIVES every drive shared with this connection, $AGENT who you are. \
          Example: query --class document --limit 5 | jq -r '.name'"
     );
@@ -223,25 +275,34 @@ pub async fn call(
         .ok_or("script must be a string: the bash script to run")?
         .to_string();
 
+    // One script per connection: a second one is refused at once, so an
+    // agent holds one place here and one in the queue at most.
+    let mut turn = Turn::take(&grant.agent)?;
     let permit = tokio::time::timeout(WAIT, RUNNING.acquire())
         .await
         .map_err(|_| "The server is busy running other scripts. Try again in a moment.")?
         .map_err(|e| e.to_string())?;
+    turn.permit = Some(permit);
 
     let appstate = appstate.clone();
     let origin = origin.to_string();
     let grant = grant.clone();
     let handle = tokio::runtime::Handle::current();
     let ran = tokio::task::spawn_blocking(move || {
+        // The turn ends with the script, also when nobody waits for it.
+        let _turn = turn;
         // On a stack sized for the shell's depth limit, not on what a
         // blocking thread happens to have.
         atomic_lib::shell::on_stack(|| handle.block_on(run(&appstate, &origin, &grant, &script)))
-    })
-    .await
-    .map_err(|_| "The script stopped unexpectedly.".to_string());
-    drop(permit);
-
-    ran??
+    });
+    let most = Duration::from_millis(MAX_MILLIS.unsigned_abs()).saturating_add(GRACE);
+    match tokio::time::timeout(most, ran).await {
+        Ok(joined) => joined.map_err(|_| "The script stopped unexpectedly.".to_string())??,
+        // The thread goes on by itself and keeps its turn: nothing can stop
+        // it from here. It should not happen; the shell reads its deadline
+        // inside every command.
+        Err(_) => Err("The script did not stop in time and was left behind. Try again in a moment, with a smaller script.".into()),
+    }
 }
 
 async fn run(
@@ -566,6 +627,33 @@ mod tests {
         assert!(ran.output.len() < 20_000, "{}", ran.output.len());
         assert!(started.elapsed() < Duration::from_secs(30));
 
+        // A script that is too long is refused before it is read.
+        let ran = sh(
+            &appstate,
+            &grant,
+            &format!(": {}", "x".repeat(SCRIPT_BYTES)),
+        )
+        .await;
+        assert_eq!(ran.exit_code, 2, "{}", ran.output);
+
+        // Scripts written to crash the process or to outlive their budget.
+        let started = Instant::now();
+        for script in [
+            format!("echo {}", "${a:-".repeat(20_000) + &"}".repeat(20_000)),
+            format!("[[ {} a ]]", "! ".repeat(20_000)),
+            format!("echo $(({}1))", "-".repeat(20_000)),
+            "printf '%100000000000000d' 1".to_string(),
+            "printf '%.1000000000f' 1".to_string(),
+            "echo {9223372036854775807..-9223372036854775808}".to_string(),
+            "echo x | sed 's/x/y/99999999999999999999'".to_string(),
+            "date -d '@9223372036854775807 +1 days'".to_string(),
+            "[[ a | b ]]".to_string(),
+        ] {
+            let ran = sh(&appstate, &grant, &script).await;
+            assert!(!ran.output.contains("unexpectedly"), "{}", ran.output);
+        }
+        assert!(started.elapsed() < Duration::from_secs(20));
+
         // The scratch space is small and per connection.
         let ran = sh(&appstate, &grant, "printf '%0600000d' 1 > /tmp/big").await;
         assert_ne!(ran.exit_code, 0);
@@ -574,6 +662,75 @@ mod tests {
         let ran = sh(&appstate, &other, "cat /tmp/note").await;
         assert_ne!(ran.exit_code, 0);
         assert!(!ran.stdout.contains("mine"));
+    }
+
+    #[actix_rt::test]
+    async fn one_script_at_a_time_per_connection() {
+        let appstate = appstate().await;
+        let grant = grant(&appstate, true);
+        let other = super::tests::grant(&appstate, true);
+        let script = json!({ "script": "echo hi" });
+
+        // While one script of a connection runs, its next one is refused
+        // at once, with a reason; another connection is not held up.
+        let turn = Turn::take(&grant.agent).expect("the first script gets its turn");
+        let started = Instant::now();
+        let refused = call(&appstate, ORIGIN, &grant, &script)
+            .await
+            .err()
+            .expect("a second script of the same connection is refused");
+        assert!(refused.contains("One script runs at a time"), "{refused}");
+        assert!(started.elapsed() < Duration::from_secs(2));
+        assert_eq!(sh(&appstate, &other, "echo hi").await.stdout, "hi\n");
+        drop(turn);
+        assert_eq!(sh(&appstate, &grant, "echo hi").await.stdout, "hi\n");
+
+        // Many calls at once: each either runs or is refused as busy, the
+        // scratch file is written by one script at a time, and afterwards
+        // the connection is free again.
+        sh(&appstate, &grant, "echo 0 > /tmp/count").await;
+        let calls = (0..8).map(|_| {
+            let (appstate, grant) = (appstate.clone(), grant.clone());
+            async move {
+                let script = json!({
+                    "script": "n=$(cat /tmp/count); echo $((n + 1)) > /tmp/count; cat /tmp/count"
+                });
+                call(&appstate, ORIGIN, &grant, &script).await
+            }
+        });
+        let results = futures::future::join_all(calls).await;
+        let ran = results.iter().filter(|result| result.is_ok()).count();
+        for result in &results {
+            if let Err(why) = result {
+                assert!(why.contains("One script runs at a time"), "{why}");
+            }
+        }
+        assert!(ran >= 1);
+        let count = sh(&appstate, &grant, "cat /tmp/count").await;
+        assert_eq!(count.stdout.trim(), ran.to_string(), "no update was lost");
+        assert!(BUSY.lock().unwrap().is_empty() || !BUSY.lock().unwrap().contains(&grant.agent));
+    }
+
+    #[actix_rt::test]
+    async fn a_script_stops_at_its_deadline() {
+        let appstate = appstate().await;
+        let grant = grant(&appstate, true);
+        // One command that would take minutes: a pattern that reads the
+        // rest of the text for every match. The script has ten seconds.
+        let started = Instant::now();
+        let ran = sh(
+            &appstate,
+            &grant,
+            "x=$(printf '%04000000d' 0); echo $x | grep -oE '.*x|0' | wc -l; jq -n '[range(1e9)] | length'",
+        )
+        .await;
+        let took = started.elapsed();
+        assert_eq!(ran.exit_code, 124, "{}", ran.output);
+        assert!(ran.output.contains("ran longer than"), "{}", ran.output);
+        assert!(
+            took < Duration::from_millis(MAX_MILLIS.unsigned_abs()) + Duration::from_secs(3),
+            "{took:?}"
+        );
     }
 
     #[actix_rt::test]
