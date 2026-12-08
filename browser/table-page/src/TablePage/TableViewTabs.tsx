@@ -6,10 +6,19 @@ import {
   Property,
   useResource,
   useResources,
+  useCanWrite,
+  useStore,
   useString,
   useTitle,
 } from '@tomic/react';
-import { useCallback, useContext, useEffect, useMemo, useState, type JSX } from 'react';
+import {
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+  type JSX,
+} from 'react';
 import { css, styled } from 'styled-components';
 import { ghostButtonStyles } from '@tomic/ui/components/Button';
 import {
@@ -75,7 +84,17 @@ import {
 import { QuickAddDialog } from './QuickAddDialog.js';
 import type { QuickAddSpec } from './quickAdd.js';
 import { QuickFilterField } from './QuickFilterField.js';
-import { offeredViewKinds, parseViewCatalog, type ViewManifest } from './viewCatalog.js';
+import {
+  loadViewCatalog,
+  offeredViewKinds,
+  resolveView,
+  setupViewBindings,
+  setupRequiredKinds,
+  type ViewBindingSubjects,
+  type ViewManifest,
+  type ViewRendererReference,
+} from './viewCatalog.js';
+import { resolveViewBundle } from './viewBundle.js';
 
 /** Tabs sit in a row: a dragged one must not wander off it. */
 const keepHorizontal: Modifier = ({ transform }) => ({ ...transform, y: 0 });
@@ -83,14 +102,23 @@ const keepHorizontal: Modifier = ({ transform }) => ({ ...transform, y: 0 });
 interface TableViewTabsProps {
   /** The class of this table's rows, which decides what apps can show it. */
   rowClass: string;
+  /** Supplied by the host; omitted means retain native view discovery fallback. */
+  viewCatalogUrl?: string;
   views: string[];
   activeView: string | undefined;
   setActiveView: (subject: string) => void;
-  createView: (kind?: ViewKind | string, label?: string) => void;
+  createView: (
+    kind?: ViewKind | string,
+    label?: string,
+    bindings?: ViewBindingSubjects,
+    renderer?: ViewRendererReference | null,
+  ) => void;
   setViewKind: (
     subject: string,
     kind: ViewKind | string,
     label?: string,
+    bindings?: ViewBindingSubjects,
+    renderer?: ViewRendererReference | null,
   ) => void;
   duplicateView: (subject: string) => void;
   deleteView: (subject: string) => void;
@@ -130,17 +158,24 @@ interface TableViewTabsProps {
  * tab is renamed inline by double-clicking it.
  */
 export function TableViewTabs(props: TableViewTabsProps): JSX.Element {
-  const { DriveApps: Apps } = useResourceUIHost();
+  const { DriveApps: Apps, reportError } = useResourceUIHost();
 
   return (
     <Apps>
-      {driveApps => <TableViewTabsContent {...props} driveApps={driveApps} />}
+      {driveApps => (
+        <TableViewTabsContent
+          {...props}
+          driveApps={driveApps}
+          reportError={reportError}
+        />
+      )}
     </Apps>
   );
 }
 
 function TableViewTabsContent({
   rowClass,
+  viewCatalogUrl,
   driveApps,
   views,
   activeView,
@@ -163,25 +198,148 @@ function TableViewTabsContent({
   quickAdd,
   setQuickAdd,
   quickFilter,
-}: TableViewTabsProps & { driveApps: DriveApps }): JSX.Element {
+  reportError,
+}: TableViewTabsProps & {
+  driveApps: DriveApps;
+  reportError: (error: unknown) => void;
+}): JSX.Element {
   // A table with no saved views yet still shows one implicit "Default View" tab.
   const tabs = views.length > 0 ? views : [undefined];
   const apps = appsForClass(driveApps.apps, rowClass);
   const typesBySubject = useViewTypes(views);
-  const [catalog, setCatalog] = useState<ViewManifest[]>();
+  const store = useStore();
+  const { tableSubject } = useContext(TablePageContext);
+  const tableResource = useResource(tableSubject);
+  const rowClassResource = useResource(rowClass);
+  const canWriteSchema = useCanWrite(rowClassResource);
+  const [catalogState, setCatalogState] = useState<{
+    url: string;
+    value: ViewManifest[];
+  }>();
+  const catalog =
+    catalogState && catalogState.url === viewCatalogUrl
+      ? catalogState.value
+      : undefined;
+  const activeResource = useResource(activeView ?? 'unknown-subject');
+  const [savedGroupBy] = useString(
+    activeResource,
+    dataBrowser.properties.viewGroupBy,
+  );
+  const [savedEnd] = useString(
+    activeResource,
+    dataBrowser.properties.viewEndProp,
+  );
   useEffect(() => {
-    const controller = new AbortController();
-    void fetch('https://ontola.github.io/atomic-plugins/views/catalog.json', {
-      signal: controller.signal, credentials: 'omit',
-    }).then(response => {
-      if (!response.ok) throw new Error('View catalog unavailable');
-      return response.json();
-    }).then(value => {
-      if (!controller.signal.aborted) setCatalog(parseViewCatalog(value));
-    }).catch(() => undefined);
-    return () => controller.abort();
-  }, []);
-  const offeredKinds = useMemo(() => offeredViewKinds(catalog, allColumns), [catalog, allColumns]);
+    let active = true;
+
+    if (viewCatalogUrl) {
+      void loadViewCatalog(viewCatalogUrl)
+        .then(value => {
+          if (active) setCatalogState({ url: viewCatalogUrl, value });
+        })
+        .catch(() => undefined);
+    }
+
+    return () => {
+      active = false;
+    };
+  }, [viewCatalogUrl]);
+  const currentKind = activeView ? typesBySubject.get(activeView) : undefined;
+  const savedBindings = useMemo((): Record<string, string> => {
+    if (!activeView || !savedGroupBy) return {};
+
+    if (currentKind === 'timer')
+      return { start: savedGroupBy, ...(savedEnd ? { end: savedEnd } : {}) };
+
+    if (currentKind === 'issues') return { status: savedGroupBy };
+
+    if (currentKind === 'kanban') return { groupBy: savedGroupBy };
+
+    if (currentKind === 'calendar') return { date: savedGroupBy };
+
+    return {};
+  }, [activeView, currentKind, savedEnd, savedGroupBy]);
+  const offeredKinds = useMemo(
+    () => offeredViewKinds(catalog, allColumns, savedBindings, currentKind),
+    [catalog, allColumns, savedBindings, currentKind],
+  );
+  const setupKinds = useMemo(
+    () => setupRequiredKinds(catalog, allColumns, savedBindings, currentKind),
+    [catalog, allColumns, savedBindings, currentKind],
+  );
+  const selectViewKind = useCallback(
+    async (kind: ViewKind, subject?: string) => {
+      const manifest = catalog?.find(entry => entry.id === kind);
+
+      const base = () => {
+        if (!subject) {
+          createView(kind);
+
+          return;
+        }
+
+        if (catalog) setViewKind(subject, kind, undefined, undefined, null);
+        else setViewKind(subject, kind);
+      };
+
+      if (!manifest) {
+        base();
+
+        return;
+      }
+
+      const resolution = resolveView(
+        manifest,
+        allColumns,
+        manifest.id === currentKind ? savedBindings : {},
+      );
+
+      if (resolution.status === 'incompatible') return;
+      const bundle = viewCatalogUrl
+        ? resolveViewBundle(viewCatalogUrl, manifest.bundle)
+        : undefined;
+      const renderer = bundle ? { id: manifest.id, ...bundle } : null;
+
+      try {
+        let bindings: ViewBindingSubjects = resolution.bindings;
+
+        if (resolution.status === 'setup') {
+          if (Object.keys(resolution.missing).length > 0 && !canWriteSchema) {
+            throw new Error(
+              `You do not have permission to set up the ${manifest.name} view for this table.`,
+            );
+          }
+
+          bindings = await setupViewBindings(
+            store,
+            rowClassResource,
+            manifest,
+            resolution,
+            tableResource,
+          );
+        }
+
+        if (subject) setViewKind(subject, kind, undefined, bindings, renderer);
+        else createView(kind, undefined, bindings, renderer);
+      } catch (error) {
+        reportError(error);
+      }
+    },
+    [
+      allColumns,
+      canWriteSchema,
+      catalog,
+      createView,
+      currentKind,
+      reportError,
+      rowClassResource,
+      savedBindings,
+      setViewKind,
+      store,
+      tableResource,
+      viewCatalogUrl,
+    ],
+  );
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
@@ -231,6 +389,8 @@ function TableViewTabsContent({
                 canDelete={!subject || canDeleteView(subject, typesBySubject)}
                 apps={apps}
                 offeredKinds={offeredKinds}
+                setupKinds={setupKinds}
+                selectViewKind={selectViewKind}
                 refreshApps={driveApps.refresh}
                 duplicateView={duplicateView}
                 deleteView={deleteView}
@@ -244,6 +404,8 @@ function TableViewTabsContent({
                 createView={createView}
                 apps={apps}
                 offeredKinds={offeredKinds}
+                setupKinds={setupKinds}
+                selectViewKind={selectViewKind}
                 refreshApps={driveApps.refresh}
               />
             )}
@@ -307,8 +469,12 @@ function AddViewMenu({
   apps,
   refreshApps,
   offeredKinds,
+  setupKinds,
+  selectViewKind,
 }: {
   offeredKinds: ViewKind[];
+  setupKinds: ReadonlySet<ViewKind>;
+  selectViewKind: (kind: ViewKind, subject?: string) => void;
   createView: (kind?: ViewKind | string, label?: string) => void;
   apps: DriveApp[];
   /** Asks the drive for its apps again; called as the menu opens. */
@@ -321,9 +487,11 @@ function AddViewMenu({
 
         return {
           id: kind,
-          label: VIEW_KIND_LABELS[kind],
+          label: setupKinds.has(kind)
+            ? `${VIEW_KIND_LABELS[kind]} (requires setup)`
+            : VIEW_KIND_LABELS[kind],
           icon: <Icon />,
-          onClick: () => createView(kind),
+          onClick: () => selectViewKind(kind),
         };
       }),
       // An app is another kind of view, added the same way. It arrives as a
@@ -335,7 +503,7 @@ function AddViewMenu({
         onClick: () => createView(app.subject, app.name),
       })),
     ],
-    [createView, apps, offeredKinds],
+    [createView, apps, offeredKinds, selectViewKind, setupKinds],
   );
 
   return (
@@ -450,6 +618,8 @@ function ViewTab({
   deleteView,
   classProperties,
   offeredKinds,
+  setupKinds,
+  selectViewKind,
   quickAdd,
   setQuickAdd,
 }: {
@@ -477,6 +647,8 @@ function ViewTab({
   deleteView: (subject: string) => void;
   classProperties: Property[];
   offeredKinds: ViewKind[];
+  setupKinds: ReadonlySet<ViewKind>;
+  selectViewKind: (kind: ViewKind, subject?: string) => void;
   quickAdd: QuickAddSpec | undefined;
   setQuickAdd: (spec: QuickAddSpec | undefined) => void | Promise<void>;
 }): JSX.Element {
@@ -579,9 +751,11 @@ function ViewTab({
 
           return {
             id: `add-${kind}`,
-            label: VIEW_KIND_LABELS[kind],
+            label: setupKinds.has(kind)
+              ? `${VIEW_KIND_LABELS[kind]} (requires setup)`
+              : VIEW_KIND_LABELS[kind],
             icon: <Icon />,
-            onClick: () => createView(kind),
+            onClick: () => selectViewKind(kind),
           };
         }),
         ...apps.map(app => ({
@@ -601,16 +775,20 @@ function ViewTab({
                 header: true,
                 onClick: () => undefined,
               },
-              ...offeredKinds.filter(kind => kind !== ownType).map(kind => {
-                const Icon = VIEW_KIND_ICONS[kind];
+              ...offeredKinds
+                .filter(kind => kind !== ownType)
+                .map(kind => {
+                  const Icon = VIEW_KIND_ICONS[kind];
 
-                return {
-                  id: `kind-${kind}`,
-                  label: VIEW_KIND_LABELS[kind],
-                  icon: <Icon />,
-                  onClick: () => setViewKind(subject, kind),
-                };
-              }),
+                  return {
+                    id: `kind-${kind}`,
+                    label: setupKinds.has(kind)
+                      ? `${VIEW_KIND_LABELS[kind]} (requires setup)`
+                      : VIEW_KIND_LABELS[kind],
+                    icon: <Icon />,
+                    onClick: () => selectViewKind(kind, subject),
+                  };
+                }),
               ...apps
                 .filter(app => app.subject !== ownType)
                 .map(app => ({

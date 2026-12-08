@@ -1,4 +1,9 @@
-import { defineConfig, loadEnv, parseAstAsync } from 'vite';
+import {
+  defineConfig,
+  loadEnv,
+  parseAstAsync,
+  searchForWorkspaceRoot,
+} from 'vite';
 import react from '@vitejs/plugin-react';
 import { VitePWA } from 'vite-plugin-pwa';
 import { oxcReactCompiler } from './oxcReactCompilerPlugin';
@@ -782,6 +787,16 @@ export default defineConfig(({ mode }) => {
         clientFiles: [
           './src/chunks/AI/AISidebar.tsx',
           './src/chunks/RTE/AIChatInput/AsyncAIChatInput.tsx',
+        ],
+      },
+      fs: {
+        allow: [
+          searchForWorkspaceRoot(__dirname),
+          // The local-only collection frame reuses the server's CSP shell.
+          path.resolve(
+            __dirname,
+            '../../server/src/handlers/collection_frame.html.txt',
+          ),
         ],
       },
       // Kept in step with VITE_ATOMIC_SERVER_URL in .env.development — these

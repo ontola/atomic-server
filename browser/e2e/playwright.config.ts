@@ -141,7 +141,16 @@ const config: PlaywrightTestConfig = {
         'http://atomic.localhost:9883',
       ]
         .filter((origin, index, all) => all.indexOf(origin) === index)
-        .map(origin => ({ origin, localStorage: seededStorage })),
+        .map(origin => ({
+          origin,
+          localStorage: [
+            ...seededStorage,
+            {
+              name: 'view-catalog-url',
+              value: new URL('/__atomic-e2e/native-views', origin).href,
+            },
+          ],
+        })),
     },
   },
   reporter: [

@@ -1,0 +1,161 @@
+import { describe, expect, it, vi } from 'vitest';
+import { commits, core, type Resource, type Store } from '@tomic/lib';
+import type { CollectionViewHost } from '@tomic/resource-ui/collectionView';
+
+import { collectionRequest } from './collectionHost';
+
+const project = 'urn:project';
+const tableSubject = 'urn:table';
+const rowClass = 'urn:class';
+const active = () => true;
+
+function fixture() {
+  const agent = { subject: 'urn:writer' };
+
+  const make = (subject: string, parent: string, writable = true) => {
+    const props = {
+      [core.properties.name]: subject,
+      [core.properties.parent]: parent,
+      [commits.properties.createdAt]: 23,
+      'urn:private-field': 'hidden',
+    };
+
+    return {
+      subject,
+      title: subject,
+      get: (property: keyof typeof props) => props[property],
+      getPropVals: () => props,
+      hasClasses: (candidate: string) => candidate === rowClass,
+      canWrite: vi.fn(async () => [writable] as const),
+      set: vi.fn(),
+      remove: vi.fn(),
+      save: vi.fn(),
+    };
+  };
+
+  const mine = make('urn:mine', tableSubject);
+  const readonly = make('urn:readonly', tableSubject, false);
+  const filtered = make('urn:filtered', tableSubject);
+  const other = make('urn:other', 'urn:other-table');
+  const table = make(tableSubject, project);
+  const resources = new Map(
+    [mine, readonly, other, filtered, table].map(resource => [
+      resource.subject,
+      resource,
+    ]),
+  );
+  const store = {
+    getAgent: () => agent,
+    getResource: (subject: string) => resources.get(subject),
+  } as unknown as Store;
+  const context = {
+    table,
+    tableClass: { subject: rowClass, title: 'Row' },
+    collection: {
+      getAllMembers: async () => [
+        mine.subject,
+        readonly.subject,
+        other.subject,
+      ],
+    },
+    properties: [],
+    columns: [],
+    bindings: {},
+    canWrite: true,
+    openRow: vi.fn(),
+    navigate: vi.fn(),
+    createRow: vi.fn(async () => mine as unknown as Resource),
+  } as unknown as CollectionViewHost;
+
+  return { store, context, mine, readonly, filtered, other };
+}
+
+describe('scoped collection view host', () => {
+  it('projects only schema values for rows in the filtered table', async () => {
+    const { store, context, mine, readonly } = fixture();
+    const snapshot = await collectionRequest(
+      store,
+      context,
+      { action: 'snapshot' },
+      active,
+    );
+    expect(snapshot).toMatchObject({
+      rows: [
+        {
+          subject: mine.subject,
+          canWrite: true,
+          props: {
+            [core.properties.name]: mine.subject,
+            [commits.properties.createdAt]: 23,
+          },
+        },
+        { subject: readonly.subject, canWrite: false },
+      ],
+    });
+    expect(snapshot).not.toHaveProperty([
+      'rows',
+      0,
+      'props',
+      'urn:private-field',
+    ]);
+  });
+
+  it('rejects filtered, foreign and read-only writes', async () => {
+    const { store, context, mine, readonly, filtered, other } = fixture();
+    const patch = (subject: string) =>
+      collectionRequest(
+        store,
+        context,
+        {
+          action: 'patch',
+          subject,
+          props: { [core.properties.name]: 'Changed' },
+        },
+        active,
+      );
+
+    await expect(patch(filtered.subject)).rejects.toThrow(
+      'outside the active collection',
+    );
+    await expect(patch(other.subject)).rejects.toThrow(
+      'outside the active table',
+    );
+    await expect(patch(readonly.subject)).rejects.toThrow('read-only');
+    await patch(mine.subject);
+
+    expect(mine.set).toHaveBeenCalledWith(core.properties.name, 'Changed');
+    expect(mine.save).toHaveBeenCalledTimes(1);
+    expect(readonly.save).not.toHaveBeenCalled();
+    expect(other.save).not.toHaveBeenCalled();
+    expect(filtered.save).not.toHaveBeenCalled();
+  });
+
+  it('cannot create rows with a frame-selected parent or write after frame disposal', async () => {
+    const { store, context, mine } = fixture();
+    await expect(
+      collectionRequest(
+        store,
+        context,
+        {
+          action: 'create',
+          props: { [core.properties.parent]: project },
+        },
+        active,
+      ),
+    ).rejects.toThrow('outside this collection');
+    expect(context.createRow).not.toHaveBeenCalled();
+    await expect(
+      collectionRequest(
+        store,
+        context,
+        {
+          action: 'patch',
+          subject: mine.subject,
+          props: { [core.properties.name]: 'Changed' },
+        },
+        () => false,
+      ),
+    ).rejects.toThrow();
+    expect(mine.save).not.toHaveBeenCalled();
+  });
+});

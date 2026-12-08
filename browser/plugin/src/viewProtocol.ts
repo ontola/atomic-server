@@ -3,6 +3,7 @@ export const VIEW_PROTOCOL_VERSION = 1;
 export type ViewOperation =
   | 'app'
   | 'data'
+  | 'collection'
   | 'get'
   /** Up to 100 `get`s in one round trip; per-subject errors in place. */
   | 'getMany'
@@ -101,6 +102,7 @@ export function isViewRequest(value: unknown): value is ViewRequest {
     [
       'app',
       'data',
+      'collection',
       'get',
       'getMany',
       'query',

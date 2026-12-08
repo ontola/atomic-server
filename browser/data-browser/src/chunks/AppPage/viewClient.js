@@ -16,10 +16,29 @@ let nextId = 0;
 /** The host refuses larger `getMany` batches; say so before asking. */
 const MAX_GET_MANY = 100;
 const pending = new Map();
+const collectionPort = globalThis.__atomicCollectionPort;
+const collectionListeners = new Set();
+
+collectionPort?.addEventListener('message', event => {
+  if (event.data?.type === 'atomic.collection.changed') {
+    for (const listener of collectionListeners) listener();
+  } else {
+    receive(event.data);
+  }
+});
+collectionPort?.start();
+
+function post(message) {
+  if (collectionPort) collectionPort.postMessage(message);
+  else window.parent.postMessage(message, '*');
+}
 
 window.addEventListener('message', event => {
   if (event.source !== window.parent) return;
-  const message = event.data;
+  if (!collectionPort) receive(event.data);
+});
+
+function receive(message) {
   if (message?.type !== 'atomic.view.response' || message.version !== 1) return;
 
   if (!message || message.id === undefined) return;
@@ -44,7 +63,7 @@ window.addEventListener('message', event => {
   } else {
     settle.resolve(message.result);
   }
-});
+}
 
 /** Requests that wait on the person, so they get no timeout. */
 const ASKS_THE_PERSON = new Set([
@@ -121,19 +140,16 @@ window.addEventListener('keydown', event => {
   )
     return;
 
-  window.parent.postMessage(
-    {
-      type: 'atomic.view.key',
-      version: 1,
-      key: event.key,
-      code: event.code,
-      ctrlKey: event.ctrlKey,
-      metaKey: event.metaKey,
-      shiftKey: event.shiftKey,
-      altKey: event.altKey,
-    },
-    '*',
-  );
+  post({
+    type: 'atomic.view.key',
+    version: 1,
+    key: event.key,
+    code: event.code,
+    ctrlKey: event.ctrlKey,
+    metaKey: event.metaKey,
+    shiftKey: event.shiftKey,
+    altKey: event.altKey,
+  });
 });
 
 function send(op, payload) {
@@ -154,10 +170,7 @@ function send(op, payload) {
           }
         }, 60000);
     pending.set(id, { resolve, reject, timer });
-    window.parent.postMessage(
-      { type: 'atomic.view.request', version: 1, id, op, args: payload },
-      '*',
-    );
+    post({ type: 'atomic.view.request', version: 1, id, op, args: payload });
   });
 }
 
@@ -239,6 +252,31 @@ export const store = {
   files: {
     upload: file => send('uploadFile', { file }),
     read: subject => send('readFile', { subject }),
+  },
+
+  /** The active table and saved view, as scoped by the host. */
+  collection: {
+    snapshot: () => send('collection', { action: 'snapshot' }),
+    sort: property => send('collection', { action: 'sort', property }),
+    setConfig: config => send('collection', { action: 'setConfig', config }),
+    timerAction: params => send('collection', { action: 'timer', params }),
+    dashboard: (command, params = {}) =>
+      send('collection', { action: 'dashboard', command, params }),
+    subscribe(listener) {
+      collectionListeners.add(listener);
+
+      return () => collectionListeners.delete(listener);
+    },
+    create: props => send('collection', { action: 'create', props }),
+    patch: (subject, props) =>
+      send('collection', { action: 'patch', subject, props }),
+    open: subject => send('collection', { action: 'open', subject }),
+    navigate: subject => send('collection', { action: 'navigate', subject }),
+    setDefault: (property, value) =>
+      send('collection', { action: 'setDefault', property, value }),
+    /** Publish hover or drag on a visible row. Pass null to clear it. */
+    setPresence: (subject, dragging = false) =>
+      send('collection', { action: 'setPresence', subject, dragging }),
   },
 
   /** The app this view belongs to. Its own data lives under here. */

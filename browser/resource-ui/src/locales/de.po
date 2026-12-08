@@ -6,6 +6,12 @@ msgstr ""
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=utf-8\n"
 "Content-Transfer-Encoding: 8bit\n"
+"Project-Id-Version: \n"
+"Report-Msgid-Bugs-To: \n"
+"POT-Creation-Date: \n"
+"PO-Revision-Date: \n"
+"Last-Translator: \n"
+"Language-Team: \n"
 
 #: ../data-browser/src/chunks/AI/AISidebar.tsx
 msgid "Failed to save AI chat message"
@@ -29,7 +35,6 @@ msgid "Close AI Sidebar"
 msgstr "KI-Seitenleiste schließen"
 
 #: ../data-browser/src/chunks/AI/AISetupPanel.tsx
-#: ../data-browser/src/chunks/AI/RealAIChat.tsx
 #: ../data-browser/src/chunks/AI/RealAIChat.tsx
 #: ../data-browser/src/components/AI/AISettings.tsx
 msgid "OpenRouter"
@@ -117,7 +122,6 @@ msgstr "KI-Agenten"
 #: ../data-browser/src/chunks/PluginRuns/RunPluginDialog.tsx
 #: ../data-browser/src/chunks/Plugins/InstallationReviewDialog.tsx
 #: ../data-browser/src/chunks/Website/WebsitePage.tsx
-#: ../data-browser/src/chunks/Website/WebsitePage.tsx
 #: ../data-browser/src/components/Cloud/DriveAddress.tsx
 #: ../data-browser/src/components/ConnectAppForm.tsx
 #: ../data-browser/src/components/HostUI/hostUIDialogs.tsx
@@ -173,7 +177,6 @@ msgstr "Name des Agenten"
 
 #: ../data-browser/src/chunks/AI/AgentConfig.tsx
 #: ../data-browser/src/chunks/AI/MCPConfigTab.tsx
-#: ../data-browser/src/chunks/AI/MCPConfigTab.tsx
 #: ../data-browser/src/chunks/AI/SkillsConfigTab.tsx
 #: ../data-browser/src/chunks/FormBuilder/PageSettingsPanel.tsx
 #: ../table-page/src/TablePage/DerivedColumnDialog.tsx
@@ -228,7 +231,6 @@ msgstr "Gib dem Agenten Zugriff auf Skills mit Fachwissen und Anleitungen. Eine 
 
 #: ../data-browser/src/chunks/AI/AgentConfig.tsx
 #: ../data-browser/src/chunks/AI/RealAIChat.tsx
-#: ../data-browser/src/chunks/AI/RealAIChat.tsx
 msgid "Model"
 msgstr "Modell"
 
@@ -267,12 +269,10 @@ msgstr "Komprimiere die Unterhaltung automatisch, wenn die Eingabe-Tokens diesen
 #: ../data-browser/src/chunks/AI/MCPConfigTab.tsx
 #: ../data-browser/src/chunks/AI/MessageContextItem.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
 #: ../data-browser/src/components/Share/PeopleWithAccess.tsx
 #: ../data-browser/src/views/OntologyPage/Property/PropertyLineWrite.tsx
 #: ../table-page/src/DashboardPage/DashboardBlock.tsx
 #: ../table-page/src/TablePage/ColumnRemovalDialog.tsx
-#: ../table-page/src/TablePage/ColumnSpecHeading.tsx
 #: ../table-page/src/TablePage/ColumnSpecHeading.tsx
 #: ../table-page/src/TablePage/QuickAddDialog.tsx
 #: ../table-page/src/TablePage/TableHeadingMenu.tsx
@@ -350,7 +350,6 @@ msgid "Provider"
 msgstr "Anbieter"
 
 #: ../data-browser/src/chunks/AI/SkillsConfigTab.tsx
-#: ../data-browser/src/chunks/AI/SkillsConfigTab.tsx
 msgid "Edit Skill"
 msgstr "Skill bearbeiten"
 
@@ -386,7 +385,6 @@ msgstr "Legt fest, wann der Agent diesen Skill aktiviert"
 msgid "Write the markdown documentation for the skill here..."
 msgstr "Schreibe hier die Markdown-Dokumentation für den Skill …"
 
-#: ../data-browser/src/chunks/AI/SkillsConfigTab.tsx
 #: ../data-browser/src/chunks/AI/SkillsConfigTab.tsx
 msgid "Content"
 msgstr "Inhalt"
@@ -515,23 +513,16 @@ msgid "Not configured"
 msgstr "Nicht konfiguriert"
 
 #: ../data-browser/src/components/AI/ProviderStatus.tsx
-#: ../data-browser/src/components/AI/ProviderStatus.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-#: ../data-browser/src/components/SideBar/syncStatus.tsx
 #: ../data-browser/src/components/SideBar/syncStatus.tsx
 #: ../data-browser/src/routes/ConnectAgentRoute.tsx
 msgid "Connected"
 msgstr "Verbunden"
 
 #: ../data-browser/src/components/AI/ProviderStatus.tsx
-#: ../data-browser/src/components/AI/ProviderStatus.tsx
 msgid "Checking server…"
 msgstr "Server wird geprüft …"
 
-#: ../data-browser/src/components/AI/ProviderStatus.tsx
 #: ../data-browser/src/components/AI/ProviderStatus.tsx
 msgid "Not responding"
 msgstr "Antwortet nicht"
@@ -564,8 +555,6 @@ msgstr "Pflichtfeld."
 #. 0: JSON.stringify(error)
 #. 0: searchError.message
 #. 0: resource.error.message
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 #: src/components/forms/Field.tsx
 #: src/components/forms/SearchBox/SearchBoxWindow.tsx
@@ -773,7 +762,6 @@ msgstr "Zum Vergrößern klicken"
 #: ../data-browser/src/chunks/PluginRuns/PluginPage.tsx
 #: ../data-browser/src/components/MetaSetter.tsx
 #: ../data-browser/src/components/SideBar/AccountMenu.tsx
-#: ../data-browser/src/components/SideBar/AccountMenu.tsx
 #: ../data-browser/src/routes/AppSettings.tsx
 msgid "Settings"
 msgstr "Einstellungen"
@@ -913,7 +901,6 @@ msgid "I already have an account"
 msgstr "Ich habe bereits ein Konto"
 
 #: ../data-browser/src/views/ErrorPage.tsx
-#: ../data-browser/src/views/ErrorPage.tsx
 #: ../data-browser/src/views/File/ConvertToDocumentButton.tsx
 #: ../data-browser/src/views/PeerInvitePage.tsx
 msgid "Retry"
@@ -952,9 +939,6 @@ msgid "Resources"
 msgstr "Ressourcen"
 
 #: ../data-browser/src/actions/resourceActions.tsx
-#: ../data-browser/src/components/NavBar.tsx
-#: ../data-browser/src/components/NavBar.tsx
-#: ../data-browser/src/components/NavBar.tsx
 #: ../data-browser/src/components/NavBar.tsx
 #: ../data-browser/src/views/Drive/DriveSettingsDialog.tsx
 msgid "Tags"
@@ -999,7 +983,6 @@ msgstr "Senden"
 msgid "Send message [enter]"
 msgstr "Nachricht senden [Eingabetaste]"
 
-#: ../data-browser/src/views/ChatRoom/ChatRoomView.tsx
 #: ../data-browser/src/views/ChatRoom/ChatRoomView.tsx
 msgid "Copied message URL to clipboard"
 msgstr "Nachrichten-URL in die Zwischenablage kopiert"
@@ -1092,7 +1075,6 @@ msgid "Couldn't open the document editor"
 msgstr "Der Dokumenteditor konnte nicht geöffnet werden"
 
 #: ../data-browser/src/views/Canvas/CanvasPage.tsx
-#: ../data-browser/src/views/Canvas/CanvasPage.tsx
 msgid "Space"
 msgstr "Bereich"
 
@@ -1171,7 +1153,6 @@ msgid "Search for resources..."
 msgstr "Nach Ressourcen suchen …"
 
 #: ../data-browser/src/components/OverlayContainer.tsx
-#: ../data-browser/src/components/OverlayContainer.tsx
 msgid "esc"
 msgstr "Esc"
 
@@ -1232,7 +1213,6 @@ msgid "Keyboard shortcuts"
 msgstr "Tastenkürzel"
 
 #: ../data-browser/src/views/Installation/InstallationPage.tsx
-#: ../data-browser/src/views/Installation/InstallationPage.tsx
 msgid "Uninstall"
 msgstr "Deinstallieren"
 
@@ -1245,7 +1225,6 @@ msgid "ChatRoom"
 msgstr "Chatraum"
 
 #: ../data-browser/src/components/forms/NewForm/CustomCreateActions/BasicInstanceHandlers.ts
-#: ../data-browser/src/components/forms/NewForm/CustomCreateActions/BasicInstanceHandlers.ts
 msgid "Document"
 msgstr "Dokument"
 
@@ -1257,8 +1236,6 @@ msgid "Sync"
 msgstr "Synchronisierung"
 
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-#: ../data-browser/src/components/SideBar/syncStatus.tsx
 #: ../data-browser/src/components/SideBar/syncStatus.tsx
 msgid "Offline"
 msgstr "Offline"
@@ -1340,7 +1317,6 @@ msgid "Search settings..."
 msgstr "Einstellungen durchsuchen …"
 
 #: ../data-browser/src/routes/AppSettings.tsx
-#: ../data-browser/src/routes/NewResource/NewRoute.tsx
 #: ../data-browser/src/routes/NewResource/NewRoute.tsx
 msgid "Clear search"
 msgstr "Suche leeren"
@@ -1489,7 +1465,6 @@ msgid "Copy"
 msgstr "Kopieren"
 
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
 #: src/components/forms/SearchBox/SearchBox.tsx
 #: ../data-browser/src/helpers/sentry.ts
 #: ../data-browser/src/routes/LinkOpenRouter.tsx
@@ -1625,7 +1600,6 @@ msgstr "Klicken, um den Titel zu bearbeiten"
 #. 0: displayFileSize(fileSize ?? 0)
 #. 0: displayFileSize(fileSize ?? 0)
 #: ../data-browser/src/views/File/DownloadButton.tsx
-#: ../data-browser/src/views/File/DownloadButton.tsx
 msgid "Download file ({0})"
 msgstr "Datei herunterladen ({0})"
 
@@ -1700,7 +1674,6 @@ msgstr "Titel"
 msgid "Class"
 msgstr "Klasse"
 
-#: ../data-browser/src/views/AgentPage.tsx
 #: ../data-browser/src/views/AgentPage.tsx
 #: ../data-browser/src/views/FolderPage/ListView.tsx
 msgid "Created"
@@ -1816,7 +1789,6 @@ msgstr "Festlegen, ob diese Ressource in deinen Favoriten erscheint."
 #: ../table-page/src/TablePage/Issues/IssueRow.tsx
 #: ../table-page/src/TablePage/Kanban/KanbanCard.tsx
 #: ../data-browser/src/components/Settings/DriveSettings.tsx
-#: ../data-browser/src/components/Settings/DriveSettings.tsx
 #: ../data-browser/src/routes/IntegrationStore.tsx
 msgid "Open"
 msgstr "Öffnen"
@@ -1878,12 +1850,10 @@ msgstr "Wert bearbeiten"
 
 #: ../data-browser/src/chunks/AI/RealAIChat.tsx
 #: ../data-browser/src/components/SideBar/AccountMenu.tsx
-#: ../data-browser/src/components/SideBar/AccountMenu.tsx
 #: ../data-browser/src/components/SignInButton.tsx
 #: ../data-browser/src/helpers/managed/cloudSync.ts
 #: ../data-browser/src/routes/AuthorizeMcpRoute.tsx
 #: ../data-browser/src/routes/ConnectAgentRoute.tsx
-#: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
 #: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
 #: ../data-browser/src/views/getting-started/chrome.tsx
 msgid "Sign in"
@@ -1898,11 +1868,9 @@ msgid "Agent secret"
 msgstr "Agentengeheimnis"
 
 #: ../data-browser/src/routes/SendIdentityRoute.tsx
-#: ../data-browser/src/routes/SendIdentityRoute.tsx
 msgid "Signing in…"
 msgstr "Anmeldung läuft …"
 
-#: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
 #: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
 msgid "<0/> Back"
 msgstr "<0/> Zurück"
@@ -2013,7 +1981,6 @@ msgstr "Stellt eine Zeile in der Tabelle {0} dar"
 
 #: ../data-browser/src/components/NewInstanceButton/QuickCreateRow.tsx
 #: ../data-browser/src/components/forms/NewForm/CustomCreateActions/CustomForms/NewTableDialog.tsx
-#: ../data-browser/src/components/forms/NewForm/CustomCreateActions/CustomForms/NewTableDialog.tsx
 msgid "New Table"
 msgstr "Neue Tabelle"
 
@@ -2021,7 +1988,6 @@ msgstr "Neue Tabelle"
 msgid "<0/> Use existing class"
 msgstr "<0/> Vorhandene Klasse verwenden"
 
-#: ../data-browser/src/components/forms/NewForm/CustomCreateActions/CustomForms/NewCollectionDialog.tsx
 #: ../data-browser/src/components/forms/NewForm/CustomCreateActions/CustomForms/NewCollectionDialog.tsx
 msgid "New Collection"
 msgstr "Neue Sammlung"
@@ -2040,7 +2006,6 @@ msgid "New Drive"
 msgstr "Neues Laufwerk"
 
 #: ../data-browser/src/components/forms/NewForm/CustomCreateActions/CustomForms/NewArticleDialog.tsx
-#: ../data-browser/src/components/forms/NewForm/CustomCreateActions/CustomForms/NewArticleDialog.tsx
 msgid "New Article"
 msgstr "Neuer Artikel"
 
@@ -2048,7 +2013,6 @@ msgstr "Neuer Artikel"
 msgid "<0/> Delete"
 msgstr "<0/> Löschen"
 
-#: ../data-browser/src/components/VectorIndexingIndicator.tsx
 #: ../data-browser/src/components/VectorIndexingIndicator.tsx
 msgid "Indexing vector data for this drive. AI search may be briefly out of date."
 msgstr "Vektordaten für dieses Laufwerk werden indiziert. Die KI-Suche kann kurzzeitig veraltet sein."
@@ -2064,7 +2028,6 @@ msgstr "Tag hinzufügen"
 
 #. 0: label
 #. 0: label
-#: ../data-browser/src/components/SideBar/DriveSwitcher.tsx
 #: ../data-browser/src/components/SideBar/DriveSwitcher.tsx
 msgid "Switch to {0}"
 msgstr "Zu {0} wechseln"
@@ -2091,7 +2054,6 @@ msgstr "{0} aufgenommen"
 msgid "Draggable item {0} was moved over droppable area in {1}"
 msgstr "Das verschiebbare Element {0} wurde über den Ablagebereich in {1} bewegt"
 
-#: ../data-browser/src/components/SideBar/useSidebarDnd.ts
 #: ../data-browser/src/components/SideBar/useSidebarDnd.ts
 msgid "Dragging canceled"
 msgstr "Verschieben abgebrochen"
@@ -2179,7 +2141,6 @@ msgstr "Änderungen annehmen"
 
 #: ../data-browser/src/actions/resourceActions.tsx
 #: ../data-browser/src/components/MetaSetter.tsx
-#: ../data-browser/src/components/NavBar.tsx
 #: ../data-browser/src/components/NavBar.tsx
 msgid "Share"
 msgstr "Teilen"
@@ -2338,7 +2299,6 @@ msgid "Requires"
 msgstr "Erfordert"
 
 #: ../data-browser/src/views/OntologyPage/Class/ClassCardRead.tsx
-#: ../data-browser/src/views/OntologyPage/Class/ClassCardRead.tsx
 msgid "none"
 msgstr "keine"
 
@@ -2377,18 +2337,13 @@ msgid "New Property"
 msgstr "Neue Eigenschaft"
 
 #: ../data-browser/src/chunks/FormBuilder/FieldSettingsPanel.tsx
-#: ../data-browser/src/chunks/FormBuilder/FieldSettingsPanel.tsx
 #: ../data-browser/src/chunks/FormBuilder/useFormFieldPropertySync.ts
 #: ../table-page/src/TablePage/PropertyForm/PropertyForm.tsx
 #: src/components/forms/FilePicker/FilePicker.tsx
 #: src/components/forms/InputLocalizedText.tsx
 #: src/components/forms/InputResourceArray.tsx
-#: src/components/forms/InputResourceArray.tsx
-#: src/components/forms/InputResourceArray.tsx
 #: src/components/forms/ResourceSelector/ResourceSelector.tsx
 #: src/components/forms/formValidation/useValidatedInput.ts
-#: src/components/forms/formValidation/useValidation.ts
-#: src/components/forms/formValidation/useValidation.ts
 #: src/components/forms/formValidation/useValidation.ts
 msgid "Required"
 msgstr "Erforderlich"
@@ -2416,7 +2371,6 @@ msgstr "Element verschieben"
 msgid "Enter a number..."
 msgstr "Zahl eingeben …"
 
-#: src/components/forms/InputJSON.tsx
 #: src/components/forms/InputJSON.tsx
 msgid "Invalid JSON"
 msgstr "Ungültiges JSON"
@@ -2509,7 +2463,6 @@ msgid "Yes, I've stored it — sign me out to verify"
 msgstr "Ja, ich habe es aufbewahrt – zum Prüfen abmelden"
 
 #: ../data-browser/src/components/NewIdentitySection.tsx
-#: ../data-browser/src/components/NewIdentitySection.tsx
 #: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
 msgid "Yes, I've stored it safely"
 msgstr "Ja, ich habe es sicher aufbewahrt"
@@ -2576,7 +2529,6 @@ msgstr "<0/> Dateivorschau konnte nicht angezeigt werden."
 msgid "To large for preview"
 msgstr "Zu groß für die Vorschau"
 
-#: ../data-browser/src/views/OntologyPage/Property/PropertyFormCommon.tsx
 #: ../data-browser/src/views/OntologyPage/Property/PropertyFormCommon.tsx
 msgid "Datatype"
 msgstr "Datentyp"
@@ -2758,7 +2710,6 @@ msgstr "{0} bearbeiten"
 
 #: ../data-browser/src/views/OntologyPage/NewPropertyButton.tsx
 #: ../data-browser/src/views/OntologyPage/PropertyDatatypePicker.tsx
-#: ../data-browser/src/views/OntologyPage/PropertyDatatypePicker.tsx
 msgid "Property datatype"
 msgstr "Datentyp der Eigenschaft"
 
@@ -2871,11 +2822,6 @@ msgid "Install"
 msgstr "Installieren"
 
 #: src/chunks/ResourceDiff/ResourceDiff.tsx
-#: src/chunks/ResourceDiff/ResourceDiff.tsx
-#: src/chunks/ResourceDiff/ResourceDiff.tsx
-#: src/chunks/ResourceDiff/ResourceDiff.tsx
-#: src/chunks/ResourceDiff/ResourceDiff.tsx
-#: src/chunks/ResourceDiff/ResourceDiff.tsx
 msgid "unset"
 msgstr "nicht festgelegt"
 
@@ -2887,7 +2833,6 @@ msgstr "Hinweis"
 msgid "Data Table"
 msgstr "Datentabelle"
 
-#: ../data-browser/src/chunks/RTE/CollaborativeEditor.tsx
 #: ../data-browser/src/chunks/RTE/CollaborativeEditor.tsx
 msgid "Untitled Agent"
 msgstr "Unbenannter Agent"
@@ -2904,7 +2849,6 @@ msgstr "Klicken, um das Dokument zu fokussieren …"
 msgid "Type '/' for options or '@' for resources"
 msgstr "Tippe '/' für Optionen oder '@' für Ressourcen"
 
-#: src/chunks/RTE/AsyncMarkdownEditor.tsx
 #: src/chunks/RTE/AsyncMarkdownEditor.tsx
 msgid "Start typing..."
 msgstr "Beginne zu schreiben …"
@@ -3039,9 +2983,6 @@ msgid "Table filters"
 msgstr "Tabellenfilter"
 
 #: ../table-page/src/TablePage/ColumnSpecHeading.tsx
-#: ../table-page/src/TablePage/ColumnSpecHeading.tsx
-#: ../table-page/src/TablePage/TableHeading.tsx
-#: ../table-page/src/TablePage/TableHeading.tsx
 #: ../table-page/src/TablePage/TableHeading.tsx
 msgid "Drag column"
 msgstr "Spalte ziehen"
@@ -3054,7 +2995,6 @@ msgid "View"
 msgstr "Ansicht"
 
 #: ../table-page/src/TablePage/TableHeadingMenu.tsx
-#: ../table-page/src/TablePage/TableViewTabs.tsx
 #: ../table-page/src/TablePage/TableViewTabs.tsx
 msgid "Filter"
 msgstr "Filter"
@@ -3119,8 +3059,6 @@ msgid "Filter operator"
 msgstr "Filteroperator"
 
 #: ../table-page/src/TablePage/useTableView.ts
-#: ../table-page/src/TablePage/useTableView.ts
-#: ../table-page/src/TablePage/useTableView.ts
 msgid "Default View"
 msgstr "Standardansicht"
 
@@ -3138,11 +3076,9 @@ msgstr "Unzureichende Rechte zum Anzeigen der Ressource"
 
 #: ../data-browser/src/components/MetaSetter.tsx
 #: ../data-browser/src/components/NavBar.tsx
-#: ../data-browser/src/components/NavBar.tsx
 msgid "Search"
 msgstr "Suchen"
 
-#: ../data-browser/src/chunks/Templates/prepareTemplateDrive.ts
 #: ../data-browser/src/chunks/Templates/prepareTemplateDrive.ts
 #: ../data-browser/src/helpers/connectableDrives.ts
 #: ../data-browser/src/helpers/driveData.ts
@@ -3337,7 +3273,6 @@ msgid "Setting up your account…"
 msgstr "Dein Konto wird eingerichtet …"
 
 #: ../data-browser/src/components/NewIdentitySection.tsx
-#: ../data-browser/src/components/NewIdentitySection.tsx
 msgid "Could not back up your secret. You can still save it yourself."
 msgstr "Dein Geheimnis konnte nicht gesichert werden. Du kannst es weiterhin selbst aufbewahren."
 
@@ -3345,7 +3280,6 @@ msgstr "Dein Geheimnis konnte nicht gesichert werden. Du kannst es weiterhin sel
 msgid "Back up your secret?"
 msgstr "Dein Geheimnis sichern?"
 
-#: ../data-browser/src/components/NewIdentitySection.tsx
 #: ../data-browser/src/components/NewIdentitySection.tsx
 msgid "Skip, I'll save it myself"
 msgstr "Überspringen, ich bewahre es selbst auf"
@@ -3710,7 +3644,6 @@ msgstr "{0} wird geladen …"
 #. 0: resource.title
 #. 0: file.name
 #: src/components/forms/FilePicker/SelectedFile.tsx
-#: src/components/forms/FilePicker/SelectedFile.tsx
 msgid "{0} preview"
 msgstr "Vorschau von {0}"
 
@@ -3741,7 +3674,6 @@ msgstr "Aktionen filtern"
 msgid "No matching actions"
 msgstr "Keine passenden Aktionen"
 
-#: ../data-browser/src/actions/resourceActions.tsx
 #: ../data-browser/src/actions/resourceActions.tsx
 msgid "Go to parent"
 msgstr "Zur übergeordneten Ressource"
@@ -3781,11 +3713,9 @@ msgid "Meeting · {0}"
 msgstr "Besprechung · {0}"
 
 #: ../data-browser/src/components/Presence/FollowStatus.tsx
-#: ../data-browser/src/components/Presence/FollowStatus.tsx
 msgid "Open meeting chat"
 msgstr "Besprechungschat öffnen"
 
-#: ../data-browser/src/components/Presence/FollowStatus.tsx
 #: ../data-browser/src/components/Presence/FollowStatus.tsx
 msgid "Chat and the log of resources visited during the meeting."
 msgstr "Chat und Protokoll der während der Besprechung besuchten Ressourcen."
@@ -3904,8 +3834,6 @@ msgid "{0}% used"
 msgstr "{0}% belegt"
 
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "Syncing…"
 msgstr "Wird synchronisiert …"
 
@@ -3934,7 +3862,6 @@ msgid "Developer"
 msgstr "Entwicklung"
 
 #: ../data-browser/src/chunks/Conference/ConferenceRoom.tsx
-#: ../data-browser/src/components/AppSetup/AppSetupForm.tsx
 #: ../data-browser/src/components/AppSetup/AppSetupForm.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 #: ../data-browser/src/views/PeerInvitePage.tsx
@@ -3996,7 +3923,6 @@ msgstr "Arbeitsbereich öffnen"
 #: ../table-page/src/TablePage/Issues/IssueRow.tsx
 #: ../data-browser/src/components/SideBar/FeedbackButton.tsx
 #: src/components/UiHint.tsx
-#: src/components/UiHint.tsx
 #: ../data-browser/src/components/Vault/VaultStorage.tsx
 #: ../data-browser/src/components/pairing/PairingFlowProvider.tsx
 msgid "Close"
@@ -4052,7 +3978,6 @@ msgstr "Dein Arbeitsbereich wurde hier noch nicht geöffnet. Die Übertragung l�
 
 #. 0: PRODUCT_NAME
 #. 0: PRODUCT_NAME
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "No {0} portal is configured for this server."
 msgstr "Für diesen Server ist kein {0}-Portal konfiguriert."
@@ -4270,7 +4195,6 @@ msgstr "Keine Übersetzung für {0}. {1}"
 
 #: ../table-page/src/TablePage/ColumnLanguageChip.tsx
 #: ../data-browser/src/components/ContentLanguageSelect.tsx
-#: ../data-browser/src/components/ContentLanguageSelect.tsx
 msgid "Content language"
 msgstr "Inhaltssprache"
 
@@ -4341,7 +4265,6 @@ msgid "Leave video call"
 msgstr "Videoanruf verlassen"
 
 #: ../data-browser/src/components/Presence/FollowSessionPanelContainer.tsx
-#: ../data-browser/src/components/Presence/FollowSessionPanelContainer.tsx
 msgid "Start video call"
 msgstr "Videoanruf starten"
 
@@ -4389,12 +4312,10 @@ msgstr "Symbol ändern"
 
 #: ../data-browser/src/actions/resourceActions.tsx
 #: src/components/ResourceDecorations.tsx
-#: src/components/ResourceDecorations.tsx
 msgid "Add icon"
 msgstr "Symbol hinzufügen"
 
 #: ../data-browser/src/actions/resourceActions.tsx
-#: src/components/ResourceDecorations.tsx
 #: src/components/ResourceDecorations.tsx
 msgid "Add cover"
 msgstr "Titelbild hinzufügen"
@@ -4446,9 +4367,6 @@ msgid "Drag to reposition · release to save"
 msgstr "Zum Positionieren ziehen · zum Speichern loslassen"
 
 #: ../data-browser/src/components/AccountRecoveryCard.tsx
-#: ../data-browser/src/components/AccountRecoveryCard.tsx
-#: ../data-browser/src/components/AccountRecoveryCard.tsx
-#: ../data-browser/src/components/AccountRecoveryCard.tsx
 msgid "Recovery code"
 msgstr "Wiederherstellungscode"
 
@@ -4489,11 +4407,9 @@ msgid "Passkey added {0}"
 msgstr "Passkey hinzugefügt {0}"
 
 #: ../data-browser/src/helpers/managed/recovery.ts
-#: ../data-browser/src/helpers/managed/recovery.ts
 msgid "That passkey could not unlock this backup."
 msgstr "Dieser Passkey konnte die Sicherung nicht entsperren."
 
-#: ../data-browser/src/helpers/managed/recovery.ts
 #: ../data-browser/src/helpers/managed/recovery.ts
 msgid "Wrong recovery code"
 msgstr "Falscher Wiederherstellungscode"
@@ -4517,7 +4433,6 @@ msgid "Use a recovery code instead"
 msgstr "Stattdessen Wiederherstellungscode verwenden"
 
 #: ../data-browser/src/components/AccountRecoveryCard.tsx
-#: ../data-browser/src/components/AccountRecoveryCard.tsx
 #: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
 msgid "Atomic account"
 msgstr "Atomic-Konto"
@@ -4538,7 +4453,6 @@ msgstr "Kontowiederherstellung"
 msgid "Could not show your secret."
 msgstr "Dein Geheimnis konnte nicht angezeigt werden."
 
-#: ../data-browser/src/components/AccountRecoveryCard.tsx
 #: ../data-browser/src/components/AccountRecoveryCard.tsx
 msgid "Unlocking…"
 msgstr "Wird entsperrt …"
@@ -4612,7 +4526,6 @@ msgid "More profile fields"
 msgstr "Weitere Profilfelder"
 
 #: ../data-browser/src/components/Settings/AccountSettings.tsx
-#: ../data-browser/src/routes/SignOutRoute.tsx
 #: ../data-browser/src/routes/SignOutRoute.tsx
 msgid "Sign out"
 msgstr "Abmelden"
@@ -4728,8 +4641,6 @@ msgid "Duration"
 msgstr "Dauer"
 
 #: ../table-page/src/TablePage/TableViewTabs.tsx
-#: ../table-page/src/TablePage/TableViewTabs.tsx
-#: ../table-page/src/TablePage/TableViewTabs.tsx
 msgid "Toggle properties"
 msgstr "Eigenschaften ein-/ausblenden"
 
@@ -4756,6 +4667,7 @@ msgstr "Eintrag konnte nicht gestartet werden"
 
 #. 0: days
 #: ../table-page/src/TablePage/derivedColumns.ts
+#: ../data-browser/src/components/Vault/VaultPanel.tsx
 msgid "{0}d ago"
 msgstr "vor {0} Tagen"
 
@@ -4950,7 +4862,6 @@ msgid "Measure"
 msgstr "Messwert"
 
 #: ../table-page/src/DashboardPage/BlockConfigDialog.tsx
-#: ../table-page/src/DashboardPage/BlockConfigDialog.tsx
 #: ../table-page/src/TablePage/QuickAddFields.tsx
 #: ../table-page/src/TablePage/RowActionDialog.tsx
 #: ../table/src/QuickAddFields.tsx
@@ -4997,8 +4908,6 @@ msgstr "Noch keine Daten"
 #: ../data-browser/src/chunks/AI/MCPConfigTab.tsx
 #: ../data-browser/src/views/OntologyPage/Class/ClassConstraintSummary.tsx
 #: ../table-page/src/TablePage/CellSelectionMenu.tsx
-#: ../table-page/src/TablePage/CellSelectionMenu.tsx
-#: ../table-page/src/TablePage/QuickAddFields.tsx
 #: ../table-page/src/TablePage/QuickAddFields.tsx
 #: ../table-page/src/TablePage/rowActions.ts
 #: ../table/src/QuickAddFields.tsx
@@ -5188,7 +5097,6 @@ msgid "Bearer {0}"
 msgstr "Bearer {0}"
 
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "Cloud Server"
 msgstr "Cloud Server"
 
@@ -5282,9 +5190,6 @@ msgid "Manage account →"
 msgstr "Konto verwalten →"
 
 #: ../data-browser/src/components/Vault/VaultPanel.tsx
-#: ../data-browser/src/components/Vault/VaultPanel.tsx
-#: ../data-browser/src/components/Vault/VaultPanel.tsx
-#: ../data-browser/src/components/Vault/VaultPanel.tsx
 msgid "Cloud Vault"
 msgstr "Cloud Vault"
 
@@ -5297,7 +5202,6 @@ msgstr "Cloud Vault aktivieren"
 msgid "Cloud Vault is not available here: {0}."
 msgstr "Cloud Vault ist hier nicht verfügbar: {0}."
 
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "Disconnect"
 msgstr "Trennen"
@@ -5350,8 +5254,6 @@ msgstr "{0} von {1}"
 #. 0: formatTimeAgo(new Date(lastSynced)) ?? 'just now'
 #. 0: formatTimeAgo(new Date(peer.lastSeen)) ?? 'just now'
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "Synced {0}"
 msgstr "Synchronisiert {0}"
 
@@ -5391,7 +5293,6 @@ msgid "Paired device"
 msgstr "Gekoppeltes Gerät"
 
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "Not synced yet"
 msgstr "Noch nicht synchronisiert"
 
@@ -5400,7 +5301,6 @@ msgstr "Noch nicht synchronisiert"
 msgid "{0} failed: {1}"
 msgstr "{0} fehlgeschlagen: {1}"
 
-#: ../data-browser/src/components/Cloud/SyncProviderAccount.tsx
 #: ../data-browser/src/components/Cloud/SyncProviderAccount.tsx
 msgid "Sign in →"
 msgstr "Anmelden →"
@@ -5448,7 +5348,6 @@ msgid "Sign in to set up recovery"
 msgstr "Anmelden, um die Wiederherstellung einzurichten"
 
 #: ../data-browser/src/components/AccountRecoveryCard.tsx
-#: ../data-browser/src/components/AccountRecoveryCard.tsx
 msgid "Your agent secret"
 msgstr "Dein Agentengeheimnis"
 
@@ -5465,7 +5364,6 @@ msgstr "Speichern bei "
 msgid "Could not store your backup with {0}."
 msgstr "Deine Sicherung konnte bei {0} nicht gespeichert werden."
 
-#: ../data-browser/src/chunks/PluginRuns/PluginSecrets.tsx
 #: ../data-browser/src/chunks/PluginRuns/PluginSecrets.tsx
 #: ../data-browser/src/components/AccountRecoveryCard.tsx
 msgid "Storing…"
@@ -5520,7 +5418,6 @@ msgstr "Laufwerke"
 msgid "Open a drive by URL"
 msgstr "Laufwerk per URL öffnen"
 
-#: ../data-browser/src/components/Settings/DriveSettings.tsx
 #: ../data-browser/src/components/Settings/DriveSettings.tsx
 msgid "Open a drive by URL or DID"
 msgstr "Laufwerk per URL oder DID öffnen"
@@ -5758,7 +5655,6 @@ msgid "Server"
 msgstr "Server"
 
 #: ../data-browser/src/helpers/managed/driveHostingState.ts
-#: ../data-browser/src/helpers/managed/driveHostingState.ts
 msgid "Server setup"
 msgstr "Server wird eingerichtet"
 
@@ -5807,7 +5703,6 @@ msgstr "Lokal bleibt auf deinen Geräten. Vault ist eine verschlüsselte Sicheru
 msgid "Feedback"
 msgstr "Feedback"
 
-#: ../data-browser/src/components/SideBar/FeedbackButton.tsx
 #: ../data-browser/src/components/SideBar/FeedbackButton.tsx
 msgid "Send feedback"
 msgstr "Feedback senden"
@@ -5909,7 +5804,6 @@ msgstr "Uhrzeit einschließen"
 msgid "New Instance"
 msgstr "Neue Instanz"
 
-#: ../data-browser/src/chunks/AI/AIChatMessageParts/MessageToolPart.tsx
 #: ../data-browser/src/chunks/AI/AIChatMessageParts/MessageToolPart.tsx
 msgid "Creating"
 msgstr "Wird erstellt"
@@ -6100,7 +5994,6 @@ msgstr "Der Passkey konnte nicht hinzugefügt werden."
 msgid "Passkey added. Your recovery code still works."
 msgstr "Passkey hinzugefügt. Dein Wiederherstellungscode bleibt gültig."
 
-#: ../data-browser/src/components/AccountRecoveryCard.tsx
 #: ../data-browser/src/components/AccountRecoveryCard.tsx
 msgid "Add a passkey"
 msgstr "Passkey hinzufügen"
@@ -6309,7 +6202,6 @@ msgid "A project tracker with tasks, deadlines and a kanban board…"
 msgstr "Eine Projektübersicht mit Aufgaben, Fristen und einem Kanban-Board …"
 
 #: ../data-browser/src/routes/NewResource/NewRoute.tsx
-#: ../data-browser/src/routes/NewResource/NewRoute.tsx
 msgid "Create with assistant"
 msgstr "Mit Assistenten erstellen"
 
@@ -6322,13 +6214,11 @@ msgid "Search templates and resource types…"
 msgstr "Vorlagen und Ressourcentypen suchen …"
 
 #: ../data-browser/src/routes/NewResource/NewRoute.tsx
-#: ../data-browser/src/routes/NewResource/NewRoute.tsx
 msgid "Start blank"
 msgstr "Leer beginnen"
 
 #. 0: item.title
 #. 0: item.title
-#: ../data-browser/src/routes/NewResource/NewRoute.tsx
 #: ../data-browser/src/routes/NewResource/NewRoute.tsx
 msgid "Use {0} template"
 msgstr "Vorlage {0} verwenden"
@@ -6349,7 +6239,6 @@ msgstr "Website-Vorlage"
 msgid "Start with a template"
 msgstr "Mit einer Vorlage beginnen"
 
-#: ../data-browser/src/routes/NewResource/NewRoute.tsx
 #: ../data-browser/src/routes/NewResource/NewRoute.tsx
 msgid "Your resource types"
 msgstr "Deine Ressourcentypen"
@@ -6374,7 +6263,6 @@ msgstr "KI fragen"
 msgid "<0/> Loading"
 msgstr "<0/> Wird geladen"
 
-#: ../data-browser/src/hooks/useCreateDrive.ts
 #: ../data-browser/src/hooks/useCreateDrive.ts
 msgid "My drive"
 msgstr "Mein Laufwerk"
@@ -6440,11 +6328,9 @@ msgstr "<0/> Geheimnisse"
 #. 0: secret.name
 #. 0: name
 #: ../data-browser/src/chunks/PluginRuns/PluginSecrets.tsx
-#: ../data-browser/src/chunks/PluginRuns/PluginSecrets.tsx
 msgid "Revoke {0}"
 msgstr "{0} widerrufen"
 
-#: ../data-browser/src/chunks/PluginRuns/PluginSecrets.tsx
 #: ../data-browser/src/chunks/PluginRuns/PluginSecrets.tsx
 msgid "Store"
 msgstr "Speichern"
@@ -6463,7 +6349,6 @@ msgstr "Quelle"
 msgid "<0/> Revoke"
 msgstr "<0/> Widerrufen"
 
-#: ../data-browser/src/chunks/PluginRuns/PluginSecrets.tsx
 #: ../data-browser/src/chunks/PluginRuns/PluginSecrets.tsx
 msgid "<0/> Stored"
 msgstr "<0/> Gespeichert"
@@ -6684,7 +6569,6 @@ msgid "Record verified result and resume"
 msgstr "Verifiziertes Ergebnis erfassen und fortsetzen"
 
 #: ../data-browser/src/chunks/PluginRuns/CreateEventAutomation.tsx
-#: ../data-browser/src/chunks/PluginRuns/CreateEventAutomation.tsx
 msgid "Creating automation…"
 msgstr "Automatisierung wird erstellt …"
 
@@ -6693,7 +6577,6 @@ msgid "Create automation"
 msgstr "Automatisierung erstellen"
 
 #: ../data-browser/src/chunks/PluginRuns/CreateEventAutomation.tsx
-#: ../data-browser/src/chunks/PluginRuns/PluginPage.tsx
 #: ../data-browser/src/chunks/PluginRuns/PluginPage.tsx
 #: ../data-browser/src/chunks/PluginRuns/WorkspaceControls.tsx
 #: ../table-page/src/TablePage/TablePage.tsx
@@ -6708,7 +6591,6 @@ msgstr "Ereignis"
 msgid "Enable automatic execution"
 msgstr "Automatische Ausführung aktivieren"
 
-#: ../data-browser/src/routes/IntegrationStore.tsx
 #: ../data-browser/src/routes/IntegrationStore.tsx
 msgid "Your automations"
 msgstr "Deine Automatisierungen"
@@ -7039,7 +6921,6 @@ msgid "Remove old action payloads while keeping IDs, outcomes and recovery evide
 msgstr "Alte Aktionsnutzdaten entfernen, dabei IDs, Ergebnisse und Wiederherstellungsbelege behalten. Abgeschlossene Ergebnisse müssen mindestens 30 Tage alt sein. Bei Automatisierungsergebnissen müssen außerdem alle nutzenden Durchläufe seit mindestens 30 Tagen beendet oder ausdrücklich aufgegeben sein. Unvollständige Durchläufe, nicht erfasste Nutzung, ungewisse oder fehlgeschlagene Schreibzugriffe sowie Belege mit unbekanntem Abschlussdatum bleiben erhalten."
 
 #: ../data-browser/src/chunks/AI/AIChatMessageParts/IntegrationActionReview.tsx
-#: ../data-browser/src/chunks/AI/AIChatMessageParts/IntegrationActionReview.tsx
 msgid "Loading proposal…"
 msgstr "Vorschlag wird geladen …"
 
@@ -7234,7 +7115,6 @@ msgid "Integration sections"
 msgstr "Integrationsbereiche"
 
 #: ../data-browser/src/chunks/PluginRuns/PluginPage.tsx
-#: ../data-browser/src/views/Drive/DriveHome.tsx
 #: ../data-browser/src/views/Drive/DriveHome.tsx
 msgid "Activity"
 msgstr "Aktivität"
@@ -7506,7 +7386,6 @@ msgstr "Website-Veröffentlichung aufheben"
 #: ../data-browser/src/chunks/Plugins/InstallationReviewDialog.tsx
 #: ../data-browser/src/components/Cloud/DriveAddress.tsx
 #: ../data-browser/src/views/Installation/InstallationPage.tsx
-#: ../data-browser/src/views/Installation/InstallationPage.tsx
 msgid "Release"
 msgstr "Veröffentlichung"
 
@@ -7516,7 +7395,6 @@ msgid "Download website"
 msgstr "Website herunterladen"
 
 #: ../data-browser/src/chunks/Plugins/NewPluginButton.tsx
-#: ../data-browser/src/chunks/Website/WebsiteHosting.tsx
 #: ../data-browser/src/chunks/Website/WebsiteHosting.tsx
 #: ../data-browser/src/views/Installation/InstallationPage.tsx
 msgid "Publishing…"
@@ -7657,7 +7535,6 @@ msgid "Updating preview…"
 msgstr "Vorschau wird aktualisiert …"
 
 #: ../data-browser/src/chunks/Website/WebsiteHosting.tsx
-#: ../data-browser/src/chunks/Website/WebsiteHosting.tsx
 msgid "Website versions"
 msgstr "Website-Versionen"
 
@@ -7717,7 +7594,6 @@ msgstr "Wird geöffnet …"
 #. 0: tableName
 #. 0: tableName
 #: ../table-page/src/TablePage/useTableView.ts
-#: ../table-page/src/TablePage/useTableView.ts
 msgid "{0} dashboard"
 msgstr "{0}-Dashboard"
 
@@ -7745,11 +7621,9 @@ msgstr "Fortsetzen"
 #: ../data-browser/src/chunks/FormBuilder/FormAccessSection.tsx
 #: ../data-browser/src/components/ConnectedAppsCard.tsx
 #: ../data-browser/src/views/Installation/InstallationPage.tsx
-#: ../data-browser/src/views/Installation/InstallationPage.tsx
 msgid "Revoke"
 msgstr "Widerrufen"
 
-#: ../data-browser/src/views/Installation/InstallationPage.tsx
 #: ../data-browser/src/views/Installation/InstallationPage.tsx
 msgid "Grants"
 msgstr "Freigaben"
@@ -7809,7 +7683,6 @@ msgid "Your OpenRouter login session is missing. Try connecting again in this br
 msgstr "Deine OpenRouter-Anmeldesitzung fehlt. Versuche erneut, in diesem Browser die Verbindung herzustellen."
 
 #: ../data-browser/src/chunks/AI/ModelSelect/ModelSelect.tsx
-#: ../data-browser/src/chunks/AI/RealAIChat.tsx
 #: ../data-browser/src/chunks/AI/RealAIChat.tsx
 msgid "Included AI"
 msgstr "Enthaltene KI"
@@ -7877,7 +7750,6 @@ msgstr "Agent"
 msgid "AI settings"
 msgstr "KI-Einstellungen"
 
-#: ../data-browser/src/chunks/AI/RealAIChat.tsx
 #: ../data-browser/src/chunks/AI/RealAIChat.tsx
 msgid "AI Chat options"
 msgstr "KI-Chat-Optionen"
@@ -8114,7 +7986,6 @@ msgid "Local copy unavailable"
 msgstr "Lokale Kopie nicht verfügbar"
 
 #: ../data-browser/src/components/SideBar/FeedbackButton.tsx
-#: ../data-browser/src/components/SideBar/FeedbackButton.tsx
 #: ../data-browser/src/components/Toaster.tsx
 msgid "Report this error"
 msgstr "Diesen Fehler melden"
@@ -8176,7 +8047,6 @@ msgstr "Chat-Transkript (bearbeitbar) <0/>"
 msgid "Review the chat transcript before sharing it with the Atomic team"
 msgstr "Prüfe das Chat-Transkript, bevor du es mit dem Atomic-Team teilst"
 
-#: ../data-browser/src/chunks/AI/RealAIChat.tsx
 #: ../data-browser/src/chunks/AI/RealAIChat.tsx
 msgid "Buy AI credits"
 msgstr "KI-Credits kaufen"
@@ -8312,8 +8182,6 @@ msgstr "von {0}"
 #. 0: title
 #. 0: title
 #: ../data-browser/src/chunks/PluginRuns/CatalogApps.tsx
-#: ../data-browser/src/chunks/PluginRuns/CatalogApps.tsx
-#: ../data-browser/src/components/Share/ShareDialog.tsx
 #: ../data-browser/src/components/Share/ShareDialog.tsx
 msgid "Share {0}"
 msgstr "{0} teilen"
@@ -8360,12 +8228,10 @@ msgid "Could not copy the link. Select it and copy it by hand."
 msgstr "Link konnte nicht kopiert werden. Markiere ihn und kopiere ihn manuell."
 
 #: ../data-browser/src/components/Share/ShareDialog.tsx
-#: ../data-browser/src/components/Share/ShareDialog.tsx
 msgid "Role for people who join with the link"
 msgstr "Rolle für Personen, die über den Link beitreten"
 
 #: ../data-browser/src/chunks/FormBuilder/FormAccessSection.tsx
-#: ../data-browser/src/components/Share/ShareDialog.tsx
 #: ../data-browser/src/components/Share/ShareDialog.tsx
 msgid "Copy invite link"
 msgstr "Einladungslink kopieren"
@@ -8374,7 +8240,6 @@ msgstr "Einladungslink kopieren"
 msgid "Owner"
 msgstr "Eigentümer"
 
-#: ../data-browser/src/components/Share/EmailInviteInput.tsx
 #: ../data-browser/src/components/Share/EmailInviteInput.tsx
 msgid "Add people by email"
 msgstr "Personen per E-Mail hinzufügen"
@@ -8406,11 +8271,9 @@ msgid "Remove access"
 msgstr "Zugriff entfernen"
 
 #: ../data-browser/src/components/Share/RoleSelect.tsx
-#: ../data-browser/src/components/Share/RoleSelect.tsx
 msgid "Can write"
 msgstr "Darf schreiben"
 
-#: ../data-browser/src/components/Share/RoleSelect.tsx
 #: ../data-browser/src/components/Share/RoleSelect.tsx
 msgid "Can read"
 msgstr "Darf lesen"
@@ -8500,7 +8363,6 @@ msgstr "{0} installieren"
 #. 0: driveName
 #: ../data-browser/src/chunks/PluginRuns/CatalogApps.tsx
 #: ../data-browser/src/components/SideBar/SideBarDrive.tsx
-#: ../data-browser/src/components/SideBar/SideBarDrive.tsx
 msgid "Open {0}"
 msgstr "{0} öffnen"
 
@@ -8509,7 +8371,6 @@ msgstr "{0} öffnen"
 msgid "Update to {0}"
 msgstr "Auf {0} aktualisieren"
 
-#: ../data-browser/src/chunks/PluginRuns/CatalogApps.tsx
 #: ../data-browser/src/chunks/PluginRuns/CatalogApps.tsx
 msgid "Drive apps"
 msgstr "Laufwerk-Apps"
@@ -8635,13 +8496,11 @@ msgstr "Einige wiederkehrende Besprechungen konnten nicht angezeigt werden"
 #. 0: label
 #. 0: label
 #: ../table-page/src/TablePage/Calendar/CalendarDay.tsx
-#: ../table-page/src/TablePage/Calendar/CalendarDay.tsx
 msgid "Show all events on {0}"
 msgstr "Alle Termine am {0} anzeigen"
 
 #. 0: total; 1: label
 #. 0: total; 1: label
-#: ../table-page/src/TablePage/Calendar/CalendarDay.tsx
 #: ../table-page/src/TablePage/Calendar/CalendarDay.tsx
 msgid "Show all {0} events on {1}"
 msgstr "Alle {0} Termine am {1} anzeigen"
@@ -8676,7 +8535,6 @@ msgstr "Von {0} verschoben"
 
 #. 0: label
 #. 0: label
-#: src/components/PropVal.tsx
 #: src/components/PropVal.tsx
 msgid "Open {0} in a new tab"
 msgstr "{0} in neuem Tab öffnen"
@@ -8743,9 +8601,6 @@ msgstr "Dieses Geheimnis verwenden und abmelden"
 
 #: ../data-browser/src/components/MetaSetter.tsx
 #: ../data-browser/src/components/Notifications/NotificationList.tsx
-#: ../data-browser/src/components/Notifications/NotificationList.tsx
-#: ../data-browser/src/components/SideBar/AccountMenu.tsx
-#: ../data-browser/src/components/SideBar/AccountMenu.tsx
 #: ../data-browser/src/components/SideBar/AccountMenu.tsx
 #: ../data-browser/src/routes/AppSettings.tsx
 msgid "Notifications"
@@ -8791,7 +8646,6 @@ msgid "{0} in {1}"
 msgstr "{0} in {1}"
 
 #: ../data-browser/src/components/Notifications/MessageNotifier.tsx
-#: ../data-browser/src/components/Notifications/NotificationList.tsx
 #: ../data-browser/src/components/Notifications/NotificationList.tsx
 #: ../data-browser/src/views/NotificationPage.tsx
 msgid "Someone"
@@ -8901,7 +8755,6 @@ msgstr "Neue Ressource unter dieser erstellen."
 msgid "Search only inside this resource"
 msgstr "Nur innerhalb dieser Ressource suchen"
 
-#: ../data-browser/src/components/OverlayContainer.tsx
 #: ../data-browser/src/components/OverlayContainer.tsx
 msgid "Search everywhere"
 msgstr "Überall suchen"
@@ -9148,7 +9001,6 @@ msgid "Table column"
 msgstr "Tabellenspalte"
 
 #: ../data-browser/src/chunks/FormBuilder/FieldSettingsPanel.tsx
-#: ../data-browser/src/chunks/FormBuilder/FieldSettingsPanel.tsx
 msgid "Input type"
 msgstr "Eingabetyp"
 
@@ -9176,7 +9028,6 @@ msgstr "Das voreingestellte Land der Nummernauswahl. Besucher können weiterhin 
 msgid "Pre-selected when the form opens. Leave on \"No default\" to make the visitor choose."
 msgstr "Beim Öffnen des Formulars vorausgewählt. Wähle „Kein Standardwert“, damit Besucher selbst wählen müssen."
 
-#: ../data-browser/src/chunks/FormBuilder/FormPreviewDialog.tsx
 #: ../data-browser/src/chunks/FormBuilder/FormPreviewDialog.tsx
 #: ../data-browser/src/views/Importer/WebImport.tsx
 msgid "Preview"
@@ -9299,7 +9150,6 @@ msgid "Preparing share link…"
 msgstr "Freigabelink wird vorbereitet …"
 
 #: ../data-browser/src/chunks/FormBuilder/ShareLinkPanel.tsx
-#: ../data-browser/src/chunks/FormBuilder/ShareLinkPanel.tsx
 msgid "Share form"
 msgstr "Formular teilen"
 
@@ -9397,7 +9247,6 @@ msgstr "<0/> Besuchern das Fortsetzen unvollständiger Formulare erlauben"
 msgid "Half-filled answers are kept in the visitor's own browser, so closing the tab does not lose them, and are cleared once they submit. Turn this off for kiosks and other shared devices."
 msgstr "Teilweise ausgefüllte Antworten bleiben im Browser des Besuchers erhalten, auch wenn der Tab geschlossen wird. Nach dem Absenden werden sie gelöscht. Deaktiviere dies für Kioske und andere gemeinsam genutzte Geräte."
 
-#: ../data-browser/src/chunks/FormBuilder/SettingsTab.tsx
 #: ../data-browser/src/chunks/FormBuilder/SettingsTab.tsx
 msgid "Thank-you message"
 msgstr "Dankesnachricht"
@@ -9523,7 +9372,6 @@ msgstr "Höchstauswahl"
 msgid "The most options a visitor may tick. Once they reach it the remaining options grey out."
 msgstr "Die maximale Anzahl an Optionen, die Besucher ankreuzen dürfen. Sobald sie erreicht ist, werden die übrigen Optionen ausgegraut."
 
-#: ../data-browser/src/chunks/FormBuilder/FieldOptions/CountryDefaultField.tsx
 #: ../data-browser/src/chunks/FormBuilder/FieldOptions/CountryDefaultField.tsx
 msgid "No default"
 msgstr "Kein Standardwert"
@@ -9741,12 +9589,9 @@ msgid "No answers yet"
 msgstr "Noch keine Antworten"
 
 #: ../data-browser/src/components/forms/NewForm/CustomCreateActions/CustomForms/NewFormDialog.tsx
-#: ../data-browser/src/components/forms/NewForm/CustomCreateActions/CustomForms/NewFormDialog.tsx
-#: ../data-browser/src/components/forms/NewForm/CustomCreateActions/CustomForms/NewFormDialog.tsx
 msgid "Response"
 msgstr "Antwort"
 
-#: ../data-browser/src/components/forms/NewForm/CustomCreateActions/CustomForms/NewFormDialog.tsx
 #: ../data-browser/src/components/forms/NewForm/CustomCreateActions/CustomForms/NewFormDialog.tsx
 msgid "New Form"
 msgstr "Neues Formular"
@@ -9854,7 +9699,6 @@ msgstr "{0} sieht dein Passwort niemals."
 msgid "{0} account"
 msgstr "{0}-Konto"
 
-#: ../data-browser/src/chunks/AppPage/ConnectDialog.tsx
 #: ../data-browser/src/chunks/AppPage/ConnectDialog.tsx
 msgid "Use this account"
 msgstr "Dieses Konto verwenden"
@@ -10033,7 +9877,6 @@ msgid "Place image"
 msgstr "Bild platzieren"
 
 #: ../data-browser/src/views/Canvas/CanvasPage.tsx
-#: ../data-browser/src/views/Canvas/CanvasPage.tsx
 msgid "Delete selection"
 msgstr "Auswahl löschen"
 
@@ -10106,13 +9949,11 @@ msgid "Set value…"
 msgstr "Wert festlegen …"
 
 #: ../table-page/src/TablePage/CellSelectionMenu.tsx
-#: ../table-page/src/TablePage/CellSelectionMenu.tsx
 msgid "Delete row"
 msgstr "Zeile löschen"
 
 #. 0: rowCount
 #. 0: rowCount
-#: ../table-page/src/TablePage/CellSelectionMenu.tsx
 #: ../table-page/src/TablePage/CellSelectionMenu.tsx
 msgid "Delete {0} rows"
 msgstr "{0} Zeilen löschen"
@@ -10146,9 +9987,6 @@ msgstr "Synchronisierung: {0}"
 #. 0: appTitle
 #. 0: appTitle
 #: ../data-browser/src/components/HostUI/hostUI.tsx
-#: ../data-browser/src/components/HostUI/hostUI.tsx
-#: ../data-browser/src/components/HostUI/hostUIDialogs.tsx
-#: ../data-browser/src/components/HostUI/hostUIDialogs.tsx
 #: ../data-browser/src/components/HostUI/hostUIDialogs.tsx
 msgid "Asked by {0}"
 msgstr "Gefragt von {0}"
@@ -10275,7 +10113,6 @@ msgstr "Jährlich"
 msgid "Every"
 msgstr "Alle"
 
-#: ../table-page/src/TablePage/Calendar/RepeatField.tsx
 #: ../table-page/src/TablePage/Calendar/RepeatField.tsx
 msgid "On"
 msgstr "Am"
@@ -10526,7 +10363,6 @@ msgstr "Die enthaltene KI ist gerade nicht erreichbar. Prüfe deine Verbindung u
 
 #: ../data-browser/src/components/SideBar/usePanelList.ts
 #: ../data-browser/src/views/AgentPage.tsx
-#: ../data-browser/src/views/AgentPage.tsx
 msgid "Messages"
 msgstr "Nachrichten"
 
@@ -10635,7 +10471,6 @@ msgid "This signs you out of your account and removes your key from this browser
 msgstr "Dadurch wirst du von deinem Konto abgemeldet und dein Schlüssel wird aus diesem Browser entfernt."
 
 #: ../data-browser/src/components/StorageView.tsx
-#: ../data-browser/src/components/StorageView.tsx
 msgid "This item itself"
 msgstr "Dieses Element selbst"
 
@@ -10695,7 +10530,6 @@ msgid "Freed {0}."
 msgstr "{0} freigegeben."
 
 #: ../data-browser/src/components/Vault/VaultStorage.tsx
-#: ../data-browser/src/components/Vault/VaultStorage.tsx
 msgid "Nothing to free."
 msgstr "Nichts freizugeben."
 
@@ -10723,7 +10557,6 @@ msgstr "Speicherplatz freigeben"
 msgid "Change history"
 msgstr "Änderungsverlauf"
 
-#: ../data-browser/src/components/Vault/VaultStorage.tsx
 #: ../data-browser/src/components/Vault/VaultStorage.tsx
 msgid "Snapshots"
 msgstr "Snapshots"
@@ -11625,11 +11458,6 @@ msgid "An app"
 msgstr "Eine App"
 
 #: ../data-browser/src/routes/AuthorizeMcpRoute.tsx
-#: ../data-browser/src/routes/AuthorizeMcpRoute.tsx
-#: ../data-browser/src/routes/AuthorizeMcpRoute.tsx
-#: ../data-browser/src/routes/AuthorizeMcpRoute.tsx
-#: ../data-browser/src/routes/ConnectAgentRoute.tsx
-#: ../data-browser/src/routes/ConnectAgentRoute.tsx
 #: ../data-browser/src/routes/ConnectAgentRoute.tsx
 msgid "Connect an app"
 msgstr "App verbinden"
@@ -11751,7 +11579,6 @@ msgstr "Wird geprüft …"
 msgid "Setting up"
 msgstr "Wird eingerichtet"
 
-#: ../data-browser/src/components/Cloud/DriveAddress.tsx
 #: ../data-browser/src/components/Cloud/DriveAddress.tsx
 #: ../data-browser/src/views/Importer/WebImport.tsx
 msgid "Web address"
@@ -11904,7 +11731,6 @@ msgid "Move this resource out of the Trash, back to where it was."
 msgstr "Diese Ressource aus dem Papierkorb an ihren ursprünglichen Ort zurückverschieben."
 
 #: ../data-browser/src/actions/resourceActions.tsx
-#: ../data-browser/src/actions/resourceActions.tsx
 msgid "Delete permanently"
 msgstr "Dauerhaft löschen"
 
@@ -11986,7 +11812,6 @@ msgstr "Warte, bis die aktuelle Sicherung abgeschlossen ist."
 msgid "Discard history"
 msgstr "Verlauf verwerfen"
 
-#: ../data-browser/src/components/Vault/VaultStorage.tsx
 #: ../data-browser/src/components/Vault/VaultStorage.tsx
 msgid "This cannot be undone."
 msgstr "Dies kann nicht rückgängig gemacht werden."
@@ -12144,7 +11969,6 @@ msgid "Nothing here yet."
 msgstr "Noch nichts hier."
 
 #: ../data-browser/src/views/Drive/DrivePage.tsx
-#: ../data-browser/src/views/Drive/DrivePage.tsx
 #: ../data-browser/src/views/Drive/DriveSettingsDialog.tsx
 msgid "Drive settings"
 msgstr "Drive-Einstellungen"
@@ -12229,7 +12053,6 @@ msgid "{0} files"
 msgstr "{0} Dateien"
 
 #: ../data-browser/src/components/Vault/VaultStorage.tsx
-#: ../data-browser/src/components/Vault/VaultStorage.tsx
 msgid "Always kept"
 msgstr "Wird immer behalten"
 
@@ -12258,7 +12081,6 @@ msgstr "Wird beim Komprimieren des Verlaufs entfernt"
 msgid "Leave {0}? This only removes it from your list. The other members keep the conversation."
 msgstr "{0} verlassen? Dadurch wird die Unterhaltung nur aus deiner Liste entfernt. Die anderen Mitglieder behalten sie."
 
-#: ../data-browser/src/actions/resourceActions.tsx
 #: ../data-browser/src/actions/resourceActions.tsx
 msgid "Leave conversation"
 msgstr "Unterhaltung verlassen"
@@ -12405,7 +12227,6 @@ msgid "A Cloud Server keeps this drive online for everyone, so nobody has to kee
 msgstr "Ein Cloud Server hält dieses Laufwerk für alle online, sodass niemand einen Browser geöffnet lassen muss."
 
 #: ../data-browser/src/components/SideBar/MessagesPanel.tsx
-#: ../data-browser/src/components/SideBar/MessagesPanel.tsx
 msgid "Search messages"
 msgstr "Nachrichten suchen"
 
@@ -12447,7 +12268,6 @@ msgid "<0/> Send message"
 msgstr "<0/> Nachricht senden"
 
 #: ../data-browser/src/views/AgentPage.tsx
-#: ../data-browser/src/views/AgentPage.tsx
 msgid "Add a note"
 msgstr "Notiz hinzufügen"
 
@@ -12456,7 +12276,6 @@ msgstr "Notiz hinzufügen"
 msgid "Only you can see these. {0} cannot."
 msgstr "Nur du kannst diese sehen. {0} kann das nicht."
 
-#: ../data-browser/src/views/AgentPage.tsx
 #: ../data-browser/src/views/AgentPage.tsx
 msgid "Your notes"
 msgstr "Deine Notizen"
@@ -12545,7 +12364,6 @@ msgid "Ollama runs on your own computer. Your browser will ask whether this site
 msgstr "Ollama läuft auf deinem eigenen Computer. Dein Browser fragt, ob diese Website auf andere Apps und Dienste dieses Geräts zugreifen darf. Das wird ausschließlich zur Kommunikation mit Ollama verwendet. Nichts anderes in deinem Netzwerk wird durchsucht."
 
 #: ../data-browser/src/components/AI/ProviderStatus.tsx
-#: ../data-browser/src/components/AI/ProviderStatus.tsx
 msgid "Waiting for permission"
 msgstr "Warten auf Berechtigung"
 
@@ -12586,7 +12404,6 @@ msgstr "Verschieben …"
 msgid "Move this resource to another parent."
 msgstr "Diese Ressource unter eine andere übergeordnete Ressource verschieben."
 
-#: ../data-browser/src/components/MoveResourceDialog.tsx
 #: ../data-browser/src/components/MoveResourceDialog.tsx
 msgid "Move"
 msgstr "Verschieben"
@@ -12643,8 +12460,6 @@ msgstr "Bitte sie, Dinge in deinem Laufwerk zu finden, zu schreiben oder zu orga
 msgid "Invite someone"
 msgstr "Jemanden einladen"
 
-#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
-#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
 #: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
 #: ../data-browser/src/components/SideBar/usePanelList.ts
 msgid "Getting started"
@@ -12720,7 +12535,6 @@ msgstr "Apps werden geladen …"
 
 #: ../data-browser/src/components/SideBar/AppsPanel.tsx
 #: ../data-browser/src/routes/IntegrationStore.tsx
-#: ../data-browser/src/routes/IntegrationStore.tsx
 msgid "Discover apps"
 msgstr "Apps entdecken"
 
@@ -12751,7 +12565,6 @@ msgid "<0/> Remove"
 msgstr "<0/> Entfernen"
 
 #: ../data-browser/src/components/Settings/IntegrationSettings.tsx
-#: ../data-browser/src/components/Settings/IntegrationSettings.tsx
 msgid "Marketplaces"
 msgstr "Marktplätze"
 
@@ -12763,7 +12576,6 @@ msgstr "Marktplatz-URL hinzufügen"
 msgid "Discover apps and integrations"
 msgstr "Apps und Integrationen entdecken"
 
-#: ../data-browser/src/embed/MeetingChatOverlay.tsx
 #: ../data-browser/src/embed/MeetingChatOverlay.tsx
 msgid "Close chat"
 msgstr "Chat schließen"
@@ -13029,11 +12841,6 @@ msgid "Share this drive here"
 msgstr "Teile dieses Laufwerk hier"
 
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "Your account"
 msgstr "Dein Konto"
 
@@ -13194,7 +13001,6 @@ msgid "Your name, avatar and signing out."
 msgstr "Dein Name, Avatar und Abmelden."
 
 #: ../data-browser/src/actions/appActions.ts
-#: ../data-browser/src/components/Settings/AccountSettings.tsx
 #: ../data-browser/src/components/Settings/AccountSettings.tsx
 msgid "Account & security"
 msgstr "Konto und Sicherheit"
@@ -13443,7 +13249,6 @@ msgid "Get started, {0} of {1} steps done"
 msgstr "Erste Schritte, {0} von {1} erledigt"
 
 #: ../data-browser/src/views/Installation/InstallationPage.tsx
-#: ../data-browser/src/views/Installation/InstallationPage.tsx
 msgid "App agent"
 msgstr "App-Agent"
 
@@ -13604,8 +13409,6 @@ msgid "Click New, then choose Form"
 msgstr "Klicke auf Neu und wähle Formular"
 
 #: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
-#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
-#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
 msgid "Next steps"
 msgstr "Nächste Schritte"
 
@@ -13652,8 +13455,6 @@ msgid "Details"
 msgstr "Details"
 
 #: ../table-page/src/TablePage/TableFilterChip.tsx
-#: ../table-page/src/TablePage/TableFilterValueInput.tsx
-#: ../table-page/src/TablePage/TableFilterValueInput.tsx
 #: ../table-page/src/TablePage/TableFilterValueInput.tsx
 #: ../table/src/filters/FilterChip.tsx
 msgid "Filter value"
@@ -13771,7 +13572,6 @@ msgid "Recovery password or secret"
 msgstr "Wiederherstellungspasswort oder Geheimnis"
 
 #: ../data-browser/src/components/UnlockBackupForm.tsx
-#: ../data-browser/src/components/UnlockBackupForm.tsx
 msgid "Recovery code or secret"
 msgstr "Wiederherstellungscode oder Geheimnis"
 
@@ -13795,7 +13595,6 @@ msgstr "Dein Geheimnis"
 msgid "Register here"
 msgstr "Hier registrieren"
 
-#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
 #: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
 #: ../data-browser/src/views/getting-started/chrome.tsx
 msgid "Get the desktop app"
@@ -13875,7 +13674,6 @@ msgstr "Nur Text gefunden."
 msgid "Found only an address."
 msgstr "Nur eine Adresse gefunden."
 
-#: ../data-browser/src/views/Importer/WebImport.tsx
 #: ../data-browser/src/views/Importer/WebImport.tsx
 msgid "Preparing..."
 msgstr "Wird vorbereitet..."
@@ -13990,7 +13788,6 @@ msgstr "Erst meine Arbeit speichern"
 
 #. 0: n
 #. 0: n
-#: ../data-browser/src/hooks/useCreateDrive.ts
 #: ../data-browser/src/hooks/useCreateDrive.ts
 msgid "My drive {0}"
 msgstr "Mein Laufwerk {0}"
@@ -14288,26 +14085,33 @@ msgstr "Wir haben einen Link an <0/> gesendet. Öffne ihn und kehre dann hierher
 msgid "Show or hide the other actions"
 msgstr "Weitere Aktionen ein- oder ausblenden"
 
-#~ msgid "{0} min ago"
-#~ msgstr "vor {0} Min."
+#: ../data-browser/src/components/Vault/VaultPanel.tsx
+msgid "{0} min ago"
+msgstr "vor {0} Min."
 
-#~ msgid "{0}h ago"
-#~ msgstr "vor {0} Std."
+#: ../data-browser/src/components/Vault/VaultPanel.tsx
+msgid "{0}h ago"
+msgstr "vor {0} Std."
 
-#~ msgid "We sent a link to {0}. Open it, then come back here: this page continues by itself."
-#~ msgstr "Wir haben einen Link an {0} gesendet. Öffne ihn und kehre dann hierher zurück. Diese Seite fährt automatisch fort."
+#: ../data-browser/src/views/getting-started/AccountSignInPanel.tsx
+msgid "We sent a link to {0}. Open it, then come back here: this page continues by itself."
+msgstr "Wir haben einen Link an {0} gesendet. Öffne ihn und kehre dann hierher zurück. Diese Seite fährt automatisch fort."
 
-#~ msgid "This looks like a pairing code. A browser tab can’t take one. Enter it on a device that runs the app, or type a server address here."
-#~ msgstr "Das sieht wie ein Kopplungscode aus. Ein Browsertab kann keinen annehmen. Gib ihn auf einem Gerät mit der App ein oder trage hier eine Serveradresse ein."
+#: ../data-browser/src/components/ConnectDevice.tsx
+msgid "This looks like a pairing code. A browser tab can’t take one. Enter it on a device that runs the app, or type a server address here."
+msgstr "Das sieht wie ein Kopplungscode aus. Ein Browsertab kann keinen annehmen. Gib ihn auf einem Gerät mit der App ein oder trage hier eine Serveradresse ein."
 
-#~ msgid "Type the address of an always-on device."
-#~ msgstr "Adresse eines dauerhaft eingeschalteten Geräts eingeben."
+#: ../data-browser/src/components/ConnectDevice.tsx
+msgid "Type the address of an always-on device."
+msgstr "Adresse eines dauerhaft eingeschalteten Geräts eingeben."
 
-#~ msgid "This drive hasn’t been synced. It’s safe here, but not backed up and not on your other devices."
-#~ msgstr "Dieses Laufwerk wurde noch nicht synchronisiert. Es ist hier sicher, aber nicht gesichert und nicht auf deinen anderen Geräten."
+#: ../data-browser/src/components/Settings/SyncSettings.tsx
+msgid "This drive hasn’t been synced. It’s safe here, but not backed up and not on your other devices."
+msgstr "Dieses Laufwerk wurde noch nicht synchronisiert. Es ist hier sicher, aber nicht gesichert und nicht auf deinen anderen Geräten."
 
-#~ msgid "This drive is not synced to your other devices. Open the sync settings."
-#~ msgstr "Dieses Laufwerk wird nicht mit deinen anderen Geräten synchronisiert. Öffne die Synchronisierungseinstellungen."
+#: ../data-browser/src/components/SideBar/SideBarDrive.tsx
+msgid "This drive is not synced to your other devices. Open the sync settings."
+msgstr "Dieses Laufwerk wird nicht mit deinen anderen Geräten synchronisiert. Öffne die Synchronisierungseinstellungen."
 
 #: ../data-browser/src/components/HostUI/hostUI.tsx
 #: ../data-browser/src/components/HostUI/hostUI.tsx
@@ -14337,3 +14141,36 @@ msgstr "Seite abrufen"
 #: ../data-browser/src/components/HostUI/hostUIDialogs.tsx
 msgid "Download a file"
 msgstr "Datei herunterladen"
+
+#. 0: VIEW_KIND_LABELS[kind]
+#. 0: VIEW_KIND_LABELS[kind]
+#. 0: VIEW_KIND_LABELS[kind]
+#: ../table-page/src/TablePage/TableViewTabs.tsx
+#: ../table-page/src/TablePage/TableViewTabs.tsx
+#: ../table-page/src/TablePage/TableViewTabs.tsx
+msgid "{0} (requires setup)"
+msgstr ""
+
+#: ../data-browser/src/chunks/AppPage/CollectionAppFrame.tsx
+msgid "The collection view did not start."
+msgstr ""
+
+#: ../data-browser/src/chunks/AppPage/CollectionAppFrame.tsx
+msgid "The collection view failed."
+msgstr ""
+
+#: ../data-browser/src/chunks/AppPage/CollectionAppFrame.tsx
+msgid "This API is unavailable in a collection view."
+msgstr ""
+
+#: ../data-browser/src/chunks/AppPage/CollectionAppFrame.tsx
+msgid "Reopen the view after changing accounts."
+msgstr ""
+
+#: ../data-browser/src/chunks/AppPage/CollectionAppFrame.tsx
+msgid "Open built-in view"
+msgstr ""
+
+#: ../data-browser/src/chunks/AppPage/CollectionAppFrame.tsx
+msgid "Collection view"
+msgstr ""

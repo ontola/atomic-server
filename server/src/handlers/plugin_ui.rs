@@ -329,6 +329,22 @@ pub async fn handle_plugin_ui(
     let plugin_name = &query.plugin;
     let format = &query.format;
 
+    // A public shell only. The authenticated parent verifies the selected
+    // bundle and supplies it over a private message connection.
+    if format == "collection-frame" {
+        let nonce = plugin_nonce();
+        let body = include_str!("collection_frame.html.txt")
+            .replace("__ATOMIC_FRAME_NONCE__", &nonce);
+
+        return Ok(HttpResponse::Ok()
+            .content_type("text/html; charset=utf-8")
+            .insert_header((
+                header::CONTENT_SECURITY_POLICY,
+                collection_frame_csp(&nonce),
+            ))
+            .body(body));
+    }
+
     // A plugin whose source is in the drive: the token is what stands in for
     // the signature the iframe cannot produce.
     if is_subject(plugin_name) {
@@ -395,6 +411,14 @@ pub async fn handle_plugin_ui(
         .content_type(content_type)
         .insert_header((header::ACCESS_CONTROL_ALLOW_ORIGIN, "*"))
         .body(content))
+}
+
+fn collection_frame_csp(nonce: &str) -> String {
+    format!(
+        "sandbox allow-scripts; default-src 'none'; script-src 'nonce-{nonce}' blob:; \
+         style-src 'unsafe-inline'; img-src data: blob:; font-src data:; connect-src 'none'; \
+         base-uri 'none'; object-src 'none'; form-action 'none'"
+    )
 }
 
 /// The CSP of every plugin and app frame. A frame holds drive data, so it may

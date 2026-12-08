@@ -216,3 +216,37 @@ store.onThemeChange(({ colorScheme }) => chart.setDark(colorScheme === 'dark'));
 ```css
 .saved { color: var(--t-color-success); }
 ```
+
+## Catalog collection views
+
+The Table page can open a catalog module as a collection view. A bundle has a
+version, a URL on the configured catalog origin, and the SHA-256 digest of the
+JavaScript bytes. The browser verifies the digest before handing the module to
+a sandboxed AppFrame. The module exports `async function view({ root, store })`.
+Keep it self-contained, including any dependencies.
+
+The parent page owns saved views, their property bindings, sorting, filters and
+schema setup. A collection renderer works through `store.collection`:
+
+| Method | Result or effect |
+| --- | --- |
+| `snapshot()` | The table and saved view subjects, class, bound property roles, visible columns, schema fields, row defaults, options, permissions, and current rows. |
+| `subscribe(listener)` | An unsubscribe function. On notification, request another snapshot. |
+| `create(props)` | Creates a row in the active table and returns `{ subject }`. A property set to `null` suppresses its default. |
+| `patch(subject, props)` | Updates a visible row. A value of `null` removes the property. |
+| `sort(property)` | Cycles the host's sort for a visible property. |
+| `open(subject)` | Opens the host's resource editor for a row in this view. |
+| `navigate(subject)` | Opens that row's page in the host. |
+| `setDefault(property, value)` | Sets a bound select property's default; pass `null` to clear it. |
+| `setPresence(subject, dragging)` | Announces an active row when the host supplies presence; pass `null` to clear it. |
+
+Property keys are full Atomic property identifiers. The host resolves membership
+against the current collection, checks table and row scope, and checks the signed-in
+person's write permissions. A collection renderer cannot accept arbitrary table or
+class targets. The installed app Store methods do not apply to this profile.
+
+Bundle integrity verifies consistency with the configured catalog. Only configure
+catalogs whose publishers you trust. The frame has an opaque origin, restrictive
+CSP, and a private message connection for its scoped API. The browser still allows
+a frame to navigate itself. The application preserves a native fallback for the
+built-in view kinds when a bundle or catalog becomes unavailable.

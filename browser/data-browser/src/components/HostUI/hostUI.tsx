@@ -61,6 +61,30 @@ import {
  * One question at a time per frame: a new ask answers the open one as
  * cancelled, the same rule `proxyConnect` follows.
  */
+export function forwardViewKey(
+  frame: HTMLIFrameElement | null,
+  message: unknown,
+): boolean {
+  if (!isViewKeyEvent(message)) return false;
+
+  if (shouldForwardKey(message)) {
+    frame?.dispatchEvent(
+      new KeyboardEvent('keydown', {
+        key: message.key,
+        code: message.code,
+        ctrlKey: message.ctrlKey,
+        metaKey: message.metaKey,
+        shiftKey: message.shiftKey,
+        altKey: message.altKey,
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+  }
+
+  return true;
+}
+
 export function useHostUI({
   writeRoot,
   mayWriteUnder,
@@ -399,28 +423,7 @@ export function useHostUI({
   );
 
   const forwardKey = useCallback(
-    (message: unknown): boolean => {
-      if (!isViewKeyEvent(message)) return false;
-
-      if (shouldForwardKey(message)) {
-        // Dispatched on the frame element, so it bubbles to the document
-        // listeners the host's shortcuts use, as if pressed on the frame.
-        frame.current?.dispatchEvent(
-          new KeyboardEvent('keydown', {
-            key: message.key,
-            code: message.code,
-            ctrlKey: message.ctrlKey,
-            metaKey: message.metaKey,
-            shiftKey: message.shiftKey,
-            altKey: message.altKey,
-            bubbles: true,
-            cancelable: true,
-          }),
-        );
-      }
-
-      return true;
-    },
+    (message: unknown): boolean => forwardViewKey(frame.current, message),
     [frame],
   );
 

@@ -47,9 +47,21 @@ import { subscribeAppKeyHandover } from './appKeyHandover';
 import { ConnectDialog } from './ConnectDialog';
 import { useHostUI } from '@components/HostUI/hostUI';
 import type { ViewChanges } from '@helpers/extensions/viewApply';
+import {
+  CollectionAppFrame,
+  type CollectionAppFrameProps,
+} from './CollectionAppFrame';
 
 /** Changing installation or destination must discard source tokens and pending replies. */
-export function AppFrame(props: Parameters<typeof AppFrameSession>[0]) {
+export function AppFrame(
+  props: Parameters<typeof AppFrameSession>[0] | CollectionAppFrameProps,
+) {
+  if ('bundle' in props) return <CollectionAppFrame {...props} />;
+
+  return <InstalledAppFrame {...props} />;
+}
+
+function InstalledAppFrame(props: Parameters<typeof AppFrameSession>[0]) {
   const store = useStore();
   const [actor] = useCurrentAgent();
   const [identityRevision, setIdentityRevision] = useState(0);

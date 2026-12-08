@@ -24,6 +24,7 @@ export class FrameBridge {
       Window,
       'addEventListener' | 'removeEventListener'
     > = window,
+    private onReady?: () => void,
   ) {
     host.addEventListener('message', this.receive);
     frame.addEventListener('load', this.loaded);
@@ -83,6 +84,7 @@ export class FrameBridge {
     if ('type' in data && data.type === '__atomic_plugin_ready') {
       this.release();
       this.setStyle(this.css);
+      this.onReady?.();
 
       return;
     }
