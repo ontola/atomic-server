@@ -15,6 +15,7 @@ import {
 } from '@tomic/react';
 import { buildTheme, ThemeProvider } from '../../test/providers';
 import { useTableView } from './useTableView.js';
+import { parseViewRendererReference } from './viewCatalog.js';
 
 vi.mock('@tomic/react', async importOriginal => ({
   ...(await importOriginal<typeof import('@tomic/react')>()),
@@ -36,7 +37,11 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-async function setup(deferCreation = false) {
+async function setup(
+  deferCreation = false,
+  existingView = false,
+  renderer?: { id: string; version: string; url: string; sha256: string },
+) {
   const store = new Store({ serverUrl: 'https://example.com', connect: false });
   vi.spyOn(store, 'getAgent').mockReturnValue({
     subject: 'https://example.com/agent',
@@ -50,7 +55,25 @@ async function setup(deferCreation = false) {
     subject: '_new:view',
     noParent: true,
   });
-  await table.set(dataBrowser.properties.tableViews, [], false);
+  await table.set(
+    dataBrowser.properties.tableViews,
+    existingView ? [view.subject] : [],
+    false,
+  );
+
+  if (existingView) {
+    await table.set(
+      dataBrowser.properties.tableDefaultView,
+      view.subject,
+      false,
+    );
+    await view.set(dataBrowser.properties.viewKind, 'table', false);
+  }
+
+  if (renderer) {
+    await view.set(dataBrowser.properties.viewRenderer, renderer, false);
+  }
+
   await view.set(core.properties.parent, table.subject, false);
   await view.set(core.properties.name, 'Default View', false);
   const viewSave = vi.spyOn(view, 'save').mockResolvedValue('persisted');
@@ -136,6 +159,62 @@ it('persists the latest filter edited while the initial view is being linked', a
   expect(view.get(dataBrowser.properties.viewFilters)).toEqual([
     { property, operator: 'eq', value: '30' },
   ]);
+});
+
+it('persists resolved bindings and a renderer pin on a new view', async () => {
+  const state = await setup();
+  const renderer = {
+    id: 'issues',
+    version: '1.2.3',
+    url: 'https://plugins.example/issues.js',
+    sha256: 'a'.repeat(64),
+  };
+
+  act(() =>
+    state.result.current.createView(
+      'issues',
+      'Issues',
+      {
+        status: 'https://example.com/status',
+      },
+      renderer,
+    ),
+  );
+  expect(state.newResource).toHaveBeenCalledOnce();
+  await act(async () => {
+    state.linked.resolve('persisted');
+    await state.linked.promise;
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+  expect(state.newResource).toHaveBeenCalledTimes(2);
+
+  expect(state.newResource.mock.calls[1][0].propVals).toMatchObject({
+    [dataBrowser.properties.viewGroupBy]: 'https://example.com/status',
+    [dataBrowser.properties.viewRenderer]: renderer,
+  });
+});
+
+it('exposes and duplicates a valid saved renderer pin', async () => {
+  const renderer = {
+    id: 'issues',
+    version: '1.2.3',
+    url: 'https://plugins.example/issues.js',
+    sha256: 'a'.repeat(64),
+  };
+  const state = await setup(false, true, renderer);
+
+  state.rerender({ table: state.table, viewOverride: undefined });
+  expect(state.result.current.viewRenderer).toEqual(renderer);
+  act(() => state.result.current.duplicateView(state.view.subject));
+  expect(state.newResource).toHaveBeenCalledOnce();
+  expect(
+    parseViewRendererReference(
+      state.newResource.mock.calls[0][0].propVals?.[
+        dataBrowser.properties.viewRenderer
+      ],
+    ),
+  ).toEqual(renderer);
 });
 
 it('shares initial view creation while later drafts wait for its resource', async () => {

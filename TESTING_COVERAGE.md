@@ -1,3 +1,5 @@
+Row actions (#2552): `ConfiguredViewDialogs.test.tsx` verifies that removing the last or selected tag disables Save and restoring the tag recovers the open draft and edited label. Integer/float cases retain unfinished text, enforce the existing parsers, and accept zero after repair. `RowActionFields.test.tsx` covers raw numeric input even with legacy empty or stale options, and unrestricted literals.
+
 Grid extraction and shared helpers: `browser/table/src` retains the existing grid,
 keyboard, selection and primitive-editor tests. The SDK's EventManager and civil
 calendar tests move with their implementations to `browser/utils/src` (nine
@@ -5,6 +7,8 @@ cases). Both SDK and UI builds include the private helper modules' declarations;
 packed-consumer checks verify the grid uses the host's UI module instance.
 TableCell's local fixture seeds createdAt metadata to avoid external HTTP reads
 while asserting cell commits. These changes do not introduce new state policies.
+
+`QuickAddBar.test.tsx` covers failed input in #2550. The value stays available for a retry without replacing newer input or appearing in a different view.
 
 TablePage saved-view browser journeys capture actual computed-column identities
 and assert the same column/value after renaming and reloading, then removal
@@ -537,6 +541,14 @@ search-only layout, table creation inside a folder, mobile layout and retaining 
 request from either input before a model is connected, plus nested website template creation.
 Actual model generation is not exercised by these tests.
 
+Cold dev-drive preparation has a finite 60-second local fixture budget. Catalog
+search/filter/keyboard assertions and template creation with a server-confirmed
+folder parent run as separate tests, preserving both outcomes without spending
+their shared body budget on preparation. In `get-started.spec.ts`, tests of later
+sidebar, invite and portal behavior prepare their fresh workspace in a bounded
+90-second fixture; the dedicated onboarding journey still covers the complete
+flow. Assertion limits, diagnostics and the normal body budget are unchanged.
+
 Local validation (2026-09-11): all 840 data-browser unit tests and all five
 new-resource Chromium E2Es pass, including nested website import. E2Es used
 the existing local backend and WASM assets, not a fresh Rust build.
@@ -664,11 +676,25 @@ replacing the dropdown button, plus the existing default and string-title API.
 Plugin catalog: the e2e suite runs against a static mock of the atomic-plugins
 catalog (`testdata/atomic-plugins-mock`: `catalog.json` plus the test plugins'
 `plugin.js` bundles in the published layout), which Playwright starts as a
-`webServer` unless `PLUGIN_CATALOG_URL` names another catalog. So
+`webServer` whenever either catalog needs local fixtures. So
 `integration-visibility.spec.ts` asserts against fixed entries rather than
 whatever is published upstream. Provider plugins, their fixture tests and their
 certification live in atomic-plugins; this repo tests only discovery and
 install.
+
+Collection views: the seven `collection-views.spec.ts` cases and the sandboxed
+nested-view case in `dashboard.spec.ts` run by default against the real catalog
+and immutable renderer bundles pinned from atomic-plugins at
+`7a20bbb246ac85e2333903733e1727fbd7585003`. The snapshot, source attribution and
+original license notices live in `testdata/atomic-plugins-mock/views`; revisioned
+mock URLs prevent reusing an older fixture server. `ATOMIC_VIEW_CATALOG_URL`
+remains an explicit override. Other existing specs retain their empty native-view
+catalog, so they still cover compatibility and fallback. Inventory and execution
+use the same configuration, including Dagger's portable browser client.
+`browser/e2e/scripts/view-catalog.node.mjs` verifies provenance digests, current
+and retained module hashes, exact HTTP bytes, CORS and catalog overrides. These
+checks prove fixture integrity and availability; the real-server browser run is
+still required to validate the scoped renderer interactions.
 
 Integration UX: `plugins.spec.ts` covers release publish and draft creation,
 propose/apply (nothing written until approval), a blocked run on a missing
@@ -1139,6 +1165,26 @@ read-modify-write the same Loro snapshot and end in a replace — was fixed
 `lib/tests/concurrent_commit_and_peer_apply.rs`, which lost 53–56 of 80
 operations before the fix and now keeps all of them, with a sequential control
 that isolates concurrency as the cause.
+
+The full `develop-tablepage` run on `1fffae14d` (2026-12-07) recovered three
+additional UI-readiness failures in its final failed-only retry: Calendar view
+provisioning, adding the Date field after fifteen other form fields, and the
+second Settings/My drives visit. They remain tracked in #2795. The mounted
+`routes/AppSettings.readiness.test.tsx` regression holds Account or Drive
+suspended while requiring the ready sibling to remain usable; it exposes the
+shared Suspense boundary defect in both directions. Separate boundaries fix
+that coupling without changing UI timeouts. This is a reproduced contributing
+defect, not proof that it was the sole cause of the historical My drives flake.
+The Calendar tab-switch case prepares a real Date column through the UI before
+exercising its menu; the separate automatic Date/item/reload journey is unchanged.
+`CalendarView.readiness.test.tsx` distinguishes a pending date-property creation
+from collection loading and requires eventual readiness. `FieldList.pending.test.tsx`
+holds field creation pending and verifies that a second activation cannot start,
+then checks re-enabling after success and refusal. The Add control stays disabled
+through the final page save. Bounded form phase timings and a redacted failure-only
+attachment identify which creation/save stage is pending, without recording labels,
+answers or resource bodies. Matching-app validation of these two cases is tracked
+in #2795; no assertion, timeout, retry or skip is weakened by these changes.
 
 Browser CI has six currently tracked flaky journeys (2026-11-27). Keep them
 enabled and distinguish a reproduced cause from a successful retry:
@@ -2989,6 +3035,19 @@ Not covered: builder UI for adding/removing conditions (the e2e walks it once as
 | File picker lists files, filters by name, previews text | `browser/e2e/tests/filePicker.spec.ts` |
 | Upload while offline, then reconnect | `browser/e2e/tests/file-upload-offline.spec.ts`, `browser/lib/tests/upload-offline-reconnect.integration.test.ts` |
 
+Drive-app files: `AppPage/viewFiles.test.ts` checks local-first bytes, the exact
+50 MB upload boundary, metadata/local/stream byte limits, connected-node URL
+restrictions, credentials/redirect refusal, missing and fallback responses, and
+canceling response bodies on session changes before or during a streamed read.
+`AppPage/hostStore.test.ts` checks that upload scope is host-selected even when
+the frame supplies another parent/app, and refuses unsigned, oversized and
+fabricated uploads. `browser/plugin/src/store.test.ts` runs both actual SDK
+clients through the shared File/Blob request/reply protocol without direct
+network access. `apps.spec.ts` contains the real app upload/read journey; a
+matching application/server run remains required for browser acceptance. Unit
+and frontend builds alone do not prove opaque-frame structured cloning, local
+WASM/OPFS persistence, a real node fallback, or rendered preview screenshots.
+
 Both halves of the SVG row guard the same class of bug and neither implies the
 other: a `blob:` URL takes its Content-Type from the `Blob`'s `type`, the
 network URL from the response header, and an `<img>` renders SVG only when that
@@ -3367,3 +3426,77 @@ an invalid response. These browser journeys still require matching-build CI.
 The moved `table-page/src/TablePage/TableCell.test.tsx` fixture supplies edited
 column and creation-timestamp metadata locally and rejects every HTTP request;
 the real date commit still updates the value and records its creation timestamp.
+
+Cold scratch cleanup: fake-provider regressions delay volume DELETE visibility
+and simulate a lost response after independent reaper deletion. Terminal
+`finished_at` publication waits for the storage cleanup hook and strict provider
+absence; additional observation retries and sleeps use a 30-second window within the
+original deadline plus existing cleanup reserve; individual provider calls keep
+their existing timeouts. Foreign storage, malformed ownership and exhausted
+cleanup windows remain failures. Genuine DELETE and account identity errors
+fail immediately, including when another reaper independently removes the disk;
+only lost DELETE timeouts can recover after strict absence verification. These
+controls do not claim a new live DO acceptance run.
+
+Drive-app host conveniences (#2737): `appLaunchInfo.test.ts` checks that launch
+capture fields belong to the current installed app route, rejects duplicated or
+oversized fields, and verifies browser preferences are isolated per installation
+and account, can be removed, and preserve accepted state after entry-count,
+per-value, total-size and storage-quota failures. `externalLink.test.ts` checks
+absolute HTTP(S), resolved internationalized hosts, credential and scheme
+refusal, and opener/referrer isolation. `appFrameDocument.test.ts` checks that
+bundled data audio retains network and opaque-frame restrictions; the server's
+`plugin_ui` CSP unit test covers the served shell. `apps.spec.ts` exercises host
+confirmation/cancellation and restored preferences in a real iframe. The new
+browser case and server test have not been rerun on this readiness commit;
+exact-commit browser/shared CI acceptance remains required.
+
+## Confirmed Drive app imports, exports and note links (#2740)
+
+`HostUI/publicDocument.test.ts` checks that the exact fragment-free POST body is
+signed for the configured node, local-only sessions never fetch, account/node
+changes while signing reject before sending, frame replacement while signing
+prevents fetching, account changes while reading the response reject it, and server errors or malformed replies reach the
+app as errors. `appLaunchInfo.test.ts` checks own-app routing, duplicate subjects
+and note parameters, length limits and note values containing URL syntax.
+`browser/plugin/src/store.test.ts` runs import, cancellation, Blob export and
+note replacement through both SDK clients and the shared request validator.
+
+`HostUI/hostUI.session.test.tsx` drives the real `FrameBridge` generation change
+while an import/export consent is open, then clicks the hook's confirmation and
+checks that no fetch or download occurs. A real iframe load without any ready
+message also cancels these pending asks; fresh requests after load remain usable.
+These two new consent operations fail closed on any later iframe load, so an ask
+made before the initial load completes may need to be requested again. Ordinary
+bridge request lifetimes retain their existing initial-load behavior.
+Generated and packaged adapters both
+pass the session's active check into the shared host UI; an import rechecks it
+after signing and after reading the response.
+
+`apps.spec.ts` covers import/export consent and cancellation, generated download bytes,
+and preserves an in-frame marker while changing and clearing a note link. These
+browser cases require a matching app/server build; unit tests and TypeScript alone
+do not certify the browser flows. The browser import response is stubbed, so that
+case does not establish server authentication or external network policy.
+
+`lib/src/client/helpers.rs::public_html_fetch_rejects_nonpublic_and_credentialed_urls`
+checks the import-specific URL restrictions; `public_html_fetch_rejects_loopback_dns`
+exercises the import client's public-only DNS wiring. `app_document_test.rs`
+checks unsigned and body-tampered requests fail authentication and rejects
+unknown payload fields (including caller-supplied headers) and oversized URLs.
+Existing `ssrf_guard_tests` cover literal IP classification, loopback DNS refusal
+and the public-only resolver;
+`bounded_body_tests` exercise the shared bounded response reader. Redirect policy,
+HTML media type and successful external fetching still need native integration
+coverage; live-provider behavior and browser/native end-to-end import are not
+certified by the SDK tests.
+
+AI browser-test setup: `browser/e2e/tests/ai-init-scope.spec.ts` runs the real
+AI initialization callback with strict browser diagnostics. It verifies all
+expected host preferences, an opaque script-enabled iframe that still cannot
+read storage or its parent, navigation through blank-page cleanup and back, and
+propagation of a controlled storage failure on the actual host. Shared and
+spec-specific AI setup callbacks only run in top-level HTTP(S) documents.
+Test-specific Local DB, pairing, invitation, view-transition, and cloned-device
+initializers follow the same host-only boundary; cloned sessions retain their
+existing exact-origin restrictions.

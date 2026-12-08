@@ -1,4 +1,4 @@
-import { resourceTheme } from '@tomic/resource-ui/theme';
+import { TimerRowButton } from '@tomic/table';
 import {
   JSONValue,
   Property,
@@ -12,9 +12,6 @@ import {
   type Collection,
 } from '@tomic/react';
 import { useCallback, useMemo, type JSX } from 'react';
-import { styled } from 'styled-components';
-import { FaPlay, FaStop, FaRotateRight } from 'react-icons/fa6';
-import { IconButton } from '@tomic/ui/components/IconButton/IconButton';
 import type { TableColumn } from '../useTableColumns.js';
 import { readInstant } from '../derivedColumns.js';
 import { useTimerProps, type TimerPropsStatus } from './useTimerProps.js';
@@ -286,47 +283,15 @@ function TimerActionCell({
   const end = readInstant({ [endProp]: endValue }, endProp);
   const running = start !== undefined && end === undefined;
 
-  if (readOnly) {
-    return null;
-  }
+  if (readOnly) return null;
 
-  if (running) {
-    return (
-      <Actions data-running='true' data-testid='timer-cell-action'>
-        <StopButton
-          title='Stop'
-          type='button'
-          data-testid='timer-stop'
-          onClick={() => onStop(subject)}
-        >
-          <FaStop />
-        </StopButton>
-      </Actions>
-    );
-  }
+  const actions = { start: onStart, stop: onStop, resume: onResume };
 
   return (
-    <Actions data-running='false' data-testid='timer-cell-action'>
-      <IconButton
-        title={start === undefined ? 'Start' : 'Start again'}
-        type='button'
-        data-testid={start === undefined ? 'timer-start' : 'timer-resume'}
-        onClick={() =>
-          start === undefined ? onStart(subject) : onResume(subject)
-        }
-      >
-        {start === undefined ? <FaPlay /> : <FaRotateRight />}
-      </IconButton>
-    </Actions>
+    <TimerRowButton
+      started={start !== undefined}
+      running={running}
+      onAction={action => actions[action](subject)}
+    />
   );
 }
-
-const Actions = styled.div`
-  display: flex;
-  align-items: center;
-  justify-content: center;
-`;
-
-const StopButton = styled(IconButton)`
-  color: ${p => resourceTheme(p.theme).colors.alert};
-`;

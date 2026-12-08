@@ -382,14 +382,24 @@ export function CalendarView({
 
   if (status === 'creating' || (!ready && memberSubjects.length === 0)) {
     return (
-      <Center>
+      <Center
+        data-testid='calendar-loading'
+        data-readiness={status === 'creating' ? 'date-property' : 'collection'}
+      >
         <LoaderBlock />
       </Center>
     );
   }
 
   if (status === 'resolving') {
-    return <Center>Setting up the calendar…</Center>;
+    return (
+      <Center
+        data-testid='calendar-loading'
+        data-readiness='date-property-resolution'
+      >
+        Setting up the calendar…
+      </Center>
+    );
   }
 
   return (

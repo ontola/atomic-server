@@ -82,6 +82,7 @@ export const dataBrowser = {
     tableDefaultView: 'https://atomicdata.dev/properties/table-default-view',
     tableRowDefaults: 'https://atomicdata.dev/properties/table-row-defaults',
     viewKind: 'https://atomicdata.dev/properties/view-kind',
+    viewRenderer: 'https://atomicdata.dev/properties/view-renderer',
     viewFilters: 'https://atomicdata.dev/properties/view-filters',
     viewSortBy: 'https://atomicdata.dev/properties/view-sort-by',
     viewSortDesc: 'https://atomicdata.dev/properties/view-sort-desc',
@@ -200,6 +201,7 @@ export const dataBrowser = {
     ['https://atomicdata.dev/classes/View']: [
       'https://atomicdata.dev/properties/name',
       'https://atomicdata.dev/properties/view-kind',
+      'https://atomicdata.dev/properties/view-renderer',
       'https://atomicdata.dev/properties/view-filters',
       'https://atomicdata.dev/properties/view-sort-by',
       'https://atomicdata.dev/properties/view-sort-desc',
@@ -423,6 +425,7 @@ declare module '../index.js' {
         | typeof dataBrowser.properties.viewColumns
         | typeof dataBrowser.properties.viewGroupBy
         | typeof dataBrowser.properties.viewEndProp
+        | typeof dataBrowser.properties.viewRenderer
         | typeof dataBrowser.properties.viewTimerExclusive
         | typeof dataBrowser.properties.viewSplitLanguages
         | typeof dataBrowser.properties.viewDerivedColumns
@@ -526,6 +529,7 @@ declare module '../index.js' {
     [dataBrowser.properties.tableDefaultView]: string;
     [dataBrowser.properties.tableRowDefaults]: JSONObject;
     [dataBrowser.properties.viewKind]: string;
+    [dataBrowser.properties.viewRenderer]: JSONObject;
     [dataBrowser.properties.viewDashboard]: string;
     [dataBrowser.properties.viewFilters]: Array<{
       property?: string;
@@ -648,6 +652,7 @@ declare module '../index.js' {
     [dataBrowser.properties.tableDefaultView]: 'tableDefaultView';
     [dataBrowser.properties.tableRowDefaults]: 'tableRowDefaults';
     [dataBrowser.properties.viewKind]: 'viewKind';
+    [dataBrowser.properties.viewRenderer]: 'viewRenderer';
     [dataBrowser.properties.viewDashboard]: 'viewDashboard';
     [dataBrowser.properties.viewFilters]: 'viewFilters';
     [dataBrowser.properties.viewSortBy]: 'viewSortBy';

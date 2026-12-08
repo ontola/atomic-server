@@ -41,6 +41,7 @@ export function TableQuickAddBar({
 }: TableQuickAddBarProps) {
   const [typed, setTyped] = useState('');
   const [busy, setBusy] = useState(false);
+  const [failedValues, setFailedValues] = useState<string[]>([]);
   const pending = useRef(false);
   const queued = useRef<
     {
@@ -74,6 +75,10 @@ export function TableQuickAddBar({
           try {
             await request.create(request.value);
           } catch (error) {
+            if (request.value) {
+              setFailedValues(values => [...values, request.value]);
+            }
+
             request.onError?.(error);
             continue;
           }
@@ -120,6 +125,19 @@ export function TableQuickAddBar({
       >
         <FaPlus /> {label}
       </Button>
+      {failedValues.length > 0 && (
+        <SharedButton
+          subtle
+          type='button'
+          disabled={typed !== ''}
+          onClick={() => {
+            setTyped(failedValues[0]);
+            setFailedValues(values => values.slice(1));
+          }}
+        >
+          <span>Restore</span> <span>{failedValues[0]}</span>
+        </SharedButton>
+      )}
     </Bar>
   );
 }

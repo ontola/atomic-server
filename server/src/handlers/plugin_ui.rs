@@ -2,11 +2,11 @@ use actix_web::{http::header, web, HttpResponse};
 use atomic_lib::{
     db::plugin_meta::PluginMetaKey, hierarchy::check_read, urls, Storelike, Subject, Value,
 };
-use base64::{engine::general_purpose, Engine as _};
 
 use crate::{
     appstate::AppState,
     errors::{AtomicServerError, AtomicServerResult},
+    handlers::collection_frame::{frame_nonce, render_collection_frame},
     helpers::get_client_agent_for_signed_url,
 };
 
@@ -127,18 +127,6 @@ async fn release_file(
         crate::plugins::release::package_file(&appstate.store, release_id, &format!("ui.{format}"))
             .await?,
     )
-}
-
-/// Generates a random CSP nonce for the plugin iframe document.
-fn plugin_nonce() -> String {
-    use ring::rand::{SecureRandom, SystemRandom};
-    let mut bytes = [0u8; 32];
-    // Falls back to a fixed (still-functional) value only if the RNG fails,
-    // which in practice never happens.
-    if SystemRandom::new().fill(&mut bytes).is_err() {
-        return "atomic-plugin-nonce".to_string();
-    }
-    general_purpose::URL_SAFE_NO_PAD.encode(bytes)
 }
 
 /// Builds the HTML document that hosts a plugin's custom view. Served as a real
@@ -329,6 +317,12 @@ pub async fn handle_plugin_ui(
     let plugin_name = &query.plugin;
     let format = &query.format;
 
+    // A public shell only. The authenticated parent verifies the selected
+    // bundle and supplies it over a private message connection.
+    if format == "collection-frame" {
+        return Ok(render_collection_frame());
+    }
+
     // A plugin whose source is in the drive: the token is what stands in for
     // the signature the iframe cannot produce.
     if is_subject(plugin_name) {
@@ -356,7 +350,7 @@ pub async fn handle_plugin_ui(
     // `html` is generated (not a file on disk): serve the iframe host document
     // with its own CSP so the plugin script isn't blocked by the parent CSP.
     if format == "html" {
-        let nonce = plugin_nonce();
+        let nonce = frame_nonce();
         let body = render_plugin_ui_html(&nonce);
         let csp = frame_csp(&nonce);
 
@@ -408,7 +402,7 @@ fn frame_csp(nonce: &str) -> String {
     format!(
         "sandbox allow-scripts allow-modals allow-downloads allow-pointer-lock allow-presentation; \
          default-src 'none'; script-src 'nonce-{nonce}'; style-src 'unsafe-inline' 'self'; \
-         img-src 'self' data: blob:; connect-src 'none'; font-src 'self' data:; base-uri 'none'; object-src 'none';"
+         img-src 'self' data: blob:; media-src data:; connect-src 'none'; font-src 'self' data:; base-uri 'none'; object-src 'none';"
     )
 }
 
@@ -428,7 +422,7 @@ async fn serve_drive_plugin(
     query_string: &str,
 ) -> AtomicServerResult<HttpResponse> {
     if format == "html" {
-        let nonce = plugin_nonce();
+        let nonce = frame_nonce();
         // No stylesheet: a plugin in the drive is one module. Its styles belong
         // in it, next to the markup they describe.
         let body = render_drive_plugin_ui_html_with(query_string, false, &nonce, true);
@@ -581,6 +575,7 @@ mod tests {
         assert!(csp.contains("connect-src 'none'"));
         assert!(!csp.contains("connect-src *"));
         assert!(csp.contains("img-src 'self' data: blob:;"));
+        assert!(csp.contains("media-src data:;"));
         assert!(csp.contains("font-src 'self' data:;"));
         assert!(csp.starts_with("sandbox allow-scripts "));
         assert!(csp.contains("script-src 'nonce-n0nce'"));

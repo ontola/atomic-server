@@ -26,6 +26,7 @@ function frameCspDirectives(nonce: string): Record<string, string> {
     'script-src': `'nonce-${nonce}' blob:`,
     'style-src': "'unsafe-inline'",
     'img-src': 'data: blob:',
+    'media-src': 'data:',
     'font-src': 'data:',
     'connect-src': "'none'",
     'base-uri': "'none'",

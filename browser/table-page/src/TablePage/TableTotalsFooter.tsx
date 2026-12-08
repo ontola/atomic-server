@@ -1,4 +1,3 @@
-import { resourceTheme } from '@tomic/resource-ui/theme';
 import {
   createContext,
   useContext,
@@ -7,7 +6,6 @@ import {
   useState,
   type JSX,
 } from 'react';
-import { styled } from 'styled-components';
 import type { AggregateFunction, Property } from '@tomic/react';
 import {
   DropdownMenu,
@@ -17,8 +15,18 @@ import type {
   DropdownTriggerComponent,
   DropdownTriggerProps,
 } from '@tomic/ui/components/Dropdown/DropdownTrigger';
-import { TableRow } from '@tomic/table';
-import { TableHeadingWrapper } from '@tomic/table';
+import {
+  TotalsRow as FooterRow,
+  TotalsCell as Cell,
+  TotalsButton as CellButton,
+  TotalsCountCell as CountCell,
+  TotalsFillerCell as FillerCell,
+  TotalsValue as Value,
+  TotalsLabel as Label,
+  TotalsAmount as Amount,
+  TotalsUnavailable as Unavailable,
+  TotalsHint as Hint,
+} from '@tomic/table';
 import { TablePageContext, type AggregateTarget } from './tablePageContext.js';
 import type { TableColumn } from './useTableColumns.js';
 import { BreakdownDialog } from './BreakdownDialog.js';
@@ -68,6 +76,7 @@ const CellTrigger: DropdownTriggerComponent = ({
       aria-haspopup='menu'
       onClick={onClick}
       ref={ref}
+      aria-label={title}
       title={title}
       type='button'
     >
@@ -77,7 +86,7 @@ const CellTrigger: DropdownTriggerComponent = ({
 };
 
 /** Which statistics make sense for a column, in menu order. */
-function functionsFor(column: {
+export function functionsFor(column: {
   property?: Property;
   derived?: DerivedColumnSpec;
 }): AggregateFunction[] {
@@ -114,8 +123,11 @@ function functionsFor(column: {
  */
 export function TableTotalsFooter({
   columns,
+  standalone = false,
 }: {
   columns: TableColumn[];
+  /** A summary table outside the editable Grid, with standard cell semantics. */
+  standalone?: boolean;
 }): JSX.Element {
   const {
     aggregates,
@@ -139,6 +151,7 @@ export function TableTotalsFooter({
   useEffect(() => setExtraRows(0), [storedRows]);
 
   const totalRows = storedRows + extraRows;
+  const cellRole = standalone ? 'cell' : undefined;
 
   const outcomeByKey = useMemo(
     () =>
@@ -175,6 +188,7 @@ export function TableTotalsFooter({
           data-testid={row === 0 ? 'table-totals' : `table-totals-${row}`}
         >
           <LeadCell
+            role={cellRole}
             aria-colindex={1}
             row={row}
             rowCount={rowCount}
@@ -196,7 +210,9 @@ export function TableTotalsFooter({
             return (
               <TotalCell
                 key={column.key}
+                role={cellRole}
                 aria-colindex={index + 2}
+                standalone={standalone}
                 column={column}
                 configured={configuredAt(column, row)}
                 outcomeByKey={outcomeByKey}
@@ -205,7 +221,7 @@ export function TableTotalsFooter({
               />
             );
           })}
-          <FillerCell aria-colindex={columns.length + 2} />
+          {!standalone && <FillerCell aria-colindex={columns.length + 2} />}
         </FooterRow>
       ))}
     </>
@@ -241,6 +257,7 @@ function LeadCell({
   }) => void;
   addRow: () => void;
   removeRow: () => void;
+  role?: 'cell';
 }): JSX.Element {
   const [showBreakdown, setShowBreakdown] = useState(false);
 
@@ -312,6 +329,7 @@ function TotalCell({
   outcomeByKey,
   onPick,
   readOnly,
+  standalone,
   ...rest
 }: {
   column: TableColumn;
@@ -319,6 +337,8 @@ function TotalCell({
   outcomeByKey: Map<string, { value: number | null; count: number }>;
   onPick: (fn: AggregateFunction | undefined) => void;
   readOnly: boolean;
+  standalone: boolean;
+  role?: 'cell';
 }): JSX.Element {
   const functions = functionsFor(column);
   const propertyLabel = useColumnLabel(column.property);
@@ -373,10 +393,12 @@ function TotalCell({
     <Cell {...rest}>
       <CellTriggerContext
         value={{
-          content: value ?? <Hint data-hint='true'>Σ</Hint>,
+          content: value ?? <Hint data-hint={!standalone}>Σ</Hint>,
           title: configured
             ? `${AGGREGATE_FUNCTION_LABELS[configured.function]} of ${label} — click to change`
-            : 'Total this column',
+            : standalone
+              ? `Total ${label}`
+              : 'Total this column',
         }}
       >
         <DropdownMenu Trigger={CellTrigger} items={items} />
@@ -396,121 +418,3 @@ function targetOf(column: TableColumn): AggregateTarget | undefined {
 
   return column.derived ? { derived: column.derived.id } : undefined;
 }
-
-/**
- * Reads as a summary, not as another row of data: its own raised background and
- * a firm line above it, with the row borders `TableRow` draws suppressed.
- *
- * Hovering anywhere along a row reveals every column's affordance at once, so
- * the totals stay discoverable without a permanent line of symbols under an
- * otherwise quiet table.
- */
-const FooterRow = styled(TableRow)`
-  background-color: ${p => resourceTheme(p.theme).colors.bg1};
-
-  & > div {
-    border-bottom: none;
-    border-right: 1px solid ${p => resourceTheme(p.theme).colors.bg2};
-
-    &:last-child {
-      border-right: none;
-    }
-  }
-
-  /* Each extra totals row is separated from the one above it. */
-  & + & > div {
-    border-top: 1px solid ${p => resourceTheme(p.theme).colors.bg2};
-  }
-
-  span[data-hint='true'] {
-    opacity: 0;
-  }
-
-  &:hover span[data-hint='true'] {
-    opacity: 0.6;
-  }
-
-  & > div:hover span[data-hint='true'] {
-    opacity: 1;
-  }
-`;
-
-const Cell = styled(TableHeadingWrapper)`
-  background-color: transparent;
-  font-weight: normal;
-  padding: 0;
-  overflow: hidden;
-`;
-
-/** Fills its cell so the whole area is the click target. */
-const CellButton = styled.button`
-  all: unset;
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  width: 100%;
-  height: 100%;
-  padding-inline: var(--table-inner-padding);
-  cursor: pointer;
-  overflow: hidden;
-
-  &:focus-visible {
-    outline: 2px solid ${p => resourceTheme(p.theme).colors.main};
-    outline-offset: -2px;
-  }
-`;
-
-const CountCell = styled(TableHeadingWrapper)`
-  background-color: transparent;
-  font-weight: normal;
-  white-space: nowrap;
-  font-size: 0.8rem;
-  justify-content: flex-end;
-  padding: 0;
-  color: ${p => resourceTheme(p.theme).colors.textLight};
-`;
-
-const FillerCell = styled(TableHeadingWrapper)`
-  background-color: transparent;
-`;
-
-const Value = styled.span`
-  display: flex;
-  align-items: baseline;
-  gap: 0.4rem;
-  overflow: hidden;
-  white-space: nowrap;
-`;
-
-const Label = styled.span`
-  font-size: 0.7rem;
-  text-transform: uppercase;
-  letter-spacing: 0.03em;
-  /* textLight, not textLight2: in dark mode the latter is darkened almost to
-   * the background, which left this label unreadable. */
-  color: ${p => resourceTheme(p.theme).colors.textLight};
-`;
-
-const Amount = styled.span`
-  font-variant-numeric: tabular-nums;
-  font-weight: bold;
-  color: ${p => resourceTheme(p.theme).colors.text};
-`;
-
-/** A column that cannot carry a total, marked as such on hover. */
-const Unavailable = styled.span`
-  color: ${p => resourceTheme(p.theme).colors.textLight};
-  opacity: 0;
-  transition: opacity 0.1s;
-  padding-inline: var(--table-inner-padding);
-  cursor: help;
-
-  [role='row']:hover & {
-    opacity: 0.45;
-  }
-`;
-
-const Hint = styled.span`
-  transition: opacity 0.1s;
-  color: ${p => resourceTheme(p.theme).colors.textLight};
-`;

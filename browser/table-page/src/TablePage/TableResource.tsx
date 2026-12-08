@@ -1,5 +1,6 @@
 import { resourceTheme } from '@tomic/resource-ui/theme';
 import {
+  Collection,
   core,
   dataBrowser,
   unknownSubject,
@@ -64,12 +65,18 @@ import { RowCommentButton } from './RowCommentButton.js';
 import { KanbanView } from './Kanban/KanbanView.js';
 import { CalendarView } from './Calendar/CalendarView.js';
 import {
+  calendarRangeColumns,
   TableCalendarRowContext,
   useTableCalendarRow,
 } from './Calendar/useTableCalendarRow.js';
+import { useCalendarRowProps } from './Calendar/useCalendarRowProps.js';
 import { DashboardView } from './Dashboard/DashboardView.js';
+import { useDashboardFrame } from './Dashboard/useDashboardFrame.js';
 import { IssuesView } from './Issues/IssuesView.js';
+import { useTimerGrid } from './Timer/useTimerGrid.js';
+import { TimerGridMenus } from './Timer/TimerGridMenus.js';
 import { TimerToolbar } from './Timer/TimerToolbar.js';
+import { TimerTableTools } from './Timer/TimerTableTools.js';
 import { useTimerColumns } from './Timer/useTimerColumns.js';
 import { useDerivedColumns } from './useDerivedColumns.js';
 import { useRowActions } from './useRowActions.js';
@@ -85,11 +92,22 @@ import type { GroupGranularity } from './tableAggregates.js';
 import type { AggregateTarget } from './tablePageContext.js';
 import type { DerivedColumnSpec } from './derivedColumns.js';
 import { TablePresenceContext, useTablePresence } from './TablePresence.js';
-import { withRowDefaults } from './rowDefaults.js';
+import { setRowDefault, withRowDefaults } from './rowDefaults.js';
+import { useCreateRow } from './helpers/useCreateRow.js';
+import type { JSONValue } from '@tomic/react';
+import {
+  loadViewCatalog,
+  resolveView,
+  type ViewManifest,
+} from './viewCatalog.js';
+import { selectViewBundle } from './viewBundle.js';
+import { saveTableChange } from './tableSave.js';
 import { useQuickFilter, useQuickFilterAggregates } from './useQuickFilter.js';
 
 interface TableResourceProps {
   resource: Resource<DataBrowser.Table>;
+  /** Catalog URL selected by the host. The reusable table package has no default. */
+  viewCatalogUrl?: string;
   /**
    * Which view to render. Defaults to the `?view=` search param, then the
    * table's own default — which is what its own page wants, and what an
@@ -134,8 +152,16 @@ export const TableResource: React.FC<TableResourceProps> = ({
   resource,
   viewSubject,
   embedded,
+  viewCatalogUrl: catalogOverride,
 }) => {
-  const { AppFrame, reportError } = useResourceUIHost();
+  const {
+    AppFrame,
+    reportError,
+    navigateWithTransition,
+    links,
+    viewCatalogUrl: hostCatalogUrl,
+  } = useResourceUIHost();
+  const viewCatalogUrl = catalogOverride ?? hostCatalogUrl;
   const store = useStore();
   const titleId = useId();
   const canWrite = useCanWrite(resource);
@@ -164,6 +190,7 @@ export const TableResource: React.FC<TableResourceProps> = ({
     ready,
     invalidateCollection,
     viewKind,
+    viewRenderer,
     appView,
     viewDashboard,
     viewGroupBy,
@@ -200,7 +227,105 @@ export const TableResource: React.FC<TableResourceProps> = ({
     showColumn,
   } = useTableData(resource, viewSubject, embedded);
 
+  const [catalog, setCatalog] = useState<{
+    url: string;
+    entries: ViewManifest[];
+  }>();
+  useEffect(() => {
+    if (!viewCatalogUrl) return;
+    let active = true;
+    void loadViewCatalog(viewCatalogUrl).then(
+      entries => {
+        if (active) setCatalog({ url: viewCatalogUrl, entries });
+      },
+      () => undefined,
+    );
+
+    return () => {
+      active = false;
+    };
+  }, [viewCatalogUrl]);
+
+  const manifest =
+    viewCatalogUrl && catalog?.url === viewCatalogUrl
+      ? catalog.entries.find(entry => entry.id === viewKind)
+      : undefined;
+  const rendererVersion = viewRenderer?.version;
+  const rendererUrl = viewRenderer?.url;
+  const rendererHash = viewRenderer?.sha256;
+  const rendererId = viewRenderer?.id;
+  const bundle = useMemo(() => {
+    if (
+      !viewCatalogUrl ||
+      !manifest ||
+      (rendererId && rendererId !== manifest.id)
+    )
+      return;
+    const pinned =
+      rendererVersion && rendererUrl && rendererHash
+        ? { version: rendererVersion, url: rendererUrl, sha256: rendererHash }
+        : undefined;
+
+    return selectViewBundle(
+      viewCatalogUrl,
+      manifest.bundle,
+      manifest.releases ?? [],
+      pinned,
+    );
+  }, [
+    viewCatalogUrl,
+    manifest,
+    rendererId,
+    rendererVersion,
+    rendererUrl,
+    rendererHash,
+  ]);
+  const [nativeFallback, setNativeFallback] = useState<string>();
+  const collectionFrameKey = JSON.stringify([
+    resource.subject,
+    activeView,
+    viewDashboard,
+    bundle,
+  ]);
+  const dashboardFrame = useDashboardFrame(
+    viewKind === 'dashboard' && !embedded ? viewDashboard : undefined,
+  );
+  const viewBindings = useMemo(() => {
+    if (!manifest || !bundle) return;
+    const saved: Record<string, string> = {};
+
+    if (viewGroupBy) {
+      for (const role of ['status', 'groupBy', 'date', 'start'])
+        saved[role] = viewGroupBy;
+    }
+
+    if (viewEndProp) saved.end = viewEndProp;
+    const resolution = resolveView(manifest, allColumns, saved);
+
+    if (manifest.id === 'dashboard' && viewDashboard && !embedded)
+      return resolution.bindings;
+
+    return resolution.status === 'compatible' ? resolution.bindings : undefined;
+  }, [
+    manifest,
+    bundle,
+    allColumns,
+    viewGroupBy,
+    viewEndProp,
+    viewDashboard,
+    embedded,
+  ]);
+
   const calendarRow = useTableCalendarRow(tableClass, allColumns);
+  const calendarFields = useCalendarRowProps(tableClass, allColumns);
+  const catalogCalendarDate = allColumns.find(
+    column => column.subject === viewBindings?.date,
+  );
+  const collectionCalendarRow = catalogCalendarDate && {
+    dateProp: catalogCalendarDate,
+    ...calendarRangeColumns(allColumns, catalogCalendarDate),
+    ...calendarFields,
+  };
 
   // The toolbar's quick filter. Session state, not View configuration: it is
   // tagged with the view it was typed in, so switching views (or leaving the
@@ -285,6 +410,25 @@ export const TableResource: React.FC<TableResourceProps> = ({
     // Refreshing the collection is what actually puts it on screen.
     void invalidateCollection();
   }, [invalidateCollection]);
+  const createCollectionRow = useCreateRow(resource.subject, tableClass);
+  const createFrameRow = useCallback(
+    async (properties: Record<string, JSONValue | null>) => {
+      const name = properties[core.properties.name];
+
+      if (typeof name !== 'string' || name.trim().length === 0) {
+        throw new Error('A row title is required.');
+      }
+
+      const row = await createCollectionRow(name.trim(), {
+        ...properties,
+        [core.properties.name]: name.trim(),
+      });
+      notifyEntryCreated();
+
+      return row;
+    },
+    [createCollectionRow, notifyEntryCreated],
+  );
   const timer = useTimerColumns(
     resource.subject,
     tableClass,
@@ -1502,6 +1646,16 @@ export const TableResource: React.FC<TableResourceProps> = ({
     ],
   );
 
+  const timerGrid = useTimerGrid({
+    enabled: isTimer && bundle?.layout === 'timer-grid',
+    columns: gridColumns,
+    sizes: gridColumnSizes,
+    context: tablePageContext,
+    resize: handleColumnResize,
+    reorder: handleColumnReorder,
+    viewKey: collectionFrameKey,
+  });
+
   return (
     <TablePageContext value={tablePageContext}>
       {columnRemoval && (
@@ -1516,6 +1670,7 @@ export const TableResource: React.FC<TableResourceProps> = ({
           {!embedded && (
             <TableViewTabs
               rowClass={tableClass.subject}
+              viewCatalogUrl={viewCatalogUrl}
               views={views}
               activeView={activeView}
               setActiveView={setActiveView}
@@ -1594,6 +1749,122 @@ export const TableResource: React.FC<TableResourceProps> = ({
                 table={resource.subject}
               />
             </AppViewWrapper>
+          ) : ready &&
+            bundle &&
+            viewBindings &&
+            (viewKind !== 'dashboard' || dashboardFrame.capability) &&
+            nativeFallback !== collectionFrameKey ? (
+            <>
+              {isTimer && !embedded && !timerGrid.grid && (
+                <>
+                  <NewColumnButton showLabel allowRowActions={false} />
+                  <TimerTableTools
+                    columns={gridColumns}
+                    derivedColumns={derivedSpecs}
+                  />
+                </>
+              )}
+              <AppViewWrapper>
+                <AppFrame
+                  key={collectionFrameKey}
+                  bundle={bundle}
+                  collectionView={{
+                    table: resource,
+                    tableClass,
+                    collection: rowCollection,
+                    view: activeView,
+                    properties: allColumns,
+                    columns: uniqueColumnProperties,
+                    bindings: viewBindings,
+                    canWrite,
+                    sorting: {
+                      property: sorting.prop,
+                      descending: sorting.sortDesc,
+                      set: setSortBy,
+                    },
+                    presence: viewKind === 'kanban' ? presenceValue : undefined,
+                    dashboard: dashboardFrame.capability,
+                    timerGrid: timerGrid.grid,
+                    timer:
+                      viewKind === 'timer' && activeView
+                        ? {
+                            exclusive: viewTimerExclusive,
+                            members: async () => {
+                              const allRows = new Collection(
+                                store,
+                                resource.subject.startsWith('http')
+                                  ? new URL(resource.subject).origin
+                                  : store.getServerUrl(),
+                                {
+                                  property: core.properties.parent,
+                                  value: resource.subject,
+                                  drive: getTableDrive(store, resource),
+                                  page_size: '100',
+                                  include_nested: false,
+                                },
+                                true,
+                              );
+                              await allRows.refresh();
+
+                              return allRows.getAllMembers();
+                            },
+                            setExclusive: async exclusive => {
+                              const view = await store.getResource(activeView);
+                              const agent = store.getAgent();
+                              if (
+                                !agent ||
+                                view.error ||
+                                view.get(core.properties.parent) !==
+                                  resource.subject ||
+                                !(await view.canWrite(agent.subject))[0] ||
+                                agent !== store.getAgent()
+                              )
+                                throw new Error('This view is read-only.');
+                              await view.set(
+                                dataBrowser.properties.viewTimerExclusive,
+                                exclusive,
+                              );
+                              await saveTableChange(view);
+                            },
+                          }
+                        : undefined,
+                    createRow: createFrameRow,
+                    setDefault: (property, value) =>
+                      setRowDefault(resource, property, value),
+                    navigate: subject => {
+                      void navigateWithTransition(
+                        links.constructOpenURL(subject),
+                      );
+                    },
+                    openRow: subject => {
+                      setExpandedRowSubject(subject);
+                      setShowExpandedRowDialog(true);
+                    },
+                  }}
+                  onFallback={() => setNativeFallback(collectionFrameKey)}
+                  overlay={dashboardFrame.overlay}
+                />
+              </AppViewWrapper>
+              {timerGrid.grid && (
+                <TimerGridMenus
+                  menu={timerGrid.menu}
+                  closeMenu={timerGrid.closeMenu}
+                  columns={gridColumns}
+                />
+              )}
+              {timerGrid.grid &&
+                viewAggregates.length > 0 &&
+                viewGroupByColumn && (
+                  <TableSummaryBar
+                    aggregates={viewAggregates}
+                    outcomes={aggregateOutcomes}
+                    classProperties={allColumns}
+                    derivedColumns={derivedSpecs}
+                    groupByColumn={viewGroupByColumn}
+                    granularity={viewGroupGranularity}
+                  />
+                )}
+            </>
           ) : viewKind === 'dashboard' && embedded ? (
             // A dashboard inside a dashboard block would render itself again,
             // forever. Say so instead of hanging the page.
@@ -1710,7 +1981,7 @@ export const TableResource: React.FC<TableResourceProps> = ({
             subject={expandedRowSubject ?? unknownSubject}
             open={showExpandedRowDialog}
             bindOpen={setShowExpandedRowDialog}
-            calendar={calendarRow}
+            calendar={collectionCalendarRow || calendarRow}
           />
         </TableCalendarRowContext>
       </TablePresenceContext>
@@ -1731,6 +2002,7 @@ const NoMatches = styled.p`
 `;
 
 const AppViewWrapper = styled.div`
+  position: relative;
   display: flex;
   flex-direction: column;
   height: min(80vh, calc(100dvh - 13rem));

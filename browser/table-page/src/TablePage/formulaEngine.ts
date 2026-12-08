@@ -34,9 +34,9 @@ function start(loadAtomicWasm: () => Promise<AtomicWasmModule>): void {
 }
 
 /** True once formulas can be evaluated; subscribing starts the load. */
-export function useFormulaReady(): boolean {
+export function useFormulaReady(enabled = true): boolean {
   const { loadAtomicWasm } = useResourceUIHost();
-  start(loadAtomicWasm);
+  if (enabled) start(loadAtomicWasm);
 
   return useSyncExternalStore(
     listener => {

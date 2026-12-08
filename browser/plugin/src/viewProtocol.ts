@@ -3,6 +3,7 @@ export const VIEW_PROTOCOL_VERSION = 1;
 export type ViewOperation =
   | 'app'
   | 'data'
+  | 'collection'
   | 'get'
   /** Up to 100 `get`s in one round trip; per-subject errors in place. */
   | 'getMany'
@@ -15,6 +16,8 @@ export type ViewOperation =
   | 'navigate'
   | 'pickResource'
   | 'pickFile'
+  | 'uploadFile'
+  | 'readFile'
   | 'search'
   | 'subscribe'
   | 'unsubscribe'
@@ -44,6 +47,13 @@ export type ViewOperation =
   | 'resourceMenu'
   | 'share'
   | 'openResource'
+  | 'openExternal'
+  | 'fetchPublicDocument'
+  | 'download'
+  | 'getAppLaunchInfo'
+  | 'replaceAppRoute'
+  | 'getPreferences'
+  | 'setPreference'
   | 'environment'
   /** Atomic's own form for a new resource of a class. */
   | 'form'
@@ -92,6 +102,7 @@ export function isViewRequest(value: unknown): value is ViewRequest {
     [
       'app',
       'data',
+      'collection',
       'get',
       'getMany',
       'query',
@@ -103,6 +114,8 @@ export function isViewRequest(value: unknown): value is ViewRequest {
       'navigate',
       'pickResource',
       'pickFile',
+      'uploadFile',
+      'readFile',
       'search',
       'subscribe',
       'unsubscribe',
@@ -117,6 +130,13 @@ export function isViewRequest(value: unknown): value is ViewRequest {
       'resourceMenu',
       'share',
       'openResource',
+      'openExternal',
+      'fetchPublicDocument',
+      'download',
+      'getAppLaunchInfo',
+      'replaceAppRoute',
+      'getPreferences',
+      'setPreference',
       'environment',
       'form',
       'apply',

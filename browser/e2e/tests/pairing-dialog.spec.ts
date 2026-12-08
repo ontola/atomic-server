@@ -206,14 +206,13 @@ test.describe('paired devices on the sync page', () => {
     peers: Array<{ nodeId: string; label: string }>,
   ) {
     await page.addInitScript(stored => {
-      // Init scripts also run in frames without storage access (sandboxed
-      // plugin iframes), where reading `localStorage` throws and the
-      // diagnostics gate fails the test on it.
-      try {
-        localStorage.setItem('atomic-peers', JSON.stringify(stored));
-      } catch {
-        // Not the app's frame.
-      }
+      if (
+        window !== window.top ||
+        !['http:', 'https:'].includes(window.location.protocol)
+      )
+        return;
+
+      localStorage.setItem('atomic-peers', JSON.stringify(stored));
     }, peers);
   }
 

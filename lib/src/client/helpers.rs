@@ -652,6 +652,93 @@ pub async fn fetch_bytes_untrusted(url: &str, max_bytes: usize) -> AtomicResult<
     Ok(body)
 }
 
+/// A bounded HTML document, including its validated final URL. Used for app
+/// imports after a person confirms the destination in the host UI.
+#[cfg(not(target_arch = "wasm32"))]
+#[tracing::instrument(skip_all)]
+pub async fn fetch_public_html(url: &str) -> AtomicResult<(String, String)> {
+    const MAX_HTML_BYTES: usize = 2 * 1024 * 1024;
+
+    let url = url::Url::parse(url).map_err(|_| "Invalid document URL")?;
+    check_public_html_url(&url)?;
+    #[allow(clippy::disallowed_methods)]
+    // Guarded builder: no proxy, public-only DNS and validated redirect destinations.
+    let client = http_client_builder()
+        .no_proxy()
+        .timeout(std::time::Duration::from_secs(20))
+        .dns_resolver(std::sync::Arc::new(ssrf_guard::PublicOnlyResolver {
+            allow_private: false,
+        }))
+        .redirect(reqwest::redirect::Policy::custom(|attempt| {
+            if attempt.previous().len() >= 4 {
+                return attempt.error("too many redirects");
+            }
+            match check_public_html_url(attempt.url()) {
+                Ok(()) => attempt.follow(),
+                Err(error) => attempt.error(error.to_string()),
+            }
+        }))
+        .build()
+        .map_err(|_| "Could not initialize document import")?;
+    let response = client
+        .get(url)
+        .header(reqwest::header::ACCEPT, "text/html, application/xhtml+xml")
+        .send()
+        .await
+        .map_err(|_| "Could not fetch a public document at this URL")?;
+    let content_type = response
+        .headers()
+        .get(reqwest::header::CONTENT_TYPE)
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.split(';').next())
+        .unwrap_or_default()
+        .trim();
+    if !response.status().is_success()
+        || !(content_type.eq_ignore_ascii_case("text/html")
+            || content_type.eq_ignore_ascii_case("application/xhtml+xml"))
+    {
+        return Err("The URL did not return an HTML document".into());
+    }
+    let final_url = response.url().to_string();
+    let bytes = read_body_bounded(response, "the public document", MAX_HTML_BYTES).await?;
+    crate::metrics::external_fetch();
+    Ok((String::from_utf8_lossy(&bytes).into_owned(), final_url))
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn check_public_html_url(url: &url::Url) -> AtomicResult<()> {
+    if url.host().is_none()
+        || url.port().is_some()
+        || !url.username().is_empty()
+        || url.password().is_some()
+    {
+        return Err("Expected a public HTTP(S) URL without credentials or a custom port".into());
+    }
+    ssrf_guard::preflight(url, false).map_err(|_| "Expected a public HTTP(S) URL".into())
+}
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+#[test]
+fn public_html_fetch_rejects_nonpublic_and_credentialed_urls() {
+    for url in [
+        "file:///tmp/document",
+        "https://example.com:8080/",
+        "https://secret@example.com/",
+        "http://127.0.0.1/",
+        "http://169.254.169.254/",
+        "http://[::ffff:127.0.0.1]/",
+    ] {
+        assert!(check_public_html_url(&url::Url::parse(url).unwrap()).is_err());
+    }
+    assert!(check_public_html_url(&url::Url::parse("https://example.com/").unwrap()).is_ok());
+}
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+#[tokio::test]
+async fn public_html_fetch_rejects_loopback_dns() {
+    assert!(fetch_public_html("http://localhost/").await.is_err());
+}
+
 /// Runs the pre-flight part of the SSRF guard on `url` and returns a client
 /// whose resolver and redirect policy enforce the rest.
 #[cfg(not(target_arch = "wasm32"))]
