@@ -11,6 +11,7 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 - iOS TestFlight builds no longer land on "Missing Compliance": `Info.plist` now declares `ITSAppUsesNonExemptEncryption`, so the encryption questionnaire is not asked again for every build.
 - Table formulas can read a column of a linked row (`project.rate`, up to three links deep) and use another computed column of the same view, in cells, filters and totals alike. The formula dialog links to the new Formulas section of the tables docs. #1992
+- `nix run github:ontola/atomic-server` builds again: the flake no longer trips over cargo-auditable and includes the file `build.rs` embeds.
 
 - Sandboxed collection views can read declared relations. The Issues list shows comment counts and unread indicators through the same scoped API.
 
