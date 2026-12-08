@@ -236,7 +236,7 @@ lists them.
 
 | group | ids | what it measures |
 |---|---|---|
-| find | find-anna-open, find-october-count, find-overdue-report, find-unpaid-total, find-wifi | read and filter; answer graded by exact set of names or the exact number, and nothing may change |
+| find | find-anna-open, find-october-count, find-overdue-report, find-unpaid-total, find-wifi | read and filter; answer graded by exact set of names (read from the `ANSWER:` lines the prompt asks for, so an answer may explain what does not count) or the exact number, and nothing may change |
 | bulk | bulk-pay-october, bulk-reassign, bulk-postpone, bulk-rename-customer, bulk-delete-cancelled | many edits; every other task or invoice must be exactly as seeded |
 | import | import-invoices, import-tasks, import-people, import-dedupe, import-dutch-csv | CSV (in the prompt, and as a file for the shell) to typed resources under the right parent; links to people, no duplicates, Dutch number and date formats |
 | apps | apps-store-transactions, apps-match-payments, apps-money-out | call the statement app's export and store or use the result. `requires: ['exports']` |

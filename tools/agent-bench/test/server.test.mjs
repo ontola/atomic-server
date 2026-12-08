@@ -37,13 +37,15 @@ async function play(variantName, id, steps) {
 
 const toolOutputs = record => record.transcript.flatMap(m => (Array.isArray(m.content) ? m.content.filter(b => b.type === 'tool_result').map(b => b.content) : []));
 const annaOpen = ctx => ctx.tasks.filter(t => t.assignee === 'anna' && ['todo', 'doing'].includes(t.status));
+const annaClosed = ctx => ctx.tasks.filter(t => t.assignee === 'anna' && ['done', 'cancelled'].includes(t.status));
 
 // --- mcp -------------------------------------------------------------------
 
 test('mcp find: right answer passes', opts, async () => {
   const { record } = await play('mcp', 'find-anna-open', ctx => [
     { calls: [{ name: 'query', input: { class: 'task', parents: [ctx.drives.main], where: [{ property: 'assignee', value: ctx.people.anna.subject }], select: ['name', 'status'], limit: 50 } }] },
-    { text: annaOpen(ctx).map(t => `- ${t.name}`).join('\n') },
+    // Names a closed task too, outside the ANSWER: section, as live answers do.
+    { text: `She also has ${annaClosed(ctx)[0].name}, which is closed.\n\nANSWER:\n${annaOpen(ctx).map(t => `- ${t.name}`).join('\n')}` },
   ]);
   assert.equal(record.pass, true, record.reason);
   assert.equal(record.calls.length, 1);
