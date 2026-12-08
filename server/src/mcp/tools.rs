@@ -5,9 +5,7 @@
 
 use std::sync::LazyLock;
 
-use atomic_lib::{
-    agents::ForAgent, client::search::SearchOpts, urls, Resource, Storelike, Subject,
-};
+use atomic_lib::{agents::ForAgent, client::search::SearchOpts, urls, Storelike, Subject};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
@@ -107,7 +105,7 @@ pub async fn call(
     match name {
         "list_drives" => Ok(json!(shared_drives(appstate, &for_agent, agent).await?)),
         "get_resource" => get_resource(appstate, origin, &for_agent, args).await,
-        "search" => search(appstate, &for_agent, agent, args).await,
+        "search" => search(appstate, &for_agent, args).await,
         "query" => query(appstate, &for_agent, agent, args).await,
         "find_schema" => schema::find_schema(appstate, &for_agent, agent, args, None).await,
         "get_user_classes" => schema::get_user_classes(appstate, &for_agent, agent, args).await,
@@ -424,12 +422,7 @@ async fn get_resource(
     Ok(Value::Object(result))
 }
 
-async fn search(
-    appstate: &AppState,
-    for_agent: &ForAgent,
-    agent: &str,
-    args: &Value,
-) -> Result<Value, String> {
+async fn search(appstate: &AppState, for_agent: &ForAgent, args: &Value) -> Result<Value, String> {
     let query = args
         .get("query")
         .and_then(Value::as_str)
@@ -439,26 +432,17 @@ async fn search(
         .and_then(Value::as_u64)
         .unwrap_or(10)
         .clamp(1, 50) as usize;
-    // Without `parents`, search what was shared with this connection. An
-    // unscoped search ranks the whole server: on a server with many drives
-    // the best matches for a common word are in drives this agent cannot
-    // read, and dropping those after ranking left nothing.
-    let parents = match string_list(args, "parents") {
-        Some(p) if !p.is_empty() => p,
-        _ => shared_drives(appstate, for_agent, agent)
-            .await?
-            .iter()
-            .filter_map(|d| d["subject"].as_str().map(str::to_string))
-            .collect(),
-    };
-    if parents.is_empty() {
-        return Ok(json!([]));
-    }
+    let parents = args.get("parents").and_then(Value::as_array).map(|list| {
+        list.iter()
+            .filter_map(Value::as_str)
+            .map(str::to_string)
+            .collect::<Vec<_>>()
+    });
 
     // More than asked for: the agent may not read some of what matches.
     let opts = SearchOpts {
         limit: Some((limit * 3) as u32),
-        parents: Some(parents),
+        parents,
         ..Default::default()
     };
     let hits =
@@ -480,33 +464,11 @@ async fn search(
         let resource = response.to_single();
         out.push(json!({
             "subject": subject,
-            "name": display_name(appstate, &resource).await,
+            "name": resource.get(urls::NAME).ok().map(|v| v.to_string()),
         }));
     }
 
     Ok(json!(out))
-}
-
-/// A resource's name: the core `name`, else its ontology's own `name` (or
-/// `title`) Property, which is what a JSON Schema ontology gives its classes.
-async fn display_name(appstate: &AppState, resource: &Resource) -> Option<String> {
-    if let Ok(name) = resource.get(urls::NAME) {
-        return Some(name.to_string());
-    }
-    for wanted in ["name", "title"] {
-        for (property, value) in resource.get_propvals() {
-            if !atomic_lib::property_identity::is_property_id(property) {
-                continue;
-            }
-            let Ok(p) = appstate.store.get_property(property).await else {
-                continue;
-            };
-            if p.shortname == wanted {
-                return Some(value.to_string());
-            }
-        }
-    }
-    None
 }
 
 #[cfg(test)]
