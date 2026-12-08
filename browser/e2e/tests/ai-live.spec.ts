@@ -74,6 +74,12 @@ test('push-to-talk transcribes, answers and speaks using credits without a perso
     await route.fulfill({ status: 204 });
   });
   await page.addInitScript(() => {
+    if (
+      window !== window.top ||
+      !['http:', 'https:'].includes(window.location.protocol)
+    )
+      return;
+
     // This test mocks audio; do not call the browser's native speech service.
     Object.defineProperty(window, 'SpeechRecognition', {
       value: undefined,

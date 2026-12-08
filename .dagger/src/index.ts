@@ -1648,6 +1648,13 @@ export class AtomicServer {
       // and `../../../../../logo.svg`. Browser mount sits at /app, so those
       // resolve to /logo.svg. Place the asset there.
       .withFile('/logo.svg', this.source.file('logo.svg'))
+      // CollectionAppFrame shares the server's CSP shell through a raw import.
+      // From /app/data-browser/src that resolves outside the browser mount.
+      // Include only this file, not the server source directory.
+      .withFile(
+        '/server/src/handlers/collection_frame.html.txt',
+        this.source.file('server/src/handlers/collection_frame.html.txt'),
+      )
       // browser/lib/src/genesis.test.ts reads the Rust/TS/Dart shared golden
       // vectors fixture via a plain `readFileSync` (not Vite, so the
       // lib-defaults alias below doesn't apply) at

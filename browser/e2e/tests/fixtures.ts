@@ -59,6 +59,11 @@ export const test = base.extend<{
         // General UI tests use an empty discovery room, independent of public
         // service availability. verify-peer-mesh.mjs separately exercises real
         // signaling, authenticated WebRTC, persistence and reconciliation.
+        // General view tests cover compatibility without a catalog. Collection
+        // frame specs explicitly point the app at the catalog under test.
+        await context.route('**/__atomic-e2e/native-views', route =>
+          route.fulfill({ json: { version: 0, entries: [] } }),
+        );
         await installEmptyDiscoveryRoom(context);
         await openSidebarPanels(context);
         await installAbsentLocalOllama(context);

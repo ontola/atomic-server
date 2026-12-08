@@ -1,5 +1,68 @@
 import { test, expect, Page } from '@playwright/test';
 import { newResource, before, openSubject } from './test-utils';
+import { collectFailureState } from './failure-state';
+import { resetPerfTrace } from './perf-attach';
+
+// This spec deliberately retains its plain Playwright fixture. Capture the
+// same redacted save/load state as the shared fixture without changing its
+// diagnostics policy or adding another retry. Stop after two seconds if the
+// failed page no longer answers.
+test.afterEach(async ({ page }, testInfo) => {
+  if (testInfo.status === testInfo.expectedStatus) return;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+
+  try {
+    const state = await Promise.race([
+      Promise.all([
+        collectFailureState(page),
+        page.evaluate(() => {
+          const perf = (
+            window as unknown as {
+              __atomicPerf?: {
+                snapshot: () => {
+                  count: number;
+                  events: Array<{
+                    name: string;
+                    t: number;
+                    d?: number;
+                    p?: { type?: string };
+                  }>;
+                };
+              };
+            }
+          ).__atomicPerf;
+
+          const snapshot = perf?.snapshot();
+
+          return {
+            recordedEventCount: snapshot?.count,
+            events: snapshot?.events
+              .filter(event => event.name.startsWith('form.field.'))
+              .slice(-300)
+              .map(({ name, t, d, p }) => ({ name, t, d, type: p?.type })),
+          };
+        }),
+      ]).then(([failureState, fieldCreation]) => ({
+        state: failureState,
+        fieldCreation,
+      })),
+      new Promise(resolve => {
+        timer = setTimeout(
+          () => resolve({ unavailable: 'page did not respond' }),
+          2000,
+        );
+      }),
+    ]);
+    await testInfo.attach('form-field-failure-state', {
+      body: JSON.stringify(state, null, 2),
+      contentType: 'application/json',
+    });
+  } catch {
+    // Best-effort diagnostics must not replace the original test failure.
+  } finally {
+    clearTimeout(timer);
+  }
+});
 
 const FORM_TARGET_TABLE = 'https://atomicdata.dev/properties/form-target-table';
 const FORM_FIELD_TYPE = 'https://atomicdata.dev/properties/form-field-type';
@@ -220,6 +283,9 @@ test.describe('forms', async () => {
     test.slow();
 
     const formSubject = await createForm(page, 'Every field type');
+    // Bootstrap has finished. Reserve the bounded 5,000-event perf buffer for
+    // this long addition sequence so its later fields retain phase evidence.
+    await resetPerfTrace(page);
 
     for (const [label, key] of FIELDS) {
       await addField(page, label, key);

@@ -9,6 +9,21 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 - A shell for AI agents. The hosted MCP endpoint has a new tool, `sh`: one bash script per call against your data, with `ls`, `cat`, `query`, `search`, `create`, `set`, `remove`, `destroy`, `share`, `call`, `log` and `revert` as commands, plus `jq`, `grep`, `sed`, `sort` and the other usual text commands, pipes, loops and variables. It runs inside the server as the connection's own agent, so it can read and change exactly what the typed tools can, and nothing else: there are no files, processes or network in it, and a script that loops or prints without end is stopped. The typed tools are still there. The shell (`atomic_lib::shell`) and the commands (`atomic_lib::verbs`) are part of `atomic_lib` and build for WASM; `atomic-cli` now runs the same commands.
 - `atomic-cli log` lists every edit of a document's text (it showed only the newest one) and says what each version changed: `changed` has `{from, to}` per property. `atomic-cli cat --at VERSION SUBJECT` prints a resource as it was at a version.
+
+- Sandboxed collection views can read declared relations. The Issues list shows comment counts and unread indicators through the same scoped API.
+
+- The sandboxed Timer uses the same table grid and timer controls as the built-in view, with totals aligned under their columns.
+
+- Form builder waits for a new field to finish saving before allowing another addition, preventing overlapping Add operations. #2795
+
+- Settings keeps Drive controls usable while the Account section is still loading, and keeps Account controls visible while Drive settings loads. #2795
+
+- Quick-add keeps failed entries available to restore while you stay in the same table view (#2550).
+- Table row actions preserve unfinished numeric input and prevent saving a removed tag (#2552).
+- Drive apps can request confirmed HTML imports and file exports, and link directly to notes. #2740
+- Drive apps can upload files and preview files they can read, up to 50 MB. #2739
+- Drive apps can open confirmed external links, receive launch inputs, and remember local preferences per account and installation. #2737
+
 - Leaving a conversation while its change is still being sent no longer shows a 'Save is still queued' error.
 - Search finds resources named through an ontology made from JSON Schema (`ensure_ontology`, the MCP tool): such an ontology gives `name` (and `title`, `description`) a Property of its own, which the search index did not read, so a person or project created that way had no searchable text. A server rebuilds its search index once to pick up existing ones. MCP `search` without `parents` now searches the drives shared with the connection, and names such resources in its hits; before, it ranked every drive on the server and dropped the matches it could not read afterwards, so a common word ("Finance") often returned nothing.
 - `atomic-cli search` works again: it failed on every query with "Requested subject not found in returned resources", because the Rust client compared the search endpoint's subject without its query string. It now searches the configured drive (`--drive` for another, `--parent` for a folder) and prints one line per hit like `ls` (`@id`, `name`, `class`; NDJSON in a pipe, `--as json|pretty`, `--limit`). `ls` and `search` show the name of a resource whose class comes from a JSON Schema ontology, instead of `null`.
@@ -37,6 +52,7 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 - Registering by email from Save your work now also turns on the free Cloud Vault backup of the drives you made as a guest (your personal drive and the Welcome drive), and signing in on another browser restores those drives along with the personal drive, so the work comes along, not only the identity. Until that backup has landed, Getting started keeps saying the drive is only saved on this device and links to its backup.
 
 - npm releases build `@tomic/form-renderer` and the `atomic-mcp` executable before publishing. The public packages identify `ontola/atomic-server` as their source for npm provenance. The template CLI prints usage with `--help`.
+
 - Assistant: text-like files (csv, md, json, yaml, code, ...) can be attached or dropped onto the chat with every model, including included AI, and are sent as text. Mention a CSV or TSV file with `@` and ask for a table: the assistant imports it client-side (quoted fields, `;` and tab delimiters, typed columns, up to 1000 rows) and never sends the file's rows to the model. The `@` search in the chat composer now searches the drive you are in instead of the one it was opened in.
 - Saving a table's first view no longer replaces an in-progress row editor
   when the filters and sort remain unchanged. #2748

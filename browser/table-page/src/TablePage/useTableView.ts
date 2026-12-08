@@ -56,6 +56,12 @@ import {
   nameAfterTypeChange,
   viewTypeKey,
 } from './viewTypeChoice.js';
+import {
+  viewBindingPropVals,
+  parseViewRendererReference,
+  type ViewBindingSubjects,
+  type ViewRendererReference,
+} from './viewCatalog.js';
 
 const DEFAULT_SORT: TableSorting = { prop: DEFAULT_SORT_PROP, sortDesc: false };
 
@@ -107,7 +113,12 @@ export interface UseTableViewResult {
   /** Switch the active view, via the `?view=` search param. */
   setActiveView: (subject: string) => void;
   /** Create a new (empty) view of the given kind, link it, and switch to it. */
-  createView: (kind?: ViewKind | string, label?: string) => void;
+  createView: (
+    kind?: ViewKind | string,
+    label?: string,
+    bindings?: ViewBindingSubjects,
+    renderer?: ViewRendererReference | null,
+  ) => void;
   /**
    * Change a view's renderer kind in place — only when another view of its
    * current type remains (#1806); otherwise a new view is added instead. A
@@ -117,6 +128,8 @@ export interface UseTableViewResult {
     subject: string,
     kind: ViewKind | string,
     label?: string,
+    bindings?: ViewBindingSubjects,
+    renderer?: ViewRendererReference | null,
   ) => void;
   /** Copy a view (its config) into a new "<name> copy" view and switch to it. */
   duplicateView: (subject: string) => void;
@@ -126,6 +139,8 @@ export interface UseTableViewResult {
   deleteView: (subject: string) => void;
   /** Which renderer the active view uses ('table' until a View exists). */
   viewKind: ViewKind;
+  /** Catalog bundle pinned when this saved View was created or changed. */
+  viewRenderer: ViewRendererReference | undefined;
   /** Set when this view is rendered by an app rather than a built-in kind. */
   appView: string | undefined;
   /** For dashboard views: the Dashboard resource the tab shows. */
@@ -296,6 +311,10 @@ export function useTableView(
   );
   const [storedColumns] = useArray(view, dataBrowser.properties.viewColumns);
   const [storedKind] = useString(view, dataBrowser.properties.viewKind);
+  const [storedRenderer] = useValue(view, dataBrowser.properties.viewRenderer);
+  const viewRenderer = parseViewRendererReference(
+    storedRenderer ?? view.get(dataBrowser.properties.viewRenderer),
+  );
   const [viewDashboard] = useString(view, dataBrowser.properties.viewDashboard);
   const [viewGroupBy] = useString(view, dataBrowser.properties.viewGroupBy);
   const [viewEndProp] = useString(view, dataBrowser.properties.viewEndProp);
@@ -519,7 +538,7 @@ export function useTableView(
   /** Save a View under the table, link it, and optionally make it the default. */
   const saveNewView = useCallback(
     async (
-      propVals: Record<string, string>,
+      propVals: Record<string, JSONValue>,
       makeDefault: boolean,
       onCreated?: (view: Resource) => void,
     ): Promise<Resource> => {
@@ -563,6 +582,8 @@ export function useTableView(
       name: string,
       kind: ViewKind | string = DEFAULT_VIEW_KIND,
       onCreated?: (view: Resource) => void,
+      bindings?: ViewBindingSubjects,
+      renderer?: ViewRendererReference | null,
     ): Promise<Resource> => {
       let isFirst = views.length === 0 && !defaultViewSubject;
 
@@ -581,9 +602,13 @@ export function useTableView(
         isFirst = false;
       }
 
-      const propVals: Record<string, string> = {
+      const propVals: Record<string, JSONValue> = {
         [core.properties.name]: name,
         [dataBrowser.properties.viewKind]: kind,
+        ...viewBindingPropVals(bindings ?? {}),
+        ...(renderer
+          ? { [dataBrowser.properties.viewRenderer]: renderer }
+          : {}),
       };
 
       if (kind === 'dashboard') {
@@ -654,7 +679,12 @@ export function useTableView(
   );
 
   const createView = useCallback(
-    (kind: ViewKind | string = DEFAULT_VIEW_KIND, label?: string) => {
+    (
+      kind: ViewKind | string = DEFAULT_VIEW_KIND,
+      label?: string,
+      bindings?: ViewBindingSubjects,
+      renderer?: ViewRendererReference | null,
+    ) => {
       void (async () => {
         const from = liveViewParam.current;
 
@@ -680,6 +710,9 @@ export function useTableView(
         const created = await createViewResource(
           label ?? VIEW_KIND_LABELS[kind as ViewKind],
           kind,
+          undefined,
+          bindings,
+          renderer,
         );
         goToCreatedView(created.subject, from);
       })().catch(() => undefined);
@@ -1099,14 +1132,20 @@ export function useTableView(
   );
 
   const setViewKind = useCallback(
-    (subject: string, kind: ViewKind | string, label?: string) => {
+    (
+      subject: string,
+      kind: ViewKind | string,
+      label?: string,
+      bindings?: ViewBindingSubjects,
+      renderer?: ViewRendererReference | null,
+    ) => {
       const typesBySubject = readViewTypes();
 
       // Changing the only view of a type makes that type unreachable — for
       // the last table view, the rows' own layout. Add a view instead and
       // leave this one as it is (#1806).
       if (!canChangeViewType(subject, typesBySubject)) {
-        createView(kind, label);
+        createView(kind, label, bindings, renderer);
 
         return;
       }
@@ -1126,6 +1165,24 @@ export function useTableView(
 
         if (newName !== undefined) {
           await v.set(core.properties.name, newName, false);
+        }
+
+        if (bindings !== undefined) {
+          const groupBy =
+            bindings.start ??
+            bindings.groupBy ??
+            bindings.date ??
+            bindings.status;
+          await v.set(dataBrowser.properties.viewGroupBy, groupBy, false);
+          await v.set(dataBrowser.properties.viewEndProp, bindings.end, false);
+        }
+
+        if (renderer !== undefined) {
+          await v.set(
+            dataBrowser.properties.viewRenderer,
+            renderer ?? undefined,
+            false,
+          );
         }
 
         // Switching an existing tab to a dashboard needs one to show; keep
@@ -1174,6 +1231,7 @@ export function useTableView(
           dataBrowser.properties.viewColumns,
           dataBrowser.properties.viewGroupBy,
           dataBrowser.properties.viewEndProp,
+          dataBrowser.properties.viewRenderer,
           dataBrowser.properties.viewTimerExclusive,
           dataBrowser.properties.viewSplitLanguages,
           dataBrowser.properties.viewDerivedColumns,
@@ -1278,6 +1336,7 @@ export function useTableView(
     reorderViews,
     deleteView,
     viewKind: normalizeViewKind(storedKind),
+    viewRenderer,
     appView: appViewOf(storedKind),
     viewDashboard,
     viewGroupBy,

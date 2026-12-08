@@ -68,6 +68,12 @@ export const test = base.extend<{}, { sessionSeed: Seed | undefined }>({
         context.on('page', watchPage);
         await installEmptyDiscoveryRoom(context);
         await context.addInitScript(origin => {
+          if (
+            window !== window.top ||
+            !['http:', 'https:'].includes(window.location.protocol)
+          )
+            return;
+
           if (location.origin !== origin) return;
           localStorage.setItem('viewTransitionsEnabled', 'false');
         }, new URL(FRONTEND_URL).origin);
@@ -145,6 +151,12 @@ export const test = base.extend<{}, { sessionSeed: Seed | undefined }>({
           const deviceId = randomUUID();
           await clone.addInitScript(
             ({ id, origin }) => {
+              if (
+                window !== window.top ||
+                !['http:', 'https:'].includes(window.location.protocol)
+              )
+                return;
+
               if (location.origin !== origin) return;
               // Stable within this clone, distinct from the seed and every sibling.
               localStorage.setItem('atomic-device-id', id);

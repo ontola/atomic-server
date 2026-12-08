@@ -451,6 +451,12 @@ test.describe('AI Compacting', () => {
     await setupAICompactMocks(page);
     await enableAIForTesting(page);
     await page.addInitScript(() => {
+      if (
+        window !== window.top ||
+        !['http:', 'https:'].includes(window.location.protocol)
+      )
+        return;
+
       localStorage.setItem(
         'atomic.ai.showFollowUpPrompts',
         JSON.stringify(false),

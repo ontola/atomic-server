@@ -90,6 +90,12 @@ test('push-to-talk transcribes, answers and speaks using a personal OpenRouter k
     },
   );
   await page.addInitScript(() => {
+    if (
+      window !== window.top ||
+      !['http:', 'https:'].includes(window.location.protocol)
+    )
+      return;
+
     localStorage.setItem('atomic.ai.openRouterZdr', JSON.stringify(true));
     localStorage.setItem(
       'atomic.ai.transcriptionModel',

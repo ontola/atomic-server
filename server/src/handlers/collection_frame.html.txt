@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<style>html, body, #root { height: 100%; margin: 0; }</style>
+<style id="atomic-theme"></style>
+<title>Collection view</title>
+</head>
+<body>
+<div id="root"></div>
+<script nonce="__ATOMIC_FRAME_NONCE__">
+  let initialized = false;
+  function ready() {
+    window.parent.postMessage({ type: '__atomic_plugin_ready' }, '*');
+  }
+  window.addEventListener('message', async event => {
+    if (event.source !== window.parent) return;
+    if (!initialized && event.data?.type === '__atomic_collection_probe') {
+      ready();
+      return;
+    }
+    if (event.data?.type === '__atomic_style') {
+      document.getElementById('atomic-theme').textContent = event.data.css;
+      return;
+    }
+    if (initialized || event.data?.type !== '__atomic_collection_start' ||
+        event.ports.length !== 1) return;
+    initialized = true;
+    const port = event.ports[0];
+    const root = document.getElementById('root');
+    function report(error) {
+      port.postMessage({ type: '__atomic_plugin_error', message: String(error?.message ?? error) });
+    }
+    async function load(source) {
+      const url = URL.createObjectURL(new Blob([source], { type: 'text/javascript' }));
+      try {
+        return await import(url);
+      } finally {
+        URL.revokeObjectURL(url);
+      }
+    }
+    try {
+      globalThis.__atomicCollectionPort = port;
+      const { store } = await load(event.data.client);
+      delete globalThis.__atomicCollectionPort;
+      const { view } = await load(event.data.source);
+      if (typeof view !== 'function') throw new Error('This module exports no view() function.');
+      await view({ root, store });
+      port.postMessage({ type: '__atomic_plugin_rendered' });
+    } catch (error) {
+      report(error);
+    }
+  });
+  ready();
+</script>
+</body>
+</html>

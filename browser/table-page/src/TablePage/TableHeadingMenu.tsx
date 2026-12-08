@@ -36,6 +36,8 @@ export interface TableHeadingMenuHandle {
 interface TableHeadingMenuProps {
   resource: Resource;
   ref?: Ref<TableHeadingMenuHandle>;
+  externalPoint?: { x: number; y: number };
+  onCloseExternalMenu?(): void;
 }
 
 const Trigger = buildDefaultTrigger(
@@ -46,6 +48,8 @@ const Trigger = buildDefaultTrigger(
 export function TableHeadingMenu({
   resource,
   ref,
+  externalPoint,
+  onCloseExternalMenu,
 }: TableHeadingMenuProps): JSX.Element {
   const [showEditDialog, setShowEditDialog] = useState(false);
   // Cursor point of a right-click-opened menu (undefined = closed). Shares its
@@ -122,13 +126,19 @@ export function TableHeadingMenu({
 
   return (
     <Wrapper>
-      <DropdownMenu Trigger={Trigger} items={items} />
-      {menuPoint && (
+      {!externalPoint && !onCloseExternalMenu && (
+        <DropdownMenu Trigger={Trigger} items={items} />
+      )}
+      {(externalPoint || menuPoint) && (
         <DropdownMenu
           Trigger={AutoOpenTrigger}
           items={items}
-          anchorPoint={menuPoint}
-          bindActive={active => !active && setMenuPoint(undefined)}
+          anchorPoint={externalPoint ?? menuPoint}
+          bindActive={active => {
+            if (active) return;
+            setMenuPoint(undefined);
+            onCloseExternalMenu?.();
+          }}
         />
       )}
       <EditPropertyDialog

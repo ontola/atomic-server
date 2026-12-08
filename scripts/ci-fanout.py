@@ -1757,6 +1757,9 @@ systemctl reload ssh
                 return
             self._cleanup(reason, successful)
 
+    def cleanup_storage(self):
+        """Optional owned storage cleanup, before publishing fleet completion."""
+
     def _cleanup(self, reason='manual cleanup', successful=False):
         self.update(lambda state: state.update(stop_requested=True, stop_reason=reason))
         self.stop_bundle_backup()
@@ -1811,6 +1814,10 @@ systemctl reload ssh
                     self.update(lambda value: value['keys'][account['context']].update(deletion_verified=True))
             except Exception as error:
                 errors.append(account['context'] + ': ' + str(error))
+        try:
+            self.cleanup_storage()
+        except Exception as error:
+            errors.append('storage cleanup: ' + str(error))
         state = self.read()
         cost = sum(node.get('compute_usd', 0) for node in state['nodes'].values())
         # NIC counters include SSH/protocol overhead and any concurrent outbound traffic.
