@@ -1744,7 +1744,13 @@ export const TableResource: React.FC<TableResourceProps> = ({
             nativeFallback !== collectionFrameKey ? (
             <>
               {isTimer && !embedded && (
-                <NewColumnButton showLabel allowRowActions={false} />
+                <>
+                  <NewColumnButton showLabel allowRowActions={false} />
+                  <TimerTableTools
+                    columns={gridColumns}
+                    derivedColumns={derivedSpecs}
+                  />
+                </>
               )}
               <AppViewWrapper>
                 <AppFrame
@@ -1826,12 +1832,6 @@ export const TableResource: React.FC<TableResourceProps> = ({
                   overlay={dashboardFrame.overlay}
                 />
               </AppViewWrapper>
-              {isTimer && !embedded && (
-                <TimerTableTools
-                  columns={gridColumns}
-                  derivedColumns={derivedSpecs}
-                />
-              )}
             </>
           ) : viewKind === 'dashboard' && embedded ? (
             // A dashboard inside a dashboard block would render itself again,
