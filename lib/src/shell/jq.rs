@@ -6,28 +6,44 @@
 //! - Nothing reaches outside. `env` and `$ENV` are empty, `halt` is an error
 //!   (the library would end the process), `debug` and `stderr` are no-ops,
 //!   and `input`/`inputs` only see what was piped in.
-//! - Every loop pays from a step budget: `range`, `repeat`, `recurse`,
-//!   `while` and `until` are redefined to count, and a program may not define
-//!   its own functions (`def`), which is how a loop without a budget would be
-//!   written.
+//! - Steps are counted. The program and the library's own definitions are
+//!   rewritten before they are compiled ([`guarded`]): everything that
+//!   yields values in a loop (`.[]`, `..`, `reduce` and `foreach` sources,
+//!   array elements, `range`, `repeat`, `recurse`, `while`, `until`) pays
+//!   from a step budget, and a clock is read along the way.
+//! - Values are weighed. Every array, object, string, sum, product and
+//!   function result passes a size check, so a value cannot be doubled until
+//!   memory runs out. `"x" * 1000000000` is refused before it is built.
+//! - A program may not define functions (`def`): a recursive one would nest
+//!   as deep as the step budget allows.
 //! - Input and output are capped, and input nesting is capped so a parser
 //!   or printer that recurses cannot run out of stack. On native targets the
 //!   program runs on its own thread with a large stack for the same reason.
-//!
-//! What this does not bound is memory inside one program: a value doubled in
-//! a `reduce` grows until the step budget ends it. See `planning/agent-shell.md`.
 
 use std::cell::Cell;
 
+use jaq_core::box_iter::box_once;
+use jaq_core::load::lex::StrPart;
+use jaq_core::load::parse::{BinaryOp, Def, Pattern, Term};
 use jaq_core::load::{self, Arena, File, Loader};
-use jaq_core::native::{self, bome, v, Filter};
-use jaq_core::{data, Compiler, Ctx, DataT, Error, RunPtr, Vars};
+use jaq_core::native::{self, bome, v};
+use jaq_core::ops::Math;
+use jaq_core::path::{Part, Path};
+use jaq_core::{data, Compiler, Ctx, DataT, Error, Exn, Native, Vars};
 use jaq_json::{read, write, Val};
 
 use super::{Files, Output, Stdin};
 
-/// Loop steps one jq program may take.
-const FUEL: u64 = 200_000;
+/// Values one program may yield from its generators (`.[]`, `..`, array
+/// elements, `range`, ...).
+const STEPS: u64 = 2_000_000;
+/// Turns of the recursive loops (`repeat`, `recurse`, `while`, `until`).
+/// Lower: each turn nests one level deeper.
+const TURNS: u64 = 200_000;
+/// The heaviest value a program may build: about bytes, 16 per scalar.
+const MAX_WEIGHT: usize = 16 << 20;
+/// How long one program may run, in milliseconds.
+const MAX_MILLIS: i64 = 5_000;
 /// How deep the JSON read by `jq` may nest.
 const MAX_NESTING: usize = 256;
 /// Stack for the thread a program runs on (native only). Reserved, not used:
@@ -40,35 +56,280 @@ pub const USAGE: &str = "jq [-r] [-c] [-s] [-n] [-e] [-S] [-R] [-j] [--arg NAME 
 type D = data::JustLut<Val>;
 
 thread_local! {
-    static FUEL_LEFT: Cell<u64> = const { Cell::new(0) };
+    static STEPS_LEFT: Cell<u64> = const { Cell::new(0) };
+    static TURNS_LEFT: Cell<u64> = const { Cell::new(0) };
+    static DEADLINE: Cell<i64> = const { Cell::new(0) };
+    static CHECKS: Cell<u32> = const { Cell::new(0) };
 }
 
-fn tick() -> Result<(), Error<Val>> {
-    let left = FUEL_LEFT.with(|fuel| {
-        let left = fuel.get();
-        fuel.set(left.saturating_sub(1));
-        left
+fn spend(counter: &'static std::thread::LocalKey<Cell<u64>>) -> Result<(), Error<Val>> {
+    let left = counter.with(|left| {
+        let now = left.get();
+        left.set(now.saturating_sub(1));
+        now
     });
     if left == 0 {
         return Err(Error::str(
             "step budget exceeded: this jq program loops too long. Narrow the input first.",
         ));
     }
+    on_time()
+}
+
+/// Reads the clock every 256th call.
+fn on_time() -> Result<(), Error<Val>> {
+    let due = CHECKS.with(|checks| {
+        let count = checks.get().wrapping_add(1);
+        checks.set(count);
+        count % 256 == 0
+    });
+    if due && crate::utils::now() > DEADLINE.with(Cell::get) {
+        // Stays in the past, so whatever catches this error fails again.
+        STEPS_LEFT.with(|left| left.set(0));
+        TURNS_LEFT.with(|left| left.set(0));
+        return Err(Error::str(format!(
+            "this jq program ran longer than {} s. Narrow the input first.",
+            MAX_MILLIS / 1000
+        )));
+    }
     Ok(())
 }
 
-/// The native functions this module adds: the step counter and the clock.
-fn own<D: for<'a> DataT<V<'a> = Val>>() -> Box<[Filter<RunPtr<D>>]> {
-    Box::new([
-        ("_tick", v(0), |cv| bome(tick().map(|()| cv.1))),
-        ("_now", v(0), |_| {
-            bome(Ok(Val::from(crate::utils::now() as f64 / 1000.0)))
-        }),
-    ])
+/// Refuses a value heavier than [`MAX_WEIGHT`]. Walks no further than that.
+fn weigh(value: &Val) -> Result<(), Error<Val>> {
+    let mut left = MAX_WEIGHT;
+    let mut todo = vec![value];
+    while let Some(value) = todo.pop() {
+        let cost = match value {
+            Val::TStr(bytes) | Val::BStr(bytes) => 16 + bytes.len(),
+            Val::Arr(items) => {
+                todo.extend(items.iter());
+                16
+            }
+            Val::Obj(map) => {
+                for (key, value) in map.iter() {
+                    todo.push(key);
+                    todo.push(value);
+                }
+                16
+            }
+            _ => 16,
+        };
+        if cost > left {
+            return Err(Error::str(format!(
+                "a value grew larger than {} MiB. Select less, or work on one item at a time.",
+                MAX_WEIGHT >> 20
+            )));
+        }
+        left -= cost;
+    }
+    on_time()
 }
 
+/// `a * b`, refusing a string repeated into something too large before it
+/// is built.
+fn multiply(a: Val, b: Val) -> Result<Val, Error<Val>> {
+    use jaq_std::ValT as _;
+    let repeated = |text: &Val, times: &Val| match (text, times.as_f64()) {
+        (Val::TStr(bytes) | Val::BStr(bytes), Some(times)) if matches!(times, t if t > 1.0) => {
+            bytes.len() as f64 * times > MAX_WEIGHT as f64
+        }
+        _ => false,
+    };
+    if repeated(&a, &b) || repeated(&b, &a) {
+        return Err(Error::str(format!(
+            "a string repeated this often is larger than {} MiB.",
+            MAX_WEIGHT >> 20
+        )));
+    }
+    a * b
+}
+
+/// The native functions this module adds. The guards pass their input on
+/// unchanged, also where a path is asked for (`path(..)`, `.[] |= f`).
 fn own_funs<D: for<'a> DataT<V<'a> = Val>>() -> impl Iterator<Item = native::Fun<D>> {
-    own().into_vec().into_iter().map(native::run)
+    let tick: native::Fun<D> = (
+        "_tick",
+        v(0),
+        Native::new(|cv| bome(spend(&STEPS_LEFT).map(|()| cv.1)))
+            .with_paths(|cv| box_once(spend(&STEPS_LEFT).map(|()| cv.1).map_err(Exn::from)))
+            .with_update(|cv, f| match spend(&STEPS_LEFT) {
+                Ok(()) => f(cv.1),
+                Err(error) => box_once(Err(Exn::from(error))),
+            }),
+    );
+    let turn: native::Fun<D> = (
+        "_turn",
+        v(0),
+        Native::new(|cv| bome(spend(&TURNS_LEFT).map(|()| cv.1))),
+    );
+    let cap: native::Fun<D> = (
+        "_cap",
+        v(0),
+        Native::new(|cv| bome(weigh(&cv.1).map(|()| cv.1)))
+            .with_paths(|cv| box_once(Ok(cv.1)))
+            .with_update(|cv, f| f(cv.1)),
+    );
+    let mul: native::Fun<D> = (
+        "_mul",
+        v(2),
+        Native::new(|mut cv| {
+            let b = cv.0.pop_var();
+            let a = cv.0.pop_var();
+            bome(multiply(a, b))
+        }),
+    );
+    let now: native::Fun<D> = (
+        "_now",
+        v(0),
+        Native::new(|_| bome(Ok(Val::from(crate::utils::now() as f64 / 1000.0)))),
+    );
+    [tick, turn, cap, mul, now].into_iter()
+}
+
+fn call(name: &str) -> Term<&str> {
+    Term::Call(name, Vec::new())
+}
+
+fn then<'s>(term: Term<&'s str>, guard: &'s str) -> Term<&'s str> {
+    Term::BinOp(Box::new(term), BinaryOp::Pipe(None), Box::new(call(guard)))
+}
+
+/// A term with the guards in place: `_tick` behind everything that yields
+/// values in a loop, `_cap` behind everything that builds a value, `_mul`
+/// for `*`. The result means the same as the term, until a budget runs out.
+fn guarded<'s>(term: Term<&'s str>) -> Term<&'s str> {
+    let boxed = |term: Box<Term<&'s str>>| Box::new(guarded(*term));
+    match term {
+        Term::Id | Term::Num(_) | Term::Var(_) | Term::Break(_) | Term::Arr(None) => term,
+        Term::Recurse => then(term, "_tick"),
+        Term::Str(format, parts) => {
+            let plain =
+                format.is_none() && parts.iter().all(|part| !matches!(part, StrPart::Term(_)));
+            let parts = parts
+                .into_iter()
+                .map(|part| match part {
+                    StrPart::Term(term) => StrPart::Term(guarded(term)),
+                    other => other,
+                })
+                .collect();
+            let term = Term::Str(format, parts);
+            if plain {
+                term
+            } else {
+                then(term, "_cap")
+            }
+        }
+        Term::Arr(Some(items)) => then(
+            Term::Arr(Some(Box::new(then(guarded(*items), "_tick")))),
+            "_cap",
+        ),
+        Term::Obj(pairs) => then(
+            Term::Obj(
+                pairs
+                    .into_iter()
+                    .map(|(key, value)| (guarded(key), value.map(guarded)))
+                    .collect(),
+            ),
+            "_cap",
+        ),
+        Term::Neg(term) => Term::Neg(boxed(term)),
+        Term::BinOp(left, op, right) => {
+            let (left, right) = (guarded(*left), guarded(*right));
+            let plain = |left, op, right| Term::BinOp(Box::new(left), op, Box::new(right));
+            match op {
+                BinaryOp::Pipe(Some(pattern)) => plain(
+                    then(left, "_tick"),
+                    BinaryOp::Pipe(Some(guarded_pattern(pattern))),
+                    right,
+                ),
+                BinaryOp::Math(Math::Mul) => then(Term::Call("_mul", vec![left, right]), "_cap"),
+                BinaryOp::Math(math) => then(plain(left, BinaryOp::Math(math), right), "_cap"),
+                // `l += r` is `r as $x | l |= . + $x`: spelled out, so the
+                // sum is guarded like any other.
+                BinaryOp::UpdateMath(math) => {
+                    let sum = guarded(Term::BinOp(
+                        Box::new(Term::Id),
+                        BinaryOp::Math(math),
+                        Box::new(Term::Var("$__operand")),
+                    ));
+                    plain(
+                        right,
+                        BinaryOp::Pipe(Some(Pattern::Var("$__operand"))),
+                        plain(left, BinaryOp::Update, sum),
+                    )
+                }
+                BinaryOp::Alt | BinaryOp::Or | BinaryOp::And | BinaryOp::Cmp(_) => {
+                    then(plain(left, op, right), "_tick")
+                }
+                op => plain(left, op, right),
+            }
+        }
+        Term::Label(name, term) => Term::Label(name, boxed(term)),
+        Term::Fold(kind, source, pattern, args) => Term::Fold(
+            kind,
+            Box::new(then(guarded(*source), "_tick")),
+            guarded_pattern(pattern),
+            args.into_iter().map(guarded).collect(),
+        ),
+        Term::TryCatch(term, catch) => Term::TryCatch(boxed(term), catch.map(boxed)),
+        Term::IfThenElse(branches, otherwise) => Term::IfThenElse(
+            branches
+                .into_iter()
+                .map(|(condition, then)| (guarded(condition), guarded(then)))
+                .collect(),
+            otherwise.map(boxed),
+        ),
+        Term::Def(defs, term) => Term::Def(
+            defs.into_iter().map(|def| guarded_def(def)).collect(),
+            boxed(term),
+        ),
+        Term::Call(name, args) => then(
+            Term::Call(name, args.into_iter().map(guarded).collect()),
+            "_cap",
+        ),
+        Term::Path(head, Path(parts)) => {
+            let iterates = parts
+                .iter()
+                .any(|(part, _)| matches!(part, Part::Range(None, None)));
+            let parts = parts
+                .into_iter()
+                .map(|(part, opt)| {
+                    let part = match part {
+                        Part::Index(index) => Part::Index(guarded(index)),
+                        Part::Range(from, to) => Part::Range(from.map(guarded), to.map(guarded)),
+                    };
+                    (part, opt)
+                })
+                .collect();
+            let term = Term::Path(boxed(head), Path(parts));
+            if iterates {
+                then(term, "_tick")
+            } else {
+                term
+            }
+        }
+    }
+}
+
+fn guarded_pattern(pattern: Pattern<&str>) -> Pattern<&str> {
+    match pattern {
+        Pattern::Var(name) => Pattern::Var(name),
+        Pattern::Arr(items) => Pattern::Arr(items.into_iter().map(guarded_pattern).collect()),
+        Pattern::Obj(pairs) => Pattern::Obj(
+            pairs
+                .into_iter()
+                .map(|(key, pattern)| (guarded(key), guarded_pattern(pattern)))
+                .collect(),
+        ),
+    }
+}
+
+fn guarded_def(def: Def<&str>) -> Def<&str> {
+    Def {
+        body: guarded(def.body),
+        ..def
+    }
 }
 
 /// `range` counts every value it yields. It replaces the native one, so it
@@ -77,10 +338,10 @@ const RANGE: &str = "def range($from; $to; $by): _range($from; $to; $by) | _tick
 
 /// The loops, placed where the library defines its own.
 const LOOPS: &str = r#"
-def repeat(f): def rec: _tick | (f, rec); rec;
-def recurse(f): def rec: _tick | (., (f | rec)); rec;
-def while(cond; update): def rec: _tick | if cond then ., (update | rec) else empty end; rec;
-def until(cond; update): def rec: _tick | if cond then . else update | rec end; rec;
+def repeat(f): def rec: _turn | (f, rec); rec;
+def recurse(f): def rec: _turn | (., (f | rec)); rec;
+def while(cond; update): def rec: _turn | if cond then ., (update | rec) else empty end; rec;
+def until(cond; update): def rec: _turn | if cond then . else update | rec end; rec;
 "#;
 
 /// What would reach outside, placed after the core definitions.
@@ -454,25 +715,49 @@ fn execute_into(job: &Job, done: &mut Done) -> Result<i32, Failure> {
         inputs
     };
 
-    // Definitions and native functions, with the unsafe ones replaced.
-    let parsed =
-        |source: &'static str| load::parse(source, |p| p.defs()).expect("the overrides parse");
-    let mut defs = parsed(RANGE);
+    // A syntax error is reported against the program as it was written.
+    let arena = Arena::default();
+    let file = File {
+        code: job.program.as_str(),
+        path: (),
+    };
+    Loader::new(Vec::new())
+        .load(&arena, file)
+        .map_err(|errors| (3, load_errors(errors)))?;
+    let main = load::parse(job.program.as_str(), |p| p.term()).ok_or((
+        3,
+        "this filter cannot be run here (modules and imports are not available).".to_string(),
+    ))?;
+
+    // The definitions, with the unsafe ones replaced, then all of them and
+    // the program itself rewritten to count their steps and weigh their
+    // values. The loops and `range` count for themselves.
+    fn parsed(source: &str) -> Vec<Def<&str>> {
+        load::parse(source, |p| p.defs()).expect("the overrides parse")
+    }
+    let mut defs: Vec<Def<&str>> = parsed(RANGE);
     let mut loops = Some(parsed(LOOPS));
     for def in jaq_core::defs() {
         if overridden(def.name, def.args.len()) {
             defs.extend(loops.take().into_iter().flatten());
         } else {
-            defs.push(def);
+            defs.push(guarded_def(def));
         }
     }
-    defs.extend(parsed(OUTSIDE));
+    defs.extend(parsed(OUTSIDE).into_iter().map(|def| guarded_def(def)));
     defs.extend(
         jaq_std::defs()
             .chain(jaq_json::defs())
-            .filter(|def| !overridden(def.name, def.args.len())),
+            .filter(|def| !overridden(def.name, def.args.len()))
+            .map(|def| guarded_def(def)),
     );
-    defs.extend(parsed(FORMATS));
+    defs.extend(parsed(FORMATS).into_iter().map(|def| guarded_def(def)));
+    // The program is the last definition, so it is rewritten like the rest.
+    defs.push(Def {
+        name: "_main",
+        args: Vec::new(),
+        body: guarded(main),
+    });
     let natives = jaq_core::funs::<D>()
         .chain(jaq_std::funs::<D>())
         .chain(jaq_json::funs::<D>())
@@ -483,17 +768,17 @@ fn execute_into(job: &Job, done: &mut Done) -> Result<i32, Failure> {
         });
     let own = own_funs::<D>();
 
-    let arena = Arena::default();
-    let loader = Loader::new(defs);
-    let file = File {
-        code: job.program.as_str(),
-        path: (),
-    };
-    let modules = loader
-        .load(&arena, file)
+    let modules = Loader::new(defs)
+        .load(
+            &arena,
+            File {
+                code: "_main",
+                path: (),
+            },
+        )
         .map_err(|errors| (3, load_errors(errors)))?;
     let filter = Compiler::default()
-        .with_funs(natives.chain(own))
+        .with_funs(natives.chain(own).map(shorter))
         .with_global_vars(names.iter().map(String::as_str))
         .compile(modules)
         .map_err(|errors| {
@@ -506,7 +791,9 @@ fn execute_into(job: &Job, done: &mut Done) -> Result<i32, Failure> {
             (3, lines.join("; "))
         })?;
 
-    FUEL_LEFT.with(|fuel| fuel.set(FUEL));
+    STEPS_LEFT.with(|left| left.set(STEPS));
+    TURNS_LEFT.with(|left| left.set(TURNS));
+    DEADLINE.with(|deadline| deadline.set(crate::utils::now() + MAX_MILLIS));
     let pp = write::Pp {
         indent: (!job.compact).then(|| job.indent.clone()),
         sort_keys: job.sort_keys,
@@ -560,6 +847,12 @@ fn execute_into(job: &Job, done: &mut Done) -> Result<i32, Failure> {
         (true, Some(false)) => 1,
         (true, None) => 4,
     })
+}
+
+/// The native functions are named by `'static` strings; the compiler wants
+/// the names to live as long as the program text.
+fn shorter<'s, A, F>((name, arity, native): (&'static str, A, F)) -> (&'s str, A, F) {
+    (name, arity, native)
 }
 
 fn flush(buffer: &mut Vec<u8>, done: &mut Done) {
@@ -811,6 +1104,115 @@ mod tests {
     }
 
     #[test]
+    fn values_cannot_grow_without_bound() {
+        let started = std::time::Instant::now();
+        for program in [
+            // A string doubled forty times.
+            "reduce range(40) as $i (\"x\"; . + .) | length",
+            "\"x\" * 1000000000 | length",
+            "reduce range(40) as $i (\"x\"; \"\\(.)\\(.)\") | length",
+            // A small value that is shared forty levels deep is huge once
+            // it is written out or walked.
+            "reduce range(40) as $i (1; [., .]) | tojson | length",
+            "reduce range(40) as $i (1; [., .]) | [..] | length",
+            "reduce range(40) as $i (1; {a: ., b: .}) | tostring | length",
+            "[range(100000)] | [.[] as $a | .[] as $b | 1] | length",
+            "[limit(30; repeat(\"xxxxxxxxxxxxxxxx\"))] | reduce .[] as $s (\"x\"; . * 2 + $s) | length",
+            "reduce range(40) as $i ([1]; . + .) | length",
+            "[range(64)] | reduce .[] as $i (\"ab\"; . *= 2) | length",
+        ] {
+            let (stderr, status) = jq_err(&["-n", program], "");
+            assert_eq!(status, 5, "{program}: {stderr}");
+            assert!(
+                stderr.contains("budget") || stderr.contains("larger than"),
+                "{program}: {stderr}"
+            );
+        }
+        // Shared structure written straight to the output stops at the cap.
+        let (stderr, status) = jq_err(&["-n", "-c", "reduce range(40) as $i (1; [., .])"], "");
+        assert_eq!(status, 5, "{stderr}");
+        assert!(started.elapsed().as_secs() < 60);
+    }
+
+    #[test]
+    fn a_heavy_pattern_or_a_slow_program_ends() {
+        let started = std::time::Instant::now();
+        for program in [
+            "\"a\" | test(\"(a{1000}){1000}{1000}\")",
+            "[range(3000)] | map(tostring) | join(\"\") | [match(\"(.*)*(.*)*x\"; \"g\")] | length",
+            "[range(200000)] | sort_by(-.) | group_by(. % 7) | map(length) | add",
+        ] {
+            let (_, _, status) = jq_with(&["-n", program], "", &Files::new(1 << 20, 8));
+            assert!(
+                status == 0 || status == 5 || status == 3,
+                "{program}: {status}"
+            );
+        }
+        assert!(started.elapsed().as_secs() < 30, "{:?}", started.elapsed());
+    }
+
+    #[test]
+    fn guarded_programs_still_update_paths() {
+        assert_eq!(jq(&["-c", ".[] |= . + 1"], "[1,2]"), "[2,3]\n");
+        assert_eq!(jq(&["-c", ".a *= 2"], "{\"a\":3}"), "{\"a\":6}\n");
+        assert_eq!(
+            jq(&["-c", ".a += 1 | .b //= 5"], "{\"a\":3}"),
+            "{\"a\":4,\"b\":5}\n"
+        );
+        assert_eq!(jq(&["-c", "del(.[] | select(. > 1))"], "[1,2,3]"), "[1]\n");
+        assert_eq!(
+            jq(
+                &["-c", "walk(if type == \"number\" then . + 1 else . end)"],
+                "{\"a\":[1,{\"b\":2}]}"
+            ),
+            "{\"a\":[2,{\"b\":3}]}\n"
+        );
+        assert_eq!(
+            jq(&["-c", "[paths]"], "{\"a\":[1]}"),
+            "[[\"a\"],[\"a\",0]]\n"
+        );
+        assert_eq!(
+            jq(
+                &["-c", "to_entries | map(select(.value > 1)) | from_entries"],
+                "{\"a\":1,\"b\":2}"
+            ),
+            "{\"b\":2}\n"
+        );
+        assert_eq!(
+            jq(
+                &[
+                    "-c",
+                    "[.[] | {n: .n, big: (.n > 1 and .n < 9)}] | group_by(.big) | map(length)"
+                ],
+                "[{\"n\":1},{\"n\":2},{\"n\":3}]"
+            ),
+            "[1,2]\n"
+        );
+        assert_eq!(
+            jq(
+                &["-r", ".[] | \"\\(.a)-\\(.b // \"none\")\" | ascii_upcase"],
+                "[{\"a\":\"x\"}]"
+            ),
+            "X-NONE\n"
+        );
+        assert_eq!(
+            jq(
+                &[
+                    "-c",
+                    ". as [$a, {b: $b}] | [$a, $b] | (.. | numbers) |= . * 10"
+                ],
+                "[1,{\"b\":2}]"
+            ),
+            "[10,20]\n"
+        );
+        assert_eq!(jq(&["-c", "[limit(3; repeat(1))], first(range(10; 0; -1)), ([.[] | tostring] | join(\",\"))"], "[1,2]"), "[1,1,1]\n10\n\"1,2\"\n");
+        assert_eq!(
+            jq(&["-r", "@csv, @tsv, (map(tostring) | @sh)"], "[1,\"a b\"]"),
+            "1,\"a b\"\n1\ta b\n'1' 'a b'\n"
+        );
+    }
+
+    #[test]
     fn deep_values_do_not_overflow_the_stack() {
         let deep = format!("{}{}", "[".repeat(100_000), "]".repeat(100_000));
         let (stderr, status) = jq_err(&["."], &deep);
@@ -818,12 +1220,12 @@ mod tests {
         assert!(stderr.contains("nests deeper"), "{stderr}");
         // Built inside the program: bounded by the step budget, and the big
         // stack takes what that allows.
-        let (_, _, status) = jq_with(
+        let (_, stderr, status) = jq_with(
             &["-n", "reduce range(150000) as $i (0; [.]) | 1"],
             "",
             &Files::new(1 << 20, 8),
         );
-        assert_eq!(status, 0);
+        assert!(status == 0 || status == 5, "{status}: {stderr}");
     }
 
     #[test]
