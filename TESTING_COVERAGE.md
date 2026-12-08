@@ -676,11 +676,25 @@ replacing the dropdown button, plus the existing default and string-title API.
 Plugin catalog: the e2e suite runs against a static mock of the atomic-plugins
 catalog (`testdata/atomic-plugins-mock`: `catalog.json` plus the test plugins'
 `plugin.js` bundles in the published layout), which Playwright starts as a
-`webServer` unless `PLUGIN_CATALOG_URL` names another catalog. So
+`webServer` whenever either catalog needs local fixtures. So
 `integration-visibility.spec.ts` asserts against fixed entries rather than
 whatever is published upstream. Provider plugins, their fixture tests and their
 certification live in atomic-plugins; this repo tests only discovery and
 install.
+
+Collection views: the seven `collection-views.spec.ts` cases and the sandboxed
+nested-view case in `dashboard.spec.ts` run by default against the real catalog
+and immutable renderer bundles pinned from atomic-plugins at
+`7a20bbb246ac85e2333903733e1727fbd7585003`. The snapshot, source attribution and
+original license notices live in `testdata/atomic-plugins-mock/views`; revisioned
+mock URLs prevent reusing an older fixture server. `ATOMIC_VIEW_CATALOG_URL`
+remains an explicit override. Other existing specs retain their empty native-view
+catalog, so they still cover compatibility and fallback. Inventory and execution
+use the same configuration, including Dagger's portable browser client.
+`browser/e2e/scripts/view-catalog.node.mjs` verifies provenance digests, current
+and retained module hashes, exact HTTP bytes, CORS and catalog overrides. These
+checks prove fixture integrity and availability; the real-server browser run is
+still required to validate the scoped renderer interactions.
 
 Integration UX: `plugins.spec.ts` covers release publish and draft creation,
 propose/apply (nothing written until approval), a blocked run on a missing

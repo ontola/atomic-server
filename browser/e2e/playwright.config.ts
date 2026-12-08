@@ -1,6 +1,7 @@
 import type { PlaywrightTestConfig } from '@playwright/test';
 import { devices } from '@playwright/test';
 import { workerBudget } from './scripts/concurrency.mjs';
+import { collectionCatalogUrl } from './scripts/view-catalog.mjs';
 import './scripts/server-dns.cjs';
 import path from 'node:path';
 
@@ -100,6 +101,12 @@ const seededStorage = [
       ]
     : []),
 ];
+
+const viewCatalogUrl = checkSeed(
+  'ATOMIC_VIEW_CATALOG_URL',
+  collectionCatalogUrl(),
+  false,
+);
 
 const config: PlaywrightTestConfig = {
   // docs-screenshots/ has its own config (`pnpm docs:screenshots`) and is not
@@ -264,20 +271,25 @@ const config: PlaywrightTestConfig = {
   // The local runner and direct Playwright share one conservative budget.
   // Dagger sets a per-shard override; aggregate concurrency includes all shards.
   workers: workerBudget().workers,
-  webServer: configuredCatalogUrl
-    ? undefined
-    : {
-        command: `node ${JSON.stringify(
-          path.resolve(
-            __dirname,
-            '../../testdata/atomic-plugins-mock/serve.mjs',
-          ),
-        )} ${pluginsMockPort}`,
-        url: pluginsMockUrl,
-        // The mock is stateless and identical across checkouts, so another
-        // run's instance on the same port serves this one just as well.
-        reuseExistingServer: true,
-      },
+  // The frame specs need the pinned view catalog even when an invocation uses
+  // an external integration catalog. Other specs keep their native-view seed.
+  webServer:
+    !configuredCatalogUrl || !process.env.ATOMIC_VIEW_CATALOG_URL
+      ? {
+          command: `node ${JSON.stringify(
+            path.resolve(
+              __dirname,
+              '../../testdata/atomic-plugins-mock/serve.mjs',
+            ),
+          )} ${pluginsMockPort}`,
+          url: process.env.ATOMIC_VIEW_CATALOG_URL
+            ? pluginsMockUrl
+            : viewCatalogUrl,
+          // The revisioned view URL also verifies that a reused server carries
+          // this checkout's exact fixture snapshot.
+          reuseExistingServer: true,
+        }
+      : undefined,
 };
 
 export default config;

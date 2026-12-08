@@ -1,0 +1,15 @@
+{
+  "repository": "https://github.com/ontola/atomic-plugins",
+  "revision": "7a20bbb246ac85e2333903733e1727fbd7585003",
+  "files": {
+    "catalog.json": "7d16e129900d640d87052954794c36e53587ae7a48d4fd1a5f5c03b693212a5c",
+    "calendar/THIRD_PARTY_LICENSES.txt": "848bcd8ac6d37c1e902ff6102944bee73353fac2df02b1ba9098066a13ee3e31",
+    "kanban.js": "fc567d6d30b4a3ad650aa304abc29531c0b3c39876f059bfc6677b66aef17327",
+    "calendar.js": "f2514c1a9478d7d06c350267116ad74a4223f41db7176e4ba4ea6bdcb8cb0a69",
+    "timer-v2.js": "34fea2c9f87687db8197ff1cacf574ceb7c8000e80a46d4204dc3fff38078279",
+    "timer.js": "a2311967cabf6a989c302892bd1f131dd989b64911eda52dd83f7cd3ea0af631",
+    "issues-v2.js": "9dc43ce373fea246ed8edd7e608641265f7e5c877a5719b1572e93f759c642b7",
+    "issues.js": "489bad97f03d7b92e6d92425c3b7f7b9f863f84524e3c979e2a9deb7dd4430df",
+    "dashboard.js": "f15954c0afceab0e9ed5ff5ebf3ad8b441c9cb0578a17e8a4f90273e93b03b08"
+  }
+}

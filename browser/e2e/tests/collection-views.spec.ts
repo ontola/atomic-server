@@ -1,4 +1,5 @@
 import { test, expect, before, type Page } from './session-fixtures';
+import { collectionCatalogUrl } from '../scripts/view-catalog.mjs';
 import {
   createTableFromDialog,
   FRONTEND_URL,
@@ -9,7 +10,7 @@ import {
   waitForSynced,
 } from './test-utils';
 
-const catalog = process.env.ATOMIC_VIEW_CATALOG_URL;
+const catalog = collectionCatalogUrl();
 const frameSelector = '[data-testid="collection-view-frame"]';
 
 async function configureCatalog(page: Page) {
@@ -45,11 +46,6 @@ async function configureCatalog(page: Page) {
 }
 
 test.describe('catalog collection views', () => {
-  test.skip(
-    !catalog,
-    'Set ATOMIC_VIEW_CATALOG_URL to the atomic-plugins catalog.',
-  );
-
   test.beforeEach(async ({ page, browserDiagnostics }) => {
     browserDiagnostics.expect(
       'error',
@@ -205,7 +201,7 @@ test.describe('catalog collection views', () => {
   test('rejects a changed bundle and allows the built-in renderer', async ({
     page,
   }) => {
-    const origin = new URL(catalog!).origin;
+    const origin = new URL(catalog).origin;
     await page.route(
       url => url.origin === origin && url.pathname.endsWith('/kanban.js'),
       route =>

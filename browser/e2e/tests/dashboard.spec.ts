@@ -1,4 +1,5 @@
 import { before } from './session-fixtures';
+import { collectionCatalogUrl } from '../scripts/view-catalog.mjs';
 import { test, expect, type Page } from './session-fixtures';
 import {
   editableTitle,
@@ -31,7 +32,7 @@ const props = {
 };
 
 type Fixture = { table: string; amount: string; category: string };
-const catalogUnderTest = process.env.ATOMIC_VIEW_CATALOG_URL;
+const catalogUnderTest = collectionCatalogUrl();
 
 async function useViewCatalog(page: Page, catalog: string): Promise<void> {
   await page.addInitScript(
@@ -402,11 +403,7 @@ test.describe('dashboards', () => {
   test('a sandboxed dashboard renders a nested sandboxed collection view', async ({
     page,
   }) => {
-    test.skip(
-      !catalogUnderTest,
-      'Set ATOMIC_VIEW_CATALOG_URL to the deployed view catalog under test.',
-    );
-    await useViewCatalog(page, catalogUnderTest!);
+    await useViewCatalog(page, catalogUnderTest);
     const fixture = await createSpendingTable(page);
     const { issueView, tableView } = await page.evaluate(
       async ({ table, category }) => {
