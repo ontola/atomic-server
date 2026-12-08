@@ -5,7 +5,10 @@ import assert from 'node:assert/strict';
 import { truncate } from '../lib/truncate.mjs';
 import { percentile, summarize, summarizeByGroup, compare, table } from '../lib/metrics.mjs';
 import { numbersIn, mentionsNumber, exactNames, answerSection, reportsNoAccess, diffState } from '../lib/check.mjs';
-import { runBash, formatResult } from '../lib/variants/bash.mjs';
+import { runBash, formatResult, systemPrompt } from '../lib/variants/bash.mjs';
+import { defaultCli } from '../lib/atomic.mjs';
+import { existsSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
 import { agentLoop } from '../lib/loop.mjs';
 import { scriptedModel } from '../lib/models/scripted.mjs';
 import { fromResponse } from '../lib/models/anthropic.mjs';
@@ -212,4 +215,18 @@ test('Anthropic responses are normalised, thinking blocks kept in content', () =
   assert.deepEqual(r.toolCalls, [{ id: 'tu1', name: 'bash', input: { command: 'ls' } }]);
   assert.equal(r.text, 'Looking.');
   assert.deepEqual(r.usage, { input: 10, output: 5, cacheRead: 100, cacheWrite: 7 });
+});
+
+test('the bash system prompt names the drive and every atomic-cli command it lists exists', () => {
+  const prompt = systemPrompt({ drives: { main: 'atomic:the-drive' } });
+  assert.match(prompt, /atomic:the-drive/);
+  assert.match(prompt, new RegExp(TODAY));
+  assert.match(prompt, /--help/);
+  const commands = [...prompt.matchAll(/^ {2}(\w+) /gm)].map(m => m[1]);
+  assert.deepEqual(commands, ['ls', 'search', 'query', 'cat', 'set', 'create', 'destroy', 'share', 'log', 'call']);
+  const cli = process.env.ATOMIC_BENCH_CLI ?? defaultCli();
+  if (!existsSync(cli)) return;
+  for (const command of [...commands, 'remove', 'revert']) {
+    execFileSync(cli, [command, '--help'], { stdio: 'ignore', env: { PATH: process.env.PATH, HOME: '/nonexistent' } });
+  }
 });

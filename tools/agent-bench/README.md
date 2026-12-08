@@ -168,9 +168,12 @@ per run are at least 20% lower.** Otherwise keep MCP.
 
 ## Variants
 
-Both get the same task prompt and an equally short system prompt (drive
-subject, today's date, "answer briefly"). No manual: discovering the interface
-is part of what is measured.
+Both get the same task prompt and a short system prompt (drive subject,
+today's date, "answer briefly"). The MCP tools describe themselves in their
+schemas; the bash variant gets a 15-line overview of `atomic-cli` in its
+place (commands, NDJSON in pipes, `cat --text`, `--help` per command), so it
+does not spend its first turn on `--help`. Anything beyond that, the model
+discovers.
 
 - **mcp**: the server's tools from MCP `tools/list`, passed through unchanged,
   executed with `tools/call` as the acting agent. Results are passed on up to
@@ -181,8 +184,9 @@ is part of what is measured.
   `/usr/local/bin:/usr/bin:/bin` (coreutils, jq). HOME is a temp dir whose
   `~/.config/atomic/config.toml` signs in as the acting agent. The model sees
   stdout and stderr, cut at 8000 characters with a line saying how much was
-  cut, and the exit code. The system prompt says only that `atomic-cli --help`
-  describes the data tool.
+  cut, and the exit code. The system prompt (`systemPrompt` in
+  `lib/variants/bash.mjs`) lists the commands; `atomic-cli <command> --help`
+  has the rest.
 
 A variant is one file in `lib/variants/` exporting `{ name, actor, prepare(ctx, opts) }`;
 `prepare` returns `{ system, tools, capabilities, execute(call), close() }`.
