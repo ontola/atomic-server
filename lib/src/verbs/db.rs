@@ -141,6 +141,16 @@ pub trait Exports {
     async fn list(&self, drive: &str) -> AtomicResult<Vec<Value>>;
 }
 
+/// What a host does around every commit a [`DbBackend`] saves, such as a
+/// rate limit.
+pub trait CommitGate {
+    /// Before the commit is applied; an error stops it.
+    fn before(&self) -> AtomicResult<()>;
+
+    /// After it was applied.
+    fn applied(&self) {}
+}
+
 /// The verbs against a [`Db`], as one agent.
 pub struct DbBackend<'a> {
     store: LocalStore<'a>,
@@ -153,6 +163,7 @@ pub struct DbBackend<'a> {
     /// The URL this node is known by, for subjects in what it prints.
     origin: String,
     exports: Option<&'a dyn Exports>,
+    gate: Option<&'a dyn CommitGate>,
 }
 
 impl<'a> DbBackend<'a> {
@@ -166,6 +177,7 @@ impl<'a> DbBackend<'a> {
             drive: None,
             origin: origin.trim_end_matches('/').to_string(),
             exports: None,
+            gate: None,
         }
     }
 
@@ -183,6 +195,11 @@ impl<'a> DbBackend<'a> {
 
     pub fn with_exports(mut self, exports: &'a dyn Exports) -> Self {
         self.exports = Some(exports);
+        self
+    }
+
+    pub fn with_commit_gate(mut self, gate: &'a dyn CommitGate) -> Self {
+        self.gate = Some(gate);
         self
     }
 
@@ -296,6 +313,9 @@ impl<'a> Backend for DbBackend<'a> {
     }
 
     async fn post_commit(&self, commit: &Commit, what: &str) -> AtomicResult<()> {
+        if let Some(gate) = self.gate {
+            gate.before()?;
+        }
         let json = commit
             .clone()
             .into_resource(&self.store)
@@ -307,8 +327,11 @@ impl<'a> Backend for DbBackend<'a> {
             &CommitIngestOpts::hub(None, Some(self.origin.clone())),
         )
         .await
-        .map(|_| ())
-        .map_err(|e| self.readable(e, what, "write"))
+        .map_err(|e| self.readable(e, what, "write"))?;
+        if let Some(gate) = self.gate {
+            gate.applied();
+        }
+        Ok(())
     }
 
     async fn signers(&self, subject: &str) -> HashMap<String, String> {

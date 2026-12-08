@@ -82,13 +82,14 @@ impl ActionSpec {
     }
 }
 
-/// The tools a connection may call: the read tools, and the write tools only
-/// when the person allowed editing.
+/// The tools a connection may call: the read tools, the write tools only
+/// when the person allowed editing, and the shell, which checks that itself.
 pub fn list(write: bool) -> Value {
     SPECS
         .iter()
         .filter(|spec| write || spec.effect == Effect::Read)
         .map(ActionSpec::render)
+        .chain(std::iter::once(super::sh::spec(write)))
         .collect()
 }
 
@@ -125,6 +126,10 @@ pub async fn call(
                 _ => writer.delete(args).await,
             }
         }
+        // The script's text, as a terminal shows it.
+        super::sh::NAME => super::sh::call(appstate, origin, grant, args)
+            .await
+            .map(|ran| json!(ran.text())),
         // Exports of the drives' apps, named from interface and function.
         #[cfg(feature = "wasm-plugins")]
         other => match super::exports::call(appstate, req, grant, other, args).await {
@@ -541,8 +546,11 @@ mod tests {
     #[test]
     fn tools_json_parses_and_lists_in_order() {
         assert_eq!(SPECS.len(), 11);
-        assert_eq!(names(false), READ);
-        assert_eq!(names(true), [READ.as_slice(), WRITE.as_slice()].concat());
+        assert_eq!(names(false), [READ.as_slice(), &["sh"]].concat());
+        assert_eq!(
+            names(true),
+            [READ.as_slice(), WRITE.as_slice(), &["sh"]].concat()
+        );
     }
 
     #[test]

@@ -27,7 +27,7 @@ mod write;
 pub use args::{help, run, HELP, VERBS};
 pub use call::{build_args, call, call_body, list_exports};
 #[cfg(feature = "db")]
-pub use db::{DbBackend, Exports, LocalStore};
+pub use db::{CommitGate, DbBackend, Exports, LocalStore};
 pub use history::{iso_time, log, parse_version, revert, versions, Version};
 #[cfg(feature = "shell")]
 pub use host::ShellHost;

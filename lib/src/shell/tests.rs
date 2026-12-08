@@ -514,3 +514,14 @@ fn nothing_outside_is_readable() {
         assert_ne!(result.exit_code, 0, "`{script}` ran");
     }
 }
+
+#[test]
+fn a_caller_can_give_variables() {
+    let mut shell = Shell::new(NoHost, Limits::default()).with_variable("DRIVE", "did:ad:x");
+    assert_eq!(
+        block_on(shell.run("echo $DRIVE; DRIVE=y")).stdout,
+        "did:ad:x\n"
+    );
+    // Every run starts with it again.
+    assert_eq!(block_on(shell.run("echo $DRIVE")).stdout, "did:ad:x\n");
+}

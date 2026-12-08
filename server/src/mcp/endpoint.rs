@@ -109,6 +109,8 @@ pub async fn mcp(
                 .unwrap_or_else(|| json!({}));
             let (text, is_error) =
                 match tools::call(&appstate, &origin, &req, &grant, name, &args).await {
+                    // Text is shown as it is (the shell's output), data as JSON.
+                    Ok(Value::String(text)) => (text, false),
                     Ok(value) => (
                         serde_json::to_string_pretty(&value).unwrap_or_default(),
                         false,

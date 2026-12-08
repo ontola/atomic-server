@@ -1,0 +1,652 @@
+//! The `sh` tool: one script in the agent shell of `atomic_lib`
+//! (`planning/agent-shell.md`).
+//!
+//! The script runs as the issued agent behind the token, through the same
+//! rights checks as the other tools: reads are the agent's, and a commit is
+//! signed as that agent only when the person allowed editing. The shell has
+//! no files, processes or network of its own; what a script can reach is the
+//! store, as that agent, and a scratch space in memory.
+//!
+//! A script is CPU work, so it runs on the blocking pool with a few at a
+//! time, and the shell's own budgets (steps, loops, time, output, memory) end
+//! one that does not stop by itself.
+
+use std::{
+    collections::HashMap,
+    sync::{LazyLock, Mutex},
+    time::{Duration, Instant},
+};
+
+use atomic_lib::{
+    agents::ForAgent,
+    errors::AtomicResult,
+    shell::{Files, Limits, Shell},
+    verbs::{CommitGate, DbBackend, ShellHost, HELP},
+    Subject,
+};
+use serde_json::{json, Value};
+use tokio::sync::Semaphore;
+
+use super::tokens::Grant;
+use crate::appstate::AppState;
+
+pub const NAME: &str = "sh";
+
+/// Scripts running at once, on this node. More wait their turn.
+const AT_ONCE: usize = 4;
+/// How long a call waits for its turn.
+const WAIT: Duration = Duration::from_secs(20);
+/// One script's time. Shorter than the shell's default: this is a server.
+const MAX_MILLIS: i64 = 10_000;
+/// The scratch files of one connection, and how many connections have some.
+const SCRATCH_BYTES: usize = 512 * 1024;
+const SCRATCH_FILES: usize = 32;
+const SCRATCH_CONNECTIONS: usize = 128;
+/// Scratch files are dropped this long after the connection's last script.
+const SCRATCH_KEPT: Duration = Duration::from_secs(30 * 60);
+
+static RUNNING: Semaphore = Semaphore::const_new(AT_ONCE);
+
+type Scratch = HashMap<String, (Files, Instant)>;
+static SCRATCH: LazyLock<Mutex<Scratch>> = LazyLock::new(|| Mutex::new(HashMap::new()));
+
+fn limits() -> Limits {
+    Limits {
+        max_millis: MAX_MILLIS,
+        max_files_bytes: SCRATCH_BYTES,
+        max_files: SCRATCH_FILES,
+        ..Limits::default()
+    }
+}
+
+fn take_scratch(agent: &str) -> Files {
+    let mut scratch = SCRATCH.lock().unwrap_or_else(|e| e.into_inner());
+    scratch.retain(|_, (_, used)| used.elapsed() < SCRATCH_KEPT);
+    scratch
+        .remove(agent)
+        .map(|(files, _)| files)
+        .unwrap_or_else(|| Files::new(SCRATCH_BYTES, SCRATCH_FILES))
+}
+
+fn keep_scratch(agent: &str, files: Files) {
+    let mut scratch = SCRATCH.lock().unwrap_or_else(|e| e.into_inner());
+    if files.is_empty() {
+        return;
+    }
+    if scratch.len() >= SCRATCH_CONNECTIONS {
+        // The one that was used longest ago makes room.
+        let oldest = scratch
+            .iter()
+            .min_by_key(|(_, (_, used))| *used)
+            .map(|(agent, _)| agent.clone());
+        if let Some(oldest) = oldest {
+            scratch.remove(&oldest);
+        }
+    }
+    scratch.insert(agent.to_string(), (files, Instant::now()));
+}
+
+/// The tool as `tools/list` shows it. The description is read by a model and
+/// holds the whole command overview, so no other call is needed to start.
+pub fn spec(write: bool) -> Value {
+    let rights = if write {
+        "Changes are made as this connection's own identity, within what the person approved."
+    } else {
+        "This connection is read-only: the commands that change data are refused."
+    };
+    let description = format!(
+        "Runs a bash script against Atomic Data and returns what it printed, with the exit code when it is not 0. {rights}\n\
+         Bash grammar with built-in commands only: no file system, no network, no other programs. \
+         Data commands print one JSON object per line, keyed by property shortname, with the subject as @id; pipe them into jq.\n\
+         {HELP}\n\
+         Text: jq grep sed head tail wc sort uniq cut tr echo printf cat test seq xargs date. \
+         Shell: pipes, ; && ||, variables, $(...), $((...)), for, while read, if, case, functions, > >> < <<EOF. \
+         Files written with > are kept in a scratch space between calls. COMMAND --help has the options; help lists everything.\n\
+         $DRIVE is the default drive, $DRIVES every drive shared with this connection, $AGENT who you are. \
+         Example: query --class document --limit 5 | jq -r '.name'"
+    );
+    json!({
+        "name": NAME,
+        "title": "Shell",
+        "description": description,
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "script": {"type": "string", "description": "The bash script to run."}
+            },
+            "required": ["script"],
+            "additionalProperties": false
+        },
+        "annotations": {
+            "readOnlyHint": !write,
+            "destructiveHint": write,
+            "openWorldHint": false
+        },
+    })
+}
+
+/// What a script printed and how it ended.
+pub struct Ran {
+    /// The two streams apart. The tool answers with `output`; the tests
+    /// read these.
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub stdout: String,
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub stderr: String,
+    /// Both, in the order they were written, cut to the output limit.
+    pub output: String,
+    pub exit_code: i32,
+}
+
+impl Ran {
+    /// The tool result as text: the output as a terminal shows it, and the
+    /// exit code when the script failed.
+    pub fn text(&self) -> String {
+        let mut text = self.output.clone();
+        if self.exit_code != 0 {
+            if !text.is_empty() && !text.ends_with('\n') {
+                text.push('\n');
+            }
+            text.push_str(&format!("[exit code: {}]", self.exit_code));
+        }
+        if text.is_empty() {
+            text.push_str("(no output)");
+        }
+        text
+    }
+}
+
+/// Counts every commit of a script against the agent's write rate limit.
+struct Gate {
+    appstate: AppState,
+    agent: String,
+}
+
+impl CommitGate for Gate {
+    fn before(&self) -> AtomicResult<()> {
+        self.appstate
+            .write_rate_limiter
+            .check(&self.agent, false)
+            .map_err(|limited| limited.to_string().into())
+    }
+
+    fn applied(&self) {
+        crate::metrics::commit_applied();
+    }
+}
+
+/// The exports of the drives' apps, for `call`: the ones the connection is
+/// offered as tools, with the same checks.
+#[cfg(feature = "wasm-plugins")]
+struct AppExports {
+    appstate: AppState,
+    grant: Grant,
+}
+
+#[cfg(feature = "wasm-plugins")]
+#[async_trait::async_trait(?Send)]
+impl atomic_lib::verbs::Exports for AppExports {
+    async fn call(
+        &self,
+        drive: &str,
+        interface: &str,
+        function: &str,
+        args: serde_json::Map<String, Value>,
+    ) -> AtomicResult<Value> {
+        super::exports::call_in_drive(
+            &self.appstate,
+            &self.grant,
+            drive,
+            interface,
+            function,
+            &Value::Object(args),
+        )
+        .await
+        .map_err(Into::into)
+    }
+
+    async fn list(&self, drive: &str) -> AtomicResult<Vec<Value>> {
+        Ok(super::exports::in_drive(&self.appstate, &self.grant, drive).await)
+    }
+}
+
+/// Runs the tool. `Err` is a tool error: the script did not run.
+pub async fn call(
+    appstate: &AppState,
+    origin: &str,
+    grant: &Grant,
+    args: &Value,
+) -> Result<Ran, String> {
+    let script = args
+        .get("script")
+        .and_then(Value::as_str)
+        .ok_or("script must be a string: the bash script to run")?
+        .to_string();
+
+    let permit = tokio::time::timeout(WAIT, RUNNING.acquire())
+        .await
+        .map_err(|_| "The server is busy running other scripts. Try again in a moment.")?
+        .map_err(|e| e.to_string())?;
+
+    let appstate = appstate.clone();
+    let origin = origin.to_string();
+    let grant = grant.clone();
+    let handle = tokio::runtime::Handle::current();
+    let ran = tokio::task::spawn_blocking(move || {
+        handle.block_on(run(&appstate, &origin, &grant, &script))
+    })
+    .await
+    .map_err(|_| "The script stopped unexpectedly.".to_string());
+    drop(permit);
+
+    ran?
+}
+
+async fn run(
+    appstate: &AppState,
+    origin: &str,
+    grant: &Grant,
+    script: &str,
+) -> Result<Ran, String> {
+    let agent = grant.agent.as_str();
+    let for_agent = ForAgent::AgentSubject(Subject::from_raw(agent, None));
+    let drives: Vec<String> = super::tools::shared_drives(appstate, &for_agent, agent)
+        .await
+        .unwrap_or_default()
+        .iter()
+        .filter_map(|drive| drive["subject"].as_str().map(str::to_string))
+        .collect();
+    let drive = drives.first().cloned();
+
+    let gate = Gate {
+        appstate: appstate.clone(),
+        agent: agent.to_string(),
+    };
+    #[cfg(feature = "wasm-plugins")]
+    let exports = AppExports {
+        appstate: appstate.clone(),
+        grant: grant.clone(),
+    };
+
+    let mut backend = DbBackend::new(&appstate.store, agent, origin)
+        .with_drive(drive.clone())
+        .with_commit_gate(&gate);
+    #[cfg(feature = "wasm-plugins")]
+    {
+        backend = backend.with_exports(&exports);
+    }
+    // Only a connection the person allowed to edit gets a key to sign with.
+    if grant.write {
+        backend = backend.with_signer(grant.agent_key(appstate)?);
+    }
+
+    let mut shell = Shell::new(ShellHost { backend }, limits())
+        .with_files(take_scratch(agent))
+        .with_variable("DRIVE", drive.as_deref().unwrap_or_default())
+        .with_variable("DRIVES", &drives.join(" "))
+        .with_variable("AGENT", agent);
+    let result = shell.run(script).await;
+    keep_scratch(agent, shell.into_files());
+
+    Ok(Ran {
+        stdout: result.stdout,
+        stderr: result.stderr,
+        output: result.output,
+        exit_code: result.exit_code,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use atomic_lib::{urls, Storelike};
+
+    use crate::{
+        config::{self, Opts},
+        mcp::{tokens::issued_agent, tools},
+    };
+
+    const ORIGIN: &str = "http://localhost";
+
+    async fn appstate() -> AppState {
+        use clap::Parser;
+        let unique = atomic_lib::utils::random_string(10);
+        let opts = Opts::parse_from([
+            "atomic-server",
+            "--initialize",
+            "--data-dir",
+            &format!("./.temp/{unique}/db"),
+            "--config-dir",
+            &format!("./.temp/{unique}/config"),
+        ]);
+        let mut config = config::build_config(opts).expect("failed init config");
+        config.search_index_path = format!("./.temp/{unique}/search_index").into();
+        config.vector_search_index_path = format!("./.temp/{unique}/vector_search_index").into();
+
+        AppState::init(config).await.expect("failed init appstate")
+    }
+
+    /// A connection of its own: each test gets another issued agent.
+    fn grant(appstate: &AppState, write: bool) -> Grant {
+        let nonce = atomic_lib::utils::random_string(8);
+        let agent = issued_agent(appstate, "did:ad:person", "client", &nonce, None).unwrap();
+
+        Grant {
+            agent: agent.subject.to_string(),
+            client_id: "client".into(),
+            person: "did:ad:person".into(),
+            nonce,
+            write,
+        }
+    }
+
+    /// A drive the agent may read, and write when `write`.
+    async fn shared_drive(appstate: &AppState, agent: &str, write: bool) -> String {
+        let drive = atomic_lib::test_utils::create_test_drive(&appstate.store)
+            .await
+            .unwrap();
+        let mut resource = appstate.store.get_resource(&drive).await.unwrap();
+        let owner = appstate.store.get_default_agent().unwrap().subject;
+        for (property, add) in [(urls::READ, true), (urls::WRITE, write)] {
+            let mut agents: Vec<String> = resource
+                .get(property)
+                .ok()
+                .and_then(|v| v.to_subjects(None).ok())
+                .unwrap_or_else(|| vec![owner.to_string()]);
+            if add {
+                agents.push(agent.to_string());
+            }
+            resource
+                .set(property.into(), agents.into(), &appstate.store)
+                .await
+                .unwrap();
+        }
+        resource.save(&appstate.store).await.unwrap();
+
+        drive.to_string()
+    }
+
+    async fn sh(appstate: &AppState, grant: &Grant, script: &str) -> Ran {
+        call(appstate, ORIGIN, grant, &json!({ "script": script }))
+            .await
+            .expect("the script runs")
+    }
+
+    #[test]
+    fn the_description_has_the_commands_and_follows_the_rights() {
+        let read = spec(false);
+        let write = spec(true);
+        for spec in [&read, &write] {
+            let description = spec["description"].as_str().unwrap();
+            for word in ["query --class", "log SUBJECT", "jq", "$DRIVE"] {
+                assert!(description.contains(word), "{word}");
+            }
+            // A model reads this on every request.
+            assert!(description.len() < 2600, "{}", description.len());
+            assert_eq!(spec["inputSchema"]["required"], json!(["script"]));
+        }
+        assert!(read["description"].as_str().unwrap().contains("read-only"));
+        assert_eq!(read["annotations"]["readOnlyHint"], json!(true));
+        assert_eq!(write["annotations"]["readOnlyHint"], json!(false));
+    }
+
+    #[actix_rt::test]
+    async fn a_script_reads_writes_and_keeps_files_as_the_agent() {
+        let appstate = appstate().await;
+        let grant = grant(&appstate, true);
+        let drive = shared_drive(&appstate, &grant.agent, true).await;
+
+        let ran = sh(&appstate, &grant, "echo $DRIVE; echo $AGENT").await;
+        assert_eq!(ran.stdout, format!("{drive}\n{}\n", grant.agent));
+
+        let ran = sh(
+            &appstate,
+            &grant,
+            "create --class folder name=Plans | jq -r '.[\"@id\"]' > /tmp/id; cat /tmp/id",
+        )
+        .await;
+        assert_eq!(ran.exit_code, 0, "{}", ran.output);
+        let folder = ran.stdout.trim().to_string();
+        assert!(
+            folder.contains(':') && !folder.contains(' '),
+            "{}",
+            ran.output
+        );
+
+        // The file is still there in the next call; the variables are not.
+        let ran = sh(
+            &appstate,
+            &grant,
+            "id=$(cat /tmp/id); set $id name=Roadmap >/dev/null; cat $id | jq -r .name; ls | jq -r .name",
+        )
+        .await;
+        assert_eq!(ran.exit_code, 0, "{}", ran.output);
+        assert_eq!(ran.stdout, "Roadmap\nRoadmap\n");
+
+        // The commit is the issued agent's.
+        let saved = appstate
+            .store
+            .get_resource(&folder.as_str().into())
+            .await
+            .unwrap();
+        assert_eq!(saved.get(urls::NAME).unwrap().to_string(), "Roadmap");
+        let ran = sh(
+            &appstate,
+            &grant,
+            &format!("log {folder} | jq -r .signer | head -1"),
+        )
+        .await;
+        assert_eq!(ran.stdout.trim(), grant.agent, "{}", ran.output);
+
+        // A failing script says how it ended.
+        let ran = sh(&appstate, &grant, "cat did:ad:nothing-here; exit 3").await;
+        assert_eq!(ran.exit_code, 3);
+        assert!(ran.text().ends_with("[exit code: 3]"), "{}", ran.text());
+        assert!(!ran.stderr.is_empty());
+    }
+
+    #[actix_rt::test]
+    async fn a_read_only_connection_cannot_change_anything() {
+        let appstate = appstate().await;
+        // The agent has write rights on the drive, but the person did not
+        // allow this connection to edit.
+        let grant = grant(&appstate, false);
+        let drive = shared_drive(&appstate, &grant.agent, true).await;
+
+        let ran = sh(&appstate, &grant, "ls >/dev/null && echo readable").await;
+        assert_eq!(ran.stdout, "readable\n", "{}", ran.output);
+        for script in [
+            "set $DRIVE name=Taken".to_string(),
+            "create --class folder name=New".to_string(),
+            "destroy $DRIVE".to_string(),
+            "share $DRIVE --public".to_string(),
+        ] {
+            let ran = sh(&appstate, &grant, &script).await;
+            assert_ne!(ran.exit_code, 0, "{script}");
+            assert!(ran.stderr.contains("read-only"), "{script}: {}", ran.stderr);
+        }
+        let saved = appstate
+            .store
+            .get_resource(&drive.as_str().into())
+            .await
+            .unwrap();
+        assert_ne!(saved.get(urls::NAME).unwrap().to_string(), "Taken");
+    }
+
+    #[actix_rt::test]
+    async fn rights_are_the_agents() {
+        let appstate = appstate().await;
+        let reader = grant(&appstate, true);
+        let drive = shared_drive(&appstate, &reader.agent, false).await;
+        let stranger = grant(&appstate, true);
+
+        // May read, may not write: the commit is refused by the store.
+        let ran = sh(&appstate, &reader, "cat $DRIVE | jq -r '.[\"@id\"]'").await;
+        assert_eq!(ran.stdout.trim(), drive, "{}", ran.output);
+        let ran = sh(&appstate, &reader, "set $DRIVE name=Taken").await;
+        assert_ne!(ran.exit_code, 0);
+        let ran = sh(&appstate, &reader, "create --class folder name=New").await;
+        assert_ne!(ran.exit_code, 0);
+        let saved = appstate
+            .store
+            .get_resource(&drive.as_str().into())
+            .await
+            .unwrap();
+        assert_ne!(saved.get(urls::NAME).unwrap().to_string(), "Taken");
+
+        // Nothing is shared with the stranger: no drive, and the subject
+        // itself is not readable either.
+        let ran = sh(&appstate, &stranger, "echo \"[$DRIVE]\"").await;
+        assert_eq!(ran.stdout, "[]\n");
+        for script in [
+            format!("cat {drive}"),
+            format!("ls {drive}"),
+            format!("log {drive}"),
+            format!("query --class drive --drive {drive}"),
+            format!("search test --drive {drive}"),
+        ] {
+            let ran = sh(&appstate, &stranger, &script).await;
+            assert!(
+                !ran.stdout.contains(&drive) && !ran.stdout.contains("\"name\""),
+                "{script}: {}",
+                ran.stdout
+            );
+        }
+    }
+
+    #[actix_rt::test]
+    async fn a_script_cannot_reach_the_server_or_run_forever() {
+        let appstate = appstate().await;
+        let grant = grant(&appstate, true);
+        shared_drive(&appstate, &grant.agent, true).await;
+
+        // The server's environment and files do not exist in the shell.
+        std::env::set_var("ATOMIC_SH_PROBE", "leaks");
+        let ran = sh(
+            &appstate,
+            &grant,
+            "echo \"[$ATOMIC_SH_PROBE][$HOME][$PATH]\"; env; printenv; jq -n env; cat /etc/passwd; cat ./.temp; ls /; curl http://localhost; bash -c id",
+        )
+        .await;
+        assert!(ran.stdout.starts_with("[][][]\n"), "{}", ran.stdout);
+        assert!(!ran.output.contains("leaks"), "{}", ran.output);
+        assert!(!ran.output.contains("root:"), "{}", ran.output);
+        assert_ne!(ran.exit_code, 0);
+
+        // Loops and output end at their budgets.
+        let started = Instant::now();
+        let ran = sh(&appstate, &grant, "while true; do :; done").await;
+        assert_eq!(ran.exit_code, 124, "{}", ran.output);
+        let ran = sh(&appstate, &grant, "jq -n 'repeat(1)'").await;
+        assert_ne!(ran.exit_code, 0);
+        let ran = sh(&appstate, &grant, "seq 1 100000").await;
+        assert!(ran.output.len() < 20_000, "{}", ran.output.len());
+        assert!(started.elapsed() < Duration::from_secs(30));
+
+        // The scratch space is small and per connection.
+        let ran = sh(&appstate, &grant, "seq 1 200000 > /tmp/big").await;
+        assert_ne!(ran.exit_code, 0);
+        sh(&appstate, &grant, "echo mine > /tmp/note").await;
+        let other = super::tests::grant(&appstate, true);
+        let ran = sh(&appstate, &other, "cat /tmp/note").await;
+        assert_ne!(ran.exit_code, 0);
+        assert!(!ran.stdout.contains("mine"));
+    }
+
+    #[actix_rt::test]
+    async fn the_tool_is_listed_and_called_like_the_others() {
+        let appstate = appstate().await;
+        let grant = grant(&appstate, true);
+        shared_drive(&appstate, &grant.agent, true).await;
+
+        for write in [false, true] {
+            let list = tools::list(write);
+            let last = list.as_array().unwrap().last().unwrap();
+            assert_eq!(last["name"], json!(NAME));
+        }
+        let req = actix_web::test::TestRequest::default().to_http_request();
+        let error = tools::call(&appstate, ORIGIN, &req, &grant, NAME, &json!({}))
+            .await
+            .unwrap_err();
+        assert!(error.contains("script"), "{error}");
+        let result = tools::call(
+            &appstate,
+            ORIGIN,
+            &req,
+            &grant,
+            NAME,
+            &json!({"script": "echo hi; echo oops >&2; false"}),
+        )
+        .await
+        .unwrap();
+        assert_eq!(result, json!("hi\noops\n[exit code: 1]"));
+    }
+
+    /// The history tasks of the benchmark: a document edited twice through
+    /// the typed tool shows both edits, with what each changed.
+    #[actix_rt::test]
+    async fn log_shows_each_edit_of_a_document() {
+        let appstate = appstate().await;
+        let grant = grant(&appstate, true);
+        let drive = shared_drive(&appstate, &grant.agent, true).await;
+        let req = actix_web::test::TestRequest::default().to_http_request();
+
+        let created = tools::call(
+            &appstate,
+            ORIGIN,
+            &req,
+            &grant,
+            "create_resource",
+            &json!({"resources": [{
+                "@class": "document",
+                "@parent": drive,
+                "name": "Notes",
+                "_documentText": "First line"
+            }]}),
+        )
+        .await
+        .unwrap();
+        let subject = created["created"][0]
+            .as_str()
+            .or_else(|| created["created"][0]["subject"].as_str())
+            .unwrap_or_else(|| panic!("no subject in {created}"))
+            .to_string();
+        for text in ["Second line", "Third line"] {
+            tools::call(
+                &appstate,
+                ORIGIN,
+                &req,
+                &grant,
+                "edit_resource",
+                &json!({"subject": subject, "property": "_documentText", "value": text}),
+            )
+            .await
+            .unwrap();
+        }
+
+        let ran = sh(
+            &appstate,
+            &grant,
+            &format!("log {subject} | jq -r '.changed.text.to // empty'"),
+        )
+        .await;
+        assert_eq!(ran.exit_code, 0, "{}", ran.output);
+        let texts: Vec<&str> = ran.stdout.lines().collect();
+        assert_eq!(
+            texts,
+            ["Third line", "Second line", "First line"],
+            "{}",
+            ran.output
+        );
+
+        let ran = sh(
+            &appstate,
+            &grant,
+            &format!(
+                "v=$(log {subject} | jq -r 'select(.changed.text.to == \"Second line\") | .version'); cat --at $v --text {subject}"
+            ),
+        )
+        .await;
+        assert_eq!(ran.stdout.trim(), "Second line", "{}", ran.output);
+    }
+}

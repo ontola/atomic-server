@@ -50,6 +50,8 @@ pub struct Shell<H: Host> {
     limits: Limits,
     files: Files,
     vars: HashMap<String, String>,
+    /// Variables every run starts with, set by the caller.
+    presets: Vec<(String, String)>,
     var_bytes: usize,
     functions: HashMap<String, Rc<Node>>,
     positional: Vec<String>,
@@ -78,6 +80,7 @@ impl<H: Host> Shell<H> {
             limits,
             files,
             vars: HashMap::new(),
+            presets: Vec::new(),
             var_bytes: 0,
             functions: HashMap::new(),
             positional: Vec::new(),
@@ -116,6 +119,12 @@ impl<H: Host> Shell<H> {
         self
     }
 
+    /// A variable every script starts with, such as `DRIVE`.
+    pub fn with_variable(mut self, name: &str, value: &str) -> Self {
+        self.presets.push((name.to_string(), value.to_string()));
+        self
+    }
+
     /// Replaces the clock (milliseconds). For tests of the time budget.
     pub fn set_clock(&mut self, now: fn() -> i64) {
         self.now = now;
@@ -131,6 +140,10 @@ impl<H: Host> Shell<H> {
     pub async fn run_with_stdin(&mut self, script: &str, stdin: String) -> ShellResult {
         self.vars.clear();
         self.var_bytes = 0;
+        for (name, value) in &self.presets {
+            self.var_bytes += value.len();
+            self.vars.insert(name.clone(), value.clone());
+        }
         self.functions.clear();
         self.positional.clear();
         self.locals.clear();
