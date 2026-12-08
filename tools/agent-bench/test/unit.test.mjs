@@ -3,9 +3,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { truncate } from '../lib/truncate.mjs';
-import { percentile, summarize, summarizeByGroup, compare, table } from '../lib/metrics.mjs';
+import { percentile, summarize, summarizeByGroup, compare, compareAll, table } from '../lib/metrics.mjs';
 import { numbersIn, mentionsNumber, exactNames, answerSection, reportsNoAccess, diffState } from '../lib/check.mjs';
 import { runBash, formatResult, systemPrompt } from '../lib/variants/bash.mjs';
+import { heredoc, exitCodeOf, shSystemPrompt } from '../lib/variants/sh.mjs';
 import { defaultCli } from '../lib/atomic.mjs';
 import { existsSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
@@ -97,6 +98,46 @@ test('compare only counts tasks that ran in both', () => {
   const r = compare(mcp, bash);
   assert.match(r.text, /Common tasks: 1\./);
   assert.equal(r.winner, 'bash');
+});
+
+test('compare: sh is the challenger against mcp and against bash', () => {
+  const mcp = file('mcp', [rec('find', true, 1000)]);
+  const bash = file('bash', [rec('find', true, 600)]);
+  const sh = file('sh', [rec('find', true, 450)]);
+  const vsMcp = compare(sh, mcp);
+  assert.deepEqual([vsMcp.base, vsMcp.challenger, vsMcp.winner], ['mcp', 'sh', 'sh']);
+  assert.match(vsMcp.text, /\| group \| pass mcp \| pass sh \|/);
+  assert.match(vsMcp.text, /Verdict: sh wins/);
+  const vsBash = compare(bash, sh);
+  assert.deepEqual([vsBash.base, vsBash.challenger, vsBash.winner], ['bash', 'sh', 'sh']);
+  assert.equal(Math.round(vsBash.tokenCut * 100), 25);
+  // 10% fewer tokens than bash is a draw: bash stays.
+  assert.match(compare(bash, file('sh', [rec('find', true, 540)])).text, /Verdict: sh does not win; keep bash/);
+  assert.throws(() => compare(sh, file('sh', [])), /two different variants/);
+});
+
+test('compare: three files give every pair', () => {
+  const mcp = file('mcp', [rec('find', true, 1000)]);
+  const bash = file('bash', [rec('find', true, 600)]);
+  const sh = file('sh', [rec('find', true, 450)]);
+  const all = compareAll([sh, mcp, bash]);
+  assert.deepEqual(all.pairs.map(p => `${p.base}-${p.challenger}`), ['mcp-bash', 'mcp-sh', 'bash-sh']);
+  assert.match(all.text, /#### mcp and bash[\s\S]*#### mcp and sh[\s\S]*#### bash and sh/);
+  // Two files: the one comparison, without a heading.
+  assert.equal(compareAll([bash, mcp]).text, compare(mcp, bash).text);
+  assert.throws(() => compareAll([mcp, mcp, sh]), /one result file per variant/);
+});
+
+test('sh variant: files go in as here-documents and the exit code is read from the result', () => {
+  assert.equal(heredoc('a.csv', 'x,y\n1,2\n'), "cat > 'a.csv' <<'ATOMIC_BENCH_EOF'\nx,y\n1,2\nATOMIC_BENCH_EOF");
+  // No trailing newline, and content that holds the delimiter.
+  assert.equal(heredoc('a', 'ATOMIC_BENCH_EOF'), "cat > 'a' <<'ATOMIC_BENCH_EOF_'\nATOMIC_BENCH_EOF\nATOMIC_BENCH_EOF_");
+  assert.equal(exitCodeOf('hi\n[exit code: 3]'), 3);
+  assert.equal(exitCodeOf('hi\n'), 0);
+  assert.equal(exitCodeOf('[exit code: 1] and more'), 0);
+  const prompt = shSystemPrompt({ drives: { main: 'atomic:the-drive' } });
+  assert.match(prompt, /atomic:the-drive/);
+  assert.match(prompt, new RegExp(TODAY));
 });
 
 test('numbers are read in English and Dutch notation', () => {
@@ -223,7 +264,7 @@ test('the bash system prompt names the drive and every atomic-cli command it lis
   assert.match(prompt, new RegExp(TODAY));
   assert.match(prompt, /--help/);
   const commands = [...prompt.matchAll(/^ {2}(\w+) /gm)].map(m => m[1]);
-  assert.deepEqual(commands, ['ls', 'search', 'query', 'cat', 'set', 'create', 'destroy', 'share', 'log', 'call']);
+  assert.deepEqual(commands, ['ls', 'search', 'query', 'cat', 'set', 'create', 'destroy', 'share', 'log', 'cat', 'call']);
   const cli = process.env.ATOMIC_BENCH_CLI ?? defaultCli();
   if (!existsSync(cli)) return;
   for (const command of [...commands, 'remove', 'revert']) {

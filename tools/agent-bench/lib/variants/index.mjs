@@ -1,12 +1,12 @@
 // The interfaces under test. A variant prepares a session for one task run:
 //   { system, tools, execute(call) -> { output, isError }, capabilities, close() }
-// `tools` are in Anthropic tool format. A third variant (an embedded shell)
-// is one more file here exporting the same shape.
+// `tools` are in Anthropic tool format.
 
 import { mcpVariant } from './mcp.mjs';
 import { bashVariant } from './bash.mjs';
+import { shVariant } from './sh.mjs';
 
-export const VARIANTS = { mcp: mcpVariant, bash: bashVariant };
+export const VARIANTS = { mcp: mcpVariant, bash: bashVariant, sh: shVariant };
 
 export function variant(name) {
   const v = VARIANTS[name];

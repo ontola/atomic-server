@@ -56,27 +56,33 @@ export function table(byGroup) {
   return lines.join('\n');
 }
 
+/** The variants from the interface we have to the one we may move to. */
+const ORDER = ['mcp', 'bash', 'sh'];
+
 /**
- * Compares two result files on the tasks that ran in both. The rule: bash
- * wins if its pass rate is at least mcp's AND its mean tokens per run are at
- * least 20% lower.
+ * Compares two result files of different variants on the tasks that ran in
+ * both. The later one in mcp, bash, sh is the challenger; it wins if its pass
+ * rate is at least the other's AND its mean tokens per run are at least 20%
+ * lower.
  */
 export function compare(a, b) {
-  const byVariant = { [a.meta.variant]: a, [b.meta.variant]: b };
-  const mcp = byVariant.mcp;
-  const bash = byVariant.bash;
-  if (!mcp || !bash) throw new Error('compare needs one mcp and one bash result file');
+  const [base, challenger] = [a, b].sort((x, y) => ORDER.indexOf(x.meta.variant) - ORDER.indexOf(y.meta.variant));
+  const bn = base.meta.variant;
+  const cn = challenger.meta.variant;
+  if (!ORDER.includes(bn) || !ORDER.includes(cn) || bn === cn) {
+    throw new Error(`compare needs result files of two different variants (${ORDER.join(', ')}); got ${a.meta.variant} and ${b.meta.variant}`);
+  }
 
   const ranIn = res => new Set(res.records.filter(r => !r.skipped).map(r => r.task));
-  const common = [...ranIn(mcp)].filter(t => ranIn(bash).has(t));
+  const common = [...ranIn(base)].filter(t => ranIn(challenger).has(t));
   const pick = res => res.records.filter(r => !r.skipped && common.includes(r.task));
-  const m = summarizeByGroup(pick(mcp));
-  const s = summarizeByGroup(pick(bash));
+  const m = summarizeByGroup(pick(base));
+  const s = summarizeByGroup(pick(challenger));
 
   const lines = [
-    `Common tasks: ${common.length}. mcp: ${mcp.meta.model}, ${mcp.meta.startedAt}. bash: ${bash.meta.model}, ${bash.meta.startedAt}.`,
+    `Common tasks: ${common.length}. ${bn}: ${base.meta.model}, ${base.meta.startedAt}. ${cn}: ${challenger.meta.model}, ${challenger.meta.startedAt}.`,
     '',
-    '| group | pass mcp | pass bash | tokens mcp | tokens bash | turns mcp | turns bash | wall s mcp | wall s bash |',
+    `| group | pass ${bn} | pass ${cn} | tokens ${bn} | tokens ${cn} | turns ${bn} | turns ${cn} | wall s ${bn} | wall s ${cn} |`,
     '|---|---|---|---|---|---|---|---|---|',
   ];
   for (const g of Object.keys(m)) {
@@ -90,8 +96,22 @@ export function compare(a, b) {
   const passOk = st.passRate !== null && mt.passRate !== null && st.passRate >= mt.passRate;
   const tokenCut = mt.meanTokens ? 1 - st.meanTokens / mt.meanTokens : null;
   const tokensOk = tokenCut !== null && tokenCut >= 0.2;
-  const winner = passOk && tokensOk ? 'bash' : 'mcp';
-  lines.push('', `Pass rate: bash ${pct(st.passRate)} vs mcp ${pct(mt.passRate)} (${passOk ? 'ok' : 'lower'}). Tokens per run: bash ${tokenCut === null ? '-' : `${Math.round(tokenCut * 100)}% lower`} than mcp (needs at least 20%).`);
-  lines.push(`Verdict: ${winner === 'bash' ? 'bash wins' : 'bash does not win; keep mcp'}.`);
-  return { winner, passOk, tokensOk, tokenCut, text: lines.join('\n') };
+  const winner = passOk && tokensOk ? cn : bn;
+  lines.push('', `Pass rate: ${cn} ${pct(st.passRate)} vs ${bn} ${pct(mt.passRate)} (${passOk ? 'ok' : 'lower'}). Tokens per run: ${cn} ${tokenCut === null ? '-' : `${Math.round(tokenCut * 100)}% lower`} than ${bn} (needs at least 20%).`);
+  lines.push(`Verdict: ${winner === cn ? `${cn} wins` : `${cn} does not win; keep ${bn}`}.`);
+  return { base: bn, challenger: cn, winner, passOk, tokensOk, tokenCut, text: lines.join('\n') };
+}
+
+/**
+ * Two files: one comparison. Three (one per variant): every pair, in the
+ * order mcp-bash, mcp-sh, bash-sh.
+ */
+export function compareAll(results) {
+  const sorted = [...results].sort((x, y) => ORDER.indexOf(x.meta.variant) - ORDER.indexOf(y.meta.variant));
+  if (new Set(sorted.map(r => r.meta.variant)).size !== sorted.length) throw new Error('compare needs one result file per variant');
+  const pairs = [];
+  for (let i = 0; i < sorted.length; i++) {
+    for (let j = i + 1; j < sorted.length; j++) pairs.push(compare(sorted[i], sorted[j]));
+  }
+  return { pairs, text: pairs.map(p => (pairs.length > 1 ? `#### ${p.base} and ${p.challenger}\n\n${p.text}` : p.text)).join('\n\n') };
 }
