@@ -3,7 +3,7 @@ import 'dart:typed_data';
 
 import 'package:atomic_chat/atomic_chat.dart'
     show HostedAi, VoiceTranscribeError;
-import 'package:atomic_flutter/atomic_flutter.dart' as shared;
+import 'package:atomic_sync_ui/atomic_sync_ui.dart' as shared;
 import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';

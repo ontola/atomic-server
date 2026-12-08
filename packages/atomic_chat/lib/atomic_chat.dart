@@ -3,7 +3,7 @@
 /// [AssistantApi]. See README.md for how a host app wires it.
 library;
 
-export 'package:atomic_flutter/atomic_flutter.dart'
+export 'package:atomic_sync_ui/atomic_sync_ui.dart'
     show
         AppColors,
         AppColorsExt,

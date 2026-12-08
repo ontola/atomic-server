@@ -24,7 +24,7 @@ scripts/perf_android.sh --seed-long 100000 --only longchat,memory
 - The script force-stops the app many times and seeds data: never point it at
   a phone whose data matters. Use a throwaway identity.
 - The app logs `[perf]` lines in debug and profile builds
-  (`packages/atomic_flutter/lib/src/perf.dart`): start-up marks, Home lists,
+  (`packages/atomic_sync_ui/lib/src/perf.dart`): start-up marks, Home lists,
   opens, search, chats, and per burst of frames janky % and build/raster
   percentiles (`dumpsys gfxinfo` does not see Flutter's surface).
 - Rust side, on the Mac: `lib/tests/stress_chats.rs` (ignored tests,

@@ -16,7 +16,7 @@ Build your app on one of these.
 | [@tomic/react](usecases/react.md) | React | Hooks on top of `@tomic/lib` |
 | [@tomic/svelte](svelte.md) | Svelte and SvelteKit | Stores and components on top of `@tomic/lib` |
 | [atomic_lib](rust-lib.md) | Rust | The core itself: store, commits, sync engine and transports ([docs.rs](https://docs.rs/atomic_lib/latest/atomic_lib/)) |
-| [Flutter / Dart](flutter.md) | Native mobile and desktop apps | `atomic_lib` through a Dart binding, with a local store and peer sync |
+| [Flutter / Dart](flutter.md) | Native mobile and desktop apps | `atomic_sync` and `atomic_sync_flutter` on pub.dev: `atomic_lib` through a Dart binding, with a local store and peer sync |
 
 New here? Start with [Build a local-first app](local-first-guide/1-index.md).
 
@@ -51,7 +51,3 @@ A mobile app for granting permissions to your data and signing things. See [gith
 - A simple (JS) widget that can be embedded anywhere, which converts an Atomic Graph into an HTML view.
 - Would be useful for documentation, and as a default view for Atomic Data.
 - Use `@tomic/react` and `@tomic/lib` to get started
-
-### Atomic-Dart as a pub.dev package
-
-The [Flutter SDK](flutter.md) exists as two packages in the repository, `atomic_store` and `atomic_store_flutter`. What remains is publishing them to pub.dev, so apps can depend on a version instead of a git ref.

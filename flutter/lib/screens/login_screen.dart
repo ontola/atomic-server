@@ -1,10 +1,10 @@
-import 'package:atomic_flutter/atomic_flutter.dart'
+import 'package:atomic_sync_ui/atomic_sync_ui.dart'
     show Perf, normalizeServerUrl;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:atomic_chat/atomic_chat.dart'
     show AtomicWordmark, WelcomeDrive, WelcomeDriveBuilder;
-import 'package:atomic_flutter/atomic_flutter.dart' as shared;
+import 'package:atomic_sync_ui/atomic_sync_ui.dart' as shared;
 import 'package:url_launcher/url_launcher.dart';
 import '../assistant/atomic_assistant_api.dart';
 import '../atomic/account_store.dart';

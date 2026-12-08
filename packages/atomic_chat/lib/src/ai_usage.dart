@@ -1,4 +1,4 @@
-import 'package:atomic_flutter/atomic_flutter.dart' as shared;
+import 'package:atomic_sync_ui/atomic_sync_ui.dart' as shared;
 import 'package:flutter/material.dart';
 
 /// Credits as the person reads them: micros are thousandths of a credit, so

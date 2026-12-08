@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import 'package:atomic_flutter/atomic_flutter.dart' show withCalmInteraction;
+import 'package:atomic_sync_ui/atomic_sync_ui.dart' show withCalmInteraction;
 
 import 'screens/startup_failed_screen.dart';
 import 'screens/store_recovery_screen.dart';
