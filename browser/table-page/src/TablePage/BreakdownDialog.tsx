@@ -121,7 +121,7 @@ export function BreakdownDialog({
           data-testid='breakdown-save'
           onClick={() => {
             onSave({ groupByColumn: group, granularity: bucket });
-            hide();
+            hide(true);
           }}
         >
           Save

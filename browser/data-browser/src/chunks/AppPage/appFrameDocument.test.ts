@@ -9,6 +9,9 @@ describe('appFrameDocument', () => {
 
     expect(html).toContain('http-equiv="Content-Security-Policy"');
     expect(html).toContain("connect-src 'none'");
+    expect(html).toContain('media-src data:');
+    expect(html).not.toContain('allow-same-origin');
+    expect(html).not.toContain('allow-popups');
     expect(html).toContain("script-src 'nonce-N1' blob:");
     expect(html).toContain('<script type="module" nonce="N1">');
   });

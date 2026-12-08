@@ -5,6 +5,10 @@ const KEY = 'atomic.comments.lastSeen';
 
 type LastSeenMap = Record<string, number>;
 
+export function useLastSeenCommentCounts() {
+  return useLocalStorage<LastSeenMap>(KEY, {});
+}
+
 /**
  * Device-local record of how many comments on a resource the user has seen,
  * keyed by the commented resource's subject. Not synced across devices.
@@ -15,7 +19,7 @@ type LastSeenMap = Record<string, number>;
 export function useLastSeenComments(
   chatSubject: string | undefined,
 ): [lastSeen: number | undefined, markSeen: (count: number) => void] {
-  const [map, setMap] = useLocalStorage<LastSeenMap>(KEY, {});
+  const [map, setMap] = useLastSeenCommentCounts();
 
   const markSeen = useCallback(
     (count: number) => {

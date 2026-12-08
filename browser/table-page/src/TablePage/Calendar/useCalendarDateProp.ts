@@ -1,4 +1,4 @@
-import { Datatype, Property, Resource, useStore } from '@tomic/react';
+import { Datatype, Property, Resource, perfSpan, useStore } from '@tomic/react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPropertyOnClass } from '../Kanban/createSelectProperty.js';
 
@@ -76,6 +76,8 @@ export function useCalendarDateProp(
     setCreating(true);
 
     void (async () => {
+      const closePreparation = perfSpan('calendar.createDateProperty');
+
       try {
         const subject = await createPropertyOnClass(store, tableClass, {
           name: 'Date',
@@ -83,6 +85,7 @@ export function useCalendarDateProp(
         });
         setViewGroupBy(subject);
       } finally {
+        closePreparation();
         setCreating(false);
       }
     })().catch(() => {

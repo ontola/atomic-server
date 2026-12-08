@@ -1,4 +1,5 @@
 import { before } from './session-fixtures';
+import { collectionCatalogUrl } from '../scripts/view-catalog.mjs';
 import { test, expect, type Page } from './session-fixtures';
 import {
   editableTitle,
@@ -27,10 +28,21 @@ const props = {
   datatype: 'https://atomicdata.dev/properties/datatype',
   recommends: 'https://atomicdata.dev/properties/recommends',
   classtype: 'https://atomicdata.dev/properties/classtype',
-  allowsOnly: 'https://atomicdata.dev/properties/allowsOnly',
+  constraints: 'https://atomicdata.dev/properties/constraints',
 };
 
 type Fixture = { table: string; amount: string; category: string };
+const catalogUnderTest = collectionCatalogUrl();
+
+async function useViewCatalog(page: Page, catalog: string): Promise<void> {
+  await page.addInitScript(
+    ({ origin, url }) => {
+      if (window === window.top && location.origin === origin)
+        localStorage.setItem('view-catalog-url', url);
+    },
+    { origin: new URL(FRONTEND_URL).origin, url: catalog },
+  );
+}
 
 /**
  * A Spending table with an `amount` (float) and a `category` (select) column and
@@ -83,7 +95,7 @@ async function createSpendingTable(page: Page): Promise<Fixture> {
         [p.shortname]: 'category',
         [p.datatype]: 'https://atomicdata.dev/datatypes/resourceArray',
         [p.description]: 'What kind of spend',
-        [p.allowsOnly]: [food, transport, tools],
+        [p.classtype]: 'https://atomicdata.dev/classes/Tag',
       },
     });
     await category.save();
@@ -95,6 +107,9 @@ async function createSpendingTable(page: Page): Promise<Fixture> {
         [p.shortname]: 'expense',
         [p.description]: 'An expense',
         [p.recommends]: [p.name, amount.subject, category.subject],
+        [p.constraints]: {
+          [category.subject]: { enum: [food, transport, tools] },
+        },
       },
     });
     await cls.save();
@@ -138,8 +153,13 @@ async function createSpendingTable(page: Page): Promise<Fixture> {
   return created;
 }
 
-/** Creates a dashboard with the four block kinds and opens it. */
-async function createDashboard(page: Page, fixture: Fixture): Promise<string> {
+/** Creates a dashboard over the spending fixture. */
+async function createDashboard(
+  page: Page,
+  fixture: Fixture,
+  embeddedView?: string,
+): Promise<string> {
+  const options = { ...fixture, embeddedView };
   const subject = await page.evaluate(async f => {
     const store = window.store;
     const NAME = 'https://atomicdata.dev/properties/name';
@@ -152,6 +172,7 @@ async function createDashboard(page: Page, fixture: Fixture): Promise<string> {
       kind: 'https://atomicdata.dev/properties/block-kind',
       quickAdd: 'https://atomicdata.dev/properties/block-quick-add',
       source: 'https://atomicdata.dev/properties/block-source',
+      view: 'https://atomicdata.dev/properties/block-view',
       aggregate: 'https://atomicdata.dev/properties/block-aggregate',
       chart: 'https://atomicdata.dev/properties/block-chart-spec',
     };
@@ -202,6 +223,7 @@ async function createDashboard(page: Page, fixture: Fixture): Promise<string> {
       [NAME]: 'All expenses',
       [D.kind]: 'view',
       [D.source]: f.table,
+      ...(f.embeddedView ? { [D.view]: f.embeddedView } : {}),
     });
     const add = await block({
       [NAME]: 'Quick add',
@@ -216,7 +238,7 @@ async function createDashboard(page: Page, fixture: Fixture): Promise<string> {
 
     await dashboard.set(
       D.blocks,
-      [total, count, chart, note, list, add],
+      f.embeddedView ? [total, list] : [total, count, chart, note, list, add],
       false,
     );
     // Written with the legacy `x`/`y` keys on purpose: dashboards created before
@@ -236,9 +258,11 @@ async function createDashboard(page: Page, fixture: Fixture): Promise<string> {
     await dashboard.save();
 
     return dashboard.subject;
-  }, fixture);
+  }, options);
 
   await waitForRowsMaterialized(page, 30_000);
+  if (embeddedView) return subject;
+
   await page.goto(
     `${FRONTEND_URL}/app/show?subject=${encodeURIComponent(subject)}`,
   );
@@ -281,7 +305,29 @@ async function pickTable(page: Page, name: string) {
 }
 
 test.describe('dashboards', () => {
-  test.beforeEach(before);
+  test.beforeEach(async ({ page, browserDiagnostics }) => {
+    if (catalogUnderTest) {
+      browserDiagnostics.expect(
+        'error',
+        /^Failed to load resource: net::ERR_FAILED$/,
+        'Chromium may abort the optional Google font when reloading a test page.',
+        4,
+        /^https:\/\/fonts\.googleapis\.com\/css2\?/,
+        { optional: true },
+      );
+
+      for (const fontSource of [
+        '**/@webfonts/webfonts.css',
+        'https://fonts.googleapis.com/**',
+      ]) {
+        await page.route(fontSource, route =>
+          route.fulfill({ contentType: 'text/css', body: '' }),
+        );
+      }
+    }
+
+    await before({ page });
+  });
   test.slow();
 
   test('a dashboard is created by name, not by writing JSON', async ({
@@ -313,6 +359,10 @@ test.describe('dashboards', () => {
     // A dashboard nobody can find has no users. "Add view → Dashboard" makes
     // one as a child of the table and shows it beside Table and Board; the
     // tab survives a reload because the view names the dashboard.
+    const invalidCatalog = new URL('/__invalid-view-catalog', FRONTEND_URL)
+      .href;
+    await useViewCatalog(page, invalidCatalog);
+    await page.route(invalidCatalog, route => route.fulfill({ json: {} }));
     const fixture = await createSpendingTable(page);
     await page.goto(
       `${FRONTEND_URL}/app/show?subject=${encodeURIComponent(fixture.table)}`,
@@ -348,6 +398,110 @@ test.describe('dashboards', () => {
     await expect(page.getByRole('gridcell', { name: 'Coffee' })).toBeVisible({
       timeout: 15_000,
     });
+  });
+
+  test('a sandboxed dashboard renders a nested sandboxed collection view', async ({
+    page,
+  }) => {
+    await useViewCatalog(page, catalogUnderTest);
+    const fixture = await createSpendingTable(page);
+    const { issueView, tableView } = await page.evaluate(
+      async ({ table, category }) => {
+        const store = window.store;
+        const name = 'https://atomicdata.dev/properties/name';
+        const viewClass = 'https://atomicdata.dev/classes/View';
+        const kind = 'https://atomicdata.dev/properties/view-kind';
+        const groupBy = 'https://atomicdata.dev/properties/view-group-by';
+        const issue = await store.newResource({
+          parent: table,
+          isA: viewClass,
+          propVals: {
+            [name]: 'Expenses as issues',
+            [kind]: 'issues',
+            [groupBy]: category,
+          },
+        });
+        const grid = await store.newResource({
+          parent: table,
+          isA: viewClass,
+          propVals: { [name]: 'Expense grid', [kind]: 'table' },
+        });
+        await issue.save();
+        await grid.save();
+
+        return { issueView: issue.subject, tableView: grid.subject };
+      },
+      fixture,
+    );
+    const dashboard = await createDashboard(page, fixture, issueView);
+    const dashboardView = await page.evaluate(
+      async args => {
+        const store = window.store;
+        const view = await store.newResource({
+          parent: args.table,
+          isA: 'https://atomicdata.dev/classes/View',
+          propVals: {
+            'https://atomicdata.dev/properties/name': 'Overview',
+            'https://atomicdata.dev/properties/view-kind': 'dashboard',
+            'https://atomicdata.dev/properties/view-dashboard': args.dashboard,
+          },
+        });
+        await view.save();
+        const resource = await store.getResource(args.table);
+        await resource.set('https://atomicdata.dev/properties/table-views', [
+          args.tableView,
+          args.issueView,
+          view.subject,
+        ]);
+        await resource.set(
+          'https://atomicdata.dev/properties/table-default-view',
+          args.tableView,
+        );
+        await resource.save();
+
+        return view.subject;
+      },
+      { table: fixture.table, dashboard, issueView, tableView },
+    );
+
+    await waitForRowsMaterialized(page, 30_000);
+    const url = new URL('/app/show', FRONTEND_URL);
+    url.searchParams.set('subject', fixture.table);
+    url.searchParams.set('view', dashboardView);
+    await page.goto(url.href);
+
+    const blockContent = page.getByTestId('dashboard-block-content');
+    const dashboardElement = page
+      .getByTestId('collection-view-frame')
+      .and(page.locator(':not([data-testid="dashboard-block-content"] *)'));
+    const issuesElement = blockContent.getByTestId('collection-view-frame');
+    const dashboardFrame = dashboardElement.contentFrame();
+    await expect(
+      dashboardFrame.getByRole('heading', { name: 'Spending overview' }),
+    ).toBeVisible({ timeout: 25_000 });
+    await expect(page.getByText('946.5', { exact: true })).toBeVisible();
+    const issues = issuesElement.contentFrame();
+    await expect(
+      issues.getByRole('button', { name: 'Open Coffee', exact: true }),
+    ).toBeVisible();
+    await expect(dashboardElement).toHaveAttribute('sandbox', 'allow-scripts');
+    await expect(issuesElement).toHaveAttribute('sandbox', 'allow-scripts');
+    expect(
+      await dashboardFrame.locator('body').evaluate(() => window.origin),
+    ).toBe('null');
+    expect(await issues.locator('body').evaluate(() => window.origin)).toBe(
+      'null',
+    );
+
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await expect(
+      dashboardFrame.getByRole('heading', { name: 'Spending overview' }),
+    ).toBeVisible({ timeout: 25_000 });
+    await expect(
+      issues.getByRole('button', { name: 'Open Coffee', exact: true }),
+    ).toBeVisible();
+    await page.getByRole('tab', { name: 'Expense grid' }).click();
+    await expect(page.getByRole('gridcell', { name: 'Coffee' })).toBeVisible();
   });
 
   test(

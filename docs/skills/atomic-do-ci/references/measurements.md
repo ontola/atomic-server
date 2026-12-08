@@ -131,3 +131,44 @@ ran for 9m28s; it had overlapped the main build previously. Reordering shared
 WASM preparation before main-build/JS-integration fan-out remains a separate
 optimization. Cold setup, build duration and scheduling all changed, so these
 runs do not isolate a hardware-speed comparison.
+
+
+## December 7 four-core fleet and browser utilization
+
+Exact source `1fffae14dcd659ebaff15aed41c03686d1cb3bf5`, work-account run
+`six-tablepage-20261207b`: thirteen cold four-vCPU test machines plus a small
+controller in ams3, initially five test machines, two Playwright workers and
+four HTTP workers per test machine. Full public CI, including setup, took
+**1h47m22s**. All ten checks passed. Exact disjoint browser inventory: 397
+expected, 3 recovered flakes, 0 unexpected, 11 intentional skips; no global errors or
+unrun identities. Immediate retries were disabled; one failed-only final retry
+preserved the recoveries as flaky. Follow-up #2795 tracks them. The six-PR batch
+was integrated only into `develop-tablepage`, with proxy #2789 remaining draft.
+
+A 60-second active E2E sample on three hosts showed 93.02–93.16% busy CPU
+(about 3.7 of 4 cores), under 0.05% I/O wait, and 0.07–0.10 core in the API server.
+A completed shard was about 0.2% busy in the same sample. This is **active-host
+utilization**, not an entire-fleet or whole-browser-phase average. Adding more
+Playwright workers per four-core host could increase contention. More hosts can
+reduce browser wall time, but the build 50m40s and Rust check 61m08s constrain
+whole-suite speedup. More machines have not been independently benchmarked on
+this exact source, and provisioning/setup can increase cost despite a shorter
+browser phase.
+
+For the operator's next work-account run, Michiel prefers up to 29 test machines
+plus the small controller, starting the extra test hosts shortly before browser
+work. Keep two Playwright workers per four-core host as the measured baseline;
+confirm the next run's budget/quota/rate plan before provisioning. Set the fleet
+size before launch: the current controller fixes shard ownership at startup and
+has no supported live scale-out operation. This preference neither launches nor
+authorizes an extra paid campaign. Three 64-core mode remains supported.
+
+Conservative provider-action compute plus during-run disk estimate: USD1.02108,
+plus an artifact-egress upper bound USD0.30614 before pooled allowance. Including
+the two prior attempts, campaign compute/storage estimate USD3.38252 and artifact
+egress upper USD1.27542 (total estimate USD4.65794), below the original USD10 ceiling.
+These are estimates, not an invoice. All 14 temporary VMs and owned keys were
+independently verified absent; the existing authorized 10 GiB build disk remained
+detached. Successful same-source bundle preservation was independently checked.
+Raw results, cost receipts and CPU samples remain in the operator's private
+`codex-atomic-ci/runs/six-pr-tablepage-20261207b` archive.

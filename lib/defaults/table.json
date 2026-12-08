@@ -285,6 +285,7 @@
       "https://atomicdata.dev/properties/view-columns",
       "https://atomicdata.dev/properties/view-group-by",
       "https://atomicdata.dev/properties/view-end-prop",
+      "https://atomicdata.dev/properties/view-renderer",
       "https://atomicdata.dev/properties/view-timer-exclusive",
       "https://atomicdata.dev/properties/view-split-languages",
       "https://atomicdata.dev/properties/view-derived-columns",
@@ -322,6 +323,16 @@
     ],
     "https://atomicdata.dev/properties/parent": "https://atomicdata.dev/properties",
     "https://atomicdata.dev/properties/shortname": "view-kind"
+  },
+  {
+    "@id": "https://atomicdata.dev/properties/view-renderer",
+    "https://atomicdata.dev/properties/datatype": "https://atomicdata.dev/datatypes/json",
+    "https://atomicdata.dev/properties/description": "The catalog renderer pinned for this saved View, including its identifier, version, same-origin bundle URL, and SHA-256 digest.",
+    "https://atomicdata.dev/properties/isA": [
+      "https://atomicdata.dev/classes/Property"
+    ],
+    "https://atomicdata.dev/properties/parent": "https://atomicdata.dev/properties",
+    "https://atomicdata.dev/properties/shortname": "view-renderer"
   },
   {
     "@id": "https://atomicdata.dev/properties/view-filters",

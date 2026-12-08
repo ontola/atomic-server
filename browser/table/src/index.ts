@@ -128,3 +128,19 @@ export {
   TableFilterChip,
   type TableFilterChipProps,
 } from './filters/FilterChip.js';
+
+export { TimerStartBar } from './Timer/TimerStartBar.js';
+export { TimerRowButton, type TimerRowAction } from './Timer/TimerRowButton.js';
+
+export {
+  TotalsRow,
+  TotalsCell,
+  TotalsButton,
+  TotalsCountCell,
+  TotalsFillerCell,
+  TotalsValue,
+  TotalsLabel,
+  TotalsAmount,
+  TotalsUnavailable,
+  TotalsHint,
+} from './chunks/TableEditor/TableTotalsStyles.js';

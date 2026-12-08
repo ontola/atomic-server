@@ -8,6 +8,21 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 ## UNRELEASED
 
 - The Flutter / Dart packages are on pub.dev as Atomic Sync: `flutter pub add atomic_sync_flutter atomic_sync`. They were renamed (`atomic_store` is now `atomic_sync`, `atomic_store_flutter` is `atomic_sync_flutter`, and `atomic_flutter` is `atomic_sync_ui`), the published bridge takes `atomic_lib` from crates.io, and each release attaches signed precompiled native libraries for Android, iOS, macOS and Linux, so an app needs no checkout of this repository and, without rustup, no Rust. Apps that pin these packages by git ref must change their imports and dependency names; on iOS and macOS run `pod install` again. The release workflow publishes them (`tools/prepare-dart-publish.mjs`, docs: Flutter, 'Releasing the packages').
+
+- Sandboxed collection views can read declared relations. The Issues list shows comment counts and unread indicators through the same scoped API.
+
+- The sandboxed Timer uses the same table grid and timer controls as the built-in view, with totals aligned under their columns.
+
+- Form builder waits for a new field to finish saving before allowing another addition, preventing overlapping Add operations. #2795
+
+- Settings keeps Drive controls usable while the Account section is still loading, and keeps Account controls visible while Drive settings loads. #2795
+
+- Quick-add keeps failed entries available to restore while you stay in the same table view (#2550).
+- Table row actions preserve unfinished numeric input and prevent saving a removed tag (#2552).
+- Drive apps can request confirmed HTML imports and file exports, and link directly to notes. #2740
+- Drive apps can upload files and preview files they can read, up to 50 MB. #2739
+- Drive apps can open confirmed external links, receive launch inputs, and remember local preferences per account and installation. #2737
+
 - Leaving a conversation while its change is still being sent no longer shows a 'Save is still queued' error.
 - Search finds resources named through an ontology made from JSON Schema (`ensure_ontology`, the MCP tool): such an ontology gives `name` (and `title`, `description`) a Property of its own, which the search index did not read, so a person or project created that way had no searchable text. A server rebuilds its search index once to pick up existing ones. MCP `search` without `parents` now searches the drives shared with the connection, and names such resources in its hits; before, it ranked every drive on the server and dropped the matches it could not read afterwards, so a common word ("Finance") often returned nothing.
 - `atomic-cli search` works again: it failed on every query with "Requested subject not found in returned resources", because the Rust client compared the search endpoint's subject without its query string. It now searches the configured drive (`--drive` for another, `--parent` for a folder) and prints one line per hit like `ls` (`@id`, `name`, `class`; NDJSON in a pipe, `--as json|pretty`, `--limit`). `ls` and `search` show the name of a resource whose class comes from a JSON Schema ontology, instead of `null`.
@@ -36,6 +51,7 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 - Registering by email from Save your work now also turns on the free Cloud Vault backup of the drives you made as a guest (your personal drive and the Welcome drive), and signing in on another browser restores those drives along with the personal drive, so the work comes along, not only the identity. Until that backup has landed, Getting started keeps saying the drive is only saved on this device and links to its backup.
 
 - npm releases build `@tomic/form-renderer` and the `atomic-mcp` executable before publishing. The public packages identify `ontola/atomic-server` as their source for npm provenance. The template CLI prints usage with `--help`.
+
 - Assistant: text-like files (csv, md, json, yaml, code, ...) can be attached or dropped onto the chat with every model, including included AI, and are sent as text. Mention a CSV or TSV file with `@` and ask for a table: the assistant imports it client-side (quoted fields, `;` and tab delimiters, typed columns, up to 1000 rows) and never sends the file's rows to the model. The `@` search in the chat composer now searches the drive you are in instead of the one it was opened in.
 - Saving a table's first view no longer replaces an in-progress row editor
   when the filters and sort remain unchanged. #2748

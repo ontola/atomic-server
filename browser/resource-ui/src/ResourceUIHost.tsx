@@ -8,6 +8,7 @@ import {
 import type { Agent, Resource, OptionalClass } from '@tomic/react';
 import type { AtomicWasmModule } from './helpers/loadAtomicWasm.js';
 import type { DriveApps } from './helpers/driveApps.js';
+import type { AppFrameHostProps } from './collectionView.js';
 
 export type { DriveApp, DriveApps } from './helpers/driveApps.js';
 
@@ -59,7 +60,8 @@ export interface ResourceUIHost {
   reportError: (error: unknown) => void;
   loadAtomicWasm: () => Promise<AtomicWasmModule>;
   DriveApps: ComponentType<{ children: (apps: DriveApps) => ReactNode }>;
-  AppFrame: ComponentType<{ app: string; drive: string; table?: string }>;
+  AppFrame: ComponentType<AppFrameHostProps>;
+  viewCatalogUrl?: string;
   WorkspaceControls: ComponentType<{
     workspace: string;
     section: WorkspaceSection;

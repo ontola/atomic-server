@@ -3,6 +3,7 @@ import {
   core,
   forms,
   Resource,
+  perfSpan,
   setClassConstraint,
   Store,
   type ConstraintPatch,
@@ -148,8 +149,11 @@ export async function createFormField(
   opts: CreateFieldOpts,
 ): Promise<Resource> {
   let field: Resource;
+  // Only the field kind is recorded, never labels, answers or resource bodies.
+  const perfMeta = { type: opts.type };
 
   if (isLayoutType(opts.type)) {
+    const closeResource = perfSpan('form.field.resource', perfMeta);
     field = await store.newResource({
       parent: page.subject,
       isA: LAYOUT_TYPE_CLASS[opts.type],
@@ -166,20 +170,27 @@ export async function createFormField(
               }
             : { [core.properties.description]: opts.label },
     });
+    closeResource();
+    const closeFieldSave = perfSpan('form.field.fieldSave', perfMeta);
     await field.save();
+    closeFieldSave();
   } else if (opts.existingProperty) {
+    const closeMappedResource = perfSpan('form.field.mappedResource', perfMeta);
     field = await createMappedField(
       store,
       page,
       dataClass,
       opts.existingProperty,
     );
+    closeMappedResource();
   } else {
     if (!ownsSchema) throw new Error('Add a column on the table first');
+    const closeShortnames = perfSpan('form.field.shortnames', perfMeta);
     const shortname = uniqueShortname(
       stringToSlug(opts.label),
       await takenShortnames(store, dataClass),
     );
+    closeShortnames();
 
     // A choice question's column is an ordinary enum column: a
     // SelectProperty whose Tags, listed in the `enum` of the data class's
@@ -187,6 +198,7 @@ export async function createFormField(
     // That is what gives form answers tag pills, colors and kanban
     // grouping, and what lets renaming an option leave past submissions
     // reading correctly.
+    const closeProperty = perfSpan('form.field.property', perfMeta);
     const propertySubject = isChoiceFieldType(opts.type)
       ? (
           await createSelectPropertyOnClass(store, dataClass, {
@@ -203,7 +215,9 @@ export async function createFormField(
           shortname,
           datatype: FIELD_TYPE_TO_DATATYPE[opts.type],
         });
+    closeProperty();
 
+    const closeResource = perfSpan('form.field.resource', perfMeta);
     field = await store.newResource({
       parent: page.subject,
       isA: forms.classes.formField,
@@ -216,16 +230,23 @@ export async function createFormField(
           FIELD_TYPE_DEFAULT_OPTIONS[opts.type],
       },
     });
+    closeResource();
+    const closeFieldSave = perfSpan('form.field.fieldSave', perfMeta);
     await field.save();
+    closeFieldSave();
   }
 
   const currentFields =
     (page.get(forms.properties.formFields) as string[] | undefined) ?? [];
+  const closePageLink = perfSpan('form.field.pageLink', perfMeta);
   await page.set(forms.properties.formFields, [
     ...currentFields,
     field.subject,
   ]);
+  closePageLink();
+  const closePageSave = perfSpan('form.field.pageSave', perfMeta);
   await page.save();
+  closePageSave();
 
   return field;
 }

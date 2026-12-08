@@ -176,8 +176,12 @@ const AppSettings: React.FunctionComponent = () => {
         )}
         <SettingsSearchProvider value={searchContext}>
           <SettingsGroup>
+            {/* These sections load independently: waiting for account code or
+                data must not hide an already-ready drive list (and vice versa). */}
             <Suspense>
               {showSettingsSection('account') && <AccountSettings />}
+            </Suspense>
+            <Suspense>
               {showSettingsSection('drive') && <DriveSettings />}
             </Suspense>
             {showSettingsSection('sync') && (

@@ -642,8 +642,9 @@ export async function setupAICompactMocks(page: Page) {
 }
 
 /**
- * Register an addInitScript that pre-populates localStorage with AI settings.
- * Must be called before page.goto().
+ * Pre-populate AI settings on top-level HTTP(S) host pages before navigation.
+ * Init scripts also run in opaque app frames and during about:blank cleanup;
+ * neither is an application document and neither may use the host's storage.
  */
 export async function enableAIForTesting(page: Page) {
   // These cases test the Atomic tools and mocked model, not a live external
@@ -674,6 +675,12 @@ export async function enableAIForTesting(page: Page) {
     await route.fulfill({ json: { jsonrpc: '2.0', id: request.id, result } });
   });
   await page.addInitScript(() => {
+    if (
+      window !== window.top ||
+      !['http:', 'https:'].includes(window.location.protocol)
+    )
+      return;
+
     localStorage.setItem('atomic.ai.enabled', JSON.stringify(true));
     localStorage.setItem(
       'atomic.ai.openrouter-api-key',

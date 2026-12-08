@@ -1,0 +1,179 @@
+{
+  "version": 1,
+  "entries": [
+    {
+      "id": "kanban",
+      "name": "Kanban",
+      "type": "collection-view",
+      "bindings": {
+        "groupBy": {
+          "match": [
+            {
+              "datatype": "resource-array",
+              "classType": "https://atomicdata.dev/classes/Tag"
+            }
+          ],
+          "createIfMissing": {
+            "name": "Status",
+            "datatype": "resource-array",
+            "classType": "https://atomicdata.dev/classes/Tag",
+            "options": [
+              "Todo",
+              "Doing",
+              "Done"
+            ],
+            "defaultOption": "Todo"
+          }
+        }
+      },
+      "bundle": {
+        "version": "1.0.0",
+        "url": "./kanban.js",
+        "sha256": "fc567d6d30b4a3ad650aa304abc29531c0b3c39876f059bfc6677b66aef17327"
+      }
+    },
+    {
+      "id": "calendar",
+      "name": "Calendar",
+      "type": "collection-view",
+      "bindings": {
+        "date": {
+          "match": [
+            {
+              "datatype": "date"
+            },
+            {
+              "datatype": "timestamp"
+            }
+          ],
+          "createIfMissing": {
+            "name": "Date",
+            "datatype": "date"
+          }
+        }
+      },
+      "bundle": {
+        "version": "1.0.0",
+        "url": "./calendar.js",
+        "sha256": "f2514c1a9478d7d06c350267116ad74a4223f41db7176e4ba4ea6bdcb8cb0a69"
+      }
+    },
+    {
+      "id": "timer",
+      "name": "Timer",
+      "type": "collection-view",
+      "bindings": {
+        "start": {
+          "match": [
+            {
+              "datatype": "timestamp",
+              "shortnamePrefixes": [
+                "start"
+              ]
+            }
+          ],
+          "createIfMissing": {
+            "name": "Start",
+            "datatype": "timestamp"
+          }
+        },
+        "end": {
+          "match": [
+            {
+              "datatype": "timestamp",
+              "shortnamePrefixes": [
+                "end",
+                "stop",
+                "finish"
+              ]
+            }
+          ],
+          "createIfMissing": {
+            "name": "End",
+            "datatype": "timestamp"
+          }
+        }
+      },
+      "bundle": {
+        "version": "2.0.0",
+        "url": "./timer-v2.js",
+        "layout": "timer-grid",
+        "sha256": "34fea2c9f87687db8197ff1cacf574ceb7c8000e80a46d4204dc3fff38078279"
+      },
+      "releases": [
+        {
+          "version": "1.0.0",
+          "url": "./timer.js",
+          "sha256": "a2311967cabf6a989c302892bd1f131dd989b64911eda52dd83f7cd3ea0af631"
+        }
+      ]
+    },
+    {
+      "id": "issues",
+      "name": "Issues",
+      "type": "collection-view",
+      "bindings": {
+        "status": {
+          "match": [
+            {
+              "datatype": "resource-array",
+              "classType": "https://atomicdata.dev/classes/Tag"
+            }
+          ],
+          "explicitMatch": [
+            {
+              "datatype": "boolean"
+            }
+          ],
+          "createIfMissing": {
+            "name": "Status",
+            "datatype": "resource-array",
+            "classType": "https://atomicdata.dev/classes/Tag",
+            "options": [
+              "Todo",
+              "Doing",
+              "Done"
+            ]
+          }
+        }
+      },
+      "bundle": {
+        "version": "2.0.0",
+        "url": "./issues-v2.js",
+        "sha256": "9dc43ce373fea246ed8edd7e608641265f7e5c877a5719b1572e93f759c642b7",
+        "related": {
+          "comments": {
+            "property": "https://atomicdata.dev/properties/about",
+            "class": "https://atomicdata.dev/classes/Message",
+            "fields": [
+              "https://atomicdata.dev/properties/description",
+              "https://atomicdata.dev/properties/signer",
+              "https://atomicdata.dev/properties/replyTo"
+            ]
+          }
+        }
+      },
+      "releases": [
+        {
+          "version": "1.0.0",
+          "url": "./issues.js",
+          "sha256": "489bad97f03d7b92e6d92425c3b7f7b9f863f84524e3c979e2a9deb7dd4430df"
+        }
+      ]
+    },
+    {
+      "id": "dashboard",
+      "name": "Dashboard",
+      "type": "collection-view",
+      "bindings": {},
+      "setup": {
+        "resource": "https://atomicdata.dev/classes/Dashboard"
+      },
+      "bundle": {
+        "version": "1.0.0",
+        "url": "./dashboard.js",
+        "sha256": "f15954c0afceab0e9ed5ff5ebf3ad8b441c9cb0578a17e8a4f90273e93b03b08"
+      }
+    }
+  ]
+}
