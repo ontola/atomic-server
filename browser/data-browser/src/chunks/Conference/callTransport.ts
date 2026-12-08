@@ -154,17 +154,28 @@ export const joinLivekit: Transport = async ctx => {
       ctx.onRecording?.(recording),
     );
 
-  await room.connect(url, token);
+  try {
+    await room.connect(url, token);
+
+    // Signaling can work while media cannot (UDP and TURN blocked): then
+    // publishing fails. Only a published call counts as carried by LiveKit.
+    for (const track of ctx.stream.getTracks()) {
+      await room.localParticipant.publishTrack(track, {
+        source:
+          track.kind === 'audio'
+            ? Track.Source.Microphone
+            : Track.Source.Camera,
+      });
+    }
+  } catch (err) {
+    // Otherwise the abandoned room keeps reconnecting next to the mesh.
+    void room.disconnect();
+    throw err;
+  }
+
   ctx.onTransport?.('livekit');
   ctx.onRecording?.(!!room.isRecording);
   room.remoteParticipants.forEach(sync);
-
-  for (const track of ctx.stream.getTracks()) {
-    await room.localParticipant.publishTrack(track, {
-      source:
-        track.kind === 'audio' ? Track.Source.Microphone : Track.Source.Camera,
-    });
-  }
 
   return () => {
     void room.disconnect();

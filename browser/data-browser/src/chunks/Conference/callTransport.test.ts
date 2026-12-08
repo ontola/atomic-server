@@ -111,6 +111,23 @@ describe('joinCall transport selection', () => {
     expect(mocks.leave).toHaveBeenCalled();
   });
 
+  it('leaves the room and goes peer-to-peer when publishing fails', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    mocks.managedFetch.mockResolvedValue(
+      new Response(JSON.stringify({ url: 'wss://lk', token: 't' })),
+    );
+    mocks.publishTrack.mockRejectedValueOnce(
+      new Error('negotiation timed out'),
+    );
+    const c = { ...ctx(), onTransport: vi.fn() };
+    const leave = await run(c);
+
+    expect(mocks.disconnect).toHaveBeenCalled();
+    expect(c.onTransport).not.toHaveBeenCalledWith('livekit');
+    expect(c.onTransport).toHaveBeenCalledWith('mesh');
+    leave();
+  });
+
   it('skips the token call without a managed api', async () => {
     const leave = await joinCall(
       ctx(),
