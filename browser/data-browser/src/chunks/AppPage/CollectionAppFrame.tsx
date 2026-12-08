@@ -23,6 +23,8 @@ import {
   frameCsp,
   newFrameNonce,
 } from './appFrameDocument';
+import { useRelatedResourceReadState } from '@tomic/resource-ui/helpers/relatedResources';
+import { createCollectionRelations } from './collectionRelations';
 import { collectionRequest } from './collectionHost';
 
 export interface CollectionAppFrameProps {
@@ -120,6 +122,13 @@ export function CollectionAppFrame({
   const context = useRef(collectionView);
   const { locale } = useLocale();
   const localeRef = useRef(locale);
+  const readCounts = useRelatedResourceReadState();
+  const readCountsRef = useRef(readCounts);
+
+  useEffect(() => {
+    readCountsRef.current = readCounts;
+    if (bundle.related) port.current?.postMessage(changed);
+  }, [bundle.related, readCounts]);
   const stylesheet = useCreateThemeVars();
   const colorScheme = useFrameColorScheme();
 
@@ -165,9 +174,17 @@ export function CollectionAppFrame({
       }, 50);
     };
 
+    const relations = createCollectionRelations(
+      store,
+      bundle.related,
+      () => readCountsRef.current,
+    );
+    let relatedReads = Promise.resolve();
+
     const onResource = (resource: CollectionViewHost['table']) => {
       const current = context.current;
       if (
+        relations.matches(resource) ||
         resource.subject === current.table.subject ||
         resource.subject === current.tableClass.subject ||
         resource.subject === current.view ||
@@ -231,31 +248,58 @@ export function CollectionAppFrame({
               return;
             }
 
-            return collectionRequest(
-              store,
-              context.current,
-              args,
-              isActive,
-              localeRef.current,
-              (x, y) => {
-                if (
-                  !Number.isFinite(x) ||
-                  !Number.isFinite(y) ||
-                  x < 0 ||
-                  y < 0 ||
-                  x > element.clientWidth ||
-                  y > element.clientHeight
-                )
-                  return;
-                const rect = element.getBoundingClientRect();
+            const isRelatedRead =
+              args.action === 'related' || args.action === 'relatedSummary';
+            const current = context.current;
+            const sameCollection = () =>
+              isActive() && context.current.collection === current.collection;
+            const request = isRelatedRead
+              ? relations.read(current, args, sameCollection)
+              : collectionRequest(
+                  store,
+                  context.current,
+                  args,
+                  isActive,
+                  localeRef.current,
+                  (x, y) => {
+                    if (
+                      !Number.isFinite(x) ||
+                      !Number.isFinite(y) ||
+                      x < 0 ||
+                      y < 0 ||
+                      x > element.clientWidth ||
+                      y > element.clientHeight
+                    )
+                      return;
+                    const rect = element.getBoundingClientRect();
 
-                return { x: rect.left + x, y: rect.top + y };
-              },
-            ).then(
+                    return { x: rect.left + x, y: rect.top + y };
+                  },
+                );
+
+            return request.then(
               result => {
                 if (!isActive()) return;
-                channel.port1.postMessage({ ...response, result });
+
+                if (isRelatedRead && !sameCollection()) {
+                  channel.port1.postMessage({
+                    ...response,
+                    error: 'The active collection changed.',
+                  });
+
+                  return;
+                }
+
+                const projected =
+                  args.action === 'snapshot' &&
+                  bundle.related &&
+                  result &&
+                  typeof result === 'object'
+                    ? { ...result, related: Object.keys(bundle.related) }
+                    : result;
+                channel.port1.postMessage({ ...response, result: projected });
                 if (
+                  !isRelatedRead &&
                   args.action !== 'snapshot' &&
                   args.action !== 'setPresence' &&
                   !(args.action === 'dashboard' && args.command === 'slots')
@@ -273,6 +317,11 @@ export function CollectionAppFrame({
           };
 
           if (args.action === 'snapshot') void answer();
+          else if (
+            args.action === 'related' ||
+            args.action === 'relatedSummary'
+          )
+            relatedReads = relatedReads.then(answer);
           else queue = queue.then(answer);
         };
 
@@ -295,6 +344,9 @@ export function CollectionAppFrame({
 
     const unsubscribers = [
       store.on(StoreEvents.ResourceUpdated, onResource),
+      store.on(StoreEvents.ResourceSaved, resource => {
+        if (relations.matches(resource)) invalidate();
+      }),
       store.on(StoreEvents.ResourceManuallyCreated, onResource),
       store.on(StoreEvents.ResourceRemoved, invalidate),
       store.on(StoreEvents.AgentChanged, () => {
@@ -313,7 +365,7 @@ export function CollectionAppFrame({
       port.current?.close();
       port.current = undefined;
     };
-  }, [source, store, problem]);
+  }, [source, store, problem, bundle.related]);
 
   useEffect(() => {
     bridge.current?.setStyle(`${resetCss}\n${stylesheet}`, colorScheme);

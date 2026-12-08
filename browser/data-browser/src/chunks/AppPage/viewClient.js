@@ -257,6 +257,10 @@ export const store = {
   /** The active table and saved view, as scoped by the host. */
   collection: {
     snapshot: () => send('collection', { action: 'snapshot' }),
+    related: (alias, subject, { cursor, limit } = {}) =>
+      send('collection', { action: 'related', alias, subject, cursor, limit }),
+    relatedSummary: (alias, subjects) =>
+      send('collection', { action: 'relatedSummary', alias, subjects }),
     sort: property => send('collection', { action: 'sort', property }),
     setConfig: config => send('collection', { action: 'setConfig', config }),
     timerAction: params => send('collection', { action: 'timer', params }),

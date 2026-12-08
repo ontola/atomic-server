@@ -1,12 +1,18 @@
-import { isLoopbackHost } from '@tomic/lib';
-import type { CollectionViewBundle } from '@tomic/resource-ui/collectionView';
+import { Client, isLoopbackHost } from '@tomic/lib';
+import type {
+  CollectionViewBundle,
+  CollectionViewRelation,
+} from '@tomic/resource-ui/collectionView';
 
 export function resolveViewBundle(
   catalogUrl: string,
   spec: unknown,
 ): CollectionViewBundle | undefined {
   if (!spec || typeof spec !== 'object') return;
-  const { url, sha256, version, layout } = spec as Record<string, unknown>;
+  const { url, sha256, version, layout, related } = spec as Record<
+    string,
+    unknown
+  >;
 
   if (
     typeof url !== 'string' ||
@@ -17,6 +23,9 @@ export function resolveViewBundle(
   ) {
     return;
   }
+
+  const relations = parseRelations(related);
+  if (related !== undefined && !relations) return;
 
   try {
     const catalog = new URL(catalogUrl);
@@ -39,10 +48,56 @@ export function resolveViewBundle(
       sha256,
       version,
       ...(layout === 'timer-grid' ? { layout } : {}),
+      ...(relations ? { related: relations } : {}),
     };
   } catch {
     return;
   }
+}
+
+function isSchemaSubject(value: unknown): value is string {
+  return (
+    typeof value === 'string' &&
+    value.length <= 2048 &&
+    Client.isValidSubject(value)
+  );
+}
+
+function parseRelations(
+  value: unknown,
+): Record<string, CollectionViewRelation> | undefined {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return;
+  const entries = Object.entries(value);
+  if (entries.length > 10) return;
+
+  const relations = new Map<string, CollectionViewRelation>();
+
+  for (const [name, raw] of entries) {
+    if (
+      !/^[a-z][a-z0-9-]{0,47}$/.test(name) ||
+      !raw ||
+      typeof raw !== 'object' ||
+      Array.isArray(raw)
+    )
+      return;
+    const { property, class: targetClass, fields = [] } = raw;
+    if (
+      !isSchemaSubject(property) ||
+      !isSchemaSubject(targetClass) ||
+      !Array.isArray(fields) ||
+      fields.length > 20 ||
+      !fields.every(isSchemaSubject)
+    )
+      return;
+
+    relations.set(name, {
+      property,
+      class: targetClass,
+      fields: [...new Set<string>(fields)],
+    });
+  }
+
+  return Object.fromEntries(relations);
 }
 
 /**

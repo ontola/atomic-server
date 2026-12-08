@@ -2,6 +2,7 @@ import { test, expect, before, type Page } from './session-fixtures';
 import {
   createTableFromDialog,
   FRONTEND_URL,
+  getCurrentSubject,
   inDialog,
   SERVER_URL,
   reloadReconnected,
@@ -108,6 +109,97 @@ test.describe('catalog collection views', () => {
     ).toBeVisible();
     await page.getByRole('tab', { name: 'All issues', exact: true }).click();
     await expect(page.getByRole('grid')).toBeVisible();
+  });
+
+  test('Issues shows live comment counts across legacy messages and chat logs', async ({
+    page,
+  }) => {
+    await createTableFromDialog(page, {
+      template: /Issue Tracker/,
+      name: 'Tracker with comments',
+    });
+    const frame = page.frameLocator(frameSelector);
+    await page.getByRole('button', { name: 'Add view' }).click();
+    await page.getByTestId('menu-item-issues').click();
+    await frame.getByRole('button', { name: /^New / }).click();
+    const title = 'Investigate the warning';
+    const input = frame.getByRole('textbox', { name: /^New .* title$/ });
+    await input.fill(title);
+    await input.press('Enter');
+    const issue = frame.getByRole('listitem').filter({ hasText: title });
+    await expect(issue).toBeVisible();
+    const badge = issue.getByTestId('issue-comment-count');
+    await expect(badge).toHaveCount(0);
+
+    const row = await page.evaluate(
+      async ({ table, issueTitle }) => {
+        const store = window.store;
+        const prefix = 'https://atomicdata.dev/';
+        const subject = [...store.resources.values()].find(
+          resource =>
+            resource.title === issueTitle &&
+            resource.get(prefix + 'properties/parent') === table,
+        )?.subject;
+        if (!subject) throw new Error('The saved issue was not loaded.');
+        const comment = await store.newResource({
+          parent: subject,
+          isA: prefix + 'classes/Message',
+          propVals: {
+            [prefix + 'properties/about']: subject,
+            [prefix + 'properties/description']: 'An older comment.',
+          },
+        });
+        await comment.save();
+        await store.notifyResourceManuallyCreated(comment);
+
+        return subject;
+      },
+      { table: await getCurrentSubject(page), issueTitle: title },
+    );
+    await expect(badge).toHaveAccessibleName('1 comment, unread', {
+      timeout: 30_000,
+    });
+
+    await page.evaluate(async subject => {
+      const store = window.store;
+      const prefix = 'https://atomicdata.dev/';
+      const log = await store.newResource({
+        parent: subject,
+        isA: prefix + 'classes/ChatLog',
+        propVals: {
+          [prefix + 'properties/about']: subject,
+        },
+      });
+      log.addChatLogEntry({
+        a: store.getAgent()!.subject,
+        t: 'A new comment.',
+        c: Date.now(),
+      });
+      await log.save();
+      await store.notifyResourceManuallyCreated(log);
+    }, row);
+    await expect(badge).toHaveAccessibleName('2 comments, unread', {
+      timeout: 30_000,
+    });
+    await reloadReconnected(page);
+    await expect(badge).toHaveText('2', { timeout: 30_000 });
+
+    await issue.getByRole('button', { name: `Open ${title}` }).click();
+    await page.getByTestId('navbar-comments-button').click();
+    await expect(page.getByText('A new comment.')).toBeVisible();
+    await expect
+      .poll(() =>
+        page.evaluate(subject => {
+          const counts = JSON.parse(
+            localStorage.getItem('atomic.comments.lastSeen') ?? '{}',
+          );
+
+          return counts[subject];
+        }, row),
+      )
+      .toBe(2);
+    await page.goBack();
+    await expect(badge).toHaveAccessibleName('2 comments', { timeout: 30_000 });
   });
 
   test('rejects a changed bundle and allows the built-in renderer', async ({

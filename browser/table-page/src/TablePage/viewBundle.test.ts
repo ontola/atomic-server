@@ -29,6 +29,34 @@ describe('catalog view bundles', () => {
     ).toBeUndefined();
   });
 
+  it('validates related scopes on the selected release', () => {
+    const related = {
+      comments: {
+        property: 'https://atomicdata.dev/properties/about',
+        class: 'https://atomicdata.dev/classes/Message',
+        fields: ['https://atomicdata.dev/properties/description'],
+      },
+    };
+    const manifest = { ...current, related };
+    expect(
+      selectViewBundle(catalog, manifest, [previous], undefined)?.related,
+    ).toEqual(related);
+    expect(
+      selectViewBundle(
+        catalog,
+        manifest,
+        [previous],
+        resolveViewBundle(catalog, previous),
+      )?.related,
+    ).toBeUndefined();
+    expect(
+      resolveViewBundle(catalog, {
+        ...current,
+        related: { comments: { property: 'about' } },
+      }),
+    ).toBeUndefined();
+  });
+
   it('retains a saved release only while the catalog still declares its exact bundle', () => {
     const pinned = resolveViewBundle(catalog, previous)!;
     expect(selectViewBundle(catalog, current, [previous], pinned)).toEqual(

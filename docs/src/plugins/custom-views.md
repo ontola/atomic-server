@@ -251,3 +251,25 @@ catalogs whose publishers you trust. The frame has an opaque origin, restrictive
 CSP, and a private message connection for its scoped API. The browser still allows
 a frame to navigate itself. The application preserves a native fallback for the
 built-in view kinds when a bundle or catalog becomes unavailable.
+
+## Related resources in a catalog collection view
+
+A catalog-distributed collection view can declare inverse relations for its rows in the selected `bundle`. For example:
+
+```json
+{
+  "related": {
+    "comments": {
+      "property": "https://atomicdata.dev/properties/about",
+      "class": "https://atomicdata.dev/classes/Message",
+      "fields": ["https://atomicdata.dev/properties/description"]
+    }
+  }
+}
+```
+
+The relation name is local to the release. The related resource must have the declared class and point back to a row of the active collection through the declared property, which must be an Atomic URL or resource array. Atomic checks read permissions for the row and its related resources in the table's drive. The table's resolved class and filters set the scope of source rows.
+
+Call `store.collection.related(name, rowSubject, { limit, cursor })` for a page of up to 50 related resources. A result includes `items`, each with `subject`, `createdAt`, and the declared `props`, and a `nextCursor` when there is another page. Restart from the first page if a cursor expires after a deletion.
+
+Use `store.collection.relatedSummary(name, rowSubjects)` for counts across up to 32 rows at a time. The logical `Message` relation on `about` merges legacy messages with entries in ChatLog resources and includes the same unread indicator as the native comments panel. Subscribe with `store.collection.subscribe` to refresh on changes.

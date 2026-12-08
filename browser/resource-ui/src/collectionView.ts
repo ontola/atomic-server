@@ -55,8 +55,16 @@ export interface CollectionViewHost {
   };
 }
 
+/** An inverse relation on the rows of the active collection. */
+export interface CollectionViewRelation {
+  property: string;
+  class: string;
+  fields: string[];
+}
+
 export interface CollectionViewBundle {
   layout?: 'timer-grid';
+  related?: Record<string, CollectionViewRelation>;
   url: string;
   sha256: string;
   version: string;

@@ -298,7 +298,14 @@ function TableViewTabsContent({
       const bundle = viewCatalogUrl
         ? resolveViewBundle(viewCatalogUrl, manifest.bundle)
         : undefined;
-      const renderer = bundle ? { id: manifest.id, ...bundle } : null;
+      const renderer = bundle
+        ? {
+            id: manifest.id,
+            version: bundle.version,
+            url: bundle.url,
+            sha256: bundle.sha256,
+          }
+        : null;
 
       try {
         let bindings: ViewBindingSubjects = resolution.bindings;
