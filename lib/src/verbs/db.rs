@@ -268,7 +268,12 @@ impl<'a> Backend for DbBackend<'a> {
 
     async fn query(&self, params: &[(&str, String)], what: &str) -> AtomicResult<Value> {
         let encoded = url::form_urlencoded::Serializer::new(String::new())
-            .extend_pairs(params.iter().map(|(key, value)| (*key, value.as_str())))
+            // The members are read one by one below, as the agent; nesting
+            // them here would read every one twice.
+            .extend_pairs(params.iter().map(|(key, value)| match *key {
+                "include_nested" => (*key, "false"),
+                _ => (*key, value.as_str()),
+            }))
             .finish();
         let mut collection = Resource::new(format!("{}/query?{encoded}", self.origin));
         let response = crate::collections::construct_collection_from_params(

@@ -17,8 +17,7 @@ pub const VERBS: [&str; 12] = [
 ];
 
 /// The verbs in a few lines, for a model's tool description and for `help`.
-pub const HELP: &str = "\
-  ls [SUBJECT]                            what is in the drive or a folder
+pub const HELP: &str = "  ls [SUBJECT]                            what is in the drive or a folder
   search WORDS [--parent SUBJECT]         full-text search in names, descriptions and document text
   query --class CLASS [--where prop=value] [--sort prop] [--limit N]   resources of a class
   cat SUBJECT...                          whole resources; cat --text SUBJECT prints a document's body

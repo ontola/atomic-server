@@ -326,6 +326,13 @@ fn host_verbs_get_arguments_and_stdin() {
     let refused = host("set did:ad:abc name=x; echo status=$?");
     assert!(refused.stderr.contains("may not write"));
     assert_eq!(refused.stdout, "status=1\n");
+    // An option's value is not a file name.
+    assert_eq!(host("ls --limit 5 | jq -r .verb").stdout, "ls\n");
+    assert_eq!(
+        host("ls --as json --limit 5 | jq -r .args").stdout,
+        "--as json --limit 5\n"
+    );
+    assert_eq!(host("echo x > /tmp/f; ls -1 /tmp").stdout, "f\n");
 }
 
 // ---- Limits and isolation ----

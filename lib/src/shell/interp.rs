@@ -774,7 +774,12 @@ impl<H: Host> Shell<H> {
                         let file_flags = args
                             .iter()
                             .any(|a| a.starts_with('-') && !a.starts_with("--"));
-                        !file_flags && paths.iter().all(|p| self.is_subject(p))
+                        // `--limit 5`, `--as json`: only the data verb has
+                        // long options, and their values are not paths.
+                        let long_options = args
+                            .iter()
+                            .any(|a| a.starts_with("--") && a.len() > 2 && a != "--help");
+                        long_options || (!file_flags && paths.iter().all(|p| self.is_subject(p)))
                     }
                     "cat" => {
                         args.iter()

@@ -26,6 +26,7 @@ async fn sh(world: &World, agent: &Agent, write: bool, script: &str) -> ShellRes
         backend = backend.with_signer(agent.clone());
     }
     Shell::new(ShellHost { backend }, Limits::default())
+        .with_variable("DRIVE", &world.drive)
         .run(script)
         .await
 }
@@ -466,4 +467,44 @@ async fn log_lists_every_edit_with_what_it_changed() {
     )
     .await;
     assert!(refused.stdout.is_empty(), "{}", refused.stdout);
+}
+
+/// How long a script takes in-process. Prints, asserts nothing: run it in a
+/// release build to see the numbers.
+///
+/// `cargo test --release -p atomic_lib --features db-redb,shell --lib verbs::tests::timings -- --ignored --nocapture`
+#[tokio::test]
+#[ignore]
+async fn timings() {
+    let world = world("verbs_timings").await;
+    ok(
+        &world,
+        &world.owner,
+        "for i in $(seq 1 50); do create --class folder name=F$i > /dev/null; done",
+    )
+    .await;
+    for script in [
+        "true",
+        "echo hi | tr a-z A-Z",
+        "echo '{\"a\":1}' | jq .a",
+        "ls --limit 1",
+        "ls --limit 5",
+        "ls --limit 50",
+        "ls --limit 50 --as json",
+        "query --class folder --limit 1",
+        "query --class folder --limit 50",
+        "query --class folder --limit 50 --full-urls",
+        "cat $DRIVE",
+        "cat $(ls --limit 1 | jq -r '.[\"@id\"]')",
+        "query --class folder --limit 50 | jq -r .name | sort | head -3",
+    ] {
+        let mut times = Vec::new();
+        for _ in 0..21 {
+            let started = std::time::Instant::now();
+            ok(&world, &world.owner, script).await;
+            times.push(started.elapsed());
+        }
+        times.sort();
+        println!("{:>10.3?} median  {script}", times[10]);
+    }
 }
