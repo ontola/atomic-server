@@ -1,6 +1,6 @@
 {
   "name": "@tomic/mcp",
-  "version": "0.41.2",
+  "version": "0.41.3",
   "author": "Joep Meindertsma",
   "homepage": "https://docs.atomicdata.dev",
   "repository": {
@@ -8,7 +8,7 @@
     "url": "git+https://github.com/ontola/atomic-server.git"
   },
   "bugs": {
-    "url": "https://github.com/atomicdata-dev/atomic-server/issues"
+    "url": "https://github.com/ontola/atomic-server/issues"
   },
   "dependencies": {},
   "devDependencies": {

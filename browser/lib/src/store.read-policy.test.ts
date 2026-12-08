@@ -1,18 +1,14 @@
 import { describe, it, vi, afterEach } from 'vitest';
 import { enableLoro } from './loro-loader.js';
 import { Resource } from './resource.js';
-import {
-  AtomicError,
-  ErrorType,
-  LOCAL_ONLY_NOT_FOUND_MESSAGE,
-} from './error.js';
+import { AtomicError, ErrorType, UNHOSTED_NOT_FOUND_MESSAGE } from './error.js';
 import { testStore } from './test-store.js';
 import { StoreEvents, type Store } from './store.js';
 
 /**
  * One read policy for every caller: memory, then the embedded database, then
  * the server. `getResource` and `getResources` used to carry their own copies
- * of the offline and local-only rules and went to the server for anything not
+ * of the offline and unhosted rules and went to the server for anything not
  * in memory; these pin the shared behaviour.
  */
 
@@ -142,14 +138,14 @@ describe('store read policy', () => {
     expect(resource.error?.message).toContain('Resource not found');
   });
 
-  it('never sends a local-only subject to the server', async ({ expect }) => {
+  it('never sends an unhosted subject to the server', async ({ expect }) => {
     await enableLoro();
     const { store } = await testStore();
-    store.registerLocalOnlyDrive('atomic:localdrive');
+    store.registerUnhostedDrive('atomic:localdrive');
     const { db } = fakeDb({});
     store.setClientDb(db);
     const socket = fakeSocket(store);
-    vi.spyOn(store, 'isLocalOnlySubject').mockReturnValue(true);
+    vi.spyOn(store, 'isUnhostedSubject').mockReturnValue(true);
 
     const resource = await store.getResource('atomic:private-note');
 
@@ -157,14 +153,14 @@ describe('store read policy', () => {
     expect(socket.fetch).not.toHaveBeenCalled();
   });
 
-  it('drops queued writes of a drive that became local-only', async ({
+  it('drops queued writes of a drive that became unhosted', async ({
     expect,
   }) => {
     await enableLoro();
     const { store } = await testStore();
     const subject = 'atomic:late-note';
     store.outbox.markDirty(subject);
-    vi.spyOn(store, 'isLocalOnlySubject').mockReturnValue(true);
+    vi.spyOn(store, 'isUnhostedSubject').mockReturnValue(true);
     const post = vi.spyOn(globalThis, 'fetch');
 
     await (
@@ -204,12 +200,12 @@ describe('store read policy', () => {
     expect(seen).toHaveBeenCalledTimes(2);
   });
 
-  it("hands back the store's own copy of a local-only subject it read from the database", async ({
+  it("hands back the store's own copy of an unhosted subject it read from the database", async ({
     expect,
   }) => {
     await enableLoro();
     const { store } = await testStore();
-    store.registerLocalOnlyDrive('atomic:guest');
+    store.registerUnhostedDrive('atomic:guest');
     store.setClientDb(
       fakeDb({ 'atomic:guest': row('atomic:guest', 'Guest') }).db,
     );
@@ -229,14 +225,14 @@ describe('store read policy', () => {
   }) => {
     await enableLoro();
     const { store } = await testStore();
-    store.registerLocalOnlyDrive('atomic:guest');
+    store.registerUnhostedDrive('atomic:guest');
     store.setClientDb(
       fakeDb({ 'atomic:guest': row('atomic:guest', 'Guest') }).db,
     );
     store.removeResource('atomic:guest');
 
     await expect(store.fetchResourceFromServer('atomic:guest')).rejects.toThrow(
-      LOCAL_ONLY_NOT_FOUND_MESSAGE,
+      UNHOSTED_NOT_FOUND_MESSAGE,
     );
   });
 

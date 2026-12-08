@@ -257,10 +257,10 @@ export class DrivePresenceManager {
    * refresh within 30s or the session reads as departed (which a
    * scripted leave can also do explicitly via {@link removeEntry}).
    *
-   * On a local-only drive the write stays in this tab (the store's
+   * On an unhosted drive the write stays in this tab (the store's
    * transport guard drops the broadcast). On a synced drive it WOULD
    * go out over the websocket like any local write — injectors should
-   * stick to local-only drives.
+   * stick to unhosted drives.
    */
   public injectEntry(sessionId: string, entry: PresenceEntry): void {
     // An entry that brings its own `updatedAt` (a host relaying a peer's

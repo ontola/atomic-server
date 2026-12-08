@@ -5,8 +5,11 @@ import { pageRequestSignal } from './page-request-signal.js';
 import type * as Loro from 'loro-crdt';
 
 /**
- * To prevent bloat we don't always want to include Loro in the bundle.
- * Since loro-crdt is an optional dependency (WASM), we load it lazily.
+ * Loro is a WASM module, so it is imported on first use rather than with the
+ * rest of the library: a page that never opens a resource does not download
+ * it. Signing a change loads it, and a WebSocket waits for it before it counts
+ * as open, so an app does not have to call {@link enableLoro} itself (calling
+ * it early only starts the download sooner).
  */
 export class LoroLoader {
   private static _Loro: typeof Loro | undefined;
@@ -69,12 +72,7 @@ export class LoroLoader {
       typeof window !== 'undefined' && typeof window.document !== 'undefined';
 
     try {
-      const mod = isBrowser
-        ? // The browser entry includes its own type declarations.
-          ((await import('loro-crdt/web')) as unknown as typeof Loro & {
-            default?: unknown;
-          })
-        : await import('loro-crdt');
+      const mod = await this.importModule(isBrowser);
 
       // The `web` build (wasm-bindgen web target) exposes its async
       // init as the default export and instantiates nothing until it
@@ -96,7 +94,10 @@ export class LoroLoader {
         '[LoroLoader] initializeLoro: loro-crdt import/init failed:',
         e,
       );
-      throw e;
+      throw new Error(
+        `@tomic/lib could not load loro-crdt, which it needs to read and write resources. Check that the loro-crdt package is installed and that your bundler serves its WASM file. ${e instanceof Error ? e.message : String(e)}`,
+        { cause: e },
+      );
     }
 
     // Fire the ready callbacks. Hooks that called `getLoroDoc()` *before*
@@ -117,6 +118,27 @@ export class LoroLoader {
         console.warn('[LoroLoader] ready listener threw:', e);
       }
     }
+  }
+
+  /** @internal Separate so a test can make the import fail. */
+  public static async importModule(
+    isBrowser: boolean,
+  ): Promise<typeof Loro & { default?: unknown }> {
+    return isBrowser
+      ? // The browser entry includes its own type declarations.
+        ((await import('loro-crdt/web')) as unknown as typeof Loro & {
+          default?: unknown;
+        })
+      : await import('loro-crdt');
+  }
+
+  /**
+   * Resolves once Loro is loaded, loading it if nobody has yet. Free when it
+   * is loaded already. Rejects, with what to fix, when loro-crdt cannot be
+   * loaded, so a caller fails at once instead of waiting for a timeout.
+   */
+  public static ensure(): Promise<void> {
+    return this.isLoaded() ? Promise.resolve() : this.initializeLoro();
   }
 
   public static isLoaded(): boolean {
@@ -150,8 +172,9 @@ export class LoroLoader {
 }
 
 /**
- * Enables the use of Loro CRDT features in the library.
- * Call this somewhere early on in your application and make sure the loro-crdt package is installed.
+ * Loads Loro, the CRDT engine every resource is stored in. The Store loads it
+ * on first use, so calling this is optional: call it early at app start to
+ * start the WASM download sooner, or to see a loading failure up front.
  */
 export const enableLoro = async () => {
   await LoroLoader.initializeLoro();

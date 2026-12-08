@@ -19,13 +19,13 @@ store.on(StoreEvents.SyncStatusChanged, status => {
 ```
 
 Nothing is pushed yet.
-The Drive was created with `localOnly: true`, so the engine skips it.
+The Drive was created with `unhosted: true`, so the engine skips it.
 Connecting to a server *fetches* Drives this device lacks; it never offers the ones it has.
 That is deliberate: a workspace should not leave a device because that device happened to reach a server.
 
 ## Offer the Drive
 
-Lifting the local-only flag runs a normal reconcile against the server, which pushes every Resource in the Drive as signed commits:
+Lifting the unhosted flag runs a normal reconcile against the server, which pushes every Resource in the Drive as signed commits:
 
 ```ts
 await store.promoteLocalDrive(drive.subject);

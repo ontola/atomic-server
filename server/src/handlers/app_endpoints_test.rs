@@ -241,9 +241,7 @@ async fn app_fixture(name: &str) -> (Fixture, String) {
             (urls::NAME, Value::String("Test app view".into())),
             (
                 fixture.terms.property("plugin-source").unwrap(),
-                Value::Markdown(
-                    "export function view({ root }) { root.textContent = 'hi'; }".into(),
-                ),
+                Value::String("export function view({ root }) { root.textContent = 'hi'; }".into()),
             ),
         ],
     )

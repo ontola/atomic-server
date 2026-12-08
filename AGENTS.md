@@ -210,8 +210,9 @@ In E2E tests, most specs use `test.beforeEach(before)` from `test-utils.ts`, whi
    vitest first, then `browser/lib` `*.integration.test.ts` (real server, no
    UI), then one Playwright test. E2E is the most expensive. Tag `@smoke`
    (`smoke` in `browser/e2e/tests/test-utils.ts`) only if a failure means the
-   first-hour demo is dead; extra operators and offline variants stay in the
-   full suite. See `planning/e2e-light-heavy.md`.
+   first-hour demo is dead, and `@signin` (`signInJourney`) for a sign-in,
+   onboarding or identity journey; extra operators and offline variants stay
+   in the full suite. See `planning/e2e-light-heavy.md`.
 3. After reproduction in a failing test, fix the bug until the test and all other tests are green again
 
 ## DevTools Console Helpers
@@ -248,6 +249,10 @@ the secret, pair a device) sits next to it. Mentioning atomic.place hosting is
 fine where it closes a real gap, through the shared `HostingHint` component: one
 muted line and a plain link. A price only appears when the service returns one;
 never hardcode prices. No toasts, banners, pop-ups or blocking upsells.
+
+### Vocabulary: unhosted drives
+
+An **unhosted drive** is a drive no server hosts, so the store skips the server for it (no outbox drain, no WS SUB, no server fetch): `isUnhostedDrive`, `createDrive({ unhosted: true })`. It does **not** mean the data exists nowhere else: Cloud Vault backs such drives up and restores them on a new device, and WebRTC peer links and Iroh sync them between devices. Never call it "local-only" or "the only copy". In UI copy never show the word "unhosted"; a data-loss warning ("Only on this device") is shown only when it is literally true: unhosted AND no active Cloud Vault backup AND no paired device (a saved WebRTC peer link for this drive; Iroh peers are not counted because the known-peer list does not record which drives a node holds). See `planning/sync-onboarding-ux.md`.
 
 ### Crates
 
@@ -438,7 +443,7 @@ cargo test --manifest-path packages/atomic_store_flutter/rust/Cargo.toml  # Flut
 node tools/flutter-i18n.mjs --check            # Flutter package translations (locales/*.po + translations.g.dart); without --check it updates them
 cd browser/lib && pnpm test                      # JS unit tests
 cd browser && pnpm run -r build                  # Full workspace build
-cd browser && pnpm run test-e2e:light            # Playwright @smoke (local diagnostic)
+cd browser && pnpm run test-e2e:light            # Playwright @smoke + @signin (light gate)
 cd browser && pnpm run test-e2e                  # Full Playwright suite (batch / develop / tags)
 ```
 

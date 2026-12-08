@@ -91,6 +91,22 @@ describe('deriveOnboardingSteps', () => {
   it('is done for Save once an account is linked', () => {
     expect(done({ ...base, accountLinked: true }).save).toBe(true);
   });
+
+  it('keeps Save open, waiting on the backup, while the drive is only on this device', () => {
+    const save = (input: Partial<typeof base>) =>
+      deriveOnboardingSteps({ ...base, ...input }).find(s => s.id === 'save');
+
+    expect(save({ accountLinked: true, onlyOnThisDevice: true })).toEqual({
+      id: 'save',
+      done: false,
+      needs: 'backup',
+    });
+    // Not registered yet: the step is the sign-up, not the backup.
+    expect(save({ onlyOnThisDevice: true })?.needs).toBeUndefined();
+    expect(save({ accountLinked: true, onlyOnThisDevice: false })?.done).toBe(
+      true,
+    );
+  });
 });
 
 describe('hasInviteForDrives', () => {

@@ -28,7 +28,7 @@ portable setup permissions and translated package metadata remain open.
 
 - [x] Reproduce credential failure: `/plugin-secret` returns 404 for the newly created app resource.
 - [x] Check server visibility of the workspace before either bundled installer creates resources.
-- [x] Refuse local-only workspaces without uploading them; leave prerequisite failures retryable.
+- [x] Refuse unhosted workspaces without uploading them; leave prerequisite failures retryable.
 - [x] Diagnose missing resources: the running database rejected writes after an I/O error, while save() incorrectly reported retained outbox writes as persisted.
 - [x] Verify installation, action review/permissions/history, and assistant handoff against the rebuilt plugin-branch server.
 

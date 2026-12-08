@@ -76,10 +76,10 @@ export interface ClientDbInitRequest {
   migrateLegacy?: boolean;
   /** Allow discarding an undecryptable `dbName`; see `client-db-open.ts`. */
   discardUndecryptable?: boolean;
-  /** Drives that exist only in this browser (`Store.registerLocalOnlyDrive`).
+  /** Unhosted drives: no server hosts them (`Store.registerUnhostedDrive`).
    *  Chat messages are moved into chat log pages for these alone; a drive a
    *  server hosts gets its pages from the server. */
-  localOnlyDrives?: string[];
+  unhostedDrives?: string[];
 }
 
 /**
@@ -287,7 +287,7 @@ const handlers: Handlers = {
       msg.dbKey,
       msg.migrateLegacy,
       msg.discardUndecryptable,
-      msg.localOnlyDrives,
+      msg.unhostedDrives,
     );
 
     return initPromise;
@@ -603,7 +603,7 @@ async function doInit(
   dbKey?: Uint8Array,
   migrateLegacy?: boolean,
   discardUndecryptable?: boolean,
-  localOnlyDrives?: string[],
+  unhostedDrives?: string[],
 ): Promise<ClientDbInitTimings> {
   // Dynamic import of the WASM glue code.
   // The URL should point to the directory containing atomic_wasm.js and atomic_wasm_bg.wasm
@@ -649,7 +649,7 @@ async function doInit(
   });
   db = opened.db;
   await migrateIndexKeys(db);
-  await migrateMessages(db, localOnlyDrives ?? []);
+  await migrateMessages(db, unhostedDrives ?? []);
   const t3 = performance.now();
 
   return {
@@ -703,9 +703,9 @@ const MESSAGE_MIGRATION_SLICE = 500;
  */
 async function migrateMessages(
   opened: WasmModule,
-  localOnlyDrives: string[],
+  unhostedDrives: string[],
 ): Promise<void> {
-  const drives = JSON.stringify(localOnlyDrives);
+  const drives = JSON.stringify(unhostedDrives);
 
   await runChatMigration(opened.messageMigrationPending?.(), () =>
     opened.migrateMessagesStep(MESSAGE_MIGRATION_SLICE, drives),

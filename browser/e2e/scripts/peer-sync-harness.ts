@@ -58,7 +58,7 @@ export async function createDrive(store: Store) {
       [core.properties.write]: [agent.subject!],
     },
   });
-  store.registerLocalOnlyDrive(drive.subject);
+  store.registerUnhostedDrive(drive.subject);
   store.setDrive(drive.subject);
   await drive.save();
   await store.getClientDb()!.flush();

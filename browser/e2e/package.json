@@ -1,6 +1,6 @@
 {
   "name": "@tomic/e2e",
-  "version": "0.41.2",
+  "version": "0.41.3",
   "private": true,
   "homepage": "https://atomicdata.dev/",
   "license": "MIT",
@@ -9,7 +9,7 @@
     "email": "joep@ontola.io"
   },
   "repository": {
-    "url": "https://github.com/atomicdata-dev/atomic-server/"
+    "url": "https://github.com/ontola/atomic-server/"
   },
   "scripts": {
     "format-check": "oxfmt -c ../.oxfmtrc.json --ignore-path ../.gitignore --check .",
@@ -23,7 +23,7 @@
     "test-server": "./scripts/e2e-server.sh",
     "test-server-fresh": "./scripts/e2e-server.sh --fresh",
     "test-e2e": "playwright test --config=./playwright.config.ts",
-    "test-e2e:light": "playwright test --config=./playwright.config.ts --grep @smoke",
+    "test-e2e:light": "playwright test --config=./playwright.config.ts --grep \"@smoke|@signin\"",
     "test-debug": "PWDEBUG=1 playwright test",
     "test-update": "playwright test --update-snapshots",
     "test-new": "playwright codegen http://localhost:6747",

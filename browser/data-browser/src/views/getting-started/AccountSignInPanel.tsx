@@ -218,6 +218,29 @@ export function AccountSignInPanel({
       ? providerSignInUrl(provider, portalUrl, window.location.href)
       : null;
 
+  if (sentTo) {
+    return (
+      <ServiceTheme>
+        <div
+          className='atomic-signin'
+          data-signin-theme={theme.darkMode ? 'dark' : 'light'}
+        >
+          <Sent role='status'>
+            We sent a link to <strong>{sentTo}</strong>. Open it, then come back
+            here: this page continues by itself.
+          </Sent>
+          <button
+            type='button'
+            className='atomic-signin-link'
+            onClick={() => setSentTo(null)}
+          >
+            Back
+          </button>
+        </div>
+      </ServiceTheme>
+    );
+  }
+
   return (
     <ServiceTheme>
       <AccountSignIn
@@ -235,16 +258,7 @@ export function AccountSignInPanel({
         theme={theme.darkMode ? 'dark' : 'light'}
         assistedRecovery={providers.assisted_recovery}
         showInfo={!hideInfo}
-        notice={
-          error ? (
-            <CardError role='alert'>{error}</CardError>
-          ) : sentTo ? (
-            <Sent role='status'>
-              We sent a link to {sentTo}. Open it, then come back here: this
-              page continues by itself.
-            </Sent>
-          ) : null
-        }
+        notice={error ? <CardError role='alert'>{error}</CardError> : null}
       />
     </ServiceTheme>
   );

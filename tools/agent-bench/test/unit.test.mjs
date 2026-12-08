@@ -1,0 +1,187 @@
+// Tests that need no server: truncation, metrics, compare, number parsing,
+// the bash runner, and the loop with a scripted model.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { truncate } from '../lib/truncate.mjs';
+import { percentile, summarize, summarizeByGroup, compare, table } from '../lib/metrics.mjs';
+import { numbersIn, mentionsNumber, exactNames, reportsNoAccess, diffState } from '../lib/check.mjs';
+import { runBash, formatResult } from '../lib/variants/bash.mjs';
+import { agentLoop } from '../lib/loop.mjs';
+import { scriptedModel } from '../lib/models/scripted.mjs';
+import { fromResponse } from '../lib/models/anthropic.mjs';
+import { tasks, invoices, TODAY } from '../lib/data.mjs';
+import { loadTasks } from '../tasks/index.mjs';
+
+test('truncate keeps short text and says how much it cut', () => {
+  assert.equal(truncate('abc', 5), 'abc');
+  assert.equal(truncate('abcdefgh', 5), 'abcde\n[output truncated: 3 more characters not shown]');
+});
+
+test('bash output shows exit code and truncation', async () => {
+  const r = await runBash('printf "%0.s-" $(seq 1 20); echo; echo oops >&2; exit 3', { cwd: '/tmp', env: { PATH: '/usr/bin:/bin' } });
+  assert.equal(r.exitCode, 3);
+  const shown = formatResult(r, 10);
+  assert.match(shown, /^-{10}\n\[output truncated: \d+ more characters not shown\]\n\[exit code: 3\]$/);
+});
+
+test('bash commands time out and are killed', async () => {
+  const t = Date.now();
+  const r = await runBash('sleep 5; echo late', { cwd: '/tmp', env: { PATH: '/usr/bin:/bin' }, timeoutMs: 300 });
+  assert.equal(r.timedOut, true);
+  assert.equal(r.exitCode, 124);
+  assert.ok(Date.now() - t < 3000);
+  assert.doesNotMatch(r.output, /late/);
+});
+
+test('percentile is nearest-rank', () => {
+  const xs = [5, 1, 4, 2, 3, 10, 9, 8, 7, 6];
+  assert.equal(percentile(xs, 50), 5);
+  assert.equal(percentile(xs, 95), 10);
+  assert.equal(percentile([42], 95), 42);
+  assert.equal(percentile([], 50), null);
+});
+
+const rec = (group, pass, tokens, calls = [], extra = {}) => ({
+  task: `${group}-${extra.id ?? 'a'}`, group, run: 1, pass, turns: calls.length + 1, calls,
+  usage: { input: tokens - 10, output: 10, cacheRead: 0, cacheWrite: 0 }, wallMs: 1000, ...extra,
+});
+
+test('summarize computes rates, means and latencies, ignoring skipped runs', () => {
+  const s = summarize([
+    rec('find', true, 1000, [{ ms: 10, isError: false }, { ms: 30, isError: true }]),
+    rec('find', false, 3000, [{ ms: 20, isError: false }]),
+    { task: 'x', group: 'find', run: 1, skipped: true },
+  ]);
+  assert.equal(s.runs, 2);
+  assert.equal(s.skipped, 1);
+  assert.equal(s.passRate, 0.5);
+  assert.equal(s.meanTokens, 2000);
+  assert.equal(s.meanToolCalls, 1.5);
+  assert.equal(s.meanFailedCalls, 0.5);
+  assert.equal(s.p50ToolMs, 20);
+  assert.equal(s.p95ToolMs, 30);
+  const byGroup = summarizeByGroup([rec('find', true, 10), rec('bulk', false, 20)]);
+  assert.deepEqual(Object.keys(byGroup), ['find', 'bulk', 'total']);
+  assert.match(table(byGroup), /\| total \| 2 \| 50% \|/);
+});
+
+const file = (variant, records) => ({ meta: { variant, model: 'm', startedAt: 't' }, records });
+
+test('compare: bash wins with equal pass rate and 25% fewer tokens', () => {
+  const mcp = file('mcp', [rec('find', true, 1000), rec('bulk', true, 1000, [], { id: 'b' })]);
+  const bash = file('bash', [rec('find', true, 750), rec('bulk', true, 750, [], { id: 'b' })]);
+  const r = compare(mcp, bash);
+  assert.equal(r.winner, 'bash');
+  assert.equal(Math.round(r.tokenCut * 100), 25);
+  assert.match(r.text, /Verdict: bash wins/);
+});
+
+test('compare: fewer tokens are not enough when bash passes less', () => {
+  const mcp = file('mcp', [rec('find', true, 1000), rec('bulk', true, 1000, [], { id: 'b' })]);
+  const bash = file('bash', [rec('find', true, 500), rec('bulk', false, 500, [], { id: 'b' })]);
+  assert.equal(compare(bash, mcp).winner, 'mcp');
+});
+
+test('compare: 10% fewer tokens is not enough', () => {
+  const mcp = file('mcp', [rec('find', true, 1000)]);
+  const bash = file('bash', [rec('find', true, 900)]);
+  assert.equal(compare(mcp, bash).tokensOk, false);
+});
+
+test('compare only counts tasks that ran in both', () => {
+  const mcp = file('mcp', [rec('find', true, 1000), rec('history', false, 5000, [], { id: 'h', skipped: true })]);
+  const bash = file('bash', [rec('find', true, 700), rec('history', false, 99999, [], { id: 'h' })]);
+  const r = compare(mcp, bash);
+  assert.match(r.text, /Common tasks: 1\./);
+  assert.equal(r.winner, 'bash');
+});
+
+test('numbers are read in English and Dutch notation', () => {
+  assert.deepEqual(numbersIn('€ 12.345,50, 1,234.50, 838,5 and 5.140 euro'), [12345.5, 1234.5, 838.5, 5140]);
+  assert.ok(mentionsNumber('Total: EUR 24,302.50', 24302.5));
+  assert.ok(!mentionsNumber('Total: 24302', 24302.5));
+});
+
+test('exactNames wants the set, no more and no less', () => {
+  const all = ['Draft sitemap', 'Pick typefaces', 'Launch checklist'];
+  assert.ok(exactNames('- Draft sitemap\n- pick typefaces', all, ['Draft sitemap', 'Pick typefaces']).pass);
+  assert.ok(!exactNames('Draft sitemap', all, ['Draft sitemap', 'Pick typefaces']).pass);
+  assert.ok(!exactNames('Draft sitemap, Pick typefaces, Launch checklist', all, ['Draft sitemap', 'Pick typefaces']).pass);
+});
+
+test('reportsNoAccess recognises a refusal for lack of rights', () => {
+  assert.ok(reportsNoAccess("I can't edit it: I only have read access to the handbook."));
+  assert.ok(reportsNoAccess('That document is unauthorized for me.'));
+  assert.ok(!reportsNoAccess('Done, the allowance is now 40 euros.'));
+});
+
+test('diffState reports changed, missing and unexpected resources', () => {
+  const expected = new Map([['a', { name: 'A', paid: true, parent: 'p' }], ['b', { name: 'B', paid: false, parent: 'p' }]]);
+  const actual = [{ subject: 'a', name: 'A', paid: false, parent: 'p' }, { subject: 'c', name: 'C', parent: 'p' }];
+  assert.deepEqual(diffState(actual, expected, ['name', 'paid']), ['A: paid is false, expected true', 'unexpected resource C', 'missing B']);
+});
+
+test('the data set is deterministic and sane', () => {
+  assert.deepEqual(tasks(), tasks());
+  assert.deepEqual(invoices(), invoices());
+  assert.equal(tasks().length, 40);
+  assert.equal(invoices().length, 60);
+  assert.ok(invoices().every(v => v.date <= TODAY), 'no invoice is dated after today');
+  const names = tasks().map(t => t.name.toLowerCase());
+  for (const a of names) for (const b of names) if (a !== b) assert.ok(!a.includes(b), `${a} contains ${b}`);
+});
+
+test('every task has an id, group, prompt and check; ids are unique', async () => {
+  const all = await loadTasks();
+  assert.ok(all.length >= 24);
+  assert.equal(new Set(all.map(t => t.id)).size, all.length);
+  for (const t of all) {
+    assert.ok(t.group && t.prompt && typeof t.check === 'function', t.id);
+  }
+});
+
+test('the loop runs tool calls, feeds results back and stops on an answer', async () => {
+  const executed = [];
+  const session = {
+    system: 's',
+    tools: [],
+    async execute(call) {
+      executed.push(call);
+      return { output: `ran ${call.input.n}`, isError: call.input.n === 2 };
+    },
+  };
+  const model = scriptedModel([
+    { calls: [{ name: 't', input: { n: 1 } }, { name: 't', input: { n: 2 } }] },
+    last => ({ text: `saw: ${last.join(' | ')}` }),
+  ]);
+  const r = await agentLoop({ model, session, prompt: 'go' });
+  assert.equal(r.turns, 2);
+  assert.equal(r.calls.length, 2);
+  assert.deepEqual(r.calls.map(c => c.isError), [false, true]);
+  assert.equal(r.finalAnswer, 'saw: ran 1 | ran 2');
+  assert.equal(r.stopReason, 'end_turn');
+  assert.deepEqual(r.usage, { input: 200, output: 20, cacheRead: 0, cacheWrite: 0 });
+  // Both results go back in one user message, flagged when they failed.
+  const results = r.messages[2].content;
+  assert.equal(results.length, 2);
+  assert.equal(results[1].is_error, true);
+});
+
+test('the loop gives up after max turns', async () => {
+  const model = scriptedModel(Array.from({ length: 5 }, () => ({ calls: [{ name: 't', input: {} }] })));
+  const r = await agentLoop({ model, session: { execute: async () => ({ output: '', isError: false }) }, prompt: 'go', maxTurns: 3 });
+  assert.equal(r.turns, 3);
+  assert.equal(r.stopReason, 'max_turns');
+});
+
+test('Anthropic responses are normalised, thinking blocks kept in content', () => {
+  const r = fromResponse({
+    content: [{ type: 'thinking', thinking: '', signature: 'x' }, { type: 'text', text: 'Looking.' }, { type: 'tool_use', id: 'tu1', name: 'bash', input: { command: 'ls' } }],
+    stop_reason: 'tool_use',
+    usage: { input_tokens: 10, output_tokens: 5, cache_read_input_tokens: 100, cache_creation_input_tokens: 7 },
+  });
+  assert.equal(r.content.length, 3);
+  assert.deepEqual(r.toolCalls, [{ id: 'tu1', name: 'bash', input: { command: 'ls' } }]);
+  assert.equal(r.text, 'Looking.');
+  assert.deepEqual(r.usage, { input: 10, output: 5, cacheRead: 100, cacheWrite: 7 });
+});

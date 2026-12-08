@@ -770,18 +770,17 @@ impl ClientDb {
 
     /// Move the old messages of whole chats into pages, until about `limit`
     /// messages are done. Returns `{ "done": n, "total": n, "finished": bool }`
-    /// as JSON. `local_only_drives_json` is a JSON array of the drives that
-    /// exist only in this store: pages are written for those alone. A drive a
+    /// as JSON. `unhosted_drives_json` is a JSON array of the unhosted
+    /// drives (no server hosts them): pages are written for those alone. A drive a
     /// server hosts gets its pages from the server; for those this only drops
     /// cached `Message`s whose entry is already in a page it holds.
     #[wasm_bindgen(js_name = "migrateMessagesStep")]
     pub async fn migrate_messages_step(
         &self,
         limit: u32,
-        local_only_drives_json: &str,
+        unhosted_drives_json: &str,
     ) -> Result<String, JsError> {
-        let drives: Vec<String> =
-            serde_json::from_str(local_only_drives_json).map_err(to_js_err)?;
+        let drives: Vec<String> = serde_json::from_str(unhosted_drives_json).map_err(to_js_err)?;
         let create_in = atomic_lib::db::chat_migration_drive_set(drives);
         let step = self
             .db()
@@ -804,10 +803,9 @@ impl ClientDb {
     pub async fn migrate_ai_chats_step(
         &self,
         limit: u32,
-        local_only_drives_json: &str,
+        unhosted_drives_json: &str,
     ) -> Result<String, JsError> {
-        let drives: Vec<String> =
-            serde_json::from_str(local_only_drives_json).map_err(to_js_err)?;
+        let drives: Vec<String> = serde_json::from_str(unhosted_drives_json).map_err(to_js_err)?;
         let create_in = atomic_lib::db::chat_migration_drive_set(drives);
         let step = self
             .db()
@@ -1246,8 +1244,8 @@ pub fn argon2id_derive_key_js(
 /// Only ever called for the *current* identity's file, after that file failed
 /// to open with `WRONG_KEY_MARKER` and only when the JS caller opted in via
 /// `discardUndecryptable`. Being unreadable today is not on its own a reason to
-/// delete: the key may be recoverable, and a local-only drive has no copy
-/// anywhere else. `browser/lib/src/client-db-open.ts` holds that judgement.
+/// delete: the key may be recoverable, and an unhosted drive's copy here may
+/// be the only one (no backup or paired device yet). `browser/lib/src/client-db-open.ts` holds that judgement.
 /// Other agents' files are untouched: the caller passes the name it was about
 /// to open, and `validate_db_name` keeps that a plain filename in the OPFS root.
 #[wasm_bindgen(js_name = "deleteClientDb")]
@@ -1482,9 +1480,20 @@ pub fn conversation_encryption_key(vault_proof: &[u8]) -> Result<String, JsError
     Ok(atomic_lib::conversation::encryption_public_key(vault_proof))
 }
 
+/// The agent's public X-Wing key (X25519 + ML-KEM-768), base64url, derived
+/// from its vault proof.
+///
+/// Published on the Agent resource as `hybridEncryptionKey`. When every member
+/// of a conversation has one, its epoch keys are wrapped with it.
+#[wasm_bindgen(js_name = "conversationHybridKey")]
+pub fn conversation_hybrid_key(vault_proof: &[u8]) -> Result<String, JsError> {
+    check_agent_proof(vault_proof)?;
+    Ok(atomic_lib::conversation::hybrid_public_key(vault_proof))
+}
+
 /// Adds an epoch with a fresh key to a conversation keyring, wrapped to
-/// `members_json` (`[{agent, encryptionKey}]`). Pass an empty string to start
-/// a new keyring. Returns the updated keyring JSON.
+/// `members_json` (`[{agent, encryptionKey, hybridKey?}]`). Pass an empty
+/// string to start a new keyring. Returns the updated keyring JSON.
 #[wasm_bindgen(js_name = "conversationAddEpoch")]
 pub fn conversation_add_epoch(keyring_json: &str, members_json: &str) -> Result<String, JsError> {
     use atomic_lib::conversation::{Keyring, Member};

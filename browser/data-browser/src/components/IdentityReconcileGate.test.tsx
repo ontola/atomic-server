@@ -21,17 +21,19 @@ const state = vi.hoisted(() => ({
   sync: vi.fn(),
   link: vi.fn(),
   backup: vi.fn(),
+  personalVault: vi.fn(),
   message: vi.fn(),
   binding: vi.fn(),
   archive: vi.fn(),
+  vault: vi.fn(),
   guest: true,
 }));
 const store = {
   getAgent: () => ({ ...state.agent, privateDrive: 'did:ad:home' }),
   getServerUrl: () => 'https://node.example',
   getDrive: () => 'did:ad:drive',
-  // A guest's own subject is registered as local-only.
-  isLocalOnlyDrive: (subject: string) =>
+  // A guest's own subject is registered as unhosted.
+  isUnhostedDrive: (subject: string) =>
     state.guest && subject === 'did:ad:agent:old',
 };
 vi.mock('@tomic/react', () => ({ useStore: () => store }));
@@ -57,6 +59,10 @@ vi.mock('../helpers/managed', () => ({
 }));
 vi.mock('../helpers/managed/recovery', () => ({
   ensureAccountBackup: state.backup,
+}));
+vi.mock('../helpers/managed/vaultAutoBackup', () => ({
+  backUpOwnDrives: state.vault,
+  ensureVaultBackup: state.personalVault,
 }));
 vi.mock('../helpers/managed/driveHandover', () => ({
   handOverDrives: state.handOver,
@@ -108,6 +114,8 @@ beforeEach(() => {
   state.archive.mockResolvedValue(undefined);
   state.link.mockResolvedValue('linked');
   state.backup.mockResolvedValue('saved');
+  state.personalVault.mockResolvedValue({ status: 'skipped', reason: 'test' });
+  state.vault.mockResolvedValue([]);
   state.evaluate.mockResolvedValue({ ok: true, managedAccount: null });
   state.workspace.mockResolvedValue('none');
   state.handOver.mockResolvedValue({
@@ -195,6 +203,23 @@ it('backs the identity up once the account has adopted it', async () => {
   expect(state.message).not.toHaveBeenCalled();
 });
 
+it('backs the personal drive up in Cloud Vault once the account has adopted the identity', async () => {
+  render(view());
+  await act(async () => {});
+  expect(state.personalVault).toHaveBeenCalledWith(store, 'did:ad:home');
+  expect(state.navigate).not.toHaveBeenCalled();
+});
+
+it('keeps going when the vault backup fails', async () => {
+  state.personalVault.mockRejectedValue(new Error('vault down'));
+  state.backup.mockResolvedValue('no-secret');
+  render(view());
+  await act(async () => {});
+  expect(state.personalVault).toHaveBeenCalled();
+  // The report after it still runs.
+  expect(state.message).toHaveBeenCalled();
+});
+
 it.each(['failed', 'linked_elsewhere', 'email_not_confirmed', 'skipped'])(
   'stores no backup when linking ended as %s',
   async outcome => {
@@ -202,8 +227,38 @@ it.each(['failed', 'linked_elsewhere', 'email_not_confirmed', 'skipped'])(
     render(view());
     await act(async () => {});
     expect(state.backup).not.toHaveBeenCalled();
+    expect(state.vault).not.toHaveBeenCalled();
   },
 );
+
+it("turns on Cloud Vault for the guest's drives once the account adopts it, once", async () => {
+  // A subject of its own: the gate remembers per session whom it started.
+  state.agent = { subject: 'did:ad:agent:registered-guest' };
+  const order: string[] = [];
+  state.backup.mockImplementation(async () => {
+    order.push('identity');
+
+    return 'saved';
+  });
+  state.vault.mockImplementation(async () => {
+    order.push('drives');
+
+    return [];
+  });
+  const mounted = render(view());
+  await act(async () => {});
+  expect(state.vault).toHaveBeenCalledWith(
+    store,
+    expect.objectContaining({ subject: 'did:ad:agent:registered-guest' }),
+  );
+  // The identity backup first: the vault only trusts an adopted identity.
+  expect(order).toEqual(['identity', 'drives']);
+
+  state.pathname = '/app/other';
+  mounted.rerender(view());
+  await act(async () => {});
+  expect(state.vault).toHaveBeenCalledTimes(1);
+});
 
 it('reports a guest that has no secret to back up, without navigating', async () => {
   state.backup.mockResolvedValue('no-secret');
@@ -240,7 +295,7 @@ it.each(['some', 'unknown'])(
         carryOver: expect.any(Function),
       }),
     );
-    // Local-only drives are copied out of the old identity's database.
+    // Unhosted drives are copied out of the old identity's database.
     await state.handOver.mock.calls[0][1].carryOver(['did:ad:kept']);
     expect(state.stage).toHaveBeenCalledWith(store, {
       from: 'did:ad:agent:old',

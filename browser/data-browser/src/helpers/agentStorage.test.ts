@@ -156,7 +156,26 @@ describe('keeping a replaced identity', () => {
     expect((previous.record as { keyPair: CryptoKeyPair }).keyPair).toBe(
       keyPair,
     );
-    expect(previous.localOnlyDrives).toEqual(['did:ad:kept', 'did:ad:other']);
+    expect(previous.unhostedDrives).toEqual(['did:ad:kept', 'did:ad:other']);
+  });
+
+  it('keeps the historical stored field `localOnlyDrives`, for older builds and rollbacks', async () => {
+    await saveAgentToIDB(await makeSecret(), { adoptOnDevice: false });
+    const { subject } = store.get(AGENT_IDB_KEY) as { subject: string };
+    store.set('atomic.previousIdentities', [
+      { subject, savedAt: 1, record: {}, localOnlyDrives: ['did:ad:old'] },
+    ]);
+
+    await archiveStoredAgent(subject, ['did:ad:new']);
+
+    const [previous] = await readPreviousIdentities();
+    expect(previous.unhostedDrives).toEqual(['did:ad:old', 'did:ad:new']);
+    const [stored] = store.get('atomic.previousIdentities') as Record<
+      string,
+      unknown
+    >[];
+    expect(stored.localOnlyDrives).toEqual(['did:ad:old', 'did:ad:new']);
+    expect(stored).not.toHaveProperty('unhostedDrives');
   });
 
   it('finds the stored key when asked for the other spelling of the same agent', async () => {
@@ -259,6 +278,27 @@ describe('sealed copy of a guest secret for the account backup', () => {
           subject,
         ),
       );
+    });
+  });
+
+  it('keeps the canonical spelling of a pasted secret', async () => {
+    const { subject, secret } = await guest();
+    const pasted = `  "${secret.match(/.{1,20}/g)!.join('\u200B\n')}"\n`;
+    await keepSecretForBackup(pasted);
+
+    expect(await readSecretForBackup(subject)).toBe(secret);
+  });
+
+  it('stores a pasted secret in the canonical spelling where Web Crypto is absent', async () => {
+    const { subject, secret } = await guest();
+    const urlSafe = secret
+      .replace(/\+/g, '-')
+      .replace(/\//g, '_')
+      .replace(/=+$/, '');
+
+    await withoutSubtleCrypto(async () => {
+      await saveAgentToIDB(`"${urlSafe}"`);
+      expect(await readSecretForBackup(subject)).toBe(secret);
     });
   });
 

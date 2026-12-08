@@ -7,9 +7,9 @@ import { sameAgent } from './recovery';
 import { randomBytes } from '@tomic/resource-ui/helpers/bytes';
 
 /**
- * Carrying local-only drives from a replaced identity into the account's.
+ * Carrying unhosted drives from a replaced identity into the account's.
  *
- * A local-only drive (a guest's Welcome drive) lives in its
+ * An unhosted drive (a guest's Welcome drive) lives in its
  * identity's own encrypted database, and the switch opens the account's
  * database instead. `initClientDb` refuses to seed one identity's database
  * from another's in-memory resources: on a shared device that would hand one
@@ -62,7 +62,7 @@ export type CarryOverStore = {
   getAgent(): { subject?: string } | undefined;
   waitForClientDb(timeoutMs?: number): Promise<boolean>;
   getClientDb(): CarryOverDb | undefined;
-  registerLocalOnlyDrive(drive: string): void;
+  registerUnhostedDrive(drive: string): void;
 };
 
 type StagedBlob = { hash: Uint8Array; data: Uint8Array };
@@ -222,7 +222,7 @@ const importing = new Map<string, Promise<string[]>>();
 
 /**
  * Import what was staged for `agent` into its database, once that is the one
- * attached, and register the drives as local-only. Resolves to the drives
+ * attached, and register the drives as unhosted. Resolves to the drives
  * imported, or none when there is nothing to import yet. Throws when an
  * import failed; the staging stays, and a later call tries again (a Loro
  * merge makes a repeat harmless).
@@ -273,7 +273,7 @@ async function runImport(
 
   for (const entry of carryOver.drives) {
     // Before the import, so nothing about the drive is routed to a server.
-    store.registerLocalOnlyDrive(entry.drive);
+    store.registerUnhostedDrive(entry.drive);
 
     const result = await db.vaultImport(
       entry.key,

@@ -1,4 +1,4 @@
-import { JSONValue, Resource, useStore } from '@tomic/react';
+import { JSONValue, Resource, SaveQueuedError, useStore } from '@tomic/react';
 import { useCallback } from 'react';
 import toast from 'react-hot-toast';
 import { constructOpenURL } from '../helpers/navigation';
@@ -47,7 +47,16 @@ export function useCreateAndNavigate(): CreateAndNavigate {
       });
 
       try {
-        await resource.save();
+        try {
+          await resource.save();
+        } catch (e) {
+          // The resource exists on this device; only the server has not
+          // acknowledged it (offline, or a node that does not host the drive
+          // and is being moved to browser-only by the app). That is a normal
+          // queued state, so the person still lands on it. Real failures
+          // (Unauthorized, ...) still end up in the catch below.
+          if (!(e instanceof SaveQueuedError)) throw e;
+        }
 
         if (onCreated) {
           await onCreated(resource);

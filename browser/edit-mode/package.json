@@ -1,7 +1,7 @@
 {
   "name": "@tomic/edit-mode",
-  "version": "0.41.2",
-  "description": "Turn any page rendered from Atomic Data into an editable local-first clone: 'Edit this page' for visitors (guest agent + local-only drive, zero server writes) and inline-editing UI chrome.",
+  "version": "0.41.3",
+  "description": "Turn any page rendered from Atomic Data into an editable local-first clone: 'Edit this page' for visitors (guest agent + unhosted drive, zero server writes) and inline-editing UI chrome.",
   "type": "module",
   "license": "MIT",
   "author": "Ontola",

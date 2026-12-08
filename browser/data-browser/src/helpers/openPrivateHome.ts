@@ -72,7 +72,7 @@ async function prepare(
   // composes the same title from a component, where the catalog is up.
   await store.ensurePrivateDrive(
     name ? /* @wc-ignore */ `${name}'s Drive` : undefined,
-    { localOnly: isOriginWithoutNode(store.getServerUrl()) },
+    { unhosted: isOriginWithoutNode(store.getServerUrl()) },
   );
 
   return 'created';

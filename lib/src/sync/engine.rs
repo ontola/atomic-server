@@ -2326,7 +2326,17 @@ fn prepare_sync_entry(
     };
     let doc = match base {
         Some(doc) => {
-            doc.import_update(&entry.loro_bytes).ok()?;
+            // Causality guard (G4): ops waiting for a base we lack are kept
+            // aside, not stored as if applied. A delta of only such ops
+            // imports nothing and is not counted.
+            let imported =
+                super::ws_apply::import_with_parked(store, key, &doc, &entry.loro_bytes).ok()?;
+            if imported.pending {
+                super::ws_apply::park_update(store, key, &entry.loro_bytes).ok()?;
+            }
+            if !imported.changed && imported.pending {
+                return None;
+            }
             doc
         }
         None => {
@@ -4117,5 +4127,348 @@ mod bootstrap_and_sub_tests {
         let out = handle_frame_full(&frame, &db, &mut agent).await;
         assert!(out.frames.is_empty());
         assert_eq!(out.unsubscribe.as_deref(), Some("did:ad:whatever"));
+    }
+}
+
+/// The causality guard on `SYNC_PUSH` (G4 in the 2026-12 test audit).
+///
+/// `/commit` refuses a Loro delta whose ops depend on ops the receiver never
+/// got (`commit_with_pending_loro_deps_is_rejected` in `commit.rs`). The
+/// `SYNC_PUSH` importer (`prepare_sync_entry`) calls `import_update`, which
+/// drops Loro's pending status, and stores the merged snapshot. These tests
+/// pin what a receiver must do with such a delta: not count it as imported
+/// (the sender would believe it delivered), and not lose it once the missing
+/// base arrives.
+#[cfg(test)]
+mod sync_push_pending_deps_tests {
+    use super::*;
+    use crate::agents::ForAgent;
+    use crate::loro::AtomicLoroDoc;
+    use crate::sync::protocol;
+    use crate::values::Value;
+
+    /// A folder on `db`, and the deltas of two edits to it made elsewhere:
+    /// `base` (the description) and `orphan` (the name), where `orphan` was
+    /// exported after `base` and so depends on it.
+    struct Fixture {
+        db: Db,
+        agent: crate::agents::Agent,
+        drive: String,
+        subject: String,
+        base: Vec<u8>,
+        orphan: Vec<u8>,
+    }
+
+    async fn fixture(name: &str) -> Fixture {
+        let db = Db::init_temp(name).await.unwrap();
+        let (agent, drive) = db.setup("Alice").await.unwrap();
+        let subject = db
+            .create_resource(crate::urls::FOLDER, &drive, "Original", None)
+            .await
+            .unwrap();
+        let key = crate::Subject::from_raw(&subject, db.get_base_domain().as_deref()).pure_id();
+        let stored = db
+            .kv
+            .get(Tree::LoroSnapshots, key.as_bytes())
+            .unwrap()
+            .expect("a created resource has a snapshot");
+
+        let device = AtomicLoroDoc::from_snapshot(&stored).unwrap();
+        device.use_fresh_peer().unwrap();
+        let synced = device.oplog_vv();
+        device
+            .set_property(
+                crate::urls::DESCRIPTION,
+                &Value::String("the edit that never arrived".into()),
+            )
+            .unwrap();
+        device.commit_with_message("base");
+        let base = device.export_updates_since(&synced);
+        let after_base = device.oplog_vv();
+        device
+            .set_property(crate::urls::NAME, &Value::String("Renamed".into()))
+            .unwrap();
+        device.commit_with_message("orphan");
+        let orphan = device.export_updates_since(&after_base);
+
+        Fixture {
+            db,
+            agent,
+            drive,
+            subject,
+            base,
+            orphan,
+        }
+    }
+
+    async fn push(f: &Fixture, bytes: &[u8]) -> usize {
+        let frame = protocol::encode_sync_push(&f.drive, &[(f.subject.as_str(), bytes)], true);
+        let decoded = protocol::decode_sync_push(&frame[1..]).unwrap();
+        import_sync_push(&decoded, &f.db, &ForAgent::from(f.agent.clone()), false)
+            .await
+            .map(|(count, _)| count)
+            .unwrap_or(0)
+    }
+
+    async fn stored(f: &Fixture, prop: &str) -> Option<String> {
+        f.db.get_resource(&f.subject.as_str().into())
+            .await
+            .unwrap()
+            .get(prop)
+            .ok()
+            .map(|v| v.to_string())
+    }
+
+    /// G4: a delta whose ops all park as pending changed nothing, so it is
+    /// not reported as imported.
+    #[tokio::test]
+    async fn a_pushed_delta_with_missing_deps_is_not_counted_as_imported() {
+        let f = fixture("push_pending_not_counted").await;
+        let count = push(&f, &f.orphan).await;
+        assert_eq!(
+            stored(&f, crate::urls::NAME).await.as_deref(),
+            Some("Original"),
+            "nothing of a parked delta can be applied"
+        );
+        assert_eq!(
+            count, 0,
+            "a delta whose ops all parked as pending must not be reported as imported"
+        );
+    }
+
+    /// Whatever the importer reports, the parked ops must not be lost: once
+    /// the missing base arrives, both edits are there. The stored snapshot
+    /// does not keep Loro's pending ops, so the delta is parked beside it.
+    #[tokio::test]
+    async fn a_pushed_delta_with_missing_deps_lands_once_its_base_arrives() {
+        let f = fixture("push_pending_then_base").await;
+        push(&f, &f.orphan).await;
+        push(&f, &f.base).await;
+        assert_eq!(
+            stored(&f, crate::urls::DESCRIPTION).await.as_deref(),
+            Some("the edit that never arrived")
+        );
+        assert_eq!(
+            stored(&f, crate::urls::NAME).await.as_deref(),
+            Some("Renamed"),
+            "the delta that arrived first must not have been dropped"
+        );
+    }
+
+    /// Control: the same two deltas in causal order import normally.
+    #[tokio::test]
+    async fn the_same_deltas_in_order_import_normally() {
+        let f = fixture("push_in_order").await;
+        assert_eq!(push(&f, &f.base).await, 1);
+        assert_eq!(push(&f, &f.orphan).await, 1);
+        assert_eq!(
+            stored(&f, crate::urls::NAME).await.as_deref(),
+            Some("Renamed")
+        );
+    }
+}
+
+/// Diverged version vectors (G3 in the 2026-12 test audit): two devices of
+/// the same person each edit the SAME subject before they reconcile, so each
+/// side is ahead of the other. `handle_sync_vv_reconcile` must push the
+/// server's side and ask for the client's (`pull` + `pullFrom`), and after
+/// that both stores hold both edits and agree on the drive hash.
+#[cfg(test)]
+mod diverged_reconcile_tests {
+    use crate::agents::ForAgent;
+    use crate::db::trees::Tree;
+    use crate::loro::AtomicLoroDoc;
+    use crate::sync::{engine, protocol};
+    use crate::{Db, Storelike, Value};
+    use std::collections::HashMap;
+
+    fn snapshot_key(db: &Db, subject: &str) -> String {
+        crate::Subject::from_raw(subject, db.get_base_domain().as_deref()).pure_id()
+    }
+
+    /// An edit made on this device: a delta from a fresh peer, applied the
+    /// way a local write lands in the store.
+    async fn edit(db: &Db, subject: &str, props: &[(&str, &str)]) {
+        let stored = db
+            .kv
+            .get(Tree::LoroSnapshots, snapshot_key(db, subject).as_bytes())
+            .unwrap()
+            .expect("subject is stored");
+        let doc = AtomicLoroDoc::from_snapshot(&stored).unwrap();
+        doc.use_fresh_peer().unwrap();
+        let before = doc.oplog_vv();
+        for (prop, value) in props {
+            doc.set_property(prop, &Value::String((*value).into()))
+                .unwrap();
+        }
+        doc.commit_with_message("local edit");
+        crate::sync::ws_apply::apply_state_update(db, subject, &doc.export_updates_since(&before))
+            .await
+            .unwrap();
+    }
+
+    async fn drive_vvs(db: &Db, drive: &str) -> HashMap<String, HashMap<String, i32>> {
+        let subject = crate::Subject::from_raw(drive, db.get_base_domain().as_deref());
+        let subjects = engine::collect_drive_subjects(db, &subject).await;
+        engine::build_drive_vvs(db, &subjects)
+    }
+
+    /// One client-initiated reconcile, client `b` against server `a`, the
+    /// way the WS and Iroh initiators run it: SYNC_VV, import the server's
+    /// SYNC_PUSH, answer the SYNC_DIFF's `pull` with deltas since `pullFrom`.
+    /// Returns (imported on b, imported on a).
+    async fn reconcile(a: &Db, b: &Db, drive: &str, owner: &ForAgent) -> (usize, usize) {
+        // The sparse `SYNC` (hash v2) that current clients send. The dense
+        // v1 hash indexes counters by the sorted peer list and never names a
+        // peer, so two devices that each edited a subject under a fresh peer
+        // hash the same whenever those peers sort into the same place: the
+        // server then answers SYNC_OK and the edits never cross. That made
+        // this test pass or fail by the random peer ids.
+        let vvs = drive_vvs(b, drive).await;
+        let hash = engine::compute_drive_hash_v2(&vvs);
+        let frames = engine::handle_sync_vv_reconcile(
+            drive,
+            &hash,
+            2,
+            || vvs,
+            None,
+            a,
+            owner,
+            engine::WireScheme::CANONICAL,
+            false,
+        )
+        .await;
+        let (mut into_b, mut into_a) = (0, 0);
+        for frame in frames.iter().filter(|f| !f.is_empty()) {
+            let payload = &frame[1..];
+            if frame[0] == protocol::tag::SYNC_PUSH {
+                let push = protocol::decode_sync_push(payload).unwrap();
+                into_b += engine::import_sync_push(&push, b, &ForAgent::Sudo, false)
+                    .await
+                    .unwrap()
+                    .0;
+            } else if frame[0] == protocol::tag::SYNC_DIFF {
+                let diff = protocol::decode_sync_diff(payload).unwrap();
+                let mut entries: Vec<(String, Vec<u8>)> = Vec::new();
+                for subject in &diff.pull {
+                    let stored =
+                        b.kv.get(Tree::LoroSnapshots, snapshot_key(b, subject).as_bytes())
+                            .unwrap()
+                            .expect("b holds what a asks for");
+                    let doc = AtomicLoroDoc::from_snapshot(&stored).unwrap();
+                    let since = diff
+                        .pull_from
+                        .get(subject)
+                        .map(AtomicLoroDoc::vv_from_map)
+                        .unwrap_or_default();
+                    entries.push((subject.clone(), doc.export_updates_since(&since)));
+                }
+                if entries.is_empty() {
+                    continue;
+                }
+                let refs: Vec<(&str, &[u8])> = entries
+                    .iter()
+                    .map(|(s, bytes)| (s.as_str(), bytes.as_slice()))
+                    .collect();
+                let frame = protocol::encode_sync_push(&diff.drive, &refs, true);
+                let push = protocol::decode_sync_push(&frame[1..]).unwrap();
+                into_a += engine::import_sync_push(&push, a, owner, false)
+                    .await
+                    .expect("the owner's push is admitted")
+                    .0;
+            }
+        }
+        (into_b, into_a)
+    }
+
+    async fn props(db: &Db, subject: &str) -> (String, String, String) {
+        let r = db.get_resource(&subject.into()).await.unwrap();
+        let get = |p: &str| r.get(p).map(|v| v.to_string()).unwrap_or_default();
+        (
+            get(crate::urls::NAME),
+            get(crate::urls::DESCRIPTION),
+            get(crate::urls::SHORTNAME),
+        )
+    }
+
+    #[tokio::test]
+    async fn both_devices_edited_the_same_subject_and_reconcile_to_both_edits() {
+        // Device A (the server here) with a private drive and a folder.
+        let a = Db::init_temp("diverged_a").await.unwrap();
+        let (agent, drive) = a.setup("Alice").await.unwrap();
+        let folder = a
+            .create_resource(crate::urls::FOLDER, &drive, "Shared", None)
+            .await
+            .unwrap();
+        let owner = ForAgent::AgentSubject(agent.subject.clone());
+
+        // Device B: the same identity, synced once.
+        let b = Db::init_temp("diverged_b").await.unwrap();
+        let same = crate::agents::Agent::from_secret(&agent.build_secret().unwrap()).unwrap();
+        b.set_default_agent(same);
+        b.set_active_drive(&drive).unwrap();
+        let (pulled, _) = reconcile(&a, &b, &drive, &owner).await;
+        assert!(pulled > 0, "the first reconcile copies the drive to b");
+        assert_eq!(props(&b, &folder).await.0, "Shared");
+
+        // Both edit the same folder while apart: one property each, and the
+        // name on both sides.
+        edit(
+            &a,
+            &folder,
+            &[
+                (crate::urls::DESCRIPTION, "from A"),
+                (crate::urls::NAME, "A's name"),
+            ],
+        )
+        .await;
+        edit(
+            &b,
+            &folder,
+            &[
+                (crate::urls::SHORTNAME, "from-b"),
+                (crate::urls::NAME, "B's name"),
+            ],
+        )
+        .await;
+        let key = snapshot_key(&a, &folder);
+        let vv_a = drive_vvs(&a, &drive).await[&key].clone();
+        let vv_b = drive_vvs(&b, &drive).await[&key].clone();
+        assert!(
+            vv_a.iter()
+                .any(|(p, c)| vv_b.get(p).copied().unwrap_or(0) < *c)
+                && vv_b
+                    .iter()
+                    .any(|(p, c)| vv_a.get(p).copied().unwrap_or(0) < *c),
+            "the version vectors must have diverged, or this tests nothing: {vv_a:?} vs {vv_b:?}"
+        );
+
+        let (into_b, into_a) = reconcile(&a, &b, &drive, &owner).await;
+        assert!(into_b >= 1, "the server pushes its side of the folder");
+        assert!(into_a >= 1, "the server asks for, and gets, b's side");
+
+        let on_a = props(&a, &folder).await;
+        let on_b = props(&b, &folder).await;
+        assert_eq!(on_a.1, "from A", "A's own edit stays on A");
+        assert_eq!(on_a.2, "from-b", "B's edit reaches A");
+        assert_eq!(on_b.1, "from A", "A's edit reaches B");
+        assert_eq!(on_b.2, "from-b", "B's own edit stays on B");
+        assert_eq!(
+            on_a, on_b,
+            "the concurrent name resolves the same way on both"
+        );
+        assert!(
+            ["A's name", "B's name"].contains(&on_a.0.as_str()),
+            "the name is one of the two edits, got {}",
+            on_a.0
+        );
+
+        // Converged: the same drive hash, and a third reconcile moves nothing.
+        assert_eq!(
+            engine::compute_drive_hash(&drive_vvs(&a, &drive).await),
+            engine::compute_drive_hash(&drive_vvs(&b, &drive).await),
+            "after reconciling both sides hold the same versions"
+        );
+        assert_eq!(reconcile(&a, &b, &drive, &owner).await, (0, 0));
     }
 }

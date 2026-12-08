@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import {
   AtomicError,
   ErrorType,
-  LOCAL_ONLY_NOT_FOUND_MESSAGE,
+  UNHOSTED_NOT_FOUND_MESSAGE,
   NOT_AVAILABLE_LOCALLY_MESSAGE,
   type Agent,
   type Resource,
@@ -17,8 +17,8 @@ const notLocal = new AtomicError(
   NOT_AVAILABLE_LOCALLY_MESSAGE,
   ErrorType.Transport,
 );
-const localOnlyGone = new AtomicError(
-  LOCAL_ONLY_NOT_FOUND_MESSAGE,
+const unhostedGone = new AtomicError(
+  UNHOSTED_NOT_FOUND_MESSAGE,
   ErrorType.Transport,
 );
 const offline = new AtomicError('fetch failed', ErrorType.Transport);
@@ -70,26 +70,26 @@ describe('isDriveSignInError', () => {
     ).toBe(true);
   });
 
-  // A drive made on this device, after sign-out: the local-only registration
-  // outlives the per-agent database, so the fetch fails as "local-only, not
+  // A drive made on this device, after sign-out: the unhosted registration
+  // outlives the per-agent database, so the fetch fails as "unhosted, not
   // in storage" rather than "not available locally". Same visitor, same way
   // in — sign in.
-  it('a local-only drive gone from storage, no node → guard', () => {
+  it('an unhosted drive gone from storage, no node → guard', () => {
     expect(
-      isDriveSignInError(res(DRIVE, localOnlyGone), undefined, BASE, {
+      isDriveSignInError(res(DRIVE, unhostedGone), undefined, BASE, {
         originWithoutNode: true,
       }),
     ).toBe(true);
   });
 
-  it('a signed-out local-only drive requires unlock even when the app has a node', () => {
+  it('a signed-out unhosted drive requires unlock even when the app has a node', () => {
     expect(
-      isDriveSignInError(res(DRIVE, localOnlyGone), undefined, BASE, {
+      isDriveSignInError(res(DRIVE, unhostedGone), undefined, BASE, {
         originWithoutNode: false,
       }),
     ).toBe(true);
     expect(
-      isDriveSignInError(res(DRIVE, localOnlyGone), someAgent, BASE, {
+      isDriveSignInError(res(DRIVE, unhostedGone), someAgent, BASE, {
         originWithoutNode: false,
       }),
     ).toBe(false);

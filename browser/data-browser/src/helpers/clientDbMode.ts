@@ -13,7 +13,7 @@ const LOCAL_STORAGE_KEY = 'atomic-disable-client-db';
  * refuses drives it does not host, so a new drive can only live on this device
  * in the client database. An explicit user/feature choice
  * (persisted in localStorage) overrides the default in either direction —
- * local-only drives need this on Tauri, since they never reach a server and
+ * unhosted drives need this on Tauri, since they never reach a server and
  * their queries can only be answered by the ClientDb.
  *
  * Any change requires a page reload to take effect — the ClientDb worker

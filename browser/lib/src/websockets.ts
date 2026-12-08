@@ -33,7 +33,7 @@ import {
   parseCommitJSON,
   serializeDeterministically,
   learnServerClock,
-  isFutureTimestampRefusal,
+  isClockRefusal,
 } from './commit.js';
 import {
   Tag,
@@ -84,6 +84,7 @@ import {
 } from './liveness.js';
 import { perfMark, perfSpan } from './perf-trace.js';
 import { asError } from './error.js';
+import { LoroLoader } from './loro-loader.js';
 
 interface BackgroundDatabaseContext {
   db: ClientDbWorker;
@@ -599,7 +600,8 @@ export class WSClient {
       });
       this.openPromise = new Promise((resolve, reject) => {
         rejectOpen = reject;
-        ws.addEventListener('open', () => {
+
+        const onOpen = () => {
           opened = true;
           this._retryDelay = 1000;
           resolve();
@@ -615,6 +617,29 @@ export class WSClient {
           // below flips the flag at the right moment: immediately when
           // there's no agent to authenticate, otherwise after AUTH_OK.
           this.handleOpen();
+        };
+
+        ws.addEventListener('open', () => {
+          if (LoroLoader.isLoaded()) {
+            onOpen();
+
+            return;
+          }
+
+          // Frames from the server carry Loro updates. Count the socket as
+          // open once Loro can read them: an UPDATE that arrived before that
+          // was dropped, and the GET waiting for it timed out after 10 s.
+          LoroLoader.ensure().then(
+            () => {
+              if (!this._closed && ws === this.ws) onOpen();
+            },
+            (e: unknown) => {
+              if (this._closed || ws !== this.ws) return;
+              const error = e instanceof Error ? e : new Error(String(e));
+              reject(error);
+              this.rejectAllPending(error.message);
+            },
+          );
         });
       });
       // Nobody awaits `openPromise` until an auth or fetch needs it, so a
@@ -1291,9 +1316,10 @@ export class WSClient {
         const msg = decodeError(payload);
         if (!msg) break;
 
-        // A clock that runs ahead is refused on every AUTH and COMMIT; adopt
-        // the server's time so the reconnect and the outbox's retry pass.
-        learnServerClock(msg.message);
+        // A clock that runs ahead is refused on every AUTH and COMMIT, one
+        // that runs behind on every AUTH; adopt the server's time so the
+        // retry, the reconnect and the outbox's retry pass.
+        learnServerClock(msg.message, this.serverOrigin);
 
         // requestId 0 is the server's sentinel for connection-level errors
         // (e.g. AUTH failure) not tied to one specific pending GET/COMMIT —
@@ -1805,7 +1831,7 @@ export class WSClient {
       this._subscribedDrive = undefined;
     }
 
-    // Local-only drives are unknown to the server — a SUB would only
+    // Unhosted drives are unknown to the server — a SUB would only
     // produce an error frame (and leak the drive subject).
     if (
       this.store.getAgent()?.subject &&
@@ -1827,7 +1853,7 @@ export class WSClient {
   /** A SUB only enables future updates; it does not reconcile existing data.
    * Drive selection and sign-in can happen on an already-open socket, without
    * running handleOpen's initial sync. Reconcile only a drive we could subscribe
-   * under the current identity; never upload local-only or inaccessible drives. */
+   * under the current identity; never upload unhosted or inaccessible drives. */
   private async reconcileSubscribedDrive(): Promise<void> {
     const drive = this.store.getDrive();
     if (
@@ -1847,7 +1873,7 @@ export class WSClient {
   /** Agent profiles are public resources outside the reader's active drive. */
   public subscribeAgentProfile(subject: string): void {
     if (!isAgentSubject(subject) || this.readyState !== WebSocket.OPEN) return;
-    if (this.store.isLocalOnlySubject(subject)) return;
+    if (this.store.isUnhostedSubject(subject)) return;
     if (
       this.store.getAgent()?.subject &&
       this.authenticatedWith !== this.store.getAgent()?.subject
@@ -1870,7 +1896,7 @@ export class WSClient {
    *  readable; {@link retryLiveSubscription} sends it then. */
   public subscribeResource(subject: string): void {
     if (this.readyState !== WebSocket.OPEN) return;
-    if (this.store.isLocalOnlySubject(subject)) return;
+    if (this.store.isUnhostedSubject(subject)) return;
     if (
       this.store.getAgent()?.subject &&
       this.authenticatedWith !== this.store.getAgent()?.subject
@@ -2039,7 +2065,7 @@ export class WSClient {
       // store and starved the per-conn actor for seconds (see the
       // `anon_ws_get_during_sync_vv_is_fast` bench in
       // `server/tests/ws_get_unauthorized_latency.rs`).
-      // Local-only drives never reconcile with a server: a SYNC would
+      // Unhosted drives never reconcile with a server: a SYNC would
       // upload the whole local drive's version state for nothing.
       if (
         this.store.getAgent()?.subject &&
@@ -2054,12 +2080,13 @@ export class WSClient {
 
     if (this.store.getAgent()?.subject) {
       const authClose = perfSpan('ws.authenticate');
-      // A refusal for a clock that runs ahead has already taught
-      // `getTimestampNow` the server's time (see the ERROR frame handler), so
-      // one more attempt signs a timestamp the server accepts.
+      // A refusal for a clock that runs ahead or behind has already taught
+      // `getTimestampNow` this server's time (see the ERROR frame handler),
+      // so one more attempt signs a timestamp the server accepts. Only one:
+      // a server whose clock keeps moving must not get a loop of proofs.
       const authenticateOnce = () =>
         this.authenticate().catch(e => {
-          if (this._closed || !isFutureTimestampRefusal(e)) throw e;
+          if (this._closed || !isClockRefusal(e)) throw e;
 
           return this.authenticate();
         });
@@ -2479,7 +2506,7 @@ export class WSClient {
   }
 
   /** Force a fresh version-vector reconcile of a single drive with the
-   *  server. Used to promote a drive that was previously local-only: the
+   *  server. Used to promote a drive that was previously unhosted: the
    *  reconcile SYNC_PUSHes the drive's resources up (the server has none).
    *  No-op if the socket isn't open. */
   public async resyncDrive(drive: string): Promise<void> {

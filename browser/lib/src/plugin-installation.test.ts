@@ -5,7 +5,7 @@ import type { Store } from './store.js';
 function fixture(local: boolean, error?: Error) {
   const fetchResourceFromServer = vi.fn().mockResolvedValue({ error });
   const store = {
-    isLocalOnlyDrive: () => local,
+    isUnhostedDrive: () => local,
     fetchResourceFromServer,
   } as unknown as Store;
 

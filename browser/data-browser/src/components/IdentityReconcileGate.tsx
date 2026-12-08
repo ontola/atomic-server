@@ -18,6 +18,10 @@ import {
   writeManagedAccountBinding,
 } from '../helpers/managed';
 import { ensureAccountBackup } from '../helpers/managed/recovery';
+import {
+  backUpOwnDrives,
+  ensureVaultBackup,
+} from '../helpers/managed/vaultAutoBackup';
 import { applyPendingDriveHandover } from '../helpers/managed/driveHandover';
 import { importDriveCarryOver } from '../helpers/managed/driveCarryOver';
 import { handOverFrom } from '../helpers/bringAlong';
@@ -107,7 +111,7 @@ async function handOverOrReport(
 /**
  * Tell the account which identity it uses, and once it has adopted it, make
  * sure the account holds a backup of it: without one a later sign-in has
- * nothing to unlock. The order matters, the control plane refuses to link an
+ * nothing to unlock. Then back up its personal drive in Cloud Vault. The order matters, the control plane refuses to link an
  * agent that belongs to another account, and a backup is only stored for an
  * identity the account has adopted. Outside the component: fire-and-forget,
  * never throws.
@@ -119,18 +123,35 @@ async function linkAndBackUp(store: Store): Promise<void> {
   if (outcome !== 'linked' && outcome !== 'already_linked') return;
 
   const subject = agent?.subject;
-  const backup = await ensureAccountBackup(
-    agent,
-    agent?.privateDrive ?? store.getDrive(),
-  );
+  const personalDrive = agent?.privateDrive ?? store.getDrive();
+  const backup = await ensureAccountBackup(agent, personalDrive);
+
+  // Cloud Vault comes with every account: back the personal drive up now, as
+  // portal onboarding does for the drive it makes, so a guest who registers
+  // finds their drive on their next device. Idempotent and never throws.
+  if (personalDrive) {
+    await ensureVaultBackup(store, personalDrive).catch(() => undefined);
+  }
 
   // Identities from before the sealed copy have nothing to back up.
-  if (backup === 'no-secret' && subject && store.isLocalOnlyDrive(subject)) {
+  if (backup === 'no-secret' && subject && store.isUnhostedDrive(subject)) {
     Sentry.captureMessage('a guest identity has no secret to back up', {
       tags: { flow: 'account-backup' },
     });
   }
+
+  // The account has adopted this identity, so its free Cloud Vault turns on
+  // now, not at the watcher's next pass: a guest who registers from "Save
+  // your work" expects the work, not only the identity, on the next browser.
+  // Once per identity and session; the watcher retries what this misses.
+  if (agent && subject && !vaultStarted.has(subject)) {
+    vaultStarted.add(subject);
+    await backUpOwnDrives(store, agent);
+  }
 }
+
+/** Identities whose drives this session already backed up after adoption. */
+const vaultStarted = new Set<string>();
 
 /**
  * Keeps the device's Atomic agent aligned with the signed-in Managed Sync account
@@ -143,7 +164,7 @@ async function linkAndBackUp(store: Store): Promise<void> {
  *   identity wins: send the user to the welcome/recover flow ("unlock your
  *   data"), which replaces the local agent. When the local agent has (or may
  *   have) a workspace, first hand its drives to the account agent, copy
- *   its local-only drives for the account's database, and keep its key on
+ *   its unhosted drives for the account's database, and keep its key on
  *   the device (see `driveHandover.ts`), so the switch loses nothing. Asking which identity to keep (2026-09-03) put a question about
  *   agents in front of people who only know their account.
  * - **Same, but the handover failed** → ask, as a last resort: switching now
@@ -156,7 +177,7 @@ async function linkAndBackUp(store: Store): Promise<void> {
  * - **Otherwise** → adopt this device's agent (bind it to the account) so it
  *   becomes the account's agent. No prompt, no logout.
  *
- * With no Managed session (self-hosted / local-only), reconciliation is a no-op
+ * With no Managed session (self-hosted / unhosted), reconciliation is a no-op
  * and the agent is simply primary.
  */
 export function IdentityReconcileGate({
@@ -231,12 +252,12 @@ export function IdentityReconcileGate({
         if (!isCurrent()) return;
 
         if (workspace !== 'none' && from && to) {
-          // Only a guest's work (local-only, from Get started) moves into the account. A guest has no
+          // Only a guest's work (unhosted, from Get started) moves into the account. A guest has no
           // account of its own, so its drives belong to whoever is signing in
           // here. Any other identity may be someone else's on a shared
           // browser: its key is kept on this device and nothing is copied or
           // shared with the account.
-          const canBringAlong = store.isLocalOnlyDrive(from);
+          const canBringAlong = store.isUnhostedDrive(from);
           const handedOver = canBringAlong
             ? await handOverOrReport(store, from, to)
             : await archiveOrReport(from);
@@ -272,7 +293,7 @@ export function IdentityReconcileGate({
       }
 
       // The switch the handover above prepared has landed: import the
-      // local-only drives it carried over and list the drives it handed over
+      // unhosted drives it carried over and list the drives it handed over
       // in the account's home. Fire-and-forget, like the device
       // directory below; it retries on the next check until it succeeds.
       if (localAgent)

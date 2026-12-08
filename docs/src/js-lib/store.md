@@ -35,11 +35,11 @@ A store with an Agent and no `serverUrl` is a complete [local-first](../local-fi
 ```typescript
 const store = new Store({ agent });
 
-const drive = await store.createDrive('Notes', { localOnly: true });
+const drive = await store.createDrive('Notes', { unhosted: true });
 store.setDrive(drive.subject);
 ```
 
-`localOnly` keeps the sync engine from offering the Drive to a server you connect later; lift it with `store.promoteLocalDrive(drive.subject)` once you want it replicated.
+`unhosted` means no server hosts the Drive, so the sync engine does not offer it to a server you connect later. Other copies are still possible: Cloud Vault can back it up, and paired devices can sync it; lift it with `store.promoteLocalDrive(drive.subject)` once you want it replicated.
 To keep data across reloads attach the WASM client database with `store.setClientDb()`; the [local-first guide](../local-first-guide/4-persist.md) shows the setup.
 Sync status (connected, pending edits, last drive sync) is on `store.getSyncStatus()` and the `StoreEvents.SyncStatusChanged` event.
 

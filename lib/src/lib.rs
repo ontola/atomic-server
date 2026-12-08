@@ -37,6 +37,9 @@ pub mod discovery;
 #[doc(hidden)]
 /// **Internal:** document rendering; outside the application API contract.
 pub mod document_markdown;
+#[doc(hidden)]
+/// **Internal:** document rendering; outside the application API contract.
+pub mod document_text;
 #[cfg(feature = "db")]
 /// **Internal:** application endpoints; outside the application API contract.
 pub mod endpoints;

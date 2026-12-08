@@ -991,14 +991,14 @@ describe('resource.ts', () => {
 });
 
 describe('Resource.merge Loro options', () => {
-  it('replaceLoroDocs makes local state match remote state (drops local-only CRDT ops)', async ({
+  it('replaceLoroDocs makes local state match remote state (drops unhosted CRDT ops)', async ({
     expect,
   }) => {
     const subject = 'https://example.com/merge-loro-replace';
     const name = 'https://atomicdata.dev/properties/name';
 
     const local = new Resource(subject);
-    await local.set(name, 'local-only', false);
+    await local.set(name, 'unhosted', false);
 
     const remote = new Resource(subject);
     await remote.set(name, 'server', false);

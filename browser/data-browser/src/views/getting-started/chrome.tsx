@@ -4,26 +4,52 @@
 // renders can use the chrome without importing its parent.
 
 import { useEffect, useState, type ComponentProps } from 'react';
-import { useStore } from '@tomic/react';
+import { hasOpfs, useStore } from '@tomic/react';
 import {
   checkOnboardingStorage,
+  onboardingStorageMode,
   ownStorageErrors,
 } from '../../helpers/onboardingStorage';
 import { getLocalServerOrigin, isRunningInTauri } from '../../helpers/tauri';
+import { newIdentityIsUnhosted } from '../../helpers/startLocalIdentity';
+import { useSettings } from '../../helpers/AppSettings';
+import { openExternal } from '../../helpers/openExternal';
+import { DESKTOP_DOWNLOAD_URL } from '../../components/Logo';
+import { HostingHint } from '../../components/HostingHint';
 import { styled, css } from 'styled-components';
 import { Button } from '@tomic/ui/components/Button';
+import { Column } from '@tomic/ui/components/Row';
 import { isEmbedded } from '../../helpers/embedMode';
 import '@tomic/service-ui/background.css';
 
-export function Shell({ children, ...props }: ComponentProps<'div'>) {
+type ShellProps = ComponentProps<'div'> & {
+  /**
+   * Offered on the card for a browser without local storage: signing in to
+   * drives that a server hosts still works there. Opens the content anyway.
+   */
+  onSignIn?: () => void;
+};
+
+export function Shell({ children, onSignIn, ...props }: ShellProps) {
   const store = useStore();
+  const { agent } = useSettings();
   const native = isRunningInTauri();
+  const [signingIn, setSigningIn] = useState(false);
+  const mode = onboardingStorageMode({
+    native,
+    opfs: hasOpfs(),
+    unhosted: newIdentityIsUnhosted(store),
+    signedIn: !!agent || signingIn,
+  });
   const [state, setState] = useState<'checking' | 'ready' | 'failed'>(
     'checking',
   );
   // This card explains a storage failure, so no toast should repeat it.
   useEffect(ownStorageErrors, []);
   useEffect(() => {
+    // Without OPFS there is no local database to wait for.
+    if (mode !== 'check') return;
+
     let active = true;
     void checkOnboardingStorage(
       store,
@@ -40,12 +66,46 @@ export function Shell({ children, ...props }: ComponentProps<'div'>) {
     return () => {
       active = false;
     };
-  }, [native, store]);
+  }, [mode, native, store]);
+
+  const ready =
+    mode === 'server-only' || (mode === 'check' && state === 'ready');
 
   return (
     <ShellSurface {...props}>
-      {state === 'ready' ? (
+      {ready ? (
         children
+      ) : mode === 'no-local-storage' ? (
+        <Card data-testid='no-local-storage'>
+          <CardTitle>This browser can’t store data on this device</CardTitle>
+          <Column gap='1rem'>
+            <CardText>
+              Drives without a server are kept in your browser, and this browser
+              has no storage for them. Use another browser, such as Chrome,
+              Firefox, Safari or Edge, or the desktop app.
+            </CardText>
+            {onSignIn ? (
+              <CardText>
+                If your drives are on a server, you can sign in here.
+              </CardText>
+            ) : null}
+            <CtaButton onClick={() => void openExternal(DESKTOP_DOWNLOAD_URL)}>
+              Get the desktop app
+            </CtaButton>
+            {onSignIn ? (
+              <CtaButton
+                subtle
+                onClick={() => {
+                  setSigningIn(true);
+                  onSignIn();
+                }}
+              >
+                Sign in
+              </CtaButton>
+            ) : null}
+            <HostingHint reason='no-local-storage' />
+          </Column>
+        </Card>
       ) : (
         <Card>
           {state === 'checking' ? (
@@ -167,6 +227,11 @@ export const CardError = styled.p`
   margin: ${p => p.theme.size(4)} 0 0 0;
   font-size: 0.9rem;
   color: ${p => p.theme.colors.alert};
+`;
+
+/** Body text in a Column, which already spaces its children. */
+const CardText = styled.p`
+  margin: 0;
 `;
 
 export const CtaButton = styled(Button)`

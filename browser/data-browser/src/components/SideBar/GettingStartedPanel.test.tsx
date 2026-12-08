@@ -13,6 +13,7 @@ let agent: string | undefined = 'did:ad:agent:me';
 let writers = ['did:ad:agent:me'];
 let isPrivate = false;
 let canEdit = true;
+let unhosted = true;
 
 vi.mock('@tomic/react', () => ({
   core: { properties: { name: 'name', write: 'write' } },
@@ -22,6 +23,13 @@ vi.mock('@tomic/react', () => ({
   server: { classes: { drive: 'drive' } },
   useString: () => ['Welcome to Atomic'],
   useCurrentAgent: () => [agent ? { subject: agent } : undefined],
+  useStore: () => ({
+    isUnhostedDrive: (subject: string) =>
+      unhosted && subject === 'did:ad:drive',
+  }),
+}));
+vi.mock('./syncStatus', () => ({
+  useSyncStatus: () => ({ drive: 'did:ad:drive' }),
 }));
 vi.mock('@helpers/useNewRoute', () => ({
   useNewRoute: () => vi.fn(),
@@ -124,6 +132,7 @@ beforeEach(() => {
   isPrivate = false;
   canEdit = true;
   panelEnabled = true;
+  unhosted = true;
 });
 
 describe('GettingStartedPanel', () => {
@@ -194,6 +203,16 @@ describe('GettingStartedPanel', () => {
     expect(render()).toBe('');
   });
 
+  it('says the work is only on this device exactly when the drive is unhosted', () => {
+    expect(render()).toContain('guest-save-row');
+    expect(render()).toContain('Only saved on this device');
+
+    // A drive this node stores, as Get started makes on a node.
+    unhosted = false;
+    expect(render()).toContain('guest-save-row');
+    expect(render()).not.toContain('Only saved on this device');
+  });
+
   it("is gone when finished, read-only, private or someone else's", () => {
     steps = steps.map(s => ({ ...s, done: true }));
     advancedSteps = advancedSteps.map(s => ({ ...s, done: true }));
@@ -207,5 +226,22 @@ describe('GettingStartedPanel', () => {
     isPrivate = false;
     writers = ['did:ad:agent:other', 'did:ad:agent:me'];
     expect(render()).toBe('');
+  });
+
+  it('says the drive is only on this device until its backup lands, also after registering', () => {
+    const saveRow = () =>
+      render()
+        .split('<button')
+        .find(b => b.includes('guest-save-row'));
+
+    expect(saveRow()).toContain('Register with email');
+    expect(saveRow()).toContain('Only saved on this device');
+
+    steps[3] = { id: 'save', done: false, needs: 'backup' };
+    expect(saveRow()).toContain('Back up this drive');
+    expect(saveRow()).toContain('Only saved on this device');
+
+    steps[3] = { id: 'save', done: true };
+    expect(saveRow()).toBeUndefined();
   });
 });

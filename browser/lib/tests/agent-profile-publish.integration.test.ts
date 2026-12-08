@@ -2,7 +2,7 @@
  * The owner's profile must reach a node that hosts one of their drives.
  *
  * Onboarding on a node-less origin keeps the agent resource (name, picture)
- * local-only, next to the drive. When that drive is later hosted on a node the
+ * unhosted, next to the drive. When that drive is later hosted on a node the
  * drive is promoted, but the agent resource used to stay behind, so a second
  * device and every collaborator on the hosted drive saw no name.
  */
@@ -85,14 +85,14 @@ describe('agent profile and a hosted drive', () => {
       await delay(100);
 
     // Onboarding on an origin without a node: everything stays local.
-    store.registerLocalOnlyDrive(did);
+    store.registerUnhostedDrive(did);
     const profile = store.getResourceLoading(did, { newResource: true });
     await profile.set(core.properties.publicKey, agentPublicKey(did) ?? '');
     await profile.set(core.properties.isA, [core.classes.agent]);
     await profile.set(core.properties.name, name);
     await profile.save();
     const drive = await store.createDrive(`${name}'s drive`, {
-      localOnly: true,
+      unhosted: true,
     });
 
     return { store, did, agent, drive };
@@ -138,7 +138,7 @@ describe('agent profile and a hosted drive', () => {
     store.setClientDb(clientDb as unknown as ClientDbWorker);
     openStores.push(store);
     await store.waitForServerConnected(10_000);
-    store.registerLocalOnlyDrive(did);
+    store.registerUnhostedDrive(did);
     const profile = store.getResourceLoading(did, { newResource: true });
     await profile.set(core.properties.publicKey, agentPublicKey(did) ?? '');
     await profile.set(core.properties.isA, [core.classes.agent]);
@@ -146,7 +146,7 @@ describe('agent profile and a hosted drive', () => {
     await profile.save();
     await delay(300);
     await clientDb.flush();
-    store.unregisterLocalOnlyDrive(did);
+    store.unregisterUnhostedDrive(did);
     const before = new LoroDoc();
     before.import((await clientDb.getLoroSnapshot(did))!);
 
@@ -184,7 +184,7 @@ describe('agent profile and a hosted drive', () => {
     store.setClientDb(clientDb as unknown as ClientDbWorker);
     openStores.push(store);
     await store.waitForServerConnected(10_000);
-    store.registerLocalOnlyDrive(did);
+    store.registerUnhostedDrive(did);
     const profile = store.getResourceLoading(did, { newResource: true });
     await profile.set(core.properties.publicKey, agentPublicKey(did) ?? '');
     await profile.set(core.properties.isA, [core.classes.agent]);
@@ -192,7 +192,7 @@ describe('agent profile and a hosted drive', () => {
     await profile.save();
     await delay(300);
     await clientDb.flush();
-    store.unregisterLocalOnlyDrive(did);
+    store.unregisterUnhostedDrive(did);
     const before = new LoroDoc();
     before.import((await clientDb.getLoroSnapshot(did))!);
 
@@ -251,7 +251,7 @@ describe('agent profile and a hosted drive', () => {
       await stub.save();
 
       // Device one, next session: its drive is already hosted, its agent is
-      // still registered local-only, and it now talks to that node.
+      // still registered unhosted, and it now talks to that node.
       const clientDb = new NodeClientDb({
         wasmPath,
         baseUrl: other.serverUrl,
@@ -260,7 +260,7 @@ describe('agent profile and a hosted drive', () => {
       const rejoin = new Store({ serverUrl: other.serverUrl, agent });
       rejoin.setClientDb(clientDb as unknown as ClientDbWorker);
       openStores.push(rejoin);
-      rejoin.registerLocalOnlyDrive(did);
+      rejoin.registerUnhostedDrive(did);
       const profile = rejoin.getResourceLoading(did, { newResource: true });
       await profile.set(core.properties.publicKey, agentPublicKey(did) ?? '');
       await profile.set(core.properties.isA, [core.classes.agent]);

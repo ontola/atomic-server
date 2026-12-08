@@ -1,5 +1,5 @@
 {
-  "version": "0.41.2",
+  "version": "0.41.3",
   "author": {
     "email": "joep@ontola.io",
     "name": "Joep Meindertsma"
@@ -21,7 +21,7 @@
     "@emotion/is-prop-valid": "^1.4.0",
     "@fellow/prosemirror-recreate-transform": "^1.2.3",
     "@floating-ui/dom": "^1.7.6",
-    "@modelcontextprotocol/sdk": "^1.30.0",
+    "@modelcontextprotocol/sdk": "^1.32.0",
     "@noble/hashes": "^2.2.0",
     "@oddbird/css-anchor-positioning": "^0.9.0",
     "@openrouter/ai-sdk-provider": "^2.9.0",
@@ -72,7 +72,7 @@
     "emoji-mart": "^5.6.0",
     "fast-json-patch": "^3.1.1",
     "idb-keyval": "^6.2.4",
-    "katex": "^0.16.45",
+    "katex": "^0.18.2",
     "linkifyjs": "4.3.3",
     "livekit-client": "2.22.4",
     "loro-crdt": "^1.12.1",
@@ -147,7 +147,7 @@
   "name": "@tomic/data-browser",
   "private": true,
   "repository": {
-    "url": "https://github.com/atomicdata-dev/atomic-server"
+    "url": "https://github.com/ontola/atomic-server"
   },
   "scripts": {
     "build:website-runtime": "node scripts/build-website-runtime.mjs",

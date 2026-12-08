@@ -1,12 +1,14 @@
 [package]
 authors = ["Joep Meindertsma <joep@argu.co>"]
-description = "Library for creating, storing, querying, validating and converting Atomic Data."
+description = "Atomic Sync, a local-first data layer for apps: storage, identity, permissions and sync in one library."
+keywords = ["local-first", "sync", "crdt", "offline-first", "p2p"]
+categories = ["database-implementations", "data-structures", "wasm"]
 edition = "2021"
 license = "MIT"
 name = "atomic_lib"
 readme = "README.md"
-repository = "https://github.com/atomicdata-dev/atomic-server"
-version = "0.41.2"
+repository = "https://github.com/ontola/atomic-server"
+version = "0.41.3"
 
 
 [dependencies]
@@ -56,6 +58,11 @@ chacha20poly1305 = { version = "0.10", default-features = false, features = [
 # X25519 for end-to-end encrypted conversations (`conversation`). Rides the
 # `db` feature alongside chacha20poly1305.
 x25519-dalek = { version = "2", features = ["static_secrets"], optional = true }
+# X-Wing (X25519 + ML-KEM-768) for hybrid key wrapping in `conversation`.
+# Pure Rust, builds for WASM. `hazmat` exposes `encapsulate_deterministic`,
+# which takes the 64 random bytes from `rand` 0.8 so no rand_core 0.10 shim is
+# needed. It pulls in its own x25519-dalek 3 next to the 2 above.
+x-wing = { version = "0.1.1", features = ["hazmat", "zeroize"], optional = true }
 # Compresses the large values in the store (`db::compressed_kv`). Pure Rust, so
 # it builds for WASM too.
 miniz_oxide = { version = "0.8", default-features = false, features = ["with-alloc"], optional = true }
@@ -116,7 +123,7 @@ rustls-native-certs = "0.8"
 config = ["directories", "toml"]
 ## Core Db on redb (a file natively, memory in tests, OPFS in WASM).
 ## Does NOT pull in sled — works in WASM.
-db = ["rmp-serde", "redb", "chacha20poly1305", "x25519-dalek", "miniz_oxide"]
+db = ["rmp-serde", "redb", "chacha20poly1305", "x25519-dalek", "x-wing", "miniz_oxide"]
 ## Kept so existing dependents keep building; `db` now includes redb.
 db-redb = ["db"]
 ## Full Db with sled backend and migrations. Implies `db`.

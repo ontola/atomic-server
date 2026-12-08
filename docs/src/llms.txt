@@ -1,0 +1,57 @@
+# Atomic Sync
+
+> Atomic Sync is a local-first data layer for apps: storage, identity, permissions and sync in one library. Apps write to a local store on the user's device; an identity is a keypair, every change is a signed commit that merges (a Loro CRDT), and devices sync over WebSocket, WebRTC or Iroh. A server (AtomicServer) is an optional always-on peer. Libraries: `@tomic/lib` (TypeScript), `@tomic/react`, `@tomic/svelte`, `atomic_lib` (Rust) and a Flutter SDK. The data format is Atomic Data, an open specification. MIT licensed, not yet 1.0.
+
+Things to know before writing code:
+
+- Install `loro-crdt` next to `@tomic/lib`, and call `await enableLoro()` when the app starts.
+- Write with `resource.set()` and `resource.save()`. Hand-built commits with `set`, `remove` or `push` fields are rejected; that API is from before 2024.
+- There is no user registration. An Agent is an Ed25519 keypair made on the device.
+- Identifiers look like `atomic:…`. The older `did:ad:…` spelling names the same thing.
+- Every page is also served as markdown: replace `.html` with `.md`.
+
+## Build an app
+
+- [Building on Atomic Sync]({{SITE_URL}}/atomic-sync/building-on-the-sync-engine.md): what the engine gives an app, and what it does not decide
+- [Build an app with a coding agent]({{SITE_URL}}/atomic-sync/build-with-a-coding-agent.md): the skill, common mistakes, and what is not there yet
+- [Local-first guide]({{SITE_URL}}/local-first-guide/1-index.md): identity, Store and Drive, persistence, sync to a server, a second device
+- [Choose transports and design for offline edits]({{SITE_URL}}/local-first-guide/7-design-decisions.md): availability, record identity, merging versus business rules
+- [Coming from older Atomic Data]({{SITE_URL}}/atomic-sync/coming-from-older-atomic-data.md): what changed since the 2020 to 2023 API
+
+## Library reference
+
+- [Store]({{SITE_URL}}/js-lib/store.md): the in-memory graph an app reads and writes, subscriptions and search
+- [Agent]({{SITE_URL}}/js-lib/agent.md): identities, secrets and signing
+- [Resource]({{SITE_URL}}/js-lib/resource.md): reading, setting and saving values
+- [Collection]({{SITE_URL}}/js-lib/collection.md): querying by property and value
+- [@tomic/react]({{SITE_URL}}/usecases/react.md): hooks over the store
+- [atomic_lib (Rust)]({{SITE_URL}}/rust-lib.md): the engine itself, with transports as Cargo features
+- [Flutter / Dart]({{SITE_URL}}/flutter.md): native apps on the same engine
+
+## How it works
+
+- [Atomic Sync overview]({{SITE_URL}}/atomic-sync/overview.md): full local copies, signed commits, merging, permissions on every node
+- [Transports]({{SITE_URL}}/atomic-sync/transports.md): WebSocket, Iroh, WebRTC and HTTP
+- [Permissions and identity]({{SITE_URL}}/atomic-sync/permissions-and-identity.md): who may read and write, and how nodes check it
+- [Drives and permissions]({{SITE_URL}}/hierarchy.md): the hierarchy that rights are inherited through
+- [Self-hosting AtomicServer]({{SITE_URL}}/atomicserver/installation.md): running the always-on node
+
+## Choosing
+
+- [When (not) to use it]({{SITE_URL}}/when-to-use.md)
+- [Atomic vs Supabase and Firebase]({{SITE_URL}}/atomic-sync/vs-supabase-firebase.md)
+- [Atomic vs Zero]({{SITE_URL}}/atomic-sync/vs-zero.md)
+- [Atomic vs Electric]({{SITE_URL}}/atomic-sync/vs-electric.md)
+
+## Atomic Data format
+
+- [Atomic Data overview]({{SITE_URL}}/atomic-data-overview.md): the open format Atomic Sync speaks
+- [URLs and identifiers]({{SITE_URL}}/urls.md): `atomic:` identifiers and `https://` URLs
+- [JSON-AD]({{SITE_URL}}/core/json-ad.md): the serialization
+- [Schema]({{SITE_URL}}/schema/intro.md): Classes, Properties and datatypes
+- [Commits]({{SITE_URL}}/commits/intro.md): signed writes
+
+## Optional
+
+- [Motivation]({{SITE_URL}}/motivation.md): why this exists
+- [Full builder documentation as one file]({{SITE_URL}}/llms-full.txt)

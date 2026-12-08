@@ -35,14 +35,17 @@ test('does not offer account recovery when the signed-in account has no backup',
   await page.goto(
     `${process.env.FRONTEND_URL || 'http://localhost:6747'}/app/welcome?next=did%3Aad%3Atest`,
   );
-  await expect(page.getByLabel('Agent secret', { exact: true })).toBeVisible();
   await checked;
+  // With no backup, the way in is the device that holds the identity (#2772).
   await expect(
-    page.getByRole('heading', { name: 'Unlock this drive' }),
+    page.getByRole('heading', { name: 'Continue where you started' }),
   ).toBeVisible();
   await expect(
-    page.getByText(/You’re signed in as no-backup@example.com/),
+    page.getByText(/no-backup@example.com has no identity on this device/),
   ).toBeVisible();
+  // The secret stays one click away, behind a disclosure.
+  await page.getByText('I have my secret', { exact: true }).click();
+  await expect(page.getByLabel('Agent secret', { exact: true })).toBeVisible();
   await expect(
     page.getByRole('button', { name: 'Create account', exact: true }),
   ).toHaveCount(0);

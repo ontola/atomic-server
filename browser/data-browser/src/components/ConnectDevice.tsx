@@ -50,8 +50,9 @@ interface ConnectDeviceProps {
  * always-on device, and works out which it is. A code only routes and grants
  * nothing, so showing it is safe.
  *
- * A browser tab is not a node and cannot take a code, so there a pasted code
- * is answered with where it can be entered instead of being refused silently.
+ * A browser tab is not a node and cannot take a code, so there the half is
+ * "Connect a server" and asks for an address only, without mentioning codes. A
+ * code pasted anyway is answered with where it can be entered.
  */
 export function ConnectDevice({
   pairNodeDid,
@@ -73,7 +74,7 @@ export function ConnectDevice({
     if (parsed.kind === 'code') {
       if (!canTakeCode) {
         setMessage(
-          'This looks like a pairing code. A browser tab can’t take one. Enter it on a device that runs the app, or type a server address here.',
+          'That is a device code. Open the Atomic app on that device to pair it; here you can only add a server address.',
         );
 
         return;
@@ -122,7 +123,7 @@ export function ConnectDevice({
       data-testid='connect-device'
       $embedded={compact}
     >
-      {!compact && (
+      {!compact && (showPairing || canTakeCode) && (
         <Note>
           {showPairing
             ? 'Codes only route. Your key still decides what syncs.'
@@ -150,11 +151,11 @@ export function ConnectDevice({
         )}
         {showPairing && pairNodeDid && <Divider aria-hidden />}
         <Side data-testid='connect-device-add'>
-          <Label>Add a device</Label>
+          <Label>{canTakeCode ? 'Add a device' : 'Connect a server'}</Label>
           <Hint>
             {canTakeCode
               ? 'Paste a pairing code, or type the address of an always-on device.'
-              : 'Type the address of an always-on device.'}
+              : 'Type the address of a server you run, such as https://example.com.'}
           </Hint>
           <Form
             onSubmit={e => {
@@ -167,8 +168,14 @@ export function ConnectDevice({
               autoComplete='off'
               autoCapitalize='none'
               spellCheck={false}
-              aria-label='Pairing code or server address'
-              placeholder='Code or server address'
+              aria-label={
+                canTakeCode
+                  ? 'Pairing code or server address'
+                  : 'Server address'
+              }
+              placeholder={
+                canTakeCode ? 'Code or server address' : 'Server address'
+              }
               value={input}
               onChange={e => {
                 setInput(e.target.value);

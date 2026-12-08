@@ -143,7 +143,7 @@ OPFS/WASM database: create a local guest drive, class, table and row through
 the SDK, reopen the stored table and toggle row selection. Desktop and touch
 mobile journeys pass without page errors. Captures were shown in the task chat
 and stay outside Git at `/workspace/artifacts/tablepage-clean-restack-combined`.
-These are local-only application checks, not server/ELFA parity evidence.
+These are unhosted application checks, not server/ELFA parity evidence.
 
 The eight-move batch adds 752 net browser production TS/TSX lines; together
 with the earlier foundation it totals 1,265 (same exclusions: tests,

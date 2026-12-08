@@ -1,5 +1,6 @@
 //! A document or meeting body as Markdown-ish text: the Rust twin of
-//! `documentText` in `browser/mcp`, so the hosted and local MCP agree.
+//! `documentText` in `browser/mcp`, so the hosted and local MCP agree, and
+//! what `atomic-cli cat --text` prints. [crate::document_markdown] writes it.
 //!
 //! The body is a loro-prosemirror tree in the Loro map `doc`: every node is a
 //! map with `nodeName`, `attributes` and `children`, and a text run is a
@@ -7,6 +8,17 @@
 
 use serde_json::Value;
 
+/// The body of the document whose Loro state is `doc`, from its `doc` map.
+pub fn read_document_text(doc: &loro::LoroDoc) -> String {
+    match doc.try_get_map("doc") {
+        Some(body) => {
+            document_text(&serde_json::to_value(body.get_deep_value()).unwrap_or(Value::Null))
+        }
+        None => String::new(),
+    }
+}
+
+/// The body from its loro-prosemirror tree as JSON.
 pub fn document_text(root: &Value) -> String {
     if root.get("nodeName").is_none() {
         return String::new();

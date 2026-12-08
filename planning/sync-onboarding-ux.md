@@ -20,7 +20,13 @@ Most UX mistakes here come from getting this wrong. It is not symmetric.
 | device ↔ device (either one always-on) | Iroh, by scanning a code — a node id needs no address, port or certificate | each side serves what the other's key **may read** (`check_read`), per subject |
 | device → always-on device | Iroh, or a push over WS if you have its address | needs write rights there, signed as *your* agent |
 | always-on device → device | WS subscribe + fetch | the device must know its address |
-| browser tab ↔ anything | only through an always-on device | a browser tab **is not a node**: it cannot pair, and holds nothing |
+| browser tab ↔ browser tab | WebRTC peer link (`browser-peer-sync.ts`, a saved link per drive and agent), via the signaling service | both tabs open at the same time to exchange changes; the first download needs the inviter reachable; rights still decide |
+| browser tab ↔ always-on device | WS subscribe + fetch, or a push | the device must be reachable from the browser |
+| any device → Cloud Vault → new device | encrypted backup (`vaultAutoBackup.ts`), restored at sign-in (`restoreFromVault` in `openPrivateHome.ts`, `GettingStartedFlow`) | needs an account; only the account holder's key opens it; restores the last backup, not live changes |
+
+A browser tab **is not a node** (it cannot be dialed, so Iroh pairing by node id
+does not apply), but it is not a dead end: it carries a local database, can link
+to other browsers over WebRTC, and gets its drive back from Cloud Vault.
 
 Three consequences that keep being forgotten:
 
@@ -40,7 +46,8 @@ Three consequences that keep being forgotten:
   it has no browser private-home materialization path yet.
 - **Connecting is not pushing.** Connecting to a device fetches a workspace
   you lack; it never offers the one you have. A workspace made before you
-  connected anywhere exists in exactly one place until someone pushes it.
+  connected anywhere is only on the device that made it until something
+  carries it: a push, a peer link, or an automatic Cloud Vault backup.
 
 ## 2. Language
 
@@ -54,8 +61,17 @@ The same concept has been called a server, a sync hub, a connection and a node
 | device; *always-on device*, or its address (`atomicserver.eu`) | server, hub, sync hub, node | a server is a device that never sleeps — three words for one thing taught three mental models |
 | pairing code | envelope, node DID, `atomic://pair` URI | it is a code you scan |
 | sync | replicate, reconcile, promote | one verb, whatever the transport |
+| backup (Cloud Vault) | | backup is a form of sync: it carries the drive to another device. Say "backed up", not "synced" only where the distinction helps |
+| *(nothing)* | local-only, unhosted | **Unhosted** is a code word: no server hosts the drive, so the store skips the server for it. It is not "the only copy". Never show the word; say what is true for the person: "Only on this device" (only when literally true, see below), "Backed up", "Synced with your phone" |
 
 Rules of thumb:
+
+- **A data-loss warning is shown only when literally true.** "Only on this
+  device" appears only when the drive is unhosted **and** has no active Cloud
+  Vault backup **and** no paired device (a saved WebRTC peer link for this drive; Iroh peers
+  are not counted, the known-peer list records no drives). If any of
+  those is there, say nothing, or say what is there. Never scare people with a
+  warning the data does not deserve.
 
 - **Name what the person wants, not the mechanism.** "Where your data is",
   not "Sync hub URL". The address is the answer, not the concept.
@@ -90,10 +106,14 @@ that moves data.
 | new account on Flutter mobile | another Flutter mobile | pairing code | ✅ |
 | new account on Flutter mobile | browser later | scan the browser's code — the always-on device it reads from — or push over WS | ✅ Iroh, or `syncDriveToServer` |
 | new account anywhere | atomicserver.eu later | device pushes up, then everything reads from there | ⚠️ untested |
-| new account in browser A | browser B, no machine in common | **nothing crosses** | ❌ by design — say so |
+| new account in browser A | browser B, no machine in common | Cloud Vault: A backs up, B restores at sign-in | ✅ needs an account; restores the backup, not live changes |
+| new account in browser A | browser B, no machine in common | WebRTC peer link, shared by invitation | ✅ both browsers open to exchange; offline edits reconcile when they meet |
+| new account in browser A | browser B, no account, no link | **nothing crosses** | ❌ by design: no backup, no link, nothing to carry it |
 
-The last row is the one to get right in copy: two browser tabs with no machine
-between them cannot reach each other, ever. Neither is a node.
+The last row is the one to get right in copy, and it is narrower than it used
+to be: two browsers cannot reach each other *unless* the person made a backup
+(account) or a peer link. Do not tell someone "nothing crosses" before checking
+those two.
 
 ## 4. Where the logic lives
 
@@ -183,7 +203,7 @@ they moved.*
 The hosted browser now offers setup for existing portable drives on another
 server. The source's `/replicate-drive` copies its complete data and verifies
 receipt; the browser keeps its source connection and offers “Use Cloud Server”
-only after that copy succeeds. Local-only drives connect to the assigned node
+only after that copy succeeds. Unhosted drives connect to the assigned node
 before promotion. Enrollment alone is not a successful transfer: pending or
 empty placements must not override the source on the next app launch.
 
@@ -322,7 +342,8 @@ Developer.
   mid-hosting. "Add a device" is one input that takes a pairing code (handed
   to `deliverDeepLink`, native only) or a server address (added as before);
   `helpers/connectInput.ts` decides which. A browser tab cannot take a code,
-  so a pasted code answers with where it can be entered. A Scan button shows on
+  so there the half is "Connect a server" (address only, no mention of codes)
+  and a pasted code answers "Open the Atomic app on that device to pair it". A Scan button shows on
   mobile Tauri. `focusConnectDevice()` is the one way other screens lead here.
 - **Sync problem banner** (`components/SyncProblemBanner.tsx`, wording in
   `helpers/syncProblem.ts`). The sidebar's warning icon links to it

@@ -215,7 +215,7 @@ export async function retryPendingAppKeys(store: Store): Promise<boolean> {
 
     // A drive that became device-only after this was queued has no node to
     // receive it; nothing will ever complete it.
-    if (store.isLocalOnlyDrive(pending.drive)) {
+    if (store.isUnhostedDrive(pending.drive)) {
       await del(pending.id);
       continue;
     }

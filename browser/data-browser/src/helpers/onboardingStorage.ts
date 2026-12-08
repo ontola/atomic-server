@@ -39,6 +39,43 @@ function isServerResourceId(id: unknown): boolean {
   }
 }
 
+/**
+ * What the onboarding chrome does before it shows its content.
+ *
+ * - `check`: open the local database (or the desktop app's node) first.
+ * - `server-only`: a browser without OPFS (GNOME Web, Ladybird, older
+ *   engines) where every drive is on a server. It is a thin client there, so
+ *   there is nothing to check.
+ * - `no-local-storage`: a browser without OPFS on an origin where a new drive
+ *   lives only in the browser. Starting one here would lose it, so the chrome
+ *   says so instead. Someone already signed in has passed that point, and is
+ *   let through like a thin client.
+ */
+export type OnboardingStorageMode =
+  | 'check'
+  | 'server-only'
+  | 'no-local-storage';
+
+export function onboardingStorageMode({
+  native,
+  opfs,
+  unhosted,
+  signedIn,
+}: {
+  /** The desktop or Android app, which stores in its embedded node. */
+  native: boolean;
+  /** Whether this engine has the Origin Private File System. */
+  opfs: boolean;
+  /** Whether a drive started on this origin would be unhosted (no server
+   *  hosts it), so it needs this browser's storage. */
+  unhosted: boolean;
+  signedIn: boolean;
+}): OnboardingStorageMode {
+  if (native || opfs) return 'check';
+
+  return unhosted && !signedIn ? 'no-local-storage' : 'server-only';
+}
+
 /** Check the actual storage engine, including worker OPFS access, before signup. */
 export async function checkOnboardingStorage(
   store: OnboardingStore,

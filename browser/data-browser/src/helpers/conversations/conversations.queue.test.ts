@@ -16,9 +16,11 @@ vi.mock('loro-crdt/web', () => import('loro-crdt/nodejs'));
 vi.mock('./conversationCrypto', () => ({
   encryptionKeyFor: async (agent: { subject: string }) =>
     `key:${agent.subject}`,
+  hybridKeyFor: async (agent: { subject: string }) => `hybrid:${agent.subject}`,
 }));
 
 const KEY = conversations.properties.encryptionKey;
+const HYBRID = conversations.properties.hybridEncryptionKey;
 const stores: Store[] = [];
 
 afterEach(() => {
@@ -151,6 +153,7 @@ describe('encryption-key publication across the real save queue', () => {
       accept.resolve();
       expect(await outcome).toBe(key);
       expect(remote.get(KEY)).toBe(key);
+      expect(remote.get(HYBRID)).toBe(`hybrid:${agent.subject}`);
     } finally {
       accept.resolve();
       await outcome.catch(() => undefined);
@@ -233,7 +236,10 @@ describe('encryption-key publication across the real save queue', () => {
     'does not mistake a clean optimistic key for raw server key %s',
     async serverKey => {
       const { store, profile, remote, agent, key, rawFetch } = await setup();
-      profile.applyHydratedValues([[KEY, key]]);
+      profile.applyHydratedValues([
+        [KEY, key],
+        [HYBRID, `hybrid:${agent.subject}`],
+      ]);
       if (serverKey) remote.applyHydratedValues([[KEY, serverKey]]);
       expect(profile.get(KEY)).toBe(key);
       expect(profile.hasUnsavedChanges()).toBe(false);
@@ -303,7 +309,7 @@ describe('encryption-key publication across the real save queue', () => {
     }
   });
 
-  it.each(['host', 'local-only'])(
+  it.each(['host', 'unhosted'])(
     'does not promote a %s acceptance or its later clean local value into server publication',
     async boundary => {
       const {
@@ -322,7 +328,7 @@ describe('encryption-key publication across the real save queue', () => {
       if (boundary === 'host') {
         store.setCommitTransport(async commit => ack(commit));
       } else {
-        store.registerLocalOnlyDrive(profile.subject);
+        store.registerUnhostedDrive(profile.subject);
       }
 
       await expect(ensureEncryptionKey(store, agent)).rejects.toMatchObject({

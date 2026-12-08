@@ -32,6 +32,12 @@ Install the library:
 npm install @tomic/lib
 ```
 
+It brings `loro-crdt`, the CRDT engine every resource is stored in, and loads it the first time a Store reads or writes.
+You can call `await enableLoro()` at startup to start that download sooner, but you do not have to.
+
+> In `@tomic/lib` 0.41.2 and earlier, `loro-crdt` was an optional peer dependency: install it yourself (`npm install loro-crdt`) and call `await enableLoro()` before the first read.
+> [Step 2](3-store-and-drive.md), a Store with no server, needs a version after 0.41.2.
+
 ## How this differs from the Astro guide
 
 The [Astro guide](../astro-guide/1-index.md) starts from a server: you set one up, model data in its web app, and the site reads from it over HTTP.

@@ -15,6 +15,7 @@ type ConversationWasmModule = {
     module_or_path: string | WebAssembly.Module;
   }) => Promise<unknown>;
   conversationEncryptionKey: (vaultProof: Uint8Array) => string;
+  conversationHybridKey: (vaultProof: Uint8Array) => string;
   conversationAddEpoch: (keyringJson: string, membersJson: string) => string;
   conversationSeal: (
     keyringJson: string,
@@ -66,6 +67,9 @@ function loadWasm(): Promise<ConversationWasmModule> {
 export interface ConversationMember {
   agent: string;
   encryptionKey: string;
+  /** The agent's X-Wing key. With one from every member the epoch is wrapped
+   *  hybrid (X25519 + ML-KEM-768), without it the epoch is X25519 only. */
+  hybridKey?: string;
 }
 
 /** The signed-in agent, as far as conversations need it. */
@@ -104,6 +108,15 @@ export async function encryptionKeyFor(
   const [wasm, proof] = await Promise.all([loadWasm(), proofFor(agent)]);
 
   return wasm.conversationEncryptionKey(proof);
+}
+
+/** The public X-Wing key to publish on the agent as `hybridEncryptionKey`. */
+export async function hybridKeyFor(
+  agent: ConversationIdentity,
+): Promise<string> {
+  const [wasm, proof] = await Promise.all([loadWasm(), proofFor(agent)]);
+
+  return wasm.conversationHybridKey(proof);
 }
 
 /**

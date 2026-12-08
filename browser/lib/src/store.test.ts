@@ -307,7 +307,7 @@ describe('Store', () => {
     expect(doc.getMap('properties').get(core.properties.name)).toBe('Renamed');
   });
 
-  it('keeps a local-only drive ready when a reader requests a server refresh', async ({
+  it('keeps an unhosted drive ready when a reader requests a server refresh', async ({
     expect,
   }) => {
     const store = new Store({ serverUrl: 'https://example.com' });
@@ -315,7 +315,7 @@ describe('Store', () => {
     await drive.set(core.properties.name, 'Local drive', false);
     drive.loading = false;
     store.addResource(drive);
-    store.registerLocalOnlyDrive(drive.subject);
+    store.registerUnhostedDrive(drive.subject);
     const fetch = vi.fn(async () => new Response('not found', { status: 404 }));
     store.injectFetch(fetch);
     const result = await store.fetchResourceFromServer(drive.subject, {

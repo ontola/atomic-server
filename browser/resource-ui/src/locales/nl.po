@@ -286,6 +286,7 @@ msgid "Choose a default model"
 msgstr "Kies een standaardmodel"
 
 #: ../data-browser/src/chunks/AI/AISetupPanel.tsx
+#: ../data-browser/src/views/getting-started/AccountSignInPanel.tsx
 msgid "Back"
 msgstr "Terug"
 
@@ -515,6 +516,7 @@ msgstr "Niet ingesteld"
 
 #: ../data-browser/src/components/AI/ProviderStatus.tsx
 #: ../data-browser/src/components/AI/ProviderStatus.tsx
+#: ../data-browser/src/components/Settings/SyncSettings.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
@@ -1883,6 +1885,7 @@ msgstr "Waarde bewerken"
 #: ../data-browser/src/routes/ConnectAgentRoute.tsx
 #: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
 #: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
+#: ../data-browser/src/views/getting-started/chrome.tsx
 msgid "Sign in"
 msgstr "Inloggen"
 
@@ -4755,9 +4758,7 @@ msgid "Could not start the entry"
 msgstr "Kan de registratie niet starten"
 
 #. 0: days
-#. 0: Math.floor(hours / 24)
 #: ../table-page/src/TablePage/derivedColumns.ts
-#: ../data-browser/src/components/Vault/VaultPanel.tsx
 msgid "{0}d ago"
 msgstr "{0} d geleden"
 
@@ -5205,16 +5206,6 @@ msgstr "Nu een back-up maken"
 #: ../data-browser/src/components/Vault/VaultPanel.tsx
 msgid "Backups are paused. You can still restore what is already stored."
 msgstr "Back-ups zijn gepauzeerd. Je kunt nog steeds herstellen wat al is opgeslagen."
-
-#. 0: minutes
-#: ../data-browser/src/components/Vault/VaultPanel.tsx
-msgid "{0} min ago"
-msgstr "{0} min geleden"
-
-#. 0: hours
-#: ../data-browser/src/components/Vault/VaultPanel.tsx
-msgid "{0}h ago"
-msgstr "{0} u geleden"
 
 #: ../data-browser/src/components/Vault/LinkProviderPanel.tsx
 msgid "That code expired. Start again when you are ready."
@@ -5845,6 +5836,7 @@ msgstr "E-mail voor een antwoord (optioneel) <0/>"
 msgid "Private"
 msgstr "Privé"
 
+#: ../data-browser/src/components/ResourceContextMenu/index.tsx
 #: src/components/forms/ResourceForm.tsx
 msgid "Advanced"
 msgstr "Geavanceerd"
@@ -8310,7 +8302,7 @@ msgid "Pinned to <0/>"
 msgstr "Vastgemaakt aan <0/>"
 
 #. 0: pending.release.url
-#. 0: price
+#. 0: amount
 #: ../data-browser/src/chunks/Plugins/InstallationReviewDialog.tsx
 #: ../data-browser/src/components/HostingHint.tsx
 msgid "from {0}"
@@ -9985,6 +9977,7 @@ msgid "Connect or self-host a server in Sync settings to share it."
 msgstr "Verbind of host zelf een server via Synchronisatie-instellingen om dit te delen."
 
 #: ../data-browser/src/chunks/FormBuilder/ShareLinkPanel.tsx
+#: ../data-browser/src/components/HostingHint.tsx
 msgid "Get a Cloud Server"
 msgstr "Een Cloud Server nemen"
 
@@ -10822,7 +10815,7 @@ msgstr "Geen ander apparaat hoeft aan te staan"
 msgid "Nothing backed up to {0} yet"
 msgstr "Nog geen back-up gemaakt naar {0}"
 
-#. 0: formatWhen(enrollment.last_backup_at)
+#. 0: formatTimeAgo(new Date(enrollment.last_backup_at * 1000)) ?? 'just now'
 #: ../data-browser/src/components/Vault/VaultPanel.tsx
 msgid "Backed up {0}"
 msgstr "Back-up gemaakt {0}"
@@ -11202,11 +11195,6 @@ msgstr "<0/> Eigenschappen"
 msgid "<0/> Instances"
 msgstr "<0/> Instanties"
 
-#. 0: sentTo
-#: ../data-browser/src/views/getting-started/AccountSignInPanel.tsx
-msgid "We sent a link to {0}. Open it, then come back here: this page continues by itself."
-msgstr "We hebben een link gestuurd naar {0}. Open deze en kom hier terug: deze pagina gaat vanzelf verder."
-
 #. 0: ' '
 #: ../data-browser/src/views/getting-started/AccountSignInPanel.tsx
 msgid "Finish in your browser, then approve the code{0} <0/>. This screen continues by itself."
@@ -11532,10 +11520,6 @@ msgid "This is needed once after an update and takes a moment. Keep this tab ope
 msgstr "Dit is eenmalig nodig na een update en duurt even. Houd dit tabblad open."
 
 #: ../data-browser/src/components/ConnectDevice.tsx
-msgid "This looks like a pairing code. A browser tab can’t take one. Enter it on a device that runs the app, or type a server address here."
-msgstr "Dit lijkt een koppelcode. Een browsertabblad kan die niet gebruiken. Voer deze in op een apparaat waarop de app draait, of typ hier een serveradres."
-
-#: ../data-browser/src/components/ConnectDevice.tsx
 msgid "That is not a pairing code or a server address."
 msgstr "Dat is geen koppelcode of serveradres."
 
@@ -11558,10 +11542,6 @@ msgstr "Dit apparaat tonen"
 #: ../data-browser/src/components/ConnectDevice.tsx
 msgid "Paste a pairing code, or type the address of an always-on device."
 msgstr "Plak een koppelcode of typ het adres van een apparaat dat altijd aanstaat."
-
-#: ../data-browser/src/components/ConnectDevice.tsx
-msgid "Type the address of an always-on device."
-msgstr "Typ het adres van een apparaat dat altijd aanstaat."
 
 #: ../data-browser/src/components/ConnectDevice.tsx
 msgid "Pairing code or server address"
@@ -12408,10 +12388,6 @@ msgid "Sync this drive"
 msgstr "Deze schijf synchroniseren"
 
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "This drive hasn’t been synced. It’s safe here, but not backed up and not on your other devices."
-msgstr "Deze schijf is nog niet gesynchroniseerd. Deze staat hier veilig, maar heeft geen back-up en staat niet op je andere apparaten."
-
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "These sync your other drives — not this drive."
 msgstr "Deze synchroniseren je andere schijven — niet deze schijf."
 
@@ -12426,11 +12402,6 @@ msgstr "Deze schijf staat niet op een server. Mensen die je uitnodigt kunnen dez
 #: ../data-browser/src/components/Share/ShareDialog.tsx
 msgid "A Cloud Server keeps this drive online for everyone, so nobody has to keep a browser open."
 msgstr "Een Cloud Server houdt deze schijf voor iedereen online, zodat niemand een browser open hoeft te houden."
-
-#. 0: CLOUD_SERVER_PRICE
-#: ../data-browser/src/components/CloudVaultWatcher.tsx
-msgid "Upgrade to Cloud Server from {0}"
-msgstr "Upgraden naar Cloud Server vanaf {0}"
 
 #: ../data-browser/src/components/SideBar/MessagesPanel.tsx
 #: ../data-browser/src/components/SideBar/MessagesPanel.tsx
@@ -13825,6 +13796,7 @@ msgstr "Registreer hier"
 
 #: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
 #: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+#: ../data-browser/src/views/getting-started/chrome.tsx
 msgid "Get the desktop app"
 msgstr "Download de desktop-app"
 
@@ -14030,10 +14002,6 @@ msgstr "Exporteren naar PDF"
 msgid "Print this document to a PDF file"
 msgstr "Dit document afdrukken naar een PDF-bestand"
 
-#: ../data-browser/src/components/SideBar/SideBarDrive.tsx
-msgid "This drive is not synced to your other devices. Open the sync settings."
-msgstr "Deze drive wordt niet gesynchroniseerd met je andere apparaten. Open de synchronisatie-instellingen."
-
 #: ../data-browser/src/components/AI/AISettings.tsx
 msgid "Sign in to use Included AI, or add your own OpenRouter key or Ollama server below."
 msgstr "Log in om de meegeleverde AI te gebruiken, of voeg hieronder je eigen OpenRouter-sleutel of Ollama-server toe."
@@ -14199,6 +14167,24 @@ msgstr "<0/> wil verbinding maken met Atomic op deze computer. Keur dit goed in 
 msgid "Open in Atomic"
 msgstr "Openen in Atomic"
 
+#: ../data-browser/src/components/SideBar/SideBarDrive.tsx
+msgid "This drive is only stored on this device. Open the sync settings."
+msgstr "Deze drive wordt alleen op dit apparaat bewaard. Open de synchronisatie-instellingen."
+
+#: ../data-browser/src/components/Settings/SyncSettings.tsx
+msgid "Not backed up, and no other device has it yet."
+msgstr "Geen back-up en nog geen ander apparaat heeft deze schijf."
+
+#. 0: amount
+#: ../data-browser/src/helpers/cloudServerPrice.tsx
+msgid "{0} per month"
+msgstr "{0} per maand"
+
+#. 0: amount
+#: ../data-browser/src/components/CloudVaultWatcher.tsx
+msgid "Upgrade to Cloud Server from {0}"
+msgstr "Upgraden naar Cloud Server vanaf {0}"
+
 #. 0: recovery.owner_email; 1: accountEmail
 #: ../data-browser/src/helpers/managed/recovery.ts
 msgid "This backup belongs to {0}, but you are signed in as {1}."
@@ -14225,3 +14211,78 @@ msgstr "{0} heeft geen identiteit op dit apparaat. Open Atomic op het apparaat w
 #: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
 msgid "I have my secret"
 msgstr "Ik heb mijn geheime sleutel"
+
+#: ../data-browser/src/components/EncryptionKeyPublisher.tsx
+msgid "Encryption key publication is blocked."
+msgstr "Het publiceren van de versleutelingssleutel is geblokkeerd."
+
+#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+msgid "Back up this drive"
+msgstr "Maak een back-up van deze schijf"
+
+#: ../data-browser/src/components/HostingHint.tsx
+msgid "A Cloud Server keeps your drives online, so any browser can open them."
+msgstr "Een Cloud Server houdt je drives online, zodat elke browser ze kan openen."
+
+#: ../data-browser/src/helpers/conversations/conversations.ts
+msgid "Could not look up this person's encryption key. Check the ID and your connection, then try again."
+msgstr "De versleutelingssleutel van deze persoon kon niet worden opgehaald. Controleer de ID en je verbinding en probeer het opnieuw."
+
+#: ../data-browser/src/views/getting-started/chrome.tsx
+msgid "If your drives are on a server, you can sign in here."
+msgstr "Staan je drives op een server, dan kun je hier inloggen."
+
+#: ../data-browser/src/views/getting-started/chrome.tsx
+msgid "Drives without a server are kept in your browser, and this browser has no storage for them. Use another browser, such as Chrome, Firefox, Safari or Edge, or the desktop app."
+msgstr "Drives zonder server worden in je browser bewaard, en deze browser heeft daar geen opslag voor. Gebruik een andere browser, zoals Chrome, Firefox, Safari of Edge, of de desktop-app."
+
+#: ../data-browser/src/views/getting-started/chrome.tsx
+msgid "This browser can’t store data on this device"
+msgstr "Deze browser kan geen gegevens op dit apparaat opslaan"
+
+#: ../data-browser/src/components/Settings/SyncSettings.tsx
+msgid "Other browsers"
+msgstr "Andere browsers"
+
+#: ../data-browser/src/components/Settings/SyncSettings.tsx
+msgid "Connected to 1 browser"
+msgstr "Verbonden met 1 browser"
+
+#. 0: browserPeers.browsers
+#: ../data-browser/src/components/Settings/SyncSettings.tsx
+msgid "Connected to {0} browsers"
+msgstr "Verbonden met {0} browsers"
+
+#. 0: browserPeers.relayed
+#: ../data-browser/src/components/Settings/SyncSettings.tsx
+msgid "{0} relayed"
+msgstr "{0} via relay"
+
+#: ../data-browser/src/components/Settings/SyncSettings.tsx
+msgid "Peer-to-peer"
+msgstr "Peer-to-peer"
+
+#: ../data-browser/src/components/ConnectDevice.tsx
+msgid "That is a device code. Open the Atomic app on that device to pair it; here you can only add a server address."
+msgstr "Dit is een apparaatcode. Open de Atomic-app op dat apparaat om het te koppelen; hier kun je alleen een serveradres toevoegen."
+
+#: ../data-browser/src/components/ConnectDevice.tsx
+msgid "Connect a server"
+msgstr "Verbind een server"
+
+#: ../data-browser/src/components/ConnectDevice.tsx
+msgid "Type the address of a server you run, such as https://example.com."
+msgstr "Typ het adres van een server die je beheert, zoals https://example.com."
+
+#: ../data-browser/src/components/ConnectDevice.tsx
+#: ../data-browser/src/components/ConnectDevice.tsx
+msgid "Server address"
+msgstr "Serveradres"
+
+#: ../data-browser/src/views/getting-started/AccountSignInPanel.tsx
+msgid "We sent a link to <0/>. Open it, then come back here: this page continues by itself."
+msgstr "We hebben een link gestuurd naar <0/>. Open deze en kom hier terug: deze pagina gaat vanzelf verder."
+
+#: ../data-browser/src/components/ResourceContextMenu/index.tsx
+msgid "Show or hide the other actions"
+msgstr "De overige acties tonen of verbergen"

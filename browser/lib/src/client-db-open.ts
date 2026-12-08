@@ -12,7 +12,7 @@
  * the only way out of that loop, but it is only safe when the key really is
  * gone. It used to be unconditional, justified as "everything in it is
  * re-fetchable from the server". That is true of a cache of a server-backed
- * drive and false of a local-only drive, whose sole copy this file is; and the
+ * drive and false of an unhosted drive, whose copy here may be the only one; and the
  * key is not always as lost as a failed open suggests, because the per-agent
  * key has a durable wrapped record that only a sign-in with the agent secret
  * unwraps. Deleting while that record exists destroys data whose key was about
@@ -66,8 +66,8 @@ export interface OpenClientDbOptions {
    * Whether an undecryptable file may be discarded and recreated.
    *
    * Defaults to false: a failed decrypt says the key we have is wrong, not
-   * that the right one is gone, and the file may be the only copy of a
-   * local-only drive. Pass true only having established that no path back to
+   * that the right one is gone, and the file may be the only copy of an
+   * unhosted drive (one not yet backed up or synced elsewhere). Pass true only having established that no path back to
    * the key remains.
    */
   discardUndecryptable?: boolean;

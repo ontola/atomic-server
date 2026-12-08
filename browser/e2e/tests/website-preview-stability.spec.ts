@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { before } from './test-utils';
+import { before, expandAdvancedMenu } from './test-utils';
 
 test('opening Edit with AI preserves the preview document', async ({
   page,
@@ -34,11 +34,27 @@ test('opening Edit with AI preserves the preview document', async ({
   // `evaluateAll` reads the DOM once with no auto-waiting, so snapshotting
   // straight after the click caught whichever half had rendered. Wait for
   // both ends to be present before reading the order.
+  // The website actions sit behind the Advanced toggle, between the always
+  // visible primary actions (Edit, History, Share, Move, Comment, Favorite,
+  // Restore) on top and the trash action at the bottom.
+  await expandAdvancedMenu(page);
   await expect(page.getByTestId('menu-item-website-download')).toBeVisible();
   await expect(page.getByTestId('menu-item-trash')).toBeVisible();
-  const actionIds = await page
+  const allIds = await page
     .getByRole('menuitem')
     .evaluateAll(items => items.map(item => item.getAttribute('data-testid')));
+  const alwaysShown = [
+    'edit',
+    'history',
+    'share',
+    'move',
+    'comment',
+    'favorite',
+    'restore',
+    'advanced',
+  ].map(id => `menu-item-${id}`);
+  const actionIds = allIds.filter(id => !alwaysShown.includes(id ?? ''));
+
   expect(
     actionIds.slice(0, 7).every(id => id?.startsWith('menu-item-website-')),
   ).toBe(true);

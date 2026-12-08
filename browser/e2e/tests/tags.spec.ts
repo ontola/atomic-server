@@ -1,5 +1,11 @@
 import { test, expect } from './fixtures';
-import { before, contextMenu, newResource, setTitle } from './test-utils';
+import {
+  before,
+  contextMenu,
+  expandAdvancedMenu,
+  newResource,
+  setTitle,
+} from './test-utils';
 
 test.describe('tags', () => {
   test.beforeEach(before);
@@ -17,6 +23,7 @@ test.describe('tags', () => {
     const tagName = 'e2etag';
     await expect(page.getByTestId('navbar-tags-button')).toHaveCount(0);
     await page.click(contextMenu);
+    await expandAdvancedMenu(page);
     await page.getByRole('menuitem', { name: 'Tags' }).click();
     await page.getByPlaceholder('New tag').fill(tagName);
     await page.getByRole('button', { name: 'Add tag' }).click();

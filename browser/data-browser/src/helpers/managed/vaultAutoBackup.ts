@@ -36,8 +36,13 @@ import { isRunningInTauri } from '../tauri';
 import { isHostedDistribution } from '../managedServer';
 import { getManagedApiBase } from './api';
 import { canHoldProviderCookie } from './providerCookie';
-import { keepUnhostedRestoreLocal, reopenRestoredDrive } from '../driveData';
-import { asError } from '@tomic/react';
+import {
+  deviceHasDriveData,
+  keepUnhostedRestoreLocal,
+  reopenRestoredDrive,
+} from '../driveData';
+import { fetchPrivateDriveSubject } from '../privateDrive';
+import { asError, core, server, type Agent } from '@tomic/react';
 
 /**
  * Cloud Vault without a button.
@@ -47,9 +52,10 @@ import { asError } from '@tomic/react';
  * identity received during onboarding and everyone else had to find on the Sync
  * page — so an account that signed in with its secret on a second browser found
  * nothing, and was told its data lived "on another device". For someone on the
- * free tier there is no other device: the drive is local-only, and the browser
- * profile that made it is the only copy. A backup nobody has to think about is
- * what makes that case answerable.
+ * free tier there is no server and often no other device: the drive is
+ * unhosted, and the browser profile that made it holds the only live copy. A
+ * backup nobody has to think about is what makes that case answerable. It
+ * counts as sync: the same drive comes back on a new device at sign-in.
  *
  * Three moments, one module:
  *
@@ -134,6 +140,9 @@ export function setVaultOptOut(driveSubject: string, optedOut: boolean): void {
   drives[optedOut ? 'add' : 'delete'](driveSubject);
   drives[optedOut ? 'delete' : 'add'](`in:${driveSubject}`);
 
+  if (optedOut && backedUp.delete(driveSubject))
+    notifyVaultChanged(driveSubject);
+
   try {
     localStorage.setItem(OPT_OUT_KEY, JSON.stringify([...drives]));
   } catch {
@@ -207,9 +216,23 @@ const enrolled = new Map<
   { drivePseudonym: string; metadata?: string } & DriveKeyHandle
 >();
 
+/**
+ * Drives this session saw land in Cloud Vault: a backup pass or a restore
+ * finished. What the Getting started panel reads before it stops saying
+ * "Only saved on this device". A later failed pass leaves the drive here,
+ * since the copy the vault already holds is still there.
+ */
+const backedUp = new Set<string>();
+
+/** Whether this session confirmed a Cloud Vault copy of `driveSubject`. */
+export function isBackedUpInVault(driveSubject: string): boolean {
+  return backedUp.has(driveSubject);
+}
+
 /** Only in tests. */
 export function forgetEnrolledVaults(): void {
   enrolled.clear();
+  backedUp.clear();
 }
 
 export type EnsureVaultOutcome =
@@ -470,6 +493,7 @@ async function ensureVaultBackupOnce(
       },
     });
     signal.throwIfAborted();
+    backedUp.add(driveSubject);
     notifyVaultChanged(driveSubject);
     clearVaultFull(store, driveSubject);
 
@@ -671,6 +695,7 @@ export async function restoreFromVault(
       driveKey,
       keyEpoch,
     });
+    backedUp.add(driveSubject);
     notifyVaultChanged(driveSubject);
 
     return { status: 'restored', outcome };
@@ -693,7 +718,119 @@ export async function restoreFromVault(
   }
 }
 
-/** Local Tauri data lives in its embedded node, not the browser's local-only registry. */
+/**
+ * The drives that are this identity's to back up: its personal drive, and the
+ * unhosted drives listed there that it made itself (a guest's Welcome
+ * drive). Cloud Vault belongs to the person, so a drive someone else made is
+ * never enrolled here, even when this device holds it; a drive on a server
+ * already has a home.
+ */
+async function ownDrives(store: Store, agent: Agent): Promise<string[]> {
+  const home = await fetchPrivateDriveSubject(store, agent).catch(
+    () => undefined,
+  );
+
+  if (!home) return [];
+
+  const drives = [home];
+
+  try {
+    const listed = (await store.getResource(home)).get(
+      server.properties.drives,
+    );
+
+    for (const drive of Array.isArray(listed) ? listed : []) {
+      if (
+        typeof drive !== 'string' ||
+        drive === home ||
+        !store.isUnhostedDrive(drive)
+      )
+        continue;
+
+      const writers = (await store.getResource(drive)).get(
+        core.properties.write,
+      );
+
+      if (Array.isArray(writers) && writers[0] === agent.subject)
+        drives.push(drive);
+    }
+  } catch {
+    // An unreadable list still leaves the personal drive.
+  }
+
+  return drives;
+}
+
+/**
+ * Turn on the free Cloud Vault backup of every drive this identity made that
+ * has no other home, and back each up now (see {@link ensureVaultBackup}).
+ * Run at boot and right after an account adopts the identity: registering
+ * from "Save your work" is what makes a guest's work reach another browser.
+ * Drives this device holds no data for are left to sign-in, which restores
+ * them. Never throws; skips and failures are the outcomes.
+ */
+export async function backUpOwnDrives(
+  store: Store,
+  agent: Agent,
+  deps: VaultAutoBackupDeps = defaultDeps,
+): Promise<EnsureVaultOutcome[]> {
+  const outcomes: EnsureVaultOutcome[] = [];
+
+  for (const drive of await ownDrives(store, agent)) {
+    if (store.getAgent()?.subject !== agent.subject) break;
+    if (!(await deviceHasDriveData(store, drive))) continue;
+
+    outcomes.push(await ensureVaultBackup(store, drive, deps));
+  }
+
+  return outcomes;
+}
+
+/**
+ * After the personal drive came back from Cloud Vault, bring back the other
+ * drives it lists that this account backs up too (a registered guest's
+ * Welcome drive). Without this they are listed but not here: opening one asks
+ * a server that never had it. Drives this device already keeps are left
+ * alone, and nothing here asks a server for a drive. Never throws.
+ */
+export async function restoreListedDrives(
+  store: Store,
+  home: string,
+  deps: VaultAutoBackupDeps = defaultDeps,
+): Promise<VaultRestoreOutcome[]> {
+  const outcomes: VaultRestoreOutcome[] = [];
+
+  try {
+    const listed = (await store.getResource(home)).get(
+      server.properties.drives,
+    );
+    const drives = (Array.isArray(listed) ? listed : []).filter(
+      (drive): drive is string =>
+        typeof drive === 'string' &&
+        drive !== home &&
+        !store.isUnhostedDrive(drive),
+    );
+
+    if (!drives.length || !(await deps.hasAccount())) return outcomes;
+
+    const backedUpHere = new Set(
+      (await deps.listVaultDrives())
+        .filter(e => e.status === 'active')
+        .map(e => e.drive_subject),
+    );
+
+    for (const drive of drives) {
+      if (backedUpHere.has(drive))
+        outcomes.push(await restoreFromVault(store, drive, deps));
+    }
+  } catch (error) {
+    console.warn('[cloud-vault] restoring the listed drives failed', error);
+  }
+
+  return outcomes;
+}
+
+/** Local Tauri data lives in its embedded node, not the browser's unhosted registry. */
 export function isEmbeddedVaultDrive(store: Store): boolean {
   if (!isRunningInTauri()) return false;
 
@@ -766,7 +903,7 @@ export function watchForVaultBackups(
 
         const remote = drives.filter(
           drive =>
-            !store.isLocalOnlyDrive(drive) &&
+            !store.isUnhostedDrive(drive) &&
             !enrolled.has(drive) &&
             !isEmbeddedVaultDrive(store),
         );

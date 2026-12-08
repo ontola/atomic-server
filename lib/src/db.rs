@@ -5922,11 +5922,13 @@ impl Storelike for Db {
                 Err(e) => {
                     // The failed fetch is the answer. The default
                     // `handle_not_found` would fetch the same URL a second time.
-                    // A 404/410 or a refusal (401/403) is the server's
-                    // answer for this subject; no answer at all is the
-                    // whole origin's.
+                    // A 404/410 is the server's answer for this subject; no
+                    // answer at all is the whole origin's. A refusal
+                    // (401/403) is not remembered: the cache is keyed by
+                    // subject, not by agent, so it would keep answering
+                    // "not found" after the user signs in.
                     match e.error_type {
-                        AtomicErrorType::NotFoundError | AtomicErrorType::UnauthorizedError => {
+                        AtomicErrorType::NotFoundError => {
                             self.remember_remote_not_found(&resolved_url)
                         }
                         AtomicErrorType::UpstreamUnreachable => {
@@ -6810,18 +6812,23 @@ mod remote_not_found_tests {
         assert_eq!(hits.load(Ordering::SeqCst), 2);
     }
 
+    /// A 401/403 depends on who asks. Remembering it by subject would keep
+    /// answering "not found" after the user signs in.
     #[tokio::test]
-    async fn a_refusal_is_asked_once() {
+    async fn a_refusal_is_not_remembered() {
         crate::client::helpers::allow_private_fetch_on_this_thread();
-        let db = Db::init_temp("remote_not_found_401").await.unwrap();
-        let (server, hits) = serve("401 Unauthorized");
-        let property = format!("{server}/properties/demo/speaker");
+        for status in ["401 Unauthorized", "403 Forbidden"] {
+            let db = Db::init_temp("remote_not_found_refusal").await.unwrap();
+            let (server, hits) = serve(status);
+            let property = format!("{server}/properties/demo/speaker");
 
-        for _ in 0..3 {
-            assert!(db.get_property(&property).await.is_err());
+            for _ in 0..3 {
+                assert!(db.get_property(&property).await.is_err());
+            }
+
+            assert_eq!(hits.load(Ordering::SeqCst), 3, "{status} was cached");
+            assert!(!db.is_remote_not_found(&property));
         }
-
-        assert_eq!(hits.load(Ordering::SeqCst), 1);
     }
 
     #[tokio::test]

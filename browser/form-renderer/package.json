@@ -1,6 +1,6 @@
 {
   "name": "@tomic/form-renderer",
-  "version": "0.41.2",
+  "version": "0.41.3",
   "author": "Joep Meindertsma",
   "description": "Pure React renderer for Atomic Forms definition JSON. No @tomic/lib or Loro dependency.",
   "homepage": "https://docs.atomicdata.dev/js",
@@ -9,7 +9,7 @@
     "url": "git+https://github.com/ontola/atomic-server.git"
   },
   "bugs": {
-    "url": "https://github.com/atomicdata-dev/atomic-server/issues"
+    "url": "https://github.com/ontola/atomic-server/issues"
   },
   "dependencies": {
     "downshift": "^9.3.3",

@@ -17,7 +17,7 @@ const fakeStore = () => {
     save: async () => {},
   };
   const store = {
-    isLocalOnlySubject: () => true,
+    isUnhostedSubject: () => true,
     serverConnected: false,
     getResource: async (s: string) =>
       s === DRIVE ? drive : { error: undefined, subject: s },

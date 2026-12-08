@@ -51,4 +51,4 @@ restart-all:
 	@echo R > /tmp/atomic_app_web_pipe 2>/dev/null; echo R > /tmp/atomic_app_tablet_pipe 2>/dev/null; echo R > /tmp/atomic_app_phone_pipe 2>/dev/null; echo R > /tmp/atomic_app_emu_pipe 2>/dev/null
 
 analyze:
-	@~/.local/share/mise/installs/flutter/3.22.1-stable/bin/flutter analyze lib/
+	@mise exec -- flutter analyze lib test

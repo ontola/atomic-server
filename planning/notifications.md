@@ -224,9 +224,9 @@ release depends on nothing hosted; hosting only adds delivery channels.
 | Android push when closed | only through a configurable push gateway (for example UnifiedPush / ntfy); FCM credentials belong to the official build | FCM |
 | Email (digest of unread, or instant for access requests) | a hook the notifier calls; no mailer in the server | sent by the hosting layer |
 
-**Local-only and offline.**
+**Unhosted and offline.**
 
-- A drive that lives only on your device (`registerLocalOnlyDrive`) has no
+- An unhosted drive (`registerUnhostedDrive`) has no
   server to run the notifier, and usually nobody else writing to it. When
   others do reach it (peer sync), the client applies their commits, so the
   client runs the same rules: that is #1859's client-side recording, kept for

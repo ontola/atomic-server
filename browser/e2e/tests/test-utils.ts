@@ -21,6 +21,14 @@ import type { DiagnosticCollector } from './diagnostic-collector';
 /** Playwright tag for the light CI gate (`pnpm test-e2e:light` / `--grep @smoke`). */
 export const smoke = { tag: '@smoke' } as const;
 
+/**
+ * Sign-in, onboarding and identity journeys. Part of the light CI gate next
+ * to `@smoke` (`--grep "@smoke|@signin"`): these are the flows where a
+ * regression costs people their data, and they used to run only on develop.
+ * Tag the journey, not every UI detail of the screens on the way.
+ */
+export const signInJourney = { tag: '@signin' } as const;
+
 /** Cold WASM/storage startup has its own budget, before the normal click. */
 export async function clickGetStartedWhenReady(page: Page): Promise<void> {
   const start = page.getByRole('button', { name: 'Get started' });
@@ -2218,7 +2226,20 @@ export async function clickSidebarItem(text: string, page: Page) {
   await page.getByTestId('sidebar').getByRole('link', { name: text }).click();
 }
 
-/** Click an item from the main, visible context menu */
+/**
+ * Reveal the actions behind the "Advanced" toggle of the open resource context
+ * menu. Edit, History, Share and the trash/delete actions are always listed;
+ * everything else is only rendered after this click. The toggle flips, so call
+ * it once per opened menu.
+ */
+export async function expandAdvancedMenu(page: Page, timeout?: number) {
+  await page.getByTestId('menu-item-advanced').click({ timeout });
+}
+
+/**
+ * Click an item from the main, visible context menu. Items that sit behind
+ * the "Advanced" toggle are revealed first.
+ */
 export async function contextMenuClick(text: string, page: Page) {
   await page.click(contextMenu);
   // Wait for the menu item to actually render in the opened menu rather than
@@ -2226,6 +2247,14 @@ export async function contextMenuClick(text: string, page: Page) {
   // but an explicit visibility wait makes the readiness signal clear and
   // avoids racing the menu's mount.
   const item = page.getByTestId(`menu-item-${text}`);
+  const toggle = page.getByTestId('menu-item-advanced');
+
+  await item.or(toggle).first().waitFor({ state: 'visible' });
+
+  if (!(await item.isVisible()) && (await toggle.isVisible())) {
+    await toggle.click();
+  }
+
   await item.waitFor({ state: 'visible' });
   await item.click();
 }
@@ -2254,6 +2283,8 @@ export async function openWorkspaceDialog(
   // says so, instead of arriving as a click that could not reach its target.
   await currentDialog(page).waitFor({ state: 'hidden', timeout });
   await page.click(contextMenu, { timeout });
+  // Both sections sit behind the context menu's Advanced toggle.
+  await expandAdvancedMenu(page, timeout);
   await page.getByTestId(`menu-item-${section}`).click({ timeout });
 }
 

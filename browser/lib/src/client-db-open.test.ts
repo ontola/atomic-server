@@ -180,7 +180,7 @@ describe('openClientDb', () => {
   });
 
   it('keeps an undecryptable database when discarding was not allowed', async () => {
-    // The default, and the case that matters: a local-only drive lives in this
+    // The default, and the case that matters: an unhosted drive lives in this
     // file and nothing else has a copy. A wrong key is a reason to stop, not a
     // licence to delete.
     const failure = new Error(wrongKeyMessage);

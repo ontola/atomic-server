@@ -32,8 +32,8 @@ const msg = (extra: Partial<MessageFacts>): MessageFacts => ({
 });
 
 describe('message notifications', () => {
-  it('does not announce a message in a local-only drive (the demo)', () => {
-    const local = { ...ctx, isLocalOnly: (s: string) => s === ROOM };
+  it('does not announce a message in an unhosted drive (the demo)', () => {
+    const local = { ...ctx, isUnhosted: (s: string) => s === ROOM };
 
     expect(classifyMessage(msg({ parent: ROOM }), ctx)).toBeDefined();
     expect(classifyMessage(msg({ parent: ROOM }), local)).toBeUndefined();

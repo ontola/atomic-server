@@ -6,11 +6,11 @@ license = "MIT"
 name = "atomic-cli"
 readme = "README.md"
 repository = "https://github.com/atomicdata-dev/atomic-server"
-version = "0.41.2"
+version = "0.41.3"
 
 [dependencies]
 async-recursion = "1.1.1"
-atomic_lib = { version = "0.41.2", path = "../lib", features = [
+atomic_lib = { version = "0.41.3", path = "../lib", features = [
     "config",
     "rdf",
 ] }
@@ -19,14 +19,19 @@ clap = { version = "4", features = ["cargo", "derive"] }
 colored = "2"
 dirs = "4"
 edit = { version = "0.1", optional = true }
+loro = "1.12.0"
 promptly = "0.3"
 regex = "1"
+reqwest = { version = "0.13.3", default-features = false, features = ["rustls", "json"] }
 serde_json = "1"
 url = "2"
 tokio = { version = "1.48.0", features = ["full"] }
 
 [dev-dependencies]
+actix-rt = "2.11.0"
 assert_cmd = "2"
+# A real server for the tests of the shell commands (tests/shell.rs).
+atomic-server = { path = "../server" }
 
 [features]
 default = ["native"]

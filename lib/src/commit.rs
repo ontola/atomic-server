@@ -1285,12 +1285,21 @@ impl Commit {
             // guest replying in a drive shared with them — which the commit fan-out
             // needs in order to route to the owning drive's subscribers. See
             // planning/commit-fanout-drive-isolation.md.
-            if is_new || parent_changed {
+            //
+            // A commit that touches `drive` itself is re-derived too: the stamp
+            // is not the writer's to choose. When there is nothing to derive it
+            // from (no parent, or a parent not materialized here), a stamp that
+            // names a drive this node holds must be earned with `append` on that
+            // drive, as `check_append` already asks of a child whose parent is
+            // missing. A stamp naming a drive this node does not hold is left:
+            // it grants nothing here, and refusing it would break a genesis that
+            // races ahead of its drive.
+            let drive_changed = applied.changed_props.contains(urls::DRIVE_PROP);
+            if is_new || parent_changed || drive_changed {
+                let mut derived = false;
                 if let Ok(parent_val) = applied.resource_new.get(urls::PARENT) {
                     let parent_subject = crate::Subject::from(parent_val.to_string());
 
-                    // If the parent isn't materialized here we cannot derive the
-                    // drive. Leave whatever was stamped rather than clearing it.
                     if let Ok(parent_res) = store.get_resource(&parent_subject).await {
                         let drive = match parent_res.get(urls::DRIVE_PROP) {
                             Ok(d) => d.to_string(),
@@ -1300,6 +1309,30 @@ impl Commit {
                             urls::DRIVE_PROP.into(),
                             crate::values::Value::AtomicUrl(drive.into()),
                         )?;
+                        derived = true;
+                    }
+                }
+
+                if !derived && !commit.destroy.unwrap_or(false) {
+                    if let Ok(stamp) = applied.resource_new.get(urls::DRIVE_PROP) {
+                        let drive_subject = crate::Subject::from(stamp.to_string());
+                        if &drive_subject != applied.resource_new.get_subject() {
+                            if let Ok(drive) = store.get_resource(&drive_subject).await {
+                                crate::hierarchy::check_rights(
+                                    store,
+                                    &drive,
+                                    &validate_for.into(),
+                                    crate::hierarchy::Right::Append,
+                                )
+                                .await
+                                .map_err(|e| {
+                                    AtomicError::unauthorized(format!(
+                                        "This resource names {drive_subject} as its drive, \
+                                         but the signer may not append to it: {e}"
+                                    ))
+                                })?;
+                            }
+                        }
                     }
                 }
             }
@@ -4394,6 +4427,131 @@ mod test {
             .apply_commit(by_owner, &rights_opts())
             .await
             .expect("a drive writer may create children before their parent arrives");
+    }
+
+    /// The `drive` propval of `subject` as stored, in its canonical spelling.
+    async fn stored_drive(store: &Store, subject: &str) -> Option<String> {
+        store
+            .get_resource(&subject.into())
+            .await
+            .ok()?
+            .get(urls::DRIVE_PROP)
+            .ok()
+            .map(|v| crate::identifiers::canonicalize_scheme(&v.to_string()))
+    }
+
+    /// `drive` follows the parent, whatever an update commit says. An owner
+    /// editing their own resource cannot file it under another drive.
+    #[tokio::test]
+    async fn an_update_cannot_restamp_a_resource_into_another_drive() {
+        let (store, owner) = store_with_known_agent().await;
+        let owner_drive = owned_drive(&store, &owner).await;
+        let other = Agent::new(Some("other")).unwrap();
+        let other_drive = owned_drive(&store, &other).await;
+
+        let mut b = CommitBuilder::new("placeholder".into());
+        b.set(
+            urls::PARENT.into(),
+            Value::AtomicUrl(other_drive.clone().into()),
+        );
+        b.set(urls::NAME.into(), Value::String("mine".into()));
+        let genesis = Commit::create_did(b, &other, &store).await.unwrap();
+        let subject = genesis.subject.to_string();
+        store.apply_commit(genesis, &rights_opts()).await.unwrap();
+        let own = crate::identifiers::canonicalize_scheme(&other_drive);
+        assert_eq!(
+            stored_drive(&store, &subject).await.as_deref(),
+            Some(own.as_str())
+        );
+
+        let mut resource = store.get_resource(&subject.as_str().into()).await.unwrap();
+        resource
+            .set_unsafe(
+                urls::DRIVE_PROP.into(),
+                Value::AtomicUrl(owner_drive.clone().into()),
+            )
+            .unwrap();
+        let update = resource
+            .get_commit_builder()
+            .clone()
+            .sign(&other, &store, &resource)
+            .await
+            .unwrap();
+        // Refused or re-derived; either way the stored stamp is the parent's.
+        let _ = store.apply_commit(update, &rights_opts()).await;
+        assert_eq!(
+            stored_drive(&store, &subject).await.as_deref(),
+            Some(own.as_str()),
+            "an update must not move the drive stamp away from the parent's drive"
+        );
+
+        // Removing it does not unpin it either: it comes back from the parent.
+        let mut resource = store.get_resource(&subject.as_str().into()).await.unwrap();
+        resource.remove_propval(urls::DRIVE_PROP).unwrap();
+        let builder = resource.get_commit_builder().clone();
+        if let Ok(update) = builder.sign(&other, &store, &resource).await {
+            let _ = store.apply_commit(update, &rights_opts()).await;
+        }
+        let after = stored_drive(&store, &subject).await;
+        assert!(
+            after.is_none() || after.as_deref() == Some(own.as_str()),
+            "after removing the stamp it is absent or the parent's again, got {after:?}"
+        );
+    }
+
+    /// A parentless genesis has no parent to derive `drive` from, so a stamp
+    /// it carries must be earned: `append` on the drive it names. A drive
+    /// this node does not know proves nothing and is left alone.
+    #[tokio::test]
+    async fn a_parentless_genesis_may_only_stamp_a_drive_its_signer_may_append_to() {
+        let (store, owner) = store_with_known_agent().await;
+        let owner_drive = owned_drive(&store, &owner).await;
+        let other = Agent::new(Some("other")).unwrap();
+        let other_drive = owned_drive(&store, &other).await;
+
+        let parentless = |signer: &Agent, drive: &str| {
+            let mut b = CommitBuilder::new("placeholder".into());
+            b.set(urls::DRIVE_PROP.into(), Value::AtomicUrl(drive.into()));
+            b.set(urls::NAME.into(), Value::String("form".into()));
+            let signer = signer.clone();
+            let store = &store;
+            async move { Commit::create_did(b, &signer, store).await.unwrap() }
+        };
+
+        let stray = parentless(&other, &owner_drive).await;
+        let stray_subject = stray.subject.to_string();
+        let result = store.apply_commit(stray, &rights_opts()).await;
+        assert!(
+            result.is_err(),
+            "another agent's parentless genesis must not carry the owner's drive"
+        );
+        assert!(store
+            .get_resource(&stray_subject.as_str().into())
+            .await
+            .is_err());
+
+        // Its own drive, or one this node has never seen: fine.
+        let own = parentless(&other, &other_drive).await;
+        store
+            .apply_commit(own, &rights_opts())
+            .await
+            .expect("a stamp naming the signer's own drive is allowed");
+        let unknown = parentless(
+            &other,
+            "did:ad:unknowndrive000000000000000000000000000000000000000000000000000000000000==",
+        )
+        .await;
+        store
+            .apply_commit(unknown, &rights_opts())
+            .await
+            .expect("a stamp naming a drive this node does not hold is tolerated");
+
+        // The owner may stamp their own drive.
+        let by_owner = parentless(&owner, &owner_drive).await;
+        store
+            .apply_commit(by_owner, &rights_opts())
+            .await
+            .expect("a drive writer may stamp their own drive");
     }
 
     /// A parentless non-DID subject claiming `isA: Drive` reserves a server

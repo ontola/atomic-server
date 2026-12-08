@@ -7,15 +7,19 @@
 //!
 //! Three pieces:
 //!
-//! - **An agent's encryption key.** An X25519 key derived from the agent's
-//!   vault proof (its deterministic signature over a fixed message, see
-//!   [`crate::vault::secret_envelope::AGENT_VAULT_PROOF_MESSAGE`]) under its
-//!   own context string. Every device that holds the agent derives the same
-//!   key, so a new device or a restored identity reads every past
-//!   conversation. The public half is published on the Agent resource.
+//! - **An agent's encryption keys.** An X25519 key and an X-Wing (X25519 +
+//!   ML-KEM-768) key, both derived from the agent's vault proof (its
+//!   deterministic signature over a fixed message, see
+//!   [`crate::vault::secret_envelope::AGENT_VAULT_PROOF_MESSAGE`]) under their
+//!   own context strings. Every device that holds the agent derives the same
+//!   keys, so a new device or a restored identity reads every past
+//!   conversation. The public halves are published on the Agent resource.
 //! - **A [`Keyring`]** per conversation: one random key per epoch, wrapped to
-//!   each member's public key. A membership change starts a new epoch, so
-//!   someone who leaves cannot read what follows.
+//!   each member's public key. An epoch is wrapped with X-Wing when every
+//!   member has published an X-Wing key, so a stored wrapper cannot be opened
+//!   by a future quantum computer, and with plain X25519 otherwise. A
+//!   membership change starts a new epoch, so someone who leaves cannot read
+//!   what follows.
 //! - **Sealed messages.** XChaCha20-Poly1305 under a per-message key derived
 //!   from the epoch key and a random message id. The header and the
 //!   conversation's subject are associated data, so a ciphertext cannot be
@@ -31,25 +35,37 @@ use chacha20poly1305::{Key, XChaCha20Poly1305, XNonce};
 use rand::RngCore;
 use serde::{Deserialize, Serialize};
 use x25519_dalek::{PublicKey, StaticSecret};
+use x_wing::{
+    DecapsulationKeyRejectNonContrib, Decapsulator, EncapsulationKey, KeyExport, TryDecapsulate,
+};
 
 /// Turns the vault proof into the agent's X25519 secret. Distinct from the
 /// vault's own context, so the same proof yields unrelated keys.
 const ENCRYPTION_KEY_CONTEXT: &str = "atomic 2026 agent conversation encryption key";
+/// Turns the vault proof into the seed of the agent's X-Wing key.
+const HYBRID_KEY_CONTEXT: &str = "atomic 2026 agent conversation hybrid key";
 /// Turns an X25519 shared secret into the key that wraps an epoch key.
 const WRAP_CONTEXT: &str = "atomic 2026 conversation key wrap";
+/// Turns an X-Wing shared secret into the key that wraps an epoch key.
+const HYBRID_WRAP_CONTEXT: &str = "atomic 2026 conversation hybrid key wrap";
 /// Turns an epoch key and a message id into that message's key.
 const MESSAGE_CONTEXT: &str = "atomic 2026 sealed message key";
 /// Prefixes the associated data of a sealed file, so a file ciphertext can
 /// never be read as a message or the other way around.
 const FILE_CONTEXT: &str = "atomic 2026 conversation file";
 
+/// The keyring format of classical (X25519) wrappers.
 pub const KEYRING_FORMAT: u32 = 1;
+/// The format of a keyring that holds at least one X-Wing wrapper.
+pub const KEYRING_FORMAT_HYBRID: u32 = 2;
 const SEALED_VERSION: u8 = 1;
 const FILE_VERSION: u8 = 1;
 /// version (1) + nonce (24); the AEAD tag (16) follows the ciphertext.
 const FILE_HEADER_LEN: usize = 1 + NONCE_LEN;
 const FILE_TAG_LEN: usize = 16;
 const KEY_LEN: usize = 32;
+/// An X-Wing public key: ML-KEM-768 (1184) + X25519 (32).
+const HYBRID_KEY_LEN: usize = x_wing::ENCAPSULATION_KEY_SIZE;
 const NONCE_LEN: usize = 24;
 const MESSAGE_ID_LEN: usize = 16;
 /// version (1) + epoch (4, big-endian) + message id (16) + nonce (24).
@@ -74,6 +90,16 @@ fn encryption_secret(vault_proof: &[u8]) -> StaticSecret {
 /// resource as `encryptionKey`.
 pub fn encryption_public_key(vault_proof: &[u8]) -> String {
     b64(PublicKey::from(&encryption_secret(vault_proof)).as_bytes())
+}
+
+fn hybrid_secret(vault_proof: &[u8]) -> DecapsulationKeyRejectNonContrib {
+    DecapsulationKeyRejectNonContrib::from(blake3::derive_key(HYBRID_KEY_CONTEXT, vault_proof))
+}
+
+/// The public X-Wing key others encrypt to (1216 bytes, base64url). Published
+/// on the Agent resource as `hybridEncryptionKey`.
+pub fn hybrid_public_key(vault_proof: &[u8]) -> String {
+    b64(&hybrid_secret(vault_proof).encapsulation_key().to_bytes())
 }
 
 /// One epoch's key, in the clear. Only ever held in memory.
@@ -107,6 +133,10 @@ pub struct Member {
     pub agent: String,
     /// Their `encryptionKey`, base64url.
     pub encryption_key: String,
+    /// Their `hybridEncryptionKey` (X-Wing), base64url, when they have
+    /// published one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hybrid_key: Option<String>,
 }
 
 /// An epoch key sealed to one member.
@@ -114,10 +144,14 @@ pub struct Member {
 #[serde(rename_all = "camelCase")]
 pub struct KeyWrapper {
     pub agent: String,
-    /// The one-off X25519 public key the sender used for this wrapper.
+    /// The one-off X25519 public key the sender used for this wrapper. Empty
+    /// in a hybrid wrapper, which carries `kem` instead.
     pub ephemeral: String,
     pub nonce: String,
     pub wrapped_key: String,
+    /// The X-Wing ciphertext (1120 bytes, base64url) of a hybrid wrapper.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kem: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -132,6 +166,7 @@ pub struct EpochKeys {
 /// wrapper (it already knows the members from the ACL) and nothing else.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Keyring {
+    /// 1 while every wrapper is classical, 2 once any epoch is hybrid.
     pub format: u32,
     pub epochs: Vec<EpochKeys>,
 }
@@ -193,6 +228,64 @@ fn random_nonce() -> [u8; NONCE_LEN] {
     nonce
 }
 
+fn hybrid_wrap_key_for(
+    shared: &[u8],
+    kem: &[u8],
+    recipient: &[u8],
+    binding: &[u8],
+) -> [u8; KEY_LEN] {
+    let mut hasher = blake3::Hasher::new_derive_key(HYBRID_WRAP_CONTEXT);
+    hasher.update(shared);
+    hasher.update(kem);
+    hasher.update(recipient);
+    hasher.update(binding);
+    *hasher.finalize().as_bytes()
+}
+
+/// Checks an X-Wing public key and returns it, so a malformed key is an
+/// error instead of a silent fall back to X25519.
+fn parse_hybrid_key(member: &Member, text: &str) -> AtomicResult<EncapsulationKey> {
+    let invalid = || format!("{} has an invalid hybrid encryption key", member.agent);
+    let bytes =
+        unb64_array::<HYBRID_KEY_LEN>(text, "hybrid encryption key").map_err(|_| invalid())?;
+    let key = EncapsulationKey::try_from(&bytes[..]).map_err(|_| invalid())?;
+    // The X25519 half comes last. A low-order point makes that half's secret
+    // independent of anything the recipient holds.
+    let x25519 = PublicKey::from(
+        <[u8; KEY_LEN]>::try_from(&bytes[HYBRID_KEY_LEN - KEY_LEN..]).expect("32 bytes"),
+    );
+    if !StaticSecret::from([1u8; KEY_LEN])
+        .diffie_hellman(&x25519)
+        .was_contributory()
+    {
+        return Err(invalid().into());
+    }
+    Ok(key)
+}
+
+fn wrap_hybrid(
+    key: &ConversationKey,
+    member: &Member,
+    recipient: &EncapsulationKey,
+) -> AtomicResult<KeyWrapper> {
+    // `encapsulate_deterministic` is "hazmat" only because the caller must
+    // supply uniformly random bytes, which is what this does, once.
+    let mut randomness = [0u8; 64];
+    rand::thread_rng().fill_bytes(&mut randomness);
+    let (kem, shared) = recipient.encapsulate_deterministic(&randomness.into());
+    let binding = wrapper_binding(&member.agent, key.epoch);
+    let kek = hybrid_wrap_key_for(&shared, &kem, &recipient.to_bytes(), &binding);
+    let nonce = random_nonce();
+    let wrapped = aead_seal(&kek, &nonce, &key.key, &binding)?;
+    Ok(KeyWrapper {
+        agent: member.agent.clone(),
+        ephemeral: String::new(),
+        nonce: b64(&nonce),
+        wrapped_key: b64(&wrapped),
+        kem: Some(b64(&kem)),
+    })
+}
+
 fn wrap(key: &ConversationKey, member: &Member) -> AtomicResult<KeyWrapper> {
     let recipient = PublicKey::from(unb64_array::<KEY_LEN>(
         &member.encryption_key,
@@ -215,10 +308,58 @@ fn wrap(key: &ConversationKey, member: &Member) -> AtomicResult<KeyWrapper> {
         ephemeral: b64(ephemeral.as_bytes()),
         nonce: b64(&nonce),
         wrapped_key: b64(&wrapped),
+        kem: None,
     })
 }
 
+fn unwrap_hybrid(
+    wrapper: &KeyWrapper,
+    kem: &str,
+    epoch: u32,
+    vault_proof: &[u8],
+) -> AtomicResult<ConversationKey> {
+    if !wrapper.ephemeral.is_empty() {
+        return Err("a hybrid key wrapper has no ephemeral key".into());
+    }
+    let secret = hybrid_secret(vault_proof);
+    let kem = crate::agents::decode_base64(kem)?;
+    let ciphertext = x_wing::Ciphertext::try_from(&kem[..])
+        .map_err(|_| "key wrapper has a ciphertext of the wrong length")?;
+    let shared = secret
+        .try_decapsulate(&ciphertext)
+        .map_err(|_| "key wrapper has an invalid ciphertext")?;
+    let binding = wrapper_binding(&wrapper.agent, epoch);
+    let kek = hybrid_wrap_key_for(
+        &shared,
+        &kem,
+        &secret.encapsulation_key().to_bytes(),
+        &binding,
+    );
+    open_wrapped_key(&kek, wrapper, &binding, epoch)
+}
+
+fn open_wrapped_key(
+    kek: &[u8; KEY_LEN],
+    wrapper: &KeyWrapper,
+    binding: &[u8],
+    epoch: u32,
+) -> AtomicResult<ConversationKey> {
+    let nonce = unb64_array::<NONCE_LEN>(&wrapper.nonce, "wrapper nonce")?;
+    let key: [u8; KEY_LEN] = aead_open(
+        kek,
+        &nonce,
+        &crate::agents::decode_base64(&wrapper.wrapped_key)?,
+        binding,
+    )?
+    .try_into()
+    .map_err(|_| "wrapped conversation key has the wrong length")?;
+    Ok(ConversationKey { epoch, key })
+}
+
 fn unwrap(wrapper: &KeyWrapper, epoch: u32, vault_proof: &[u8]) -> AtomicResult<ConversationKey> {
+    if let Some(kem) = &wrapper.kem {
+        return unwrap_hybrid(wrapper, kem, epoch, vault_proof);
+    }
     let secret = encryption_secret(vault_proof);
     let recipient = PublicKey::from(&secret);
     let ephemeral = PublicKey::from(unb64_array::<KEY_LEN>(&wrapper.ephemeral, "ephemeral key")?);
@@ -228,30 +369,37 @@ fn unwrap(wrapper: &KeyWrapper, epoch: u32, vault_proof: &[u8]) -> AtomicResult<
     }
     let binding = wrapper_binding(&wrapper.agent, epoch);
     let kek = wrap_key_for(&shared, &ephemeral, &recipient, &binding);
-    let nonce = unb64_array::<NONCE_LEN>(&wrapper.nonce, "wrapper nonce")?;
-    let key: [u8; KEY_LEN] = aead_open(
-        &kek,
-        &nonce,
-        &crate::agents::decode_base64(&wrapper.wrapped_key)?,
-        &binding,
-    )?
-    .try_into()
-    .map_err(|_| "wrapped conversation key has the wrong length")?;
-    Ok(ConversationKey { epoch, key })
+    open_wrapped_key(&kek, wrapper, &binding, epoch)
 }
 
 impl Keyring {
     pub fn from_json(json: &str) -> AtomicResult<Self> {
         let keyring: Self =
             serde_json::from_str(json).map_err(|e| format!("failed to parse keyring: {e}"))?;
-        if keyring.format != KEYRING_FORMAT {
+        keyring.check_format()?;
+        Ok(keyring)
+    }
+
+    /// Accepts format 1 and 2, and refuses an X-Wing wrapper in a format 1
+    /// keyring: an old client would not know what to do with it, and it would
+    /// be a hybrid wrapper dressed up as a classical one.
+    fn check_format(&self) -> AtomicResult<()> {
+        if self.format != KEYRING_FORMAT && self.format != KEYRING_FORMAT_HYBRID {
             return Err(format!(
-                "unsupported keyring format {}, this build understands {KEYRING_FORMAT}",
-                keyring.format
+                "unsupported keyring format {}, this build understands {KEYRING_FORMAT} and {KEYRING_FORMAT_HYBRID}",
+                self.format
             )
             .into());
         }
-        Ok(keyring)
+        if self.format == KEYRING_FORMAT
+            && self
+                .epochs
+                .iter()
+                .any(|e| e.wrappers.iter().any(|w| w.kem.is_some()))
+        {
+            return Err("a format 1 keyring cannot hold hybrid key wrappers".into());
+        }
+        Ok(())
     }
 
     pub fn to_json(&self) -> AtomicResult<String> {
@@ -266,16 +414,42 @@ impl Keyring {
     ///
     /// Call it to create a conversation and on every membership change. Who is
     /// left out of `members` cannot read anything sealed from now on.
+    ///
+    /// The epoch is wrapped with X-Wing when every member has a `hybrid_key`
+    /// and with X25519 otherwise: a mixed epoch would be only as strong as its
+    /// weakest wrapper. A `hybrid_key` that does not parse is an error even
+    /// when the epoch would be classical anyway.
     pub fn add_epoch(&mut self, members: &[Member]) -> AtomicResult<u32> {
         if members.is_empty() {
             return Err("an epoch needs at least one member, or nobody can read it".into());
         }
+        self.check_format()?;
+        let hybrid_keys = members
+            .iter()
+            .map(|m| {
+                m.hybrid_key
+                    .as_deref()
+                    .map(|text| parse_hybrid_key(m, text))
+                    .transpose()
+            })
+            .collect::<AtomicResult<Vec<_>>>()?;
         let epoch = self.current_epoch().map_or(0, |e| e + 1);
         let key = ConversationKey::generate(epoch);
-        let wrappers = members
-            .iter()
-            .map(|m| wrap(&key, m))
-            .collect::<AtomicResult<Vec<_>>>()?;
+        let wrappers = if hybrid_keys.iter().all(Option::is_some) {
+            members
+                .iter()
+                .zip(&hybrid_keys)
+                .map(|(m, hybrid)| wrap_hybrid(&key, m, hybrid.as_ref().expect("all hybrid")))
+                .collect::<AtomicResult<Vec<_>>>()?
+        } else {
+            members
+                .iter()
+                .map(|m| wrap(&key, m))
+                .collect::<AtomicResult<Vec<_>>>()?
+        };
+        if wrappers.iter().any(|w| w.kem.is_some()) {
+            self.format = KEYRING_FORMAT_HYBRID;
+        }
         self.epochs.push(EpochKeys { epoch, wrappers });
         Ok(epoch)
     }
@@ -283,6 +457,7 @@ impl Keyring {
     /// Every epoch key `agent` can open, oldest first. Epochs they were not a
     /// member of are skipped, not an error.
     pub fn open(&self, agent: &str, vault_proof: &[u8]) -> AtomicResult<Vec<ConversationKey>> {
+        self.check_format()?;
         let mut keys = Vec::new();
         for epoch in &self.epochs {
             if let Some(wrapper) = epoch.wrappers.iter().find(|w| w.agent == agent) {
@@ -499,7 +674,32 @@ mod tests {
         Member {
             agent: format!("did:ad:agent:{name}"),
             encryption_key: encryption_public_key(&proof(byte)),
+            hybrid_key: None,
         }
+    }
+
+    /// A member who has published an X-Wing key as well.
+    fn hybrid_member(name: &str, byte: u8) -> Member {
+        Member {
+            hybrid_key: Some(hybrid_public_key(&proof(byte))),
+            ..member(name, byte)
+        }
+    }
+
+    fn hybrid_keyring() -> Keyring {
+        let mut keyring = Keyring::default();
+        keyring
+            .add_epoch(&[hybrid_member("alice", 1), hybrid_member("bob", 2)])
+            .unwrap();
+        keyring
+    }
+
+    fn alice() -> &'static str {
+        "did:ad:agent:alice"
+    }
+
+    fn bob() -> &'static str {
+        "did:ad:agent:bob"
     }
 
     fn two_person_keyring() -> Keyring {
@@ -519,6 +719,58 @@ mod tests {
         assert_ne!(
             encryption_public_key(&proof(1)),
             encryption_public_key(&proof(2))
+        );
+    }
+
+    #[test]
+    fn the_hybrid_key_is_the_same_on_every_device() {
+        let key = hybrid_public_key(&proof(1));
+        assert_eq!(key, hybrid_public_key(&proof(1)));
+        assert_ne!(key, hybrid_public_key(&proof(2)));
+        assert_eq!(
+            crate::agents::decode_base64(&key).unwrap().len(),
+            HYBRID_KEY_LEN
+        );
+        // Unrelated to the X25519 key, though both come from one proof.
+        assert_ne!(key, encryption_public_key(&proof(1)));
+    }
+
+    /// X-Wing test vector 0 of draft-connolly-cfrg-xwing-kem
+    /// (`spec/test-vectors.json`): seed, randomness and shared secret in full;
+    /// the 1216-byte public key and 1120-byte ciphertext as BLAKE3 digests of
+    /// the published bytes.
+    #[test]
+    fn the_xwing_implementation_matches_the_official_test_vector() {
+        use x_wing::{Decapsulate, DecapsulationKey, KeyInit};
+        let seed = hex::decode("7f9c2ba4e88f827d616045507605853ed73b8093f6efbc88eb1a6eacfa66ef26")
+            .unwrap();
+        let eseed = hex::decode(
+            "3cb1eea988004b93103cfb0aeefd2a686e01fa4a58e8a3639ca8a1e3f9ae57e2\
+             35b8cc873c23dc62b8d260169afa2f75ab916a58d974918835d25e6a435085b2",
+        )
+        .unwrap();
+        let shared = "d2df0522128f09dd8e2c92b1e905c793d8f57a54c3da25861f10bf4ca613e384";
+
+        let secret = DecapsulationKey::new(&seed.as_slice().try_into().unwrap());
+        let public = secret.encapsulation_key();
+        assert_eq!(
+            blake3::hash(&public.to_bytes()).to_hex().as_str(),
+            "feef93be794a93e4e5e9ea6b57c0cb74477e7624a4a5cc269372392b8cb49ca2"
+        );
+        let randomness: [u8; 64] = eseed.try_into().unwrap();
+        let (ciphertext, secret_sent) = public.encapsulate_deterministic(&randomness.into());
+        assert_eq!(
+            blake3::hash(&ciphertext).to_hex().as_str(),
+            "ad7464c3f36f257dfe3369a82fef9f60f84fd14fffc232ec50568de4511e0ff3"
+        );
+        assert_eq!(hex::encode(secret_sent), shared);
+        assert_eq!(hex::encode(secret.decapsulate(&ciphertext)), shared);
+
+        // Our key derivation hands the same seed to the same implementation.
+        let ours = hybrid_secret(&proof(1));
+        assert_eq!(
+            b64(&ours.encapsulation_key().to_bytes()),
+            hybrid_public_key(&proof(1))
         );
     }
 
@@ -650,6 +902,7 @@ mod tests {
         let bad = Member {
             agent: "did:ad:agent:mallory".into(),
             encryption_key: b64(&[0u8; 32]),
+            hybrid_key: None,
         };
         assert!(keyring.add_epoch(&[bad]).is_err());
     }
@@ -729,6 +982,261 @@ mod tests {
         let keyring = two_person_keyring();
         let parsed = Keyring::from_json(&keyring.to_json().unwrap()).unwrap();
         assert_eq!(parsed, keyring);
-        assert!(Keyring::from_json(r#"{"format":2,"epochs":[]}"#).is_err());
+        let hybrid = hybrid_keyring();
+        assert_eq!(
+            Keyring::from_json(&hybrid.to_json().unwrap()).unwrap(),
+            hybrid
+        );
+        assert!(Keyring::from_json(r#"{"format":2,"epochs":[]}"#).is_ok());
+        assert!(Keyring::from_json(r#"{"format":0,"epochs":[]}"#).is_err());
+        assert!(Keyring::from_json(r#"{"format":3,"epochs":[]}"#).is_err());
+    }
+
+    #[test]
+    fn hybrid_wrapping_round_trips_for_two_members() {
+        let keyring = hybrid_keyring();
+        assert_eq!(keyring.format, KEYRING_FORMAT_HYBRID);
+        assert!(keyring.epochs[0].wrappers.iter().all(|w| w.kem.is_some()));
+        let alice_key = keyring.open_current(alice(), &proof(1)).unwrap();
+        let bob_keys = keyring.open(bob(), &proof(2)).unwrap();
+
+        let sealed = seal_message(&alice_key, ROOM, b"hello bob").unwrap();
+        assert_eq!(
+            open_message(&bob_keys, ROOM, &sealed).unwrap(),
+            b"hello bob"
+        );
+    }
+
+    #[test]
+    fn hybrid_wrapping_round_trips_for_three_members() {
+        let mut keyring = Keyring::default();
+        keyring
+            .add_epoch(&[
+                hybrid_member("alice", 1),
+                hybrid_member("bob", 2),
+                hybrid_member("carol", 3),
+            ])
+            .unwrap();
+        assert_eq!(keyring.format, KEYRING_FORMAT_HYBRID);
+        let sealed = seal_message(
+            &keyring
+                .open_current("did:ad:agent:carol", &proof(3))
+                .unwrap(),
+            ROOM,
+            b"three of us",
+        )
+        .unwrap();
+        for (name, byte) in [("alice", 1), ("bob", 2), ("carol", 3)] {
+            let keys = keyring
+                .open(&format!("did:ad:agent:{name}"), &proof(byte))
+                .unwrap();
+            assert_eq!(open_message(&keys, ROOM, &sealed).unwrap(), b"three of us");
+        }
+    }
+
+    #[test]
+    fn a_non_member_cannot_open_a_hybrid_epoch() {
+        let keyring = hybrid_keyring();
+        // Carol claims Bob's wrapper with her own key.
+        assert!(keyring.open(bob(), &proof(3)).is_err());
+        // Bob's key does not open Alice's wrapper either.
+        assert!(keyring.open(alice(), &proof(2)).is_err());
+        assert!(keyring
+            .open("did:ad:agent:carol", &proof(3))
+            .unwrap()
+            .is_empty());
+    }
+
+    #[test]
+    fn one_member_without_a_hybrid_key_makes_the_epoch_classical() {
+        let mut keyring = Keyring::default();
+        keyring
+            .add_epoch(&[hybrid_member("alice", 1), member("bob", 2)])
+            .unwrap();
+        assert_eq!(keyring.format, KEYRING_FORMAT);
+        assert!(keyring.epochs[0].wrappers.iter().all(|w| w.kem.is_none()));
+        assert!(keyring.to_json().unwrap().find("kem").is_none());
+        // Both still read it, with their classical keys.
+        assert_eq!(keyring.open(alice(), &proof(1)).unwrap().len(), 1);
+        assert_eq!(keyring.open(bob(), &proof(2)).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn a_malformed_hybrid_key_is_an_error_not_a_fallback() {
+        for bad in [
+            String::new(),
+            "not base64!".to_string(),
+            b64(&[7u8; 100]),
+            // Right length, but the X25519 half is a low-order point.
+            b64(&[0u8; HYBRID_KEY_LEN]),
+        ] {
+            let mut keyring = Keyring::default();
+            let broken = Member {
+                hybrid_key: Some(bad),
+                ..member("bob", 2)
+            };
+            assert!(keyring
+                .add_epoch(&[hybrid_member("alice", 1), broken.clone()])
+                .is_err());
+            // Also when the epoch would have been classical anyway.
+            assert!(keyring.add_epoch(&[member("alice", 1), broken]).is_err());
+            assert!(keyring.epochs.is_empty());
+        }
+    }
+
+    #[test]
+    fn a_classical_and_a_hybrid_epoch_both_open() {
+        let mut keyring = two_person_keyring();
+        let old = seal_message(
+            &keyring.open_current(alice(), &proof(1)).unwrap(),
+            ROOM,
+            b"classical",
+        )
+        .unwrap();
+        assert_eq!(keyring.format, KEYRING_FORMAT);
+        keyring
+            .add_epoch(&[hybrid_member("alice", 1), hybrid_member("bob", 2)])
+            .unwrap();
+        assert_eq!(keyring.format, KEYRING_FORMAT_HYBRID);
+        assert!(keyring.epochs[0].wrappers.iter().all(|w| w.kem.is_none()));
+        assert!(keyring.epochs[1].wrappers.iter().all(|w| w.kem.is_some()));
+
+        let keys = keyring.open(bob(), &proof(2)).unwrap();
+        assert_eq!(keys.iter().map(|k| k.epoch).collect::<Vec<_>>(), [0, 1]);
+        assert_eq!(open_message(&keys, ROOM, &old).unwrap(), b"classical");
+        let new = seal_message(&keys[1], ROOM, b"hybrid").unwrap();
+        let alice_keys = keyring.open(alice(), &proof(1)).unwrap();
+        assert_eq!(open_message(&alice_keys, ROOM, &new).unwrap(), b"hybrid");
+
+        // Once hybrid, a later classical epoch keeps the format at 2.
+        keyring
+            .add_epoch(&[hybrid_member("alice", 1), member("bob", 2)])
+            .unwrap();
+        assert_eq!(keyring.format, KEYRING_FORMAT_HYBRID);
+        assert_eq!(keyring.open(bob(), &proof(2)).unwrap().len(), 3);
+    }
+
+    fn tampered(edit: impl FnOnce(&mut Keyring)) -> Keyring {
+        let mut keyring = hybrid_keyring();
+        edit(&mut keyring);
+        keyring
+    }
+
+    #[test]
+    fn a_tampered_hybrid_wrapper_does_not_open() {
+        // A changed ciphertext (flip a byte in the X25519 half, then the
+        // ML-KEM half), a changed agent, a changed epoch.
+        for index in [1119, 0, 600] {
+            let keyring = tampered(|k| {
+                let wrapper = &mut k.epochs[0].wrappers[0];
+                let mut kem = crate::agents::decode_base64(wrapper.kem.as_ref().unwrap()).unwrap();
+                kem[index] ^= 1;
+                wrapper.kem = Some(b64(&kem));
+            });
+            assert!(keyring.open(alice(), &proof(1)).is_err(), "byte {index}");
+        }
+        let truncated = tampered(|k| {
+            let wrapper = &mut k.epochs[0].wrappers[0];
+            let kem = crate::agents::decode_base64(wrapper.kem.as_ref().unwrap()).unwrap();
+            wrapper.kem = Some(b64(&kem[..1119]));
+        });
+        assert!(truncated.open(alice(), &proof(1)).is_err());
+
+        // Alice's wrapper relabelled as Bob's, with Bob's own key.
+        let relabelled = tampered(|k| {
+            k.epochs[0].wrappers[0].agent = bob().into();
+            k.epochs[0].wrappers.remove(1);
+        });
+        assert!(relabelled.open(bob(), &proof(2)).is_err());
+        assert!(relabelled.open(bob(), &proof(1)).is_err());
+
+        // The same wrapper filed under another epoch.
+        let moved = tampered(|k| k.epochs[0].epoch = 5);
+        assert!(moved.open(alice(), &proof(1)).is_err());
+
+        // An ephemeral key has no place in a hybrid wrapper.
+        let extra = tampered(|k| k.epochs[0].wrappers[0].ephemeral = b64(&[9u8; 32]));
+        assert!(extra.open(alice(), &proof(1)).is_err());
+
+        // Dropping the kem leaves a classical wrapper that cannot open.
+        let stripped = tampered(|k| k.epochs[0].wrappers[0].kem = None);
+        assert!(stripped.open(alice(), &proof(1)).is_err());
+    }
+
+    #[test]
+    fn a_hybrid_wrapper_cannot_be_relabelled_into_a_format_1_keyring() {
+        let mut keyring = hybrid_keyring();
+        keyring.format = KEYRING_FORMAT;
+        assert!(keyring.open(alice(), &proof(1)).is_err());
+        assert!(keyring.add_epoch(&[hybrid_member("alice", 1)]).is_err());
+        assert!(Keyring::from_json(&serde_json::to_string(&keyring).unwrap()).is_err());
+    }
+
+    #[test]
+    fn a_classical_keyring_serializes_exactly_as_before() {
+        let json = two_person_keyring().to_json().unwrap();
+        assert!(json.starts_with(r#"{"format":1,"epochs":[{"epoch":0,"wrappers":[{"agent":"#));
+        assert!(!json.contains("kem"));
+        let wrapper =
+            &serde_json::to_value(two_person_keyring()).unwrap()["epochs"][0]["wrappers"][0];
+        let mut keys: Vec<_> = wrapper.as_object().unwrap().keys().cloned().collect();
+        keys.sort();
+        assert_eq!(keys, ["agent", "ephemeral", "nonce", "wrappedKey"]);
+    }
+
+    /// A keyring written by the code before X-Wing existed (format 1), with the
+    /// vault proofs `[1; 64]` (alice) and `[2; 64]` (bob). Must open forever.
+    const GOLDEN_FORMAT_1_KEYRING: &str = r#"{"format":1,"epochs":[{"epoch":0,"wrappers":[{"agent":"did:ad:agent:alice","ephemeral":"UOYxsc7TPczjhZRGVoGPe4A_cS0ARxsyXiCYHg8oxj0","nonce":"sFxVVfkkuvwXG0xBnLNEkO3XhHvGu1IH","wrappedKey":"E7tg0J6VVMRKq8OnQuNOuNWIV_SNpgTiDyqfmYq0pAmatbKX64q2YOVIgHRor_AW"},{"agent":"did:ad:agent:bob","ephemeral":"tHQCGFBzD2TKUzs0DgbBYHMf7UqXmPTql6KwZIDqPnc","nonce":"onoIfl-SJO1LhC5VofxZvIRmRJp1HZPQ","wrappedKey":"qz2fVXpb2cj7lciaB4xTCsV_xeyzoJPSpffAuYo_8jD2opju3LvUoRe1q-v2Vf1m"}]},{"epoch":1,"wrappers":[{"agent":"did:ad:agent:alice","ephemeral":"ZqELz9ZmdYklAuR3p0ULh4kmkopt4azKgH0Hi3tpRDE","nonce":"gfgvdcAZ9nVd5TpRJpt_W8vICGgFb9ci","wrappedKey":"HUzEk9_IgVbXxc9zMPDvBgDkik-QfZ7PNNPpwwsdl8VgwBZj9l6nQtEsuveve_QO"}]}]}"#;
+    const GOLDEN_FORMAT_1_SEALED: &str = r#"AQAAAAHtGwmQnAirPTF58J-1zhlp6QIt-Mfo7qWn3BgfQu8_ytZ4DaO0OKejMtrucZI-EsiO_-4e4Yq1fHff0aRVz7cCqZctjw"#;
+
+    #[test]
+    fn a_format_1_keyring_from_before_x_wing_still_opens() {
+        let keyring = Keyring::from_json(GOLDEN_FORMAT_1_KEYRING).unwrap();
+        assert_eq!(keyring.format, 1);
+        let alice_keys = keyring.open(alice(), &proof(1)).unwrap();
+        assert_eq!(alice_keys.len(), 2);
+        assert_eq!(
+            open_message(
+                &alice_keys,
+                "did:ad:conversation-room",
+                GOLDEN_FORMAT_1_SEALED
+            )
+            .unwrap(),
+            b"golden hello"
+        );
+        // Bob was in epoch 0 only, and reads that epoch's key.
+        let bob_keys = keyring.open(bob(), &proof(2)).unwrap();
+        assert_eq!(bob_keys.len(), 1);
+        assert_eq!(bob_keys[0].key, alice_keys[0].key);
+        // Writing it back changes nothing.
+        assert_eq!(keyring.to_json().unwrap(), GOLDEN_FORMAT_1_KEYRING);
+    }
+
+    /// The same, written by this code (format 2, every epoch hybrid).
+    const GOLDEN_FORMAT_2_KEYRING: &str = r#"{"format":2,"epochs":[{"epoch":0,"wrappers":[{"agent":"did:ad:agent:alice","ephemeral":"","nonce":"uX1_Idlpqmyw0BRjKbGvN-FFlNbGuG_W","wrappedKey":"lcxe-swvErSQWLMKVwZZ5RrKjtQUCVgb1i5Lt3wQVgSX3p6JejH5VIybkfBfh7rr","kem":"Un2CxuMgztnxMyNTjHOtL75mikVfiAJjx1b8LksywkA2uVKt4O2NmfZ9r0F2b6iIUrU5X9Z4BaqtPHW6sTdwbODUyjREINGTBlpuc585hfg2fAo2CQUxgIM4REtI5yczEQZkN0oFvm6uhHKqgfmdlfPpTAPHTe-xL0XDJBR_VSsHQGJkQcDm29GoACvsqrCsVB9E6nfG1GDMV6dXRf0eNXy8y_MWlNbM7l1vkE11PJA84Ow8_xWEoXQYJjUaVa7jfSyko8qXGyqPirq3d6NmTiteRmdTeDyP59PSLLhQaNrNwS3hK_NN5cheXkGdmnF835NUtdSM_WoTz-uHb20r9iT5MoXyhuSYZLoXkn4y9FT0wByX55RRPJ0aMa3_GNcydhT6moR_Oh2vFQUU7rcfIJsvNjub_loNCv0YMRbwviqbjfO-5U6n1JGik82LNMqjjGIyfrZuECgK6TD1QTGdDHlFKhQtosHeegRHr3oXhIrpzB7U1xW02bfH_WRIwiFuXoXBcB_mFgiiDzl0SAq5e1fTdXyJTTmDzzG_PNNXjbsXg1vYCMWAbPjSRw85FYlskstroxiOpX-_4jKbII4afK2bH2GF0JJ5P_LPjC7gr8L8TX-qMNQz-BVXYBEI1hB4_ZPDVFbwjfCsFPGyJd6-hHXDuO_Xv9rfVkFeqntXdh7HBOonn4aZHNg0P3Mx5ptW70PEY4y5vSsKkRT9J0nVFQN5DmbapQfAr_h4Mv_A6RpFMVnEIz08m4_Om2jx-gvr-syoYUVnp-O1W-5HuAYhgLJqzKZ43JZrspjRwgy7G9wFUgrQg82LjCtrQS3g0t0RmtruELsB0tQi-np3lWc0hzWqHdAXG0oJNM7IMapTsHlz56LtEeCr-KEHOSSGgArgTT8PrA2ruk06BoBPiMBxKNxaVfsasB8hrxiCZB8jkNbPIgPvZhBG2PAz7dreTKBwXqvEZDh5_FG6ynNY__JiJ8hn0CoawqJLoQe2Rvc2vMnqVMhOSzzTzgpXixVsyrgfLBArrl2Yci0Movp4WChPHqjX_hoi3WkFo3fBfxRfXJ3I3OafRyMCpTVtC19_dzBrGq_eeMay49vwXGTsZjthn6j-WFP9jQ5O6IgRO8uifewim75bp5C0o-I0pKrEvX1xDW1scn0icsnyls4AOXcXem57-nXXW0xqr_qwo90UOoFXDS1I0SFz_bOO-MA3cTGLMX5RXucl9DK0vVUoFwdzN0wNYMjelXv0WYIdMcRlVDg3oCip-U-L-6Cjqamc1u1QdunusK5SQzBQWEIJM3WX3z-EIQ4F7VYFA5bnEES7aAJeoO5n6yXvlEdkWlUqggACCnJaTbkNLzNYAY_CUmVCa8nXpwavGnQUpqTVwtCi_EK_D29od2gsUcRXJTMlk1Aj2dd2blahX5lFVDMw8tcNGdYmtVquje-12zFXWmz01jPRPrXKBlmVcY7f9srbYoP8DbZ5-JfjILP61I943blLFA"},{"agent":"did:ad:agent:bob","ephemeral":"","nonce":"fUxvNPVoj-xX_6Jj1KFWPR1U3XYlfabn","wrappedKey":"ksg7FcmZGt6UQ0plkuHeVIYTd0IbZXEEcojQVm667yWHCwc6ln41QDuB2p-Xywa5","kem":"ExrO5qyQXS5aZAexZwljvMQN2pLEGQKzYLQ7jUcOkes04h6Jm-ULG4Z7T_UqgRBdBK2dBY2qrjh-oAM7Fv8OyFc8SrX_2NnhVzNwglcG34lD7V0BpxyTDZ-kflUWABbXluRrSz4ziq_nJNttKbJhZcO2ui_vh1ECbQlBlVqiStzWw71EAfaY9Eaycl_1XQYYFZUMt0QufT3eHEAwOp_YsuNXEGkyZ_xcc3yNtpqBpCbB1K2Y0KmRnA7EojanlhExvzs3UCs9R-AgsENYx-71C3W0DmzvwAWqtPbsr7q1NQsPNEo04bQIO4snMvaWmxXIg4E4q-EysCDD87ioQ69NOWnH8zWUHqOrLhlMgEBC0gCdqIL0VQgpWzZD6UGd-85aBtiJt4GMz-VtMvz2J7WFLBSqi3GwFtMrC4ESYDsTzkrv1vOErTE-pzBxNpmGphv4JNTirZ4Zn_Z8Rzx8N47LvUOjE7CI3iDE6iBXeYTKxrXMQWI9C7RNl0DaYGl51ZBrNeWpakVnt5kQ58VBvdB-BdprzzOFS8lSvndvk0eb8mLm0SYzuzJt09UNV6aTu5GK4MybkzvjqAOltIds8WaCd7f_cgQ4sQfz16aBCNpFEEkUtS2VDFMvMoyLC7Hpe1ES5hx4kN0I1hYBPuGQ5c91PKpwpWDbpZlCMNtfwVBpH8xzIM67PVhwIuhkoQZ6HV3yc13Iq1HwGQ166E9q49kDYmfT_9UTxHvpBCRO--LcHgWfCkNH8juBCFXBpNS7t33Pxjo0dkWlsi-vmDiidoDlXY8efAmkrOKjPzNGrRA2L738DWwa88KSBniyh9rrnSL7BmOzWSd1Hn9KjvPfe4ZSkNf5WZa4nPG1bZKXGfxOv4DLDF5Fp2pxQhp9KFJO3trGfOnd1HClsfvyehohjjPbsbwc_qBXveVRlg1SH5ZILXjK9IOmy7JrumIaQ32uOhm0AW2E5WM-GYsgW3poLloNL7I9iybvexH0o4z6aRB6NtzKiek-0tBODlqn1lfEznXnyfxTyTqrg2ahRuYfXlJxFb9HaSB75-AjYQlIdUgXEkAZkUF-UM28cyyNllPItnOnYTs-WvIbH9C4TLrQlMR0dlyPswT7MWj1mvPcVuwF9IVZajcWgN_Wv0AOpaAWl-yRB_7XqbMbpmhWPuI1M7Un5sCbPoKssZQLEuEKBhaTswN4YRC-8936uzqhToGaiu-wbn26P7YuBdO66eJZL3C2_hmILZki49itXfsojqOkXquVFxSDmTj0m5mlaoeq89iWRt8nW-FO_Wb4f1uVvr1lyBSGDsdkC6fe8RDqLo2slTP-AxKtBSLmuPEL_lY23Vi5Nz9-_OWvSieUBOvd8UXXRquBtLxKHEd6zBb9ifx07nTKpuSuDFDJao4y7eJ5BNij6txsSliRNcKd4nB2YKYlyGl7e-wr5b0F6u21FY7Q-TCE4LlO_nHrS6TS1z4KJirITtAJfPskOSqUMtBaD6s8XA"}]},{"epoch":1,"wrappers":[{"agent":"did:ad:agent:alice","ephemeral":"","nonce":"gC1kY1BXkZuz6RD9YDg3I6_7GRdb4T-r","wrappedKey":"LZz-4rdw52Xx2yL3jlNpr8wm7tuCZ2QK9cqC5pVsdHoZVDnOP2DmxBUREtNBsMNX","kem":"9m-_miOl9b7OOZnsT9IjmQ8BbC2aMndxPy0N_FlkpqGoNsFP4-XKcBOrEVqKaZoQFXlual8QhoTvkRFcJruzdlNxiIKOUEm8UQH84x6qWqVng00sptAbiUoDFjoI3KzZQLd1E__gOZDwtEYnvvI3Na7WHx1wpSenIgxvdTU6R6qFRqO85LxIHyJWmBRletxJndSbOdMYfTPU6wvTdGCsxDxTeSCsKFbeLpIwtCTQzGE8CnlFvNnAq5Zw5YJHpOFsyxRpDyKWFGx8adF2L7MJDGW-xZH-K1qc4iV_g1Ys6tQy_uiHDamwvJ90KPa6HFAsCPgbK1hYU_8M_HeeALIivt8DhqKrqX-nHmlbitkMQYXwMMDuNlFIsaz_bzUm4f6WQo2iOQt9Pf_282ie9JCySYHwwWn8de7uEzsRg3VUM9zPCsPVZzCSvetbcikzFAwNPlmtjqY15K7nr9XZkLf9I-8NVOn4gaS4NMkKIVDa0zreE6yMI35mWdNlvv9SKmGD6srmbFq4BHHOVGdSpx09RyzfylYDMbFPPVRPJV376LVLtM3QzEscMGtuFEtZYRNjFSx0CyDHPexVdirUefu3Li9wpq7lPoO7WHee37OhDl_OxgV0g1L-JDSG8zdfPLNCe5HStFYIXdrAR0Iu3eXfMwYtOV-gWnoxMoNw0dXHujqxk-ovxa4dqipQDj2E2pYvrKGNen3uzMgdhfGEX_FkHHlG2nDDcDGywF0ipDr3PoLcpxdeaQE357jf-rqNYrsLfPhIUcUT8lNAxLmlPPOVoWR3ecPRJVnBXSPBqOPEo1hRBAcQWBWauePNMW-kGaX2KUp7rbrAZc2armzSW3kmxvZXdPKn1eKCzPFGJO39QDNwtTVf0AW0Xe2HhQ4LAqjz3bz_pfqXCruL_0-gEafiSyYpJRcWe5phff1aYdb0xvVuqJUQXPOUHWzx-Ya3KjQOfkO-9acH3kp-I_jbN0NZ1TtXCXvxQ5wEPR_xfN2K1evb-iQWFjgpgWDtzd9NWMKTeB-L7IO3fBs4jlwUw2dJekzmV4N7mBoUz50QVqIRTdkEk3TMjIQ-i2RKJJsSxjyi3wtjcOUeQhj7r2A_IWncsgLXYWClOcBFDy5ktzVhKchqFVSBov-y3NWw_iAGcgYIHfKqofhuEgrxckdZqIsyvirgj5N33Tp1Jk88sMf5MZ7aRBgOnNbT9-ziRPd7t-XuC9q1SaiQMnIBwq3w-MBQrSmbF2k-5bqTpI85srObBm5-fqSxkCn0E_FaiXcX6wH_dyj0nG5-rsEeIZPYg5aKP6q4pwOCOOIRQxMPK-bCU-7hVhnY47dImEI9XgNO8E9s6nwOj1URRb5VZKF3cTOfZjB4fWZL1JO72w5lZTePxb1QZ4pEZFGgGA96yOql-C20a0Apig-9vJTA60y9ZlxSvHU33Xo7vPwzICeD4Z2FWKVaYcFbo0Ae7kQIKo9MUR7N_WTESoqB5vRcq0FKEitcOQ"}]}]}"#;
+    const GOLDEN_FORMAT_2_SEALED: &str = r#"AQAAAAE_JadWQ62U2DSFzENhbF-myXnm-HGN_AjHfGSJ8hgtwxIkIs1uJmWIsdfEipQjwBAWH6WPCT6Jl19FaYoP7YhJp3nDvw"#;
+
+    #[test]
+    fn a_format_2_keyring_keeps_opening() {
+        let keyring = Keyring::from_json(GOLDEN_FORMAT_2_KEYRING).unwrap();
+        assert_eq!(keyring.format, 2);
+        let alice_keys = keyring.open(alice(), &proof(1)).unwrap();
+        assert_eq!(alice_keys.len(), 2);
+        assert_eq!(
+            open_message(
+                &alice_keys,
+                "did:ad:conversation-room",
+                GOLDEN_FORMAT_2_SEALED
+            )
+            .unwrap(),
+            b"golden hello"
+        );
+        let bob_keys = keyring.open(bob(), &proof(2)).unwrap();
+        assert_eq!(bob_keys.len(), 1);
+        assert_eq!(bob_keys[0].key, alice_keys[0].key);
+        assert_eq!(keyring.to_json().unwrap(), GOLDEN_FORMAT_2_KEYRING);
+        // The format 1 constraint applies to it all the same.
+        let relabelled = GOLDEN_FORMAT_2_KEYRING.replacen(r#""format":2"#, r#""format":1"#, 1);
+        assert!(Keyring::from_json(&relabelled).is_err());
     }
 }

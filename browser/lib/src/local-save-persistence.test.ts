@@ -63,7 +63,7 @@ describe('required local save persistence', () => {
   });
 
   it.each(['missing', 'unsupported', 'failed'])(
-    'retains signed local-only genesis and edits when storage is %s',
+    'retains signed unhosted genesis and edits when storage is %s',
     async state => {
       const { store, postCommitSpy } = await testStore();
       store.setServerConnected(false);
@@ -71,12 +71,12 @@ describe('required local save persistence', () => {
       const doc = await store.newResource({
         isA: server.classes.drive,
         noParent: true,
-        propVals: { [core.properties.name]: 'Local-only edit' },
+        propVals: { [core.properties.name]: 'Unhosted edit' },
       });
-      store.registerLocalOnlyDrive(doc.subject);
+      store.registerUnhostedDrive(doc.subject);
       await doc.set(core.properties.name, 'Edited after genesis', false);
       const publish = vi.spyOn(store, 'publishPeerCommit');
-      const settled = vi.spyOn(store, 'logLocalOnlyCommitSettled');
+      const settled = vi.spyOn(store, 'logUnhostedCommitSettled');
       const saved = vi.spyOn(store, 'notifyResourceSaved');
 
       if (state !== 'missing') {
@@ -128,7 +128,7 @@ describe('required local save persistence', () => {
     expect(write.mock.calls[0][2]).toBeInstanceOf(Uint8Array);
   });
 
-  it('leaves edits made during a local-only write unsaved for the next save', async () => {
+  it('leaves edits made during an unhosted write unsaved for the next save', async () => {
     const { store } = await testStore();
     store.setServerConnected(false);
     const doc = await store.newResource({
@@ -136,7 +136,7 @@ describe('required local save persistence', () => {
       noParent: true,
       propVals: { [core.properties.name]: 'First edit' },
     });
-    store.registerLocalOnlyDrive(doc.subject);
+    store.registerUnhostedDrive(doc.subject);
     const write = mockLocalPersistence(store);
     let finishWrite!: () => void;
     write.mockImplementationOnce(
@@ -163,7 +163,7 @@ describe('required local save persistence', () => {
     expect(doc.hasUnsavedChanges()).toBe(false);
   });
 
-  it.each(['logLocalOnlyCommitSettled', 'publishPeerCommit'] as const)(
+  it.each(['logUnhostedCommitSettled', 'publishPeerCommit'] as const)(
     'retains remaining envelopes when %s throws after the write',
     async callback => {
       const { store } = await testStore();
@@ -174,7 +174,7 @@ describe('required local save persistence', () => {
         noParent: true,
         propVals: { [core.properties.name]: 'Genesis' },
       });
-      store.registerLocalOnlyDrive(doc.subject);
+      store.registerUnhostedDrive(doc.subject);
       await doc.set(core.properties.name, 'Next edit', false);
       const write = mockLocalPersistence(store);
       const publish = vi.spyOn(store, 'publishPeerCommit');

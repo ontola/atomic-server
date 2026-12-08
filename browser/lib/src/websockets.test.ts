@@ -1768,3 +1768,82 @@ describe('WSClient.fetchMany', () => {
     client.close();
   });
 });
+
+describe('WSClient without enableLoro()', () => {
+  const original = globalThis.WebSocket;
+
+  afterEach(async () => {
+    globalThis.WebSocket = original;
+    vi.restoreAllMocks();
+    await LoroLoader.initializeLoro();
+  });
+
+  it('answers the first GET instead of timing out', async ({ expect }) => {
+    await LoroLoader.initializeLoro();
+    const doc = new LoroLoader.Loro.LoroDoc();
+    doc
+      .getMap('properties')
+      .set('https://atomicdata.dev/properties/name', 'First read');
+    doc.commit();
+    const snapshot = doc.export({ mode: 'snapshot' });
+
+    // A fresh process that never called `enableLoro()`.
+    const loader = LoroLoader as unknown as {
+      _Loro: unknown;
+      _initInFlight: unknown;
+    };
+    loader._Loro = undefined;
+    loader._initInFlight = undefined;
+
+    const { client, socket } = await connectedClient();
+    // What `authenticate()` waits for before any request is sent.
+    await (client as unknown as { openPromise: Promise<void> }).openPromise;
+    vi.spyOn(client, 'authenticate').mockResolvedValue(undefined);
+
+    const result = client.fetch('did:ad:first-read');
+    await vi.waitFor(() =>
+      expect(framesWithTag(socket, Tag.GET)).toHaveLength(1),
+    );
+    const frame = framesWithTag(socket, Tag.GET)[0];
+    const requestId = new DataView(frame.buffer, frame.byteOffset).getUint16(1);
+    const subject = new TextEncoder().encode('did:ad:first-read');
+    const update = new Uint8Array(6 + subject.length + snapshot.length);
+    update[0] = Tag.UPDATE;
+    update[1] = Flags.SNAPSHOT;
+    new DataView(update.buffer).setUint16(2, requestId);
+    new DataView(update.buffer).setUint16(4, subject.length);
+    update.set(subject, 6);
+    update.set(snapshot, 6 + subject.length);
+    socket.receive(update);
+
+    const resource = await result;
+    expect(resource.get('https://atomicdata.dev/properties/name')).toBe(
+      'First read',
+    );
+    client.close();
+  });
+
+  it('fails a GET at once, saying what to fix, when loro-crdt cannot load', async ({
+    expect,
+  }) => {
+    const loader = LoroLoader as unknown as {
+      _Loro: unknown;
+      _initInFlight: unknown;
+    };
+    loader._Loro = undefined;
+    loader._initInFlight = undefined;
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    vi.spyOn(LoroLoader, 'importModule').mockRejectedValue(
+      new Error("Cannot find package 'loro-crdt'"),
+    );
+
+    const { client } = await connectedClient();
+    const started = Date.now();
+
+    await expect(client.fetch('did:ad:first-read')).rejects.toThrow(
+      /could not load loro-crdt.*Cannot find package/,
+    );
+    expect(Date.now() - started).toBeLessThan(1000);
+    client.close();
+  });
+});

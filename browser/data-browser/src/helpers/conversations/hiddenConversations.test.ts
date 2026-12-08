@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { conversations, core } from '@tomic/react';
+import { conversations, core, SaveQueuedError } from '@tomic/react';
 import {
   getHiddenConversations,
   leaveConversation,
@@ -102,5 +102,29 @@ describe('leaveConversation', () => {
       conversations.properties.conversations,
       ['did:ad:other-chat'],
     );
+  });
+
+  it('still leaves when the save is only queued', async () => {
+    const drive = {
+      get: (): string[] => ['did:ad:chat'],
+      set: vi.fn(),
+      save: vi.fn(async () => {
+        throw new SaveQueuedError();
+      }),
+    };
+    const store = {
+      getAgent: () => ({ subject: ME }),
+      getResource: vi.fn(async (subject: string) =>
+        subject === 'did:ad:drive'
+          ? drive
+          : { error: undefined, get: (): undefined => undefined },
+      ),
+    };
+
+    await expect(
+      leaveConversation(store as never, 'did:ad:chat'),
+    ).resolves.toBeUndefined();
+    expect(drive.save).toHaveBeenCalled();
+    expect(getHiddenConversations(ME)).toContain('did:ad:chat');
   });
 });

@@ -14,6 +14,7 @@ import {
   openSubject,
   waitForSearchIndex,
   smoke,
+  expandAdvancedMenu,
 } from './test-utils';
 
 const SEARCH_RESULTS = 'https://atomicdata.dev/properties/search/results';
@@ -255,6 +256,7 @@ test.describe('search', async () => {
     const tagRunId = Math.random().toString(36).slice(2, 8);
     const firstTagName = `first-tag-${tagRunId}`;
     await page.click(contextMenu);
+    await expandAdvancedMenu(page);
     await page.getByRole('menuitem', { name: 'Tags' }).click();
     await page.getByPlaceholder('New tag').fill(firstTagName);
     await page.getByTitle('Add tag').click();

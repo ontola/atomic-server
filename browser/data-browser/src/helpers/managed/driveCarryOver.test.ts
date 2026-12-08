@@ -118,7 +118,7 @@ function fakeStore(agent: string, db: FakeDb | undefined) {
     getAgent: () => ({ subject: store.agent }),
     waitForClientDb: vi.fn(async () => !!store.db),
     getClientDb: () => store.db,
-    registerLocalOnlyDrive: vi.fn(),
+    registerUnhostedDrive: vi.fn(),
   };
 
   return store;
@@ -126,7 +126,7 @@ function fakeStore(agent: string, db: FakeDb | undefined) {
 
 beforeEach(() => idb.clear());
 
-describe('staging local-only drives before the switch', () => {
+describe('staging unhosted drives before the switch', () => {
   it('exports each drive and its attachment bytes for the account', async () => {
     const file = new Uint8Array([1, 2, 3]);
     const db = fakeDb({ file });
@@ -205,7 +205,7 @@ describe('importing into the account identity database', () => {
     });
   }
 
-  it('imports every staged drive, registers it local-only, then clears', async () => {
+  it('imports every staged drive, registers it unhosted, then clears', async () => {
     const file = new Uint8Array([9, 9]);
     await stage(file);
     const staged = await readDriveCarryOver();
@@ -223,7 +223,7 @@ describe('importing into the account identity database', () => {
         pseudonym: entry.pseudonym,
       })),
     );
-    expect(store.registerLocalOnlyDrive.mock.calls).toEqual([
+    expect(store.registerUnhostedDrive.mock.calls).toEqual([
       ['did:ad:home'],
       ['did:ad:kept'],
     ]);

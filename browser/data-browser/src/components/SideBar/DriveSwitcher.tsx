@@ -124,7 +124,7 @@ export function DriveSwitcher({
     () =>
       lazyDriveSubjects(shownDrives, {
         opened,
-        isLocal: s => store.isLocalOnlyDrive(s),
+        isLocal: s => store.isUnhostedDrive(s),
         isLoaded: s => store.resources.has(store.normalizeSubject(s)),
       }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
