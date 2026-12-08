@@ -5,12 +5,13 @@ import { copyTemplate } from './copyTemplate.js';
 import { createOutputFolder } from './createOutputFolder.js';
 import { buildEndUsageString } from './buildEndUsageString.js';
 import { postProcess } from './postprocess.js';
-import { isTemplate } from './templates.js';
+import { isTemplate, templates } from './templates.js';
 import { log } from './utils.js';
 import chalk from 'chalk';
 
 const args = parseArgs({
   options: {
+    help: { type: 'boolean', short: 'h' },
     template: {
       type: 'string',
     },
@@ -23,6 +24,14 @@ const args = parseArgs({
   },
   allowPositionals: true,
 });
+
+if (args.values.help) {
+  log(
+    'Usage: npx @tomic/create-template [directory] --template <name> --server-url <url> --drive <subject>',
+  );
+  log(`Templates: ${Object.keys(templates).join(', ')}`);
+  process.exit(0);
+}
 
 if (!args.values.template) {
   console.error(
