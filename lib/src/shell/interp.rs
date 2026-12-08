@@ -1700,6 +1700,8 @@ impl<H: Host> Shell<H> {
             let mut size = 0usize;
             for field in fields.done {
                 if field.glob && glob::has_special(&field.pattern) {
+                    // A brace expansion can make thousands of patterns.
+                    self.on_time()?;
                     let matches = self.glob_files(&field.pattern);
                     if !matches.is_empty() {
                         // Every match is a file name: counted like the rest.
@@ -1735,12 +1737,23 @@ impl<H: Host> Shell<H> {
             format!("{}/{}", glob::escape(&self.files.cwd), pattern)
         };
         let prefix = format!("{}/", self.files.cwd);
+        // `*` does not cross a `/`.
+        let depth = full.matches('/').count();
+        if !self
+            .files
+            .paths()
+            .any(|path| path.matches('/').count() == depth)
+        {
+            return Vec::new();
+        }
+        // Compiled once, not for every file.
+        let Ok(Some(matcher)) = glob::whole(&full) else {
+            return Vec::new();
+        };
         self.files
             .paths()
             .filter(|path| {
-                // `*` does not cross a `/`.
-                path.matches('/').count() == full.matches('/').count()
-                    && glob::matches(&full, path).unwrap_or(false)
+                path.matches('/').count() == depth && matcher.is_match(path).unwrap_or(false)
             })
             .map(|path| {
                 if absolute {

@@ -167,6 +167,11 @@ redb = ["dep:redb"]
 toml = ["dep:toml"]
 tokio-tungstenite = ["dep:tokio-tungstenite"]
 
+# Generated scripts against the agent shell's limits (`shell_property.rs`).
+[[test]]
+name = "shell_property"
+required-features = ["shell"]
+
 [[bench]]
 name = "benchmarks"
 harness = false

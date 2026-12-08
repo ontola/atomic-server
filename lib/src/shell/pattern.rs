@@ -8,6 +8,9 @@
 //! every line of a file) reads the [`Clock`] in between. That bounds how
 //! far one command can run past the script's deadline: one search.
 
+// Numbers here come from the script: nothing may wrap or panic.
+#![deny(clippy::arithmetic_side_effects)]
+
 use regex::{Captures, Regex, RegexBuilder};
 
 use super::Clock;
@@ -201,6 +204,7 @@ pub fn next_char(text: &str, at: usize) -> usize {
 }
 
 #[cfg(test)]
+#[allow(clippy::arithmetic_side_effects)]
 mod tests {
     use super::*;
 

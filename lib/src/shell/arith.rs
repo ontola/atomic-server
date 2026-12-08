@@ -1,6 +1,9 @@
 //! Shell arithmetic: `$(( ))`, `(( ))` and `let`. 64-bit integers, the C
 //! operators, variables by name, and assignment.
 
+// Numbers here come from the script: nothing may wrap or panic.
+#![deny(clippy::arithmetic_side_effects)]
+
 use std::cell::Cell;
 
 /// Where arithmetic reads and writes variables.
@@ -35,13 +38,13 @@ fn lex(expr: &str) -> Result<Vec<Tok>, String> {
     'outer: while i < chars.len() {
         let c = chars[i];
         if c.is_whitespace() {
-            i += 1;
+            i = i.saturating_add(1);
             continue;
         }
         if c.is_ascii_digit() {
             let start = i;
             while i < chars.len() && (chars[i].is_ascii_alphanumeric() || chars[i] == '#') {
-                i += 1;
+                i = i.saturating_add(1);
             }
             let text: String = chars[start..i].iter().collect();
             out.push(Tok::Num(number(&text)?));
@@ -50,14 +53,14 @@ fn lex(expr: &str) -> Result<Vec<Tok>, String> {
         if c.is_ascii_alphabetic() || c == '_' {
             let start = i;
             while i < chars.len() && (chars[i].is_ascii_alphanumeric() || chars[i] == '_') {
-                i += 1;
+                i = i.saturating_add(1);
             }
             out.push(Tok::Name(chars[start..i].iter().collect()));
             continue;
         }
         if c == '(' || c == ')' {
             out.push(Tok::Op(if c == '(' { "(" } else { ")" }));
-            i += 1;
+            i = i.saturating_add(1);
             continue;
         }
         for op in OPS {
@@ -406,9 +409,10 @@ fn apply(op: &str, a: i64, b: i64) -> Result<i64, String> {
                 return Err("arithmetic: division by 0".into());
             }
             if op == "/" {
-                a.wrapping_div(b)
+                // `MIN / -1` does not fit; like the other operators, it wraps.
+                a.checked_div(b).unwrap_or(i64::MIN)
             } else {
-                a.wrapping_rem(b)
+                a.checked_rem(b).unwrap_or(0)
             }
         }
         "**" => {
@@ -436,6 +440,7 @@ fn apply(op: &str, a: i64, b: i64) -> Result<i64, String> {
 }
 
 #[cfg(test)]
+#[allow(clippy::arithmetic_side_effects)]
 mod tests {
     use super::*;
     use std::collections::HashMap;

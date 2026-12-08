@@ -547,6 +547,10 @@ fn slow_steps() -> Vec<(&'static str, String)> {
             "sed many commands",
             format!("{lines}; sed -n '{}' /tmp/lines | wc -l", "/x.*y.*z/p;".repeat(100)),
         ),
+        (
+            "many globs",
+            format!("touch /tmp/f; echo /tmp/*{{1..9000}}{}", "x".repeat(400)),
+        ),
         ("glob files", format!("touch /tmp/{{1..60}}; echo /tmp/{stars}{stars}{stars}*x")),
     ];
     steps.push((
@@ -598,6 +602,11 @@ fn a_stray_operator_in_a_condition_is_a_syntax_error() {
         "[[ a ; ]]",
         "[[ a & b ]]",
         "[[ a =~ b | c ]]",
+        "for i in a | b; do :; done",
+        "for i in a ) b; do :; done",
+        "for i in a & b; do :; done",
+        "for i in < b; do :; done",
+        "case x in ) for i in $'\\'{1..3}x in) :;; esac",
     ] {
         let result = run(script);
         assert_eq!(result.exit_code, 2, "{script}: {}", result.output);

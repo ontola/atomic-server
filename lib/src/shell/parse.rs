@@ -640,7 +640,7 @@ impl Parser {
                 self.skip_space();
                 match self.peek() {
                     Some(';' | '\n') | None => break,
-                    _ => list.push(self.word()?),
+                    _ => list.push(self.word_here()?),
                 }
             }
             words = Some(list);
@@ -675,6 +675,8 @@ impl Parser {
             loop {
                 self.skip_space();
                 patterns.push(self.word()?);
+                // Counted, so that `a|||||...` cannot go round for nothing.
+                self.rescan(1)?;
                 self.skip_space();
                 if !self.eat("|") {
                     break;
@@ -799,7 +801,7 @@ impl Parser {
                     continue;
                 }
             }
-            let word = self.word()?;
+            let word = self.word_here()?;
             simple.words.push(word);
         }
         if simple.words.is_empty() && simple.assigns.is_empty() && simple.redirects.is_empty() {
@@ -954,6 +956,18 @@ impl Parser {
         }
         let mut inner = Parser::new(body.chars().collect(), self.depth);
         Ok(Word(vec![Part::Dq(inner.dq_parts(false)?)]))
+    }
+
+    /// A word in a list of words. Where no word starts (`|` in the list of
+    /// a `for`, say) that is a syntax error: a caller that loops over words
+    /// would otherwise go round for ever, adding an empty word each time.
+    fn word_here(&mut self) -> PResult<Word> {
+        let before = self.pos;
+        let word = self.word()?;
+        if self.pos == before {
+            return Err(self.unexpected());
+        }
+        Ok(word)
     }
 
     pub fn word(&mut self) -> PResult<Word> {

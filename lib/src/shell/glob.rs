@@ -2,6 +2,9 @@
 //! character literally. Used for `case`, `[[ x == p ]]`, `${x#p}` and for
 //! matching scratch file names.
 
+// Numbers here come from the script: nothing may wrap or panic.
+#![deny(clippy::arithmetic_side_effects)]
+
 use super::pattern::Matcher;
 use super::Clock;
 
@@ -27,8 +30,8 @@ fn tokens(pattern: &str) -> Vec<Token> {
                 }
             }
             '?' => out.push(Token::Any),
-            '\\' if i + 1 < chars.len() => {
-                i += 1;
+            '\\' if i.saturating_add(1) < chars.len() => {
+                i = i.saturating_add(1);
                 out.push(Token::Char(chars[i]));
             }
             '[' => match class(&chars, i) {
@@ -41,39 +44,41 @@ fn tokens(pattern: &str) -> Vec<Token> {
             },
             c => out.push(Token::Char(c)),
         }
-        i += 1;
+        i = i.saturating_add(1);
     }
     out
 }
 
 /// A bracket expression starting at `start`; `None` when it never closes.
 fn class(chars: &[char], start: usize) -> Option<(Token, usize)> {
-    let mut i = start + 1;
+    let mut i = start.saturating_add(1);
     let negate = matches!(chars.get(i), Some('!' | '^'));
     if negate {
-        i += 1;
+        i = i.saturating_add(1);
     }
     let mut ranges = Vec::new();
     let first = i;
     loop {
         let c = *chars.get(i)?;
         if c == ']' && i > first {
-            return Some((Token::Class { negate, ranges }, i + 1));
+            return Some((Token::Class { negate, ranges }, i.saturating_add(1)));
         }
-        if c == '[' && chars.get(i + 1) == Some(&':') {
-            let end = (i + 2..chars.len())
-                .find(|&j| chars[j] == ':' && chars.get(j + 1) == Some(&']'))?;
-            let name: String = chars[i + 2..end].iter().collect();
+        if c == '[' && chars.get(i.saturating_add(1)) == Some(&':') {
+            let end = (i.saturating_add(2)..chars.len())
+                .find(|&j| chars[j] == ':' && chars.get(j.saturating_add(1)) == Some(&']'))?;
+            let name: String = chars[i.saturating_add(2)..end].iter().collect();
             ranges.extend(named_class(&name));
-            i = end + 2;
+            i = end.saturating_add(2);
             continue;
         }
-        if chars.get(i + 1) == Some(&'-') && chars.get(i + 2).is_some_and(|c| *c != ']') {
-            ranges.push((c, chars[i + 2]));
-            i += 3;
+        if chars.get(i.saturating_add(1)) == Some(&'-')
+            && chars.get(i.saturating_add(2)).is_some_and(|c| *c != ']')
+        {
+            ranges.push((c, chars[i.saturating_add(2)]));
+            i = i.saturating_add(3);
         } else {
             ranges.push((c, c));
-            i += 1;
+            i = i.saturating_add(1);
         }
     }
 }
@@ -133,10 +138,19 @@ pub fn matches(pattern: &str, text: &str) -> Result<bool, String> {
     if !has_special(pattern) {
         return Ok(unescape(pattern) == text);
     }
+    match whole(pattern)? {
+        Some(matcher) => matcher.is_match(text),
+        None => Ok(false),
+    }
+}
+
+/// The pattern compiled to match a whole text, for matching many texts
+/// against it. `None` when it can match nothing.
+pub fn whole(pattern: &str) -> Result<Option<Matcher>, String> {
     let Some(source) = source(&tokens(pattern), false) else {
-        return Ok(false);
+        return Ok(None);
     };
-    Matcher::new(&format!("\\A(?:{source})\\z"), false)?.is_match(text)
+    Matcher::new(&format!("\\A(?:{source})\\z"), false).map(Some)
 }
 
 /// `text` without the part at its start (or its end, for `suffix`) that
@@ -256,6 +270,7 @@ pub fn unescape(pattern: &str) -> String {
 }
 
 #[cfg(test)]
+#[allow(clippy::arithmetic_side_effects)]
 mod tests {
     use super::*;
 
