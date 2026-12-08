@@ -91,7 +91,7 @@ ontola/atomic-saas to deploy atomic.place (its own gate also requires saas
 production and the live docs, and to TestFlight and Google Play internal
 testing. Store releases (App Store, Play production) stay manual. Release tags
 are plain `vX.Y.Z` (no pre-release suffixes), never pushed without the owner's approval (`tag-release.yml` tags a merged release PR once the owner approves the `release` environment); they
-publish crates.io, npm, Docker, the GitHub release and desktop installers, and
+publish crates.io, npm, pub.dev, Docker, the GitHub release and desktop installers, and
 deploy nothing. Do not introduce a `main` branch, treat `master` as production,
 or add a job that fast-forwards `main` when a tag is pushed. Hotfixes are fixed
 on `develop` and reach production with the next green run; roll back by

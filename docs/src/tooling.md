@@ -9,7 +9,7 @@ Libraries and clients (all MIT licenced) that work great with [atomic-server](at
 - Svelte library: [@tomic/svelte](svelte.md)
 - Client CLI (rust): [atomic-cli](rust-cli.md) for fetching & editing data
 - Rust library: [atomic-lib](rust-lib.md) powers `atomic-server` and `atomic-cli`, and can be used in other Rust projects ([docs.rs](https://docs.rs/atomic_lib/latest/atomic_lib/))
-- Flutter / Dart: [native mobile and desktop apps](flutter.md) on top of `atomic_lib`, with a local store and peer sync
+- Flutter / Dart: [atomic_sync and atomic_sync_flutter](flutter.md) (pub.dev) for native mobile and desktop apps on top of `atomic_lib`, with a local store and peer sync
 - [Raycast Extension](https://www.raycast.com/atomicdata-dev/atomic-data-browser): full-text search
 
 ## Want to add to this list? Some ideas for tooling
@@ -35,7 +35,3 @@ A mobile app for granting permissions to your data and signing things. See [gith
 - A simple (JS) widget that can be embedded anywhere, which converts an Atomic Graph into an HTML view.
 - Would be useful for documentation, and as a default view for Atomic Data.
 - Use `@tomic/react` and `@tomic/lib` to get started
-
-### Atomic-Dart as a pub.dev package
-
-The [Flutter SDK](flutter.md) exists as two packages in the repository, `atomic_sync` and `atomic_sync_flutter`. What remains is publishing them to pub.dev, so apps can depend on a version instead of a git ref.

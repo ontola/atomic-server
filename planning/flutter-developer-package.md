@@ -20,8 +20,12 @@ Result: `packages/atomic_sync_flutter` (entry point `AtomicFlutter.init()` /
 - [x] `example/` (hello_atomic) passes `flutter analyze`; CI job `example`
 - [ ] Linux build of the example (needs > 3 GB free; not tried in the sandbox)
 - [ ] Typed Dart wrappers for files and history (raw bridge only today)
-- [ ] Publish to pub.dev / prebuilt native binaries (cargokit precompiled
-      binaries) so a first build does not compile `atomic_lib` for ~10 minutes
+- [x] Publish to pub.dev (renamed atomic_sync, atomic_sync_flutter,
+      atomic_sync_ui) with cargokit precompiled binaries: release.yml
+      `dart-*` jobs, `tools/prepare-dart-publish.mjs`
+- [ ] First manual publish, the cargokit key pair and pub.dev automated
+      publishing (docs/src/flutter.md, "Releasing the packages")
+- [ ] Windows precompile: the release leg is best effort, not verified to build
 - [x] Iroh peer sync usable from a node other than the default store: the peer
       serves the first store that starts it (`start_peer_for`, `PEER_STORE`),
       other stores are refused with a clear error. One endpoint per process stays.

@@ -10,7 +10,7 @@
 // browser/resource-ui/src/locales/<lang>.po when the web app has the same
 // sentence, else left empty = English; unused ones become obsolete `#~`) and
 // writes packages/atomic_sync_ui/lib/src/translations.g.dart (committed:
-// the packages are git dependencies, so there is no build step).
+// the packages ship as published, so there is no build step).
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';

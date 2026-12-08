@@ -24,36 +24,45 @@ to model your own data, testing with `InMemoryBackend`).
 
 ## Add it to your app
 
-Not published to pub.dev yet; use a path or git dependency:
-
-```yaml
-dependencies:
-  atomic_sync_flutter:
-    git:
-      url: https://github.com/ontola/atomic-server
-      path: packages/atomic_sync_flutter
-  atomic_sync:
-    git:
-      url: https://github.com/ontola/atomic-server
-      path: packages/atomic_sync
-  path_provider: ^2.1.5
+```sh
+flutter pub add atomic_sync_flutter atomic_sync path_provider
 ```
 
-or, in a checkout, `path: ../atomic-server/packages/atomic_sync_flutter`.
+`atomic_sync_flutter` contains the Rust bridge and `atomic_lib` comes from
+crates.io, so you need no checkout of this repository. The native library
+itself comes one of two ways:
 
-The Rust crate reaches `atomic_lib` at `../../../lib` of this repository, so
-the dependency must come from a full checkout of it (a git dependency clones
-the whole repository, so that holds). The first build compiles `atomic_lib` and
-its dependencies, about 10 minutes cold.
+- **Precompiled.** Each release builds it for Android (arm64, armv7, x86_64,
+  x86), iOS (device and simulator), macOS (arm64, x86_64) and Linux x86_64,
+  signs it, and attaches it to a GitHub release of ontola/atomic-server. On a
+  machine without `rustup`, cargokit downloads the one for your target and
+  checks the signature. No Rust needed.
+- **Built from source.** When `rustup` is installed, cargokit builds the
+  library itself, with the Rust version the package pins (rustup installs it
+  and the targets on first use). The first build compiles `atomic_lib` and its
+  dependencies, about 10 minutes cold. Windows, Linux on arm64 and any target
+  without a precompiled binary always build this way.
+
+With rustup installed you can still use the precompiled binaries: put a
+`cargokit_options.yaml` next to your app's `pubspec.yaml` with
+
+```yaml
+use_precompiled_binaries: true
+```
+
+To work on the package itself, depend on a checkout instead:
+`path: ../atomic-server/packages/atomic_sync_flutter` (and the same for
+`atomic_sync`). In the repository the Rust crate reaches `atomic_lib` by path,
+so changes to `lib/` are picked up; that always builds from source.
 
 ### Prerequisites
 
-- Flutter 3.24+ (CI uses 3.44.7).
-- A Rust toolchain via [rustup](https://rustup.rs). The repository's
-  `rust-toolchain.toml` pins the version and rustup installs it (and the
-  Android/iOS targets cargokit asks for) on first build.
+- Flutter 3.44+ (CI uses 3.44.7).
+- Building from source only: a Rust toolchain via [rustup](https://rustup.rs).
+- Android, building from source: the NDK version your app's `ndkVersion`
+  names (Android Studio SDK Manager; cargokit installs it when it can).
 - Linux desktop: `clang cmake ninja-build pkg-config libgtk-3-dev`.
-- Android: the NDK (Android Studio SDK Manager). iOS/macOS: Xcode.
+- iOS/macOS: Xcode.
 - macOS: the plugin needs macOS 12 and Apple Silicon. A new `flutter create` app
   targets 10.15, so in `macos/Podfile` set `platform :osx, '12.0'` and add
 
@@ -476,7 +485,6 @@ final sharing = Sharing(store, (t, w, e, m) => 'token');      // real rights log
   (`package:atomic_sync_flutter/bridge/api/...`, generated and unstable; `node.handle` is the
   `AtomicStore` of `bridge/api/resources.dart`) but
   have no typed Dart wrapper here yet.
-- Releases: not on pub.dev; pin a git ref.
 
 ## Layout and maintenance
 

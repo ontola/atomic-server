@@ -626,7 +626,7 @@ Releasing is one PR plus one tag. Every user-facing PR adds a line under `## UNR
    never shipped is worse than no section, see the `[v0.40.2]` entry for how
    confusing that gets.
 1. Tag `v<version>` and push it. Nothing is tagged without the owner's approval: `tag-release.yml` does it after the owner approves, or the owner tags by hand. CI
-   publishes crates.io, npm, Docker, GitHub release assets and desktop
+   publishes crates.io, npm, pub.dev (the Dart packages), Docker, GitHub release assets and desktop
    installers. It does not deploy: production already runs the commit, because
    it followed `develop`. The tag marks which build goes to the App Store and
    Play production, which is still done by hand. Publish crates or npm by hand
@@ -657,7 +657,7 @@ Nothing deploys until its pipeline is green.
 | Trigger | Deploys to | Docs / apps |
 | --- | --- | --- |
 | green `develop` | staging.atomicdata.dev, then atomicdata.dev | the live docs + typedoc sites; TestFlight and Play internal testing |
-| a `v*` **tag** | nothing | nothing (crates.io, npm, Docker, GitHub release, desktop installers only) |
+| a `v*` **tag** | nothing | nothing (crates.io, npm, pub.dev, Docker, GitHub release, desktop installers only) |
 
 Production follows `develop`, with staging as the canary: `deploy_staging.yml`
 deploys the tested commit to staging, and only if that succeeds (the deploy

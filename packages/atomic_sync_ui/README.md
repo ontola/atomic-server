@@ -18,9 +18,10 @@ this device, profile page).
 `switchDrive` must persist selection and switch the host's project state before
 returning. Failures must throw, not be swallowed by the host.
 
-The package uses Flutter only, with no native bridge or app import. It is not
-yet published on pub.dev. Consume via a Git dependency pinned to a revision,
-with `path: packages/atomic_sync_ui`, or via a local path during development.
+The package uses Flutter only, with no native bridge or app import. It is on
+pub.dev (`flutter pub add atomic_sync_ui`), released together with
+`atomic_sync` and `atomic_sync_flutter`, which depends on it; use a local path
+during development.
 
 The app's adapter is `flutter/lib/atomic/settings_backend.dart`. Pairing and
 secure sign-in remain host adapters in this first extraction. A future package

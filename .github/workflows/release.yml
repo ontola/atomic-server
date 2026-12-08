@@ -558,7 +558,7 @@ jobs:
           done
 
           if [ "${#new_packages[@]}" -gt 0 ]; then
-            echo "::error::Not on pub.dev yet, so automated publishing cannot publish them: ${new_packages[*]}. The owner publishes each once by hand (see docs/src/flutter.md, 'Releasing the packages'), turns on automated publishing for this repository with tag pattern v{{version}}, then re-runs this job."
+            echo "::error::Not on pub.dev yet, so automated publishing cannot publish them: ${new_packages[*]}. The owner publishes each once by hand from this run's dart-packages artifact (docs/src/flutter.md, 'Releasing the packages'), turns on automated publishing for this repository with tag pattern v{{version}}, then re-runs this job."
             exit 1
           fi
 
