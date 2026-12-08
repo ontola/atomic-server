@@ -6,7 +6,9 @@ import {
   type ResourceUIHost,
   type DriveApps as DriveAppsData,
 } from '@tomic/resource-ui/ResourceUIHost';
+import type { AppFrameHostProps } from '@tomic/resource-ui/collectionView';
 import { useSettings } from './helpers/AppSettings';
+import { useViewCatalogUrl } from './helpers/viewCatalogUrl';
 import { useNavigateWithTransition } from './hooks/useNavigateWithTransition';
 import { constructOpenURL, pathToURL } from './helpers/navigation';
 import { isRunningInTauri } from './helpers/tauri';
@@ -40,7 +42,7 @@ const loading = {
   delay: (centered: boolean) => (centered && isEmbedded() ? 1000 : 0),
 };
 
-function AppFrame(props: { app: string; drive: string; table?: string }) {
+function AppFrame(props: AppFrameHostProps) {
   return (
     <Suspense fallback={null}>
       <LazyAppFrame {...props} />
@@ -91,6 +93,7 @@ function ErrorFallback({
 /** The Atomic shell supplies navigation and integrations; the packages own the complete page and record UI. */
 export function AtomicResourceUIHost({ children }: PropsWithChildren) {
   const settings = useSettings();
+  const viewCatalogUrl = useViewCatalogUrl();
   const navigate = useNavigate();
   const navigateWithTransition = useNavigateWithTransition();
   const search = useSearch({ strict: false });
@@ -114,6 +117,7 @@ export function AtomicResourceUIHost({ children }: PropsWithChildren) {
       loadAtomicWasm,
       DriveApps,
       AppFrame,
+      viewCatalogUrl,
       WorkspaceControls,
       ResourceCard: EmbeddedResource,
       errorFallback: ErrorFallback,
@@ -131,6 +135,7 @@ export function AtomicResourceUIHost({ children }: PropsWithChildren) {
       navigateWithTransition,
       history,
       rootWelcomeChromeHidden,
+      viewCatalogUrl,
     ],
   );
 

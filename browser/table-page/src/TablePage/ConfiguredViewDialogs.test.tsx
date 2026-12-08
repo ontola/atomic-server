@@ -148,45 +148,133 @@ it.each(['action', 'formula'] as const)(
   },
 );
 
-it('does not treat a blank increment field as zero', async () => {
-  const save = vi.fn();
+it.each([Datatype.INTEGER, Datatype.FLOAT])(
+  'preserves unfinished %s row-action drafts until a valid number is entered',
+  async datatype => {
+    const save = vi.fn();
 
-  render(
-    <ThemeProvider theme={buildTheme()}>
-      <DialogGlobalContextProvider>
-        <RowActionDialog
-          open
-          bindShow={() => undefined}
-          onSave={save}
-          classProperties={[
-            {
-              subject: 'count',
-              datatype: Datatype.INTEGER,
-              shortname: 'count',
-              description: '',
-            },
-          ]}
-          editing={{
-            id: 'increment',
-            kind: 'increment',
-            label: 'Increment',
-            property: 'count',
-            value: 1,
-          }}
-        />
-      </DialogGlobalContextProvider>
-    </ThemeProvider>,
-  );
-  const submit = await screen.findByRole<HTMLButtonElement>('button', {
-    name: 'Save',
-  });
-  fireEvent.change(screen.getByTestId('action-config-value'), {
-    target: { value: '' },
-  });
+    render(
+      <ThemeProvider theme={buildTheme()}>
+        <DialogGlobalContextProvider>
+          <RowActionDialog
+            open
+            bindShow={() => undefined}
+            onSave={save}
+            classProperties={[
+              {
+                subject: 'count',
+                datatype,
+                shortname: 'count',
+                description: '',
+              },
+            ]}
+            editing={{
+              id: 'increment',
+              kind: 'increment',
+              label: 'Increment',
+              property: 'count',
+              value: 1,
+            }}
+          />
+        </DialogGlobalContextProvider>
+      </ThemeProvider>,
+    );
+    const submit = await screen.findByRole<HTMLButtonElement>('button', {
+      name: 'Save',
+    });
+    const input = screen.getByRole<HTMLInputElement>('textbox', { name: 'By' });
+    expect(input.inputMode).toBe('decimal');
 
-  expect(submit.disabled).toBe(true);
-  fireEvent.change(screen.getByTestId('action-config-value'), {
-    target: { value: '0' },
-  });
-  expect(submit.disabled).toBe(false);
-});
+    for (const draft of ['', '-', '.', '1e-', '12abc', 'Infinity']) {
+      fireEvent.change(input, { target: { value: draft } });
+      expect(input.value).toBe(draft);
+      expect(submit.disabled).toBe(true);
+      fireEvent.click(submit);
+      expect(save).not.toHaveBeenCalled();
+    }
+
+    fireEvent.change(input, { target: { value: '1,5' } });
+    expect(input.value).toBe('1,5');
+    expect(submit.disabled).toBe(datatype === Datatype.INTEGER);
+    fireEvent.change(input, { target: { value: '0' } });
+    expect(submit.disabled).toBe(false);
+    fireEvent.click(submit);
+    expect(save).toHaveBeenCalledExactlyOnceWith({
+      id: 'increment',
+      kind: 'increment',
+      label: 'Increment',
+      property: 'count',
+      value: 0,
+    });
+  },
+);
+
+it.each([
+  { remainingTags: [] },
+  { remainingTags: ['https://example.com/tags/other'] },
+])(
+  'blocks removed tags with remaining options %j and recovers the open draft',
+  async ({ remainingTags }) => {
+    const save = vi.fn();
+    const tag = 'https://example.com/tags/done';
+
+    function Fixture({ allowsOnly }: { allowsOnly: string[] }) {
+      return (
+        <ThemeProvider theme={buildTheme()}>
+          <DialogGlobalContextProvider>
+            <RowActionDialog
+              open
+              bindShow={() => undefined}
+              onSave={save}
+              classProperties={[
+                {
+                  subject: 'status',
+                  datatype: Datatype.RESOURCEARRAY,
+                  shortname: 'status',
+                  description: '',
+                  allowsOnly,
+                },
+              ]}
+              editing={{
+                id: 'mark',
+                kind: 'setValue',
+                label: 'Mark done',
+                property: 'status',
+                value: tag,
+              }}
+            />
+          </DialogGlobalContextProvider>
+        </ThemeProvider>
+      );
+    }
+
+    const { rerender } = render(<Fixture allowsOnly={[tag]} />);
+    const submit = await screen.findByRole<HTMLButtonElement>('button', {
+      name: 'Save',
+    });
+    expect(submit.disabled).toBe(false);
+
+    fireEvent.change(screen.getByRole('textbox', { name: 'Button says' }), {
+      target: { value: 'Keep my label' },
+    });
+    rerender(<Fixture allowsOnly={remainingTags} />);
+    expect(submit.disabled).toBe(true);
+    expect(screen.getByRole('combobox', { name: 'To' })).toBeTruthy();
+    fireEvent.click(submit);
+    expect(save).not.toHaveBeenCalled();
+
+    rerender(<Fixture allowsOnly={[tag]} />);
+    expect(submit.disabled).toBe(false);
+    expect(
+      screen.getByRole<HTMLSelectElement>('combobox', { name: 'To' }).value,
+    ).toBe(tag);
+    fireEvent.click(submit);
+    expect(save).toHaveBeenCalledExactlyOnceWith({
+      id: 'mark',
+      kind: 'setValue',
+      label: 'Keep my label',
+      property: 'status',
+      value: tag,
+    });
+  },
+);

@@ -1,13 +1,14 @@
 // A static stand-in for https://ontola.github.io/atomic-plugins/, so specs
 // never depend on what is currently published there. It serves the same
-// layout: `integrations/catalog.json` plus a `plugin.js` bundle per plugin
+// integration layout: `integrations/catalog.json` plus a `plugin.js` per plugin
 // under `integrations/<id>/`. The bundles are the existing test plugins in
 // testdata/, served in place rather than copied.
 //
 //   node testdata/atomic-plugins-mock/serve.mjs [port]
 //
 // Playwright starts this (browser/e2e/playwright.config.ts) and seeds the
-// app's catalog URL with it.
+// app's catalog URL with it. Collection-frame specs use a pinned companion
+// catalog and its real modules below `/views/<revision>/` (see views/README.md).
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
@@ -29,6 +30,21 @@ const ASSETS = {
     'text/javascript',
   ],
 };
+
+// Serve the original, pinned companion bundles rather than depending on its
+// publication state. Only the catalog and its modules are HTTP-accessible.
+const views = resolve(here, 'views');
+const provenance = JSON.parse(
+  await readFile(resolve(views, 'provenance.json'), 'utf8'),
+);
+
+for (const file of Object.keys(provenance.files)) {
+  if (file !== 'catalog.json' && !/^[a-z0-9-]+\.js$/.test(file)) continue;
+  ASSETS[`/views/${provenance.revision}/${file}`] = [
+    resolve(views, file),
+    file.endsWith('.json') ? 'application/json' : 'text/javascript',
+  ];
+}
 
 // The SPA reads these cross-origin, from whichever origin serves it.
 const CORS = {

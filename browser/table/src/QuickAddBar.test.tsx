@@ -76,6 +76,38 @@ it('reports a failed request and continues the already accepted queue', async ()
   expect(create.mock.calls).toEqual([['First'], ['Second']]);
 });
 
+it('retains failed values for explicit retry without overwriting a newer draft', async () => {
+  const first = Promise.withResolvers<void>();
+  const create = vi
+    .fn()
+    .mockReturnValueOnce(first.promise)
+    .mockRejectedValueOnce(Error('Second write failed'))
+    .mockResolvedValue(undefined);
+  render(<TableQuickAddBar label='Add item' field create={create} />);
+
+  submit('First');
+  submit('Second');
+  const input = screen.getByRole<HTMLInputElement>('textbox');
+  fireEvent.change(input, { target: { value: 'New draft' } });
+  first.reject(Error('First write failed'));
+
+  const restore = await screen.findByRole<HTMLButtonElement>('button', {
+    name: 'Restore First',
+  });
+  expect(restore.disabled).toBe(true);
+  expect(input.value).toBe('New draft');
+  expect(create.mock.calls).toEqual([['First'], ['Second']]);
+
+  fireEvent.change(input, { target: { value: '' } });
+  fireEvent.click(restore);
+  expect(input.value).toBe('First');
+  expect(create).toHaveBeenCalledTimes(2);
+  fireEvent.keyDown(input, { key: 'Enter' });
+  expect(create).toHaveBeenLastCalledWith('First');
+  fireEvent.click(screen.getByRole('button', { name: 'Restore Second' }));
+  expect(input.value).toBe('Second');
+});
+
 function submit(value: string) {
   const input = screen.getByRole('textbox');
   fireEvent.change(input, { target: { value } });
@@ -142,4 +174,5 @@ it('drains accepted rows after navigation and reports failures to their original
   expect(after).toHaveBeenCalledExactlyOnceWith('Third');
   expect(onOldCreated).not.toHaveBeenCalled();
   expect(onNewCreated).toHaveBeenCalledOnce();
+  expect(screen.queryByRole('button', { name: 'Restore Second' })).toBeNull();
 });

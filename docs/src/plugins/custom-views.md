@@ -142,12 +142,35 @@ Some things a frame cannot do well on its own: a menu is cut off at the frame's 
 | `store.ui.resourceMenu(subject, { at })` | Atomic's own menu for a resource: open, share, delete. |
 | `store.ui.share(subject)` | Atomic's share dialog. Resolves when it closes. |
 | `store.ui.openResource(subject)` | Leaves this view for `subject`. |
+| `store.ui.openExternal(url)` | The host shows the full HTTP(S) destination. Opens it in a new tab if the person confirms and returns `true`. Cancelling returns `false`. |
+| `store.ui.getAppLaunchInfo()` | For an installed app, the canonical host URL and the allowlisted `url`, `title`, `description`, and `note` inputs from this app's current launch. Treat the inputs as untrusted. |
+| `store.ui.getPreferences()` | Browser-local preferences for the current Atomic account and installed app, as a string-to-string map. |
+| `store.ui.setPreference(key, value)` | Stores a browser-local string preference. Pass `null` to remove it. Preferences are limited to 64 entries and 64 KiB of serialized text. |
+| `store.files.upload(file)` | Uploads a browser `File` under this app's write root. |
+| `store.files.read(subject)` | Reads an Atomic File as a `Blob` when its bytes are available to the signed-in user. |
+| `store.ui.fetchPublicDocument(url)` | Confirms an import in Atomic and returns public HTML as `{text, url}`, with a 2 MiB response limit. Returns `null` on cancellation. |
+| `store.ui.download(blob, name)` | Confirms and saves a browser-generated file of at most 50 MB. |
+| `store.ui.replaceAppRoute({note})` | Updates the `note` launch parameter on the current app page. Pass `null` to remove it. |
 | `store.ui.pickResource({ isA?, title? })` | The chosen subject, or `null`. |
 | `store.ui.pickFile({ accept? })` | A file's subject, or `null`. The person can upload one; `accept` lists MIME types. |
 | `store.ui.form({ class, parent?, propVals? })` | Atomic's own form for a new resource of `class`, saved by the person. The new subject, or `null`. `parent` must be somewhere this view may write. |
 | `store.ui.environment()` | `{ locale, placement }` |
 
-Calls that wait on the person (`confirm`, `menu`, `share`, the pickers, `form`) have no timeout. Every other call fails after 60 seconds without an answer.
+Drive-app file uploads and reads are limited to 50 MB (50,000,000 bytes). Reads
+prefer bytes already stored on the device. When those are unavailable, the host
+can read only the connected Atomic node's content-addressed file download route;
+it does not follow arbitrary download URLs or redirects. Unavailable bytes
+return `undefined`, and refused or oversized reads reject the promise. File
+operations use the host bridge, so the frame gains no direct network access.
+
+Import and generated-file export consent belongs to the requesting iframe.
+Reloading or navigating that iframe cancels pending consent and invalidates an
+import still being signed. These two operations fail closed on any later iframe
+load; an app that asks before its initial load finishes may need to ask again.
+Request them after the view has loaded, ideally from a person's action.
+
+Calls that wait on the person (`confirm`, `menu`, `share`, the pickers, `form`,
+`openExternal`, `fetchPublicDocument`, `download`) have no timeout. Every other call fails after 60 seconds without an answer.
 
 ### Keyboard
 
@@ -193,3 +216,60 @@ store.onThemeChange(({ colorScheme }) => chart.setDark(colorScheme === 'dark'));
 ```css
 .saved { color: var(--t-color-success); }
 ```
+
+## Catalog collection views
+
+The Table page can open a catalog module as a collection view. A bundle has a
+version, a URL on the configured catalog origin, and the SHA-256 digest of the
+JavaScript bytes. The browser verifies the digest before handing the module to
+a sandboxed AppFrame. Collection frames are available on lightweight server
+builds as well. The module exports `async function view({ root, store })`.
+Keep it self-contained, including any dependencies.
+
+The parent page owns saved views, their property bindings, sorting, filters and
+schema setup. A collection renderer works through `store.collection`:
+
+| Method | Result or effect |
+| --- | --- |
+| `snapshot()` | The table and saved view subjects, class, bound property roles, visible columns, schema fields, row defaults, options, permissions, and current rows. |
+| `subscribe(listener)` | An unsubscribe function. On notification, request another snapshot. |
+| `create(props)` | Creates a row in the active table and returns `{ subject }`. A property set to `null` suppresses its default. |
+| `patch(subject, props)` | Updates a visible row. A value of `null` removes the property. |
+| `sort(property)` | Cycles the host's sort for a visible property. |
+| `open(subject)` | Opens the host's resource editor for a row in this view. |
+| `navigate(subject)` | Opens that row's page in the host. |
+| `setDefault(property, value)` | Sets a bound select property's default; pass `null` to clear it. |
+| `setPresence(subject, dragging)` | Announces an active row when the host supplies presence; pass `null` to clear it. |
+
+Property keys are full Atomic property identifiers. The host resolves membership
+against the current collection, checks table and row scope, and checks the signed-in
+person's write permissions. A collection renderer cannot accept arbitrary table or
+class targets. The installed app Store methods do not apply to this profile.
+
+Bundle integrity verifies consistency with the configured catalog. Only configure
+catalogs whose publishers you trust. The frame has an opaque origin, restrictive
+CSP, and a private message connection for its scoped API. The browser still allows
+a frame to navigate itself. The application preserves a native fallback for the
+built-in view kinds when a bundle or catalog becomes unavailable.
+
+## Related resources in a catalog collection view
+
+A catalog-distributed collection view declares inverse relations for its rows under `bundle.related`. This declaration lets a view read Messages that point to an active row.
+
+```json
+{
+  "related": {
+    "comments": {
+      "property": "https://atomicdata.dev/properties/about",
+      "class": "https://atomicdata.dev/classes/Message",
+      "fields": ["https://atomicdata.dev/properties/description"]
+    }
+  }
+}
+```
+
+The relation name is local to the release. The related resource must have the declared class and point back to a row of the active collection through the declared property, which must be an Atomic URL or resource array. Atomic checks read permissions for the row and its related resources in the table's drive. The table's resolved class and filters set the scope of source rows.
+
+Call `store.collection.related(name, rowSubject, { limit, cursor })` for a page of up to 50 related resources. A result includes `items`, each with `subject`, `createdAt`, and the declared `props`, and a `nextCursor` when there is another page. Restart from the first page if a cursor expires after a deletion.
+
+Use `store.collection.relatedSummary(name, rowSubjects)` for counts across up to 32 rows at a time. The logical `Message` relation on `about` merges legacy messages with entries in ChatLog resources and includes the same unread indicator as the native comments panel. Subscribe with `store.collection.subscribe` to refresh on changes.

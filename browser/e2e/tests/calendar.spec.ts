@@ -1,6 +1,10 @@
 import { before } from './session-fixtures';
 import { test, expect, type Page } from './session-fixtures';
-import { createTableFromDialog, reloadReconnected } from './test-utils';
+import {
+  createTableFromDialog,
+  inDialog,
+  reloadReconnected,
+} from './test-utils';
 
 /** Local YYYY-MM-DD key, same derivation the CalendarDay cells use. */
 function localDayKey(d: Date): string {
@@ -298,6 +302,23 @@ test.describe('choosing a view type from a tab (#1806)', () => {
     // started before then sees that arrival as the person choosing another tab,
     // so it adds its view and does not switch to it.
     await expect(page).toHaveURL(/[?&]view=/);
+
+    // This case checks the only Table tab's add/switch behavior. Prepare its
+    // date column through the normal UI first: provisioning that column is a
+    // separate durable save, which was still in flight at this case's 10s
+    // calendar-marker deadline in #2795. The first calendar journey above
+    // retains automatic Date creation, item creation, and reload coverage.
+    // Add it after saving the Table view: showColumn on an implicit tab would
+    // otherwise materialize a separate Default View during preparation.
+    await page.getByRole('button', { name: 'Add column' }).click();
+    await page.getByTestId('menu-item-date').click();
+    await inDialog(page, async (dialog, closeDialogWith) => {
+      await dialog.getByPlaceholder('New Column').fill('Date');
+      await closeDialogWith('Create');
+    });
+    await expect(
+      page.getByRole('button', { name: 'Date', exact: true }),
+    ).toBeVisible();
 
     // Clicking the active tab opens its menu. The only table view cannot be
     // changed in place; Calendar there adds a view instead.

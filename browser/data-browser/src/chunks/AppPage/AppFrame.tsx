@@ -5,6 +5,7 @@ import { styled } from 'styled-components';
 import {
   errorMessageFromResponse,
   signRequest,
+  useCurrentAgent,
   useResource,
   useStore,
   useTitle,
@@ -46,10 +47,23 @@ import { subscribeAppKeyHandover } from './appKeyHandover';
 import { ConnectDialog } from './ConnectDialog';
 import { useHostUI } from '@components/HostUI/hostUI';
 import type { ViewChanges } from '@helpers/extensions/viewApply';
+import {
+  CollectionAppFrame,
+  type CollectionAppFrameProps,
+} from './CollectionAppFrame';
 
 /** Changing installation or destination must discard source tokens and pending replies. */
-export function AppFrame(props: Parameters<typeof AppFrameSession>[0]) {
+export function AppFrame(
+  props: Parameters<typeof AppFrameSession>[0] | CollectionAppFrameProps,
+) {
+  if ('bundle' in props) return <CollectionAppFrame {...props} />;
+
+  return <InstalledAppFrame {...props} />;
+}
+
+function InstalledAppFrame(props: Parameters<typeof AppFrameSession>[0]) {
   const store = useStore();
+  const [actor] = useCurrentAgent();
   const [identityRevision, setIdentityRevision] = useState(0);
   useEffect(
     () =>
@@ -67,6 +81,7 @@ export function AppFrame(props: Parameters<typeof AppFrameSession>[0]) {
         props.drive,
         props.table,
         identityRevision,
+        actor?.subject,
       ])}
       {...props}
     />
@@ -119,6 +134,7 @@ function AppFrameSession({
   silent?: boolean;
 }): React.JSX.Element {
   const store = useStore();
+  const [actor] = useCurrentAgent();
   const [src, setSrc] = useState<string>();
   const [srcDoc, setSrcDoc] = useState<string>();
   const [entrypoint, setEntrypoint] = useState<string | null>();
@@ -147,6 +163,8 @@ function AppFrameSession({
     appTitle,
     frame: frameRef,
     table,
+    app,
+    account: actor?.subject,
   });
   const { handle: handleUI, forwardKey } = hostUI;
   const colorScheme = useFrameColorScheme();
@@ -283,6 +301,7 @@ function AppFrameSession({
         handleUI(
           data as unknown as Parameters<typeof handleUI>[0],
           session.post,
+          session.isActive,
         )
       ) {
         return;

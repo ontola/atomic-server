@@ -77,7 +77,7 @@ export const TableHeading: TableHeadingComponent<TableColumn> = ({
   const Icon = getIcon(
     propResource,
     sorting,
-    hoverOrFocus,
+    !!dragListeners && hoverOrFocus,
     property?.datatype ?? Datatype.STRING,
   );
   const isSorted = sorting.prop === propResource.subject;
@@ -116,14 +116,16 @@ export const TableHeading: TableHeadingComponent<TableColumn> = ({
       <VirtualWrapper>
         {/* Draggable even though it isn't configurable: where it sits in the row
          *  is the view's column order, which everything can take part in. */}
-        <DragIconButton
-          {...dragListeners}
-          {...dragAttributes}
-          title='Drag column'
-          aria-label='Drag column'
-        >
-          <FaGripVertical />
-        </DragIconButton>
+        {dragListeners && (
+          <DragIconButton
+            {...dragListeners}
+            {...dragAttributes}
+            title='Drag column'
+            aria-label='Drag column'
+          >
+            <FaGripVertical />
+          </DragIconButton>
+        )}
         <VirtualLabel title={`${column.virtual?.label} — part of this view`}>
           {column.virtual?.label}
         </VirtualLabel>
@@ -142,9 +144,13 @@ export const TableHeading: TableHeadingComponent<TableColumn> = ({
         onBlur={() => setHoverOrFocus(false)}
         onContextMenu={e => menuRef.current?.openAt(e)}
       >
-        <DragIconButton {...dragListeners} {...dragAttributes}>
-          <Icon title='Drag column' />
-        </DragIconButton>
+        {dragListeners ? (
+          <DragIconButton {...dragListeners} {...dragAttributes}>
+            <Icon title='Drag column' />
+          </DragIconButton>
+        ) : (
+          <Icon aria-hidden='true' />
+        )}
         <NameButton
           onClick={() => setSortBy(propResource.subject)}
           bold={isSorted}

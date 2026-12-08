@@ -528,6 +528,12 @@ test('FOSS AI Chat options refreshes account credits without offering checkout',
     });
   });
   await page.addInitScript(() => {
+    if (
+      window !== window.top ||
+      !['http:', 'https:'].includes(window.location.protocol)
+    )
+      return;
+
     (
       window as Window & { __ATOMIC_MANAGED__?: { portalUrl: string } }
     ).__ATOMIC_MANAGED__ = { portalUrl: 'https://portal.example' };

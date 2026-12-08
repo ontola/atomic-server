@@ -2,9 +2,47 @@ import { useCallback, useEffect, useRef, useState, type JSX } from 'react';
 import { styled } from 'styled-components';
 import { Button } from '@tomic/ui/components/Button';
 import { Dialog, useDialog } from '@tomic/resource-ui/components/Dialog/index';
+import { ConfirmationDialog } from '@tomic/resource-ui/components/ConfirmationDialog';
 import { SearchBox } from '@tomic/resource-ui/components/forms/SearchBox/index';
 import { NewFormDialog } from '@tomic/resource-ui/components/forms/NewForm/NewFormDialog';
 import type { FormAsk, PickResourceAsk } from './hostUIRequests';
+
+export function AppDestinationDialog({
+  appTitle,
+  destination,
+  action,
+  onConfirm,
+  onCancel,
+}: {
+  appTitle: string;
+  destination: string;
+  action: 'open' | 'import' | 'download';
+  onConfirm: () => void;
+  onCancel: () => void;
+}): JSX.Element {
+  const wording = {
+    open: { title: 'Open external link', button: 'Open link' },
+    import: { title: 'Import from a website', button: 'Fetch page' },
+    download: { title: 'Download a file', button: 'Download' },
+  }[action];
+
+  return (
+    <ConfirmationDialog
+      show
+      title={wording.title}
+      confirmLabel={wording.button}
+      onConfirm={onConfirm}
+      onCancel={onCancel}
+    >
+      <AskedBy>Asked by {appTitle}</AskedBy>
+      <ExternalDestination>{destination}</ExternalDestination>
+    </ConfirmationDialog>
+  );
+}
+
+const ExternalDestination = styled.p`
+  overflow-wrap: anywhere;
+`;
 
 /**
  * A dialog that is open from the moment it mounts, and reports once when it

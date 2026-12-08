@@ -6,7 +6,10 @@ import type { SyntheticListenerMap } from '@dnd-kit/core/dist/hooks/utilities';
 import { TablePageContext } from './tablePageContext.js';
 import { RowActionDialog } from './RowActionDialog.js';
 import { ROW_ACTION_GENERATORS, type RowActionSpec } from './rowActions.js';
-import { ColumnSpecHeading } from './ColumnSpecHeading.js';
+import {
+  ColumnSpecHeading,
+  type ColumnSpecHeadingProps,
+} from './ColumnSpecHeading.js';
 
 const Trigger = buildDefaultTrigger(
   <FaEllipsisVertical />,
@@ -23,11 +26,13 @@ export function RowActionHeading({
   readOnly,
   dragListeners,
   dragAttributes,
+  externalMenu,
 }: {
   spec: RowActionSpec;
   readOnly: boolean;
   dragListeners?: SyntheticListenerMap;
   dragAttributes?: DraggableAttributes;
+  externalMenu?: ColumnSpecHeadingProps['externalMenu'];
 }): JSX.Element {
   const { classProperties, updateRowAction, removeRowAction } =
     useContext(TablePageContext);
@@ -35,6 +40,7 @@ export function RowActionHeading({
   return (
     <ColumnSpecHeading
       spec={spec}
+      externalMenu={externalMenu}
       readOnly={readOnly}
       dragListeners={dragListeners}
       dragAttributes={dragAttributes}

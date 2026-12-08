@@ -84,6 +84,8 @@ export function RowActionDialog({
   const generator = ROW_ACTION_GENERATORS[kind];
   const valueField = rowActionValueInput(kind);
   const target = classProperties.find(p => p.subject === property);
+  const allowedValues =
+    valueField?.input === 'select' ? target?.allowsOnly : undefined;
 
   const kinds = ROW_ACTION_KINDS.map(actionKind => ({
     kind: actionKind,
@@ -122,9 +124,7 @@ export function RowActionDialog({
     !!target &&
     generator.accepts(target) &&
     isRowActionComplete(draft) &&
-    (valueField?.input !== 'select' ||
-      !target.allowsOnly?.length ||
-      target.allowsOnly.includes(value));
+    (allowedValues === undefined || allowedValues.includes(value));
 
   return (
     <Dialog
@@ -143,12 +143,10 @@ export function RowActionDialog({
           property={property}
           label={label}
           value={value}
-          values={
-            target?.allowsOnly?.map(tag => ({
-              key: tag,
-              option: <TagOption key={tag} subject={tag} />,
-            })) ?? []
-          }
+          values={allowedValues?.map(tag => ({
+            key: tag,
+            option: <TagOption key={tag} subject={tag} />,
+          }))}
           onKindChange={next => {
             setKind(next);
             setProperty('');

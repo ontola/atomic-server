@@ -6,12 +6,17 @@ However, some features reside in atomic-server.
 */
 
 pub mod app_agent;
+#[cfg(feature = "wasm-plugins")]
+pub mod app_document;
+#[cfg(all(test, feature = "wasm-plugins"))]
+mod app_document_test;
 #[cfg(all(test, feature = "wasm-plugins"))]
 mod app_endpoints_test;
 #[cfg(feature = "wasm-plugins")]
 pub mod app_write;
 pub mod blob;
 pub mod client_reports;
+pub mod collection_frame;
 pub mod commit;
 pub mod download;
 pub mod drive_usage;

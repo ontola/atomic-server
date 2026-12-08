@@ -4680,26 +4680,26 @@ msgstr "Desbloquearás con {0}."
 msgid "When to lock this device"
 msgstr "Cuándo bloquear este dispositivo"
 
-#: ../table-page/src/TablePage/Timer/TimerToolbar.tsx
 #: ../table-page/src/TablePage/Timer/useTimerColumns.tsx
+#: ../table/src/Timer/TimerStartBar.tsx
 msgid "Untitled entry"
 msgstr "Entrada sin título"
 
-#: ../table-page/src/TablePage/Timer/TimerToolbar.tsx
+#: ../table/src/Timer/TimerStartBar.tsx
 msgid "What are you working on?"
 msgstr "¿En qué estás trabajando?"
 
-#: ../table-page/src/TablePage/Timer/useTimerColumns.tsx
+#: ../table/src/Timer/TimerRowButton.tsx
 msgid "Stop"
 msgstr "Detener"
 
-#: ../table-page/src/TablePage/Timer/TimerToolbar.tsx
-#: ../table-page/src/TablePage/Timer/useTimerColumns.tsx
 #: ../table-page/src/TablePage/Timer/useTimerProps.ts
+#: ../table/src/Timer/TimerRowButton.tsx
+#: ../table/src/Timer/TimerStartBar.tsx
 msgid "Start"
 msgstr "Iniciar"
 
-#: ../table-page/src/TablePage/Timer/useTimerColumns.tsx
+#: ../table/src/Timer/TimerRowButton.tsx
 msgid "Start again"
 msgstr "Volver a iniciar"
 
@@ -4711,11 +4711,11 @@ msgstr "Cuándo se inició el seguimiento de esta entrada."
 msgid "When tracking of this entry stopped."
 msgstr "Cuándo se detuvo el seguimiento de esta entrada."
 
-#: ../table-page/src/TablePage/Timer/TimerToolbar.tsx
+#: ../table/src/Timer/TimerStartBar.tsx
 msgid "One at a time"
 msgstr "Una a la vez"
 
-#: ../table-page/src/TablePage/Timer/TimerToolbar.tsx
+#: ../table/src/Timer/TimerStartBar.tsx
 msgid "Stop the running entry when another starts"
 msgstr "Detener la entrada en curso cuando se inicia otra"
 
@@ -4939,6 +4939,7 @@ msgstr "Todas las filas"
 
 #: ../table-page/src/DashboardPage/BlockConfigDialog.tsx
 #: ../table-page/src/TablePage/TableSummaryBar.tsx
+#: ../table-page/src/TablePage/Timer/TimerTableTools.tsx
 msgid "Rows"
 msgstr "Filas"
 
@@ -5849,6 +5850,7 @@ msgstr "¿Seguro que quieres eliminar"
 
 #: ../table-page/src/TablePage/TableExportDialog.tsx
 #: ../data-browser/src/views/File/DownloadButton.tsx
+#: ../data-browser/src/components/HostUI/hostUIDialogs.tsx
 msgid "Download"
 msgstr "Descargar"
 
@@ -5889,6 +5891,7 @@ msgstr "No se ha podido preparar el archivo. Selecciónalo de nuevo para volver 
 #: ../data-browser/src/actions/resourceActions.tsx
 #: ../data-browser/src/components/Vault/VaultPanel.tsx
 #: ../data-browser/src/components/Vault/VaultRestoreDialog.tsx
+#: ../table/src/QuickAddBar.tsx
 msgid "Restore"
 msgstr "Restaurar"
 
@@ -9672,6 +9675,7 @@ msgid "The most characters an answer may carry. Going over is shown as an error 
 msgstr "El máximo de caracteres que puede contener una respuesta. Superarlo se muestra como un error en lugar de bloquearse, pero no se puede enviar el formulario hasta reducir la longitud."
 
 #: ../data-browser/src/chunks/FormBuilder/FieldOptions/TableInputOptions.tsx
+#: ../table-page/src/TablePage/NewColumnButton.tsx
 msgid "<0/> Add column"
 msgstr "<0/> Añadir columna"
 
@@ -10139,8 +10143,10 @@ msgstr "Sincronización: {0}"
 #. 0: appTitle
 #. 0: appTitle
 #. 0: appTitle
+#. 0: appTitle
 #: ../data-browser/src/components/HostUI/hostUI.tsx
 #: ../data-browser/src/components/HostUI/hostUI.tsx
+#: ../data-browser/src/components/HostUI/hostUIDialogs.tsx
 #: ../data-browser/src/components/HostUI/hostUIDialogs.tsx
 #: ../data-browser/src/components/HostUI/hostUIDialogs.tsx
 msgid "Asked by {0}"
@@ -14280,3 +14286,103 @@ msgstr "Hemos enviado un enlace a <0/>. Ábrelo y vuelve aquí: esta página con
 #: ../data-browser/src/components/ResourceContextMenu/index.tsx
 msgid "Show or hide the other actions"
 msgstr "Mostrar u ocultar las demás acciones"
+
+#~ msgid "{0} min ago"
+#~ msgstr "Hace {0} min"
+
+#~ msgid "{0}h ago"
+#~ msgstr "Hace {0} h"
+
+#~ msgid "We sent a link to {0}. Open it, then come back here: this page continues by itself."
+#~ msgstr "Hemos enviado un enlace a {0}. Ábrelo y vuelve aquí: esta página continúa sola."
+
+#~ msgid "This looks like a pairing code. A browser tab can’t take one. Enter it on a device that runs the app, or type a server address here."
+#~ msgstr "Esto parece un código de vinculación. Una pestaña del navegador no puede aceptarlo. Introdúcelo en un dispositivo que ejecute la aplicación o escribe aquí una dirección de servidor."
+
+#~ msgid "Type the address of an always-on device."
+#~ msgstr "Escribe la dirección de un dispositivo siempre encendido."
+
+#~ msgid "This drive hasn’t been synced. It’s safe here, but not backed up and not on your other devices."
+#~ msgstr "Esta unidad no se ha sincronizado. Está segura aquí, pero no tiene copia de seguridad ni está en tus otros dispositivos."
+
+#~ msgid "This drive is not synced to your other devices. Open the sync settings."
+#~ msgstr "Esta unidad no se sincroniza con tus otros dispositivos. Abre los ajustes de sincronización."
+
+#: ../data-browser/src/components/HostUI/hostUI.tsx
+#: ../data-browser/src/components/HostUI/hostUI.tsx
+msgid "No installed app context"
+msgstr "No hay contexto de una aplicación instalada"
+
+#: ../data-browser/src/components/HostUI/hostUI.tsx
+msgid "No installed app and account context"
+msgstr "No hay contexto de aplicación instalada y cuenta"
+
+#: ../data-browser/src/components/HostUI/hostUIDialogs.tsx
+msgid "Open external link"
+msgstr "Abrir enlace externo"
+
+#: ../data-browser/src/components/HostUI/hostUIDialogs.tsx
+msgid "Open link"
+msgstr "Abrir enlace"
+
+#: ../data-browser/src/components/HostUI/hostUIDialogs.tsx
+msgid "Import from a website"
+msgstr "Importar desde un sitio web"
+
+#: ../data-browser/src/components/HostUI/hostUIDialogs.tsx
+msgid "Fetch page"
+msgstr "Obtener página"
+
+#: ../data-browser/src/components/HostUI/hostUIDialogs.tsx
+msgid "Download a file"
+msgstr "Descargar un archivo"
+
+#. 0: VIEW_KIND_LABELS[kind]
+#. 0: VIEW_KIND_LABELS[kind]
+#. 0: VIEW_KIND_LABELS[kind]
+#: ../table-page/src/TablePage/TableViewTabs.tsx
+#: ../table-page/src/TablePage/TableViewTabs.tsx
+#: ../table-page/src/TablePage/TableViewTabs.tsx
+msgid "{0} (requires setup)"
+msgstr "{0} (requiere configuración)"
+
+#: ../data-browser/src/chunks/AppPage/CollectionAppFrame.tsx
+msgid "The collection view did not start."
+msgstr "La vista de colección no se inició."
+
+#: ../data-browser/src/chunks/AppPage/CollectionAppFrame.tsx
+msgid "The collection view failed."
+msgstr "La vista de colección falló."
+
+#: ../data-browser/src/chunks/AppPage/CollectionAppFrame.tsx
+msgid "This API is unavailable in a collection view."
+msgstr "Esta API no está disponible en una vista de colección."
+
+#: ../data-browser/src/chunks/AppPage/CollectionAppFrame.tsx
+msgid "Reopen the view after changing accounts."
+msgstr "Vuelve a abrir la vista después de cambiar de cuenta."
+
+#: ../data-browser/src/chunks/AppPage/CollectionAppFrame.tsx
+msgid "Open built-in view"
+msgstr "Abrir vista integrada"
+
+#: ../data-browser/src/chunks/AppPage/CollectionAppFrame.tsx
+msgid "Collection view"
+msgstr "Vista de colección"
+
+#. 0: label
+#: ../table-page/src/TablePage/TableTotalsFooter.tsx
+msgid "Total {0}"
+msgstr "Total de {0}"
+
+#: ../table-page/src/TablePage/Timer/TimerTableTools.tsx
+msgid "Column totals"
+msgstr "Totales por columna"
+
+#: ../table-page/src/TablePage/Timer/TimerTableTools.tsx
+msgid "Columns and totals"
+msgstr "Columnas y totales"
+
+#: ../data-browser/src/chunks/AppPage/CollectionAppFrame.tsx
+msgid "The active collection changed."
+msgstr "La colección activa ha cambiado."
