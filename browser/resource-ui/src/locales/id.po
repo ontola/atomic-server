@@ -8683,6 +8683,7 @@ msgstr "Buka {0} di tab baru"
 msgid "This page no longer exists"
 msgstr "Halaman ini sudah tidak ada"
 
+#: ../data-browser/src/routes/ConnectAgentRoute.tsx
 #: ../data-browser/src/views/ErrorPage.tsx
 msgid "Open your drive"
 msgstr "Buka drive Anda"
@@ -11683,11 +11684,6 @@ msgstr "Saat Anda mengizinkannya, Anda kembali ke {0}. Nama dipilih oleh aplikas
 msgid "This link is missing the app's key. Start again from the app that sent you here."
 msgstr "Tautan ini tidak memiliki kunci aplikasi. Mulai lagi dari aplikasi yang mengarahkan Anda ke sini."
 
-#. 0: name; 1: write ? 'read and edit' \\: 'read'
-#: ../data-browser/src/routes/ConnectAgentRoute.tsx
-msgid "{0} can now {1} what you shared. You can go back to it. To stop it, revoke it under Connected apps in your account settings."
-msgstr "{0} sekarang dapat {1} data yang Anda bagikan. Anda dapat kembali ke aplikasi tersebut. Untuk menghentikannya, cabut akses di Aplikasi terhubung pada pengaturan akun Anda."
-
 #: ../data-browser/src/routes/ConnectAgentRoute.tsx
 msgid "Account settings"
 msgstr "Pengaturan akun"
@@ -14275,3 +14271,12 @@ msgstr "Kami mengirim tautan ke <0/>. Buka tautan itu, lalu kembali ke sini: hal
 #: ../data-browser/src/components/ResourceContextMenu/index.tsx
 msgid "Show or hide the other actions"
 msgstr "Tampilkan atau sembunyikan tindakan lainnya"
+
+#: ../data-browser/src/routes/ConnectAgentRoute.tsx
+msgid "Open Atomic"
+msgstr "Buka Atomic"
+
+#. 0: name; 1: write ? 'read and edit' \\: 'read'
+#: ../data-browser/src/routes/ConnectAgentRoute.tsx
+msgid "{0} can now {1} what you shared. To stop it, revoke it under Connected apps in your account settings."
+msgstr "{0} sekarang dapat {1} data yang Anda bagikan. Untuk menghentikannya, cabut akses di Aplikasi terhubung pada pengaturan akun Anda."

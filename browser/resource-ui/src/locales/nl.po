@@ -8686,6 +8686,7 @@ msgstr "{0} openen in een nieuw tabblad"
 msgid "This page no longer exists"
 msgstr "Deze pagina bestaat niet meer"
 
+#: ../data-browser/src/routes/ConnectAgentRoute.tsx
 #: ../data-browser/src/views/ErrorPage.tsx
 msgid "Open your drive"
 msgstr "Je schijf openen"
@@ -11686,11 +11687,6 @@ msgstr "Als je dit toestaat, ga je terug naar {0}. De app kiest de naam, dus sta
 msgid "This link is missing the app's key. Start again from the app that sent you here."
 msgstr "De sleutel van de app ontbreekt in deze link. Begin opnieuw vanuit de app die je hierheen heeft gestuurd."
 
-#. 0: name; 1: write ? 'read and edit' \\: 'read'
-#: ../data-browser/src/routes/ConnectAgentRoute.tsx
-msgid "{0} can now {1} what you shared. You can go back to it. To stop it, revoke it under Connected apps in your account settings."
-msgstr "{0} kan wat je hebt gedeeld nu {1}. Je kunt ernaar teruggaan. Trek de toegang in onder Verbonden apps in je accountinstellingen om dit te stoppen."
-
 #: ../data-browser/src/routes/ConnectAgentRoute.tsx
 msgid "Account settings"
 msgstr "Accountinstellingen"
@@ -14286,3 +14282,12 @@ msgstr "We hebben een link gestuurd naar <0/>. Open deze en kom hier terug: deze
 #: ../data-browser/src/components/ResourceContextMenu/index.tsx
 msgid "Show or hide the other actions"
 msgstr "De overige acties tonen of verbergen"
+
+#: ../data-browser/src/routes/ConnectAgentRoute.tsx
+msgid "Open Atomic"
+msgstr "Atomic openen"
+
+#. 0: name; 1: write ? 'read and edit' \\: 'read'
+#: ../data-browser/src/routes/ConnectAgentRoute.tsx
+msgid "{0} can now {1} what you shared. To stop it, revoke it under Connected apps in your account settings."
+msgstr "{0} kan wat je hebt gedeeld nu {1}. Trek de toegang in onder Verbonden apps in je accountinstellingen om dit te stoppen."

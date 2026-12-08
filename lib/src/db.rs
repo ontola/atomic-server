@@ -2292,7 +2292,7 @@ impl Db {
             let size = match blob_sizes.get(&hash) {
                 Some(size) => *size,
                 None => {
-                    let size = self.blob_size(&hash).await?;
+                    let size = self.blob_size_for_usage(&hash).await;
                     blob_sizes.insert(hash, size);
                     size
                 }
@@ -2303,6 +2303,22 @@ impl Db {
         }
 
         Ok(usage.into_values().collect())
+    }
+
+    /// A blob's size for usage accounting. A blob whose size cannot be read
+    /// (object storage answering 403 to one HEAD) counts as unknown instead of
+    /// failing the whole usage report; the error is logged so it is still seen.
+    async fn blob_size_for_usage(&self, hash: &[u8; 32]) -> Option<u64> {
+        match self.blob_size(hash).await {
+            Ok(size) => size,
+            Err(e) => {
+                tracing::error!(
+                    blob = %hex::encode(hash),
+                    "Could not read blob size for drive usage, not counting it: {e}"
+                );
+                None
+            }
+        }
     }
 
     /// Per-resource storage of one drive: Loro snapshot bytes (history) and the
@@ -2339,7 +2355,7 @@ impl Db {
                     crate::Subject::from_raw(&blob_val.to_string(), None).blob_hash()
                 {
                     if seen_blobs.insert(hash) {
-                        blob_bytes = self.blob_size(&hash).await?.unwrap_or(0);
+                        blob_bytes = self.blob_size_for_usage(&hash).await.unwrap_or(0);
                     }
                 }
             }

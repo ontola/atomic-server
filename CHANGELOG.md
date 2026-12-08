@@ -7,6 +7,8 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+- After connecting an app, the Connected page has a button that takes you back to your drive, instead of only a link to account settings.
+- The storage line on the Sync page no longer fails when object storage refuses to report the size of one file. That file is left out of the total and the error is logged.
 - Leaving a conversation while its change is still being sent no longer shows a 'Save is still queued' error.
 
 ## [v0.41.3] - 2026-12-07
