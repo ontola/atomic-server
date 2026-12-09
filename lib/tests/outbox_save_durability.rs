@@ -12,10 +12,17 @@ use std::path::Path;
 const CHILD_DB: &str = "ATOMIC_OUTBOX_SAVE_TEST_DB";
 const EDIT: &str = "saved just before process exit";
 
-async fn open(dir: &Path) -> Db {
-    Db::init_redb_file(dir, None, &dir.join("uploads"))
-        .await
-        .unwrap()
+const CHILD_BACKEND: &str = "ATOMIC_OUTBOX_SAVE_TEST_BACKEND";
+
+async fn open(dir: &Path, backend: &str) -> Db {
+    match backend {
+        "redb" => Db::init_redb_file(dir, None, &dir.join("uploads"))
+            .await
+            .unwrap(),
+        #[cfg(feature = "db-sled")]
+        "sled" => Db::init(dir, None).await.unwrap(),
+        other => panic!("unexpected test backend {other}"),
+    }
 }
 
 #[tokio::test]
@@ -23,7 +30,8 @@ async fn open(dir: &Path) -> Db {
 async fn save_then_exit_without_dropping_the_store() {
     let dir = std::env::var_os(CHILD_DB).unwrap();
     let dir = Path::new(&dir);
-    let node = AtomicNode::from_db(open(dir).await);
+    let backend = std::env::var(CHILD_BACKEND).unwrap();
+    let node = AtomicNode::from_db(open(dir, &backend).await);
     let db = node.db();
     let (agent, drive) = db.setup("Alice").await.unwrap();
     let id = db
@@ -71,6 +79,16 @@ impl CommitTransport for Replica {
 
 #[tokio::test]
 async fn acknowledged_edit_reopens_and_drains_after_process_exit() {
+    check_save_after_exit("redb").await;
+}
+
+#[cfg(feature = "db-sled")]
+#[tokio::test]
+async fn acknowledged_sled_edit_reopens_and_drains_after_process_exit() {
+    check_save_after_exit("sled").await;
+}
+
+async fn check_save_after_exit(backend: &str) {
     let dir = std::env::temp_dir().join(format!(
         "atomic-outbox-save-{}",
         atomic_lib::utils::random_string(12)
@@ -83,6 +101,7 @@ async fn acknowledged_edit_reopens_and_drains_after_process_exit() {
             "--ignored",
         ])
         .env(CHILD_DB, &dir)
+        .env(CHILD_BACKEND, backend)
         .output()
         .unwrap();
     assert!(
@@ -90,7 +109,7 @@ async fn acknowledged_edit_reopens_and_drains_after_process_exit() {
         "{}",
         String::from_utf8_lossy(&child.stderr)
     );
-    let node = AtomicNode::from_db(open(&dir).await);
+    let node = AtomicNode::from_db(open(&dir, backend).await);
     node.set_agent(
         Agent::from_secret(&std::fs::read_to_string(dir.join("agent")).unwrap()).unwrap(),
     );
