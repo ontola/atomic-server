@@ -1,3 +1,5 @@
+Native outbox delivery has a [known edit/delete race](lib/tests/outbox_destroy_during_ack.rs). A controlled acknowledgement shows that the next drain can finish without sending the signed delete. The [invariant register](INVARIANTS.md) gives the replay command, the local save failure case, and the limits of the current crash and concurrency checks.
+
 Row actions (#2552): `ConfiguredViewDialogs.test.tsx` verifies that removing the last or selected tag disables Save and restoring the tag recovers the open draft and edited label. Integer/float cases retain unfinished text, enforce the existing parsers, and accept zero after repair. `RowActionFields.test.tsx` covers raw numeric input even with legacy empty or stale options, and unrestricted literals.
 
 Grid extraction and shared helpers: `browser/table/src` retains the existing grid,
