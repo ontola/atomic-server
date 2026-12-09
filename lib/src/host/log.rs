@@ -145,7 +145,13 @@ pub async fn append_log_entry(
     key: Option<&str>,
 ) -> AtomicResult<String> {
     #[cfg(feature = "shared-vault-log")]
-    let scoped_page = page_name.map(|name| crate::vault::shared_log::page_name(node.db(),parent,name)).transpose()?;
+    // Explicit entry keys are for deterministic imports. Keep imported
+    // history on the original page even when the live log has a grant.
+    let scoped_page = if key.is_none() {
+        page_name.map(|name| crate::vault::shared_log::page_name(node.db(), parent, name)).transpose()?
+    } else {
+        page_name.map(str::to_owned)
+    };
     #[cfg(feature = "shared-vault-log")]
     let page_name = scoped_page.as_deref();
     let author = node.db().get_default_agent()?.subject.to_string();

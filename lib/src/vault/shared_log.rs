@@ -101,8 +101,10 @@ pub fn page_name(db: &Db, parent: &str, name: &str) -> AtomicResult<String> {
     let Some(b) = get::<Binding>(db, &slot("subscription", &[parent]))? else {
         return Ok(name.to_owned());
     };
-    let epoch = blake3::hash(b.grant.id().as_bytes()).to_hex();
-    Ok(format!("{name} [{epoch}]"))
+    Ok(format!("{name}{}", page_suffix(&b.grant)))
+}
+fn page_suffix(grant: &Grant) -> String {
+    format!(" [{}]", blake3::hash(grant.id().as_bytes()).to_hex())
 }
 pub fn disable(db: &Db, parent: &str) -> AtomicResult<()> {
     let _state = state_lock()?;
@@ -142,6 +144,12 @@ pub(crate) fn capture(
     let Some(b) = get::<Binding>(db, &slot("subscription", &[&parent]))? else {
         return Ok(());
     };
+    if !page
+        .get(urls::NAME)
+        .is_ok_and(|n| n.to_string().ends_with(&page_suffix(&b.grant)))
+    {
+        return Ok(());
+    }
     let author = r.commit.signer.to_string();
     if b.grant.roles.get(&author) != Some(&Role::Writer)
         || db.get_default_agent()?.subject != r.commit.signer
@@ -305,7 +313,13 @@ pub async fn replay(
     }
     let already_applied = before == doc.oplog_vv();
     page.apply_state_doc(doc)?;
-    if !page.has_class(urls::CHAT_LOG) || page.get(urls::PARENT)?.to_string() != parent {
+    if !page.has_class(urls::CHAT_LOG)
+        || page.get(urls::PARENT)?.to_string() != parent
+        || !page
+            .get(urls::NAME)?
+            .to_string()
+            .ends_with(&page_suffix(&b.grant))
+    {
         return Err("shared log page outside paired family".into());
     }
     if !already_applied {
