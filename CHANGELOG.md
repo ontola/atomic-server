@@ -7,6 +7,10 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+- Cloud Vault takes the next checkpoint number when another device published the same one first, instead of failing the backup.
+- Automatic Cloud Vault restore no longer stops when signing in refreshes the session for the same account; it still stops when another account signs in.
+- A Cloud Vault restore no longer leaves a deletion marker on a resource it re-created, so a later checkpoint cannot delete it again.
+
 - Cloud Vault checkpoints preserve deletions learned from other devices, so restoring older backup history no longer brings back those deleted resources.
 
 - Cloud Vault retries a stale restore listing and reports updates whose prerequisites are missing and requires a published checkpoint before freeing backup storage.

@@ -14357,6 +14357,7 @@ msgstr "Kolom dan total"
 #: ../data-browser/src/chunks/AppPage/CollectionAppFrame.tsx
 msgid "The active collection changed."
 msgstr "Koleksi aktif telah berubah."
+
 #: ../data-browser/src/actions/resourceActions.tsx
 msgid "Copy link"
 msgstr "Salin tautan"
@@ -14364,6 +14365,7 @@ msgstr "Salin tautan"
 #: ../data-browser/src/actions/resourceActions.tsx
 msgid "Copy the link to this resource."
 msgstr "Salin tautan ke sumber daya ini."
+
 #: ../data-browser/src/routes/ConnectAgentRoute.tsx
 msgid "Open Atomic"
 msgstr "Buka Atomic"
@@ -14377,3 +14379,7 @@ msgstr "{0} sekarang dapat {1} data yang Anda bagikan. Untuk menghentikannya, ca
 #: ../table-page/src/TablePage/DerivedColumnDialog.tsx
 msgid "Read a column through a link with a dot, like{0} <0/>, or use another computed column by its name. <1>How formulas work</1>"
 msgstr "Baca kolom melalui tautan dengan titik, seperti{0} <0/>, atau gunakan kolom terhitung lain dengan namanya. <1>Cara kerja rumus</1>"
+
+#: ../data-browser/src/helpers/managed/vaultAutoBackup.ts
+msgid "Cloud Vault could only restore part of this workspace. Some history or files could not be opened."
+msgstr ""

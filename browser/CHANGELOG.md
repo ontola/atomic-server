@@ -4,6 +4,9 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 ## UNRELEASED
 
+- Cloud Vault takes the next checkpoint number when another device published the same one first, instead of failing the backup.
+- Automatic Cloud Vault restore no longer stops when signing in refreshes the session for the same account; it still stops when another account signs in.
+
 - Cloud Vault retries a stale restore listing and requires a published checkpoint before freeing backup storage.
 
 - Cloud Vault restores recover readable history when a backup segment is missing and preserve coverage only for history they can verify.

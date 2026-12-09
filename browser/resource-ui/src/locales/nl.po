@@ -14368,6 +14368,7 @@ msgstr "Kolommen en totalen"
 #: ../data-browser/src/chunks/AppPage/CollectionAppFrame.tsx
 msgid "The active collection changed."
 msgstr "De actieve collectie is gewijzigd."
+
 #: ../data-browser/src/actions/resourceActions.tsx
 msgid "Copy link"
 msgstr "Link kopiëren"
@@ -14375,6 +14376,7 @@ msgstr "Link kopiëren"
 #: ../data-browser/src/actions/resourceActions.tsx
 msgid "Copy the link to this resource."
 msgstr "Kopieer de link naar deze resource."
+
 #: ../data-browser/src/routes/ConnectAgentRoute.tsx
 msgid "Open Atomic"
 msgstr "Atomic openen"
@@ -14388,3 +14390,7 @@ msgstr "{0} kan wat je hebt gedeeld nu {1}. Trek de toegang in onder Verbonden a
 #: ../table-page/src/TablePage/DerivedColumnDialog.tsx
 msgid "Read a column through a link with a dot, like{0} <0/>, or use another computed column by its name. <1>How formulas work</1>"
 msgstr "Lees een kolom via een koppeling met een punt, zoals{0} <0/>, of gebruik een andere berekende kolom via de naam. <1>Zo werken formules</1>"
+
+#: ../data-browser/src/helpers/managed/vaultAutoBackup.ts
+msgid "Cloud Vault could only restore part of this workspace. Some history or files could not be opened."
+msgstr ""
