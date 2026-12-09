@@ -7,6 +7,8 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+- Native Cloud Vault backups and restores include the actual bytes of files stored in the embedded node.
+
 - Mac and Android open Vault-restored drives from the embedded node, including drives an earlier restore marked for browser-only storage.
 
 - The desktop app uses the configured port of its embedded node, so a second instance can use its own database.

@@ -1726,6 +1726,8 @@ keeps its existing defaults with older shells and ordinary browsers.
 browser-only registrations cannot stop a native client from reading a Vault
 restore through its embedded node.
 
+`nodeVault.test.ts` checks that sealed file chunks keep their bytes across native IPC. The desktop blob cache test checks that another file opening cannot change the bytes returned for a requested hash.
+
 ## Desktop workspace discovery (2026-09-08)
 
 `sync::discover::tests::inspection_checks_access_without_importing_or_pairing`
