@@ -226,7 +226,8 @@ export function useVaultBackup({
     () => ({ driveSubject, agentSubject, signer }),
     [driveSubject, agentSubject, signer],
   );
-  const activeScope = useRef(scope);
+  // Cleared to a fresh object on unmount, so no stale action matches it.
+  const activeScope = useRef<object>(scope);
   const refreshId = useRef(0);
   useLayoutEffect(() => {
     activeScope.current = scope;

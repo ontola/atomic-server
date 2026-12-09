@@ -44,6 +44,7 @@ describe('nodeVault', () => {
       1,
       true,
       {},
+      false,
     );
 
     const [command, args] = invoke.mock.calls[0] as [
@@ -82,6 +83,7 @@ describe('nodeVault', () => {
         1,
         true,
         {},
+        false,
       ),
     ).toBeNull();
   });
@@ -112,6 +114,7 @@ describe('nodeVault', () => {
       2,
       true,
       { dev: 7 },
+      false,
     );
 
     expect(result?.kind).toBe('checkpoint');

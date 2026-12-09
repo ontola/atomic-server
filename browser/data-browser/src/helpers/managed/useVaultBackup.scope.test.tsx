@@ -28,7 +28,7 @@ it('refreshes rotated keys and keeps Vault actions scoped to the selected drive'
     enrollment('atomic:second', 'second', 1),
   ]);
   vi.spyOn(vault, 'getVaultState').mockResolvedValue({} as never);
-  vi.spyOn(vault, 'agentVaultProof').mockResolvedValue('proof');
+  vi.spyOn(vault, 'agentVaultProof').mockResolvedValue(new Uint8Array([9]));
   const recover = vi
     .spyOn(vault, 'recoverDriveKey')
     .mockImplementation(async ({ drivePseudonym }) =>
