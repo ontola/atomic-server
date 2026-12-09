@@ -83,8 +83,8 @@ async function dndDrag(page: Page, source: Locator, target: Locator) {
   await page.mouse.move(sx + 15, sy, { steps: 5 });
 
   // Measure the target only now: activating a drag changes the board's
-  // layout (the "No status" column mounts, the dragged card leaves the
-  // flow), so a box read before the drag can point at empty space.
+  // layout (the dragged card leaves the flow), so a box read before the drag
+  // can point at empty space.
   const t = await target.boundingBox();
 
   if (!t) {
@@ -96,50 +96,6 @@ async function dndDrag(page: Page, source: Locator, target: Locator) {
 
   await page.mouse.move(tx, ty, { steps: 10 });
   // A tiny extra move ensures the final `onDragOver` lands on the target.
-  await page.mouse.move(tx, ty + 1, { steps: 2 });
-  await page.mouse.up();
-}
-
-/**
- * Like `dndDrag`, but for a `target` that only mounts once the drag is
- * already active (the "No status" column is hidden while empty and appears
- * for the duration of a drag) — its bounding box can't be read up front, so
- * it's resolved from `targetTestId` only after the drag has activated.
- */
-async function dndDragToLateMountedTarget(
-  page: Page,
-  source: Locator,
-  targetTestId: string,
-) {
-  const s = await source.boundingBox();
-
-  if (!s) {
-    throw new Error('drag source has no bounding box');
-  }
-
-  const sx = s.x + s.width / 2;
-  const sy = s.y + s.height / 2;
-
-  await page.mouse.move(sx, sy);
-  await page.mouse.down();
-  // Exceed the 10px activation distance to start the drag — only after this
-  // does the late-mounted target exist in the DOM.
-  await page.mouse.move(sx + 15, sy, { steps: 5 });
-
-  const target = page.getByTestId(targetTestId).last();
-  // Wait for the readiness signal (the target mounting post-activation),
-  // not a fixed delay — it doesn't exist until the drag state above commits.
-  await target.waitFor({ state: 'visible' });
-  const t = await target.boundingBox();
-
-  if (!t) {
-    throw new Error('drag target has no bounding box');
-  }
-
-  const tx = t.x + t.width / 2;
-  const ty = t.y + t.height / 2;
-
-  await page.mouse.move(tx, ty, { steps: 10 });
   await page.mouse.move(tx, ty + 1, { steps: 2 });
   await page.mouse.up();
 }
@@ -192,35 +148,27 @@ test.describe('kanban', () => {
     await expect(column(page, 'No status')).not.toBeVisible();
   });
 
-  test('the "No status" column appears once an issue has no status, and hides again once it does', async ({
-    page,
-  }) => {
+  test('dragging a card never shows a "No status" column', async ({ page }) => {
     await createIssueTracker(page, 'Bugs');
 
-    await expect(column(page, 'No status')).not.toBeVisible();
-
     const todo = column(page, 'todo');
-    await addCard(page, todo, 'Untriaged issue');
+    await addCard(page, todo, 'Some issue');
 
-    // Clear its status by dragging it into the "No status" column, which
-    // only mounts once the drag has activated.
-    await dndDragToLateMountedTarget(
-      page,
-      cardIn(todo, 'Untriaged issue'),
-      'kanban-column-body',
-    );
+    const source = cardIn(todo, 'Some issue');
+    const box = await source.boundingBox();
 
-    const noStatus = column(page, 'No status');
-    await expect(noStatus).toBeVisible();
-    await expect(cardIn(noStatus, 'Untriaged issue')).toBeVisible();
+    if (!box) {
+      throw new Error('card has no bounding box');
+    }
 
-    // Give it a status back — the column should hide again once it's empty.
-    await dndDrag(
-      page,
-      cardIn(noStatus, 'Untriaged issue'),
-      todo.getByTestId('kanban-column-body'),
-    );
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width / 2 + 15, box.y + box.height / 2, {
+      steps: 5,
+    });
 
+    await expect(column(page, 'No status')).not.toBeVisible();
+    await page.mouse.up();
     await expect(column(page, 'No status')).not.toBeVisible();
   });
 
