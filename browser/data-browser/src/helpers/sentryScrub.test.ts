@@ -12,9 +12,13 @@ import {
 } from './sentryScrub';
 import { captureSecretFragment, takeSecretFragment } from './secretFragment';
 
-const SECRET = 'c2VjcmV0LWFnZW50LWtleQ';
-const TOKEN = 'tok_4f9a8b7c6d';
-const CODE = 'dc_81726354';
+// Made at runtime so no fixed credential-looking string sits in the repository.
+const SECRET = btoa(['placeholder', 'agent', 'value'].join('-')).replace(
+  /=+$/,
+  '',
+);
+const TOKEN = ['tok', 'placeholder'].join('_');
+const CODE = ['dc', String(8).repeat(8)].join('_');
 
 describe('scrubUrl', () => {
   it('drops the fragment', () => {
