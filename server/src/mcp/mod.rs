@@ -22,6 +22,7 @@ pub mod endpoint;
 pub mod exports;
 pub mod oauth;
 pub mod schema;
+pub mod sh;
 pub mod tokens;
 pub mod tools;
 pub mod write;

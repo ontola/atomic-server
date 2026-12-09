@@ -1,8 +1,8 @@
 name: Agent bench
 
 # Runs tools/agent-bench against a real model: the same tasks through the
-# server's MCP tools and through bash + atomic-cli. Manual only. See
-# tools/agent-bench/README.md ("Running in CI").
+# server's MCP tools, through bash + atomic-cli, and through the server's one
+# `sh` tool. Manual only. See tools/agent-bench/README.md ("Running in CI").
 #
 # Auth is keyless: Anthropic Workload Identity Federation. The bench job asks
 # GitHub for an OIDC token (audience https://api.anthropic.com) and swaps it
@@ -21,6 +21,9 @@ name: Agent bench
 # - the bash variant's commands run in a Docker sandbox: no route out, the
 #   host firewalled to the server's port, non-root, no capabilities, no
 #   access to the harness process, its environment or the checkout;
+# - the sh variant's scripts run inside atomic-server, in the shell of
+#   atomic_lib: no processes, files or network, only the store, as the
+#   bench's agent. It needs no sandbox and gets none;
 # - the server is started with an empty environment;
 # - result files (transcripts) are scanned for credentials before upload.
 
@@ -30,7 +33,7 @@ on:
       variants:
         description: Which interfaces to run
         type: choice
-        options: [both, mcp, bash]
+        options: [both, mcp, bash, sh, all]
         default: both
       model:
         description: Model id
@@ -160,7 +163,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        variant: ${{ fromJSON(inputs.variants == 'both' && '["mcp","bash"]' || format('["{0}"]', inputs.variants)) }}
+        variant: ${{ fromJSON(inputs.variants == 'both' && '["mcp","bash"]' || inputs.variants == 'all' && '["mcp","bash","sh"]' || format('["{0}"]', inputs.variants)) }}
     env:
       ANTHROPIC_FEDERATION_RULE_ID: ${{ vars.ANTHROPIC_FEDERATION_RULE_ID || 'fdrl_01W8bNcSnFggQKWtxc389FaF' }}
       ANTHROPIC_ORGANIZATION_ID: ${{ vars.ANTHROPIC_ORGANIZATION_ID || 'ec6f0e88-1300-473e-a701-c024f45d781a' }}
@@ -192,11 +195,18 @@ jobs:
       # Builds the sandbox image, an --internal Docker network with no route
       # out, and firewalls the host side of its bridge to the server's port.
       # The server listens on the bridge's gateway address, which the harness
-      # and the sandbox both use.
+      # and the sandbox both use. Only bash runs commands outside the server;
+      # for mcp and sh the server listens on loopback.
       - name: Set up the sandbox
+        env:
+          VARIANT: ${{ matrix.variant }}
         run: |
           set -euo pipefail
-          gateway=$(tools/agent-bench/sandbox/setup.sh --lock-port "$SERVER_PORT")
+          if [ "$VARIANT" = bash ]; then
+            gateway=$(tools/agent-bench/sandbox/setup.sh --lock-port "$SERVER_PORT")
+          else
+            gateway=127.0.0.1
+          fi
           echo "GATEWAY=$gateway" >> "$GITHUB_ENV"
           echo "ATOMIC_BENCH_SERVER=http://$gateway:$SERVER_PORT" >> "$GITHUB_ENV"
 
@@ -279,7 +289,7 @@ jobs:
   compare:
     name: Compare
     needs: bench
-    if: ${{ !cancelled() && inputs.variants == 'both' }}
+    if: ${{ !cancelled() && (inputs.variants == 'both' || inputs.variants == 'all') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -297,16 +307,26 @@ jobs:
           path: ${{ runner.temp }}/results
           pattern: agent-bench-results-*
           merge-multiple: true
-      - name: Compare mcp and bash
+      - name: Compare the variants
         working-directory: tools/agent-bench
+        env:
+          VARIANTS: ${{ inputs.variants }}
         run: |
           set -euo pipefail
           shopt -s nullglob
-          mcp=("$RUNNER_TEMP"/results/*-mcp-*.json)
-          bash_=("$RUNNER_TEMP"/results/*-bash-*.json)
-          if [ ${#mcp[@]} -ne 1 ] || [ ${#bash_[@]} -ne 1 ]; then
-            echo "::warning::Need one mcp and one bash result file (found ${#mcp[@]} and ${#bash_[@]}); no comparison."
-            echo "No comparison: a variant produced no result file." >> "$GITHUB_STEP_SUMMARY"
+          wanted=(mcp bash)
+          [ "$VARIANTS" = all ] && wanted+=(sh)
+          files=()
+          for variant in "${wanted[@]}"; do
+            found=("$RUNNER_TEMP"/results/*Z-"$variant"-*.json)
+            if [ ${#found[@]} -ne 1 ]; then
+              echo "::warning::Need one $variant result file (found ${#found[@]}); it is left out of the comparison."
+              continue
+            fi
+            files+=("${found[0]}")
+          done
+          if [ ${#files[@]} -lt 2 ]; then
+            echo "No comparison: fewer than two variants produced a result file." >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
-          node bench.mjs compare "${mcp[0]}" "${bash_[0]}"
+          node bench.mjs compare "${files[@]}"

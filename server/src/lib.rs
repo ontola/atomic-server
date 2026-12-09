@@ -3,6 +3,13 @@ Atomic-Server is mostly desgigned to run as a binary, but it can be embedded in 
 It is currently used as an embedded server in the Tauri distribution of Atomic Server.
 See https://github.com/atomicdata-dev/atomic-server/tree/master/src-tauri
 */
+/// The tests count allocations as the binary does (`bin.rs`), so that the
+/// memory limit of the `sh` tool is tested.
+#[cfg(test)]
+#[global_allocator]
+static ALLOCATOR: atomic_lib::shell::Counted<std::alloc::System> =
+    atomic_lib::shell::Counted(std::alloc::System);
+
 mod actor_messages;
 pub mod appstate;
 pub mod blob_storage;

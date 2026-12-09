@@ -37,6 +37,13 @@ mod write_load;
 mod tests;
 mod trace;
 
+/// Counts what every thread holds, so that the `sh` tool can stop a script
+/// that holds too much (`atomic_lib::shell::Counted`). One thread-local
+/// addition per allocation.
+#[global_allocator]
+static ALLOCATOR: atomic_lib::shell::Counted<std::alloc::System> =
+    atomic_lib::shell::Counted(std::alloc::System);
+
 #[actix_web::main]
 async fn main() -> () {
     if let Err(e) = main_wrapped().await {

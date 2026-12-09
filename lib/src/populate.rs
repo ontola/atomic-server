@@ -307,6 +307,11 @@ pub async fn populate_base_models(store: &impl Storelike) -> AtomicResult<()> {
     Ok(())
 }
 
+/// The embedded default ontology files, as JSON-AD arrays.
+pub fn default_files() -> impl Iterator<Item = &'static str> {
+    DEFAULT_FILES.iter().map(|(_, json)| *json)
+}
+
 /// The embedded `lib/defaults/*.json` files, in import order. Properties a
 /// later file uses must be defined by an earlier one (or by the base models).
 /// This list is the single source for both `populate_default_store` and

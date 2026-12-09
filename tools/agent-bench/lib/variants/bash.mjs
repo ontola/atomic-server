@@ -68,6 +68,31 @@ export function formatResult({ output, exitCode, timedOut }, cap = BASH_CAP) {
   return `${truncate(output, cap)}${note}\n[exit code: ${exitCode}]`;
 }
 
+/**
+ * The bash variant's system prompt: the drive, the date and a short overview
+ * of atomic-cli. Without the overview every run of the first live round spent
+ * its first turn on `atomic-cli --help`. A model reads it: never translated.
+ */
+export function systemPrompt(ctx) {
+  return `You have a bash shell with atomic-cli, the command line tool for an Atomic Data workspace, plus coreutils and jq. The workspace drive is ${ctx.drives.main}. Today is ${TODAY}.
+
+atomic-cli commands. They work in that drive unless you pass another subject:
+  ls [SUBJECT]                            what is in the drive or a folder
+  search WORDS [--parent SUBJECT]         full-text search in names, descriptions and document text
+  query --class CLASS [--where prop=value] [--sort prop] [--limit N]   resources of a class
+  cat SUBJECT...                          whole resources; cat --text SUBJECT prints a document's body
+  set SUBJECT prop=value...               change properties (remove SUBJECT prop... drops them)
+  create --class CLASS [--parent SUBJECT] prop=value...   new resources (--json - reads NDJSON)
+  destroy SUBJECT...                      delete resources
+  share SUBJECT --read AGENT | --write AGENT | --revoke AGENT | --public   rights
+  log SUBJECT                             versions, newest first, each with what it changed ({from, to} per property)
+  cat --at VERSION SUBJECT                the resource at a version; revert SUBJECT VERSION makes it current again
+  call INTERFACE FUNCTION, call --list    an app's exports
+In a pipe every command prints one JSON object per line, keyed by property shortname, for jq. Errors go to stderr with a non-zero exit code. \`atomic-cli <command> --help\` shows a command's options and examples.
+
+When you are done, answer briefly.`;
+}
+
 export const bashVariant = {
   name: 'bash',
   actor: 'bash',
@@ -138,7 +163,7 @@ export const bashVariant = {
     const has = cmd => new RegExp(`^\\s+${cmd}\\s`, 'm').test(help);
 
     return {
-      system: `You have a bash shell. \`atomic-cli --help\` describes the data tool. The workspace drive is ${ctx.drives.main}. Today is ${TODAY}. When you are done, answer briefly.`,
+      system: systemPrompt(ctx),
       tools: [BASH_TOOL],
       capabilities: new Set([
         ...(has('log') && has('revert') ? ['history'] : []),

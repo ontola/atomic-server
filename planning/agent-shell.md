@@ -25,19 +25,372 @@ fewer tokens, on two models.
       harness (`lib/models/credentials.mjs`), a Docker sandbox for the bash
       variant (`--sandbox docker`), a token budget (`--max-total-tokens`),
       and `.github/workflows/agent-bench.yml` (manual, develop only).
-- [ ] Set up the federation rule and the four repository variables (see the
+- [x] Set up the federation rule and the four repository variables (see the
       agent-bench README, "Running in CI"), then a first dispatch with one
       task to prove the exchange.
-- [ ] Live runs of both variants, three runs each on two models; read failed
+- [x] First live round: Opus 5.5, 20 shared tasks x 3 runs (Agent bench run
+      48025208613). Results below; its three defects are fixed.
+- [ ] Rerun Opus 5.5 after the fixes, then a second model; read failed
       transcripts, fix one thing, rerun.
+- [x] The shell in `atomic_lib` (`shell`, feature `shell`): parser,
+      interpreter, text commands, jq, budgets. Builds for wasm32.
+- [x] The data verbs in `atomic_lib` (`verbs`), one implementation behind a
+      `Backend`; `atomic-cli` runs them over HTTP, the shell on a `Db`.
+- [x] One MCP tool `sh` on the server, next to the typed tools.
+- [x] Bench variant `sh` (the MCP tool, nothing else), `compare` for three
+      files, `variants: sh | all` in the workflow.
+- [x] The bash failures on the history tasks: `log` lists every edit and says
+      what it changed (see "History tasks" below).
+- [ ] Run `sh` against a real model (workflow, `variants: all`) and read the
+      transcripts for commands the shell lacks.
+- [ ] The shell in the browser (WASM export, the assistant's tool) and in
+      Flutter (bridge call). The lib side builds for wasm32; nothing calls it
+      there yet.
+- [ ] Move the remaining CLI-only commands onto the verbs or drop them
+      (`get`, `new`, `edit`, `schema`), and make the typed MCP tools thin
+      wrappers or retire them once `sh` has won on two models.
 - [ ] Criterion bench for an export call (`call_export`); reuse instances if
       the overhead is above 1 ms.
 - [ ] If bash wins: exports as resources with classes as signatures
-      (`host-abi.md` step 5), QuickJS modules may export, the shell moves into
-      `atomic_lib`, the assistant, MCP and Flutter get one `sh` tool and the
-      three duplicated tool sets go.
+      (`host-abi.md` step 5), QuickJS modules may export, the assistant and
+      Flutter get the `sh` tool too and the three duplicated tool sets go.
 - [ ] If not: keep the typed tools; exports as resources so the assistant and
       Cmd+K can call app functions.
+
+## First round (Opus 5.5, run 48025208613)
+
+On the 20 tasks both variants ran (apps skip for both, history for MCP), 3
+runs each: **bash passed 93% (56 of 60), MCP 85% (51 of 60), and bash used
+45% fewer tokens per run** (about 45k against 82k; turns 7.2 against 6.6).
+That meets the decision rule on one model. Three defects distorted it:
+
+- **Checker too strict.** `find-overdue-report` failed 6 of 6 in both
+  variants, and bash `find-anna-open` once, on right answers: the model
+  listed the names, then named the tasks that did not count ("two others
+  are past due but done: ..."). The tasks graded by `exactNames` now ask for
+  an `ANSWER:` line followed by the names, and only that part is graded.
+- **`atomic-cli search` failed on every query** ("Requested subject not
+  found in returned resources"): the Rust client compared the endpoint's
+  subject without its query string with the URL it asked for. Fixed; search
+  now prints `ls`-style lines scoped to the configured drive. The bash runs
+  fell back to `ls` and `cat`, so this cost turns, not passes.
+- **MCP `search` found no person or project.** The bench ontology (from JSON
+  Schema, `ensure_ontology`) gives `name` its own `atomic:prop:` Property,
+  which the search index did not read, so those resources had no searchable
+  text. And an unscoped search ranked every drive on the server, then
+  dropped what the agent could not read, so with many seeded workspaces a
+  common word ("Finance") found nothing. The other six MCP failures trace
+  to this: in `rights-share-read` (3) and `rights-revoke` (2) the model
+  could not find Bram's agent and stopped without a change, and one
+  `rights-share-edit` ran out of turns searching. Bash lost no runs besides
+  the four checker false negatives. The index now reads an ontology's own `name`, `title`
+  and `description`; MCP search defaults to the shared drives.
+
+Also: the bash variant spent its first turn on `atomic-cli --help` in every
+run; its system prompt now has a 15-line command overview.
+
+## The shell in `atomic_lib`
+
+`atomic_lib::shell` is a small bash: `Shell<H: Host>` parses a script and
+runs it with built-in commands only. `Host` is where the data verbs come in;
+`NoHost` has none. A run returns `ShellResult { stdout, stderr, output,
+exit_code, truncated }`, where `output` is both streams in the order they
+were written, cut to the output limit with a notice.
+
+**Parser.** We wrote a recursive-descent parser for the subset of bash that
+models actually write, instead of taking `brush-parser` or `conch-parser`.
+Those crates give a full bash syntax tree but no interpreter we can use: their
+execution side spawns processes and touches the file system, which is exactly
+what this shell must not do, so we would have had to write the interpreter
+anyway and carry a large grammar we then refuse at run time. Our own parser
+is about a thousand lines, has no dependencies, builds for wasm32 and says in
+plain words which construct it does not know.
+
+**What it runs.** Pipes, `;`, `&&`, `||`, `!`, variables and `${...}`
+expansions, `$(...)` and backticks, `$((...))`, quoting, globs on scratch
+files, `for`, `while`, `until`, `if`, `case`, functions with `local`, `[[ ]]`
+and `[ ]`, redirects (`>`, `>>`, `<`, `2>&1`, `<<EOF`, `<<<`), `set -euo
+pipefail`, `xargs`, `read`. Text commands: `jq` (the `jaq` crates), `grep`,
+`sed` (s, d, p, q), `head`, `tail`, `wc`, `sort`, `uniq`, `cut`, `tr`,
+`echo`, `printf`, `cat`, `test`, `true`, `false`, `date`, `base64`, `tee`,
+`ls`, `rm`, `mkdir` and `sleep` (both do nothing), `which`. Every command
+takes `--help`; `help` lists them. `atomic-cli VERB` is an alias for `VERB`,
+so a script written for the CLI runs as it is. The table under "Commands and
+the bench" says why each one is there.
+
+**No outside.** There is no file system, no process and no network. Files
+written with `>` live in a scratch space in memory (`Files`), which a caller
+may keep between runs. The environment of the host process is not visible:
+`env`, `$HOME`, `jq env` and `$ENV` are empty.
+
+## Limits
+
+A script is written by a model that may be steered by the data it reads, and
+it runs inside the server. So no script may crash the process, run on past
+its deadline or hold memory without a bound. Over a budget the script stops
+with exit code 124 and a line that says which one.
+
+`Limits` (the defaults; the `sh` tool's value where it differs):
+
+| what | limit |
+| --- | --- |
+| script | 256 KiB (`sh`: 64 KiB) |
+| time for the whole script, jq included | 20 s (`sh`: 10 s) |
+| commands | 20,000 |
+| loop iterations | 10,000 |
+| returned output | 16,000 bytes, cut with a notice |
+| one pipe buffer, variable, word list or command's input | 4 MiB |
+| scratch files | 4 MiB, 64 files (`sh`: 512 KiB, 32 files) |
+| function call depth | 32 |
+
+Fixed, in the code:
+
+| what | limit | where |
+| --- | --- | --- |
+| nesting of anything that recurses: lists, `$(...)`, `${...}`, `[[ ]]`, `test`, `$((...))`, jq brackets | 200 (40 on wasm32) | `MAX_DEPTH` |
+| stack of the thread a script runs on (not wasm32) | 64 MiB; the deepest script uses under 2 MiB | `on_stack` |
+| arithmetic expression | 10,000 characters | `arith::MAX_CHARS` |
+| variables | 10,000 | `interp::MAX_VARS` |
+| words from one brace expansion | 10,000, and 4 MiB together; 64 plain `{` in a word | `BRACE_WORDS`, `BRACE_PLAIN` |
+| printf width | the buffer; precision 1000 | `text::MAX_PRECISION` |
+| a pattern (glob, grep, sed, jq) | 64 KiB of text, 2 MiB compiled | `pattern` |
+| one pattern search | 4 MiB of (bytes x compiled KiB): a heavy pattern is refused on a long line | `pattern::WORK` |
+| `tr` set | 70,000 characters | `TR_SET_CHARS` |
+| `sed` script | 100 commands | `SED_COMMANDS` |
+| `sort -k` | 16 keys | `SORT_KEYS` |
+| path of a scratch file | 1024 bytes | `MAX_PATH_BYTES` |
+| items for `xargs` | what fits a command line of the buffer size | `interp::xargs` |
+| jq program | 16 KiB | `jq::MAX_PROGRAM_BYTES` |
+| jq steps | 2 million, and 5 s inside the script's deadline | `jq::STEPS` |
+| a value jq builds or reads | 16 MiB as a value (not as text) | `jq::MAX_WEIGHT` |
+| jq input nesting | 256 | `jq::MAX_NESTING` |
+| jq numbers | 300 digits when read, whole numbers 1024 bits | `MAX_DIGITS`, `MAX_INT_BITS` |
+| a text jq takes apart at once (`explode`, `indices`, `fromjson`) | 1 MiB | `MAX_APART_BYTES` |
+| rows from one data command in a script | 2,000 | `verbs::host::MOST_ROWS` |
+| memory one script holds, and one jq program | 256 MiB, measured (needs `shell::Counted` as the allocator) | `shell::MAX_HELD_BYTES` |
+
+**How the deadline is kept.** A thread cannot be stopped from outside, so
+the shell reads the clock itself: between commands, in every loop over
+lines, files, fields or matches inside a command, inside expansions, in jq
+(a counter in every definition and loop) and before every row a data
+command reads or writes. The pattern matcher is the `regex` crate: no
+backtracking, a search is linear in the text. What cannot be interrupted is
+one call into a library: one regex search, one jq native such as `sort` or
+`tojson` on one value, one store query. Each is bounded by size instead:
+`WORK` for a search, 16 MiB for a jq value, 2,000 rows for a query.
+
+**Worst-case overrun.** The longest uninterruptible piece we know is one
+pattern search at the `WORK` limit: 0.58 s in the test profile and 0.45 s
+in release on a 4-core cloud machine
+(`pattern::tests::the_longest_search_a_pattern_is_allowed_is_short`, which
+fails above 1.5 s in release). The tests allow 1 s past the deadline in release and 3 s in
+debug (`hardening::one_slow_step_ends_within_the_deadline`, some fifty
+scripts whose time goes into one command or one expansion). The property
+test runs with a 300 ms deadline; over 48,000 generated scripts in release
+(eight seeds of 6,000) the slowest took 465 ms. The server answers a caller
+after 10 s + 5 s grace at the latest and says so if the script is still running. A store query is
+the piece we measured least: the store reads about 0.3 ms a row (see
+Timings), so the 2,000 rows a script may ask for are some 0.6 s that the
+deadline cannot interrupt; keying the rows after that can be.
+
+**Memory.** Two things bound it. First, nothing the size of the script's
+data is allocated before it is counted: a printf width, a brace range, a
+repeat count, a file named 30,000 times, the pieces of a split and the
+matches of a regex are all sized first. Second, what a script holds is
+measured. Each value has a limit, but a jq program can keep thousands of
+values that are each within it (as the keys of `sort_by`, behind `.[] |=`,
+in a collection that is only weighed when it is done): 3 GiB from a
+40-byte program, before this. `shell::Counted` wraps the program's
+allocator and keeps, per thread, what the thread allocated and did not
+free. A script runs on its own thread and jq on another; where they read
+the clock they look at that number too, and stop above 256 MiB
+(`MAX_HELD_BYTES`) with "the script held more than 256 MiB". One library
+call can go over by what it allocates itself, a few times a 16 MiB value.
+The server installs the allocator in `bin.rs` (one thread-local addition
+per allocation); `atomic-cli`, the browser and the desktop app do not, so
+there only the per-value limits apply, and `shell::counted()` says which.
+The property test counts every allocation of the process and fails a
+script that peaks above 320 MiB; the known attacks reach 256 MiB, a
+generated script 154 MiB. Four scripts run at once, so the server's worst
+case is a little over 1 GiB. jq reserves a 512 MiB stack per run (address
+space, not memory).
+
+**Tests.** `lib/src/shell/hardening.rs` has one test per way in: nesting at
+the limit and 20,000 deep for every recursive shape, numbers at the edges,
+expansion, slow steps, sizes. `lib/tests/shell_property.rs` generates
+scripts from a seed (nesting, huge numbers, heavy patterns, values that grow
+at run time) and starts with the scripts found by hand; it runs in a plain
+`cargo test` in a few seconds, and `SHELL_PROPERTY_CASES=6000
+SHELL_PROPERTY_SEED=n` runs more. Both run in debug and with `--release`
+(release has no overflow checks, which is where the brace range wrapped).
+
+## The verbs
+
+`atomic_lib::verbs` holds `ls`, `cat` (`--text`, `--at`), `query`, `search`,
+`create`, `set`, `remove`, `destroy`, `share`, `call`, `log` and `revert`
+once: argument parsing (`verbs::run`), help text (`verbs::HELP`,
+`verbs::help`), output (NDJSON keyed by shortname) and error sentences. They
+are written against two small traits:
+
+- `Backend`: where the data is and who acts. `get_json`, `query`, `search`,
+  `fetch`, `post_commit`, `signers`, `call_export`, `exports`, plus the
+  agent, the default drive and the command prefix for hints (`atomic-cli `
+  in the CLI, nothing in the shell).
+- `Io`: `line` (stdout), `note` (stderr), `stdin`.
+
+Two backends exist. `RemoteBackend` (in `cli/`) talks HTTP to a server, as
+the CLI did before. `DbBackend` (feature `db`) works on a `Db` in the same
+process as one agent: reads go through the rights check for that agent, a
+commit is signed only when the backend was given a signer, and it reads
+through `LocalStore`, a view of the `Db` that never fetches a subject it does
+not hold (a plain `Db::get_resource` would go to the network for an unknown
+URL). `ShellHost<B>` turns any backend into the shell's `Host`.
+
+## The `sh` MCP tool
+
+`server/src/mcp/sh.rs`. Input `{script}`; the answer is the output as a
+terminal shows it, with `[exit code: N]` when it is not 0. It runs as the
+connection's issued agent: a `DbBackend` for that agent, with a signer only
+when the person allowed editing, every commit counted against the write rate
+limit, and `call` limited to the exports the connection is offered as tools.
+`$DRIVE` is the first shared drive the connection may edit (else the first
+shared one), `$DRIVES` all of them, `$AGENT` the agent. The typed tools stay;
+`tools/list` ends with `sh`.
+
+A script runs on a blocking thread with the shell's 64 MiB stack. Four run
+at once on a node; a fifth waits up to 20 s and is then told the server is
+busy. A connection (its issued agent) runs one script at a time: a second
+call while one runs or waits is refused at once with "This connection is
+still running a script", so one tenant holds one of the four places at
+most. One deadline of 10 s covers the whole call, jq included. Scratch
+files are kept per connection (512 KiB, 32 files, 30 minutes, 128
+connections); since only one script of a connection runs, two never write
+the same files.
+
+## History tasks
+
+In the first round `history-what-changed` and `history-restore-doc` failed
+for bash because `log` did not show the edits. Two causes:
+
+- `write_document_text` (`lib/src/document_markdown.rs`) committed the body
+  change by itself, without a message, before the commit that carries the
+  version token. `versions()` put every change without a message in one
+  bucket, so of all body edits only the newest was a version. Now the body
+  change rides in the signed commit, and a change without a message is a
+  version of its own.
+- `log` gave `{version, signer, time}` and nothing about the content, so
+  "what changed last week" needed a `cat` per version that did not exist.
+  `log` rows now have `changed`: `{from, to}` per property, `text` for a
+  document body, long values cut. `cat --at VERSION` prints a resource as it
+  was, without changing anything.
+
+## Commands and the bench
+
+Every command is a way in, so each needs a reason. The three bash bench
+runs (`bash.json` of round one, Sonnet 5.5 and Opus 5.5 of 8 December)
+hold 1372 scripts. Uses per command, counted at command position:
+
+| command | uses | | command | uses |
+| --- | --- | --- | --- | --- |
+| `jq` | 717 | | `tr` | 41 |
+| `head` | 336 | | `base64` | 39 |
+| `sort` | 173 | | `cut` | 37 |
+| `grep` | 132 | | `ls` (files) | 25 |
+| `for` | 123 | | `tee` | 18 |
+| `wc` | 118 | | here-document | 18 |
+| `uniq` | 115 | | `which` | 12 |
+| `echo` | 103 | | `sed` | 10 |
+| `> file` | 94 | | `date` | 9 |
+| `2>` | 94 | | `printf` | 8 |
+| `tail` | 82 | | `if` | 7 |
+| `cat` | 54 | | functions | 7 |
+| `xargs` | 48 | | `local` | 3 |
+| `cd` | 42 | | `sleep` | 3 |
+| `while` (mostly `while read`) | 41 | | `case` | 3 |
+| | | | `mkdir`, `rm`, `exit`, `[`, `declare` | 1 each |
+
+Kept without a use in the runs, because they are the grammar of a loop or
+a condition and a few lines each: `true`, `false`, `:`, `test`, `[[ ]]`,
+`$((...))`, `set`, `export`, `unset`, `shift`, `return`, `break`,
+`continue`, `help`. `rm` stays because the scratch space is small and kept
+between calls.
+
+Dropped, no use in any run: `seq`, `tac`, `rev`, `nl`, `paste`,
+`sha256sum`, `basename`, `dirname`, `let`, `touch`, `pwd`, `env`,
+`printenv`, `type`, `hash`, `typeset`, `readonly`, and the accepted no-ops
+`wait`, `trap`, `ulimit`, `umask`, `shopt`, `chmod`, `sync`. Dropped
+because they also run their arguments as a script or a command, a second
+way into the parser or the dispatch: `eval`, `source`, `sh -c`, `command`,
+`builtin`, `exec`, `time`, `nohup`, `timeout`.
+
+## What the shell does not have
+
+Seen in the bash transcripts, or likely from a model, and not there. Each
+fails with "command not found" (127) or a syntax error (2) that names it,
+so a model can route around it:
+
+- other programs: `awk` (11 uses), `perl` (23), `python3` (21), `od` (19),
+  `strings` (18), `diff` (9), `node` (7), `curl` (3), `bc` (2), `wget`,
+  `md5sum`, `find`. Most of these were one model taking a Loro snapshot
+  apart by hand before `cat --text` and `log` showed what it wanted;
+- arrays (`a=(1 2)`, `${a[@]}`, `${BASH_REMATCH[1]}`, `read -a`), `select`,
+  `coproc`, background jobs (`&`, `wait`), indirect expansion (`${!name}`);
+- `sed` beyond `s`, `d`, `p`, `q` and line or pattern addresses; time zones
+  in `date` (UTC only);
+- jq `def`, modules and `import`, `input_filename`, `$__loc__`, `tostream` and
+  `fromstream`, `leaf_paths`; whole numbers past 1024 bits;
+- the sides of a pipe and `$(...)` run in the shell itself, so
+  `echo a | read x` and `$(x=2)` change the caller's variables (in bash they
+  do not). `( ... )` is isolated.
+
+awk is the one to watch: models reach for it to sum a column. `jq -s` does
+the same, and the tool description says to pipe into jq.
+
+## Timings
+
+In-process, release build, a drive with 50 folders (the ignored test
+`verbs::tests::timings` prints them): an empty script 1.5 µs, `echo | tr`
+3.5 µs, `jq .a` on one object 0.7 ms (jq compiles its guarded prelude on
+every call), `cat SUBJECT` 0.9 ms, `ls --limit 1` 2.8 ms, `ls --limit 5`
+4.4 ms, `query --class folder --limit 50` 46 ms. A read verb costs about
+0.3 ms per row to read and another 0.6 ms per row to key it by shortname
+(a property lookup per key, not cached). That is the first thing to make
+faster: the 5 ms budget holds for one resource, not for fifty.
+
+## Open ends of the shell
+
+- jq weighs every value a program builds, which makes a `reduce` that grows
+  one array or object quadratic. It is bounded by the 5 s deadline; a
+  100,000 step accumulation fails where real jq would not.
+- One jq native on one 16 MiB value (`sort`, `tojson`, `@html`) cannot be
+  interrupted and holds several times the value while it runs (134 MiB
+  measured). A smaller `MAX_WEIGHT` would lower both.
+- The memory limit needs the counting allocator. A program that embeds the
+  shell without it (the CLI, the browser, the desktop app) has the
+  per-value limits only; there a jq program can still hold gigabytes.
+  Those run one person's own scripts, not a tenant's.
+- On wasm32 jq runs on the caller's stack (no thread with a large stack) and
+  the shell's depth limit is 40. The jq program limit of 16 KiB is not
+  lowered there: a long operator chain was not tried on a browser stack.
+- The parser copies the rest of the script at each `${...}` level (as
+  characters, four bytes each), so a script nested to the limit holds up to
+  200 x 4 x its size for a moment: about 50 MiB for the 64 KiB the `sh`
+  tool takes, 228 MiB measured for 120 KB.
+- The server runs a script on a blocking thread until its budget ends; a
+  client that disconnects does not cancel it.
+- The store answers a query in one piece. A script gets 2,000 rows a call
+  at most, but the query behind it is not interrupted, and a `call` into
+  an app's export runs under the plugin runtime's own limits, not the
+  script's deadline.
+- `query` without `--where` or `--sort` is not limited to the drive (the
+  collection's basic path ignores `drive`); with either it is. This is the
+  CLI's behaviour too.
+- The typed MCP tools still read through the `Db` directly, so a subject on
+  another host can make the server fetch it. The shell cannot.
+- `cli/` still has `get`, `new`, `edit`, `schema` and the print helpers of
+  its own.
+- The compiled jq prelude could be kept per thread instead of rebuilt per
+  call (0.7 ms each).
 
 ## Known gaps
 
@@ -48,7 +401,19 @@ fewer tokens, on two models.
   that reading a resource needs. Lazy loading needs a store change in the lib.
 - An app with exports cannot be installed over HTTP (`/plugin-release-package`
   loads every package as a server module), so the three `apps` tasks skip.
-- MCP has no history tools, so the four `history` tasks skip for `mcp`.
-- `log` shows a signer only where the server kept the attribution.
+- The typed MCP tools have no history tools, so the four `history` tasks
+  skip for `mcp` (they run for `sh`).
+- `log` shows a signer only where the server kept the attribution (the
+  default keeps it for the newest version only).
+- The first round's numbers include the three defects above; the rerun
+  decides. The overview in the bash prompt also shifts tokens: compare
+  against the rerun, not against round one.
+- `GET /search` over HTTP without `parents` still ranks the whole server and
+  filters on rights afterwards (three times the limit), so on a busy server
+  a common word can come back empty. `atomic-cli` and MCP now always scope;
+  the app scopes to a drive too.
+- The search index reads an ontology's own `name` only when the Property is
+  in the store at indexing time. In the browser, resources indexed before
+  this change are picked up when next written (the server rebuilds once).
 - Readable paths (`/drive/folder/name`) are still strategy
   (`main-drive-and-paths.md`); commands take subjects.

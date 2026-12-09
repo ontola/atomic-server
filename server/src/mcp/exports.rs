@@ -166,6 +166,54 @@ pub async fn call(
     Some(run(appstate, req, grant, found, args).await)
 }
 
+/// The exports the connection has in one drive, as the shell's `call --list`
+/// prints them.
+pub(super) async fn in_drive(appstate: &AppState, grant: &Grant, drive: &str) -> Vec<Value> {
+    gather(appstate, grant)
+        .await
+        .into_iter()
+        .filter(|(_, found)| found.drive == drive)
+        .map(|(_, found)| {
+            json!({
+                "interface": found.export.interface,
+                "function": found.export.function,
+                "effect": found.export.effect,
+                "description": found.export.description,
+                "inputSchema": found.export.input_schema,
+            })
+        })
+        .collect()
+}
+
+/// Calls an export by interface and function, for the shell's `call`. Only
+/// what the connection is offered as a tool can be called this way.
+pub(super) async fn call_in_drive(
+    appstate: &AppState,
+    grant: &Grant,
+    drive: &str,
+    interface: &str,
+    function: &str,
+    args: &Value,
+) -> Result<Value, String> {
+    let found = gather(appstate, grant)
+        .await
+        .into_iter()
+        .map(|(_, found)| found)
+        .find(|found| {
+            found.drive == drive
+                && found.export.interface == interface
+                && found.export.function == function
+        })
+        .ok_or_else(|| format!("No app in {drive} offers {interface} {function} here."))?;
+    if found.export.effect != ExportEffect::Read {
+        appstate
+            .write_rate_limiter
+            .check(&grant.agent, false)
+            .map_err(|limited| limited.to_string())?;
+    }
+    run_unlimited(appstate, grant, found, args).await
+}
+
 async fn run(
     appstate: &AppState,
     req: &actix_web::HttpRequest,
@@ -178,6 +226,17 @@ async fn run(
         crate::helpers::enforce_write_rate_limit(appstate, req, &agent)
             .map_err(|e| e.to_string())?;
     }
+    run_unlimited(appstate, grant, found, args).await
+}
+
+/// The call itself; the caller has applied the write rate limit.
+async fn run_unlimited(
+    appstate: &AppState,
+    grant: &Grant,
+    found: Found,
+    args: &Value,
+) -> Result<Value, String> {
+    let agent = ForAgent::AgentSubject(atomic_lib::Subject::from_raw(&grant.agent, None));
     let mut args = args.clone();
     if let Some(object) = args.as_object_mut() {
         object.remove("drive");
@@ -291,6 +350,24 @@ mod tests {
         .unwrap();
         assert_eq!(result, json!({"count": 1}));
         assert_eq!(count_of(&f.appstate.store, &subject, &property).await, 1);
+
+        // The shell's `call` reaches the same export, and lists it.
+        let script = format!(
+            "call --list --drive {drive} | jq -r .function; call atomic:example/counter@1 increment --drive {drive} --arg subject={subject} --arg property={property}",
+            drive = f.drive
+        );
+        let ran = crate::mcp::sh::call(
+            &f.appstate,
+            "http://localhost",
+            &grant,
+            &json!({ "script": script }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(ran.exit_code, 0, "{}", ran.output);
+        assert!(ran.stdout.contains("increment"), "{}", ran.output);
+        assert!(ran.stdout.contains("{\"count\":2}"), "{}", ran.output);
+        assert_eq!(count_of(&f.appstate.store, &subject, &property).await, 2);
 
         // Another tool name is not ours to answer.
         assert!(call(&f.appstate, &req, &grant, "nope", &args)

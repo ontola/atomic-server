@@ -1007,3 +1007,74 @@ async fn a_migrated_store_gets_its_search_index_built_on_open() {
         .unwrap()
         .is_none());
 }
+
+/// An ontology made from JSON Schema (`ensure_ontology`, the MCP tool) gives
+/// `name` its own content-addressed Property, not the core `name`. A person
+/// or project named through it must still be found by its name: the bench's
+/// "Bram de Wit" was not indexed at all.
+#[tokio::test]
+#[timeout(120000)]
+async fn ontology_name_and_description_properties_are_indexed() {
+    let (store, drive) = setup_store("ontology_name").await;
+    let ontology = "atomic:ontology-studio";
+    let prop = |shortname: &str| {
+        let id = crate::property_identity::property_id(ontology, shortname, urls::STRING).unwrap();
+        let mut p = Resource::new(id.clone());
+        p.set_unsafe(urls::SHORTNAME.into(), Value::Slug(shortname.into()))
+            .unwrap();
+        p.set_unsafe(
+            urls::DATATYPE_PROP.into(),
+            Value::AtomicUrl(urls::STRING.into()),
+        )
+        .unwrap();
+        p.set_unsafe(
+            urls::IS_A.into(),
+            Value::ResourceArray(vec![urls::PROPERTY.into()]),
+        )
+        .unwrap();
+        (id, p)
+    };
+    let (name_prop, name_res) = prop("name");
+    let (description_prop, description_res) = prop("description");
+    let (email_prop, email_res) = prop("email");
+    for p in [&name_res, &description_res, &email_res] {
+        store
+            .add_resource_opts(p, false, false, false)
+            .await
+            .unwrap();
+    }
+
+    let mut person = Resource::new("atomic:fts-person-bram".into());
+    for (p, v) in [
+        (&name_prop, "Bram de Wit"),
+        (&description_prop, "Designer, likes typefaces"),
+        (&email_prop, "bram@example.com"),
+    ] {
+        person
+            .set_unsafe(p.clone(), Value::String(v.into()))
+            .unwrap();
+    }
+    person
+        .set_unsafe(urls::PARENT.into(), Value::AtomicUrl(drive.clone().into()))
+        .unwrap();
+    person
+        .set_unsafe(
+            urls::DRIVE_PROP.into(),
+            Value::AtomicUrl(drive.clone().into()),
+        )
+        .unwrap();
+    apply_index(&store, &person).await;
+
+    let want = vec!["atomic:fts-person-bram".to_string()];
+    for q in ["Bram", "Wit", "Bram de Wit", "bram de wit"] {
+        let hits = query(&store, q, &opts_parents(&drive)).unwrap();
+        assert_eq!(subjects(&hits), want, "query {q:?}");
+    }
+    // The ontology's description is the description field.
+    let hits = query(&store, "typefaces", &opts_parents(&drive)).unwrap();
+    assert_eq!(subjects(&hits), want);
+    // Other properties are not text fields: an email is not searchable.
+    assert!(query(&store, "example", &opts_parents(&drive))
+        .unwrap()
+        .is_empty());
+}

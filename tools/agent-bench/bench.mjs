@@ -1,11 +1,12 @@
 #!/usr/bin/env node
-// agent-bench: does an agent work better on Atomic data through MCP tools or
-// through bash with atomic-cli? See README.md.
+// agent-bench: does an agent work better on Atomic data through MCP tools,
+// through bash with atomic-cli, or through the server's own `sh` tool? See
+// README.md.
 //
 //   node bench.mjs seed    [--server URL] [--actor mcp|bash] [--apps]
-//   node bench.mjs run     --variant mcp|bash [--model M|scripted] [--runs 3] [--task id] [--group g] [--server URL] [--cli PATH] [--effort high] [--apps] [--fallbacks]
+//   node bench.mjs run     --variant mcp|bash|sh [--model M|scripted] [--runs 3] [--task id] [--group g] [--server URL] [--cli PATH] [--effort high] [--apps] [--fallbacks]
 //                          [--sandbox none|docker] [--max-total-tokens N] [--summary FILE]
-//   node bench.mjs compare a.json b.json
+//   node bench.mjs compare a.json b.json [c.json]
 //   node bench.mjs tasks
 
 import { parseArgs } from 'node:util';
@@ -19,7 +20,8 @@ import { anthropicModel, DEFAULT_MODEL } from './lib/models/anthropic.mjs';
 import { credentialsFromEnv } from './lib/models/credentials.mjs';
 import { redactSecrets } from './lib/redact.mjs';
 import { scriptedModel } from './lib/models/scripted.mjs';
-import { summarizeByGroup, table, compare, totalTokens } from './lib/metrics.mjs';
+import { summarizeByGroup, table, compareAll, totalTokens } from './lib/metrics.mjs';
+import { VARIANTS } from './lib/variants/index.mjs';
 import { defaultCli, waitForServer } from './lib/atomic.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -70,7 +72,7 @@ async function cmdSeed() {
 
 async function cmdRun() {
   const variantName = opts.variant;
-  if (!['mcp', 'bash'].includes(variantName)) throw new Error('--variant mcp|bash is required');
+  if (!Object.keys(VARIANTS).includes(variantName)) throw new Error(`--variant ${Object.keys(VARIANTS).join('|')} is required`);
   if (!['none', 'docker'].includes(opts.sandbox)) throw new Error('--sandbox none|docker');
   const runs = Number(opts.runs);
   const budget = Number(opts['max-total-tokens']);
@@ -83,7 +85,12 @@ async function cmdRun() {
   if (opts.model === 'scripted') {
     // A smoke test of the whole pipeline without an API key: one harmless
     // tool call, then a non-answer. Every task should fail.
-    makeModel = () => scriptedModel([{ calls: [variantName === 'mcp' ? { name: 'list_drives', input: {} } : { name: 'bash', input: { command: 'atomic-cli --help' } }] }, { text: 'I could not do this.' }]);
+    const harmless = {
+      mcp: { name: 'list_drives', input: {} },
+      bash: { name: 'bash', input: { command: 'atomic-cli --help' } },
+      sh: { name: 'sh', input: { script: 'help' } },
+    }[variantName];
+    makeModel = () => scriptedModel([{ calls: [harmless] }, { text: 'I could not do this.' }]);
   } else {
     const credentials = credentialsFromEnv();
     await credentials.headers();
@@ -148,10 +155,10 @@ async function cmdRun() {
 }
 
 async function cmdCompare() {
-  if (rest.length !== 2) throw new Error('compare takes two result files');
-  const [a, b] = await Promise.all(rest.map(async f => JSON.parse(await readFile(f, 'utf8'))));
-  const { text } = compare(a, b);
-  const truncated = [a, b].filter(r => r.meta.truncated).map(r => r.meta.variant);
+  if (rest.length < 2 || rest.length > 3) throw new Error('compare takes two or three result files, one per variant');
+  const results = await Promise.all(rest.map(async f => JSON.parse(await readFile(f, 'utf8'))));
+  const { text } = compareAll(results);
+  const truncated = results.filter(r => r.meta.truncated).map(r => r.meta.variant);
   const note = truncated.length ? `\n\nNote: the ${truncated.join(' and ')} results are truncated (token budget); the verdict covers only the tasks that ran in both.` : '';
   out(text + note);
   if (opts.summary) await appendFile(opts.summary, `### Compare\n\n${text}${note}\n\n`);

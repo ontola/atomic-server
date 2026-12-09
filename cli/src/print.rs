@@ -61,13 +61,16 @@ pub enum OutputFormat {
     Pretty,
 }
 
-pub fn output_format(given: Option<OutputFormat>) -> OutputFormat {
+pub fn output_format(given: Option<OutputFormat>) -> atomic_lib::verbs::Format {
+    use atomic_lib::verbs::Format;
     use std::io::IsTerminal;
-    given.unwrap_or(if std::io::stdout().is_terminal() {
-        OutputFormat::Pretty
-    } else {
-        OutputFormat::Ndjson
-    })
+    match given {
+        Some(OutputFormat::Ndjson) => Format::Ndjson,
+        Some(OutputFormat::Json) => Format::Json,
+        Some(OutputFormat::Pretty) => Format::Pretty,
+        None if std::io::stdout().is_terminal() => Format::Pretty,
+        None => Format::Ndjson,
+    }
 }
 
 /// Writes a line to stdout. A closed pipe (`| head`) ends the program quietly
@@ -78,83 +81,4 @@ pub fn out(line: &str) {
     if writeln!(stdout, "{line}").is_err() {
         std::process::exit(0);
     }
-}
-
-/// Prints rows in `format`. `single`: `json` prints the one row itself, not
-/// an array of one. `pretty` renders each row with `human`.
-pub fn emit(
-    rows: &[serde_json::Value],
-    format: OutputFormat,
-    single: bool,
-    human: impl Fn(&serde_json::Value) -> String,
-) {
-    match format {
-        OutputFormat::Ndjson => {
-            for row in rows {
-                out(&row.to_string());
-            }
-        }
-        OutputFormat::Json => {
-            let value = match rows {
-                [one] if single => one.clone(),
-                _ => serde_json::Value::Array(rows.to_vec()),
-            };
-            out(&serde_json::to_string_pretty(&value).unwrap_or_default());
-        }
-        OutputFormat::Pretty => {
-            for row in rows {
-                out(&human(row));
-            }
-        }
-    }
-}
-
-/// A JSON-AD object with its keys as property shortnames (where the property
-/// can be fetched and the shortname is not taken twice), `@id` kept. The Loro
-/// state and the genesis certificate are left out: base64 nobody greps.
-pub async fn keyed_by_shortname(
-    json_ad: &serde_json::Value,
-    store: &impl Storelike,
-    full_urls: bool,
-) -> serde_json::Value {
-    let Some(object) = json_ad.as_object() else {
-        return json_ad.clone();
-    };
-    let mut keyed = serde_json::Map::new();
-    for (key, value) in object {
-        if key == atomic_lib::urls::LORO_UPDATE || key == atomic_lib::urls::GENESIS {
-            continue;
-        }
-        let mut name = key.clone();
-        if !full_urls && key != "@id" {
-            if let Ok(property) = store.get_property(key).await {
-                if !object.contains_key(&property.shortname)
-                    && !keyed.contains_key(&property.shortname)
-                {
-                    name = property.shortname;
-                }
-            }
-        }
-        keyed.insert(name, value.clone());
-    }
-    serde_json::Value::Object(keyed)
-}
-
-/// `key  value` lines, `@id` first, for a person reading a resource.
-pub fn human_resource(row: &serde_json::Value) -> String {
-    let mut lines = Vec::new();
-    if let Some(id) = row.get("@id").and_then(serde_json::Value::as_str) {
-        lines.push(format!("{0: <15}{1}", "@id", id));
-    }
-    if let Some(object) = row.as_object() {
-        for (key, value) in object.iter().filter(|(k, _)| *k != "@id") {
-            let shown = match value {
-                serde_json::Value::String(s) => s.clone(),
-                other => other.to_string(),
-            };
-            lines.push(format!("{0: <15}{1}", key, shown));
-        }
-    }
-    lines.push(String::new());
-    lines.join("\n")
 }

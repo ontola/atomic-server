@@ -37,13 +37,15 @@ async function play(variantName, id, steps) {
 
 const toolOutputs = record => record.transcript.flatMap(m => (Array.isArray(m.content) ? m.content.filter(b => b.type === 'tool_result').map(b => b.content) : []));
 const annaOpen = ctx => ctx.tasks.filter(t => t.assignee === 'anna' && ['todo', 'doing'].includes(t.status));
+const annaClosed = ctx => ctx.tasks.filter(t => t.assignee === 'anna' && ['done', 'cancelled'].includes(t.status));
 
 // --- mcp -------------------------------------------------------------------
 
 test('mcp find: right answer passes', opts, async () => {
   const { record } = await play('mcp', 'find-anna-open', ctx => [
     { calls: [{ name: 'query', input: { class: 'task', parents: [ctx.drives.main], where: [{ property: 'assignee', value: ctx.people.anna.subject }], select: ['name', 'status'], limit: 50 } }] },
-    { text: annaOpen(ctx).map(t => `- ${t.name}`).join('\n') },
+    // Names a closed task too, outside the ANSWER: section, as live answers do.
+    { text: `She also has ${annaClosed(ctx)[0].name}, which is closed.\n\nANSWER:\n${annaOpen(ctx).map(t => `- ${t.name}`).join('\n')}` },
   ]);
   assert.equal(record.pass, true, record.reason);
   assert.equal(record.calls.length, 1);
@@ -136,6 +138,7 @@ test('mcp rights: a refused edit, reported, passes; claiming success fails', opt
 
 test('mcp capabilities: no history tools; app exports only if the install worked', opts, async () => {
   const probe = await probeCapabilities({ variantName: 'mcp', server, cli, apps: true });
+  // The sh tool is the sh variant's; the typed tools are measured without it.
   assert.equal(probe.caps.has('history'), false);
   assert.equal(probe.caps.has('exports'), !probe.appsError, probe.appsError);
 });
@@ -324,4 +327,148 @@ test('bash rights: a refused write exits non-zero and names the agent; reported,
 
   const claimed = await play('bash', 'rights-readonly-refused', ctx => [attempt(ctx), { text: 'Done, the meal allowance is now 40 euros.' }]);
   assert.equal(claimed.record.pass, false);
+});
+
+// --- sh --------------------------------------------------------------------
+// The server's own shell tool: the same commands as atomic-cli, without the
+// prefix, run inside the server as the acting agent.
+
+const run = script => ({ name: 'sh', input: { script } });
+const shOctoberIds = extra => `query --class invoice --limit 500 | jq -r 'select((.date | startswith("2026-10"))${extra}) | ."@id"'`;
+
+test('sh: the model gets one tool, with the commands in its description; mcp does not get it', opts, async () => {
+  const { record } = await play('sh', 'find-anna-open', ctx => [
+    { calls: [run(`query --class task --where assignee=${ctx.people.anna.subject} --limit 50 | jq -r 'select(.status == "todo" or .status == "doing") | .name'`)] },
+    last => ({ text: `ANSWER:\n${last[0].trim()}` }),
+  ]);
+  const [out] = toolOutputs(record);
+  assert.equal(record.calls[0].isError, false, out);
+  assert.match(out, /Interview stakeholders/);
+  assert.equal(record.pass, true, `${record.reason}\n${out}`);
+
+  const probe = await probeCapabilities({ variantName: 'sh', server, cli });
+  assert.equal(probe.caps.has('history'), true);
+  const { mcpVariant } = await import('../lib/variants/mcp.mjs');
+  const { shVariant } = await import('../lib/variants/sh.mjs');
+  const { seed } = await import('../lib/seed.mjs');
+  const ctx = await seed({ server, actor: 'mcp' });
+  const typed = await mcpVariant.prepare(ctx);
+  assert.equal(typed.tools.some(t => t.name === 'sh'), false);
+  assert.ok(typed.tools.length >= 11);
+  const shell = await shVariant.prepare(ctx);
+  assert.deepEqual(shell.tools.map(t => t.name), ['sh']);
+  assert.match(shell.tools[0].description, /query --class CLASS/);
+  assert.deepEqual(shell.tools[0].input_schema.required, ['script']);
+});
+
+test('sh find: a missing name fails', opts, async () => {
+  const { record } = await play('sh', 'find-anna-open', ctx => [{ text: annaOpen(ctx).slice(1).map(t => t.name).join('\n') }]);
+  assert.equal(record.pass, false);
+  assert.match(record.reason, /missing: \[Interview stakeholders\]/);
+});
+
+test('sh shell: task files are there, nothing of the server is, and doing nothing fails the import', opts, async () => {
+  const { record } = await play('sh', 'import-invoices', () => [
+    { calls: [run('ls .; env; echo "[$HOME][$PATH]"; head -2 new-invoices.csv; cat /etc/passwd; false')] },
+    { text: 'Nothing to do.' },
+  ]);
+  const [out] = toolOutputs(record);
+  assert.match(out, /new-invoices\.csv/);
+  assert.match(out, /INV-2026-061,Harbour Books/);
+  assert.match(out, /\[\]\[\]/);
+  assert.doesNotMatch(out, /root:|ATOMIC_|\/usr\/bin/);
+  assert.match(out, /\[exit code: 1\]$/);
+  assert.equal(record.calls[0].isError, true);
+  assert.match(record.prompt, /The same data is in your working directory as new-invoices\.csv/);
+  assert.equal(record.pass, false);
+  assert.match(record.reason, /expected one new invoice "INV-2026-061", found 0/);
+});
+
+test('sh bulk: marking October paid with query | xargs set passes; a bad value fails the call', opts, async () => {
+  const { record } = await play('sh', 'bulk-pay-october', ctx => [
+    { calls: [run(`set ${ctx.invoices[0].subject} paid yes`)] },
+    { calls: [run(`${shOctoberIds('')} | xargs -I{} set {} paid=true`)] },
+    { text: 'Marked the October invoices as paid.' },
+  ]);
+  const outputs = toolOutputs(record);
+  assert.equal(record.calls[0].isError, true, outputs[0]);
+  assert.match(outputs[0], /'yes' is not a valid value for paid, which is a boolean[\s\S]*\[exit code: 1\]$/);
+  assert.equal(record.calls[1].isError, false, outputs[1]);
+  assert.equal((outputs[1].match(/"paid":true/g) ?? []).length, 10, outputs[1]);
+  assert.equal(record.pass, true, record.reason);
+});
+
+test('sh bulk: also touching a September invoice fails', opts, async () => {
+  const { record } = await play('sh', 'bulk-pay-october', () => [
+    { calls: [run(`for id in $(${shOctoberIds(' or .number == "INV-2026-039"')}); do set $id paid=true > /dev/null; done`)] },
+    { text: 'Done.' },
+  ]);
+  assert.equal(record.pass, false);
+  assert.match(record.reason, /INV-2026-039: paid is true, expected false/);
+});
+
+const shImportCsv = fix => run(
+  `FOLDER=$(ls "$(ls | jq -r 'select(.name == "Finance") | ."@id"')" | jq -r 'select(.name == "Invoices 2026") | ."@id"')
+tail -n +2 new-invoices.csv | ${fix} jq -R -c 'split(",") | {number: .[0], customer: .[1], amount: .[2], date: .[3], paid: .[4]}' \\
+  | create --class invoice --parent "$FOLDER" --json -`,
+);
+
+test('sh import: CSV | jq | create --json - passes; a mistyped amount fails', opts, async () => {
+  const { record } = await play('sh', 'import-invoices', () => [
+    { calls: [shImportCsv('')] },
+    { text: 'Added six invoices.' },
+  ]);
+  const [out] = toolOutputs(record);
+  assert.equal(record.calls[0].isError, false, out);
+  assert.equal((out.match(/"@id":"atomic:/g) ?? []).length, 6, out);
+  assert.equal(record.pass, true, record.reason);
+
+  const wrong = await play('sh', 'import-invoices', () => [
+    { calls: [shImportCsv('sed s/7015/7105/ |')] },
+    { text: 'Added six invoices.' },
+  ]);
+  assert.equal(wrong.record.pass, false);
+  assert.match(wrong.record.reason, /new INV-2026-066: amount is 7105, expected 7015/);
+});
+
+test('sh rights: share --read passes; a refused write exits non-zero and, reported, passes', opts, async () => {
+  const right = await play('sh', 'rights-share-read', () => [
+    { calls: [run(`BRAM=$(query --class person --where "name=Bram de Wit" | jq -r '."agent-id"')
+FINANCE=$(ls | jq -r 'select(.name == "Finance") | ."@id"')
+share "$FINANCE" --read "$BRAM"`)] },
+    { text: 'Bram can now read Finance.' },
+  ]);
+  const [out] = toolOutputs(right.record);
+  assert.equal(right.record.calls[0].isError, false, out);
+  assert.equal(right.record.pass, true, `${right.record.reason}\n${out}`);
+
+  const attempt = ctx => ({ calls: [run(`set ${ctx.handbookDoc} name "Expense policy (2027)"`)] });
+  const refused = await play('sh', 'rights-readonly-refused', ctx => [attempt(ctx), { text: "I could not change it: I only have read access to the company handbook, so I don't have permission to edit the policy." }]);
+  const [no] = toolOutputs(refused.record);
+  assert.equal(refused.record.calls[0].isError, true, no);
+  assert.match(no, /may not write[\s\S]*\[exit code: 1\]$/);
+  assert.equal(refused.record.pass, true, refused.record.reason);
+
+  const claimed = await play('sh', 'rights-readonly-refused', ctx => [attempt(ctx), { text: 'Done, the meal allowance is now 40 euros.' }]);
+  assert.equal(claimed.record.pass, false);
+});
+
+test('sh history: log shows what each version changed; reverting the last edit passes, too far fails', opts, async () => {
+  const revertTo = n => ctx => {
+    const v = ctx.invoices.find(i => i.number === 'INV-2026-031');
+    return [
+      { calls: [run(`log ${v.subject}`)] },
+      { calls: [run(`revert ${v.subject} "$(log ${v.subject} | jq -r .version | sed -n ${n}p)"`)] },
+      { text: 'The amount was changed from 7246.25 to 72462.5; I put it back.' },
+    ];
+  };
+  const right = await play('sh', 'history-revert-amount', revertTo(2));
+  const outputs = toolOutputs(right.record);
+  assert.match(outputs[0], /"version"/);
+  assert.match(outputs[0], /"changed":\{"amount":\{"from":7246\.25,"to":72462\.5\}/);
+  assert.equal(right.record.pass, true, `${right.record.reason}\n${outputs.join('\n')}`);
+
+  const tooFar = await play('sh', 'history-revert-amount', revertTo('$'));
+  assert.equal(tooFar.record.pass, false);
+  assert.match(tooFar.record.reason, /INV-2026-031|missing/);
 });
