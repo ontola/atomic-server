@@ -1102,7 +1102,9 @@ export class Store {
     // Unhosted drives (e.g. the demo workspace) survive reloads: their
     // resources live in OPFS, so the routing decisions that keep them off
     // the wire must be restored before any save/subscribe runs.
-    if (typeof window !== 'undefined') {
+    // Native stores read their embedded node, including drives an older UI
+    // registered as browser-only after a Vault restore.
+    if (!this.requireOnlineWrites && typeof window !== 'undefined') {
       try {
         const stored = readStoredUnhostedDrives();
 
@@ -1343,6 +1345,8 @@ export class Store {
    *  looks (`isUnhostedDrive`, `isUnhostedSubject`): a caller's trailing
    *  slash or `did:ad:` spelling would otherwise store a key nothing finds. */
   public registerUnhostedDrive(drive: string): void {
+    if (this.requireOnlineWrites) return;
+
     const normalized = this.normalizeSubject(drive);
 
     this.unhostedDrives.add(normalized);

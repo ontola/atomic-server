@@ -1,4 +1,5 @@
 import { core, isNotFound } from '@tomic/react';
+import { canonicalizeScheme } from '@tomic/lib';
 import { withDeadline } from '../withDeadline';
 import { PRODUCT_NAME } from './product';
 import {
@@ -188,7 +189,11 @@ async function resolveHostedDriveOrigin(
   // resolve when there's exactly one candidate — with several, guessing
   // wrong is worse than waiting for a drive subject to disambiguate.
   const match = currentDriveSubject
-    ? withOrigin.find(e => e.drive_subject === currentDriveSubject)
+    ? withOrigin.find(
+        e =>
+          canonicalizeScheme(e.drive_subject) ===
+          canonicalizeScheme(currentDriveSubject),
+      )
     : withOrigin.length === 1
       ? withOrigin[0]
       : undefined;

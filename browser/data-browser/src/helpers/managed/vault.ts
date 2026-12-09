@@ -1,4 +1,8 @@
-import { AGENT_VAULT_PROOF_MESSAGE, decodeB64 } from '@tomic/lib';
+import {
+  AGENT_VAULT_PROOF_MESSAGE,
+  decodeB64,
+  canonicalizeScheme,
+} from '@tomic/lib';
 import { managedFetch } from './api';
 
 /**
@@ -417,6 +421,15 @@ async function storageApi<T>(
   }
 }
 
+class VaultRequestError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+  ) {
+    super(message);
+  }
+}
+
 async function api<T>(
   path: string,
   init?: RequestInit & { body?: string },
@@ -436,8 +449,9 @@ async function api<T>(
     // generic failure, which is what a user would otherwise see for a billing
     // problem.
     const body = await response.json().catch(() => null);
-    throw new Error(
+    throw new VaultRequestError(
       body?.error ?? `Cloud Vault request failed (${response.status})`,
+      response.status,
     );
   }
 
@@ -471,6 +485,38 @@ export async function enrollVault(
   );
 
   return created.enrollment;
+}
+
+/** Suspended vaults still serve restores during the server's grace window. */
+export function canRestoreVaultEnrollment(
+  enrollment: VaultEnrollment,
+): boolean {
+  return enrollment.status === 'active' || enrollment.status === 'suspended';
+}
+
+/** Match stored legacy subjects without changing the enrollment's pseudonym. */
+export function findVaultEnrollment(
+  enrollments: VaultEnrollment[],
+  subject: string,
+): VaultEnrollment | undefined {
+  const canonical = canonicalizeScheme(subject);
+  const matches = enrollments.filter(
+    enrollment => canonicalizeScheme(enrollment.drive_subject) === canonical,
+  );
+
+  // An older client can have created a separate row for the alias. Prefer
+  // a live backup over an empty row while keeping the exact match stable.
+  const backedUp = matches.filter(
+    enrollment =>
+      canRestoreVaultEnrollment(enrollment) &&
+      enrollment.last_backup_at !== null,
+  );
+  const candidates = backedUp.length ? backedUp : matches;
+
+  return (
+    candidates.find(enrollment => enrollment.drive_subject === subject) ??
+    candidates[0]
+  );
 }
 
 export async function listVaultDrives(): Promise<VaultEnrollment[]> {
@@ -1037,30 +1083,18 @@ async function backupSegment({
   // control plane has bytes it cannot prune against, so a checkpoint that
   // uploaded and never published costs storage and frees none.
   //
-  // A rejection here means another device published this number first. Its
-  // anchor is just as good as ours, so the pass still counts as backed up and
-  // the next one picks the next number.
   if (isCheckpoint) {
-    try {
-      await beforeNetworkWrite?.();
-      signal?.throwIfAborted();
-      await api(`/cloud-vault/${drivePseudonym}/checkpoint`, {
-        method: 'POST',
-        signal,
-        body: JSON.stringify({
-          checkpoint_n: checkpointN,
-          coverage: sealedPack.coverage,
-          checkpoint_object_id: upload.object_id,
-        }),
-      });
-    } catch (error) {
-      if (error instanceof VaultSessionEndedError) throw error;
-      signal?.throwIfAborted();
-      console.warn(
-        `Vault checkpoint ${checkpointN} was not published; another device likely won the race.`,
-        error,
-      );
-    }
+    await beforeNetworkWrite?.();
+    signal?.throwIfAborted();
+    await api(`/cloud-vault/${drivePseudonym}/checkpoint`, {
+      method: 'POST',
+      signal,
+      body: JSON.stringify({
+        checkpoint_n: checkpointN,
+        coverage: sealedPack.coverage,
+        checkpoint_object_id: upload.object_id,
+      }),
+    });
   }
 
   // Only now is the lane's progress official. Sealing parked it; if the upload
@@ -1140,34 +1174,41 @@ function storedBlobs(objects: VaultObject[]): StoredBlobs {
   return stored;
 }
 
-/** Chunks 0..n-1 all there, n >= 1. */
-function isContiguous(chunks: Set<number> | undefined): boolean {
-  if (!chunks || chunks.size === 0) return false;
+function hasAllChunks(
+  chunks: Set<number> | undefined,
+  expected: number,
+): boolean {
+  if (
+    !chunks ||
+    !Number.isSafeInteger(expected) ||
+    expected < 1 ||
+    chunks.size !== expected
+  ) {
+    return false;
+  }
 
-  for (let i = 0; i < chunks.size; i++) if (!chunks.has(i)) return false;
+  for (let i = 0; i < expected; i++) if (!chunks.has(i)) return false;
 
   return true;
 }
 
-/**
- * Remembers which vault id a file hashed to on this device, so a pass need not
- * read every file again just to learn an id it already knows. Pure speed: a
- * wrong or missing entry only means the file is read.
- */
-function idCache(drivePseudonym: string) {
-  const storageKey = `atomic-vault-blob-ids:${drivePseudonym}`;
-  let map: Record<string, string> = {};
+type CachedBlob = { id: string; chunks: number };
+
+/** A confirmed prefix is only useful if we also know the expected length. */
+function idCache(drivePseudonym: string, keyEpoch: number) {
+  const storageKey = `atomic-vault-blob-plans:${drivePseudonym}:${keyEpoch}`;
+  let map: Record<string, CachedBlob> = {};
 
   try {
-    map = JSON.parse(localStorage.getItem(storageKey) ?? '{}');
+    map = JSON.parse(localStorage.getItem(storageKey) ?? '{}') ?? {};
   } catch {
     map = {};
   }
 
   return {
-    get: (hash: string): string | undefined => map[hash],
-    set: (hash: string, id: string) => {
-      map[hash] = id;
+    get: (hash: string): CachedBlob | undefined => map[hash],
+    set: (hash: string, plan: VaultBlobPlan) => {
+      map[hash] = { id: plan.blobId, chunks: plan.chunks.length };
     },
     save: () => {
       try {
@@ -1178,6 +1219,18 @@ function idCache(drivePseudonym: string) {
     },
   };
 }
+
+type BlobBackupArgs = {
+  db: VaultCapableDb;
+  signal?: AbortSignal;
+  driveSubject: string;
+  drivePseudonym: string;
+  driveKey: Uint8Array;
+  keyEpoch: number;
+  beforeNetworkWrite?: () => Promise<void>;
+};
+
+const fileBackupQueues = new WeakMap<VaultBlobDb, Promise<void>>();
 
 /**
  * Upload the sealed bytes of every file the drive references and the vault
@@ -1202,23 +1255,11 @@ function idCache(drivePseudonym: string) {
  * Returns `undefined` when the db cannot read files (an app without a local
  * store), which is a different answer from "nothing to do".
  */
-export async function backupBlobs({
-  db,
-  signal,
-  driveSubject,
-  drivePseudonym,
-  driveKey,
-  keyEpoch,
-  beforeNetworkWrite,
-}: {
-  db: VaultCapableDb;
-  signal?: AbortSignal;
-  driveSubject: string;
-  drivePseudonym: string;
-  driveKey: Uint8Array;
-  keyEpoch: number;
-  beforeNetworkWrite?: () => Promise<void>;
-}): Promise<BlobBackupOutcome | undefined> {
+export async function backupBlobs(
+  args: BlobBackupArgs,
+): Promise<BlobBackupOutcome | undefined> {
+  const { db } = args;
+
   if (
     !db.vaultFileHashes ||
     !db.vaultBlobOpen ||
@@ -1229,6 +1270,34 @@ export async function backupBlobs({
   }
 
   const blobDb = db as VaultBlobDb;
+  // Browser and native stores cache one open file. Manual and automatic
+  // passes may overlap, including passes for different drives in one store.
+  const previous = fileBackupQueues.get(blobDb) ?? Promise.resolve();
+  const backup = previous.then(() => backupFileBytes({ ...args, db: blobDb }));
+  const idle = backup.then(
+    () => undefined,
+    () => undefined,
+  );
+  fileBackupQueues.set(blobDb, idle);
+
+  try {
+    return await backup;
+  } finally {
+    if (fileBackupQueues.get(blobDb) === idle) fileBackupQueues.delete(blobDb);
+  }
+}
+
+async function backupFileBytes({
+  db: blobDb,
+  signal,
+  driveSubject,
+  drivePseudonym,
+  driveKey,
+  keyEpoch,
+  beforeNetworkWrite,
+}: Omit<BlobBackupArgs, 'db'> & {
+  db: VaultBlobDb;
+}): Promise<BlobBackupOutcome> {
   const outcome: BlobBackupOutcome = {
     uploaded: 0,
     alreadyStored: 0,
@@ -1236,7 +1305,7 @@ export async function backupBlobs({
     tooLarge: 0,
     bytesUploaded: 0,
   };
-  const cache = idCache(drivePseudonym);
+  const cache = idCache(drivePseudonym, keyEpoch);
 
   signal?.throwIfAborted();
   const hashes = (await blobDb.vaultFileHashes(driveSubject)).map(h =>
@@ -1274,7 +1343,7 @@ export async function backupBlobs({
       // of the bytes but did upload them before.
       const known = cache.get(hash);
 
-      if (known && isContiguous(stored.get(known))) {
+      if (known && hasAllChunks(stored.get(known.id), known.chunks)) {
         outcome.alreadyStored++;
         continue;
       }
@@ -1291,7 +1360,7 @@ export async function backupBlobs({
         continue;
       }
 
-      cache.set(hash, plan.blobId);
+      cache.set(hash, plan);
       const have = stored.get(plan.blobId);
 
       if (plan.chunks.every(c => have?.has(c.index))) {
@@ -1417,7 +1486,7 @@ async function uploadBlobBatch({
       outcome.alreadyStored++;
     }
 
-    cache.set(hash, plan.blobId);
+    cache.set(hash, plan);
   }
 }
 
@@ -1468,6 +1537,7 @@ export async function downloadVaultObjects<T>(
   objects: VaultObject[],
   read: (response: Response) => Promise<T>,
   onProgress?: (done: number, total: number) => void,
+  onMissing?: (object: VaultObject) => T,
 ): Promise<T[]> {
   if (objects.length === 0) return [];
 
@@ -1509,13 +1579,19 @@ export async function downloadVaultObjects<T>(
             throw new Error(`No download URL issued for ${object.object_key}`);
           const response = await fetch(url);
 
-          if (!response.ok) {
+          if (response.ok) {
+            fetched[index] = await read(response);
+          } else if (
+            onMissing &&
+            (response.status === 404 || response.status === 410)
+          ) {
+            fetched[index] = onMissing(object);
+          } else {
             throw new Error(
               `Vault download failed for ${object.object_key} (${response.status})`,
             );
           }
 
-          fetched[index] = await read(response);
           completed++;
           if (!failed) onProgress?.(completed, objects.length);
         } catch (error) {
@@ -1532,23 +1608,44 @@ export async function downloadVaultObjects<T>(
 /** The cloud vault as a {@link RestoreSource}. */
 export function cloudRestoreSource(drivePseudonym: string): RestoreSource {
   return async onProgress => {
-    // File chunks are not sealed history: they are restored separately, one
-    // file at a time (`restoreDriveBlobs`), and must not be fed to the importer.
-    const objects = (await listVaultObjects(drivePseudonym)).filter(
-      o => o.kind !== 'blob',
-    );
+    // File chunks are restored separately by restoreDriveBlobs.
+    const listHistory = async () =>
+      (await listVaultObjects(drivePseudonym)).filter(o => o.kind !== 'blob');
 
-    const bodies = await downloadVaultObjects(
-      drivePseudonym,
-      objects,
-      async response => new Uint8Array(await response.arrayBuffer()),
-      onProgress,
-    );
+    const downloadHistory = async (
+      objects: VaultObject[],
+    ): Promise<SealedObject[]> => {
+      const bodies = await downloadVaultObjects(
+        drivePseudonym,
+        objects,
+        async response => new Uint8Array(await response.arrayBuffer()),
+        onProgress,
+        // Keep the key so replay can tell whether a checkpoint covers it.
+        () => new Uint8Array(0),
+      );
 
-    return objects.map((object, i) => ({
-      objectKey: object.object_key,
-      sealed: bodies[i],
-    }));
+      return objects.map((object, i) => ({
+        objectKey: object.object_key,
+        sealed: bodies[i],
+      }));
+    };
+
+    const objects = await listHistory();
+
+    try {
+      return await downloadHistory(objects);
+    } catch (error) {
+      // Pruning can remove an object between listing and signing.
+      if (!(error instanceof VaultRequestError) || error.status !== 404) {
+        throw error;
+      }
+
+      const refreshed = await listHistory();
+
+      if (refreshed.length === 0) throw error;
+
+      return downloadHistory(refreshed);
+    }
   };
 }
 

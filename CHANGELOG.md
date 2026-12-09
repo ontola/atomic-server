@@ -7,6 +7,20 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+- Cloud Vault checkpoints preserve deletions learned from other devices, so restoring older backup history no longer brings back those deleted resources.
+
+- Cloud Vault retries a stale restore listing and reports updates whose prerequisites are missing and requires a published checkpoint before freeing backup storage.
+
+- Cloud Vault restores recover readable history when a backup segment is missing and preserve coverage only for history they can verify.
+
+- Cloud Vault retries missing file chunks after an interrupted upload, even when the file plan is cached. Concurrent backups sharing a local database also wait for each other to finish sealing files.
+
+- Mac and Android open Vault-restored drives from the embedded node, including drives an earlier restore marked for browser-only storage.
+
+- The desktop app uses the configured port of its embedded node, so a second instance can use its own database.
+
+- Cloud Vault finds backups saved under legacy drive addresses and keeps recovery available when a backup is slow, temporarily unreachable, or belongs to an older workspace.
+
 - Adding a select column (a table template such as Expenses, or a new column) or a choice question in the form builder no longer waits on atomicdata.dev. The browser bundles the `allowsOnly` Property; it used to fetch it from the public host first, and stalled for 30 seconds where that host was unreachable.
 
 - A shell for AI agents. The hosted MCP endpoint has a new tool, `sh`: one bash script per call against your data, with `ls`, `cat`, `query`, `search`, `create`, `set`, `remove`, `destroy`, `share`, `call`, `log` and `revert` as commands, plus `jq`, `grep`, `sed`, `sort` and the other usual text commands, pipes, loops and variables. It runs inside the server as the connection's own agent, so it can read and change exactly what the typed tools can, and nothing else: there are no files, processes or network in it, and a script that loops, prints or grows a value without end is stopped: a script has 10 seconds, a connection runs one script at a time, and one data command gives a script 2,000 rows at most. The typed tools are still there. The shell (`atomic_lib::shell`) and the commands (`atomic_lib::verbs`) are part of `atomic_lib` and build for WASM; `atomic-cli` now runs the same commands.

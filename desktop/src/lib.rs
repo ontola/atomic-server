@@ -501,7 +501,20 @@ fn virtual_drive_open() -> Result<(), String> {
 }
 
 pub fn run() {
+  let mut opts = atomic_server_lib::config::read_opts();
+  // Peers reach the node over Iroh. Keep its default HTTP listener on loopback.
+  if std::env::var_os("ATOMIC_IP").is_none()
+    && !std::env::args().any(|a| a == "--ip" || a.starts_with("--ip="))
+  {
+    opts.ip = std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST);
+  }
+  // The frontend constructs its Store during module evaluation, before it
+  // can await IPC. Publish only the configured HTTP port before it loads.
+  let embedded_port = opts.port;
   let builder = tauri::Builder::default()
+    .append_invoke_initialization_script(format!(
+      "window.__ATOMIC_EMBEDDED_NODE_PORT__ = {embedded_port};"
+    ))
     .plugin(tauri_plugin_deep_link::init())
     .plugin(tauri_plugin_process::init())
     .plugin(tauri_plugin_notification::init())
@@ -639,20 +652,9 @@ pub fn run() {
         });
       }
 
-      let config = {
-        let mut opts = atomic_server_lib::config::read_opts();
-        // Loopback only unless the user asked otherwise: the server's default
-        // is `::` (every interface), which would expose the node to the LAN.
-        // Peers reach this device over Iroh, never over this HTTP port.
-        if std::env::var_os("ATOMIC_IP").is_none()
-          && !std::env::args().any(|a| a == "--ip" || a.starts_with("--ip="))
-        {
-          opts.ip = std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST);
-        }
-        atomic_server_lib::config::build_config(opts)
-          .map_err(|e| format!("Initialization failed: {}", e))
-          .expect("failed init config")
-      };
+      let config = atomic_server_lib::config::build_config(opts)
+        .map_err(|e| format!("Initialization failed: {e}"))
+        .expect("failed init config");
 
       let config_clone = config.clone();
       let _ = node_for_server

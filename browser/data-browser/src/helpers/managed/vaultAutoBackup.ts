@@ -1,6 +1,7 @@
 import { driveDisplayMetadata } from './driveDisplayMetadata';
 import {
   StoreEvents,
+  canonicalizeScheme,
   isNotFound,
   pageRequestSignal,
   type Store,
@@ -10,7 +11,9 @@ import {
   VaultSessionEndedError,
   agentVaultProof,
   canEnrollVault,
+  canRestoreVaultEnrollment,
   getVaultState,
+  findVaultEnrollment,
   listVaultDrives,
   recoverDriveKey,
   restoreDrive,
@@ -171,10 +174,7 @@ const defaultDeps: VaultAutoBackupDeps = {
   canEnroll: canEnrollVault,
   identityMatches: async subject =>
     (await evaluateIdentityReconciliation(subject)).ok,
-  // A self-hosted server answers `/api/me` with whatever it likes; that is
-  // "no account", not a failure worth logging.
-  hasAccount: async () =>
-    (await getManagedAccount().catch(() => null)) !== null,
+  hasAccount: async () => (await getManagedAccount()) !== null,
   accountEmail: async fresh =>
     (await getManagedAccount({ fresh }).catch(() => null))?.email ?? null,
   loadKeys: loadVaultKeyOps,
@@ -582,7 +582,7 @@ export const AUTO_BACKUP_RETRY_MS = 60_000;
 
 export type VaultRestoreOutcome =
   | { status: 'restored'; outcome: RestoreOutcome }
-  | { status: 'no-backup'; reason: string }
+  | { status: 'no-backup'; reason: string; otherBackupAvailable?: boolean }
   | { status: 'failed'; error: Error };
 
 /**
@@ -599,8 +599,10 @@ export async function restoreFromVault(
   deps: VaultAutoBackupDeps = defaultDeps,
 ): Promise<VaultRestoreOutcome> {
   const agent = store.getAgent();
+  const agentSubject = agent?.subject;
 
-  if (!agent?.subject) return { status: 'no-backup', reason: 'not signed in' };
+  if (!agent || !agentSubject)
+    return { status: 'no-backup', reason: 'not signed in' };
 
   // Taken before the first request, so its pagehide listener is registered
   // while this document is still the live one. The catch reads it.
@@ -620,16 +622,25 @@ export async function restoreFromVault(
       return { status: 'no-backup', reason: 'no account session' };
     }
 
-    const db = await deps.db(store);
-
-    if (!db) return { status: 'no-backup', reason: 'no local database' };
-
-    const enrollment = (await deps.listVaultDrives()).find(
-      e => e.drive_subject === driveSubject && e.status === 'active',
+    const readable = (await deps.listVaultDrives()).filter(
+      canRestoreVaultEnrollment,
+    );
+    const enrollment = findVaultEnrollment(readable, driveSubject);
+    const otherBackupAvailable = readable.some(
+      e =>
+        e !== enrollment &&
+        e.last_backup_at !== null &&
+        (!e.agent_subject ||
+          canonicalizeScheme(e.agent_subject) ===
+            canonicalizeScheme(agentSubject)),
     );
 
     if (!enrollment) {
-      return { status: 'no-backup', reason: 'drive is not backed up' };
+      return {
+        status: 'no-backup',
+        reason: 'drive is not backed up',
+        otherBackupAvailable,
+      };
     }
 
     const state = await deps.getVaultState(enrollment.drive_pseudonym);
@@ -637,8 +648,17 @@ export async function restoreFromVault(
     // An empty vault restores zero resources, which on screen is
     // indistinguishable from a failed restore.
     if (state.confirmed_objects === 0) {
-      return { status: 'no-backup', reason: 'the vault is empty' };
+      return {
+        status: 'no-backup',
+        reason: 'the vault is empty',
+        otherBackupAvailable,
+      };
     }
+
+    const db = await deps.db(store);
+
+    if (!db)
+      throw new Error('No local database is available for Cloud Vault restore');
 
     // This device's lane. A restore records which other lanes it imported, so a
     // checkpoint published from here later can claim coverage for them — the
@@ -647,7 +667,7 @@ export async function restoreFromVault(
     const lane = await deps.laneId();
 
     if (!lane) {
-      return { status: 'no-backup', reason: 'this device has no identity yet' };
+      throw new Error('This device has no identity yet');
     }
 
     const keys = await deps.loadKeys();
@@ -662,31 +682,21 @@ export async function restoreFromVault(
       drivePseudonym: enrollment.drive_pseudonym,
       devicePubkey: lane,
       driveKey,
+      keyEpoch,
     });
+
+    if (outcome.resourcesRestored === 0) {
+      throw new Error('The Cloud Vault backup restored no resources');
+    }
 
     // Restoring a vault copy does not upload it to the node. Keep a drive no
     // Cloud Server hosts on this device, so saves and subscriptions stay here.
     // A transport failure alone says nothing about where the drive is hosted.
-    if (outcome.resourcesRestored > 0) {
-      await keepUnhostedRestoreLocal(store, driveSubject, absentFromNode);
-    }
+    await keepUnhostedRestoreLocal(store, driveSubject, absentFromNode);
 
-    // The import wrote the drive into the local database only. The store
-    // still holds the lookup that found nothing before it: a "not found"
-    // from the node, or "not available locally". Left there, the sign-in
-    // check that follows reads that stale answer, decides the restore
-    // brought nothing and creates an empty "My drive" over it, and the
-    // sidebar shows the drive's bare subject instead of its name.
-    if (outcome.resourcesRestored > 0 && deps.reopenDrive) {
-      try {
-        await deps.reopenDrive(store, driveSubject);
-      } catch (error) {
-        console.warn(
-          '[cloud-vault] reopening the restored drive failed',
-          error,
-        );
-      }
-    }
+    // Reopen against the database after import so the previous missing lookup
+    // does not remain cached in the store.
+    await deps.reopenDrive?.(store, driveSubject);
 
     // The device now holds the drive and the key; later edits here should go
     // back up without a second enrollment round trip.
@@ -815,12 +825,12 @@ export async function restoreListedDrives(
 
     const backedUpHere = new Set(
       (await deps.listVaultDrives())
-        .filter(e => e.status === 'active')
-        .map(e => e.drive_subject),
+        .filter(canRestoreVaultEnrollment)
+        .map(e => canonicalizeScheme(e.drive_subject)),
     );
 
     for (const drive of drives) {
-      if (backedUpHere.has(drive))
+      if (backedUpHere.has(canonicalizeScheme(drive)))
         outcomes.push(await restoreFromVault(store, drive, deps));
     }
   } catch (error) {
@@ -916,10 +926,7 @@ export function watchForVaultBackups(
             store.getAgent()?.subject !== identity
           )
             return;
-          if (
-            remote.includes(drive) &&
-            !existing.some(item => item.drive_subject === drive)
-          )
+          if (remote.includes(drive) && !findVaultEnrollment(existing, drive))
             continue;
           const outcome = await ensureVaultBackup(store, drive, deps);
           if (outcome.status === 'failed' || outcome.status === 'skipped')

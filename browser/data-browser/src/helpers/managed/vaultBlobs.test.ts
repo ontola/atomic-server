@@ -412,6 +412,24 @@ describe('backing up file bytes', () => {
     expect(p.retain).toHaveLength(0);
   });
 
+  it('fills missing final chunks even after caching the file plan', async () => {
+    stubStorage();
+    const db = fakeDb({ [HASH_A]: new Uint8Array(10).fill(1) });
+    const p = portal({ putStatus: 503 });
+
+    await expect(backupDrive({ db, ...PASS })).rejects.toThrow();
+    p.objects = [stored(HASH_A, 0)];
+    p.putStatus = 200;
+    p.calls.length = 0;
+
+    const retried = await backupDrive({ db, ...PASS });
+
+    expect(retried.blobs).toMatchObject({ uploaded: 1, alreadyStored: 0 });
+    expect(
+      p.calls.filter(call => call.method === 'PUT').map(call => call.url),
+    ).toEqual([1, 2].map(n => `https://s3.test/${key(idOf(HASH_A), n)}`));
+  });
+
   it('sends only the chunks the vault does not hold yet', async () => {
     const db = fakeDb({ [HASH_A]: new Uint8Array(10).fill(1) });
     const p = portal({ objects: [stored(HASH_A, 0)] });
@@ -610,4 +628,42 @@ describe('restoring file bytes', () => {
     expect(outcome.blobs).toBeUndefined();
     expect(p.calls).toHaveLength(0);
   });
+});
+
+it('seals all chunks when another workspace backs up from the same database', async () => {
+  const db = fakeDb({
+    [HASH_A]: new Uint8Array(8),
+    [HASH_B]: new Uint8Array(4),
+  });
+  db.vaultFileHashes
+    .mockResolvedValueOnce([HASH_A])
+    .mockResolvedValueOnce([HASH_B]);
+  portal();
+  const started = Promise.withResolvers<void>();
+  const resume = Promise.withResolvers<void>();
+  const fetch = globalThis.fetch;
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string, init?: RequestInit) => {
+      if (init?.method === 'PUT' && url.endsWith(key(idOf(HASH_A), 0))) {
+        started.resolve();
+        await resume.promise;
+      }
+
+      return fetch(url, init);
+    }),
+  );
+  const first = backupDrive({ db, ...PASS });
+  await started.promise;
+  const second = backupDrive({
+    db,
+    ...PASS,
+    driveSubject: 'did:ad:other',
+    drivePseudonym: 'other',
+  });
+  await new Promise(resolve => setTimeout(resolve, 10));
+  resume.resolve();
+  const results = await Promise.all([first, second]);
+
+  expect(results.map(result => result.blobs?.uploaded)).toEqual([1, 1]);
 });

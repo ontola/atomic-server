@@ -1707,6 +1707,32 @@ Tauri embedded nodes from remote servers. Native background execution after OS
 suspension remains outside this scheduler's guarantees.
 
 
+Cloud Vault recovery regression tests cover legacy drive addresses, populated
+backups alongside empty alias enrollments, suspended backups that can still be
+read, and the recovered key epoch. `openPrivateHome.test.ts` and
+`GettingStartedFlow.test.tsx` verify that failed or timed-out recovery leaves the
+workspace recoverable without creating an empty home. The paired SaaS test
+`concurrent_enrollment_reuses_the_same_vault_for_both_schemes` verifies that
+simultaneous enrollments share the same row and pseudonym. The SaaS onboarding
+test restores the saved document from object storage into a new browser profile.
+Testing a production workspace from a packaged Mac app is a separate check.
+
+
+The embedded desktop node can listen on a separate port from the installed
+app. `tauri.test.tsx` verifies that the frontend uses that configured port and
+keeps its existing defaults with older shells and ordinary browsers.
+
+`native-offline-writes.test.ts` and `driveData.test.ts` verify that stale
+browser-only registrations cannot stop a native client from reading a Vault
+restore through its embedded node.
+
+`vaultBlobs.test.ts` covers resuming a file upload with only its first chunk confirmed after a failed attempt populated the cache. It also pauses one upload and starts another drive’s backup on the same database to check that both files seal completely.
+
+The Rust Vault regression `a_checkpoint_keeps_deletions_learned_from_another_device`
+exports a deletion on one device, compacts after recovery on another, and restores
+against the original checkpoint and the new one. It also checks that a later
+re-creation clears the remembered deletion.
+
 ## Desktop workspace discovery (2026-09-08)
 
 `sync::discover::tests::inspection_checks_access_without_importing_or_pairing`
