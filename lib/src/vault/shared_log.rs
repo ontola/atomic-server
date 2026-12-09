@@ -279,17 +279,19 @@ pub async fn replay(
         return Err("unexpected shared log commit".into());
     }
     commit.validate_signature(db).await?;
-    let existing = db.get_resource(&commit.subject).await;
-    let mut page = match existing {
-        Ok(p) if p.has_class(urls::CHAT_LOG) && p.get(urls::PARENT)?.to_string() == parent => p,
-        Ok(_) => return Err("shared commit targets another resource".into()),
-        Err(e)
-            if e.error_type == crate::errors::AtomicErrorType::NotFoundError
-                && commit.is_genesis == Some(true) =>
+    let signer = crate::agents::ForAgent::AgentSubject(commit.signer.clone());
+    crate::hierarchy::check_rights(db, &root, &signer, crate::hierarchy::Right::Write).await?;
+    let mut page = if db.has_stored_resource(&commit.subject) {
+        let existing = db.get_resource(&commit.subject).await?;
+        if !existing.has_class(urls::CHAT_LOG) || existing.get(urls::PARENT)?.to_string() != parent
         {
-            Resource::new(commit.subject.to_string())
+            return Err("shared commit targets another resource".into());
         }
-        Err(e) => return Err(e),
+        existing
+    } else if commit.is_genesis == Some(true) {
+        Resource::new(commit.subject.to_string())
+    } else {
+        return Err("missing shared log genesis".into());
     };
     let doc = page.build_state_doc()?;
     let before = doc.oplog_vv();
