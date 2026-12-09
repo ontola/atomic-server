@@ -1,0 +1,20 @@
+# Local signed batch benchmark
+
+Standalone, initial-sync-only experiment. Build this crate with its release profile and run:
+
+```sh
+cargo build --release --manifest-path tools/signed-batch-benchmark/Cargo.toml --locked
+./tools/signed-batch-benchmark/target/release/atomic-signed-batch-benchmark FIXTURE_DIR NEW_RUN_DIR 1 legacy
+./tools/signed-batch-benchmark/target/release/atomic-signed-batch-benchmark FIXTURE_DIR NEW_RUN_DIR_2 1 batch1 CLOSED_SOURCE_RUN
+./tools/signed-batch-benchmark/target/release/atomic-signed-batch-benchmark FIXTURE_DIR NEW_RUN_DIR_3 1 batch50 CLOSED_SOURCE_RUN
+```
+
+The run directory must not exist. The first run prepares a synthetic source and retains its closed source database and owner secret for subsequent runs. The secret is created with mode 0600; treat it as private. Subsequent runs clone that closed source and delete their own cloned source after verification. Use the same original source run for all comparisons. The first run records its native entry order; resumed runs restore it after checking every snapshot hash against the first run. Compare `payloadStreamSha256` across runs before interpreting results. The hash covers ordered subjects and exact snapshot bytes, with length prefixes. Every receiver is fresh.
+
+Each mode reframes the same native response into chunks of at most 50 entries. Legacy carries the original retained envelopes; batch modes omit them and carry signed snapshot attestations in an experiment-only wrapper over uncompressed binary loopback WebSocket. The wrapper is not a production protocol or compatible with ordinary peers. Batch1 signs each entry; batch50 signs up to 50 entries per proof. The original owner signs the exact drive, subject and Loro bytes using a fixed timestamp. These proofs attest snapshots; they are not original per-resource commits or an audit trail. Native payload bytes are intentionally present in both snapshot and proof. The reported proof/signature count excludes genesis certificates and other support-resource signatures.
+
+Outside the timed path, source and reopened receiver genesis certificates are decoded and signature-verified, their exact bytes compared, and each fixture record checked against the original owner. The receiver verifies the complete fixture and hash, full native CRDT deep state and version vectors, table queries, search documents and postings, live and after normal close/reopen. Legacy compares retained envelope signatures to the source. Batch modes verify every retained subject against its proof, compare the retained proof set with the sent set, and assert legacy envelopes are absent. Their projected comparison excludes derived LAST_COMMIT because the proof formats differ; other projected values remain checked. The harness records application and WebSocket byte counts, payload/proof/metadata breakdown, source preparation and signing/framing time (including the original-response scan, stream hashing, proof signing and encoding, and reframing), per-chunk import time and offline proof counts. The native flush-return time is an API observation, not an independent physical fsync measurement. This does not benchmark incremental sync.
+
+Storage comparison: experimental proofs and member references live in prefixed `PluginMeta` rows, which `CompressedKv` does not compress. Ordinary retained envelopes use their existing compact/compressed storage. Both experimental modes use the same storage policy; legacy timings therefore compare the whole prototype, including storage and proof semantics, rather than signature grouping alone.
+
+Measured on candidate25 f570405 (10,000 issues plus18 supporting resources, shared host, 2026-10-29): legacy 38.748s; experimental batch1 30.501s and27.570s; batch50 23.057s and23.530s. Both experimental modes use201 native import transactions. Batch proofs fall from10,018 to201; median receiver time falls about20%. Full data/index/proof/certificate checks passed after reopening. This is initial receiver sync, excluding source preparation and signing/framing; the source-side SyncD creation path is not changed. See the saved experiment report for all timings and limits.

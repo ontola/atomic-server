@@ -96,6 +96,7 @@ optional = true
 version = "0.32"
 
 [features]
+experimental-signed-batch = ["db"]
 config = ["directories", "toml"]
 ## Core Db on redb (a file natively, memory in tests, OPFS in WASM).
 ## Does NOT pull in sled — works in WASM.

@@ -2027,6 +2027,16 @@ pub async fn import_sync_push(
     for_agent: &crate::agents::ForAgent,
     trust_owned: bool,
 ) -> Result<(usize, Vec<Vec<u8>>), SyncPushRejected> {
+    import_sync_push_inner(push, store, for_agent, trust_owned, None).await
+}
+
+pub(crate) async fn import_sync_push_inner(
+    push: &protocol::DecodedSyncPush,
+    store: &Db,
+    for_agent: &crate::agents::ForAgent,
+    trust_owned: bool,
+    extra_ops: Option<crate::db::trees::Transaction>,
+) -> Result<(usize, Vec<Vec<u8>>), SyncPushRejected> {
     let drive_subject = crate::Subject::from_raw(&push.drive, store.get_base_domain().as_deref());
     let policy = store.sync_policy();
 
@@ -2222,6 +2232,25 @@ pub async fn import_sync_push(
             }
         };
 
+        // Experimental proofs attest the entire resulting snapshot, not a delta.
+        #[cfg(feature = "experimental-signed-batch")]
+        if extra_ops.is_some() {
+            let attested = AtomicLoroDoc::from_snapshot(&entry.loro_bytes).map_err(|error| {
+                SyncPushRejected {
+                    drive: push.drive.clone(),
+                    reason: format!("invalid attested snapshot: {error}"),
+                }
+            })?;
+            if doc.oplog_vv_map() != attested.oplog_vv_map()
+                || doc.doc().get_deep_value() != attested.doc().get_deep_value()
+            {
+                return Err(SyncPushRejected {
+                    drive: push.drive.clone(),
+                    reason: "attested snapshot differs from merged state".into(),
+                });
+            }
+        }
+
         // No `get_resource` — `apply_state_doc` rebuilds propvals from the
         // merged doc, so the read would be discarded. Sync builds directly.
         let snapshot = doc.export_snapshot();
@@ -2294,6 +2323,13 @@ pub async fn import_sync_push(
         }
     }
 
+    if extra_ops.is_some() && count != push.entries.len() {
+        return Err(SyncPushRejected {
+            drive: push.drive.clone(),
+            reason: "experimental batch member was not admitted".into(),
+        });
+    }
+
     let lenses = store.lenses();
     let staged_resources = staged
         .iter()
@@ -2328,11 +2364,16 @@ pub async fn import_sync_push(
             ),
         }
     }
-    let envelope_ops = crate::envelopes::stage_verified_envelopes(store, &overlay.staged, verified)
-        .map_err(|error| SyncPushRejected {
-            drive: push.drive.clone(),
-            reason: format!("Failed to stage SYNC_PUSH envelopes: {error}"),
-        })?;
+    let mut envelope_ops =
+        crate::envelopes::stage_verified_envelopes(store, &overlay.staged, verified).map_err(
+            |error| SyncPushRejected {
+                drive: push.drive.clone(),
+                reason: format!("Failed to stage SYNC_PUSH envelopes: {error}"),
+            },
+        )?;
+    if let Some(ops) = extra_ops {
+        envelope_ops.extend(ops);
+    }
     let post_commit = store
         .persist_replicated_resources_with_envelopes(staged, false, Some(&push.drive), envelope_ops)
         .await

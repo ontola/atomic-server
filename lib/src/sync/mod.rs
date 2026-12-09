@@ -12,6 +12,8 @@ pub mod call;
 pub mod discover;
 #[cfg(feature = "db")]
 pub mod engine;
+#[cfg(feature = "experimental-signed-batch")]
+pub mod experimental_batch;
 #[cfg(all(test, feature = "iroh", feature = "db"))]
 mod iroh_e2e;
 /// The durable dirty-subject queue a device drains to a hub.
