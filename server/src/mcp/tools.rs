@@ -84,12 +84,14 @@ impl ActionSpec {
 
 /// The tools a connection may call: the read tools, the write tools only
 /// when the person allowed editing, and the shell, which checks that itself.
+/// The shell is left out on a host that cannot hold a script to its memory
+/// limit (`sh::available`).
 pub fn list(write: bool) -> Value {
     SPECS
         .iter()
         .filter(|spec| write || spec.effect == Effect::Read)
         .map(ActionSpec::render)
-        .chain(std::iter::once(super::sh::spec(write)))
+        .chain(super::sh::available().then(|| super::sh::spec(write)))
         .collect()
 }
 

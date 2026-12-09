@@ -267,6 +267,16 @@ impl atomic_lib::verbs::Exports for AppExports {
     }
 }
 
+/// Whether this process can hold a script to its memory limit. That needs
+/// the counting allocator (`atomic_lib::shell::Counted`) as the global
+/// allocator, which the `atomic-server` binary installs. A binary that embeds
+/// the server without it does not offer the tool, rather than run scripts
+/// with no memory limit.
+pub fn available() -> bool {
+    static COUNTED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *COUNTED.get_or_init(atomic_lib::shell::counted)
+}
+
 /// Runs the tool. `Err` is a tool error: the script did not run.
 pub async fn call(
     appstate: &AppState,
@@ -279,6 +289,11 @@ pub async fn call(
         .and_then(Value::as_str)
         .ok_or("script must be a string: the bash script to run")?
         .to_string();
+    if !available() {
+        return Err(
+            "sh is not available on this server: it cannot limit the memory of a script.".into(),
+        );
+    }
 
     // One script per connection: a second one is refused at once, so an
     // agent holds one place here and one in the queue at most.
