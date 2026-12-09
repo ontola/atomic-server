@@ -86,9 +86,46 @@ it('falls back to the default title when the agent cannot be read', async () => 
     unhosted: true,
   });
 });
-it('does not require recovery to succeed before providing a place to work', async () => {
+it('leaves recovery available when contacting the vault fails', async () => {
   vi.mocked(restoreFromVault).mockRejectedValue(new Error('offline'));
-  expect(await openPrivateHome(store, home)).toBe('created');
+  expect(await openPrivateHome(store, home)).toBeUndefined();
+  expect(ensure).not.toHaveBeenCalled();
+});
+
+it('does not create a home while a timed-out restore is still running', async () => {
+  vi.useFakeTimers();
+
+  try {
+    vi.mocked(restoreFromVault).mockReturnValue(new Promise(() => {}));
+    const opening = openPrivateHome(store, home);
+
+    await vi.advanceTimersByTimeAsync(8_000);
+    expect(await opening).toBeUndefined();
+    expect(ensure).not.toHaveBeenCalled();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('does not create a home after sign-in reports a failed restore', async () => {
+  expect(
+    await openPrivateHome(store, home, {
+      status: 'failed',
+      error: new Error('the backup could not be read'),
+    }),
+  ).toBeUndefined();
+  expect(ensure).not.toHaveBeenCalled();
+  expect(restoreFromVault).not.toHaveBeenCalled();
+});
+
+it('leaves recovery available when an older workspace has a backup', async () => {
+  vi.mocked(restoreFromVault).mockResolvedValue({
+    status: 'no-backup',
+    reason: 'drive is not backed up',
+    otherBackupAvailable: true,
+  });
+  expect(await openPrivateHome(store, home)).toBeUndefined();
+  expect(ensure).not.toHaveBeenCalled();
 });
 it('does not create a home after the user switches identity', async () => {
   vi.mocked(restoreFromVault).mockImplementation(async () => {

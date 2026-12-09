@@ -525,9 +525,34 @@ describe('ensureVaultBackup', () => {
 });
 
 describe('restoreFromVault', () => {
-  it('restores a drive with a confirmed backup', async () => {
+  it.each(['active', 'suspended'])(
+    'restores a %s legacy enrollment even when its canonical alias is empty',
+    async status => {
+      const store = await signedInStore();
+      const canonicalDrive = DRIVE.replace('did:ad:', 'atomic:');
+      const deps = fakeDeps({
+        listVaultDrives: vi.fn(async () => [
+          {
+            ...enrollment,
+            drive_subject: canonicalDrive,
+            drive_pseudonym: 'empty',
+          },
+          { ...enrollment, status, last_backup_at: 1 },
+        ]),
+      });
+
+      expect((await restoreFromVault(store, canonicalDrive, deps)).status).toBe(
+        'restored',
+      );
+      expect(deps.getVaultState).toHaveBeenCalledExactlyOnceWith(PSEUDONYM);
+    },
+  );
+
+  it('restores a drive with a confirmed backup using its current key epoch', async () => {
     const store = await signedInStore();
-    const deps = fakeDeps();
+    const deps = fakeDeps({
+      recoverDriveKey: vi.fn(async () => ({ driveKey: KEY, keyEpoch: 3 })),
+    });
 
     const outcome = await restoreFromVault(store, DRIVE, deps);
 
@@ -536,7 +561,11 @@ describe('restoreFromVault', () => {
       expect.objectContaining({ drivePseudonym: PSEUDONYM }),
     );
     expect(deps.restoreDrive).toHaveBeenCalledWith(
-      expect.objectContaining({ drivePseudonym: PSEUDONYM, driveKey: KEY }),
+      expect.objectContaining({
+        drivePseudonym: PSEUDONYM,
+        driveKey: KEY,
+        keyEpoch: 3,
+      }),
     );
   });
 
@@ -599,7 +628,7 @@ describe('restoreFromVault', () => {
     expect(reopenDrive).toHaveBeenCalledWith(store, DRIVE);
   });
 
-  it('reloads nothing when the vault restored nothing', async () => {
+  it('reports failure and skips reopening when the vault restored nothing', async () => {
     const store = await signedInStore();
     const reopenDrive = vi.fn(async () => undefined);
     const deps = fakeDeps({
@@ -613,8 +642,7 @@ describe('restoreFromVault', () => {
       })),
     });
 
-    await restoreFromVault(store, DRIVE, deps);
-
+    expect((await restoreFromVault(store, DRIVE, deps)).status).toBe('failed');
     expect(reopenDrive).not.toHaveBeenCalled();
   });
 

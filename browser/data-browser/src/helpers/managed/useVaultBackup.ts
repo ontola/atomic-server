@@ -8,6 +8,7 @@ import {
   disableVault,
   getVaultDriveSummary,
   getVaultState,
+  findVaultEnrollment,
   listVaultDrives,
   recoverDriveKey,
   restoreDrive,
@@ -253,7 +254,7 @@ export function useVaultBackup({
       }
 
       const drives = await listVaultDrives();
-      const enrollment = drives.find(d => d.drive_subject === driveSubject);
+      const enrollment = findVaultEnrollment(drives, driveSubject);
 
       if (!enrollment) {
         // Not ours does not mean not backed up: the account that pays may be

@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useStore } from '@tomic/react';
+import { canonicalizeScheme } from '@tomic/lib';
 import { hasManagedApi, managedFetch } from '../helpers/managed/api';
 import type { ManagedEnrollmentSummary } from '../helpers/managed/enrollmentApi';
 import {
+  findVaultEnrollment,
   listVaultDrives,
   type VaultEnrollment,
 } from '../helpers/managed/vault';
@@ -77,10 +79,13 @@ export function useDriveHostingStates() {
   return {
     refresh,
     states: (subject: string) => {
+      const canonical = canonicalizeScheme(subject);
       const labels = driveHostingState(
         store.isUnhostedDrive(subject),
-        current?.servers.find(e => e.drive_subject === subject),
-        current?.vaults.find(e => e.drive_subject === subject),
+        current?.servers.find(
+          e => canonicalizeScheme(e.drive_subject) === canonical,
+        ),
+        findVaultEnrollment(current?.vaults ?? [], subject),
       );
 
       if (offered && !current)

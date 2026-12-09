@@ -1,4 +1,8 @@
-import { AGENT_VAULT_PROOF_MESSAGE, decodeB64 } from '@tomic/lib';
+import {
+  AGENT_VAULT_PROOF_MESSAGE,
+  decodeB64,
+  canonicalizeScheme,
+} from '@tomic/lib';
 import { managedFetch } from './api';
 
 /**
@@ -471,6 +475,38 @@ export async function enrollVault(
   );
 
   return created.enrollment;
+}
+
+/** Suspended vaults still serve restores during the server's grace window. */
+export function canRestoreVaultEnrollment(
+  enrollment: VaultEnrollment,
+): boolean {
+  return enrollment.status === 'active' || enrollment.status === 'suspended';
+}
+
+/** Match stored legacy subjects without changing the enrollment's pseudonym. */
+export function findVaultEnrollment(
+  enrollments: VaultEnrollment[],
+  subject: string,
+): VaultEnrollment | undefined {
+  const canonical = canonicalizeScheme(subject);
+  const matches = enrollments.filter(
+    enrollment => canonicalizeScheme(enrollment.drive_subject) === canonical,
+  );
+
+  // An older client can have created a separate row for the alias. Prefer
+  // a live backup over an empty row while keeping the exact match stable.
+  const backedUp = matches.filter(
+    enrollment =>
+      canRestoreVaultEnrollment(enrollment) &&
+      enrollment.last_backup_at !== null,
+  );
+  const candidates = backedUp.length ? backedUp : matches;
+
+  return (
+    candidates.find(enrollment => enrollment.drive_subject === subject) ??
+    candidates[0]
+  );
 }
 
 export async function listVaultDrives(): Promise<VaultEnrollment[]> {

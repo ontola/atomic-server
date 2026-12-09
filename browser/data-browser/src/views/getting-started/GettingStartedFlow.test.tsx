@@ -633,6 +633,28 @@ it('opens its own home without requiring another device', async () => {
   expect(screen.queryByText('Connect device')).toBeNull();
 });
 
+it.each([
+  { status: 'failed', error: new Error('Vault is temporarily unreachable') },
+  {
+    status: 'no-backup',
+    reason: 'drive is not backed up',
+    otherBackupAvailable: true,
+  },
+])('offers workspace recovery after a $status outcome', async outcome => {
+  state.hasData = false;
+  state.restoreVault.mockResolvedValue(outcome);
+
+  await show('?step=signin');
+  await act(async () => {
+    fireEvent.change(screen.getByLabelText('Agent secret'), {
+      target: { value: 'test-secret' },
+    });
+  });
+
+  expect(state.store.ensurePrivateDrive).not.toHaveBeenCalled();
+  expect(screen.getByText('Connect device')).toBeTruthy();
+});
+
 it('brings the drives the restored home lists along before opening it', async () => {
   state.hasData = false;
   state.restoreVault.mockImplementation(async () => {

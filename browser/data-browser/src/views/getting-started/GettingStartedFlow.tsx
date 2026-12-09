@@ -53,6 +53,7 @@ import {
 import {
   ensureVaultBackup,
   restoreListedDrives,
+  type VaultRestoreOutcome,
   restoreFromVault,
 } from '../../helpers/managed/vaultAutoBackup';
 import { isOriginWithoutNode } from '../../helpers/originNode';
@@ -754,13 +755,14 @@ export function GettingStartedFlow({
       // different situations answer `no-backup`; a screen that says only
       // "your data is on another device" hides which one this is.
       let vaultReason: string | undefined;
+      let restored: VaultRestoreOutcome | undefined;
 
       if (!hasData && target && !returnPath) {
         setWorkspaceStage('backup');
-        const restored = await withDeadline(
+        restored = await withDeadline(
           restoreFromVault(store, target),
           VAULT_RESTORE_TIMEOUT_MS,
-          { status: 'no-backup' as const, reason: 'timed out' },
+          { status: 'failed' as const, error: new Error('timed out') },
         );
 
         if (restored.status === 'restored') {
@@ -800,7 +802,7 @@ export function GettingStartedFlow({
       // own home. A foreign requested workspace must never be synthesized.
       const home =
         !hasData && target && !returnPath
-          ? await openPrivateHome(store, target, true)
+          ? await openPrivateHome(store, target, restored)
           : undefined;
 
       // The drives brought along are listed in the home, so only once it is here.

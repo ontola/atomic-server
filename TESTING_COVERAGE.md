@@ -1707,6 +1707,17 @@ Tauri embedded nodes from remote servers. Native background execution after OS
 suspension remains outside this scheduler's guarantees.
 
 
+Cloud Vault recovery regression tests cover legacy drive addresses, populated
+backups alongside empty alias enrollments, suspended backups that can still be
+read, and the recovered key epoch. `openPrivateHome.test.ts` and
+`GettingStartedFlow.test.tsx` verify that failed or timed-out recovery leaves the
+workspace recoverable without creating an empty home. The paired SaaS test
+`concurrent_enrollment_reuses_the_same_vault_for_both_schemes` verifies that
+simultaneous enrollments share the same row and pseudonym. The SaaS onboarding
+test restores the saved document from object storage into a new browser profile.
+Testing a production workspace from a packaged Mac app is a separate check.
+
+
 ## Desktop workspace discovery (2026-09-08)
 
 `sync::discover::tests::inspection_checks_access_without_importing_or_pairing`
