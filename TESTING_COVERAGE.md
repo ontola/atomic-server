@@ -4069,3 +4069,11 @@ CI portable-workspace regressions (`scripts/browser-bundle.test.mjs`) require th
 restored IAP branch to run every workspace unit suite and the independent MCP
 script checks before returning an aggregate failure, without rebuilding or
 installing dependencies in imported check workspaces.
+
+CI transport recovery regressions distinguish transient read-only SSH polling and
+Dagger runtime-image initialization failures from actual failed tests, source or
+receipt mismatches and phase launches. Retries remain finite and use the original
+campaign deadline. The resource-context-menu browser case waits for its new grid
+and focuses the sidebar link before opening lazy actions; all embedded-menu and
+right-click assertions remain enabled. The observed trace did not establish a
+production pointer-event defect.

@@ -248,7 +248,16 @@ class FakeController(fanout.Controller):
         self.node_update(node_id, status='ready')
 
     def prepare_dagger_api(self, node_id):
+        # Match the real source-bound, once-per-node preparation contract when
+        # a builder later joins the independent-check worker queue.
+        self.check_deadline()
+        prepared = self.read()['nodes'][node_id].get('dagger_api_prepared')
+        if prepared is not None:
+            if prepared.get('node_id') != node_id or prepared.get('source_commit') != self.config['source_commit']:
+                raise ValueError('Dagger API preparation belongs to a different node or source')
+            return
         self.events.append(('api-prepared', node_id))
+        self.node_update(node_id, dagger_api_prepared={'node_id': node_id, 'source_commit': self.config['source_commit']})
 
     def tiny_probe(self, builder, worker):
         self.events.append('tiny-probe')
@@ -1306,6 +1315,147 @@ class LifecycleTests(unittest.TestCase):
     def initialize(self):
         self.controller.initialize(self.controller.plan())
         self.controller.register_keys()
+
+    def observation_controller(self):
+        self.initialize()
+        ctl = self.controller
+        ctl.node_update('node-001', status='ready')
+        ctl.phase('node-001', 'check-rust-fmt', 'check', ['rust-fmt'])
+        ctl.node_update('node-001', status='running')
+        ctl.update(lambda state: state.update(deadline=(fanout.utcnow() + dt.timedelta(minutes=5)).isoformat()))
+        return ctl, json.dumps(ctl.read()['nodes']['node-001']['last_result'])
+
+    def test_observation_retries_reset_without_relaunching_completed_test(self):
+        ctl, result = self.observation_controller()
+        deadline = ctl.read()['deadline']
+        failure = fanout.CommandExecutionError('Command failed: ssh (exit 255): kex_exchange_identification: read: Connection reset by peer')
+        with mock.patch.object(ctl, 'ssh', side_effect=[failure, result]) as remote, \
+             mock.patch.object(fanout.time, 'sleep'), mock.patch.object(ctl, 'phase') as launch:
+            self.assertTrue(fanout.Controller.observe(ctl, 'node-001'))
+        self.assertEqual(remote.call_count, 2)
+        self.assertEqual(remote.call_args_list[0].args, remote.call_args_list[1].args)
+        self.assertTrue(remote.call_args.args[1].startswith('if test -f '))
+        launch.assert_not_called()
+        self.assertEqual(ctl.read()['deadline'], deadline)
+        self.assertEqual(ctl.read()['nodes']['node-001']['phase_results']['check-rust-fmt'], json.loads(result))
+
+    def test_observation_transport_retry_exhaustion_remains_fatal(self):
+        ctl, _ = self.observation_controller()
+        failure = fanout.CommandExecutionError('Command failed: ssh (exit 255): ssh: connect to host 192.0.2.1 port 22: Connection timed out')
+        with mock.patch.object(ctl, 'ssh', side_effect=failure) as remote, mock.patch.object(fanout.time, 'sleep'):
+            with self.assertRaises(fanout.CommandExecutionError):
+                fanout.Controller.observe(ctl, 'node-001')
+        self.assertEqual(remote.call_count, 3)
+        self.assertEqual(ctl.read()['nodes']['node-001']['status'], 'running')
+
+    def test_observation_nontransport_and_provenance_errors_never_retry(self):
+        ctl, result = self.observation_controller()
+        failures = [fanout.CommandExecutionError('Command failed: ssh (exit 255): Permission denied (publickey)'),
+                    fanout.CommandExecutionError('Command failed: ssh (exit 255): Host key verification failed'),
+                    fanout.CommandExecutionError('Command failed: ssh (exit 1): cat: Permission denied'),
+                    RuntimeError('Connection reset by peer')]
+        for failure in failures:
+            with self.subTest(failure=str(failure)), mock.patch.object(ctl, 'ssh', side_effect=failure) as remote:
+                with self.assertRaises(type(failure)):
+                    fanout.Controller.observe(ctl, 'node-001')
+                self.assertEqual(remote.call_count, 1)
+        for output in ('{bad json', json.dumps(dict(json.loads(result), source_commit='b' * 40))):
+            with self.subTest(output=output), mock.patch.object(ctl, 'ssh', return_value=output) as remote:
+                with self.assertRaises(ValueError):
+                    fanout.Controller.observe(ctl, 'node-001')
+                self.assertEqual(remote.call_count, 1)
+
+    def test_observation_timeout_retry_and_deadline_are_bounded(self):
+        ctl, result = self.observation_controller()
+        with mock.patch.object(ctl, 'ssh', side_effect=[subprocess.TimeoutExpired('ssh', 45), result]) as remote, \
+             mock.patch.object(fanout.time, 'sleep'):
+            self.assertTrue(fanout.Controller.observe(ctl, 'node-001'))
+        self.assertEqual(remote.call_count, 2)
+        for late_success in (False, True):
+            ctl.node_update('node-001', status='running')
+            deadline = (fanout.utcnow() + dt.timedelta(seconds=1)).isoformat()
+            ctl.update(lambda state: state.update(deadline=deadline))
+            def expired(*args, **kwargs):
+                self.assertLessEqual(kwargs['timeout'], 1)
+                ctl.update(lambda state: state.update(deadline=(fanout.utcnow() - dt.timedelta(seconds=1)).isoformat()))
+                if late_success:
+                    return result
+                raise subprocess.TimeoutExpired('ssh', 45)
+            with self.subTest(late_success=late_success), mock.patch.object(ctl, 'ssh', side_effect=expired) as remote:
+                with self.assertRaises(TimeoutError):
+                    fanout.Controller.observe(ctl, 'node-001')
+                self.assertEqual(remote.call_count, 1)
+                self.assertEqual(ctl.read()['nodes']['node-001']['status'], 'running')
+
+    def test_check_worker_prepares_api_before_claiming_and_launching_any_check(self):
+        self.initialize()
+        ctl = self.controller
+        pending = fanout.queue.Queue()
+        pending.put(('rust-fmt', ['rust-fmt']))
+        def prewarm(key):
+            self.assertEqual(pending.qsize(), 1)
+            self.assertFalse(any(isinstance(event, tuple) and event[0] == key for event in ctl.events))
+        with mock.patch.object(ctl, 'prepare_dagger_api', side_effect=prewarm) as prepare:
+            ctl.run_check_worker('node-001', pending)
+        prepare.assert_called_once_with('node-001')
+        self.assertEqual(ctl.events.count(('node-001', 'check-rust-fmt')), 1)
+
+    def test_check_worker_api_failure_never_claims_or_launches_test(self):
+        self.initialize()
+        pending = self.controller.new_check_queue()
+        with mock.patch.object(self.controller, 'prepare_dagger_api', side_effect=RuntimeError('API unavailable')), \
+             mock.patch.object(self.controller, 'phase') as launch:
+            with self.assertRaisesRegex(RuntimeError, 'API unavailable'):
+                self.controller.run_check_worker('node-001', pending)
+        self.assertEqual(pending.qsize(), len(fanout.CHECKS))
+        launch.assert_not_called()
+
+    def test_check_worker_retries_only_api_registry_initialization_then_runs_test_once(self):
+        ctl = self.late_browser_controller()
+        pending = fanout.queue.Queue()
+        pending.put(('rust-fmt', ['rust-fmt']))
+        deadline = (fanout.utcnow() + dt.timedelta(minutes=5)).isoformat()
+        ctl.update(lambda state: state.update(deadline=deadline))
+        failure = fanout.CommandExecutionError('Command failed: ssh (exit 1): failed to initialize module: '
+            'failed to resolve image "docker.io/oven/bun:1.3.0-alpine": failed to do request: '
+            'Head "https://registry-1.docker.io/v2/oven/bun/manifests/sha256:fixture": '
+            'dial tcp 98.89.187.10:443: i/o timeout')
+        with mock.patch.object(fanout, 'execute') as upload, \
+             mock.patch.object(ctl, 'ssh', side_effect=[failure, 'API functions']) as remote, \
+             mock.patch.object(fanout.time, 'sleep'):
+            ctl.run_check_worker('node-004', pending)
+        self.assertEqual(upload.call_count, 1, 'fixture upload is not retried')
+        self.assertEqual(remote.call_count, 2)
+        self.assertTrue(all(call.args[1] == 'cd /opt/atomic-ci/repo && dagger functions'
+                            for call in remote.call_args_list))
+        self.assertEqual(ctl.events.count(('node-004', 'check-rust-fmt')), 1)
+        self.assertEqual(ctl.read()['deadline'], deadline)
+        self.assertEqual(ctl.read()['nodes']['node-004']['dagger_api_prepared']['source_commit'], SHA)
+        self.assertEqual((ctl.root / 'node-004/dagger-functions.log').read_text(), 'API functions')
+
+    def test_api_registry_retry_exhaustion_and_other_errors_never_launch_test(self):
+        ctl = self.late_browser_controller()
+        transient = ('Command failed: ssh (exit 1): failed to initialize module: failed to do request: '
+            'Head "https://registry-1.docker.io/v2/oven/bun/manifests/sha256:fixture": '
+            'dial tcp 98.89.187.10:443: i/o timeout')
+        for diagnostic, attempts in ((transient, 3),
+                (transient.replace('i/o timeout', 'unauthorized'), 1),
+                (transient.replace('oven/bun', 'library/node'), 1),
+                (transient.replace('failed to initialize module', 'test assertion failed'), 1),
+                ('Command failed: ssh (exit 255): Connection reset by peer', 1),
+                ('Command failed: ssh (exit 1): TypeScript type error', 1)):
+            with self.subTest(diagnostic=diagnostic):
+                pending = ctl.new_check_queue()
+                with mock.patch.object(fanout, 'execute') as upload, \
+                     mock.patch.object(ctl, 'ssh', side_effect=fanout.CommandExecutionError(diagnostic)) as remote, \
+                     mock.patch.object(fanout.time, 'sleep'), mock.patch.object(ctl, 'phase') as launch:
+                    with self.assertRaises(fanout.CommandExecutionError):
+                        ctl.run_check_worker('node-004', pending)
+                self.assertEqual(remote.call_count, attempts)
+                self.assertEqual(upload.call_count, 1)
+                self.assertEqual(pending.qsize(), len(fanout.CHECKS))
+                self.assertNotIn('dagger_api_prepared', ctl.read()['nodes']['node-004'])
+                launch.assert_not_called()
 
     def three_node_controller(self):
         settings = config(self.root, 4)

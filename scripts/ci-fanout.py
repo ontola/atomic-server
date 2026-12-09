@@ -51,6 +51,29 @@ class CommandExecutionError(RuntimeError):
     """A subprocess completed unsuccessfully, rather than a controller defect."""
 
 
+def transient_observation_error(error):
+    """Only a lost SSH transport, never an auth, remote-command or data error."""
+    if isinstance(error, subprocess.TimeoutExpired):
+        return True
+    return (isinstance(error, CommandExecutionError)
+            and str(error).startswith('Command failed: ssh (exit 255):')
+            and any(message in str(error).lower() for message in (
+                'connection reset by peer', 'connection timed out', 'operation timed out',
+                'timeout, server ')))
+
+
+def transient_dagger_api_error(error):
+    """The observed cold Bun SDK registry lookup failure, before any test runs."""
+    diagnostic = str(error).lower()
+    return (isinstance(error, CommandExecutionError)
+            and diagnostic.startswith('command failed: ssh (exit 1):')
+            and 'failed to initialize module' in diagnostic
+            and 'https://registry-1.docker.io/v2/oven/bun/manifests/' in diagnostic
+            and any(message in diagnostic for message in (
+                'i/o timeout', 'connection reset by peer', 'connection timed out',
+                'tls handshake timeout')))
+
+
 class PhaseFailure(RuntimeError):
     """A completed check/test failed; independent scheduled work can continue."""
 
@@ -913,6 +936,23 @@ runcmd:
         return execute(['ssh', *self.ssh_options(node, first), 'root@' + node['ip'], command],
                        timeout=timeout, input=input, text=True)
 
+    def read_only_ssh(self, node_id, command, maximum, retryable, operation):
+        # Callers are result observation and API introspection only. In
+        # particular, phase launches/uploads/tests must never use this retry.
+        for attempt in range(3):
+            try:
+                output = self.ssh(node_id, command, timeout=self.artifact_transfer_timeout(maximum))
+            except (CommandExecutionError, subprocess.TimeoutExpired) as error:
+                self.check_deadline()
+                if attempt == 2 or not retryable(error):
+                    raise
+                self.event(node_id + ': transient ' + operation + ' failure; retry '
+                           + str(attempt + 2) + '/3: ' + str(error))
+                time.sleep(self.artifact_transfer_timeout(2))
+            else:
+                self.check_deadline()
+                return output
+
     def scp(self, node_id, sources, destination, download=False, timeout=180, cancel=None):
         node = self.read()['nodes'][node_id]
         remote = 'root@' + node['ip'] + ':'
@@ -1025,7 +1065,7 @@ dagger version
         command = ('if test -f ' + shlex.quote(path) + '; then cat ' + shlex.quote(path) +
                    '; else systemctl show atomic-ci-' + node['phase'] +
                    '.service --property=ActiveState --property=SubState; fi')
-        output = self.ssh(node_id, command)
+        output = self.read_only_ssh(node_id, command, 45, transient_observation_error, 'result observation')
         if output.lstrip().startswith('{'):
             result = json.loads(output)
             expected = {'batch_key': self.config['batch_key'], 'source_commit': self.config['source_commit'],
@@ -1094,6 +1134,9 @@ dagger version
         return pending
 
     def run_check_worker(self, node_id, pending):
+        # Cold SDK/container initialization is infrastructure preparation, not
+        # a failed test. Prove the pinned API is usable before claiming work.
+        self.prepare_dagger_api(node_id)
         while True:
             self.check_deadline()
             try:
@@ -1867,8 +1910,8 @@ systemctl reload ssh
         execute(['ssh', *self.ssh_options(node), 'root@' + node['ip'],
                  'mkdir -p /opt/atomic-ci/oci-smoke && tar -C /opt/atomic-ci/oci-smoke -xzf -'],
                 input=data.getvalue(), timeout=self.artifact_transfer_timeout(60))
-        output = self.ssh(node_id, 'cd /opt/atomic-ci/repo && dagger functions',
-                          timeout=self.artifact_transfer_timeout(300))
+        output = self.read_only_ssh(node_id, 'cd /opt/atomic-ci/repo && dagger functions',
+                                    300, transient_dagger_api_error, 'Dagger API initialization')
         (self.root / node_id / 'dagger-functions.log').write_text(output)
         self.check_deadline()
         self.node_update(node_id, dagger_api_prepared={'node_id': node_id,

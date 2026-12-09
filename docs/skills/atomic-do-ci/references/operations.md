@@ -332,6 +332,16 @@ lifetimes separately. Fetching reports must not download the multi-GB cache.
 
 ## Monitor, interpret and clean up
 
+Full-CI workers prepare the source-bound Dagger API before claiming check jobs.
+Known Docker Hub Bun-SDK initialization connection timeouts may retry that
+introspection up to three times. Read-only result polling likewise retries a
+lost SSH transport up to three times, with each attempt and delay bounded by
+the original campaign deadline. Retry events remain in the controller log.
+Phase launches and tests still execute once; authentication, source/receipt
+mismatches and other command failures remain fatal. These infrastructure
+retries are separate from the final failed-browser-test retry round.
+
+
 Keep the controller alive and the laptop awake if it owns orchestration; an
 awake assertion does not guarantee operation with the lid closed. Preserve logs
 and state outside the checkout. On interruption, use the same ledger/deadline;
