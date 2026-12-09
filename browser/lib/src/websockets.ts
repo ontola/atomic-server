@@ -76,7 +76,7 @@ import {
   debugFrameInfo,
 } from './ws-v2.js';
 import { BLOB } from './urls.js';
-import { hexToBytes } from './value.js';
+import { bytesToHex, hexToBytes } from './value.js';
 import {
   livenessAction,
   LIVENESS_CHECK_MS,
@@ -132,6 +132,10 @@ const ENVELOPE_SLICE_GAP_MS = 150;
 const SEARCH_INDEX_SLICE = 100;
 
 const REQUEST_TIMEOUT = 10000;
+/** How long {@link WSClient.fetchBlobs} waits for one attachment. */
+const BLOB_FETCH_TIMEOUT = 15_000;
+/** Attachments {@link WSClient.fetchBlobs} asks for at once. */
+const BLOB_FETCH_CONCURRENCY = 8;
 
 /** The typed error a GET (or one GET_MANY entry) is refused with. Legacy GET
  *  errors carry UNKNOWN plus the typed Rust error prefix; preserving the
@@ -344,6 +348,9 @@ export class WSClient {
       timer: ReturnType<typeof setTimeout>;
     }
   >();
+  /** Callers of {@link fetchBlobs} waiting for a hash (hex) to arrive. A
+   *  `BLOB_RESPONSE` carries no request id, so they are matched by hash. */
+  private blobWaiters = new Map<string, Set<() => void>>();
   /** Pending GET_MANY batches awaiting their `GET_MANY_RESULT`, keyed by
    *  request_id. One resolver per batch; entries come back in request order. */
   private pendingGetManys = new Map<
@@ -1130,6 +1137,48 @@ export class WSClient {
   }
 
   /**
+   * Ask the server for these attachments and resolve once each has arrived
+   * and been stored, or `timeoutMs` passed without it. Never rejects: the
+   * caller reads the local database to see what came. A server that lacks a
+   * blob answers with an uncorrelated "Blob not found", so a missing one shows
+   * up as a timeout. A few at a time, since each answer carries a whole file.
+   */
+  public async fetchBlobs(
+    hashes: Uint8Array[],
+    timeoutMs = BLOB_FETCH_TIMEOUT,
+  ): Promise<void> {
+    for (let i = 0; i < hashes.length; i += BLOB_FETCH_CONCURRENCY) {
+      if (this.readyState !== WebSocket.OPEN) return;
+
+      await Promise.all(
+        hashes.slice(i, i + BLOB_FETCH_CONCURRENCY).map(
+          hash =>
+            new Promise<void>(resolve => {
+              const key = bytesToHex(hash);
+              const waiters = this.blobWaiters.get(key) ?? new Set();
+
+              const done = () => {
+                clearTimeout(timer);
+                waiters.delete(done);
+
+                if (waiters.size === 0 && this.blobWaiters.get(key) === waiters)
+                  this.blobWaiters.delete(key);
+
+                resolve();
+              };
+
+              const timer = setTimeout(done, timeoutMs);
+
+              waiters.add(done);
+              this.blobWaiters.set(key, waiters);
+              this.sendBinary(encodeBlobRequest(hash));
+            }),
+        ),
+      );
+    }
+  }
+
+  /**
    * Send a signed commit over the WebSocket. Resolves with the
    * server's created commit resource (same shape as HTTP `/commit`
    * returns) once a `COMMIT_OK` with a matching request id arrives.
@@ -1756,7 +1805,19 @@ export class WSClient {
         const resp = decodeBlobResponse(payload);
 
         if (resp) {
-          this.store.getClientDb()?.putBlob(resp.hash, resp.bytes);
+          const stored =
+            this.store.getClientDb()?.putBlob(resp.hash, resp.bytes) ??
+            Promise.resolve();
+          const key = bytesToHex(resp.hash);
+          const waiters = this.blobWaiters.get(key);
+          this.blobWaiters.delete(key);
+          // Released once the bytes are written, so a waiter that reads them
+          // back finds them; a failed write is found missing by that read.
+          stored
+            .catch((e: unknown) =>
+              console.warn('[WS] storing a received blob failed:', e),
+            )
+            .finally(() => waiters?.forEach(release => release()));
         }
 
         break;
