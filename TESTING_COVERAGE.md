@@ -1530,8 +1530,9 @@ native clients.
 - `lib/src/runtime/node.rs` injects a failure into the batch that writes the
   outbox. The old resource value remains visible, and the same resource can
   be saved again. `lib/tests/outbox_save_durability.rs` exits a child process
-  immediately after a native save returns, reopens file-backed redb, and
-  applies the recovered outgoing edit to a replica of the original document.
+  immediately after a native save returns, reopens file-backed redb (and
+  legacy sled with `db-sled` enabled), and applies the recovered outgoing
+  edit to a replica of the original document.
 - `local-save-persistence.test.ts` checks required offline/unhosted save
   persistence through the real Resource/signing/outbox path with a stubbed worker
   boundary: missing, unsupported and failing storage reject; edits and signed
