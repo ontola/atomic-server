@@ -216,7 +216,7 @@ def validate_archive(path, source, check=None):
 WORKER_PROFILES = {
     '64-core': {'vcpus': 64, 'workers': 24, 'server_workers': 32},
     '32-core': {'vcpus': 32, 'workers': 12, 'server_workers': 16},
-    '4-core': {'vcpus': 4, 'workers': 2, 'server_workers': 4},
+    '4-core': {'vcpus': 4, 'workers': 1, 'server_workers': 4},
 }
 
 
@@ -245,10 +245,33 @@ def validate_focused_browser(selection):
 
 
 def focused_browser_args(source, selection, workers, destination):
-    validate_focused_browser(selection)
+    selections = focused_browser_selections(selection)
+    if isinstance(selection, list):
+        return ['browser-focused', '--expected-commit', source, '--test-selections-json',
+                focused_browser_selection_json(selections), '--playwright-workers', str(workers),
+                'export', '--path', destination]
     return ['browser-focused', '--expected-commit', source, '--test-file', selection['file'],
             '--test-title', selection['title'], '--playwright-project', selection['project'],
             '--playwright-workers', str(workers), 'export', '--path', destination]
+
+
+def focused_browser_selections(selection):
+    selections = [selection] if isinstance(selection, dict) else selection
+    if not isinstance(selections, list) or not 1 <= len(selections) <= 16:
+        raise ValueError('focused_browser requires between one and sixteen exact selections')
+    seen = set()
+    for item in selections:
+        validate_focused_browser(item)
+        key = (item['project'], item['file'], item['title'])
+        if key in seen:
+            raise ValueError('focused browser selections must be distinct')
+        seen.add(key)
+    return selections
+
+
+def focused_browser_selection_json(selections):
+    return json.dumps([{'project': item['project'], 'testFile': item['file'], 'testTitle': item['title']}
+                       for item in selections], ensure_ascii=False, separators=(',', ':'))
 
 
 def validate_config(config):
@@ -263,7 +286,7 @@ def validate_config(config):
     if 'check_only' in config and config['check_only'] not in ('flutter-test', 'browser-focused'):
         raise ValueError('check_only supports only standalone flutter-test or browser-focused')
     if config.get('check_only') == 'browser-focused':
-        validate_focused_browser(config.get('focused_browser'))
+        focused_browser_selections(config.get('focused_browser'))
     elif 'focused_browser' in config:
         raise ValueError('focused_browser requires the explicit browser-focused scope')
     if not safe_slug(config.get('batch_key')):
@@ -328,11 +351,12 @@ def validate_config(config):
         if type(account.get('nodes')) is not int or not 1 <= account['nodes'] <= 128:
             raise ValueError('each account needs a positive node count')
     total = sum(account['nodes'] for account in accounts)
-    if not 2 <= total <= 128:
-        raise ValueError('total nodes must be between 2 and 128')
+    minimum_nodes = 1 if config.get('check_only') else 2
+    if not minimum_nodes <= total <= 128:
+        raise ValueError('total nodes must be between ' + str(minimum_nodes) + ' and 128')
     initial = config.setdefault('initial_nodes', min(total, len(CHECKS) + 1))
-    if type(initial) is not int or not 2 <= initial <= total:
-        raise ValueError('initial_nodes must be an integer between 2 and total nodes')
+    if type(initial) is not int or not minimum_nodes <= initial <= total:
+        raise ValueError('initial_nodes must be an integer between ' + str(minimum_nodes) + ' and total nodes')
     return config
 
 
@@ -437,36 +461,43 @@ def zero_retry_project(report):
 
 
 def focused_browser_identity(report, selection, executed=False):
-    """One exact listed case, and (after execution) one ordinary retry-zero pass."""
-    validate_focused_browser(selection)
-    if (zero_retry_project(report) != selection['project'] or report.get('errors') != []
+    """The exact selected set, with one ordinary retry-zero result per case."""
+    selections = focused_browser_selections(selection)
+    if (zero_retry_project(report) != 'chromium' or report.get('errors') != []
             or type(report['config']['projects'][0].get('retries')) is not int):
         raise ValueError('focused browser report project/errors differ')
     cases = report_cases(report)
-    if len(cases) != 1:
-        raise ValueError('focused browser selection must contain exactly one test')
-    identity, spec, test = cases[0]
-    raw_file = spec.get('file', '')
-    file = raw_file.replace('\\', '/').removeprefix('/app/e2e/') if isinstance(raw_file, str) else ''
-    if (file != selection['file'] or ' '.join(identity[4]) != selection['title']
-            or not isinstance(spec.get('id'), str)
-            or not spec['id'] or type(identity[2]) is not int or type(identity[3]) is not int
-            or identity[2] <= 0 or identity[3] <= 0):
-        raise ValueError('focused browser report identity differs from exact selection')
+    if len(cases) != len(selections):
+        raise ValueError('focused browser selection must contain exactly the selected tests')
     shard = report.get('config', {}).get('shard')
     if (not isinstance(shard, dict) or set(shard) != {'current', 'total'}
             or any(type(shard[key]) is not int or shard[key] != 1 for key in ('current', 'total'))):
         raise ValueError('focused browser report is not a single shard')
-    if executed:
-        results = test.get('results')
-        if (test.get('status') != 'expected' or test.get('expectedStatus') != 'passed'
-                or not isinstance(results, list) or len(results) != 1
-                or results[0].get('status') != 'passed'
-                or type(results[0].get('retry')) is not int or results[0]['retry'] != 0):
-            raise ValueError('focused browser case did not pass exactly once without retries')
-    elif test.get('expectedStatus') != 'passed' or test.get('results') != []:
-        raise ValueError('focused browser list must contain exactly one unexecuted runnable test')
-    return identity, spec['id']
+    expected = {(item['project'], item['file'], item['title']) for item in selections}
+    seen, ids, identities = set(), set(), []
+    for identity, spec, test in cases:
+        raw_file = spec.get('file', '')
+        file = raw_file.replace(chr(92), '/').removeprefix('/app/e2e/') if isinstance(raw_file, str) else ''
+        key = (identity[0], file, ' '.join(identity[4]))
+        if (key not in expected or key in seen or not isinstance(spec.get('id'), str)
+                or not spec['id'] or spec['id'] in ids or type(identity[2]) is not int
+                or type(identity[3]) is not int or identity[2] <= 0 or identity[3] <= 0):
+            raise ValueError('focused browser report identity differs from exact selection')
+        seen.add(key)
+        ids.add(spec['id'])
+        if executed:
+            results = test.get('results')
+            if (test.get('status') != 'expected' or test.get('expectedStatus') != 'passed'
+                    or not isinstance(results, list) or len(results) != 1
+                    or results[0].get('status') != 'passed'
+                    or type(results[0].get('retry')) is not int or results[0]['retry'] != 0):
+                raise ValueError('focused browser case did not pass exactly once without retries')
+        elif test.get('expectedStatus') != 'passed' or test.get('results') != []:
+            raise ValueError('focused browser list must contain only unexecuted runnable tests')
+        identities.append((identity, spec['id']))
+    if seen != expected:
+        raise ValueError('focused browser report selection is incomplete')
+    return identities[0] if isinstance(selection, dict) else tuple(sorted(identities))
 
 
 def failed_browser_cases(report):
@@ -752,6 +783,9 @@ class Controller:
                         builder_ready_before_parallel_initial_nodes=False,
                         two_machine_preflight_before_real_build=False,
                         browser_canary_before_additional_shards=False)
+            if focused:
+                plan.update(focused_browser=copy.deepcopy(self.config['focused_browser']),
+                            selected_test_count=len(focused_browser_selections(self.config['focused_browser'])))
         return plan
 
     def initialize(self, plan):
@@ -1999,7 +2033,7 @@ systemctl reload ssh
         self.update(lambda state:state.update(oci_probe_passed_at=stamp()))
 
     def run_selected_browser(self):
-        """One exact browser case; this evidence never certifies full CI."""
+        """An exact browser case set; this evidence never certifies full CI."""
         node_id = next(iter(self.read()['nodes']))
         selection = self.config['focused_browser']
         phase = 'browser-focused'
@@ -2043,14 +2077,17 @@ systemctl reload ssh
         receipt_path = root / 'browser-run.json'
         receipt = json.loads(receipt_path.read_text())
         fingerprint = node.get('source_input_fingerprint', '')
-        expected_receipt = {'version': 1, 'kind': 'browser-focused', 'sourceCommit': self.config['source_commit'],
-            'sourceFingerprint': fingerprint, 'project': selection['project'], 'testFile': selection['file'],
-            'testTitle': selection['title'], 'shardIndex': 1, 'shardCount': 1, 'playwrightRetries': 0,
+        selections = focused_browser_selections(selection)
+        selection_json = focused_browser_selection_json(selections)
+        expected_receipt = {'version': 2, 'kind': 'browser-focused', 'sourceCommit': self.config['source_commit'],
+            'sourceFingerprint': fingerprint, 'selectionJson': selection_json,
+            'selectionSha256': hashlib.sha256(selection_json.encode('utf-8')).hexdigest(),
+            'selectedCount': len(selections), 'shardIndex': 1, 'shardCount': 1, 'playwrightRetries': 0,
             'playwrightWorkers': self.config['workers'], 'httpWorkersRequested': self.config['server_workers']}
         if (not re.fullmatch(r'[a-f0-9]{64}', fingerprint)
                 or any(receipt.get(key) != value for key, value in expected_receipt.items())
                 or any(type(receipt.get(key)) is not int for key in ('version', 'shardIndex', 'shardCount',
-                    'playwrightRetries', 'playwrightWorkers', 'httpWorkersRequested'))):
+                    'playwrightRetries', 'playwrightWorkers', 'httpWorkersRequested', 'selectedCount'))):
             raise ValueError('selected browser execution receipt identity differs')
         artifacts = {'reportSha256': 'test-results.json', 'listSha256': 'selected-test-list.json',
                      'lastRunSha256': 'test-results/.last-run.json', 'exitCodeSha256': 'test-exit-code'}
@@ -2069,12 +2106,12 @@ systemctl reload ssh
         if focused_browser_identity(listed, selection) != focused_browser_identity(report, selection, executed=True):
             raise ValueError('selected browser execution differs from the verified test list')
         self.check_deadline()
-        scoped = dict(expected, status='passed', validation_scope='selected-browser', selection=selection,
+        scoped = dict(expected, status='passed', validation_scope='selected-browser', selections=selections,
                       source_fingerprint=fingerprint, browser_run_sha256=file_sha256(receipt_path),
                       result_sha256=file_sha256(result_path), result_path=str(result_path.relative_to(self.root)),
                       artifact_hashes={field: receipt[field] for field in artifacts}, finished_at=result['finished_at'])
         self.update(lambda state: state.update(selected_browser_receipt=scoped, validation_completed_at=stamp()))
-        self.cleanup('selected browser case passed; unrelated full CI checks were not run', successful=True)
+        self.cleanup(str(len(selections)) + ' selected browser cases passed; unrelated full CI checks were not run', successful=True)
 
     def run_selected_check(self):
         """One explicit standalone check; this receipt never certifies full CI."""

@@ -1660,7 +1660,7 @@ class LauncherTests(unittest.TestCase):
             plan = controller.plan()
         self.assertEqual((plan['test_nodes'], plan['initial_nodes'], plan['browser_shards']), (29, 3, 29))
         self.assertEqual(plan['worker_budget'], {'profile':'4-core', 'profile_vcpus':4,
-                         'playwright_workers_per_host':2, 'http_workers_requested':4})
+                         'playwright_workers_per_host':1, 'http_workers_requested':4})
         hourly = 29 * .09524 + .04 + .0015
         self.assertAlmostEqual(plan['hourly_usd'], hourly)
         self.assertAlmostEqual(plan['maximum_estimated_usd'], hourly * (3.4 + 120 / 3600) + .15)
@@ -1749,6 +1749,27 @@ class LauncherTests(unittest.TestCase):
         self.assertEqual(plan['check_jobs'], [])
         self.assertAlmostEqual(plan['hourly_usd'], 4.5415)
         self.assertEqual(self.api.creates, [])
+
+    def test_exact_browser_batch_one_configured_worker_is_priced_and_full_one_node_rejected(self):
+        selection = [{'project': 'chromium', 'file': 'tests/a.spec.ts', 'title': 'first case'},
+                     {'project': 'chromium', 'file': 'tests/b.spec.ts', 'title': 'second case'}]
+        settings = copy.deepcopy(self.config)
+        settings.update(check_only='browser-focused', focused_browser=selection, initial_nodes=1)
+        settings['accounts'][0]['nodes'] = 1
+        controller = launch.CloudLauncher(settings, api=self.api, run=self.run_command, now=lambda: self.clock)
+        worker = {'validation_scope': 'selected-browser', 'check_jobs': [], 'browser_shards': 1, 'initial_nodes': 1}
+        with self.source_plan(), mock.patch.object(launch.BASE.Controller, 'plan', return_value=worker):
+            plan = controller.plan()
+        self.assertEqual(plan['configured_test_nodes'], 1)
+        self.assertEqual(plan['test_nodes'], 1)
+        self.assertEqual(plan['focused_browser'], selection)
+        self.assertEqual(plan['selected_test_count'], 2)
+        self.assertAlmostEqual(plan['hourly_usd'], 1.5415)
+        self.assertEqual(self.api.creates, [])
+        settings.pop('focused_browser')
+        settings.pop('check_only')
+        with self.assertRaises(ValueError):
+            launch.CloudLauncher(settings, api=self.api, run=self.run_command, now=lambda: self.clock)
 
     def test_core_profile_is_frozen_into_remote_config_and_public_plan(self):
         self.config['worker_profile'] = '64-core'

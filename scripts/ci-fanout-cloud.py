@@ -86,9 +86,10 @@ def validate_config(config):
     if Path(config['root']).is_relative_to(mount) or Path(config['credentials']).is_relative_to(mount) or Path(config['repo']).is_relative_to(mount):
         raise ValueError('credentials, runtime and source must stay on the boot disk')
     accounts = fanout.get('accounts')
+    minimum_nodes = 1 if fanout.get('check_only') in ('flutter-test', 'browser-focused') else 2
     if (not isinstance(accounts, list) or len(accounts) != 1 or not isinstance(accounts[0], dict)
-            or type(accounts[0].get('nodes')) is not int or not 2 <= accounts[0]['nodes'] <= 35):
-        raise ValueError('fanout requires one account and between two and 35 test machines')
+            or type(accounts[0].get('nodes')) is not int or not minimum_nodes <= accounts[0]['nodes'] <= 35):
+        raise ValueError('fanout requires one account and between ' + str(minimum_nodes) + ' and 35 test machines')
     total = accounts[0]['nodes']
     expected = dict(account, nodes=total)
     if accounts != [expected] or fanout.get('batch_key') != config['batch_key'] or fanout.get('source_commit') != config['source_commit']:

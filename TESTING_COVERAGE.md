@@ -4089,5 +4089,17 @@ limited to one automatic retry. Other-resource errors, blocked storage and an
 import that never reaches the entry body do not create reload loops. Related
 boot-splash and stale-chunk tests retain their existing behavior. The triggering
 DO trace contains 16 aborted required static imports and an unavailable Store;
-it does not prove which service-worker path cancelled those requests. A fresh
-real-browser/full-CI run is still required for the changed production bundle.
+it does not prove which service-worker path cancelled those requests. Live-server acceptance exercises the affected browser cases at the changed
+source. Reusing earlier unaffected results requires their original SHA and a
+reviewed intervening diff.
+
+
+Focused DO browser validation (2026-12-09): `ci-fanout.test.py` and
+`ci-fanout-cloud.test.py` cover one-worker selected scopes, complete exact
+multi-case report/list identity sets, native exit/source/selection/artifact
+hashes, skip/retry/extra/missing rejection, finite deadlines and owned cleanup.
+A full run still rejects one configured worker. Selected receipts never claim a
+fresh complete CI pass. `browser-bundle.test.mjs` exercises the focused Dagger
+path and pinned Playwright list/run behavior with literal selectors; ordinary
+Flutter/full-suite paths retain their existing gates. Fake-provider and local unit passes remain distinct from live-server browser
+acceptance, which requires the selected source and actual result receipts.

@@ -357,10 +357,20 @@ async function sourceSubject(page: Page, kind: string, collection?: string) {
 }
 
 async function selectView(page: Page, name: string) {
+  const menu = page.getByRole('menu');
+
+  const dismissMenu = async () => {
+    if (await menu.count()) await menu.press('Escape');
+    await expect(menu).toHaveCount(0);
+  };
+
+  await dismissMenu();
   const tab = page.getByRole('tab', { name, exact: true });
   await expect(tab).toBeVisible({ timeout: 30_000 });
   if ((await tab.getAttribute('aria-selected')) !== 'true') await tab.click();
   await expect(tab).toHaveAttribute('aria-selected', 'true');
+  // An already-active tab opens its menu; navigation must leave it closed.
+  await dismissMenu();
 }
 
 async function browse(page: Page) {

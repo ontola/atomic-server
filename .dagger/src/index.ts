@@ -33,8 +33,9 @@ import {
 import {
   BROWSER_FOCUSED_LIST_CHECK_SCRIPT,
   focusedBrowserScripts,
-  focusedBrowserSelection,
+  focusedBrowserSelections,
 } from './browser-focused';
+import { createHash } from 'node:crypto';
 
 /**
  * Bumps the mtime of every mounted workspace source before cargo runs.
@@ -2957,25 +2958,32 @@ export class AtomicServer {
     }
   }
 
-  /** One exact browser case built from this source, with no immediate retries. */
+  /** One exact browser case set built from this source, with no immediate retries. */
   @func()
   async browserFocused(
     @argument() expectedCommit: string,
-    @argument() testFile: string,
-    @argument() testTitle: string,
+    @argument() testFile: string = '',
+    @argument() testTitle: string = '',
     @argument() playwrightProject: string = 'chromium',
     @argument() playwrightWorkers: number = 2,
+    /** Optional exact case array; never combined with legacy file/title flags. */
+    @argument() testSelectionsJson: string = '',
   ): Promise<Directory> {
     validateBundleCommit(expectedCommit);
     validateBrowserShard(1, 1, playwrightWorkers, 0);
     if (playwrightWorkers > 64)
       throw new Error('Focused browser workers must be between 1 and 64');
-    const selection = focusedBrowserSelection(
+    const selections = focusedBrowserSelections(
       playwrightProject,
       testFile,
       testTitle,
+      testSelectionsJson,
     );
-    const scripts = focusedBrowserScripts(selection);
+    const selectionJson = JSON.stringify(selections);
+    const selectionSha256 = createHash('sha256')
+      .update(selectionJson, 'utf8')
+      .digest('hex');
+    const scripts = focusedBrowserScripts(selections);
     const sourceFingerprint = await this.browserSourceFingerprint();
     this.e2eRun = {
       shardCount: 1,
@@ -2990,7 +2998,7 @@ export class AtomicServer {
         'node',
         '-e',
         BROWSER_FOCUSED_LIST_CHECK_SCRIPT,
-        JSON.stringify(selection),
+        selectionJson,
       ]);
     const listSha256 = await this.browserArtifactHash(
       selected.file('/selected-test-list.json'),
@@ -2998,11 +3006,13 @@ export class AtomicServer {
     const run = this.e2eShardContainer(selected, 1, 1, undefined, scripts.run);
 
     return this.exportBrowserRun(run, {
-      version: 1,
+      version: 2,
       kind: 'browser-focused',
       sourceCommit: expectedCommit,
       sourceFingerprint,
-      ...selection,
+      selectionJson,
+      selectionSha256,
+      selectedCount: selections.length,
       listSha256,
       shardIndex: 1,
       shardCount: 1,

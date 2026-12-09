@@ -238,7 +238,7 @@ can still affect fingerprint timing; inspect the startup and source logs before
 attributing a timeout to the application tests.
 
 For a four-core account, use `worker_profile: "4-core"` with the matching size
-and actual price. It selects two Playwright workers and four HTTP workers per
+and actual price. It selects one Playwright worker and four HTTP workers per
 host unless explicitly overridden. The controller may be smaller, but cannot
 exceed four vCPUs with this profile. Choose adequate boot disks for cold Docker
 and Cargo state; the separate scratch-volume mode retains its narrower contract.
@@ -516,7 +516,7 @@ the decision. If protected/unknown contents prevent the reserve, setup fails
 before expensive worker allocation.
 
 
-## Validate one browser case after a reviewed fix
+## Validate selected browser cases after a reviewed fix
 
 For an explicitly authorized focused rerun, use the same cloud launcher with:
 
@@ -532,17 +532,24 @@ For an explicitly authorized focused rerun, use the same cloud launcher with:
 ```
 
 Keep the normal exact source, clean owned worktree, account identity, price,
-budget and finite deadline settings. The current schema still requires two
-configured nodes, so include both in the conservative plan; this selected scope
-creates only the first test worker. It builds the app/server at the new source
-and runs one selected case with zero retries. It does not dispatch the other ten
+budget and finite deadline settings. Explicit selected scopes allow one configured node; full CI still requires at
+least two. This scope creates only the first test worker even if more were
+configured, and the plan conservatively prices every configured node. It builds
+the app/server at the new source and runs the selection with zero retries. It does not dispatch the other ten
 checks or certify the complete browser inventory. Existing Flutter-only and full
 runs retain their previous behavior.
 
+The `focused_browser` value can also be an array of 1–16 distinct exact
+selections. Use the complete space-separated describe path followed by the test
+title for a nested case. An ambiguous file/title cross-product is rejected
+before execution, rather than running extra cases.
+
 Require the exported list proof and actual report to contain exactly the chosen
-project/file/title. Verify one completed pass, no skipped/flaky/unrun case or
+project/file/title set. Verify one completed pass per case, no skipped/flaky/unrun case or
 global error, the original exit-code file, source fingerprint and artifact hashes.
-The receipt is `selected_browser_receipt` under `validation_scope: selected-browser`;
+The version-2 execution receipt binds the normalized selection JSON and its
+hash, count, source fingerprint and raw artifacts. The controller receipt is
+`selected_browser_receipt` under `validation_scope: selected-browser`;
 it is never a full-CI receipt. Collect original reports before finalizing, then
 independently verify owned workers/controller/keys are absent.
 

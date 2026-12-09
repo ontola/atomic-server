@@ -61,8 +61,9 @@ def private_input_helper():
 
 def validate_config(config):
     config = BASE.validate_config(dict(config))
-    if len(config['accounts']) != 1 or not 2 <= config['accounts'][0]['nodes'] <= 35:
-        raise ValueError('cloud launch requires one account and between 2 and 35 test machines')
+    minimum_nodes = 1 if config.get('check_only') else 2
+    if len(config['accounts']) != 1 or not minimum_nodes <= config['accounts'][0]['nodes'] <= 35:
+        raise ValueError('cloud launch requires one account and between ' + str(minimum_nodes) + ' and 35 test machines')
     if not re.fullmatch(r'[a-z0-9][a-z0-9-]{0,49}', config['batch_key']):
         raise ValueError('cloud batch_key must be a short lowercase hostname component')
     for field in ('cloud_controller_size', 'cloud_volume_name'):
@@ -341,6 +342,9 @@ class CloudLauncher:
                   'initial_nodes': 1, 'browser_shards': 1 if focused else 0,
                   'check_jobs': [] if focused else ['flutter-test']}
                  if self.config.get('check_only') else {})
+        if focused:
+            scope.update(focused_browser=self.config['focused_browser'],
+                         selected_test_count=len(BASE.focused_browser_selections(self.config['focused_browser'])))
         if 'cloud_cache_min_free_gib' in self.config:
             scope['cloud_cache_min_free_gib'] = self.config['cloud_cache_min_free_gib']
         if self.config.get('cold_scratch_gib'):
