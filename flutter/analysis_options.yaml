@@ -31,7 +31,7 @@ linter:
 # Cargokit is a vendored standalone Dart package, checked in its own context.
 analyzer:
   exclude:
-    - ../packages/atomic_store_flutter/cargokit/**
+    - ../packages/atomic_sync_flutter/cargokit/**
     - build/**
     - android/**
     - ios/**

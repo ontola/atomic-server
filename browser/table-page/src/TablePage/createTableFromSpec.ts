@@ -17,16 +17,21 @@ import {
   perfSpan,
   server,
   setClassConstraint,
+  tryExpandRef,
   urls,
 } from '@tomic/react';
 import { ViewKind } from './tableViewKinds.js';
 import type { FilterOperator } from './tableFiltering.js';
 import {
   bindFormula,
+  chainProblem,
   columnSlugs,
+  formulaIdentifiers,
+  formulaNames,
   specFromFormula,
   type DerivedColumnSpec,
   type DerivedValueKind,
+  type DerivedVarBinding,
 } from './derivedColumns.js';
 import { stringToSlug } from '@tomic/resource-ui/helpers/stringToSlug';
 import { rowActionKey } from './rowActions.js';
@@ -298,6 +303,15 @@ export async function createColumnOnClass(
    */
   deferAttach = false,
 ): Promise<{ subject: string; tags?: Record<string, string> }> {
+  // The assistant names the target class by the short ref a tool result gave
+  // it (`#3f9a…`), which is not a subject.
+  if (column.targetClass) {
+    column = {
+      ...column,
+      targetClass: tryExpandRef(column.targetClass) ?? column.targetClass,
+    };
+  }
+
   if (column.propertySubject) {
     const property = await store.getResource(column.propertySubject);
     const expected =
@@ -551,15 +565,25 @@ function resolveRowActions(
 function resolveDerivedColumns(
   specs: TableDerivedColumnSpec[],
   columnSubjectByName: Record<string, string>,
+  /** `reference.property` names, from {@link pathFormulaNames}. */
+  pathNames: Record<string, DerivedVarBinding> = {},
 ): DerivedColumnSpec[] {
-  const slugs = columnSlugs(Object.entries(columnSubjectByName));
+  // Stored columns first, so a computed column that slugs alike gets the `_2`.
+  const slugs = columnSlugs([
+    ...Object.entries(columnSubjectByName),
+    ...Object.entries(pathNames),
+    ...specs.map((spec): [string, DerivedVarBinding] => [
+      spec.name,
+      { column: stringToSlug(spec.name) },
+    ]),
+  ]);
 
-  return specs.map(spec => {
+  const resolved = specs.map(spec => {
     const { unknown } = bindFormula(spec.formula, slugs);
 
     if (unknown.length > 0) {
       throw new Error(
-        `Unknown column "${unknown[0][0]}" in the formula of computed column "${spec.name}". Name columns by their lowercase slug: ${Object.keys(slugs).join(', ')}`,
+        `Unknown column "${unknown[0][0]}" in the formula of computed column "${spec.name}". Name columns by their lowercase slug, a column of a linked row as link.column, and another computed column by its slug: ${Object.keys(slugs).join(', ')}`,
       );
     }
 
@@ -567,6 +591,47 @@ function resolveDerivedColumns(
       valueKind: spec.valueKind,
     });
   });
+
+  for (const spec of resolved) {
+    const problem = chainProblem(spec, resolved);
+
+    if (problem) {
+      throw new Error(`Computed column "${spec.label}": ${problem}`);
+    }
+  }
+
+  return resolved;
+}
+
+/**
+ * The `reference.property` names the computed columns of `views` may use: the
+ * columns of the rows the table's reference columns point at. Looked up only
+ * when a formula uses a dotted name, since it loads those classes.
+ */
+export async function pathFormulaNames(
+  store: Store,
+  classSubject: string,
+  propertySubjects: string[],
+  views: Array<Pick<TableViewSpec, 'derivedColumns'>>,
+): Promise<Record<string, DerivedVarBinding>> {
+  const usesPaths = views.some(view =>
+    view.derivedColumns?.some(derived =>
+      formulaIdentifiers(derived.formula).some(name => name.includes('.')),
+    ),
+  );
+
+  if (!usesPaths) {
+    return {};
+  }
+
+  const properties = await Promise.all(
+    [...new Set(propertySubjects)].map(subject => store.getProperty(subject)),
+  );
+  const { names } = await formulaNames(store, classSubject, properties);
+
+  return Object.fromEntries(
+    Object.entries(names).filter(([name]) => name.includes('.')),
+  );
 }
 
 /** Resolves an aggregate's column name to a property subject, or a computed
@@ -647,6 +712,8 @@ export function buildViewPropVals(
      * works: add the column, then total it.
      */
     existingDerivedColumns?: string[];
+    /** `reference.property` names a formula may use; see {@link pathFormulaNames}. */
+    pathNames?: Record<string, DerivedVarBinding>;
   } = {},
 ): Record<string, JSONValue> {
   const propVals: Record<string, JSONValue> = {};
@@ -772,6 +839,7 @@ export function buildViewPropVals(
     propVals[dataBrowser.properties.viewDerivedColumns] = resolveDerivedColumns(
       view.derivedColumns,
       columnSubjectByName,
+      opts.pathNames,
     ) as unknown as JSONValue;
   }
 
@@ -842,11 +910,14 @@ async function createViewResource(
   view: TableViewSpec,
   columnSubjectByName: Record<string, string>,
   tagsByColumn: Record<string, Record<string, string>>,
+  pathNames: Record<string, DerivedVarBinding>,
 ): Promise<Resource> {
   const viewResource = await store.newResource({
     parent: table.subject,
     isA: dataBrowser.classes.view,
-    propVals: buildViewPropVals(view, columnSubjectByName, tagsByColumn),
+    propVals: buildViewPropVals(view, columnSubjectByName, tagsByColumn, {
+      pathNames,
+    }),
   });
   await viewResource.save();
 
@@ -949,9 +1020,23 @@ export async function buildTableFromSpec(
   const viewSubjects: string[] = [];
   let defaultViewSubject: string | undefined;
 
+  const pathNames = await pathFormulaNames(
+    store,
+    rowClass.subject,
+    Object.values(columns),
+    spec.views ?? [],
+  );
+
   for (const view of spec.views ?? []) {
     const closeView = perfSpan('table.view');
-    const created = await createViewResource(store, table, view, columns, tags);
+    const created = await createViewResource(
+      store,
+      table,
+      view,
+      columns,
+      tags,
+      pathNames,
+    );
     closeView();
     viewSubjects.push(created.subject);
 

@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
-import 'package:atomic_flutter/atomic_flutter.dart' as shared;
+import 'package:atomic_sync_ui/atomic_sync_ui.dart' as shared;
 import 'package:flutter/foundation.dart';
 import 'package:record/record.dart';
 

@@ -1,8 +1,8 @@
-import 'package:atomic_flutter/atomic_flutter.dart' show ErrorText;
+import 'package:atomic_sync_ui/atomic_sync_ui.dart' show ErrorText;
 import 'dart:async';
 import 'dart:convert';
 
-import 'package:atomic_flutter/atomic_flutter.dart' show AppColorsExt, Perf;
+import 'package:atomic_sync_ui/atomic_sync_ui.dart' show AppColorsExt, Perf;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 

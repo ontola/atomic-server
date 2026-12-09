@@ -5,6 +5,7 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 ## UNRELEASED
 
 - Adding a select column (a table template such as Expenses, or a new column) or a choice question in the form builder no longer waits on atomicdata.dev. The browser bundles the `allowsOnly` Property; it used to fetch it from the public host first, and stalled for 30 seconds where that host was unreachable.
+- Table formulas can read a column of a linked row (`project.rate`, up to three links deep) and use another computed column of the same view, in cells, filters and totals alike. The formula dialog links to the new Formulas section of the tables docs. #1992
 
 - Sandboxed collection views can read declared relations. The Issues list shows comment counts and unread indicators through the same scoped API.
 
@@ -20,6 +21,8 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 - Drive apps can upload files and preview files they can read, up to 50 MB. #2739
 - Drive apps can open confirmed external links, receive launch inputs, and remember local preferences per account and installation. #2737
 
+- Add a "Copy link" action to the resource context menu.
+- After connecting an app, the Connected page has a button that takes you back to your drive, instead of only a link to account settings.
 - Leaving a conversation while its change is still being sent no longer shows a 'Save is still queued' error.
 
 ## [v0.41.3] - 2026-12-07

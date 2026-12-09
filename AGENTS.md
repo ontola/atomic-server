@@ -95,7 +95,7 @@ ontola/atomic-saas to deploy atomic.place (its own gate also requires saas
 production and the live docs, and to TestFlight and Google Play internal
 testing. Store releases (App Store, Play production) stay manual. Release tags
 are plain `vX.Y.Z` (no pre-release suffixes), never pushed without the owner's approval (`tag-release.yml` tags a merged release PR once the owner approves the `release` environment); they
-publish crates.io, npm, Docker, the GitHub release and desktop installers, and
+publish crates.io, npm, pub.dev, Docker, the GitHub release and desktop installers, and
 deploy nothing. Do not introduce a `main` branch, treat `master` as production,
 or add a job that fast-forwards `main` when a tag is pushed. Hotfixes are fixed
 on `develop` and reach production with the next green run; roll back by
@@ -443,7 +443,7 @@ cargo test -p atomic_lib --features "iroh,db-redb" --lib -- sync::iroh_e2e -- --
 cargo test -p atomic_lib --features db-redb,iroh --test identity_durability  # identity/peers survive an unclean kill
 cargo test -p atomic_lib --features db-redb,iroh --test cross_process_sync   # two OS processes reconcile over Iroh
 cargo test -p atomic-server --test it iroh_pairing  # two servers pair via POST /iroh-sync
-cargo test --manifest-path packages/atomic_store_flutter/rust/Cargo.toml  # Flutter bridge (workspace-excluded, needs --manifest-path)
+cargo test --manifest-path packages/atomic_sync_flutter/rust/Cargo.toml  # Flutter bridge (workspace-excluded, needs --manifest-path)
 node tools/flutter-i18n.mjs --check            # Flutter package translations (locales/*.po + translations.g.dart); without --check it updates them
 cd browser/lib && pnpm test                      # JS unit tests
 cd browser && pnpm run -r build                  # Full workspace build

@@ -85,6 +85,8 @@ export interface TablePageContextType {
     groupByColumn: string;
     granularity: GroupGranularity;
   }) => void;
+  /** The active view's computed columns, which a formula may use. */
+  derivedColumns: DerivedColumnSpec[];
   /** Add a computed column to the active view. */
   addDerivedColumn: (spec: DerivedColumnSpec) => void | Promise<void>;
   /** Replace a computed column (matched on its id) in the active view. */
@@ -155,6 +157,7 @@ export const TablePageContext = createContext<TablePageContextType>({
   breakdownColumn: undefined,
   breakdownGranularity: 'day',
   setBreakdown: () => undefined,
+  derivedColumns: [],
   addDerivedColumn: () => undefined,
   updateDerivedColumn: () => undefined,
   removeDerivedColumn: () => undefined,

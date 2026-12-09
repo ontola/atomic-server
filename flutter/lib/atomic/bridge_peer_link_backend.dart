@@ -4,7 +4,7 @@ library;
 
 import 'dart:typed_data';
 
-import 'package:atomic_store_flutter/bridge/api/simple/webrtc_peer.dart' as ffi;
+import 'package:atomic_sync_flutter/bridge/api/simple/webrtc_peer.dart' as ffi;
 
 import 'webrtc/peer_link_backend.dart';
 

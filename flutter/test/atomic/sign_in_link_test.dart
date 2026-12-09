@@ -2,7 +2,7 @@ import 'dart:convert';
 
 import 'package:atomic_app/atomic/account_store.dart';
 import 'package:atomic_app/atomic/sign_in_link.dart';
-import 'package:atomic_flutter/atomic_flutter.dart'
+import 'package:atomic_sync_ui/atomic_sync_ui.dart'
     show AtomicAccountClient, MemoryAccountSessionStore;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;

@@ -79,6 +79,8 @@
                 ./plugin-examples
                 ./tools
                 ./testdata
+                # build.rs embeds this one browser file (handlers/plugin_ui.rs).
+                ./browser/data-browser/src/chunks/AppPage/viewClient.js
               ];
             };
 
@@ -90,6 +92,12 @@
             # The test suite needs a browser, a network and a running server;
             # CI covers it.
             doCheck = false;
+
+            # cargo-auditable re-runs `cargo metadata` with the crate's own
+            # `--cfg feature=...` flags as `--features` for the whole
+            # workspace, so the server's `rustls` feature is asked of
+            # atomic_lib, which only has it as an optional `dep:` and fails.
+            auditable = false;
 
             nativeBuildInputs = [
               pkg-config

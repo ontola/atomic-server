@@ -32,7 +32,7 @@ a like *count* is fine; centralizing the *like* is not.
   stringly-typed app code.
 - **Search** passthrough (hub `/search`).
 
-Deliverable: an `atomic_flutter` package (bridge + Dart layer from
+Deliverable: an `atomic_sync_ui` package (bridge + Dart layer from
 `flutter/lib/atomic/`) with Canvas as its first consumer. Aligns with
 [`atomic-lib-runtime.md`](./atomic-lib-runtime.md) and
 [`SDK-API-design.md`](./SDK-API-design.md).

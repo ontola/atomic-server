@@ -464,6 +464,71 @@ mod tests {
         );
     }
 
+    /// Object storage that refuses the HEAD of one object, as node1's did
+    /// (ATOMIC-SERVER-W: 403 Forbidden on one hosted blob).
+    struct HeadForbidden {
+        inner: Arc<dyn BlobBackend>,
+        forbidden: Vec<u8>,
+    }
+
+    #[async_trait]
+    impl BlobBackend for HeadForbidden {
+        async fn get(&self, key: &[u8]) -> AtomicResult<Option<Vec<u8>>> {
+            self.inner.get(key).await
+        }
+        async fn put(&self, key: &[u8], bytes: &[u8]) -> AtomicResult<()> {
+            self.inner.put(key, bytes).await
+        }
+        async fn size(&self, key: &[u8]) -> AtomicResult<Option<u64>> {
+            if key == self.forbidden {
+                return Err("Error performing HEAD: 403 Forbidden".into());
+            }
+            self.inner.size(key).await
+        }
+    }
+
+    #[tokio::test]
+    async fn drive_usage_survives_one_unreadable_blob() {
+        use atomic_lib::{urls, Storelike, Value};
+        let readable = b"a file object storage lets us HEAD";
+        let forbidden = b"a file object storage refuses to HEAD";
+        let mut db = Db::init_redb(None).await.unwrap();
+        db.blob_backend = Some(Arc::new(HeadForbidden {
+            inner: remote(),
+            forbidden: blake3::hash(forbidden).as_bytes().to_vec(),
+        }));
+        let (_, drive) = db.setup("alice").await.unwrap();
+        for (name, bytes) in [("readable", &readable[..]), ("forbidden", &forbidden[..])] {
+            let hash = blake3::hash(bytes);
+            db.put_blob(hash.as_bytes(), bytes).await.unwrap();
+            let subject = db
+                .create_resource(urls::FILE, &drive, name, None)
+                .await
+                .unwrap();
+            let mut file = db.get_resource(&subject.as_str().into()).await.unwrap();
+            let blob = format!("did:ad:blob:{}", hash.to_hex());
+            file.set_unsafe(urls::BLOB.into(), Value::AtomicUrl(blob.as_str().into()))
+                .unwrap();
+            db.add_resource_opts(&file, false, true, true)
+                .await
+                .unwrap();
+        }
+
+        let usage = db
+            .per_drive_usage(std::slice::from_ref(&drive))
+            .await
+            .unwrap();
+        assert_eq!(usage.len(), 1);
+        assert_eq!(usage[0].blob_bytes, readable.len() as u64);
+
+        let breakdown = db.drive_usage_breakdown(&drive).await.unwrap();
+        let blob_bytes: u64 = breakdown.iter().map(|r| r.blob_bytes).sum();
+        assert_eq!(blob_bytes, readable.len() as u64);
+        assert!(breakdown
+            .iter()
+            .any(|r| r.name.as_deref() == Some("forbidden") && r.blob_bytes == 0));
+    }
+
     #[tokio::test]
     async fn peer_sync_uses_remote_storage_and_reports_failed_writes() {
         use atomic_lib::{

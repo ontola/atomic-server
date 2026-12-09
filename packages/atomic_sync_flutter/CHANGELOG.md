@@ -1,0 +1,15 @@
+## Unreleased
+
+* Renamed from `atomic_store_flutter` to `atomic_sync_flutter` and published on
+  pub.dev (`flutter pub add atomic_sync_flutter atomic_sync`). Change
+  `package:atomic_store_flutter/atomic_store_flutter.dart` to
+  `package:atomic_sync_flutter/atomic_sync_flutter.dart`. On iOS and macOS the
+  pod is now `atomic_sync_flutter`; run `pod install` again.
+* The published package reaches `atomic_lib` on crates.io, so an app needs no
+  checkout of the repository. With a release's precompiled binaries it needs no
+  Rust either.
+
+## 0.1.0
+
+* `AtomicFlutter.open` and the node parts (identity, drives, peers, sharing,
+  server sync) over the Rust `atomic_lib` node, built by cargokit.

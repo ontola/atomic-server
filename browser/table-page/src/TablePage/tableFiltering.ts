@@ -262,7 +262,7 @@ export function splitFilters(
     }
 
     const spec = specById.get(filter.derived);
-    const expression = spec && toExpression(spec);
+    const expression = spec && toExpression(spec, derivedColumns);
 
     if (
       !spec ||
@@ -287,7 +287,9 @@ export function splitFilters(
       // The same instant for every constraint in the query, and quantized: this
       // is part of the query's identity, so a raw `Date.now()` would re-run it
       // on every render.
-      ...(dependsOnNow(spec) || value === now ? { now_ms: now } : {}),
+      ...(dependsOnNow(spec, derivedColumns) || value === now
+        ? { now_ms: now }
+        : {}),
       // Dates and "today" are the caller's, as in the cells.
       tz_offset_minutes: localOffsetMinutes(),
     });

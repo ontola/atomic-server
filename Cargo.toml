@@ -21,7 +21,7 @@ members = [
   "tools/cargo-bin",
   "tools/loadtest",
 ]
-exclude = ["packages/atomic_store_flutter/rust", "server/vendor/actix-http"]
+exclude = ["packages/atomic_sync_flutter/rust", "server/vendor/actix-http"]
 
 [patch.crates-io]
 # Keep CI and repository-built binaries on the reviewed HTTP/1 timeout fix.
@@ -65,6 +65,11 @@ debug = false
 # has anything to do with why this profile exists.
 debug-assertions = true
 overflow-checks = true
+
+# Cargo only reads profiles at the workspace root; plugin-runtime is a wasm
+# component and wants a small binary.
+[profile.release.package.atomic-plugin-runtime]
+opt-level = "s"
 
 [profile.dev.package."*"]
 debug = false

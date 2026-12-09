@@ -41,7 +41,7 @@ still good integration.
 
 6. **Native apps register as `ExternalApp`.** An app in its own repo (a Flutter
    app writing its own classes) is not installed, so it records itself as a
-   `ExternalApp` child of the drive (`store.registerApp` in `atomic_store`).
+   `ExternalApp` child of the drive (`store.registerApp` in `atomic_sync`).
    The drive settings list them and the resource menu offers "Open in <app>"
    for classes in `handlesClasses`. See `docs/src/plugins.md`.
 

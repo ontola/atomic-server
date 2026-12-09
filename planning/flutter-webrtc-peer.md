@@ -92,11 +92,11 @@ without the native library):
 
 ## Bridge binding (in the tree)
 
-`packages/atomic_store_flutter` is another thread's package, and the crate that
+`packages/atomic_sync_flutter` is another thread's package, and the crate that
 `atomic_lib::host` calls `flutter/rust` lives there now
-(`packages/atomic_store_flutter/rust`). It needs one new file, then codegen.
+(`packages/atomic_sync_flutter/rust`). It needs one new file, then codegen.
 
-`packages/atomic_store_flutter/rust/src/api/simple/webrtc_peer.rs` (register it
+`packages/atomic_sync_flutter/rust/src/api/simple/webrtc_peer.rs` (register it
 in `simple/mod.rs`):
 
 ```rust
@@ -145,7 +145,7 @@ impl WebRtcLink {
 }
 ```
 
-Then `cd packages/atomic_store_flutter && flutter_rust_bridge_codegen generate`,
+Then `cd packages/atomic_sync_flutter && flutter_rust_bridge_codegen generate`,
 and an adapter in `flutter/lib/atomic/bridge_peer_link_backend.dart` implementing
 `PeerLinkBackend` / `PeerLinkHandle` over the generated `openWebrtcLink` and
 `WebRtcLink` methods (`Uint8List` in and out), set at startup:

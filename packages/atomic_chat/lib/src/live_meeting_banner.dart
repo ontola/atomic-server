@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:atomic_flutter/atomic_flutter.dart' show AppColorsExt;
+import 'package:atomic_sync_ui/atomic_sync_ui.dart' show AppColorsExt;
 import 'package:flutter/material.dart';
 
 import 'assistant_api.dart';

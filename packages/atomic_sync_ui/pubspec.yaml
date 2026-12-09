@@ -1,0 +1,20 @@
+name: atomic_sync_ui
+description: Flutter widgets for Atomic Sync apps, shared with atomic.place, such as the account, device pairing and drive settings UI.
+version: 0.1.0
+publish_to: none
+
+environment:
+  sdk: '>=3.4.0 <4.0.0'
+  flutter: '>=3.44.0'
+dependencies:
+  http: ^1.6.0
+  cryptography: ^2.9.0
+  qr_flutter: ^4.1.0
+  flutter:
+    sdk: flutter
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+flutter:
+  uses-material-design: true

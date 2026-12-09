@@ -15,12 +15,12 @@ environment:
 dependencies:
   atomic_chat:
     path: ../packages/atomic_chat
-  atomic_flutter:
-    path: ../packages/atomic_flutter
-  atomic_store:
-    path: ../packages/atomic_store
-  atomic_store_flutter:
-    path: ../packages/atomic_store_flutter
+  atomic_sync:
+    path: ../packages/atomic_sync
+  atomic_sync_flutter:
+    path: ../packages/atomic_sync_flutter
+  atomic_sync_ui:
+    path: ../packages/atomic_sync_ui
   flutter:
     sdk: flutter
   cupertino_icons: ^1.0.8

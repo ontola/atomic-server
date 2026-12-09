@@ -31,7 +31,7 @@ export function toBlockAggregation(
 
   if (spec.derived !== undefined) {
     const column = query.derivedColumns.find(c => c.id === spec.derived);
-    const expression = column && toExpression(column);
+    const expression = column && toExpression(column, query.derivedColumns);
 
     // The computed column it names is gone or still incomplete. Asking anyway
     // returns an empty number, which reads as a broken statistic.
@@ -60,7 +60,9 @@ export function toBlockAggregation(
 
   const measuresNow =
     spec.derived !== undefined &&
-    query.derivedColumns.some(c => c.id === spec.derived && dependsOnNow(c));
+    query.derivedColumns.some(
+      c => c.id === spec.derived && dependsOnNow(c, query.derivedColumns),
+    );
 
   return {
     aggregates: [aggregate],

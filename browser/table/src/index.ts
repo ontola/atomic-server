@@ -119,6 +119,7 @@ export {
   type TableSorting,
   type DerivedColumnSpec,
   type DerivedValueKind,
+  type DerivedVarBinding,
   type RowActionSpec,
   type TableAggregate,
   type GroupGranularity,

@@ -23,24 +23,24 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart'
     show PlatformInt64Util;
 import 'package:http/http.dart' as http;
-import 'package:atomic_store_flutter/atomic_store_flutter.dart'
+import 'package:atomic_sync_flutter/atomic_sync_flutter.dart'
     show HomeServerDiscovery;
-import 'package:atomic_store_flutter/bridge/api/assistant.dart' as assistant;
-import 'package:atomic_store_flutter/bridge/api/context.dart' as context;
-import 'package:atomic_store_flutter/bridge/api/embed.dart' as embed;
+import 'package:atomic_sync_flutter/bridge/api/assistant.dart' as assistant;
+import 'package:atomic_sync_flutter/bridge/api/context.dart' as context;
+import 'package:atomic_sync_flutter/bridge/api/embed.dart' as embed;
 import 'session.dart';
 import '../screens/store_recovery_screen.dart' show StoreRecoveryNotice;
-import 'package:atomic_store_flutter/bridge/api/simple/agent.dart' as ffi;
-import 'package:atomic_store_flutter/bridge/api/simple/drive.dart' as ffi;
-import 'package:atomic_store_flutter/bridge/api/simple/files.dart' as ffi;
-import 'package:atomic_store_flutter/bridge/api/simple/peers.dart' as ffi;
-import 'package:atomic_store_flutter/bridge/api/simple/presence.dart' as presence_ffi;
-import 'package:atomic_store_flutter/bridge/api/simple/resource.dart' as ffi;
-import 'package:atomic_store_flutter/bridge/api/simple/store.dart' as ffi;
-import 'package:atomic_store_flutter/bridge/api/simple/sync.dart' as ffi;
-import 'package:atomic_store_flutter/bridge/api/simple/types.dart' show AgentInfo, VersionMetadata;
+import 'package:atomic_sync_flutter/bridge/api/simple/agent.dart' as ffi;
+import 'package:atomic_sync_flutter/bridge/api/simple/drive.dart' as ffi;
+import 'package:atomic_sync_flutter/bridge/api/simple/files.dart' as ffi;
+import 'package:atomic_sync_flutter/bridge/api/simple/peers.dart' as ffi;
+import 'package:atomic_sync_flutter/bridge/api/simple/presence.dart' as presence_ffi;
+import 'package:atomic_sync_flutter/bridge/api/simple/resource.dart' as ffi;
+import 'package:atomic_sync_flutter/bridge/api/simple/store.dart' as ffi;
+import 'package:atomic_sync_flutter/bridge/api/simple/sync.dart' as ffi;
+import 'package:atomic_sync_flutter/bridge/api/simple/types.dart' show AgentInfo, VersionMetadata;
 
-export 'package:atomic_store_flutter/bridge/api/simple/types.dart' show AgentInfo, VersionMetadata;
+export 'package:atomic_sync_flutter/bridge/api/simple/types.dart' show AgentInfo, VersionMetadata;
 
 /// Atomic Data SDK — local-first with optional sync.
 ///
