@@ -63,6 +63,15 @@ test.describe('catalog collection views', () => {
   test('Issues and Kanban use the same rows and keep the native Table tab', async ({
     page,
   }) => {
+    // The shared hosted origin serves its SPA for unrecognized routes.
+    await page.route(
+      url => url.pathname === '/plugin-ui',
+      route =>
+        route.fulfill({
+          contentType: 'text/html',
+          body: '<!doctype html><title>Atomic</title>',
+        }),
+    );
     await createTableFromDialog(page, {
       template: /Issue Tracker/,
       name: 'Sandboxed tracker',
@@ -72,6 +81,12 @@ test.describe('catalog collection views', () => {
       timeout: 30_000,
     });
 
+    const shellUrl = new URL(
+      await page
+        .locator(frameSelector)
+        .evaluate((element: HTMLIFrameElement) => element.src),
+    );
+    expect(shellUrl.origin).toBe(new URL(FRONTEND_URL).origin);
     const isolated = await page
       .locator(frameSelector)
       .evaluate(

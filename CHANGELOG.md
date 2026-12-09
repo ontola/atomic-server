@@ -7,6 +7,7 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+- Sandboxed collection views can start on the shared app host without a plugin endpoint.
 - Added an optional encrypted Vault delivery log for paired ChatLog parents, with signed updates and a replay cursor per device.
 
 - Adding a select column (a table template such as Expenses, or a new column) or a choice question in the form builder no longer waits on atomicdata.dev. The browser bundles the `allowsOnly` Property; it used to fetch it from the public host first, and stalled for 30 seconds where that host was unreachable.

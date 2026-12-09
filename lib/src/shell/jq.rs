@@ -982,7 +982,12 @@ fn job(args: &[String], stdin: &mut Stdin, files: &Files, limit: usize) -> Resul
     }
     job.program = program.ok_or_else(|| format!("no filter given. Usage: {USAGE}"))?;
     if paths.is_empty() {
-        job.input = stdin.read_all();
+        // `jq -n` only reads when the filter asks for `input` or `inputs`.
+        // Reading anyway took the lines a surrounding `while read` loop was
+        // still to see, and failed on them where they were not JSON.
+        if !job.null_input || job.program.contains("input") {
+            job.input = stdin.read_all();
+        }
     } else {
         for path in paths {
             reading(files.size(path)?.saturating_add(1))?;
@@ -1503,6 +1508,8 @@ mod tests {
             "1\n"
         );
         assert_eq!(jq(&["-n", "-c", "[inputs]"], "1 2 3"), "[1,2,3]\n");
+        // Without `input` in the filter, `-n` leaves stdin alone.
+        assert_eq!(jq(&["-n", "1"], "not json"), "1\n");
         assert_eq!(jq(&["-R", "."], "a\nb\n"), "\"a\"\n\"b\"\n");
         assert_eq!(jq(&["-Rs", "length"], "a\nb\n"), "4\n");
         assert_eq!(
