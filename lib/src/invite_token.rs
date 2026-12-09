@@ -406,6 +406,19 @@ pub async fn grant_rights(
     write: bool,
     store: &impl Storelike,
 ) -> AtomicResult<crate::commit::CommitResponse> {
+    let mut target = prepare_grant_rights(agent, target, write, store).await?;
+    target
+        .save_locally(store)
+        .await
+        .map_err(|e| format!("Unable to save updated target resource. {}", e).into())
+}
+
+pub(crate) async fn prepare_grant_rights(
+    agent: &str,
+    target: &str,
+    write: bool,
+    store: &impl Storelike,
+) -> AtomicResult<crate::Resource> {
     let agent_subject = Subject::from_raw(agent, store.get_base_domain().as_deref());
     if !agent_subject.is_did() {
         crate::utils::check_valid_url(agent)?;
@@ -414,10 +427,7 @@ pub async fn grant_rights(
     let right = if write { urls::WRITE } else { urls::READ };
 
     target.push(right, agent.into(), true)?;
-    target
-        .save_locally(store)
-        .await
-        .map_err(|e| format!("Unable to save updated target resource. {}", e).into())
+    Ok(target)
 }
 
 #[cfg(test)]

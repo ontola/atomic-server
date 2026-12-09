@@ -576,12 +576,7 @@ impl EmbedHost {
                 let commit = with_commit_id(str_arg(&args, 0)?)?;
                 let response = self
                     .node
-                    .apply_commit(&commit, crate::runtime::IngestPolicy::LocalCache)
-                    .await
-                    .map_err(err)?;
-                self.node
-                    .outbox()
-                    .mark_dirty(&response)
+                    .apply_local_commit_json(&commit)
                     .await
                     .map_err(err)?;
                 // Applied and queued: that is what the page waits for (its
@@ -621,10 +616,6 @@ impl EmbedHost {
                 .await?;
                 // Nothing changed: nothing was signed, so nothing to deliver.
                 if outcome.commit.commit.signature.is_some() {
-                    crate::sync::outbox::Outbox::for_signer(store.clone(), outcome.signer)
-                        .mark_dirty(&outcome.commit)
-                        .await
-                        .map_err(err)?;
                     let pusher = self.pusher.clone();
                     let response = outcome.commit;
                     tokio::spawn(async move {

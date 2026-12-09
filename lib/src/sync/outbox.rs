@@ -62,6 +62,10 @@ pub struct OutboxEntry {
     /// subject was edited again while its commit was in flight.
     #[serde(default)]
     pub generation: u64,
+    /// Signature of the latest queued local write. A row recreated after a
+    /// drain or explicit clear can start again at the same generation.
+    #[serde(default)]
+    pub revision: Option<String>,
     /// Encoded Loro `VersionVector` of the last state the hub holds. The
     /// drain exports everything after it. `None` sends the whole snapshot.
     #[serde(default)]
@@ -270,8 +274,30 @@ impl Outbox {
         }])
     }
 
-    /// Forget a subject's entry, acknowledged or not.
+    /// Queue keys retain the signed subject. Local HTTP URLs and internal
+    /// paths address the same snapshot and must take the same write guard.
+    fn stored_subject(&self, subject: &str) -> String {
+        self.db.normalize_subject(&subject.into()).pure_id()
+    }
+
+    /// Forget a subject's entry, acknowledged or not. Retry if a local write
+    /// or drain is currently changing the row.
     pub fn clear(&self, subject: &str) -> AtomicResult<()> {
+        let subject = pure(subject);
+        let _guard = self
+            .db
+            .subject_locks
+            .try_lock(&self.stored_subject(&subject))
+            .ok_or_else(|| {
+                crate::AtomicError::from(
+                    "Subject is being updated. Retry clearing the outbox entry.",
+                )
+                .with_code(error_code::BUSY)
+            })?;
+        self.clear_locked(&subject)
+    }
+
+    fn clear_locked(&self, subject: &str) -> AtomicResult<()> {
         let key = self.key(subject)?;
         self.db.kv.apply_batch(&[Operation {
             tree: Tree::Outbox,
@@ -314,20 +340,45 @@ impl Outbox {
     /// other commit only moves the dirty bit, and the drain re-exports the
     /// accumulated delta. A fresh edit re-arms a blocked entry.
     pub async fn mark_dirty(&self, response: &CommitResponse) -> AtomicResult<bool> {
-        let agent = self.signer()?;
         let commit = &response.commit;
-        if commit.signer.pure_id() != agent.subject.pure_id() || commit.signature.is_none() {
+        let storage_subject = self.db.normalize_subject(&commit.subject).pure_id();
+        let _guard = self.db.subject_locks.lock(&storage_subject).await;
+        let wire_json = crate::client::commit_to_wire_json(commit, &self.db);
+        let Some(op) = self.dirty_operation(commit, wire_json).await? else {
             return Ok(false);
+        };
+        self.db.kv.apply_batch(&[op])?;
+        Ok(true)
+    }
+
+    /// The caller holds the pure subject's lock until the batch lands.
+    pub(crate) async fn dirty_operation(
+        &self,
+        commit: &crate::Commit,
+        wire_json: impl std::future::Future<Output = AtomicResult<String>>,
+    ) -> AtomicResult<Option<Operation>> {
+        let agent = self.signer()?;
+        if commit.signer.pure_id() != agent.subject.pure_id() || commit.signature.is_none() {
+            return Ok(None);
         }
         let subject = commit.subject.pure_id();
         let now = crate::utils::now();
         let is_genesis = commit.is_genesis == Some(true);
         let is_destroy = commit.destroy == Some(true);
 
-        let mut entry = self.get(&subject)?.unwrap_or_else(|| OutboxEntry {
+        let mut key = agent_prefix(&agent.subject.pure_id());
+        key.extend_from_slice(subject.as_bytes());
+        let current = self
+            .db
+            .kv
+            .get(Tree::Outbox, &key)?
+            .map(|bytes| serde_json::from_slice::<OutboxEntry>(&bytes))
+            .transpose()?;
+        let mut entry = current.unwrap_or_else(|| OutboxEntry {
             subject: subject.clone(),
             enqueued_at: now,
             generation: 0,
+            revision: None,
             // The hub holds everything before this commit's ops.
             base_version: commit
                 .loro_update
@@ -343,8 +394,7 @@ impl Outbox {
         });
 
         if is_genesis || is_destroy {
-            let json = crate::client::commit_to_wire_json(commit, &self.db).await?;
-            entry.envelope_json = Some(json);
+            entry.envelope_json = Some(wire_json.await?);
             entry.destroy = is_destroy;
             if is_genesis {
                 // The genesis envelope carries its own ops; the delta the
@@ -358,11 +408,16 @@ impl Outbox {
         }
 
         entry.generation = entry.generation.wrapping_add(1);
+        entry.revision = commit.signature.clone();
         entry.blocked = false;
         entry.failures = 0;
         entry.last_error = None;
-        self.put(&entry)?;
-        Ok(true)
+        Ok(Some(Operation {
+            tree: Tree::Outbox,
+            method: Method::Insert,
+            key,
+            val: Some(serde_json::to_vec(&entry)?),
+        }))
     }
 
     /// Ordering tier: agents first (a child's rights walk needs its signer),
@@ -401,9 +456,14 @@ impl Outbox {
     /// refused commit; those become entry state. `Err` means the store or
     /// the transport itself failed and the pass stopped.
     pub async fn drain<T: CommitTransport>(&self, transport: &mut T) -> AtomicResult<DrainReport> {
+        // Keep the signer (and therefore the namespace of every read and
+        // acknowledgement) fixed even if the device switches accounts mid-pass.
+        let agent = self.signer()?;
+        let signer_id = agent.subject.pure_id();
+        let outbox = Self::for_signer(self.db.clone(), agent);
         let now = crate::utils::now();
         let mut candidates = Vec::new();
-        for entry in self.entries()? {
+        for entry in outbox.entries()? {
             if entry.blocked {
                 continue;
             }
@@ -412,7 +472,7 @@ impl Outbox {
                     continue;
                 }
             }
-            let tier = self.tier(&entry.subject).await;
+            let tier = outbox.tier(&entry.subject).await;
             candidates.push((tier, entry));
         }
         candidates.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.enqueued_at.cmp(&b.1.enqueued_at)));
@@ -420,7 +480,14 @@ impl Outbox {
         let mut report = DrainReport::default();
         let mut request_id: u16 = 1;
         for (_, entry) in candidates {
-            match self
+            // Only drainers take this reservation. A second connection sending
+            // the same genesis could receive GENESIS_COLLISION before the
+            // first connection receives its ACK and discard a pending edit.
+            let key = format!("{signer_id}\0{}", self.stored_subject(&entry.subject));
+            let Some(_delivery) = self.db.outbox_drains.try_lock(&key) else {
+                continue;
+            };
+            match outbox
                 .drain_subject(entry, transport, &mut request_id)
                 .await?
             {
@@ -430,7 +497,7 @@ impl Outbox {
                 SubjectOutcome::Dropped => report.dropped += 1,
             }
         }
-        report.remaining = self.entries()?.len();
+        report.remaining = outbox.entries()?.len();
         Ok(report)
     }
 
@@ -440,111 +507,179 @@ impl Outbox {
         transport: &mut T,
         request_id: &mut u16,
     ) -> AtomicResult<SubjectOutcome> {
-        let subject = entry.subject.clone();
+        let subject = pure(&entry.subject);
+        let stored_subject = self.stored_subject(&subject);
         let mut sent = 0usize;
 
-        // Step 1: the pre-signed envelope (genesis or destroy), verbatim.
-        if let Some(json) = entry.envelope_json.clone() {
-            let rid = next_id(request_id);
-            match transport.post_commit(rid, &json).await {
-                Ok(_) => {
-                    sent += 1;
-                    if entry.destroy {
-                        self.clear(&subject)?;
-                        return Ok(SubjectOutcome::Sent(sent));
-                    }
-                    entry.envelope_json = None;
-                    entry.failures = 0;
-                    entry.last_error = None;
-                    self.put(&entry)?;
+        if let Some(json) = entry.envelope_json.as_deref() {
+            {
+                let _guard = self.db.subject_locks.lock(&stored_subject).await;
+                if self.get(&subject)?.as_ref() != Some(&entry) {
+                    return Ok(SubjectOutcome::Deferred);
                 }
-                // The destroy has nothing left to do: its goal is met.
-                Err(refused) if entry.destroy && refused.code == error_code::DESTROY_SETTLED => {
-                    self.clear(&subject)?;
-                    return Ok(SubjectOutcome::Sent(sent));
-                }
-                Err(refused) => return self.record_refusal(entry, refused),
             }
+            let result = transport.post_commit(next_id(request_id), json).await;
+            let _guard = self.db.subject_locks.lock(&stored_subject).await;
+            let Some(mut latest) = self.get(&subject)? else {
+                return Ok(SubjectOutcome::Sent(usize::from(result.is_ok())));
+            };
+            match result {
+                Ok(_) => sent += 1,
+                Err(refused) if entry.destroy && refused.code == error_code::DESTROY_SETTLED => {}
+                Err(refused) => return self.record_refusal_locked(&entry, latest, refused),
+            }
+
+            // An edit can keep the same signed genesis. Consume that envelope
+            // exactly once and keep the latest edit's revision and base. A
+            // replacement envelope (in particular a destroy) has its own ACK.
+            if latest.envelope_json != entry.envelope_json {
+                return Ok(SubjectOutcome::Sent(sent));
+            }
+            if entry.destroy && latest == entry {
+                self.clear_locked(&subject)?;
+                return Ok(SubjectOutcome::Sent(sent));
+            }
+            if entry.destroy {
+                // A fresh edit survived the delete. The hub now holds no base.
+                latest.base_version = None;
+                latest.destroy = false;
+            }
+            latest.envelope_json = None;
+            if latest.revision == entry.revision && latest.generation == entry.generation {
+                latest.failures = 0;
+                latest.last_error = None;
+            }
+            self.put(&latest)?;
+            entry = latest;
         }
 
-        // Step 2: everything the local doc gained past what the hub holds.
-        let Some(snapshot) = self.db.kv.get(Tree::LoroSnapshots, subject.as_bytes())? else {
-            // Nothing stored to send (destroyed locally without an envelope,
-            // or never persisted): the entry has no content.
-            self.clear(&subject)?;
-            return Ok(SubjectOutcome::Sent(sent));
-        };
-        let doc = AtomicLoroDoc::from_snapshot(&snapshot)?;
-        let export_vv = doc.oplog_vv();
-        let delta = match entry.base_version.as_deref() {
-            Some(bytes) => {
-                let base = loro::VersionVector::decode(bytes)
-                    .map_err(|e| format!("outbox base version undecodable: {e}"))?;
-                doc.export_updates_since(&base)
+        // Capture the dirty row and the bytes it describes under the same
+        // guard as the local commit. The resource supplies its routing hint,
+        // while the snapshot supplies the exact update being acknowledged.
+        let (delta, resource) = {
+            let _guard = self.db.subject_locks.lock(&stored_subject).await;
+            if self.get(&subject)?.as_ref() != Some(&entry) {
+                return Ok(SubjectOutcome::Sent(sent));
             }
-            None => doc.export_snapshot(),
+            let Some(snapshot) = self
+                .db
+                .kv
+                .get(Tree::LoroSnapshots, stored_subject.as_bytes())?
+            else {
+                self.clear_locked(&subject)?;
+                return Ok(SubjectOutcome::Sent(sent));
+            };
+            let doc = AtomicLoroDoc::from_snapshot(&snapshot)?;
+            let delta = match entry.base_version.as_deref() {
+                Some(bytes) => {
+                    let base = loro::VersionVector::decode(bytes)
+                        .map_err(|e| format!("outbox base version undecodable: {e}"))?;
+                    doc.export_updates_since(&base)
+                }
+                None => doc.export_snapshot(),
+            };
+            if delta.is_empty() {
+                self.clear_locked(&subject)?;
+                return Ok(SubjectOutcome::Sent(sent));
+            }
+            (
+                delta,
+                self.db.get_resource_shallow(&subject.as_str().into())?,
+            )
         };
-        let generation_at_export = self.get(&subject)?.map(|e| e.generation);
-        if delta.is_empty() {
-            self.clear(&subject)?;
-            return Ok(SubjectOutcome::Sent(sent));
-        }
 
         let agent = self.signer()?;
-        let resource = self.db.get_resource(&subject.as_str().into()).await?;
-        let mut builder = CommitBuilder::new(resource.get_subject().clone());
+        let wire_subject = if resource.get_subject().is_did() {
+            // The persisted subject may supply a drive routing hint.
+            resource.get_subject().clone()
+        } else {
+            subject.as_str().into()
+        };
+        let mut builder = CommitBuilder::new(wire_subject);
         builder.set_loro_update(delta);
         let commit = builder.sign(&agent, &self.db, &resource).await?;
         let json = crate::client::commit_to_wire_json(&commit, &self.db).await?;
-
-        let rid = next_id(request_id);
-        match transport.post_commit(rid, &json).await {
+        let result = transport.post_commit(next_id(request_id), &json).await;
+        let _guard = self.db.subject_locks.lock(&stored_subject).await;
+        let latest = self.get(&subject)?;
+        match result {
             Ok(_) => {
-                sent += 1;
-                // Edited again while the commit was in flight: keep the
-                // entry, but only for what came after this export.
-                let current = self.get(&subject)?;
-                match current {
-                    Some(latest) if Some(latest.generation) != generation_at_export => {
-                        let mut kept = latest;
-                        kept.base_version = Some(export_vv.encode());
-                        kept.envelope_json = None;
-                        kept.failures = 0;
-                        kept.last_error = None;
-                        self.put(&kept)?;
-                    }
-                    _ => self.clear(&subject)?,
+                if latest.as_ref() == Some(&entry) {
+                    self.clear_locked(&subject)?;
                 }
-                Ok(SubjectOutcome::Sent(sent))
+                // A newer row keeps its original base and signed envelope.
+                // Re-exporting overlapping Loro ops is idempotent.
+                Ok(SubjectOutcome::Sent(sent + 1))
             }
-            Err(refused) => {
-                // The delta starts past ops the hub never got: send the whole
-                // snapshot next time, which always merges.
-                if refused.code == error_code::PENDING_DEPS {
-                    entry.base_version = None;
-                }
-                self.record_refusal(entry, refused)
-            }
+            Err(refused) => match latest {
+                Some(latest) => self.record_refusal_locked(&entry, latest, refused),
+                None => Ok(SubjectOutcome::Sent(sent)),
+            },
         }
     }
 
-    fn record_refusal(
+    /// The hub may have accepted the genesis and lost its reply, or another
+    /// resource may really own this subject. A refusal of the genesis says
+    /// nothing about the later edits waiting behind it.
+    fn has_genesis_followup(&self, entry: &OutboxEntry) -> AtomicResult<bool> {
+        let Some(json) = entry.envelope_json.as_deref() else {
+            return Ok(false);
+        };
+        if entry.destroy {
+            return Ok(false);
+        }
+        if let Some(revision) = entry.revision.as_ref() {
+            return Ok(crate::Commit::from_json_ad(json)?.signature.as_ref() != Some(revision));
+        }
+        // Older rows have no revision. Compare the stored snapshot with the
+        // cursor at the end of the signed genesis.
+        if let (Some(base), Some(snapshot)) = (
+            entry.base_version.as_deref(),
+            self.db.kv.get(
+                Tree::LoroSnapshots,
+                self.stored_subject(&entry.subject).as_bytes(),
+            )?,
+        ) {
+            let base = loro::VersionVector::decode(base)
+                .map_err(|e| format!("outbox base version undecodable: {e}"))?;
+            return Ok(!base.includes_vv(&AtomicLoroDoc::from_snapshot(&snapshot)?.oplog_vv()));
+        }
+        Ok(entry.generation > 1)
+    }
+
+    fn record_refusal_locked(
         &self,
+        attempted: &OutboxEntry,
         mut entry: OutboxEntry,
         refused: CommitRefused,
     ) -> AtomicResult<SubjectOutcome> {
-        if refused.is_terminal() {
+        if &entry != attempted {
+            return Ok(SubjectOutcome::Deferred);
+        }
+        if refused.code == error_code::PENDING_DEPS && entry.envelope_json.is_none() {
+            // The hub does not have the base of this delta. Retry with a snapshot.
+            entry.base_version = None;
+        }
+        let genesis_with_edits = refused.is_terminal() && self.has_genesis_followup(&entry)?;
+        if refused.is_terminal() && !genesis_with_edits {
             tracing::warn!(
                 "outbox: dropping {}: {refused}",
                 &entry.subject[..entry.subject.len().min(30)]
             );
-            self.clear(&entry.subject)?;
+            self.clear_locked(&entry.subject)?;
             return Ok(SubjectOutcome::Dropped);
         }
         entry.failures += 1;
         entry.last_attempt_at = Some(crate::utils::now());
-        entry.last_error = Some(refused.message.clone());
-        if refused.is_blocking() && entry.failures >= BLOCK_AFTER_FAILURES {
+        entry.last_error = Some(if genesis_with_edits {
+            format!(
+                "Genesis refused with later edits still queued: {}",
+                refused.message
+            )
+        } else {
+            refused.message.clone()
+        });
+        if genesis_with_edits || (refused.is_blocking() && entry.failures >= BLOCK_AFTER_FAILURES) {
             entry.blocked = true;
             self.put(&entry)?;
             tracing::warn!(
@@ -701,7 +836,7 @@ mod tests {
     use super::*;
     use crate::sync::session::SyncSession;
     use crate::sync::transport::ChannelTransport;
-    use crate::{urls, Resource, Value};
+    use crate::{urls, Value};
 
     /// A hub that already holds the device's agent and drive, as it does
     /// once the drive was synced there once.
@@ -758,7 +893,7 @@ mod tests {
             let commit = crate::commit::Commit::from_json_ad(&envelope.json).unwrap();
             let response = CommitResponse {
                 commit,
-                commit_resource: Resource::new("x".into()),
+                commit_resource: crate::Resource::new("x".into()),
                 resource_new: None,
                 resource_old: None,
                 add_atoms: vec![],
@@ -864,6 +999,175 @@ mod tests {
         }
     }
 
+    #[tokio::test]
+    async fn a_local_http_subject_drains_its_internal_snapshot_to_the_signed_url() {
+        let db = Db::init_temp("outbox_local_http").await.unwrap();
+        let node = crate::runtime::AtomicNode::from_db(db.clone());
+        let subject = "https://localhost/outbox-local-http";
+        let resource = crate::Resource::new(subject.into());
+        let mut builder = CommitBuilder::new(subject.into());
+        builder.set(urls::NAME.into(), Value::String("queued edit".into()));
+        let commit = builder
+            .sign(&db.get_default_agent().unwrap(), &db, &resource)
+            .await
+            .unwrap();
+        node.apply_local_commit(
+            commit,
+            &crate::commit::CommitOpts::no_validations_no_index(),
+        )
+        .await
+        .unwrap();
+        let mut transport = Recording(Vec::new());
+        let report = node.outbox().drain(&mut transport).await.unwrap();
+        assert_eq!(report.sent, 1);
+        assert_eq!(report.remaining, 0);
+        let wire = crate::Commit::from_json_ad(&transport.0[0]).unwrap();
+        assert_eq!(wire.subject.as_str(), subject);
+        let doc = AtomicLoroDoc::from_snapshot(wire.loro_update.as_ref().unwrap()).unwrap();
+        assert_eq!(
+            doc.get_string_property(urls::NAME).as_deref(),
+            Some("queued edit")
+        );
+    }
+
+    struct ConcurrentDrain {
+        outbox: Outbox,
+        posts: usize,
+    }
+
+    impl CommitTransport for ConcurrentDrain {
+        async fn post_commit(&mut self, _: u16, _: &str) -> Result<String, CommitRefused> {
+            self.posts += 1;
+            let mut other_connection = Refusing(CommitRefused {
+                code: error_code::GENESIS_COLLISION,
+                message: "duplicate genesis".into(),
+            });
+            let other = self.outbox.drain(&mut other_connection).await.unwrap();
+            assert_eq!(other.dropped, 0, "another drain sent the in-flight subject");
+            assert_eq!(other.remaining, 1);
+            Ok("accepted".into())
+        }
+    }
+
+    #[tokio::test]
+    async fn concurrent_drains_send_a_subject_only_once() {
+        let device = Db::init_temp("outbox_concurrent_genesis").await.unwrap();
+        device.set_envelope_retention(crate::envelopes::EnvelopeRetention::All);
+        let (_, drive) = device.setup("Alice").await.unwrap();
+        let (subject, _) = create_and_edit(&device, &drive).await;
+        let outbox = Outbox::new(device.clone());
+        record_all(&outbox, &device, &subject).await;
+        let mut transport = ConcurrentDrain {
+            outbox: Outbox::new(device),
+            posts: 0,
+        };
+        let report = outbox.drain(&mut transport).await.unwrap();
+        assert_eq!(transport.posts, 2, "one genesis and one subsequent edit");
+        assert_eq!(report.remaining, 0);
+    }
+
+    struct EditDuringGenesis {
+        connection: ChannelTransport,
+        outbox: Outbox,
+        subject: String,
+        geneses: usize,
+    }
+
+    impl CommitTransport for EditDuringGenesis {
+        async fn post_commit(&mut self, id: u16, json: &str) -> Result<String, CommitRefused> {
+            if crate::Commit::from_json_ad(json).unwrap().is_genesis == Some(true) {
+                self.geneses += 1;
+                let db = &self.outbox.db;
+                let mut resource = db
+                    .get_resource(&self.subject.as_str().into())
+                    .await
+                    .unwrap();
+                resource.set_name("edited during genesis").unwrap();
+                self.outbox
+                    .mark_dirty(&resource.save_locally(db).await.unwrap())
+                    .await
+                    .unwrap();
+            }
+            self.connection.post_commit(id, json).await
+        }
+    }
+
+    #[tokio::test]
+    async fn genesis_ack_delivers_an_in_flight_edit_without_replaying_genesis() {
+        let device = Db::init_temp("outbox_genesis_edit").await.unwrap();
+        device.set_envelope_retention(crate::envelopes::EnvelopeRetention::All);
+        let (_, drive) = device.setup("Alice").await.unwrap();
+        let hub = hub_for(&device, &drive).await;
+        let (subject, _) = create_and_edit(&device, &drive).await;
+        let outbox = Outbox::new(device.clone());
+        record_all(&outbox, &device, &subject).await;
+        let mut transport = EditDuringGenesis {
+            connection: serve(hub.clone()),
+            outbox: outbox.clone(),
+            subject: subject.clone(),
+            geneses: 0,
+        };
+        let report = outbox.drain(&mut transport).await.unwrap();
+        assert_eq!(report.remaining, 0);
+        assert_eq!(transport.geneses, 1);
+        let on_hub = hub.get_resource(&subject.as_str().into()).await.unwrap();
+        assert_eq!(
+            on_hub.get(urls::NAME).unwrap().to_string(),
+            "edited during genesis"
+        );
+    }
+
+    struct EditBeforeRefusal {
+        outbox: Outbox,
+        subject: String,
+        code: u16,
+    }
+
+    impl CommitTransport for EditBeforeRefusal {
+        async fn post_commit(&mut self, _: u16, _: &str) -> Result<String, CommitRefused> {
+            let device = &self.outbox.db;
+            let mut resource = device
+                .get_resource(&self.subject.as_str().into())
+                .await
+                .unwrap();
+            resource.set_name("corrected").unwrap();
+            let edit = resource.save_locally(device).await.unwrap();
+            self.outbox.mark_dirty(&edit).await.unwrap();
+            Err(CommitRefused {
+                code: self.code,
+                message: "earlier edit refused".into(),
+            })
+        }
+    }
+
+    #[tokio::test]
+    async fn a_refusal_leaves_an_edit_queued_while_sending_ready_to_retry() {
+        let device = Db::init_temp("outbox_edit_before_refusal").await.unwrap();
+        let (_, drive) = device.setup("Alice").await.unwrap();
+        let outbox = Outbox::new(device.clone());
+        for code in [
+            error_code::MISSING_REQUIRED_PROPERTY,
+            error_code::PENDING_DEPS,
+        ] {
+            let (subject, edit) = create_and_edit(&device, &drive).await;
+            outbox.mark_dirty(&edit).await.unwrap();
+            let mut transport = EditBeforeRefusal {
+                outbox: outbox.clone(),
+                subject: subject.clone(),
+                code,
+            };
+            outbox.drain(&mut transport).await.unwrap();
+            let queued = outbox
+                .get(&subject)
+                .unwrap()
+                .expect("newer edit must survive");
+            assert_eq!(queued.failures, 0);
+            assert!(queued.last_error.is_none());
+            assert!(queued.base_version.is_some());
+            outbox.clear(&subject).unwrap();
+        }
+    }
+
     /// The codes and dispositions every client shares, with the TypeScript
     /// outbox (`browser/lib/src/local-outbox.test.ts` reads the same file).
     fn fixture() -> Vec<serde_json::Value> {
@@ -955,6 +1259,7 @@ mod tests {
                 subject: subject.clone(),
                 enqueued_at: 0,
                 generation: 1,
+                revision: None,
                 base_version: None,
                 envelope_json: Some("{}".into()),
                 destroy: true,
@@ -971,6 +1276,67 @@ mod tests {
         let report = outbox.drain(&mut transport).await.unwrap();
         assert_eq!(report.remaining, 0, "{report:?}");
         assert!(!outbox.has_pending(&subject));
+    }
+
+    #[tokio::test]
+    async fn a_genesis_collision_keeps_edits_queued_after_a_lost_reply() {
+        let device = Db::init_temp("outbox_genesis_collision_after_edit")
+            .await
+            .unwrap();
+        device.set_envelope_retention(crate::envelopes::EnvelopeRetention::All);
+        let (_, drive) = device.setup("Alice").await.unwrap();
+        let subject = device
+            .create_resource(urls::FOLDER, &drive, "initial", None)
+            .await
+            .unwrap();
+        let outbox = Outbox::new(device.clone());
+        record_all(&outbox, &device, &subject).await;
+        let mut lost_reply = Refusing(CommitRefused {
+            code: error_code::UNKNOWN,
+            message: "connection lost before ACK".into(),
+        });
+        let report = outbox.drain(&mut lost_reply).await.unwrap();
+        assert_eq!(report.deferred, 1);
+
+        let mut resource = device.get_resource(&subject.as_str().into()).await.unwrap();
+        resource.set_name("unsent edit").unwrap();
+        outbox
+            .mark_dirty(&resource.save_locally(&device).await.unwrap())
+            .await
+            .unwrap();
+        let before = outbox.get(&subject).unwrap().unwrap();
+        let mut collision = Refusing(CommitRefused {
+            code: error_code::GENESIS_COLLISION,
+            message: "genesis already exists".into(),
+        });
+        for revision in [before.revision.clone(), None] {
+            // Exercise a pre-revision row too: its persisted Loro state can
+            // still prove it contains edits beyond the genesis envelope.
+            let expected = OutboxEntry {
+                revision,
+                ..before.clone()
+            };
+            outbox.put(&expected).unwrap();
+            let report = outbox.drain(&mut collision).await.unwrap();
+            assert_eq!(report.blocked, 1);
+            let after = outbox.get(&subject).unwrap().unwrap();
+            assert!(after.blocked && after.last_error.is_some());
+            assert_eq!(after.revision, expected.revision);
+            assert_eq!(after.envelope_json, expected.envelope_json);
+            assert_eq!(after.base_version, expected.base_version);
+        }
+
+        let genesis_only = device
+            .create_resource(urls::FOLDER, &drive, "genesis only", None)
+            .await
+            .unwrap();
+        record_all(&outbox, &device, &genesis_only).await;
+        let report = outbox.drain(&mut collision).await.unwrap();
+        assert_eq!(
+            report.dropped, 1,
+            "an isolated terminal refusal still drops the genesis"
+        );
+        assert!(!outbox.has_pending(&genesis_only));
     }
 
     #[test]

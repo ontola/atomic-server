@@ -15,12 +15,24 @@ storage, identity, permissions, queries, search, and synchronization. It powers
 
 `AtomicNode`, inside `atomic_lib::runtime`, is a convenience facade for selected
 operations, including local saves with outbox delivery, query/search, and commit
-ingestion policies. It is not a separate component boundary.
+ingestion policies.
 
-`Db` remains reachable as `atomic_lib::Db` for compatibility, but is documented
-as internal, along with `AtomicNode::from_db` and `AtomicNode::db`. A public node
-constructor that avoids `Db` is not implemented yet. Existing first-party
-adapters still use these paths; the labels do not change Rust visibility.
+On a native node, `AtomicNode::save_locally` records the resource change and
+the signing agent’s outbox entry in the same database transaction. A successful
+save on file-backed redb can be reopened and delivered after process exit.
+Delivery has its own acknowledgement. For example, if you delete a resource
+while its previous edit is being sent, the signed delete stays queued for
+delivery after the edit’s acknowledgement arrives.
+
+An application-supplied `KvStore` must make `apply_durable_batch` atomic and
+durable on success. Its default implementation calls `apply_batch`, then
+`flush`. Backends that buffer writes must implement the method so a queued
+save either commits durably or returns an error. A caller that encounters an
+open bulk-write batch can retry its save after that batch closes.
+
+`AtomicNode::open_with_store` opens a node over your own storage backend.
+Existing first-party adapters can also wrap a `Db` using
+`AtomicNode::from_db`.
 
 Additional schema, interchange, collection, application, and operational helpers
 also remain in the crate as internal extensions. The crate README lists the

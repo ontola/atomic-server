@@ -54,26 +54,31 @@ impl SubjectLocks {
     ///
     /// Hold the guard across the whole read-modify-write, not just the write.
     pub(crate) async fn lock(&self, subject_key: &str) -> OwnedMutexGuard<()> {
-        let entry = {
-            let mut map = self
-                .entries
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
+        self.entry(subject_key).lock_owned().await
+    }
 
-            if map.len() > PRUNE_THRESHOLD {
-                // Only the registry holds it, so nobody is waiting on or using
-                // it — checked while holding the registry lock that every
-                // acquirer must also take to clone one, so this cannot race an
-                // acquisition.
-                map.retain(|_, lock| Arc::strong_count(lock) > 1);
-            }
+    /// Take a guard only if the key is idle.
+    pub(crate) fn try_lock(&self, key: &str) -> Option<OwnedMutexGuard<()>> {
+        self.entry(key).try_lock_owned().ok()
+    }
 
-            map.entry(subject_key.to_string())
-                .or_insert_with(|| Arc::new(AsyncMutex::new(())))
-                .clone()
-        };
+    fn entry(&self, subject_key: &str) -> Arc<AsyncMutex<()>> {
+        let mut map = self
+            .entries
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
 
-        entry.lock_owned().await
+        if map.len() > PRUNE_THRESHOLD {
+            // Only the registry holds it, so nobody is waiting on or using
+            // it — checked while holding the registry lock that every
+            // acquirer must also take to clone one, so this cannot race an
+            // acquisition.
+            map.retain(|_, lock| Arc::strong_count(lock) > 1);
+        }
+
+        map.entry(subject_key.to_string())
+            .or_insert_with(|| Arc::new(AsyncMutex::new(())))
+            .clone()
     }
 }
 

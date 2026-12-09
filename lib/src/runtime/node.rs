@@ -134,15 +134,12 @@ impl AtomicNode {
         Outbox::new(self.db.clone())
     }
 
-    /// Save a locally edited resource: sign with the node's agent, apply,
-    /// and queue the subject for the hub (`Resource::save_locally` then
-    /// `Outbox::mark_dirty`). The one write path a binding should use for
-    /// its own edits; a save that skips the queue is an edit that never
-    /// leaves the device.
+    /// Sign a local edit and persist it together with its delivery row.
     pub async fn save_locally(&self, resource: &mut Resource) -> AtomicResult<CommitResponse> {
-        let response = resource.save_locally(&self.db).await?;
-        self.outbox().mark_dirty(&response).await?;
-        Ok(response)
+        let agent = self.db.get_default_agent()?;
+        resource
+            .save_and_queue(&self.db, &agent, crate::resources::QueuedWrite::Edit)
+            .await
     }
 
     /// Apply a commit this node signed itself (a destroy, an undo built
@@ -152,9 +149,16 @@ impl AtomicNode {
         commit: Commit,
         opts: &CommitOpts,
     ) -> AtomicResult<CommitResponse> {
-        let response = self.db.apply_commit(commit, opts).await?;
-        self.outbox().mark_dirty(&response).await?;
-        Ok(response)
+        let outbox = Outbox::for_signer(self.db.clone(), self.db.get_default_agent()?);
+        self.db
+            .apply_commit_with_outbox(commit, opts, Some(&outbox))
+            .await
+    }
+
+    /// Apply a trusted, locally authored wire commit from the embedded page.
+    pub(crate) async fn apply_local_commit_json(&self, json: &str) -> AtomicResult<CommitResponse> {
+        let (commit, opts) = self.parse_cached_commit(json).await?;
+        self.apply_local_commit(commit, &opts).await
     }
 
     /// Deliver queued writes over `transport` (`Outbox::drain_all`): the node's
@@ -194,26 +198,31 @@ impl AtomicNode {
                 ingest_commit(&self.db, commit_json, &CommitIngestOpts::peer()).await
             }
             IngestPolicy::LocalCache => {
-                // `DontSave`: the default would persist the parsed Commit
-                // resource (validating required props) before `apply_commit`
-                // runs; `apply_commit` is the persistence step here.
-                let commit_resource = crate::parse::parse_json_ad_resource(
-                    commit_json,
-                    &self.db,
-                    &crate::parse::ParseOpts {
-                        save: crate::parse::SaveOpts::DontSave,
-                        ..Default::default()
-                    },
-                )
-                .await?;
-                let commit = crate::Commit::from_resource(commit_resource)?;
-                let opts = crate::commit::CommitOpts {
-                    update_index: true,
-                    ..crate::commit::CommitOpts::no_validations_no_index()
-                };
+                let (commit, opts) = self.parse_cached_commit(commit_json).await?;
                 self.db.apply_commit(commit, &opts).await
             }
         }
+    }
+
+    async fn parse_cached_commit(&self, commit_json: &str) -> AtomicResult<(Commit, CommitOpts)> {
+        // `DontSave`: the default would persist the parsed Commit
+        // resource (validating required props) before `apply_commit`
+        // runs; `apply_commit` is the persistence step here.
+        let commit_resource = crate::parse::parse_json_ad_resource(
+            commit_json,
+            &self.db,
+            &crate::parse::ParseOpts {
+                save: crate::parse::SaveOpts::DontSave,
+                ..Default::default()
+            },
+        )
+        .await?;
+        let commit = crate::Commit::from_resource(commit_resource)?;
+        let opts = crate::commit::CommitOpts {
+            update_index: true,
+            ..crate::commit::CommitOpts::no_validations_no_index()
+        };
+        Ok((commit, opts))
     }
 }
 
@@ -228,11 +237,12 @@ mod tests {
     use crate::{
         agents::ForAgent, client::commit_to_wire_json, db::DbEvent, urls, Resource, Subject, Value,
     };
-    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
     struct SuppliedStore {
         inner: RedbStore,
         batches: AtomicUsize,
+        fail_outbox: AtomicBool,
     }
 
     impl KvStore for SuppliedStore {
@@ -261,6 +271,11 @@ mod tests {
             self.inner.clear_tree(tree)
         }
         fn apply_batch(&self, operations: &[Operation]) -> AtomicResult<()> {
+            if operations.iter().any(|op| op.tree == Tree::Outbox)
+                && self.fail_outbox.swap(false, Ordering::SeqCst)
+            {
+                return Err("injected outbox failure".into());
+            }
             self.batches.fetch_add(1, Ordering::SeqCst);
             self.inner.apply_batch(operations)
         }
@@ -283,6 +298,7 @@ mod tests {
         let store = Arc::new(SuppliedStore {
             inner: RedbStore::new_memory().unwrap(),
             batches: AtomicUsize::new(0),
+            fail_outbox: AtomicBool::new(false),
         });
         let node = AtomicNode::open_with_store(store.clone(), Some("https://localhost".into()))
             .await
@@ -329,6 +345,103 @@ mod tests {
             .iter()
             .any(|resource| resource.get_subject().pure_id() == subject));
         assert!(reopened.outbox().has_pending(&subject));
+    }
+
+    #[tokio::test]
+    async fn queue_failure_rolls_back_local_edit_and_allows_retry() {
+        let store = Arc::new(SuppliedStore {
+            inner: RedbStore::new_memory().unwrap(),
+            batches: AtomicUsize::new(0),
+            fail_outbox: AtomicBool::new(false),
+        });
+        let node = AtomicNode::open_with_store(store.clone(), Some("https://localhost".into()))
+            .await
+            .unwrap();
+        let (_, drive) = node.db().setup("Alice").await.unwrap();
+        let subject = node
+            .db()
+            .create_resource(urls::FOLDER, &drive, "before", None)
+            .await
+            .unwrap();
+        let id = Subject::from(subject.as_str());
+        let mut resource = node.db().get_resource(&id).await.unwrap();
+        resource
+            .set(urls::NAME.into(), Value::String("after".into()), node.db())
+            .await
+            .unwrap();
+
+        store.fail_outbox.store(true, Ordering::SeqCst);
+        let err = node.save_locally(&mut resource).await.unwrap_err();
+        assert!(err.to_string().contains("injected outbox failure"));
+        assert_eq!(
+            node.db()
+                .get_resource(&id)
+                .await
+                .unwrap()
+                .get(urls::NAME)
+                .unwrap()
+                .to_string(),
+            "before"
+        );
+        assert!(!node.outbox().has_pending(&subject));
+
+        node.save_locally(&mut resource).await.unwrap();
+        assert_eq!(
+            node.db()
+                .get_resource(&id)
+                .await
+                .unwrap()
+                .get(urls::NAME)
+                .unwrap()
+                .to_string(),
+            "after"
+        );
+        assert!(node.outbox().has_pending(&subject));
+    }
+
+    #[tokio::test]
+    async fn queued_write_during_bulk_batch_is_retryable() {
+        let node = open_test_node("buffered outbox").await;
+        let (_, drive) = node.db().setup("Alice").await.unwrap();
+        let id = Subject::from(drive.as_str());
+        let mut resource = node.db().get_resource(&id).await.unwrap();
+        resource
+            .set(
+                urls::NAME.into(),
+                Value::String("new name".into()),
+                node.db(),
+            )
+            .await
+            .unwrap();
+
+        node.db().begin_batch();
+        let err = node.save_locally(&mut resource).await.unwrap_err();
+        assert!(err.to_string().contains("buffered batch"));
+        node.db().commit_batch().unwrap();
+        assert!(!node.outbox().has_pending(&drive));
+        assert_ne!(
+            node.db()
+                .get_resource(&id)
+                .await
+                .unwrap()
+                .get(urls::NAME)
+                .unwrap()
+                .to_string(),
+            "new name"
+        );
+
+        node.save_locally(&mut resource).await.unwrap();
+        assert!(node.outbox().has_pending(&drive));
+        assert_eq!(
+            node.db()
+                .get_resource(&id)
+                .await
+                .unwrap()
+                .get(urls::NAME)
+                .unwrap()
+                .to_string(),
+            "new name"
+        );
     }
 
     async fn open_test_node(label: &str) -> AtomicNode {
