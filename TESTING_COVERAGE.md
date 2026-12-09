@@ -1718,6 +1718,10 @@ test restores the saved document from object storage into a new browser profile.
 Testing a production workspace from a packaged Mac app is a separate check.
 
 
+The embedded desktop node can listen on a separate port from the installed
+app. `tauri.test.tsx` verifies that the frontend uses that configured port and
+keeps its existing defaults with older shells and ordinary browsers.
+
 ## Desktop workspace discovery (2026-09-08)
 
 `sync::discover::tests::inspection_checks_access_without_importing_or_pairing`

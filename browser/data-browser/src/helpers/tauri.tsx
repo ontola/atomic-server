@@ -5,6 +5,7 @@ declare global {
   interface Window {
     __TAURI_INTERNALS__?: unknown;
     __TAURI_METADATA__?: unknown;
+    __ATOMIC_EMBEDDED_NODE_PORT__?: number;
   }
 }
 
@@ -32,7 +33,7 @@ export function isRunningInTauri(): boolean {
 
 /**
  * The origin of the atomic-server this app talks to.
- * - In Tauri: the embedded server on http://localhost:9883 (window.location.origin
+ * - In Tauri: the embedded server on localhost (window.location.origin
  *   is `tauri://localhost` which isn't a fetchable HTTP URL)
  * - In a regular browser: window.location.origin
  *
@@ -40,7 +41,9 @@ export function isRunningInTauri(): boolean {
  */
 export function getLocalServerOrigin(): string {
   if (isRunningInTauri()) {
-    return 'http://localhost:9883';
+    const port = window.__ATOMIC_EMBEDDED_NODE_PORT__ ?? 9883;
+
+    return `http://localhost:${port}`;
   }
 
   return window.location.origin;
