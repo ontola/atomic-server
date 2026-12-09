@@ -164,6 +164,11 @@ fn control_flow() {
         sh("n=0; while read line; do n=$((n + 1)); done < <(printf '%s\\n' 1 2 3 4); echo $n"),
         "4\n"
     );
+    // `jq -n` in the body must not take the lines the loop still has to read.
+    assert_eq!(
+        sh("printf 'a,1\\nb,2\\n' | while IFS=, read -r name n; do jq -nc --arg name \"$name\" --argjson n \"$n\" '{name:$name,n:$n}'; done"),
+        "{\"name\":\"a\",\"n\":1}\n{\"name\":\"b\",\"n\":2}\n"
+    );
     assert_eq!(sh("echo 1 2 3 | xargs echo"), "1 2 3\n");
     assert_eq!(
         sh("printf '%s\\n' 1 2 | xargs -I{} echo item {}"),
