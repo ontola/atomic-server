@@ -321,7 +321,7 @@ pub async fn handle_builtin_syncables_ui(
 ) -> AtomicServerResult<HttpResponse> {
     match query.format.as_str() {
         "html" => {
-            let nonce = plugin_nonce();
+            let nonce = frame_nonce();
             let html = render_drive_plugin_ui_html_with("format=html", false, &nonce, true)
                 .replace("/plugin-ui?format=", "/builtin-syncables-ui?format=");
             Ok(HttpResponse::Ok()
