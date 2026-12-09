@@ -3928,6 +3928,12 @@ changes, navigation from embedded records, refresh of a shared entity from
 multiple filters, preserved user fields and identities, paused sync,
 reconnection, Trash, and unrelated-provider coverage. The browser fixture
 records every provider request and verifies the native host's signed requests.
+The direct-principal coverage is divided into four independent fresh-drive
+journeys: authorization and declared pickers, root/related scope navigation,
+paginated background sync while native tables stay browsable, and shared-row
+pause/reconnect/offline behavior. Each retains the 240-second test budget and
+normal per-action assertions; completed earlier journeys do not consume the
+later journey's budget. They do not share saved browser state or depend on order.
 
 ## Local date-formula test limitation
 

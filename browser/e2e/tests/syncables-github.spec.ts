@@ -6,6 +6,7 @@ import {
   type FrameLocator,
   type Page,
   type Route,
+  type TestInfo,
 } from './fixtures';
 import { enableIntegrationDiscovery } from './integration-settings-utils';
 import {
@@ -905,11 +906,7 @@ test.describe('catalog-driven built-in Syncables', () => {
     expect(requests.repositoryRequests).toBe(0);
   });
 
-  test('connects a principal directly and syncs only selected declared collection instances', async ({
-    page,
-    browserDiagnostics,
-  }, testInfo) => {
-    test.setTimeout(240_000);
+  async function prepareDeclaredPrincipal(page: Page, testInfo: TestInfo) {
     const requests = await mockIntegrationProxy(page);
     await before({ page }, testInfo);
     // Finish signed setup writes before the settings helper deliberately reloads.
@@ -1033,75 +1030,18 @@ test.describe('catalog-driven built-in Syncables', () => {
     ).toBeVisible();
     expect(requests.providerRequests).toHaveLength(setupReads);
     expect(requests.documentRequests).toHaveLength(setupDocuments);
-    let releaseOrganizations: (() => void) | undefined;
-    requests.organizationGate = new Promise(resolve => {
-      releaseOrganizations = resolve;
-    });
 
-    // Related source workers publish shared identities and run in order.
-    try {
-      await openRow(page, 'Issues and pull requests');
-      await browse(page);
-      await expect
-        .poll(() => requests.organizationRequests, { timeout: 60_000 })
-        .toBe(1);
-      expect(requests.repositoryRequests).toBe(0);
-    } finally {
-      releaseOrganizations?.();
-      requests.organizationGate = undefined;
-    }
+    return { requests, frame, iframe, sidebar, principalSubject, principalUrl };
+  }
 
-    // The empty Table keeps preparing the next source in the background.
-    await expect
-      .poll(
-        () => [requests.organizationRequests, requests.repositoryRequests],
-        {
-          timeout: 60_000,
-        },
-      )
-      .toEqual([1, 1]);
-    expect(requests.issueConnections).toEqual([]);
-    await selectView(page, 'Sync');
-    const organizations = iframe.getByRole('combobox', {
-      name: 'Organizations',
-      exact: true,
-    });
-    const repositories = iframe.getByRole('combobox', {
-      name: 'Repositories',
-      exact: true,
-    });
-    await expect(organizations).toBeVisible({ timeout: 30_000 });
-    await expect(repositories).toBeVisible();
-    await expect(
-      iframe.getByLabel('Repository owner', { exact: true }),
-    ).toHaveCount(0);
-    await expect(
-      iframe.getByLabel('Repository name', { exact: true }),
-    ).toHaveCount(0);
-    await expect(
-      organizations.getByRole('option', { name: 'ontola', exact: true }),
-    ).toHaveCount(1, { timeout: 60_000 });
-    await expect(
-      repositories.getByRole('option', { name: 'notes', exact: true }),
-    ).toHaveCount(1, { timeout: 60_000 });
-    await organizations.selectOption({ label: 'ontola' });
-    await expect(
-      repositories.getByRole('option', { name: 'notes', exact: true }),
-    ).toHaveCount(0);
-    await repositories.selectOption({ label: 'atomic-server' });
-    await expect(
-      iframe.getByRole('button', { name: 'Save filter', exact: true }),
-    ).toBeEnabled();
-    await expect(
-      page.getByRole('combobox', { name: 'Saved filter', exact: true }),
-    ).toHaveCount(0);
-    expect(requests.issueConnections).toEqual([]);
-    expect(requests.organizationRequests).toBe(1);
-    expect(requests.repositoryRequests).toBe(1);
-    await testInfo.attach('github-issues-sync-repository-scope', {
-      body: await page.screenshot({ animations: 'disabled' }),
-      contentType: 'image/png',
-    });
+  type DeclaredPrincipal = Awaited<ReturnType<typeof prepareDeclaredPrincipal>>;
+
+  async function prepareDeclaredRootCollections(
+    page: Page,
+    testInfo: TestInfo,
+    principal: DeclaredPrincipal,
+  ) {
+    const { requests, iframe, principalUrl } = principal;
     await page.goto(principalUrl);
     await openRow(page, 'Organizations');
     const organizationsSubject = await getCurrentSubject(page),
@@ -1196,6 +1136,45 @@ test.describe('catalog-driven built-in Syncables', () => {
       ]),
     );
     expect(requests.providerRequests).toContain('/user/repos');
+
+    return {
+      ...principal,
+      directory,
+      organizationsSubject,
+      organizationsUrl,
+      organizationsRule,
+      repositoriesSubject,
+      rootRepositoriesRule,
+      rootRepositoriesUrl,
+      firstRepo,
+      personalOwner,
+      organization,
+    };
+  }
+
+  type DeclaredRoots = Awaited<
+    ReturnType<typeof prepareDeclaredRootCollections>
+  >;
+
+  async function navigateDeclaredScopes(
+    page: Page,
+    testInfo: TestInfo,
+    roots: DeclaredRoots,
+  ) {
+    const {
+      requests,
+      iframe,
+      organizationsUrl,
+      organizationsRule,
+      repositoriesSubject,
+      rootRepositoriesRule,
+      firstRepo,
+      organization,
+    } = roots;
+    const repositories = iframe.getByRole('combobox', {
+      name: 'Repositories',
+      exact: true,
+    });
     const nativeReads = requests.providerRequests.length,
       nativeDocuments = requests.documentRequests.length;
     let attemptedNativeReads = 0;
@@ -1354,6 +1333,24 @@ test.describe('catalog-driven built-in Syncables', () => {
     ).toEqual(expect.arrayContaining([rootRepositoriesRule, repositoriesRule]));
     expect(requests.issueConnections).toHaveLength(0);
 
+    return { ...roots, repositoriesUrl };
+  }
+
+  async function openDeclaredIssueScope(
+    page: Page,
+    testInfo: TestInfo,
+    roots: DeclaredRoots,
+    repositoriesUrl = roots.rootRepositoriesUrl,
+  ) {
+    const {
+      requests,
+      principalSubject,
+      organizationsSubject,
+      repositoriesSubject,
+      iframe,
+    } = roots;
+    await page.goto(repositoriesUrl);
+    await browse(page);
     const beforeIssueOpen = requests.providerRequests.length;
     // Ordinary schema-driven Table now provides the same stored relationship
     // navigation; no custom Collection iframe or provider refresh is needed.
@@ -1410,6 +1407,30 @@ test.describe('catalog-driven built-in Syncables', () => {
       exact: true,
     });
     await expect(syncNow).toBeVisible({ timeout: 30_000 });
+
+    return { ...roots, repositoriesUrl, mirrorSubject, issuesRule, syncNow };
+  }
+
+  type DeclaredIssueScope = Awaited<ReturnType<typeof openDeclaredIssueScope>>;
+
+  async function readDeclaredIssuesInBackground(
+    page: Page,
+    testInfo: TestInfo,
+    scope: DeclaredIssueScope,
+  ) {
+    const {
+      requests,
+      frame,
+      iframe,
+      sidebar,
+      directory,
+      organizationsSubject,
+      organizationsRule,
+      mirrorSubject,
+      issuesRule,
+      syncNow,
+      personalOwner,
+    } = scope;
     let release: (() => void) | undefined;
     requests.issueGate = new Promise(resolve => {
       release = resolve;
@@ -1511,6 +1532,165 @@ test.describe('catalog-driven built-in Syncables', () => {
       body: await page.screenshot({ animations: 'disabled' }),
       contentType: 'image/png',
     });
+
+    return { ...scope, initial, imported };
+  }
+
+  test('authorizes a principal and prepares only declared source pickers', async ({
+    page,
+  }, testInfo) => {
+    test.setTimeout(240_000);
+    const { requests, iframe } = await prepareDeclaredPrincipal(page, testInfo);
+    let releaseOrganizations: (() => void) | undefined;
+    requests.organizationGate = new Promise(resolve => {
+      releaseOrganizations = resolve;
+    });
+
+    // Related source workers publish shared identities and run in order.
+    try {
+      await openRow(page, 'Issues and pull requests');
+      await browse(page);
+      await expect
+        .poll(() => requests.organizationRequests, { timeout: 60_000 })
+        .toBe(1);
+      expect(requests.repositoryRequests).toBe(0);
+    } finally {
+      releaseOrganizations?.();
+      requests.organizationGate = undefined;
+    }
+
+    // The empty Table keeps preparing the next source in the background.
+    await expect
+      .poll(
+        () => [requests.organizationRequests, requests.repositoryRequests],
+        {
+          timeout: 60_000,
+        },
+      )
+      .toEqual([1, 1]);
+    expect(requests.issueConnections).toEqual([]);
+    await selectView(page, 'Sync');
+    const organizations = iframe.getByRole('combobox', {
+      name: 'Organizations',
+      exact: true,
+    });
+    const repositories = iframe.getByRole('combobox', {
+      name: 'Repositories',
+      exact: true,
+    });
+    await expect(organizations).toBeVisible({ timeout: 30_000 });
+    await expect(repositories).toBeVisible();
+    await expect(
+      iframe.getByLabel('Repository owner', { exact: true }),
+    ).toHaveCount(0);
+    await expect(
+      iframe.getByLabel('Repository name', { exact: true }),
+    ).toHaveCount(0);
+    await expect(
+      organizations.getByRole('option', { name: 'ontola', exact: true }),
+    ).toHaveCount(1, { timeout: 60_000 });
+    await expect(
+      repositories.getByRole('option', { name: 'notes', exact: true }),
+    ).toHaveCount(1, { timeout: 60_000 });
+    await organizations.selectOption({ label: 'ontola' });
+    await expect(
+      repositories.getByRole('option', { name: 'notes', exact: true }),
+    ).toHaveCount(0);
+    await repositories.selectOption({ label: 'atomic-server' });
+    await expect(
+      iframe.getByRole('button', { name: 'Save filter', exact: true }),
+    ).toBeEnabled();
+    await expect(
+      page.getByRole('combobox', { name: 'Saved filter', exact: true }),
+    ).toHaveCount(0);
+    expect(requests.issueConnections).toEqual([]);
+    expect(requests.organizationRequests).toBe(1);
+    expect(requests.repositoryRequests).toBe(1);
+    await testInfo.attach('github-issues-sync-repository-scope', {
+      body: await page.screenshot({ animations: 'disabled' }),
+      contentType: 'image/png',
+    });
+  });
+
+  test('keeps root and related collection scopes distinct during native navigation', async ({
+    page,
+  }, testInfo) => {
+    test.setTimeout(240_000);
+    const principal = await prepareDeclaredPrincipal(page, testInfo);
+    const roots = await prepareDeclaredRootCollections(
+      page,
+      testInfo,
+      principal,
+    );
+    const scoped = await navigateDeclaredScopes(page, testInfo, roots);
+    await openDeclaredIssueScope(page, testInfo, roots, scoped.repositoriesUrl);
+  });
+
+  test('keeps native tables browsable during paginated background issue sync', async ({
+    page,
+  }, testInfo) => {
+    test.setTimeout(240_000);
+    const principal = await prepareDeclaredPrincipal(page, testInfo);
+    const roots = await prepareDeclaredRootCollections(
+      page,
+      testInfo,
+      principal,
+    );
+    const scope = await openDeclaredIssueScope(page, testInfo, roots);
+    await readDeclaredIssuesInBackground(page, testInfo, scope);
+  });
+
+  test('preserves shared issue rows through pause reconnect and offline navigation', async ({
+    page,
+    browserDiagnostics,
+  }, testInfo) => {
+    test.setTimeout(240_000);
+    const principal = await prepareDeclaredPrincipal(page, testInfo);
+    const roots = await prepareDeclaredRootCollections(
+      page,
+      testInfo,
+      principal,
+    );
+    await page.goto(roots.organizationsUrl);
+    await browse(page);
+    await selectFilter(page, roots.organizationsRule);
+    await openRow(page, 'ontola');
+    const repositoriesRule = await selectFilter(page);
+    const repositoriesUrl = page.url();
+    await sync(page, repositoriesRule);
+    const scope = await openDeclaredIssueScope(
+      page,
+      testInfo,
+      roots,
+      repositoriesUrl,
+    );
+    const {
+      requests,
+      iframe,
+      sidebar,
+      directory,
+      organizationsUrl,
+      organizationsRule,
+      rootRepositoriesUrl,
+      rootRepositoriesRule,
+      principalUrl,
+      principalSubject,
+      mirrorSubject,
+      issuesRule,
+      syncNow,
+    } = scope;
+    await sync(page, issuesRule);
+    await browse(page);
+    const initial = await sourceState(page, mirrorSubject);
+    expect(initial.rows).toHaveLength(3);
+    const imported = initial.rows.find(row => row.raw?.number === 15)!;
+    let release: (() => void) | undefined;
+    let attemptedNativeReads = 0;
+
+    const offline = async (route: Route) => {
+      attemptedNativeReads++;
+      await route.abort('failed');
+    };
 
     // Pausing one saved rule does not freeze its shared entities for other rules.
     await selectView(page, 'Sync');
