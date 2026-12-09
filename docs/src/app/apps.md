@@ -22,6 +22,10 @@ Ask the [AI chat](ai-chat.md) to build one, or write the file yourself.
 An app can also add a view to a table, next to Kanban and Calendar.
 It is then one more way to look at rows you already have.
 
+## Browse integrations
+
+In **Apps**, turn on **Show experimental apps** to browse the services listed by your integration proxy, even when there are no experimental Drive apps. **Search apps** matches provider names, identifiers and descriptions. Each service links to its OpenAPI document and keeps its **Add to Drive** or **Open** action. You can change the integration proxy in **App settings**.
+
 ## Import GitHub issues
 
 From My Drive, open the account menu and choose **Apps**. Turn on **Show

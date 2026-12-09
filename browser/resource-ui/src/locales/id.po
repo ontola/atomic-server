@@ -1811,13 +1811,14 @@ msgid "Toggle whether this resource appears in your Favorites."
 msgstr "Atur apakah sumber daya ini muncul di Favorit Anda."
 
 #: ../data-browser/src/actions/resourceActions.tsx
-#: ../table-page/src/DashboardPage/blocks/ViewBlock.tsx
 #: ../data-browser/src/chunks/PluginRuns/CatalogApps.tsx
-#: ../table-page/src/TablePage/Issues/IssueRow.tsx
-#: ../table-page/src/TablePage/Kanban/KanbanCard.tsx
+#: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
 #: ../data-browser/src/components/Settings/DriveSettings.tsx
 #: ../data-browser/src/components/Settings/DriveSettings.tsx
 #: ../data-browser/src/routes/IntegrationStore.tsx
+#: ../table-page/src/DashboardPage/blocks/ViewBlock.tsx
+#: ../table-page/src/TablePage/Issues/IssueRow.tsx
+#: ../table-page/src/TablePage/Kanban/KanbanCard.tsx
 msgid "Open"
 msgstr "Buka"
 
@@ -7305,6 +7306,7 @@ msgstr "Belum ada otomatisasi."
 msgid "Connect services to this workspace. Your data and views stay here when sync is paused."
 msgstr "Hubungkan layanan ke ruang kerja ini. Data dan tampilan Anda tetap di sini saat sinkronisasi dijeda."
 
+#: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
 #: ../data-browser/src/chunks/PluginRuns/WorkspaceControls.tsx
 msgid "Connect a service"
 msgstr "Hubungkan layanan"
@@ -7336,6 +7338,7 @@ msgstr "Sepanjang hari"
 msgid "{0} · Recurring meeting (opens its series or exception)"
 msgstr "{0} · Rapat berulang (membuka rangkaian atau pengecualiannya)"
 
+#: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
 #: ../data-browser/src/components/Settings/IntegrationSettings.tsx
 msgid "Integration proxy"
 msgstr "Proksi integrasi"
@@ -8499,9 +8502,11 @@ msgid "Install {0}"
 msgstr "Instal {0}"
 
 #. 0: app.name
+#. 0: name
 #. 0: driveName
 #. 0: driveName
 #: ../data-browser/src/chunks/PluginRuns/CatalogApps.tsx
+#: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
 #: ../data-browser/src/components/SideBar/SideBarDrive.tsx
 #: ../data-browser/src/components/SideBar/SideBarDrive.tsx
 msgid "Open {0}"
@@ -11699,6 +11704,7 @@ msgstr "Pengaturan akun"
 msgid "<0/> asks to use your Atomic data. It has its own key, so your secret stays with you, and you can revoke it at any time."
 msgstr "<0/> meminta untuk menggunakan data Atomic Anda. Aplikasi memiliki kunci sendiri, sehingga kunci rahasia tetap pada Anda, dan Anda dapat mencabut aksesnya kapan saja."
 
+#: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
 #: ../data-browser/src/components/Settings/AccountSettings.tsx
 msgid "Connected apps"
 msgstr "Aplikasi terhubung"
@@ -12876,6 +12882,7 @@ msgstr "Atau jelaskan kebutuhan Anda"
 msgid "Start with"
 msgstr "Mulai dengan"
 
+#: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
 #: ../data-browser/src/views/Drive/EmptyDriveStart.tsx
 msgid "Adding…"
 msgstr "Menambahkan…"
@@ -14383,6 +14390,7 @@ msgstr "Baca kolom melalui tautan dengan titik, seperti{0} <0/>, atau gunakan ko
 #: ../data-browser/src/helpers/managed/vaultAutoBackup.ts
 msgid "Cloud Vault could only restore part of this workspace. Some history or files could not be opened."
 msgstr "Cloud Vault hanya dapat memulihkan sebagian ruang kerja ini. Sebagian riwayat atau file tidak dapat dibuka."
+
 #. 0: syncChange.progress.done.toLocaleString(); 1: syncChange.progress.total.toLocaleString()
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "Downloading to this device: {0} of {1} items…"
@@ -14620,9 +14628,8 @@ msgstr "Tambahkan ke Drive"
 msgid "Add {0} to drive"
 msgstr "Tambahkan {0} ke drive"
 
-#: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
-msgid "From the configured integration proxy at <0/> . Add a service and choose an account for this drive."
-msgstr "Dari proksi integrasi yang dikonfigurasi di <0/>. Tambahkan layanan dan pilih akun untuk drive ini."
+#~ msgid "From the configured integration proxy at <0/> . Add a service and choose an account for this drive."
+#~ msgstr "Dari proksi integrasi yang dikonfigurasi di <0/>. Tambahkan layanan dan pilih akun untuk drive ini."
 
 #: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
 msgid "Integration proxy apps"
@@ -14632,37 +14639,29 @@ msgstr "Aplikasi proksi integrasi"
 msgid "Make a form here"
 msgstr "Buat formulir di sini"
 
-#: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
-msgid "GitLab"
-msgstr "GitLab"
+#~ msgid "GitLab"
+#~ msgstr "GitLab"
 
-#: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
-msgid "Todoist"
-msgstr "Todoist"
+#~ msgid "Todoist"
+#~ msgstr "Todoist"
 
-#: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
-msgid "Spotify"
-msgstr "Spotify"
+#~ msgid "Spotify"
+#~ msgstr "Spotify"
 
-#: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
-msgid "Airtable"
-msgstr "Airtable"
+#~ msgid "Airtable"
+#~ msgstr "Airtable"
 
-#: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
-msgid "Discord"
-msgstr "Discord"
+#~ msgid "Discord"
+#~ msgstr "Discord"
 
-#: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
-msgid "Notion"
-msgstr "Notion"
+#~ msgid "Notion"
+#~ msgstr "Notion"
 
-#: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
-msgid "Moneybird"
-msgstr "Moneybird"
+#~ msgid "Moneybird"
+#~ msgstr "Moneybird"
 
-#: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
-msgid "Clockify"
-msgstr "Clockify"
+#~ msgid "Clockify"
+#~ msgstr "Clockify"
 
 #: ../data-browser/src/chunks/PluginRuns/SyncableCollectionView.tsx
 msgid "Loading stored rows…"
@@ -14771,3 +14770,7 @@ msgstr "Koleksi terkait"
 #: ../table-page/src/TablePage/TableViewTabs.tsx
 msgid "Syncable Collections"
 msgstr "Koleksi yang dapat disinkronkan"
+
+#: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
+msgid "OpenAPI document"
+msgstr "Dokumen OpenAPI"

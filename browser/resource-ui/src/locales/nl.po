@@ -1811,13 +1811,14 @@ msgid "Toggle whether this resource appears in your Favorites."
 msgstr "Bepaal of deze resource in je favorieten verschijnt."
 
 #: ../data-browser/src/actions/resourceActions.tsx
-#: ../table-page/src/DashboardPage/blocks/ViewBlock.tsx
 #: ../data-browser/src/chunks/PluginRuns/CatalogApps.tsx
-#: ../table-page/src/TablePage/Issues/IssueRow.tsx
-#: ../table-page/src/TablePage/Kanban/KanbanCard.tsx
+#: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
 #: ../data-browser/src/components/Settings/DriveSettings.tsx
 #: ../data-browser/src/components/Settings/DriveSettings.tsx
 #: ../data-browser/src/routes/IntegrationStore.tsx
+#: ../table-page/src/DashboardPage/blocks/ViewBlock.tsx
+#: ../table-page/src/TablePage/Issues/IssueRow.tsx
+#: ../table-page/src/TablePage/Kanban/KanbanCard.tsx
 msgid "Open"
 msgstr "Openen"
 
@@ -7307,6 +7308,7 @@ msgstr "Nog geen automatiseringen."
 msgid "Connect services to this workspace. Your data and views stay here when sync is paused."
 msgstr "Verbind diensten met deze werkruimte. Je gegevens en weergaven blijven hier wanneer synchronisatie is gepauzeerd."
 
+#: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
 #: ../data-browser/src/chunks/PluginRuns/WorkspaceControls.tsx
 msgid "Connect a service"
 msgstr "Een dienst verbinden"
@@ -7338,6 +7340,7 @@ msgstr "Hele dag"
 msgid "{0} · Recurring meeting (opens its series or exception)"
 msgstr "{0} · Terugkerende vergadering (opent de reeks of uitzondering)"
 
+#: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
 #: ../data-browser/src/components/Settings/IntegrationSettings.tsx
 msgid "Integration proxy"
 msgstr "Integratieproxy"
@@ -8501,9 +8504,11 @@ msgid "Install {0}"
 msgstr "{0} installeren"
 
 #. 0: app.name
+#. 0: name
 #. 0: driveName
 #. 0: driveName
 #: ../data-browser/src/chunks/PluginRuns/CatalogApps.tsx
+#: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
 #: ../data-browser/src/components/SideBar/SideBarDrive.tsx
 #: ../data-browser/src/components/SideBar/SideBarDrive.tsx
 msgid "Open {0}"
@@ -11702,6 +11707,7 @@ msgstr "Accountinstellingen"
 msgid "<0/> asks to use your Atomic data. It has its own key, so your secret stays with you, and you can revoke it at any time."
 msgstr "<0/> vraagt om je Atomic-gegevens te gebruiken. De app heeft een eigen sleutel, zodat je geheime sleutel bij jou blijft. Je kunt de toegang altijd intrekken."
 
+#: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
 #: ../data-browser/src/components/Settings/AccountSettings.tsx
 msgid "Connected apps"
 msgstr "Verbonden apps"
@@ -12879,6 +12885,7 @@ msgstr "Of beschrijf wat je nodig hebt"
 msgid "Start with"
 msgstr "Begin met"
 
+#: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
 #: ../data-browser/src/views/Drive/EmptyDriveStart.tsx
 msgid "Adding…"
 msgstr "Toevoegen…"
@@ -14394,6 +14401,7 @@ msgstr "Lees een kolom via een koppeling met een punt, zoals{0} <0/>, of gebruik
 #: ../data-browser/src/helpers/managed/vaultAutoBackup.ts
 msgid "Cloud Vault could only restore part of this workspace. Some history or files could not be opened."
 msgstr "Cloud Vault kon deze werkruimte maar gedeeltelijk herstellen. Een deel van de geschiedenis of bestanden kon niet worden geopend."
+
 #. 0: syncChange.progress.done.toLocaleString(); 1: syncChange.progress.total.toLocaleString()
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "Downloading to this device: {0} of {1} items…"
@@ -14631,9 +14639,8 @@ msgstr "Aan schijf toevoegen"
 msgid "Add {0} to drive"
 msgstr "{0} aan schijf toevoegen"
 
-#: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
-msgid "From the configured integration proxy at <0/> . Add a service and choose an account for this drive."
-msgstr "Van de ingestelde integratieproxy op <0/>. Voeg een dienst toe en kies een account voor deze drive."
+#~ msgid "From the configured integration proxy at <0/> . Add a service and choose an account for this drive."
+#~ msgstr "Van de ingestelde integratieproxy op <0/>. Voeg een dienst toe en kies een account voor deze drive."
 
 #: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
 msgid "Integration proxy apps"
@@ -14643,37 +14650,29 @@ msgstr "Apps van de integratieproxy"
 msgid "Make a form here"
 msgstr "Maak hier een formulier"
 
-#: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
-msgid "GitLab"
-msgstr "GitLab"
+#~ msgid "GitLab"
+#~ msgstr "GitLab"
 
-#: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
-msgid "Todoist"
-msgstr "Todoist"
+#~ msgid "Todoist"
+#~ msgstr "Todoist"
 
-#: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
-msgid "Spotify"
-msgstr "Spotify"
+#~ msgid "Spotify"
+#~ msgstr "Spotify"
 
-#: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
-msgid "Airtable"
-msgstr "Airtable"
+#~ msgid "Airtable"
+#~ msgstr "Airtable"
 
-#: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
-msgid "Discord"
-msgstr "Discord"
+#~ msgid "Discord"
+#~ msgstr "Discord"
 
-#: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
-msgid "Notion"
-msgstr "Notion"
+#~ msgid "Notion"
+#~ msgstr "Notion"
 
-#: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
-msgid "Moneybird"
-msgstr "Moneybird"
+#~ msgid "Moneybird"
+#~ msgstr "Moneybird"
 
-#: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
-msgid "Clockify"
-msgstr "Clockify"
+#~ msgid "Clockify"
+#~ msgstr "Clockify"
 
 #: ../data-browser/src/chunks/PluginRuns/SyncableCollectionView.tsx
 msgid "Loading stored rows…"
@@ -14782,3 +14781,7 @@ msgstr "Gerelateerde collecties"
 #: ../table-page/src/TablePage/TableViewTabs.tsx
 msgid "Syncable Collections"
 msgstr "Synchroniseerbare collecties"
+
+#: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
+msgid "OpenAPI document"
+msgstr "OpenAPI-document"

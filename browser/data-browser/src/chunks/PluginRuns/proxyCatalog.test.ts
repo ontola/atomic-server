@@ -1,9 +1,13 @@
-import { describe, expect, it, vi } from 'vitest';
+// @vitest-environment jsdom
+import { act, cleanup, renderHook } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   fetchProxyAppIndex,
   fetchProxyPlatforms,
   parseProxyAppIndex,
   parseProxyPlatforms,
+  useProxyCatalog,
+  visibleProxyPlatforms,
 } from './proxyCatalog';
 
 describe('parseProxyPlatforms', () => {
@@ -35,7 +39,11 @@ describe('fetchProxyPlatforms', () => {
     ).toEqual(['github-issues', 'google-calendar']);
     expect(transport).toHaveBeenCalledWith(
       'https://proxy.example/catalog',
-      expect.objectContaining({ credentials: 'omit', redirect: 'error' }),
+      expect.objectContaining({
+        credentials: 'omit',
+        redirect: 'error',
+        referrerPolicy: 'no-referrer',
+      }),
     );
   });
 
@@ -88,7 +96,11 @@ describe('structured proxy app index', () => {
     expect(transport).toHaveBeenCalledTimes(1);
     expect(transport).toHaveBeenCalledWith(
       'https://proxy.example/catalog/apps',
-      expect.objectContaining({ credentials: 'omit' }),
+      expect.objectContaining({
+        credentials: 'omit',
+        redirect: 'error',
+        referrerPolicy: 'no-referrer',
+      }),
     );
   });
 
@@ -125,5 +137,125 @@ describe('structured proxy app index', () => {
       fetchProxyAppIndex('https://proxy.example', { transport }),
     ).rejects.toThrow('HTTP 503');
     expect(transport).toHaveBeenCalledTimes(1);
+  });
+});
+
+vi.mock('@helpers/integrationProxy', () => ({
+  useIntegrationProxy: () => 'https://proxy.example',
+}));
+
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
+
+describe('provider search', () => {
+  const platforms = ['github', 'notion'];
+  const entries = [
+    { id: 'github', name: 'Code hosting', description: 'Repository issues' },
+    { id: 'notion', name: 'Notion', description: 'Documents' },
+  ];
+
+  it.each(['github', 'GitHub', 'CODE HOSTING', ' repository issues '])(
+    'matches identifier, display name and metadata: %s',
+    query => {
+      expect(visibleProxyPlatforms(platforms, query, entries)).toEqual([
+        'github',
+      ]);
+    },
+  );
+
+  it('preserves legacy names and returns only advertised providers', () => {
+    expect(visibleProxyPlatforms(['github-issues'], 'GitHub Issues')).toEqual([
+      'github-issues',
+    ]);
+    expect(visibleProxyPlatforms(['notion'], 'issues', entries)).toEqual([]);
+    expect(visibleProxyPlatforms(platforms, '', entries)).toEqual(platforms);
+  });
+});
+
+describe('bounded catalog discovery', () => {
+  it('aborts a stalled catalog after fifteen seconds and exposes an error', async () => {
+    vi.useFakeTimers();
+    let signal: AbortSignal | undefined;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((_url, options: RequestInit) => {
+        signal = options.signal ?? undefined;
+
+        return new Promise(() => {});
+      }),
+    );
+    const { result } = renderHook(useProxyCatalog);
+    await act(() => vi.advanceTimersByTimeAsync(14_999));
+    expect(result.current.status).toBe('loading');
+    expect(signal?.aborted).toBe(false);
+    await act(() => vi.advanceTimersByTimeAsync(1));
+    expect(result.current).toEqual({
+      status: 'error',
+      origin: 'https://proxy.example',
+      message: 'Catalog request timed out',
+    });
+    expect(signal?.aborted).toBe(true);
+  });
+
+  it('ignores a response that arrives after the timeout', async () => {
+    vi.useFakeTimers();
+    let finish!: (response: Response) => void;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        () =>
+          new Promise<Response>(resolve => {
+            finish = resolve;
+          }),
+      ),
+    );
+    const { result } = renderHook(useProxyCatalog);
+    await act(() => vi.advanceTimersByTimeAsync(15_000));
+    await act(async () => {
+      finish(new Response(JSON.stringify({ version: 1, platforms: [] })));
+    });
+    expect(result.current.status).toBe('error');
+  });
+
+  it('cancels the timeout when the catalog succeeds', async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        async () =>
+          new Response(
+            JSON.stringify({
+              version: 1,
+              platforms: [{ id: 'notion', name: 'Notion' }],
+            }),
+          ),
+      ),
+    );
+    const { result } = renderHook(useProxyCatalog);
+    await act(async () => {});
+    expect(result.current.status).toBe('ready');
+    await act(() => vi.advanceTimersByTimeAsync(15_000));
+    expect(result.current.status).toBe('ready');
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('aborts the outstanding request and removes its timer on unmount', () => {
+    vi.useFakeTimers();
+    let signal: AbortSignal | undefined;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((_url, options: RequestInit) => {
+        signal = options.signal ?? undefined;
+
+        return new Promise(() => {});
+      }),
+    );
+    const { unmount } = renderHook(useProxyCatalog);
+    unmount();
+    expect(signal?.aborted).toBe(true);
+    expect(vi.getTimerCount()).toBe(0);
   });
 });

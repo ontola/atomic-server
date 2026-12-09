@@ -1811,13 +1811,14 @@ msgid "Toggle whether this resource appears in your Favorites."
 msgstr "Festlegen, ob diese Ressource in deinen Favoriten erscheint."
 
 #: ../data-browser/src/actions/resourceActions.tsx
-#: ../table-page/src/DashboardPage/blocks/ViewBlock.tsx
 #: ../data-browser/src/chunks/PluginRuns/CatalogApps.tsx
-#: ../table-page/src/TablePage/Issues/IssueRow.tsx
-#: ../table-page/src/TablePage/Kanban/KanbanCard.tsx
+#: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
 #: ../data-browser/src/components/Settings/DriveSettings.tsx
 #: ../data-browser/src/components/Settings/DriveSettings.tsx
 #: ../data-browser/src/routes/IntegrationStore.tsx
+#: ../table-page/src/DashboardPage/blocks/ViewBlock.tsx
+#: ../table-page/src/TablePage/Issues/IssueRow.tsx
+#: ../table-page/src/TablePage/Kanban/KanbanCard.tsx
 msgid "Open"
 msgstr "Öffnen"
 
@@ -7304,6 +7305,7 @@ msgstr "Noch keine Automatisierungen."
 msgid "Connect services to this workspace. Your data and views stay here when sync is paused."
 msgstr "Verbinde Dienste mit diesem Arbeitsbereich. Deine Daten und Ansichten bleiben hier, wenn die Synchronisierung pausiert."
 
+#: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
 #: ../data-browser/src/chunks/PluginRuns/WorkspaceControls.tsx
 msgid "Connect a service"
 msgstr "Dienst verbinden"
@@ -7335,6 +7337,7 @@ msgstr "Ganztägig"
 msgid "{0} · Recurring meeting (opens its series or exception)"
 msgstr "{0} · Wiederkehrende Besprechung (öffnet die Serie oder Ausnahme)"
 
+#: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
 #: ../data-browser/src/components/Settings/IntegrationSettings.tsx
 msgid "Integration proxy"
 msgstr "Integrationsproxy"
@@ -8498,9 +8501,11 @@ msgid "Install {0}"
 msgstr "{0} installieren"
 
 #. 0: app.name
+#. 0: name
 #. 0: driveName
 #. 0: driveName
 #: ../data-browser/src/chunks/PluginRuns/CatalogApps.tsx
+#: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
 #: ../data-browser/src/components/SideBar/SideBarDrive.tsx
 #: ../data-browser/src/components/SideBar/SideBarDrive.tsx
 msgid "Open {0}"
@@ -11699,6 +11704,7 @@ msgstr "Kontoeinstellungen"
 msgid "<0/> asks to use your Atomic data. It has its own key, so your secret stays with you, and you can revoke it at any time."
 msgstr "<0/> möchte deine Atomic-Daten verwenden. Die App hat einen eigenen Schlüssel, dein Geheimnis bleibt bei dir und du kannst den Zugriff jederzeit widerrufen."
 
+#: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
 #: ../data-browser/src/components/Settings/AccountSettings.tsx
 msgid "Connected apps"
 msgstr "Verbundene Apps"
@@ -12876,6 +12882,7 @@ msgstr "Oder beschreibe, was du brauchst"
 msgid "Start with"
 msgstr "Beginnen mit"
 
+#: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
 #: ../data-browser/src/views/Drive/EmptyDriveStart.tsx
 msgid "Adding…"
 msgstr "Wird hinzugefügt …"
@@ -14391,6 +14398,7 @@ msgstr "Lies eine Spalte über eine Verknüpfung mit einem Punkt, etwa{0} <0/>, 
 #: ../data-browser/src/helpers/managed/vaultAutoBackup.ts
 msgid "Cloud Vault could only restore part of this workspace. Some history or files could not be opened."
 msgstr "Cloud Vault konnte diesen Arbeitsbereich nur teilweise wiederherstellen. Ein Teil des Verlaufs oder der Dateien konnte nicht geöffnet werden."
+
 #. 0: syncChange.progress.done.toLocaleString(); 1: syncChange.progress.total.toLocaleString()
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "Downloading to this device: {0} of {1} items…"
@@ -14628,9 +14636,8 @@ msgstr "Zum Laufwerk hinzufügen"
 msgid "Add {0} to drive"
 msgstr "{0} zum Laufwerk hinzufügen"
 
-#: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
-msgid "From the configured integration proxy at <0/> . Add a service and choose an account for this drive."
-msgstr "Vom konfigurierten Integrationsproxy unter <0/>. Füge einen Dienst hinzu und wähle ein Konto für dieses Laufwerk."
+#~ msgid "From the configured integration proxy at <0/> . Add a service and choose an account for this drive."
+#~ msgstr "Vom konfigurierten Integrationsproxy unter <0/>. Füge einen Dienst hinzu und wähle ein Konto für dieses Laufwerk."
 
 #: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
 msgid "Integration proxy apps"
@@ -14640,37 +14647,29 @@ msgstr "Apps des Integrationsproxys"
 msgid "Make a form here"
 msgstr "Hier ein Formular erstellen"
 
-#: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
-msgid "GitLab"
-msgstr "GitLab"
+#~ msgid "GitLab"
+#~ msgstr "GitLab"
 
-#: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
-msgid "Todoist"
-msgstr "Todoist"
+#~ msgid "Todoist"
+#~ msgstr "Todoist"
 
-#: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
-msgid "Spotify"
-msgstr "Spotify"
+#~ msgid "Spotify"
+#~ msgstr "Spotify"
 
-#: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
-msgid "Airtable"
-msgstr "Airtable"
+#~ msgid "Airtable"
+#~ msgstr "Airtable"
 
-#: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
-msgid "Discord"
-msgstr "Discord"
+#~ msgid "Discord"
+#~ msgstr "Discord"
 
-#: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
-msgid "Notion"
-msgstr "Notion"
+#~ msgid "Notion"
+#~ msgstr "Notion"
 
-#: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
-msgid "Moneybird"
-msgstr "Moneybird"
+#~ msgid "Moneybird"
+#~ msgstr "Moneybird"
 
-#: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
-msgid "Clockify"
-msgstr "Clockify"
+#~ msgid "Clockify"
+#~ msgstr "Clockify"
 
 #: ../data-browser/src/chunks/PluginRuns/SyncableCollectionView.tsx
 msgid "Loading stored rows…"
@@ -14779,3 +14778,7 @@ msgstr "Verknüpfte Sammlungen"
 #: ../table-page/src/TablePage/TableViewTabs.tsx
 msgid "Syncable Collections"
 msgstr "Synchronisierbare Sammlungen"
+
+#: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
+msgid "OpenAPI document"
+msgstr "OpenAPI-Dokument"

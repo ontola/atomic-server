@@ -363,7 +363,7 @@ function IntegrationStore(): React.JSX.Element {
               {showExperimentalPlugins && !listings && !catalogError && (
                 <p>Loading integrations…</p>
               )}
-              {hasExperimentalPlugins && (
+              {(hasExperimentalPlugins || drive) && (
                 <CheckboxLabel>
                   <Checkbox
                     checked={showExperimentalPlugins}
