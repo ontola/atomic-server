@@ -374,3 +374,208 @@ async fn the_drive_owners_profile_is_restored_with_the_drive() {
         "the restored store must hold the owner's profile, got: {json}"
     );
 }
+
+/// One sealed object as JS hands it to `vaultImport`.
+fn sealed_object(out: &JsValue) -> (String, JsValue) {
+    use wasm_bindgen::JsCast;
+
+    let sealed = js_sys::Reflect::get(out, &JsValue::from_str("sealed"))
+        .expect("sealed bytes")
+        .unchecked_into::<js_sys::Uint8Array>();
+    let object_key = js_sys::Reflect::get(out, &JsValue::from_str("objectKey"))
+        .expect("object key")
+        .as_string()
+        .expect("object key is a string");
+    let object = js_sys::Object::new();
+    js_sys::Reflect::set(
+        &object,
+        &JsValue::from_str("objectKey"),
+        &JsValue::from_str(&object_key),
+    )
+    .unwrap();
+    js_sys::Reflect::set(&object, &JsValue::from_str("sealed"), &sealed).unwrap();
+    (object_key, object.into())
+}
+
+fn strings(value: &JsValue, field: &str) -> Vec<String> {
+    js_sys::Array::from(&js_sys::Reflect::get(value, &JsValue::from_str(field)).unwrap())
+        .iter()
+        .filter_map(|item| item.as_string())
+        .collect()
+}
+
+/// A pull through the boundary, the way the browser drives it: the plan is
+/// asked with the control plane's lane heads as a plain JS object, names only
+/// the new segment, and the import reports which subjects it wrote. Then the
+/// part only this layer can show: a tab that still holds the older document
+/// writes its snapshot back, and the pulled edit must survive that write.
+#[wasm_bindgen_test]
+async fn a_pull_names_the_new_segment_and_survives_a_stale_write() {
+    use atomic_lib::loro::AtomicLoroDoc;
+    use wasm_bindgen::JsCast;
+
+    const OTHER: &str = "0404040404040404040404040404040404040404040404040404040404040404";
+    const NAME: &str = "https://atomicdata.dev/properties/name";
+    let drive = "did:ad:vaultpulltest";
+    let key = vault_generate_key();
+
+    // Device A makes the drive and backs it up.
+    let a = ClientDb::new_in_memory(None).await.expect("in-memory db");
+    a.put_resource(&format!(r#"{{"@id":"{drive}","{NAME}":"First name"}}"#))
+        .await
+        .expect("seed the drive");
+    let checkpoint = a
+        .vault_export(
+            drive,
+            &key,
+            1,
+            PSEUDONYM,
+            DEVICE,
+            1,
+            1,
+            false,
+            JsValue::UNDEFINED,
+            None,
+        )
+        .await
+        .expect("export");
+    a.vault_commit_segment(PSEUDONYM, DEVICE, 1)
+        .expect("commit");
+    let (checkpoint_key, checkpoint_object) = sealed_object(&checkpoint);
+
+    // Device B restores it. This is the copy its tab keeps open.
+    let b = ClientDb::new_in_memory(None).await.expect("in-memory db");
+    b.vault_import(
+        &key,
+        1,
+        PSEUDONYM,
+        OTHER,
+        js_sys::Array::of1(&checkpoint_object).into(),
+    )
+    .await
+    .expect("restore");
+    let open_in_tab = b
+        .get_loro_snapshot(drive)
+        .expect("snapshot")
+        .unchecked_into::<js_sys::Uint8Array>()
+        .to_vec();
+
+    // A renames the drive, on top of the history both share, and backs up.
+    let doc = AtomicLoroDoc::from_snapshot(
+        &a.get_loro_snapshot(drive)
+            .expect("snapshot")
+            .unchecked_into::<js_sys::Uint8Array>()
+            .to_vec(),
+    )
+    .expect("doc");
+    doc.set_property(NAME, &atomic_lib::Value::String("Renamed on A".into()))
+        .expect("rename");
+    doc.commit();
+    a.put_loro_snapshot(drive, doc.export_snapshot(), None)
+        .await
+        .expect("store the rename");
+    let delta = a
+        .vault_export(
+            drive,
+            &key,
+            1,
+            PSEUDONYM,
+            DEVICE,
+            1,
+            2,
+            true,
+            JsValue::UNDEFINED,
+            None,
+        )
+        .await
+        .expect("export");
+    assert_eq!(
+        js_sys::Reflect::get(&delta, &JsValue::from_str("kind"))
+            .unwrap()
+            .as_string()
+            .as_deref(),
+        Some("pack")
+    );
+    let (segment_key, segment_object) = sealed_object(&delta);
+
+    // The lane heads as `GET /state` gives them: a plain object.
+    let heads = js_sys::Object::new();
+    js_sys::Reflect::set(&heads, &JsValue::from_str(DEVICE), &JsValue::from_f64(1.0)).unwrap();
+    let heads: JsValue = heads.into();
+    let listing = vec![checkpoint_key.clone(), segment_key.clone()];
+
+    let first = b
+        .vault_pull_plan(PSEUDONYM, OTHER, heads.clone(), Vec::new(), false)
+        .expect("plan without a listing");
+    assert_eq!(
+        js_sys::Reflect::get(&first, &JsValue::from_str("behind"))
+            .unwrap()
+            .as_bool(),
+        Some(true),
+        "A wrote a segment B has not imported"
+    );
+    let plan = b
+        .vault_pull_plan(PSEUDONYM, OTHER, heads.clone(), listing.clone(), false)
+        .expect("plan");
+    assert_eq!(
+        strings(&plan, "objects"),
+        vec![segment_key.clone()],
+        "the new segment, not the checkpoint B restored from"
+    );
+
+    let summary = b
+        .vault_import(
+            &key,
+            1,
+            PSEUDONYM,
+            OTHER,
+            js_sys::Array::of1(&segment_object).into(),
+        )
+        .await
+        .expect("pull");
+    assert_eq!(strings(&summary, "changedSubjects").len(), 1);
+
+    let done = b
+        .vault_pull_plan(PSEUDONYM, OTHER, heads, listing, false)
+        .expect("plan");
+    assert_eq!(
+        js_sys::Reflect::get(&done, &JsValue::from_str("behind"))
+            .unwrap()
+            .as_bool(),
+        Some(false)
+    );
+    assert!(strings(&done, "objects").is_empty());
+
+    // The tab saves the copy it had open before the pull.
+    b.put_loro_snapshot(drive, open_in_tab, None)
+        .await
+        .expect("stale write");
+    let stored = b
+        .get_resource(drive)
+        .await
+        .expect("lookup")
+        .as_string()
+        .unwrap_or_default();
+    assert!(
+        stored.contains("Renamed on A"),
+        "a write of the older document must not drop the pulled edit, got: {stored}"
+    );
+
+    // And B has nothing to upload: what it holds came out of the vault.
+    let nothing = b
+        .vault_export(
+            drive,
+            &key,
+            1,
+            PSEUDONYM,
+            OTHER,
+            1,
+            2,
+            true,
+            JsValue::UNDEFINED,
+            None,
+        )
+        .await
+        .expect("export");
+    assert!(nothing.is_null(), "B re-uploaded what it pulled");
+}

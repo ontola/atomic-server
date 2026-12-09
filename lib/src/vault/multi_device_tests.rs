@@ -1,0 +1,813 @@
+//! Cloud Vault as a sync method, with every device a real store of its own.
+//!
+//! The tests in `sync.rs` mostly drive one `Db` under several lane ids, which
+//! proves the format and never an independent edit merging. Here each device
+//! is its own `Db`, they share one in-memory vault, and what a device
+//! downloads is metered, so "a device that comes back online fetches only
+//! what changed and uploads only what it wrote" is asserted rather than
+//! assumed.
+
+use super::dek::DriveVaultKey;
+use super::store::{MemoryVaultStore, VaultObjectStore};
+use super::sync::*;
+use crate::db::Db;
+use crate::errors::AtomicResult;
+use crate::storelike::Storelike;
+use crate::Subject;
+use std::collections::BTreeMap;
+use std::sync::Mutex;
+
+const PSEUDONYM: &str = "testpseudonym";
+const FOLDER: &str = "https://atomicdata.dev/classes/Folder";
+
+/// Lane ids. They sort A < B < C, which matters: lanes replay in key order.
+fn lane(letter: char) -> String {
+    letter.to_string().repeat(64)
+}
+
+fn key() -> DriveVaultKey {
+    DriveVaultKey::from_bytes([5u8; 32], 1)
+}
+
+/// The vault as one device sees it, recording every object it downloads.
+struct Metered<'a> {
+    vault: &'a MemoryVaultStore,
+    fetched: Mutex<Vec<(String, usize)>>,
+}
+
+impl<'a> Metered<'a> {
+    fn new(vault: &'a MemoryVaultStore) -> Self {
+        Self {
+            vault,
+            fetched: Mutex::new(Vec::new()),
+        }
+    }
+
+    fn keys(&self) -> Vec<String> {
+        let mut keys: Vec<String> = self
+            .fetched
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|(key, _)| key.clone())
+            .collect();
+        keys.sort();
+        keys
+    }
+
+    fn bytes(&self) -> usize {
+        self.fetched.lock().unwrap().iter().map(|(_, n)| n).sum()
+    }
+}
+
+impl VaultObjectStore for Metered<'_> {
+    fn put(&self, key: &str, bytes: &[u8]) -> AtomicResult<()> {
+        self.vault.put(key, bytes)
+    }
+
+    fn get(&self, key: &str) -> AtomicResult<Vec<u8>> {
+        let bytes = self.vault.get(key)?;
+        self.fetched
+            .lock()
+            .unwrap()
+            .push((key.to_string(), bytes.len()));
+        Ok(bytes)
+    }
+
+    fn list(&self, prefix: &str) -> AtomicResult<Vec<String>> {
+        self.vault.list(prefix)
+    }
+}
+
+/// One device: a store of its own and the lane it writes to.
+struct Device {
+    db: Db,
+    lane: String,
+}
+
+impl Device {
+    async fn new(name: &str, letter: char) -> Self {
+        Self {
+            db: Db::init_temp(name).await.unwrap(),
+            lane: lane(letter),
+        }
+    }
+
+    /// One backup pass, the way a host drives it: read what the vault holds,
+    /// export against that, confirm. `policy` decides delta or checkpoint.
+    async fn backup_with(
+        &self,
+        drive: &Subject,
+        vault: &dyn VaultObjectStore,
+        policy: CheckpointPolicy,
+    ) -> Option<BackupSummary> {
+        let mut observed: BTreeMap<String, u32> = BTreeMap::new();
+        let mut highest_checkpoint = 0u64;
+        for object_key in vault.list(&drive_prefix(PSEUDONYM)).unwrap() {
+            if let Some((lane, segment)) = parse_segment_key(&object_key) {
+                let slot = observed.entry(lane).or_insert(0);
+                *slot = (*slot).max(segment);
+            }
+            if let Some(n) = parse_checkpoint_key(&object_key) {
+                highest_checkpoint = highest_checkpoint.max(n);
+            }
+        }
+        let segment = observed.get(&self.lane).copied().unwrap_or(0) + 1;
+        let summary = export_vault_segment(
+            &self.db,
+            drive,
+            &key(),
+            vault,
+            PSEUDONYM,
+            &self.lane,
+            segment,
+            highest_checkpoint + 1,
+            highest_checkpoint > 0,
+            &observed,
+            policy,
+        )
+        .await
+        .unwrap();
+        if summary.is_some() {
+            commit_lane_state(&self.db, PSEUDONYM, &self.lane, segment).unwrap();
+        }
+        summary
+    }
+
+    /// A pass on the default cadence: a checkpoint when the vault has none.
+    async fn backup(&self, drive: &Subject, vault: &dyn VaultObjectStore) -> Option<BackupSummary> {
+        self.backup_with(drive, vault, CheckpointPolicy::default())
+            .await
+    }
+
+    async fn checkpoint(&self, drive: &Subject, vault: &dyn VaultObjectStore) -> BackupSummary {
+        self.backup_with(
+            drive,
+            vault,
+            CheckpointPolicy {
+                max_segments: 0,
+                bytes_ratio: 0.0,
+                history: HistoryKeep::Full,
+            },
+        )
+        .await
+        .expect("a forced checkpoint writes an object")
+    }
+
+    /// A first restore on a device with no data: everything the vault lists.
+    async fn restore(&self, vault: &dyn VaultObjectStore) -> RestoreSummary {
+        import_vault_batch(
+            &self.db,
+            &key(),
+            vault,
+            &drive_prefix(PSEUDONYM),
+            Some((PSEUDONYM, &self.lane)),
+        )
+        .await
+        .unwrap()
+    }
+
+    /// What a host does to catch up: list, let [`plan_pull`] choose, download
+    /// only that, import. When updates are left waiting on history the pull
+    /// asks again, and takes the checkpoint only once nothing else helps.
+    /// Returns the objects left unapplied.
+    async fn pull(&self, vault: &dyn VaultObjectStore) -> usize {
+        let keys: Vec<String> = vault
+            .list(&drive_prefix(PSEUDONYM))
+            .unwrap()
+            .into_iter()
+            .filter(|key| parse_blob_key(key).is_none())
+            .collect();
+        let mut with_anchor = false;
+        let mut previous: Option<Vec<String>> = None;
+        loop {
+            let state = read_lane_state(&self.db, PSEUDONYM, &self.lane);
+            let plan = plan_pull(&state, &self.lane, &BTreeMap::new(), &keys, with_anchor);
+            if plan.objects.is_empty() {
+                return 0;
+            }
+            if previous.as_ref() == Some(&plan.objects) {
+                // The same download again would end the same way.
+                if with_anchor {
+                    return plan.objects.len();
+                }
+                with_anchor = true;
+                continue;
+            }
+            let summary = import_vault_objects(
+                &self.db,
+                &key(),
+                vault,
+                &plan.objects,
+                Some((PSEUDONYM, &self.lane)),
+            )
+            .await
+            .unwrap();
+            if summary.objects_unreadable == 0 {
+                return 0;
+            }
+            previous = Some(plan.objects);
+        }
+    }
+
+    async fn rename(&self, subject: &str, name: &str) {
+        let subject = Subject::from_raw(subject, None);
+        let mut resource = self.db.get_resource(&subject).await.unwrap();
+        let doc = resource.build_state_doc().unwrap();
+        doc.set_property(crate::urls::NAME, &crate::Value::String(name.into()))
+            .unwrap();
+        doc.commit_with_message(&format!("rename to {name}"));
+        resource.apply_state_doc(doc).unwrap();
+        self.db
+            .add_resource_opts(&resource, false, true, true)
+            .await
+            .unwrap();
+    }
+
+    async fn describe(&self, subject: &str, text: &str) {
+        let subject = Subject::from_raw(subject, None);
+        let mut resource = self.db.get_resource(&subject).await.unwrap();
+        let doc = resource.build_state_doc().unwrap();
+        doc.set_property(crate::urls::DESCRIPTION, &crate::Value::String(text.into()))
+            .unwrap();
+        doc.commit_with_message("describe");
+        resource.apply_state_doc(doc).unwrap();
+        self.db
+            .add_resource_opts(&resource, false, true, true)
+            .await
+            .unwrap();
+    }
+
+    /// The drive as the user sees it: every resource's materialized values.
+    async fn contents(&self, drive: &Subject) -> Vec<(String, String)> {
+        let mut out = Vec::new();
+        for subject_str in crate::sync::engine::collect_drive_subjects(&self.db, drive).await {
+            let subject = Subject::from_raw(&subject_str, None);
+            if let Ok(resource) = self.db.get_resource(&subject).await {
+                let mut props: Vec<String> = resource
+                    .get_propvals()
+                    .iter()
+                    .filter(|(k, _)| k.as_str() != crate::urls::LORO_UPDATE)
+                    .map(|(k, v)| format!("{k}={v}"))
+                    .collect();
+                props.sort();
+                out.push((subject_str, props.join("|")));
+            }
+        }
+        out.sort();
+        out
+    }
+
+    async fn value(&self, subject: &str, property: &str) -> String {
+        self.db
+            .get_resource(&Subject::from_raw(subject, None))
+            .await
+            .unwrap()
+            .get(property)
+            .unwrap()
+            .to_string()
+    }
+}
+
+/// Device A makes a drive with three notes and backs it up; B and C restore
+/// it, and all three end up level with the vault and with nothing to upload.
+/// `name` keeps the temp stores of different tests apart.
+async fn three_devices(
+    name: &str,
+    vault: &MemoryVaultStore,
+) -> (Device, Device, Device, Subject, Vec<String>) {
+    let a = Device::new(&format!("{name}_a"), 'a').await;
+    let (_agent, drive) = a.db.setup("alice").await.unwrap();
+    let mut notes = Vec::new();
+    for i in 0..3 {
+        notes.push(
+            a.db.create_resource(FOLDER, &drive, &format!("note {i}"), None)
+                .await
+                .unwrap(),
+        );
+    }
+    // Enough content that a checkpoint is plainly larger than one edit.
+    for note in &notes {
+        a.describe(note, &"lorem ipsum dolor sit amet ".repeat(1000))
+            .await;
+    }
+    let drive = Subject::from_raw(&drive, None);
+    let first = a.backup(&drive, vault).await.unwrap();
+    assert_eq!(first.kind, SegmentKind::Checkpoint);
+
+    let b = Device::new(&format!("{name}_b"), 'b').await;
+    let c = Device::new(&format!("{name}_c"), 'c').await;
+    assert_eq!(b.restore(vault).await.objects_unreadable, 0);
+    assert_eq!(c.restore(vault).await.objects_unreadable, 0);
+
+    // What a restored device still uploads is the one thing it made itself:
+    // the stub every store keeps for an agent, whose ops (the fixed seed peer)
+    // are in no vault object until some device ships them. A few hundred
+    // bytes, once; the drive's notes are not sent again.
+    for device in [&b, &c] {
+        let stub = device.backup(&drive, vault).await.unwrap();
+        assert_eq!((stub.kind, stub.resources), (SegmentKind::Pack, 1));
+        assert_eq!(stub.unchanged, 4, "the drive and its three notes");
+        assert!(stub.sealed_bytes < 1024, "{stub:?}");
+    }
+    for device in [&a, &b, &c] {
+        assert_eq!(device.pull(vault).await, 0);
+    }
+    for device in [&a, &b, &c] {
+        assert_eq!(device.backup(&drive, vault).await, None);
+    }
+    (a, b, c, drive, notes)
+}
+
+fn sealed_size(vault: &MemoryVaultStore, key: &str) -> usize {
+    vault.get(key).unwrap().len()
+}
+
+/// A device that restored a drive holds nothing the vault lacks, so its first
+/// backup pass writes nothing. Before the import advanced the export cursors
+/// it re-uploaded the whole drive in its own lane.
+#[tokio::test]
+async fn a_new_device_restores_then_uploads_nothing() {
+    let vault = MemoryVaultStore::new();
+    let (a, b, c, drive, notes) = three_devices("vault_md_new", &vault).await;
+    // A delta and a deletion on top of the checkpoint, so the restore replays
+    // a chain and not only the anchor.
+    a.rename(&notes[0], "renamed on a").await;
+    a.backup(&drive, &vault).await.unwrap();
+    a.db.remove_resource(&Subject::from_raw(&notes[2], None))
+        .await
+        .unwrap();
+    a.backup(&drive, &vault).await.unwrap();
+
+    let stored = vault.len();
+    assert_eq!(b.backup(&drive, &vault).await, None);
+    assert_eq!(c.backup(&drive, &vault).await, None);
+
+    let d = Device::new("vault_md_new_d", 'd').await;
+    assert_eq!(d.restore(&vault).await.objects_unreadable, 0);
+    assert_eq!(d.contents(&drive).await, a.contents(&drive).await);
+    assert_eq!(d.backup(&drive, &vault).await, None);
+    assert_eq!(vault.len(), stored, "no device wrote an object");
+}
+
+/// The owner's scenario. A is offline while B and C edit different resources
+/// and the same one. Back online, A downloads the two new segments and nothing
+/// else, all three end up equal, and nobody re-uploads what they imported.
+#[tokio::test]
+async fn a_device_back_online_pulls_only_what_changed() {
+    let vault = MemoryVaultStore::new();
+    let (a, b, c, drive, notes) = three_devices("vault_md_pull", &vault).await;
+    let checkpoint = checkpoint_key(PSEUDONYM, 1);
+
+    b.rename(&notes[0], "note 0 from b").await;
+    b.rename(&notes[2], "shared note, b's name").await;
+    c.rename(&notes[1], "note 1 from c").await;
+    c.describe(&notes[2], "c described the shared note").await;
+    let from_b = b.backup(&drive, &vault).await.unwrap();
+    let from_c = c.backup(&drive, &vault).await.unwrap();
+    assert_eq!(
+        (from_b.kind, from_c.kind),
+        (SegmentKind::Pack, SegmentKind::Pack)
+    );
+
+    // A comes back.
+    let seen = Metered::new(&vault);
+    assert_eq!(a.pull(&seen).await, 0);
+    assert_eq!(
+        seen.keys(),
+        vec![from_b.object_key.clone(), from_c.object_key.clone()],
+        "only the two new segments: not the checkpoint, not A's own lane"
+    );
+    assert_eq!(seen.bytes(), from_b.sealed_bytes + from_c.sealed_bytes);
+    assert!(
+        seen.bytes() * 5 < sealed_size(&vault, &checkpoint),
+        "the download tracks the edits ({} bytes), not the drive ({} bytes)",
+        seen.bytes(),
+        sealed_size(&vault, &checkpoint)
+    );
+
+    // B and C catch up with each other the same way.
+    let seen_b = Metered::new(&vault);
+    assert_eq!(b.pull(&seen_b).await, 0);
+    assert_eq!(seen_b.keys(), vec![from_c.object_key.clone()]);
+    let seen_c = Metered::new(&vault);
+    assert_eq!(c.pull(&seen_c).await, 0);
+    assert_eq!(seen_c.keys(), vec![from_b.object_key.clone()]);
+
+    let merged = a.contents(&drive).await;
+    assert_eq!(merged, b.contents(&drive).await);
+    assert_eq!(merged, c.contents(&drive).await);
+    assert_eq!(a.value(&notes[0], crate::urls::NAME).await, "note 0 from b");
+    assert_eq!(a.value(&notes[1], crate::urls::NAME).await, "note 1 from c");
+    // Both edits to the shared note survive: they touched different values.
+    assert_eq!(
+        a.value(&notes[2], crate::urls::NAME).await,
+        "shared note, b's name"
+    );
+    assert_eq!(
+        a.value(&notes[2], crate::urls::DESCRIPTION).await,
+        "c described the shared note"
+    );
+
+    // Nothing imported is uploaded again, by anyone.
+    let stored = vault.len();
+    assert_eq!(a.backup(&drive, &vault).await, None);
+    assert_eq!(b.backup(&drive, &vault).await, None);
+    assert_eq!(c.backup(&drive, &vault).await, None);
+    assert_eq!(vault.len(), stored);
+
+    // And a pull with nothing new downloads nothing.
+    let idle = Metered::new(&vault);
+    assert_eq!(a.pull(&idle).await, 0);
+    assert_eq!(idle.keys(), Vec::<String>::new());
+}
+
+/// A has edits it never uploaded when it pulls. The cursor may only move over
+/// ops that came out of a vault object, so A's own edits are still above it
+/// and the next pass ships them, and only them.
+#[tokio::test]
+async fn unsent_local_edits_survive_a_pull_and_are_uploaded() {
+    let vault = MemoryVaultStore::new();
+    let (a, b, _c, drive, notes) = three_devices("vault_md_unsent", &vault).await;
+
+    // A edits offline: one note B also edits, one nobody else touches.
+    a.describe(&notes[0], "a's offline description").await;
+    a.rename(&notes[1], "a's offline name").await;
+    b.rename(&notes[0], "b's name").await;
+    b.rename(&notes[2], "b renamed this one too").await;
+    let from_b = b.backup(&drive, &vault).await.unwrap();
+
+    assert_eq!(a.pull(&vault).await, 0);
+    let from_a = a.backup(&drive, &vault).await.expect("A's edits are sent");
+    assert_eq!(from_a.kind, SegmentKind::Pack);
+    assert_eq!(
+        from_a.resources, 2,
+        "the two notes A edited; the one only B edited is not sent back"
+    );
+    assert!(
+        from_a.sealed_bytes < from_b.sealed_bytes * 3,
+        "A's pack holds A's two edits ({} bytes), not B's ops again (B's pack: {} bytes)",
+        from_a.sealed_bytes,
+        from_b.sealed_bytes
+    );
+    assert_eq!(a.backup(&drive, &vault).await, None);
+
+    // B gets A's edits from the vault, and a new device gets everything.
+    assert_eq!(b.pull(&vault).await, 0);
+    let d = Device::new("vault_md_unsent_d", 'd').await;
+    assert_eq!(d.restore(&vault).await.objects_unreadable, 0);
+    for device in [&b, &d] {
+        assert_eq!(device.contents(&drive).await, a.contents(&drive).await);
+        assert_eq!(
+            device.value(&notes[0], crate::urls::DESCRIPTION).await,
+            "a's offline description"
+        );
+        assert_eq!(device.value(&notes[0], crate::urls::NAME).await, "b's name");
+        assert_eq!(
+            device.value(&notes[1], crate::urls::NAME).await,
+            "a's offline name"
+        );
+    }
+    assert_eq!(b.backup(&drive, &vault).await, None);
+}
+
+/// The segments between A's cursor and B's newest were pruned after B's
+/// checkpoint covered them. A cannot replay the chain, so it takes the
+/// checkpoint, once, and the segments after it.
+#[tokio::test]
+async fn a_pruned_chain_falls_back_to_the_checkpoint() {
+    let vault = MemoryVaultStore::new();
+    let (a, b, _c, drive, notes) = three_devices("vault_md_pruned", &vault).await;
+
+    let mut pruned = Vec::new();
+    for i in 0..3 {
+        b.rename(&notes[0], &format!("b's edit {i}")).await;
+        pruned.push(b.backup(&drive, &vault).await.unwrap().object_key);
+    }
+    let anchor = b.checkpoint(&drive, &vault).await;
+    assert_eq!(anchor.coverage.get(&b.lane), Some(&4));
+    b.rename(&notes[1], "after b's checkpoint").await;
+    let after = b.backup(&drive, &vault).await.unwrap();
+
+    // The control plane deletes what the checkpoint covers.
+    let left = MemoryVaultStore::new();
+    for object_key in vault.list(&drive_prefix(PSEUDONYM)).unwrap() {
+        if !pruned.contains(&object_key) {
+            left.put(&object_key, &vault.get(&object_key).unwrap())
+                .unwrap();
+        }
+    }
+
+    let seen = Metered::new(&left);
+    assert_eq!(a.pull(&seen).await, 0);
+    assert_eq!(
+        seen.keys(),
+        vec![anchor.object_key.clone(), after.object_key.clone()],
+        "the newest checkpoint and the segment after it; not the older checkpoint"
+    );
+    assert_eq!(a.contents(&drive).await, b.contents(&drive).await);
+    let state = read_lane_state(&a.db, PSEUDONYM, &a.lane);
+    assert_eq!(state.applied_checkpoint, 2);
+    assert_eq!(state.imported_lanes.get(&b.lane), Some(&5));
+
+    // The checkpoint is not fetched a second time, and nothing goes back up.
+    b.rename(&notes[2], "one more from b").await;
+    let next = b.backup(&drive, &left).await.unwrap();
+    let again = Metered::new(&left);
+    assert_eq!(a.pull(&again).await, 0);
+    assert_eq!(again.keys(), vec![next.object_key]);
+    assert_eq!(a.contents(&drive).await, b.contents(&drive).await);
+    assert_eq!(a.backup(&drive, &left).await, None);
+}
+
+/// The import stores its data first and records its cursors after. A crash in
+/// between leaves a device that holds the ops and does not know it: the next
+/// pull fetches the same objects again and ends in the same state, and a
+/// backup pass in that window uploads duplicates, never less.
+#[tokio::test]
+async fn a_crash_before_the_cursors_are_recorded_only_repeats_work() {
+    let vault = MemoryVaultStore::new();
+    let (a, b, _c, drive, notes) = three_devices("vault_md_crash", &vault).await;
+    b.rename(&notes[0], "b's name").await;
+    let from_b = b.backup(&drive, &vault).await.unwrap();
+
+    // The import ran, the lane state write did not: no lane is named.
+    import_vault_objects(
+        &a.db,
+        &key(),
+        &vault,
+        std::slice::from_ref(&from_b.object_key),
+        None,
+    )
+    .await
+    .unwrap();
+    let before = a.contents(&drive).await;
+    assert_eq!(before, b.contents(&drive).await);
+    assert_eq!(
+        read_lane_state(&a.db, PSEUDONYM, &a.lane)
+            .imported_lanes
+            .get(&b.lane),
+        Some(&1),
+        "the segment just imported is not on record"
+    );
+
+    // A backs up in that window, with an edit of its own. B's ops ride along
+    // (a duplicate), A's edit is in there, nothing is skipped.
+    a.rename(&notes[1], "a's name").await;
+    let duplicate = a.backup(&drive, &vault).await.unwrap();
+    assert_eq!(duplicate.resources, 2);
+
+    // The pull repeats the download and changes nothing.
+    let seen = Metered::new(&vault);
+    assert_eq!(a.pull(&seen).await, 0);
+    assert_eq!(seen.keys(), vec![from_b.object_key.clone()]);
+    assert_eq!(
+        a.value(&notes[0], crate::urls::NAME).await,
+        "b's name",
+        "importing the same segment twice changes nothing"
+    );
+    assert_eq!(a.backup(&drive, &vault).await, None);
+
+    let d = Device::new("vault_md_crash_d", 'd').await;
+    assert_eq!(d.restore(&vault).await.objects_unreadable, 0);
+    assert_eq!(d.contents(&drive).await, a.contents(&drive).await);
+    assert_eq!(d.value(&notes[1], crate::urls::NAME).await, "a's name");
+}
+
+/// Once devices stop re-uploading what they imported, one lane's delta builds
+/// on another lane's segment. Lanes replay in key order, so that delta can
+/// come first: lane B sorts before lane C here, and B's edit sits on top of
+/// C's. The restore has to end up complete, and say so.
+#[tokio::test]
+async fn a_delta_built_on_another_lanes_segment_restores_in_any_order() {
+    let vault = MemoryVaultStore::new();
+    let (a, b, c, drive, notes) = three_devices("vault_md_order", &vault).await;
+
+    c.rename(&notes[0], "c's name").await;
+    c.backup(&drive, &vault).await.unwrap();
+    assert_eq!(b.pull(&vault).await, 0);
+    b.rename(&notes[0], "b's name, on top of c's").await;
+    let from_b = b.backup(&drive, &vault).await.unwrap();
+    assert_eq!(from_b.resources, 1);
+
+    let d = Device::new("vault_md_order_d", 'd').await;
+    let restored = d.restore(&vault).await;
+    assert_eq!(restored.objects_unreadable, 0, "{restored:?}");
+    assert_eq!(d.contents(&drive).await, b.contents(&drive).await);
+    assert_eq!(
+        d.value(&notes[0], crate::urls::NAME).await,
+        "b's name, on top of c's"
+    );
+    assert_eq!(d.backup(&drive, &vault).await, None);
+
+    // The same for a device that pulls both at once.
+    assert_eq!(a.pull(&vault).await, 0);
+    assert_eq!(a.contents(&drive).await, b.contents(&drive).await);
+    assert_eq!(a.backup(&drive, &vault).await, None);
+}
+
+/// A deletion another device made arrives by pull and is not uploaded again.
+#[tokio::test]
+async fn a_pulled_deletion_is_applied_and_not_sent_back() {
+    let vault = MemoryVaultStore::new();
+    let (a, b, _c, drive, notes) = three_devices("vault_md_delete", &vault).await;
+    let gone = Subject::from_raw(&notes[1], None);
+    b.db.remove_resource(&gone).await.unwrap();
+    let deletion = b.backup(&drive, &vault).await.unwrap();
+    assert_eq!(deletion.tombstones, 1);
+
+    assert_eq!(a.pull(&vault).await, 0);
+    assert!(a.db.get_resource(&gone).await.is_err());
+    assert_eq!(a.contents(&drive).await, b.contents(&drive).await);
+    assert_eq!(a.backup(&drive, &vault).await, None);
+}
+
+/// An upload is in flight when a pull lands. Confirming the upload must not
+/// put the cursors back to where they were parked, or the pulled ops go up
+/// again on the next pass.
+#[tokio::test]
+async fn confirming_an_upload_keeps_what_a_pull_recorded_meanwhile() {
+    let vault = MemoryVaultStore::new();
+    let (a, b, _c, drive, notes) = three_devices("vault_md_inflight", &vault).await;
+    b.rename(&notes[0], "b's name").await;
+    b.backup(&drive, &vault).await.unwrap();
+
+    // A seals a segment for its own edit; the upload is not confirmed yet.
+    a.rename(&notes[1], "a's name").await;
+    let sealed = export_vault_segment(
+        &a.db,
+        &drive,
+        &key(),
+        &vault,
+        PSEUDONYM,
+        &a.lane,
+        1,
+        2,
+        true,
+        &BTreeMap::new(),
+        CheckpointPolicy::default(),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    assert_eq!(sealed.resources, 1);
+
+    assert_eq!(a.pull(&vault).await, 0);
+    commit_lane_state(&a.db, PSEUDONYM, &a.lane, 1).unwrap();
+
+    let state = read_lane_state(&a.db, PSEUDONYM, &a.lane);
+    assert_eq!(state.imported_lanes.get(&b.lane), Some(&2));
+    assert_eq!(a.backup(&drive, &vault).await, None);
+}
+
+/// The browser keeps its own copy of an open resource and writes whole
+/// snapshots back. One taken before a pull lacks the pulled ops; written as it
+/// is, it would replace them. `snapshot_includes` is how the write notices and
+/// `merge_into_stored` is what it does instead.
+#[tokio::test]
+async fn a_stale_snapshot_written_after_a_pull_keeps_the_pulled_ops() {
+    let vault = MemoryVaultStore::new();
+    let (a, b, _c, drive, notes) = three_devices("vault_md_stale", &vault).await;
+    let note = Subject::from_raw(&notes[0], None);
+
+    // The copy a tab has open on A, with an edit that is not stored yet.
+    let open = a.db.get_resource(&note).await.unwrap();
+    let open_doc = open.build_state_doc().unwrap();
+    open_doc
+        .set_property(
+            crate::urls::DESCRIPTION,
+            &crate::Value::String("typed in the open tab".into()),
+        )
+        .unwrap();
+    open_doc.commit_with_message("typing");
+    let stale = open_doc.export_snapshot();
+
+    b.rename(&notes[0], "b's name").await;
+    b.backup(&drive, &vault).await.unwrap();
+    assert_eq!(a.pull(&vault).await, 0);
+    let pulled = stored_version(&a.db, &note.pure_id()).unwrap();
+
+    assert!(
+        !snapshot_includes(&stale, &pulled),
+        "the open copy does not hold what the pull stored"
+    );
+    merge_into_stored(&a.db, &note.pure_id(), &stale)
+        .await
+        .unwrap();
+
+    assert_eq!(a.value(&notes[0], crate::urls::NAME).await, "b's name");
+    assert_eq!(
+        a.value(&notes[0], crate::urls::DESCRIPTION).await,
+        "typed in the open tab"
+    );
+    // Once the tab has merged, its snapshot holds everything and is written
+    // the ordinary way.
+    let merged = a.db.get_resource(&note).await.unwrap();
+    let merged = merged.build_state_doc().unwrap().export_snapshot();
+    assert!(snapshot_includes(&merged, &pulled));
+
+    // The tab's edit is A's own: it is uploaded, B's rename is not.
+    let from_a = a.backup(&drive, &vault).await.unwrap();
+    assert_eq!(from_a.resources, 1);
+    assert_eq!(b.pull(&vault).await, 0);
+    assert_eq!(b.contents(&drive).await, a.contents(&drive).await);
+}
+
+/// "Discard history" leaves the vault with a checkpoint of shallow snapshots.
+/// A device restored from it also has nothing to upload.
+#[tokio::test]
+async fn a_device_restored_from_a_current_state_checkpoint_uploads_nothing() {
+    let vault = MemoryVaultStore::new();
+    let (a, _b, _c, drive, notes) = three_devices("vault_md_shallow", &vault).await;
+    a.rename(&notes[0], "before the cut").await;
+    let shallow = a
+        .backup_with(
+            &drive,
+            &vault,
+            CheckpointPolicy {
+                max_segments: 0,
+                bytes_ratio: 0.0,
+                history: HistoryKeep::CurrentStateOnly,
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(shallow.kind, SegmentKind::Checkpoint);
+
+    // Only that checkpoint is left, as after "Discard history".
+    let left = MemoryVaultStore::new();
+    left.put(
+        &shallow.object_key,
+        &vault.get(&shallow.object_key).unwrap(),
+    )
+    .unwrap();
+
+    let d = Device::new("vault_md_shallow_d", 'd').await;
+    assert_eq!(d.restore(&left).await.objects_unreadable, 0);
+    assert_eq!(
+        d.value(&notes[0], crate::urls::NAME).await,
+        "before the cut"
+    );
+    assert_eq!(d.backup(&drive, &left).await, None);
+}
+
+#[test]
+fn a_pull_plan_names_only_what_the_cursor_lacks() {
+    let me = lane('a');
+    let other = lane('b');
+    let keys = vec![
+        checkpoint_key(PSEUDONYM, 1),
+        checkpoint_key(PSEUDONYM, 2),
+        segment_key(PSEUDONYM, &me, 1),
+        segment_key(PSEUDONYM, &me, 2),
+        segment_key(PSEUDONYM, &other, 4),
+        segment_key(PSEUDONYM, &other, 5),
+    ];
+    let heads = BTreeMap::from([(me.clone(), 2), (other.clone(), 5)]);
+    let state = |imported: u32, applied_checkpoint: u64| LaneState {
+        imported_lanes: BTreeMap::from([(other.clone(), imported)]),
+        applied_checkpoint,
+        ..Default::default()
+    };
+
+    // Up to date: nothing, however many checkpoints and own segments exist.
+    assert_eq!(
+        plan_pull(&state(5, 0), &me, &heads, &keys, false),
+        PullPlan::default()
+    );
+    // Even when asked to anchor: there is nothing to anchor.
+    assert_eq!(
+        plan_pull(&state(5, 0), &me, &heads, &keys, true),
+        PullPlan::default()
+    );
+
+    // One segment behind on an unbroken chain: that segment alone.
+    let plan = plan_pull(&state(4, 0), &me, &heads, &keys, false);
+    assert!(plan.behind);
+    assert_eq!(plan.objects, vec![segment_key(PSEUDONYM, &other, 5)]);
+    assert_eq!(plan.anchor, None);
+
+    // Segment 3 was pruned: the newest checkpoint, and only the newest.
+    let plan = plan_pull(&state(2, 0), &me, &heads, &keys, false);
+    assert_eq!(plan.anchor, Some(checkpoint_key(PSEUDONYM, 2)));
+    assert_eq!(
+        plan.objects,
+        vec![
+            checkpoint_key(PSEUDONYM, 2),
+            segment_key(PSEUDONYM, &other, 4),
+            segment_key(PSEUDONYM, &other, 5),
+        ]
+    );
+
+    // That checkpoint was applied already: it is not downloaded again.
+    let plan = plan_pull(&state(2, 2), &me, &heads, &keys, false);
+    assert_eq!(plan.anchor, None);
+    assert_eq!(plan.objects.len(), 2);
+
+    // The control plane knows of a segment the listing does not hold: behind,
+    // and the chain to the head is broken.
+    let ahead = BTreeMap::from([(other.clone(), 6)]);
+    let plan = plan_pull(&state(5, 2), &me, &ahead, &keys, false);
+    assert!(plan.behind);
+    assert_eq!(plan.objects, Vec::<String>::new());
+}

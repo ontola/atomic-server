@@ -16,8 +16,9 @@ use atomic_lib::{
     vault::store::{MemoryVaultStore, VaultObjectStore},
     vault::sync::{
         blob_chunks, blob_id_hex, commit_lane_state, drive_file_hashes, drive_prefix,
-        export_vault_segment, import_vault_batch, read_verified_blob, restore_blob_group,
-        seal_blob_chunk, BlobGroupOutcome, CheckpointPolicy, HistoryKeep, SegmentKind,
+        export_vault_segment, import_vault_batch, merge_into_stored, plan_pull, read_lane_state,
+        read_verified_blob, restore_blob_group, seal_blob_chunk, snapshot_includes, stored_version,
+        BlobGroupOutcome, CheckpointPolicy, HistoryKeep, SegmentKind, VersionVectorMap,
         BLOB_SEAL_OVERHEAD,
     },
     Db, Resource, Subject, Value,
@@ -65,6 +66,17 @@ pub struct ClientDb {
     /// The store hands out whole values, so one file at a time is held in
     /// memory; see `vaultBlobOpen`.
     blob_cache: std::cell::RefCell<Option<(String, std::rc::Rc<Vec<u8>>)>>,
+    /// Subjects a Cloud Vault import wrote, with the version it left them at.
+    ///
+    /// The import writes straight to this database, behind the back of every
+    /// tab's store. A tab that holds one of these resources in memory still has
+    /// the older document, and `putResourceWithSnapshot` replaces what is
+    /// stored: its next write would drop the imported ops, for good, because
+    /// the pull cursor already counts them as imported. So until a tab writes
+    /// a document that holds them, a snapshot written to one of these subjects
+    /// is merged instead (see `keep_vault_import`). In memory only: a new worker starts
+    /// without it.
+    vault_imported: std::cell::RefCell<std::collections::HashMap<String, VersionVectorMap>>,
 }
 
 impl ClientDb {
@@ -159,6 +171,7 @@ impl ClientDb {
             peer_sessions: Default::default(),
             next_peer_session: 0,
             blob_cache: Default::default(),
+            vault_imported: Default::default(),
         })
     }
 
@@ -173,6 +186,7 @@ impl ClientDb {
             peer_sessions: Default::default(),
             next_peer_session: 0,
             blob_cache: Default::default(),
+            vault_imported: Default::default(),
         })
     }
 
@@ -316,6 +330,9 @@ impl ClientDb {
         snapshot: Vec<u8>,
         last_commit: Option<String>,
     ) -> Result<(), JsError> {
+        if self.keep_vault_import(subject, &snapshot).await? {
+            return Ok(());
+        }
         self.db()
             .persist_replicated_loro_snapshot(subject, snapshot, last_commit.as_deref())
             .await
@@ -331,14 +348,14 @@ impl ClientDb {
         snapshots: js_sys::Array,
         last_commits: js_sys::Array,
     ) -> Result<(), JsError> {
-        let puts = subjects
-            .into_iter()
-            .enumerate()
-            .map(|(i, subject)| {
-                let snapshot = js_sys::Uint8Array::new(&snapshots.get(i as u32)).to_vec();
-                (subject, snapshot, last_commits.get(i as u32).as_string())
-            })
-            .collect();
+        let mut puts = Vec::with_capacity(subjects.len());
+        for (i, subject) in subjects.into_iter().enumerate() {
+            let snapshot = js_sys::Uint8Array::new(&snapshots.get(i as u32)).to_vec();
+            if self.keep_vault_import(&subject, &snapshot).await? {
+                continue;
+            }
+            puts.push((subject, snapshot, last_commits.get(i as u32).as_string()));
+        }
         self.db()
             .persist_replicated_loro_snapshots(puts)
             .await
@@ -374,6 +391,11 @@ impl ClientDb {
             } else {
                 Some(js_sys::Uint8Array::new(&value).to_vec())
             };
+            if let Some(snapshot) = &snapshot {
+                if self.keep_vault_import_row(json_ad, snapshot).await? {
+                    continue;
+                }
+            }
             let resource = self.resource_for_put(json_ad, snapshot.as_ref()).await?;
             entries.push((resource, snapshot));
         }
@@ -430,6 +452,11 @@ impl ClientDb {
         json_ad: &str,
         snapshot: Option<Vec<u8>>,
     ) -> Result<(), JsError> {
+        if let Some(snapshot) = &snapshot {
+            if self.keep_vault_import_row(json_ad, snapshot).await? {
+                return Ok(());
+            }
+        }
         let resource = self.resource_for_put(json_ad, snapshot.as_ref()).await?;
         match snapshot {
             Some(snapshot) => self
@@ -444,6 +471,46 @@ impl ClientDb {
                 .map_err(to_js_err)?,
         }
         Ok(())
+    }
+
+    /// Guard a write against dropping ops a Cloud Vault import just stored (see
+    /// `vault_imported`). True when `snapshot` lacked them and was merged into
+    /// the stored document instead; the caller then skips its own write.
+    async fn keep_vault_import(&self, subject: &str, snapshot: &[u8]) -> Result<bool, JsError> {
+        // The common case, and the only cost a write pays outside a pull.
+        if self.vault_imported.borrow().is_empty() {
+            return Ok(false);
+        }
+        let subject = Subject::from_raw(subject, self.db().get_base_domain().as_deref()).pure_id();
+        let Some(imported) = self.vault_imported.borrow().get(&subject).cloned() else {
+            return Ok(false);
+        };
+        if snapshot_includes(snapshot, &imported) {
+            // The tab caught up: its document holds what the import wrote.
+            self.vault_imported.borrow_mut().remove(&subject);
+            return Ok(false);
+        }
+        merge_into_stored(self.db(), &subject, snapshot)
+            .await
+            .map_err(to_js_err)?;
+        Ok(true)
+    }
+
+    /// [`Self::keep_vault_import`] for a write that names its subject in a
+    /// JSON-AD row.
+    async fn keep_vault_import_row(&self, json_ad: &str, snapshot: &[u8]) -> Result<bool, JsError> {
+        if self.vault_imported.borrow().is_empty() {
+            return Ok(false);
+        }
+        #[derive(serde::Deserialize)]
+        struct Id {
+            #[serde(rename = "@id")]
+            id: String,
+        }
+        match serde_json::from_str::<Id>(json_ad) {
+            Ok(Id { id }) => self.keep_vault_import(&id, snapshot).await,
+            Err(_) => Ok(false),
+        }
     }
 
     /// The browser outbox's rows for `agent` (`Tree::Outbox`), each the JSON
@@ -1400,6 +1467,23 @@ struct VaultImportResult {
     /// or foreign; the rest still restored, and the UI must say so rather than
     /// report a clean restore.
     objects_unreadable: usize,
+    /// Subjects the import wrote to. A tab that holds one in memory merges the
+    /// stored document into its own (`Store.mergeFromLocalDatabase`).
+    changed_subjects: Vec<String>,
+    /// Subjects the import deleted.
+    removed_subjects: Vec<String>,
+}
+
+/// What `vaultPullPlan` decided.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct VaultPullPlan {
+    /// Another device wrote segments this one has not imported.
+    behind: bool,
+    /// Object keys to download and pass to `vaultImport`, in key order.
+    objects: Vec<String>,
+    /// The checkpoint among them, when the pull needs one.
+    anchor: Option<String>,
 }
 
 /// The message an agent signs to derive its vault key-encryption key.
@@ -1776,12 +1860,62 @@ impl ClientDb {
         .await
         .map_err(to_js_err)?;
 
+        {
+            let mut imported = self.vault_imported.borrow_mut();
+            for subject in &summary.removed {
+                imported.remove(subject);
+            }
+            for subject in &summary.changed {
+                if let Some(version) = stored_version(self.db(), subject) {
+                    imported.insert(subject.clone(), version);
+                }
+            }
+        }
+
         serde_wasm_bindgen::to_value(&VaultImportResult {
             packs_read: summary.packs_read,
             resources_restored: summary.resources_restored,
             tombstones_applied: summary.tombstones_applied,
             objects_skipped: summary.objects_skipped,
             objects_unreadable: summary.objects_unreadable,
+            changed_subjects: summary.changed.into_iter().collect(),
+            removed_subjects: summary.removed.into_iter().collect(),
+        })
+        .map_err(to_js_err)
+    }
+
+    /// Decide what a device that already holds the drive downloads to catch
+    /// up with what other devices backed up.
+    ///
+    /// `lane_heads` is the control plane's `{device: newest segment}` map from
+    /// `GET /state`; `object_keys` is the listing. Call it with an empty
+    /// listing first: `behind: false` means every other lane is already
+    /// imported and there is nothing to list or download. `with_anchor` asks
+    /// for the newest checkpoint as well, after a pull without it left updates
+    /// waiting on history. The decision lives in `plan_pull`
+    /// (`lib/src/vault/sync.rs`).
+    #[wasm_bindgen(js_name = "vaultPullPlan")]
+    pub fn vault_pull_plan(
+        &self,
+        drive_pseudonym: &str,
+        device_pubkey: &str,
+        lane_heads: JsValue,
+        object_keys: Vec<String>,
+        with_anchor: bool,
+    ) -> Result<JsValue, JsError> {
+        let heads: std::collections::BTreeMap<String, u32> =
+            if lane_heads.is_undefined() || lane_heads.is_null() {
+                Default::default()
+            } else {
+                serde_wasm_bindgen::from_value(lane_heads).map_err(to_js_err)?
+            };
+        let state = read_lane_state(self.db(), drive_pseudonym, device_pubkey);
+        let plan = plan_pull(&state, device_pubkey, &heads, &object_keys, with_anchor);
+
+        serde_wasm_bindgen::to_value(&VaultPullPlan {
+            behind: plan.behind,
+            objects: plan.objects,
+            anchor: plan.anchor,
         })
         .map_err(to_js_err)
     }
