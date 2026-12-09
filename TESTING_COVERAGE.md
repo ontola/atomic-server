@@ -3504,3 +3504,5 @@ spec-specific AI setup callbacks only run in top-level HTTP(S) documents.
 Test-specific Local DB, pairing, invitation, view-transition, and cloned-device
 initializers follow the same host-only boundary; cloned sessions retain their
 existing exact-origin restrictions.
+
+`lib/tests/shared_vault_grants.rs` covers signed multi-account grants, recipient key binding, epoch rotation and ciphertext access.

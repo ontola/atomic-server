@@ -26,3 +26,9 @@ pub mod secret_envelope;
 pub mod store;
 #[cfg(feature = "db")]
 pub mod sync;
+
+#[cfg(feature = "db")]
+pub mod shared;
+
+#[cfg(feature = "shared-vault-log")]
+pub mod shared_log;

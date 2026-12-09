@@ -362,6 +362,8 @@ pub fn record_ops(
     };
     let subject = response.commit.subject.as_str();
     let json = response.commit_resource.to_json_ad(None)?;
+    #[cfg(feature = "shared-vault-log")]
+    crate::vault::shared_log::capture(store, response, transaction, &json)?;
     let new_key = key(subject, response.commit.created_at, signature);
 
     if genesis_is_kept_as_row(response) {
