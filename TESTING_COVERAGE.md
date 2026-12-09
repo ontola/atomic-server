@@ -1733,6 +1733,8 @@ exports a deletion on one device, compacts after recovery on another, and restor
 against the original checkpoint and the new one. It also checks that a later
 re-creation clears the remembered deletion.
 
+`useVaultBackup.scope.test.tsx` checks that switching drives immediately blocks actions on the previous enrollment and that restore fetches the key again after an epoch change.
+
 ## Desktop workspace discovery (2026-09-08)
 
 `sync::discover::tests::inspection_checks_access_without_importing_or_pairing`
