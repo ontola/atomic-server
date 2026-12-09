@@ -1086,15 +1086,46 @@ async function backupSegment({
   if (isCheckpoint) {
     await beforeNetworkWrite?.();
     signal?.throwIfAborted();
-    await api(`/cloud-vault/${drivePseudonym}/checkpoint`, {
-      method: 'POST',
-      signal,
-      body: JSON.stringify({
-        checkpoint_n: checkpointN,
-        coverage: sealedPack.coverage,
-        checkpoint_object_id: upload.object_id,
-      }),
-    });
+
+    try {
+      await api(`/cloud-vault/${drivePseudonym}/checkpoint`, {
+        method: 'POST',
+        signal,
+        body: JSON.stringify({
+          checkpoint_n: checkpointN,
+          coverage: sealedPack.coverage,
+          checkpoint_object_id: upload.object_id,
+        }),
+      });
+    } catch (e) {
+      // Another device published this number first. Like an occupied key
+      // above, that is a collision, not a failure: seal again under the next
+      // number. The lane state was not committed, so nothing is skipped.
+      if (
+        !(e instanceof VaultRequestError && e.status === 409) ||
+        collisionRetries >= 8
+      ) {
+        throw e;
+      }
+
+      return backupSegment({
+        db,
+        signal,
+        driveSubject,
+        drivePseudonym,
+        devicePubkey,
+        driveKey,
+        keyEpoch,
+        driveHasCheckpoint,
+        forceCheckpoint,
+        currentStateOnly,
+        observedLanes,
+        checkpointN: checkpointN + 1,
+        segment,
+        collisionRetries: collisionRetries + 1,
+        beforeNetworkWrite,
+      });
+    }
   }
 
   // Only now is the lane's progress official. Sealing parked it; if the upload
@@ -1686,13 +1717,13 @@ export async function restoreDrive({
   keyEpoch?: number;
   onProgress?: (downloaded: number, total: number) => void;
   source?: RestoreSource;
-  beforeImport?: () => void;
+  beforeImport?: () => void | Promise<void>;
 }): Promise<RestoreOutcome> {
   const fetched = await (source ?? cloudRestoreSource(drivePseudonym))(
     onProgress,
   );
 
-  beforeImport?.();
+  await beforeImport?.();
 
   if (fetched.length === 0) {
     return {
@@ -1775,7 +1806,7 @@ export async function restoreDriveBlobs({
   keyEpoch?: number;
   hashes?: string[];
   onProgress?: (done: number, total: number) => void;
-  beforeImport?: () => void;
+  beforeImport?: () => void | Promise<void>;
 }): Promise<BlobRestoreOutcome | undefined> {
   if (!db.vaultFileHashes || !db.vaultBlobPresent || !db.vaultBlobRestore) {
     return undefined;
@@ -1817,7 +1848,7 @@ export async function restoreDriveBlobs({
   let done = 0;
 
   for (const [id, parts] of groups) {
-    beforeImport?.();
+    await beforeImport?.();
     if (wanted.size === 0) break;
 
     onProgress?.(done++, groups.size);
@@ -1835,7 +1866,7 @@ export async function restoreDriveBlobs({
         parts.map(part => part.object),
         async response => new Uint8Array(await response.arrayBuffer()),
       );
-      beforeImport?.();
+      await beforeImport?.();
       const result = await db.vaultBlobRestore(driveKey, keyEpoch, id, bodies, [
         ...wanted,
       ]);

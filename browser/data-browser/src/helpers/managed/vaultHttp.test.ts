@@ -72,7 +72,7 @@ it('keeps the cursor and skips cleanup when publishing the checkpoint fails', as
     vaultImport: vi.fn(),
     vaultCommitSegment: vi.fn(),
   };
-  let put = Buffer.alloc(0);
+  let put: Buffer = Buffer.alloc(0);
   let cleanupBody: unknown;
   const calls = await acrossHttp(
     (req, body, origin) => {
@@ -123,6 +123,7 @@ it('keeps the cursor and skips cleanup when publishing the checkpoint fails', as
               driveHasCheckpoint: false,
               segment: 1,
               checkpointN: 1,
+              observedLanes: {},
             }),
         }),
       ).rejects.toThrow('publication unavailable');
@@ -133,6 +134,79 @@ it('keeps the cursor and skips cleanup when publishing the checkpoint fails', as
   expect(cleanupBody).toBeUndefined();
   expect(calls.at(-1)).toMatch(/POST .*\/checkpoint$/);
   expect(calls.some(call => call.endsWith('/free-up'))).toBe(false);
+});
+
+it('takes the next checkpoint number when another device published this one first', async () => {
+  const exported: number[] = [];
+  const db: VaultCapableDb = {
+    vaultExport: vi.fn(async (...args: unknown[]) => {
+      const n = args[6] as number;
+      exported.push(n);
+
+      return {
+        objectKey: `${prefix}/checkpoints/ckpt-00000${n}.loro`,
+        sealed: new Uint8Array([n]),
+        kind: 'checkpoint' as const,
+        resources: 1,
+        unchanged: 0,
+        tombstones: 0,
+        coverage: {},
+      };
+    }),
+    vaultImport: vi.fn(),
+    vaultCommitSegment: vi.fn(),
+  };
+  const published: number[] = [];
+  await acrossHttp(
+    (req, body, origin) => {
+      if (req.url?.endsWith('/upload-urls')) {
+        const n = JSON.parse(body.toString()).objects[0].checkpoint_n;
+
+        return [
+          200,
+          {
+            uploads: [
+              {
+                object_id: `checkpoint-${n}`,
+                object_key: `${prefix}/checkpoints/ckpt-00000${n}.loro`,
+                url: `${origin}/blob`,
+                headers: [],
+                size_bytes: 1,
+              },
+            ],
+          },
+        ];
+      }
+
+      if (req.url === '/blob') return [200, {}];
+      if (req.url?.endsWith('/confirm-upload')) return [200, {}];
+
+      if (req.url?.endsWith('/checkpoint')) {
+        const n = JSON.parse(body.toString()).checkpoint_n;
+        published.push(n);
+
+        return n === 1
+          ? [409, { error: 'checkpoint 1 already published for this drive' }]
+          : [200, {}];
+      }
+
+      return [404, { error: 'unexpected route' }];
+    },
+    async () => {
+      const outcome = await backupDrive({
+        ...options,
+        db,
+        driveHasCheckpoint: false,
+        segment: 1,
+        checkpointN: 1,
+        observedLanes: {},
+      });
+      expect(outcome).toMatchObject({ status: 'backed-up' });
+    },
+  );
+  expect(exported).toEqual([1, 2]);
+  expect(published).toEqual([1, 2]);
+  expect(db.vaultCommitSegment).toHaveBeenCalledTimes(1);
 });
 
 it('refreshes a stale listing before fetching recovery bytes', async () => {
