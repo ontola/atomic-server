@@ -1446,7 +1446,7 @@ async function putBlobChunk(
 /** Matches `MAX_URL_BATCH` in the control plane's vault API. */
 const DOWNLOAD_URL_BATCH = 64;
 
-/** An object that has not arrived by now fails the restore, instead of leaving it at 0%. */
+/** A download that has not started answering by now fails the restore, instead of leaving it at 0%. */
 const DOWNLOAD_TIMEOUT_MS = 120_000;
 
 /** One sealed object as the importer takes it. */
@@ -1510,9 +1510,13 @@ export async function downloadVaultObjects<T>(
           const url = urlByKey.get(object.object_key);
           if (!url)
             throw new Error(`No download URL issued for ${object.object_key}`);
-          const response = await fetch(url, {
-            signal: AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS),
-          });
+          // Only the wait for the response is bounded; a large body on a slow
+          // link may take longer once it has started.
+          const abort = new AbortController();
+          const timer = setTimeout(() => abort.abort(), DOWNLOAD_TIMEOUT_MS);
+          const response = await fetch(url, { signal: abort.signal }).finally(
+            () => clearTimeout(timer),
+          );
 
           if (!response.ok) {
             throw new Error(
