@@ -4,6 +4,8 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 ## UNRELEASED
 
+- Cloud Vault actions stay with the selected drive, and restore refreshes cached keys when their epoch changes.
+
 - Native stores read Vault-restored drives from the embedded node and ignore stale browser-only registrations.
 
 - Cloud Vault finds backups saved under legacy drive addresses and keeps recovery available when a backup is slow, temporarily unreachable, or belongs to an older workspace.
