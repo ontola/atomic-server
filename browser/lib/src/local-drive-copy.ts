@@ -5,6 +5,37 @@ import { blobHashHex, isBlobSubject } from './subject.js';
  *  counter), as the server's `RBSR_ITEMS` answer lists them. */
 export type DriveItem = { subject: string; vv: Record<string, number> };
 
+/** Whether the local version vector holds every op the server's has. A
+ *  malformed server counter counts as not held, so it is never vouched for. */
+function holds(
+  local: Record<string, number> | undefined,
+  remote: Record<string, number>,
+): boolean {
+  return (
+    !!local &&
+    Object.entries(remote).every(
+      ([peer, counter]) =>
+        Number.isSafeInteger(counter) &&
+        counter >= 0 &&
+        (local[peer] ?? 0) >= counter,
+    )
+  );
+}
+
+/** The inventory subjects this device lacks, or holds an older version of.
+ *  `makeDriveLocal` downloads these before it verifies the copy: a drive opened
+ *  on a new device is filled in as it is browsed, so most of it is not here
+ *  yet, and refusing on that ("not fully stored") gave the person nothing to
+ *  act on. */
+export function missingDriveSubjects(
+  local: Record<string, Record<string, number>>,
+  remote: DriveItem[],
+): string[] {
+  return remote
+    .filter(item => !holds(local[item.subject], item.vv))
+    .map(item => item.subject);
+}
+
 /** Verify every readable remote resource and its content-addressed attachment.
  * A root snapshot or matching resource count is not proof of a complete copy. */
 export async function verifyLocalDriveCopy(
@@ -18,16 +49,7 @@ export async function verifyLocalDriveCopy(
   const local = await db.getVersionVectorsForDrive(drive);
 
   for (const item of remote) {
-    const vv = local[item.subject];
-    if (
-      !vv ||
-      Object.entries(item.vv).some(
-        ([peer, counter]) =>
-          !Number.isSafeInteger(counter) ||
-          counter < 0 ||
-          (vv[peer] ?? 0) < counter,
-      )
-    )
+    if (!holds(local[item.subject], item.vv))
       throw new Error(
         'Some resources are not fully stored on this device yet. Keep the server connected and retry after syncing.',
       );
