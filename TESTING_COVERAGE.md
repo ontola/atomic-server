@@ -1523,6 +1523,15 @@ native clients.
 
 ### Save durability and identity lifecycle regressions
 
+- `lib/tests/outbox_destroy_during_ack.rs` queues a signed delete while a
+  transport holds an edit acknowledgement. It checks which signed commits
+  the transport actually receives on two drain passes. A second case replays
+  two overlapping edits into a replica and checks the value after each one.
+- `lib/src/runtime/node.rs` injects a failure into the batch that writes the
+  outbox. The old resource value remains visible, and the same resource can
+  be saved again. `lib/tests/outbox_save_durability.rs` exits a child process
+  immediately after a native save returns, reopens file-backed redb, and
+  applies the recovered outgoing edit to a replica of the original document.
 - `local-save-persistence.test.ts` checks required offline/unhosted save
   persistence through the real Resource/signing/outbox path with a stubbed worker
   boundary: missing, unsupported and failing storage reject; edits and signed

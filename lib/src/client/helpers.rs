@@ -919,8 +919,11 @@ pub async fn commit_to_wire_json(
     commit: &crate::Commit,
     store: &impl Storelike,
 ) -> AtomicResult<String> {
-    let mut json_val: serde_json::Value =
-        serde_json::from_str(&commit.into_resource(store).await?.to_json_ad(None)?)?;
+    commit_resource_to_wire_json(&commit.into_resource(store).await?)
+}
+
+pub(crate) fn commit_resource_to_wire_json(resource: &crate::Resource) -> AtomicResult<String> {
+    let mut json_val: serde_json::Value = serde_json::from_str(&resource.to_json_ad(None)?)?;
     if let Some(obj) = json_val.as_object_mut() {
         obj.remove("@id");
     }
