@@ -16,6 +16,7 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 - Cloud Vault retries missing file chunks after an interrupted upload, even when the file plan is cached. Concurrent backups sharing a local database also wait for each other to finish sealing files.
 - Cloud Vault actions stay with the selected drive, and restore refreshes cached keys when their epoch changes.
 - Automatic Cloud Vault restore stops before importing after sign-out and reports unreadable history or files as an incomplete restore.
+- Native Cloud Vault backups and restores include the actual bytes of files stored in the embedded node.
 
 - Mac and Android open Vault-restored drives from the embedded node, including drives an earlier restore marked for browser-only storage.
 

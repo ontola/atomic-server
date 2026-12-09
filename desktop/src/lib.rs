@@ -5,6 +5,7 @@ mod mcp_store;
 mod menu;
 mod system_tray;
 mod updates;
+mod vault_blobs;
 // The NFS virtual drive is unix-only: `nfsserve` does not build for windows
 // (see the dependency note in Cargo.toml).
 #[cfg(unix)]
@@ -553,6 +554,7 @@ pub fn run() {
   let builder = builder
     .manage(PairLinks::default())
     .manage(node)
+    .manage(vault_blobs::BlobCache::default())
     .manage(mcp_stdio);
 
   // The virtual-drive NFS mount is unix-only; register its state + commands
@@ -567,6 +569,12 @@ pub fn run() {
       vault_export,
       vault_commit_segment,
       vault_import,
+      vault_blobs::vault_file_hashes,
+      vault_blobs::vault_blob_present,
+      vault_blobs::vault_blob_open,
+      vault_blobs::vault_blob_chunk,
+      vault_blobs::vault_blob_close,
+      vault_blobs::vault_blob_restore,
       virtual_drive_start,
       virtual_drive_stop,
       virtual_drive_status,
@@ -594,6 +602,12 @@ pub fn run() {
     vault_export,
     vault_commit_segment,
     vault_import,
+    vault_blobs::vault_file_hashes,
+    vault_blobs::vault_blob_present,
+    vault_blobs::vault_blob_open,
+    vault_blobs::vault_blob_chunk,
+    vault_blobs::vault_blob_close,
+    vault_blobs::vault_blob_restore,
     mcp_stdio::mcp_stdio_list,
     mcp_stdio::mcp_stdio_add,
     mcp_stdio::mcp_stdio_add_many,

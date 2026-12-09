@@ -155,6 +155,40 @@ describe('nodeVault', () => {
     expect(outcome.resourcesRestored).toBe(5);
   });
 
+  it('moves sealed file chunks across native IPC as base64 in both directions', async () => {
+    const sealed = new Uint8Array([0, 255, 128, 1]);
+    const encoded = btoa(String.fromCharCode(...sealed));
+    invoke.mockResolvedValueOnce(encoded).mockResolvedValueOnce({
+      status: 'restored',
+      hash: 'plain-file-hash',
+    });
+
+    const chunk = await nodeVault.vaultBlobChunk('plain-file-hash', key, 3, 0);
+    expect([...chunk]).toEqual([...sealed]);
+    expect(invoke).toHaveBeenNthCalledWith(1, 'vault_blob_chunk', {
+      hash: 'plain-file-hash',
+      key: btoa(String.fromCharCode(...key)),
+      keyEpoch: 3,
+      index: 0,
+    });
+    await expect(
+      nodeVault.vaultBlobRestore(
+        key,
+        3,
+        'sealed-file-id',
+        [chunk],
+        ['plain-file-hash'],
+      ),
+    ).resolves.toEqual({ status: 'restored', hash: 'plain-file-hash' });
+    expect(invoke).toHaveBeenNthCalledWith(2, 'vault_blob_restore', {
+      key: btoa(String.fromCharCode(...key)),
+      keyEpoch: 3,
+      blobId: 'sealed-file-id',
+      chunks: [encoded],
+      wanted: ['plain-file-hash'],
+    });
+  });
+
   it('commits a segment by name', async () => {
     invoke.mockResolvedValue(undefined);
     await nodeVault.vaultCommitSegment('pseudo', 'dev', 9);
