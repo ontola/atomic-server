@@ -14398,3 +14398,387 @@ msgstr "Cloud Vault kon deze werkruimte maar gedeeltelijk herstellen. Een deel v
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "Downloading to this device: {0} of {1} items…"
 msgstr "Downloaden naar dit apparaat: {0} van {1} items…"
+
+#. 0: index + 1
+#: ../data-browser/src/chunks/AI/MCPConfigTab.tsx
+msgid "Header {0} key"
+msgstr "Sleutel van header {0}"
+
+#: ../data-browser/src/chunks/AI/MCPConfigTab.tsx
+msgid "Header key"
+msgstr "Headersleutel"
+
+#. 0: index + 1
+#: ../data-browser/src/chunks/AI/MCPConfigTab.tsx
+msgid "Header {0} value"
+msgstr "Waarde van header {0}"
+
+#: ../data-browser/src/chunks/AI/MCPConfigTab.tsx
+msgid "Header value"
+msgstr "Headerwaarde"
+
+#: ../data-browser/src/chunks/AI/MCPConfigTab.tsx
+msgid "Remove header"
+msgstr "Header verwijderen"
+
+#. 0: minutes
+#: ../data-browser/src/components/Vault/VaultPanel.tsx
+msgid "{0} min ago"
+msgstr "{0} min geleden"
+
+#. 0: hours
+#: ../data-browser/src/components/Vault/VaultPanel.tsx
+msgid "{0}h ago"
+msgstr "{0} u geleden"
+
+#: ../data-browser/src/helpers/syncPresentation.ts
+msgid "This drive is still syncing with a server, but Cloud Server hosting has not been confirmed."
+msgstr "Deze schijf synchroniseert nog met een server, maar Cloud Server-hosting is niet bevestigd."
+
+#: ../data-browser/src/chunks/AI/RealAIChat.tsx
+#: ../data-browser/src/chunks/AI/RealAIChat.tsx
+msgid "Choose a model that supports attachments first."
+msgstr "Kies eerst een model dat bijlagen ondersteunt."
+
+#. 0: sentTo
+#: ../data-browser/src/views/getting-started/AccountSignInPanel.tsx
+msgid "We sent a link to {0}. Open it, then come back here: this page continues by itself."
+msgstr "We hebben een link gestuurd naar {0}. Open deze en kom hier terug: deze pagina gaat vanzelf verder."
+
+#. 0: restore.email
+#: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
+msgid "You’re signed in as {0}, but this browser needs your account key to open this private drive. Paste your saved agent secret below. No account recovery backup is available."
+msgstr "Je bent ingelogd als {0}, maar deze browser heeft je accountsleutel nodig om deze privéschijf te openen. Plak hieronder je opgeslagen geheime agentsleutel. Er is geen back-up voor accountherstel beschikbaar."
+
+#. 0: name; 1: write ? 'read and edit' \\: 'read'
+#: ../data-browser/src/routes/ConnectAgentRoute.tsx
+msgid "{0} can now {1} what you shared. You can go back to it. To stop it, revoke it under Connected apps in your account settings."
+msgstr "{0} kan wat je hebt gedeeld nu {1}. Je kunt ernaar teruggaan. Trek de toegang in onder Verbonden apps in je accountinstellingen om dit te stoppen."
+
+#: ../data-browser/src/components/Settings/SyncSettings.tsx
+msgid "This drive hasn’t been synced. It’s safe here, but not backed up and not on your other devices."
+msgstr "Deze schijf is nog niet gesynchroniseerd. Deze staat hier veilig, maar heeft geen back-up en staat niet op je andere apparaten."
+
+#: ../data-browser/src/components/Settings/SyncSettings.tsx
+msgid "Cloud Server isn’t on for this drive. This server only accepts it for a short while; after that it stops syncing. Set up Cloud Server to keep it here, or turn off sync to keep it on this device only."
+msgstr "Cloud Server staat niet aan voor deze schijf. Deze server accepteert de schijf maar tijdelijk; daarna stopt synchronisatie. Stel Cloud Server in om de schijf hier te bewaren, of schakel synchronisatie uit om deze alleen op dit apparaat te bewaren."
+
+#: ../data-browser/src/components/Settings/SyncSettings.tsx
+msgid "Not hosted yet"
+msgstr "Nog niet gehost"
+
+#: ../data-browser/src/components/SideBar/SideBarDrive.tsx
+msgid "This drive is not synced to your other devices. Open the sync settings."
+msgstr "Deze drive wordt niet gesynchroniseerd met je andere apparaten. Open de synchronisatie-instellingen."
+
+#: ../data-browser/src/chunks/AppPage/AppFrame.tsx
+msgid "This view cannot connect an account"
+msgstr "Deze weergave kan geen account verbinden"
+
+#: ../data-browser/src/chunks/AppPage/ProxyConnectReturn.tsx
+msgid "Return to the app"
+msgstr "Terug naar de app"
+
+#: ../data-browser/src/chunks/PluginRuns/syncablePlatform.ts
+msgid "Built-in app"
+msgstr "Ingebouwde app"
+
+#: ../data-browser/src/chunks/PluginRuns/syncablePlatform.ts
+msgid "A registered app delivered by this Atomic Server release."
+msgstr "Een geregistreerde app die met deze versie van Atomic Server wordt meegeleverd."
+
+#: ../data-browser/src/chunks/PluginRuns/syncablePlatform.ts
+msgid "Legacy Accounts container"
+msgstr "Oude Accounts-container"
+
+#: ../data-browser/src/chunks/PluginRuns/syncablePlatform.ts
+msgid "Installation-owned compatibility data retained after moving source roots directly under the App."
+msgstr "Compatibiliteitsgegevens van deze installatie, bewaard nadat de bronresources rechtstreeks onder de app zijn geplaatst."
+
+#: ../data-browser/src/chunks/PluginRuns/syncablePlatform.ts
+msgid "Integration API description"
+msgstr "API-beschrijving van de integratie"
+
+#: ../data-browser/src/chunks/PluginRuns/syncablePlatform.ts
+msgid "Public composed OpenAPI metadata saved from the configured integration catalog."
+msgstr "Samengevoegde openbare OpenAPI-metadata, opgeslagen vanuit de ingestelde integratiecatalogus."
+
+#: ../data-browser/src/chunks/PluginRuns/syncablePlatform.ts
+msgid "Integration API selection"
+msgstr "API-selectie voor de integratie"
+
+#: ../data-browser/src/chunks/PluginRuns/syncablePlatform.ts
+msgid "Public catalog consumer selections for the saved API description."
+msgstr "Openbare clientinstellingen uit de catalogus voor de opgeslagen API-beschrijving."
+
+#: ../data-browser/src/chunks/PluginRuns/syncablePlatform.ts
+msgid "Integration connection manager"
+msgstr "Verbindingsbeheer voor integraties"
+
+#: ../data-browser/src/chunks/PluginRuns/syncablePlatform.ts
+msgid "A native provider setup resource accessed from Apps rather than the drive tree."
+msgstr "Een ingebouwde bron voor het instellen van een aanbieder, bereikbaar via Apps in plaats van de mappenboom van de drive."
+
+#: ../data-browser/src/chunks/PluginRuns/syncablePlatform.ts
+msgid "Principal App index"
+msgstr "Index van identiteitsapps"
+
+#: ../data-browser/src/chunks/PluginRuns/syncablePlatform.ts
+msgid "Native lookup hint for validated principal Apps; registrations remain authoritative."
+msgstr "Ingebouwde zoekverwijzing voor gevalideerde identiteitsapps; registraties blijven leidend."
+
+#: ../data-browser/src/chunks/PluginRuns/syncablePlatform.ts
+msgid "Principal App registration key"
+msgstr "Registratiesleutel van de identiteitsapp"
+
+#: ../data-browser/src/chunks/PluginRuns/syncablePlatform.ts
+msgid "Native-only typed principal installation identity; independent of physical location."
+msgstr "Getypeerde installatie-identiteit, uitsluitend voor het ingebouwde systeem en onafhankelijk van de fysieke locatie."
+
+#: ../data-browser/src/chunks/PluginRuns/syncablePlatform.ts
+msgid "Principal App registration complete"
+msgstr "Registratie van de identiteitsapp voltooid"
+
+#: ../data-browser/src/chunks/PluginRuns/syncablePlatform.ts
+msgid "Native recovery marker written after promotion reaches its drive destination."
+msgstr "Ingebouwde herstelmarkering die wordt geschreven zodra de omzetting de bestemming in de drive bereikt."
+
+#: ../data-browser/src/chunks/PluginRuns/syncablePlatform.ts
+msgid "Registered principal App"
+msgstr "Geregistreerde identiteitsapp"
+
+#: ../data-browser/src/chunks/PluginRuns/syncablePlatform.ts
+msgid "Native-only registration target retained across same-drive moves."
+msgstr "Registratiedoel dat uitsluitend door het ingebouwde systeem wordt beheerd en bij verplaatsingen binnen dezelfde drive behouden blijft."
+
+#: ../data-browser/src/chunks/PluginRuns/syncablePlatform.ts
+msgid "Connected platform tables"
+msgstr "Tabellen van verbonden platforms"
+
+#: ../data-browser/src/chunks/PluginRuns/syncablePlatform.ts
+msgid "Drive-owned lookup of platform identity to Atomic table, independent of parent path."
+msgstr "Koppeling op schijfniveau van platformidentiteit naar Atomic-tabel, onafhankelijk van het pad van de bovenliggende bron."
+
+#: ../data-browser/src/chunks/PluginRuns/syncablePlatform.ts
+msgid "Syncable platform ID"
+msgstr "ID van synchroniseerbaar platform"
+
+#: ../data-browser/src/chunks/PluginRuns/syncablePlatform.ts
+msgid "Platform identifier in the selected integration proxy catalog."
+msgstr "Platform-ID in de catalogus van de geselecteerde integratieproxy."
+
+#: ../data-browser/src/chunks/PluginRuns/syncablePlatform.ts
+msgid "Integration proxy origin"
+msgstr "Herkomst van de integratieproxy"
+
+#: ../data-browser/src/chunks/PluginRuns/syncablePlatform.ts
+msgid "The HTTPS origin of the proxy describing this platform."
+msgstr "De HTTPS-herkomst van de proxy die dit platform beschrijft."
+
+#: ../data-browser/src/chunks/PluginRuns/syncablePlatform.ts
+msgid "Principal App registration"
+msgstr "Registratie van de identiteitsapp"
+
+#: ../data-browser/src/chunks/PluginRuns/syncablePlatform.ts
+msgid "Native uniqueness registration outside any integration iframe write root."
+msgstr "Ingebouwde registratie voor uniciteit buiten elke schrijfgrens van het integratie-iframe."
+
+#: ../data-browser/src/chunks/PluginRuns/syncablePlatform.ts
+msgid "Syncable account"
+msgstr "Synchroniseerbaar account"
+
+#: ../data-browser/src/chunks/PluginRuns/syncablePlatform.ts
+msgid "A connected account through which remote collection instances can be discovered."
+msgstr "Een verbonden account waarmee externe verzamelingsinstanties kunnen worden gevonden."
+
+#: ../data-browser/src/chunks/AppPage/index.tsx
+msgid "Integration installed in this drive. Manage connected accounts from Apps."
+msgstr "Integratie geïnstalleerd in deze drive. Beheer gekoppelde accounts vanuit Apps."
+
+#: ../data-browser/src/chunks/PluginRuns/BuiltinSyncablesApp.tsx
+#: ../data-browser/src/chunks/PluginRuns/BuiltinSyncablesApp.tsx
+msgid "Opening integration…"
+msgstr "Integratie openen…"
+
+#: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
+msgid "Loading integration proxy catalog…"
+msgstr "Catalogus van de integratieproxy laden…"
+
+#. 0: catalog.origin; 1: catalog.message
+#: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
+msgid "Could not load apps from {0}: {1}"
+msgstr "Apps van {0} konden niet worden geladen: {1}"
+
+#: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
+msgid "The app is ready, but its icon could not be loaded."
+msgstr "De app is klaar, maar het pictogram kon niet worden geladen."
+
+#. 0: lookupError
+#: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
+msgid "Could not determine installed services: {0}"
+msgstr "Geïnstalleerde diensten konden niet worden bepaald: {0}"
+
+#: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
+msgid "No matching services."
+msgstr "Geen overeenkomende diensten."
+
+#: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
+msgid "Add to Drive"
+msgstr "Aan schijf toevoegen"
+
+#. 0: name
+#: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
+msgid "Add {0} to drive"
+msgstr "{0} aan schijf toevoegen"
+
+#: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
+msgid "From the configured integration proxy at <0/> . Add a service and choose an account for this drive."
+msgstr "Van de ingestelde integratieproxy op <0/>. Voeg een dienst toe en kies een account voor deze drive."
+
+#: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
+msgid "Integration proxy apps"
+msgstr "Apps van de integratieproxy"
+
+#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+msgid "Make a form here"
+msgstr "Maak hier een formulier"
+
+#: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
+msgid "GitLab"
+msgstr "GitLab"
+
+#: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
+msgid "Todoist"
+msgstr "Todoist"
+
+#: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
+msgid "Spotify"
+msgstr "Spotify"
+
+#: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
+msgid "Airtable"
+msgstr "Airtable"
+
+#: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
+msgid "Discord"
+msgstr "Discord"
+
+#: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
+msgid "Notion"
+msgstr "Notion"
+
+#: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
+msgid "Moneybird"
+msgstr "Moneybird"
+
+#: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
+msgid "Clockify"
+msgstr "Clockify"
+
+#: ../data-browser/src/chunks/PluginRuns/SyncableCollectionView.tsx
+msgid "Loading stored rows…"
+msgstr "Opgeslagen rijen laden…"
+
+#: ../data-browser/src/chunks/PluginRuns/BuiltinSyncablesApp.tsx
+msgid "Opening Sync…"
+msgstr "Sync openen…"
+
+#: ../data-browser/src/chunks/PluginRuns/SyncableCollectionView.tsx
+msgid "No stored rows yet."
+msgstr "Nog geen opgeslagen rijen."
+
+#: ../data-browser/src/chunks/PluginRuns/SyncableCollectionView.tsx
+msgid "Syncable Collection"
+msgstr "Synchroniseerbare collectie"
+
+#: ../data-browser/src/chunks/PluginRuns/BuiltinSyncablesApp.tsx
+msgid "Open integration App"
+msgstr "Integratie-app openen"
+
+#: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
+msgid "From the configured integration proxy at <0/> . Add a service to browse its catalog collections and sync data into your drive."
+msgstr "Van de ingestelde integratieproxy op <0/>. Voeg een dienst toe om door de cataloguscollecties te bladeren en gegevens naar je schijf te synchroniseren."
+
+#: ../data-browser/src/chunks/AppPage/AppExecutionRuntime.tsx
+msgid "The app did not start. Try again."
+msgstr "De app is niet gestart. Probeer het opnieuw."
+
+#: ../data-browser/src/chunks/AppPage/AppExecutionRuntime.tsx
+msgid "The app could not be prepared"
+msgstr "De app kon niet worden voorbereid"
+
+#: ../data-browser/src/chunks/PluginRuns/SyncableFilterBar.tsx
+msgid "Saved filter"
+msgstr "Opgeslagen filter"
+
+#: ../data-browser/src/chunks/PluginRuns/SyncableFilterBar.tsx
+msgid "Paused"
+msgstr "Gepauzeerd"
+
+#: ../data-browser/src/chunks/PluginRuns/SyncableFilterBar.tsx
+msgid "Queued"
+msgstr "In wachtrij"
+
+#: ../data-browser/src/chunks/PluginRuns/SyncableFilterBar.tsx
+msgid "Syncing"
+msgstr "Synchroniseren"
+
+#: ../data-browser/src/chunks/PluginRuns/SyncableFilterBar.tsx
+msgid "Needs attention"
+msgstr "Aandacht nodig"
+
+#: ../data-browser/src/chunks/PluginRuns/SyncableFilterBar.tsx
+msgid "Partially synced"
+msgstr "Gedeeltelijk gesynchroniseerd"
+
+#: ../data-browser/src/chunks/PluginRuns/SyncableFilterBar.tsx
+msgid "Synced"
+msgstr "Gesynchroniseerd"
+
+#: ../data-browser/src/chunks/PluginRuns/SyncableFilterBar.tsx
+msgid "Ready to sync"
+msgstr "Klaar om te synchroniseren"
+
+#: ../data-browser/src/chunks/PluginRuns/SyncableFilterBar.tsx
+msgid "Rename filter"
+msgstr "Filter hernoemen"
+
+#: ../data-browser/src/chunks/PluginRuns/SyncableFilterBar.tsx
+msgid "Filter name"
+msgstr "Filternaam"
+
+#: ../data-browser/src/chunks/PluginRuns/SyncableFilterBar.tsx
+msgid "Save name"
+msgstr "Naam opslaan"
+
+#: ../data-browser/src/chunks/PluginRuns/SyncableFilterBar.tsx
+msgid "Sync settings"
+msgstr "Synchronisatie-instellingen"
+
+#: ../data-browser/src/chunks/PluginRuns/SyncableFilterBar.tsx
+msgid "Manage sync filters"
+msgstr "Synchronisatiefilters beheren"
+
+#: ../data-browser/src/chunks/PluginRuns/SyncableFilterBar.tsx
+msgid "Saved collection filters"
+msgstr "Opgeslagen collectiefilters"
+
+#: ../data-browser/src/chunks/PluginRuns/useSyncableFilters.ts
+msgid "This saved filter is unavailable or no longer belongs to this collection."
+msgstr "Dit opgeslagen filter is niet beschikbaar of hoort niet meer bij deze collectie."
+
+#: ../data-browser/src/chunks/PluginRuns/SyncableFilterBar.tsx
+msgid "All cached rows"
+msgstr "Alle lokaal opgeslagen rijen"
+
+#: ../data-browser/src/chunks/PluginRuns/SyncableFilterBar.tsx
+msgid "This filter has no completed sync yet. Choose All cached rows to browse data stored by other filters or earlier imports."
+msgstr "Voor dit filter is nog geen synchronisatie voltooid. Kies Alle opgeslagen rijen om gegevens uit andere filters of eerdere imports te bekijken."
+
+#: ../data-browser/src/chunks/PluginRuns/SyncableRecordActions.tsx
+msgid "Related collections"
+msgstr "Gerelateerde collecties"
+
+#: ../table-page/src/TablePage/TableViewTabs.tsx
+msgid "Syncable Collections"
+msgstr "Synchroniseerbare collecties"

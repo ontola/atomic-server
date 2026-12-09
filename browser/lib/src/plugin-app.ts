@@ -10,6 +10,7 @@ import {
   type EnsuredSchema,
   type SchemaResource,
   type SchemaStore,
+  guardSchemaStore,
 } from './plugin-schema.js';
 import { pluginSchema } from './plugin-log.js';
 
@@ -71,6 +72,71 @@ export interface CreatedApp {
    * server-run app that is the host's secret store, never the drive.
    */
   secret: string;
+}
+
+/** Promote an already authorized resource into an App without allocating a
+ * second resource, identity, view or data table. Containment and other classes
+ * stay intact. Callers with optimistic source guards supply their own writer. */
+export async function promoteApp(
+  store: SchemaStore,
+  drive: string,
+  resource: SchemaResource,
+  options: {
+    data?: string;
+    removeClasses?: string[];
+    assertCurrent?: () => void;
+    write?: (
+      property: string,
+      value: import('./value.js').JSONValue,
+    ) => Promise<void>;
+  } = {},
+): Promise<EnsuredSchema> {
+  const check = options.assertCurrent ?? (() => {});
+  check();
+  const schema = await ensureSchema(
+    guardSchemaStore(store, check),
+    drive,
+    pluginSchema(),
+  );
+  check();
+  const write =
+    options.write ??
+    (async (property, value) => {
+      check();
+      const guarded = resource as SchemaResource & {
+        set(
+          property: string,
+          value: import('./value.js').JSONValue,
+          validate: boolean,
+          datatype: undefined,
+          guard: () => void,
+        ): Promise<void>;
+      };
+      await guarded.set(property, value, true, undefined, check);
+      check();
+      await resource.save();
+      check();
+    });
+  if (
+    options.data !== undefined &&
+    resource.get(schema.properties['app-data']) !== options.data
+  )
+    await write(schema.properties['app-data'], options.data);
+  const classes = resource.get(core.properties.isA);
+  const previous = Array.isArray(classes)
+    ? classes.filter((c): c is string => typeof c === 'string')
+    : [];
+  const next = [
+    ...new Set([
+      ...previous.filter(c => !options.removeClasses?.includes(c)),
+      schema.classes.app,
+    ]),
+  ];
+  if (JSON.stringify(previous) !== JSON.stringify(next))
+    await write(core.properties.isA, next);
+  check();
+
+  return schema;
 }
 
 /**
