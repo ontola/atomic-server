@@ -1446,6 +1446,9 @@ async function putBlobChunk(
 /** Matches `MAX_URL_BATCH` in the control plane's vault API. */
 const DOWNLOAD_URL_BATCH = 64;
 
+/** An object that has not arrived by now fails the restore, instead of leaving it at 0%. */
+const DOWNLOAD_TIMEOUT_MS = 120_000;
+
 /** One sealed object as the importer takes it. */
 export type SealedObject = { objectKey: string; sealed: Uint8Array };
 
@@ -1507,7 +1510,9 @@ export async function downloadVaultObjects<T>(
           const url = urlByKey.get(object.object_key);
           if (!url)
             throw new Error(`No download URL issued for ${object.object_key}`);
-          const response = await fetch(url);
+          const response = await fetch(url, {
+            signal: AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS),
+          });
 
           if (!response.ok) {
             throw new Error(

@@ -148,8 +148,10 @@ function ErrorPage({ resource }: ResourcePageProps): JSX.Element {
   // unhosted drive this device does hold was more likely deleted. The open
   // drive counts as a drive even before this device registered it.
   if (
-    isNotAvailableLocally(resource.error) &&
-    (resource.error!.message === NOT_AVAILABLE_LOCALLY_MESSAGE ||
+    (isNotAvailableLocally(resource.error) ||
+      isDidMissingLocally(resource.error)) &&
+    (isDidMissingLocally(resource.error) ||
+      resource.error!.message === NOT_AVAILABLE_LOCALLY_MESSAGE ||
       resource.error!.message === NOT_AVAILABLE_SERVER_UNREACHABLE_MESSAGE ||
       store.isUnhostedDrive(resource.subject) ||
       store.normalizeSubject(resource.subject) ===
@@ -215,6 +217,15 @@ function ErrorPage({ resource }: ResourcePageProps): JSX.Element {
     </ContainerWide>
   );
 }
+
+/**
+ * The local database's answer for a DID drive it holds no copy of ("DID
+ * Resource … not found locally"). It is a plain not-found, not a transport
+ * error, so it used to land on the raw error page; it is the same situation as
+ * a drive that is not on this device yet.
+ */
+const isDidMissingLocally = (error?: Error): boolean =>
+  !!error && /DID Resource .+ not found locally/.test(error.message);
 
 export default ErrorPage;
 
