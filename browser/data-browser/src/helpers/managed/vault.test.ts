@@ -789,6 +789,32 @@ describe('restoreDrive', () => {
     expect(imported).toBe(150);
   });
 
+  it('checks the session after downloading history and before importing it', async () => {
+    const db: VaultCapableDb = {
+      vaultExport: vi.fn(),
+      vaultImport: vi.fn(),
+      vaultCommitSegment: vi.fn(),
+    };
+    const download =
+      Promise.withResolvers<{ objectKey: string; sealed: Uint8Array }[]>();
+    let signedIn = true;
+    const restore = restoreDrive({
+      db,
+      drivePseudonym: PSEUDONYM,
+      devicePubkey: DEVICE,
+      driveKey: KEY,
+      source: () => download.promise,
+      beforeImport: () => {
+        if (!signedIn) throw new Error('signed out');
+      },
+    });
+
+    signedIn = false;
+    download.resolve([{ objectKey: 'pack', sealed: new Uint8Array([1]) }]);
+    await expect(restore).rejects.toThrow('signed out');
+    expect(db.vaultImport).not.toHaveBeenCalled();
+  });
+
   it('reports progress as objects arrive', async () => {
     const db: VaultCapableDb = {
       vaultExport: vi.fn(),

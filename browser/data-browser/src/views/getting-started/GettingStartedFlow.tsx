@@ -765,17 +765,21 @@ export function GettingStartedFlow({
           { status: 'failed' as const, error: new Error('timed out') },
         );
 
-        if (restored.status === 'restored') {
+        if (restored.status === 'partial') toast.error(restored.error.message);
+
+        if (restored.status === 'restored' || restored.status === 'partial') {
           hasData = await canRead(target, false);
 
           // The drives the home lists come along too, before anything shows
           // them: a guest who registered expects their Welcome drive here.
           if (hasData) {
-            await withDeadline(
+            const listed = await withDeadline(
               restoreListedDrives(store, target),
               VAULT_RESTORE_TIMEOUT_MS,
               [],
             );
+            const partial = listed.find(result => result.status === 'partial');
+            if (partial) toast.error(partial.error.message);
           }
         } else if (restored.status === 'no-backup') {
           vaultReason = restored.reason;
@@ -839,7 +843,8 @@ export function GettingStartedFlow({
         // here: this is the one moment an existing account is known to be on
         // a device that holds its data. Not awaited — the first pass seals
         // the whole drive, and sign-in should not wait on an upload.
-        void ensureVaultBackup(store, target!);
+        if (restored?.status !== 'partial')
+          void ensureVaultBackup(store, target!);
 
         await listBroughtAlong();
         navigate(returnPath ?? constructOpenURL(target!));

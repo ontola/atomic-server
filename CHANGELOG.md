@@ -7,6 +7,8 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+- Automatic Cloud Vault restore stops before importing after sign-out and reports unreadable history or files as an incomplete restore.
+
 - Mac and Android open Vault-restored drives from the embedded node, including drives an earlier restore marked for browser-only storage.
 
 - The desktop app uses the configured port of its embedded node, so a second instance can use its own database.

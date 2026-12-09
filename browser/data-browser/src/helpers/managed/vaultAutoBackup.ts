@@ -582,6 +582,7 @@ export const AUTO_BACKUP_RETRY_MS = 60_000;
 
 export type VaultRestoreOutcome =
   | { status: 'restored'; outcome: RestoreOutcome }
+  | { status: 'partial'; error: Error }
   | { status: 'no-backup'; reason: string; otherBackupAvailable?: boolean }
   | { status: 'failed'; error: Error };
 
@@ -607,6 +608,19 @@ export async function restoreFromVault(
   // Taken before the first request, so its pagehide listener is registered
   // while this document is still the live one. The catch reads it.
   const pageSignal = pageRequestSignal();
+  let sessionEnded = false;
+  const unsubscribe = onManagedSessionChanged(() => {
+    sessionEnded = true;
+  });
+  const unsubscribeLogout = onManagedLogout(() => {
+    sessionEnded = true;
+  });
+
+  const assertCurrentSession = () => {
+    if (sessionEnded || pageSignal?.aborted || store.getAgent() !== agent) {
+      throw new VaultSessionEndedError();
+    }
+  };
 
   const absentFromNode = isNotFound(
     store.resources.get(store.normalizeSubject(driveSubject))?.error,
@@ -676,6 +690,7 @@ export async function restoreFromVault(
       drivePseudonym: enrollment.drive_pseudonym,
       agentSecret: await agentVaultProof(agent, keys.proofMessage),
     });
+    assertCurrentSession();
     const outcome = await deps.restoreDrive({
       db,
       driveSubject,
@@ -683,7 +698,9 @@ export async function restoreFromVault(
       devicePubkey: lane,
       driveKey,
       keyEpoch,
+      beforeImport: assertCurrentSession,
     });
+    assertCurrentSession();
 
     if (outcome.resourcesRestored === 0) {
       throw new Error('The Cloud Vault backup restored no resources');
@@ -697,6 +714,21 @@ export async function restoreFromVault(
     // Reopen against the database after import so the previous missing lookup
     // does not remain cached in the store.
     await deps.reopenDrive?.(store, driveSubject);
+
+    assertCurrentSession();
+
+    if (
+      outcome.objectsUnreadable ||
+      outcome.blobs?.missing ||
+      outcome.blobs?.unreadable
+    ) {
+      return {
+        status: 'partial',
+        error: new Error(
+          'Cloud Vault could only restore part of this workspace. Some history or files could not be opened.',
+        ),
+      };
+    }
 
     // The device now holds the drive and the key; later edits here should go
     // back up without a second enrollment round trip.
@@ -717,7 +749,7 @@ export async function restoreFromVault(
     // navigation that happens to interrupt a restore. `Client
     // .fetchResourceHTTP` draws the same line for reads, and the backup path
     // above for its own cancellation.
-    if (!pageSignal?.aborted) {
+    if (!pageSignal?.aborted && !(error instanceof VaultSessionEndedError)) {
       console.warn('[cloud-vault] restore failed', error);
     }
 
@@ -725,6 +757,9 @@ export async function restoreFromVault(
       status: 'failed',
       error: asError(error),
     };
+  } finally {
+    unsubscribe();
+    unsubscribeLogout();
   }
 }
 
