@@ -1108,3 +1108,35 @@ describe('restoreListedDrives', () => {
     expect(signedOut.listVaultDrives).not.toHaveBeenCalled();
   });
 });
+
+it('automatic restore does not import after signing out during key recovery', async () => {
+  const store = await signedInStore();
+  const deps = fakeDeps({
+    recoverDriveKey: vi.fn(async () => {
+      store.setAgent(undefined);
+
+      return { driveKey: KEY, keyEpoch: 1 };
+    }),
+  });
+  const result = await restoreFromVault(store, DRIVE, deps);
+  expect(store.getAgent()?.subject).toBeUndefined();
+  expect(deps.restoreDrive).not.toHaveBeenCalled();
+  expect(result.status).toBe('failed');
+  expect(isBackedUpInVault(DRIVE)).toBe(false);
+});
+
+it('automatic restore reports unreadable objects as partial', async () => {
+  const store = await signedInStore();
+  const deps = fakeDeps({
+    restoreDrive: vi.fn(async () => ({
+      packsRead: 1,
+      objectsSkipped: 0,
+      objectsUnreadable: 1,
+      resourcesRestored: 3,
+      tombstonesApplied: 0,
+    })),
+  });
+  const result = await restoreFromVault(store, DRIVE, deps);
+  expect(result.status).toBe('partial');
+  expect(isBackedUpInVault(DRIVE)).toBe(false);
+});

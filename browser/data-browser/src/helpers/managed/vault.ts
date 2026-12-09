@@ -1672,6 +1672,7 @@ export async function restoreDrive({
   keyEpoch = 1,
   onProgress,
   source,
+  beforeImport,
 }: {
   db: VaultCapableDb;
   /**
@@ -1685,10 +1686,13 @@ export async function restoreDrive({
   keyEpoch?: number;
   onProgress?: (downloaded: number, total: number) => void;
   source?: RestoreSource;
+  beforeImport?: () => void;
 }): Promise<RestoreOutcome> {
   const fetched = await (source ?? cloudRestoreSource(drivePseudonym))(
     onProgress,
   );
+
+  beforeImport?.();
 
   if (fetched.length === 0) {
     return {
@@ -1726,6 +1730,7 @@ export async function restoreDrive({
     drivePseudonym,
     driveKey,
     keyEpoch,
+    beforeImport,
   });
 
   return blobs ? { ...outcome, blobs } : outcome;
@@ -1761,6 +1766,7 @@ export async function restoreDriveBlobs({
   keyEpoch = 1,
   hashes: explicitHashes,
   onProgress,
+  beforeImport,
 }: {
   db: VaultCapableDb;
   driveSubject: string;
@@ -1769,6 +1775,7 @@ export async function restoreDriveBlobs({
   keyEpoch?: number;
   hashes?: string[];
   onProgress?: (done: number, total: number) => void;
+  beforeImport?: () => void;
 }): Promise<BlobRestoreOutcome | undefined> {
   if (!db.vaultFileHashes || !db.vaultBlobPresent || !db.vaultBlobRestore) {
     return undefined;
@@ -1810,6 +1817,7 @@ export async function restoreDriveBlobs({
   let done = 0;
 
   for (const [id, parts] of groups) {
+    beforeImport?.();
     if (wanted.size === 0) break;
 
     onProgress?.(done++, groups.size);
@@ -1827,6 +1835,7 @@ export async function restoreDriveBlobs({
         parts.map(part => part.object),
         async response => new Uint8Array(await response.arrayBuffer()),
       );
+      beforeImport?.();
       const result = await db.vaultBlobRestore(driveKey, keyEpoch, id, bodies, [
         ...wanted,
       ]);
