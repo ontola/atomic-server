@@ -13737,11 +13737,6 @@ msgstr "Log in op je account om verder te gaan op je andere apparaat."
 msgid "Sign in to {0}?"
 msgstr "Inloggen bij {0}?"
 
-#. 0: phase.link.deviceName; 1: code
-#: ../data-browser/src/routes/SendIdentityRoute.tsx
-msgid "{0} asks to use your account. Only continue if you started this on your own device just now and it shows code {1}."
-msgstr "{0} vraagt om je account te gebruiken. Ga alleen verder als je dit zojuist op je eigen apparaat hebt gestart en het code {1} toont."
-
 #: ../data-browser/src/components/UnlockBackupForm.tsx
 msgid "Use your passkey"
 msgstr "Gebruik je passkey"
@@ -14368,6 +14363,7 @@ msgstr "Kolommen en totalen"
 #: ../data-browser/src/chunks/AppPage/CollectionAppFrame.tsx
 msgid "The active collection changed."
 msgstr "De actieve collectie is gewijzigd."
+
 #: ../data-browser/src/actions/resourceActions.tsx
 msgid "Copy link"
 msgstr "Link kopiëren"
@@ -14375,6 +14371,7 @@ msgstr "Link kopiëren"
 #: ../data-browser/src/actions/resourceActions.tsx
 msgid "Copy the link to this resource."
 msgstr "Kopieer de link naar deze resource."
+
 #: ../data-browser/src/routes/ConnectAgentRoute.tsx
 msgid "Open Atomic"
 msgstr "Atomic openen"
@@ -14388,3 +14385,26 @@ msgstr "{0} kan wat je hebt gedeeld nu {1}. Trek de toegang in onder Verbonden a
 #: ../table-page/src/TablePage/DerivedColumnDialog.tsx
 msgid "Read a column through a link with a dot, like{0} <0/>, or use another computed column by its name. <1>How formulas work</1>"
 msgstr "Lees een kolom via een koppeling met een punt, zoals{0} <0/>, of gebruik een andere berekende kolom via de naam. <1>Zo werken formules</1>"
+
+#. 0: phase.link.deviceName; 1: phase.link.requestedOrigin
+#: ../data-browser/src/routes/SendIdentityRoute.tsx
+msgid "{0} asks to use your account. The request comes from {1}."
+msgstr "{0} vraagt om je account te gebruiken. Het verzoek komt van {1}."
+
+#. 0: phase.link.deviceName
+#: ../data-browser/src/routes/SendIdentityRoute.tsx
+msgid "{0} asks to use your account. The request comes from an app that did not say where it runs."
+msgstr "{0} vraagt om je account te gebruiken. Het verzoek komt van een app die niet heeft gezegd waar die draait."
+
+#: ../data-browser/src/routes/SendIdentityRoute.tsx
+msgid "Continuing gives that device the secret key of this account, which is full access to the account and its data. Only continue if you started this on your own device just now."
+msgstr "Als je doorgaat, krijgt dat apparaat de geheime sleutel van dit account. Dat is volledige toegang tot het account en de gegevens ervan. Ga alleen verder als je dit zojuist op je eigen apparaat hebt gestart."
+
+#. 0: phase.link.deviceName
+#: ../data-browser/src/routes/SendIdentityRoute.tsx
+msgid "Type the code that {0} shows, or paste your secret."
+msgstr "Typ de code die {0} toont, of plak je geheime sleutel."
+
+#: ../data-browser/src/routes/SendIdentityRoute.tsx
+msgid "Code from your device"
+msgstr "Code van je apparaat"

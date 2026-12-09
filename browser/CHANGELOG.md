@@ -4,7 +4,8 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 ## UNRELEASED
 
-- Hardening: downloads of local files are always saved, never opened; app frames lose their bridge when they navigate; app proxy requests are limited to the user's own delegated connections.
+- Hardening: a customer subdomain of the account service links a device instead of using the cookie session. Downloads of local files are always saved, never opened; app frames lose their bridge when they navigate; app proxy requests are limited to the user's own delegated connections.
+- Hardening: the assistant's tools only read resources on your own server, your drives' servers and atomicdata.dev; images from other sites in an assistant reply are shown as a link instead of loaded; a new or changed app is checked without access to your data. Sending your identity to another device now shows where the request came from and asks for your passkey, recovery code, secret or the code on that device.
 
 - Fixed sandboxed collection views timing out on the shared app host.
 

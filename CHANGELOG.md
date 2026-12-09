@@ -7,7 +7,7 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
-- Hardening: bounded parent walks, stricter commit validation, capped image rendition work, tighter plugin egress checks. A resource can be nested at most 64 levels deep, `/download` image renditions come in a fixed set of widths and qualities (and answer `503` with `Retry-After` while the encoder is busy), and `/search` no longer reports match counts in `Server-Timing`.
+- Hardening: bounded parent walks, stricter commit validation, capped image rendition work, tighter plugin egress checks. A resource can be nested at most 64 levels deep, `/download` image renditions come in a fixed set of widths and qualities (and answer `503` with `Retry-After` while the encoder is busy), and `/search` no longer reports match counts in `Server-Timing`. The app page's Content-Security-Policy now also sets `frame-src` (this server's own names and `blob:`), `frame-ancestors 'self'` and `form-action 'self'`, so the app cannot be shown inside another site's frame; `/form` pages and published websites keep their own policy and embed as before. The desktop app frames plain-`http` pages from this computer only. `/plugin-ui` takes `transport=port` for a frame shell that talks to the host over a private `MessagePort`.
 
 - Sandboxed collection views can start on the shared app host without a plugin endpoint.
 

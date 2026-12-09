@@ -21,7 +21,37 @@ export type LinkDescription = {
   alreadyApproved: boolean;
   /** Null for a link that did not ask for the identity. */
   appKey: string | null;
+  /**
+   * The site the request was made from, as the provider saw it. Null when the
+   * requester did not say (an app outside a browser sends none), and for
+   * requests that named one of the provider's own sites, which it leaves out.
+   */
+  requestedOrigin: string | null;
 };
+
+/** `value` as a web origin to show, or null when it is not one. */
+export function displayOrigin(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+
+  try {
+    const url = new URL(value.trim());
+
+    return (url.protocol === 'http:' || url.protocol === 'https:') &&
+      url.origin !== 'null'
+      ? url.origin
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Whether `typed` is the pairing code `code`, however it was spaced or cased. */
+export function isSamePairingCode(typed: string, code: string): boolean {
+  const plain = (value: string) =>
+    value.replace(/[^a-z0-9]/gi, '').toUpperCase();
+
+  return plain(code).length > 0 && plain(typed) === plain(code);
+}
 
 export class NoLinkError extends Error {}
 
@@ -43,12 +73,14 @@ export async function describeLink(code: string): Promise<LinkDescription> {
     device_name?: string;
     already_approved?: boolean;
     app_key?: string | null;
+    requested_origin?: string | null;
   };
 
   return {
     deviceName: body.device_name?.trim() || 'a device',
     alreadyApproved: !!body.already_approved,
     appKey: isValidAppKey(body.app_key) ? body.app_key : null,
+    requestedOrigin: displayOrigin(body.requested_origin),
   };
 }
 

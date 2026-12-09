@@ -13,11 +13,14 @@ import { canHoldProviderCookie } from '../helpers/managed/deviceLink';
 import {
   getUnlockableRecoverySecret,
   tryAutoUnlock,
+  unlockBackup,
+  unlockMethods,
   type RecoverySecret,
   type UnlockMethod,
 } from '../helpers/managed/recovery';
 import {
   describeLink,
+  isSamePairingCode,
   sendIdentity,
   unlockForSend,
   type LinkDescription,
@@ -72,6 +75,12 @@ type Phase =
       methods: UnlockMethod[];
       /** Why the silent unlock did not open the backup, when known. */
       reason?: string;
+      /**
+       * The backup has no passkey and no recovery code, only the account's own
+       * way in. Then typing the code the device shows is what stands for the
+       * person being here, before the account opens the backup.
+       */
+      pairingCode: boolean;
     }
   | { name: 'sending' }
   | { name: 'done'; deviceName: string }
@@ -84,6 +93,11 @@ type Phase =
  * app) receive their identity. The app waits with a code and a key it made;
  * this page unlocks the account's backup here and seals the secret to that key,
  * so the provider only relays ciphertext. Nothing is sent without a press.
+ *
+ * The key comes from whoever asked, so being signed in is not enough to hand
+ * the identity over: the page says where the request came from, and the person
+ * shows they are here with a passkey, a recovery code or secret, or, when the
+ * backup has none of those, by typing the code their device shows.
  */
 function SendIdentityPage() {
   const { code } = SendIdentityRoute.useSearch();
@@ -187,16 +201,7 @@ function SendIdentityPage() {
     setError(undefined);
 
     try {
-      await deliver(
-        p.link,
-        p.recovery,
-        await unlockForSend(
-          p.recovery,
-          method,
-          input,
-          store.getAgent()?.subject,
-        ),
-      );
+      await deliver(p.link, p.recovery, await unlockSecret(p, method, input));
     } catch (err) {
       setError(
         err instanceof Error ? err.message : 'Could not unlock your backup.',
@@ -204,6 +209,24 @@ function SendIdentityPage() {
     } finally {
       setBusy(false);
     }
+  }
+
+  /** The secret, by what the person just did: a passkey, or what they typed. */
+  async function unlockSecret(
+    p: Extract<Phase, { name: 'unlock' }>,
+    method: UnlockMethod,
+    input?: string,
+  ): Promise<string> {
+    // Anything typed that is not a secret can only be the device's code here.
+    if (p.pairingCode && method !== 'passkey' && method !== 'secret') {
+      if (!isSamePairingCode(input ?? '', code)) {
+        throw new Error('That is not the code your device shows.');
+      }
+
+      return unlockBackup(p.recovery, 'assisted');
+    }
+
+    return unlockForSend(p.recovery, method, input, store.getAgent()?.subject);
   }
 
   async function handleSend(link: LinkDescription, account: ManagedAccount) {
@@ -223,8 +246,11 @@ function SendIdentityPage() {
         return;
       }
 
-      // The account alone, then the passkey on this same press; otherwise ask.
-      const outcome = await tryAutoUnlock(recovery, account.email);
+      // Never the account alone: the secret goes to a key the requester
+      // chose. The passkey asks on this same press; otherwise the person types.
+      const outcome = await tryAutoUnlock(recovery, account.email, {
+        assisted: false,
+      });
 
       if ('secret' in outcome) {
         await deliver(link, recovery, outcome.secret);
@@ -235,6 +261,9 @@ function SendIdentityPage() {
           recovery,
           methods: outcome.methods,
           reason: outcome.reason,
+          pairingCode:
+            outcome.methods.every(method => method === 'secret') &&
+            unlockMethods(recovery, account.email).includes('assisted'),
         });
       }
     } catch (err) {
@@ -302,10 +331,21 @@ function SendIdentityPage() {
             {phase.name === 'confirm' ? (
               <>
                 <CardTitle>Sign in to {phase.link.deviceName}?</CardTitle>
+                {phase.link.requestedOrigin ? (
+                  <CardSubtitle>
+                    {phase.link.deviceName} asks to use your account. The
+                    request comes from {phase.link.requestedOrigin}.
+                  </CardSubtitle>
+                ) : (
+                  <CardSubtitle>
+                    {phase.link.deviceName} asks to use your account. The
+                    request comes from an app that did not say where it runs.
+                  </CardSubtitle>
+                )}
                 <CardSubtitle>
-                  {phase.link.deviceName} asks to use your account. Only
-                  continue if you started this on your own device just now and
-                  it shows code {code}.
+                  Continuing gives that device the secret key of this account,
+                  which is full access to the account and its data. Only
+                  continue if you started this on your own device just now.
                 </CardSubtitle>
                 <CardSubtitle>
                   Signed in as {accountAddress(phase.account)}.
@@ -334,10 +374,20 @@ function SendIdentityPage() {
             {phase.name === 'unlock' ? (
               <>
                 <CardTitle>Confirm it’s you</CardTitle>
-                <CardSubtitle>
-                  Choose how to finish signing in to {phase.link.deviceName}.
-                </CardSubtitle>
+                {phase.pairingCode ? (
+                  <CardSubtitle>
+                    Type the code that {phase.link.deviceName} shows, or paste
+                    your secret.
+                  </CardSubtitle>
+                ) : (
+                  <CardSubtitle>
+                    Choose how to finish signing in to {phase.link.deviceName}.
+                  </CardSubtitle>
+                )}
                 <UnlockBackupForm
+                  inputLabel={
+                    phase.pairingCode ? 'Code from your device' : undefined
+                  }
                   methods={phase.methods}
                   busy={busy}
                   error={error ?? phase.reason}

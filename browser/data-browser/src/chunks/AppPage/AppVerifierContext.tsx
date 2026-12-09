@@ -11,6 +11,7 @@ import {
 } from 'react';
 import { styled } from 'styled-components';
 import type { AppOutcome } from './AppFrame';
+import { CHECK_NO_DATA_MESSAGE } from './checkBridge';
 
 // The sandboxed app host is only needed while a check runs, so it loads then.
 const AppFrame = lazy(() =>
@@ -54,11 +55,12 @@ export const useAppVerifier = () => useContext(AppVerifierContext);
  * the failures that matter most (a typo, a property that does not exist, a
  * view that renders nothing) are all invisible until something executes it.
  *
- * The run is real: the app's own code, in its own sandbox, with its own agent.
- * Which means an app that writes to its table on load will do so here too. That
- * is accepted rather than blocked — the app's rights already confine it to its
- * own subtree, opening it does the same thing a moment later, and a fake
- * read-only run would report false failures for every write it refused.
+ * The code is real and so is its sandbox, but it runs without data: nobody has
+ * read this code yet, so its requests are answered by `answerWithoutData`
+ * rather than the store. Lists come back empty, as for a new app with no rows;
+ * reading one resource and every write are refused. An app that stops on such
+ * a refusal is reported as "could not tell", not as broken: the check found no
+ * fault in it, only that it wants data to open.
  */
 export function AppVerifierProvider({
   children,
@@ -112,11 +114,7 @@ export function AppVerifierProvider({
         return;
       }
 
-      finish({
-        verdict: 'broken',
-        message: outcome.message,
-        stack: outcome.stack,
-      });
+      finish(verdictOfFailure(outcome.message, outcome.stack));
     },
     [finish],
   );
@@ -136,12 +134,26 @@ export function AppVerifierProvider({
               drive={running.drive}
               onOutcome={onOutcome}
               silent
+              withoutData
             />
           </Suspense>
         </OffScreen>
       )}
     </AppVerifierContext.Provider>
   );
+}
+
+/** What a failed run means: broken, unless it only failed for lack of data. */
+export function verdictOfFailure(message: string, stack?: string): AppVerdict {
+  if (message.includes(CHECK_NO_DATA_MESSAGE)) {
+    return {
+      verdict: 'unknown',
+      message:
+        'The app loaded, then asked for data or tried to write while opening. The check runs without data, so it could not tell whether the app works beyond that point. No error was found in the code that ran before it.',
+    };
+  }
+
+  return { verdict: 'broken', message, stack };
 }
 
 const OffScreen = styled.div`

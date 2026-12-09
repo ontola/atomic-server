@@ -48,6 +48,7 @@ import {
 import { appAgentOf } from './appAgent';
 import { subscribeAppKeyHandover } from './appKeyHandover';
 import { ConnectDialog } from './ConnectDialog';
+import { answerWithoutData } from './checkBridge';
 import { useHostUI } from '@components/HostUI/hostUI';
 import type { ViewChanges } from '@helpers/extensions/viewApply';
 import {
@@ -114,6 +115,7 @@ function AppFrameSession({
   table,
   onOutcome,
   silent,
+  withoutData,
 }: {
   app: string;
   drive: string;
@@ -135,6 +137,12 @@ function AppFrameSession({
   onOutcome?: (outcome: AppOutcome) => void;
   /** Report the outcome, but do not draw the error bar. For an unattended run. */
   silent?: boolean;
+  /**
+   * Run the app with no access to data: its requests are answered by
+   * `answerWithoutData`, never by the store. For the automatic check, which
+   * runs code nobody has read yet.
+   */
+  withoutData?: boolean;
 }): React.JSX.Element {
   const store = useStore();
   const [actor] = useCurrentAgent();
@@ -248,6 +256,9 @@ function AppFrameSession({
           plugin: entrypoint,
           token: result.token,
           format: 'html',
+          // Ask for the shell that talks over a private port. A server that
+          // predates it ignores this and serves the window shell.
+          transport: 'port',
         });
         setSrc(`${store.getServerUrl()}/plugin-ui?${query.toString()}`);
       })
@@ -278,8 +289,6 @@ function AppFrameSession({
         : originalSession;
       const message = data as Record<string, unknown>;
 
-      if (forwardKey(message)) return;
-
       if (message.type === '__atomic_plugin_error') {
         const failure: AppError = {
           message: String(message.message ?? 'Something went wrong.'),
@@ -300,6 +309,16 @@ function AppFrameSession({
 
         return;
       }
+
+      // Before anything that reads, writes, draws host UI or forwards keys.
+      if (withoutData) {
+        if (isHostRequest(data))
+          session.post(answerWithoutData(data, { app, table }));
+
+        return;
+      }
+
+      if (forwardKey(message)) return;
 
       if (!isHostRequest(data)) return;
 
@@ -389,7 +408,17 @@ function AppFrameSession({
       bridge.close();
       bridgeRef.current = undefined;
     };
-  }, [store, app, drive, table, src, srcDoc, handleUI, forwardKey]);
+  }, [
+    store,
+    app,
+    drive,
+    table,
+    src,
+    srcDoc,
+    handleUI,
+    forwardKey,
+    withoutData,
+  ]);
 
   useEffect(() => {
     bridgeRef.current?.setStyle(`${resetCss}\n${stylesheet}`, colorScheme);

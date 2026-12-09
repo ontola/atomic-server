@@ -404,3 +404,9 @@ The card says "Data size unknown" instead of guessing.
   own store, shown as such ("as of 2 h ago"); it grants nothing.
 - [ ] Then show it in the peer card and per drive ("holds 3.1 MB of Team").
 - [ ] Same for always-on servers: `driveUsage` already gives the server's side.
+
+## Sending your identity to a device (`/app/send-identity`)
+
+- The confirm card names who asks: the requesting site when the account service recorded one, otherwise "an app that did not say where it runs". It states that continuing hands over the secret key.
+- One press is not enough. The backup is opened with a passkey, a recovery code or the secret; the account alone does not open it here. A backup that has only the account wrapper asks for the code the device shows.
+- The Flutter twin of this screen does not have these changes yet.

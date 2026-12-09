@@ -32,7 +32,7 @@
         "media-src": "'self' data: blob: http: https:",
         "connect-src": "'self' ipc: http://ipc.localhost http: https: ws: wss:",
         "worker-src": "'self' blob:",
-        "frame-src": "'self' blob: http: https:",
+        "frame-src": "'self' blob: http://localhost:* http://127.0.0.1:* https:",
         "object-src": "'none'",
         "base-uri": "'self'",
         "form-action": "'self'"
