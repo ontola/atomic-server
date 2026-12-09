@@ -1739,6 +1739,56 @@ re-creation clears the remembered deletion.
 
 `vaultHttp.test.ts` also publishes a checkpoint whose number another device took first (409) and checks that the pass seals again under the next number and commits the lane once. `vaultAutoBackup.test.ts` checks that a session change for the same account during first sign-in does not stop the restore, and that a different account still stops it before import. The Rust Vault test `a_pending_recreation_still_clears_its_tombstone` restores an edit whose creating delta is unreadable onto a device that had the subject tombstoned, and checks the stored resource is no longer tombstoned.
 
+### Cloud Vault as a sync method (pull)
+
+A device that already holds a drive pulls what other devices backed up before
+it backs up itself (`planning/encrypted-vault-format.md`, "Pull").
+
+- Rust, `lib/src/vault/multi_device_tests.rs`: every device is its own `Db`,
+  one in-memory vault, and what a device downloads is metered. A offline while
+  B and C edit different notes and the same one, then A pulls: only the two new
+  segments are fetched (not the checkpoint, not A's own lane), all three stores
+  end up equal, nobody uploads again, and an idle pull fetches nothing
+  (`a_device_back_online_pulls_only_what_changed`). Unsent local edits are
+  still uploaded after a pull, and only those
+  (`unsent_local_edits_survive_a_pull_and_are_uploaded`). A pruned chain falls
+  back to the newest checkpoint once (`a_pruned_chain_falls_back_to_the_checkpoint`).
+  A crash between import and cursor write repeats work and loses nothing
+  (`a_crash_before_the_cursors_are_recorded_only_repeats_work`). A restored
+  device uploads nothing, also from a current-state checkpoint. A delta built
+  on another lane's segment restores whatever the lane order
+  (`a_delta_built_on_another_lanes_segment_restores_in_any_order`). A pulled
+  deletion is not sent back. An upload confirmed during a pull keeps the
+  pull's cursors. A stale snapshot written after a pull is merged
+  (`a_stale_snapshot_written_after_a_pull_keeps_the_pulled_ops`).
+  `a_pull_plan_names_only_what_the_cursor_lacks` covers the plan alone.
+- vitest, `helpers/managed/vaultPull.test.ts`, over a loopback HTTP server with
+  a fake database: a no-change pull is one request (`GET /state`) and no
+  download; only segments above the cursor are downloaded; the checkpoint is
+  asked for only after segments alone left history missing; an incomplete pull
+  is `partial` and not repeated for the same vault state. Two copies of the
+  module (two tabs) backing up at once write segments 1 and 2 one after the
+  other under a shared `navigator.locks`, and both write segment 1 without it;
+  the lock falls back to running unguarded where Web Locks are missing.
+- vitest, `vaultAutoBackup.test.ts` ("pulling before a backup"): pull, then
+  merge of the open copies, then backup; a failed pull does not block the
+  backup; no pull without a session; pull at start, `online`, on becoming
+  visible and on the periodic pass, not after an edit.
+- vitest, `browser/lib/src/store-merge-local.test.ts`:
+  `Store.mergeFromLocalDatabase` merges the stored document into the open copy
+  and keeps the open copy's own edit.
+- WASM, `wasm/tests/vault.rs`
+  `a_pull_names_the_new_segment_and_survives_a_stale_write`: the plan and the
+  import across the JS boundary, and the write guard (`keep_vault_import`).
+  **Not in CI**: no workflow runs `wasm-pack test --node --test vault`, and
+  `a_current_state_checkpoint_is_smaller_and_restores` in that file already
+  fails on `develop`.
+
+Gaps: no test drives a real pull end to end (two browser contexts against the
+control plane; `vault-backup-restore.spec.ts` is skipped without one); the
+desktop node has no pull; file bytes are not pulled; a second tab does not show
+a pull until it reloads the resource.
+
 `nodeVault.test.ts` checks that sealed file chunks keep their bytes across native IPC. The desktop blob cache test checks that another file opening cannot change the bytes returned for a requested hash.
 
 ## Desktop workspace discovery (2026-09-08)

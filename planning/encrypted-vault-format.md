@@ -215,6 +215,27 @@ upgrading from a format-1 vault) exports everything, which is always safe
 because a full export is a superset of any delta. It is never safe to invent a
 cursor for history that was never recorded as shipped.
 
+**An import moves the cursor too.** Ops that came out of a vault object are in
+the vault, so the lane that imported them must not ship them again. After an
+import (a restore or a pull), each subject's cursor is raised, peer by peer, to
+the version the imported update *itself* reaches (the end of its blob range,
+`AtomicLoroDoc::update_range`), and only for entries that applied in full. It
+is never raised to the document's own version: ops this device authored and
+has not uploaded are in no object, so they stay above the cursor and the next
+pass ships them. A subject an imported object deleted loses its cursor, since
+the deletion is already in the vault. The data is stored first and the cursors
+recorded after (`record_restore_progress`), so a crash in between costs a
+duplicate upload and never a skipped one. `commit_lane_state` keeps the higher
+of the parked and the recorded cursor per peer, so an upload confirmed while an
+import ran does not put the cursors back. Envelope cursors are not moved by an
+import: they are timestamps, and an unsent local envelope can be older than an
+imported one.
+
+So a device that restores a drive uploads nothing afterwards, except the stub
+its own store made for the agent (a few hundred bytes, once, until some device
+has shipped it), and a device that pulls ships only its own edits. The price is
+that a lane's delta can now build on another lane's segment; see Restore.
+
 Bytes per pass are also flat in the size of the edited document. Signed
 commits carry the Loro delta since the resource's previous state, not a full
 snapshot (`sign_at` in `lib/src/commit.rs`); before that, every envelope held
@@ -313,10 +334,68 @@ a resource the anchor recorded as deleted. Applying it last would let it delete
 a resource created after it. Loro makes the *updates* commute; tombstones are
 applied by this code, so this code has to order them.
 
+**An update that waits is tried again.** A delta one device wrote on top of
+another device's segment can be replayed before that segment, because lanes
+replay in key order. Loro parks such an update and does not keep it once the
+document is stored, so entries that waited are applied again after the rest of
+the batch, until a round brings nothing new. Only what still waits then counts
+as unreadable.
+
 Restore imports with validation disabled. It replays history that was already
 valid when written, and re-imposing today's required-property rules on old data
 would make a schema change retroactively unrestorable — precisely when a backup
 matters most.
+
+## Pull: catching up on a device that has the drive
+
+```rust
+plan_pull(lane_state, device, lane_heads, keys, with_anchor) -> PullPlan
+import_vault_objects(store, key, vault, &plan.objects, lane)
+```
+
+A device that already holds the drive does not restore; it pulls. Its
+**download cursor** is local, like the export cursor: per remote lane the
+highest segment imported without a gap (`imported_lanes`, the same record a
+checkpoint's coverage is built from), plus the newest checkpoint it applied in
+full (`applied_checkpoint`).
+
+- `lane_heads` is the control plane's `{device: newest segment}` map from
+  `GET /state`. When no other lane's head is above the cursor the pull is done:
+  one request, no listing, no download.
+- Otherwise the listing is read and every segment above the cursor, from lanes
+  other than the device's own, is downloaded and imported in key order (the
+  browser imports 16 objects per call, so a long catch-up is not held in
+  memory whole).
+- The newest checkpoint is downloaded only when it is newer than
+  `applied_checkpoint` **and** the segments cannot do it alone: the chain from
+  the cursor to a lane's head has a hole (the control plane pruned what a
+  checkpoint covers), or a first attempt left updates waiting on history
+  (`with_anchor`). That import takes the checkpoint and the segments in one
+  batch, because the checkpoint's maps decide the order, exactly as in a
+  restore. Older checkpoints are never downloaded by a pull.
+- A pull that still has updates waiting is reported as partial, not as synced,
+  and is not repeated until the vault's state changes.
+
+The import is the restore's own. In the browser it writes the local database
+directly, so two more things happen. The tab that pulled merges the changed
+subjects into the copies it has open (`Store.mergeFromLocalDatabase`). And
+because any tab that still holds an older copy would write it back whole, the
+database merges a write to a just-imported subject instead of replacing it,
+until a write arrives that holds the imported ops (`keep_vault_import` in
+`wasm/src/lib.rs`, in memory per worker).
+
+The browser pulls before a backup pass at start, on `online`, on becoming
+visible and on the periodic pass (`vaultAutoBackup.ts`), never after an edit
+alone, and only with an account session. Pull and backup hold one Web Lock per
+drive (`withVaultLock`), so two tabs never write the same segment or the same
+parked lane state.
+
+Not done: file bytes are not fetched by a pull (finding one file still scans
+the stored files); the desktop app's node has no `vaultPullPlan` command yet,
+so it backs up without pulling; other tabs are protected from overwriting a
+pull but do not show it until they reload the resource; and a lane whose
+missing segments no checkpoint newer than the applied one covers stays
+"partial".
 
 ## What this does not do yet
 
