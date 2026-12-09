@@ -327,6 +327,16 @@ free storage.
 This is not about privacy of what you already have — your existing Drives stay
 as private as their permissions say. It is about who may put *new* data here.
 
+### Give the server its name
+
+A server left on the default domain (`ATOMIC_DOMAIN=localhost`) has not been told what it is called, so it answers under any name a request's `Host` header gives. That suits a desktop or a development machine. On a server other machines can reach, set its name, so it only answers as itself:
+
+```
+ATOMIC_DOMAIN=atomic.example.com
+```
+
+`--domain` does the same. To keep an unnamed server to its own machine, bind it there with `ATOMIC_IP=127.0.0.1` (or `--ip`). The server prints a warning at start when it has no domain and listens on more than the local machine; the default bind address (`::`) is every interface.
+
 ### Name yourself as the owner
 
 You need your Agent ID: a public identifier that looks like

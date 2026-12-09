@@ -392,9 +392,15 @@ describe('restoreDriveToSnapshot', () => {
     expect(outcome.reverted).toBe(3);
     expect(outcome.tombstonesApplied).toBe(1);
     // 'gone' was not on this device, so it came from the checkpoint object.
-    expect(s.db.vaultImport).toHaveBeenCalledWith(KEY, 1, PSEUDONYM, DEVICE, [
-      { objectKey: CKPT_KEY, sealed: new Uint8Array([9, 9]) },
-    ]);
+    // The snapshot restore does not pass its drive yet, so it is unscoped.
+    expect(s.db.vaultImport).toHaveBeenCalledWith(
+      KEY,
+      1,
+      PSEUDONYM,
+      DEVICE,
+      [{ objectKey: CKPT_KEY, sealed: new Uint8Array([9, 9]) }],
+      undefined,
+    );
     expect(outcome.packsRead).toBe(1);
   });
 

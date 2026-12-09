@@ -4407,6 +4407,58 @@ mod test {
             .expect("an agent creates its own Agent resource");
     }
 
+    /// The same holds when the genesis names a parent the signer may append
+    /// to: a parent's grants do not make someone else's identity creatable.
+    #[tokio::test]
+    async fn agent_resource_under_a_parent_can_only_be_created_by_its_own_key() {
+        let (store, _known) = store_with_known_agent().await;
+        let victim = Agent::new(Some("victim")).unwrap();
+        let stranger = Agent::new(Some("stranger")).unwrap();
+        let drive = owned_drive(&store, &stranger).await;
+
+        let genesis = |signer: &Agent| {
+            let mut b = CommitBuilder::new(victim.subject.clone());
+            b.is_genesis = true;
+            b.set(
+                urls::IS_A.into(),
+                Value::from(vec![urls::AGENT.to_string()]),
+            );
+            b.set(urls::NAME.into(), Value::String("me".into()));
+            b.set(urls::PARENT.into(), Value::AtomicUrl(drive.clone().into()));
+            b.set(
+                urls::WRITE.into(),
+                Value::from(vec![signer.subject.to_string()]),
+            );
+            b
+        };
+
+        let by_stranger = genesis(&stranger)
+            .sign(
+                &stranger,
+                &store,
+                &Resource::new(victim.subject.to_string()),
+            )
+            .await
+            .unwrap();
+        store
+            .apply_commit(by_stranger, &rights_opts())
+            .await
+            .expect_err("a parent does not let anyone else create an Agent resource");
+        assert!(
+            store.get_resource(&victim.subject).await.is_err(),
+            "the refused Agent resource must not have been stored"
+        );
+
+        let by_victim = genesis(&victim)
+            .sign(&victim, &store, &Resource::new(victim.subject.to_string()))
+            .await
+            .unwrap();
+        store
+            .apply_commit(by_victim, &rights_opts())
+            .await
+            .expect("an agent creates its own Agent resource");
+    }
+
     /// A parentless DID drive whose `write` names `owner`; returns its DID.
     async fn owned_drive(store: &Store, owner: &Agent) -> String {
         let mut b = CommitBuilder::new("placeholder".into());

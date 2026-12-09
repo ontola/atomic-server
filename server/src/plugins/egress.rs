@@ -173,6 +173,31 @@ pub fn origin_of(url: &url::Url) -> Result<String, String> {
     })
 }
 
+/// Refuses a header that describes the connection rather than the request.
+///
+/// Which host is addressed, how the body is framed and what happens to the
+/// connection are decided by the checked URL and the HTTP client. A request
+/// header that says otherwise would let what the receiving side routes on, or
+/// reads as the body, differ from what was checked here.
+pub fn refuse_transport_headers(headers: &[(String, String)]) -> Option<String> {
+    const REFUSED: [&str; 7] = [
+        "host",
+        "connection",
+        "transfer-encoding",
+        "content-length",
+        "upgrade",
+        "te",
+        "trailer",
+    ];
+    headers
+        .iter()
+        .map(|(name, _)| name.trim().to_ascii_lowercase())
+        .find(|name| REFUSED.contains(&name.as_str()) || name.starts_with("proxy-"))
+        .map(|name| {
+            format!("the `{name}` header is set by the server and cannot be given by a plugin")
+        })
+}
+
 /// Refuses a secret handle anywhere it must not be substituted.
 ///
 /// A credential in a URL is written to access logs, proxy logs and `Referer`
@@ -245,6 +270,35 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn connection_level_headers_are_refused() {
+        let header = |name: &str| vec![(name.to_string(), "x".to_string())];
+        for name in [
+            "Host",
+            "connection",
+            "Transfer-Encoding",
+            "Content-Length",
+            "Upgrade",
+            "Proxy-Authorization",
+            "proxy-connection",
+            "TE",
+            "Trailer",
+            " host ",
+        ] {
+            let refusal = refuse_transport_headers(&header(name));
+            assert!(refusal.is_some(), "{name}");
+        }
+        for name in [
+            "Authorization",
+            "Accept",
+            "Content-Type",
+            "X-Api-Key",
+            "Hosts",
+        ] {
+            assert_eq!(refuse_transport_headers(&header(name)), None, "{name}");
+        }
+    }
 
     fn refused(addr: &str) -> Option<Refusal> {
         refuse_address(addr.parse().expect("test address parses"))

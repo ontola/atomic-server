@@ -14408,3 +14408,37 @@ msgstr "Type the code that {0} shows, or paste your secret."
 #: ../data-browser/src/routes/SendIdentityRoute.tsx
 msgid "Code from your device"
 msgstr "Code from your device"
+
+#: ../data-browser/src/components/PairingLinkHandler.tsx
+msgid "It will be remembered as one of your devices."
+msgstr "It will be remembered as one of your devices."
+
+#: ../data-browser/src/components/PairingLinkHandler.tsx
+msgid "Only pair with a device that is yours. Check that its node ID starts with the same characters."
+msgstr "Only pair with a device that is yours. Check that its node ID starts with the same characters."
+
+#. 0: shortId
+#: ../data-browser/src/components/PairingLinkHandler.tsx
+msgid "Pair with {0}?"
+msgstr "Pair with {0}?"
+
+#: ../data-browser/src/components/PairingLinkHandler.tsx
+msgid "Pair"
+msgstr "Pair"
+
+#. 0: title
+#: ../data-browser/src/components/PairingLinkHandler.tsx
+msgid "It can read and change {0}."
+msgstr "It can read and change {0}."
+
+#: ../data-browser/src/routes/SendIdentityRoute.tsx
+msgid "You signed in to your account too long ago for this. Sign in again to continue on your other device."
+msgstr "You signed in to your account too long ago for this. Sign in again to continue on your other device."
+
+#: ../data-browser/src/routes/SendIdentityRoute.tsx
+msgid "Open in your browser"
+msgstr "Open in your browser"
+
+#: ../data-browser/src/helpers/managed/sendIdentity.ts
+msgid "This app was signed in through another device, so it cannot do this. Open the link in a browser where you are signed in to your account."
+msgstr "This app was signed in through another device, so it cannot do this. Open the link in a browser where you are signed in to your account."

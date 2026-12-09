@@ -14402,3 +14402,37 @@ msgstr "Saisissez le code affiché par {0}, ou collez votre secret."
 #: ../data-browser/src/routes/SendIdentityRoute.tsx
 msgid "Code from your device"
 msgstr "Code de votre appareil"
+
+#: ../data-browser/src/components/PairingLinkHandler.tsx
+msgid "It will be remembered as one of your devices."
+msgstr "Il sera enregistré comme l’un de vos appareils."
+
+#: ../data-browser/src/components/PairingLinkHandler.tsx
+msgid "Only pair with a device that is yours. Check that its node ID starts with the same characters."
+msgstr "N’associez qu’un appareil qui vous appartient. Vérifiez que son identifiant du nœud commence par les mêmes caractères."
+
+#. 0: shortId
+#: ../data-browser/src/components/PairingLinkHandler.tsx
+msgid "Pair with {0}?"
+msgstr "Associer avec {0} ?"
+
+#: ../data-browser/src/components/PairingLinkHandler.tsx
+msgid "Pair"
+msgstr "Associer"
+
+#. 0: title
+#: ../data-browser/src/components/PairingLinkHandler.tsx
+msgid "It can read and change {0}."
+msgstr "Il peut lire et modifier {0}."
+
+#: ../data-browser/src/routes/SendIdentityRoute.tsx
+msgid "You signed in to your account too long ago for this. Sign in again to continue on your other device."
+msgstr "Votre connexion à votre compte est trop ancienne pour cela. Reconnectez-vous pour continuer sur votre autre appareil."
+
+#: ../data-browser/src/routes/SendIdentityRoute.tsx
+msgid "Open in your browser"
+msgstr "Ouvrir dans votre navigateur"
+
+#: ../data-browser/src/helpers/managed/sendIdentity.ts
+msgid "This app was signed in through another device, so it cannot do this. Open the link in a browser where you are signed in to your account."
+msgstr "Cette application a été connectée depuis un autre appareil et ne peut donc pas faire cela. Ouvrez le lien dans un navigateur où vous êtes connecté à votre compte."

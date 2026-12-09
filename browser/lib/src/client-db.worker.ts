@@ -59,6 +59,11 @@ export interface VaultImportSummary {
   tombstonesApplied: number;
   objectsSkipped: number;
   objectsUnreadable: number;
+  /**
+   * Entries and deletions left out because they belong to another drive than
+   * the one restored. Only counted when a drive subject was passed.
+   */
+  outOfScope?: number;
 }
 
 /** What `init` is asked to open, and with what. */
@@ -208,6 +213,8 @@ export interface ClientDbRpc {
       drivePseudonym: string;
       devicePubkey: string;
       objects: { objectKey: string; sealed: Uint8Array }[];
+      /** The drive being restored; entries outside it are left out. */
+      driveSubject?: string;
     },
     VaultImportSummary,
   ];
@@ -493,6 +500,7 @@ const handlers: Handlers = {
       m.drivePseudonym,
       m.devicePubkey,
       m.objects,
+      m.driveSubject,
     );
 
     // A restore writes a whole drive behind `Durability::None`, and the caller

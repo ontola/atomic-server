@@ -14397,3 +14397,37 @@ msgstr "Ketik kode yang ditampilkan {0}, atau tempel kunci rahasia Anda."
 #: ../data-browser/src/routes/SendIdentityRoute.tsx
 msgid "Code from your device"
 msgstr "Kode dari perangkat Anda"
+
+#: ../data-browser/src/components/PairingLinkHandler.tsx
+msgid "It will be remembered as one of your devices."
+msgstr "Perangkat itu akan diingat sebagai salah satu perangkatmu."
+
+#: ../data-browser/src/components/PairingLinkHandler.tsx
+msgid "Only pair with a device that is yours. Check that its node ID starts with the same characters."
+msgstr "Pasangkan hanya dengan perangkat milikmu. Periksa apakah ID node perangkat itu diawali karakter yang sama."
+
+#. 0: shortId
+#: ../data-browser/src/components/PairingLinkHandler.tsx
+msgid "Pair with {0}?"
+msgstr "Pasangkan dengan {0}?"
+
+#: ../data-browser/src/components/PairingLinkHandler.tsx
+msgid "Pair"
+msgstr "Pasangkan"
+
+#. 0: title
+#: ../data-browser/src/components/PairingLinkHandler.tsx
+msgid "It can read and change {0}."
+msgstr "Perangkat itu dapat membaca dan mengubah {0}."
+
+#: ../data-browser/src/routes/SendIdentityRoute.tsx
+msgid "You signed in to your account too long ago for this. Sign in again to continue on your other device."
+msgstr "Kamu sudah terlalu lama masuk ke akunmu untuk melakukan ini. Masuk lagi untuk melanjutkan di perangkat lainmu."
+
+#: ../data-browser/src/routes/SendIdentityRoute.tsx
+msgid "Open in your browser"
+msgstr "Buka di browsermu"
+
+#: ../data-browser/src/helpers/managed/sendIdentity.ts
+msgid "This app was signed in through another device, so it cannot do this. Open the link in a browser where you are signed in to your account."
+msgstr "Aplikasi ini masuk melalui perangkat lain, jadi tidak bisa melakukan ini. Buka tautannya di browser tempat kamu sudah masuk ke akunmu."

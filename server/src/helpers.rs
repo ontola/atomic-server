@@ -282,6 +282,59 @@ pub(crate) async fn authorize_plugin_write(
     Ok(agent)
 }
 
+/// [`authorize_plugin_write`] for host state kept per `(drive, plugin)`: a
+/// schedule, a trigger, a secret. The `drive` in the request is the caller's
+/// word, so it is held to the plugin: the plugin must live in that drive.
+/// State is then only ever read or written for the drive the caller's write
+/// right on the plugin comes from.
+pub(crate) async fn authorize_plugin_in_drive(
+    appstate: &AppState,
+    req: &actix_web::HttpRequest,
+    context: &crate::context::RequestContext,
+    body: &[u8],
+    drive: &str,
+    plugin: &str,
+) -> AtomicServerResult<ForAgent> {
+    let agent = authorize_plugin_write(appstate, req, context, body, plugin).await?;
+    plugin_in_drive(&appstate.store, drive, plugin)
+        .await
+        .map_err(AtomicServerError::bad_request)?;
+
+    Ok(agent)
+}
+
+/// Whether `plugin` lives in `drive`: its parent chain ends at the drive, and
+/// no `drive` stamp on the way names another. A paused installation still
+/// belongs to its drive, so this does not ask whether the plugin may run.
+pub(crate) async fn plugin_in_drive(
+    store: &atomic_lib::Db,
+    drive: &str,
+    plugin: &str,
+) -> Result<(), String> {
+    use atomic_lib::Storelike;
+    const NOT_IN_DRIVE: &str = "the plugin does not belong to this drive";
+    let expected = atomic_lib::Subject::from(drive).pure_id();
+    let mut current = store
+        .get_resource(&plugin.into())
+        .await
+        .map_err(|e| e.to_string())?;
+    for _ in 0..64 {
+        if let Some(owner) = current.get_drive() {
+            if owner.pure_id() != expected {
+                return Err(NOT_IN_DRIVE.into());
+            }
+        }
+        if current.get_subject().pure_id() == expected {
+            return Ok(());
+        }
+        current = current
+            .get_parent(store)
+            .await
+            .map_err(|_| NOT_IN_DRIVE.to_string())?;
+    }
+    Err(NOT_IN_DRIVE.into())
+}
+
 /// The URL a client signs for `req`: its path and query, resolved against
 /// `origin`.
 pub(crate) fn signed_subject(
@@ -477,6 +530,50 @@ mod test {
 
     use super::*;
     use crate::tests::init_test_appstate;
+
+    /// Host state is kept per `(drive, plugin)`, and the drive a request
+    /// names must be the one the plugin lives in. Naming another drive is
+    /// refused, also by someone who may write the plugin.
+    #[actix_rt::test]
+    async fn a_plugin_is_bound_to_the_drive_it_lives_in() {
+        let appstate = init_test_appstate(&[]).await;
+        let store = &appstate.store;
+        let own = atomic_lib::test_utils::create_test_drive(store)
+            .await
+            .unwrap();
+        let other = atomic_lib::test_utils::create_test_drive(store)
+            .await
+            .unwrap();
+        let plugin = crate::plugins::test_fixture::genesis(
+            store,
+            vec![
+                (
+                    atomic_lib::urls::PARENT,
+                    atomic_lib::Value::AtomicUrl(own.clone()),
+                ),
+                (
+                    atomic_lib::urls::NAME,
+                    atomic_lib::Value::String("plugin".into()),
+                ),
+            ],
+        )
+        .await;
+
+        plugin_in_drive(store, own.as_str(), &plugin)
+            .await
+            .expect("its own drive");
+        let refused = plugin_in_drive(store, other.as_str(), &plugin)
+            .await
+            .unwrap_err();
+        assert!(refused.contains("does not belong"), "{refused}");
+        // A drive is not inside another drive either.
+        assert!(plugin_in_drive(store, other.as_str(), own.as_str())
+            .await
+            .is_err());
+        assert!(plugin_in_drive(store, own.as_str(), "did:ad:nothing")
+            .await
+            .is_err());
+    }
 
     /// A 32-byte ed25519 seed. Any 32 bytes are a valid one.
     const PRIVATE_KEY: &str = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";

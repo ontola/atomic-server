@@ -19,6 +19,7 @@ import * as crypto from 'node:crypto';
 import { execSync } from 'node:child_process';
 import { buildWebsiteRuntime } from './scripts/build-website-runtime.mjs';
 import { collectionFramePlugin } from './collectionFramePlugin';
+import { isShellNavigation, shellResponsesOnly } from './navigationCache';
 
 // TAURI=1 produces a Tauri-compatible bundle: no CSP nonces (Tauri serves
 // HTML verbatim, so the server's runtime ATOMICSERVER_NONCE substitution
@@ -520,9 +521,12 @@ export default defineConfig(({ mode }) => {
             navigateFallback: null,
             runtimeCaching: [
               {
-                // Cache ALL navigation requests (SPA — same HTML shell for all routes).
+                // Cache navigations to the app shell (`/` and `/app/…`: the
+                // same HTML for every route), and nothing else: no export or
+                // download, no invite page, no URL with a token in its query,
+                // no response sent as a file. See `navigationCache.ts`.
                 // NetworkFirst: use server when online, fall back to cache offline.
-                urlPattern: ({ request }) => request.mode === 'navigate',
+                urlPattern: isShellNavigation,
                 handler: 'NetworkFirst',
                 options: {
                   cacheName: 'html-cache',
@@ -530,9 +534,7 @@ export default defineConfig(({ mode }) => {
                     maxEntries: 10,
                     maxAgeSeconds: 60 * 60 * 24 * 7, // 7 days
                   },
-                  cacheableResponse: {
-                    statuses: [200],
-                  },
+                  plugins: [shellResponsesOnly],
                 },
               },
               {

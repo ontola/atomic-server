@@ -138,6 +138,47 @@ describe('describeLink and depositSealedIdentity', () => {
       /already used/,
     );
   });
+
+  it('tells a linked session to continue in a signed-in browser', async () => {
+    const {
+      depositSealedIdentity,
+      describeLink,
+      LinkedSessionError,
+      portalLinkUrl,
+    } = await import('./sendIdentity');
+    const refusal = () =>
+      new Response(
+        JSON.stringify({
+          error: 'refused',
+          error_code: 'linked_session_not_allowed',
+        }),
+        { status: 403 },
+      );
+
+    managedFetch.mockResolvedValueOnce(refusal());
+    await expect(describeLink('ABCD-1234')).rejects.toBeInstanceOf(
+      LinkedSessionError,
+    );
+
+    managedFetch.mockResolvedValueOnce(refusal());
+    await expect(
+      depositSealedIdentity('ABCD-1234', {
+        epk: 'e',
+        nonce: 'n',
+        ciphertext: 'c',
+      }),
+    ).rejects.toBeInstanceOf(LinkedSessionError);
+
+    // Any other 403 stays the general failure.
+    managedFetch.mockResolvedValueOnce(new Response('{}', { status: 403 }));
+    await expect(describeLink('ABCD-1234')).rejects.not.toBeInstanceOf(
+      LinkedSessionError,
+    );
+
+    expect(portalLinkUrl('https://account.example/', 'ABCD 1234')).toBe(
+      'https://account.example/link?code=ABCD%201234',
+    );
+  });
 });
 
 describe('unlockBackup with a pasted secret', () => {

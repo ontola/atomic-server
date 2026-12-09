@@ -34,7 +34,7 @@ use crate::resources::Resource;
 use crate::storelike::Storelike;
 use crate::Subject;
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 /// A resource's Loro oplog version vector, as peer-id string → counter.
 ///
@@ -194,13 +194,17 @@ pub fn commit_lane_state(
     Ok(())
 }
 
-/// Record that this device imported a lane up to `segment`.
+/// Record that this device imported `segment` of a lane.
 ///
 /// This is what lets a later checkpoint claim coverage for somebody else's
 /// lane: importing a segment means holding its ops, and coverage is a claim
 /// the control plane acts on by *deleting* things. A lane this device has
 /// merely seen in a listing is not covered, however sure we feel — the cost of
 /// being wrong is the only copy of some history.
+///
+/// The mark is "every segment up to here", so it only moves to the segment
+/// right after it. A segment past a gap is held, but the one before it is
+/// not, and a mark that jumped the gap would cover what this device never had.
 pub fn record_imported_lane(
     store: &Db,
     drive_pseudonym: &str,
@@ -208,13 +212,51 @@ pub fn record_imported_lane(
     lane: &str,
     segment: u32,
 ) {
+    let imported = BTreeMap::from([(lane.to_string(), BTreeSet::from([segment]))]);
+    record_imported_lanes(store, drive_pseudonym, device_pubkey, &imported, None);
+}
+
+/// Advance each lane's imported mark through what one restore read.
+///
+/// `imported` is the segments that were opened and applied, per lane.
+/// `covered` is the coverage of a checkpoint that was applied as well:
+/// holding the checkpoint is holding what it covers, and those segments may
+/// no longer exist to be read. From the higher of that and the stored mark,
+/// a lane advances one segment at a time and stops at the first one missing.
+fn record_imported_lanes(
+    store: &Db,
+    drive_pseudonym: &str,
+    device_pubkey: &str,
+    imported: &BTreeMap<String, BTreeSet<u32>>,
+    covered: Option<&BTreeMap<String, u32>>,
+) {
     let mut state = read_lane_state(store, drive_pseudonym, device_pubkey);
-    let slot = state.imported_lanes.entry(lane.to_string()).or_insert(0);
-    if segment <= *slot {
-        return;
+    let mut changed = false;
+    let lanes: BTreeSet<&String> = imported
+        .keys()
+        .chain(covered.into_iter().flat_map(|covered| covered.keys()))
+        .collect();
+    for lane in lanes {
+        let stored = state.imported_lanes.get(lane).copied().unwrap_or(0);
+        let mut through = stored.max(
+            covered
+                .and_then(|covered| covered.get(lane))
+                .copied()
+                .unwrap_or(0),
+        );
+        if let Some(segments) = imported.get(lane) {
+            while segments.contains(&(through + 1)) {
+                through += 1;
+            }
+        }
+        if through > stored {
+            state.imported_lanes.insert(lane.clone(), through);
+            changed = true;
+        }
     }
-    *slot = segment;
-    write_lane_state(store, drive_pseudonym, device_pubkey, &state);
+    if changed {
+        write_lane_state(store, drive_pseudonym, device_pubkey, &state);
+    }
 }
 
 /// Every object for a drive, across every device lane.
@@ -380,6 +422,58 @@ pub struct RestoreSummary {
     /// corrupt or was written by something else — the rest was still restored,
     /// and a caller that reports "restored" without reporting this is lying.
     pub objects_unreadable: usize,
+    /// Entries and deletions left out because they are about a subject
+    /// outside the drive being restored. Only counted when the caller named
+    /// the drive (see [`import_vault_batch_into`]).
+    pub out_of_scope: usize,
+}
+
+/// What a restore of one drive may touch: the drive, what is stamped as
+/// belonging to it, and the agents that travel with it (see
+/// [`drive_agent_subjects`]). The same rule a peer session holds incoming
+/// data to. A vault is written by every device that has the drive key, so a
+/// pack is held to its drive rather than trusted to stay inside it.
+struct RestoreScope {
+    drive: Subject,
+    drive_id: String,
+}
+
+impl RestoreScope {
+    fn new(drive: &Subject) -> Self {
+        Self {
+            drive: drive.clone(),
+            drive_id: crate::identifiers::canonicalize_scheme(&drive.pure_id()),
+        }
+    }
+
+    /// Whether `resource`, as it would be stored, belongs to the drive.
+    fn holds(&self, resource: &Resource) -> bool {
+        let subject = resource.get_subject();
+        if crate::identifiers::canonicalize_scheme(&subject.pure_id()) == self.drive_id {
+            return true;
+        }
+        if let Ok(stamp) = resource.get(crate::urls::DRIVE_PROP) {
+            let stamp = Subject::from(stamp.to_string()).pure_id();
+            return crate::identifiers::canonicalize_scheme(&stamp) == self.drive_id;
+        }
+        // No stamp: an agent, or a URL subject from before stamps, which is
+        // in a drive through `parent` and is judged on what the store holds.
+        subject.is_agent_did() || !subject.is_did()
+    }
+
+    /// Whether a resource this store already has belongs to the drive.
+    fn holds_stored(&self, store: &Db, resource: &Resource) -> bool {
+        if !self.holds(resource) {
+            return false;
+        }
+        let subject = resource.get_subject();
+        if subject.is_did() || resource.get(crate::urls::DRIVE_PROP).is_ok() {
+            return true;
+        }
+        crate::sync::engine::drive_owner_chain(store, subject)
+            .iter()
+            .any(|owner| owner.is_within_drive(&self.drive))
+    }
 }
 
 /// The agents named in a drive's `read` and `write` rights.
@@ -844,7 +938,27 @@ pub async fn import_vault_batch(
     prefix: &str,
     drive_pseudonym: Option<(&str, &str)>,
 ) -> AtomicResult<RestoreSummary> {
+    import_vault_batch_into(store, key, vault, prefix, drive_pseudonym, None).await
+}
+
+/// [`import_vault_batch`] for a caller that knows which drive it is
+/// restoring. With `drive`, entries and deletions are applied only to
+/// subjects inside that drive; anything else is left out, logged and counted
+/// in [`RestoreSummary::out_of_scope`]. Without it nothing is left out: the
+/// objects themselves do not say which drive they are for.
+pub async fn import_vault_batch_into(
+    store: &Db,
+    key: &DriveVaultKey,
+    vault: &dyn VaultObjectStore,
+    prefix: &str,
+    drive_pseudonym: Option<(&str, &str)>,
+    drive: Option<&Subject>,
+) -> AtomicResult<RestoreSummary> {
     let mut summary = RestoreSummary::default();
+    let scope = drive.map(|drive| RestoreScope::new(&store.normalize_subject(drive)));
+    // What was opened and applied, for the lane marks recorded at the end.
+    let mut imported: BTreeMap<String, BTreeSet<u32>> = BTreeMap::new();
+    let mut anchor_applied = false;
 
     // Sorted by the store contract, so segments replay in the order written.
     // File chunks live under the same drive prefix but are not history; they
@@ -917,12 +1031,33 @@ pub async fn import_vault_batch(
             // An existing resource contributes its history; a missing one
             // starts from an empty doc.
             let mut resource = match store.get_resource(&subject).await {
-                Ok(existing) => existing,
+                Ok(existing) => {
+                    if scope
+                        .as_ref()
+                        .is_some_and(|scope| !scope.holds_stored(store, &existing))
+                    {
+                        tracing::warn!(
+                            "Cloud Vault restore: {} is kept in another drive here; left as it is",
+                            entry.subject
+                        );
+                        summary.out_of_scope += 1;
+                        continue;
+                    }
+                    existing
+                }
                 Err(_) => Resource::new(entry.subject.clone()),
             };
             let doc = resource.build_state_doc()?;
             doc.import_update(&entry.update)?;
             resource.apply_state_doc(doc)?;
+            if scope.as_ref().is_some_and(|scope| !scope.holds(&resource)) {
+                tracing::warn!(
+                    "Cloud Vault restore: {} is not in the drive being restored; left out",
+                    entry.subject
+                );
+                summary.out_of_scope += 1;
+                continue;
+            }
 
             // Validation off: a restore replays history that was already
             // validated when it was written. Re-imposing today's required-props
@@ -962,6 +1097,17 @@ pub async fn import_vault_batch(
             // delete must actually delete. `remove_resource` recurses into
             // children and records tombstones for everything it removes.
             let subject = Subject::from_raw(&subject_str, None);
+            // A deletion only removes what this store holds in the drive.
+            if let (Some(scope), Ok(existing)) = (&scope, store.get_resource(&subject).await) {
+                if !scope.holds_stored(store, &existing) || subject.is_agent_did() {
+                    tracing::warn!(
+                        "Cloud Vault restore: deletion of {subject_str} is outside the drive \
+                         being restored; left as it is"
+                    );
+                    summary.out_of_scope += 1;
+                    continue;
+                }
+            }
             match store.remove_resource(&subject).await {
                 Ok(()) => {}
                 // Already absent is the normal case when restoring into an
@@ -972,14 +1118,25 @@ pub async fn import_vault_batch(
             summary.tombstones_applied += 1;
         }
 
-        // Now this device provably holds that lane's ops up to here, so a
-        // checkpoint it publishes later may cover them — which is what lets a
-        // restored device clean up lanes belonging to a phone that is gone.
-        if let (Some((pseudonym, device)), Some((lane, segment))) =
-            (drive_pseudonym, parse_segment_key(object_key))
-        {
-            record_imported_lane(store, pseudonym, device, &lane, segment);
+        // Now this device provably holds this object's ops.
+        if let Some((lane, segment)) = parse_segment_key(object_key) {
+            imported.entry(lane).or_default().insert(segment);
+        } else if anchor_key.as_deref() == Some(object_key.as_str()) {
+            anchor_applied = true;
         }
+    }
+
+    // A checkpoint this device publishes later may cover the lanes it holds —
+    // which is what lets a restored device clean up lanes belonging to a
+    // phone that is gone. Each lane only as far as it was read without a gap.
+    if let Some((pseudonym, device)) = drive_pseudonym {
+        record_imported_lanes(
+            store,
+            pseudonym,
+            device,
+            &imported,
+            anchor_applied.then_some(&coverage),
+        );
     }
 
     // Nothing opened, but there was something to open: the key is wrong. Say so
@@ -2340,6 +2497,223 @@ mod tests {
             "a delta whose predecessor is gone cannot be applied — if this ever \
              passes, deltas became self-sufficient and the pruning rule can relax"
         );
+    }
+
+    /// A lane's imported mark says "this device holds every segment up to
+    /// here", and a checkpoint turns it into coverage the control plane prunes
+    /// by. So it advances only through segments that were read one after the
+    /// other: a segment past a missing one does not move it.
+    #[tokio::test]
+    async fn a_lane_mark_stops_at_the_first_missing_segment() {
+        let source = Db::init_temp("vault_lane_gap").await.unwrap();
+        let (_agent, drive) = source.setup("alice").await.unwrap();
+        let note = source
+            .create_resource(FOLDER, &drive, "note", None)
+            .await
+            .unwrap();
+        let drive_subject = Subject::from_raw(&drive, source.get_base_domain().as_deref());
+        let key = key();
+        let vault = MemoryVaultStore::new();
+
+        backup(&source, &drive_subject, &key, &vault, DEVICE)
+            .await
+            .unwrap();
+        for name in ["one", "two", "three"] {
+            rename(&source, &note, name).await;
+            backup_delta(&source, &drive_subject, &key, &vault, DEVICE)
+                .await
+                .unwrap();
+        }
+        let without = |missing: u32| {
+            let partial = MemoryVaultStore::new();
+            let dropped = segment_key(PSEUDONYM, DEVICE, missing);
+            for object_key in vault.list(&drive_prefix(PSEUDONYM)).unwrap() {
+                if object_key != dropped {
+                    partial
+                        .put(&object_key, &vault.get(&object_key).unwrap())
+                        .unwrap();
+                }
+            }
+            partial
+        };
+        const OTHER: &str = "otherdevice";
+        let mark = |store: &Db| {
+            read_lane_state(store, PSEUDONYM, OTHER)
+                .imported_lanes
+                .get(DEVICE)
+                .copied()
+        };
+
+        // Segment 1 read, 2 missing, 3 read: held through 1, not 3.
+        let target = Db::init_temp("vault_lane_gap_target").await.unwrap();
+        import_vault_batch(
+            &target,
+            &key,
+            &without(2),
+            &drive_prefix(PSEUDONYM),
+            Some((PSEUDONYM, OTHER)),
+        )
+        .await
+        .unwrap();
+        assert_eq!(mark(&target), Some(1));
+
+        // Once the missing one is read too, the mark reaches the end.
+        import_vault_batch(
+            &target,
+            &key,
+            &vault,
+            &drive_prefix(PSEUDONYM),
+            Some((PSEUDONYM, OTHER)),
+        )
+        .await
+        .unwrap();
+        assert_eq!(mark(&target), Some(3));
+
+        // A lane whose first segment is missing is not held at all.
+        let fresh = Db::init_temp("vault_lane_gap_fresh").await.unwrap();
+        import_vault_batch(
+            &fresh,
+            &key,
+            &without(1),
+            &drive_prefix(PSEUDONYM),
+            Some((PSEUDONYM, OTHER)),
+        )
+        .await
+        .unwrap();
+        assert_eq!(mark(&fresh), None);
+
+        // A checkpoint stands in for the segments it covers, which may be
+        // gone: the lane continues from its coverage.
+        rename(&source, &note, "four").await;
+        let anchor = backup_with(
+            &source,
+            &drive_subject,
+            &key,
+            &vault,
+            DEVICE,
+            CheckpointPolicy {
+                max_segments: 1,
+                bytes_ratio: 1.0,
+                history: HistoryKeep::Full,
+            },
+            true,
+        )
+        .await
+        .unwrap();
+        assert_eq!(anchor.kind, SegmentKind::Checkpoint);
+        assert_eq!(anchor.coverage.get(DEVICE), Some(&3));
+        rename(&source, &note, "five").await;
+        backup_delta(&source, &drive_subject, &key, &vault, DEVICE)
+            .await
+            .unwrap();
+        let pruned = MemoryVaultStore::new();
+        for object_key in [anchor.object_key, segment_key(PSEUDONYM, DEVICE, 4)] {
+            pruned
+                .put(&object_key, &vault.get(&object_key).unwrap())
+                .unwrap();
+        }
+        let late = Db::init_temp("vault_lane_gap_late").await.unwrap();
+        import_vault_batch(
+            &late,
+            &key,
+            &pruned,
+            &drive_prefix(PSEUDONYM),
+            Some((PSEUDONYM, OTHER)),
+        )
+        .await
+        .unwrap();
+        assert_eq!(mark(&late), Some(4));
+    }
+
+    /// A restore of one drive writes and removes only what is in that drive.
+    /// Objects do not say which drive they are for, so a caller that names
+    /// the drive has every entry and deletion held to it.
+    #[tokio::test]
+    async fn a_restore_stays_inside_the_drive_it_was_asked_for() {
+        // The drive whose vault is being read.
+        let source = Db::init_temp("vault_scope_source").await.unwrap();
+        let (_agent, drive) = source.setup("bob").await.unwrap();
+        let note = source
+            .create_resource(FOLDER, &drive, "note", None)
+            .await
+            .unwrap();
+        let doomed = source
+            .create_resource(FOLDER, &drive, "doomed", None)
+            .await
+            .unwrap();
+        let drive_subject = Subject::from_raw(&drive, source.get_base_domain().as_deref());
+        let note_subject = Subject::from_raw(&note, None);
+        let doomed_subject = Subject::from_raw(&doomed, None);
+        let key = key();
+        let vault = MemoryVaultStore::new();
+        backup(&source, &drive_subject, &key, &vault, DEVICE)
+            .await
+            .unwrap();
+
+        // A device that holds this drive, and another drive of its own.
+        let target = Db::init_temp("vault_scope_target").await.unwrap();
+        let (_agent, own_drive) = target.setup("alice").await.unwrap();
+        let own_drive = Subject::from_raw(&own_drive, target.get_base_domain().as_deref());
+        restore(&target, &key, &vault).await;
+        assert!(target.get_resource(&doomed_subject).await.is_ok());
+
+        // The vault moves on: a rename and a deletion.
+        rename(&source, &note, "renamed").await;
+        source.remove_resource(&doomed_subject).await.unwrap();
+        backup_delta(&source, &drive_subject, &key, &vault, DEVICE)
+            .await
+            .unwrap();
+        let name = |store: &Db| {
+            let subject = note_subject.clone();
+            let store = store.clone();
+            async move {
+                store
+                    .get_resource(&subject)
+                    .await
+                    .unwrap()
+                    .get(crate::urls::NAME)
+                    .unwrap()
+                    .to_string()
+            }
+        };
+
+        // Read as the vault of the device's own drive, none of it applies:
+        // these subjects are kept in another drive here.
+        let summary = import_vault_batch_into(
+            &target,
+            &key,
+            &vault,
+            &drive_prefix(PSEUDONYM),
+            None,
+            Some(&own_drive),
+        )
+        .await
+        .unwrap();
+        assert!(summary.out_of_scope >= 2, "{}", summary.out_of_scope);
+        // Only the agent named in the drive's rights, which belongs to no drive.
+        assert!(
+            summary.resources_restored <= 1,
+            "{}",
+            summary.resources_restored
+        );
+        assert_eq!(summary.tombstones_applied, 0);
+        assert_eq!(name(&target).await, "note");
+        assert!(target.get_resource(&doomed_subject).await.is_ok());
+
+        // Read as the vault of the drive it is, all of it applies.
+        let summary = import_vault_batch_into(
+            &target,
+            &key,
+            &vault,
+            &drive_prefix(PSEUDONYM),
+            None,
+            Some(&drive_subject),
+        )
+        .await
+        .unwrap();
+        assert_eq!(summary.out_of_scope, 0);
+        assert_eq!(name(&target).await, "renamed");
+        assert!(target.get_resource(&doomed_subject).await.is_err());
     }
 
     /// Restores get retried, and lanes from several devices overlap by design.

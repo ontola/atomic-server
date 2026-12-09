@@ -434,6 +434,15 @@ async fn check_append_inner(
     resource: &Resource,
     for_agent: &ForAgent,
 ) -> AtomicResult<String> {
+    // An Agent resource is an identity. Only the key it names (or the node
+    // itself) may create it, wherever the genesis says it lives: a parent
+    // grants nothing here, so nobody can create `did:ad:agent:X` with their
+    // own grants or profile before X ever signs in.
+    let agent_subject =
+        crate::agents::migrate_legacy_agent_subject(resource.get_subject().as_str());
+    if crate::identifiers::is_agent_id(&agent_subject) {
+        return check_agent_self_creation(store, &agent_subject, for_agent);
+    }
     match resource.get_parent(store).await {
         // `Append` on the parent already honours the parent's `write` grants
         // (see `check_rights_impl`). Do NOT fall back to the new resource's
@@ -442,13 +451,6 @@ async fn check_append_inner(
         Ok(parent) => check_rights(store, &parent, for_agent, Right::Append).await,
         Err(e) => {
             let subject = resource.get_subject().to_string();
-            if crate::identifiers::is_agent_id(&subject) {
-                // An Agent resource is an identity. With no parent to grant
-                // anything, only the key it names (or the node itself) may
-                // create it — otherwise anyone could squat `did:ad:agent:X`
-                // with their own `write` grant before X ever signs in.
-                return check_agent_self_creation(store, &subject, for_agent);
-            }
             if crate::identifiers::is_atomic_identifier(&subject) {
                 // A cert-bound resource that names no parent at all is a
                 // top-level resource (a drive): anyone may mint one, and its
@@ -708,6 +710,22 @@ fn check_rights_impl<'a, S: Storelike>(
             ))
         {
             return Ok("Agents are publicly readable.".into());
+        }
+
+        // Writing an Agent is the owner's alone (handled above, with the
+        // node). Grants stored in the Agent resource or inherited from a
+        // parent do not extend it, so an Agent resource that was created
+        // with someone else's grants gives them nothing.
+        if matches!(right, Right::Write) {
+            let agent_subject =
+                crate::agents::migrate_legacy_agent_subject(resource.get_subject().as_str());
+            if crate::identifiers::is_agent_id(&agent_subject) {
+                // The same key in an older spelling is still the owner.
+                if same_agent_key(normalized_for_agent.as_str(), &agent_subject) {
+                    return Ok("Agents can always edit themselves.".into());
+                }
+                return Err(no_right_err(right, for_agent_enum));
+            }
         }
 
         // Handle Commits. Only a resource that is a commit by identity counts;
@@ -987,6 +1005,32 @@ mod test {
                 .is_err(),
             "reading an agent must not imply editing it",
         );
+
+        // A grant stored in the Agent resource does not widen that: an
+        // identity is written by its own key only.
+        agent_resource
+            .set(
+                crate::urls::WRITE.into(),
+                Value::from(vec![someone_else.to_string()]),
+                &store,
+            )
+            .await
+            .unwrap();
+        agent_resource.save_locally(&store).await.unwrap();
+        assert!(
+            check_rights(&store, &agent_resource, &someone_else, Right::Write)
+                .await
+                .is_err(),
+            "a write grant on an Agent resource gives no one else write",
+        );
+        check_rights(
+            &store,
+            &agent_resource,
+            &ForAgent::AgentSubject(owner.as_str().into()),
+            Right::Write,
+        )
+        .await
+        .expect("the owner keeps write");
     }
 
     // The end-to-end checks for a malicious genesis (granting itself `write`

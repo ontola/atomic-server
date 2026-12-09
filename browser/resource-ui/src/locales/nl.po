@@ -14408,3 +14408,37 @@ msgstr "Typ de code die {0} toont, of plak je geheime sleutel."
 #: ../data-browser/src/routes/SendIdentityRoute.tsx
 msgid "Code from your device"
 msgstr "Code van je apparaat"
+
+#: ../data-browser/src/components/PairingLinkHandler.tsx
+msgid "It will be remembered as one of your devices."
+msgstr "Het wordt onthouden als een van je apparaten."
+
+#: ../data-browser/src/components/PairingLinkHandler.tsx
+msgid "Only pair with a device that is yours. Check that its node ID starts with the same characters."
+msgstr "Koppel alleen met een apparaat dat van jou is. Controleer of het Node-ID daar met dezelfde tekens begint."
+
+#. 0: shortId
+#: ../data-browser/src/components/PairingLinkHandler.tsx
+msgid "Pair with {0}?"
+msgstr "Koppelen met {0}?"
+
+#: ../data-browser/src/components/PairingLinkHandler.tsx
+msgid "Pair"
+msgstr "Koppelen"
+
+#. 0: title
+#: ../data-browser/src/components/PairingLinkHandler.tsx
+msgid "It can read and change {0}."
+msgstr "Het kan {0} lezen en wijzigen."
+
+#: ../data-browser/src/routes/SendIdentityRoute.tsx
+msgid "You signed in to your account too long ago for this. Sign in again to continue on your other device."
+msgstr "Je hebt hiervoor te lang geleden ingelogd op je account. Log opnieuw in om verder te gaan op je andere apparaat."
+
+#: ../data-browser/src/routes/SendIdentityRoute.tsx
+msgid "Open in your browser"
+msgstr "Openen in je browser"
+
+#: ../data-browser/src/helpers/managed/sendIdentity.ts
+msgid "This app was signed in through another device, so it cannot do this. Open the link in a browser where you are signed in to your account."
+msgstr "Deze app is ingelogd via een ander apparaat en kan dit daarom niet doen. Open de link in een browser waarin je bent ingelogd op je account."

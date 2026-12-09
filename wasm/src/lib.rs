@@ -16,7 +16,7 @@ use atomic_lib::{
     vault::store::{MemoryVaultStore, VaultObjectStore},
     vault::sync::{
         blob_chunks, blob_id_hex, commit_lane_state, drive_file_hashes, drive_prefix,
-        export_vault_segment, import_vault_batch, read_verified_blob, restore_blob_group,
+        export_vault_segment, import_vault_batch_into, read_verified_blob, restore_blob_group,
         seal_blob_chunk, BlobGroupOutcome, CheckpointPolicy, HistoryKeep, SegmentKind,
         BLOB_SEAL_OVERHEAD,
     },
@@ -1400,6 +1400,9 @@ struct VaultImportResult {
     /// or foreign; the rest still restored, and the UI must say so rather than
     /// report a clean restore.
     objects_unreadable: usize,
+    /// Entries and deletions left out because they are about a subject
+    /// outside the drive being restored (only with `drive_subject`).
+    out_of_scope: usize,
 }
 
 /// The message an agent signs to derive its vault key-encryption key.
@@ -1746,6 +1749,11 @@ impl ClientDb {
     /// Spans every device lane, not just this device's. Each device appends
     /// only to its own lane, so restoring one lane would silently drop every
     /// other device's history while reporting success.
+    ///
+    /// `drive_subject` is the drive being restored. With it, only subjects in
+    /// that drive are written or removed and the rest is counted as
+    /// `outOfScope`; pass it whenever the caller knows the drive. Without it
+    /// (older callers) every entry is applied.
     #[wasm_bindgen(js_name = "vaultImport")]
     pub async fn vault_import(
         &self,
@@ -1754,6 +1762,7 @@ impl ClientDb {
         drive_pseudonym: &str,
         device_pubkey: &str,
         objects: JsValue,
+        drive_subject: Option<String>,
     ) -> Result<JsValue, JsError> {
         let key = drive_key(key_bytes, key_epoch)?;
         let objects: Vec<VaultObjectInput> =
@@ -1766,12 +1775,16 @@ impl ClientDb {
                 .map_err(to_js_err)?;
         }
 
-        let summary = import_vault_batch(
+        let drive = drive_subject
+            .filter(|subject| !subject.is_empty())
+            .map(|subject| atomic_lib::Subject::from_raw(&subject, None));
+        let summary = import_vault_batch_into(
             self.db(),
             &key,
             &staging,
             &drive_prefix(drive_pseudonym),
             Some((drive_pseudonym, device_pubkey)),
+            drive.as_ref(),
         )
         .await
         .map_err(to_js_err)?;
@@ -1782,6 +1795,7 @@ impl ClientDb {
             tombstones_applied: summary.tombstones_applied,
             objects_skipped: summary.objects_skipped,
             objects_unreadable: summary.objects_unreadable,
+            out_of_scope: summary.out_of_scope,
         })
         .map_err(to_js_err)
     }

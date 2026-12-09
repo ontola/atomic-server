@@ -11,6 +11,7 @@ import {
 import { getAccountServiceUrl } from '../helpers/managed/cloudSync';
 import { canHoldProviderCookie } from '../helpers/managed/deviceLink';
 import {
+  FreshSignInRequiredError,
   getUnlockableRecoverySecret,
   tryAutoUnlock,
   unlockBackup,
@@ -21,11 +22,14 @@ import {
 import {
   describeLink,
   isSamePairingCode,
+  LinkedSessionError,
+  portalLinkUrl,
   sendIdentity,
   unlockForSend,
   type LinkDescription,
 } from '../helpers/managed/sendIdentity';
 import { UnlockBackupForm } from '../components/UnlockBackupForm';
+import { ExternalLink } from '../components/ExternalLink';
 import { fetchManagedInfo } from '../helpers/managedServer';
 import { useSettings } from '../helpers/AppSettings';
 import { useSignOut } from '../hooks/useSignOut';
@@ -66,7 +70,11 @@ const LeftAlignedCard = styled(OnboardingCard)`
 
 type Phase =
   | { name: 'loading' }
-  | { name: 'sign-in' }
+  | {
+      name: 'sign-in';
+      /** The account's sign-in was too old to open the backup with. */
+      again?: boolean;
+    }
   | { name: 'confirm'; link: LinkDescription; account: ManagedAccount }
   | {
       name: 'unlock';
@@ -84,7 +92,12 @@ type Phase =
     }
   | { name: 'sending' }
   | { name: 'done'; deviceName: string }
-  | { name: 'failed'; message: string };
+  | {
+      name: 'failed';
+      message: string;
+      /** The account service wants this done in a browser signed in there. */
+      inBrowser?: boolean;
+    };
 
 /**
  * /app/send-identity?code=<user code>
@@ -127,8 +140,8 @@ function SendIdentityPage() {
 
   useEffect(() => {
     let cancelled = false;
-    const fail = (message: string) =>
-      !cancelled && setPhase({ name: 'failed', message });
+    const fail = (message: string, inBrowser = false) =>
+      !cancelled && setPhase({ name: 'failed', message, inBrowser });
 
     if (!code) {
       fail('This link has no code. Start again from your device.');
@@ -160,6 +173,7 @@ function SendIdentityPage() {
       } catch (err) {
         fail(
           err instanceof Error ? err.message : 'Could not look up that code.',
+          err instanceof LinkedSessionError,
         );
       }
     })();
@@ -188,6 +202,7 @@ function SendIdentityPage() {
         name: 'failed',
         message:
           err instanceof Error ? err.message : 'Could not send your identity.',
+        inBrowser: err instanceof LinkedSessionError,
       });
     }
   }
@@ -203,6 +218,13 @@ function SendIdentityPage() {
     try {
       await deliver(p.link, p.recovery, await unlockSecret(p, method, input));
     } catch (err) {
+      // The same session would be refused again: ask for a new sign-in.
+      if (err instanceof FreshSignInRequiredError) {
+        setPhase({ name: 'sign-in', again: true });
+
+        return;
+      }
+
       setError(
         err instanceof Error ? err.message : 'Could not unlock your backup.',
       );
@@ -307,9 +329,16 @@ function SendIdentityPage() {
             {phase.name === 'sign-in' ? (
               <>
                 <CardTitle>Sign in to continue</CardTitle>
-                <CardSubtitle>
-                  Sign in to your account to continue on your other device.
-                </CardSubtitle>
+                {phase.again ? (
+                  <CardSubtitle>
+                    You signed in to your account too long ago for this. Sign in
+                    again to continue on your other device.
+                  </CardSubtitle>
+                ) : (
+                  <CardSubtitle>
+                    Sign in to your account to continue on your other device.
+                  </CardSubtitle>
+                )}
                 {portalUrl && canHoldProviderCookie(portalUrl) ? (
                   <AccountSignInPanel
                     portalUrl={portalUrl}
@@ -409,6 +438,11 @@ function SendIdentityPage() {
               <>
                 <CardTitle>Could not finish signing in</CardTitle>
                 <CardError role='alert'>{phase.message}</CardError>
+                {phase.inBrowser && portalUrl && code ? (
+                  <ExternalLink to={portalLinkUrl(portalUrl, code)}>
+                    Open in your browser
+                  </ExternalLink>
+                ) : null}
               </>
             ) : null}
           </Column>

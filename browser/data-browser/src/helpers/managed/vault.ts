@@ -231,6 +231,11 @@ export type RestoreOutcome = {
    * without mentioning this would be a lie.
    */
   objectsUnreadable: number;
+  /**
+   * Entries and deletions left out because they belong to another drive than
+   * the one restored. Only counted when the import was given the drive.
+   */
+  outOfScope?: number;
   /** File bytes. Absent when files were not restored (backup file, no drive). */
   blobs?: BlobRestoreOutcome;
 };
@@ -360,6 +365,11 @@ export type VaultCapableDb = Partial<VaultBlobDb> & {
     drivePseudonym: string,
     devicePubkey: string,
     objects: { objectKey: string; sealed: Uint8Array }[],
+    /**
+     * The drive being restored. With it, entries outside that drive are left
+     * out and counted as `outOfScope`. Omit only when the drive is unknown.
+     */
+    driveSubject?: string,
   ): Promise<RestoreOutcome>;
   /** Marks a sealed segment as durably stored. See `backupDrive`. */
   vaultCommitSegment(
@@ -1578,8 +1588,9 @@ export async function restoreDrive({
 }: {
   db: VaultCapableDb;
   /**
-   * The drive being restored. With it (and the cloud vault as the source) the
-   * files its File resources reference are restored after the history.
+   * The drive being restored. With it the import leaves out anything outside
+   * that drive, and (with the cloud vault as the source) the files its File
+   * resources reference are restored after the history.
    */
   driveSubject?: string;
   drivePseudonym: string;
@@ -1617,7 +1628,10 @@ export async function restoreDrive({
     drivePseudonym,
     devicePubkey,
     fetched,
+    driveSubject,
   );
+
+  warnOutOfScope(outcome, driveSubject);
 
   // Files come after the resources that name them, and only from the cloud
   // vault: a backup file or a snapshot carries sealed history only.
@@ -1632,6 +1646,24 @@ export async function restoreDrive({
   });
 
   return blobs ? { ...outcome, blobs } : outcome;
+}
+
+/**
+ * Log entries a scoped import left out. They belong to another drive, so
+ * nothing is lost by skipping them, but a vault that holds them is odd enough
+ * to want a trace.
+ */
+export function warnOutOfScope(
+  outcome: { outOfScope?: number } | undefined,
+  driveSubject: string | undefined,
+): void {
+  const outOfScope = outcome?.outOfScope ?? 0;
+
+  if (outOfScope > 0) {
+    console.warn(
+      `[vault] restore of ${driveSubject} left out ${outOfScope} entries outside that drive`,
+    );
+  }
 }
 
 /**

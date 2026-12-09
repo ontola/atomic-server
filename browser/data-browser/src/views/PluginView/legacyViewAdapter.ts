@@ -270,10 +270,23 @@ export class LegacyViewAdapter {
         if (isA.includes(server.classes.plugin))
           throw new Error('App cannot create app resources');
 
+        const propVals = (args.propVals ?? {}) as Record<string, JSONValue>;
+        const reserved = Object.keys(propVals).find(key =>
+          CREATE_RESERVED_PROPERTIES.has(key),
+        );
+
+        // `parent` and `isA` were checked above as arguments; given again as
+        // property values they would replace what was checked. Rights and the
+        // drive are not an app's to set on what it creates.
+        if (reserved)
+          throw new Error(
+            /* @wc-ignore */ `App cannot set ${reserved} when creating a resource`,
+          );
+
         const resource = await this.store.newResource({
           parent,
           isA,
-          propVals: (args.propVals ?? {}) as Record<string, JSONValue>,
+          propVals,
         });
         await resource.save();
         post({ result: resourceToUIPluginResource(resource) });
@@ -734,6 +747,17 @@ function storeWrites(store: Store): ApplyHost {
     },
   };
 }
+
+/** Properties `create` refuses in `propVals`: where a resource sits, what it
+ * is and who may reach it. */
+const CREATE_RESERVED_PROPERTIES = new Set<string>([
+  core.properties.isA,
+  core.properties.parent,
+  core.properties.read,
+  core.properties.write,
+  'https://atomicdata.dev/properties/append',
+  'https://atomicdata.dev/properties/drive',
+]);
 
 /** Whether any intent would make something a plugin. */
 function makesPlugin(intents: unknown): boolean {

@@ -288,13 +288,63 @@ impl<'a> Writer<'a> {
     }
 }
 
+/// What a connection is told when a change would alter who has access.
+pub const SHARING_REFUSED: &str = "A connection cannot change who has access to data. \
+     Ask the person to share it from the app (Share in the resource's menu).";
+
+/// A connection works inside what was shared with it; who else gets in stays
+/// the person's decision, made in the app. So a commit signed for a
+/// connection may not change `read`, `write` or `append` of any resource, nor
+/// move a drive (`parent`, `drive`): the grant model has no scope for it.
+/// Every commit a connection makes passes here, whichever tool built it.
+pub async fn check_keeps_sharing(
+    store: &atomic_lib::Db,
+    commit: &atomic_lib::Commit,
+) -> Result<(), String> {
+    // A destroy changes no grant; the store's rights check decides it.
+    if commit.destroy == Some(true) && commit.loro_update.is_none() {
+        return Ok(());
+    }
+    let before = match store.get_resource(&commit.subject).await {
+        Ok(resource) => resource,
+        Err(_) => Resource::new(store.normalize_subject(&commit.subject).to_string()),
+    };
+    let was_drive = class_subjects(&before).iter().any(|c| c == urls::DRIVE);
+    let applied = commit
+        .apply_changes(before)
+        .await
+        .map_err(|e| e.to_string())?;
+    let changes = |property: &str| {
+        applied.changed_props.contains(property)
+            || applied.changed_property_keys.iter().any(|k| k == property)
+    };
+
+    if [urls::READ, urls::WRITE, urls::APPEND]
+        .into_iter()
+        .any(changes)
+    {
+        return Err(SHARING_REFUSED.into());
+    }
+    let is_drive = was_drive
+        || class_subjects(&applied.resource_new)
+            .iter()
+            .any(|c| c == urls::DRIVE);
+    if is_drive && [urls::PARENT, urls::DRIVE_PROP].into_iter().any(changes) {
+        return Err(SHARING_REFUSED.into());
+    }
+
+    Ok(())
+}
+
 /// Sends a signed commit through the same pipeline as any client's: signature,
-/// rights, subject ownership, broadcast.
+/// rights, subject ownership, broadcast. A commit that would change who has
+/// access is refused first ([`check_keeps_sharing`]).
 pub async fn submit_commit(
     appstate: &AppState,
     origin: &str,
     commit: atomic_lib::Commit,
 ) -> Result<(), String> {
+    check_keeps_sharing(&appstate.store, &commit).await?;
     let json = commit
         .into_resource(&appstate.store)
         .await

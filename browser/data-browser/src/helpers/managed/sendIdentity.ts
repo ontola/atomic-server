@@ -55,6 +55,38 @@ export function isSamePairingCode(typed: string, code: string): boolean {
 
 export class NoLinkError extends Error {}
 
+/**
+ * The account service refused because this app's session came from a device
+ * link, and such a session may not hand the identity on. The person has to do
+ * it in a browser that is signed in at the account service itself
+ * (`portalLinkUrl`).
+ */
+export class LinkedSessionError extends Error {
+  constructor() {
+    super(
+      'This app was signed in through another device, so it cannot do this. Open the link in a browser where you are signed in to your account.',
+    );
+  }
+}
+
+/** The account service's own page for a device code. */
+export function portalLinkUrl(portalUrl: string, code: string): string {
+  return `${portalUrl.replace(/\/+$/, '')}/link?code=${encodeURIComponent(code)}`;
+}
+
+/** Whether `response` is the service's "not with a linked session" refusal. */
+async function isLinkedSessionRefusal(response: Response): Promise<boolean> {
+  if (response.status !== 403) return false;
+
+  try {
+    const body = (await response.clone().json()) as { error_code?: unknown };
+
+    return body?.error_code === 'linked_session_not_allowed';
+  } catch {
+    return false;
+  }
+}
+
 /** What the provider says about a code. Needs the account's cookie session. */
 export async function describeLink(code: string): Promise<LinkDescription> {
   const response = await managedFetch(
@@ -66,6 +98,8 @@ export async function describeLink(code: string): Promise<LinkDescription> {
       'That code is not valid any more. Ask the device for a new one.',
     );
   }
+
+  if (await isLinkedSessionRefusal(response)) throw new LinkedSessionError();
 
   if (!response.ok) throw new Error('Could not look up that code.');
 
@@ -103,6 +137,8 @@ export async function depositSealedIdentity(
       'This code was already used. Ask the device for a new one.',
     );
   }
+
+  if (await isLinkedSessionRefusal(response)) throw new LinkedSessionError();
 
   if (!response.ok) throw new Error('Could not send your identity.');
 }

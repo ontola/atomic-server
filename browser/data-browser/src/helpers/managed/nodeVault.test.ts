@@ -141,9 +141,11 @@ describe('nodeVault', () => {
       'pseudo',
       'dev',
       objects,
+      'did:ad:drive',
     );
 
     const [, args] = invoke.mock.calls[0] as [string, Record<string, unknown>];
+    expect(args.driveSubject).toBe('did:ad:drive');
     const sent = args.objects as { objectKey: string; sealed: string }[];
 
     // The list crosses intact; the *application* order is decided on the other

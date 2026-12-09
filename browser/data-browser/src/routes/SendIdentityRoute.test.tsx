@@ -9,6 +9,7 @@ import {
   waitFor,
 } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { LinkedSessionError } from '../helpers/managed/sendIdentity';
 import { buildTheme, ThemeProvider } from '../../../resource-ui/test/providers';
 
 const CODE = 'K3F9-2XQP';
@@ -34,22 +35,23 @@ vi.mock('../helpers/managed/session', () => ({
   accountAddress: (account: { email: string }) => account.email,
   getManagedAccountOrNull: () => Promise.resolve({ email: 'a@example.com' }),
 }));
+const accountServiceUrl = vi.hoisted(() => vi.fn<() => string | null>());
 vi.mock('../helpers/managed/cloudSync', () => ({
-  getAccountServiceUrl: () => null,
+  getAccountServiceUrl: accountServiceUrl,
 }));
 vi.mock('../helpers/managed/deviceLink', () => ({
   canHoldProviderCookie: () => true,
 }));
+const FreshSignInRequiredError = vi.hoisted(() => class extends Error {});
 vi.mock('../helpers/managed/recovery', () => ({
+  FreshSignInRequiredError,
   getUnlockableRecoverySecret: () => Promise.resolve({ id: 'backup' }),
   tryAutoUnlock,
   unlockBackup,
   unlockMethods,
 }));
 vi.mock('../helpers/managed/sendIdentity', async importOriginal => ({
-  isSamePairingCode: (
-    await importOriginal<typeof import('../helpers/managed/sendIdentity')>()
-  ).isSamePairingCode,
+  ...(await importOriginal<typeof import('../helpers/managed/sendIdentity')>()),
   describeLink,
   sendIdentity,
   unlockForSend,
@@ -113,6 +115,8 @@ beforeEach(() => {
     mock.mockReset();
   }
 
+  accountServiceUrl.mockReset();
+  accountServiceUrl.mockReturnValue(null);
   sendIdentity.mockResolvedValue(undefined);
   vi.spyOn(SendIdentityRoute, 'useSearch').mockReturnValue({
     code: CODE,
@@ -184,6 +188,20 @@ it('asks for the code on the device when the backup has no other way in', async 
   expect(sendIdentity.mock.calls[0][3]).toBe('from-account');
 });
 
+it('asks for a new sign-in when the account session is too old to unlock with', async () => {
+  describeLink.mockResolvedValue(link(null));
+  tryAutoUnlock.mockResolvedValue({ methods: ['secret'] });
+  unlockMethods.mockReturnValue(['assisted']);
+  unlockBackup.mockRejectedValue(new FreshSignInRequiredError());
+  fireEvent.click(await open());
+
+  fireEvent.click(await screen.findByText('type code'));
+
+  await screen.findByText(/Sign\s+in again to continue on your other device/);
+  expect(unlockBackup).toHaveBeenCalledTimes(1);
+  expect(sendIdentity).not.toHaveBeenCalled();
+});
+
 it('does not take the device code when a passkey or recovery code exists', async () => {
   describeLink.mockResolvedValue(link(null));
   tryAutoUnlock.mockResolvedValue({ methods: ['passkey', 'code', 'secret'] });
@@ -195,4 +213,40 @@ it('does not take the device code when a passkey or recovery code exists', async
   await waitFor(() => expect(unlockForSend).toHaveBeenCalled());
   expect(unlockBackup).not.toHaveBeenCalled();
   expect(sendIdentity).not.toHaveBeenCalled();
+});
+
+it('points to a browser signed in at the account service when this session may not', async () => {
+  accountServiceUrl.mockReturnValue('https://account.example');
+  describeLink.mockRejectedValue(new LinkedSessionError());
+  const Page = SendIdentityRoute.options.component!;
+  render(
+    <ThemeProvider theme={buildTheme()}>
+      <Page />
+    </ThemeProvider>,
+  );
+
+  const anchor = await screen.findByRole('link', {
+    name: 'Open in your browser',
+  });
+
+  expect(anchor.getAttribute('href')).toBe(
+    `https://account.example/link?code=${CODE}`,
+  );
+  expect(screen.getByRole('alert').textContent).toContain(
+    'in a browser where you are signed in',
+  );
+});
+
+it('shows no browser link for any other failure', async () => {
+  accountServiceUrl.mockReturnValue('https://account.example');
+  describeLink.mockRejectedValue(new Error('Could not look up that code.'));
+  const Page = SendIdentityRoute.options.component!;
+  render(
+    <ThemeProvider theme={buildTheme()}>
+      <Page />
+    </ThemeProvider>,
+  );
+
+  await screen.findByRole('alert');
+  expect(screen.queryByRole('link')).toBeNull();
 });

@@ -1441,6 +1441,10 @@ export class ClientDbWorker {
    * segment written *after* the checkpoint has to win over the checkpoint. That
    * decision lives in `plan_restore` (`lib/src/vault/sync.rs`) rather than
    * being duplicated in every host's JS.
+   *
+   * `driveSubject` is the drive being restored. With it, entries and deletions
+   * for subjects outside that drive are left out and counted as `outOfScope`;
+   * pass it whenever the drive is known.
    */
   vaultImport(
     key: Uint8Array,
@@ -1448,6 +1452,7 @@ export class ClientDbWorker {
     drivePseudonym: string,
     devicePubkey: string,
     objects: { objectKey: string; sealed: Uint8Array }[],
+    driveSubject?: string,
   ): Promise<VaultImportSummary> {
     return this.call('vaultImport', {
       key,
@@ -1455,6 +1460,7 @@ export class ClientDbWorker {
       drivePseudonym,
       devicePubkey,
       objects,
+      driveSubject,
     });
   }
 
