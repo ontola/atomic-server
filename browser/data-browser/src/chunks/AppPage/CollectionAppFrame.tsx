@@ -18,6 +18,7 @@ import type {
 
 import resetCss from '../../reset.css?raw';
 import shell from '../../../../../server/src/handlers/collection_frame.html.txt?raw';
+import frameUrl from 'virtual:collection-frame-url';
 import {
   VIEW_CLIENT_SOURCE,
   frameCsp,
@@ -393,11 +394,7 @@ export function CollectionAppFrame({
           data-testid='collection-view-frame'
           sandbox='allow-scripts'
           srcDoc={srcDoc}
-          src={
-            srcDoc
-              ? undefined
-              : `${store.getServerUrl()}/plugin-ui?drive=&plugin=atomic.collection&format=collection-frame`
-          }
+          src={srcDoc ? undefined : frameUrl}
           style={{
             border: 0,
             width: '100%',

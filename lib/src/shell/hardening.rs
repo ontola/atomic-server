@@ -905,6 +905,8 @@ fn jq_numbers_and_pieces_have_a_size() {
 #[test]
 fn a_script_that_holds_too_much_is_stopped() {
     assert!(crate::shell::counted(), "the tests count allocations");
+    // Serialize once, then copy with a distinct suffix: repeating `tojson`
+    // can hit the time limit before the memory limit on a slower CPU.
     for program in [
         "[range(3000) | \"x\" * 1000000] | length",
         "[range(3000)] | sort_by(\"x\" * 1000000) | length",
@@ -912,8 +914,8 @@ fn a_script_that_holds_too_much_is_stopped() {
         "[range(3000)] | unique_by(\"\\(.)\" + \"x\" * 1000000) | length",
         "[range(3000)] | .[] |= (\"x\" * 1000000) | length",
         "[range(3000)] | map_values(\"x\" * 1000000) | length",
-        "[range(100000)] as $a | reduce range(3000) as $i ({}; .[\"\\($i)\"] = ($a | tojson)) | length",
-        "[range(100000)] as $a | [range(3000) | ($a | tojson)] | length",
+        "[range(100000)] as $a | ($a | tojson) as $text | reduce range(3000) as $i ({}; .[\"\\($i)\"] = ($text + \"\\($i)\")) | length",
+        "[range(100000)] as $a | ($a | tojson) as $text | [range(3000) | ($text + \"\\(.)\")] | length",
         "reduce range(12000) as $i (1; [.]) | [paths] | length",
         "[limit(3000; repeat(\"x\" * 1000000))] | length",
         "[foreach range(20000) as $i ([]; . + [$i])] | length",
