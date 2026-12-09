@@ -5402,6 +5402,30 @@ impl Storelike for Db {
             }
         }
 
+        // The same holds for a genesis. If this exact commit is already
+        // stored here and its subject has since been destroyed by a signed
+        // destroy, it is the genesis of the destroyed resource and not a
+        // re-create, whatever the two timestamps say. (A re-create signed on
+        // another clock is judged by `reject_genesis_older_than_destroy`.)
+        if !commit.destroy.unwrap_or(false)
+            && commit.is_genesis != Some(false)
+            && opts.validate_rights
+        {
+            if let Some(sig) = commit.signature.as_ref() {
+                let commit_id = crate::identifiers::commit_subject(sig);
+                if store.has_resource_locally(&commit_id)
+                    && !store.has_resource_locally(&commit.subject.pure_id())
+                    && store.destroyed_at(commit.subject.as_str()).is_some()
+                {
+                    return Err(crate::AtomicError::from(format!(
+                        "Genesis commit for {} was already applied here before that subject was destroyed; refusing replay",
+                        commit.subject
+                    ))
+                    .with_code(crate::sync::protocol::error_code::GENESIS_BEFORE_DESTROY));
+                }
+            }
+        }
+
         let commit_response = commit.validate_and_build_response(opts, store).await?;
 
         if let Some(old) = &commit_response.resource_old {

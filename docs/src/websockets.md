@@ -534,6 +534,7 @@ Everything else is open to an anonymous socket and gated per subject by
 | `16` | `PENDING_DEPS` | A commit's Loro delta starts past ops the node never received, so none of it applied. Retrying the same delta cannot succeed: drop the save cursor and send a self-contained snapshot. |
 | `17` | `MISSING_PARENT` | The node does not hold the resource's parent. Blocking: park the entry; a finished resync of the drive re-arms it. |
 | `19` | `DESTROY_SETTLED` | A destroy with nothing left to do: the resource is already gone, or was re-created after the destroy was signed. An acknowledgement for the sender. |
+| `20` | `GENESIS_BEFORE_DESTROY` | A genesis for a subject the node holds a destroy for: the genesis the node had already applied, or one signed more than 10 seconds (the clock allowance) before that destroy. Terminal: the same envelope is refused every time and nothing was kept, so drop the entry and tell the person. To create the subject again, sign a new genesis. |
 
 The code is set where the refusal is raised (`AtomicError::code`) and no layer
 reads the message text; the HTTP `/commit` error body carries it as `errorCode`.

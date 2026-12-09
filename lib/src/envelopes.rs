@@ -258,9 +258,11 @@ fn value_for(subject: &str, created_at: i64, signature: &str, json: String) -> V
     compact_row(&pure, created_at, signature, &json).unwrap_or_else(|| json.into_bytes())
 }
 
-/// Most ancestors [`resolve_retention`] looks at. A parent chain is a few
-/// levels deep; the bound only keeps a corrupt cycle from looping.
-const MAX_PARENT_DEPTH: usize = 32;
+/// Most ancestors [`resolve_retention`] looks at: the shared parent chain
+/// bound, so an `audit` anywhere above a resource is found. A parent chain
+/// is a few levels deep and the walk ends where the chain does; the bound
+/// only keeps a corrupt cycle from looping.
+const MAX_PARENT_DEPTH: usize = crate::hierarchy::MAX_PARENT_DEPTH;
 
 /// What a resource's `retention` property, and that of its ancestors, add up to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

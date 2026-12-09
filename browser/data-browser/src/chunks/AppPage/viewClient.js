@@ -41,10 +41,14 @@ function fromHost(data) {
   for (const listener of [...hostListeners]) listener(data);
 }
 
-window.addEventListener('message', event => {
+function fromWindow(event) {
   if (event.source === window.parent) fromHost(event.data);
-});
+}
+
+window.addEventListener('message', fromWindow);
 hostPort?.then(port => {
+  // From here on the port is the only way the host reaches this module.
+  window.removeEventListener('message', fromWindow);
   port.addEventListener('message', event => fromHost(event.data));
   port.start();
 });

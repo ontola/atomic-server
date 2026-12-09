@@ -317,7 +317,7 @@ async fn serve_processed_image(
 
     // Decoding and encoding are CPU work: a few at a time, off the request
     // threads. A request that finds no free slot in time is told to come back.
-    let Some(_permit) = encode_limiter().acquire().await else {
+    let Some(permit) = encode_limiter().acquire().await else {
         return Ok(encoder_busy_response());
     };
     // Another request may have produced this rendition while we waited.
@@ -332,7 +332,10 @@ async fn serve_processed_image(
         f: params.f.clone(),
     };
     let encode_format = format.clone();
-    let encoded = tokio::task::spawn_blocking(move || {
+    // The slot belongs to the encode, not to this request: a request that
+    // goes away leaves the blocking work running, and the slot stays taken
+    // until that work ends.
+    let encoded = run_with_permit(permit, move || {
         if !is_image_bytes(&source) {
             return Err("Quality or width parameters are only supported for image files".into());
         }
@@ -346,10 +349,11 @@ async fn serve_processed_image(
 }
 
 /// Bounds how many renditions are encoded at once. Holding a permit is what
-/// allows an encode; a caller that gets none within `wait` gives up.
+/// allows an encode; a caller that gets none within `wait` gives up. The
+/// permit is owned, so it can travel with the work (see [`run_with_permit`]).
 #[cfg(feature = "img")]
 struct EncodeLimiter {
-    permits: tokio::sync::Semaphore,
+    permits: std::sync::Arc<tokio::sync::Semaphore>,
     wait: std::time::Duration,
 }
 
@@ -357,17 +361,30 @@ struct EncodeLimiter {
 impl EncodeLimiter {
     fn new(at_once: usize, wait: std::time::Duration) -> Self {
         Self {
-            permits: tokio::sync::Semaphore::new(at_once.max(1)),
+            permits: std::sync::Arc::new(tokio::sync::Semaphore::new(at_once.max(1))),
             wait,
         }
     }
 
-    async fn acquire(&self) -> Option<tokio::sync::SemaphorePermit<'_>> {
-        tokio::time::timeout(self.wait, self.permits.acquire())
+    async fn acquire(&self) -> Option<tokio::sync::OwnedSemaphorePermit> {
+        tokio::time::timeout(self.wait, self.permits.clone().acquire_owned())
             .await
             .ok()?
             .ok()
     }
+}
+
+/// Runs `work` on the blocking pool and gives `permit` back when `work`
+/// ends, whether or not anyone still waits for the result.
+#[cfg(feature = "img")]
+fn run_with_permit<T: Send + 'static>(
+    permit: tokio::sync::OwnedSemaphorePermit,
+    work: impl FnOnce() -> T + Send + 'static,
+) -> tokio::task::JoinHandle<T> {
+    tokio::task::spawn_blocking(move || {
+        let _permit = permit;
+        work()
+    })
 }
 
 /// How long a rendition request waits for a free encoder before it is turned
@@ -562,6 +579,38 @@ mod tests {
         // Zero is not a usable limit.
         let one = EncodeLimiter::new(0, std::time::Duration::from_millis(20));
         assert!(one.acquire().await.is_some());
+    }
+
+    /// A slot stays taken for as long as the blocking work runs, also when
+    /// the request that started it no longer waits for the result.
+    #[tokio::test]
+    async fn encode_permit_is_held_until_the_work_ends() {
+        let limiter = EncodeLimiter::new(1, std::time::Duration::from_millis(20));
+        let permit = limiter.acquire().await.expect("a free slot");
+        let (finish, wait_for_finish) = std::sync::mpsc::channel::<()>();
+        let (ended, wait_for_end) = tokio::sync::oneshot::channel::<()>();
+        let work = run_with_permit(permit, move || {
+            let _ended = ended;
+            wait_for_finish.recv().ok();
+        });
+        // The requester goes away; the work goes on.
+        drop(work);
+        assert!(
+            limiter.acquire().await.is_none(),
+            "the slot is still taken while the work runs"
+        );
+
+        finish.send(()).unwrap();
+        // Resolves when the work returns; the slot is given back right after.
+        let _ = wait_for_end.await;
+        let patient = EncodeLimiter {
+            permits: limiter.permits.clone(),
+            wait: std::time::Duration::from_secs(5),
+        };
+        assert!(
+            patient.acquire().await.is_some(),
+            "the slot is free once the work has ended"
+        );
     }
 
     #[test]

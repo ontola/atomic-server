@@ -203,9 +203,16 @@ pub fn check_rights_cached<'a, S: Storelike>(
     })
 }
 
+/// The one bound on parent chains. A commit that would give a resource more
+/// ancestors than this is refused ([`check_parent_chain`]), and every walk up
+/// a chain (rights, [`crate::Resource::get_parent_tree`], trash, search,
+/// envelope retention) follows at most this many, so a stored chain is always
+/// walked to its end.
+pub const MAX_PARENT_DEPTH: usize = 64;
+
 /// Most resources one rights check ascends through (parents, drive stamps
-/// and commit targets together). Matches the parent walks in search.
-pub const MAX_RIGHTS_DEPTH: usize = 64;
+/// and commit targets together): [`MAX_PARENT_DEPTH`] under its earlier name.
+pub const MAX_RIGHTS_DEPTH: usize = MAX_PARENT_DEPTH;
 
 /// The subjects one top-level rights check has looked at. Every hop goes
 /// through [`check_rights_step`], which answers each subject at most once, so
@@ -332,7 +339,7 @@ pub type StagedParents<'a> = dyn Fn(&str) -> Option<Option<String>> + Sync + 'a;
 
 /// Checks the ancestry `subject` would have with `parent` as its parent:
 /// refused when the chain leads back to `subject`, loops, or is longer than
-/// [`MAX_RIGHTS_DEPTH`]. Parent chains are finite and bounded; every walker
+/// [`MAX_PARENT_DEPTH`]. Parent chains are finite and bounded; every walker
 /// relies on that. A chain ends at the first ancestor that cannot be read.
 ///
 /// `staged` answers for resources that are about to be written but are not
@@ -346,7 +353,7 @@ pub async fn check_parent_chain<S: Storelike>(
     let own = store.normalize_subject(subject).pure_id();
     let mut seen = std::collections::HashSet::new();
     let mut current = store.normalize_subject(parent);
-    for _ in 0..MAX_RIGHTS_DEPTH {
+    for _ in 0..MAX_PARENT_DEPTH {
         let key = current.pure_id();
         if key == own || !seen.insert(key.clone()) {
             return Err(format!(
@@ -366,7 +373,7 @@ pub async fn check_parent_chain<S: Storelike>(
         };
         current = store.normalize_subject(&crate::Subject::from(next));
     }
-    Err(format!("The parent chain of {subject} is deeper than {MAX_RIGHTS_DEPTH} levels").into())
+    Err(format!("The parent chain of {subject} is deeper than {MAX_PARENT_DEPTH} levels").into())
 }
 
 /// Whether `resource` is a Commit, going by what it is rather than by the

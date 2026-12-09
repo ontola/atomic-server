@@ -318,25 +318,6 @@ fn check_property_identity_unchanged(old: &Resource, new: &Resource) -> AtomicRe
 const COMMIT_ONLY_PROPERTIES: [&str; 3] = [urls::SUBJECT, urls::SIGNER, urls::SIGNATURE];
 
 impl Commit {
-    /// Throws an error if the parent is set to itself
-    pub fn check_for_circular_parents(&self) -> AtomicResult<()> {
-        // Check if the Loro update contains a parent property that matches the subject.
-        if let Some(loro_bytes) = &self.loro_update {
-            let doc = crate::loro::AtomicLoroDoc::from_snapshot(loro_bytes).or_else(|_| {
-                let doc = crate::loro::AtomicLoroDoc::new();
-                doc.import_update(loro_bytes)?;
-                Ok::<_, crate::errors::AtomicError>(doc)
-            })?;
-            if let Some(parent) = doc.get_string_property(urls::PARENT) {
-                if parent == self.subject {
-                    return Err("Circular parent reference".into());
-                }
-            }
-        }
-
-        Ok(())
-    }
-
     /// Creates a new Commit with a `did:ad` Subject.
     /// The ID of the Subject is the signature of the Commit.
     pub async fn create_did(
@@ -763,8 +744,6 @@ impl Commit {
             commit.validate_timestamp()?;
         }
 
-        commit.check_for_circular_parents()?;
-
         // Create a new resource if it doesn't exist yet.
         // For agent DIDs, get_resource() returns a synthetic "just-in-time" agent
         // even when no data is stored, and a profile the server stored without
@@ -873,7 +852,8 @@ impl Commit {
 
         // Parent chains are finite and bounded. A commit that gives the
         // resource a parent (at genesis or by moving it) is checked against
-        // the ancestry it would get.
+        // the ancestry it would get. That includes a resource named as its
+        // own parent.
         if !is_destroy && (is_new || applied.changed_props.contains(urls::PARENT)) {
             if let Ok(parent_val) = applied.resource_new.get(urls::PARENT) {
                 crate::hierarchy::check_parent_chain(
@@ -1546,17 +1526,26 @@ impl Commit {
 
     /// The counterpart of [`Self::reject_destroy_older_than_genesis`]: a
     /// genesis is as durable as a destroy (envelopes, bulk sync, an outbox
-    /// that retransmits). One that was signed at or before the destroy this
-    /// store holds for its subject describes the resource that was destroyed,
-    /// not a new one. A re-create is signed after the destroy and passes.
+    /// that retransmits). One that was signed before the destroy this store
+    /// holds for its subject describes the resource that was destroyed, not a
+    /// new one. A re-create is signed after the destroy and passes.
+    ///
+    /// The two clocks may differ, so this has the same allowance as the
+    /// counterpart. The genesis that this store has already applied is
+    /// refused whatever its timestamp says (`Db::apply_commit`), as a stored
+    /// destroy is.
+    ///
+    /// The refusal has its own code, `GENESIS_BEFORE_DESTROY`: unlike after a
+    /// `GENESIS_COLLISION` the resource does not exist, so the sender has to
+    /// be told that its write was not kept.
     fn reject_genesis_older_than_destroy(&self, store: &impl Storelike) -> AtomicResult<()> {
         if let Some(destroyed_at) = store.destroyed_at(self.subject.as_str()) {
-            if self.created_at <= destroyed_at {
+            if self.created_at + ACCEPTABLE_TIME_DIFFERENCE < destroyed_at {
                 return Err(AtomicError::from(format!(
                     "Genesis commit for {} (created {}) does not postdate the destroy of that subject ({}); refusing replay",
                     self.subject, self.created_at, destroyed_at
                 ))
-                .with_code(crate::sync::protocol::error_code::GENESIS_COLLISION));
+                .with_code(crate::sync::protocol::error_code::GENESIS_BEFORE_DESTROY));
             }
         }
         Ok(())
@@ -5228,7 +5217,8 @@ mod test {
 
     /// A genesis is as durable as a destroy. Once a subject was destroyed, a
     /// genesis for it has to be newer than that destroy: the one that created
-    /// the destroyed resource is not, a fresh re-create is.
+    /// the destroyed resource is not, a re-create is. The refusal has its own
+    /// code, so a sender can tell it from a genesis whose resource exists.
     #[cfg(feature = "db")]
     #[tokio::test]
     async fn a_genesis_for_a_destroyed_subject_must_postdate_the_destroy() {
@@ -5242,7 +5232,8 @@ mod test {
             .unwrap();
         // A deterministic subject, so the same resource can be created twice.
         let cert = crate::genesis::GenesisCert::for_private_drive(pubkey);
-        let genesis_at = |name: &'static str| {
+        // A genesis for that subject, signed as if the clock read `created_at`.
+        let genesis_at = |name: &'static str, created_at: i64| {
             let (db, bob, cert) = (&db, &bob, cert.clone());
             async move {
                 let mut b = CommitBuilder::new("placeholder".into());
@@ -5255,13 +5246,30 @@ mod test {
                     urls::WRITE.into(),
                     Value::ResourceArray(vec![bob.subject.to_string().into()]),
                 );
-                Commit::create_did_with_cert(b, bob, db, Some(cert))
+                let mut commit = Commit::create_did_with_cert(b, bob, db, Some(cert))
                     .await
-                    .unwrap()
+                    .unwrap();
+                commit.created_at = created_at;
+                commit.signature = None;
+                let stringified = commit
+                    .serialize_deterministically_json_ad(db)
+                    .await
+                    .unwrap();
+                commit.signature = Some(
+                    sign_message(
+                        &stringified,
+                        bob.private_key.as_ref().unwrap(),
+                        &bob.public_key,
+                    )
+                    .unwrap(),
+                );
+                commit
             }
         };
 
-        let genesis = genesis_at("First life").await;
+        // Signed just before the destroy, so only its identity tells it from
+        // a re-create.
+        let genesis = genesis_at("First life", crate::utils::now()).await;
         let subject = genesis.subject.clone();
         db.apply_commit(genesis.clone(), &rights_opts())
             .await
@@ -5278,29 +5286,43 @@ mod test {
         assert!(db.get_resource(&subject).await.is_err());
         assert_eq!(db.destroyed_at(subject.as_str()), Some(destroyed_at));
 
+        let refused = |err: AtomicError, wording: &str| {
+            assert!(err.to_string().contains(wording), "{err}");
+            assert_eq!(
+                err.code,
+                crate::sync::protocol::error_code::GENESIS_BEFORE_DESTROY
+            );
+        };
+
+        // The genesis that was applied here is not a re-create, however
+        // close to the destroy it was signed.
         let err = db
             .apply_commit(genesis, &rights_opts())
             .await
             .expect_err("the genesis of the destroyed resource is not a re-create");
-        assert!(err.to_string().contains("does not postdate"), "{err}");
-        assert_eq!(
-            err.code,
-            crate::sync::protocol::error_code::GENESIS_COLLISION
-        );
+        refused(err, "already applied here");
+
+        // Nor is another genesis that was signed well before the destroy.
+        let stale = genesis_at("Stale life", destroyed_at - 60_000).await;
+        let err = db
+            .apply_commit(stale, &rights_opts())
+            .await
+            .expect_err("a genesis older than the destroy is not a re-create");
+        refused(err, "does not postdate");
+
         assert!(db.get_resource(&subject).await.is_err());
         assert!(crate::sync::tombstones::is_tombstoned(
             &db,
             subject.as_str()
         ));
 
-        // A genesis signed after the destroy brings the subject back.
-        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
-        let again = genesis_at("Second life").await;
+        // A re-create brings the subject back. Its device's clock may differ
+        // from the clock that signed the destroy by the usual allowance.
+        let again = genesis_at("Second life", destroyed_at - ACCEPTABLE_TIME_DIFFERENCE / 2).await;
         assert_eq!(again.subject, subject);
-        assert!(again.created_at > destroyed_at);
         db.apply_commit(again, &rights_opts())
             .await
-            .expect("a re-create signed after the destroy is accepted");
+            .expect("a re-create within the clock allowance is accepted");
         let reborn = db.get_resource(&subject).await.unwrap();
         assert_eq!(reborn.get(urls::NAME).unwrap().to_string(), "Second life");
         assert!(!crate::sync::tombstones::is_tombstoned(

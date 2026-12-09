@@ -113,18 +113,31 @@ impl Subject {
         // Input that is not a URL when spelled this way (`//[` reads as a
         // malformed authority) is kept as a plain path under the root, like
         // every other string this type cannot make sense of: one leading
-        // slash, and no subdomain.
-        let parsed = match subdomain {
+        // slash. That holds for a path without a subdomain only.
+        //
+        // A subdomain names a tenant, and a subject of one tenant never turns
+        // into a subject of the root or of another tenant. A subdomain that
+        // is not a plain host label (it has a `/`, a `:` or anything else a
+        // host name cannot contain) is percent-encoded, so it stays a
+        // subdomain of its own: `internal:%2F%2F%5B:/path`. No host resolves
+        // to such a name, so the subject matches no stored resource, and it
+        // still reads back as itself.
+        let tenant = subdomain.map(urlencoding::encode);
+        let parsed = match &tenant {
             Some(s) => Url::parse(&format!("internal:{}:{}", s, path)),
             None => Url::parse(&format!("internal:/{}", &path[1..])),
         };
-        let (mut url, subdomain) = match parsed {
-            Ok(url) => (url, subdomain),
-            Err(_) => (
+        let (mut url, subdomain) = match (parsed, tenant) {
+            (Ok(url), tenant) => (url, tenant.map(|s| s.into_owned())),
+            (Err(_), None) => (
                 Url::parse(&format!("internal:/{}", path.trim_start_matches('/')))
                     .unwrap_or_else(|_| Self::internal_root()),
                 None,
             ),
+            // Not reachable with an encoded subdomain (the rest is an opaque
+            // path, which always parses). Kept so that this arm can never be
+            // the way into the root.
+            (Err(_), Some(_)) => (Self::unaddressable_tenant(), Some("%".to_string())),
         };
 
         // Some URL parsers might strip the slash for 'internal:' scheme.
@@ -154,10 +167,13 @@ impl Subject {
             }
         }
 
-        Subject::Internal {
-            url,
-            subdomain: subdomain.map(|s| s.to_string()),
-        }
+        Subject::Internal { url, subdomain }
+    }
+
+    /// `internal:%:/`: a subject under a subdomain that no host name can
+    /// spell, so it is nobody's resource. See [`Self::new_local`].
+    fn unaddressable_tenant() -> Url {
+        Url::parse("internal:%:/").expect("`internal:%:/` is a valid URL")
     }
 
     /// `internal:/`, the root. What [`Self::new_local`] falls back to when a
@@ -1235,7 +1251,38 @@ mod tests {
         ] {
             let subject = Subject::new_local(path, subdomain);
             assert!(subject.as_str().starts_with("internal:"), "{path:?}");
+            // A subdomain that is not a host label stays a subdomain of its
+            // own: the subject is never one of the root, nor of a tenant
+            // whose name a host can spell.
+            assert!(!subject.as_str().starts_with("internal:/"), "{subject:?}");
+            let Subject::Internal {
+                subdomain: Some(kept),
+                ..
+            } = &subject
+            else {
+                panic!("{subject:?} lost its subdomain");
+            };
+            let given = subdomain.unwrap();
+            let host_label = given
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || "-._~".contains(c));
+            assert_eq!(
+                kept.contains('%'),
+                !host_label,
+                "{kept:?} could name a real tenant"
+            );
+            let reread = Subject::from_raw(subject.as_str(), None);
+            assert_eq!(reread, subject);
+            assert!(
+                matches!(&reread, Subject::Internal { subdomain: Some(again), .. } if again == kept),
+                "{reread:?}"
+            );
         }
+        // An ordinary subdomain is spelled as before.
+        assert_eq!(
+            Subject::new_local("/drive/abc", Some("tenant.eu-1")).as_str(),
+            "internal:tenant.eu-1:/drive/abc"
+        );
 
         // A well-formed path is untouched by the fallback.
         assert_eq!(Subject::new_local("/a/b", None).as_str(), "internal:/a/b");

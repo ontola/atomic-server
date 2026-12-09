@@ -76,6 +76,7 @@ pub async fn single_page(
                     &appstate.config.get_origin(),
                     &appstate.config.opts,
                 ),
+                &frame_ancestors(&appstate.config.opts),
             ),
         ))
         .body(body);
@@ -86,15 +87,28 @@ pub async fn single_page(
 /// The app's Content-Security-Policy.
 ///
 /// `frame-src` also governs where a frame the app opened may go afterwards, so
-/// it names only this server (see [`frame_sources`]). `frame-ancestors` keeps
-/// the app out of other sites' frames; the pages that are meant to be embedded
-/// (`/form`, published websites) send their own policy. No `img-src`: a
-/// document may show images from anywhere.
-fn spa_csp(nonce: &str, frame_sources: &str) -> String {
+/// it names only this server and the servers the operator listed (see
+/// [`frame_sources`]). `frame-ancestors` keeps the app out of other sites'
+/// frames, except the sites the operator listed (see [`frame_ancestors`]);
+/// the pages that are meant to be embedded (`/form`, published websites) send
+/// their own policy. No `img-src`: a document may show images from anywhere.
+fn spa_csp(nonce: &str, frame_sources: &str, frame_ancestors: &str) -> String {
     format!(
         "script-src 'nonce-{nonce}' 'wasm-unsafe-eval'; worker-src 'self'; base-uri 'self'; \
-         object-src 'none'; frame-src {frame_sources}; frame-ancestors 'self'; form-action 'self'"
+         object-src 'none'; frame-src {frame_sources}; frame-ancestors {frame_ancestors}; \
+         form-action 'self'"
     )
+}
+
+/// Who may show the app in a frame: the app's own origin, and the origins of
+/// `--frame-ancestors`. That list was checked at startup; an entry that is
+/// not an origin never gets into the header.
+fn frame_ancestors(opts: &crate::config::Opts) -> String {
+    let listed = crate::config::origin_list(opts.frame_ancestors.as_deref()).unwrap_or_default();
+    std::iter::once("'self'".to_string())
+        .chain(listed)
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 /// What the app may show in a frame: its own origin (`srcdoc` frames need no
@@ -102,7 +116,8 @@ fn spa_csp(nonce: &str, frame_sources: &str) -> String {
 /// same server, since the app loads app and plugin frames from the server its
 /// drive is on (`/plugin-ui`). Those are the configured origin when the
 /// request came in on another name, and the subdomains of `--base-domain` and
-/// `--served-domain-suffix`, on the scheme and port of the request.
+/// `--served-domain-suffix`, on the scheme and port of the request. Other
+/// servers are named only when the operator lists them (`--frame-sources`).
 fn frame_sources(origin: &str, configured: &str, opts: &crate::config::Opts) -> String {
     // Only what can stand in a header as one source expression.
     let plain = |s: &str, extra: &[u8]| {
@@ -147,6 +162,10 @@ fn frame_sources(origin: &str, configured: &str, opts: &crate::config::Opts) -> 
                 add(format!("{scheme}://*.{suffix}{port}"));
             }
         }
+    }
+
+    for listed in crate::config::origin_list(opts.frame_sources.as_deref()).unwrap_or_default() {
+        add(listed);
     }
 
     sources.join(" ")
@@ -352,7 +371,7 @@ pub(crate) fn generate_nonce() -> Result<String, ring::error::Unspecified> {
 
 #[cfg(test)]
 mod test {
-    use super::{frame_sources, home_drive_script, spa_csp, MetaTags};
+    use super::{frame_ancestors, frame_sources, home_drive_script, spa_csp, MetaTags};
 
     const ORIGIN: &str = "https://example.com";
 
@@ -433,11 +452,77 @@ mod test {
         let sources = frame_sources("https://example.com", "https://example.com", &opts(&[]));
         assert_eq!(sources, "'self' blob:");
 
+        let ancestors = frame_ancestors(&opts(&[]));
+        assert_eq!(ancestors, "'self'");
+
         assert_eq!(
-            spa_csp("n0nce", &sources),
+            spa_csp("n0nce", &sources, &ancestors),
             "script-src 'nonce-n0nce' 'wasm-unsafe-eval'; worker-src 'self'; base-uri 'self'; \
              object-src 'none'; frame-src 'self' blob:; frame-ancestors 'self'; form-action 'self'"
         );
+    }
+
+    /// An operator can name the sites that may show the app in a frame, and
+    /// the other servers whose frames the app may show. Nothing else changes.
+    #[test]
+    fn csp_adds_the_origins_the_operator_listed() {
+        let opts = opts(&[
+            "--frame-ancestors",
+            "http://homeassistant.local:8123, https://Portal.example.com/",
+            "--frame-sources",
+            "https://atomic.example.org,http://192.168.1.10:9883",
+        ]);
+        let sources = frame_sources("https://example.com", "https://example.com", &opts);
+        let ancestors = frame_ancestors(&opts);
+
+        assert_eq!(
+            spa_csp("n0nce", &sources, &ancestors),
+            "script-src 'nonce-n0nce' 'wasm-unsafe-eval'; worker-src 'self'; base-uri 'self'; \
+             object-src 'none'; \
+             frame-src 'self' blob: https://atomic.example.org http://192.168.1.10:9883; \
+             frame-ancestors 'self' http://homeassistant.local:8123 https://portal.example.com; \
+             form-action 'self'"
+        );
+    }
+
+    /// Only origins get into the header. Anything else is refused when the
+    /// configuration is read, and is left out here.
+    #[test]
+    fn listed_origins_must_be_origins() {
+        use crate::config::origin_list;
+
+        assert_eq!(origin_list(None), Ok(vec![]));
+        assert_eq!(origin_list(Some(" , ")), Ok(vec![]));
+        assert_eq!(
+            origin_list(Some(
+                "https://a.example, https://a.example/,http://b.example:8080"
+            )),
+            Ok(vec![
+                "https://a.example".to_string(),
+                "http://b.example:8080".to_string()
+            ])
+        );
+        for bad in [
+            "*",
+            "'none'",
+            "a.example",
+            "https:",
+            "ftp://a.example",
+            "https://a.example/path",
+            "https://a.example?x=1",
+            "https://user@a.example",
+            "https://a.example; script-src *",
+            "https://a.example https://b.example",
+        ] {
+            assert!(origin_list(Some(bad)).is_err(), "{bad:?} was accepted");
+            let opts = opts(&["--frame-ancestors", bad, "--frame-sources", bad]);
+            assert_eq!(frame_ancestors(&opts), "'self'", "{bad:?}");
+            assert_eq!(
+                frame_sources("https://example.com", "https://example.com", &opts),
+                "'self' blob:",
+                "{bad:?}"
+            );
+        }
     }
 
     /// A drive can be reached under another name of this server than the one

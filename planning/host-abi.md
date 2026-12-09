@@ -88,11 +88,12 @@ afterCommit hooks and three unrelated webhook proposals. Plugin state
       `server/src/handlers/single_page_app.rs`), and the host serves one
       document per frame (`FrameBridge`: a second load ends the bridge, and a
       shell that asks gets a private `MessagePort`).
-- Still open: the desktop shell keeps `https:` in `frame-src`
+- Still open: the desktop shell keeps `http:` and `https:` in `frame-src`
   (`desktop/tauri.conf.json`), because it shows app frames from whichever
-  server the person connected, which is not known at build time. A web app
-  pointed at a server that is not one of its own server's names has no such
-  entry, so app and plugin frames from that server are not shown. Drawing
+  server the person connected, which is not known at build time and is often
+  a plain-http server on the local network. A web app pointed at a server
+  that is not one of its own server's names shows app and plugin frames from
+  that server only when the operator lists it (`--frame-sources`). Drawing
   those frames from the page itself (`srcdoc`, as for an unhosted drive)
   would let both policies name no remote origin at all.
 
