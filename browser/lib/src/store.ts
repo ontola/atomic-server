@@ -9,7 +9,7 @@ import {
 import { randomUUID } from './uuid.js';
 import type { ScheduledSave, ResourceSaveState } from './scheduled-save.js';
 import { SaveStatusCoordinator } from './save-status-coordinator.js';
-import { verifyLocalDriveCopy } from './local-drive-copy.js';
+import { completeLocalDriveCopy } from './local-drive-copy.js';
 import {
   encodeCommit as encodePeerCommit,
   encodeEphemeral as encodePeerEphemeral,
@@ -1507,17 +1507,69 @@ export class Store {
     current();
     // The caller's spelling goes to the socket and to the verification, not the
     // normalized one: `driveInventory` echoes the subjects it was asked about,
-    // `verifyLocalDriveCopy` matches the drive against them, and the drive-wide
+    // `completeLocalDriveCopy` matches the drive against them, and the drive-wide
     // SUB this later drops was sent under `getDrive()`'s own spelling, which is
     // not normalized either. `registerUnhostedDrive` normalizes for itself.
-    const inventory = await ws.driveInventory(drive, '');
-    await verifyLocalDriveCopy(db, drive, inventory);
-    // A second inventory catches changes made while attachment verification ran.
-    await verifyLocalDriveCopy(db, drive, await ws.driveInventory(drive, ''));
+    //
+    // The inventory names every subject and version the server holds, so what
+    // this device lacks is downloaded here. Only the open drive is reconciled
+    // in the background: creating a drive moves the home drive, which was
+    // usually not open, and "retry after syncing" then waited for a sync that
+    // was never going to run (ATOMIC-BROWSER-6M).
+    const fetchers = {
+      resources: (subjects: string[]) =>
+        this.downloadIntoClientDb(ws, db, subjects),
+      blobs: (hashes: Uint8Array[]) => ws.fetchBlobs(hashes),
+    };
+    await completeLocalDriveCopy(
+      db,
+      drive,
+      await ws.driveInventory(drive, ''),
+      fetchers,
+    );
+    // A second inventory catches changes made while the first was completed.
+    await completeLocalDriveCopy(
+      db,
+      drive,
+      await ws.driveInventory(drive, ''),
+      fetchers,
+    );
     current();
     this.registerUnhostedDrive(drive);
     ws.unsubscribeFromDrive(drive);
     this.emitSyncStatus();
+  }
+
+  /** Fetch `subjects` from the server and write each into `db`, for
+   *  {@link makeDriveLocal}. A fetch lands in the local database through
+   *  `addResource` already; the explicit write covers an answer that only
+   *  confirmed what was in memory (an echo of our own commit is not written
+   *  again), whose database copy can still be older. Failures are left for
+   *  the verification that follows to count. */
+  private async downloadIntoClientDb(
+    ws: WSClient,
+    db: ClientDbWorker,
+    subjects: string[],
+  ): Promise<void> {
+    for (let i = 0; i < subjects.length; i += GET_MANY_CHUNK) {
+      if (this.getClientDb() !== db) return;
+
+      let results: Array<Resource | Error>;
+
+      try {
+        results = await ws.fetchMany(subjects.slice(i, i + GET_MANY_CHUNK));
+      } catch (e) {
+        console.warn('[Store] downloading drive resources failed:', e);
+
+        return;
+      }
+
+      for (const result of results) {
+        if (result instanceof Resource) this.writeToClientDb(result);
+      }
+    }
+
+    await db.flush();
   }
 
   /** Forget an unhosted drive (e.g. after deleting a demo workspace),

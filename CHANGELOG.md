@@ -7,6 +7,8 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+- Creating a drive, sharing one or turning drive sync off no longer fails with "Some resources are not fully stored on this device yet" when this device holds only part of the drive (on the desktop app, the home drive was usually not the open one). The app downloads the missing resources and files the server lists, then checks the copy, and only fails when that download falls short, saying how many items or files it could not get. A failed Cloud Server replication also says why the source server refused it, instead of only "HTTP 500".
+
 - Sandboxed collection views can start on the shared app host without a plugin endpoint.
 
 - Adding a select column (a table template such as Expenses, or a new column) or a choice question in the form builder no longer waits on atomicdata.dev. The browser bundles the `allowsOnly` Property; it used to fetch it from the public host first, and stalled for 30 seconds where that host was unreachable.

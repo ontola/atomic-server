@@ -170,7 +170,7 @@ for (const unhosted of [true, false]) {
           db.getResourceWithSnapshot = read;
         }
       });
-      expect(refused.error).toContain('missing its local history');
+      expect(refused.error).toContain('could not download');
       expect(refused.local).toBe(false);
 
       await expect(

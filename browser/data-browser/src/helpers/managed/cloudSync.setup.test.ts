@@ -151,4 +151,24 @@ describe('Cloud Server setup', () => {
     ).rejects.toThrow(/replicat/i);
     expect(setServer).not.toHaveBeenCalled();
   });
+
+  it('says why the source server could not replicate', async () => {
+    vi.mocked(fetch).mockResolvedValue({
+      ok: false,
+      status: 500,
+      json: async () => ({
+        'https://atomicdata.dev/properties/description':
+          'Pushed 12 resources, but it did not accept them.',
+      }),
+    } as unknown as Response);
+    const { args } = setup(false);
+    await expect(
+      enableCloudSyncForDrive({
+        ...args,
+        sourceServer: 'https://source.example',
+      }),
+    ).rejects.toThrow(
+      '(HTTP 500). Pushed 12 resources, but it did not accept them.',
+    );
+  });
 });
