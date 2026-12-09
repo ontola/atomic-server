@@ -2008,3 +2008,57 @@ describe('compacting the backup', () => {
     expect(calls).toEqual([]);
   });
 });
+
+it('restores a readable checkpoint alongside a missing segment', async () => {
+  const checkpoint = `vault/${PSEUDONYM}/checkpoints/ckpt-000001.loro`;
+  const delta = `vault/${PSEUDONYM}/lanes/${DEVICE}/seg-000001.pack`;
+  const db: VaultCapableDb = {
+    vaultExport: vi.fn(),
+    vaultImport: vi.fn(async () => ({
+      packsRead: 1,
+      resourcesRestored: 1,
+      tombstonesApplied: 0,
+      objectsSkipped: 0,
+      objectsUnreadable: 1,
+    })),
+    vaultCommitSegment: vi.fn(),
+  };
+  mockFetch(url => {
+    if (url.endsWith('/objects')) {
+      return Response.json([
+        { object_id: 'checkpoint', object_key: checkpoint, kind: 'checkpoint' },
+        { object_id: 'delta', object_key: delta, kind: 'pack' },
+      ]);
+    }
+
+    if (url.endsWith('/download-urls')) {
+      return Response.json({
+        downloads: [
+          { object_key: checkpoint, url: 'https://storage.test/checkpoint' },
+          { object_key: delta, url: 'https://storage.test/delta' },
+        ],
+      });
+    }
+
+    if (url === 'https://storage.test/checkpoint') {
+      return new Response(new Uint8Array([1]));
+    }
+
+    if (url === 'https://storage.test/delta') {
+      return new Response(null, { status: 404 });
+    }
+  });
+
+  await expect(
+    restoreDrive({
+      db,
+      drivePseudonym: PSEUDONYM,
+      devicePubkey: DEVICE,
+      driveKey: KEY,
+    }),
+  ).resolves.toMatchObject({ packsRead: 1, objectsUnreadable: 1 });
+  expect(db.vaultImport).toHaveBeenCalledWith(KEY, 1, PSEUDONYM, DEVICE, [
+    { objectKey: checkpoint, sealed: new Uint8Array([1]) },
+    { objectKey: delta, sealed: new Uint8Array(0) },
+  ]);
+});

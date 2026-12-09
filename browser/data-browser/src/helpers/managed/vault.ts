@@ -1539,6 +1539,7 @@ export async function downloadVaultObjects<T>(
   objects: VaultObject[],
   read: (response: Response) => Promise<T>,
   onProgress?: (done: number, total: number) => void,
+  onMissing?: (object: VaultObject) => T,
 ): Promise<T[]> {
   if (objects.length === 0) return [];
 
@@ -1580,13 +1581,19 @@ export async function downloadVaultObjects<T>(
             throw new Error(`No download URL issued for ${object.object_key}`);
           const response = await fetch(url);
 
-          if (!response.ok) {
+          if (response.ok) {
+            fetched[index] = await read(response);
+          } else if (
+            onMissing &&
+            (response.status === 404 || response.status === 410)
+          ) {
+            fetched[index] = onMissing(object);
+          } else {
             throw new Error(
               `Vault download failed for ${object.object_key} (${response.status})`,
             );
           }
 
-          fetched[index] = await read(response);
           completed++;
           if (!failed) onProgress?.(completed, objects.length);
         } catch (error) {
@@ -1614,6 +1621,9 @@ export function cloudRestoreSource(drivePseudonym: string): RestoreSource {
       objects,
       async response => new Uint8Array(await response.arrayBuffer()),
       onProgress,
+      // Preserve the key in the replay plan. An empty envelope counts as
+      // unreadable unless an applied checkpoint already covers its history.
+      () => new Uint8Array(0),
     );
 
     return objects.map((object, i) => ({

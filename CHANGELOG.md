@@ -7,6 +7,8 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+- Cloud Vault restores recover readable history when a backup segment is missing and preserve coverage only for history they can verify.
+
 - Cloud Vault retries missing file chunks after an interrupted upload, even when the file plan is cached. Concurrent backups sharing a local database also wait for each other to finish sealing files.
 
 - Mac and Android open Vault-restored drives from the embedded node, including drives an earlier restore marked for browser-only storage.
