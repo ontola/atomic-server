@@ -1,9 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { ClientDbWorker } from './client-db.js';
-import {
-  completeLocalDriveCopy,
-  verifyLocalDriveCopy,
-} from './local-drive-copy.js';
+import { completeLocalDriveCopy } from './local-drive-copy.js';
 const drive = 'did:ad:drive';
 const inventory = [{ subject: drive, vv: { a: 2 } }];
 
@@ -20,8 +17,12 @@ function fixture() {
 
   return {
     db,
+    /** Verify with fetchers that bring nothing, so what is missing fails. */
     verify: (items = inventory) =>
-      verifyLocalDriveCopy(db as unknown as ClientDbWorker, drive, items),
+      completeLocalDriveCopy(db as unknown as ClientDbWorker, drive, items, {
+        resources: async () => {},
+        blobs: async () => {},
+      }),
   };
 }
 

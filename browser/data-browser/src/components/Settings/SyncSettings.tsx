@@ -278,6 +278,8 @@ export function ServerCard({
   const [syncChange, setSyncChange] = useState<{
     drive: string;
     next: boolean;
+    /** Items downloaded before turning sync off, once there are any. */
+    progress?: { done: number; total: number };
   } | null>(null);
   const [syncError, setSyncError] = useState<{
     drive: string;
@@ -390,7 +392,9 @@ export function ServerCard({
       if (next) {
         await store.promoteLocalDrive(drive);
       } else {
-        await store.makeDriveLocal(drive);
+        await store.makeDriveLocal(drive, {
+          onProgress: progress => setSyncChange({ drive, next, progress }),
+        });
         resumePeerLinks(store);
       }
     } catch (error) {
@@ -540,7 +544,9 @@ export function ServerCard({
             <ConnMeta role='status'>
               {syncChange.next
                 ? 'Starting server sync…'
-                : 'Checking local copy…'}
+                : syncChange.progress
+                  ? `Downloading to this device: ${syncChange.progress.done.toLocaleString()} of ${syncChange.progress.total.toLocaleString()} items…`
+                  : 'Checking local copy…'}
             </ConnMeta>
           )}
           {syncError && syncError.drive === status.drive && (

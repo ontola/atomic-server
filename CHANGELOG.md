@@ -7,8 +7,30 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
-- Creating a drive, sharing one or turning drive sync off no longer fails with "Some resources are not fully stored on this device yet" when this device holds only part of the drive (on the desktop app, the home drive was usually not the open one). The app downloads the missing resources and files the server lists, then checks the copy, and only fails when that download falls short, saying how many items or files it could not get. A failed Cloud Server replication also says why the source server refused it, instead of only "HTTP 500".
+- Cloud Vault takes the next checkpoint number when another device published the same one first, instead of failing the backup.
+- Automatic Cloud Vault restore no longer stops when signing in refreshes the session for the same account; it still stops when another account signs in.
+- A Cloud Vault restore no longer leaves a deletion marker on a resource it re-created, so a later checkpoint cannot delete it again.
 
+- Cloud Vault checkpoints preserve deletions learned from other devices, so restoring older backup history no longer brings back those deleted resources.
+
+- Cloud Vault retries a stale restore listing and reports updates whose prerequisites are missing and requires a published checkpoint before freeing backup storage.
+
+- Cloud Vault restores recover readable history when a backup segment is missing and preserve coverage only for history they can verify.
+
+- Cloud Vault retries missing file chunks after an interrupted upload, even when the file plan is cached. Concurrent backups sharing a local database also wait for each other to finish sealing files.
+- Cloud Vault actions stay with the selected drive, and restore refreshes cached keys when their epoch changes.
+- Automatic Cloud Vault restore stops before importing after sign-out and reports unreadable history or files as an incomplete restore.
+- Native Cloud Vault backups and restores include the actual bytes of files stored in the embedded node.
+
+- Mac and Android open Vault-restored drives from the embedded node, including drives an earlier restore marked for browser-only storage.
+
+- The desktop app uses the configured port of its embedded node, so a second instance can use its own database.
+
+- Cloud Vault finds backups saved under legacy drive addresses and keeps recovery available when a backup is slow, temporarily unreachable, or belongs to an older workspace.
+
+- Opening a backed-up drive this device has no copy of (for example after signing in on a new computer) now starts the Cloud Vault restore instead of showing a raw "not found" error, and a restore that stalls fails after two minutes with a retry instead of sitting at 0%.
+- Turning server sync off for a drive (keeping it only on this device) on a device that has not downloaded all of it yet now downloads the rest first, showing how many items are done, instead of refusing with "Some resources are not fully stored on this device yet". When Cloud Server setup cannot replicate a drive, the error now names the source server's reason instead of only an HTTP status.
+- Moving a drive to this device (turning server sync off, creating or sharing a drive) also downloads the attached files and the resource history this device lacks, instead of failing with "An attachment is missing on this device" or "A resource is missing its local history". It only fails when that download falls short, saying how many items or files it could not get.
 - Sandboxed collection views can start on the shared app host without a plugin endpoint.
 
 - Adding a select column (a table template such as Expenses, or a new column) or a choice question in the form builder no longer waits on atomicdata.dev. The browser bundles the `allowsOnly` Property; it used to fetch it from the public host first, and stalled for 30 seconds where that host was unreachable.

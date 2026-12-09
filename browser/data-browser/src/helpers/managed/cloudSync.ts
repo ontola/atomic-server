@@ -285,12 +285,13 @@ export async function enableCloudSyncForDrive(params: {
     });
 
     if (!response.ok) {
-      // The source server says why (ATOMIC-BROWSER-2A only ever showed
-      // "HTTP 500", which is not something to act on).
-      const reason = await replicationRefusal(response);
+      // The source server says why (no copy of the drive, no write rights,
+      // the cloud server unreachable): a bare "HTTP 500" left nothing to act
+      // on (Sentry ATOMIC-BROWSER-2A).
+      const reason = await serverErrorDescription(response);
 
       throw new Error(
-        `Could not replicate this drive to Cloud Server (HTTP ${response.status}).${reason ? ` ${reason}` : ''} Your source server is still connected. Retry setup after checking that it supports replication and can reach the cloud server.`,
+        `Could not replicate this drive to Cloud Server (HTTP ${response.status}${reason ? `: ${reason}` : ''}). Your source server is still connected. Retry setup after checking that it supports replication and can reach the cloud server.`,
       );
     }
 
@@ -326,19 +327,26 @@ export async function enableCloudSyncForDrive(params: {
   return { ok: true, httpOrigin, replicated: false };
 }
 
-/** The reason in a failed `/replicate-drive` answer: the description of the
- *  JSON-AD error resource the server sends. Empty when there is none. */
-async function replicationRefusal(response: Response): Promise<string> {
+/** The `description` of an Atomic Server error response (JSON-AD), or its
+ *  text when it is not JSON; empty when there is none. Kept short, since it
+ *  goes into a sentence. */
+async function serverErrorDescription(response: Response): Promise<string> {
+  const text = await response.text?.().catch(() => '');
+
+  if (!text) return '';
+
+  let description: unknown = text;
+
   try {
-    const body = await response.json();
-    const description = body?.['https://atomicdata.dev/properties/description'];
-
-    if (typeof description !== 'string') return '';
-
-    const trimmed = description.trim();
-
-    return trimmed.length > 300 ? `${trimmed.slice(0, 300)}…` : trimmed;
+    description =
+      JSON.parse(text)?.['https://atomicdata.dev/properties/description'];
   } catch {
-    return '';
+    // Not JSON: the text itself.
   }
+
+  if (typeof description !== 'string') return '';
+
+  const trimmed = description.trim();
+
+  return trimmed.length > 300 ? `${trimmed.slice(0, 300)}…` : trimmed;
 }

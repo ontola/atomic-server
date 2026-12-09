@@ -152,23 +152,22 @@ describe('Cloud Server setup', () => {
     expect(setServer).not.toHaveBeenCalled();
   });
 
-  it('says why the source server could not replicate', async () => {
+  it("names the source server's reason when replication fails", async () => {
+    // A bare "HTTP 500" gave nothing to act on (Sentry ATOMIC-BROWSER-2A).
     vi.mocked(fetch).mockResolvedValue({
       ok: false,
       status: 500,
-      json: async () => ({
-        'https://atomicdata.dev/properties/description':
-          'Pushed 12 resources, but it did not accept them.',
-      }),
-    } as unknown as Response);
+      text: async () =>
+        JSON.stringify({
+          'https://atomicdata.dev/properties/description': `Drive not found: ${drive}`,
+        }),
+    } as Response);
     const { args } = setup(false);
     await expect(
       enableCloudSyncForDrive({
         ...args,
-        sourceServer: 'https://source.example',
+        sourceServer: 'http://localhost:9883',
       }),
-    ).rejects.toThrow(
-      '(HTTP 500). Pushed 12 resources, but it did not accept them.',
-    );
+    ).rejects.toThrow(`(HTTP 500: Drive not found: ${drive})`);
   });
 });

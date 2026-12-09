@@ -247,6 +247,12 @@ export type CommitTransport = (commit: Commit) => Promise<Commit>;
  *  them. */
 const LEGACY_FETCH_DEADLINE_MS = 5_000;
 
+/** Subjects per `GET_MANY` when `makeDriveLocal` fills in a drive. */
+const DRIVE_DOWNLOAD_BATCH = 64;
+
+/** How far `makeDriveLocal` is with downloading what this device lacks. */
+export type DriveDownloadProgress = { done: number; total: number };
+
 type Fetch = typeof fetch;
 type CreateResourceOptions = {
   /** Optional subject of the new resource, if not given the store will generate a random subject */
@@ -1102,7 +1108,9 @@ export class Store {
     // Unhosted drives (e.g. the demo workspace) survive reloads: their
     // resources live in OPFS, so the routing decisions that keep them off
     // the wire must be restored before any save/subscribe runs.
-    if (typeof window !== 'undefined') {
+    // Native stores read their embedded node, including drives an older UI
+    // registered as browser-only after a Vault restore.
+    if (!this.requireOnlineWrites && typeof window !== 'undefined') {
       try {
         const stored = readStoredUnhostedDrives();
 
@@ -1343,6 +1351,8 @@ export class Store {
    *  looks (`isUnhostedDrive`, `isUnhostedSubject`): a caller's trailing
    *  slash or `did:ad:` spelling would otherwise store a key nothing finds. */
   public registerUnhostedDrive(drive: string): void {
+    if (this.requireOnlineWrites) return;
+
     const normalized = this.normalizeSubject(drive);
 
     this.unhostedDrives.add(normalized);
@@ -1397,8 +1407,16 @@ export class Store {
    * is the only one there is, and waiting on its inventory or on the refused
    * writes would never end. Those writes are dropped from the outbox, since an
    * unhosted drive is never pushed; turning sync on again resyncs the whole
-   * drive rather than replaying them. */
-  public async makeDriveLocal(drive: string): Promise<void> {
+   * drive rather than replaying them.
+   *
+   * What this device does not hold yet is downloaded first, reported through
+   * `onProgress`: a drive opened on a new device is filled in as it is
+   * browsed, and refusing with "not fully stored" left the person to guess
+   * how to get the rest. */
+  public async makeDriveLocal(
+    drive: string,
+    options: { onProgress?: (progress: DriveDownloadProgress) => void } = {},
+  ): Promise<void> {
     const normalized = this.normalizeSubject(drive);
     const agent = this.getAgent();
 
@@ -1518,7 +1536,7 @@ export class Store {
     // was never going to run (ATOMIC-BROWSER-6M).
     const fetchers = {
       resources: (subjects: string[]) =>
-        this.downloadIntoClientDb(ws, db, subjects),
+        this.downloadIntoClientDb(ws, db, subjects, options.onProgress),
       blobs: (hashes: Uint8Array[]) => ws.fetchBlobs(hashes),
     };
     await completeLocalDriveCopy(
@@ -1540,24 +1558,30 @@ export class Store {
     this.emitSyncStatus();
   }
 
-  /** Fetch `subjects` from the server and write each into `db`, for
-   *  {@link makeDriveLocal}. A fetch lands in the local database through
-   *  `addResource` already; the explicit write covers an answer that only
-   *  confirmed what was in memory (an echo of our own commit is not written
-   *  again), whose database copy can still be older. Failures are left for
-   *  the verification that follows to count. */
+  /** Fetch `subjects` from the server in batches and write each into `db`,
+   *  for {@link makeDriveLocal}, reporting how many are done through
+   *  `onProgress`. A fetch lands in the local database through `addResource`
+   *  already; the explicit write covers an answer that only confirmed what was
+   *  in memory (an echo of our own commit is not written again), whose
+   *  database copy can still be older. Failures are left for the verification
+   *  that follows to count. */
   private async downloadIntoClientDb(
     ws: WSClient,
     db: ClientDbWorker,
     subjects: string[],
+    onProgress?: (progress: DriveDownloadProgress) => void,
   ): Promise<void> {
-    for (let i = 0; i < subjects.length; i += GET_MANY_CHUNK) {
+    const total = subjects.length;
+    onProgress?.({ done: 0, total });
+
+    for (let i = 0; i < total; i += DRIVE_DOWNLOAD_BATCH) {
       if (this.getClientDb() !== db) return;
 
+      const batch = subjects.slice(i, i + DRIVE_DOWNLOAD_BATCH);
       let results: Array<Resource | Error>;
 
       try {
-        results = await ws.fetchMany(subjects.slice(i, i + GET_MANY_CHUNK));
+        results = await ws.fetchMany(batch);
       } catch (e) {
         console.warn('[Store] downloading drive resources failed:', e);
 
@@ -1567,6 +1591,8 @@ export class Store {
       for (const result of results) {
         if (result instanceof Resource) this.writeToClientDb(result);
       }
+
+      onProgress?.({ done: i + batch.length, total });
     }
 
     await db.flush();

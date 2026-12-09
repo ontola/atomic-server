@@ -354,13 +354,7 @@ describe('backupDrive', () => {
     expect(bodies['checkpoint']).toMatchObject({ checkpoint_n: 3, coverage });
   });
 
-  /**
-   * Two devices over an anchorless vault both pick the same number, and the
-   * server rejects the loser. Its object is already stored and just as valid as
-   * the winner's, so the pass still counts — failing it would leave the lane
-   * cursor uncommitted and re-ship everything next tick.
-   */
-  it('still counts the pass when another device published that checkpoint first', async () => {
+  it('keeps the cursor when checkpoint publication conflicts', async () => {
     const db: VaultCapableDb = {
       vaultExport: vi.fn(async () => sealedCheckpoint(CKPT_KEY)),
       vaultImport: vi.fn(),
@@ -397,10 +391,10 @@ describe('backupDrive', () => {
       return undefined;
     });
 
-    const outcome = await backupDrive({ db, ...PASS });
-
-    expect(outcome).toMatchObject({ status: 'backed-up' });
-    expect(db.vaultCommitSegment).toHaveBeenCalled();
+    await expect(backupDrive({ db, ...PASS })).rejects.toThrow(
+      'checkpoint 1 is already published',
+    );
+    expect(db.vaultCommitSegment).not.toHaveBeenCalled();
   });
 
   /**
@@ -787,6 +781,32 @@ describe('restoreDrive', () => {
 
     expect(batchSizes).toEqual([64, 64, 22]);
     expect(imported).toBe(150);
+  });
+
+  it('checks the session after downloading history and before importing it', async () => {
+    const db: VaultCapableDb = {
+      vaultExport: vi.fn(),
+      vaultImport: vi.fn(),
+      vaultCommitSegment: vi.fn(),
+    };
+    const download =
+      Promise.withResolvers<{ objectKey: string; sealed: Uint8Array }[]>();
+    let signedIn = true;
+    const restore = restoreDrive({
+      db,
+      drivePseudonym: PSEUDONYM,
+      devicePubkey: DEVICE,
+      driveKey: KEY,
+      source: () => download.promise,
+      beforeImport: () => {
+        if (!signedIn) throw new Error('signed out');
+      },
+    });
+
+    signedIn = false;
+    download.resolve([{ objectKey: 'pack', sealed: new Uint8Array([1]) }]);
+    await expect(restore).rejects.toThrow('signed out');
+    expect(db.vaultImport).not.toHaveBeenCalled();
   });
 
   it('reports progress as objects arrive', async () => {
@@ -2007,4 +2027,58 @@ describe('compacting the backup', () => {
 
     expect(calls).toEqual([]);
   });
+});
+
+it('restores a readable checkpoint alongside a missing segment', async () => {
+  const checkpoint = `vault/${PSEUDONYM}/checkpoints/ckpt-000001.loro`;
+  const delta = `vault/${PSEUDONYM}/lanes/${DEVICE}/seg-000001.pack`;
+  const db: VaultCapableDb = {
+    vaultExport: vi.fn(),
+    vaultImport: vi.fn(async () => ({
+      packsRead: 1,
+      resourcesRestored: 1,
+      tombstonesApplied: 0,
+      objectsSkipped: 0,
+      objectsUnreadable: 1,
+    })),
+    vaultCommitSegment: vi.fn(),
+  };
+  mockFetch(url => {
+    if (url.endsWith('/objects')) {
+      return Response.json([
+        { object_id: 'checkpoint', object_key: checkpoint, kind: 'checkpoint' },
+        { object_id: 'delta', object_key: delta, kind: 'pack' },
+      ]);
+    }
+
+    if (url.endsWith('/download-urls')) {
+      return Response.json({
+        downloads: [
+          { object_key: checkpoint, url: 'https://storage.test/checkpoint' },
+          { object_key: delta, url: 'https://storage.test/delta' },
+        ],
+      });
+    }
+
+    if (url === 'https://storage.test/checkpoint') {
+      return new Response(new Uint8Array([1]));
+    }
+
+    if (url === 'https://storage.test/delta') {
+      return new Response(null, { status: 404 });
+    }
+  });
+
+  await expect(
+    restoreDrive({
+      db,
+      drivePseudonym: PSEUDONYM,
+      devicePubkey: DEVICE,
+      driveKey: KEY,
+    }),
+  ).resolves.toMatchObject({ packsRead: 1, objectsUnreadable: 1 });
+  expect(db.vaultImport).toHaveBeenCalledWith(KEY, 1, PSEUDONYM, DEVICE, [
+    { objectKey: checkpoint, sealed: new Uint8Array([1]) },
+    { objectKey: delta, sealed: new Uint8Array(0) },
+  ]);
 });

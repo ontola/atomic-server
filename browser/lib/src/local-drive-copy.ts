@@ -29,7 +29,7 @@ const NOT_PORTABLE =
  * Throws for what downloading cannot repair (an inventory without the drive,
  * an attachment that is not content-addressed or whose bytes do not match),
  * and lists what it can. */
-export async function inspectLocalDriveCopy(
+async function inspectLocalDriveCopy(
   db: ClientDbWorker,
   drive: string,
   remote: DriveItem[],
@@ -114,19 +114,10 @@ function failOnGaps(gaps: LocalDriveCopyGaps): void {
     );
 }
 
-/** Verify every readable remote resource and its content-addressed attachment.
- * A root snapshot or matching resource count is not proof of a complete copy. */
-export async function verifyLocalDriveCopy(
-  db: ClientDbWorker,
-  drive: string,
-  remote: DriveItem[],
-): Promise<void> {
-  failOnGaps(await inspectLocalDriveCopy(db, drive, remote));
-}
-
 /**
  * Make this device's copy of `drive` cover the server's inventory, then verify
- * it. The inventory names every subject and version the server holds, so what
+ * every resource and its content-addressed attachment (a root snapshot or a
+ * matching resource count is not proof of a complete copy). The inventory names every subject and version the server holds, so what
  * is missing or behind here is downloaded first rather than left to a sync that
  * may never visit it (a drive that is not open is not reconciled). Fails only
  * when, after downloading, the copy still falls short.

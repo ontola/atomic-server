@@ -220,9 +220,10 @@ function serverWith(
 }
 
 /**
- * ATOMIC-BROWSER-6M: creating a drive on the desktop app moves the home drive
- * to this device. The home drive was not the open one, so this device only
- * held what had been viewed of it, and the move failed with "retry after
+ * ATOMIC-BROWSER-6M/6N: a drive is filled in on a device as it is browsed, so
+ * moving one to this device found most of it missing. Creating a drive on the
+ * desktop app moves the home drive, which was not the open one, and turning
+ * server sync off on a new device did the same: both failed with "retry after
  * syncing" for a sync that never ran. The server's inventory names everything
  * it holds, so the move downloads what is missing first.
  */
@@ -251,9 +252,15 @@ describe('makeDriveLocal with a partial local copy', () => {
       server as unknown as WSClient,
     );
 
-    await store.makeDriveLocal(HOME);
+    const progress: Array<{ done: number; total: number }> = [];
 
-    expect(server.fetchMany).toHaveBeenCalledWith([HOME, DOC]);
+    await store.makeDriveLocal(HOME, { onProgress: p => progress.push(p) });
+
+    expect(server.fetchMany).toHaveBeenCalledExactlyOnceWith([HOME, DOC]);
+    expect(progress).toEqual([
+      { done: 0, total: 2 },
+      { done: 2, total: 2 },
+    ]);
     expect(store.isUnhostedDrive(HOME)).toBe(true);
     expect(server.unsubscribeFromDrive).toHaveBeenCalledWith(HOME);
   });
