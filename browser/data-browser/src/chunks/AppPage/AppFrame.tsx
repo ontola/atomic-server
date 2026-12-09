@@ -1,6 +1,6 @@
 import { HostError, isViewRequest } from '@tomic/plugin';
 import { viewSession } from '@helpers/extensions/viewSession';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { styled } from 'styled-components';
 import {
   errorMessageFromResponse,
@@ -11,7 +11,10 @@ import {
   useTitle,
 } from '@tomic/react';
 import { appSourceOf, readSchema, schemaValue } from '@tomic/lib';
-import { FrameBridge } from '@helpers/extensions/FrameBridge';
+import {
+  FrameBridge,
+  type FrameSession,
+} from '@helpers/extensions/FrameBridge';
 import {
   appChanges,
   handleRequest,
@@ -257,12 +260,15 @@ function AppFrameSession({
     };
   }, [store, drive, entrypoint, app]);
 
-  useEffect(() => {
+  // A layout effect: the bridge has to listen before the frame's document can
+  // say anything, because the first ready message decides how it is heard.
+  useLayoutEffect(() => {
     const frame = frameRef.current;
     if (!frame) return;
     // Per frame: `undo` reverts what this frame applied, nothing older.
     const changes = appChanges(store, drive, app);
-    const bridge = new FrameBridge(frame, (wire, originalSession) => {
+
+    const handle = (wire: unknown, originalSession: FrameSession) => {
       const canonical = isViewRequest(wire);
       const data = canonical
         ? { ...wire.args, __atomic: true, id: wire.id, op: wire.op }
@@ -366,7 +372,17 @@ function AppFrameSession({
       }
 
       void answer(store, app, drive, table, data, session.post, changes);
-    });
+    };
+
+    // The `srcdoc` shell is this build's own, and always asks for a port.
+    const bridge = new FrameBridge(
+      frame,
+      handle,
+      '',
+      window,
+      undefined,
+      srcDoc !== undefined,
+    );
     bridgeRef.current = bridge;
 
     return () => {

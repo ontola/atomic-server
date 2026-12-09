@@ -33,6 +33,10 @@ pub enum Refusal {
     UniqueLocal,
     /// An IPv4 address wearing an IPv6 costume; judged on what it maps to.
     MappedV4(&'static str),
+    /// Not a public unicast address for a reason none of the above names: a
+    /// reserved or documentation range, or an IPv6 prefix that carries an IPv4
+    /// address inside it (NAT64, 6to4, Teredo, IPv4-compatible).
+    NotPublic,
 }
 
 /// Whether a plugin may connect to this address.
@@ -41,11 +45,19 @@ pub enum Refusal {
 /// hostname is not available here, so exact-origin allowlisting belongs at the
 /// `http-request` boundary, where it is. This closes the range that gets a
 /// server owned; that one stops a plugin talking to the wrong public API.
+///
+/// The decision is the library's [`atomic_lib::client::ip_is_blocked`], the
+/// same check the import fetch uses, so there is one definition of "public".
+/// The ranges below only name the reason for the log.
 pub fn refuse_address(addr: IpAddr) -> Option<Refusal> {
-    match addr {
+    if !atomic_lib::client::ip_is_blocked(addr) {
+        return None;
+    }
+    let named = match addr {
         IpAddr::V4(v4) => refuse_v4(v4),
         IpAddr::V6(v6) => refuse_v6(v6),
-    }
+    };
+    Some(named.unwrap_or(Refusal::NotPublic))
 }
 
 fn refuse_v4(addr: Ipv4Addr) -> Option<Refusal> {
@@ -351,6 +363,62 @@ mod tests {
         // worse way to learn the secret was not there.
         let err = substitute_headers(headers, |_| None).expect_err("refused");
         assert!(err.contains("missing"));
+    }
+
+    /// Only public unicast addresses are reachable: an IPv6 prefix that
+    /// carries an IPv4 address, and the reserved IPv4 ranges, are not.
+    #[test]
+    fn refuses_what_the_library_guard_refuses() {
+        for addr in [
+            "64:ff9b::a9fe:a9fe", // NAT64
+            "64:ff9b::7f00:1",
+            "2002:a9fe:a9fe::1", // 6to4
+            "2002:7f00:1::",
+            "::169.254.169.254", // IPv4-compatible
+            "::7f00:1",
+            "2001:0:a9fe:a9fe::1", // Teredo
+            "2001:db8::1",         // documentation
+            "198.18.0.1",          // benchmarking
+            "198.19.255.255",
+            "240.0.0.1", // reserved
+            "192.0.0.1",
+            "192.0.2.1",
+            "0.1.2.3",
+        ] {
+            let ip: IpAddr = addr.parse().expect("test address parses");
+            assert!(refused(addr).is_some(), "{addr} must be refused");
+            assert!(atomic_lib::client::ip_is_blocked(ip), "{addr}");
+        }
+        assert_eq!(refused("64:ff9b::a9fe:a9fe"), Some(Refusal::NotPublic));
+        assert_eq!(refused("198.18.0.1"), Some(Refusal::NotPublic));
+    }
+
+    /// The plugin guard and the library guard agree on every address.
+    #[test]
+    fn agrees_with_the_library_guard() {
+        for addr in [
+            "1.1.1.1",
+            "127.0.0.1",
+            "10.0.0.5",
+            "100.64.0.1",
+            "100.128.0.1",
+            "169.254.169.254",
+            "198.18.0.1",
+            "240.0.0.1",
+            "2606:4700::6810:85e5",
+            "64:ff9b::a9fe:a9fe",
+            "2002:a9fe:a9fe::1",
+            "::1",
+            "fd00::1",
+            "fe80::1",
+        ] {
+            let ip: IpAddr = addr.parse().expect("test address parses");
+            assert_eq!(
+                refused(addr).is_some(),
+                atomic_lib::client::ip_is_blocked(ip),
+                "{addr}"
+            );
+        }
     }
 
     #[test]

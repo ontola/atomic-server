@@ -28,14 +28,35 @@ collectionPort?.addEventListener('message', event => {
 });
 collectionPort?.start();
 
-function post(message) {
-  if (collectionPort) collectionPort.postMessage(message);
-  else window.parent.postMessage(message, '*');
+/**
+ * A private port to the host, when the page shell was handed one (a promise:
+ * the port can arrive after this module starts). Without it the window
+ * carries the traffic.
+ */
+const hostPort = globalThis.__atomicHostPort;
+/** Everything the host says, whichever way it came. */
+const hostListeners = new Set();
+
+function fromHost(data) {
+  for (const listener of [...hostListeners]) listener(data);
 }
 
 window.addEventListener('message', event => {
-  if (event.source !== window.parent) return;
-  if (!collectionPort) receive(event.data);
+  if (event.source === window.parent) fromHost(event.data);
+});
+hostPort?.then(port => {
+  port.addEventListener('message', event => fromHost(event.data));
+  port.start();
+});
+
+function post(message) {
+  if (collectionPort) collectionPort.postMessage(message);
+  else if (hostPort) hostPort.then(port => port.postMessage(message));
+  else window.parent.postMessage(message, '*');
+}
+
+hostListeners.add(data => {
+  if (!collectionPort) receive(data);
 });
 
 function receive(message) {
@@ -402,12 +423,11 @@ export const store = {
    * changed, or write somewhere you are not watching.
    */
   subscribe(subject, handler) {
-    const listener = event => {
+    const listener = data => {
       if (
-        event.source === window.parent &&
-        event.data?.type === 'atomic.view.change' &&
-        event.data.version === 1 &&
-        event.data.subject === subject
+        data?.type === 'atomic.view.change' &&
+        data.version === 1 &&
+        data.subject === subject
       ) {
         // Apps written before the resource was passed along ignore it; a
         // failed read (the subject was just destroyed) still notifies them.
@@ -415,11 +435,11 @@ export const store = {
       }
     };
 
-    window.addEventListener('message', listener);
+    hostListeners.add(listener);
     void send('subscribe', { subject });
 
     return () => {
-      window.removeEventListener('message', listener);
+      hostListeners.delete(listener);
       void send('unsubscribe', { subject });
     };
   },

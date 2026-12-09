@@ -310,18 +310,94 @@ async fn serve_processed_image(
     let format = get_format(params)?;
     let cache_key = processed_cache_key(source_hash, &format, params);
 
+    // A rendition that exists is served as is and needs no permit.
     if let Some(cached) = appstate.store.get_blob(&cache_key).await? {
         return Ok(user_blob_response(mimetype_for(&format), cached));
     }
 
-    if !is_image_bytes(source_bytes) {
-        return Err("Quality or width parameters are only supported for image files".into());
+    // Decoding and encoding are CPU work: a few at a time, off the request
+    // threads. A request that finds no free slot in time is told to come back.
+    let Some(_permit) = encode_limiter().acquire().await else {
+        return Ok(encoder_busy_response());
+    };
+    // Another request may have produced this rendition while we waited.
+    if let Some(cached) = appstate.store.get_blob(&cache_key).await? {
+        return Ok(user_blob_response(mimetype_for(&format), cached));
     }
 
-    let encoded = process_image_bytes(source_bytes, params, &format)?;
+    let source = source_bytes.to_vec();
+    let owned = DownloadParams {
+        q: params.q,
+        w: params.w,
+        f: params.f.clone(),
+    };
+    let encode_format = format.clone();
+    let encoded = tokio::task::spawn_blocking(move || {
+        if !is_image_bytes(&source) {
+            return Err("Quality or width parameters are only supported for image files".into());
+        }
+        process_image_bytes(&source, &owned, &encode_format)
+    })
+    .await
+    .map_err(|e| format!("Image encoder task failed: {e}"))??;
     appstate.store.put_blob(&cache_key, &encoded).await?;
 
     Ok(user_blob_response(mimetype_for(&format), encoded))
+}
+
+/// Bounds how many renditions are encoded at once. Holding a permit is what
+/// allows an encode; a caller that gets none within `wait` gives up.
+#[cfg(feature = "img")]
+struct EncodeLimiter {
+    permits: tokio::sync::Semaphore,
+    wait: std::time::Duration,
+}
+
+#[cfg(feature = "img")]
+impl EncodeLimiter {
+    fn new(at_once: usize, wait: std::time::Duration) -> Self {
+        Self {
+            permits: tokio::sync::Semaphore::new(at_once.max(1)),
+            wait,
+        }
+    }
+
+    async fn acquire(&self) -> Option<tokio::sync::SemaphorePermit<'_>> {
+        tokio::time::timeout(self.wait, self.permits.acquire())
+            .await
+            .ok()?
+            .ok()
+    }
+}
+
+/// How long a rendition request waits for a free encoder before it is turned
+/// away, and what `Retry-After` it is then given (seconds).
+#[cfg(feature = "img")]
+const ENCODE_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
+#[cfg(feature = "img")]
+const ENCODE_RETRY_AFTER_SECS: u64 = 2;
+
+/// The node's encoder slots: half its cores, at least one, at most four.
+#[cfg(feature = "img")]
+fn encode_limiter() -> &'static EncodeLimiter {
+    static LIMITER: std::sync::OnceLock<EncodeLimiter> = std::sync::OnceLock::new();
+    LIMITER.get_or_init(|| {
+        let cores = std::thread::available_parallelism().map_or(2, std::num::NonZeroUsize::get);
+        EncodeLimiter::new((cores / 2).clamp(1, 4), ENCODE_WAIT)
+    })
+}
+
+/// `503` with `Retry-After`: every encoder slot is taken. The original is
+/// still available without image parameters.
+#[cfg(feature = "img")]
+fn encoder_busy_response() -> HttpResponse {
+    HttpResponse::ServiceUnavailable()
+        .insert_header((
+            actix_web::http::header::RETRY_AFTER,
+            ENCODE_RETRY_AFTER_SECS.to_string(),
+        ))
+        .insert_header((actix_web::http::header::CACHE_CONTROL, "no-store"))
+        .body("Image renditions are busy, try again shortly")
 }
 
 /// Embedded builds (the desktop app) have no image encoder. A client asking for
@@ -353,27 +429,35 @@ fn processed_cache_key(source_hash: &[u8], format: &str, params: &DownloadParams
     *blake3::hash(canonical.as_bytes()).as_bytes()
 }
 
-/// Largest width a rendition is produced at; wider requests are clamped.
+/// The widths a rendition is produced at. A request gets the first one that is
+/// at least as wide as it asked for; wider requests get the last. The sizes
+/// `@tomic/react`'s `Image` asks for are all on the list.
 #[cfg(feature = "img")]
-const MAX_RENDITION_WIDTH: u32 = 4096;
-/// Widths are rounded up to a multiple of this, qualities to whole numbers.
+const RENDITION_WIDTHS: [u32; 10] = [100, 200, 300, 500, 800, 1200, 1600, 2000, 3000, 4096];
+/// The qualities a rendition is produced at. A request gets the nearest one.
 #[cfg(feature = "img")]
-const RENDITION_WIDTH_STEP: u32 = 64;
+const RENDITION_QUALITIES: [f32; 6] = [30.0, 45.0, 60.0, 75.0, 90.0, 100.0];
 
 /// Snap the rendition parameters onto a small grid before they reach either
 /// the encoder or the cache key. Renditions are persisted per distinct
-/// parameter set and nothing evicts them, so with `q` an `f32` and `w` any
-/// number, a reader of one public image could grow the store without bound by
-/// varying them. On the grid there are at most 100 x 64 renditions per format.
+/// parameter set and nothing evicts them, and each one costs an encode, so
+/// the number of distinct renditions of one image has to be small whatever
+/// the query string says. On the grid there are at most 7 x 11 per format
+/// (each parameter may also be left out).
 #[cfg(feature = "img")]
 fn quantize_params(params: &DownloadParams) -> DownloadParams {
     let q = params.q.map(|q| {
-        let q = if q.is_finite() { q } else { 80.0 };
-        q.round().clamp(1.0, 100.0)
+        let q = if q.is_finite() { q } else { 75.0 };
+        RENDITION_QUALITIES
+            .into_iter()
+            .min_by(|a, b| (a - q).abs().total_cmp(&(b - q).abs()))
+            .unwrap_or(75.0)
     });
     let w = params.w.map(|w| {
-        let w = w.clamp(1, MAX_RENDITION_WIDTH);
-        w.div_ceil(RENDITION_WIDTH_STEP) * RENDITION_WIDTH_STEP
+        RENDITION_WIDTHS
+            .into_iter()
+            .find(|step| *step >= w)
+            .unwrap_or(RENDITION_WIDTHS[RENDITION_WIDTHS.len() - 1])
     });
     DownloadParams {
         q,
@@ -402,4 +486,96 @@ fn get_format(params: &DownloadParams) -> AtomicServerResult<String> {
     }
 
     Ok(format)
+}
+
+#[cfg(all(test, feature = "img"))]
+mod tests {
+    use super::*;
+
+    fn quantized(q: Option<f32>, w: Option<u32>) -> (Option<f32>, Option<u32>) {
+        let out = quantize_params(&DownloadParams { q, w, f: None });
+        (out.q, out.w)
+    }
+
+    /// Whatever is asked for, the parameters that reach the encoder and the
+    /// cache key come from a short list.
+    #[test]
+    fn rendition_parameters_land_on_a_small_grid() {
+        let mut seen = std::collections::HashSet::new();
+        for w in (0..=10_000).step_by(7).chain([u32::MAX]) {
+            for q in [
+                -5.0, 0.0, 0.4, 33.3, 44.0, 59.6, 60.0, 61.2, 70.1, 88.0, 99.9, 1e9,
+            ] {
+                let (q, w) = quantized(Some(q), Some(w));
+                seen.insert((q.map(f32::to_bits), w));
+            }
+        }
+        for q in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+            let (q, _) = quantized(Some(q), None);
+            assert!(RENDITION_QUALITIES.contains(&q.unwrap()));
+        }
+        assert_eq!(
+            seen.len(),
+            RENDITION_WIDTHS.len() * RENDITION_QUALITIES.len(),
+            "every combination is on the grid, and nothing else is"
+        );
+        assert!(seen.iter().all(|(q, w)| {
+            RENDITION_QUALITIES.contains(&f32::from_bits(q.unwrap()))
+                && RENDITION_WIDTHS.contains(&w.unwrap())
+        }));
+    }
+
+    /// The sizes and quality the `Image` component asks for are served as asked.
+    #[test]
+    fn client_renditions_keep_their_parameters() {
+        for w in [100, 300, 500, 800, 1200, 1600, 2000] {
+            assert_eq!(quantized(Some(60.0), Some(w)), (Some(60.0), Some(w)));
+        }
+        // In between: never narrower than asked, nearest quality.
+        assert_eq!(quantized(Some(64.0), Some(64)), (Some(60.0), Some(100)));
+        assert_eq!(quantized(Some(80.0), Some(501)), (Some(75.0), Some(800)));
+        assert_eq!(
+            quantized(Some(100.0), Some(9000)),
+            (Some(100.0), Some(4096))
+        );
+        // A parameter that was left out stays out.
+        assert_eq!(quantized(None, None), (None, None));
+    }
+
+    /// No more encodes run at once than there are permits; a caller that
+    /// cannot get one in time is refused rather than queued without end.
+    #[tokio::test]
+    async fn encode_permits_are_limited() {
+        let limiter = EncodeLimiter::new(2, std::time::Duration::from_millis(20));
+        let first = limiter.acquire().await.expect("a free slot");
+        let _second = limiter.acquire().await.expect("a second free slot");
+        assert!(
+            limiter.acquire().await.is_none(),
+            "a third encode must wait and then be refused"
+        );
+        drop(first);
+        assert!(
+            limiter.acquire().await.is_some(),
+            "a released slot is reusable"
+        );
+
+        // Zero is not a usable limit.
+        let one = EncodeLimiter::new(0, std::time::Duration::from_millis(20));
+        assert!(one.acquire().await.is_some());
+    }
+
+    #[test]
+    fn busy_encoder_answers_503_with_retry_after() {
+        let response = encoder_busy_response();
+        assert_eq!(
+            response.status(),
+            actix_web::http::StatusCode::SERVICE_UNAVAILABLE
+        );
+        let retry = response
+            .headers()
+            .get(actix_web::http::header::RETRY_AFTER)
+            .and_then(|v| v.to_str().ok())
+            .and_then(|v| v.parse::<u64>().ok());
+        assert_eq!(retry, Some(ENCODE_RETRY_AFTER_SECS));
+    }
 }

@@ -7,6 +7,8 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+- Hardening: bounded parent walks, stricter commit validation, capped image rendition work, tighter plugin egress checks. A resource can be nested at most 64 levels deep, `/download` image renditions come in a fixed set of widths and qualities (and answer `503` with `Retry-After` while the encoder is busy), and `/search` no longer reports match counts in `Server-Timing`.
+
 - Sandboxed collection views can start on the shared app host without a plugin endpoint.
 
 - Adding a select column (a table template such as Expenses, or a new column) or a choice question in the form builder no longer waits on atomicdata.dev. The browser bundles the `allowsOnly` Property; it used to fetch it from the public host first, and stalled for 30 seconds where that host was unreachable.

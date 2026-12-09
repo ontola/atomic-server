@@ -109,10 +109,22 @@ impl Subject {
         }
         // The Url::parse might result in internal:path instead of internal:/path
         // if path doesn't start with //, but we want internal:/path
-        let mut url = if let Some(s) = subdomain {
-            Url::parse(&format!("internal:{}:{}", s, path)).unwrap()
-        } else {
-            Url::parse(&format!("internal:/{}", &path[1..])).unwrap()
+        //
+        // Input that is not a URL when spelled this way (`//[` reads as a
+        // malformed authority) is kept as a plain path under the root, like
+        // every other string this type cannot make sense of: one leading
+        // slash, and no subdomain.
+        let parsed = match subdomain {
+            Some(s) => Url::parse(&format!("internal:{}:{}", s, path)),
+            None => Url::parse(&format!("internal:/{}", &path[1..])),
+        };
+        let (mut url, subdomain) = match parsed {
+            Ok(url) => (url, subdomain),
+            Err(_) => (
+                Url::parse(&format!("internal:/{}", path.trim_start_matches('/')))
+                    .unwrap_or_else(|_| Self::internal_root()),
+                None,
+            ),
         };
 
         // Some URL parsers might strip the slash for 'internal:' scheme.
@@ -136,7 +148,9 @@ impl Subject {
             let mut s = url.as_str().to_string();
             if let Some(colon_pos) = s.find(':') {
                 s.insert(colon_pos + 1, '/');
-                url = Url::parse(&s).expect("Failed to re-parse internal URI with slash");
+                if let Ok(with_slash) = Url::parse(&s) {
+                    url = with_slash;
+                }
             }
         }
 
@@ -144,6 +158,12 @@ impl Subject {
             url,
             subdomain: subdomain.map(|s| s.to_string()),
         }
+    }
+
+    /// `internal:/`, the root. What [`Self::new_local`] falls back to when a
+    /// path cannot be expressed as a URL at all.
+    fn internal_root() -> Url {
+        Url::parse("internal:/").expect("`internal:/` is a valid URL")
     }
 
     /// Returns the path part of an Internal subject.
@@ -1167,5 +1187,57 @@ mod tests {
             Subject::delocalize("https://atomicdata.dev/abc", None),
             None
         );
+    }
+
+    /// Any string is a subject: parsing never panics, and input that is not a
+    /// URL ends up as an ordinary internal path.
+    #[test]
+    fn malformed_input_parses_without_panicking() {
+        let base = Some("http://localhost:9883");
+        let cases: &[(&str, Option<&str>)] = &[
+            ("//[", None),
+            ("//a b", None),
+            ("//a:xyz/", None),
+            ("//", None),
+            ("///", None),
+            ("[", None),
+            ("//[::1", None),
+            ("//%", None),
+            ("/\u{0}", None),
+            ("", None),
+            ("//[", base),
+            ("http://localhost:9883//[", base),
+            ("http://localhost:9883//a b", base),
+            ("http://localhost:9883//a:xyz/", base),
+            ("https://sub.localhost:9883//[", Some("localhost:9883")),
+        ];
+        for (raw, base) in cases {
+            let subject = Subject::from_raw(raw, *base);
+            assert!(
+                matches!(subject, Subject::Internal { .. }),
+                "{raw:?} should fall back to an internal subject, got {subject:?}"
+            );
+            assert!(subject.as_str().starts_with("internal:"), "{raw:?}");
+            // The accessors every caller uses hold up too.
+            let _ = (subject.path(), subject.pure_id(), subject.without_params());
+            // Parsing what was produced gives the same subject back.
+            assert_eq!(
+                Subject::from_raw(subject.as_str(), *base),
+                subject,
+                "{raw:?}"
+            );
+        }
+
+        for (path, subdomain) in [
+            ("//[", Some("tenant")),
+            ("//[", Some("//[")),
+            ("x", Some("/")),
+        ] {
+            let subject = Subject::new_local(path, subdomain);
+            assert!(subject.as_str().starts_with("internal:"), "{path:?}");
+        }
+
+        // A well-formed path is untouched by the fallback.
+        assert_eq!(Subject::new_local("/a/b", None).as_str(), "internal:/a/b");
     }
 }

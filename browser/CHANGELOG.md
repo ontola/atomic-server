@@ -4,6 +4,8 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 ## UNRELEASED
 
+- Hardening: downloads of local files are always saved, never opened; app frames lose their bridge when they navigate; app proxy requests are limited to the user's own delegated connections.
+
 - Fixed sandboxed collection views timing out on the shared app host.
 
 - Adding a select column (a table template such as Expenses, or a new column) or a choice question in the form builder no longer waits on atomicdata.dev. The browser bundles the `allowsOnly` Property; it used to fetch it from the public host first, and stalled for 30 seconds where that host was unreachable.

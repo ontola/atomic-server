@@ -5049,13 +5049,40 @@ impl Db {
         transaction: &mut Transaction,
         removed: &mut Vec<RemovedSubject>,
         inherited_drive: Option<Subject>,
+        events: Option<&mut Vec<drive_events::PendingEvent>>,
+    ) -> AtomicResult<()> {
+        let mut visited = HashSet::new();
+        self.recursive_remove_visiting(
+            subject,
+            transaction,
+            removed,
+            inherited_drive,
+            events,
+            &mut visited,
+        )
+        .await
+    }
+
+    /// [`Self::recursive_remove`] with the set of subjects this cascade has
+    /// already queued. Each subject is removed once, so the cascade ends even
+    /// when parent links form a loop.
+    async fn recursive_remove_visiting(
+        &self,
+        subject: &Subject,
+        transaction: &mut Transaction,
+        removed: &mut Vec<RemovedSubject>,
+        inherited_drive: Option<Subject>,
         mut events: Option<&mut Vec<drive_events::PendingEvent>>,
+        visited: &mut HashSet<String>,
     ) -> AtomicResult<()> {
         // Key by `pure_id()` — that is how resources and Loro snapshots are
         // stored (`add_resource_tx`, `apply_commit`). Looking up by the raw
         // `to_string()` (which may carry `?drive=` params) would miss the
         // row entirely for DID subjects with a drive hint.
         let subject_str = subject.pure_id();
+        if !visited.insert(subject_str.clone()) {
+            return Ok(());
+        }
         if let Ok((found_key, found)) = self.get_propvals_canonical(&subject_str) {
             let resource = Resource::from_propvals(found, subject.clone());
             transaction.push(Operation::remove_resource(&found_key));
@@ -5077,12 +5104,13 @@ impl Db {
             let mut children = resource.get_children(self).await?;
             for child in children.iter_mut() {
                 // Because the function is async we need to box it to use recursion.
-                Box::pin(self.recursive_remove(
+                Box::pin(self.recursive_remove_visiting(
                     child.get_subject(),
                     transaction,
                     removed,
                     drive.clone(),
                     events.as_deref_mut(),
+                    visited,
                 ))
                 .await?;
             }
@@ -5231,6 +5259,10 @@ impl Storelike for Db {
 
     fn clear_tombstone(&self, subject: &str) {
         crate::sync::tombstones::clear_tombstone(self, subject)
+    }
+
+    fn destroyed_at(&self, subject: &str) -> Option<i64> {
+        crate::sync::tombstones::destroyed_at(self, subject)
     }
 
     fn clear_default_agent(&self) {

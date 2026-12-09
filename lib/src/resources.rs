@@ -991,11 +991,21 @@ impl Resource {
     }
 
     /// Walks the parent tree upwards until there is no parent, then returns them as a vector.
+    /// The walk is bounded: it stops after [`crate::hierarchy::MAX_RIGHTS_DEPTH`]
+    /// ancestors, or when a parent link leads back to a resource it already passed.
     pub async fn get_parent_tree(&self, store: &impl Storelike) -> AtomicResult<Vec<Resource>> {
         let mut parents: Vec<Resource> = Vec::new();
         let mut current = self.clone();
+        let mut seen = std::collections::HashSet::new();
+        seen.insert(self.subject.pure_id());
 
-        while let Ok(parent) = current.get_parent(store).await {
+        while parents.len() < crate::hierarchy::MAX_RIGHTS_DEPTH {
+            let Ok(parent) = current.get_parent(store).await else {
+                break;
+            };
+            if !seen.insert(parent.get_subject().pure_id()) {
+                break;
+            }
             parents.push(parent.clone());
             current = parent;
         }

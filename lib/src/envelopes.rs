@@ -1586,6 +1586,11 @@ mod tests {
         let genesis_json = latest_envelope(&db, subject.as_str()).unwrap().json;
 
         let resource = db.get_resource(&subject).await.unwrap();
+        let cert = crate::genesis::GenesisCert::decode(
+            &crate::agents::decode_base64(&resource.get(urls::GENESIS).unwrap().to_string())
+                .unwrap(),
+        )
+        .unwrap();
         let mut builder = crate::commit::CommitBuilder::new(subject.clone());
         builder.destroy(true);
         let destroy = builder.sign(&alice, &db, &resource).await.unwrap();
@@ -1601,8 +1606,29 @@ mod tests {
             .unwrap();
         assert!(!db.has_resource_locally(&subject.pure_id()));
 
-        // A peer re-sends the genesis: the subject exists again.
+        // The genesis that created the destroyed resource does not bring it
+        // back: it is older than the destroy.
         ingest_commit_json(&db, &genesis_json, &CommitIngestOpts::peer())
+            .await
+            .expect_err("a genesis older than the destroy is not a re-create");
+        assert!(!db.has_resource_locally(&subject.pure_id()));
+
+        // Its author signs a new genesis for the same certificate: the
+        // subject exists again.
+        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+        let mut builder = crate::commit::CommitBuilder::new("placeholder".into());
+        builder.set(urls::PARENT.into(), Value::AtomicUrl(drive.as_str().into()));
+        let recreate = crate::Commit::create_did_with_cert(builder, &alice, &db, Some(cert))
+            .await
+            .unwrap();
+        assert_eq!(recreate.subject, subject);
+        let recreate_json = recreate
+            .into_resource(&db)
+            .await
+            .unwrap()
+            .to_json_ad(None)
+            .unwrap();
+        ingest_commit_json(&db, &recreate_json, &CommitIngestOpts::peer())
             .await
             .unwrap();
         assert!(db.has_resource_locally(&subject.pure_id()));
