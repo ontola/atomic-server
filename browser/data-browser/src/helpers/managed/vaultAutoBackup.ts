@@ -609,14 +609,34 @@ export async function restoreFromVault(
   // while this document is still the live one. The catch reads it.
   const pageSignal = pageRequestSignal();
   let sessionEnded = false;
+  // The account this restore runs for, once known. `undefined` until then.
+  let account: string | null | undefined;
+  let sessionCheck: Promise<void> = Promise.resolve();
   const unsubscribe = onManagedSessionChanged(() => {
-    sessionEnded = true;
+    // First sign-in also announces a session change, for the very account
+    // this restore runs for. Only a different account ends the restore.
+    if (account === undefined) return;
+
+    if (!deps.accountEmail) {
+      sessionEnded = true;
+
+      return;
+    }
+
+    const readAccount = deps.accountEmail;
+    sessionCheck = sessionCheck.then(async () => {
+      const current = await readAccount(true).catch(() => null);
+
+      if (current !== account) sessionEnded = true;
+    });
   });
   const unsubscribeLogout = onManagedLogout(() => {
     sessionEnded = true;
   });
 
-  const assertCurrentSession = () => {
+  const assertCurrentSession = async () => {
+    await sessionCheck;
+
     if (sessionEnded || pageSignal?.aborted || store.getAgent() !== agent) {
       throw new VaultSessionEndedError();
     }
@@ -635,6 +655,8 @@ export async function restoreFromVault(
     if (!(await deps.hasAccount())) {
       return { status: 'no-backup', reason: 'no account session' };
     }
+
+    account = deps.accountEmail ? await deps.accountEmail() : null;
 
     const readable = (await deps.listVaultDrives()).filter(
       canRestoreVaultEnrollment,
@@ -690,7 +712,7 @@ export async function restoreFromVault(
       drivePseudonym: enrollment.drive_pseudonym,
       agentSecret: await agentVaultProof(agent, keys.proofMessage),
     });
-    assertCurrentSession();
+    await assertCurrentSession();
     const outcome = await deps.restoreDrive({
       db,
       driveSubject,
@@ -700,7 +722,7 @@ export async function restoreFromVault(
       keyEpoch,
       beforeImport: assertCurrentSession,
     });
-    assertCurrentSession();
+    await assertCurrentSession();
 
     if (outcome.resourcesRestored === 0) {
       throw new Error('The Cloud Vault backup restored no resources');
@@ -715,7 +737,7 @@ export async function restoreFromVault(
     // does not remain cached in the store.
     await deps.reopenDrive?.(store, driveSubject);
 
-    assertCurrentSession();
+    await assertCurrentSession();
 
     if (
       outcome.objectsUnreadable ||

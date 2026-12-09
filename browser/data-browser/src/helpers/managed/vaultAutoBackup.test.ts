@@ -24,6 +24,7 @@ import {
   type VaultAutoBackupDeps,
 } from './vaultAutoBackup';
 import { getManagedEnrollments } from './enrollmentApi';
+import { noteManagedSessionChanged } from './session';
 import { EMPTY_NODE_INFO, fetchManagedInfo } from '../managedServer';
 import {
   VaultSessionEndedError,
@@ -1139,4 +1140,36 @@ it('automatic restore reports unreadable objects as partial', async () => {
   const result = await restoreFromVault(store, DRIVE, deps);
   expect(result.status).toBe('partial');
   expect(isBackedUpInVault(DRIVE)).toBe(false);
+});
+
+it('automatic restore continues when sign-in announces the same account', async () => {
+  const store = await signedInStore();
+  const deps = fakeDeps({
+    accountEmail: vi.fn(async () => 'same@example.com'),
+    recoverDriveKey: vi.fn(async () => {
+      noteManagedSessionChanged();
+
+      return { driveKey: KEY, keyEpoch: 1 };
+    }),
+  });
+  const result = await restoreFromVault(store, DRIVE, deps);
+  expect(deps.restoreDrive).toHaveBeenCalled();
+  expect(result.status).toBe('restored');
+});
+
+it('automatic restore stops before import when another account signs in', async () => {
+  const store = await signedInStore();
+  const accountEmail = vi.fn(async () => 'first@example.com');
+  const deps = fakeDeps({
+    accountEmail,
+    recoverDriveKey: vi.fn(async () => {
+      accountEmail.mockResolvedValue('second@example.com');
+      noteManagedSessionChanged();
+
+      return { driveKey: KEY, keyEpoch: 1 };
+    }),
+  });
+  const result = await restoreFromVault(store, DRIVE, deps);
+  expect(deps.restoreDrive).not.toHaveBeenCalled();
+  expect(result.status).toBe('failed');
 });
