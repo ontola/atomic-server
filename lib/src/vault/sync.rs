@@ -94,11 +94,12 @@ pub struct LaneState {
     /// checkpoints must retain them while previous checkpoints can replay.
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub checkpoint_tombstones: BTreeSet<String>,
-    /// The newest checkpoint this device applied in full. Together with
+    /// The newest checkpoint this device holds in full: one it applied, or
+    /// one it wrote itself (recorded by [`commit_lane_state`], once the upload
+    /// under that number is confirmed). Together with
     /// [`Self::imported_lanes`] this is the download cursor of a pull
     /// ([`plan_pull`]): a checkpoint at or below this number is never fetched
-    /// again. A checkpoint this device *wrote* is not recorded, because the
-    /// number it was finally published under is decided by the control plane.
+    /// again.
     #[serde(default)]
     pub applied_checkpoint: u64,
 }
@@ -211,7 +212,12 @@ pub fn commit_lane_state(
             raise_cursor(cursor, imported);
         }
     }
-    state.applied_checkpoint = committed.applied_checkpoint;
+    // The parked number is the checkpoint this pass wrote, if it wrote one:
+    // confirmed now, and held here by definition. Recorded only at this point,
+    // so a pass that never got confirmed under that number (a failed upload, a
+    // crash, a number another device took) leaves it unrecorded, which costs
+    // one download of this device's own checkpoint and never skips another's.
+    state.applied_checkpoint = state.applied_checkpoint.max(committed.applied_checkpoint);
     state.imported_lanes = committed.imported_lanes;
     state.remember_tombstones(store, committed.checkpoint_tombstones);
     store.kv.apply_batch(&[
@@ -817,6 +823,9 @@ pub async fn export_vault_segment(
     state.envelope_cursors = envelope_cursors;
     match kind {
         SegmentKind::Checkpoint => {
+            // Nothing in a checkpoint's key says who wrote it, so remember
+            // this one as held. Official only once `commit_lane_state` runs.
+            state.applied_checkpoint = state.applied_checkpoint.max(checkpoint_n);
             state.segments_since_checkpoint = 0;
             state.bytes_since_checkpoint = 0;
             state.last_checkpoint_bytes = sealed.len() as u64;
@@ -1261,7 +1270,8 @@ pub async fn import_vault_objects(
 /// What a pull downloads.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct PullPlan {
-    /// Another device wrote segments this device has not imported.
+    /// The vault holds a segment or a checkpoint of another device that this
+    /// device has not imported.
     pub behind: bool,
     /// Object keys to download and hand to [`import_vault_objects`], sorted.
     /// Empty while `behind` means the listing holds nothing that would help.
@@ -1277,17 +1287,26 @@ pub struct PullPlan {
 /// [`LaneState::applied_checkpoint`]. `lane_heads` is the control plane's
 /// `{device → newest segment}` map; `keys` is the listing of what is stored.
 ///
-/// Only segments above the cursor, from lanes other than this device's own,
-/// are fetched. A checkpoint is fetched only when it is newer than the one
-/// already applied **and** the segments alone cannot do it: the chain from the
-/// cursor to a lane's head has a hole (pruned segments), or `with_anchor` says
-/// a first attempt without one left updates waiting on missing history.
+/// Segments above the cursor, from lanes other than this device's own, are
+/// fetched. So is the newest checkpoint, when its number is above
+/// `applied_checkpoint`. It has to be: a backup pass is a delta or a
+/// checkpoint, and a checkpoint takes no segment number, so what its writer
+/// had not shipped yet is in that checkpoint and in no segment, and no lane
+/// head moved. The same checkpoint is what repairs a chain with a hole
+/// (pruned segments). The cost is one drive-sized download per checkpoint
+/// another device publishes; a device's own are recorded as held when their
+/// upload is confirmed, and never fetched.
+///
+/// `published_checkpoint` is the newest checkpoint number the control plane
+/// reports (0 when unknown). It is read only while `keys` is empty, which is
+/// the cheap first question "is there anything to list at all"; with a listing
+/// the listing decides, because a published checkpoint may no longer be stored.
 pub fn plan_pull(
     state: &LaneState,
     device_pubkey: &str,
     lane_heads: &BTreeMap<String, u32>,
     keys: &[String],
-    with_anchor: bool,
+    published_checkpoint: u64,
 ) -> PullPlan {
     // Lane → segment → the key it is listed under. The listed key is what gets
     // downloaded, so a pull asks for exactly what the control plane named.
@@ -1304,32 +1323,27 @@ pub fn plan_pull(
     }
 
     let mut plan = PullPlan::default();
-    let mut broken = false;
     for (lane, head) in &heads {
         let have = state.imported_lanes.get(lane).copied().unwrap_or(0);
         if lane == device_pubkey || *head <= have {
             continue;
         }
         plan.behind = true;
-        let mut next = have + 1;
-        for (segment, object_key) in listed.get(lane).into_iter().flatten() {
-            if *segment <= have {
-                continue;
-            }
-            // A hole below this segment: what filled it was pruned.
-            broken |= *segment != next;
-            next = segment + 1;
-            plan.objects.push((*object_key).clone());
-        }
-        // The lane's newest segments are not listed (yet).
-        broken |= next <= *head;
+        plan.objects.extend(
+            listed
+                .get(lane)
+                .into_iter()
+                .flatten()
+                .filter(|(segment, _)| **segment > have)
+                .map(|(_, object_key)| (*object_key).clone()),
+        );
     }
 
-    if plan.behind && (broken || with_anchor) {
-        plan.anchor = newest_checkpoint(keys)
-            .filter(|key| parse_checkpoint_key(key).is_some_and(|n| n > state.applied_checkpoint));
-        plan.objects.extend(plan.anchor.clone());
-    }
+    plan.anchor = newest_checkpoint(keys)
+        .filter(|key| parse_checkpoint_key(key).is_some_and(|n| n > state.applied_checkpoint));
+    plan.behind |= plan.anchor.is_some()
+        || (keys.is_empty() && published_checkpoint > state.applied_checkpoint);
+    plan.objects.extend(plan.anchor.clone());
     plan.objects.sort();
     plan
 }

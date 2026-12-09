@@ -1889,11 +1889,13 @@ impl ClientDb {
     ///
     /// `lane_heads` is the control plane's `{device: newest segment}` map from
     /// `GET /state`; `object_keys` is the listing. Call it with an empty
-    /// listing first: `behind: false` means every other lane is already
-    /// imported and there is nothing to list or download. `with_anchor` asks
-    /// for the newest checkpoint as well, after a pull without it left updates
-    /// waiting on history. The decision lives in `plan_pull`
-    /// (`lib/src/vault/sync.rs`).
+    /// listing first, and with `published_checkpoint` set to the highest
+    /// `checkpoint_n` that same `/state` answer names: `behind: false` means
+    /// every other lane is imported and no checkpoint is new to this device,
+    /// so there is nothing to list or download. A checkpoint another device
+    /// published is fetched once, because a checkpoint pass writes no segment
+    /// and may carry edits that are nowhere else. The decision lives in
+    /// `plan_pull` (`lib/src/vault/sync.rs`).
     #[wasm_bindgen(js_name = "vaultPullPlan")]
     pub fn vault_pull_plan(
         &self,
@@ -1901,7 +1903,7 @@ impl ClientDb {
         device_pubkey: &str,
         lane_heads: JsValue,
         object_keys: Vec<String>,
-        with_anchor: bool,
+        published_checkpoint: Option<f64>,
     ) -> Result<JsValue, JsError> {
         let heads: std::collections::BTreeMap<String, u32> =
             if lane_heads.is_undefined() || lane_heads.is_null() {
@@ -1910,7 +1912,9 @@ impl ClientDb {
                 serde_wasm_bindgen::from_value(lane_heads).map_err(to_js_err)?
             };
         let state = read_lane_state(self.db(), drive_pseudonym, device_pubkey);
-        let plan = plan_pull(&state, device_pubkey, &heads, &object_keys, with_anchor);
+        // A float-to-int cast saturates, and NaN becomes 0 ("unknown").
+        let published = published_checkpoint.unwrap_or(0.0) as u64;
+        let plan = plan_pull(&state, device_pubkey, &heads, &object_keys, published);
 
         serde_wasm_bindgen::to_value(&VaultPullPlan {
             behind: plan.behind,

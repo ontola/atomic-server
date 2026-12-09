@@ -1753,6 +1753,12 @@ it backs up itself (`planning/encrypted-vault-format.md`, "Pull").
   still uploaded after a pull, and only those
   (`unsent_local_edits_survive_a_pull_and_are_uploaded`). A pruned chain falls
   back to the newest checkpoint once (`a_pruned_chain_falls_back_to_the_checkpoint`).
+  An edit that left its device only inside a checkpoint pass (no segment, no
+  lane head moved) reaches the other device, which downloads that checkpoint
+  once, then nothing, and uploads nothing
+  (`an_edit_shipped_only_in_a_checkpoint_reaches_the_other_devices`). A device
+  never downloads a checkpoint it wrote, and one sealed but never confirmed is
+  not counted as held (`a_device_does_not_download_its_own_checkpoint`).
   A crash between import and cursor write repeats work and loses nothing
   (`a_crash_before_the_cursors_are_recorded_only_repeats_work`). A restored
   device uploads nothing, also from a current-state checkpoint. A delta built
@@ -1762,10 +1768,14 @@ it backs up itself (`planning/encrypted-vault-format.md`, "Pull").
   pull's cursors. A stale snapshot written after a pull is merged
   (`a_stale_snapshot_written_after_a_pull_keeps_the_pulled_ops`).
   `a_pull_plan_names_only_what_the_cursor_lacks` covers the plan alone.
+  Not tested: two devices publishing checkpoints without pulling each other's
+  in between (only the newest is pulled; see "Not done" in the format notes).
 - vitest, `helpers/managed/vaultPull.test.ts`, over a loopback HTTP server with
   a fake database: a no-change pull is one request (`GET /state`) and no
-  download; only segments above the cursor are downloaded; the checkpoint is
-  asked for only after segments alone left history missing; an incomplete pull
+  download; only segments above the cursor are downloaded; a checkpoint
+  another device published is fetched once though no lane moved, on the word
+  of the state's own checkpoint list, and the pull after it is one request
+  again; an incomplete pull
   is `partial` and not repeated for the same vault state. Two copies of the
   module (two tabs) backing up at once write segments 1 and 2 one after the
   other under a shared `navigator.locks`, and both write segment 1 without it;

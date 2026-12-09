@@ -88,7 +88,14 @@ function vaultRoutes(keys: string[], lanes: Record<string, number>): Route {
         {
           enrollment,
           lanes,
-          checkpoints: [],
+          checkpoints: keys
+            .filter(key => key.endsWith('.loro'))
+            .map(key => ({
+              checkpoint_n: Number(key.match(/ckpt-(\d+)/)?.[1]),
+              coverage: {},
+              checkpoint_object_id: key,
+              created_at: 0,
+            })),
           pending_uploads: 0,
           confirmed_objects: keys.length,
         },
@@ -271,33 +278,33 @@ describe('pullDrive', () => {
     expect(outcome?.changedSubjects).toHaveLength(2);
   });
 
-  it('asks for the checkpoint only after segments alone left history missing', async () => {
-    const keys = [checkpointKey(4), segmentKey(OTHER, 1)];
-    const plans: boolean[] = [];
-    let anchored = false;
+  it('fetches a checkpoint another device published, once, though no lane moved', async () => {
+    // A checkpoint pass writes no segment: OTHER's lane head is where this
+    // device left it, and the edits are in checkpoint 4 only.
+    const keys = [checkpointKey(3), checkpointKey(4), segmentKey(OTHER, 1)];
+    let applied = 3;
+    const asked: [number, number | undefined][] = [];
     const db = {
       vaultExport: vi.fn(async () => null),
       vaultCommitSegment: vi.fn(),
+      // As `plan_pull`: without a listing the published number decides, with
+      // one the newest listed checkpoint above the applied one is fetched.
       vaultPullPlan: vi.fn(
         async (
           _p: string,
           _d: string,
           _heads: Record<string, number>,
           listed: string[] = [],
-          withAnchor = false,
+          published?: number,
         ) => {
-          if (listed.length) plans.push(withAnchor);
+          asked.push([listed.length, published]);
+          const anchor =
+            listed.length && applied < 4 ? checkpointKey(4) : undefined;
 
           return {
-            behind: !anchored,
-            objects: anchored
-              ? []
-              : withAnchor
-                ? [checkpointKey(4), segmentKey(OTHER, 1)]
-                : listed.length
-                  ? [segmentKey(OTHER, 1)]
-                  : [],
-            anchor: withAnchor && !anchored ? checkpointKey(4) : null,
+            behind: listed.length ? !!anchor : (published ?? 0) > applied,
+            objects: anchor ? [anchor] : [],
+            anchor: anchor ?? null,
           };
         },
       ),
@@ -309,45 +316,53 @@ describe('pullDrive', () => {
           _d: string,
           objects: { objectKey: string }[],
         ) => {
-          const withCheckpoint = objects.some(
-            o => o.objectKey === checkpointKey(4),
-          );
-          anchored = withCheckpoint;
+          if (objects.some(o => o.objectKey === checkpointKey(4))) applied = 4;
 
           return {
             packsRead: objects.length,
-            resourcesRestored: withCheckpoint ? 3 : 0,
+            resourcesRestored: 1,
             tombstonesApplied: 0,
             objectsSkipped: 0,
-            // The segment hangs off a checkpoint this device never applied.
-            objectsUnreadable: withCheckpoint ? 0 : 1,
+            objectsUnreadable: 0,
             changedSubjects: ['did:ad:note'],
             removedSubjects: [],
           };
         },
       ),
     } satisfies VaultCapableDb;
-    let outcome: Awaited<ReturnType<typeof pullDrive>> | undefined;
+    const outcomes: Awaited<ReturnType<typeof pullDrive>>[] = [];
 
-    await acrossHttp(vaultRoutes(keys, { [OTHER]: 1 }), async () => {
-      outcome = await pullDrive({ ...pullArgs, db });
-    });
+    const calls = await acrossHttp(
+      vaultRoutes(keys, { [OTHER]: 1 }),
+      async () => {
+        outcomes.push(await pullDrive({ ...pullArgs, db }));
+        outcomes.push(await pullDrive({ ...pullArgs, db }));
+      },
+    );
 
+    // The state's own checkpoint list is what told the first, listing-free
+    // question that there is something new.
+    expect(asked[0]).toEqual([0, 4]);
     expect(
       vi
         .mocked(db.vaultImport)
         .mock.calls.map(call =>
           (call[4] as { objectKey: string }[]).map(o => o.objectKey),
         ),
-    ).toEqual([
-      [segmentKey(OTHER, 1)],
-      [checkpointKey(4), segmentKey(OTHER, 1)],
+    ).toEqual([[checkpointKey(4)]]);
+    expect(outcomes[0].status).toBe('pulled');
+    expect(outcomes[0].changedSubjects).toEqual(['did:ad:note']);
+    // State, listing, signing request, the one body; then the second pull is
+    // one state read and nothing else.
+    expect(calls).toEqual([
+      'GET state',
+      'GET objects',
+      'POST download-urls',
+      `GET ${encodeURIComponent(checkpointKey(4))}`,
+      'GET state',
     ]);
-    // Planned without the checkpoint first, twice (the second plan is what
-    // shows the first changed nothing), and only then with it.
-    expect(plans.slice(0, 3)).toEqual([false, false, true]);
-    expect(outcome?.status).toBe('pulled');
-    expect(outcome?.changedSubjects).toEqual(['did:ad:note']);
+    expect(outcomes[1].status).toBe('up-to-date');
+    expect(outcomes[1].objects).toBe(0);
   });
 
   it('reports a pull that stays incomplete, and does not repeat it for the same vault state', async () => {

@@ -169,8 +169,8 @@ impl Device {
 
     /// What a host does to catch up: list, let [`plan_pull`] choose, download
     /// only that, import. When updates are left waiting on history the pull
-    /// asks again, and takes the checkpoint only once nothing else helps.
-    /// Returns the objects left unapplied.
+    /// plans again, until the plan stops changing. Returns the objects left
+    /// unapplied.
     async fn pull(&self, vault: &dyn VaultObjectStore) -> usize {
         let keys: Vec<String> = vault
             .list(&drive_prefix(PSEUDONYM))
@@ -178,21 +178,16 @@ impl Device {
             .into_iter()
             .filter(|key| parse_blob_key(key).is_none())
             .collect();
-        let mut with_anchor = false;
         let mut previous: Option<Vec<String>> = None;
         loop {
             let state = read_lane_state(&self.db, PSEUDONYM, &self.lane);
-            let plan = plan_pull(&state, &self.lane, &BTreeMap::new(), &keys, with_anchor);
+            let plan = plan_pull(&state, &self.lane, &BTreeMap::new(), &keys, 0);
             if plan.objects.is_empty() {
                 return 0;
             }
             if previous.as_ref() == Some(&plan.objects) {
                 // The same download again would end the same way.
-                if with_anchor {
-                    return plan.objects.len();
-                }
-                with_anchor = true;
-                continue;
+                return plan.objects.len();
             }
             let summary = import_vault_objects(
                 &self.db,
@@ -520,6 +515,100 @@ async fn a_pruned_chain_falls_back_to_the_checkpoint() {
     assert_eq!(a.backup(&drive, &left).await, None);
 }
 
+/// A pass is a delta or a checkpoint, and a checkpoint takes no segment
+/// number. So B's unshipped edit travels only inside B's checkpoint, and B's
+/// lane head does not move. A has to take that checkpoint, once, or it would
+/// call itself up to date without the edit.
+#[tokio::test]
+async fn an_edit_shipped_only_in_a_checkpoint_reaches_the_other_devices() {
+    let vault = MemoryVaultStore::new();
+    let (a, b, _c, drive, notes) = three_devices("vault_md_ckpt_only", &vault).await;
+
+    b.rename(&notes[0], "only in b's checkpoint").await;
+    let anchor = b.checkpoint(&drive, &vault).await;
+    assert_eq!(anchor.kind, SegmentKind::Checkpoint);
+    assert_eq!(
+        vault.list(&lane_prefix(PSEUDONYM, &b.lane)).unwrap().len(),
+        1,
+        "the checkpoint pass wrote no segment: B's lane head did not move"
+    );
+
+    let seen = Metered::new(&vault);
+    assert_eq!(a.pull(&seen).await, 0);
+    assert_eq!(seen.keys(), vec![anchor.object_key.clone()]);
+    assert_eq!(
+        a.value(&notes[0], crate::urls::NAME).await,
+        "only in b's checkpoint"
+    );
+    assert_eq!(a.contents(&drive).await, b.contents(&drive).await);
+    assert_eq!(
+        read_lane_state(&a.db, PSEUDONYM, &a.lane).applied_checkpoint,
+        2
+    );
+
+    // Taken once: the next pull downloads nothing, and nothing goes back up.
+    let idle = Metered::new(&vault);
+    assert_eq!(a.pull(&idle).await, 0);
+    assert_eq!(idle.keys(), Vec::<String>::new());
+    let stored = vault.len();
+    assert_eq!(a.backup(&drive, &vault).await, None);
+    assert_eq!(vault.len(), stored);
+}
+
+/// A device holds what its own checkpoint holds, so it never downloads it.
+/// Nothing in the key says who published a checkpoint; the device remembers
+/// the number when the upload is confirmed.
+#[tokio::test]
+async fn a_device_does_not_download_its_own_checkpoint() {
+    let vault = MemoryVaultStore::new();
+    let (a, b, _c, drive, notes) = three_devices("vault_md_own_ckpt", &vault).await;
+
+    b.rename(&notes[0], "b's edit").await;
+    let own = b.checkpoint(&drive, &vault).await;
+    assert_eq!(own.object_key, checkpoint_key(PSEUDONYM, 2));
+    let state = read_lane_state(&b.db, PSEUDONYM, &b.lane);
+    assert_eq!(state.applied_checkpoint, 2);
+    let keys = vault.list(&drive_prefix(PSEUDONYM)).unwrap();
+    assert!(!plan_pull(&state, &b.lane, &BTreeMap::new(), &[], 2).behind);
+    assert!(!plan_pull(&state, &b.lane, &BTreeMap::new(), &keys, 0).behind);
+
+    let seen = Metered::new(&vault);
+    assert_eq!(b.pull(&seen).await, 0);
+    assert_eq!(seen.keys(), Vec::<String>::new());
+
+    // The first device too: A wrote checkpoint 1 and never restored it.
+    assert_eq!(
+        read_lane_state(&a.db, PSEUDONYM, &a.lane).applied_checkpoint,
+        1
+    );
+
+    // A checkpoint that was sealed and never confirmed is not remembered: the
+    // number may yet go to another device. Fetching one's own costs a
+    // download; skipping someone else's would cost their edits.
+    b.rename(&notes[1], "sealed, never confirmed").await;
+    let observed = BTreeMap::from([(b.lane.clone(), 1u32)]);
+    export_vault_segment(
+        &b.db,
+        &drive,
+        &key(),
+        &MemoryVaultStore::new(),
+        PSEUDONYM,
+        &b.lane,
+        2,
+        3,
+        false,
+        &observed,
+        CheckpointPolicy::default(),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    assert_eq!(
+        read_lane_state(&b.db, PSEUDONYM, &b.lane).applied_checkpoint,
+        2
+    );
+}
+
 /// The import stores its data first and records its cursors after. A crash in
 /// between leaves a device that holds the ops and does not know it: the next
 /// pull fetches the same objects again and ends in the same state, and a
@@ -770,25 +859,38 @@ fn a_pull_plan_names_only_what_the_cursor_lacks() {
         ..Default::default()
     };
 
-    // Up to date: nothing, however many checkpoints and own segments exist.
+    // Up to date: nothing, however many own segments and held checkpoints.
     assert_eq!(
-        plan_pull(&state(5, 0), &me, &heads, &keys, false),
+        plan_pull(&state(5, 2), &me, &heads, &keys, 0),
         PullPlan::default()
     );
-    // Even when asked to anchor: there is nothing to anchor.
+    // The one-request check, before anything is listed: lane heads and the
+    // newest published checkpoint number are enough to say "nothing new".
+    assert!(!plan_pull(&state(5, 2), &me, &heads, &[], 2).behind);
+    assert!(plan_pull(&state(5, 1), &me, &heads, &[], 2).behind);
+    assert!(plan_pull(&state(4, 2), &me, &heads, &[], 2).behind);
+    // A published checkpoint that is no longer stored: with the listing in
+    // hand there is nothing to fetch, and the device is not behind.
     assert_eq!(
-        plan_pull(&state(5, 0), &me, &heads, &keys, true),
+        plan_pull(&state(5, 2), &me, &heads, &keys, 3),
         PullPlan::default()
     );
 
-    // One segment behind on an unbroken chain: that segment alone.
-    let plan = plan_pull(&state(4, 0), &me, &heads, &keys, false);
+    // One segment behind, checkpoints held: that segment alone.
+    let plan = plan_pull(&state(4, 2), &me, &heads, &keys, 0);
     assert!(plan.behind);
     assert_eq!(plan.objects, vec![segment_key(PSEUDONYM, &other, 5)]);
     assert_eq!(plan.anchor, None);
 
-    // Segment 3 was pruned: the newest checkpoint, and only the newest.
-    let plan = plan_pull(&state(2, 0), &me, &heads, &keys, false);
+    // No lane moved, but a checkpoint this device does not hold is listed. It
+    // may carry edits that are in no segment: the newest, and only the newest.
+    let plan = plan_pull(&state(5, 0), &me, &heads, &keys, 0);
+    assert!(plan.behind);
+    assert_eq!(plan.anchor, Some(checkpoint_key(PSEUDONYM, 2)));
+    assert_eq!(plan.objects, vec![checkpoint_key(PSEUDONYM, 2)]);
+
+    // Segment 3 was pruned: that same checkpoint closes the hole.
+    let plan = plan_pull(&state(2, 1), &me, &heads, &keys, 0);
     assert_eq!(plan.anchor, Some(checkpoint_key(PSEUDONYM, 2)));
     assert_eq!(
         plan.objects,
@@ -800,14 +902,14 @@ fn a_pull_plan_names_only_what_the_cursor_lacks() {
     );
 
     // That checkpoint was applied already: it is not downloaded again.
-    let plan = plan_pull(&state(2, 2), &me, &heads, &keys, false);
+    let plan = plan_pull(&state(2, 2), &me, &heads, &keys, 0);
     assert_eq!(plan.anchor, None);
     assert_eq!(plan.objects.len(), 2);
 
     // The control plane knows of a segment the listing does not hold: behind,
-    // and the chain to the head is broken.
+    // with nothing to fetch.
     let ahead = BTreeMap::from([(other.clone(), 6)]);
-    let plan = plan_pull(&state(5, 2), &me, &ahead, &keys, false);
+    let plan = plan_pull(&state(5, 2), &me, &ahead, &keys, 0);
     assert!(plan.behind);
     assert_eq!(plan.objects, Vec::<String>::new());
 }

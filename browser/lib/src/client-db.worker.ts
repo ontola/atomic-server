@@ -234,7 +234,7 @@ export interface ClientDbRpc {
       devicePubkey: string;
       laneHeads: Record<string, number>;
       objectKeys: string[];
-      withAnchor: boolean;
+      publishedCheckpoint: number;
     },
     VaultPullPlan,
   ];
@@ -543,7 +543,7 @@ const handlers: Handlers = {
       m.devicePubkey,
       m.laneHeads,
       m.objectKeys,
-      m.withAnchor,
+      m.publishedCheckpoint,
     ),
   // Backup completion must survive an immediate reload, or the cursor is lost
   // and the same data uploads again. Keep the retry armed if flush fails, but

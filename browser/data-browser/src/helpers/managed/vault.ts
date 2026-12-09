@@ -381,7 +381,8 @@ export type VaultCapableDb = Partial<VaultBlobDb> & {
     devicePubkey: string,
     laneHeads: Record<string, number>,
     objectKeys?: string[],
-    withAnchor?: boolean,
+    /** The highest `checkpoint_n` in `GET /state`; read while nothing is listed. */
+    publishedCheckpoint?: number,
   ): Promise<{ behind: boolean; objects: string[]; anchor?: string | null }>;
   /** Marks a sealed segment as durably stored. See `backupDrive`. */
   vaultCommitSegment(
@@ -2205,13 +2206,15 @@ export function forgetStuckPulls(): void {
  * Catch up with what other devices backed up, on a device that already holds
  * the drive.
  *
- * One request (`GET /state`) answers the usual case: no other lane moved, so
- * there is nothing to list or download. Otherwise the objects are listed and
+ * One request (`GET /state`) answers the usual case: no other lane moved and
+ * no checkpoint was published that this device does not hold, so there is
+ * nothing to list or download. Otherwise the objects are listed and
  * `plan_pull` (Rust, shared by every host) names the ones to fetch: segments
- * above this device's download cursor, from lanes other than its own. The
- * newest checkpoint is fetched only when the chain to a lane's head is broken
- * (segments pruned), or when a first attempt left updates waiting on history
- * this device lacks. The import is the restore's own (`vaultImport`).
+ * above this device's download cursor, from lanes other than its own, and the
+ * newest checkpoint when this device neither applied nor wrote it. A
+ * checkpoint pass writes no segment, so edits its writer had not shipped yet
+ * are in that checkpoint only; it is as large as the drive and is fetched
+ * once. The import is the restore's own (`vaultImport`).
  *
  * File bytes are not fetched here: finding one file still means scanning the
  * stored files (`restoreDriveBlobs`), which a pull must not do every time.
@@ -2256,10 +2259,13 @@ async function pullDriveLocked({
   const state = await getVaultState(drivePseudonym, signal);
   signal?.throwIfAborted();
 
+  const published = nextCheckpointFor(state) - 1;
   const idle = await db.vaultPullPlan(
     drivePseudonym,
     devicePubkey,
     state.lanes,
+    [],
+    published,
   );
 
   if (!idle.behind) {
@@ -2268,10 +2274,7 @@ async function pullDriveLocked({
     return outcome;
   }
 
-  const seen = JSON.stringify([
-    Object.entries(state.lanes).sort(),
-    nextCheckpointFor(state),
-  ]);
+  const seen = JSON.stringify([Object.entries(state.lanes).sort(), published]);
 
   if (stuckPulls.get(drivePseudonym) === seen) {
     return { ...outcome, status: 'partial' };
@@ -2300,7 +2303,6 @@ async function pullDriveLocked({
   const changed = new Set<string>();
   const removed = new Set<string>();
   let unreadable = 0;
-  let withAnchor = false;
   let previous: string | undefined;
 
   const importObjects = async (objects: VaultObject[]) => {
@@ -2339,15 +2341,15 @@ async function pullDriveLocked({
 
   // Each round either imports something new or is the last. A round that
   // left updates waiting is planned again: what they waited on may have come
-  // in with a later object. Only when the plan stops changing is the
-  // checkpoint asked for, and only then is the pull called partial.
+  // in with a later object. Only when the plan stops changing is the pull
+  // called partial.
   for (let round = 0; round < 8; round++) {
     const plan = await db.vaultPullPlan(
       drivePseudonym,
       devicePubkey,
       state.lanes,
       keys,
-      withAnchor,
+      published,
     );
     const wanted = plan.objects.join('\n');
 
@@ -2358,11 +2360,7 @@ async function pullDriveLocked({
       break;
     }
 
-    if (wanted === previous) {
-      if (withAnchor) break;
-      withAnchor = true;
-      continue;
-    }
+    if (wanted === previous) break;
 
     previous = wanted;
     unreadable = 0;

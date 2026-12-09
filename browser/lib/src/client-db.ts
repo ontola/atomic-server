@@ -1463,23 +1463,25 @@ export class ClientDbWorker {
    * What this device has to download to catch up with what other devices
    * backed up. `laneHeads` is the control plane's `{device: newest segment}`
    * map, `objectKeys` the listing. Call it with an empty listing first: when
-   * `behind` is false there is nothing to list or download. `withAnchor` also
-   * asks for the newest checkpoint, after a pull without it left updates
-   * waiting on missing history.
+   * `behind` is false there is nothing to list or download.
+   * `publishedCheckpoint` is the highest `checkpoint_n` the control plane
+   * reports: with an empty listing, a number above the newest checkpoint this
+   * device holds also means `behind`, because a checkpoint pass writes no
+   * segment and may carry edits that are nowhere else.
    */
   vaultPullPlan(
     drivePseudonym: string,
     devicePubkey: string,
     laneHeads: Record<string, number>,
     objectKeys: string[] = [],
-    withAnchor = false,
+    publishedCheckpoint = 0,
   ): Promise<VaultPullPlan> {
     return this.call('vaultPullPlan', {
       drivePseudonym,
       devicePubkey,
       laneHeads,
       objectKeys,
-      withAnchor,
+      publishedCheckpoint,
     });
   }
 

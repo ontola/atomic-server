@@ -349,30 +349,45 @@ matters most.
 ## Pull: catching up on a device that has the drive
 
 ```rust
-plan_pull(lane_state, device, lane_heads, keys, with_anchor) -> PullPlan
+plan_pull(lane_state, device, lane_heads, keys, published_checkpoint) -> PullPlan
 import_vault_objects(store, key, vault, &plan.objects, lane)
 ```
 
 A device that already holds the drive does not restore; it pulls. Its
 **download cursor** is local, like the export cursor: per remote lane the
 highest segment imported without a gap (`imported_lanes`, the same record a
-checkpoint's coverage is built from), plus the newest checkpoint it applied in
-full (`applied_checkpoint`).
+checkpoint's coverage is built from), plus the newest checkpoint it holds in
+full (`applied_checkpoint`): one it applied, or one it wrote itself. Nothing in
+a checkpoint's key says who published it, so a device records its own number
+when the upload is confirmed (`commit_lane_state`). A pass that was sealed and
+never confirmed records nothing, which at worst costs one download of the
+device's own checkpoint and never skips another device's.
 
 - `lane_heads` is the control plane's `{device: newest segment}` map from
-  `GET /state`. When no other lane's head is above the cursor the pull is done:
-  one request, no listing, no download.
+  `GET /state`, and `published_checkpoint` the highest `checkpoint_n` in that
+  same answer. When no other lane's head is above the cursor and no published
+  checkpoint is above `applied_checkpoint`, the pull is done: one request, no
+  listing, no download.
 - Otherwise the listing is read and every segment above the cursor, from lanes
   other than the device's own, is downloaded and imported in key order (the
   browser imports 16 objects per call, so a long catch-up is not held in
   memory whole).
-- The newest checkpoint is downloaded only when it is newer than
-  `applied_checkpoint` **and** the segments cannot do it alone: the chain from
-  the cursor to a lane's head has a hole (the control plane pruned what a
-  checkpoint covers), or a first attempt left updates waiting on history
-  (`with_anchor`). That import takes the checkpoint and the segments in one
-  batch, because the checkpoint's maps decide the order, exactly as in a
-  restore. Older checkpoints are never downloaded by a pull.
+- The newest listed checkpoint is downloaded whenever its number is above
+  `applied_checkpoint`. It has to be: a backup pass is a delta **or** a
+  checkpoint, and a checkpoint takes no segment number. Edits its writer had
+  not shipped yet are in that checkpoint and in no segment, and no lane head
+  moved, so a pull that looked at segments only would call itself up to date
+  without them. The same checkpoint is what closes a hole in a chain (the
+  control plane pruned what it covers). That import takes the checkpoint and
+  the segments in one batch, because the checkpoint's maps decide the order,
+  exactly as in a restore. Once it applied in full its number is recorded and
+  it is not fetched again. Older checkpoints are never downloaded by a pull.
+- The cost: every checkpoint another device publishes is downloaded once by
+  each other device, and a checkpoint is as large as the drive, also when it
+  carries nothing beyond the segments already pulled. A marker on the
+  published record saying "this checkpoint holds nothing that is not in its
+  segments" would let a pull skip those. That needs a field in the control
+  plane and is not built.
 - A pull that still has updates waiting is reported as partial, not as synced,
   and is not repeated until the vault's state changes.
 
@@ -395,7 +410,15 @@ the stored files); the desktop app's node has no `vaultPullPlan` command yet,
 so it backs up without pulling; other tabs are protected from overwriting a
 pull but do not show it until they reload the resource; and a lane whose
 missing segments no checkpoint newer than the applied one covers stays
-"partial".
+"partial". Only the newest checkpoint is pulled: when two devices each publish
+one without pulling the other's in between, edits that are only in the older
+one reach the others with its writer's next checkpoint, not before. The same
+holds for a device that publishes its own checkpoint in the moment between its
+pull and another device's checkpoint landing under a lower number. Pulling
+before every backup pass keeps both windows to seconds. And when the newest
+published checkpoint is no longer stored (its snapshot was deleted), a
+no-change pull costs the listing as well as the state, until the next
+checkpoint.
 
 ## What this does not do yet
 
