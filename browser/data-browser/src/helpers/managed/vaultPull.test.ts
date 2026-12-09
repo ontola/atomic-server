@@ -1,0 +1,606 @@
+import {
+  createServer,
+  type IncomingMessage,
+  type ServerResponse,
+} from 'node:http';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import {
+  forgetStuckPulls,
+  pullDrive,
+  runVaultBackup,
+  withVaultLock,
+  type VaultCapableDb,
+} from './vault';
+
+/**
+ * Cloud Vault as a sync method, the network half: what a pull asks the control
+ * plane for, and that two tabs never write the same segment. Requests cross a
+ * real loopback socket; the database is a fake, because what bytes mean is
+ * proven in Rust (`lib/src/vault/multi_device_tests.rs`).
+ */
+
+const PSEUDONYM = 'loopback';
+const ME = 'aa'.repeat(32);
+const OTHER = 'bb'.repeat(32);
+const prefix = `vault/${PSEUDONYM}`;
+const segmentKey = (lane: string, n: number) =>
+  `${prefix}/lanes/${lane}/seg-${String(n).padStart(6, '0')}.pack`;
+const checkpointKey = (n: number) =>
+  `${prefix}/checkpoints/ckpt-${String(n).padStart(6, '0')}.loro`;
+
+const enrollment = {
+  id: '1',
+  drive_subject: 'did:ad:drive',
+  drive_pseudonym: PSEUDONYM,
+  status: 'active',
+  used_bytes: 0,
+  quota_bytes: 1000,
+  last_backup_at: null,
+  key_epoch: 1,
+};
+
+type Route = (
+  req: IncomingMessage,
+  body: Buffer,
+  origin: string,
+) => [number, unknown] | Promise<[number, unknown]>;
+
+async function acrossHttp(route: Route, test: () => Promise<void>) {
+  const calls: string[] = [];
+  let origin = '';
+  const server = createServer(async (req, res: ServerResponse) => {
+    const chunks: Buffer[] = [];
+    for await (const chunk of req) chunks.push(Buffer.from(chunk));
+    calls.push(`${req.method} ${req.url?.split('/').pop()}`);
+    const [status, payload] = await route(req, Buffer.concat(chunks), origin);
+    res.writeHead(status, {
+      'Content-Type': Buffer.isBuffer(payload)
+        ? 'application/octet-stream'
+        : 'application/json',
+    });
+    res.end(Buffer.isBuffer(payload) ? payload : JSON.stringify(payload));
+  });
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+  const address = server.address();
+  if (!address || typeof address === 'string')
+    throw new Error('No socket address');
+  origin = `http://127.0.0.1:${address.port}`;
+  vi.stubEnv('VITE_MANAGED_PORTAL_URL', origin);
+
+  try {
+    await test();
+
+    return calls;
+  } finally {
+    vi.unstubAllEnvs();
+    await new Promise<void>(resolve => server.close(() => resolve()));
+  }
+}
+
+/** A vault holding `keys`, served the way the control plane serves one. */
+function vaultRoutes(keys: string[], lanes: Record<string, number>): Route {
+  return (req, _body, origin) => {
+    const url = req.url ?? '';
+
+    if (url.endsWith('/state')) {
+      return [
+        200,
+        {
+          enrollment,
+          lanes,
+          checkpoints: [],
+          pending_uploads: 0,
+          confirmed_objects: keys.length,
+        },
+      ];
+    }
+
+    if (url.endsWith('/objects')) {
+      return [
+        200,
+        keys.map(key => ({
+          object_id: key,
+          object_key: key,
+          kind: key.endsWith('.loro') ? 'checkpoint' : 'pack',
+          size_bytes: 1,
+          key_epoch: 1,
+          lane_device_pubkey: null,
+          segment: null,
+        })),
+      ];
+    }
+
+    if (url.endsWith('/download-urls')) {
+      const { object_ids } = JSON.parse(_body.toString()) as {
+        object_ids: string[];
+      };
+
+      return [
+        200,
+        {
+          downloads: object_ids.map(id => ({
+            object_id: id,
+            object_key: id,
+            url: `${origin}/body/${encodeURIComponent(id)}`,
+          })),
+        },
+      ];
+    }
+
+    if (url.startsWith('/body/')) {
+      return [200, Buffer.from(decodeURIComponent(url.slice('/body/'.length)))];
+    }
+
+    return [404, { error: 'unexpected route' }];
+  };
+}
+
+/**
+ * A database whose download cursor is `imported`: the plan is every listed
+ * segment of another lane above it, like `plan_pull` on an unbroken chain.
+ */
+function pullingDb(imported: Record<string, number>) {
+  const laneOf = (key: string) => key.split('/lanes/')[1]?.split('/')[0];
+  const segmentOf = (key: string) => Number(key.match(/seg-(\d+)/)?.[1] ?? 0);
+  const imports: string[][] = [];
+  const db = {
+    vaultExport: vi.fn(async () => null),
+    vaultCommitSegment: vi.fn(),
+    vaultPullPlan: vi.fn(
+      async (
+        _pseudonym: string,
+        device: string,
+        heads: Record<string, number>,
+        keys: string[] = [],
+      ) => ({
+        behind: Object.entries(heads).some(
+          ([lane, head]) => lane !== device && head > (imported[lane] ?? 0),
+        ),
+        objects: keys.filter(key => {
+          const lane = laneOf(key);
+
+          return (
+            !!lane && lane !== device && segmentOf(key) > (imported[lane] ?? 0)
+          );
+        }),
+        anchor: null,
+      }),
+    ),
+    vaultImport: vi.fn(
+      async (
+        _key: Uint8Array,
+        _epoch: number,
+        _pseudonym: string,
+        _device: string,
+        objects: { objectKey: string; sealed: Uint8Array }[],
+      ) => {
+        imports.push(objects.map(o => o.objectKey));
+
+        for (const { objectKey, sealed } of objects) {
+          // The body that was downloaded is this object's own.
+          expect(new TextDecoder().decode(sealed)).toBe(objectKey);
+          const lane = laneOf(objectKey);
+          if (lane) imported[lane] = segmentOf(objectKey);
+        }
+
+        return {
+          packsRead: objects.length,
+          resourcesRestored: objects.length,
+          tombstonesApplied: 0,
+          objectsSkipped: 0,
+          objectsUnreadable: 0,
+          changedSubjects: objects.map(o => `did:ad:changed-by:${o.objectKey}`),
+          removedSubjects: [],
+        };
+      },
+    ),
+  } satisfies VaultCapableDb;
+
+  return { db, imports };
+}
+
+const pullArgs = {
+  drivePseudonym: PSEUDONYM,
+  devicePubkey: ME,
+  driveKey: new Uint8Array(32).fill(7),
+  driveKeyEpoch: 1,
+};
+
+afterEach(() => {
+  forgetStuckPulls();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+describe('pullDrive', () => {
+  it('costs one request and no download when no other device wrote', async () => {
+    const keys = [
+      checkpointKey(1),
+      segmentKey(ME, 1),
+      segmentKey(ME, 2),
+      segmentKey(OTHER, 1),
+    ];
+    const { db } = pullingDb({ [OTHER]: 1 });
+    let outcome: Awaited<ReturnType<typeof pullDrive>> | undefined;
+
+    const calls = await acrossHttp(
+      vaultRoutes(keys, { [ME]: 2, [OTHER]: 1 }),
+      async () => {
+        outcome = await pullDrive({ ...pullArgs, db });
+      },
+    );
+
+    expect(calls).toEqual(['GET state']);
+    expect(outcome).toEqual({
+      status: 'up-to-date',
+      objects: 0,
+      changedSubjects: [],
+      removedSubjects: [],
+    });
+    expect(db.vaultImport).not.toHaveBeenCalled();
+  });
+
+  it('downloads only the segments above the cursor, from other lanes', async () => {
+    const keys = [
+      checkpointKey(1),
+      segmentKey(ME, 1),
+      segmentKey(OTHER, 1),
+      segmentKey(OTHER, 2),
+      segmentKey(OTHER, 3),
+    ];
+    const { db, imports } = pullingDb({ [OTHER]: 1 });
+    let outcome: Awaited<ReturnType<typeof pullDrive>> | undefined;
+
+    const calls = await acrossHttp(
+      vaultRoutes(keys, { [ME]: 1, [OTHER]: 3 }),
+      async () => {
+        outcome = await pullDrive({ ...pullArgs, db });
+      },
+    );
+
+    expect(imports).toEqual([[segmentKey(OTHER, 2), segmentKey(OTHER, 3)]]);
+    // One state read, one listing, one signing request, the two bodies.
+    expect(calls.slice(0, 3)).toEqual([
+      'GET state',
+      'GET objects',
+      'POST download-urls',
+    ]);
+    expect(calls).toHaveLength(5);
+    expect(outcome?.status).toBe('pulled');
+    expect(outcome?.objects).toBe(2);
+    expect(outcome?.changedSubjects).toHaveLength(2);
+  });
+
+  it('asks for the checkpoint only after segments alone left history missing', async () => {
+    const keys = [checkpointKey(4), segmentKey(OTHER, 1)];
+    const plans: boolean[] = [];
+    let anchored = false;
+    const db = {
+      vaultExport: vi.fn(async () => null),
+      vaultCommitSegment: vi.fn(),
+      vaultPullPlan: vi.fn(
+        async (
+          _p: string,
+          _d: string,
+          _heads: Record<string, number>,
+          listed: string[] = [],
+          withAnchor = false,
+        ) => {
+          if (listed.length) plans.push(withAnchor);
+
+          return {
+            behind: !anchored,
+            objects: anchored
+              ? []
+              : withAnchor
+                ? [checkpointKey(4), segmentKey(OTHER, 1)]
+                : listed.length
+                  ? [segmentKey(OTHER, 1)]
+                  : [],
+            anchor: withAnchor && !anchored ? checkpointKey(4) : null,
+          };
+        },
+      ),
+      vaultImport: vi.fn(
+        async (
+          _k: Uint8Array,
+          _e: number,
+          _p: string,
+          _d: string,
+          objects: { objectKey: string }[],
+        ) => {
+          const withCheckpoint = objects.some(
+            o => o.objectKey === checkpointKey(4),
+          );
+          anchored = withCheckpoint;
+
+          return {
+            packsRead: objects.length,
+            resourcesRestored: withCheckpoint ? 3 : 0,
+            tombstonesApplied: 0,
+            objectsSkipped: 0,
+            // The segment hangs off a checkpoint this device never applied.
+            objectsUnreadable: withCheckpoint ? 0 : 1,
+            changedSubjects: ['did:ad:note'],
+            removedSubjects: [],
+          };
+        },
+      ),
+    } satisfies VaultCapableDb;
+    let outcome: Awaited<ReturnType<typeof pullDrive>> | undefined;
+
+    await acrossHttp(vaultRoutes(keys, { [OTHER]: 1 }), async () => {
+      outcome = await pullDrive({ ...pullArgs, db });
+    });
+
+    expect(
+      vi
+        .mocked(db.vaultImport)
+        .mock.calls.map(call =>
+          (call[4] as { objectKey: string }[]).map(o => o.objectKey),
+        ),
+    ).toEqual([
+      [segmentKey(OTHER, 1)],
+      [checkpointKey(4), segmentKey(OTHER, 1)],
+    ]);
+    // Planned without the checkpoint first, twice (the second plan is what
+    // shows the first changed nothing), and only then with it.
+    expect(plans.slice(0, 3)).toEqual([false, false, true]);
+    expect(outcome?.status).toBe('pulled');
+    expect(outcome?.changedSubjects).toEqual(['did:ad:note']);
+  });
+
+  it('reports a pull that stays incomplete, and does not repeat it for the same vault state', async () => {
+    const keys = [segmentKey(OTHER, 2)];
+    const db = {
+      vaultExport: vi.fn(async () => null),
+      vaultCommitSegment: vi.fn(),
+      vaultPullPlan: vi.fn(async () => ({
+        behind: true,
+        objects: [segmentKey(OTHER, 2)],
+        anchor: null,
+      })),
+      vaultImport: vi.fn(async () => ({
+        packsRead: 1,
+        resourcesRestored: 0,
+        tombstonesApplied: 0,
+        objectsSkipped: 0,
+        objectsUnreadable: 1,
+        changedSubjects: [],
+        removedSubjects: [],
+      })),
+    } satisfies VaultCapableDb;
+    const outcomes: string[] = [];
+
+    const calls = await acrossHttp(
+      vaultRoutes(keys, { [OTHER]: 2 }),
+      async () => {
+        outcomes.push((await pullDrive({ ...pullArgs, db })).status);
+        outcomes.push((await pullDrive({ ...pullArgs, db })).status);
+      },
+    );
+
+    // Never "pulled" or "up-to-date" while history is missing.
+    expect(outcomes).toEqual(['partial', 'partial']);
+    expect(db.vaultImport).toHaveBeenCalledTimes(1);
+    // The second pull read the state and stopped there.
+    expect(calls.filter(call => call === 'GET state')).toHaveLength(2);
+    expect(calls.filter(call => call === 'GET objects')).toHaveLength(1);
+  });
+
+  it('does nothing on a database that cannot pull', async () => {
+    const db: VaultCapableDb = {
+      vaultExport: vi.fn(async () => null),
+      vaultImport: vi.fn(),
+      vaultCommitSegment: vi.fn(),
+    };
+    const calls = await acrossHttp(vaultRoutes([], {}), async () => {
+      expect((await pullDrive({ ...pullArgs, db })).status).toBe('up-to-date');
+    });
+
+    expect(calls).toEqual([]);
+  });
+});
+
+/** `navigator.locks` for one origin: holders of a name run one after another. */
+function fakeLocks() {
+  const tails = new Map<string, Promise<unknown>>();
+
+  return {
+    request: vi.fn(
+      (name: string, options: unknown, work?: () => Promise<unknown>) => {
+        const run = (tails.get(name) ?? Promise.resolve()).then(() =>
+          (work ?? (options as () => Promise<unknown>))(),
+        );
+        tails.set(
+          name,
+          run.catch(() => undefined),
+        );
+
+        return run;
+      },
+    ),
+  };
+}
+
+describe('one Cloud Vault writer per drive across tabs', () => {
+  /**
+   * Two tabs are two copies of the module (each has its own in-flight map)
+   * over one database and one control plane. Each backs up at the same moment.
+   */
+  async function twoTabsBackUp() {
+    const lanes: Record<string, number> = {};
+    const events: string[] = [];
+
+    const route: Route = async (req, body, origin) => {
+      const url = req.url ?? '';
+
+      if (url.endsWith('/state')) {
+        return [
+          200,
+          {
+            enrollment,
+            lanes: { ...lanes },
+            checkpoints: [{ checkpoint_n: 1 }],
+            pending_uploads: 0,
+            confirmed_objects: 1,
+          },
+        ];
+      }
+
+      if (url.endsWith('/upload-urls')) {
+        const { objects } = JSON.parse(body.toString()) as {
+          objects: { segment: number }[];
+        };
+        const key = segmentKey(ME, objects[0].segment);
+
+        return [
+          200,
+          {
+            uploads: [
+              {
+                object_id: key,
+                object_key: key,
+                url: `${origin}/put/${objects[0].segment}`,
+                method: 'PUT',
+                headers: [],
+                size_bytes: 2,
+              },
+            ],
+          },
+        ];
+      }
+
+      if (url.startsWith('/put/')) {
+        // Storage is slower than the control plane, which is what lets a
+        // second writer get in between.
+        await new Promise(resolve => setTimeout(resolve, 20));
+        events.push(`put ${url.slice('/put/'.length)}`);
+
+        return [200, {}];
+      }
+
+      if (url.endsWith('/confirm-upload')) {
+        lanes[ME] = (lanes[ME] ?? 0) + 1;
+
+        return [200, {}];
+      }
+
+      return [404, { error: `unexpected route ${url}` }];
+    };
+
+    const tab = async (name: string) => {
+      vi.resetModules();
+      const vault = await import('./vault');
+      const db: VaultCapableDb = {
+        vaultExport: vi.fn(async (...args: unknown[]) => {
+          const segment = args[5] as number;
+          events.push(`${name} exports segment ${segment}`);
+
+          return {
+            objectKey: segmentKey(ME, segment),
+            sealed: new Uint8Array([1, 2]),
+            kind: 'pack' as const,
+            resources: 1,
+            unchanged: 0,
+            tombstones: 0,
+            coverage: {},
+          };
+        }),
+        vaultImport: vi.fn(),
+        vaultCommitSegment: vi.fn(async (_p, _d, segment) => {
+          events.push(`${name} commits segment ${segment}`);
+        }),
+      };
+
+      return () =>
+        vault.runVaultBackup({
+          db,
+          driveSubject: 'did:ad:drive',
+          drivePseudonym: PSEUDONYM,
+          devicePubkey: ME,
+          driveKey: new Uint8Array(32).fill(7),
+          driveKeyEpoch: 1,
+        });
+    };
+
+    const first = await tab('tab 1');
+    const second = await tab('tab 2');
+
+    await acrossHttp(route, async () => {
+      await Promise.all([first(), second()]);
+    });
+
+    return events;
+  }
+
+  it('lets the second tab write only after the first is done, at the next segment', async () => {
+    vi.stubGlobal('navigator', { locks: fakeLocks() });
+
+    expect(await twoTabsBackUp()).toEqual([
+      'tab 1 exports segment 1',
+      'put 1',
+      'tab 1 commits segment 1',
+      'tab 2 exports segment 2',
+      'put 2',
+      'tab 2 commits segment 2',
+    ]);
+  });
+
+  it('is what keeps them apart: without the lock both write segment 1', async () => {
+    vi.stubGlobal('navigator', {});
+
+    const events = await twoTabsBackUp();
+
+    expect(events.filter(event => event.includes('exports'))).toEqual([
+      'tab 1 exports segment 1',
+      'tab 2 exports segment 1',
+    ]);
+  });
+
+  it('holds one lock per drive, for a pull as well as a backup', async () => {
+    const locks = fakeLocks();
+    vi.stubGlobal('navigator', { locks });
+    const { db } = pullingDb({});
+
+    await acrossHttp(vaultRoutes([], {}), async () => {
+      await pullDrive({ ...pullArgs, db });
+      await runVaultBackup({
+        ...pullArgs,
+        db,
+        driveSubject: 'did:ad:drive',
+      });
+    });
+
+    expect(locks.request.mock.calls.map(call => call[0])).toEqual([
+      `atomic-cloud-vault:${PSEUDONYM}`,
+      `atomic-cloud-vault:${PSEUDONYM}`,
+    ]);
+  });
+
+  it('runs the work as it is where Web Locks are missing', async () => {
+    vi.stubGlobal('navigator', {});
+
+    expect(await withVaultLock(PSEUDONYM, undefined, async () => 'ran')).toBe(
+      'ran',
+    );
+  });
+
+  it('stops waiting for the lock when the pass is cancelled', async () => {
+    const request = vi.fn(
+      (_name: string, options: { signal?: AbortSignal }) =>
+        new Promise((_resolve, reject) => {
+          options.signal?.addEventListener('abort', () =>
+            reject(options.signal?.reason),
+          );
+        }),
+    );
+    vi.stubGlobal('navigator', { locks: { request } });
+    const controller = new AbortController();
+    const waiting = withVaultLock(PSEUDONYM, controller.signal, async () => 1);
+
+    controller.abort(new Error('cancelled'));
+
+    await expect(waiting).rejects.toThrow('cancelled');
+  });
+});

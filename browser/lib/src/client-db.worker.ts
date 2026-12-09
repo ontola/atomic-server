@@ -59,6 +59,23 @@ export interface VaultImportSummary {
   tombstonesApplied: number;
   objectsSkipped: number;
   objectsUnreadable: number;
+  /**
+   * Subjects the import wrote to. It writes the database directly, so a store
+   * that holds one in memory merges it (`Store.mergeFromLocalDatabase`).
+   */
+  changedSubjects?: string[];
+  /** Subjects the import deleted. */
+  removedSubjects?: string[];
+}
+
+/** What a Cloud Vault pull downloads; see `plan_pull` in `lib/src/vault/sync.rs`. */
+export interface VaultPullPlan {
+  /** Another device backed up segments this one has not imported. */
+  behind: boolean;
+  /** Object keys to download and pass to `vaultImport`. */
+  objects: string[];
+  /** The checkpoint among them, when the pull needs one. */
+  anchor?: string | null;
 }
 
 /** What `init` is asked to open, and with what. */
@@ -210,6 +227,16 @@ export interface ClientDbRpc {
       objects: { objectKey: string; sealed: Uint8Array }[];
     },
     VaultImportSummary,
+  ];
+  vaultPullPlan: [
+    {
+      drivePseudonym: string;
+      devicePubkey: string;
+      laneHeads: Record<string, number>;
+      objectKeys: string[];
+      withAnchor: boolean;
+    },
+    VaultPullPlan,
   ];
   vaultCommitSegment: [
     { drivePseudonym: string; devicePubkey: string; segment: number },
@@ -510,6 +537,14 @@ const handlers: Handlers = {
 
     return summary;
   },
+  vaultPullPlan: m =>
+    db!.vaultPullPlan(
+      m.drivePseudonym,
+      m.devicePubkey,
+      m.laneHeads,
+      m.objectKeys,
+      m.withAnchor,
+    ),
   // Backup completion must survive an immediate reload, or the cursor is lost
   // and the same data uploads again. Keep the retry armed if flush fails, but
   // propagate that failure so the caller cannot report a completed backup.

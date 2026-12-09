@@ -235,6 +235,13 @@ export type RestoreOutcome = {
    * without mentioning this would be a lie.
    */
   objectsUnreadable: number;
+  /**
+   * Subjects the import wrote to, and those it deleted. The import writes the
+   * local database directly, so a store that holds one of them in memory has
+   * to merge it (`Store.mergeFromLocalDatabase`).
+   */
+  changedSubjects?: string[];
+  removedSubjects?: string[];
   /** File bytes. Absent when files were not restored (backup file, no drive). */
   blobs?: BlobRestoreOutcome;
 };
@@ -365,6 +372,17 @@ export type VaultCapableDb = Partial<VaultBlobDb> & {
     devicePubkey: string,
     objects: { objectKey: string; sealed: Uint8Array }[],
   ): Promise<RestoreOutcome>;
+  /**
+   * What a pull has to download (`plan_pull` in `lib/src/vault/sync.rs`).
+   * Absent on a database that cannot pull yet (the desktop app's node).
+   */
+  vaultPullPlan?(
+    drivePseudonym: string,
+    devicePubkey: string,
+    laneHeads: Record<string, number>,
+    objectKeys?: string[],
+    withAnchor?: boolean,
+  ): Promise<{ behind: boolean; objects: string[]; anchor?: string | null }>;
   /** Marks a sealed segment as durably stored. See `backupDrive`. */
   vaultCommitSegment(
     drivePseudonym: string,
@@ -2130,6 +2148,261 @@ export async function recoverDriveKey({
 }
 
 /**
+ * Run `work` as the only Cloud Vault writer for this drive on this origin.
+ *
+ * Every tab runs its own scheduler, and two tabs that read the same lane
+ * state would export the same segment number and park their lane state under
+ * the same key: whichever upload lands last wins, and an edit can end up in no
+ * object while the cursor says it shipped. A Web Lock spans tabs and workers
+ * of the origin, which is exactly the set that shares the local database. The
+ * second caller waits and then reads the vault's state afresh.
+ *
+ * Where the Web Locks API is missing (an old WebView, a test runner) the work
+ * runs unguarded, as it did before; the in-flight map below still keeps one
+ * pass per drive inside this tab.
+ */
+export async function withVaultLock<T>(
+  drivePseudonym: string,
+  signal: AbortSignal | undefined,
+  work: () => Promise<T>,
+): Promise<T> {
+  const locks = typeof navigator === 'undefined' ? undefined : navigator.locks;
+
+  if (!locks?.request) return work();
+
+  return (await locks.request(
+    /* @wc-ignore */ `atomic-cloud-vault:${drivePseudonym}`,
+    signal ? { signal } : {},
+    work,
+  )) as T;
+}
+
+/** What a pull did. `partial`: something another device wrote is still missing. */
+export type PullOutcome = {
+  status: 'up-to-date' | 'pulled' | 'partial';
+  /** Objects downloaded. */
+  objects: number;
+  changedSubjects: string[];
+  removedSubjects: string[];
+};
+
+/** Objects per `vaultImport` call, so a long catch-up is not held in memory whole. */
+const PULL_IMPORT_BATCH = 16;
+
+/**
+ * Pulls that ended with history still missing, by the vault state they saw.
+ * The same state would end the same way, so it is not downloaded again every
+ * minute. In memory: a reload tries once more.
+ */
+const stuckPulls = new Map<string, string>();
+
+/** Only in tests. */
+export function forgetStuckPulls(): void {
+  stuckPulls.clear();
+}
+
+/**
+ * Catch up with what other devices backed up, on a device that already holds
+ * the drive.
+ *
+ * One request (`GET /state`) answers the usual case: no other lane moved, so
+ * there is nothing to list or download. Otherwise the objects are listed and
+ * `plan_pull` (Rust, shared by every host) names the ones to fetch: segments
+ * above this device's download cursor, from lanes other than its own. The
+ * newest checkpoint is fetched only when the chain to a lane's head is broken
+ * (segments pruned), or when a first attempt left updates waiting on history
+ * this device lacks. The import is the restore's own (`vaultImport`).
+ *
+ * File bytes are not fetched here: finding one file still means scanning the
+ * stored files (`restoreDriveBlobs`), which a pull must not do every time.
+ */
+export function pullDrive(args: {
+  db: VaultCapableDb;
+  drivePseudonym: string;
+  devicePubkey: string;
+  driveKey: Uint8Array;
+  /** The epoch `driveKey` was unwrapped at; see {@link runVaultBackup}. */
+  driveKeyEpoch?: number;
+  refreshDriveKey?: () => Promise<DriveKeyHandle>;
+  /** Revalidate the account before anything is written to this device. */
+  beforeImport?: () => void | Promise<void>;
+  signal?: AbortSignal;
+}): Promise<PullOutcome> {
+  return withVaultLock(args.drivePseudonym, args.signal, () =>
+    pullDriveLocked(args),
+  );
+}
+
+async function pullDriveLocked({
+  db,
+  drivePseudonym,
+  devicePubkey,
+  driveKey,
+  driveKeyEpoch = 1,
+  refreshDriveKey,
+  beforeImport,
+  signal,
+}: Parameters<typeof pullDrive>[0]): Promise<PullOutcome> {
+  const outcome: PullOutcome = {
+    status: 'up-to-date',
+    objects: 0,
+    changedSubjects: [],
+    removedSubjects: [],
+  };
+
+  if (!db.vaultPullPlan) return outcome;
+
+  signal?.throwIfAborted();
+  const state = await getVaultState(drivePseudonym, signal);
+  signal?.throwIfAborted();
+
+  const idle = await db.vaultPullPlan(
+    drivePseudonym,
+    devicePubkey,
+    state.lanes,
+  );
+
+  if (!idle.behind) {
+    stuckPulls.delete(drivePseudonym);
+
+    return outcome;
+  }
+
+  const seen = JSON.stringify([
+    Object.entries(state.lanes).sort(),
+    nextCheckpointFor(state),
+  ]);
+
+  if (stuckPulls.get(drivePseudonym) === seen) {
+    return { ...outcome, status: 'partial' };
+  }
+
+  // As in a backup pass: the epoch comes from the state just read, and the
+  // key has to match it or nothing in the vault opens.
+  const currentEpoch = state.enrollment.key_epoch ?? 1;
+  let keyEpoch = driveKeyEpoch;
+
+  if (keyEpoch !== currentEpoch) {
+    if (!refreshDriveKey) {
+      throw new Error(
+        /* @wc-ignore */ `This drive was re-keyed (epoch ${currentEpoch}, key in hand is epoch ${keyEpoch}); fetch the current key envelope before pulling.`,
+      );
+    }
+
+    ({ driveKey, keyEpoch } = await refreshDriveKey());
+  }
+
+  const listed = (await listVaultObjects(drivePseudonym)).filter(
+    o => o.kind !== 'blob',
+  );
+  const byKey = new Map(listed.map(o => [o.object_key, o]));
+  const keys = listed.map(o => o.object_key);
+  const changed = new Set<string>();
+  const removed = new Set<string>();
+  let unreadable = 0;
+  let withAnchor = false;
+  let previous: string | undefined;
+
+  const importObjects = async (objects: VaultObject[]) => {
+    signal?.throwIfAborted();
+    const bodies = await downloadVaultObjects(
+      drivePseudonym,
+      objects,
+      async response => new Uint8Array(await response.arrayBuffer()),
+    );
+    signal?.throwIfAborted();
+    await beforeImport?.();
+    const result = await db.vaultImport(
+      driveKey,
+      keyEpoch,
+      drivePseudonym,
+      devicePubkey,
+      objects.map((object, i) => ({
+        objectKey: object.object_key,
+        sealed: bodies[i],
+      })),
+    );
+
+    outcome.objects += objects.length;
+    unreadable += result.objectsUnreadable;
+
+    for (const subject of result.removedSubjects ?? []) {
+      changed.delete(subject);
+      removed.add(subject);
+    }
+
+    for (const subject of result.changedSubjects ?? []) {
+      removed.delete(subject);
+      changed.add(subject);
+    }
+  };
+
+  // Each round either imports something new or is the last. A round that
+  // left updates waiting is planned again: what they waited on may have come
+  // in with a later object. Only when the plan stops changing is the
+  // checkpoint asked for, and only then is the pull called partial.
+  for (let round = 0; round < 8; round++) {
+    const plan = await db.vaultPullPlan(
+      drivePseudonym,
+      devicePubkey,
+      state.lanes,
+      keys,
+      withAnchor,
+    );
+    const wanted = plan.objects.join('\n');
+
+    if (plan.objects.length === 0) {
+      // Behind, and nothing listed would help: say so, do not call it synced.
+      if (plan.behind) unreadable = Math.max(unreadable, 1);
+      else unreadable = 0;
+      break;
+    }
+
+    if (wanted === previous) {
+      if (withAnchor) break;
+      withAnchor = true;
+      continue;
+    }
+
+    previous = wanted;
+    unreadable = 0;
+    const objects = plan.objects.map(key => {
+      const object = byKey.get(key);
+
+      if (!object)
+        throw new Error(/* @wc-ignore */ `Vault object ${key} is not listed`);
+
+      return object;
+    });
+
+    if (plan.anchor) {
+      // The checkpoint decides the order everything else is applied in, so
+      // this one import takes the whole plan, like a restore.
+      await importObjects(objects);
+    } else {
+      for (let i = 0; i < objects.length; i += PULL_IMPORT_BATCH) {
+        await importObjects(objects.slice(i, i + PULL_IMPORT_BATCH));
+      }
+    }
+
+    if (unreadable === 0) break;
+  }
+
+  outcome.changedSubjects = [...changed];
+  outcome.removedSubjects = [...removed];
+
+  if (unreadable > 0) {
+    stuckPulls.set(drivePseudonym, seen);
+    outcome.status = 'partial';
+  } else {
+    stuckPulls.delete(drivePseudonym);
+    outcome.status = 'pulled';
+  }
+
+  return outcome;
+}
+
+/**
  * Run one backup pass for a drive.
  *
  * Picks the segment from the server's lane state, so a device that lost its
@@ -2141,11 +2414,9 @@ export async function recoverDriveKey({
  * silently overwritten. Concurrent callers share the in-flight promise instead
  * of starting a second pass.
  *
- * That guard is per JavaScript context, which is enough only because exactly
- * one context is meant to run this. The ClientDb worker is that context — a
- * SharedWorker fans every tab into one inner worker, so the store has a single
- * writer. Driving backups from individual tabs instead would reintroduce the
- * race across tabs, where an in-process lock cannot see it.
+ * That guard is per JavaScript context. Every tab runs its own scheduler, so
+ * across tabs the pass also holds a Web Lock ({@link withVaultLock}) and reads
+ * the vault's state only once it has it.
  */
 const inFlight = new Map<string, Promise<BackupOutcome>>();
 
@@ -2190,9 +2461,11 @@ export function runVaultBackup(args: {
     );
   }
 
-  const pass = (async () => {
+  const pass = withVaultLock(args.drivePseudonym, args.signal, async () => {
     args.signal?.throwIfAborted();
     await args.beforeNetworkWrite?.();
+    // Read inside the lock: another tab may have written this lane's next
+    // segment while this pass waited.
     const state = await getVaultState(args.drivePseudonym, args.signal);
     args.signal?.throwIfAborted();
 
@@ -2238,7 +2511,7 @@ export function runVaultBackup(args: {
       // replayed before it.
       observedLanes: state.lanes,
     });
-  })().finally(() => {
+  }).finally(() => {
     inFlight.delete(args.drivePseudonym);
   });
 

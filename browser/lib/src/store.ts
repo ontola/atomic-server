@@ -3249,6 +3249,72 @@ export class Store {
   }
 
   /**
+   * Bring the copies this store holds in memory up to date with the local
+   * database, after something wrote to the database directly: a Cloud Vault
+   * pull imports other devices' ops there, behind this store's back.
+   *
+   * Merged, never replaced: the copy in memory can hold an edit the database
+   * has not seen yet. Left alone, that copy would also be written back whole
+   * by its next save and put the older document over the imported one.
+   * Subjects that are not in memory are skipped; their next read takes the
+   * database's copy. `removed` are subjects the import deleted.
+   */
+  public async mergeFromLocalDatabase(
+    subjects: string[],
+    removed: string[] = [],
+  ): Promise<void> {
+    const clientDb = this.clientDb;
+
+    if (!clientDb) return;
+    if (!clientDb.isReady && !(await clientDb.waitForReady())) return;
+
+    for (const raw of removed) {
+      if (this.resources.has(this.resolveSubject(raw)))
+        this.removeResource(raw);
+    }
+
+    for (const raw of subjects) {
+      const subject = this.resolveSubject(raw);
+      const resource = this.resources.get(subject);
+
+      if (
+        !resource ||
+        this.isDestroyed(subject) ||
+        this.hasPendingDestroy(subject)
+      ) {
+        continue;
+      }
+
+      // A cached failure (the drive was not here before): look again.
+      if (resource.error) {
+        await this.reloadResource(subject);
+        continue;
+      }
+
+      const { snapshot } = await clientDb.getResourceWithSnapshot(subject);
+
+      if (!snapshot?.length) continue;
+
+      // As in `replayOnLocalBase`: a doc with no history of its own is
+      // replaced, unless it carries an edit that was not saved yet.
+      const replace =
+        (this._withoutLoroHistory.has(subject) ||
+          !this.hasRenderableContent(resource)) &&
+        !resource.hasUnsavedChanges() &&
+        !this.outbox.mayHavePending(subject);
+
+      if (!resource.importLoroUpdate(snapshot, replace).complete) {
+        throw new Error(
+          `Could not merge the stored state of ${subject} into the open copy`,
+        );
+      }
+
+      this._withoutLoroHistory.delete(subject);
+      this.addResource(resource, { skipCommitCompare: true });
+    }
+  }
+
+  /**
    * Single ingress for resource state from any source: subject
    * normalisation, commit-id dedup, Loro hydration, atomic OPFS
    * persist, one `notify` — in that order.

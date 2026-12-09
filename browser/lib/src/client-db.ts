@@ -51,6 +51,7 @@ import type {
   VaultBlobRestoreResult,
   VaultExportResult,
   VaultImportSummary,
+  VaultPullPlan,
   WorkerRequest,
   WorkerResponse,
 } from './client-db.worker.js';
@@ -1455,6 +1456,30 @@ export class ClientDbWorker {
       drivePseudonym,
       devicePubkey,
       objects,
+    });
+  }
+
+  /**
+   * What this device has to download to catch up with what other devices
+   * backed up. `laneHeads` is the control plane's `{device: newest segment}`
+   * map, `objectKeys` the listing. Call it with an empty listing first: when
+   * `behind` is false there is nothing to list or download. `withAnchor` also
+   * asks for the newest checkpoint, after a pull without it left updates
+   * waiting on missing history.
+   */
+  vaultPullPlan(
+    drivePseudonym: string,
+    devicePubkey: string,
+    laneHeads: Record<string, number>,
+    objectKeys: string[] = [],
+    withAnchor = false,
+  ): Promise<VaultPullPlan> {
+    return this.call('vaultPullPlan', {
+      drivePseudonym,
+      devicePubkey,
+      laneHeads,
+      objectKeys,
+      withAnchor,
     });
   }
 
