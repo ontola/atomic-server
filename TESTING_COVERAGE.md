@@ -4064,3 +4064,8 @@ genesis grant and tolerates that matching acknowledgement. A foreign WRITE chang
 on a new or reused claim still rejects before changing the principal's identity
 or source configuration. The browser source-change diagnostic identified this
 claim/WRITE boundary; matching-build full browser validation remains required.
+
+CI portable-workspace regressions (`scripts/browser-bundle.test.mjs`) require the
+restored IAP branch to run every workspace unit suite and the independent MCP
+script checks before returning an aggregate failure, without rebuilding or
+installing dependencies in imported check workspaces.

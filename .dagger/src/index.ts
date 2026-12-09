@@ -900,21 +900,22 @@ export class AtomicServer {
     // appFrameDocument.test.ts checks the desktop CSP in `desktop/tauri.conf.json`
     // with a plain `readFileSync`, which resolves to `/desktop/` from
     // `/app/data-browser`; mount that one file so the test runs here too.
-    const unitTests = this.testExec(
+    // Finish independent workspace and MCP checks before reporting failure.
+    return this.testExec(
       prepared
         .withFile(
           '/desktop/tauri.conf.json',
           this.source.file('desktop/tauri.conf.json'),
         )
         .withWorkdir('/app'),
-      ['pnpm', 'run', 'test'],
-    );
-
-    return this.testExec(unitTests, [
-      'node',
-      '--test',
-      'data-browser/scripts/integration-mcp.test.mjs',
-    ]).stdout();
+      [
+        'sh',
+        '-c',
+        'status=0; pnpm --recursive --no-bail run test || status=1; ' +
+          'node --test data-browser/scripts/integration-mcp.test.mjs || status=1; ' +
+          'exit "$status"',
+      ],
+    ).stdout();
   }
 
   /**
