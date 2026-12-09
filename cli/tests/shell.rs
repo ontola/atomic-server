@@ -461,8 +461,19 @@ async fn log_and_revert() {
         .iter()
         .all(|v| v["version"].as_str().unwrap().contains('@')));
     assert!(log[0]["time"].as_str().unwrap().ends_with('Z'));
+    // The newest version says what it changed.
+    assert_eq!(
+        log[0]["changed"]["name"],
+        serde_json::json!({"from": "Fix bug", "to": "Fix the bug"})
+    );
     let older = log[1]["version"].as_str().unwrap().to_string();
     assert_eq!(s.lines(&["log", task, "--limit", "1"]).len(), 1);
+    // An old version can be read without reverting to it.
+    assert_eq!(
+        s.lines(&["cat", task, "--at", &older])[0]["name"],
+        "Fix bug"
+    );
+    assert_eq!(s.lines(&["cat", task])[0]["name"], "Fix the bug");
 
     let reverted = s.lines(&["revert", task, &older]);
     assert_eq!(reverted[0]["revertedTo"], older.as_str());
@@ -728,4 +739,46 @@ async fn share_and_revoke() {
         &["share", &s.folder, "--read", &other_id],
     );
     assert!(stderr.contains("may not"), "{stderr}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn search_lists_hits_in_the_drive() {
+    let s = setup("search").await;
+
+    // One line per hit, like `ls`: subject, name and class.
+    let hits = s.lines(&["search", "bug"]);
+    assert_eq!(
+        hits,
+        vec![serde_json::json!({"@id": s.tasks[1], "name": "Fix bug", "class": ["task"]})]
+    );
+
+    // Words in a document's body count; --parent narrows to a folder.
+    let ship = s.lines(&["search", "ship"]);
+    let mut found: Vec<&str> = names(&ship);
+    found.sort();
+    assert_eq!(found, vec!["Plan", "Ship it"]);
+    assert_eq!(
+        names(&s.lines(&["search", "ship", "--parent", &s.folder])),
+        vec!["Ship it"]
+    );
+
+    // The configured drive is the default scope; --drive searches another.
+    let other = s.client.new_drive(&s.agent, "Other drive").await.unwrap();
+    create(
+        &s.client,
+        &other,
+        vec![
+            (urls::IS_A, vec![urls::FOLDER.to_string()].into()),
+            (urls::NAME, Value::String("Bug reports".into())),
+        ],
+    )
+    .await;
+    assert_eq!(names(&s.lines(&["search", "bug"])), vec!["Fix bug"]);
+    assert_eq!(
+        names(&s.lines(&["search", "bug", "--drive", &other])),
+        vec!["Bug reports"]
+    );
+
+    // No hits: no lines, and success.
+    assert!(s.lines(&["search", "zeppelin"]).is_empty());
 }

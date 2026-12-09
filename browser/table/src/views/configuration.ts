@@ -95,13 +95,42 @@ export interface DerivedColumnSpec {
   /** Heading label. */
   label: string;
   formula: string;
-  /** Identifier used in the formula → property subject. */
-  vars: Record<string, string>;
+  /** Identifier used in the formula → what it reads. */
+  vars: Record<string, DerivedVarBinding>;
   /** Column width in px. */
   width?: number;
   /** What the number means, for formatting. Defaults to a plain number. */
   valueKind?: DerivedValueKind;
 }
+
+/**
+ * What a formula variable reads: a property of the row (its subject), a path of
+ * properties read through references (`project.rate`), or another computed
+ * column of the same view, by its id.
+ */
+export type DerivedVarBinding =
+  | string
+  | { path: string[] }
+  | { column: string };
+
+const isBinding = (value: unknown): value is DerivedVarBinding => {
+  if (typeof value === 'string') {
+    return true;
+  }
+
+  if (typeof value !== 'object' || value === null) {
+    return false;
+  }
+
+  const binding = value as Record<string, unknown>;
+
+  return (
+    typeof binding.column === 'string' ||
+    (Array.isArray(binding.path) &&
+      binding.path.length > 0 &&
+      binding.path.every(p => typeof p === 'string'))
+  );
+};
 
 /**
  * What kind of number a formula produces. Decides how a value and a total over
@@ -189,13 +218,13 @@ function readSpec(value: unknown): DerivedColumnSpec | undefined {
     const isVars =
       typeof vars === 'object' &&
       vars !== null &&
-      Object.values(vars).every(v => typeof v === 'string');
+      Object.values(vars).every(isBinding);
 
     return isVars
       ? {
           ...base,
           formula: spec.formula,
-          vars: vars as Record<string, string>,
+          vars: vars as Record<string, DerivedVarBinding>,
           ...(typeof spec.valueKind === 'string'
             ? { valueKind: spec.valueKind as DerivedValueKind }
             : {}),

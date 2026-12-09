@@ -383,14 +383,8 @@ async fn fetch_resource_opts(
         let mut main_resource: Option<Resource> = None;
         let mut referenced: Vec<Resource> = Vec::new();
 
-        let pure_subject = if subject_obj.is_did() {
-            subject_obj.pure_id()
-        } else {
-            subject.to_string()
-        };
-
         for r in resources {
-            if r.get_subject_enum().pure_id() == pure_subject {
+            if main_resource.is_none() && is_requested_resource(&subject_obj, subject, &r) {
                 main_resource = Some(r);
             } else {
                 referenced.push(r);
@@ -410,6 +404,18 @@ async fn fetch_resource_opts(
             referenced,
         ))
     }
+}
+
+/// Whether `resource`, one of several in a response, is the one asked for.
+/// A DID is matched without its query (drive hints); any other URL must match
+/// as asked, query included: the main resource of an endpoint such as
+/// `/search?q=...` carries its query, and its `include`d results do not.
+fn is_requested_resource(requested: &Subject, raw: &str, resource: &Resource) -> bool {
+    let found = resource.get_subject_enum();
+    if requested.is_did() {
+        return found.pure_id() == requested.pure_id();
+    }
+    found.as_str() == raw || found.as_str() == requested.as_str()
 }
 
 /// Returns the various x-atomic authentication headers, includign agent signature
@@ -1023,6 +1029,34 @@ async fn post_commit_custom_endpoint(
 #[cfg(test)]
 mod test {
     use super::*;
+
+    /// A search answer with `include=true` holds the results and the endpoint
+    /// resource, whose subject keeps its query. Comparing query-less ids with
+    /// the asked URL found no main resource, and `atomic-cli search` failed.
+    #[test]
+    fn main_resource_of_an_endpoint_keeps_its_query() {
+        let url = "http://localhost:9883/search?q=wifi&include=true&limit=10&parents=";
+        let requested = Subject::from_raw(url, None);
+        let endpoint = Resource::new(url.to_string());
+        let result = Resource::new("http://localhost:9883/search".to_string());
+        let other = Resource::new("https://atomicdata.dev/datatypes/integer".to_string());
+        assert!(is_requested_resource(&requested, url, &endpoint));
+        assert!(!is_requested_resource(&requested, url, &result));
+        assert!(!is_requested_resource(&requested, url, &other));
+    }
+
+    /// A DID still matches without its drive hint.
+    #[test]
+    fn did_matches_without_its_query() {
+        let id = "did:ad:2ZbdtAKS4Bhpcpb1wO9Q5UvmGmcYV1R2dzlRGKXJ4CGaoBpVIxqVi4f5lfQNQtFUjxk2mIRFHBXhDHGfNWOHVw";
+        let asked = format!("{id}?drive=did:ad:other");
+        let requested = Subject::from_raw(&asked, None);
+        assert!(is_requested_resource(
+            &requested,
+            &asked,
+            &Resource::new(id.to_string())
+        ));
+    }
 
     /// What the Rust client signs, the server-side check accepts, and only
     /// for that method and body.

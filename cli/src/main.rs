@@ -3,24 +3,19 @@ use atomic_lib::config::ClientConfig;
 use atomic_lib::config::Config;
 use atomic_lib::mapping::Mapping;
 use atomic_lib::serialize::Format;
-use atomic_lib::{errors::AtomicResult, Storelike};
+use atomic_lib::{errors::AtomicResult, verbs, Storelike};
 use clap::{crate_version, Parser, Subcommand, ValueEnum};
 use colored::*;
 use dirs::home_dir;
+use remote::RemoteBackend;
 use std::{path::PathBuf, sync::Mutex};
 
-mod call;
 mod connect;
 mod get;
-mod history;
-mod ls;
 mod new;
 mod print;
-mod query;
 mod remote;
 mod schema;
-mod search;
-mod write;
 
 use print::OutputFormat;
 
@@ -196,27 +191,31 @@ enum Commands {
         #[arg(long)]
         public: bool,
     },
-    /// Full text search
+    /// Full-text search in the drive, one line per hit (like `ls`)
     #[command(after_help = "\
+        Matches words in names, descriptions and document text, best first. \
+        Searches the drive in the config unless --parent or --drive says otherwise. \n\n\
         Examples: \n\n\
-        $ atomic-cli search invoice\n\
-        $ atomic-cli search \"expense policy\" --parent atomic:<drive>\
+        $ atomic-cli search wifi\n\
+        $ atomic-cli search \"expense policy\" --parent atomic:<folder>\n\
+        $ atomic-cli search bram | jq -r 'select(.class[] == \"person\") | .\"@id\"'\
     ")]
     Search {
-        /// The search query
+        /// The words to search for
         #[arg(required = true)]
         query: String,
-        /// Subject URL of the parent Resource to filter by
+        /// Only inside this resource (a folder, say)
         #[arg(long)]
         parent: Option<String>,
-        /// Server URL to search on
-        /// Will query this + `/search` if provided.
-        /// Defaults to the server in the config.
+        /// The drive to search. Defaults to the drive in the config.
         #[arg(long)]
-        server: Option<String>,
-        /// Serialization format
-        #[arg(long, value_enum, default_value = "pretty")]
-        as_: SerializeOptions,
+        drive: Option<String>,
+        /// The most hits to print
+        #[arg(long, default_value = "20")]
+        limit: usize,
+        /// ndjson (default in a pipe), json or pretty (default on a terminal)
+        #[arg(long = "as", value_enum)]
+        as_: Option<OutputFormat>,
     },
     /// List the children of a resource (default: the configured drive)
     #[command(after_help = "\
@@ -250,6 +249,9 @@ enum Commands {
         /// Print a document's body as Markdown instead of its properties
         #[arg(long)]
         text: bool,
+        /// Print the resource as it was at this version (from `atomic-cli log`)
+        #[arg(long)]
+        at: Option<String>,
         /// Key properties by their URL instead of their shortname
         #[arg(long)]
         full_urls: bool,
@@ -328,10 +330,13 @@ enum Commands {
     },
     /// Show the versions of a resource, newest first
     #[command(after_help = "\
-        One line per version: an id to pass to `revert`, the signer (when the server \
-        kept it) and the time. \n\n\
+        One line per version: an id to pass to `revert` or `cat --at`, the signer \
+        (when the server kept it), the time, and `changed`: per property the \
+        value before and after (`text` is a document's body). Versions that \
+        changed nothing are left out. \n\n\
         Examples: \n\n\
         $ atomic-cli log atomic:<subject>\n\
+        $ atomic-cli log atomic:<subject> --limit 1 | jq .changed\n\
         $ atomic-cli log atomic:<subject> --limit 2 | jq -r .version\
     ")]
     Log {
@@ -625,7 +630,6 @@ fn needs_builtin_ontologies(command: &Commands) -> bool {
         Commands::Agent
             | Commands::List
             | Commands::Call { .. }
-            | Commands::Log { .. }
             | Commands::Schema {
                 command: SchemaCommands::Lock { .. } | SchemaCommands::Check { .. }
             }
@@ -637,13 +641,19 @@ async fn exec_command(context: &mut Context) -> AtomicResult<()> {
 
     match command {
         Commands::Destroy { subjects } => {
-            let remote = remote::connect(context)?;
-            write::destroy(context, &remote, &subjects).await?;
+            let backend = RemoteBackend::connect(context)?;
+            verbs::destroy(backend.cx(), &subjects).await?;
         }
         #[cfg(feature = "native")]
         Commands::Edit { subject, property } => {
-            let remote = remote::connect(context)?;
-            write::edit(context, &remote, &subject, &property).await?;
+            let backend = RemoteBackend::connect(context)?;
+            let cx = backend.cx();
+            let subject = verbs::subject_arg(cx, &subject)?;
+            let (property, current) = verbs::property_value(cx, &subject, &property).await?;
+            let edited = edit::edit(current)?;
+            // An editor adds a newline at the end; a number or slug cannot have one.
+            let value = edited.trim_end_matches('\n').to_string();
+            verbs::set(cx, &subject, &[property, value]).await?;
         }
         #[cfg(not(feature = "native"))]
         Commands::Edit { .. } => {
@@ -662,12 +672,12 @@ async fn exec_command(context: &mut Context) -> AtomicResult<()> {
             subject,
             properties,
         } => {
-            let remote = remote::connect(context)?;
-            write::remove(context, &remote, &subject, &properties).await?;
+            let backend = RemoteBackend::connect(context)?;
+            verbs::remove(backend.cx(), &subject, &properties).await?;
         }
         Commands::Set { subject, values } => {
-            let remote = remote::connect(context)?;
-            write::set(context, &remote, &subject, &values).await?;
+            let backend = RemoteBackend::connect(context)?;
+            verbs::set(backend.cx(), &subject, &values).await?;
         }
         Commands::Create {
             class,
@@ -675,14 +685,14 @@ async fn exec_command(context: &mut Context) -> AtomicResult<()> {
             json,
             values,
         } => {
-            let remote = remote::connect(context)?;
-            let opts = write::CreateOpts {
+            let backend = RemoteBackend::connect(context)?;
+            let opts = verbs::CreateOpts {
                 class,
                 parent,
                 json,
                 pairs: values,
             };
-            write::create(context, &remote, opts).await?;
+            verbs::create(backend.cx(), opts).await?;
         }
         Commands::Share {
             subject,
@@ -691,14 +701,14 @@ async fn exec_command(context: &mut Context) -> AtomicResult<()> {
             revoke,
             public,
         } => {
-            let remote = remote::connect(context)?;
-            let opts = write::ShareOpts {
+            let backend = RemoteBackend::connect(context)?;
+            let opts = verbs::ShareOpts {
                 read,
                 write,
                 revoke,
                 public,
             };
-            write::share(context, &remote, &subject, opts).await?;
+            verbs::share(backend.cx(), &subject, opts).await?;
         }
         Commands::Schema { command } => match command {
             SchemaCommands::Push {
@@ -749,35 +759,41 @@ async fn exec_command(context: &mut Context) -> AtomicResult<()> {
         Commands::Search {
             query,
             parent,
-            server,
+            drive,
+            limit,
             as_,
         } => {
-            search::search(context, query, parent, server, &as_).await?;
+            let backend = RemoteBackend::connect(context)?;
+            let args = verbs::SearchArgs {
+                query,
+                parent,
+                drive,
+                limit,
+            };
+            verbs::search(backend.cx(), args, print::output_format(as_)).await?;
         }
         Commands::Ls {
             subject,
             limit,
             as_,
         } => {
-            let remote = remote::connect(context)?;
-            ls::ls(context, &remote, subject, limit, print::output_format(as_)).await?;
+            let backend = RemoteBackend::connect(context)?;
+            verbs::ls(backend.cx(), subject, limit, print::output_format(as_)).await?;
         }
         Commands::Cat {
             subjects,
             text,
+            at,
             full_urls,
             as_,
         } => {
-            let remote = remote::connect(context)?;
-            ls::cat(
-                context,
-                &remote,
-                &subjects,
+            let backend = RemoteBackend::connect(context)?;
+            let opts = verbs::CatOpts {
                 text,
                 full_urls,
-                print::output_format(as_),
-            )
-            .await?;
+                at,
+            };
+            verbs::cat(backend.cx(), &subjects, opts, print::output_format(as_)).await?;
         }
         Commands::Query {
             class,
@@ -790,8 +806,8 @@ async fn exec_command(context: &mut Context) -> AtomicResult<()> {
             full_urls,
             as_,
         } => {
-            let remote = remote::connect(context)?;
-            let opts = query::QueryOpts {
+            let backend = RemoteBackend::connect(context)?;
+            let opts = verbs::QueryOpts {
                 class,
                 conditions,
                 parent,
@@ -801,7 +817,7 @@ async fn exec_command(context: &mut Context) -> AtomicResult<()> {
                 limit,
                 full_urls,
             };
-            query::query(context, &remote, opts, print::output_format(as_)).await?;
+            verbs::query(backend.cx(), opts, print::output_format(as_)).await?;
         }
         Commands::Call {
             interface,
@@ -812,14 +828,15 @@ async fn exec_command(context: &mut Context) -> AtomicResult<()> {
             list,
             as_,
         } => {
-            let remote = remote::connect(context)?;
-            let drive = remote.drive(drive)?;
+            let backend = RemoteBackend::connect(context)?;
+            let cx = backend.cx();
+            let drive = verbs::drive_or_default(cx, drive)?;
             if list {
-                call::list(&remote, &drive, print::output_format(as_)).await?;
+                verbs::list_exports(cx, &drive, print::output_format(as_)).await?;
             } else {
-                let args = call::build_args(json.as_deref(), &args, call::read_stdin)?;
-                call::call(
-                    &remote,
+                let args = verbs::build_args(json.as_deref(), &args, || cx.io.stdin())?;
+                verbs::call(
+                    cx,
                     &drive,
                     &interface.unwrap_or_default(),
                     &function.unwrap_or_default(),
@@ -833,12 +850,12 @@ async fn exec_command(context: &mut Context) -> AtomicResult<()> {
             limit,
             as_,
         } => {
-            let remote = remote::connect(context)?;
-            history::log(&remote, &subject, limit, print::output_format(as_)).await?;
+            let backend = RemoteBackend::connect(context)?;
+            verbs::log(backend.cx(), &subject, limit, print::output_format(as_)).await?;
         }
         Commands::Revert { subject, version } => {
-            let remote = remote::connect(context)?;
-            history::revert(context, &remote, &subject, &version).await?;
+            let backend = RemoteBackend::connect(context)?;
+            verbs::revert(backend.cx(), &subject, &version).await?;
         }
         Commands::Validate => {
             validate(context).await;

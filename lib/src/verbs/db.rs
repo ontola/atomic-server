@@ -1,0 +1,378 @@
+//! The verbs in-process: a [`Db`] read and written with one agent's rights.
+//!
+//! Three things keep a caller inside the store:
+//!
+//! - Every read goes through [`Storelike::get_resource_extended`] with the
+//!   agent, so the store's own rights check decides.
+//! - Every write is a commit signed by the agent's key and sent through the
+//!   same ingest as a commit from the network, so the store's own rights
+//!   check decides there too.
+//! - Nothing is fetched. A [`Db`] asks the network for a subject it does not
+//!   have; [`LocalStore`] answers "not found" instead, so a subject or a
+//!   property URL in the data cannot make this process call another host.
+
+use std::collections::HashMap;
+
+use async_trait::async_trait;
+use serde_json::{Map, Value};
+
+use super::Backend;
+use crate::{
+    agents::{Agent, ForAgent},
+    atoms::Atom,
+    errors::{AtomicError, AtomicErrorType, AtomicResult},
+    storelike::{Query, QueryResult, ResourceResponse},
+    sync::engine::{ingest_commit_json, CommitIngestOpts},
+    urls, Commit, Db, Resource, Storelike, Subject,
+};
+
+/// A [`Db`] that never leaves the machine: a subject it does not hold is not
+/// found, where the `Db` itself would fetch it. Reads only; writes go through
+/// [`Backend::post_commit`].
+pub struct LocalStore<'a>(pub &'a Db);
+
+impl LocalStore<'_> {
+    fn held(&self, subject: &Subject) -> AtomicResult<()> {
+        if self.0.has_stored_resource(subject) {
+            return Ok(());
+        }
+        Err(AtomicError::not_found(format!("{subject} was not found")))
+    }
+}
+
+fn read_only<T>() -> AtomicResult<T> {
+    Err("This store is read through; write with a commit.".into())
+}
+
+#[cfg_attr(target_arch = "wasm32", async_trait(?Send))]
+#[cfg_attr(not(target_arch = "wasm32"), async_trait)]
+impl Storelike for LocalStore<'_> {
+    async fn add_atoms(&self, _atoms: Vec<Atom>) -> AtomicResult<()> {
+        read_only()
+    }
+
+    fn add_drive_mapping(&self, _host: &str, _drive_did: &crate::Value) -> AtomicResult<()> {
+        read_only()
+    }
+
+    fn remove_drive_mapping(&self, _host: &str) -> AtomicResult<()> {
+        read_only()
+    }
+
+    async fn add_resource_opts(
+        &self,
+        _resource: &Resource,
+        _check_required_props: bool,
+        _update_index: bool,
+        _overwrite_existing: bool,
+    ) -> AtomicResult<()> {
+        read_only()
+    }
+
+    fn get_base_domain(&self) -> Option<String> {
+        self.0.get_base_domain()
+    }
+
+    fn get_server_url(&self) -> String {
+        self.0.get_server_url()
+    }
+
+    fn normalize_subject(&self, subject: &Subject) -> Subject {
+        self.0.normalize_subject(subject)
+    }
+
+    fn all_resources(&self, _include_external: bool) -> Box<dyn Iterator<Item = Resource> + Send> {
+        Box::new(std::iter::empty())
+    }
+
+    /// No default agent: nothing here signs or fetches as the node.
+    fn get_default_agent(&self) -> AtomicResult<Agent> {
+        Err("No default agent here.".into())
+    }
+
+    async fn get_resource(&self, subject: &Subject) -> AtomicResult<Resource> {
+        self.held(subject)?;
+        self.0.get_resource(subject).await
+    }
+
+    async fn get_resource_shallow(&self, subject: &Subject) -> AtomicResult<Resource> {
+        self.0.get_resource_shallow(subject)
+    }
+
+    fn has_stored_resource(&self, subject: &Subject) -> bool {
+        self.0.has_stored_resource(subject)
+    }
+
+    async fn get_resource_extended(
+        &self,
+        subject: &Subject,
+        skip_dynamic: bool,
+        for_agent: &ForAgent,
+    ) -> AtomicResult<ResourceResponse> {
+        self.held(subject)?;
+        self.0
+            .get_resource_extended(subject, skip_dynamic, for_agent)
+            .await
+    }
+
+    async fn remove_resource(&self, _subject: &Subject) -> AtomicResult<()> {
+        read_only()
+    }
+
+    async fn query(&self, q: &Query) -> AtomicResult<QueryResult> {
+        self.0.query(q).await
+    }
+
+    fn set_default_agent(&self, _agent: Agent) {}
+}
+
+/// What a host adds to a [`DbBackend`]: the exports of installed apps. A
+/// build without apps has none.
+#[async_trait(?Send)]
+pub trait Exports {
+    async fn call(
+        &self,
+        drive: &str,
+        interface: &str,
+        function: &str,
+        args: Map<String, Value>,
+    ) -> AtomicResult<Value>;
+
+    async fn list(&self, drive: &str) -> AtomicResult<Vec<Value>>;
+}
+
+/// What a host does around every commit a [`DbBackend`] saves, such as a
+/// rate limit.
+pub trait CommitGate {
+    /// Before the commit is applied; an error stops it.
+    fn before(&self) -> AtomicResult<()>;
+
+    /// After it was applied.
+    fn applied(&self) {}
+}
+
+/// The verbs against a [`Db`], as one agent.
+pub struct DbBackend<'a> {
+    store: LocalStore<'a>,
+    /// Who reads.
+    for_agent: ForAgent,
+    agent_subject: String,
+    /// Who signs. `None`: this connection may only read.
+    signer: Option<Agent>,
+    drive: Option<String>,
+    /// The URL this node is known by, for subjects in what it prints.
+    origin: String,
+    exports: Option<&'a dyn Exports>,
+    gate: Option<&'a dyn CommitGate>,
+}
+
+impl<'a> DbBackend<'a> {
+    /// A read-only backend for `agent_subject`.
+    pub fn new(db: &'a Db, agent_subject: &str, origin: &str) -> Self {
+        Self {
+            store: LocalStore(db),
+            for_agent: ForAgent::AgentSubject(Subject::from_raw(agent_subject, None)),
+            agent_subject: agent_subject.to_string(),
+            signer: None,
+            drive: None,
+            origin: origin.trim_end_matches('/').to_string(),
+            exports: None,
+            gate: None,
+        }
+    }
+
+    /// Lets the backend write, signing as `agent`. Reads stay with the agent
+    /// given to [`DbBackend::new`]; pass the same one.
+    pub fn with_signer(mut self, agent: Agent) -> Self {
+        self.signer = Some(agent);
+        self
+    }
+
+    pub fn with_drive(mut self, drive: Option<String>) -> Self {
+        self.drive = drive;
+        self
+    }
+
+    pub fn with_exports(mut self, exports: &'a dyn Exports) -> Self {
+        self.exports = Some(exports);
+        self
+    }
+
+    pub fn with_commit_gate(mut self, gate: &'a dyn CommitGate) -> Self {
+        self.gate = Some(gate);
+        self
+    }
+
+    fn db(&self) -> &'a Db {
+        self.store.0
+    }
+
+    /// A store error as a sentence that names the agent and the subject.
+    fn readable(&self, error: AtomicError, subject: &str, verb: &str) -> AtomicError {
+        match error.error_type {
+            AtomicErrorType::UnauthorizedError => AtomicError::unauthorized(format!(
+                "Agent {} may not {verb} {subject}. Ask the owner to share it with this agent.",
+                self.agent_subject
+            )),
+            AtomicErrorType::NotFoundError => AtomicError::not_found(format!(
+                "{subject} was not found.{}",
+                if verb == "read" {
+                    " See what is there with: ls"
+                } else {
+                    ""
+                }
+            )),
+            _ => error,
+        }
+    }
+
+    async fn read(&self, subject: &str) -> AtomicResult<Resource> {
+        match self
+            .store
+            .get_resource_extended(&subject.into(), true, &self.for_agent)
+            .await
+        {
+            Ok(ResourceResponse::Redirect(_)) => Err(AtomicError::not_found(format!(
+                "{subject} is a file or a redirect, not a resource to read here."
+            ))),
+            Ok(response) => Ok(response.to_single()),
+            Err(e) => Err(self.readable(e, subject, "read")),
+        }
+    }
+}
+
+#[async_trait(?Send)]
+impl<'a> Backend for DbBackend<'a> {
+    type Store = LocalStore<'a>;
+
+    fn store(&self) -> &Self::Store {
+        &self.store
+    }
+
+    fn agent(&self) -> AtomicResult<&Agent> {
+        self.signer.as_ref().ok_or_else(|| {
+            "This connection is read-only: it may not change data. Nothing was saved.".into()
+        })
+    }
+
+    fn default_drive(&self) -> Option<String> {
+        self.drive.clone()
+    }
+
+    async fn get_json(&self, subject: &str) -> AtomicResult<Value> {
+        let resource = self.read(subject).await?;
+        Ok(serde_json::from_str(
+            &resource.to_json_ad(Some(&self.origin))?,
+        )?)
+    }
+
+    async fn query(&self, params: &[(&str, String)], what: &str) -> AtomicResult<Value> {
+        let encoded = url::form_urlencoded::Serializer::new(String::new())
+            // The members are read one by one below, as the agent; nesting
+            // them here would read every one twice.
+            .extend_pairs(params.iter().map(|(key, value)| match *key {
+                "include_nested" => (*key, "false"),
+                _ => (*key, value.as_str()),
+            }))
+            .finish();
+        let mut collection = Resource::new(format!("{}/query?{encoded}", self.origin));
+        let response = crate::collections::construct_collection_from_params(
+            &self.store,
+            url::form_urlencoded::parse(encoded.as_bytes()),
+            &mut collection,
+            &self.for_agent,
+        )
+        .await
+        .map_err(|e| self.readable(e, what, "read"))?;
+        // Members come as subjects here; the caller reads each as the agent.
+        let collection = response.to_single();
+        let members = collection
+            .get(urls::COLLECTION_MEMBERS)
+            .ok()
+            .and_then(|value| value.to_subjects(None).ok())
+            .unwrap_or_default();
+        Ok(serde_json::json!({ urls::COLLECTION_MEMBERS: members }))
+    }
+
+    async fn search(&self, text: &str, scope: &str, limit: usize) -> AtomicResult<Vec<Value>> {
+        // More than asked for: some hits may not be readable by this agent.
+        let opts = crate::client::search::SearchOpts {
+            limit: Some((limit.min(500) * 3) as u32),
+            parents: Some(vec![scope.to_string()]),
+            ..Default::default()
+        };
+        let mut found = Vec::new();
+        for hit in crate::search::query(self.db(), text, &opts)? {
+            if found.len() >= limit {
+                break;
+            }
+            if let Ok(resource) = self.get_json(&hit.subject.to_string()).await {
+                found.push(resource);
+            }
+        }
+        Ok(found)
+    }
+
+    async fn fetch(&self, subject: &str) -> AtomicResult<Resource> {
+        self.read(subject).await
+    }
+
+    async fn post_commit(&self, commit: &Commit, what: &str) -> AtomicResult<()> {
+        if let Some(gate) = self.gate {
+            gate.before()?;
+        }
+        let json = commit
+            .clone()
+            .into_resource(&self.store)
+            .await?
+            .to_json_ad(Some(&self.origin))?;
+        ingest_commit_json(
+            self.db(),
+            &json,
+            &CommitIngestOpts::hub(None, Some(self.origin.clone())),
+        )
+        .await
+        .map_err(|e| self.readable(e, what, "write"))?;
+        if let Some(gate) = self.gate {
+            gate.applied();
+        }
+        Ok(())
+    }
+
+    async fn signers(&self, subject: &str) -> HashMap<String, String> {
+        let mut by_token = HashMap::new();
+        // Only for a resource the agent may read.
+        if self.read(subject).await.is_err() {
+            return by_token;
+        }
+        let Ok(report) = crate::envelopes::attribute_history(self.db(), subject).await else {
+            return by_token;
+        };
+        for attribution in report.attributions.into_iter().filter(|a| a.verified) {
+            for token in attribution.tokens {
+                by_token.insert(token, attribution.signer.clone());
+            }
+        }
+        by_token
+    }
+
+    async fn call_export(
+        &self,
+        drive: &str,
+        interface: &str,
+        function: &str,
+        args: Map<String, Value>,
+    ) -> AtomicResult<Value> {
+        match self.exports {
+            Some(exports) => exports.call(drive, interface, function, args).await,
+            None => Err("Apps cannot be called here.".into()),
+        }
+    }
+
+    async fn exports(&self, drive: &str) -> AtomicResult<Vec<Value>> {
+        match self.exports {
+            Some(exports) => exports.list(drive).await,
+            None => Ok(Vec::new()),
+        }
+    }
+}

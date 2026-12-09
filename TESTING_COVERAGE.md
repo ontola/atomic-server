@@ -919,7 +919,7 @@ loading notifications before exposing a resource to callers such as table column
 | Browser e2e light (`@smoke`) | `cd browser && pnpm run test-e2e:light` | Local diagnostic |
 | Browser e2e full | `cd browser && pnpm run test-e2e` | `endToEnd` on dispatched batches, `develop`, and `v*` tags |
 | Flutter Dart | `cd flutter && flutter test` | `flutterTest` |
-| Flutter Rust bridge | `cargo test --manifest-path packages/atomic_store_flutter/rust/Cargo.toml` | `flutterTest` |
+| Flutter Rust bridge | `cargo test --manifest-path packages/atomic_sync_flutter/rust/Cargo.toml` | `flutterTest` |
 
 CI runs `cargo nextest run --workspace --exclude atomic-server-tauri
 --no-default-features --features light`. Feature unification pulls in
@@ -927,7 +927,7 @@ CI runs `cargo nextest run --workspace --exclude atomic-server-tauri
 
 Two things worth knowing about the runners:
 
-- **`packages/atomic_store_flutter/rust` is excluded from the workspace** (root `Cargo.toml`), so
+- **`packages/atomic_sync_flutter/rust` is excluded from the workspace** (root `Cargo.toml`), so
   `--workspace` never compiles it. It is covered only by the explicit
   `--manifest-path` step in `flutterTest`.
 - **`.config/nextest.toml` sets `retries = 2`.** A flaky test passes CI
@@ -945,7 +945,7 @@ Two things worth knowing about the runners:
 | Stroke appended after sync propagates | `lib/src/sync/iroh_e2e.rs` |
 | Iroh initiator probes first: level drives end on `SYNC_OK` (`probe_hit`), a miss falls back to the full sparse `SYNC` and reconciles both ways; both ends reach live mode | `lib/src/sync/iroh_e2e.rs` (`e2e_probe_*`). Not covered: a responder without `sync-probe` / `sparse-sync` (no cheap way to hide a capability) |
 | A peer only receives what its agent may read | `iroh_e2e.rs`, `peer.rs` |
-| A hosted invite goes only to its verified issuer, and a refusal is final | `packages/atomic_store_flutter/rust/src/api/node.rs` (`the_issuing_servers_refusal_is_final`), `packages/atomic_store_flutter/test/node_parts_test.dart` (issuing host passed to signer) |
+| A hosted invite goes only to its verified issuer, and a refusal is final | `packages/atomic_sync_flutter/rust/src/api/node.rs` (`the_issuing_servers_refusal_is_final`), `packages/atomic_sync_flutter/test/node_parts_test.dart` (issuing host passed to signer) |
 | A peer cannot forge a third agent's resource | `iroh_e2e.rs` |
 | Relayed write accepted only for a drive we own and dialled | `peer.rs` |
 | Iroh accept side refuses any frame before `AUTH` (ERROR + closed stream), binds `AUTH.requestedSubject` to the handshake drive | `peer.rs` (`accept_gate_tests`, raw QUIC stream) |
@@ -1013,21 +1013,21 @@ Both matter because `iroh_transport` holds the router and node identity in
 | Known-peer store: labels, dedupe, corrupt data, quota | `data-browser/src/helpers/knownPeers.test.ts` | |
 | `forgetServerPeer` signs the exact `?node=` URL, and fails soft | `data-browser/src/helpers/managedServer.test.ts` | mocked `signRequest` |
 | Opening a foreign HTTP drive does not move `serverUrl` | `browser/lib/src/store.set-drive.test.ts` | bare origin still switches the server; path-bearing HTTP is a drive |
-| Canvas editing session merges a peer's stroke | `packages/atomic_store_flutter/rust/src/api/simple/tests.rs` | |
-| Whole-list rewrite (erase/undo) keeps a peer's stroke | `packages/atomic_store_flutter/rust/src/api/simple/tests.rs` | |
-| Bridge `start_peer` → `add_known_peer` → `peer_sync` pushes a drawing to a real remote process | `packages/atomic_store_flutter/rust/src/api/simple/peer_tests.rs` | receiving side writes the receipt |
-| Bridge round trip with a real `atomic-server` process: pull over Iroh (`peer_sync`), push an edit back over WebSocket (`open_ws_sync`) | `packages/atomic_store_flutter/rust/src/api/simple/server_tests.rs` | `flutterTest` mounts the slim `atomic-server` build as `ATOMIC_SERVER_BIN`; under `CI` a missing binary fails the test instead of skipping. The PR workflow (`atomic-flutter.yml` `bridge-rust`) skips it by name |
-| Sign-in with a secret (`resume_app_session`): private drive found on the device that made it (`ok`), a new device works on the private drive and needs a sync, a wrapped secret, a drive hint not on the device, a second secret leaves the previous drive, localhost skipped, a wrong secret refused | `packages/atomic_store_flutter/rust/src/api/simple/resume_tests.rs` | own temp stores, no server; the background Iroh start after `ok` is not run |
+| Canvas editing session merges a peer's stroke | `packages/atomic_sync_flutter/rust/src/api/simple/tests.rs` | |
+| Whole-list rewrite (erase/undo) keeps a peer's stroke | `packages/atomic_sync_flutter/rust/src/api/simple/tests.rs` | |
+| Bridge `start_peer` → `add_known_peer` → `peer_sync` pushes a drawing to a real remote process | `packages/atomic_sync_flutter/rust/src/api/simple/peer_tests.rs` | receiving side writes the receipt |
+| Bridge round trip with a real `atomic-server` process: pull over Iroh (`peer_sync`), push an edit back over WebSocket (`open_ws_sync`) | `packages/atomic_sync_flutter/rust/src/api/simple/server_tests.rs` | `flutterTest` mounts the slim `atomic-server` build as `ATOMIC_SERVER_BIN`; under `CI` a missing binary fails the test instead of skipping. The PR workflow (`atomic-flutter.yml` `bridge-rust`) skips it by name |
+| Sign-in with a secret (`resume_app_session`): private drive found on the device that made it (`ok`), a new device works on the private drive and needs a sync, a wrapped secret, a drive hint not on the device, a second secret leaves the previous drive, localhost skipped, a wrong secret refused | `packages/atomic_sync_flutter/rust/src/api/simple/resume_tests.rs` | own temp stores, no server; the background Iroh start after `ok` is not run |
 | A pasted secret as it arrives (wrapped lines, CRLF, quotes, zero-width characters, URL-safe, the JSON) signs in as the same agent | `lib/src/agents.rs` `from_secret_accepts_a_pasted_secret_as_it_arrives` | every host reads secrets here |
 | App sign-in through the real secret field and Paste button, with wrapped, quoted, labelled, unpadded and JSON secrets; what is not a secret is refused in words before reaching the host | `flutter/test/screens/login_screen_test.dart` (`signing in with a pasted secret`) | `activate` is a fake that accepts only the exact secret |
-| Bridge known-peer bookkeeping (add / rename / dedupe / forget) | `packages/atomic_store_flutter/rust/src/api/simple/peer_tests.rs` | |
-| Bridge `peer_sync` to an unreachable node errors rather than hanging | `packages/atomic_store_flutter/rust/src/api/simple/peer_tests.rs` | |
+| Bridge known-peer bookkeeping (add / rename / dedupe / forget) | `packages/atomic_sync_flutter/rust/src/api/simple/peer_tests.rs` | |
+| Bridge `peer_sync` to an unreachable node errors rather than hanging | `packages/atomic_sync_flutter/rust/src/api/simple/peer_tests.rs` | |
 | **`POST /iroh-sync` request shape, both sides** | `testdata/pairing-request.json` + `pairing.test.ts` + `iroh_pairing.rs` | shared fixture binds them |
 | Dart pairing-code parser, peer-sync result formatting | `flutter/test/atomic/` | pure parsers |
 | Flutter background sync: one run (no session, unreadable secret, resume, quiet wait with its hard cap, flush, closing only a session it opened, errors never thrown) and the schedule/switch logic, through fakes | `flutter/test/background_sync_test.dart` | not covered: WorkManager / `BGTaskScheduler` timing, the background isolate's `RustLib.init`, iOS Keychain while locked (all need a device) |
 | Rotation does not treat a metrics-change pop as "back to gallery" | `flutter/test/canvas/rotation_pop_test.dart` | |
 | Host layer: chat entries merged across `ChatLog` pages oldest first, AI chats of every drive by last activity, recents/activity index (events, bursts, deletes, persistence), favorites, opened resources, emoji on rows, search (scope, prefix, cross-drive with the hit's drive, synced resources, no full reads), conversations (titles, decrypt both sides, send sealed, unopenable), background agent-name lookup, resource text for an AI, the embed dispatcher (reads, query, search, sign/signBytes policy, applyCommit round trip and push) | `lib/src/host/*.rs` | an in-memory store per test (`host::test_support::Device`) |
-| Bridge end to end: every assistant/home/context/embed function through the process-global store and `push_local_write` | `packages/atomic_store_flutter/rust/src/api/assistant/tests.rs`, `api/context/tests.rs`, `src/embed.rs` | real temp store shared by the bridge tests |
+| Bridge end to end: every assistant/home/context/embed function through the process-global store and `push_local_write` | `packages/atomic_sync_flutter/rust/src/api/assistant/tests.rs`, `api/context/tests.rs`, `src/embed.rs` | real temp store shared by the bridge tests |
 | Assistant screens (chats list, chat, type-ahead search) with a fake `AssistantApi`; JSON parsing of chats, text parts and hits | `packages/atomic_chat/test/assistant_screens_test.dart` (and the other `packages/atomic_chat/test/` files) | not covered: `ResourceWebView` (needs a platform webview), the app's `AtomicAssistantApi` over the real FFI, Android/iOS devices |
 | `AtomicNode`: `mutate` on one node, `apply_commit(IngestPolicy::Peer)` on another, query + `DbEvent` reflect it | `lib/src/runtime/node.rs` | in-process, no transport; `LocalCache` skips signature check, `Peer` does not |
 
@@ -2671,6 +2671,10 @@ Not covered: `ad-generate ontologies` end-to-end against a live server (no CLI t
 
 `cli/tests/shell.rs` starts a real server in the test process, makes a drive with a folder, a `task` class, three tasks and a document, writes a config to a temporary `$HOME`, and runs the binary: `ls` (drive and folder, sorted, class shortnames), `cat` (shortname keys, `--full-urls`, several subjects, `--text` on a document), `query` (class shortname and URL, `--where`, `--sort`/`--desc`, `--limit`, `--parent`), `--as json` and `pretty`, error exits (a misspelled class or property gets a suggestion, another agent's drive names the agent, a missing config points at `connect`), `log` and `revert` (a revert is a new version and keeps the current rights), and `call` (signed, an unknown export is a 404 that points at `call --list`). Writes: `set` with a drive class's shortnames for each datatype (boolean, integer, float, date, string, subject, JSON array of subjects), several pairs as one version, the result read back through the server; wrong values, unknown names and a removed required property exit 1 and change nothing; `remove`, `create` (arguments, `--json`, NDJSON on stdin in order, a missing required property on any line creates nothing, a misspelled class), `destroy` of several subjects, and `share` (`--read`, `--write`, `--public`, `--revoke`) checked by a second agent's reads and writes, whose refused `set`, `destroy`, `create` and `share` name it. `tools/agent-bench/test/server.test.mjs` runs the release binary through the benchmark's bash variant for a bulk edit, a CSV import and two rights tasks. Not covered: `call` running a real export from the CLI (installing an app needs a published release; the server side is covered in `host_call_test.rs`), and a revert racing a concurrent edit.
 
+## Agent shell and the `sh` MCP tool (Rust)
+
+`lib/src/shell/tests.rs` covers the grammar and the text commands with a fake host; `lib/src/verbs/tests.rs` runs the data commands through the shell against a `Db` with three agents (owner, reader, stranger), and checks that a data command stops at the script's deadline before the next row and gives 2,000 rows at most. `lib/src/shell/hardening.rs` holds what a hostile script tries, one test per way in: every recursive shape (commands, `${...}`, `[[ ]]`, `test`, arithmetic, jq) at the depth limit and 20,000 deep on a 2 MiB stack, numbers at the edges (printf width and precision, brace ranges, sed occurrence, dates), expansion past the buffer, some fifty scripts whose time goes into one command or one expansion (each has to end within the deadline plus 1 s in release, 3 s in debug), a file named 30,000 times, jq numbers and pieces, and scripts that keep thousands of values that are each within their limit (stopped at 256 MiB, measured by `shell::Counted`). `lib/tests/shell_property.rs` generates scripts from a seed under a counting allocator and a 300 ms deadline and starts with the scripts found by hand; `SHELL_PROPERTY_CASES` and `SHELL_PROPERTY_SEED` run more. `server/src/mcp/sh.rs` tests the tool: rights, read-only connections, one script per connection with a clear refusal, the 10 s deadline, the memory limit, scratch files per connection. Run the lib ones in debug and with `--release` (release has no overflow checks). Not covered: the shell on wasm32 beyond a type check (depth limit 40 there, no big stack, no memory measurement), the time of one store query behind a data command on a large drive, `call` into an app export under the script's deadline, and four heavy scripts at once on a real node.
+
 `helpers/managed/vaultAutoBackup.test.ts` verifies successful vault restoration preserves known node absence as unhosted routing, while transport failures and failed restores do not disable node sync. Paired SaaS second-browser coverage verifies the original profile and vault-only canary after restore, with bounded pre-restore refusal diagnostics.
 
 Paired SaaS `portal/e2e/identity-reconcile.spec.ts` exercises dev-drive creation while a managed account is active: reconciliation waits until the temporary identity has a drive, and creation must not enroll it in the account.
@@ -3242,7 +3246,7 @@ refused subscribe is dropped.
 
 ## Flutter account package (draft)
 
-`packages/atomic_flutter/test/account_test.dart` covers device approval, provider
+`packages/atomic_sync_ui/test/account_test.dart` covers device approval, provider
 origin binding, redirect refusal, account/backup mismatch, authenticated discovery,
 AES-GCM envelope compatibility with an independently generated Node fixture,
 tamper rejection, and closing during a pending request. Atomic Audio additionally

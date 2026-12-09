@@ -249,6 +249,9 @@ describe('hosted MCP against a live server', () => {
       'find_schema',
       'get_user_classes',
       'get_schema',
+      // The shell is listed for a read-only connection too; it refuses
+      // writes itself (covered by the server's own tests).
+      'sh',
     ]);
 
     // Read-only means read-only: the write tools are neither listed nor callable.

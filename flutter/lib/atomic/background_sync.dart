@@ -1,8 +1,8 @@
 import 'dart:async';
 
-import 'package:atomic_store_flutter/atomic_store_flutter.dart'
+import 'package:atomic_sync_flutter/atomic_sync_flutter.dart'
     show nativeLibrary;
-import 'package:atomic_store_flutter/bridge/frb_generated.dart';
+import 'package:atomic_sync_flutter/bridge/frb_generated.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:path_provider/path_provider.dart';

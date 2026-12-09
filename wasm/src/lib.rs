@@ -1114,8 +1114,11 @@ impl CellValue {
 
 /// Evaluate a computed-column expression (formula or legacy kind) against a
 /// row's current values, `{ [propertySubject]: number | string | boolean | null }`.
-/// `tz_offset_minutes` is the caller's zone, minutes east of UTC. Needs no
-/// `ClientDb`. Returns a number, or `null` when the row has no value.
+/// A path through references is keyed by its property subjects joined by a
+/// space (`Binding::path_key`); the caller follows it, in the store that keeps
+/// the cell current. `tz_offset_minutes` is the caller's zone, minutes east of
+/// UTC. Needs no `ClientDb`. Returns a number, or `null` when the row has no
+/// value.
 #[wasm_bindgen(js_name = "evaluateFormula")]
 pub fn evaluate_formula(
     expression: JsValue,
@@ -1133,8 +1136,12 @@ pub fn evaluate_formula(
     }) else {
         return Ok(JsValue::NULL);
     };
-    let result =
-        compiled.evaluate(&|property| values.get(property)?.as_ref()?.as_number(&compiled));
+    let result = compiled.evaluate(&|path| {
+        values
+            .get(&atomic_lib::expression::Binding::path_key(path))?
+            .as_ref()?
+            .as_number(&compiled)
+    });
 
     Ok(result.map_or(JsValue::NULL, JsValue::from_f64))
 }

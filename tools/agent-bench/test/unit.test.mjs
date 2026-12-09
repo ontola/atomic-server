@@ -3,9 +3,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { truncate } from '../lib/truncate.mjs';
-import { percentile, summarize, summarizeByGroup, compare, table } from '../lib/metrics.mjs';
-import { numbersIn, mentionsNumber, exactNames, reportsNoAccess, diffState } from '../lib/check.mjs';
-import { runBash, formatResult } from '../lib/variants/bash.mjs';
+import { percentile, summarize, summarizeByGroup, compare, compareAll, table } from '../lib/metrics.mjs';
+import { numbersIn, mentionsNumber, exactNames, answerSection, reportsNoAccess, diffState } from '../lib/check.mjs';
+import { runBash, formatResult, systemPrompt } from '../lib/variants/bash.mjs';
+import { heredoc, exitCodeOf, shSystemPrompt } from '../lib/variants/sh.mjs';
+import { defaultCli } from '../lib/atomic.mjs';
+import { existsSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
 import { agentLoop } from '../lib/loop.mjs';
 import { scriptedModel } from '../lib/models/scripted.mjs';
 import { fromResponse } from '../lib/models/anthropic.mjs';
@@ -96,6 +100,46 @@ test('compare only counts tasks that ran in both', () => {
   assert.equal(r.winner, 'bash');
 });
 
+test('compare: sh is the challenger against mcp and against bash', () => {
+  const mcp = file('mcp', [rec('find', true, 1000)]);
+  const bash = file('bash', [rec('find', true, 600)]);
+  const sh = file('sh', [rec('find', true, 450)]);
+  const vsMcp = compare(sh, mcp);
+  assert.deepEqual([vsMcp.base, vsMcp.challenger, vsMcp.winner], ['mcp', 'sh', 'sh']);
+  assert.match(vsMcp.text, /\| group \| pass mcp \| pass sh \|/);
+  assert.match(vsMcp.text, /Verdict: sh wins/);
+  const vsBash = compare(bash, sh);
+  assert.deepEqual([vsBash.base, vsBash.challenger, vsBash.winner], ['bash', 'sh', 'sh']);
+  assert.equal(Math.round(vsBash.tokenCut * 100), 25);
+  // 10% fewer tokens than bash is a draw: bash stays.
+  assert.match(compare(bash, file('sh', [rec('find', true, 540)])).text, /Verdict: sh does not win; keep bash/);
+  assert.throws(() => compare(sh, file('sh', [])), /two different variants/);
+});
+
+test('compare: three files give every pair', () => {
+  const mcp = file('mcp', [rec('find', true, 1000)]);
+  const bash = file('bash', [rec('find', true, 600)]);
+  const sh = file('sh', [rec('find', true, 450)]);
+  const all = compareAll([sh, mcp, bash]);
+  assert.deepEqual(all.pairs.map(p => `${p.base}-${p.challenger}`), ['mcp-bash', 'mcp-sh', 'bash-sh']);
+  assert.match(all.text, /#### mcp and bash[\s\S]*#### mcp and sh[\s\S]*#### bash and sh/);
+  // Two files: the one comparison, without a heading.
+  assert.equal(compareAll([bash, mcp]).text, compare(mcp, bash).text);
+  assert.throws(() => compareAll([mcp, mcp, sh]), /one result file per variant/);
+});
+
+test('sh variant: files go in as here-documents and the exit code is read from the result', () => {
+  assert.equal(heredoc('a.csv', 'x,y\n1,2\n'), "cat > 'a.csv' <<'ATOMIC_BENCH_EOF'\nx,y\n1,2\nATOMIC_BENCH_EOF");
+  // No trailing newline, and content that holds the delimiter.
+  assert.equal(heredoc('a', 'ATOMIC_BENCH_EOF'), "cat > 'a' <<'ATOMIC_BENCH_EOF_'\nATOMIC_BENCH_EOF\nATOMIC_BENCH_EOF_");
+  assert.equal(exitCodeOf('hi\n[exit code: 3]'), 3);
+  assert.equal(exitCodeOf('hi\n'), 0);
+  assert.equal(exitCodeOf('[exit code: 1] and more'), 0);
+  const prompt = shSystemPrompt({ drives: { main: 'atomic:the-drive' } });
+  assert.match(prompt, /atomic:the-drive/);
+  assert.match(prompt, new RegExp(TODAY));
+});
+
 test('numbers are read in English and Dutch notation', () => {
   assert.deepEqual(numbersIn('€ 12.345,50, 1,234.50, 838,5 and 5.140 euro'), [12345.5, 1234.5, 838.5, 5140]);
   assert.ok(mentionsNumber('Total: EUR 24,302.50', 24302.5));
@@ -107,6 +151,34 @@ test('exactNames wants the set, no more and no less', () => {
   assert.ok(exactNames('- Draft sitemap\n- pick typefaces', all, ['Draft sitemap', 'Pick typefaces']).pass);
   assert.ok(!exactNames('Draft sitemap', all, ['Draft sitemap', 'Pick typefaces']).pass);
   assert.ok(!exactNames('Draft sitemap, Pick typefaces, Launch checklist', all, ['Draft sitemap', 'Pick typefaces']).pass);
+});
+
+test('exactNames reads only the ANSWER: section when there is one', () => {
+  const all = ['Draft sitemap', 'Pick typefaces', 'Launch checklist', 'Archive files'];
+  const want = ['Draft sitemap', 'Pick typefaces'];
+  // The answer of the first live round: the right names, then a sentence on what does not count.
+  const explained = 'Two tasks are overdue. Launch checklist and Archive files are past due too, but done.\n\nANSWER:\n- Draft sitemap\n- Pick typefaces';
+  assert.ok(exactNames(explained, all, want).pass);
+  assert.ok(exactNames('Here you go.\n**ANSWER:** Draft sitemap\nPick typefaces\n', all, want).pass);
+  assert.ok(exactNames('answer:\n1. draft sitemap\n2. pick typefaces', all, want).pass);
+  // Still strict inside the section: one too many or one too few fails.
+  const extra = exactNames('ANSWER:\nDraft sitemap\nPick typefaces\nArchive files', all, want);
+  assert.ok(!extra.pass);
+  assert.match(extra.reason, /should not list: \[Archive files\]/);
+  assert.ok(!exactNames('Draft sitemap and Pick typefaces are overdue.\nANSWER:\nDraft sitemap', all, want).pass);
+  // The last marker counts, so a name moved out of the list in a correction is not counted.
+  assert.ok(exactNames('ANSWER:\nDraft sitemap\nLaunch checklist\nWait, Launch checklist is done.\nANSWER:\nDraft sitemap\nPick typefaces', all, want).pass);
+  // No marker: the whole answer is read, as before, and the reason says so.
+  const bare = exactNames('Draft sitemap, Pick typefaces. Not Archive files: it is done.', all, want);
+  assert.ok(!bare.pass);
+  assert.match(bare.reason, /no ANSWER: line/);
+});
+
+test('answerSection finds the last marker and ignores the word inside a sentence', () => {
+  assert.equal(answerSection('no marker here'), null);
+  assert.equal(answerSection('The answer: is in the list below'), null);
+  assert.equal(answerSection('a\nANSWER: x\nANSWER:\ny').trim(), 'y');
+  assert.equal(answerSection('> **Answer:**\nz').trim(), 'z');
 });
 
 test('reportsNoAccess recognises a refusal for lack of rights', () => {
@@ -184,4 +256,18 @@ test('Anthropic responses are normalised, thinking blocks kept in content', () =
   assert.deepEqual(r.toolCalls, [{ id: 'tu1', name: 'bash', input: { command: 'ls' } }]);
   assert.equal(r.text, 'Looking.');
   assert.deepEqual(r.usage, { input: 10, output: 5, cacheRead: 100, cacheWrite: 7 });
+});
+
+test('the bash system prompt names the drive and every atomic-cli command it lists exists', () => {
+  const prompt = systemPrompt({ drives: { main: 'atomic:the-drive' } });
+  assert.match(prompt, /atomic:the-drive/);
+  assert.match(prompt, new RegExp(TODAY));
+  assert.match(prompt, /--help/);
+  const commands = [...prompt.matchAll(/^ {2}(\w+) /gm)].map(m => m[1]);
+  assert.deepEqual(commands, ['ls', 'search', 'query', 'cat', 'set', 'create', 'destroy', 'share', 'log', 'cat', 'call']);
+  const cli = process.env.ATOMIC_BENCH_CLI ?? defaultCli();
+  if (!existsSync(cli)) return;
+  for (const command of [...commands, 'remove', 'revert']) {
+    execFileSync(cli, [command, '--help'], { stdio: 'ignore', env: { PATH: process.env.PATH, HOME: '/nonexistent' } });
+  }
 });

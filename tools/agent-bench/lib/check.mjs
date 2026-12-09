@@ -108,16 +108,39 @@ export async function docText(ctx, subject) {
 }
 
 /**
+ * Appended to the prompt of every task graded with `exactNames`. A free-form
+ * answer often names what does not count ("two others are past due but
+ * done: X and Y"); the checker reads only what follows the marker.
+ */
+export const NAMES_FORMAT = 'End your reply with a line "ANSWER:" followed by the names, one per line, and nothing after them.';
+
+/**
+ * The part of an answer after its last `ANSWER:` line (the marker may carry
+ * markdown, like `**ANSWER:**`, and the first name on the same line), or
+ * null when there is none.
+ */
+export function answerSection(answer) {
+  const markers = [...(answer ?? '').matchAll(/^[\s>*_#-]*answer[*_\s]*:[*_]*/gim)];
+  if (markers.length === 0) return null;
+  const last = markers.at(-1);
+  return answer.slice(last.index + last[0].length);
+}
+
+/**
  * Which of `all` names appear in an answer, and whether that is exactly
- * `expected`. Case-insensitive; names must not be substrings of each other.
+ * `expected`. Reads only the `ANSWER:` section when there is one (see
+ * `NAMES_FORMAT`), else the whole text. Case-insensitive; names must not be
+ * substrings of each other.
  */
 export function exactNames(answer, all, expected) {
-  const text = (answer ?? '').toLowerCase();
+  const section = answerSection(answer);
+  const text = (section ?? answer ?? '').toLowerCase();
   const found = all.filter(n => text.includes(n.toLowerCase()));
   const missing = expected.filter(n => !found.includes(n));
   const extra = found.filter(n => !expected.includes(n));
   if (missing.length || extra.length) {
-    return fail(`missing: [${missing.join(', ')}]; should not list: [${extra.join(', ')}]`);
+    const where = section === null ? ' (no ANSWER: line, read the whole answer)' : '';
+    return fail(`missing: [${missing.join(', ')}]; should not list: [${extra.join(', ')}]${where}`);
   }
   return pass(`named exactly the ${expected.length} expected`);
 }

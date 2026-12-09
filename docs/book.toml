@@ -16,3 +16,8 @@ additional-js = ["discord.js"]
 [output.html.fold]
 enable = true
 level = 0
+
+# Pages that were folded into "Sync libraries and tools" (tooling.html).
+[output.html.redirect]
+"/js-sdks.html" = "tooling.html"
+"/rust.html" = "tooling.html"

@@ -9,7 +9,7 @@ import 'package:atomic_chat/atomic_chat.dart'
         accountVoiceAvailability,
         readableHorizontalPadding,
         showAiModelPicker;
-import 'package:atomic_flutter/atomic_flutter.dart' as shared;
+import 'package:atomic_sync_ui/atomic_sync_ui.dart' as shared;
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 

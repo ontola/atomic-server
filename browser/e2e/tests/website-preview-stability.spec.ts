@@ -47,6 +47,7 @@ test('opening Edit with AI preserves the preview document', async ({
     'edit',
     'history',
     'share',
+    'copyLink',
     'move',
     'comment',
     'favorite',

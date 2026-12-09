@@ -1,5 +1,5 @@
-import 'package:atomic_flutter/atomic_flutter.dart' show ErrorText, AtomicSpinner;
-import 'package:atomic_flutter/atomic_flutter.dart' show AppColorsExt;
+import 'package:atomic_sync_ui/atomic_sync_ui.dart' show ErrorText, AtomicSpinner;
+import 'package:atomic_sync_ui/atomic_sync_ui.dart' show AppColorsExt;
 import 'package:flutter/material.dart';
 import 'app_top_bar.dart';
 import 'package:url_launcher/url_launcher.dart';

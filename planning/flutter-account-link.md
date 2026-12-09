@@ -2,7 +2,7 @@
 
 Status: implemented draft, production acceptance pending.
 
-- [x] Provider-neutral device-link client in atomic_flutter; explicit HTTPS origin and no HTTP redirects.
+- [x] Provider-neutral device-link client in atomic_sync_ui; explicit HTTPS origin and no HTTP redirects.
 - [x] Shared browser approval dialog with cancellable polling and host-owned credential installation.
 - [x] AES-GCM assisted identity recovery compatible with browser envelope-v2; never overwrites a backup.
 - [x] Discover account devices and Cloud Server enrollments.

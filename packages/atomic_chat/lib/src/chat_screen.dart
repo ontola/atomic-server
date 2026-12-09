@@ -1,5 +1,5 @@
-import 'package:atomic_flutter/atomic_flutter.dart' show ErrorText, ClickCursor, AtomicSpinner;
-import 'package:atomic_flutter/atomic_flutter.dart'
+import 'package:atomic_sync_ui/atomic_sync_ui.dart' show ErrorText, ClickCursor, AtomicSpinner;
+import 'package:atomic_sync_ui/atomic_sync_ui.dart'
     show AppColors, AppColorsExt, Perf;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show Clipboard, ClipboardData;

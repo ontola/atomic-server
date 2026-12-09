@@ -5,7 +5,9 @@
 
 use std::sync::LazyLock;
 
-use atomic_lib::{agents::ForAgent, client::search::SearchOpts, urls, Storelike, Subject};
+use atomic_lib::{
+    agents::ForAgent, client::search::SearchOpts, urls, Resource, Storelike, Subject,
+};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
@@ -80,13 +82,16 @@ impl ActionSpec {
     }
 }
 
-/// The tools a connection may call: the read tools, and the write tools only
-/// when the person allowed editing.
+/// The tools a connection may call: the read tools, the write tools only
+/// when the person allowed editing, and the shell, which checks that itself.
+/// The shell is left out on a host that cannot hold a script to its memory
+/// limit (`sh::available`).
 pub fn list(write: bool) -> Value {
     SPECS
         .iter()
         .filter(|spec| write || spec.effect == Effect::Read)
         .map(ActionSpec::render)
+        .chain(super::sh::available().then(|| super::sh::spec(write)))
         .collect()
 }
 
@@ -105,7 +110,7 @@ pub async fn call(
     match name {
         "list_drives" => Ok(json!(shared_drives(appstate, &for_agent, agent).await?)),
         "get_resource" => get_resource(appstate, origin, &for_agent, args).await,
-        "search" => search(appstate, &for_agent, args).await,
+        "search" => search(appstate, &for_agent, agent, args).await,
         "query" => query(appstate, &for_agent, agent, args).await,
         "find_schema" => schema::find_schema(appstate, &for_agent, agent, args, None).await,
         "get_user_classes" => schema::get_user_classes(appstate, &for_agent, agent, args).await,
@@ -123,6 +128,10 @@ pub async fn call(
                 _ => writer.delete(args).await,
             }
         }
+        // The script's text, as a terminal shows it.
+        super::sh::NAME => super::sh::call(appstate, origin, grant, args)
+            .await
+            .map(|ran| json!(ran.text())),
         // Exports of the drives' apps, named from interface and function.
         #[cfg(feature = "wasm-plugins")]
         other => match super::exports::call(appstate, req, grant, other, args).await {
@@ -422,7 +431,12 @@ async fn get_resource(
     Ok(Value::Object(result))
 }
 
-async fn search(appstate: &AppState, for_agent: &ForAgent, args: &Value) -> Result<Value, String> {
+async fn search(
+    appstate: &AppState,
+    for_agent: &ForAgent,
+    agent: &str,
+    args: &Value,
+) -> Result<Value, String> {
     let query = args
         .get("query")
         .and_then(Value::as_str)
@@ -432,17 +446,26 @@ async fn search(appstate: &AppState, for_agent: &ForAgent, args: &Value) -> Resu
         .and_then(Value::as_u64)
         .unwrap_or(10)
         .clamp(1, 50) as usize;
-    let parents = args.get("parents").and_then(Value::as_array).map(|list| {
-        list.iter()
-            .filter_map(Value::as_str)
-            .map(str::to_string)
-            .collect::<Vec<_>>()
-    });
+    // Without `parents`, search what was shared with this connection. An
+    // unscoped search ranks the whole server: on a server with many drives
+    // the best matches for a common word are in drives this agent cannot
+    // read, and dropping those after ranking left nothing.
+    let parents = match string_list(args, "parents") {
+        Some(p) if !p.is_empty() => p,
+        _ => shared_drives(appstate, for_agent, agent)
+            .await?
+            .iter()
+            .filter_map(|d| d["subject"].as_str().map(str::to_string))
+            .collect(),
+    };
+    if parents.is_empty() {
+        return Ok(json!([]));
+    }
 
     // More than asked for: the agent may not read some of what matches.
     let opts = SearchOpts {
         limit: Some((limit * 3) as u32),
-        parents,
+        parents: Some(parents),
         ..Default::default()
     };
     let hits =
@@ -464,11 +487,33 @@ async fn search(appstate: &AppState, for_agent: &ForAgent, args: &Value) -> Resu
         let resource = response.to_single();
         out.push(json!({
             "subject": subject,
-            "name": resource.get(urls::NAME).ok().map(|v| v.to_string()),
+            "name": display_name(appstate, &resource).await,
         }));
     }
 
     Ok(json!(out))
+}
+
+/// A resource's name: the core `name`, else its ontology's own `name` (or
+/// `title`) Property, which is what a JSON Schema ontology gives its classes.
+async fn display_name(appstate: &AppState, resource: &Resource) -> Option<String> {
+    if let Ok(name) = resource.get(urls::NAME) {
+        return Some(name.to_string());
+    }
+    for wanted in ["name", "title"] {
+        for (property, value) in resource.get_propvals() {
+            if !atomic_lib::property_identity::is_property_id(property) {
+                continue;
+            }
+            let Ok(p) = appstate.store.get_property(property).await else {
+                continue;
+            };
+            if p.shortname == wanted {
+                return Some(value.to_string());
+            }
+        }
+    }
+    None
 }
 
 #[cfg(test)]
@@ -503,8 +548,11 @@ mod tests {
     #[test]
     fn tools_json_parses_and_lists_in_order() {
         assert_eq!(SPECS.len(), 11);
-        assert_eq!(names(false), READ);
-        assert_eq!(names(true), [READ.as_slice(), WRITE.as_slice()].concat());
+        assert_eq!(names(false), [READ.as_slice(), &["sh"]].concat());
+        assert_eq!(
+            names(true),
+            [READ.as_slice(), WRITE.as_slice(), &["sh"]].concat()
+        );
     }
 
     #[test]

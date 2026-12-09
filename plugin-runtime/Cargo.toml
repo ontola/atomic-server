@@ -11,6 +11,3 @@ crate-type = ["cdylib"]
 [dependencies]
 rquickjs = { version = "0.12", features = ["bindgen"] }
 wit-bindgen = "0.41"
-
-[profile.release]
-opt-level = "s"

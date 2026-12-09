@@ -1,5 +1,5 @@
 import 'package:atomic_chat/atomic_chat.dart' show ToastPalette;
-import 'package:atomic_flutter/atomic_flutter.dart';
+import 'package:atomic_sync_ui/atomic_sync_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {

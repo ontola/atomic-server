@@ -121,8 +121,8 @@ Keep these in step. A change to one is usually a change to its twin.
 
 | Concern | Browser | Flutter |
 | --- | --- | --- |
-| sync screen | `data-browser/src/components/Settings/SyncSettings.tsx` | `packages/atomic_flutter/lib/src/server_settings_section.dart` |
-| settings shell | (same route) | `packages/atomic_flutter/lib/src/user_panel.dart` |
+| sync screen | `data-browser/src/components/Settings/SyncSettings.tsx` | `packages/atomic_sync_ui/lib/src/server_settings_section.dart` |
+| settings shell | (same route) | `packages/atomic_sync_ui/lib/src/user_panel.dart` |
 | onboarding, data elsewhere | `data-browser/src/views/getting-started/ConnectDeviceStep.tsx` | `flutter/lib/screens/login_screen.dart` |
 | pairing code, show / scan | `components/PairingCode.tsx`, `ConnectToDeviceForm.tsx` (`ScanCodeButton`), shown by `ConnectDevice.tsx` | `flutter/lib/screens/pair_screen.dart` |
 | pairing code, format | `browser/lib/src/pairing.ts` | `pair_screen.dart` (`_parsePairingUri`) |
@@ -284,7 +284,7 @@ account registration yet.
 
 ## Shared Flutter settings package
 
-`packages/atomic_flutter` now owns the Canvas settings and Devices widgets.
+`packages/atomic_sync_ui` now owns the Canvas settings and Devices widgets.
 Canvas delegates storage and transport through `flutter/lib/atomic/settings_backend.dart`.
 Atomic Audio can provide its own adapter without copying the dialog. The browser
 SyncSettings remains the visual/wording twin; this extraction changes no browser
@@ -358,7 +358,7 @@ Developer.
 ## This device, data per device, Sync styling (2026-10-20)
 
 Flutter Sync screen (`flutter/lib/screens/sync_screen.dart`,
-`this_device_card.dart`; shared pieces in `packages/atomic_flutter/lib/src/sync_widgets.dart`).
+`this_device_card.dart`; shared pieces in `packages/atomic_sync_ui/lib/src/sync_widgets.dart`).
 
 - **This device** shows: name (tap renames), platform and CPU, engine version,
   Online/Offline, device id and identity (shortened, tap copies), data stored

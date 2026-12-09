@@ -2598,6 +2598,7 @@ msgstr "There are no tags yet."
 msgid "Open tag page"
 msgstr "Open tag page"
 
+#: ../data-browser/src/actions/resourceActions.tsx
 #: ../data-browser/src/components/ShareLink.tsx
 msgid "Link copied to clipboard"
 msgstr "Link copied to clipboard"
@@ -8689,6 +8690,7 @@ msgstr "Open {0} in a new tab"
 msgid "This page no longer exists"
 msgstr "This page no longer exists"
 
+#: ../data-browser/src/routes/ConnectAgentRoute.tsx
 #: ../data-browser/src/views/ErrorPage.tsx
 msgid "Open your drive"
 msgstr "Open your drive"
@@ -11692,11 +11694,6 @@ msgstr "When you allow it, you go back to {0}. The name is chosen by the app, so
 msgid "This link is missing the app's key. Start again from the app that sent you here."
 msgstr "This link is missing the app's key. Start again from the app that sent you here."
 
-#. 0: name; 1: write ? 'read and edit' \\: 'read'
-#: ../data-browser/src/routes/ConnectAgentRoute.tsx
-msgid "{0} can now {1} what you shared. You can go back to it. To stop it, revoke it under Connected apps in your account settings."
-msgstr "{0} can now {1} what you shared. You can go back to it. To stop it, revoke it under Connected apps in your account settings."
-
 #: ../data-browser/src/routes/ConnectAgentRoute.tsx
 msgid "Account settings"
 msgstr "Account settings"
@@ -12531,7 +12528,7 @@ msgstr "There is no column \"{0}\".{1}"
 msgid "Formula"
 msgstr "Formula"
 
-#. 0: Object.keys(slugs).join(', ') || 'none yet'
+#. 0: usable || 'none yet'
 #: ../table-page/src/TablePage/DerivedColumnDialog.tsx
 msgid "Combine columns with + - * / and functions: now(), coalesce(a, b), days(ms), addDays(date, n), daysUntilAnniversary(date), min, max, if(test, a, b). Dates are milliseconds, a missing value leaves the cell empty, and 1/2 is 0 (write 1.0/2). Columns you can use: {0}."
 msgstr "Combine columns with + - * / and functions: now(), coalesce(a, b), days(ms), addDays(date, n), daysUntilAnniversary(date), min, max, if(test, a, b). Dates are milliseconds, a missing value leaves the cell empty, and 1/2 is 0 (write 1.0/2). Columns you can use: {0}."
@@ -14293,27 +14290,6 @@ msgstr "We sent a link to <0/>. Open it, then come back here: this page continue
 msgid "Show or hide the other actions"
 msgstr "Show or hide the other actions"
 
-#~ msgid "{0} min ago"
-#~ msgstr "{0} min ago"
-
-#~ msgid "{0}h ago"
-#~ msgstr "{0}h ago"
-
-#~ msgid "We sent a link to {0}. Open it, then come back here: this page continues by itself."
-#~ msgstr "We sent a link to {0}. Open it, then come back here: this page continues by itself."
-
-#~ msgid "This looks like a pairing code. A browser tab can’t take one. Enter it on a device that runs the app, or type a server address here."
-#~ msgstr "This looks like a pairing code. A browser tab can’t take one. Enter it on a device that runs the app, or type a server address here."
-
-#~ msgid "Type the address of an always-on device."
-#~ msgstr "Type the address of an always-on device."
-
-#~ msgid "This drive hasn’t been synced. It’s safe here, but not backed up and not on your other devices."
-#~ msgstr "This drive hasn’t been synced. It’s safe here, but not backed up and not on your other devices."
-
-#~ msgid "This drive is not synced to your other devices. Open the sync settings."
-#~ msgstr "This drive is not synced to your other devices. Open the sync settings."
-
 #: ../data-browser/src/components/HostUI/hostUI.tsx
 #: ../data-browser/src/components/HostUI/hostUI.tsx
 msgid "No installed app context"
@@ -14392,3 +14368,23 @@ msgstr "Columns and totals"
 #: ../data-browser/src/chunks/AppPage/CollectionAppFrame.tsx
 msgid "The active collection changed."
 msgstr "The active collection changed."
+#: ../data-browser/src/actions/resourceActions.tsx
+msgid "Copy link"
+msgstr "Copy link"
+
+#: ../data-browser/src/actions/resourceActions.tsx
+msgid "Copy the link to this resource."
+msgstr "Copy the link to this resource."
+#: ../data-browser/src/routes/ConnectAgentRoute.tsx
+msgid "Open Atomic"
+msgstr "Open Atomic"
+
+#. 0: name; 1: write ? 'read and edit' \\: 'read'
+#: ../data-browser/src/routes/ConnectAgentRoute.tsx
+msgid "{0} can now {1} what you shared. To stop it, revoke it under Connected apps in your account settings."
+msgstr "{0} can now {1} what you shared. To stop it, revoke it under Connected apps in your account settings."
+
+#. 0: ' '
+#: ../table-page/src/TablePage/DerivedColumnDialog.tsx
+msgid "Read a column through a link with a dot, like{0} <0/>, or use another computed column by its name. <1>How formulas work</1>"
+msgstr "Read a column through a link with a dot, like{0} <0/>, or use another computed column by its name. <1>How formulas work</1>"

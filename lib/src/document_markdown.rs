@@ -112,8 +112,9 @@ pub fn write_document_text(doc: &LoroDoc, text: &str) -> AtomicResult<()> {
     for block in parse_blocks(&lines) {
         write_block(&children, &block)?;
     }
-
-    doc.commit();
+    // Left uncommitted: signing tags the edit with the commit's token, which
+    // is how history tells one edit from the next and finds its signer. A
+    // commit here would be a change without a token.
 
     Ok(())
 }

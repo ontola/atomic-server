@@ -1,6 +1,6 @@
 import 'package:atomic_chat/atomic_chat.dart'
     show AiChatSettings, HostedAi, HostedAvailability;
-import 'package:atomic_flutter/atomic_flutter.dart' as shared;
+import 'package:atomic_sync_ui/atomic_sync_ui.dart' as shared;
 import 'package:atomic_app/atomic/own_ai.dart';
 import 'package:atomic_app/screens/ai_settings_screen.dart';
 import 'package:atomic_app/theme.dart';

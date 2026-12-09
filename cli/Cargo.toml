@@ -10,6 +10,7 @@ version = "0.41.3"
 
 [dependencies]
 async-recursion = "1.1.1"
+async-trait = "0.1.89"
 atomic_lib = { version = "0.41.3", path = "../lib", features = [
     "config",
     "rdf",

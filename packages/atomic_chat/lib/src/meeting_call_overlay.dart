@@ -1,4 +1,4 @@
-import 'package:atomic_flutter/atomic_flutter.dart' show AppColorsExt, AtomicSpinner;
+import 'package:atomic_sync_ui/atomic_sync_ui.dart' show AppColorsExt, AtomicSpinner;
 import 'package:flutter/material.dart';
 
 import 'meeting_call.dart';

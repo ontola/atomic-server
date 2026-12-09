@@ -91,6 +91,13 @@ pub mod schema;
 pub mod search;
 /// **Internal:** interchange helpers; outside the application API contract.
 pub mod serialize;
+#[cfg(feature = "shell")]
+pub mod shell;
+
+/// The unit tests count what a script holds, as a server does.
+#[cfg(all(test, feature = "shell"))]
+#[global_allocator]
+static ALLOCATOR: shell::Counted<std::alloc::System> = shell::Counted(std::alloc::System);
 pub mod store;
 pub mod storelike;
 pub mod subject;
@@ -111,6 +118,7 @@ pub mod validate;
 pub mod values;
 /// **Internal:** vault and recovery helpers; outside the application API contract.
 pub mod vault;
+pub mod verbs;
 
 pub use atoms::Atom;
 pub use commit::Commit;

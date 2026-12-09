@@ -1,6 +1,6 @@
-{{#title @tomic/lib: The Atomic Data library for typescript/javascript}}
+{{#title @tomic/lib: the Atomic Sync library for TypeScript and JavaScript}}
 
-# @tomic/lib: The Atomic Data library for typescript/javascript
+# @tomic/lib: the Atomic Sync library for TypeScript and JavaScript
 
 Core typescript library for creating and editing data locally, signing Commits, [syncing](sync.md) with servers and peers, handling JSON-AD parsing, full-text search and more.
 

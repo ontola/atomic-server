@@ -7,8 +7,8 @@
  * relays the blob, learns nothing. Scheme: ephemeral sender X25519 key, ECDH
  * with the app key, HKDF-SHA256 (empty salt, info = label || app_key || epk),
  * AES-256-GCM with a random 12-byte nonce. The Dart twin lives in
- * `packages/atomic_flutter/lib/src/account/identity_handback.dart`; both are
- * tested against `packages/atomic_flutter/test/fixtures/identity_handback_vector.json`.
+ * `packages/atomic_sync_ui/lib/src/account/identity_handback.dart`; both are
+ * tested against `packages/atomic_sync_ui/test/fixtures/identity_handback_vector.json`.
  */
 
 const INFO_LABEL = 'atomic-identity-handback-v1';

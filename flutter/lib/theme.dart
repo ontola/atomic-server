@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-export 'package:atomic_flutter/atomic_flutter.dart'
+export 'package:atomic_sync_ui/atomic_sync_ui.dart'
     show AppColors, AppColorsExt;
 
 Color adjustColorForDarkMode(Color color, bool isDarkMode) {

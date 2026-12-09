@@ -28,6 +28,7 @@ import {
   FaRotateRight,
   FaTrashCanArrowUp,
   FaRegStar,
+  FaLink,
   FaShare,
   FaStar,
   FaTags,
@@ -384,6 +385,23 @@ export const resourceActions: ActionDefinition[] = [
     asTool: true,
     toolName: 'open_share_settings',
     run: ctx => openShareDialog(ctx.subject),
+  },
+  {
+    id: 'copyLink',
+    scope: 'resource',
+    section: 'action',
+    label: () => 'Copy link',
+    helper: () => 'Copy the link to this resource.',
+    keywords: ['copy', 'link', 'url', 'subject'],
+    icon: () => <FaLink />,
+    run: async ctx => {
+      try {
+        await navigator.clipboard.writeText(ctx.subject);
+        toast.success('Link copied to clipboard');
+      } catch (error) {
+        toast.error((error as Error).message);
+      }
+    },
   },
   {
     id: 'history',

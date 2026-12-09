@@ -1,5 +1,6 @@
-// Variant A: the server's own MCP tools, discovered with tools/list and passed
-// through unchanged, executed with tools/call as the acting agent.
+// Variant A: the server's own typed MCP tools, discovered with tools/list and
+// passed through unchanged, executed with tools/call as the acting agent. The
+// `sh` tool is left out: it is the sh variant's whole interface (./sh.mjs).
 
 import { McpClient } from '../atomic.mjs';
 import { TODAY } from '../data.mjs';
@@ -14,7 +15,7 @@ export const mcpVariant = {
 
   async prepare(ctx, { cap = MCP_CAP } = {}) {
     const client = new McpClient(ctx.server, ctx.actor.token);
-    const listed = await client.listTools();
+    const listed = (await client.listTools()).filter(t => t.name !== 'sh');
     const tools = listed.map(t => ({ name: t.name, description: t.description ?? t.title ?? '', input_schema: t.inputSchema }));
     const names = tools.map(t => t.name);
 

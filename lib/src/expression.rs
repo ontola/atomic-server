@@ -19,6 +19,14 @@
 //! is how a formula opts into a default. Variables are floats, but integer
 //! literals stay integers, so write `1.0 / 2` rather than `1 / 2`.
 //!
+//! A variable can also read *through a reference*: `{"path": [project, rate]}`
+//! reads `project` off the row, follows the resource it points to and reads
+//! `rate` there ([`Binding::Path`], resolved by [`follow`]). And it can be
+//! another formula over the same row ([`Binding::Formula`]), which is how one
+//! computed column uses another without the store knowing about columns. A path
+//! that cannot be followed (no value, a list of references, a resource the store
+//! does not have or the reader may not see) is empty, like a missing property.
+//!
 //! Functions on top of evalexpr's builtins: `now()`, `coalesce(a, b, ..)`,
 //! `days(ms)` (whole days, floored), `addDays(ms, n)` and
 //! `daysUntilAnniversary(date_ms)` (UTC; a Feb 29 date falls on Mar 1 in
@@ -59,7 +67,7 @@ pub enum ExpressionSpec {
     Formula {
         formula: String,
         #[serde(default)]
-        vars: BTreeMap<String, String>,
+        vars: BTreeMap<String, Binding>,
     },
     /// `to - from`
     Difference { from: Operand, to: Operand },
@@ -77,13 +85,122 @@ pub enum ExpressionSpec {
     Offset { from: Operand, days: Operand },
 }
 
+/// The most properties one path may read, the row's own included: three
+/// references followed. A longer one is rejected by [`Expression::validate`].
+pub const MAX_PATH_LEN: usize = 4;
+
+/// How deep formulas may use formulas, so a hand-written view cannot make
+/// evaluation recurse without bound.
+pub const MAX_NESTING: usize = 8;
+
+/// What a variable of a formula reads.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Binding {
+    /// Properties to read in turn: the first off the row, every next one off
+    /// the resource the previous one refers to. One property is the common
+    /// case, and is written as a plain string.
+    Path(Vec<String>),
+    /// Another formula over the same row: a computed column used by another.
+    Formula(Box<Expression>),
+}
+
+impl Binding {
+    pub fn property(property: impl Into<String>) -> Self {
+        Binding::Path(vec![property.into()])
+    }
+
+    /// The key a caller that reads values itself (`evaluateFormula`) files a
+    /// path's value under: the property subjects joined by a space, so a single
+    /// property is keyed by its own subject.
+    pub fn path_key(path: &[String]) -> String {
+        path.join(" ")
+    }
+}
+
+/// The stored forms of a [`Binding`]: a string (one property), `{"path": [..]}`,
+/// or a nested expression.
+#[derive(serde::Serialize, serde::Deserialize)]
+#[serde(untagged)]
+enum BindingWire {
+    Property(String),
+    Path { path: Vec<String> },
+    Formula(Box<Expression>),
+}
+
+impl serde::Serialize for Binding {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        match self {
+            // A one-property path is written as the plain string it always was.
+            Binding::Path(path) if path.len() == 1 => {
+                BindingWire::Property(path[0].clone()).serialize(serializer)
+            }
+            Binding::Path(path) => BindingWire::Path { path: path.clone() }.serialize(serializer),
+            Binding::Formula(expression) => {
+                BindingWire::Formula(expression.clone()).serialize(serializer)
+            }
+        }
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for Binding {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        Ok(match BindingWire::deserialize(deserializer)? {
+            BindingWire::Property(property) => Binding::Path(vec![property]),
+            BindingWire::Path { path } => Binding::Path(path),
+            BindingWire::Formula(expression) => Binding::Formula(expression),
+        })
+    }
+}
+
+impl From<&str> for Binding {
+    fn from(property: &str) -> Self {
+        Binding::property(property)
+    }
+}
+
+impl From<String> for Binding {
+    fn from(property: String) -> Self {
+        Binding::property(property)
+    }
+}
+
 /// A value computed from a row. Always a formula plus its variable bindings.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(from = "ExpressionSpec", into = "ExpressionSpec")]
 pub struct Expression {
     pub formula: String,
-    /// Identifier used in the formula → property subject.
-    pub vars: BTreeMap<String, String>,
+    /// Identifier used in the formula → what it reads.
+    pub vars: BTreeMap<String, Binding>,
+}
+
+/// Reads `path` starting at `row`: every property but the last must hold a
+/// single reference, which `load` turns into the next resource. `None` when a
+/// hop has no value, holds a list or anything else that is not one reference,
+/// or names a resource `load` does not give.
+pub fn follow(
+    row: &Resource,
+    path: &[String],
+    load: &dyn Fn(&str) -> Option<Resource>,
+) -> Option<crate::Value> {
+    let (last, hops) = path.split_last()?;
+    let mut owned: Option<Resource> = None;
+
+    for property in hops {
+        let current = owned.as_ref().unwrap_or(row);
+        let subject = match current.get(property).ok()? {
+            crate::Value::AtomicUrl(subject) => subject.to_string(),
+            crate::Value::NestedResource(crate::values::SubResource::Subject(subject)) => {
+                subject.to_string()
+            }
+            crate::Value::String(s) | crate::Value::Uri(s) => s.clone(),
+            // A list of references has no single next resource. Rollups over
+            // one are a later step (planning/table-formulas.md).
+            _ => return None,
+        };
+        owned = Some(load(&subject)?);
+    }
+
+    owned.as_ref().unwrap_or(row).get(last).ok().cloned()
 }
 
 impl From<Expression> for ExpressionSpec {
@@ -103,7 +220,7 @@ impl From<ExpressionSpec> for Expression {
             Operand::Literal(number) => format!("({number:?})"),
             Operand::Property(property) => {
                 let name = format!("v{}", vars.len());
-                vars.insert(name.clone(), property);
+                vars.insert(name.clone(), Binding::property(property));
                 name
             }
         };
@@ -140,9 +257,15 @@ type Context = HashMapContext<Num>;
 /// A formula parsed once, to evaluate against many rows at one instant.
 pub struct Compiled {
     tree: Node<Num>,
-    vars: Vec<(String, String)>,
+    vars: Vec<(String, Input)>,
     base: Context,
     tz_ms: f64,
+}
+
+/// A compiled [`Binding`].
+enum Input {
+    Read(Vec<String>),
+    Formula(Box<Compiled>),
 }
 
 /// A function over numbers. An empty argument makes the result empty.
@@ -264,15 +387,20 @@ impl Compiled {
         })
     }
 
-    /// This row's value; `get` reads a property subject as a number. `None` for
-    /// a missing input, an evaluation error, or a non-numeric result.
-    pub fn evaluate(&self, get: &dyn Fn(&str) -> Option<f64>) -> Option<f64> {
+    /// This row's value; `read` reads a path of property subjects (usually
+    /// just one) as a number. `None` for a missing input, an evaluation error,
+    /// or a non-numeric result.
+    pub fn evaluate(&self, read: &dyn Fn(&[String]) -> Option<f64>) -> Option<f64> {
         // A fresh context per row: evalexpr refuses to change a variable's type,
         // and a variable is `Empty` on one row and a float on the next.
         let mut ctx = self.base.clone();
 
-        for (name, property) in &self.vars {
-            let value = get(property).map_or(EvalValue::Empty, EvalValue::Float);
+        for (name, input) in &self.vars {
+            let value = match input {
+                Input::Read(path) => read(path),
+                Input::Formula(compiled) => compiled.evaluate(read),
+            };
+            let value = value.map_or(EvalValue::Empty, EvalValue::Float);
             ctx.set_value(name.clone(), value).ok()?;
         }
 
@@ -285,43 +413,85 @@ impl Compiled {
 
         number.is_finite().then_some(number)
     }
+
+    /// This row's value, reading every path from the row itself; `load` gives
+    /// the resource a reference points to, or `None` when it is not available.
+    pub fn evaluate_row(
+        &self,
+        row: &Resource,
+        load: &dyn Fn(&str) -> Option<Resource>,
+    ) -> Option<f64> {
+        self.evaluate(&|path| self.instant(&follow(row, path, load)?))
+    }
 }
 
 impl Expression {
     /// Parse the formula for repeated evaluation at `clock` (a bare `now_ms` is
     /// UTC).
     pub fn compile(&self, clock: impl Into<Clock>) -> Result<Compiled, String> {
-        let clock = clock.into();
+        self.compile_at(clock.into(), 0)
+    }
+
+    fn compile_at(&self, clock: Clock, depth: usize) -> Result<Compiled, String> {
+        if depth > MAX_NESTING {
+            return Err(format!("Formulas nest more than {MAX_NESTING} deep"));
+        }
+
         let tree =
             evalexpr::build_operator_tree::<Num>(&self.formula).map_err(|e| e.to_string())?;
+        let mut vars = Vec::with_capacity(self.vars.len());
+
+        for (name, binding) in &self.vars {
+            let input = match binding {
+                Binding::Path(path) => Input::Read(path.clone()),
+                Binding::Formula(expression) => {
+                    Input::Formula(Box::new(expression.compile_at(clock, depth + 1)?))
+                }
+            };
+            vars.push((name.clone(), input));
+        }
 
         Ok(Compiled {
             tree,
-            vars: self
-                .vars
-                .iter()
-                .map(|(k, v)| (k.clone(), v.clone()))
-                .collect(),
+            vars,
             base: base_context(clock),
             tz_ms: (clock.tz_offset_minutes * 60_000) as f64,
         })
     }
 
     /// This row's value, or `None` when an input it needs is missing — the same
-    /// "doesn't contribute" a row without a stored value gets.
+    /// "doesn't contribute" a row without a stored value gets. Paths through a
+    /// reference are empty here; see [`Expression::evaluate_with`].
     ///
     /// `now_ms` is passed in rather than read here so every row in one pass
     /// measures against the same instant, and so a caller (a browser, a test)
     /// can supply its own clock.
     pub fn evaluate(&self, resource: &Resource, clock: impl Into<Clock>) -> Option<f64> {
-        let compiled = self.compile(clock).ok()?;
+        self.evaluate_with(resource, clock, &|_| None)
+    }
 
-        compiled.evaluate(&|p| {
-            resource
-                .get(p)
-                .ok()
-                .and_then(|value| compiled.instant(value))
-        })
+    /// [`Expression::evaluate`], following references with `load`.
+    pub fn evaluate_with(
+        &self,
+        resource: &Resource,
+        clock: impl Into<Clock>,
+        load: &dyn Fn(&str) -> Option<Resource>,
+    ) -> Option<f64> {
+        self.compile(clock).ok()?.evaluate_row(resource, load)
+    }
+
+    /// Every path this expression reads, those of nested formulas included.
+    pub fn paths(&self) -> Vec<&[String]> {
+        let mut paths = Vec::new();
+
+        for binding in self.vars.values() {
+            match binding {
+                Binding::Path(path) => paths.push(path.as_slice()),
+                Binding::Formula(expression) => paths.extend(expression.paths()),
+            }
+        }
+
+        paths
     }
 
     /// Whether this expression can measure against the present, so its value may
@@ -333,12 +503,27 @@ impl Expression {
     /// point of it (a timer entry that is still running).
     pub fn depends_on_now(&self) -> bool {
         let compact: String = self.formula.split_whitespace().collect();
-        compact.contains("now(") || compact.contains("daysUntilAnniversary(")
+        compact.contains("now(")
+            || compact.contains("daysUntilAnniversary(")
+            || self.vars.values().any(|binding| match binding {
+                Binding::Formula(expression) => expression.depends_on_now(),
+                Binding::Path(_) => false,
+            })
     }
 
     /// Checks that the formula parses and uses only declared variables and known
     /// functions, with a message fit to show the person who wrote it.
     pub fn validate(&self) -> Result<(), String> {
+        self.validate_at(0)
+    }
+
+    fn validate_at(&self, depth: usize) -> Result<(), String> {
+        if depth > MAX_NESTING {
+            return Err(format!(
+                "Computed columns use each other more than {MAX_NESTING} deep"
+            ));
+        }
+
         let tree =
             evalexpr::build_operator_tree::<Num>(&self.formula).map_err(|e| e.to_string())?;
         let probe = base_context(0.into());
@@ -351,16 +536,37 @@ impl Expression {
             }
         }
 
-        for name in self.vars.keys() {
-            let valid = !name.is_empty()
-                && name
-                    .chars()
-                    .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
-                && !name.starts_with(|c: char| c.is_ascii_digit());
+        for (name, binding) in &self.vars {
+            // `project.rate` reads through a reference: evalexpr takes the dots
+            // as part of one identifier.
+            let valid = name.split('.').all(|part| {
+                !part.is_empty()
+                    && part
+                        .chars()
+                        .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
+                    && !part.starts_with(|c: char| c.is_ascii_digit())
+            });
             if !valid {
                 return Err(format!(
-                    "`{name}` is not a valid column name (use a-z, 0-9, _)"
+                    "`{name}` is not a valid column name (use a-z, 0-9, _, and . to read through a reference)"
                 ));
+            }
+
+            match binding {
+                Binding::Path(path) if path.is_empty() => {
+                    return Err(format!("`{name}` reads nothing"));
+                }
+                Binding::Path(path) if path.len() > MAX_PATH_LEN => {
+                    return Err(format!(
+                        "`{name}` follows {} references; at most {} are allowed",
+                        path.len() - 1,
+                        MAX_PATH_LEN - 1
+                    ));
+                }
+                Binding::Path(_) => {}
+                Binding::Formula(expression) => expression
+                    .validate_at(depth + 1)
+                    .map_err(|e| format!("In `{name}`: {e}"))?,
             }
         }
 
@@ -402,8 +608,19 @@ pub struct ExpressionFilter {
 }
 
 impl ExpressionFilter {
-    /// Whether this row satisfies the constraint.
+    /// Whether this row satisfies the constraint. Paths through a reference
+    /// read as empty; see [`ExpressionFilter::matches_with`].
     pub fn matches(&self, resource: &Resource) -> bool {
+        self.matches_with(resource, &|_| None)
+    }
+
+    /// Whether this row satisfies the constraint, following references with
+    /// `load`.
+    pub fn matches_with(
+        &self,
+        resource: &Resource,
+        load: &dyn Fn(&str) -> Option<Resource>,
+    ) -> bool {
         use crate::storelike::FilterOperator;
 
         let clock = Clock {
@@ -411,7 +628,7 @@ impl ExpressionFilter {
             tz_offset_minutes: self.tz_offset_minutes,
         };
 
-        let Some(value) = self.expression.evaluate(resource, clock) else {
+        let Some(value) = self.expression.evaluate_with(resource, clock, load) else {
             return false;
         };
 
@@ -590,7 +807,7 @@ mod tests {
         let json = r#"{"kind":"elapsed","from":"https://example.com/start","until":null}"#;
         let expression: Expression = serde_json::from_str(json).unwrap();
         assert_eq!(expression.formula, "now() - v0");
-        assert_eq!(expression.vars["v0"], START);
+        assert_eq!(expression.vars["v0"], Binding::property(START));
 
         // A literal number and a property subject share one field.
         let json = r#"{"kind":"product","a":"https://example.com/qty","b":85}"#;
@@ -617,7 +834,7 @@ mod tests {
             formula: formula.into(),
             vars: vars
                 .iter()
-                .map(|(k, v)| (k.to_string(), v.to_string()))
+                .map(|(k, v)| (k.to_string(), Binding::property(*v)))
                 .collect(),
         }
     }
@@ -717,6 +934,191 @@ mod tests {
         // Sanity: the property URL constant is a real one, so this test file
         // fails loudly if `urls` ever stops exporting it.
         assert!(!urls::DESCRIPTION.is_empty());
+    }
+
+    const PROJECT: &str = "https://example.com/project";
+    const CLIENT: &str = "https://example.com/client";
+    const RATE: &str = "https://example.com/rate";
+    const HOURS: &str = "https://example.com/hours";
+
+    /// A store of two resources a row can point at: a project, and its client.
+    fn load(subject: &str) -> Option<Resource> {
+        let mut resource = Resource::new(subject.into());
+        match subject {
+            "https://example.com/p1" => {
+                resource
+                    .set_unsafe(
+                        CLIENT.into(),
+                        Value::AtomicUrl("https://example.com/c1".into()),
+                    )
+                    .unwrap();
+                resource
+                    .set_unsafe(RATE.into(), Value::Integer(80))
+                    .unwrap();
+            }
+            "https://example.com/c1" => {
+                resource
+                    .set_unsafe(RATE.into(), Value::Float(100.0))
+                    .unwrap();
+            }
+            _ => return None,
+        }
+        Some(resource)
+    }
+
+    fn path(properties: &[&str]) -> Binding {
+        Binding::Path(properties.iter().map(|p| p.to_string()).collect())
+    }
+
+    #[test]
+    fn a_path_binding_roundtrips_and_a_plain_string_stays_one() {
+        let json = serde_json::json!({
+            "kind": "formula",
+            "formula": "hours * project.client.rate",
+            "vars": {
+                "hours": HOURS,
+                "project.client.rate": {"path": [PROJECT, CLIENT, RATE]},
+            },
+        });
+        let expression: Expression = serde_json::from_value(json.clone()).unwrap();
+        assert_eq!(expression.vars["hours"], Binding::property(HOURS));
+        assert_eq!(
+            expression.vars["project.client.rate"],
+            path(&[PROJECT, CLIENT, RATE])
+        );
+        assert_eq!(serde_json::to_value(&expression).unwrap(), json);
+        assert!(expression.validate().is_ok());
+
+        // A one-property path is written as the string older readers expect.
+        let one = formula("a", &[]);
+        let one = Expression {
+            vars: [("a".to_string(), path(&[HOURS]))].into(),
+            ..one
+        };
+        assert_eq!(
+            serde_json::to_value(&one).unwrap()["vars"]["a"],
+            serde_json::json!(HOURS)
+        );
+    }
+
+    #[test]
+    fn a_path_reads_through_references() {
+        let row = row(&[
+            (HOURS, Value::Integer(3)),
+            (PROJECT, Value::AtomicUrl("https://example.com/p1".into())),
+        ]);
+        let expression = Expression {
+            formula: "hours * project.client.rate + project.rate".into(),
+            vars: [
+                ("hours".to_string(), Binding::property(HOURS)),
+                (
+                    "project.client.rate".to_string(),
+                    path(&[PROJECT, CLIENT, RATE]),
+                ),
+                ("project.rate".to_string(), path(&[PROJECT, RATE])),
+            ]
+            .into(),
+        };
+
+        assert_eq!(expression.evaluate_with(&row, 0, &load), Some(380.0));
+        // Without a store to follow references in, the path is empty.
+        assert_eq!(expression.evaluate(&row, 0), None);
+    }
+
+    #[test]
+    fn a_path_that_cannot_be_followed_is_empty() {
+        let expression = Expression {
+            formula: "coalesce(project.rate, -1.0)".into(),
+            vars: [("project.rate".to_string(), path(&[PROJECT, RATE]))].into(),
+        };
+        let gone = row(&[(PROJECT, Value::AtomicUrl("https://example.com/gone".into()))]);
+        let none = row(&[]);
+        let list = row(&[(
+            PROJECT,
+            Value::ResourceArray(vec![crate::values::SubResource::Subject(
+                "https://example.com/p1".into(),
+            )]),
+        )]);
+
+        for row in [gone, none, list] {
+            assert_eq!(expression.evaluate_with(&row, 0, &load), Some(-1.0));
+        }
+    }
+
+    #[test]
+    fn validate_limits_paths() {
+        let long = Expression {
+            formula: "a.b.c.d.e".into(),
+            vars: [("a.b.c.d.e".to_string(), path(&[PROJECT; 5]))].into(),
+        };
+        assert!(long.validate().unwrap_err().contains("at most 3"));
+        let dotted = Expression {
+            formula: "a.b + 1".into(),
+            vars: [("a.b".to_string(), path(&[PROJECT, RATE]))].into(),
+        };
+        assert!(dotted.validate().is_ok());
+    }
+
+    #[test]
+    fn a_formula_can_use_another_formula() {
+        let line = formula("hours * project.rate", &[("hours", HOURS)]);
+        let line = Expression {
+            vars: [
+                ("hours".to_string(), Binding::property(HOURS)),
+                ("project.rate".to_string(), path(&[PROJECT, RATE])),
+            ]
+            .into(),
+            ..line
+        };
+        let with_vat = Expression {
+            formula: "line_total * 1.21".into(),
+            vars: [("line_total".to_string(), Binding::Formula(Box::new(line)))].into(),
+        };
+        let row = row(&[
+            (HOURS, Value::Integer(2)),
+            (PROJECT, Value::AtomicUrl("https://example.com/p1".into())),
+        ]);
+
+        let value = with_vat.evaluate_with(&row, 0, &load).unwrap();
+        assert!((value - 193.6).abs() < 1e-9, "{value}");
+        assert!(with_vat.validate().is_ok());
+        assert!(!with_vat.depends_on_now());
+        assert_eq!(with_vat.paths().len(), 2);
+
+        // It roundtrips as a nested expression.
+        let json = serde_json::to_value(&with_vat).unwrap();
+        assert_eq!(json["vars"]["line_total"]["kind"], "formula");
+        let back: Expression = serde_json::from_value(json).unwrap();
+        assert_eq!(back, with_vat);
+
+        // A nested formula that is wrong names the variable it sits in.
+        let broken = Expression {
+            formula: "x * 2".into(),
+            vars: [(
+                "x".to_string(),
+                Binding::Formula(Box::new(formula("nope", &[]))),
+            )]
+            .into(),
+        };
+        assert!(broken.validate().unwrap_err().contains("In `x`"));
+    }
+
+    #[test]
+    fn a_filter_reads_through_a_reference() {
+        use crate::storelike::FilterOperator;
+        let filter = ExpressionFilter {
+            expression: Expression {
+                formula: "project.rate".into(),
+                vars: [("project.rate".to_string(), path(&[PROJECT, RATE]))].into(),
+            },
+            operator: FilterOperator::GreaterThan,
+            value: 50.0,
+            now_ms: Some(0),
+            tz_offset_minutes: 0,
+        };
+        let row = row(&[(PROJECT, Value::AtomicUrl("https://example.com/p1".into()))]);
+        assert!(filter.matches_with(&row, &load));
+        assert!(!filter.matches(&row));
     }
 
     fn days_to_millis(date: &str) -> i64 {
