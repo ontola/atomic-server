@@ -14362,6 +14362,7 @@ msgstr "Colonnes et totaux"
 #: ../data-browser/src/chunks/AppPage/CollectionAppFrame.tsx
 msgid "The active collection changed."
 msgstr "La collection active a changé."
+
 #: ../data-browser/src/actions/resourceActions.tsx
 msgid "Copy link"
 msgstr "Copier le lien"
@@ -14369,6 +14370,7 @@ msgstr "Copier le lien"
 #: ../data-browser/src/actions/resourceActions.tsx
 msgid "Copy the link to this resource."
 msgstr "Copier le lien vers cette ressource."
+
 #: ../data-browser/src/routes/ConnectAgentRoute.tsx
 msgid "Open Atomic"
 msgstr "Ouvrir Atomic"
@@ -14382,3 +14384,8 @@ msgstr "{0} peut maintenant {1} ce que vous avez partagé. Pour l’arrêter, r�
 #: ../table-page/src/TablePage/DerivedColumnDialog.tsx
 msgid "Read a column through a link with a dot, like{0} <0/>, or use another computed column by its name. <1>How formulas work</1>"
 msgstr "Lisez une colonne à travers un lien avec un point, comme{0} <0/>, ou utilisez une autre colonne calculée par son nom. <1>Fonctionnement des formules</1>"
+
+#. 0: syncChange.progress.done.toLocaleString(); 1: syncChange.progress.total.toLocaleString()
+#: ../data-browser/src/components/Settings/SyncSettings.tsx
+msgid "Downloading to this device: {0} of {1} items…"
+msgstr "Téléchargement sur cet appareil : {0} sur {1} éléments…"

@@ -1,11 +1,5 @@
 import * as React from 'react';
-import {
-  NOT_AVAILABLE_LOCALLY_MESSAGE,
-  NOT_AVAILABLE_SERVER_UNREACHABLE_MESSAGE,
-  isNotAvailableLocally,
-  isUnauthorized,
-  useStore,
-} from '@tomic/react';
+import { isUnauthorized, useStore } from '@tomic/react';
 import { useLocation, useNavigate } from '@tanstack/react-router';
 import { ContainerWide } from '../components/Containers';
 import { ErrorBlock } from '../components/ErrorLook';
@@ -24,6 +18,7 @@ import { constructOpenURL } from '../helpers/navigation';
 import { DriveUnavailable } from './DriveUnavailable';
 import { usePrivateDrive } from '../hooks/usePrivateDrive';
 import { isPrivateDrive } from '../helpers/isPrivateDrive';
+import { isDriveNotOnThisDevice } from '../helpers/isDriveNotOnThisDevice';
 
 import type { JSX } from 'react';
 
@@ -143,20 +138,8 @@ function ErrorPage({ resource }: ResourcePageProps): JSX.Element {
   }
 
   // No copy here and nothing to fetch it from right now: an explanation that
-  // keeps retrying, not a raw transport error. Only for a whole drive this
-  // device lacks, or when there is no server at all: an item missing from an
-  // unhosted drive this device does hold was more likely deleted. The open
-  // drive counts as a drive even before this device registered it.
-  if (
-    (isNotAvailableLocally(resource.error) ||
-      isDidMissingLocally(resource.error)) &&
-    (isDidMissingLocally(resource.error) ||
-      resource.error!.message === NOT_AVAILABLE_LOCALLY_MESSAGE ||
-      resource.error!.message === NOT_AVAILABLE_SERVER_UNREACHABLE_MESSAGE ||
-      store.isUnhostedDrive(resource.subject) ||
-      store.normalizeSubject(resource.subject) ===
-        (drive && store.normalizeSubject(drive)))
-  ) {
+  // keeps retrying (or restores from the vault), not a raw error.
+  if (isDriveNotOnThisDevice(resource.subject, resource.error, store, drive)) {
     // The private drive and what is in it is the person's own vault: never
     // "not on this device", whichever item is open.
     const vault =
@@ -217,15 +200,6 @@ function ErrorPage({ resource }: ResourcePageProps): JSX.Element {
     </ContainerWide>
   );
 }
-
-/**
- * The local database's answer for a DID drive it holds no copy of ("DID
- * Resource … not found locally"). It is a plain not-found, not a transport
- * error, so it used to land on the raw error page; it is the same situation as
- * a drive that is not on this device yet.
- */
-const isDidMissingLocally = (error?: Error): boolean =>
-  !!error && /DID Resource .+ not found locally/.test(error.message);
 
 export default ErrorPage;
 

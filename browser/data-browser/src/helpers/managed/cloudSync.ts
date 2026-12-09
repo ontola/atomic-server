@@ -285,8 +285,13 @@ export async function enableCloudSyncForDrive(params: {
     });
 
     if (!response.ok) {
+      // The source server says why (no copy of the drive, no write rights,
+      // the cloud server unreachable): a bare "HTTP 500" left nothing to act
+      // on (Sentry ATOMIC-BROWSER-2A).
+      const reason = await serverErrorDescription(response);
+
       throw new Error(
-        `Could not replicate this drive to Cloud Server (HTTP ${response.status}). Your source server is still connected. Retry setup after checking that it supports replication and can reach the cloud server.`,
+        `Could not replicate this drive to Cloud Server (HTTP ${response.status}${reason ? `: ${reason}` : ''}). Your source server is still connected. Retry setup after checking that it supports replication and can reach the cloud server.`,
       );
     }
 
@@ -320,4 +325,28 @@ export async function enableCloudSyncForDrive(params: {
   await store.syncDriveToServerAndVerify(drive);
 
   return { ok: true, httpOrigin, replicated: false };
+}
+
+/** The `description` of an Atomic Server error response (JSON-AD), or its
+ *  text when it is not JSON; empty when there is none. Kept short, since it
+ *  goes into a sentence. */
+async function serverErrorDescription(response: Response): Promise<string> {
+  const text = await response.text?.().catch(() => '');
+
+  if (!text) return '';
+
+  let description: unknown = text;
+
+  try {
+    description =
+      JSON.parse(text)?.['https://atomicdata.dev/properties/description'];
+  } catch {
+    // Not JSON: the text itself.
+  }
+
+  if (typeof description !== 'string') return '';
+
+  const trimmed = description.trim();
+
+  return trimmed.length > 300 ? `${trimmed.slice(0, 300)}…` : trimmed;
 }
