@@ -44,6 +44,17 @@ describe('keepUnhostedRestoreLocal', () => {
     expect(s.registerUnhostedDrive).toHaveBeenCalledWith('did:ad:drive');
   });
 
+  it('keeps Vault data reachable through the native node after a previous miss', async () => {
+    const native = { ...store(), requireOnlineWrites: true };
+
+    await keepUnhostedRestoreLocal(
+      native as unknown as Store,
+      'did:ad:drive',
+      true,
+    );
+    expect(native.registerUnhostedDrive).not.toHaveBeenCalled();
+  });
+
   it('leaves a hosted drive on its node', async () => {
     vi.mocked(fetchManagedInfo).mockResolvedValue(managedNode);
     vi.mocked(getManagedEnrollments).mockResolvedValue([

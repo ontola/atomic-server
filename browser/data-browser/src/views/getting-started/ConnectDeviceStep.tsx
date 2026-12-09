@@ -1,10 +1,15 @@
+import { canonicalizeScheme, withDeadline } from '@tomic/lib';
 import { DiscoverWorkspace } from './DiscoverWorkspace';
-import React, { useEffect, useState, type JSX } from 'react';
+import React, { useCallback, useEffect, useState, type JSX } from 'react';
 import { styled } from 'styled-components';
 import { FaMobileScreenButton, FaLock } from 'react-icons/fa6';
 import { useStore } from '@tomic/react';
 import { useDriveVault } from '../../helpers/managed/useDriveVault';
-import { listVaultDrives } from '../../helpers/managed/vault';
+import {
+  canRestoreVaultEnrollment,
+  findVaultEnrollment,
+  listVaultDrives,
+} from '../../helpers/managed/vault';
 import { getManagedAccountOrNull } from '../../helpers/managed/session';
 import { canHoldProviderCookie } from '../../helpers/managed/deviceLink';
 import { safePortalUrl } from '../../helpers/managed/api';
@@ -117,14 +122,14 @@ export function ConnectDeviceStep({
    * held nothing, the agent's personal drive may only become knowable once the
    * agent resource itself has been pulled across.
    */
-  async function resolveDriveSubject(): Promise<string | undefined> {
+  const resolveDriveSubject = useCallback(async () => {
     return (
       drive ??
       (agent
         ? await fetchPrivateDriveSubject(store, agent).catch(() => undefined)
         : undefined)
     );
-  }
+  }, [drive, agent, store]);
 
   /**
    * The same subject, in state, because asking the vault about a drive needs a
@@ -153,16 +158,15 @@ export function ConnectDeviceStep({
     let cancelled = false;
 
     void (async () => {
-      const local = await resolveDriveSubject();
+      // A slow local node must not block discovery through the account.
+      const [local, account] = await Promise.all([
+        withDeadline(resolveDriveSubject(), 2_000, undefined),
+        getManagedAccountOrNull({ fresh: sessionAttempt > 0 }),
+      ]);
 
       if (cancelled) return;
 
-      if (local) setVaultDrive(local);
-
-      const account = await getManagedAccountOrNull();
-
-      if (cancelled) return;
-
+      setVaultDrive(local);
       setHasSession(account !== null);
 
       // Nothing below can answer without a session; asking would only fail.
@@ -185,12 +189,14 @@ export function ConnectDeviceStep({
 
         const mine = enrolled.filter(
           e =>
-            e.status === 'active' &&
-            (!agent || !e.agent_subject || e.agent_subject === agent.subject),
+            canRestoreVaultEnrollment(e) &&
+            (!agent ||
+              !e.agent_subject ||
+              (agent.subject &&
+                canonicalizeScheme(e.agent_subject) ===
+                  canonicalizeScheme(agent.subject))),
         );
-        const named = local
-          ? mine.find(e => e.drive_subject === local)
-          : undefined;
+        const named = local ? findVaultEnrollment(mine, local) : undefined;
 
         if (named?.last_backup_at) return;
 
@@ -209,7 +215,7 @@ export function ConnectDeviceStep({
     return () => {
       cancelled = true;
     };
-  }, [drive, agent?.subject, sessionAttempt]);
+  }, [agent, resolveDriveSubject, sessionAttempt]);
 
   const vault = useDriveVault(vaultDrive ?? null);
   // Only offer this when there is something to restore. Backup being on with
@@ -224,10 +230,17 @@ export function ConnectDeviceStep({
    * lookup above and the hook's own status both answered "no session" and
    * nothing they watch changes when a cookie or a token does.
    */
-  function sessionArrived() {
+  const refreshVault = vault.refresh;
+  const sessionArrived = useCallback(() => {
     setSessionAttempt(n => n + 1);
-    void vault.refresh();
-  }
+    void refreshVault();
+  }, [refreshVault]);
+
+  useEffect(() => {
+    window.addEventListener('online', sessionArrived);
+
+    return () => window.removeEventListener('online', sessionArrived);
+  }, [sessionArrived]);
 
   // Offered when the vault cannot be consulted for want of a session, and only
   // when there is somewhere to get one. Not shown once the session is there

@@ -9,7 +9,11 @@ import {
 import { randomUUID } from './uuid.js';
 import type { ScheduledSave, ResourceSaveState } from './scheduled-save.js';
 import { SaveStatusCoordinator } from './save-status-coordinator.js';
-import { verifyLocalDriveCopy } from './local-drive-copy.js';
+import {
+  missingDriveSubjects,
+  verifyLocalDriveCopy,
+  type DriveItem,
+} from './local-drive-copy.js';
 import {
   encodeCommit as encodePeerCommit,
   encodeEphemeral as encodePeerEphemeral,
@@ -246,6 +250,12 @@ export type CommitTransport = (commit: Commit) => Promise<Commit>;
  *  These are servers the device may never reach; sign-in must not wait on
  *  them. */
 const LEGACY_FETCH_DEADLINE_MS = 5_000;
+
+/** Subjects per `GET_MANY` when `makeDriveLocal` fills in a drive. */
+const DRIVE_DOWNLOAD_BATCH = 64;
+
+/** How far `makeDriveLocal` is with downloading what this device lacks. */
+export type DriveDownloadProgress = { done: number; total: number };
 
 type Fetch = typeof fetch;
 type CreateResourceOptions = {
@@ -1102,7 +1112,9 @@ export class Store {
     // Unhosted drives (e.g. the demo workspace) survive reloads: their
     // resources live in OPFS, so the routing decisions that keep them off
     // the wire must be restored before any save/subscribe runs.
-    if (typeof window !== 'undefined') {
+    // Native stores read their embedded node, including drives an older UI
+    // registered as browser-only after a Vault restore.
+    if (!this.requireOnlineWrites && typeof window !== 'undefined') {
       try {
         const stored = readStoredUnhostedDrives();
 
@@ -1343,6 +1355,8 @@ export class Store {
    *  looks (`isUnhostedDrive`, `isUnhostedSubject`): a caller's trailing
    *  slash or `did:ad:` spelling would otherwise store a key nothing finds. */
   public registerUnhostedDrive(drive: string): void {
+    if (this.requireOnlineWrites) return;
+
     const normalized = this.normalizeSubject(drive);
 
     this.unhostedDrives.add(normalized);
@@ -1397,8 +1411,16 @@ export class Store {
    * is the only one there is, and waiting on its inventory or on the refused
    * writes would never end. Those writes are dropped from the outbox, since an
    * unhosted drive is never pushed; turning sync on again resyncs the whole
-   * drive rather than replaying them. */
-  public async makeDriveLocal(drive: string): Promise<void> {
+   * drive rather than replaying them.
+   *
+   * What this device does not hold yet is downloaded first, reported through
+   * `onProgress`: a drive opened on a new device is filled in as it is
+   * browsed, and refusing with "not fully stored" left the person to guess
+   * how to get the rest. */
+  public async makeDriveLocal(
+    drive: string,
+    options: { onProgress?: (progress: DriveDownloadProgress) => void } = {},
+  ): Promise<void> {
     const normalized = this.normalizeSubject(drive);
     const agent = this.getAgent();
 
@@ -1511,6 +1533,14 @@ export class Store {
     // SUB this later drops was sent under `getDrive()`'s own spelling, which is
     // not normalized either. `registerUnhostedDrive` normalizes for itself.
     const inventory = await ws.driveInventory(drive, '');
+    await this.downloadMissingDriveItems(
+      ws,
+      db,
+      drive,
+      inventory,
+      options.onProgress,
+    );
+    current();
     await verifyLocalDriveCopy(db, drive, inventory);
     // A second inventory catches changes made while attachment verification ran.
     await verifyLocalDriveCopy(db, drive, await ws.driveInventory(drive, ''));
@@ -1518,6 +1548,45 @@ export class Store {
     this.registerUnhostedDrive(drive);
     ws.unsubscribeFromDrive(drive);
     this.emitSyncStatus();
+  }
+
+  /** Fetch every inventory item the local database lacks or holds an older
+   *  version of, in batches, so it is written there. Throws, naming how many,
+   *  when the server does not hand some of them over. */
+  private async downloadMissingDriveItems(
+    ws: WSClient,
+    db: ClientDbWorker,
+    drive: string,
+    inventory: DriveItem[],
+    onProgress?: (progress: DriveDownloadProgress) => void,
+  ): Promise<void> {
+    await db.flush();
+    const missing = missingDriveSubjects(
+      await db.getVersionVectorsForDrive(drive),
+      inventory,
+    );
+
+    if (missing.length === 0) return;
+
+    const total = missing.length;
+    let done = 0;
+    let failed = 0;
+    onProgress?.({ done, total });
+
+    for (let i = 0; i < total; i += DRIVE_DOWNLOAD_BATCH) {
+      const batch = missing.slice(i, i + DRIVE_DOWNLOAD_BATCH);
+      const results = await ws.fetchMany(batch);
+      failed += results.filter(result => result instanceof Error).length;
+      done += batch.length;
+      onProgress?.({ done, total });
+    }
+
+    await db.flush();
+
+    if (failed > 0)
+      throw new Error(
+        `${failed} of ${total} items could not be downloaded to this device. Keep the server connected and try again.`,
+      );
   }
 
   /** Forget an unhosted drive (e.g. after deleting a demo workspace),

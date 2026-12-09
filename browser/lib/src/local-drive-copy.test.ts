@@ -1,6 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { ClientDbWorker } from './client-db.js';
-import { verifyLocalDriveCopy } from './local-drive-copy.js';
+import {
+  missingDriveSubjects,
+  verifyLocalDriveCopy,
+} from './local-drive-copy.js';
 const drive = 'did:ad:drive';
 const inventory = [{ subject: drive, vv: { a: 2 } }];
 
@@ -47,5 +50,24 @@ describe('verified local drive copy', () => {
     await expect(f.verify()).resolves.toBeUndefined();
     f.db.blake3Hash.mockResolvedValue(new Uint8Array(32).fill(1));
     await expect(f.verify()).rejects.toThrow('could not be verified');
+  });
+});
+
+describe('missing drive subjects', () => {
+  it('lists what is absent or behind, and nothing this device holds', () => {
+    expect(
+      missingDriveSubjects({ [drive]: { a: 2 }, 'did:ad:old': { a: 1 } }, [
+        { subject: drive, vv: { a: 2 } },
+        { subject: 'did:ad:old', vv: { a: 1, b: 1 } },
+        { subject: 'did:ad:absent', vv: { a: 1 } },
+      ]),
+    ).toEqual(['did:ad:old', 'did:ad:absent']);
+  });
+  it('never vouches for a malformed server counter', () => {
+    expect(
+      missingDriveSubjects({ [drive]: { a: 2 } }, [
+        { subject: drive, vv: { a: -1 } },
+      ]),
+    ).toEqual([drive]);
   });
 });

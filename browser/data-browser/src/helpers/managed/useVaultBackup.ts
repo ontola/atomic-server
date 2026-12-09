@@ -1,6 +1,13 @@
 import type { Store } from '@tomic/react';
 import { getManagedAccount } from './session';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import {
   agentVaultProof,
   compactVaultBackup,
@@ -8,6 +15,7 @@ import {
   disableVault,
   getVaultDriveSummary,
   getVaultState,
+  findVaultEnrollment,
   listVaultDrives,
   recoverDriveKey,
   restoreDrive,
@@ -214,14 +222,37 @@ export function useVaultBackup({
   devicePubkey: string | null;
   getDisplayMetadata?: () => Promise<{ name?: string; emoji?: string }>;
 }): UseVaultBackup {
-  const [status, setStatus] = useState<VaultStatus>({ state: 'loading' });
+  const scope = useMemo(
+    () => ({ driveSubject, agentSubject, signer }),
+    [driveSubject, agentSubject, signer],
+  );
+  // Cleared to a fresh object on unmount, so no stale action matches it.
+  const activeScope = useRef<object>(scope);
+  const refreshId = useRef(0);
+  useLayoutEffect(() => {
+    activeScope.current = scope;
+
+    return () => {
+      refreshId.current++;
+      activeScope.current = {};
+    };
+  }, [scope]);
+  const [report, setReport] = useState<{
+    scope: object;
+    status: VaultStatus;
+  }>();
+  const status: VaultStatus =
+    report?.scope === scope ? report.status : { state: 'loading' };
+
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [restoreProgress, setRestoreProgress] = useState<number | null>(null);
 
   // Kept in a ref rather than state: it is not rendered, and putting a key in
   // state would put it in React DevTools for anyone with the page open.
-  const driveKey = useRef<DriveKeyHandle | null>(null);
+  const driveKey = useRef<
+    (DriveKeyHandle & { scope: object; pseudonym: string }) | null
+  >(null);
 
   const ready = Boolean(
     db &&
@@ -243,7 +274,14 @@ export function useVaultBackup({
   });
 
   const refresh = useCallback(async () => {
-    if (!driveSubject) return;
+    if (!driveSubject || activeScope.current !== scope) return;
+    const request = ++refreshId.current;
+
+    const setStatus = (nextStatus: VaultStatus) => {
+      if (request === refreshId.current && activeScope.current === scope) {
+        setReport({ scope, status: nextStatus });
+      }
+    };
 
     try {
       if (!(await getManagedAccount())) {
@@ -253,7 +291,7 @@ export function useVaultBackup({
       }
 
       const drives = await listVaultDrives();
-      const enrollment = drives.find(d => d.drive_subject === driveSubject);
+      const enrollment = findVaultEnrollment(drives, driveSubject);
 
       if (!enrollment) {
         // Not ours does not mean not backed up: the account that pays may be
@@ -287,7 +325,7 @@ export function useVaultBackup({
       // enable button here would produce a confusing failure on click.
       setStatus({ state: 'unavailable', reason: (e as Error).message });
     }
-  }, [driveSubject]);
+  }, [driveSubject, scope]);
 
   // The automatic path (sign-in, the boot watcher) may enrol this drive after
   // the first read came back "off"; re-read when it says so.
@@ -306,7 +344,7 @@ export function useVaultBackup({
       return;
     }
 
-    setStatus({ state: 'loading' });
+    setReport({ scope, status: { state: 'loading' } });
 
     // Stop calling it "loading" once it plainly is not. Everything `ready`
     // waits on either arrives within a second or two or never does, and
@@ -314,9 +352,12 @@ export function useVaultBackup({
     // exist — which is how the panel came to be invisible on a device with a
     // perfectly good local drive.
     const timer = setTimeout(() => {
-      setStatus({
-        state: 'unavailable',
-        reason: `Cloud Vault is not available here: ${missing.join(', ')}.`,
+      setReport({
+        scope,
+        status: {
+          state: 'unavailable',
+          reason: `Cloud Vault is not available here: ${missing.join(', ')}.`,
+        },
       });
     }, READINESS_GRACE_MS);
 
@@ -324,23 +365,34 @@ export function useVaultBackup({
     // `missing` is derived from the same inputs as `ready`; listing it would
     // reset the timer on every render for no gain.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ready, refresh]);
+  }, [ready, refresh, scope]);
 
   /** Make sure we hold the drive key, fetching and unwrapping if needed. */
   const ensureKey = useCallback(
-    async (drivePseudonym: string): Promise<DriveKeyHandle> => {
-      if (driveKey.current) return driveKey.current;
+    async (
+      drivePseudonym: string,
+      keyEpoch?: number,
+    ): Promise<DriveKeyHandle> => {
+      const current = driveKey.current;
+
+      if (
+        current?.scope === scope &&
+        current.pseudonym === drivePseudonym &&
+        current.keyEpoch === keyEpoch
+      ) {
+        return current;
+      }
 
       const recovered = await recoverDriveKey({
         keys: keys!,
         drivePseudonym,
         agentSecret: await agentVaultProof(signer!, proofMessage!),
       });
-      driveKey.current = recovered;
+      driveKey.current = { ...recovered, scope, pseudonym: drivePseudonym };
 
       return recovered;
     },
-    [keys, signer, proofMessage],
+    [keys, signer, proofMessage, scope],
   );
 
   /** Drop the cached key and fetch the drive's current envelope. */
@@ -356,6 +408,8 @@ export function useVaultBackup({
   /** Run an action with a single busy flag and a readable error. */
   const run = useCallback(
     async <T>(action: () => Promise<T>): Promise<T | null> => {
+      if (activeScope.current !== scope) return null;
+
       setBusy(true);
       setError(null);
 
@@ -369,7 +423,7 @@ export function useVaultBackup({
         setBusy(false);
       }
     },
-    [],
+    [scope],
   );
 
   const enable = useCallback(async () => {
@@ -385,7 +439,12 @@ export function useVaultBackup({
         agentSubject: agentSubject!,
         agentSecret: await agentVaultProof(signer!, proofMessage!),
       });
-      driveKey.current = { driveKey: key, keyEpoch };
+      driveKey.current = {
+        driveKey: key,
+        keyEpoch,
+        scope,
+        pseudonym: enrollment.drive_pseudonym,
+      };
       // Turning it on by hand lifts an earlier opt-out, so automatic backups
       // resume as well.
       setVaultOptOut(driveSubject!, false);
@@ -404,6 +463,7 @@ export function useVaultBackup({
     });
   }, [
     getDisplayMetadata,
+    scope,
     run,
     refreshKey,
     keys,
@@ -433,7 +493,10 @@ export function useVaultBackup({
     if (status.state !== 'on') return;
 
     await run(async () => {
-      const key = await ensureKey(status.enrollment.drive_pseudonym);
+      const key = await ensureKey(
+        status.enrollment.drive_pseudonym,
+        status.enrollment.key_epoch ?? 1,
+      );
       await runVaultBackup({
         db: db!,
         driveSubject: driveSubject!,
@@ -462,7 +525,10 @@ export function useVaultBackup({
 
       return run(async () => {
         const drivePseudonym = status.enrollment.drive_pseudonym;
-        const key = await ensureKey(drivePseudonym);
+        const key = await ensureKey(
+          drivePseudonym,
+          status.enrollment.key_epoch ?? 1,
+        );
         const result = await compactVaultBackup({
           drivePseudonym,
           includeUndoWindow,
@@ -501,7 +567,10 @@ export function useVaultBackup({
       if (status.state !== 'on') return null;
 
       return run(async () => {
-        const key = await ensureKey(status.enrollment.drive_pseudonym);
+        const key = await ensureKey(
+          status.enrollment.drive_pseudonym,
+          status.enrollment.key_epoch ?? 1,
+        );
         setRestoreProgress(0);
 
         try {
@@ -620,7 +689,10 @@ export function useVaultBackup({
 
       return run(async () => {
         const drivePseudonym = status.enrollment.drive_pseudonym;
-        const key = await ensureKey(drivePseudonym);
+        const key = await ensureKey(
+          drivePseudonym,
+          status.enrollment.key_epoch ?? 1,
+        );
         setRestoreProgress(0);
 
         try {

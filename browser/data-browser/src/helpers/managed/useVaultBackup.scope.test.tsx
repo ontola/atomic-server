@@ -1,0 +1,105 @@
+// @vitest-environment jsdom
+import { act, renderHook, waitFor } from '@testing-library/react';
+import { expect, it, vi } from 'vitest';
+import { useVaultBackup } from './useVaultBackup';
+import * as vault from './vault';
+import * as session from './session';
+
+it('refreshes rotated keys and keeps Vault actions scoped to the selected drive', async () => {
+  const key = new Uint8Array([1]);
+  const rotatedKey = new Uint8Array([2]);
+  const secondKey = new Uint8Array([3]);
+  const enrollment = (subject: string, pseudonym: string, epoch: number) => ({
+    id: pseudonym,
+    drive_subject: subject,
+    drive_pseudonym: pseudonym,
+    status: 'active',
+    used_bytes: 1,
+    quota_bytes: 2,
+    last_backup_at: 1,
+    key_epoch: epoch,
+  });
+  let epoch = 1;
+  vi.spyOn(session, 'getManagedAccount').mockResolvedValue({
+    email: 'audit@example.test',
+  } as never);
+  vi.spyOn(vault, 'listVaultDrives').mockImplementation(async () => [
+    enrollment('atomic:first', 'first', epoch),
+    enrollment('atomic:second', 'second', 1),
+  ]);
+  vi.spyOn(vault, 'getVaultState').mockResolvedValue({} as never);
+  vi.spyOn(vault, 'agentVaultProof').mockResolvedValue(new Uint8Array([9]));
+  const recover = vi
+    .spyOn(vault, 'recoverDriveKey')
+    .mockImplementation(async ({ drivePseudonym }) =>
+      drivePseudonym === 'second'
+        ? { driveKey: secondKey, keyEpoch: 1 }
+        : { driveKey: epoch === 2 ? rotatedKey : key, keyEpoch: epoch },
+    );
+  const restore = vi.spyOn(vault, 'restoreDrive').mockResolvedValue({
+    packsRead: 1,
+    objectsSkipped: 0,
+    objectsUnreadable: 0,
+    resourcesRestored: 1,
+    tombstonesApplied: 0,
+  });
+  const props = {
+    db: {} as vault.VaultCapableDb,
+    keys: {} as vault.VaultKeyOps,
+    agentSubject: 'atomic:agent:test',
+    signer: {} as vault.VaultProofSigner,
+    proofMessage: new Uint8Array([2]),
+    devicePubkey: 'device',
+  };
+  const hook = renderHook(
+    ({ driveSubject }) => useVaultBackup({ ...props, driveSubject }),
+    { initialProps: { driveSubject: 'atomic:first' } },
+  );
+  await waitFor(() =>
+    expect(hook.result.current.status).toMatchObject({
+      enrollment: { drive_pseudonym: 'first' },
+    }),
+  );
+  await act(async () => {
+    await hook.result.current.restore();
+  });
+  epoch = 2;
+  await act(async () => {
+    await hook.result.current.refresh();
+  });
+  await act(async () => {
+    await hook.result.current.restore();
+  });
+  expect(restore).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      drivePseudonym: 'first',
+      driveKey: rotatedKey,
+      keyEpoch: 2,
+    }),
+  );
+
+  const disable = vi.spyOn(vault, 'disableVault').mockResolvedValue(undefined);
+  const oldDisable = hook.result.current.disable;
+  const pending = Promise.withResolvers<vault.VaultEnrollment[]>();
+  vi.mocked(vault.listVaultDrives).mockImplementation(() => pending.promise);
+  hook.rerender({ driveSubject: 'atomic:second' });
+  expect(hook.result.current.status.state).toBe('loading');
+  await act(async () => {
+    await oldDisable();
+    await hook.result.current.disable();
+  });
+  expect(disable).not.toHaveBeenCalled();
+  pending.resolve([enrollment('atomic:second', 'second', 1)]);
+  await waitFor(() =>
+    expect(hook.result.current.status).toMatchObject({
+      enrollment: { drive_pseudonym: 'second' },
+    }),
+  );
+  await act(async () => {
+    await hook.result.current.restore();
+  });
+  expect(restore).toHaveBeenLastCalledWith(
+    expect.objectContaining({ drivePseudonym: 'second', driveKey: secondKey }),
+  );
+  expect(recover).toHaveBeenCalledTimes(3);
+});

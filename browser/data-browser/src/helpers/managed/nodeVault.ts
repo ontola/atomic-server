@@ -15,7 +15,13 @@
 // agent's key already is. See `desktop/src/lib.rs`.
 import { decodeB64, encodeB64 } from '@tomic/lib';
 import { invoke } from '@tauri-apps/api/core';
-import type { RestoreOutcome, SegmentKind, VaultCapableDb } from './vault';
+import type {
+  RestoreOutcome,
+  SegmentKind,
+  VaultBlobPlan,
+  VaultBlobRestoreResult,
+  VaultCapableDb,
+} from './vault';
 
 /**
  * Bytes cross the IPC boundary base64-encoded rather than as arrays.
@@ -28,7 +34,7 @@ import type { RestoreOutcome, SegmentKind, VaultCapableDb } from './vault';
  */
 type SealedObject = { objectKey: string; sealed: string };
 
-export const nodeVault: VaultCapableDb = {
+export const nodeVault = {
   async vaultExport(
     driveSubject,
     key,
@@ -103,6 +109,47 @@ export const nodeVault: VaultCapableDb = {
     });
   },
 
+  vaultFileHashes(driveSubject) {
+    return invoke<string[]>('vault_file_hashes', { driveSubject });
+  },
+
+  vaultBlobPresent(hash) {
+    return invoke<boolean>('vault_blob_present', { hash });
+  },
+
+  vaultBlobOpen(hash, key, keyEpoch) {
+    return invoke<VaultBlobPlan>('vault_blob_open', {
+      hash,
+      key: encodeB64(key),
+      keyEpoch,
+    });
+  },
+
+  async vaultBlobChunk(hash, key, keyEpoch, index) {
+    return decodeB64(
+      await invoke<string>('vault_blob_chunk', {
+        hash,
+        key: encodeB64(key),
+        keyEpoch,
+        index,
+      }),
+    );
+  },
+
+  vaultBlobClose() {
+    return invoke<void>('vault_blob_close');
+  },
+
+  vaultBlobRestore(key, keyEpoch, blobId, chunks, wanted) {
+    return invoke<VaultBlobRestoreResult>('vault_blob_restore', {
+      key: encodeB64(key),
+      keyEpoch,
+      blobId,
+      chunks: chunks.map(encodeB64),
+      wanted,
+    });
+  },
+
   async vaultCommitSegment(drivePseudonym, devicePubkey, segment) {
     await invoke('vault_commit_segment', {
       drivePseudonym,
@@ -110,4 +157,4 @@ export const nodeVault: VaultCapableDb = {
       segment,
     });
   },
-};
+} satisfies VaultCapableDb;

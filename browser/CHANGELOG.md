@@ -4,6 +4,24 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 ## UNRELEASED
 
+- Cloud Vault takes the next checkpoint number when another device published the same one first, instead of failing the backup.
+- Automatic Cloud Vault restore no longer stops when signing in refreshes the session for the same account; it still stops when another account signs in.
+
+- Cloud Vault retries a stale restore listing and requires a published checkpoint before freeing backup storage.
+
+- Cloud Vault restores recover readable history when a backup segment is missing and preserve coverage only for history they can verify.
+
+- Cloud Vault retries missing file chunks after an interrupted upload, even when the file plan is cached. Concurrent backups sharing a local database also wait for each other to finish sealing files.
+- Cloud Vault actions stay with the selected drive, and restore refreshes cached keys when their epoch changes.
+- Automatic Cloud Vault restore stops before importing after sign-out and reports unreadable history or files as an incomplete restore.
+- Native Cloud Vault backups and restores include the actual bytes of files stored in the embedded node.
+
+- Native stores read Vault-restored drives from the embedded node and ignore stale browser-only registrations.
+
+- Cloud Vault finds backups saved under legacy drive addresses and keeps recovery available when a backup is slow, temporarily unreachable, or belongs to an older workspace.
+
+- Opening a backed-up drive this device has no copy of (for example after signing in on a new computer) now starts the Cloud Vault restore instead of showing a raw "not found" error, and a restore that stalls fails after two minutes with a retry instead of sitting at 0%.
+- Turning server sync off for a drive (keeping it only on this device) on a device that has not downloaded all of it yet now downloads the rest first, showing how many items are done, instead of refusing with "Some resources are not fully stored on this device yet". When Cloud Server setup cannot replicate a drive, the error now names the source server's reason instead of only an HTTP status.
 - Fixed sandboxed collection views timing out on the shared app host.
 
 - Adding a select column (a table template such as Expenses, or a new column) or a choice question in the form builder no longer waits on atomicdata.dev. The browser bundles the `allowsOnly` Property; it used to fetch it from the public host first, and stalled for 30 seconds where that host was unreachable.

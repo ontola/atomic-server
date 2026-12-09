@@ -53,6 +53,7 @@ import {
 import {
   ensureVaultBackup,
   restoreListedDrives,
+  type VaultRestoreOutcome,
   restoreFromVault,
 } from '../../helpers/managed/vaultAutoBackup';
 import { isOriginWithoutNode } from '../../helpers/originNode';
@@ -754,26 +755,31 @@ export function GettingStartedFlow({
       // different situations answer `no-backup`; a screen that says only
       // "your data is on another device" hides which one this is.
       let vaultReason: string | undefined;
+      let restored: VaultRestoreOutcome | undefined;
 
       if (!hasData && target && !returnPath) {
         setWorkspaceStage('backup');
-        const restored = await withDeadline(
+        restored = await withDeadline(
           restoreFromVault(store, target),
           VAULT_RESTORE_TIMEOUT_MS,
-          { status: 'no-backup' as const, reason: 'timed out' },
+          { status: 'failed' as const, error: new Error('timed out') },
         );
 
-        if (restored.status === 'restored') {
+        if (restored.status === 'partial') toast.error(restored.error.message);
+
+        if (restored.status === 'restored' || restored.status === 'partial') {
           hasData = await canRead(target, false);
 
           // The drives the home lists come along too, before anything shows
           // them: a guest who registered expects their Welcome drive here.
           if (hasData) {
-            await withDeadline(
+            const listed = await withDeadline(
               restoreListedDrives(store, target),
               VAULT_RESTORE_TIMEOUT_MS,
               [],
             );
+            const partial = listed.find(result => result.status === 'partial');
+            if (partial) toast.error(partial.error.message);
           }
         } else if (restored.status === 'no-backup') {
           vaultReason = restored.reason;
@@ -800,7 +806,7 @@ export function GettingStartedFlow({
       // own home. A foreign requested workspace must never be synthesized.
       const home =
         !hasData && target && !returnPath
-          ? await openPrivateHome(store, target, true)
+          ? await openPrivateHome(store, target, restored)
           : undefined;
 
       // The drives brought along are listed in the home, so only once it is here.
@@ -837,7 +843,8 @@ export function GettingStartedFlow({
         // here: this is the one moment an existing account is known to be on
         // a device that holds its data. Not awaited — the first pass seals
         // the whole drive, and sign-in should not wait on an upload.
-        void ensureVaultBackup(store, target!);
+        if (restored?.status !== 'partial')
+          void ensureVaultBackup(store, target!);
 
         await listBroughtAlong();
         navigate(returnPath ?? constructOpenURL(target!));

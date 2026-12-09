@@ -109,6 +109,78 @@ describe('makeDriveLocal preconditions', () => {
   });
 });
 
+/**
+ * A drive opened on a new device is filled in as it is browsed, so turning
+ * server sync off there used to refuse with "Some resources are not fully
+ * stored on this device yet" (Sentry ATOMIC-BROWSER-6M, feedback 6N). It now
+ * downloads what is missing first and reports how far it is.
+ */
+describe('makeDriveLocal on a partly downloaded drive', () => {
+  const CHILD = 'did:ad:child';
+  const inventory = [
+    { subject: DRIVE, vv: { a: 2 } },
+    { subject: CHILD, vv: { a: 1 } },
+  ];
+
+  async function setup(fetchFails = false) {
+    const { store } = await testStore();
+    const local: Record<string, Record<string, number>> = {
+      [DRIVE]: { a: 2 },
+    };
+    store.setClientDb({
+      isReady: true,
+      waitForInit: async () => true,
+      flush: async () => {},
+      getVersionVectorsForDrive: async () => ({ ...local }),
+      getResourceWithSnapshot: async () => ({
+        jsonAd: '{}',
+        snapshot: new Uint8Array([1]),
+      }),
+    } as unknown as ClientDbWorker);
+    const fetchMany = vi.fn(async (subjects: string[]) =>
+      subjects.map(subject => {
+        if (fetchFails) return new Error('not readable');
+        local[subject] = { a: 1 };
+
+        return new Resource(subject);
+      }),
+    );
+    vi.spyOn(store, 'getDefaultWebSocket').mockReturnValue({
+      readyState: WebSocket.OPEN,
+      driveInventory: async () => inventory,
+      fetchMany,
+      unsubscribeFromDrive: () => {},
+    } as unknown as WSClient);
+
+    return { store, fetchMany };
+  }
+
+  it('downloads the missing items, then turns sync off', async ({ expect }) => {
+    const { store, fetchMany } = await setup();
+    const progress: Array<{ done: number; total: number }> = [];
+
+    await store.makeDriveLocal(DRIVE, { onProgress: p => progress.push(p) });
+
+    expect(fetchMany).toHaveBeenCalledExactlyOnceWith([CHILD]);
+    expect(progress).toEqual([
+      { done: 0, total: 1 },
+      { done: 1, total: 1 },
+    ]);
+    expect(store.isUnhostedDrive(DRIVE)).toBe(true);
+  });
+
+  it('says how many items it could not download, and keeps sync on', async ({
+    expect,
+  }) => {
+    const { store } = await setup(true);
+
+    await expect(store.makeDriveLocal(DRIVE)).rejects.toThrow(
+      '1 of 1 items could not be downloaded',
+    );
+    expect(store.isUnhostedDrive(DRIVE)).toBe(false);
+  });
+});
+
 /** The set is read through `normalizeSubject`, so it has to be written
  *  through it too. */
 describe('unhosted drive registration', () => {
