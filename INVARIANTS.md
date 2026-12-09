@@ -2,6 +2,11 @@
 
 Audited revision `dd1c10c9aaec50a7714e28c75031b041784e3845`. This register is for contributors changing a producer, a consumer, or the boundary between them. At this revision an edit acknowledgement could erase a later queued delete, a failed queue write could leave an edit persisted, and a reused property could retain its previous datatype. Each has a concrete witness below.
 
+The native repair adds regressions for a delete or second edit arriving during
+delivery, rollback on queue failure, and replay after abrupt process exit.
+The datatype repair covers replacement, removal, and an index update where
+only the type changed. [Native outbox repair](https://github.com/ontola/atomic-server/pull/2819) · [Datatype tag repair](https://github.com/ontola/atomic-server/pull/2818)
+
 **How to read the evidence.** A proof below is an argument from the named functions, under the stated preconditions. A counterexample gives inputs or an execution order that falsifies the stated claim. A fixture establishes agreement on its recorded cases. An open obligation identifies where the argument would need evidence from another component or a failure model. The findings describe the audited revision. The historical regression below pins its source so it can also be replayed after repairs land.
 
 ## Counterexamples and their boundaries
