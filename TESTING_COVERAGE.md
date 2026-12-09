@@ -3360,3 +3360,5 @@ an invalid response. These browser journeys still require matching-build CI.
 The moved `table-page/src/TablePage/TableCell.test.tsx` fixture supplies edited
 column and creation-timestamp metadata locally and rejects every HTTP request;
 the real date commit still updates the value and records its creation timestamp.
+
+`lib/tests/shared_vault_grants.rs` covers signed multi-account grants, recipient key binding, epoch rotation and ciphertext access.

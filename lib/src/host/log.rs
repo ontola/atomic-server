@@ -144,6 +144,10 @@ pub async fn append_log_entry(
     page_name: Option<&str>,
     key: Option<&str>,
 ) -> AtomicResult<String> {
+    #[cfg(feature = "shared-vault-log")]
+    let scoped_page = page_name.map(|name| crate::vault::shared_log::page_name(node.db(),parent,name)).transpose()?;
+    #[cfg(feature = "shared-vault-log")]
+    let page_name = scoped_page.as_deref();
     let author = node.db().get_default_agent()?.subject.to_string();
     let entry = entry_from_json(fields, &author, crate::utils::now())?;
     if page_name.is_none() && key.is_none() {

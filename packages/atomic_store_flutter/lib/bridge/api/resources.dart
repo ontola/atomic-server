@@ -169,9 +169,18 @@ abstract class AtomicStore implements RustOpaqueInterface {
   /// The name this device shows other devices.
   String deviceName();
 
+  Future<void> disableVaultLog({required String parent});
+
   /// The drive this handle works in: the one set on it, else the store's
   /// active drive.
   String? drive();
+
+  /// Explicitly subscribe a paired log parent to this relay.
+  Future<void> enableVaultLog(
+      {required String drive,
+      required String parent,
+      required String base,
+      required String session});
 
   /// Get a conversation onto this device and follow it: fetched from the
   /// connected server when missing, and its new messages arrive over the open
@@ -497,12 +506,22 @@ abstract class AtomicStore implements RustOpaqueInterface {
   /// [`AtomicStore::open`] of this file starts there.
   Future<void> switchDrive({required String drive});
 
+  /// Process one bounded batch of saved local writes and remote commits.
+  Future<void> syncVaultLog(
+      {required String drive,
+      required String parent,
+      required String base,
+      required String session});
+
   /// Sync this handle's drive with one device, in both directions.
   Future<PeerSyncOutcome> syncWithPeer({required String nodeId});
 
   /// Sync this handle's drive with every paired and every connected device,
   /// at once, each bounded in time. Starts the peer when needed.
   Future<PeersSyncOutcome> syncWithPeers();
+
+  /// Public assertion for the drive creator to check against a paired member.
+  Future<String> vaultRecipient();
 
   /// Wait until `subject` changes or is destroyed, or `timeout_ms` passes.
   /// Call it in a loop (re-reading the resource on `Changed`) to watch a

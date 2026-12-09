@@ -118,6 +118,7 @@ tokio = { version = "1.52.3", features = ["time"] }
 rustls-native-certs = "0.8"
 
 [features]
+shared-vault-log = ["db"]
 config = ["directories", "toml"]
 ## Core Db on redb (a file natively, memory in tests, OPFS in WASM).
 ## Does NOT pull in sled — works in WASM.

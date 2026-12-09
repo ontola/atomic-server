@@ -6,6 +6,7 @@
 use super::error::AtomicError;
 use super::resources::AtomicStore;
 use atomic_lib::host::log;
+use atomic_lib::Storelike;
 
 fn parse(fields_json: &str) -> Result<serde_json::Value, AtomicError> {
     serde_json::from_str(fields_json).map_err(|e| AtomicError::invalid(format!("Not JSON: {e}")))
@@ -107,5 +108,46 @@ mod tests {
             .append_log_entry("x".into(), "no json".into(), None, None)
             .await
             .is_err());
+    }
+}
+
+impl AtomicStore {
+    /// Public assertion for the drive creator to check against a paired member.
+    pub async fn vault_recipient(&self) -> Result<String, AtomicError> {
+        let r = atomic_lib::vault::shared::Recipient::register(&self.db.get_default_agent()?)?;
+        serde_json::to_string(&r).map_err(|e| AtomicError::invalid(e.to_string()))
+    }
+
+    /// Explicitly subscribe a paired log parent to this relay.
+    pub async fn enable_vault_log(
+        &self,
+        drive: String,
+        parent: String,
+        base: String,
+        session: String,
+    ) -> Result<(), AtomicError> {
+        atomic_lib::vault::shared_log::client::Relay::new(&base, session)?
+            .subscribe(&self.db, &drive, &parent)
+            .await?;
+        Ok(())
+    }
+
+    pub async fn disable_vault_log(&self, parent: String) -> Result<(), AtomicError> {
+        atomic_lib::vault::shared_log::disable(&self.db, &parent)?;
+        Ok(())
+    }
+
+    /// Process one bounded batch of saved local writes and remote commits.
+    pub async fn sync_vault_log(
+        &self,
+        drive: String,
+        parent: String,
+        base: String,
+        session: String,
+    ) -> Result<(), AtomicError> {
+        atomic_lib::vault::shared_log::client::Relay::new(&base, session)?
+            .sync(&self.db, &drive, &parent)
+            .await?;
+        Ok(())
     }
 }
