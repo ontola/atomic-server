@@ -4,6 +4,8 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 ## UNRELEASED
 
+- Native stores read Vault-restored drives from the embedded node and ignore stale browser-only registrations.
+
 - Cloud Vault finds backups saved under legacy drive addresses and keeps recovery available when a backup is slow, temporarily unreachable, or belongs to an older workspace.
 
 - Adding a select column (a table template such as Expenses, or a new column) or a choice question in the form builder no longer waits on atomicdata.dev. The browser bundles the `allowsOnly` Property; it used to fetch it from the public host first, and stalled for 30 seconds where that host was unreachable.

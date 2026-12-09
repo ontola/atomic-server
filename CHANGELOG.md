@@ -7,6 +7,8 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+- Mac and Android open Vault-restored drives from the embedded node, including drives an earlier restore marked for browser-only storage.
+
 - The desktop app uses the configured port of its embedded node, so a second instance can use its own database.
 
 - Cloud Vault finds backups saved under legacy drive addresses and keeps recovery available when a backup is slow, temporarily unreachable, or belongs to an older workspace.
