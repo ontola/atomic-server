@@ -398,9 +398,8 @@ pub struct RestoreSummary {
     /// Objects the plan deliberately did not read because a checkpoint already
     /// subsumes them.
     pub objects_skipped: usize,
-    /// Objects that would not open. Non-zero means part of this vault is
-    /// corrupt or was written by something else — the rest was still restored,
-    /// and a caller that reports "restored" without reporting this is lying.
+    /// Objects that could not be opened or fully applied. A non-zero count
+    /// indicates a partial restore even when other objects were applied.
     pub objects_unreadable: usize,
 }
 
@@ -921,6 +920,7 @@ pub async fn import_vault_batch(
             }
         };
         summary.packs_read += 1;
+        let mut has_pending = false;
 
         for entry in pack.entries {
             let subject = Subject::from_raw(&entry.subject, None);
@@ -933,7 +933,8 @@ pub async fn import_vault_batch(
                 Err(_) => Resource::new(entry.subject.clone()),
             };
             let doc = resource.build_state_doc()?;
-            doc.import_update(&entry.update)?;
+            let pending = doc.import_update_status(&entry.update)?;
+            has_pending |= pending;
             resource.apply_state_doc(doc)?;
 
             // Validation off: a restore replays history that was already
@@ -963,7 +964,9 @@ pub async fn import_vault_batch(
             // the same stale-invariant bug `clear_tombstone` exists for (F11).
             // Objects replay in plan order, so a later tombstone still wins.
             crate::sync::tombstones::clear_tombstone(store, &entry.subject);
-            summary.resources_restored += 1;
+            if !pending {
+                summary.resources_restored += 1;
+            }
         }
 
         for subject_str in pack.tombstones {
@@ -982,6 +985,14 @@ pub async fn import_vault_batch(
                 Err(_) => crate::sync::tombstones::record_tombstone(store, &subject_str),
             }
             summary.tombstones_applied += 1;
+        }
+
+        if has_pending {
+            tracing::warn!(
+                "Cloud Vault restore: {object_key} depends on history not available during replay"
+            );
+            summary.objects_unreadable += 1;
+            continue;
         }
 
         if let Some((lane, segment)) = parse_segment_key(object_key) {
@@ -2483,7 +2494,9 @@ mod tests {
         }
 
         let target = Db::init_temp("vault_broken_chain_target").await.unwrap();
-        restore(&target, &key, &mutilated).await;
+        let outcome = restore(&target, &key, &mutilated).await;
+        assert_eq!(outcome.packs_read, 2);
+        assert_eq!(outcome.objects_unreadable, 1);
 
         let restored = target.get_resource(&subject).await.unwrap();
         assert_ne!(

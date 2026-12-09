@@ -4,6 +4,8 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 ## UNRELEASED
 
+- Cloud Vault retries a stale restore listing and requires a published checkpoint before freeing backup storage.
+
 - Cloud Vault restores recover readable history when a backup segment is missing and preserve coverage only for history they can verify.
 
 - Cloud Vault retries missing file chunks after an interrupted upload, even when the file plan is cached. Concurrent backups sharing a local database also wait for each other to finish sealing files.

@@ -421,6 +421,15 @@ async function storageApi<T>(
   }
 }
 
+class VaultRequestError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+  ) {
+    super(message);
+  }
+}
+
 async function api<T>(
   path: string,
   init?: RequestInit & { body?: string },
@@ -440,8 +449,9 @@ async function api<T>(
     // generic failure, which is what a user would otherwise see for a billing
     // problem.
     const body = await response.json().catch(() => null);
-    throw new Error(
+    throw new VaultRequestError(
       body?.error ?? `Cloud Vault request failed (${response.status})`,
+      response.status,
     );
   }
 
@@ -1073,30 +1083,18 @@ async function backupSegment({
   // control plane has bytes it cannot prune against, so a checkpoint that
   // uploaded and never published costs storage and frees none.
   //
-  // A rejection here means another device published this number first. Its
-  // anchor is just as good as ours, so the pass still counts as backed up and
-  // the next one picks the next number.
   if (isCheckpoint) {
-    try {
-      await beforeNetworkWrite?.();
-      signal?.throwIfAborted();
-      await api(`/cloud-vault/${drivePseudonym}/checkpoint`, {
-        method: 'POST',
-        signal,
-        body: JSON.stringify({
-          checkpoint_n: checkpointN,
-          coverage: sealedPack.coverage,
-          checkpoint_object_id: upload.object_id,
-        }),
-      });
-    } catch (error) {
-      if (error instanceof VaultSessionEndedError) throw error;
-      signal?.throwIfAborted();
-      console.warn(
-        `Vault checkpoint ${checkpointN} was not published; another device likely won the race.`,
-        error,
-      );
-    }
+    await beforeNetworkWrite?.();
+    signal?.throwIfAborted();
+    await api(`/cloud-vault/${drivePseudonym}/checkpoint`, {
+      method: 'POST',
+      signal,
+      body: JSON.stringify({
+        checkpoint_n: checkpointN,
+        coverage: sealedPack.coverage,
+        checkpoint_object_id: upload.object_id,
+      }),
+    });
   }
 
   // Only now is the lane's progress official. Sealing parked it; if the upload
@@ -1610,26 +1608,44 @@ export async function downloadVaultObjects<T>(
 /** The cloud vault as a {@link RestoreSource}. */
 export function cloudRestoreSource(drivePseudonym: string): RestoreSource {
   return async onProgress => {
-    // File chunks are not sealed history: they are restored separately, one
-    // file at a time (`restoreDriveBlobs`), and must not be fed to the importer.
-    const objects = (await listVaultObjects(drivePseudonym)).filter(
-      o => o.kind !== 'blob',
-    );
+    // File chunks are restored separately by restoreDriveBlobs.
+    const listHistory = async () =>
+      (await listVaultObjects(drivePseudonym)).filter(o => o.kind !== 'blob');
 
-    const bodies = await downloadVaultObjects(
-      drivePseudonym,
-      objects,
-      async response => new Uint8Array(await response.arrayBuffer()),
-      onProgress,
-      // Preserve the key in the replay plan. An empty envelope counts as
-      // unreadable unless an applied checkpoint already covers its history.
-      () => new Uint8Array(0),
-    );
+    const downloadHistory = async (
+      objects: VaultObject[],
+    ): Promise<SealedObject[]> => {
+      const bodies = await downloadVaultObjects(
+        drivePseudonym,
+        objects,
+        async response => new Uint8Array(await response.arrayBuffer()),
+        onProgress,
+        // Keep the key so replay can tell whether a checkpoint covers it.
+        () => new Uint8Array(0),
+      );
 
-    return objects.map((object, i) => ({
-      objectKey: object.object_key,
-      sealed: bodies[i],
-    }));
+      return objects.map((object, i) => ({
+        objectKey: object.object_key,
+        sealed: bodies[i],
+      }));
+    };
+
+    const objects = await listHistory();
+
+    try {
+      return await downloadHistory(objects);
+    } catch (error) {
+      // Pruning can remove an object between listing and signing.
+      if (!(error instanceof VaultRequestError) || error.status !== 404) {
+        throw error;
+      }
+
+      const refreshed = await listHistory();
+
+      if (refreshed.length === 0) throw error;
+
+      return downloadHistory(refreshed);
+    }
   };
 }
 

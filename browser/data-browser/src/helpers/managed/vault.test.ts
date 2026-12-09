@@ -354,13 +354,7 @@ describe('backupDrive', () => {
     expect(bodies['checkpoint']).toMatchObject({ checkpoint_n: 3, coverage });
   });
 
-  /**
-   * Two devices over an anchorless vault both pick the same number, and the
-   * server rejects the loser. Its object is already stored and just as valid as
-   * the winner's, so the pass still counts — failing it would leave the lane
-   * cursor uncommitted and re-ship everything next tick.
-   */
-  it('still counts the pass when another device published that checkpoint first', async () => {
+  it('keeps the cursor when checkpoint publication conflicts', async () => {
     const db: VaultCapableDb = {
       vaultExport: vi.fn(async () => sealedCheckpoint(CKPT_KEY)),
       vaultImport: vi.fn(),
@@ -397,10 +391,10 @@ describe('backupDrive', () => {
       return undefined;
     });
 
-    const outcome = await backupDrive({ db, ...PASS });
-
-    expect(outcome).toMatchObject({ status: 'backed-up' });
-    expect(db.vaultCommitSegment).toHaveBeenCalled();
+    await expect(backupDrive({ db, ...PASS })).rejects.toThrow(
+      'checkpoint 1 is already published',
+    );
+    expect(db.vaultCommitSegment).not.toHaveBeenCalled();
   });
 
   /**
