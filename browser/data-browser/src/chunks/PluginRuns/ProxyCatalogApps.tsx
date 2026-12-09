@@ -22,43 +22,20 @@ import {
   syncablePlatformSchema,
 } from './syncablePlatform';
 import { resolveBuiltinApp } from '@chunks/AppPage/builtinApp';
-import { useProxyCatalog } from './proxyCatalog';
+import {
+  useProxyCatalog,
+  platformDisplayName,
+  visibleProxyPlatforms,
+} from './proxyCatalog';
+
+export { platformDisplayName, visibleProxyPlatforms } from './proxyCatalog';
+import { ExternalLink } from '@components/ExternalLink';
 import { fetchSyncableDocument, syncableBranding } from './syncableDocument';
 import { installIntegrationIcon } from './installIntegrationIcon';
 import {
   listSyncablePrincipalApps,
   type SyncablePrincipalAppRef,
 } from './syncablePrincipalApp';
-
-/** Display names only. Source IDs are always the proxy's own canonical IDs. */
-export function platformDisplayName(id: string): string {
-  if (id === 'gitlab') return 'GitLab';
-  if (id === 'todoist') return 'Todoist';
-  if (id === 'spotify') return 'Spotify';
-  if (id === 'airtable') return 'Airtable';
-  if (id === 'discord') return 'Discord';
-  if (id === 'notion') return 'Notion';
-  if (id === 'moneybird') return 'Moneybird';
-  if (id === 'clockify') return 'Clockify';
-
-  return id
-    .split('-')
-    .map(part =>
-      part === 'api' ? 'API' : part[0]?.toUpperCase() + part.slice(1),
-    )
-    .join(' ');
-}
-
-export function visibleProxyPlatforms(ids: string[], query: string): string[] {
-  const search = query.trim().toLocaleLowerCase();
-
-  return ids.filter(id =>
-    [platformDisplayName(id), id]
-      .join(' ')
-      .toLocaleLowerCase()
-      .includes(search),
-  );
-}
 
 /**
  * Discover provider *definitions* from the configured proxy.
@@ -145,7 +122,11 @@ export function ProxyCatalogApps({
     );
   }
 
-  const visible = visibleProxyPlatforms(catalog.platforms, query);
+  const visible = visibleProxyPlatforms(
+    catalog.platforms,
+    query,
+    catalog.entries,
+  );
 
   const install = (platform: string) => {
     setBusy(platform);
@@ -284,6 +265,16 @@ export function ProxyCatalogApps({
                           ? 'Open'
                           : 'Add to Drive'}
                     </Button>
+                    <ExternalLink
+                      to={
+                        new URL(
+                          entry?.document ?? `/catalog/${platform}.yaml`,
+                          catalog.origin,
+                        ).href
+                      }
+                    >
+                      OpenAPI document
+                    </ExternalLink>
                   </Row>
                   {(principalApps[platform]?.length ?? 0) > 0 && (
                     <Column gap='0.5rem'>

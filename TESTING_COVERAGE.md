@@ -335,8 +335,7 @@ Plugin discovery: `PluginRuns/pluginCatalog.test.tsx` covers parsing the remote
 plugin catalog, which entries unlock "Show experimental plugins" (entries
 that need API plugins don't), and a remounted hook rendering the cached catalog
 on its first render without fetching again; `helpers/integrationVisibility.test.ts` covers the
-stored preferences. `integration-visibility.spec.ts` checks no "Show API
-plugins" toggle is offered.
+stored preferences. `PluginRuns/proxyCatalog.test.ts` checks catalog compatibility, credential-free requests and the bounded discovery timeout. `integration-visibility.spec.ts` checks opt-in discovery, provider search and OpenAPI links, including when no eligible Drive app exists. Existing install and principal-app controls remain available. No "Show API apps" toggle is offered.
 
 Drive apps call the integration proxy through the host. `proxyConnections.test.ts`
 covers PKCE, signed redemption and delegation, one-time handoff consumption,

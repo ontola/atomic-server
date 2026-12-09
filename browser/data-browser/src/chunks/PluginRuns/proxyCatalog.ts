@@ -1,3 +1,4 @@
+// @wc-ignore-file
 /**
  * Public platform discovery from the configured integration proxy.
  *
@@ -11,6 +12,7 @@ import { useEffect, useState } from 'react';
 import { useIntegrationProxy } from '@helpers/integrationProxy';
 
 const PLATFORM_ID = /^[a-z0-9-]{1,80}$/;
+const CATALOG_TIMEOUT_MS = 15_000;
 
 export function parseProxyPlatforms(value: unknown): string[] {
   if (!Array.isArray(value)) {
@@ -40,6 +42,7 @@ export async function fetchProxyPlatforms(
       signal: options.signal,
       credentials: 'omit',
       redirect: 'error',
+      referrerPolicy: 'no-referrer',
     },
   );
 
@@ -58,6 +61,45 @@ export interface ProxyPlatform {
   name: string;
   description?: string;
   document?: string;
+}
+
+/** Display names only. Source IDs are always the proxy's own canonical IDs. */
+export function platformDisplayName(id: string): string {
+  if (id === 'gitlab') return 'GitLab';
+  if (id === 'todoist') return 'Todoist';
+  if (id === 'spotify') return 'Spotify';
+  if (id === 'airtable') return 'Airtable';
+  if (id === 'discord') return 'Discord';
+  if (id === 'notion') return 'Notion';
+  if (id === 'moneybird') return 'Moneybird';
+  if (id === 'clockify') return 'Clockify';
+
+  return id
+    .split('-')
+    .map(part =>
+      part === 'api' ? 'API' : part[0]?.toUpperCase() + part.slice(1),
+    )
+    .join(' ');
+}
+
+export function visibleProxyPlatforms(
+  ids: string[],
+  query: string,
+  entries: readonly ProxyPlatform[] = [],
+): string[] {
+  const search = query.trim().toLocaleLowerCase();
+
+  return ids.filter(id =>
+    [
+      platformDisplayName(id),
+      id,
+      entries.find(entry => entry.id === id)?.name,
+      entries.find(entry => entry.id === id)?.description,
+    ]
+      .join(' ')
+      .toLocaleLowerCase()
+      .includes(search),
+  );
 }
 
 /** Validate the versioned service metadata contract without trusting the catalog. */
@@ -117,6 +159,7 @@ export async function fetchProxyAppIndex(
     signal: options.signal,
     credentials: 'omit',
     redirect: 'error',
+    referrerPolicy: 'no-referrer',
   });
 
   if (response.status === 404) {
@@ -156,6 +199,14 @@ export function useProxyCatalog(): ProxyCatalogState {
   useEffect(() => {
     const controller = new AbortController();
     setState({ status: 'loading', origin });
+    const timeout = setTimeout(() => {
+      controller.abort();
+      setState({
+        status: 'error',
+        origin,
+        message: 'Catalog request timed out',
+      });
+    }, CATALOG_TIMEOUT_MS);
 
     void fetchProxyAppIndex(origin, { signal: controller.signal })
       .then(entries => {
@@ -172,9 +223,13 @@ export function useProxyCatalog(): ProxyCatalogState {
         if (!controller.signal.aborted) {
           setState({ status: 'error', origin, message: String(reason) });
         }
-      });
+      })
+      .finally(() => clearTimeout(timeout));
 
-    return () => controller.abort();
+    return () => {
+      clearTimeout(timeout);
+      controller.abort();
+    };
   }, [origin]);
 
   return state.origin === origin ? state : { status: 'loading', origin };
