@@ -984,8 +984,12 @@ pub async fn import_vault_batch(
             // resource would exist locally and never reach another replica —
             // the same stale-invariant bug `clear_tombstone` exists for (F11).
             // Objects replay in plan order, so a later tombstone still wins.
+            // Clear it even when this update waits on missing history: the
+            // resource is stored either way, and a tombstone left on a stored
+            // resource would ride along in the next checkpoint's deletions, so
+            // a restore from that checkpoint would delete it again.
+            crate::sync::tombstones::clear_tombstone(store, &entry.subject);
             if !pending {
-                crate::sync::tombstones::clear_tombstone(store, &entry.subject);
                 summary.resources_restored += 1;
             }
         }
@@ -2140,6 +2144,58 @@ mod tests {
         assert!(
             !crate::sync::tombstones::is_tombstoned(&restored, &note),
             "a subject the backup re-created must not stay tombstoned"
+        );
+    }
+
+    /// The same holds when the re-created resource's update is still pending
+    /// on history this restore could not read. It is stored all the same, so
+    /// it must not stay tombstoned (and so in the next checkpoint's deletions).
+    #[tokio::test]
+    async fn a_pending_recreation_still_clears_its_tombstone() {
+        let source = Db::init_temp("vault_pending_tombstone_source")
+            .await
+            .unwrap();
+        let (_agent, drive) = source.setup("alice").await.unwrap();
+        let drive_subject = Subject::from_raw(&drive, source.get_base_domain().as_deref());
+        let key = key();
+        let vault = MemoryVaultStore::new();
+        backup(&source, &drive_subject, &key, &vault, DEVICE)
+            .await
+            .unwrap();
+        let note = source
+            .create_resource(FOLDER, &drive, "note", None)
+            .await
+            .unwrap();
+        let created = backup_delta(&source, &drive_subject, &key, &vault, DEVICE)
+            .await
+            .unwrap();
+        let note_subject = Subject::from_raw(&note, source.get_base_domain().as_deref());
+        let mut resource = source.get_resource(&note_subject).await.unwrap();
+        resource
+            .set(
+                crate::urls::NAME.into(),
+                crate::Value::String("edited".into()),
+                &source,
+            )
+            .await
+            .unwrap();
+        resource.save_locally(&source).await.unwrap();
+        backup_delta(&source, &drive_subject, &key, &vault, DEVICE)
+            .await
+            .unwrap();
+        // The creating delta is unreadable, so the edit cannot fully apply.
+        vault.put(&created.object_key, b"unreadable").unwrap();
+
+        let restored = Db::init_temp("vault_pending_tombstone_restored")
+            .await
+            .unwrap();
+        crate::sync::tombstones::record_tombstone(&restored, &note);
+        let summary = restore(&restored, &key, &vault).await;
+        assert!(summary.objects_unreadable >= 1);
+        assert!(restored.get_resource(&note_subject).await.is_ok());
+        assert!(
+            !crate::sync::tombstones::is_tombstoned(&restored, &note),
+            "a stored resource must not stay tombstoned while its update is pending"
         );
     }
 

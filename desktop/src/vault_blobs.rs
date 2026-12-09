@@ -32,8 +32,11 @@ impl BlobCache {
       }
     }
 
-    // A concurrent backup can evict the cache between planning and
-    // sealing. Read the verified file again instead of using stale bytes.
+    // A cache miss reads the verified file from the store. The JS side runs
+    // one file backup per database at a time (`fileBackupQueues`), so another
+    // file evicting this one mid-seal should not happen; if it does, this read
+    // is the second line of defence and returns the requested bytes, never
+    // the other file's.
     let bytes = read_verified_blob(store, &hash)
       .await
       .map_err(|error| error.to_string())?
