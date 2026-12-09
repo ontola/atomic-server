@@ -1176,34 +1176,41 @@ function storedBlobs(objects: VaultObject[]): StoredBlobs {
   return stored;
 }
 
-/** Chunks 0..n-1 all there, n >= 1. */
-function isContiguous(chunks: Set<number> | undefined): boolean {
-  if (!chunks || chunks.size === 0) return false;
+function hasAllChunks(
+  chunks: Set<number> | undefined,
+  expected: number,
+): boolean {
+  if (
+    !chunks ||
+    !Number.isSafeInteger(expected) ||
+    expected < 1 ||
+    chunks.size !== expected
+  ) {
+    return false;
+  }
 
-  for (let i = 0; i < chunks.size; i++) if (!chunks.has(i)) return false;
+  for (let i = 0; i < expected; i++) if (!chunks.has(i)) return false;
 
   return true;
 }
 
-/**
- * Remembers which vault id a file hashed to on this device, so a pass need not
- * read every file again just to learn an id it already knows. Pure speed: a
- * wrong or missing entry only means the file is read.
- */
-function idCache(drivePseudonym: string) {
-  const storageKey = `atomic-vault-blob-ids:${drivePseudonym}`;
-  let map: Record<string, string> = {};
+type CachedBlob = { id: string; chunks: number };
+
+/** A confirmed prefix is only useful if we also know the expected length. */
+function idCache(drivePseudonym: string, keyEpoch: number) {
+  const storageKey = `atomic-vault-blob-plans:${drivePseudonym}:${keyEpoch}`;
+  let map: Record<string, CachedBlob> = {};
 
   try {
-    map = JSON.parse(localStorage.getItem(storageKey) ?? '{}');
+    map = JSON.parse(localStorage.getItem(storageKey) ?? '{}') ?? {};
   } catch {
     map = {};
   }
 
   return {
-    get: (hash: string): string | undefined => map[hash],
-    set: (hash: string, id: string) => {
-      map[hash] = id;
+    get: (hash: string): CachedBlob | undefined => map[hash],
+    set: (hash: string, plan: VaultBlobPlan) => {
+      map[hash] = { id: plan.blobId, chunks: plan.chunks.length };
     },
     save: () => {
       try {
@@ -1214,6 +1221,18 @@ function idCache(drivePseudonym: string) {
     },
   };
 }
+
+type BlobBackupArgs = {
+  db: VaultCapableDb;
+  signal?: AbortSignal;
+  driveSubject: string;
+  drivePseudonym: string;
+  driveKey: Uint8Array;
+  keyEpoch: number;
+  beforeNetworkWrite?: () => Promise<void>;
+};
+
+const fileBackupQueues = new WeakMap<VaultBlobDb, Promise<void>>();
 
 /**
  * Upload the sealed bytes of every file the drive references and the vault
@@ -1238,23 +1257,11 @@ function idCache(drivePseudonym: string) {
  * Returns `undefined` when the db cannot read files (an app without a local
  * store), which is a different answer from "nothing to do".
  */
-export async function backupBlobs({
-  db,
-  signal,
-  driveSubject,
-  drivePseudonym,
-  driveKey,
-  keyEpoch,
-  beforeNetworkWrite,
-}: {
-  db: VaultCapableDb;
-  signal?: AbortSignal;
-  driveSubject: string;
-  drivePseudonym: string;
-  driveKey: Uint8Array;
-  keyEpoch: number;
-  beforeNetworkWrite?: () => Promise<void>;
-}): Promise<BlobBackupOutcome | undefined> {
+export async function backupBlobs(
+  args: BlobBackupArgs,
+): Promise<BlobBackupOutcome | undefined> {
+  const { db } = args;
+
   if (
     !db.vaultFileHashes ||
     !db.vaultBlobOpen ||
@@ -1265,6 +1272,34 @@ export async function backupBlobs({
   }
 
   const blobDb = db as VaultBlobDb;
+  // Browser and native stores cache one open file. Manual and automatic
+  // passes may overlap, including passes for different drives in one store.
+  const previous = fileBackupQueues.get(blobDb) ?? Promise.resolve();
+  const backup = previous.then(() => backupFileBytes({ ...args, db: blobDb }));
+  const idle = backup.then(
+    () => undefined,
+    () => undefined,
+  );
+  fileBackupQueues.set(blobDb, idle);
+
+  try {
+    return await backup;
+  } finally {
+    if (fileBackupQueues.get(blobDb) === idle) fileBackupQueues.delete(blobDb);
+  }
+}
+
+async function backupFileBytes({
+  db: blobDb,
+  signal,
+  driveSubject,
+  drivePseudonym,
+  driveKey,
+  keyEpoch,
+  beforeNetworkWrite,
+}: Omit<BlobBackupArgs, 'db'> & {
+  db: VaultBlobDb;
+}): Promise<BlobBackupOutcome> {
   const outcome: BlobBackupOutcome = {
     uploaded: 0,
     alreadyStored: 0,
@@ -1272,7 +1307,7 @@ export async function backupBlobs({
     tooLarge: 0,
     bytesUploaded: 0,
   };
-  const cache = idCache(drivePseudonym);
+  const cache = idCache(drivePseudonym, keyEpoch);
 
   signal?.throwIfAborted();
   const hashes = (await blobDb.vaultFileHashes(driveSubject)).map(h =>
@@ -1310,7 +1345,7 @@ export async function backupBlobs({
       // of the bytes but did upload them before.
       const known = cache.get(hash);
 
-      if (known && isContiguous(stored.get(known))) {
+      if (known && hasAllChunks(stored.get(known.id), known.chunks)) {
         outcome.alreadyStored++;
         continue;
       }
@@ -1327,7 +1362,7 @@ export async function backupBlobs({
         continue;
       }
 
-      cache.set(hash, plan.blobId);
+      cache.set(hash, plan);
       const have = stored.get(plan.blobId);
 
       if (plan.chunks.every(c => have?.has(c.index))) {
@@ -1453,7 +1488,7 @@ async function uploadBlobBatch({
       outcome.alreadyStored++;
     }
 
-    cache.set(hash, plan.blobId);
+    cache.set(hash, plan);
   }
 }
 

@@ -7,6 +7,8 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+- Cloud Vault retries missing file chunks after an interrupted upload, even when the file plan is cached. Concurrent backups sharing a local database also wait for each other to finish sealing files.
+
 - Mac and Android open Vault-restored drives from the embedded node, including drives an earlier restore marked for browser-only storage.
 
 - The desktop app uses the configured port of its embedded node, so a second instance can use its own database.

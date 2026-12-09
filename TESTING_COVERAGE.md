@@ -1726,6 +1726,8 @@ keeps its existing defaults with older shells and ordinary browsers.
 browser-only registrations cannot stop a native client from reading a Vault
 restore through its embedded node.
 
+`vaultBlobs.test.ts` covers resuming a file upload with only its first chunk confirmed after a failed attempt populated the cache. It also pauses one upload and starts another drive’s backup on the same database to check that both files seal completely.
+
 ## Desktop workspace discovery (2026-09-08)
 
 `sync::discover::tests::inspection_checks_access_without_importing_or_pairing`
