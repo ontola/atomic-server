@@ -514,3 +514,40 @@ old entry while retaining its manifest, inventory, build receipt and provenance.
 Reports, snapshots and volume size remain intact. `cache-maintenance.json` records
 the decision. If protected/unknown contents prevent the reserve, setup fails
 before expensive worker allocation.
+
+
+## Validate one browser case after a reviewed fix
+
+For an explicitly authorized focused rerun, use the same cloud launcher with:
+
+```json
+{
+  "check_only": "browser-focused",
+  "focused_browser": {
+    "project": "chromium",
+    "file": "tests/syncables-apps.spec.ts",
+    "title": "installs the authorized principal once through the sandboxed catalog chooser"
+  }
+}
+```
+
+Keep the normal exact source, clean owned worktree, account identity, price,
+budget and finite deadline settings. The current schema still requires two
+configured nodes, so include both in the conservative plan; this selected scope
+creates only the first test worker. It builds the app/server at the new source
+and runs one selected case with zero retries. It does not dispatch the other ten
+checks or certify the complete browser inventory. Existing Flutter-only and full
+runs retain their previous behavior.
+
+Require the exported list proof and actual report to contain exactly the chosen
+project/file/title. Verify one completed pass, no skipped/flaky/unrun case or
+global error, the original exit-code file, source fingerprint and artifact hashes.
+The receipt is `selected_browser_receipt` under `validation_scope: selected-browser`;
+it is never a full-CI receipt. Collect original reports before finalizing, then
+independently verify owned workers/controller/keys are absent.
+
+If the user authorizes reuse of earlier green results, record both source SHAs,
+the reviewed intervening diff and that authorization in a separate composite
+validation record. Do not rewrite old receipts or describe the new commit as
+having passed a fresh full run. Changed runtime areas still need appropriate
+validation, and the integration base must be rechecked before merging.

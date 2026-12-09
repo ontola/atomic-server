@@ -336,8 +336,10 @@ class CloudLauncher:
         userdata_bytes = len(cloud_init(scripts['ci-fanout-cloud.py'],remote,credentials).encode())
         if userdata_bytes > 65536-512:
             raise ValueError('cloud-init leaves insufficient room under the 64 KiB user-data limit')
-        scope = ({'validation_scope': 'selected-check', 'configured_test_nodes': total,
-                  'initial_nodes': 1, 'browser_shards': 0, 'check_jobs': ['flutter-test']}
+        focused = self.config.get('check_only') == 'browser-focused'
+        scope = ({'validation_scope': BASE.selected_validation_scope(self.config), 'configured_test_nodes': total,
+                  'initial_nodes': 1, 'browser_shards': 1 if focused else 0,
+                  'check_jobs': [] if focused else ['flutter-test']}
                  if self.config.get('check_only') else {})
         if 'cloud_cache_min_free_gib' in self.config:
             scope['cloud_cache_min_free_gib'] = self.config['cloud_cache_min_free_gib']
@@ -348,7 +350,7 @@ class CloudLauncher:
         return {**scope, 'source_commit': self.config['source_commit'],
                 'test_nodes': 1 if self.config.get('check_only') else total,
                 'initial_nodes': 1 if self.config.get('check_only') else self.config['initial_nodes'],
-                'browser_shards': 0 if self.config.get('check_only') else total,
+                'browser_shards': (1 if focused else 0) if self.config.get('check_only') else total,
                 'worker_budget': BASE.worker_budget(self.config),
                 'controller_size': self.config['cloud_controller_size'], 'region': self.config['region'],
                 'controller_region': self.config['cloud_controller_region'], 'cloud_worker_mode': self.config['cloud_worker_mode'],

@@ -630,6 +630,51 @@ class CompletedGlobalBrowserTests(unittest.TestCase):
 
 
 class RunnerResourceTests(unittest.TestCase):
+    def test_focused_browser_runner_accepts_only_exact_args_and_keeps_native_failure_red(self):
+        spec = importlib.util.spec_from_file_location('focused_runner_fixture', Path(__file__).with_name('ci-fanout-runner.py'))
+        runner = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(runner)
+        selection = {'project': 'chromium', 'file': 'tests/syncables-apps.spec.ts', 'title': 'exact case'}
+        for variant in ('valid', 'native-failed', 'source-changed', 'extra-args', 'wrong-source',
+                        'wrong-workers', 'traversal', 'missing-title', 'preflight', 'module', 'unknown-phase'):
+            with self.subTest(variant=variant), tempfile.TemporaryDirectory() as temp:
+                root = Path(temp)
+                args = fanout.focused_browser_args(SHA, selection, 2, str(root / 'results/browser-focused/browser'))
+                config = dict(batch_key='fixture', node_id='node-001', source_commit=SHA, kind='browser',
+                              phase='browser-focused', focused_browser=copy.deepcopy(selection), args=args,
+                              playwright_workers=2, server_workers=4, worker_profile='4-core')
+                if variant == 'extra-args': args += ['--playwright-retries', '1']
+                elif variant == 'wrong-source': args[2] = 'b' * 40
+                elif variant == 'wrong-workers': config['playwright_workers'] = 1
+                elif variant == 'traversal': config['focused_browser']['file'] = 'tests/../a.spec.ts'
+                elif variant == 'missing-title': config['focused_browser'].pop('title')
+                elif variant == 'preflight': config['preflight'] = True
+                elif variant == 'module': config.update(module='/custom', server_workers=0)
+                elif variant == 'unknown-phase': config['phase'] = 'other-browser'
+                path = root / 'config.json'
+                path.write_text(json.dumps(config))
+                def execute(command, directory, log):
+                    exported = root / 'results/browser-focused/browser'
+                    exported.mkdir()
+                    (exported / 'test-results.json').write_text('{"errors":[]}')
+                    (exported / 'test-exit-code').write_text('1' if variant == 'native-failed' else '0')
+                    return 0
+                identity = [None, ValueError('source changed')] if variant == 'source-changed' else None
+                with mock.patch.object(runner, 'ROOT', root), \
+                     mock.patch.object(runner, 'check_identity', side_effect=identity), \
+                     mock.patch.object(runner, 'run', side_effect=execute) as run:
+                    if variant in ('valid', 'native-failed', 'source-changed'):
+                        self.assertEqual(runner.main(path), 0 if variant == 'valid' else 1)
+                        self.assertEqual(run.call_count, 1)
+                        self.assertEqual(run.call_args.args[0][-len(args):], args)
+                        result = json.loads((root / 'results/browser-focused/result.json').read_text())
+                        self.assertEqual(result['status'], 'passed' if variant == 'valid' else 'failed')
+                        self.assertTrue((root / 'results/browser-focused/browser/test-results.json').is_file())
+                    else:
+                        with self.assertRaises(ValueError):
+                            runner.main(path)
+                        run.assert_not_called()
+
     def test_completed_global_browser_scope_is_failed_and_requires_successful_export_source_and_native_exit(self):
         spec = importlib.util.spec_from_file_location('global_runner_fixture', Path(__file__).with_name('ci-fanout-runner.py'))
         runner = importlib.util.module_from_spec(spec)
@@ -1297,6 +1342,238 @@ class SelectedCheckTests(unittest.TestCase):
         self.assertEqual(plan['nodes'], 3)
         self.assertEqual(plan['hourly_usd'], 3 * self.controller.config['expected_hourly_rate'])
         self.assertFalse(plan['canary_before_remaining_nodes'])
+
+
+class SelectedBrowserTests(unittest.TestCase):
+    selection = {'project': 'chromium', 'file': 'tests/syncables-apps.spec.ts',
+                 'title': 'installs the authorized principal once through the sandboxed catalog chooser'}
+
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name)
+        self.count = 0
+
+    def controller(self, mutate=None):
+        self.count += 1
+        root = self.root / str(self.count)
+        root.mkdir()
+        (root / 'credentials').write_text('FAKE')
+        (root / 'probe').mkdir()
+        (root / 'probe/dagger.json').write_text('{}')
+        settings = config(root, 2)
+        settings.update(check_only='browser-focused', focused_browser=self.selection,
+                        worker_profile='4-core', workers=2, server_workers=4)
+        settings['accounts'] = [dict(settings['accounts'][0], nodes=2)]
+        ctl = FakeController(settings, FakeAPI())
+        prepare = ctl.prepare
+        def ready(key):
+            prepare(key)
+            ctl.node_update(key, ip='192.0.2.1')
+        ctl.prepare = ready
+        def initialize(plan):
+            fanout.Controller.initialize(ctl, plan)
+            (ctl.root / 'operator-key.pub').write_text('ssh-ed25519 FIXTURE')
+        ctl.initialize = initialize
+        def source_inputs(keys):
+            for key in keys:
+                ctl.prepare_dagger_api(key)
+                ctl.node_update(key, source_input_fingerprint='b' * 64)
+            ctl.events.append(('source-inputs', tuple(keys)))
+        ctl.source_inputs = source_inputs
+        def phase(key, name, kind, args, **kwargs):
+            self.assertEqual(name, 'browser-focused')
+            self.assertIn(('source-inputs', (key,)), ctl.events)
+            FakeController.phase(ctl, key, name, kind, args, **kwargs)
+            namespace = ctl.config['cache_namespace'] or ctl.config['batch_key'] + '-' + key
+            command = ['dagger', 'call', '--cache-namespace', namespace,
+                       '--max-build-jobs', str(ctl.config['build_jobs']), '--build-jobs', str(ctl.config['build_jobs'])]
+            if ctl.config['test_run_key']:
+                command += ['--test-run-key', ctl.config['test_run_key']]
+            if ctl.config['server_workers']:
+                command += ['--http-workers', str(ctl.config['server_workers'])]
+            result = dict(ctl.read()['nodes'][key]['last_result'],
+                commands=[{'exit_code': 0, 'command': command + args}],
+                worker_budget={'profile': '4-core', 'http_workers_requested': 4, 'playwright_workers_per_host': 2})
+            ctl.node_update(key, last_result=result)
+            ctl.update(lambda state: state['nodes'][key]['phase_results'].update({name: result}))
+        ctl.phase = phase
+        def retrieve(key):
+            local = ctl.root / key
+            if ctl.read()['nodes'][key].get('phase') != 'browser-focused':
+                return local
+            target = local / 'results/browser-focused'
+            if target.exists():
+                return local
+            exported = target / 'browser'
+            (exported / 'test-results').mkdir(parents=True)
+            result = ctl.read()['nodes'][key]['phase_results']['browser-focused']
+            (target / 'result.json').write_text(json.dumps(result))
+            actual = report([36], 1, 1)
+            actual['config']['workers'] = 2
+            spec = actual['suites'][0]['specs'][0]
+            actual['suites'][0].update(title=self.selection['file'], file=self.selection['file'])
+            spec.update(title=self.selection['title'], file=self.selection['file'])
+            (exported / 'test-results.json').write_text(json.dumps(actual))
+            listed = copy.deepcopy(actual)
+            listed['suites'][0]['specs'][0]['tests'][0]['results'] = []
+            (exported / 'selected-test-list.json').write_text(json.dumps(listed))
+            (exported / 'test-exit-code').write_text('0\n')
+            (exported / 'test-results/.last-run.json').write_text('{"status":"passed","failedTests":[]}')
+            receipt = {'version': 1, 'kind': 'browser-focused', 'sourceCommit': SHA,
+                'sourceFingerprint': 'b' * 64, 'project': self.selection['project'], 'testFile': self.selection['file'],
+                'testTitle': self.selection['title'], 'shardIndex': 1, 'shardCount': 1, 'playwrightRetries': 0,
+                'playwrightWorkers': 2, 'httpWorkersRequested': 4}
+            for field, name in {'reportSha256': 'test-results.json', 'listSha256': 'selected-test-list.json',
+                    'exitCodeSha256': 'test-exit-code', 'lastRunSha256': 'test-results/.last-run.json'}.items():
+                receipt[field] = fanout.file_sha256(exported / name)
+            (exported / 'browser-run.json').write_text(json.dumps(receipt))
+            if mutate:
+                mutate(exported)
+            return local
+        ctl.retrieve = retrieve
+        return ctl
+
+    def run_controller(self, ctl):
+        with mock.patch.object(fanout, 'execute', return_value=''), \
+             mock.patch.object(fanout.subprocess, 'Popen') as process:
+            process.return_value.poll.return_value = 0
+            process.return_value.pid = 12345
+            ctl.run()
+
+    def test_exact_case_runs_once_on_one_actual_worker_and_never_claims_full_ci(self):
+        ctl = self.controller()
+        self.run_controller(ctl)
+        state = ctl.read()
+        self.assertEqual(state['validation_scope'], 'selected-browser')
+        self.assertEqual(state['selected_browser_receipt']['selection'], self.selection)
+        self.assertEqual(state['status'], 'passed')
+        self.assertNotIn('validation_passed_at', state)
+        self.assertNotIn('selected_check_receipt', state)
+        self.assertNotIn('bundle', state)
+        self.assertEqual(ctl.events.count(('node-001', 'browser-focused')), 1)
+        self.assertFalse(any(isinstance(event, tuple) and len(event) == 2 and str(event[1]).startswith('check-') for event in ctl.events))
+        self.assertEqual(len([args for _, args in ctl.api.mutations if args[:3] == ['compute', 'droplet', 'create']]), 1)
+        self.assertEqual(len(state['nodes']), 2)
+        self.assertTrue(state['nodes']['node-001']['deletion_verified'])
+        self.assertEqual(state['nodes']['node-002']['status'], 'planned')
+        self.assertFalse(any(ctl.api.droplets.values()))
+        self.assertFalse(any(ctl.api.keys.values()))
+
+    def test_invalid_focused_selection_is_rejected_before_provider_calls(self):
+        ctl = self.controller()
+        for change in ({'project': 'webkit'}, {'file': '../tests/a.spec.ts'}, {'file': 'tests/../a.spec.ts'},
+                       {'title': ''}, {'title': 'a\nb'}, {'extra': 'not permitted'}):
+            with self.subTest(change=change), mock.patch.object(ctl.api, 'identity') as provider:
+                with self.assertRaises(ValueError):
+                    fanout.Controller(dict(ctl.config, focused_browser={**self.selection, **change}), ctl.api)
+                provider.assert_not_called()
+
+    def test_nested_describe_title_matches_full_identity_and_rejects_a_leaf_only_match(self):
+        value = report([36], 1, 1)
+        file_suite = value['suites'][0]
+        spec = file_suite.pop('specs')[0]
+        spec.update(title='the exact case', file=self.selection['file'])
+        file_suite.update(title=self.selection['file'], file=self.selection['file'],
+                          suites=[{'title': 'nested group', 'specs': [spec]}])
+        selection = {**self.selection, 'title': 'nested group the exact case'}
+        identity = fanout.focused_browser_identity(value, selection, executed=True)
+        self.assertEqual(identity[0][4], ('nested group', 'the exact case'))
+        for title in ('the exact case', 'another group the exact case'):
+            with self.subTest(title=title), self.assertRaises(ValueError):
+                fanout.focused_browser_identity(value, {**selection, 'title': title}, executed=True)
+
+    def test_failed_browser_phase_is_preserved_and_all_owned_resources_are_removed(self):
+        ctl = self.controller()
+        def wait(nodes):
+            key = nodes[0]
+            result = dict(ctl.read()['nodes'][key]['last_result'], status='failed', browser_exit_code=1,
+                          error='RuntimeError: browser tests exited 1')
+            ctl.node_update(key, last_result=result)
+            ctl.update(lambda state: state['nodes'][key]['phase_results'].update({'browser-focused': result}))
+            raise fanout.PhaseFailure(key, 'browser-focused', result)
+        ctl.wait = wait
+        with self.assertRaises(fanout.PhaseFailure):
+            self.run_controller(ctl)
+        self.assertEqual(ctl.read()['status'], 'stopped')
+        self.assertEqual(ctl.read()['ci_failures'][0]['phase'], 'browser-focused')
+        self.assertNotIn('selected_browser_receipt', ctl.read())
+        self.assertTrue((ctl.root / 'node-001/results/browser-focused/result.json').is_file())
+        self.assertFalse(any(ctl.api.droplets.values()))
+        self.assertFalse(any(ctl.api.keys.values()))
+
+    def test_focused_run_cannot_extend_the_original_absolute_deadline(self):
+        ctl = self.controller()
+        deadline = (fanout.utcnow() + dt.timedelta(minutes=5)).isoformat()
+        ctl.config['absolute_deadline'] = deadline
+        source_inputs = ctl.source_inputs
+        def expire(keys):
+            self.assertEqual(ctl.read()['deadline'], deadline)
+            source_inputs(keys)
+        ctl.source_inputs = expire
+        phase = ctl.phase
+        def late_phase(*args, **kwargs):
+            with mock.patch.object(fanout, 'utcnow', return_value=dt.datetime.fromisoformat(deadline)):
+                phase(*args, **kwargs)
+        ctl.phase = late_phase
+        with self.assertRaisesRegex(TimeoutError, 'elapsed-time limit'):
+            self.run_controller(ctl)
+        self.assertEqual(ctl.read()['deadline'], deadline)
+        self.assertNotIn('selected_browser_receipt', ctl.read())
+        self.assertFalse(any(ctl.api.droplets.values()))
+
+    def test_missing_extra_skipped_retried_or_changed_report_cannot_certify_selected_run(self):
+        for variant in ('empty', 'extra', 'wrong-title', 'wrong-file', 'skip', 'flake', 'retry',
+                        'global-error', 'exit', 'hash', 'source', 'fingerprint', 'list-id', 'budget',
+                        'foreign-root', 'missing-shard', 'boolean-shard', 'command-prefix', 'last-run', 'raw-workers'):
+            def mutate(root):
+                path = root / 'test-results.json'
+                value = json.loads(path.read_text())
+                spec = value['suites'][0]['specs'][0]
+                test = spec['tests'][0]
+                receipt_path = root / 'browser-run.json'
+                receipt = json.loads(receipt_path.read_text())
+                if variant == 'empty': value['suites'] = []
+                elif variant == 'extra': value['suites'][0]['specs'].append({**copy.deepcopy(spec), 'id': 'second', 'line': 99})
+                elif variant == 'wrong-title': spec['title'] = 'another title'
+                elif variant == 'wrong-file': spec['file'] = 'tests/other.spec.ts'
+                elif variant == 'skip': test.update(status='skipped', expectedStatus='skipped', results=[])
+                elif variant == 'flake': test['status'] = 'flaky'
+                elif variant == 'retry': test['results'][0]['retry'] = 1
+                elif variant == 'global-error': value['errors'] = [{'message': 'failed to start'}]
+                elif variant == 'exit': (root / 'test-exit-code').write_text('1')
+                elif variant == 'hash': receipt['reportSha256'] = '0' * 64
+                elif variant == 'source': receipt['sourceCommit'] = '0' * 40
+                elif variant == 'fingerprint': receipt['sourceFingerprint'] = '0' * 64
+                elif variant == 'list-id': spec['id'] = 'changed-case'
+                elif variant == 'budget': receipt['playwrightWorkers'] = 3
+                elif variant == 'foreign-root': spec['file'] = '/foreign/root/tests/syncables-apps.spec.ts'
+                elif variant == 'missing-shard': value['config'].pop('shard')
+                elif variant == 'boolean-shard': value['config']['shard']['current'] = True
+                elif variant == 'raw-workers': value['config']['workers'] = 1
+                elif variant == 'command-prefix':
+                    result_path = root.parent / 'result.json'
+                    result = json.loads(result_path.read_text())
+                    result['commands'][0]['command'][1:1] = ['-m', '/unreviewed/module']
+                    result_path.write_text(json.dumps(result))
+                    ctl.update(lambda state: state['nodes']['node-001']['phase_results'].update({'browser-focused': result}))
+                elif variant == 'last-run':
+                    path_last = root / 'test-results/.last-run.json'
+                    path_last.write_text('{"status":"failed","failedTests":["other"]}')
+                    receipt['lastRunSha256'] = fanout.file_sha256(path_last)
+                path.write_text(json.dumps(value))
+                if variant != 'hash': receipt['reportSha256'] = fanout.file_sha256(path)
+                if variant == 'exit': receipt['exitCodeSha256'] = fanout.file_sha256(root / 'test-exit-code')
+                receipt_path.write_text(json.dumps(receipt))
+            ctl = self.controller(mutate)
+            with self.subTest(variant=variant):
+                with self.assertRaises(ValueError):
+                    self.run_controller(ctl)
+                state = ctl.read()
+                self.assertNotIn('selected_browser_receipt', state)
+                self.assertNotIn('validation_passed_at', state)
+                self.assertFalse(any(ctl.api.droplets.values()))
+                self.assertFalse(any(ctl.api.keys.values()))
 
 
 class LifecycleTests(unittest.TestCase):

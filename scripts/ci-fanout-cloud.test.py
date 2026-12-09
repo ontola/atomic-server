@@ -245,6 +245,28 @@ class CloudTests(unittest.TestCase):
         self.config['fanout_config'].pop('check_only')
         self.assertNotIn('validation_scope', cloud.status_snapshot(self.config))
 
+    def test_selected_browser_scope_and_raw_receipt_survive_retention_without_full_ci(self):
+        selection = {'project': 'chromium', 'file': 'tests/syncables-apps.spec.ts', 'title': 'exact case'}
+        self.config['fanout_config'].update(check_only='browser-focused', focused_browser=selection)
+        receipt = {'source_commit': SHA, 'selection': selection, 'validation_scope': 'selected-browser'}
+        state = {'source_commit': SHA, 'status': 'passed', 'selected_browser_receipt': receipt,
+                 'validation_completed_at': NOW.isoformat(), 'nodes': {}}
+        cloud.write_json(Path(self.config['fanout_config']['runtime_dir']) / 'state.json', state)
+        result = cloud.status_snapshot(self.config)
+        self.assertEqual(result['validation_scope'], 'selected-browser')
+        self.assertEqual(result['selected_browser_receipt'], receipt)
+        self.assertEqual(result['completed_checks'], [])
+        self.assertIsNone(result['browser_test_count'])
+        with mock.patch.object(cloud, 'verify_mount', return_value=Path(self.config['volume']['mount_path'])), \
+             mock.patch.object(cloud, 'validate_cached_bundles', return_value=[]):
+            cloud.persist_evidence(self.config, final=True)
+        summary = cloud.read_json(Path(self.config['volume']['mount_path']) / 'runs' / self.config['batch_key'] / 'cloud-summary.json')
+        self.assertEqual(summary['validation_scope'], 'selected-browser')
+        self.assertEqual(summary['selected_browser_receipt'], receipt)
+        self.assertEqual(summary['focused_browser'], selection)
+        self.assertIsNone(summary['validation_passed_at'])
+        self.assertIsNone(summary['selected_check_receipt'])
+
     def test_observed_worker_budget_survives_status_and_retained_summary(self):
         budget = {'profile': '64-core', 'profile_vcpus': 64,
                   'playwright_workers_per_host': 24, 'http_workers_requested': 32}
@@ -1710,6 +1732,22 @@ class LauncherTests(unittest.TestCase):
         self.assertAlmostEqual(plan['hourly_usd'], 4.5415)
         self.assertEqual(remote_configs[0]['fanout_config']['check_only'], 'flutter-test')
         self.assertEqual(remote_configs[0]['fanout_config']['accounts'][0]['nodes'], 3)
+        self.assertEqual(self.api.creates, [])
+
+    def test_selected_browser_cloud_plan_is_one_actual_worker_with_conservative_configured_price(self):
+        selection = {'project': 'chromium', 'file': 'tests/syncables-apps.spec.ts', 'title': 'exact case'}
+        self.config.update(check_only='browser-focused', focused_browser=selection)
+        self.controller = launch.CloudLauncher(self.config, api=self.api, run=self.run_command, now=lambda: self.clock)
+        worker = {'validation_scope': 'selected-browser', 'check_jobs': [], 'browser_shards': 1, 'initial_nodes': 1}
+        with self.source_plan(), mock.patch.object(launch.BASE.Controller, 'plan', return_value=worker):
+            plan = self.controller.plan()
+        self.assertEqual(plan['validation_scope'], 'selected-browser')
+        self.assertEqual(plan['test_nodes'], 1)
+        self.assertEqual(plan['configured_test_nodes'], 3)
+        self.assertEqual(plan['browser_shards'], 1)
+        self.assertEqual(plan['fresh_checks'], [])
+        self.assertEqual(plan['check_jobs'], [])
+        self.assertAlmostEqual(plan['hourly_usd'], 4.5415)
         self.assertEqual(self.api.creates, [])
 
     def test_core_profile_is_frozen_into_remote_config_and_public_plan(self):

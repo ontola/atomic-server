@@ -228,6 +228,29 @@ def worker_budget(config):
             'http_workers_requested': config['server_workers']}
 
 
+def selected_validation_scope(config):
+    return 'selected-browser' if config.get('check_only') == 'browser-focused' else 'selected-check'
+
+
+def validate_focused_browser(selection):
+    if (not isinstance(selection, dict) or set(selection) != {'project', 'file', 'title'}
+            or selection['project'] != 'chromium'
+            or not isinstance(selection['file'], str)
+            or not re.fullmatch(r'tests/[A-Za-z0-9_./-]+\.spec\.ts', selection['file'])
+            or any(part in ('', '.', '..') for part in selection['file'].split('/'))
+            or not isinstance(selection['title'], str) or not 1 <= len(selection['title']) <= 500
+            or not selection['title'].strip()
+            or any(ord(char) < 32 or ord(char) == 127 for char in selection['title'])):
+        raise ValueError('focused_browser requires an exact chromium project, test file and title')
+
+
+def focused_browser_args(source, selection, workers, destination):
+    validate_focused_browser(selection)
+    return ['browser-focused', '--expected-commit', source, '--test-file', selection['file'],
+            '--test-title', selection['title'], '--playwright-project', selection['project'],
+            '--playwright-workers', str(workers), 'export', '--path', destination]
+
+
 def validate_config(config):
     profile = config.setdefault('worker_profile', '')
     if not isinstance(profile, str) or profile not in ('', *WORKER_PROFILES):
@@ -237,8 +260,12 @@ def validate_config(config):
     for key in ('workers', 'server_workers'):
         if profile:
             config.setdefault(key, WORKER_PROFILES[profile][key])
-    if 'check_only' in config and config['check_only'] != 'flutter-test':
-        raise ValueError('check_only supports only the standalone flutter-test check')
+    if 'check_only' in config and config['check_only'] not in ('flutter-test', 'browser-focused'):
+        raise ValueError('check_only supports only standalone flutter-test or browser-focused')
+    if config.get('check_only') == 'browser-focused':
+        validate_focused_browser(config.get('focused_browser'))
+    elif 'focused_browser' in config:
+        raise ValueError('focused_browser requires the explicit browser-focused scope')
     if not safe_slug(config.get('batch_key')):
         raise ValueError('batch_key must be a unique safe identifier')
     if not re.fullmatch(r'[0-9a-f]{40}', config.get('source_commit', '')):
@@ -407,6 +434,39 @@ def zero_retry_project(report):
     if not name or any(identity[0] != name for identity, _, _ in report_cases(report)):
         raise ValueError('browser report project identity differs from its configuration')
     return name
+
+
+def focused_browser_identity(report, selection, executed=False):
+    """One exact listed case, and (after execution) one ordinary retry-zero pass."""
+    validate_focused_browser(selection)
+    if (zero_retry_project(report) != selection['project'] or report.get('errors') != []
+            or type(report['config']['projects'][0].get('retries')) is not int):
+        raise ValueError('focused browser report project/errors differ')
+    cases = report_cases(report)
+    if len(cases) != 1:
+        raise ValueError('focused browser selection must contain exactly one test')
+    identity, spec, test = cases[0]
+    raw_file = spec.get('file', '')
+    file = raw_file.replace('\\', '/').removeprefix('/app/e2e/') if isinstance(raw_file, str) else ''
+    if (file != selection['file'] or ' '.join(identity[4]) != selection['title']
+            or not isinstance(spec.get('id'), str)
+            or not spec['id'] or type(identity[2]) is not int or type(identity[3]) is not int
+            or identity[2] <= 0 or identity[3] <= 0):
+        raise ValueError('focused browser report identity differs from exact selection')
+    shard = report.get('config', {}).get('shard')
+    if (not isinstance(shard, dict) or set(shard) != {'current', 'total'}
+            or any(type(shard[key]) is not int or shard[key] != 1 for key in ('current', 'total'))):
+        raise ValueError('focused browser report is not a single shard')
+    if executed:
+        results = test.get('results')
+        if (test.get('status') != 'expected' or test.get('expectedStatus') != 'passed'
+                or not isinstance(results, list) or len(results) != 1
+                or results[0].get('status') != 'passed'
+                or type(results[0].get('retry')) is not int or results[0]['retry'] != 0):
+            raise ValueError('focused browser case did not pass exactly once without retries')
+    elif test.get('expectedStatus') != 'passed' or test.get('results') != []:
+        raise ValueError('focused browser list must contain exactly one unexecuted runnable test')
+    return identity, spec['id']
 
 
 def failed_browser_cases(report):
@@ -685,8 +745,10 @@ class Controller:
                 'two_machine_preflight_before_real_build': True,
                 'browser_canary_before_additional_shards': True}
         if self.config.get('check_only'):
-            plan.update(validation_scope='selected-check', check_jobs=['flutter-test'],
-                        browser_shards=0, initial_nodes=1, canary_before_remaining_nodes=False,
+            focused = self.config['check_only'] == 'browser-focused'
+            plan.update(validation_scope=selected_validation_scope(self.config),
+                        check_jobs=[] if focused else ['flutter-test'],
+                        browser_shards=1 if focused else 0, initial_nodes=1, canary_before_remaining_nodes=False,
                         builder_ready_before_parallel_initial_nodes=False,
                         two_machine_preflight_before_real_build=False,
                         browser_canary_before_additional_shards=False)
@@ -725,7 +787,9 @@ class Controller:
                  'keys': {}, 'status': 'initialized', 'created_at': stamp(), 'stop_requested': False,
                  'controller_pid': os.getpid(), **budget}
         if self.config.get('check_only'):
-            state.update(validation_scope='selected-check', selected_check=self.config['check_only'])
+            state.update(validation_scope=selected_validation_scope(self.config), selected_check=self.config['check_only'])
+            if self.config['check_only'] == 'browser-focused':
+                state['focused_browser'] = self.config['focused_browser']
         self.path.write_text(json.dumps(state, indent=2) + '\n')
         self.path.chmod(0o600)
         (self.root / 'cloud-init.yaml').write_text(self.cloud_init(plan['dagger_version']))
@@ -1043,6 +1107,8 @@ dagger version
                       'worker_profile': self.config['worker_profile'],
                       'test_run_key': self.config['test_run_key'],
                       'cache_namespace': self.config['cache_namespace']}
+            if name == 'browser-focused':
+                config['focused_browser'] = self.config['focused_browser']
             additional = self.phase_config_fields(node_id, name, kind)
             if set(additional) & set(config):
                 raise ValueError('phase extension cannot replace core source/identity fields')
@@ -1932,10 +1998,91 @@ systemctl reload ssh
         self.ssh(worker, 'rm -rf /opt/atomic-ci/bundle')
         self.update(lambda state:state.update(oci_probe_passed_at=stamp()))
 
+    def run_selected_browser(self):
+        """One exact browser case; this evidence never certifies full CI."""
+        node_id = next(iter(self.read()['nodes']))
+        selection = self.config['focused_browser']
+        phase = 'browser-focused'
+        destination = '/opt/atomic-ci/results/' + phase + '/browser'
+        args = focused_browser_args(self.config['source_commit'], selection, self.config['workers'], destination)
+        self.create(node_id)
+        self.source_inputs([node_id])
+        self.phase(node_id, phase, 'browser', args)
+        try:
+            self.wait([node_id])
+        except PhaseFailure as error:
+            self.record_phase_failure(error)
+            raise
+        local = self.retrieve(node_id)
+        result_path = local / 'results' / phase / 'result.json'
+        result = json.loads(result_path.read_text())
+        node = self.read()['nodes'][node_id]
+        expected = {'batch_key': self.config['batch_key'], 'source_commit': self.config['source_commit'],
+                    'node_id': node_id, 'phase': phase}
+        commands = result.get('commands')
+        namespace = self.config['cache_namespace'] or self.config['batch_key'] + '-' + node_id
+        command = ['dagger', 'call', '--cache-namespace', namespace,
+                   '--max-build-jobs', str(self.config['build_jobs']), '--build-jobs', str(self.config['build_jobs'])]
+        if self.config['test_run_key']:
+            command += ['--test-run-key', self.config['test_run_key']]
+        if self.config['server_workers']:
+            command += ['--http-workers', str(self.config['server_workers'])]
+        budget = {'profile': self.config['worker_profile'], 'http_workers_requested': self.config['server_workers'],
+                  'playwright_workers_per_host': self.config['workers']}
+        if (result != node['phase_results'].get(phase)
+                or any(result.get(key) != value for key, value in expected.items())
+                or result.get('status') != 'passed' or not result.get('finished_at')
+                or type(result.get('browser_exit_code')) is not int or result['browser_exit_code'] != 0
+                or result.get('worker_budget') != budget
+                or not isinstance(commands, list) or len(commands) != 1
+                or not isinstance(commands[0], dict)
+                or type(commands[0].get('exit_code')) is not int or commands[0]['exit_code'] != 0
+                or commands[0].get('command') != command + args):
+            raise ValueError('selected browser result lacks matching successful source-pinned evidence')
+        root = local / 'results' / phase / 'browser'
+        receipt_path = root / 'browser-run.json'
+        receipt = json.loads(receipt_path.read_text())
+        fingerprint = node.get('source_input_fingerprint', '')
+        expected_receipt = {'version': 1, 'kind': 'browser-focused', 'sourceCommit': self.config['source_commit'],
+            'sourceFingerprint': fingerprint, 'project': selection['project'], 'testFile': selection['file'],
+            'testTitle': selection['title'], 'shardIndex': 1, 'shardCount': 1, 'playwrightRetries': 0,
+            'playwrightWorkers': self.config['workers'], 'httpWorkersRequested': self.config['server_workers']}
+        if (not re.fullmatch(r'[a-f0-9]{64}', fingerprint)
+                or any(receipt.get(key) != value for key, value in expected_receipt.items())
+                or any(type(receipt.get(key)) is not int for key in ('version', 'shardIndex', 'shardCount',
+                    'playwrightRetries', 'playwrightWorkers', 'httpWorkersRequested'))):
+            raise ValueError('selected browser execution receipt identity differs')
+        artifacts = {'reportSha256': 'test-results.json', 'listSha256': 'selected-test-list.json',
+                     'lastRunSha256': 'test-results/.last-run.json', 'exitCodeSha256': 'test-exit-code'}
+        if any(receipt.get(field) != file_sha256(root / file) for field, file in artifacts.items()):
+            raise ValueError('selected browser execution artifact hash mismatch')
+        if (root / 'test-exit-code').read_text().strip() != '0':
+            raise ValueError('selected browser native exit differs from the phase result')
+        last_run = json.loads((root / 'test-results/.last-run.json').read_text())
+        if last_run.get('status') != 'passed' or last_run.get('failedTests') != []:
+            raise ValueError('selected browser last-run artifact does not describe a clean pass')
+        listed = json.loads((root / 'selected-test-list.json').read_text())
+        report = json.loads((root / 'test-results.json').read_text())
+        if any(type(value.get('config', {}).get('workers')) is not int
+               or value['config']['workers'] != self.config['workers'] for value in (listed, report)):
+            raise ValueError('selected browser raw report worker budget differs from the scheduled run')
+        if focused_browser_identity(listed, selection) != focused_browser_identity(report, selection, executed=True):
+            raise ValueError('selected browser execution differs from the verified test list')
+        self.check_deadline()
+        scoped = dict(expected, status='passed', validation_scope='selected-browser', selection=selection,
+                      source_fingerprint=fingerprint, browser_run_sha256=file_sha256(receipt_path),
+                      result_sha256=file_sha256(result_path), result_path=str(result_path.relative_to(self.root)),
+                      artifact_hashes={field: receipt[field] for field in artifacts}, finished_at=result['finished_at'])
+        self.update(lambda state: state.update(selected_browser_receipt=scoped, validation_completed_at=stamp()))
+        self.cleanup('selected browser case passed; unrelated full CI checks were not run', successful=True)
+
     def run_selected_check(self):
         """One explicit standalone check; this receipt never certifies full CI."""
         node_id = next(iter(self.read()['nodes']))
         name = self.config['check_only']
+        if name == 'browser-focused':
+            self.run_selected_browser()
+            return
         phase = 'check-' + name
         self.create(node_id)
         self.phase(node_id, phase, 'check', [name])
@@ -1968,7 +2115,7 @@ systemctl reload ssh
     def run(self):
         plan = self.plan()
         fixture = Path(self.config.get('oci_probe_dir', ''))
-        if not self.config.get('check_only') and (not fixture.is_absolute() or not (fixture / 'dagger.json').is_file()):
+        if self.config.get('check_only') != 'flutter-test' and (not fixture.is_absolute() or not (fixture / 'dagger.json').is_file()):
             raise ValueError('oci_probe_dir must point to the reviewed portable OCI fixture')
         self.initialize(plan)
         watcher = None

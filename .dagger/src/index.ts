@@ -30,6 +30,11 @@ import {
   BROWSER_RUN_RECEIPT_SCRIPT,
   validateBrowserRetryInput,
 } from './browser-retry';
+import {
+  BROWSER_FOCUSED_LIST_CHECK_SCRIPT,
+  focusedBrowserScripts,
+  focusedBrowserSelection,
+} from './browser-focused';
 
 /**
  * Bumps the mtime of every mounted workspace source before cargo runs.
@@ -2950,6 +2955,64 @@ export class AtomicServer {
           true,
         );
     }
+  }
+
+  /** One exact browser case built from this source, with no immediate retries. */
+  @func()
+  async browserFocused(
+    @argument() expectedCommit: string,
+    @argument() testFile: string,
+    @argument() testTitle: string,
+    @argument() playwrightProject: string = 'chromium',
+    @argument() playwrightWorkers: number = 2,
+  ): Promise<Directory> {
+    validateBundleCommit(expectedCommit);
+    validateBrowserShard(1, 1, playwrightWorkers, 0);
+    if (playwrightWorkers > 64)
+      throw new Error('Focused browser workers must be between 1 and 64');
+    const selection = focusedBrowserSelection(
+      playwrightProject,
+      testFile,
+      testTitle,
+    );
+    const scripts = focusedBrowserScripts(selection);
+    const sourceFingerprint = await this.browserSourceFingerprint();
+    this.e2eRun = {
+      shardCount: 1,
+      workers: String(playwrightWorkers),
+      retries: '0',
+      grep: '',
+    };
+    this.e2eCloneSessions = false;
+    const selected = this.e2eBaseContainer()
+      .withExec(['/bin/bash', '-c', scripts.list])
+      .withExec([
+        'node',
+        '-e',
+        BROWSER_FOCUSED_LIST_CHECK_SCRIPT,
+        JSON.stringify(selection),
+      ]);
+    const listSha256 = await this.browserArtifactHash(
+      selected.file('/selected-test-list.json'),
+    );
+    const run = this.e2eShardContainer(selected, 1, 1, undefined, scripts.run);
+
+    return this.exportBrowserRun(run, {
+      version: 1,
+      kind: 'browser-focused',
+      sourceCommit: expectedCommit,
+      sourceFingerprint,
+      ...selection,
+      listSha256,
+      shardIndex: 1,
+      shardCount: 1,
+      playwrightRetries: 0,
+      playwrightWorkers,
+      httpWorkersRequested: this.httpWorkers,
+    }).withFile(
+      'selected-test-list.json',
+      selected.file('/selected-test-list.json'),
+    );
   }
 
   /**

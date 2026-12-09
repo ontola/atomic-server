@@ -133,6 +133,25 @@ def main(config_path):
         elif config.get('phase') == 'browser-retry':
             if not args or args[0] != 'browser-retry' or '--playwright-retries' in args:
                 raise ValueError('the final retry uses the failed-only zero-retry browser entry point')
+        elif config.get('phase') == 'browser-focused':
+            selection = config.get('focused_browser')
+            if (not isinstance(selection, dict) or set(selection) != {'project', 'file', 'title'}
+                    or selection.get('project') != 'chromium'
+                    or not isinstance(selection.get('file'), str)
+                    or not re.fullmatch(r'tests/[A-Za-z0-9_./-]+\.spec\.ts', selection['file'])
+                    or any(part in ('', '.', '..') for part in selection['file'].split('/'))
+                    or not isinstance(selection.get('title'), str) or not 1 <= len(selection['title']) <= 500
+                    or not selection['title'].strip()
+                    or any(ord(char) < 32 or ord(char) == 127 for char in selection['title'])):
+                raise ValueError('invalid focused browser exact selection')
+            expected = ['browser-focused', '--expected-commit', config['source_commit'],
+                '--test-file', selection['file'], '--test-title', selection['title'],
+                '--playwright-project', selection['project'], '--playwright-workers', str(playwright_workers),
+                'export', '--path', str(ROOT / 'results/browser-focused/browser')]
+            if args != expected or config.get('module') or config.get('preflight'):
+                raise ValueError('focused browser phase arguments differ from the exact scheduled selection')
+        else:
+            raise ValueError('unsupported browser phase')
     check_identity(config, repo)
     check_prepared_bundle(config)
     results = ROOT / 'results' / config['phase']
