@@ -4077,3 +4077,17 @@ campaign deadline. The resource-context-menu browser case waits for its new grid
 and focuses the sidebar link before opening lazy actions; all embedded-menu and
 right-click assertions remain enabled. The observed trace did not establish a
 production pointer-event defect.
+
+
+Browser entry-script recovery (2026-12-09):
+`browser/data-browser/src/helpers/bootRecovery.test.ts` runs the real inline
+module-error guard from `index.html` with a controlled clock and tab storage.
+It reproduces a successful recovery followed by another failed module load
+27.6 seconds later, and verifies that the main entry clears the old retry marker
+only after its static imports have evaluated. Consecutive failed boots remain
+limited to one automatic retry. Other-resource errors, blocked storage and an
+import that never reaches the entry body do not create reload loops. Related
+boot-splash and stale-chunk tests retain their existing behavior. The triggering
+DO trace contains 16 aborted required static imports and an unavailable Store;
+it does not prove which service-worker path cancelled those requests. A fresh
+real-browser/full-CI run is still required for the changed production bundle.
