@@ -34,7 +34,7 @@ use crate::resources::Resource;
 use crate::storelike::Storelike;
 use crate::Subject;
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 /// A resource's Loro oplog version vector, as peer-id string → counter.
 ///
@@ -86,10 +86,14 @@ pub struct LaneState {
     /// segment. A checkpoint may claim coverage for these, because importing a
     /// segment means holding its ops; it may not claim coverage for a lane it
     /// has only seen listed.
-    // Previous versions persisted the highest observed import even across
-    // gaps. Drop that unproven coverage while keeping the export cursors.
-    #[serde(default, rename = "contiguous_imported_lanes")]
+    // Old coverage records lack the corresponding deletion inventory.
+    // Rebuild coverage on the next restore, while keeping export cursors.
+    #[serde(default, rename = "imported_lanes_with_tombstones")]
     pub imported_lanes: BTreeMap<String, u32>,
+    /// Deletions applied from a pack or acknowledged by an upload. Subsequent
+    /// checkpoints must retain them while previous checkpoints can replay.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub checkpoint_tombstones: BTreeSet<String>,
 }
 
 impl LaneState {
@@ -115,6 +119,12 @@ impl LaneState {
             };
         }
         Self::default()
+    }
+
+    fn remember_tombstones(&mut self, store: &Db, subjects: impl IntoIterator<Item = String>) {
+        self.checkpoint_tombstones.extend(subjects);
+        self.checkpoint_tombstones
+            .retain(|subject| crate::sync::tombstones::is_tombstoned(store, subject));
     }
 
     /// Subjects this lane believes it has backed up.
@@ -185,7 +195,9 @@ pub fn commit_lane_state(
         serde_json::from_slice(&bytes).map_err(|e| format!("malformed pending lane state: {e}"))?;
     // Only the export cursors belong to the parked snapshot. Imports may have
     // finished while its upload was in flight.
-    state.imported_lanes = read_lane_state(store, drive_pseudonym, device_pubkey).imported_lanes;
+    let committed = read_lane_state(store, drive_pseudonym, device_pubkey);
+    state.imported_lanes = committed.imported_lanes;
+    state.remember_tombstones(store, committed.checkpoint_tombstones);
     store.kv.apply_batch(&[
         Operation {
             tree: Tree::PluginMeta,
@@ -205,12 +217,13 @@ pub fn commit_lane_state(
 /// Record coverage only through an applied checkpoint or a contiguous run of
 /// imported segments. A later delta can apply independently without filling
 /// a gap, and claiming that gap would let the control plane delete it.
-fn record_imported_coverage(
+fn record_restore_progress(
     store: &Db,
     drive_pseudonym: &str,
     device_pubkey: &str,
     checkpoint: BTreeMap<String, u32>,
     segments: BTreeMap<String, Vec<u32>>,
+    tombstones: BTreeSet<String>,
 ) -> AtomicResult<()> {
     use crate::db::trees::Tree;
 
@@ -232,6 +245,7 @@ fn record_imported_coverage(
         }
     }
     state.imported_lanes.retain(|_, covered| *covered > 0);
+    state.remember_tombstones(store, tombstones);
     store.kv.insert(
         Tree::PluginMeta,
         &lane_state_key(drive_pseudonym, device_pubkey),
@@ -669,6 +683,7 @@ pub async fn export_vault_segment(
         }
     }
 
+    state.remember_tombstones(store, tombstones.iter().cloned());
     let (pack, kind, object_key, coverage) = if full {
         // Coverage is a claim the control plane acts on by deleting, so it
         // names only lanes whose ops this device can show it holds: its own,
@@ -680,7 +695,12 @@ pub async fn export_vault_segment(
         }
         let observed = observed_lanes.clone();
         (
-            Pack::checkpoint(entries, tombstones, coverage.clone(), observed),
+            Pack::checkpoint(
+                entries,
+                state.checkpoint_tombstones.iter().cloned().collect(),
+                coverage.clone(),
+                observed,
+            ),
             SegmentKind::Checkpoint,
             checkpoint_key(drive_pseudonym, checkpoint_n),
             coverage,
@@ -903,6 +923,7 @@ pub async fn import_vault_batch(
     summary.objects_skipped = plan.skipped.len();
     let mut imported_segments = BTreeMap::<String, Vec<u32>>::new();
     let mut imported_checkpoint = BTreeMap::new();
+    let mut imported_tombstones = BTreeSet::new();
 
     for object_key in &plan.order {
         let applies_anchor = anchor.as_ref().is_some_and(|(key, _)| key == object_key);
@@ -963,8 +984,8 @@ pub async fn import_vault_batch(
             // resource would exist locally and never reach another replica —
             // the same stale-invariant bug `clear_tombstone` exists for (F11).
             // Objects replay in plan order, so a later tombstone still wins.
-            crate::sync::tombstones::clear_tombstone(store, &entry.subject);
             if !pending {
+                crate::sync::tombstones::clear_tombstone(store, &entry.subject);
                 summary.resources_restored += 1;
             }
         }
@@ -984,6 +1005,7 @@ pub async fn import_vault_batch(
                 // later bulk sync does not pull the resource back from a peer.
                 Err(_) => crate::sync::tombstones::record_tombstone(store, &subject_str),
             }
+            imported_tombstones.insert(subject.pure_id());
             summary.tombstones_applied += 1;
         }
 
@@ -1014,12 +1036,13 @@ pub async fn import_vault_batch(
     }
 
     if let Some((pseudonym, device)) = drive_pseudonym {
-        record_imported_coverage(
+        record_restore_progress(
             store,
             pseudonym,
             device,
             imported_checkpoint,
             imported_segments,
+            imported_tombstones,
         )?;
     }
 
@@ -1648,6 +1671,98 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_checkpoint_keeps_deletions_learned_from_another_device() {
+        let source = Db::init_temp("vault_tombstones_source").await.unwrap();
+        let (_, drive) = source.setup("alice").await.unwrap();
+        let drive = Subject::from_raw(&drive, None);
+        let note = source
+            .create_resource(FOLDER, drive.as_str(), "deleted note", None)
+            .await
+            .unwrap();
+        let note = Subject::from_raw(&note, None);
+        let original_note = source.get_resource(&note).await.unwrap();
+        let key = key();
+        let vault = MemoryVaultStore::new();
+
+        backup(&source, &drive, &key, &vault, DEVICE).await.unwrap();
+        source.remove_resource(&note).await.unwrap();
+        let deletion = backup_delta(&source, &drive, &key, &vault, DEVICE)
+            .await
+            .unwrap();
+        assert_eq!(deletion.tombstones, 1);
+
+        let second = Db::init_temp("vault_tombstones_second").await.unwrap();
+        let other_lane = "ef".repeat(32);
+        import_vault_batch(
+            &second,
+            &key,
+            &vault,
+            &drive_prefix(PSEUDONYM),
+            Some((PSEUDONYM, &other_lane)),
+        )
+        .await
+        .unwrap();
+        assert!(second.get_resource(&note).await.is_err());
+
+        let newer = backup_with(
+            &second,
+            &drive,
+            &key,
+            &vault,
+            &other_lane,
+            CheckpointPolicy {
+                max_segments: 0,
+                bytes_ratio: 0.0,
+                history: HistoryKeep::Full,
+            },
+            true,
+        )
+        .await
+        .unwrap();
+        assert_eq!(newer.coverage.get(DEVICE), Some(&1));
+
+        // The old checkpoint still contains the note during the recovery
+        // window. Its deletion delta is now skipped under the new checkpoint.
+        let third = Db::init_temp("vault_tombstones_third").await.unwrap();
+        let outcome = restore(&third, &key, &vault).await;
+        assert_eq!(outcome.objects_skipped, 1);
+        assert!(third.get_resource(&note).await.is_err());
+
+        // A later restore can legitimately restore the note. Its checkpoint
+        // must no longer carry the earlier tombstone.
+        source
+            .add_resource_opts(&original_note, false, true, true)
+            .await
+            .unwrap();
+        crate::sync::tombstones::clear_tombstone(&source, &note.pure_id());
+        backup_delta(&source, &drive, &key, &vault, DEVICE)
+            .await
+            .unwrap();
+        import_vault_batch(
+            &second,
+            &key,
+            &vault,
+            &drive_prefix(PSEUDONYM),
+            Some((PSEUDONYM, &other_lane)),
+        )
+        .await
+        .unwrap();
+        assert!(second.get_resource(&note).await.is_ok());
+        assert!(read_lane_state(&second, PSEUDONYM, &other_lane)
+            .checkpoint_tombstones
+            .is_empty());
+    }
+
+    #[test]
+    fn legacy_coverage_without_tombstones_is_rebuilt_from_restore() {
+        let state = LaneState::decode(
+            br#"{"cursors":{"did:ad:example":{"12":3}},"contiguous_imported_lanes":{"foreign":5}}"#,
+        );
+        assert_eq!(state.cursors["did:ad:example"]["12"], 3);
+        assert!(state.imported_lanes.is_empty());
+    }
+
+    #[tokio::test]
     async fn upload_confirmation_preserves_import_progress() {
         let source = Db::init_temp("audit_lane_confirmation").await.unwrap();
         let (_, drive) = source.setup("alice").await.unwrap();
@@ -1668,12 +1783,15 @@ mod tests {
         .unwrap();
         assert_eq!(parked.kind, SegmentKind::Checkpoint);
 
-        record_imported_coverage(
+        let deleted = "did:ad:document-deleted-on-other-device";
+        crate::sync::tombstones::record_tombstone(&source, deleted);
+        record_restore_progress(
             &source,
             PSEUDONYM,
             DEVICE,
             BTreeMap::from([(foreign_lane.clone(), 7)]),
             BTreeMap::new(),
+            BTreeSet::from([deleted.to_string()]),
         )
         .unwrap();
         assert_eq!(
@@ -1683,12 +1801,9 @@ mod tests {
             Some(&7)
         );
         commit_lane_state(&source, PSEUDONYM, DEVICE, 1).unwrap();
-        assert_eq!(
-            read_lane_state(&source, PSEUDONYM, DEVICE)
-                .imported_lanes
-                .get(&foreign_lane),
-            Some(&7)
-        );
+        let state = read_lane_state(&source, PSEUDONYM, DEVICE);
+        assert_eq!(state.imported_lanes.get(&foreign_lane), Some(&7));
+        assert!(state.checkpoint_tombstones.contains(deleted));
     }
 
     /// A sealed pack must not leak the subjects it carries: subject visibility

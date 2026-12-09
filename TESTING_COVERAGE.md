@@ -1728,6 +1728,11 @@ restore through its embedded node.
 
 `vaultBlobs.test.ts` covers resuming a file upload with only its first chunk confirmed after a failed attempt populated the cache. It also pauses one upload and starts another drive’s backup on the same database to check that both files seal completely.
 
+The Rust Vault regression `a_checkpoint_keeps_deletions_learned_from_another_device`
+exports a deletion on one device, compacts after recovery on another, and restores
+against the original checkpoint and the new one. It also checks that a later
+re-creation clears the remembered deletion.
+
 ## Desktop workspace discovery (2026-09-08)
 
 `sync::discover::tests::inspection_checks_access_without_importing_or_pairing`
