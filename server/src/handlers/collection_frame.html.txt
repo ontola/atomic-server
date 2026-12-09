@@ -10,6 +10,8 @@
 <body>
 <div id="root"></div>
 <script nonce="__ATOMIC_FRAME_NONCE__">
+  // The static document depends on the iframe's sandbox for origin isolation.
+  if (window.origin !== 'null') throw new Error('Collection view requires an opaque origin');
   let initialized = false;
   function ready() {
     window.parent.postMessage({ type: '__atomic_plugin_ready' }, '*');

@@ -18,6 +18,7 @@ import * as path from 'node:path';
 import * as crypto from 'node:crypto';
 import { execSync } from 'node:child_process';
 import { buildWebsiteRuntime } from './scripts/build-website-runtime.mjs';
+import { collectionFramePlugin } from './collectionFramePlugin.ts';
 
 // TAURI=1 produces a Tauri-compatible bundle: no CSP nonces (Tauri serves
 // HTML verbatim, so the server's runtime ATOMICSERVER_NONCE substitution
@@ -289,6 +290,7 @@ export default defineConfig(({ mode }) => {
     },
     plugins: [
       wasm(),
+      collectionFramePlugin(collectionFrameShell),
       {
         // `src/chunks/Website/runtime/{search-view.html,website-runtime.min.js}`
         // are gitignored bundles of the runtime's `.ts` sources. `config` runs
