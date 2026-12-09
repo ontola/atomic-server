@@ -1,14 +1,14 @@
 # AtomicServer invariant register
 
-Audited revision `dd1c10c9aaec50a7714e28c75031b041784e3845`. This register is for contributors changing a producer, a consumer, or the boundary between them. An edit acknowledgement can erase a later queued delete. A failed queue write can leave a local edit persisted. A property reused after deletion can retain its previous datatype. Each has a concrete witness below.
+Audited revision `dd1c10c9aaec50a7714e28c75031b041784e3845`. This register is for contributors changing a producer, a consumer, or the boundary between them. At this revision an edit acknowledgement could erase a later queued delete, a failed queue write could leave an edit persisted, and a reused property could retain its previous datatype. Each has a concrete witness below.
 
-**How to read the evidence.** A proof below is an argument from the named functions, under the stated preconditions. A counterexample gives inputs or an execution order that falsifies the stated claim. A fixture establishes agreement on its recorded cases. An open obligation identifies where the argument would need evidence from another component or a failure model. All source links are relative to this checkout.
+**How to read the evidence.** A proof below is an argument from the named functions, under the stated preconditions. A counterexample gives inputs or an execution order that falsifies the stated claim. A fixture establishes agreement on its recorded cases. An open obligation identifies where the argument would need evidence from another component or a failure model. The findings describe the audited revision. The historical regression below pins its source so it can also be replayed after repairs land.
 
 ## Counterexamples and their boundaries
 
 | Assumption | Witness and consequence |
 | --- | --- |
-| Acknowledging an edit preserves a later queued delete of the same subject. | **Executed through the native outbox.** Queue an edit to an existing folder. While the transport holds its acknowledgement, delete the folder through `apply_local_commit` and observe that the queue contains its signed destroy. Release the edit acknowledgement. The changed-generation path keeps the new row but sets `envelope_json = None`. On the next pass the local snapshot is gone, so the drain clears the row. The transport received only the edit. The test checks delivery through the outbox. Other reconciliation paths have their own behavior. [Drain](lib/src/sync/outbox.rs) · [Executable counterexample](lib/tests/outbox_destroy_during_ack.rs) |
+| Acknowledging an edit preserves a later queued delete of the same subject. | **Executed through the native outbox.** Queue an edit to an existing folder. While the transport holds its acknowledgement, delete the folder through `apply_local_commit` and observe that the queue contains its signed destroy. Release the edit acknowledgement. The changed-generation path keeps the new row but sets `envelope_json = None`. On the next pass the local snapshot is gone, so the drain clears the row. The transport received only the edit. The test checks delivery through the outbox. Other reconciliation paths have their own behavior. [Drain](lib/src/sync/outbox.rs) · [Original regression](https://github.com/ontola/atomic-server/blob/75dd8e18b125273a2d89a09cbad8bda39a5482aa/lib/tests/outbox_destroy_during_ack.rs) |
 | A native local save that returns an error leaves the previous value in place. | **Executed with fault injection.** On an existing folder with no pending row, change its name and make the KV backend reject only the next batch containing a write to `Tree::Outbox`. `AtomicNode::save_locally` returns the injected error. A new database read sees the edited name, and the subject is absent from the outbox. Retrying the same resource after the injected fault clears succeeds and creates a queue row in this case. This establishes a partial commit. Recovery after process death is a separate obligation below. [Native save](lib/src/runtime/node.rs) · [Outbox write](lib/src/sync/outbox.rs) |
 | Setting a property and reading it back preserves its latest Rust `Value` variant. | **Executed.** Set `p` to `Markdown("first")`, remove it, set it to `String("plain")`, export and reload. The tagged reader returns `Markdown("plain")`. Removal deletes the value only. A plain string requires no new tag, so the old tag still applies. This is a counterexample at the public Loro helper boundary. A caller that fixes the datatype for the life of a property narrows the claim. [Writer, remover and materializer](lib/src/loro.rs) |
 | Two URL subjects with the same storage key are interchangeable. | **Executed.** Parse `https://example.test/items?page=1` and `https://example.test/items?page=2`. They compare unequal but have the same `pure_id()`. Code keyed by that projection, including tombstones, treats both as one key. The equality rule depends on the subject variant. [Subject equality and keys](lib/src/subject.rs) · [Tombstone key](lib/src/sync/tombstones.rs) |
@@ -147,13 +147,13 @@ assert!(migrated_entry_key(16, "atomic:x") < migrated_entry_key(15, "atomic:x"))
 
 ## Verification
 
-The retained outbox counterexample runs from the repository root.
+To replay the original failure, use a checkout of the audit commit containing the test (`75dd8e18b`). Run the following in that checkout.
 
 ```sh
 cargo test --locked -p atomic_lib --features db-redb --test outbox_destroy_during_ack -- --ignored
 ```
 
-At the audited revision the final delivery assertion fails. It expects two messages with destroy flags `[false, true]` and observes `[false]`. The case is opt-in while the defect is present, so the normal test suite can remain green. After a fix, the same assertion should pass and the ignore annotation can be removed.
+At the audited revision the final delivery assertion fails. It expects two messages with destroy flags `[false, true]` and observes `[false]`. That checkout marks the test as ignored so the assertion can be run on demand. The native outbox repair carries the assertion into the default suite.
 
 The source inventory began with all 5,232 tracked paths. Searches for assumption language, existing regression cases, duplicated protocol declarations and shared fixture references identified candidates. The register follows selected producer/consumer pairs through Rust, TypeScript, Dart and the tooling. The wire-table comparison exhausts those five named tables for this revision. The broader inventory is partial. Individual UI views, plugins outside the named paths, deployment environments and third-party/generated code remain largely unexamined. The concurrency arguments cover the stated orderings.
 
@@ -166,7 +166,7 @@ The source inventory began with all 5,232 tracked paths. Searches for assumption
 | Wire mirrors | Compared every browser entry in the five tables by name and value and checked uniqueness. Compared both checked-in copies of the wire and auth-v2 fixtures byte for byte. Exercised chunk partitioning at 0, 1, 99, 100, 101 and 250 entries. |
 | Tooling | Four release-preparation tests, eight npm dist-tag cases and the Dagger E2E budget test passed. The Flutter i18n check reported 163 messages up to date. |
 
-To replay the public-API example from the repository root with Cargo's default target directory, run the following commands.
+To replay the public-API example against the implementation it describes, run the following in the same audit checkout with Cargo’s default target directory.
 
 ```sh
 cargo build --locked -p atomic_lib --features db-redb --lib
