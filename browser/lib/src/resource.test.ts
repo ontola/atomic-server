@@ -9,6 +9,7 @@ import {
 import type { JSONValue } from './value.js';
 import { testStore } from './test-store.js';
 import { core } from './index.js';
+import { Datatype } from './datatypes.js';
 import { LoroLoader } from './loro-loader.js';
 import { LoroList as LoroListClass, LoroMap as LoroMapClass } from 'loro-crdt';
 
@@ -91,6 +92,60 @@ describe('resource.ts', () => {
     expect(
       resource.get('https://atomicdata.dev/properties/subresources'),
     ).toStrictEqual([testsubject, testsubject2, testsubject, testsubject]);
+  });
+
+  it('removes a datatype tag with its property before signing', async ({
+    expect,
+  }) => {
+    const resource = new Resource('https://example.com/remove-tag');
+    const prop = 'https://example.com/plain';
+    await resource.set(prop, 'first', true, Datatype.MARKDOWN);
+    const tags = resource.getLoroDoc()!.getMap('datatypes');
+    expect(tags.get(prop)).toBe('markdown');
+
+    resource.remove(prop);
+    expect(tags.get(prop)).toBeUndefined();
+  });
+
+  it('reconciles stale snapshot tags when exporting an edit', async ({
+    expect,
+  }) => {
+    const { store } = await testStore();
+    const prop = 'https://example.com/plain';
+    const unknown = 'https://example.com/uncached';
+    const removed = 'https://example.com/removed';
+    const definition = new Resource(prop);
+    await definition.set(core.properties.datatype, Datatype.STRING, false);
+    store.resources.set(prop, definition);
+
+    const legacy = new Resource('https://example.com/legacy');
+    await legacy.set(prop, 'first', true, Datatype.MARKDOWN);
+    await legacy.set(unknown, 'first', true, Datatype.SLUG);
+    const doc = legacy.getLoroDoc()!;
+    doc.getMap('datatypes').set(removed, 'timestamp');
+    const resource = new Resource(legacy.subject);
+    resource.setStore(store);
+    resource.importLoroUpdate(doc.export({ mode: 'snapshot' }));
+    // Editors can also write directly to the Loro map before the drain signs.
+    resource.getLoroDoc()!.getMap('properties').set(prop, 'plain');
+
+    const exported = new Resource(legacy.subject);
+    exported.importLoroUpdate(resource.exportLoroDelta(true)!);
+    expect(exported.getLoroDoc()!.getMap('datatypes').toJSON()).toEqual({
+      [unknown]: 'slug',
+    });
+    expect(exported.get(prop)).toBe('plain');
+
+    // With cached schema an unchecked set also replaces the old tag before
+    // save, so JSON-looking text is immediately readable as text.
+    const unchecked = new Resource(legacy.subject);
+    unchecked.setStore(store);
+    unchecked.importLoroUpdate(doc.export({ mode: 'snapshot' }));
+    await unchecked.set(prop, '["literal"]', false);
+    expect(unchecked.getLoroDoc()!.getMap('datatypes').get(prop)).toBe(
+      'string',
+    );
+    expect(unchecked.get(prop)).toBe('["literal"]');
   });
 
   it('ignores an unknown datatype tag and reads the raw value', async ({
