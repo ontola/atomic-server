@@ -80,6 +80,7 @@
   - [Commits (signed writes)](commits/intro.md)
     - [Concepts](commits/concepts.md)
     - [Compared to](commits/compare.md)
+  - [What does ‘saved’ mean in AtomicServer?](atomic-sync/what-does-saved-mean.md)
   - [Drive reconciliation](atomic-sync/drive-reconciliation.md)
   - [Sync performance](atomic-sync/performance.md)
   - [Browser peer sync (WebRTC)](browser-peer-sync.md)
