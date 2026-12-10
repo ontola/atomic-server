@@ -113,6 +113,16 @@ async fn vault_restores_external_property_identities_from_checkpoint_and_delta()
     let key = DriveVaultKey::generate(1);
     let vault = MemoryVaultStore::new();
     backup(&f.source, &f.data, &key, &vault, false).await;
+    let checkpoint = restore("vault_property_checkpoint", &vault, &key).await;
+    assert_eq!(
+        checkpoint
+            .get_property(&f.priority)
+            .await
+            .unwrap()
+            .data_type,
+        DataType::Integer
+    );
+    assert!(checkpoint.get_property(&f.votes).await.is_err());
     let mut root = f.source.get_resource(&f.data).await.unwrap();
     root.set_unsafe(f.votes.clone(), Value::Integer(3)).unwrap();
     root.save(&f.source).await.unwrap();
@@ -131,5 +141,73 @@ async fn vault_restores_external_property_identities_from_checkpoint_and_delta()
         assert_eq!(property.shortname, name);
         assert_eq!(property.data_type, DataType::Integer);
         assert!(!restored.has_stored_resource(&field.as_str().into()));
+    }
+}
+
+#[tokio::test]
+async fn a_restored_replica_can_recheckpoint_definitions_only_for_the_same_vault() {
+    let f = fixture("vault_property_recheckpoint").await;
+    let key = DriveVaultKey::generate(1);
+    let vault = MemoryVaultStore::new();
+    backup(&f.source, &f.data, &key, &vault, false).await;
+    let replica = restore("vault_property_recheckpoint_replica", &vault, &key).await;
+    let other_key = DriveVaultKey::generate(1);
+    for (name, backup_key, expect_definition) in
+        [("other", &other_key, false), ("same", &key, true)]
+    {
+        let checkpoint = MemoryVaultStore::new();
+        backup(&replica, &f.data, backup_key, &checkpoint, false).await;
+        let restored = restore(name, &checkpoint, backup_key).await;
+        let root = restored.get_resource(&f.data).await.unwrap();
+        assert!(matches!(root.get(&f.priority), Ok(Value::Integer(2))));
+        assert_eq!(
+            restored.get_property(&f.priority).await.is_ok(),
+            expect_definition
+        );
+    }
+}
+
+#[tokio::test]
+async fn backup_omits_private_schema_for_ineligible_drive_readers_and_writers() {
+    for grant in [urls::READ, urls::WRITE] {
+        let f = fixture(&format!("vault_property_grant_{grant}").replace('/', "_")).await;
+        let outsider = f.source.create_agent(Some("Collaborator")).await.unwrap();
+        let mut schema = f.source.get_resource(&f.schema).await.unwrap();
+        schema
+            .set_unsafe(urls::READ.into(), Value::ResourceArray(vec![]))
+            .unwrap();
+        schema.save(&f.source).await.unwrap();
+        let mut data = f.source.get_resource(&f.data).await.unwrap();
+        let owner = f.source.get_default_agent().unwrap();
+        data.set_unsafe(urls::READ.into(), Value::ResourceArray(vec![]))
+            .unwrap();
+        data.set_unsafe(
+            grant.into(),
+            vec![owner.subject.to_string(), outsider.subject.to_string()].into(),
+        )
+        .unwrap();
+        data.save(&f.source).await.unwrap();
+        let field = f
+            .source
+            .get_resource(&f.priority.as_str().into())
+            .await
+            .unwrap();
+        let agent = atomic_lib::agents::ForAgent::AgentSubject(outsider.subject);
+        assert!(atomic_lib::hierarchy::check_read(&f.source, &field, &agent)
+            .await
+            .is_err());
+        let key = DriveVaultKey::generate(1);
+        let vault = MemoryVaultStore::new();
+        backup(&f.source, &f.data, &key, &vault, false).await;
+        let restored = restore("vault_private_property", &vault, &key).await;
+        assert!(matches!(
+            restored
+                .get_resource(&f.data)
+                .await
+                .unwrap()
+                .get(&f.priority),
+            Ok(Value::Integer(2))
+        ));
+        assert!(restored.get_property(&f.priority).await.is_err());
     }
 }

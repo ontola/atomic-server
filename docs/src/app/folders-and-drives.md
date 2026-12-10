@@ -33,6 +33,8 @@ If a file is not on the device that runs the backup, it cannot be backed up from
 A restore, including a restore to an earlier snapshot, says how many files it could not bring back.
 A backup file downloaded from Cloud Vault contains the encrypted history only, not the files.
 
+A restored drive can resolve the datatype of a hash-identified Property defined on another drive. Checkpoints and incremental backups include its ontology identifier, shortname and datatype when the backing-up device can establish that every drive reader and writer may read the definition. A device restoring from that Vault can carry these fields into another checkpoint sealed for the same Vault. Earlier backups can resolve the Property if the device also has its definition. See [Interpretation dependencies](../atomic-sync/drive-reconciliation.md#interpretation-dependencies) for the scope of schema transfer.
+
 ## What is special about it
 
 Rights flow down the tree.

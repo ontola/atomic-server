@@ -979,6 +979,8 @@ pub async fn export_vault_segment(
     let mut envelope_cursors: BTreeMap<String, i64> = BTreeMap::new();
     let mut unchanged = 0usize;
 
+    let mut properties =
+        super::properties::ExportProperties::new(store, drive, key, drive_pseudonym);
     for subject_str in &subjects {
         match contribution(
             store,
@@ -1019,6 +1021,7 @@ pub async fn export_vault_segment(
                 };
                 entries.push(PackEntry {
                     subject: subject_str.clone(),
+                    properties: properties.for_entry(store, subject_str, &subjects).await?,
                     update,
                     envelopes: stored
                         .into_iter()
@@ -1376,7 +1379,12 @@ pub async fn import_vault_batch_into(
 /// `fresh` puts the entry in the place of what is stored instead of merging
 /// into it: the entry re-creates a subject whose deletion has not been applied
 /// here yet, so what is stored is the resource that was deleted.
-async fn apply_entry(store: &Db, entry: &PackEntry, fresh: bool) -> AtomicResult<bool> {
+async fn apply_entry(
+    store: &Db,
+    entry: &PackEntry,
+    fresh: bool,
+    receipt: Option<&str>,
+) -> AtomicResult<bool> {
     let subject = Subject::from_raw(&entry.subject, None);
 
     // Merge into whatever is already here rather than replacing it.
@@ -1398,6 +1406,11 @@ async fn apply_entry(store: &Db, entry: &PackEntry, fresh: bool) -> AtomicResult
         .add_resource_opts(&resource, false, true, true)
         .await?;
 
+    if !pending {
+        if let Some(receipt) = receipt {
+            super::properties::restore(store, &resource, &entry.properties, receipt)?;
+        }
+    }
     // The envelopes that signed this history, verified before they
     // are kept, so the restored device attributes its own past.
     for json in &entry.envelopes {
@@ -1421,6 +1434,13 @@ async fn apply_entry(store: &Db, entry: &PackEntry, fresh: bool) -> AtomicResult
     // a restore from that checkpoint would delete it again.
     crate::sync::tombstones::clear_tombstone(store, &entry.subject);
     Ok(pending)
+}
+
+/// Object keys have the form vault/<pseudonym>/... . Only a backup using the
+/// same vault key and pseudonym can reuse this restore's cached identities.
+fn object_receipt(key: &DriveVaultKey, object_key: &str) -> Option<String> {
+    let pseudonym = object_key.strip_prefix("vault/")?.split_once('/')?.0;
+    Some(super::properties::receipt_prefix(key, pseudonym))
 }
 
 /// Whether the document stored for `subject` (a `pure_id`) holds ops that the
@@ -1457,8 +1477,10 @@ pub async fn merge_into_stored(store: &Db, subject: &str, snapshot: &[u8]) -> At
             subject: subject.to_string(),
             update: snapshot.to_vec(),
             envelopes: Vec::new(),
+            properties: Vec::new(),
         },
         false,
+        None,
     )
     .await
     .map(|_| ())
@@ -1477,6 +1499,7 @@ fn reached_by(update: &[u8]) -> Option<VersionVectorMap> {
 
 /// Where an entry or a tombstone comes from, as far as deletions care.
 struct Origin {
+    receipt: Option<String>,
     /// The lane segment it is stored in. `None` for a checkpoint.
     seat: Option<(String, u32)>,
     /// The pack's [`Pack::recreated_after`].
@@ -1690,7 +1713,15 @@ async fn write_admitted(
         progress.shipped.remove(&entry.subject);
         progress.replaced.insert(entry.subject.clone());
     }
-    apply_admitted(store, entry, admitted == Admit::Fresh, summary, progress).await
+    apply_admitted(
+        store,
+        entry,
+        admitted == Admit::Fresh,
+        origin.receipt.as_deref(),
+        summary,
+        progress,
+    )
+    .await
 }
 
 /// Apply one entry that may be written, and note what it proves. Gives the
@@ -1699,12 +1730,13 @@ async fn apply_admitted(
     store: &Db,
     entry: PackEntry,
     fresh: bool,
+    receipt: Option<&str>,
     summary: &mut RestoreSummary,
     progress: &mut ImportProgress,
 ) -> AtomicResult<Option<PackEntry>> {
     summary.removed.remove(&entry.subject);
     summary.changed.insert(entry.subject.clone());
-    if apply_entry(store, &entry, fresh).await? {
+    if apply_entry(store, &entry, fresh, receipt).await? {
         return Ok(Some(entry));
     }
     summary.resources_restored += 1;
@@ -1807,6 +1839,7 @@ pub async fn import_vault_objects_into(
         let object = read.len();
         read.push((object_key.clone(), credit, Vec::new()));
         origins.push(Origin {
+            receipt: object_receipt(key, object_key),
             seat: parse_segment_key(object_key),
             recreated_after: pack.recreated_after,
             observed: pack.observed,
@@ -2051,8 +2084,15 @@ pub async fn import_vault_objects_into(
                 {
                     continue;
                 }
-                if let Some(entry) =
-                    apply_admitted(store, entry, false, &mut summary, &mut progress).await?
+                if let Some(entry) = apply_admitted(
+                    store,
+                    entry,
+                    false,
+                    origin.receipt.as_deref(),
+                    &mut summary,
+                    &mut progress,
+                )
+                .await?
                 {
                     pending_entries.push(entry);
                     continue;
@@ -2948,6 +2988,7 @@ mod tests {
                 subject: "did:ad:drive/secret-resource".into(),
                 update: vec![1, 2, 3],
                 envelopes: Vec::new(),
+                properties: Vec::new(),
             }],
             vec![],
         );
@@ -4054,6 +4095,7 @@ mod tests {
                     .unwrap();
             }
             PackEntry {
+                properties: Vec::new(),
                 subject: subject.into(),
                 update: resource.build_state_doc().unwrap().export_snapshot(),
                 envelopes: Vec::new(),
@@ -4159,6 +4201,7 @@ mod tests {
                     .unwrap();
             }
             PackEntry {
+                properties: Vec::new(),
                 subject: subject.into(),
                 update: resource.build_state_doc().unwrap().export_snapshot(),
                 envelopes: Vec::new(),
@@ -4293,6 +4336,7 @@ mod tests {
             .set_unsafe(crate::urls::NAME.into(), Value::String("old".into()))
             .unwrap();
         let entry = PackEntry {
+            properties: Vec::new(),
             subject: "did:ad:oldspellingnote".into(),
             update: resource.build_state_doc().unwrap().export_snapshot(),
             envelopes: Vec::new(),
@@ -4354,6 +4398,7 @@ mod tests {
                 .set_unsafe(crate::urls::PARENT.into(), Value::AtomicUrl(parent.into()))
                 .unwrap();
             PackEntry {
+                properties: Vec::new(),
                 subject: subject.into(),
                 update: resource.build_state_doc().unwrap().export_snapshot(),
                 envelopes: Vec::new(),
@@ -4367,6 +4412,7 @@ mod tests {
             )
             .unwrap();
         let drive_entry = PackEntry {
+            properties: Vec::new(),
             subject: drive.into(),
             update: drive_resource.build_state_doc().unwrap().export_snapshot(),
             envelopes: Vec::new(),
@@ -4538,6 +4584,7 @@ mod tests {
                 subject: "s".into(),
                 update: vec![9, 9, 9],
                 envelopes: Vec::new(),
+                properties: Vec::new(),
             }],
             vec!["gone".into()],
         );
