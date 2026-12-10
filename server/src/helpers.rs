@@ -306,6 +306,10 @@ pub(crate) async fn authorize_plugin_in_drive(
 /// Whether `plugin` lives in `drive`: its parent chain ends at the drive, and
 /// no `drive` stamp on the way names another. A paused installation still
 /// belongs to its drive, so this does not ask whether the plugin may run.
+///
+/// Subjects are compared as this store keys them: a URL drive on this server
+/// may be named by its `http(s)` URL or its `internal:` form, and a DID by
+/// either scheme.
 pub(crate) async fn plugin_in_drive(
     store: &atomic_lib::Db,
     drive: &str,
@@ -313,18 +317,21 @@ pub(crate) async fn plugin_in_drive(
 ) -> Result<(), String> {
     use atomic_lib::Storelike;
     const NOT_IN_DRIVE: &str = "the plugin does not belong to this drive";
-    let expected = atomic_lib::Subject::from(drive).pure_id();
+    let key = |subject: &atomic_lib::Subject| {
+        atomic_lib::identifiers::canonicalize_scheme(&store.normalize_subject(subject).pure_id())
+    };
+    let expected = key(&drive.into());
     let mut current = store
         .get_resource(&plugin.into())
         .await
         .map_err(|e| e.to_string())?;
     for _ in 0..64 {
         if let Some(owner) = current.get_drive() {
-            if owner.pure_id() != expected {
+            if key(&owner) != expected {
                 return Err(NOT_IN_DRIVE.into());
             }
         }
-        if current.get_subject().pure_id() == expected {
+        if key(current.get_subject()) == expected {
             return Ok(());
         }
         current = current
@@ -573,6 +580,88 @@ mod test {
         assert!(plugin_in_drive(store, own.as_str(), "did:ad:nothing")
             .await
             .is_err());
+    }
+
+    /// A drive from before DID subjects has a URL on this server, which a
+    /// request may spell as `http(s)://<domain>/...` or as the store keeps it
+    /// (`internal:/...`). Both name the same drive.
+    #[actix_rt::test]
+    async fn a_plugin_in_a_url_drive_is_found_by_either_spelling() {
+        let appstate = init_test_appstate(&[]).await;
+        let store = &appstate.store;
+        let base = store.get_base_domain().expect("a test server has a domain");
+        let id = atomic_lib::utils::random_string(8).to_lowercase();
+        let origin = if base.contains("://") {
+            base.trim_end_matches('/').to_string()
+        } else {
+            format!("http://{base}")
+        };
+        let url = |path: &str| format!("{origin}/{path}-{id}");
+        async fn add(
+            store: &atomic_lib::Db,
+            subject: String,
+            props: Vec<(&str, atomic_lib::Value)>,
+        ) {
+            let mut resource = atomic_lib::Resource::new(
+                store
+                    .normalize_subject(&subject.as_str().into())
+                    .to_string(),
+            );
+            for (prop, value) in props {
+                resource.set_unsafe(prop.into(), value).unwrap();
+            }
+            store
+                .add_resource_opts(&resource, false, true, true)
+                .await
+                .unwrap();
+        }
+        let drive_class = || atomic_lib::Value::ResourceArray(vec![atomic_lib::urls::DRIVE.into()]);
+        let parent = |subject: &str| atomic_lib::Value::AtomicUrl(subject.into());
+
+        let drive = url("legacy-drive");
+        let other = url("other-drive");
+        add(
+            store,
+            drive.clone(),
+            vec![(atomic_lib::urls::IS_A, drive_class())],
+        )
+        .await;
+        add(
+            store,
+            other.clone(),
+            vec![(atomic_lib::urls::IS_A, drive_class())],
+        )
+        .await;
+        // A flat URL under the drive through `parent`, as older servers made
+        // them, and one stamped with the drive's URL.
+        let plugin = url("plugin");
+        add(
+            store,
+            plugin.clone(),
+            vec![(atomic_lib::urls::PARENT, parent(&drive))],
+        )
+        .await;
+        let stamped = url("stamped-plugin");
+        add(
+            store,
+            stamped.clone(),
+            vec![
+                (atomic_lib::urls::PARENT, parent(&drive)),
+                (atomic_lib::urls::DRIVE_PROP, parent(&drive)),
+            ],
+        )
+        .await;
+        let internal = store.normalize_subject(&drive.as_str().into()).to_string();
+        assert!(internal.starts_with("internal:"), "{internal}");
+
+        for plugin in [&plugin, &stamped] {
+            for name in [&drive, &internal] {
+                plugin_in_drive(store, name, plugin)
+                    .await
+                    .unwrap_or_else(|e| panic!("{plugin} in {name}: {e}"));
+            }
+            assert!(plugin_in_drive(store, &other, plugin).await.is_err());
+        }
     }
 
     /// A 32-byte ed25519 seed. Any 32 bytes are a valid one.

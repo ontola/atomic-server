@@ -34,6 +34,11 @@ pub struct Subscriber {
     /// Whether this connection listed `canonical-scheme` in HELLO. Fan-out
     /// encodes `atomic:` for those peers and `did:ad:` for everyone else.
     canonical_scheme: bool,
+    /// The drive the subscribed resource is stamped with, read when the
+    /// subscription was admitted. A rights change in another drive cannot
+    /// reach it, so [`CommitMonitor::recheck_after_rights_change`] skips it
+    /// without a store read. `None` (an unstamped URL subject) is checked.
+    drive: Option<atomic_lib::Subject>,
 }
 
 type Subscribers = HashMap<Addr<WebSocketConnection>, Subscriber>;
@@ -42,6 +47,8 @@ type Subscribers = HashMap<Addr<WebSocketConnection>, Subscriber>;
 struct LoroSubscriber {
     addr: Addr<WebSocketConnection>,
     can_write: bool,
+    /// See [`Subscriber::drive`].
+    drive: Option<atomic_lib::Subject>,
 }
 
 /// One connection's latest presence, as replayed to a late joiner.
@@ -277,16 +284,17 @@ impl Handler<Subscribe> for CommitMonitor {
                     .ok()
                     .and_then(|classes| classes.to_subjects(None).ok())
                     .is_some_and(|classes| classes.iter().any(|c| c == atomic_lib::urls::DRIVE));
-                Some((msg, subject, is_drive))
+                Some((msg, subject, is_drive, resource.get_drive()))
             }
             .into_actor(self)
             .map(|admitted, actor, _ctx| {
                 #[allow(clippy::mutable_key_type)]
-                if let Some((msg, subject, is_drive)) = admitted {
+                if let Some((msg, subject, is_drive, drive)) = admitted {
                     let subscriber = Subscriber {
                         source_id: msg.source_id,
                         agent: msg.agent,
                         canonical_scheme: msg.canonical_scheme,
+                        drive,
                     };
                     if is_drive {
                         actor
@@ -502,6 +510,16 @@ enum Slot {
 }
 
 impl Slot {
+    /// The frame the client registered with, for the refusal it gets when
+    /// the registration is dropped.
+    fn frame_name(&self) -> &'static str {
+        match self {
+            Slot::Subject(_) | Slot::Drive(_) => "SUB",
+            Slot::Loro(_) => "LORO_SYNC_SUBSCRIBE",
+            Slot::Presence(_) => "PRESENCE_SUBSCRIBE",
+        }
+    }
+
     /// The resource whose rights decide this registration.
     fn target(&self, base_domain: Option<&str>) -> atomic_lib::Subject {
         match self {
@@ -518,6 +536,9 @@ struct Recheck {
     slot: Slot,
     addr: Addr<WebSocketConnection>,
     agent: String,
+    /// The drive the registration was admitted in, when known (see
+    /// [`Subscriber::drive`]).
+    drive: Option<atomic_lib::Subject>,
 }
 
 /// What an agent may do with a resource right now.
@@ -540,6 +561,17 @@ struct RightsScope {
 impl RightsScope {
     fn names(&self, subject: &atomic_lib::Subject) -> bool {
         *subject == self.target || *subject == self.drive
+    }
+
+    /// Whether a registration on `subject`, admitted in `drive`, may be
+    /// affected. Decided from what the registration carries, without a store
+    /// read, so registrations in other drives cost nothing.
+    fn may_reach(
+        &self,
+        subject: &atomic_lib::Subject,
+        drive: Option<&atomic_lib::Subject>,
+    ) -> bool {
+        self.names(subject) || drive.is_none_or(|drive| *drive == self.drive)
     }
 
     fn holds(&self, resource: &atomic_lib::Resource) -> bool {
@@ -646,39 +678,58 @@ impl CommitMonitor {
     #[allow(clippy::mutable_key_type)]
     fn registrations(
         &self,
-        keep: impl Fn(&Slot, &Addr<WebSocketConnection>) -> bool,
+        keep: impl Fn(&Slot, &Addr<WebSocketConnection>, Option<&atomic_lib::Subject>) -> bool,
     ) -> Vec<Recheck> {
         let mut checks = Vec::new();
-        let mut push = |slot: Slot, addr: &Addr<WebSocketConnection>, agent: &str| {
-            if keep(&slot, addr) {
+        let mut push = |slot: Slot,
+                        addr: &Addr<WebSocketConnection>,
+                        agent: &str,
+                        drive: Option<&atomic_lib::Subject>| {
+            if keep(&slot, addr, drive) {
                 checks.push(Recheck {
                     slot,
                     addr: addr.clone(),
                     agent: agent.to_string(),
+                    drive: drive.cloned(),
                 });
             }
         };
         for (subject, subs) in &self.subscriptions {
             for (addr, sub) in subs {
-                push(Slot::Subject(subject.clone()), addr, &sub.agent);
+                push(
+                    Slot::Subject(subject.clone()),
+                    addr,
+                    &sub.agent,
+                    sub.drive.as_ref(),
+                );
             }
         }
         for (drive, subs) in &self.drive_subscriptions {
             for (addr, sub) in subs {
-                push(Slot::Drive(drive.clone()), addr, &sub.agent);
+                push(
+                    Slot::Drive(drive.clone()),
+                    addr,
+                    &sub.agent,
+                    sub.drive.as_ref(),
+                );
             }
         }
         for (subject, subs) in &self.loro_subscriptions {
             for sub in subs {
                 if let Some(agent) = self.realtime_agents.get(&sub.addr) {
-                    push(Slot::Loro(subject.clone()), &sub.addr, agent);
+                    push(
+                        Slot::Loro(subject.clone()),
+                        &sub.addr,
+                        agent,
+                        sub.drive.as_ref(),
+                    );
                 }
             }
         }
         for (drive, subs) in &self.presence {
             for addr in subs.keys() {
                 if let Some(agent) = self.realtime_agents.get(addr) {
-                    push(Slot::Presence(drive.clone()), addr, agent);
+                    push(Slot::Presence(drive.clone()), addr, agent, Some(drive));
                 }
             }
         }
@@ -719,6 +770,7 @@ impl CommitMonitor {
                     subscribers.insert(LoroSubscriber {
                         addr: check.addr.clone(),
                         can_write: access == Access::Write,
+                        drive: check.drive.clone(),
                     });
                 } else if subscribers.is_empty() {
                     self.loro_subscriptions.remove(subject);
@@ -742,29 +794,39 @@ impl CommitMonitor {
     }
 
     /// After a commit that changed who may read or write (`read`, `write`,
-    /// `append`, a move, a destroy): the registrations it can reach are
-    /// checked again, and those that no longer hold are dropped, or for a
-    /// Loro writer who may still read, turned into a reader's. Runs under
-    /// `ctx.wait`, so no later frame is handled on the earlier rights.
+    /// `append`, a move): the registrations it can reach are checked again,
+    /// and those that no longer hold are dropped, or for a Loro writer who
+    /// may still read, turned into a reader's. A dropped registration gets
+    /// the same `ERROR` (`UNAUTHORIZED_READ`, request id 0) a refused
+    /// subscribe gets, so the client knows it is no longer subscribed.
+    ///
+    /// Only registrations in the scope's drive are read from the store: the
+    /// drive each one was admitted in is kept on it, so the others are
+    /// skipped in memory. When none are left, nothing waits. Otherwise this
+    /// runs under `ctx.wait`, so no later frame is handled on the earlier
+    /// rights.
     #[allow(clippy::mutable_key_type)]
     fn recheck_after_rights_change(&mut self, scope: RightsScope, ctx: &mut Context<Self>) {
         let base_domain = self.store.get_base_domain();
-        let drives = &self.drive_subscriptions;
-        let checks = self.registrations(|slot, _| match slot {
-            // A drive is reached by a change to itself only. Its entry in
-            // `subscriptions` is the same registration; skip the store read.
+        // A drive's entry in `subscriptions` is the same registration as its
+        // entry in `drive_subscriptions`, which is reached by a change to the
+        // drive itself only.
+        let drive_roots: HashSet<atomic_lib::Subject> = self
+            .drive_subscriptions
+            .keys()
+            .map(|drive| atomic_lib::Subject::from_raw(drive, base_domain.as_deref()))
+            .collect();
+        let checks = self.registrations(|slot, _, admitted_in| match slot {
             Slot::Drive(drive) => scope.names(&atomic_lib::Subject::from_raw(
                 drive,
                 base_domain.as_deref(),
             )),
             Slot::Presence(drive) => scope.names(drive),
             Slot::Subject(subject) => {
-                scope.names(subject)
-                    || !drives.keys().any(|drive| {
-                        atomic_lib::Subject::from_raw(drive, base_domain.as_deref()) == *subject
-                    })
+                scope.may_reach(subject, admitted_in)
+                    && (scope.names(subject) || !drive_roots.contains(subject))
             }
-            Slot::Loro(_) => true,
+            Slot::Loro(subject) => scope.may_reach(subject, admitted_in),
         });
         if checks.is_empty() {
             return;
@@ -774,19 +836,52 @@ impl CommitMonitor {
             async move { current_access(&store, checks, Some(scope)).await }
                 .into_actor(self)
                 .map(|verdicts, actor, _ctx| {
-                    let mut dropped = 0usize;
+                    let base_domain = actor.store.get_base_domain();
+                    // One refusal per frame the client sent: a drive `SUB`
+                    // is held in two maps.
+                    let mut refused: HashSet<(Addr<WebSocketConnection>, &'static str, String)> =
+                        HashSet::new();
                     for (check, access) in verdicts {
                         if let Some(access) = access {
                             if actor.apply_access(&check, access) {
-                                dropped += 1;
+                                refused.insert((
+                                    check.addr.clone(),
+                                    check.slot.frame_name(),
+                                    check.slot.target(base_domain.as_deref()).to_string(),
+                                ));
                             }
                         }
                     }
-                    if dropped > 0 {
-                        tracing::debug!(dropped, "rights changed: dropped registrations");
+                    if !refused.is_empty() {
+                        tracing::debug!(
+                            dropped = refused.len(),
+                            "rights changed: dropped registrations"
+                        );
+                    }
+                    for (addr, frame, subject) in &refused {
+                        crate::actor_messages::refuse_subscription(
+                            addr,
+                            frame,
+                            subject,
+                            "read access was removed",
+                        );
                     }
                 }),
         );
+    }
+
+    /// After a destroy: the registrations on the destroyed subject end. Its
+    /// subscribers already received the `DESTROY` frame, so no refusal is
+    /// sent, and nothing is read from the store.
+    #[allow(clippy::mutable_key_type)]
+    fn drop_destroyed(&mut self, subject: &atomic_lib::Subject) {
+        let base_domain = self.store.get_base_domain();
+        self.subscriptions.remove(subject);
+        self.drive_subscriptions.retain(|drive, _| {
+            atomic_lib::Subject::from_raw(drive, base_domain.as_deref()) != *subject
+        });
+        self.loro_subscriptions.remove(subject);
+        self.presence.remove(subject);
     }
 }
 
@@ -808,7 +903,7 @@ impl Handler<RebindAgent> for CommitMonitor {
         if let Some(agent) = self.realtime_agents.get_mut(&msg.addr) {
             *agent = msg.agent.clone();
         }
-        let mut checks = self.registrations(|_, addr| *addr == msg.addr);
+        let mut checks = self.registrations(|_, addr, _| *addr == msg.addr);
         for check in &mut checks {
             check.agent = msg.agent.clone();
         }
@@ -982,10 +1077,8 @@ impl Handler<CommitMessage> for CommitMonitor {
         // the earlier rights is checked again. Ordinary commits skip this.
         let impact = msg.commit_response.auth_impact();
         let existed = msg.commit_response.resource_old.is_some();
-        if existed
-            && (impact.read || impact.write || impact.append || impact.parent || impact.destroy)
-        {
-            // Both sides of a move, and what a destroyed resource belonged to.
+        if existed && (impact.read || impact.write || impact.append || impact.parent) {
+            // Both sides of a move.
             let drives: HashSet<atomic_lib::Subject> = [
                 msg.commit_response.resource_new.as_ref(),
                 msg.commit_response.resource_old.as_ref(),
@@ -1007,6 +1100,8 @@ impl Handler<CommitMessage> for CommitMonitor {
                     ctx,
                 );
             }
+        } else if impact.destroy {
+            self.drop_destroyed(&target_subject);
         }
 
         let store = self.store.clone();
@@ -1247,11 +1342,17 @@ impl Handler<SubscribeLoroSync> for CommitMonitor {
                         }
                     }
                 }
-                Some((msg.subject.clone(), msg.addr, can_write, msg.agent))
+                Some((
+                    msg.subject.clone(),
+                    msg.addr,
+                    can_write,
+                    msg.agent,
+                    resource.get_drive(),
+                ))
             }
             .into_actor(self)
             .map(|res, actor, _ctx| {
-                if let Some((subject, addr, can_write, agent)) = res {
+                if let Some((subject, addr, can_write, agent, drive)) = res {
                     actor.realtime_agents.insert(addr.clone(), agent);
                     let set = actor
                         .loro_subscriptions
@@ -1259,7 +1360,11 @@ impl Handler<SubscribeLoroSync> for CommitMonitor {
                         .or_insert_with(HashSet::new);
                     // One registration per connection: the latest check wins.
                     set.retain(|s| s.addr != addr);
-                    set.insert(LoroSubscriber { addr, can_write });
+                    set.insert(LoroSubscriber {
+                        addr,
+                        can_write,
+                        drive,
+                    });
                     tracing::debug!("LoroSync subscribed to {}", subject);
                 }
             }),
@@ -1650,4 +1755,45 @@ pub fn create_commit_monitor(
             pending_commit: Arc::new(AtomicBool::new(false)),
         }
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn subject(s: &str) -> atomic_lib::Subject {
+        atomic_lib::Subject::from_raw(s, None)
+    }
+
+    #[test]
+    fn a_rights_change_reaches_only_registrations_in_its_drive() {
+        let scope = RightsScope {
+            target: subject("did:ad:folder"),
+            drive: subject("did:ad:drive"),
+        };
+        let here = subject("did:ad:drive");
+        let elsewhere = subject("did:ad:other-drive");
+
+        assert!(scope.may_reach(&subject("did:ad:doc"), Some(&here)));
+        assert!(!scope.may_reach(&subject("did:ad:doc"), Some(&elsewhere)));
+        // Unknown drive: checked against the store.
+        assert!(scope.may_reach(&subject("did:ad:doc"), None));
+        // The changed resource and the drive itself always.
+        assert!(scope.may_reach(&subject("did:ad:folder"), Some(&elsewhere)));
+        assert!(scope.may_reach(&subject("did:ad:drive"), Some(&elsewhere)));
+    }
+
+    #[test]
+    fn a_dropped_registration_is_refused_under_the_frame_it_came_from() {
+        assert_eq!(Slot::Subject(subject("did:ad:x")).frame_name(), "SUB");
+        assert_eq!(Slot::Drive("did:ad:x".into()).frame_name(), "SUB");
+        assert_eq!(
+            Slot::Loro(subject("did:ad:x")).frame_name(),
+            "LORO_SYNC_SUBSCRIBE"
+        );
+        assert_eq!(
+            Slot::Presence(subject("did:ad:x")).frame_name(),
+            "PRESENCE_SUBSCRIBE"
+        );
+    }
 }

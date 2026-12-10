@@ -732,6 +732,14 @@ missing subject and an unreadable one give the same reason (`not readable`):
 which of the two it is is not something an agent without read rights gets to
 learn. One frame gets one answer. An accepted subscription is silent.
 
+**Rights that change later.** A commit that changes `read`, `write` or
+`append`, or moves a resource, has the open registrations in that drive
+checked again. One whose agent may no longer read is dropped and answered
+with the same refusal frame, with the reason `read access was removed`, once
+per frame the client sent. A Loro registration whose agent may still read
+but no longer write is kept, and its edits in progress are no longer
+relayed. A client that is given access again subscribes again.
+
 **Identity follows the connection.** Each registration remembers the agent
 it was admitted under. When an `AUTH` changes the connection's identity, the
 WebSocket handler sends the commit monitor a `RebindAgent` and every

@@ -13,6 +13,7 @@ use atomic_lib::{
         ws::{WsClient, WsMessage},
     },
     errors::AtomicResult,
+    sync::protocol::error_code,
     urls, Resource, Value,
 };
 use std::time::Duration;
@@ -56,6 +57,28 @@ fn ephemeral_subject(msg: &WsMessage) -> Option<&str> {
         WsMessage::LoroEphemeralUpdate { subject, .. } => Some(subject.as_str()),
         _ => None,
     }
+}
+
+/// The refusals (`ERROR`, `UNAUTHORIZED_READ`, request id 0) that arrive
+/// within `wait`, as their messages.
+async fn refusals(rx: &mut Receiver<WsMessage>, wait: Duration) -> Vec<String> {
+    let mut found = Vec::new();
+    let _ = tokio::time::timeout(wait, async {
+        while let Ok(msg) = rx.recv().await {
+            if let WsMessage::Error {
+                request_id: 0,
+                code,
+                message,
+            } = msg
+            {
+                if code == error_code::UNAUTHORIZED_READ {
+                    found.push(message);
+                }
+            }
+        }
+    })
+    .await;
+    found
 }
 
 #[tokio::test]
@@ -129,7 +152,35 @@ async fn subscriptions_end_when_the_rights_are_taken_away() -> AtomicResult<()> 
     drive.set_unsafe(urls::READ.into(), agents(&[&alice]))?;
     drive.set_unsafe(urls::WRITE.into(), agents(&[&alice]))?;
     drive.save_remote(client_a.store()).await?;
-    tokio::time::sleep(Duration::from_millis(500)).await;
+
+    // Bob is told that each subscription ended: the drive `SUB` once, though
+    // the server holds it in two maps, and the Loro registration.
+    let refused = refusals(&mut rx_b, Duration::from_millis(1500)).await;
+    let sub_refusal = format!("SUB refused for {drive_subject}:");
+    let loro_refusal = format!("LORO_SYNC_SUBSCRIBE refused for {doc_subject}:");
+    assert_eq!(
+        refused
+            .iter()
+            .filter(|m| m.starts_with(&sub_refusal))
+            .count(),
+        1,
+        "one refusal for the drive subscription: {refused:?}"
+    );
+    assert_eq!(
+        refused
+            .iter()
+            .filter(|m| m.starts_with(&loro_refusal))
+            .count(),
+        1,
+        "one refusal for the Loro registration: {refused:?}"
+    );
+    // Alice keeps her registration and is told nothing.
+    assert!(
+        refusals(&mut rx_a, Duration::from_millis(100))
+            .await
+            .is_empty(),
+        "an agent that keeps access is not refused"
+    );
     // Frames from before the change are not what this test is about.
     while rx_b.try_recv().is_ok() {}
     while rx_a.try_recv().is_ok() {}
