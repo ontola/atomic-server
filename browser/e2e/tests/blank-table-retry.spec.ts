@@ -138,6 +138,18 @@ test('retrying a blank table keeps one row class and one table', async ({
       body: await dialog.screenshot({ animations: 'disabled' }),
       contentType: 'image/png',
     });
+    const viewport = page.viewportSize();
+
+    if (viewport) {
+      await page.setViewportSize({ width: 390, height: 844 });
+      await expect(dialog.getByText(failure, { exact: true })).toBeVisible();
+      await testInfo.attach('Blank table after failed save at phone width', {
+        body: await dialog.screenshot({ animations: 'disabled' }),
+        contentType: 'image/png',
+      });
+      await page.setViewportSize(viewport);
+    }
+
     await expect(dialog.getByPlaceholder('New Table')).toHaveValue(name);
     await expect(dialog.getByPlaceholder('Row', { exact: true })).toHaveValue(
       row,
