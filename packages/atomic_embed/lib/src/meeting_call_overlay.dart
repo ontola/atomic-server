@@ -1,4 +1,4 @@
-import 'package:atomic_sync_ui/atomic_sync_ui.dart' show AppColorsExt, AtomicSpinner;
+import 'package:atomic_sync_ui/atomic_sync_ui.dart' show AppColors, AtomicSpinner;
 import 'package:flutter/material.dart';
 
 import 'meeting_call.dart';
@@ -38,6 +38,8 @@ class _CallView extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = Theme.of(context).colorScheme;
+    // The Atomic app's own colours when the host uses its theme.
+    final atomic = Theme.of(context).extension<AppColors>();
     final room = MediaQuery.sizeOf(context);
     final pad = MediaQuery.paddingOf(context);
     final Rect rect;
@@ -69,8 +71,8 @@ class _CallView extends StatelessWidget {
       child: Material(
         key: const ValueKey('meeting-call'),
         elevation: full || dock != null ? 0 : 8,
-        color: c.surface,
-        shadowColor: c.shadow,
+        color: atomic?.bgBody ?? c.surface,
+        shadowColor: atomic?.panelShadow ?? c.shadow,
         borderRadius: BorderRadius.circular(full || dock != null ? 0 : 12),
         clipBehavior: Clip.antiAlias,
         child: Stack(fit: StackFit.expand, children: [
@@ -79,7 +81,7 @@ class _CallView extends StatelessWidget {
           Padding(
             padding: full ? pad : EdgeInsets.zero,
             child: page == null
-                ? const Center(child: CircularProgressIndicator(strokeWidth: 2))
+                ? const Center(child: AtomicSpinner())
                 : page.build(),
           ),
           if (!call.expanded && dock == null)
@@ -115,7 +117,7 @@ class _CallView extends StatelessWidget {
                 key: const ValueKey('meeting-call-leave'),
                 tooltip: 'Leave call',
                 icon: Icons.call_end,
-                color: c.error,
+                color: atomic?.alert ?? c.error,
                 onPressed: call.leave,
               ),
             ]),

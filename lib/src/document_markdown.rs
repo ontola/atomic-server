@@ -634,7 +634,7 @@ mod tests {
         let from = LoroDoc::new();
         write_document_text(
             &from,
-            "# Motie\n\nDe raad, **in vergadering** bijeen,\n\n- een [link](https://x.nl)",
+            "# Proposal\n\nThe team, **gathered** in a meeting,\n\n- a [link](https://x.nl)",
         )
         .unwrap();
         let to = LoroDoc::new();

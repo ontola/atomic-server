@@ -626,7 +626,7 @@ pub(crate) const MISSING_DRIVES_RETRY: std::time::Duration = std::time::Duration
 /// for the same set only after [`MISSING_DRIVES_RETRY`].
 ///
 /// `store` is the store the peer serves: an app that opened its store as a
-/// handle (OpenMeeting) has no default store, and its missing drives can only
+/// handle has no default store, and its missing drives can only
 /// come from the paired devices.
 pub(crate) async fn follow_listed_drives_if_missing(store: atomic_lib::Db) {
     let is_default = db().is_ok_and(|d| std::sync::Arc::ptr_eq(&d.kv, &store.kv));

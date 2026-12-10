@@ -539,7 +539,7 @@ async fn e2e_a_file_uploaded_during_a_live_link_arrives_with_its_bytes() {
     let pair = setup_pair("e2e_file_live").await;
     let doc = pair
         .db_a
-        .create_resource(FOLDER_CLASS, &pair.drive, "Raadsvoorstel", None)
+        .create_resource(FOLDER_CLASS, &pair.drive, "Report", None)
         .await
         .unwrap();
     sync_b_from_a(&pair).await;
@@ -1592,7 +1592,7 @@ async fn e2e_probe_miss_falls_back_to_full_sync() {
 #[tokio::test]
 async fn a_drive_created_on_one_device_is_listed_on_the_other() {
     let pair = setup_pair("listed_drive").await;
-    let council = pair.db_a.create_drive("Council").await.unwrap();
+    let team = pair.db_a.create_drive("Team").await.unwrap();
     pair.db_a.set_active_drive(&pair.drive).unwrap();
     assert!(
         pair.db_a
@@ -1600,14 +1600,14 @@ async fn a_drive_created_on_one_device_is_listed_on_the_other() {
             .await
             .unwrap()
             .iter()
-            .any(|d| d.subject == council),
+            .any(|d| d.subject == team),
         "A lists the drive it made"
     );
 
     sync_b_from_a(&pair).await;
 
     let db_b = pair.db_b.clone();
-    let wanted = council.clone();
+    let wanted = team.clone();
     let listed = wait_until(std::time::Duration::from_secs(10), || {
         let db_b = db_b.clone();
         let wanted = wanted.clone();

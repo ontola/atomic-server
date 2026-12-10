@@ -42,7 +42,7 @@ describe('the memory host (?host=memory)', () => {
     const storage = memoryStorage();
     storage.setItem(
       MEMORY_HOST_PREFIX + SUBJECT,
-      JSON.stringify({ jsonAd: { [NAME]: 'Motie' }, snapshot: null }),
+      JSON.stringify({ jsonAd: { [NAME]: 'Proposal' }, snapshot: null }),
     );
     const host = createMockHost(storage);
     const json = JSON.parse(
@@ -50,18 +50,18 @@ describe('the memory host (?host=memory)', () => {
     );
 
     expect(json['@id']).toBe(SUBJECT);
-    expect(json[NAME]).toBe('Motie');
+    expect(json[NAME]).toBe('Proposal');
   });
 
   it('keeps the Loro updates of commits for the next page', async () => {
     const storage = memoryStorage();
     const first = createMockHost(storage);
     await first.call('putResource', [
-      JSON.stringify({ '@id': SUBJECT, [NAME]: 'Motie' }),
+      JSON.stringify({ '@id': SUBJECT, [NAME]: 'Proposal' }),
     ]);
 
     const doc = new Loro.LoroDoc();
-    doc.getText('content').insert(0, 'Verzoekt het college');
+    doc.getText('content').insert(0, 'Asks the board');
     doc.getMap('properties').set(NAME, 'Speeltuin');
     await first.call('applyCommit', [
       JSON.stringify({
@@ -80,7 +80,7 @@ describe('the memory host (?host=memory)', () => {
     const again = new Loro.LoroDoc();
     again.import(decodeB64(row.snapshot));
 
-    expect(again.getText('content').toString()).toBe('Verzoekt het college');
+    expect(again.getText('content').toString()).toBe('Asks the board');
     expect(JSON.parse(row.jsonAd)[NAME]).toBe('Speeltuin');
   });
 
@@ -89,9 +89,9 @@ describe('the memory host (?host=memory)', () => {
     storage.setItem(
       MEMORY_HOST_PREFIX + SUBJECT,
       JSON.stringify({
-        jsonAd: { [NAME]: 'Motie', [IS_A]: [DOCUMENT_V2] },
+        jsonAd: { [NAME]: 'Proposal', [IS_A]: [DOCUMENT_V2] },
         snapshot: null,
-        text: '## Verzoekt het college\n\n- de **speeltuin** te behouden\n',
+        text: '## Asks the board\n\n- to keep the **playground**\n',
       }),
     );
     const host = createMockHost(storage);
@@ -115,8 +115,8 @@ describe('the memory host (?host=memory)', () => {
     expect(body.children[0].attributes).toEqual({ level: 2 });
     expect(JSON.stringify(body.children[1])).toContain('speeltuin');
     // Its properties stay what they were.
-    expect(doc.getMap('properties').get(NAME)).toBe('Motie');
-    expect(JSON.parse(row.jsonAd)[NAME]).toBe('Motie');
+    expect(doc.getMap('properties').get(NAME)).toBe('Proposal');
+    expect(JSON.parse(row.jsonAd)[NAME]).toBe('Proposal');
     // Written once: the next page reads the same snapshot.
     const again = createMockHost(storage);
     const [second] = (await again.call('getResourcesWithSnapshots', [

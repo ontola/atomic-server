@@ -512,7 +512,7 @@ mod tests {
     }
 
     /// A write on the store the peer serves reaches the other devices, also
-    /// when that is an app's own store (OpenMeeting) and not the default.
+    /// when that is an app's own store and not the default.
     #[test]
     fn writes_go_to_peers_from_the_store_the_peer_serves() {
         assert!(is_peer_store(Some(7), 7, false));

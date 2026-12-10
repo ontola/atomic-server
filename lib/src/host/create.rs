@@ -205,8 +205,8 @@ mod tests {
     #[tokio::test]
     async fn a_document_from_a_template_has_its_text() {
         let d = Device::new().await;
-        let text = "# Motie\n\nDe raad, in vergadering bijeen,\n\n## Constaterende dat\n\n- er te weinig bankjes zijn";
-        let subject = create_document(&d.node, &NoPush, &d.drive, "Motie bankjes", text)
+        let text = "# Proposal\n\nThe team, gathered in a meeting,\n\n## Considering that\n\n- there are too few benches";
+        let subject = create_document(&d.node, &NoPush, &d.drive, "Benches proposal", text)
             .await
             .unwrap();
         let r = d
@@ -214,10 +214,10 @@ mod tests {
             .get_resource(&subject.as_str().into())
             .await
             .unwrap();
-        assert_eq!(r.get(urls::NAME).unwrap().to_string(), "Motie bankjes");
+        assert_eq!(r.get(urls::NAME).unwrap().to_string(), "Benches proposal");
         let body = r.build_state_doc().unwrap().extract_document_plain_text();
-        assert!(body.contains("Constaterende dat"), "{body}");
-        assert!(body.contains("er te weinig bankjes zijn"), "{body}");
+        assert!(body.contains("Considering that"), "{body}");
+        assert!(body.contains("there are too few benches"), "{body}");
     }
 
     #[tokio::test]
@@ -227,12 +227,12 @@ mod tests {
             &d.node,
             &NoPush,
             &d.drive,
-            "Sjabloon motie",
-            "# Motie\n\n## Overwegende dat\n\n- **iets** belangrijks",
+            "Proposal template",
+            "# Proposal\n\n## Given that\n\n- **something** important",
         )
         .await
         .unwrap();
-        let made = create_document_from(&d.node, &NoPush, &d.drive, "Mijn motie", &template)
+        let made = create_document_from(&d.node, &NoPush, &d.drive, "My proposal", &template)
             .await
             .unwrap();
         let read = |s: String| {
@@ -240,12 +240,12 @@ mod tests {
             async move { store.get_resource(&s.as_str().into()).await.unwrap() }
         };
         let r = read(made.clone()).await;
-        assert_eq!(r.get(urls::NAME).unwrap().to_string(), "Mijn motie");
+        assert_eq!(r.get(urls::NAME).unwrap().to_string(), "My proposal");
         let body = r.build_state_doc().unwrap().extract_document_plain_text();
-        assert!(body.contains("Overwegende dat"), "{body}");
-        assert!(body.contains("belangrijks"), "{body}");
+        assert!(body.contains("Given that"), "{body}");
+        assert!(body.contains("important"), "{body}");
         // The template is left as it was.
         let t = read(template).await;
-        assert_eq!(t.get(urls::NAME).unwrap().to_string(), "Sjabloon motie");
+        assert_eq!(t.get(urls::NAME).unwrap().to_string(), "Proposal template");
     }
 }

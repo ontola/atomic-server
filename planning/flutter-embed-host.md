@@ -75,8 +75,8 @@ Each step ships on its own and has a test that fails without it.
   `AtomicDocumentView(subject:, call: node.embedCall)`. `AtomicStore.embedCall`
   answers from that handle's own store (the global `embed_call` needs
   `open_db`), and `AtomicStore.createDocument` makes a `DocumentV2` with a
-  Markdown body (`host::create::create_document`, for templates). First user:
-  OpenMeeting's caucus documents (motions, amendments). Tests:
+  Markdown body (`host::create::create_document`, for templates). Used for
+  documents a Flutter app keeps in its own drives. Tests:
   `document_view_test.dart`, `the_embed_reads_and_signs_through_its_own_handle`,
   `a_document_from_a_template_has_its_text`.
 - [x] **0c. More from the bottom bar.** A reusable `HoldFan` (tap = default,

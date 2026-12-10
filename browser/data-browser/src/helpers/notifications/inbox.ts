@@ -21,7 +21,7 @@ import {
 } from '@tomic/react';
 import { getOrCreateDriveLocation } from '../standardLocations';
 
-export type NotificationKind = 'chat' | 'comment' | 'reply';
+export type NotificationKind = 'chat' | 'comment' | 'reply' | 'mention';
 
 export interface NotificationRecord {
   /** The resource that caused it: the Message. */

@@ -1,7 +1,7 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
-import 'package:atomic_sync/atomic_store.dart';
+import 'package:atomic_sync/atomic_sync.dart';
 import 'package:flutter/foundation.dart' show visibleForTesting;
 
 import '../bridge/api/error.dart' as bridge;

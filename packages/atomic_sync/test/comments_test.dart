@@ -1,4 +1,4 @@
-import 'package:atomic_sync/atomic_store.dart';
+import 'package:atomic_sync/atomic_sync.dart';
 import 'package:atomic_sync/testing.dart';
 import 'package:test/test.dart';
 
@@ -14,20 +14,20 @@ void main() {
     final backend = InMemoryBackend();
     final store = Store(backend: backend);
     final c = store.comments!;
-    final team = (await store.createDrive('Fractie')).subject;
-    final open = (await store.createDrive('Raad')).subject;
+    final team = (await store.createDrive('Team')).subject;
+    final open = (await store.createDrive('Shared')).subject;
     final doc = await backend.createResource({
       Props.name: const StringValue('Voorstel'),
       Props.parent: LinkValue(open),
     });
-    final first = await c.postComment(doc, 'Openbaar');
-    await c.postComment(doc, 'Alleen fractie', drive: team, replyTo: first);
+    final first = await c.postComment(doc, 'Public');
+    await c.postComment(doc, 'Team only', drive: team, replyTo: first);
     final all = await c.readComments(about: doc);
-    expect(all.map((x) => x.text), ['Openbaar', 'Alleen fractie']);
+    expect(all.map((x) => x.text), ['Public', 'Team only']);
     expect(all.first.drive, open);
     expect(all.first.mine, isTrue);
     expect(all.last.replyTo, first);
-    expect((await c.readComments(drive: team)).single.text, 'Alleen fractie');
+    expect((await c.readComments(drive: team)).single.text, 'Team only');
 
     await c.editComment(first, 'Aangepast');
     expect((await c.readComments(about: doc)).first.editedAt, isNotNull);

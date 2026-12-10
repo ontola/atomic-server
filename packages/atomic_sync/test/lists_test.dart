@@ -1,4 +1,4 @@
-import 'package:atomic_sync/atomic_store.dart';
+import 'package:atomic_sync/atomic_sync.dart';
 import 'package:atomic_sync/testing.dart';
 import 'package:test/test.dart';
 

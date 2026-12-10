@@ -12,7 +12,7 @@ import 'embed_server.dart';
 /// Hands out a LiveKit grant for [room] (the sha256 of the meeting subject, as
 /// the page derives it), with [name] as what the others see; null when there
 /// is no LiveKit (not signed in, the portal runs none). `AtomicAccountClient
-/// .livekitToken` of atomic_flutter fits.
+/// .livekitToken` of atomic_sync_ui fits.
 typedef LivekitTokenSource = Future<({String url, String token})?> Function(
     String room, String name);
 

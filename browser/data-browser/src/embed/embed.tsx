@@ -303,7 +303,7 @@ const FullHeight = styled.div`
 
 /**
  * `?lock=1`: the host shows this one resource as a screen of its own (an
- * editor in another app, such as OpenMeeting's caucus documents). No
+ * editor inside another app). No
  * breadcrumbs or menu, and nothing inside the page leads away from it: a
  * link to another resource goes back to this one.
  */

@@ -390,11 +390,11 @@ mod tests {
     #[tokio::test]
     async fn a_comment_lands_in_the_comments_folder_and_is_read_back() {
         let d = Device::new().await;
-        let doc = doc_in(&d, &d.drive, "Raadsvoorstel").await;
+        let doc = doc_in(&d, &d.drive, "Report").await;
         let first = post_comment(&d.node, &NoPush, &doc, None, "Eens", None, None)
             .await
             .unwrap();
-        let second = post_comment(&d.node, &NoPush, &doc, None, "Ik niet", Some(&first), None)
+        let second = post_comment(&d.node, &NoPush, &doc, None, "Not me", Some(&first), None)
             .await
             .unwrap();
         // One page, in the drive's Comments folder, about the document.
@@ -426,7 +426,7 @@ mod tests {
         d.store.create_drive("Nog een").await.unwrap();
         d.store.set_active_drive(&d.drive).unwrap();
         assert_eq!(read_comments(&d.store, None, None).await.unwrap().len(), 2);
-        let other = doc_in(&d, &d.drive, "Motie").await;
+        let other = doc_in(&d, &d.drive, "Proposal").await;
         assert!(read_comments(&d.store, Some(&other), None)
             .await
             .unwrap()
@@ -436,12 +436,12 @@ mod tests {
     #[tokio::test]
     async fn comments_in_another_drive_are_kept_apart() {
         let d = Device::new().await;
-        let doc = doc_in(&d, &d.drive, "Raadsvoorstel").await;
-        let team = d.store.create_drive("Fractie").await.unwrap();
-        post_comment(&d.node, &NoPush, &doc, None, "Openbaar", None, None)
+        let doc = doc_in(&d, &d.drive, "Report").await;
+        let team = d.store.create_drive("Team").await.unwrap();
+        post_comment(&d.node, &NoPush, &doc, None, "Public", None, None)
             .await
             .unwrap();
-        post_comment(&d.node, &NoPush, &doc, Some(&team), "Alleen fractie", None, None)
+        post_comment(&d.node, &NoPush, &doc, Some(&team), "Team only", None, None)
             .await
             .unwrap();
         let all = read_comments(&d.store, Some(&doc), None).await.unwrap();
@@ -450,14 +450,14 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(in_team.len(), 1);
-        assert_eq!(in_team[0]["text"], "Alleen fractie");
+        assert_eq!(in_team[0]["text"], "Team only");
         assert_eq!(in_team[0]["drive"], team.as_str());
     }
 
     #[tokio::test]
     async fn a_placed_comment_keeps_its_anchor_through_an_edit() {
         let d = Device::new().await;
-        let doc = doc_in(&d, &d.drive, "Motie").await;
+        let doc = doc_in(&d, &d.drive, "Proposal").await;
         let at = "page=3&viewrect=120,300,0,0";
         let id = post_comment(&d.node, &NoPush, &doc, None, "Hier", None, Some(at))
             .await
@@ -465,7 +465,9 @@ mod tests {
         post_comment(&d.node, &NoPush, &doc, None, "Algemeen", None, None)
             .await
             .unwrap();
-        edit_comment(&d.node, &NoPush, &id, "Precies hier").await.unwrap();
+        edit_comment(&d.node, &NoPush, &id, "Precies hier")
+            .await
+            .unwrap();
         let comments = read_comments(&d.store, Some(&doc), None).await.unwrap();
         assert_eq!(comments[0]["text"], "Precies hier");
         assert_eq!(comments[0]["anchor"], at);
@@ -475,7 +477,7 @@ mod tests {
     #[tokio::test]
     async fn an_own_comment_can_be_edited_and_deleted() {
         let d = Device::new().await;
-        let doc = doc_in(&d, &d.drive, "Motie").await;
+        let doc = doc_in(&d, &d.drive, "Proposal").await;
         let id = post_comment(&d.node, &NoPush, &doc, None, "Eerst", None, None)
             .await
             .unwrap();

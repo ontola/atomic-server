@@ -202,7 +202,7 @@ describe('a document read before Loro has loaded', () => {
 
     // What the host stores: the properties, and the body in the same doc.
     const source = new LoroDoc();
-    source.getMap('properties').set(core.properties.name, 'Motie');
+    source.getMap('properties').set(core.properties.name, 'Proposal');
     const body = source.getMap('doc');
     body.set('nodeName', 'doc');
     const paragraph = body
@@ -215,7 +215,7 @@ describe('a document read before Loro has loaded', () => {
     );
     const jsonAd = JSON.stringify({
       '@id': subject,
-      [core.properties.name]: 'Motie',
+      [core.properties.name]: 'Proposal',
     });
 
     const channel: NativeChannel = {

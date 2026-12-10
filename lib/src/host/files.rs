@@ -110,7 +110,7 @@ mod tests {
     #[tokio::test]
     async fn an_uploaded_file_is_a_child_with_its_blob() {
         let d = Device::new().await;
-        let bytes = b"%PDF-1.4 raadsvoorstel".to_vec();
+        let bytes = b"%PDF-1.4 report".to_vec();
         let file = upload_file(
             &d.node,
             &NoPush,

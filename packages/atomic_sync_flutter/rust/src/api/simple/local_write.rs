@@ -40,7 +40,7 @@ pub(crate) async fn push_local_write(
 /// session of that handle gets the queued commit. Live peers, paired devices
 /// and the bulk reconcile (the Iroh peer is one per process) get it when the
 /// handle is on the store the peer serves: the default store, or the store
-/// of an app that opens its own (OpenMeeting) and started the peer on it.
+/// of an app that opens its own and started the peer on it.
 pub(crate) async fn push_write(
     response: &atomic_lib::commit::CommitResponse,
     store: &atomic_lib::Db,
