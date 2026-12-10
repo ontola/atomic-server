@@ -12,6 +12,7 @@ import {
   decodeEphemeral,
   EphemeralKind,
   Flags,
+  encodeBlobResponse,
 } from './ws-v2.js';
 import {
   decodeHelloCaps,
@@ -25,6 +26,7 @@ import {
 } from './test-ws-v2-server.js';
 import { LoroLoader } from './loro-loader.js';
 import type { Commit } from './commit.js';
+import type { ClientDbWorker } from './client-db.js';
 import { serializeDeterministically } from './commit.js';
 
 /**
@@ -1845,5 +1847,43 @@ describe('WSClient without enableLoro()', () => {
     );
     expect(Date.now() - started).toBeLessThan(1000);
     client.close();
+  });
+});
+
+/** Making a drive local downloads its missing attachments and waits for them
+ *  (ATOMIC-BROWSER-6M). A `BLOB_RESPONSE` names no request, so the wait is
+ *  matched by hash, and released only once the bytes are stored. */
+describe('WSClient.fetchBlobs', () => {
+  const original = globalThis.WebSocket;
+
+  afterEach(() => {
+    globalThis.WebSocket = original;
+    vi.restoreAllMocks();
+  });
+
+  it('resolves once the requested blob is stored', async ({ expect }) => {
+    const { client, socket, store } = await connectedClient();
+    const stored: string[] = [];
+    vi.spyOn(store, 'getClientDb').mockReturnValue({
+      putBlob: async (hash: Uint8Array) => {
+        stored.push(Buffer.from(hash).toString('hex'));
+      },
+    } as unknown as ClientDbWorker);
+    const hash = new Uint8Array(32).fill(3);
+
+    const done = client.fetchBlobs([hash], 5_000);
+    expect(framesWithTag(socket, Tag.BLOB_REQUEST)).toHaveLength(1);
+    socket.receive(encodeBlobResponse(hash, new Uint8Array([1, 2])));
+    await done;
+
+    expect(stored).toEqual(['03'.repeat(32)]);
+  });
+
+  it('gives up on a blob the server does not send', async ({ expect }) => {
+    const { client, socket } = await connectedClient();
+
+    await client.fetchBlobs([new Uint8Array(32).fill(4)], 10);
+
+    expect(framesWithTag(socket, Tag.BLOB_REQUEST)).toHaveLength(1);
   });
 });

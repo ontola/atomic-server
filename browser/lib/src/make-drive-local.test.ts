@@ -109,78 +109,6 @@ describe('makeDriveLocal preconditions', () => {
   });
 });
 
-/**
- * A drive opened on a new device is filled in as it is browsed, so turning
- * server sync off there used to refuse with "Some resources are not fully
- * stored on this device yet" (Sentry ATOMIC-BROWSER-6M, feedback 6N). It now
- * downloads what is missing first and reports how far it is.
- */
-describe('makeDriveLocal on a partly downloaded drive', () => {
-  const CHILD = 'did:ad:child';
-  const inventory = [
-    { subject: DRIVE, vv: { a: 2 } },
-    { subject: CHILD, vv: { a: 1 } },
-  ];
-
-  async function setup(fetchFails = false) {
-    const { store } = await testStore();
-    const local: Record<string, Record<string, number>> = {
-      [DRIVE]: { a: 2 },
-    };
-    store.setClientDb({
-      isReady: true,
-      waitForInit: async () => true,
-      flush: async () => {},
-      getVersionVectorsForDrive: async () => ({ ...local }),
-      getResourceWithSnapshot: async () => ({
-        jsonAd: '{}',
-        snapshot: new Uint8Array([1]),
-      }),
-    } as unknown as ClientDbWorker);
-    const fetchMany = vi.fn(async (subjects: string[]) =>
-      subjects.map(subject => {
-        if (fetchFails) return new Error('not readable');
-        local[subject] = { a: 1 };
-
-        return new Resource(subject);
-      }),
-    );
-    vi.spyOn(store, 'getDefaultWebSocket').mockReturnValue({
-      readyState: WebSocket.OPEN,
-      driveInventory: async () => inventory,
-      fetchMany,
-      unsubscribeFromDrive: () => {},
-    } as unknown as WSClient);
-
-    return { store, fetchMany };
-  }
-
-  it('downloads the missing items, then turns sync off', async ({ expect }) => {
-    const { store, fetchMany } = await setup();
-    const progress: Array<{ done: number; total: number }> = [];
-
-    await store.makeDriveLocal(DRIVE, { onProgress: p => progress.push(p) });
-
-    expect(fetchMany).toHaveBeenCalledExactlyOnceWith([CHILD]);
-    expect(progress).toEqual([
-      { done: 0, total: 1 },
-      { done: 1, total: 1 },
-    ]);
-    expect(store.isUnhostedDrive(DRIVE)).toBe(true);
-  });
-
-  it('says how many items it could not download, and keeps sync on', async ({
-    expect,
-  }) => {
-    const { store } = await setup(true);
-
-    await expect(store.makeDriveLocal(DRIVE)).rejects.toThrow(
-      '1 of 1 items could not be downloaded',
-    );
-    expect(store.isUnhostedDrive(DRIVE)).toBe(false);
-  });
-});
-
 /** The set is read through `normalizeSubject`, so it has to be written
  *  through it too. */
 describe('unhosted drive registration', () => {
@@ -233,5 +161,152 @@ describe('unhosted drive registration', () => {
     store.addResource(child);
 
     expect(store.isUnhostedSubject('did:ad:legacy-child')).toBe(true);
+  });
+});
+
+const HOME = 'did:ad:home';
+const DOC = 'did:ad:doc';
+const FILE = 'did:ad:file';
+const HASH = new Uint8Array(32).fill(7);
+const HASH_HEX = '07'.repeat(32);
+
+/** A local database holding `local`'s version vectors, with a history for
+ *  each, and the `blobs` named (as hex). */
+function localCopy(
+  local: Record<string, Record<string, number>>,
+  {
+    blobOf = {},
+    blobs = new Set<string>(),
+  }: { blobOf?: Record<string, string>; blobs?: Set<string> } = {},
+) {
+  return {
+    isReady: true,
+    waitForInit: async () => true,
+    flush: vi.fn(async () => {}),
+    getVersionVectorsForDrive: vi.fn(async () => structuredClone(local)),
+    getResourceWithSnapshot: vi.fn(async (subject: string) =>
+      local[subject]
+        ? {
+            jsonAd: JSON.stringify(
+              blobOf[subject]
+                ? {
+                    'https://atomicdata.dev/properties/blob': `did:ad:blob:${blobOf[subject]}`,
+                  }
+                : {},
+            ),
+            snapshot: new Uint8Array([1]),
+          }
+        : { jsonAd: null, snapshot: null },
+    ),
+    getBlob: vi.fn(async (hash: Uint8Array) =>
+      blobs.has(Buffer.from(hash).toString('hex')) ? HASH : null,
+    ),
+    blake3Hash: vi.fn(async () => HASH),
+  };
+}
+
+function serverWith(
+  inventory: { subject: string; vv: Record<string, number> }[],
+) {
+  return {
+    readyState: WebSocket.OPEN,
+    driveInventory: vi.fn(async () => inventory),
+    fetchMany: vi.fn(async (subjects: string[]) =>
+      subjects.map(subject => new Resource(subject)),
+    ),
+    fetchBlobs: vi.fn(async () => {}),
+    unsubscribeFromDrive: vi.fn(),
+  };
+}
+
+/**
+ * ATOMIC-BROWSER-6M/6N: a drive is filled in on a device as it is browsed, so
+ * moving one to this device found most of it missing. Creating a drive on the
+ * desktop app moves the home drive, which was not the open one, and turning
+ * server sync off on a new device did the same: both failed with "retry after
+ * syncing" for a sync that never ran. The server's inventory names everything
+ * it holds, so the move downloads what is missing first.
+ */
+describe('makeDriveLocal with a partial local copy', () => {
+  const inventory = [
+    { subject: HOME, vv: { a: 3 } },
+    { subject: DOC, vv: { a: 5, b: 2 } },
+  ];
+
+  it('downloads what this device lacks, then moves the drive', async ({
+    expect,
+  }) => {
+    const { store } = await testStore();
+    // The root at an older version, and a document never opened here.
+    const local: Record<string, Record<string, number>> = { [HOME]: { a: 1 } };
+    const db = localCopy(local);
+    store.setClientDb(db as unknown as ClientDbWorker);
+    const server = serverWith(inventory);
+    server.fetchMany.mockImplementation(async (subjects: string[]) => {
+      for (const item of inventory)
+        if (subjects.includes(item.subject)) local[item.subject] = item.vv;
+
+      return subjects.map(subject => new Resource(subject));
+    });
+    vi.spyOn(store, 'getDefaultWebSocket').mockReturnValue(
+      server as unknown as WSClient,
+    );
+
+    const progress: Array<{ done: number; total: number }> = [];
+
+    await store.makeDriveLocal(HOME, { onProgress: p => progress.push(p) });
+
+    expect(server.fetchMany).toHaveBeenCalledExactlyOnceWith([HOME, DOC]);
+    expect(progress).toEqual([
+      { done: 0, total: 2 },
+      { done: 2, total: 2 },
+    ]);
+    expect(store.isUnhostedDrive(HOME)).toBe(true);
+    expect(server.unsubscribeFromDrive).toHaveBeenCalledWith(HOME);
+  });
+
+  it('downloads a missing attachment', async ({ expect }) => {
+    const { store } = await testStore();
+    const blobs = new Set<string>();
+    const db = localCopy(
+      { [HOME]: { a: 1 }, [FILE]: { a: 1 } },
+      { blobOf: { [FILE]: HASH_HEX }, blobs },
+    );
+    store.setClientDb(db as unknown as ClientDbWorker);
+    const server = serverWith([
+      { subject: HOME, vv: { a: 1 } },
+      { subject: FILE, vv: { a: 1 } },
+    ]);
+    server.fetchBlobs.mockImplementation(async () => {
+      blobs.add(HASH_HEX);
+    });
+    vi.spyOn(store, 'getDefaultWebSocket').mockReturnValue(
+      server as unknown as WSClient,
+    );
+
+    await store.makeDriveLocal(HOME);
+
+    expect(server.fetchMany).not.toHaveBeenCalled();
+    expect(server.fetchBlobs).toHaveBeenCalledWith([HASH]);
+    expect(store.isUnhostedDrive(HOME)).toBe(true);
+  });
+
+  it('keeps the drive synced, and says what failed, when downloading falls short', async ({
+    expect,
+  }) => {
+    const { store } = await testStore();
+    const db = localCopy({ [HOME]: { a: 3 } });
+    store.setClientDb(db as unknown as ClientDbWorker);
+    const server = serverWith(inventory);
+    server.fetchMany.mockResolvedValue([new Error('timed out')]);
+    vi.spyOn(store, 'getDefaultWebSocket').mockReturnValue(
+      server as unknown as WSClient,
+    );
+
+    await expect(store.makeDriveLocal(HOME)).rejects.toThrow(
+      'could not download 1 item(s) of this drive',
+    );
+    expect(store.isUnhostedDrive(HOME)).toBe(false);
+    expect(server.unsubscribeFromDrive).not.toHaveBeenCalled();
   });
 });

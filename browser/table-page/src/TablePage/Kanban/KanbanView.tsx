@@ -490,12 +490,10 @@ export function KanbanView({
     return <Center>Setting up the board…</Center>;
   }
 
-  // Hide the "No status" column when it's empty — but keep it around for the
-  // duration of any drag, so a card can still be dropped there to clear its
-  // status. It reappears the moment a row loses its tag.
+  // Only show the "No status" column when it holds cards. It never pops in
+  // just because a drag started: that shifted and compressed the other columns.
   const showUncategorized =
-    (buckets.get(UNCATEGORIZED_COLUMN_ID)?.length ?? 0) > 0 ||
-    !!draggingSubject;
+    (buckets.get(UNCATEGORIZED_COLUMN_ID)?.length ?? 0) > 0;
   const columnIds = [
     ...columnTags,
     ...(showUncategorized ? [UNCATEGORIZED_COLUMN_ID] : []),
