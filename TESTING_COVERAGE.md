@@ -441,8 +441,10 @@ factory through the real worker and OPFS; the async constructor is no longer use
 `search.test.ts` verifies search-cache invalidation only evicts memory entries,
 without deleting persisted resources or adding pending database writes.
 
-`bootstrap.test.ts` verifies website language properties are ready from bundled
-definitions without fetching atomicdata.dev. The discussion badge test uses the
+`bootstrap.test.ts` verifies that website language properties and the shared
+Assignees, time tracker and expense amount columns are ready from bundled
+definitions without fetching atomicdata.dev. It checks the datatypes used by
+the table templates. The discussion badge test uses the
 shared reconnecting reload helper before asserting device-local unseen state.
 
 A live Dagger service probe confirmed identical definitions share a process,
