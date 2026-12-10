@@ -5,6 +5,16 @@ When two devices meet, they have a simple problem: each has changes the other la
 So they first work out _what differs_, and then send only that.
 This is drive reconciliation. It is the same engine on every transport; the frames are specified in the [wire protocol](../websockets.md).
 
+## Interpretation dependencies
+
+Drive sync and backup should follow the `parent` hierarchy to find Drive members and also include the definitions a fresh store needs to interpret those members offline. For example, an Issue on one Drive can use a Property defined on another. After sync or restore, the receiving store should be able to resolve that Property and check an edited value against its datatype even when the defining Drive is unavailable.
+
+Apply the same rule to Classes referenced by `isA`, Properties required by those Classes, and Collection definitions needed to interpret the data. For a dynamic Collection, preserve its query and the definitions used by its filters and sort order. Membership in a query result alone does not bring a Resource into scope. Follow dependencies recursively, processing each definition once.
+
+Each definition remains subject to its own read permissions. Including it grants no authority to edit the original or change its parent. Verify content-addressed definitions against their identifiers before using them. If a necessary definition is unavailable or cannot be shared with the recipient, treat that dependency as unresolved.
+
+The current sync implementation carries the hash-covered fields of readable `atomic:prop:` definitions used by Resources in a push. General Class and Collection dependency transfer remains unimplemented.
+
 ## Version vectors
 
 To know what a device is missing, you need a compact way to describe what it has.

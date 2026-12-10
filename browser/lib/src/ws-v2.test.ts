@@ -1,5 +1,5 @@
 import { describe, it } from 'vitest';
-import { decodeError, ErrorCode, Tag } from './ws-v2.js';
+import { decodeError, ErrorCode, Tag, SyncPushFlags } from './ws-v2.js';
 
 function frame(requestId: number, code: number, message: string): Uint8Array {
   const messageBytes = new TextEncoder().encode(message);
@@ -236,6 +236,27 @@ describe('wire vectors shared with lib/src/sync/protocol.rs', () => {
         encodeSyncPush('d', Array(101).fill(entry), true).subarray(1),
       ),
     ).toBeUndefined();
+  });
+
+  it('reads the bounded Property identity section after signed envelopes', ({
+    expect,
+  }) => {
+    const wrapped = encodeSyncPush('d', [], true, [
+      { subject: 's', json: '{}' },
+    ]);
+    const trailer = new TextEncoder().encode(
+      '[{"ontology":"o","shortname":"p","datatype":"d"}]',
+    );
+    const withProperties = new Uint8Array(wrapped.length + trailer.length);
+    withProperties.set(wrapped);
+    withProperties[4] |= SyncPushFlags.PROPERTIES;
+    withProperties.set(trailer, wrapped.length);
+    const decoded = decodeSyncPush(withProperties.subarray(1));
+    expect(decoded?.envelopes).toEqual([{ subject: 's', json: '{}' }]);
+    expect(decoded?.propertyIdentities).toEqual(trailer);
+    const oversized = new Uint8Array(wrapped.length + 1048577);
+    oversized.set(withProperties);
+    expect(decodeSyncPush(oversized.subarray(1))).toBeUndefined();
   });
 
   it('carries SYNC_PUSH envelopes in a trailer old decoders never read', ({

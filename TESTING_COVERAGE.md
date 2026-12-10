@@ -944,6 +944,7 @@ Two things worth knowing about the runners:
 | Two Iroh nodes reconcile (bulk + live) | `lib/src/sync/iroh_e2e.rs` (26 tests, real QUIC) |
 | Stroke appended after sync propagates | `lib/src/sync/iroh_e2e.rs` |
 | Iroh initiator probes first: level drives end on `SYNC_OK` (`probe_hit`), a miss falls back to the full sparse `SYNC` and reconciles both ways; both ends reach live mode | `lib/src/sync/iroh_e2e.rs` (`e2e_probe_*`). Not covered: a responder without `sync-probe` / `sparse-sync` (no cheap way to hide a capability) |
+| A fresh store syncs an integer field on the drive root and resolves its hashed Property from another drive | `lib/tests/sync_used_property.rs` |
 | A peer only receives what its agent may read | `iroh_e2e.rs`, `peer.rs` |
 | A hosted invite goes only to its verified issuer, and a refusal is final | `packages/atomic_sync_flutter/rust/src/api/node.rs` (`the_issuing_servers_refusal_is_final`), `packages/atomic_sync_flutter/test/node_parts_test.dart` (issuing host passed to signer) |
 | A peer cannot forge a third agent's resource | `iroh_e2e.rs` |

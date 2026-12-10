@@ -78,6 +78,8 @@ export const SyncPushFlags = {
    *  retained signed commits (JSON-AD) of the pushed subjects. A decoder that
    *  predates the section stops after `count` entries and never reads it. */
   ENVELOPES: 0b0010,
+  /** Property identity inputs, verified in WASM against the received rows. */
+  PROPERTIES: 0b0100,
 } as const;
 
 /** A signed envelope travelling with a SYNC_PUSH: the commit JSON-AD of
@@ -629,6 +631,8 @@ export interface DecodedSyncPush {
   last: boolean;
   /** The `SyncPushFlags.ENVELOPES` section; empty when absent. */
   envelopes: SyncPushEnvelope[];
+  /** Raw JSON section, passed through to the shared Rust verifier. */
+  propertyIdentities?: Uint8Array;
 }
 
 export interface DecodedBlobResponse {
@@ -882,6 +886,19 @@ export function decodeSyncPush(data: Uint8Array): DecodedSyncPush | undefined {
       envelopes.push({ subject, json });
       off = jOff + jsonLen;
     }
+  }
+
+  if ((flags & SyncPushFlags.PROPERTIES) !== 0) {
+    // Match the native decoder's one MiB bound before copying to the worker.
+    if (data.length - off > 1_048_576) return undefined;
+
+    return {
+      drive,
+      entries,
+      last,
+      envelopes,
+      propertyIdentities: data.subarray(off),
+    };
   }
 
   return { drive, entries, last, envelopes };

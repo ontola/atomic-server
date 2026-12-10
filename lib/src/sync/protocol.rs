@@ -395,6 +395,8 @@ pub mod sync_push_flags {
     /// the retained signed commits of the pushed subjects. A decoder that
     /// predates the section stops after `count` entries and never reads it.
     pub const ENVELOPES: u8 = 0b0010;
+    /// Trailing UTF-8 JSON array of v1 Property hash inputs used by this chunk.
+    pub const PROPERTIES: u8 = 0b0100;
 }
 
 /// Chunking thresholds for `encode_sync_push_chunks`. A chunk closes when
@@ -988,6 +990,15 @@ pub fn encode_sync_push_chunks_with_envelopes(
     entries: &[(&str, &[u8])],
     envelopes: &std::collections::HashMap<String, Vec<String>>,
 ) -> Vec<Vec<u8>> {
+    encode_sync_push_chunks_with_properties(drive, entries, envelopes, &Default::default())
+}
+
+pub(crate) fn encode_sync_push_chunks_with_properties(
+    drive: &str,
+    entries: &[(&str, &[u8])],
+    envelopes: &std::collections::HashMap<String, Vec<String>>,
+    properties: &std::collections::HashMap<String, Vec<SyncProperty>>,
+) -> Vec<Vec<u8>> {
     if entries.is_empty() {
         return vec![encode_sync_push(drive, &[], true)];
     }
@@ -1004,14 +1015,37 @@ pub fn encode_sync_push_chunks_with_envelopes(
     while start < entries.len() {
         let mut end = start;
         let mut bytes_acc: usize = 0;
+        let mut chunk_properties = std::collections::BTreeSet::new();
+        let mut property_bytes = 2; // JSON array delimiters
         while end < entries.len() && end - start < SYNC_PUSH_MAX_ENTRIES {
             let (s, b) = entries[end];
-            let entry_size = 2 + s.len() + 4 + b.len() + envelope_size(s);
+            let additions: Vec<_> = properties
+                .get(s)
+                .into_iter()
+                .flatten()
+                .filter(|p| !chunk_properties.contains(*p))
+                .collect();
+            let added_bytes: usize = additions
+                .iter()
+                .map(|p| {
+                    serde_json::to_vec(p)
+                        .expect("Property contains only strings")
+                        .len()
+                        + 1
+                })
+                .sum();
+            let entry_size = 2 + s.len() + 4 + b.len() + envelope_size(s) + added_bytes;
             // Always include at least one entry per chunk, even if it alone
             // exceeds the byte budget — chunking past a single oversized
             // entry isn't possible without subdividing the loro_bytes.
             if end > start && bytes_acc + entry_size > SYNC_PUSH_MAX_BYTES {
                 break;
+            }
+            // A single record can exceed the optional schema budget. Keep
+            // the normal resource transfer usable even in that case.
+            if property_bytes + added_bytes <= SYNC_PUSH_MAX_BYTES {
+                chunk_properties.extend(additions);
+                property_bytes += added_bytes;
             }
             bytes_acc += entry_size;
             end += 1;
@@ -1026,12 +1060,14 @@ pub fn encode_sync_push_chunks_with_envelopes(
                     .flat_map(move |list| list.iter().map(move |j| (*s, j.as_str())))
             })
             .collect();
-        chunks.push(encode_sync_push_with_envelopes(
-            drive,
-            &entries[start..end],
-            &chunk_envelopes,
-            last,
-        ));
+        let mut frame =
+            encode_sync_push_with_envelopes(drive, &entries[start..end], &chunk_envelopes, last);
+        if !chunk_properties.is_empty() {
+            frame[3 + drive.len()] |= sync_push_flags::PROPERTIES;
+            serde_json::to_writer(&mut frame, &chunk_properties)
+                .expect("Property contains only strings");
+        }
+        chunks.push(frame);
         start = end;
     }
     chunks
@@ -1719,6 +1755,16 @@ pub struct SyncPushEnvelope {
     pub json: String,
 }
 
+/// The complete v1 Property hash preimage. Never carries editable metadata
+/// or grants from the Property resource in another drive.
+#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SyncProperty {
+    pub ontology: String,
+    pub shortname: String,
+    pub datatype: String,
+}
+
 /// Decoded SYNC_PUSH message.
 pub struct DecodedSyncPush {
     pub drive: String,
@@ -1728,6 +1774,7 @@ pub struct DecodedSyncPush {
     pub last: bool,
     /// The [`sync_push_flags::ENVELOPES`] section, empty when absent.
     pub envelopes: Vec<SyncPushEnvelope>,
+    pub properties: Vec<SyncProperty>,
 }
 
 /// Decode a SYNC_PUSH message (after the type tag).
@@ -1807,11 +1854,22 @@ pub fn decode_sync_push(data: &[u8]) -> Option<DecodedSyncPush> {
         }
     }
 
+    let properties = if flag_bits & sync_push_flags::PROPERTIES != 0 {
+        let bytes = rest.get(pos..)?;
+        if bytes.len() > SYNC_PUSH_MAX_BYTES {
+            return None;
+        }
+        serde_json::from_slice(bytes).ok()?
+    } else {
+        Vec::new()
+    };
+
     Some(DecodedSyncPush {
         drive: drive.to_string(),
         entries,
         last,
         envelopes,
+        properties,
     })
 }
 

@@ -144,6 +144,16 @@ pub async fn apply_state_updates(
     items: &[(String, Vec<u8>)],
     defer_search: bool,
 ) -> AtomicResult<usize> {
+    apply_state_updates_with_properties(store, items, defer_search, None).await
+}
+
+/// As above, keeping only the identities used by successfully persisted rows.
+pub async fn apply_state_updates_with_properties(
+    store: &Db,
+    items: &[(String, Vec<u8>)],
+    defer_search: bool,
+    schema: Option<(&str, &[crate::sync::protocol::SyncProperty])>,
+) -> AtomicResult<usize> {
     import_scope(None, async {
         let mut entries = Vec::with_capacity(items.len());
 
@@ -161,10 +171,19 @@ pub async fn apply_state_updates(
         }
 
         let applied = entries.len();
+        let subjects = schema.map(|_| {
+            entries
+                .iter()
+                .map(|(r, _)| r.get_subject().to_string())
+                .collect::<Vec<_>>()
+        });
         store
             .persist_replicated_resources_opts(entries, defer_search)
             .await?;
 
+        if let (Some((drive, identities)), Some(subjects)) = (schema, subjects) {
+            store.cache_stored_sync_properties(drive, &subjects, identities)?;
+        }
         Ok(applied)
     })
     .await

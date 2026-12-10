@@ -6265,8 +6265,34 @@ export class Store {
 
   /** Gets a property by URL. */
   public async getProperty(subject: string): Promise<Property> {
-    // This leads to multiple fetches!
-    const resource = await this.getResource(subject);
+    // A definition on another drive may be unreachable. Prefer a full local
+    // Property when present, then its verified sync identity, before fetching.
+    let resource = this.resources.get(this.resolveSubject(subject));
+
+    if (
+      !resource?.isReady() &&
+      isPropertySubject(subject) &&
+      this.clientDb?.cachedPropertyIdentity
+    ) {
+      const identity = await this.clientDb
+        .cachedPropertyIdentity(subject)
+        .catch(() => null);
+
+      if (identity) {
+        resource = await this.getLocalResource(subject).catch(() => undefined);
+
+        if (!resource?.isReady()) {
+          return {
+            subject,
+            datatype: datatypeFromUrl(identity.datatype),
+            shortname: identity.shortname,
+            description: '',
+          };
+        }
+      }
+    }
+
+    resource = await this.getResource(subject);
 
     if (resource === undefined) {
       throw Error(`Property ${subject} is not found`);

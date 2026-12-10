@@ -30,6 +30,7 @@ import { CollectionBuilder } from './collectionBuilder.js';
 import { CommitBuilder, isCommitSubject, Commit } from './commit.js';
 import {
   isAgentSubject,
+  isPropertySubject,
   isAtomicIdentifier,
   isNewPlaceholderSubject,
   commitSubject,
@@ -4458,7 +4459,9 @@ export class Resource<C extends OptionalClass = any> {
       (!this._store ||
         this._store.hasServer ||
         this._store.noServer ||
-        this._store.resources.has(prop))
+        this._store.resources.has(prop) ||
+        (isPropertySubject(prop) &&
+          !!this._store.getClientDb()?.cachedPropertyIdentity))
     ) {
       let fullProp;
 

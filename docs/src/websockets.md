@@ -262,6 +262,9 @@ entry := [subject_len: u16] [subject_utf8] [bytes_len: u32] [loro_bytes...]
 # only when flag 0x02 ENVELOPES is set, after the last entry:
 [env_count: u16] [envelope × env_count]
 envelope := [subject_len: u16] [subject_utf8] [json_len: u32] [commit_json_ad_utf8]
+
+# only when flag 0x04 PROPERTIES is set, after entries and any envelopes:
+[UTF-8 JSON array of {"ontology": "...", "shortname": "...", "datatype": "..."}]
 ```
 
 Flags: `0x01` `LAST` marks the final chunk of a run. See
@@ -273,6 +276,16 @@ history it imports. The receiver verifies each envelope's signature and that
 it names a subject imported from the same frame before keeping it; a bad
 envelope is dropped, never the push. A decoder that predates the flag stops
 after `count` entries and does not see the section. Each frame contains at most 100 resource entries. Receivers reject incomplete entries and incomplete flagged trailers before importing the frame.
+
+A sender can include the v1 hash inputs for a readable Property used as a key
+in a record it pushes. This lets a fresh receiver interpret that field when
+the Property belongs to another drive. The receiver recomputes the Property
+ID and accepts the definition only if a record accepted in this chunk uses
+that ID. The receiver caches the verified identity for datatype lookup.
+Ownership, permissions, descriptions, and other editable metadata remain with
+the Property resource. Older receivers can read the resource entries and
+ignore the optional trailer. A peer already at the same version receives no
+record and therefore no definitions on that exchange.
 
 ### HELLO (0x37)
 

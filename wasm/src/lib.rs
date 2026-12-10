@@ -25,6 +25,17 @@ use atomic_lib::{
 };
 use wasm_bindgen::prelude::*;
 
+fn decode_sync_properties(
+    bytes: &[u8],
+) -> Result<Vec<atomic_lib::sync::protocol::SyncProperty>, JsError> {
+    if bytes.len() > atomic_lib::sync::protocol::SYNC_PUSH_MAX_BYTES {
+        return Err(JsError::new(
+            "Property identity section exceeds sync limits",
+        ));
+    }
+    serde_json::from_slice(bytes).map_err(to_js_err)
+}
+
 /// Initialize panic hook for better error messages in the browser console.
 #[wasm_bindgen(start)]
 pub fn init() {
@@ -295,6 +306,27 @@ impl ClientDb {
         js_sys::Reflect::set(&row, &"snapshot".into(), &snapshot)
             .map_err(|_| JsError::new("could not build the row"))?;
         Ok(row.into())
+    }
+
+    #[wasm_bindgen(js_name = "cacheUsedPropertyIdentities")]
+    pub fn cache_used_property_identities(
+        &self,
+        used: Vec<String>,
+        identities: &[u8],
+    ) -> Result<(), JsError> {
+        let identities = decode_sync_properties(identities)?;
+        self.db()
+            .cache_used_property_identities(&used.into_iter().collect(), &identities)
+            .map_err(to_js_err)
+    }
+
+    #[wasm_bindgen(js_name = "cachedPropertyIdentity")]
+    pub fn cached_property_identity(&self, subject: &str) -> Result<JsValue, JsError> {
+        let identity = self
+            .db()
+            .cached_property_identity(subject)
+            .map_err(to_js_err)?;
+        serde_wasm_bindgen::to_value(&identity).map_err(to_js_err)
     }
 
     /// Store a resource from a JSON-AD string during initial bulk sync.
@@ -803,6 +835,8 @@ impl ClientDb {
         subjects: Vec<String>,
         states: js_sys::Array,
         defer_search: bool,
+        drive: Option<String>,
+        identities: Option<Vec<u8>>,
     ) -> Result<u32, JsError> {
         let items: Vec<(String, Vec<u8>)> = subjects
             .into_iter()
@@ -815,10 +849,19 @@ impl ClientDb {
             })
             .collect();
 
-        let applied =
-            atomic_lib::sync::ws_apply::apply_state_updates(self.db(), &items, defer_search)
-                .await
-                .map_err(to_js_err)?;
+        let identities = identities
+            .as_deref()
+            .map(decode_sync_properties)
+            .transpose()?;
+        let schema = drive.as_deref().zip(identities.as_deref());
+        let applied = atomic_lib::sync::ws_apply::apply_state_updates_with_properties(
+            self.db(),
+            &items,
+            defer_search,
+            schema,
+        )
+        .await
+        .map_err(to_js_err)?;
 
         Ok(applied as u32)
     }

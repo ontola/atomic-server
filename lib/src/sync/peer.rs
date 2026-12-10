@@ -2268,9 +2268,15 @@ pub async fn sync_drive_with_peer_using_outcome(
                             )
                             .await;
                             if !entries.is_empty() {
-                                for chunk in super::engine::sync_push_chunks_for_wire(
-                                    store, drive, &entries, wire,
-                                ) {
+                                for chunk in super::engine::sync_push_chunks_for_agent(
+                                    store,
+                                    drive,
+                                    &entries,
+                                    wire,
+                                    &remote_agent,
+                                )
+                                .await
+                                {
                                     send.write_u32(chunk.len() as u32).await.map_err(io_err)?;
                                     send.write_all(&chunk).await.map_err(io_err)?;
                                 }
@@ -2351,8 +2357,14 @@ pub async fn sync_drive_with_peer_using_outcome(
                     )
                     .await;
                     if !entries.is_empty() {
-                        for chunk in
-                            super::engine::sync_push_chunks_for_wire(store, drive, &entries, wire)
+                        for chunk in super::engine::sync_push_chunks_for_agent(
+                            store,
+                            drive,
+                            &entries,
+                            wire,
+                            &remote_agent,
+                        )
+                        .await
                         {
                             send.write_u32(chunk.len() as u32).await.map_err(io_err)?;
                             send.write_all(&chunk).await.map_err(io_err)?;
