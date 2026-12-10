@@ -4,6 +4,8 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 ## UNRELEASED
 
+- Cloud Vault retries incomplete sync pulls and shows changes already applied when a later download fails.
+
 - Cloud Vault recovers listed drives whose local data is missing and preserves newer items when a snapshot restore is incomplete.
 
 - Cloud Vault now also syncs: a device that comes back online fetches only what other devices backed up since it last looked and merges it, before it backs up. A device no longer uploads again what it restored or pulled, and two tabs no longer write the same backup segment.

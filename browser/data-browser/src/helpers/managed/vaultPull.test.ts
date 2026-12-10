@@ -11,6 +11,7 @@ import {
   pullDrive,
   runVaultBackup,
   withVaultLock,
+  type RestoreOutcome,
   type VaultCapableDb,
 } from './vault';
 
@@ -182,7 +183,7 @@ function pullingDb(imported: Record<string, number>) {
         _pseudonym: string,
         _device: string,
         objects: { objectKey: string; sealed: Uint8Array }[],
-      ) => {
+      ): Promise<RestoreOutcome> => {
         imports.push(objects.map(o => o.objectKey));
 
         for (const { objectKey, sealed } of objects) {
@@ -407,6 +408,160 @@ describe('pullDrive', () => {
     // The second pull read the state and stopped there.
     expect(calls.filter(call => call === 'GET state')).toHaveLength(2);
     expect(calls.filter(call => call === 'GET objects')).toHaveLength(1);
+  });
+
+  it('reports completed changes when a later batch temporarily fails', async () => {
+    const keys = Array.from({ length: 17 }, (_, i) => segmentKey(OTHER, i + 1));
+    const cursor: Record<string, number> = {};
+    const { db, imports } = pullingDb(cursor);
+    const original = db.vaultImport.getMockImplementation()!;
+    db.vaultImport.mockImplementationOnce(async (...args) => ({
+      ...(await original(...args)),
+      removedSubjects: ['did:ad:deleted'],
+    }));
+    const routes = vaultRoutes(keys, { [OTHER]: 17 });
+    let fail = true;
+
+    await acrossHttp(
+      async (request, body, origin) => {
+        if (fail && request.url === '/body/' + encodeURIComponent(keys[16])) {
+          fail = false;
+
+          return [503, { error: 'temporarily unavailable' }];
+        }
+
+        return routes(request, body, origin);
+      },
+      async () => {
+        const partial = await pullDrive({ ...pullArgs, db });
+        expect(partial).toMatchObject({
+          status: 'partial',
+          objects: 16,
+          changedSubjects: keys
+            .slice(0, 16)
+            .map(key => `did:ad:changed-by:${key}`),
+          removedSubjects: ['did:ad:deleted'],
+        });
+        expect(cursor[OTHER]).toBe(16);
+        const retry = await pullDrive({ ...pullArgs, db });
+        expect(retry.status).toBe('pulled');
+        expect(retry.changedSubjects).toEqual([
+          `did:ad:changed-by:${keys[16]}`,
+        ]);
+        expect(imports).toEqual([keys.slice(0, 16), keys.slice(16)]);
+      },
+    );
+  });
+
+  it.each(['elapsed backoff', 'new key epoch'])(
+    'retries a repaired object with unchanged lane heads after %s',
+    async retryTrigger => {
+      const keys = [segmentKey(OTHER, 1)];
+      const cursor: Record<string, number> = {};
+      const { db } = pullingDb(cursor);
+      const original = db.vaultImport.getMockImplementation()!;
+      db.vaultImport.mockImplementation(async (...args) => {
+        if (
+          new TextDecoder().decode(args[4][0].sealed) === 'temporarily corrupt'
+        ) {
+          return {
+            packsRead: 0,
+            resourcesRestored: 0,
+            tombstonesApplied: 0,
+            objectsSkipped: 0,
+            objectsUnreadable: 1,
+            changedSubjects: [],
+            removedSubjects: [],
+          };
+        }
+
+        return original(...args);
+      });
+      let keyEpoch = 1;
+      const routes = vaultRoutes(keys, { [OTHER]: 1 });
+      let corrupt = true;
+      let now = Date.now();
+      vi.spyOn(Date, 'now').mockImplementation(() => now);
+
+      const calls = await acrossHttp(
+        async (request, body, origin) => {
+          if (corrupt && request.url?.startsWith('/body/')) {
+            return [200, Buffer.from('temporarily corrupt')];
+          }
+
+          if (request.url?.endsWith('/state') && keyEpoch > 1) {
+            const [status, response] = await routes(request, body, origin);
+
+            return [
+              status,
+              {
+                ...(response as object),
+                enrollment: { ...enrollment, key_epoch: keyEpoch },
+              },
+            ];
+          }
+
+          return routes(request, body, origin);
+        },
+        async () => {
+          expect((await pullDrive({ ...pullArgs, db })).status).toBe('partial');
+          corrupt = false;
+          expect((await pullDrive({ ...pullArgs, db })).status).toBe('partial');
+          expect(cursor[OTHER]).toBeUndefined();
+          expect(db.vaultImport).toHaveBeenCalledOnce();
+          const refreshDriveKey = vi.fn(async () => ({
+            driveKey: pullArgs.driveKey,
+            keyEpoch,
+          }));
+
+          if (retryTrigger === 'new key epoch') keyEpoch = 2;
+          else now += 60_001;
+
+          expect(
+            (await pullDrive({ ...pullArgs, db, refreshDriveKey })).status,
+          ).toBe('pulled');
+          expect(refreshDriveKey).toHaveBeenCalledTimes(keyEpoch === 2 ? 1 : 0);
+          expect(cursor[OTHER]).toBe(1);
+        },
+      );
+
+      expect(calls.filter(call => call === 'GET state')).toHaveLength(3);
+      expect(calls.filter(call => call === 'GET objects')).toHaveLength(2);
+    },
+  );
+
+  it('does not report completed batches to a different account', async () => {
+    const keys = Array.from({ length: 17 }, (_, i) => segmentKey(OTHER, i + 1));
+    const cursor: Record<string, number> = {};
+    const { db } = pullingDb(cursor);
+    const routes = vaultRoutes(keys, { [OTHER]: 17 });
+    const abort = new AbortController();
+    const beforeImport = vi.fn(() => {
+      if (cursor[OTHER] === 16) abort.abort();
+    });
+
+    await acrossHttp(
+      async (request, body, origin) => {
+        if (request.url === '/body/' + encodeURIComponent(keys[16])) {
+          return [503, { error: 'temporarily unavailable' }];
+        }
+
+        return routes(request, body, origin);
+      },
+      async () => {
+        await expect(
+          pullDrive({
+            ...pullArgs,
+            db,
+            signal: abort.signal,
+            beforeImport,
+          }),
+        ).rejects.toMatchObject({ name: 'AbortError' });
+      },
+    );
+
+    expect(db.vaultImport).toHaveBeenCalledOnce();
+    expect(beforeImport).toHaveBeenCalledTimes(2);
   });
 
   it('does nothing on a database that cannot pull', async () => {
