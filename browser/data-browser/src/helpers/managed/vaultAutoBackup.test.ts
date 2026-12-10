@@ -28,6 +28,7 @@ import { noteManagedSessionChanged } from './session';
 import { EMPTY_NODE_INFO, fetchManagedInfo } from '../managedServer';
 import {
   VaultSessionEndedError,
+  VaultTimeoutError,
   type VaultEnrollment,
   type VaultKeyOps,
 } from './vault';
@@ -522,6 +523,358 @@ describe('ensureVaultBackup', () => {
     forgetEnrolledVaults();
     await ensureVaultBackup(store, DRIVE, deps);
     expect(changed).toEqual([DRIVE]);
+  });
+});
+
+/**
+ * Cloud Vault as a way to sync: before a device backs up, it fetches what the
+ * other devices backed up, and the copies this tab has open are merged.
+ */
+describe('pulling before a backup', () => {
+  const pulled = (overrides = {}) => ({
+    status: 'pulled' as const,
+    objects: 1,
+    changedSubjects: ['did:ad:note'],
+    removedSubjects: ['did:ad:gone'],
+    ...overrides,
+  });
+
+  it('holds one lock for the pull and the backup, and gives the backup the state the pull read', async () => {
+    const store = await signedInStore();
+    vi.spyOn(store, 'mergeFromLocalDatabase').mockResolvedValue(undefined);
+    const state = {
+      enrollment,
+      lanes: { [LANE]: 4 },
+      checkpoints: [],
+      pending_uploads: 0,
+      confirmed_objects: 4,
+    };
+    const hold = { drivePseudonym: PSEUDONYM, held: true };
+    const deps = fakeDeps({
+      pullDrive: vi.fn(async () =>
+        pulled({
+          status: 'up-to-date',
+          objects: 0,
+          changedSubjects: [],
+          removedSubjects: [],
+          state,
+        }),
+      ),
+      withVaultLock: vi.fn(async (_pseudonym, _signal, work) => work(hold)),
+    });
+
+    await ensureVaultBackup(store, DRIVE, deps, { pull: true });
+
+    expect(deps.withVaultLock).toHaveBeenCalledTimes(1);
+    expect(deps.withVaultLock).toHaveBeenCalledWith(
+      PSEUDONYM,
+      expect.any(AbortSignal),
+      expect.any(Function),
+    );
+    expect(deps.pullDrive).toHaveBeenCalledWith(
+      expect.objectContaining({ lock: hold }),
+    );
+    // One `GET /state` per pass: the backup is handed the pull's.
+    expect(deps.runVaultBackup).toHaveBeenCalledWith(
+      expect.objectContaining({ lock: hold, state }),
+    );
+    expect(deps.getVaultState).not.toHaveBeenCalled();
+  });
+
+  it('does not hand over a state when the pull failed, and takes no lock for a pass that does not pull', async () => {
+    const store = await signedInStore();
+    const hold = { drivePseudonym: PSEUDONYM, held: true };
+    const deps = fakeDeps({
+      pullDrive: vi.fn(async () => {
+        throw new Error('listing failed');
+      }),
+      withVaultLock: vi.fn(async (_pseudonym, _signal, work) => work(hold)),
+    });
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+
+    await ensureVaultBackup(store, DRIVE, deps, { pull: true });
+    expect(deps.runVaultBackup).toHaveBeenLastCalledWith(
+      expect.objectContaining({ lock: hold, state: undefined }),
+    );
+
+    await ensureVaultBackup(store, DRIVE, deps, { pull: false });
+    expect(deps.withVaultLock).toHaveBeenCalledTimes(1);
+    expect(deps.runVaultBackup).toHaveBeenLastCalledWith(
+      expect.not.objectContaining({ lock: expect.anything() }),
+    );
+  });
+
+  it('reports a pull that timed out as a failed pass, and does not back up behind it', async () => {
+    const store = await signedInStore();
+    const deps = fakeDeps({
+      pullDrive: vi.fn(async () => {
+        throw new VaultTimeoutError();
+      }),
+    });
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+
+    const outcome = await ensureVaultBackup(store, DRIVE, deps, { pull: true });
+
+    expect(outcome.status).toBe('failed');
+    expect(deps.runVaultBackup).not.toHaveBeenCalled();
+    expect(isBackedUpInVault(DRIVE)).toBe(false);
+  });
+
+  it('pulls first, merges what the pull imported, then backs up', async () => {
+    const store = await signedInStore();
+    const merge = vi
+      .spyOn(store, 'mergeFromLocalDatabase')
+      .mockResolvedValue(undefined);
+    const deps = fakeDeps({ pullDrive: vi.fn(async () => pulled()) });
+
+    const outcome = await ensureVaultBackup(store, DRIVE, deps);
+
+    expect(outcome.status).toBe('backed-up');
+    expect(deps.pullDrive).toHaveBeenCalledWith(
+      expect.objectContaining({
+        drivePseudonym: PSEUDONYM,
+        devicePubkey: LANE,
+        driveKey: KEY,
+        driveKeyEpoch: 1,
+      }),
+    );
+    expect(merge).toHaveBeenCalledWith(['did:ad:note'], ['did:ad:gone']);
+    const order = (fn: unknown) =>
+      vi.mocked(fn as () => void).mock.invocationCallOrder[0];
+    expect(order(deps.pullDrive)).toBeLessThan(order(merge));
+    expect(order(merge)).toBeLessThan(order(deps.runVaultBackup));
+  });
+
+  it('leaves the open copies alone when the pull imported nothing', async () => {
+    const store = await signedInStore();
+    const merge = vi.spyOn(store, 'mergeFromLocalDatabase');
+    const deps = fakeDeps({
+      pullDrive: vi.fn(async () =>
+        pulled({
+          status: 'up-to-date',
+          objects: 0,
+          changedSubjects: [],
+          removedSubjects: [],
+        }),
+      ),
+    });
+
+    await ensureVaultBackup(store, DRIVE, deps);
+
+    expect(merge).not.toHaveBeenCalled();
+    expect(deps.runVaultBackup).toHaveBeenCalledTimes(1);
+  });
+
+  it('still backs up when the pull fails, and says the pull failed', async () => {
+    const store = await signedInStore();
+    const deps = fakeDeps({
+      pullDrive: vi.fn(async () => {
+        throw new Error('Vault download failed');
+      }),
+    });
+
+    const outcome = await ensureVaultBackup(store, DRIVE, deps);
+
+    expect(outcome.status).toBe('backed-up');
+    expect(console.warn).toHaveBeenCalledWith(
+      '[cloud-vault] pull failed',
+      expect.any(Error),
+    );
+  });
+
+  it('says so when a pull could not apply everything', async () => {
+    const store = await signedInStore();
+    vi.spyOn(store, 'mergeFromLocalDatabase').mockResolvedValue(undefined);
+    const deps = fakeDeps({
+      pullDrive: vi.fn(async () => pulled({ status: 'partial' })),
+    });
+
+    await ensureVaultBackup(store, DRIVE, deps);
+
+    expect(console.warn).toHaveBeenCalledWith(
+      expect.stringContaining('could not fully apply'),
+    );
+  });
+
+  it('does not back up when the account ended during the pull', async () => {
+    const store = await signedInStore();
+    const deps = fakeDeps({
+      pullDrive: vi.fn(async () => {
+        throw new VaultSessionEndedError();
+      }),
+    });
+
+    const outcome = await ensureVaultBackup(store, DRIVE, deps);
+
+    expect(outcome.status).toBe('skipped');
+    expect(deps.runVaultBackup).not.toHaveBeenCalled();
+  });
+
+  it('never pulls without an account session', async () => {
+    const store = await signedInStore();
+    const deps = fakeDeps({
+      hasAccount: vi.fn(async () => false),
+      pullDrive: vi.fn(async () => pulled()),
+    });
+
+    await ensureVaultBackup(store, DRIVE, deps);
+
+    expect(deps.pullDrive).not.toHaveBeenCalled();
+  });
+
+  it('pulls at start, online, on becoming visible and on the periodic pass, not after an edit', async () => {
+    vi.useFakeTimers();
+    const store = await signedInStore();
+    store.setDrive(DRIVE);
+    store.registerUnhostedDrive(DRIVE);
+    const deps = fakeDeps({
+      pullDrive: vi.fn(async () =>
+        pulled({ changedSubjects: [], removedSubjects: [] }),
+      ),
+    });
+    const listeners = new Map<string, () => void>();
+    const doc = {
+      visibilityState: 'visible',
+      addEventListener: (name: string, fn: () => void) =>
+        listeners.set(`document:${name}`, fn),
+      removeEventListener: () => undefined,
+    };
+    const win = {
+      document: doc,
+      addEventListener: (name: string, fn: () => void) =>
+        listeners.set(name, fn),
+      removeEventListener: () => undefined,
+    } as unknown as Window;
+    const stop = watchForVaultBackups(store, deps, {
+      idleMs: 10,
+      retryMs: 10_000,
+      visiblePullMs: 1_000,
+      window: win,
+    });
+    const passes = () => [
+      vi.mocked(deps.pullDrive!).mock.calls.length,
+      vi.mocked(deps.runVaultBackup).mock.calls.length,
+    ];
+
+    // The first pass after the app opens.
+    await vi.advanceTimersByTimeAsync(20);
+    expect(passes()).toEqual([1, 1]);
+
+    // An edit goes up without asking the vault what others wrote.
+    store.notifyResourceSaved(store.getResourceLoading(`${DRIVE}/doc`));
+    await vi.advanceTimersByTimeAsync(20);
+    expect(passes()).toEqual([1, 2]);
+
+    listeners.get('online')?.();
+    await vi.advanceTimersByTimeAsync(20);
+    expect(passes()).toEqual([2, 3]);
+
+    // Long enough after the last pull; see the throttle test below.
+    await vi.advanceTimersByTimeAsync(1_000);
+    listeners.get('document:visibilitychange')?.();
+    await vi.advanceTimersByTimeAsync(20);
+    expect(passes()).toEqual([3, 4]);
+
+    // Going to the background backs up; it does not pull.
+    doc.visibilityState = 'hidden';
+    store.notifyResourceSaved(store.getResourceLoading(`${DRIVE}/doc`));
+    listeners.get('document:visibilitychange')?.();
+    await vi.advanceTimersByTimeAsync(5);
+    expect(passes()).toEqual([3, 5]);
+
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(passes()).toEqual([4, 6]);
+    stop();
+  });
+
+  it('does not pull each time the tab becomes visible, only once the last pull is old enough', async () => {
+    vi.useFakeTimers();
+    const store = await signedInStore();
+    store.setDrive(DRIVE);
+    store.registerUnhostedDrive(DRIVE);
+    const deps = fakeDeps({
+      pullDrive: vi.fn(async () =>
+        pulled({ changedSubjects: [], removedSubjects: [] }),
+      ),
+    });
+    const listeners = new Map<string, () => void>();
+    const win = {
+      document: {
+        visibilityState: 'visible',
+        addEventListener: (name: string, fn: () => void) =>
+          listeners.set(`document:${name}`, fn),
+        removeEventListener: () => undefined,
+      },
+      addEventListener: (name: string, fn: () => void) =>
+        listeners.set(name, fn),
+      removeEventListener: () => undefined,
+    } as unknown as Window;
+    const stop = watchForVaultBackups(store, deps, {
+      idleMs: 10,
+      retryMs: 600_000,
+      visiblePullMs: 60_000,
+      window: win,
+    });
+    const passes = () => [
+      vi.mocked(deps.pullDrive!).mock.calls.length,
+      vi.mocked(deps.runVaultBackup).mock.calls.length,
+    ];
+
+    const becomeVisible = async () => {
+      listeners.get('document:visibilitychange')?.();
+      await vi.advanceTimersByTimeAsync(20);
+    };
+
+    await vi.advanceTimersByTimeAsync(20);
+    expect(passes()).toEqual([1, 1]);
+
+    // Switching back and forth: each return backs up, none pulls again.
+    await becomeVisible();
+    await vi.advanceTimersByTimeAsync(30_000);
+    await becomeVisible();
+    expect(passes()).toEqual([1, 3]);
+
+    // A minute after the last pull, a return pulls.
+    await vi.advanceTimersByTimeAsync(30_000);
+    await becomeVisible();
+    expect(passes()).toEqual([2, 4]);
+
+    // Coming back online always pulls, however recent the last one.
+    listeners.get('online')?.();
+    await vi.advanceTimersByTimeAsync(20);
+    expect(passes()).toEqual([3, 5]);
+    stop();
+  });
+
+  it('pulls on the retry when the pass that should have pulled did not run', async () => {
+    vi.useFakeTimers();
+    const store = await signedInStore();
+    store.setDrive(DRIVE);
+    store.registerUnhostedDrive(DRIVE);
+    const deps = fakeDeps({
+      pullDrive: vi.fn(async () =>
+        pulled({ changedSubjects: [], removedSubjects: [] }),
+      ),
+      // Enrolling fails once (offline), so the first pass never reaches the pull.
+      setUpVaultForDrive: vi
+        .fn()
+        .mockRejectedValueOnce(new Error('offline'))
+        .mockResolvedValue({ enrollment, driveKey: KEY, keyEpoch: 1 }),
+    });
+    const stop = watchForVaultBackups(store, deps, {
+      idleMs: 10,
+      retryMs: 60_000,
+      window: null,
+    });
+
+    await vi.advanceTimersByTimeAsync(20);
+    expect(deps.pullDrive).not.toHaveBeenCalled();
+
+    // The next pass is started by an edit, and still pulls.
+    store.notifyResourceSaved(store.getResourceLoading(`${DRIVE}/doc`));
+    await vi.advanceTimersByTimeAsync(20);
+    expect(deps.pullDrive).toHaveBeenCalledTimes(1);
+    stop();
   });
 });
 

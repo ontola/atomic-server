@@ -51,6 +51,7 @@ import type {
   VaultBlobRestoreResult,
   VaultExportResult,
   VaultImportSummary,
+  VaultPullPlan,
   WorkerRequest,
   WorkerResponse,
 } from './client-db.worker.js';
@@ -165,9 +166,21 @@ export interface ClientDbQueryOpts {
 /** What a tab writes to the local database for one resource. A resource with
  *  a Loro doc is written as that doc (`loro`): the database derives the row.
  *  `jsonAd` is the row as text, for the resources that have no Loro state of
- *  their own to derive it from (a Commit, or a page without Loro loaded). */
+ *  their own to derive it from (a Commit, or a page without Loro loaded).
+ *
+ *  A write never drops what is stored: when the stored document holds ops the
+ *  snapshot lacks (a Cloud Vault pull wrote there, or another tab saved
+ *  first), the database merges the two. `replace` is for a document that is
+ *  meant to take the stored one's place and does not descend from it, because
+ *  the tab swapped its copy for an authoritative one (a query answered again,
+ *  a forced refresh); it is stored as given. */
 export type ClientDbRow =
-  | { kind: 'loro'; snapshot: Uint8Array; lastCommit?: string }
+  | {
+      kind: 'loro';
+      snapshot: Uint8Array;
+      lastCommit?: string;
+      replace?: boolean;
+    }
   | { kind: 'jsonAd'; jsonAd: string; snapshot?: Uint8Array };
 
 type PendingPutItem =
@@ -182,6 +195,7 @@ type PendingPutItem =
       subject: string;
       snapshot: Uint8Array;
       lastCommit?: string;
+      replace?: boolean;
       outbox?: ClientDbOutboxWrite;
     };
 
@@ -1082,13 +1096,15 @@ export class ClientDbWorker {
    * row and the indexes from that doc, in one transaction, then flushes like
    * {@link putResourceWithSnapshot}. `lastCommit` is the one value no doc
    * holds (it is derived from the newest envelope). Rejects when the snapshot
-   * does not import; there is no fallback to a JSON-AD row.
+   * does not import; there is no fallback to a JSON-AD row. `replace`: see
+   * {@link ClientDbRow}.
    */
   putLoroSnapshot(
     subject: string,
     snapshot: Uint8Array,
     lastCommit?: string,
     outbox?: ClientDbOutboxWrite,
+    replace?: boolean,
   ): Promise<void> {
     return this.queuePut({
       kind: 'loro',
@@ -1096,6 +1112,7 @@ export class ClientDbWorker {
       snapshot,
       lastCommit,
       outbox,
+      replace,
     });
   }
 
@@ -1153,15 +1170,19 @@ export class ClientDbWorker {
               snapshot: first.snapshot,
               lastCommit: first.lastCommit,
               outbox: first.outbox,
+              replace: first.replace,
             }
           : {
               type: 'putLoroSnapshots',
-              items: items.map(({ subject, snapshot, lastCommit, outbox }) => ({
-                subject,
-                snapshot,
-                lastCommit,
-                outbox,
-              })),
+              items: items.map(
+                ({ subject, snapshot, lastCommit, outbox, replace }) => ({
+                  subject,
+                  snapshot,
+                  lastCommit,
+                  outbox,
+                  replace,
+                }),
+              ),
             };
     } else {
       const items = run.filter(
@@ -1455,6 +1476,32 @@ export class ClientDbWorker {
       drivePseudonym,
       devicePubkey,
       objects,
+    });
+  }
+
+  /**
+   * What this device has to download to catch up with what other devices
+   * backed up. `laneHeads` is the control plane's `{device: newest segment}`
+   * map, `objectKeys` the listing. Call it with an empty listing first: when
+   * `behind` is false there is nothing to list or download.
+   * `publishedCheckpoint` is the highest `checkpoint_n` the control plane
+   * reports: with an empty listing, a number above the newest checkpoint this
+   * device holds also means `behind`, because a checkpoint pass writes no
+   * segment and may carry edits that are nowhere else.
+   */
+  vaultPullPlan(
+    drivePseudonym: string,
+    devicePubkey: string,
+    laneHeads: Record<string, number>,
+    objectKeys: string[] = [],
+    publishedCheckpoint = 0,
+  ): Promise<VaultPullPlan> {
+    return this.call('vaultPullPlan', {
+      drivePseudonym,
+      devicePubkey,
+      laneHeads,
+      objectKeys,
+      publishedCheckpoint,
     });
   }
 

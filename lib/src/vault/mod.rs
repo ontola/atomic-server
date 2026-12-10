@@ -18,6 +18,8 @@ pub mod keys;
 pub mod dek;
 #[cfg(feature = "db")]
 pub mod envelope;
+#[cfg(all(test, feature = "db"))]
+mod multi_device_tests;
 #[cfg(feature = "db")]
 pub mod pack;
 #[cfg(feature = "db")]
