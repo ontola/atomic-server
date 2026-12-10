@@ -592,3 +592,230 @@ async fn the_changes_level_skips_new_items() {
     assert_eq!(d.len(), 1);
     assert_eq!(d[0].kind, "changed");
 }
+
+const TASK: &str = "https://example.test/classes/Task";
+
+#[tokio::test]
+async fn a_new_assignee_is_told_once_without_following_anything() {
+    let w = World::new().await;
+    let n = w.notifier();
+    // The first round only starts watching the drive Anna shares with Bert.
+    assert!(n.tick(crate::utils::now()).await.unwrap().is_empty());
+
+    let task = create_as(
+        &w.store,
+        &w.bert,
+        TASK,
+        Some(&w.council),
+        "Fix the roof",
+        vec![(ASSIGNEES, agents(&[&w.anna]))],
+    )
+    .await;
+
+    let deliveries = n.tick(crate::utils::now()).await.unwrap();
+    assert_eq!(deliveries.len(), 1, "{deliveries:?}");
+    let d = &deliveries[0];
+    assert_eq!(d.agent, w.anna.subject.to_string());
+    assert_eq!(d.kind, "assigned");
+    assert_eq!(pure(&d.about), pure(&task));
+    assert_eq!(d.title, "Assigned to you: Fix the roof");
+    assert_eq!(d.body, "By Bert");
+    let items = w.inbox_items().await;
+    assert_eq!(items.len(), 1);
+    assert_eq!(
+        text(&items[0], NOTIFICATION_KIND).as_deref(),
+        Some("assigned")
+    );
+
+    // Other edits, and adding someone else, say nothing more to Anna.
+    edit_as(
+        &w.store,
+        &w.bert,
+        &task,
+        urls::NAME,
+        Value::String("Fix the roof today".into()),
+    )
+    .await;
+    edit_as(
+        &w.store,
+        &w.bert,
+        &task,
+        ASSIGNEES,
+        agents(&[&w.anna, &w.bert]),
+    )
+    .await;
+    assert!(n.tick(later()).await.unwrap().is_empty());
+
+    // Taken off and put back on: told again.
+    edit_as(&w.store, &w.bert, &task, ASSIGNEES, agents(&[&w.bert])).await;
+    assert!(n.tick(later()).await.unwrap().is_empty());
+    edit_as(&w.store, &w.bert, &task, ASSIGNEES, agents(&[&w.anna])).await;
+    let again = n.tick(later()).await.unwrap();
+    assert_eq!(again.len(), 1, "{again:?}");
+    assert_eq!(again[0].kind, "assigned");
+}
+
+#[tokio::test]
+async fn own_and_muted_assignments_are_quiet() {
+    let w = World::new().await;
+    let team = create_as(
+        &w.store,
+        &w.bert,
+        urls::DRIVE,
+        None,
+        "Team",
+        vec![
+            (urls::WRITE, agents(&[&w.anna, &w.bert])),
+            (urls::READ, agents(&[&w.anna, &w.bert])),
+        ],
+    )
+    .await;
+    let n = w.notifier();
+    n.tick(crate::utils::now()).await.unwrap();
+
+    // Anna takes a task herself.
+    create_as(
+        &w.store,
+        &w.anna,
+        TASK,
+        Some(&team),
+        "Mine",
+        vec![(ASSIGNEES, agents(&[&w.anna]))],
+    )
+    .await;
+    assert!(n.tick(later()).await.unwrap().is_empty());
+
+    // Anna does not want to hear about assignments.
+    edit_as(
+        &w.store,
+        &w.anna,
+        &w.inbox,
+        MUTED_KINDS,
+        Value::Json(serde_json::json!(["assigned"])),
+    )
+    .await;
+    create_as(
+        &w.store,
+        &w.bert,
+        TASK,
+        Some(&team),
+        "Yours",
+        vec![(ASSIGNEES, agents(&[&w.anna]))],
+    )
+    .await;
+    assert!(n.tick(later()).await.unwrap().is_empty());
+    assert!(w.inbox_items().await.is_empty());
+}
+
+/// Someone with a private drive and an Inbox of their own, so the notifier
+/// tells them things.
+async fn person(store: &Db, name: &str) -> Agent {
+    let agent = Agent::new(Some(name)).unwrap();
+    store
+        .add_resource(&agent.to_resource().unwrap())
+        .await
+        .unwrap();
+    let drive = create_as(
+        store,
+        &agent,
+        urls::DRIVE,
+        None,
+        name,
+        vec![
+            (urls::WRITE, agents(&[&agent])),
+            (urls::READ, agents(&[&agent])),
+        ],
+    )
+    .await;
+    create_as(store, &agent, INBOX_CLASS, Some(&drive), "Inbox", vec![]).await;
+    agent
+}
+
+async fn team(w: &World, members: &[&Agent]) -> String {
+    create_as(
+        &w.store,
+        &w.bert,
+        urls::DRIVE,
+        None,
+        "Team",
+        vec![
+            (urls::WRITE, agents(members)),
+            (urls::READ, agents(members)),
+        ],
+    )
+    .await
+}
+
+#[tokio::test]
+async fn adding_someone_to_a_row_assigned_before_watching_tells_only_them() {
+    let w = World::new().await;
+    let carol = person(&w.store, "Carol").await;
+    let team = team(&w, &[&w.anna, &w.bert, &carol]).await;
+    // Anna was assigned before the notifier watched this drive.
+    let task = create_as(
+        &w.store,
+        &w.bert,
+        TASK,
+        Some(&team),
+        "Paint the shed",
+        vec![(ASSIGNEES, agents(&[&w.anna]))],
+    )
+    .await;
+    let n = w.notifier();
+    assert!(n.tick(crate::utils::now()).await.unwrap().is_empty());
+
+    edit_as(
+        &w.store,
+        &w.bert,
+        &task,
+        ASSIGNEES,
+        agents(&[&w.anna, &carol]),
+    )
+    .await;
+    let d = n.tick(later()).await.unwrap();
+    assert_eq!(d.len(), 1, "{d:?}");
+    assert_eq!(d[0].agent, carol.subject.to_string());
+    assert_eq!(d[0].kind, "assigned");
+    assert!(w.inbox_items().await.is_empty(), "Anna was already on it");
+}
+
+#[tokio::test]
+async fn an_assignee_who_edits_the_row_before_the_round_is_still_told() {
+    let w = World::new().await;
+    let team = team(&w, &[&w.anna, &w.bert]).await;
+    let n = w.notifier();
+    n.tick(crate::utils::now()).await.unwrap();
+
+    let task = create_as(
+        &w.store,
+        &w.bert,
+        TASK,
+        Some(&team),
+        "Order paint",
+        vec![(ASSIGNEES, agents(&[&w.anna]))],
+    )
+    .await;
+    // Anna edits the row (and touches the list) before the next round: the
+    // assignment is still Bert's.
+    edit_as(
+        &w.store,
+        &w.anna,
+        &task,
+        urls::NAME,
+        Value::String("Order blue paint".into()),
+    )
+    .await;
+    edit_as(
+        &w.store,
+        &w.anna,
+        &task,
+        ASSIGNEES,
+        agents(&[&w.anna, &w.bert]),
+    )
+    .await;
+    let d = n.tick(later()).await.unwrap();
+    assert_eq!(d.len(), 1, "{d:?}");
+    assert_eq!(d[0].agent, w.anna.subject.to_string());
+    assert_eq!(d[0].kind, "assigned");
+    assert_eq!(d[0].body, "By Bert");
+}

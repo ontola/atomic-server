@@ -14,6 +14,7 @@ import { ShortcutsRoute } from './ShortcutsRoute';
 import { StorageRoute } from './StorageRoute';
 import { AboutRoute } from './AboutRoute';
 import { NotificationsRoute } from './NotificationsRoute';
+import { MyTasksRoute } from './MyTasksRoute';
 import { SyncRoute } from './SyncRoute';
 import { AgentSettingsRoute, ServerSettingsRoute } from './SettingsServer';
 import { pathNames } from './paths';
@@ -92,6 +93,7 @@ const routeTree = rootRoute.addChildren({
     ShareRoute,
     AboutRoute,
     NotificationsRoute,
+    MyTasksRoute,
     TokenRoute,
     HistoryRoute,
     NewRoute,

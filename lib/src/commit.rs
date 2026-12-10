@@ -32,6 +32,9 @@ pub struct CommitResponse {
     /// This, not `commit.loro_update`, is
     /// what live subscribers must receive — see [`Self::fanout_delta`].
     pub broadcast_update: Option<Vec<u8>>,
+    /// The doc's version before this commit was applied, so the drive event
+    /// can say what the commit changed (`DriveEvent::versions`).
+    pub vv_before: Option<loro::VersionVector>,
 }
 
 impl CommitResponse {
@@ -1483,6 +1486,7 @@ impl Commit {
             changed_props: applied.changed_props,
             source_id: opts.source_id.clone(),
             broadcast_update,
+            vv_before: applied.vv_before,
         })
     }
 
