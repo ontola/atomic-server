@@ -19,7 +19,7 @@ import {
   isHiddenFromChildLists,
   isStandardNamedFolder,
 } from '../helpers/hiddenFromChildLists';
-import { useSyncableSetupSubjects } from '@chunks/PluginRuns/useSyncableSetupSubjects';
+import { useSyncableSetupSubjects } from '@hooks/useSyncableSetupSubjects';
 
 /**
  * The children of a drive minus its schema plumbing, shared by the sidebar and

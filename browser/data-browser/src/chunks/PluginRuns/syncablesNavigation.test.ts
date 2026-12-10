@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { sourceKey } from './builtinSyncIdentity.js';
+import { isSyncablesNavigationTable } from '@helpers/syncableMetadata/directoryNavigation';
 import {
-  isSyncablesNavigationTable,
+  hasPossibleLegacyAccounts,
   isSyncablesPlatformRoot,
   withoutTableViews,
-} from './syncablesNavigation';
+} from '@helpers/syncableNavigationHints';
 
 const nodeId = (kind: string, connection?: string) => {
   const key = ['https://proxy.example', 'github-issues', kind, 'remote-id', ''];
@@ -159,4 +160,18 @@ it('uses the current canonical collection identity after migration retains a dir
     ),
   ).toBe(true);
   expect(classify(nodeId('account'), undefined)).toBe(true);
+});
+
+it('checks legacy Accounts only when a marked App points at a displayed child', () => {
+  const values = {
+    'local:binding': 'did:ad:accounts',
+    'local:marker': 'syncables',
+  };
+  const root = { getPropVals: () => values };
+
+  expect(hasPossibleLegacyAccounts(root, [])).toBe(false);
+  expect(hasPossibleLegacyAccounts(root, ['atomic:unrelated'])).toBe(false);
+  expect(hasPossibleLegacyAccounts(root, ['atomic:accounts'])).toBe(true);
+  values['local:marker'] = 'ordinary';
+  expect(hasPossibleLegacyAccounts(root, ['atomic:accounts'])).toBe(false);
 });

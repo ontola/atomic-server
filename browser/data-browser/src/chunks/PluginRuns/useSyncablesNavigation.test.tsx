@@ -7,7 +7,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import { core, type Resource } from '@tomic/react';
 import { sourceKey } from './builtinSyncIdentity.js';
-import { useSyncablesNavigation } from './useSyncablesNavigation';
+import { useSyncablesNavigation } from '@hooks/useSyncablesNavigation';
 
 const state = vi.hoisted(() => ({
   drive: 'atomic:drive',
@@ -87,6 +87,7 @@ it('keeps an adopted collection closed while resolving metadata and reacts to an
   const table = resource(props);
   const { result } = renderHook(() => useSyncablesNavigation(table));
   expect(result.current).toEqual({ loading: true, isDirectory: false });
+  await waitFor(() => expect(state.lookup).toHaveBeenCalledTimes(1));
   await act(async () => {
     release({ properties: { 'syncable-source-key': KEY } });
   });
