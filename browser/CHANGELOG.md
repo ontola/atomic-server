@@ -4,6 +4,9 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 ## UNRELEASED
 
+- Cloud Vault: whether a deleted resource stays deleted no longer depends on the order of the device ids. A deletion wins over edits made without knowing of it, and a resource re-created after the deletion survives. Packs gain an optional `recreated_after` field that older clients ignore.
+- Cloud Vault says when a backup is too large to store (64 MiB per object) instead of failing silently: the drive is no longer shown as backed up and the vault panel gives the reason.
+- A manual Cloud Vault restore, also from a file, now updates the resources the tab has open, so a later save no longer writes the older copy back.
 - Cloud Vault now also syncs: a device that comes back online fetches only what other devices backed up since it last looked and merges it, before it backs up. A device no longer uploads again what it restored or pulled, and two tabs no longer write the same backup segment.
 - Cloud Vault takes the next checkpoint number when another device published the same one first, instead of failing the backup.
 - Automatic Cloud Vault restore no longer stops when signing in refreshes the session for the same account; it still stops when another account signs in.

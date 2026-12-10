@@ -1804,9 +1804,41 @@ it backs up itself (`planning/encrypted-vault-format.md`, "Pull").
   `a_tab_that_is_behind_does_not_undo_what_is_stored` (the merge on write with
   no import involved, single and batched) and
   `an_explicit_replace_still_replaces`.
-  **Not in CI**: no workflow runs `wasm-pack test --node --test vault`, and
-  `a_current_state_checkpoint_is_smaller_and_restores` in that file already
-  fails on `develop`.
+  In CI: the Dagger `wasmTest` step runs `wasm-pack test --node --test vault`
+  after the Rust unit tests (15 tests; about 13 s of tests, about 30 s with a
+  warm target, about 5 minutes cold on two jobs).
+  `a_current_state_checkpoint_is_smaller_and_restores` stores a real Loro
+  document with 20 edits; it used to build its history with `putResource`,
+  which keeps none, and was red.
+- Rust, `lib/src/vault/multi_device_tests.rs`, deletions and lane order. Each
+  case runs with the three lane ids in both orders and compares a restore with
+  a pull: an edit and a later delete
+  (`an_edit_and_a_later_delete_converge_whatever_the_lane_order`), a note made
+  on one device and deleted on another
+  (`a_note_made_on_one_device_and_deleted_on_another_stays_deleted`), a
+  re-creation by a device that had applied the delete
+  (`a_recreation_that_saw_the_delete_survives_whatever_the_lane_order`), an
+  edit of the deleted note arriving next to its re-creation
+  (`an_edit_of_the_deleted_note_stays_out_of_its_recreation`), and a deletion
+  not uploaded yet (`a_deletion_not_uploaded_yet_survives_a_pull`). The first
+  three failed before the rule, each in one lane order. `pack.rs`
+  `a_reader_without_recreated_after_reads_a_pack_that_has_it` decodes a new
+  pack with the old struct. Not tested: a deletion that exists only in a
+  checkpoint, a writer that does not stamp (desktop node, 0.41.3) against a
+  re-creation, a tab re-merging a stale in-memory document.
+- vitest, a backup too large to store: `vault.test.ts` ("an object the vault
+  cannot store") checks that no upload URL is requested for an object over
+  64 MiB, that the control plane's refusal maps to the same typed error, and
+  that the problem is recorded and cleared; `vaultAutoBackup.test.ts` the
+  `too-large` outcome and its one notice; `useVaultBackedUp.test.tsx` that a
+  drive with nothing stored is not shown as backed up; `VaultPanel.test.tsx`
+  the two status lines. Not tested against a real control plane or with a
+  real object of that size.
+- vitest, a restore reaching the open tab: `vault.test.ts`
+  (`mergeImportedIntoStore`) and `vaultAutoBackup.test.ts` ("merges what a
+  restore imported into the copies the tab holds"). The call in
+  `useVaultBackup` (manual restore, restore from a file) is not rendered in a
+  test.
 
 Gaps: no test drives a real pull end to end (two browser contexts against the
 control plane; `vault-backup-restore.spec.ts` is skipped without one); the

@@ -109,6 +109,9 @@ struct Pack {
     tombstones: Vec<String>,  // deleted subjects, pure_id() form
     coverage: BTreeMap<String, u32>, // checkpoints only; format 2
     observed: BTreeMap<String, u32>, // checkpoints only; format 2
+    // Optional, omitted when empty. subject -> lane -> segment: the deletions
+    // of that subject this pack's entry was written after. See "Deletions".
+    recreated_after: BTreeMap<String, BTreeMap<String, u32>>,
 }
 
 struct PackEntry {
@@ -147,6 +150,13 @@ Two invariants carry the design:
    *delete real data* on restore. A restorer applying a tombstone must remove
    the resource and its children, not merely record a marker — the marker alone
    leaves an earlier segment's oplog free to bring it back.
+
+**`recreated_after` is an additive field, not a format bump.** A pack is a
+MessagePack map with named keys, and readers ignore keys they do not know, so
+a 0.41.3 client reads a pack that has the field exactly as before
+(`a_reader_without_recreated_after_reads_a_pack_that_has_it`). A pack without
+it, from an older writer or because nothing in it was re-created, reads as
+"written without having seen any deletion in another lane". `format` stays 2.
 
 MessagePack rather than JSON because these are byte payloads, and base64ing
 every CRDT update into JSON would inflate the one thing the format exists to
@@ -280,7 +290,10 @@ edit history. `Full` (the default, used by the automatic cadence and by
 `CurrentStateOnly` ("Discard history") ships a Loro **shallow snapshot** at the
 resource's current frontiers instead, and **no envelopes**: they attribute ops
 the pack no longer holds. The vault then holds current values only; delta packs
-written after it carry just the new ops, as always. Measured on one note
+written after it carry just the new ops, as always. It saves space only where
+there is history to drop: for a resource stored without any (one written
+through `putResource`, which re-seeds its document from the values), a shallow
+snapshot is larger than its updates. Measured on one note
 (`vault_checkpoint_history_cost`): 10 edits 11.2 KB vs 4.5 KB, 100 edits 47.8 KB
 vs 11.8 KB, 400 edits 171 KB vs 34.6 KB. What remains grows with the number of
 distinct Loro peers (the browser edits under a fresh peer id per session).
@@ -340,6 +353,59 @@ replay in key order. Loro parks such an update and does not keep it once the
 document is stored, so entries that waited are applied again after the rest of
 the batch, until a round brings nothing new. Only what still waits then counts
 as unreadable.
+
+### Deletions
+
+Lanes are read in key order, which is the order of the device ids and says
+nothing about time. Tombstones are applied by this code, not by Loro, so
+until this rule existed the result of "A edits, B deletes" depended on which
+of the two device ids sorted first: one order left the note deleted, the
+other brought it back, and a third device could end up with either.
+
+The rule is the one two peers follow in the sync engine. There a replica that
+deleted a subject refuses every update for it (`import_sync_push` skips a
+tombstoned subject), a re-creation lifts the tombstone, and a deletion that
+was applied before the subject was re-created is refused as a replay
+(`Db::apply_commit`). For the vault:
+
+**A deletion wins over every entry, except an entry whose writer had applied
+that deletion.**
+
+- A deletion in a lane segment is named by where it is stored: `(lane,
+  segment)`. Each device keeps, locally and per subject, the deletions it has
+  applied (`LaneState.deleted_at`), its own included.
+- A writer that exports an entry for a subject it holds such a record for
+  stamps the record into the pack (`recreated_after`). A later segment of the
+  deleting lane itself counts as having seen the deletion without a stamp.
+- An importer drops an entry that does not account for every deletion it has
+  applied for that subject, merges one that does, and when an entry names a
+  deletion the importer has not applied yet, puts the entry in the place of
+  what is stored (the stored document is the resource from before the
+  deletion). A tombstone from a segment is skipped when the stored subject was
+  re-created after that very deletion.
+- A deletion made here and not uploaded yet beats incoming entries, so a pull
+  cannot undo it before it is backed up.
+- A checkpoint keeps the place the plan gives it: its entries apply over
+  deletions from before it and lose to a deletion stored above its `observed`
+  mark.
+
+So the outcome is a property of the objects, not of the order they are read
+in. `multi_device_tests.rs` runs each case with the lane ids in both orders
+and compares restore and pull.
+
+Not done here:
+
+- A deletion that first reaches the vault inside a checkpoint has no segment
+  to be named by. For those the plan order still decides, as before.
+- A writer that keeps no record does not stamp: the desktop node (it never
+  pulls) and 0.41.3 clients. Their edit of a subject another device deleted
+  and re-created is dropped by a current reader, and a re-creation they write
+  after another lane's deletion loses to that deletion. Both are the same on
+  every reader, whatever the lane order.
+- A tab that holds the old document in memory can merge its old ops back into
+  a re-created resource on its next save.
+- `deleted_at` is never pruned, and a subject re-created and deleted again
+  before any export names only the first deletion.
 
 Restore imports with validation disabled. It replays history that was already
 valid when written, and re-imposing today's required-property rules on old data
@@ -449,6 +515,15 @@ checkpoint.
   proves the object was sealed by someone holding the drive key. Signing
   objects with the agent key is a planned addition for provenance across
   multi-agent drives.
+- **Objects over 64 MiB.** The control plane refuses a larger object, and a
+  checkpoint is one object, so a drive whose history seals to more than that
+  cannot publish a checkpoint (and a first backup, or one after a lane break,
+  is a checkpoint). The client checks the sealed size before it asks for an
+  upload URL and reports `VaultObjectTooLargeError`; the drive is shown as not
+  backed up when nothing of it is stored, and as "new changes are not being
+  backed up" otherwise. The object format is unchanged: splitting a checkpoint
+  over several objects is not done. The automatic pass still seals the object
+  again on each attempt.
 - **A sticky "history discarded" preference.** After "Discard history" the
   automatic cadence still takes `Full` checkpoints, which re-ship the history a
   device holds locally. The lane does not remember the choice.
