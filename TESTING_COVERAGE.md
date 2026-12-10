@@ -414,7 +414,7 @@ caught it, and if the answer is "none", that is the row to add.
 
 ## WASM database opening
 
-The redb unit test `buffered_writes_preserve_final_values_per_tree` covers same-key writes across tables, deletions, reinsertion and empty values before and after the bootstrap batch commits. The Get started Playwright journey verifies the starter document body survives a reload.
+`populate::tests::defaults_avoid_repeated_property_reads_within_each_file` checks how many resource reads an add-only import makes when definitions are already present. The redb unit test `buffered_writes_preserve_final_values_per_tree` covers same-key writes across tables, deletions, reinsertion and empty values before and after the bootstrap batch commits. The Get started Playwright journey verifies the starter document body survives a reload.
 
 Main-thread embedding (2026-11-22, #2633): `lib/src/db/snapshot_backend.rs` tests the dirty flag, a redb store surviving an export/import roundtrip, and an encrypted snapshot (ciphertext on export, wrong key refused); CI type-checks `atomic_lib` for wasm32 with `--no-default-features --features db,wasm`. Not covered: `snapshot_load`/`snapshot_save`/`flush_snapshot` (async OPFS), `WebSocketTransport` and `device_key` (IndexedDB and WebCrypto) all need a browser and have no test.
 
