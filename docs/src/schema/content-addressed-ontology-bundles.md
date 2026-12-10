@@ -21,7 +21,7 @@ The compatibility policy for v2 Properties without `classtype` is unresolved. Th
 
 Class definitions refer to Property identifiers and include required and recommended Properties and validation-relevant class constraints. Class hashes use canonical representations and a Class-specific BLAKE3 derive-key context. Since symbolic Class references remain text in Property definitions, Classes can refer to themselves or one another without cyclic hashes.
 
-A content-addressed ontology bundle includes a stable logical ontology namespace, a local-name-to-Class-ID mapping, and the complete definitions needed to verify and resolve its Classes and Properties. Its own hash identifies one exact revision. Consumers select the bundle by exact ID; no latest-revision fallback is defined. Exact field sets, prefixes, and canonical ordering remain under discussion; see the [design proposal](../../planning/content-addressed-ontology-bundles.md#proposed-model).
+A content-addressed ontology bundle includes a stable logical ontology namespace, a local-name-to-Class-ID mapping, and the complete definitions needed to verify and resolve its Classes and Properties. Its own hash identifies one exact revision. Consumers select the bundle by exact ID; no latest-revision fallback is defined. Exact field sets, prefixes, and canonical ordering remain under discussion; see the [design proposal](../../../planning/content-addressed-ontology-bundles.md#proposed-model).
 
 ## Proposed resolution and verification
 
