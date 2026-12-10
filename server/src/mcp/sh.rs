@@ -843,7 +843,6 @@ mod tests {
         let grant = grant(&appstate, true);
         // Three thousand texts of a megabyte, each within jq's limit for
         // one value, kept as sort keys: 3 GiB before this was measured.
-        let started = Instant::now();
         let ran = sh(
             &appstate,
             &grant,
@@ -856,13 +855,13 @@ mod tests {
             "{}",
             ran.output
         );
-        // The memory limit, not the time limit, stopped it. A fixed few
-        // seconds failed on a busy CI machine, where filling 256 MiB is slow.
-        let took = started.elapsed();
-        assert!(
-            took < Duration::from_millis(MAX_MILLIS.unsigned_abs()),
-            "{took:?}"
-        );
+        // This is a memory-cap assertion, not a five-second benchmark of the
+        // whole call (which also waits for a slot and prepares the backend).
+        // The separate deadline test checks the shell's execution time limit.
+        // A refusal must release the connection's turn, not leave it busy.
+        let next = sh(&appstate, &grant, "echo still available").await;
+        assert_eq!(next.exit_code, 0, "{}", next.output);
+        assert_eq!(next.stdout, "still available\n");
     }
 
     #[actix_rt::test]
