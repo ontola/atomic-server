@@ -4082,7 +4082,10 @@ export class Store {
     // it shows up in the switcher. This must be a second commit: the drive's
     // genesis commit is signed before this value exists, so it can't be part
     // of the creation commit.
-    drive.push(server.properties.drives, [drive.subject], true);
+    if (!drive.getSubjects(server.properties.drives).includes(drive.subject)) {
+      drive.push(server.properties.drives, [drive.subject], true);
+    }
+
     await drive.save();
 
     // Capture any local pointer before the server fetch. A failed GET
@@ -4144,14 +4147,19 @@ export class Store {
         : undefined;
     }
 
-    await agentResource.set(
-      core.properties.personalDrive,
-      drive.subject,
-      false,
-    );
+    if (agentResource.get(core.properties.personalDrive) !== drive.subject) {
+      await agentResource.set(
+        core.properties.personalDrive,
+        drive.subject,
+        false,
+      );
+    }
 
     if (agentName) {
-      await agentResource.set(core.properties.name, agentName, false);
+      if (agentResource.get(core.properties.name) !== agentName) {
+        await agentResource.set(core.properties.name, agentName, false);
+      }
+
       const currentIsA = (agentResource.get(core.properties.isA) ??
         []) as string[];
 

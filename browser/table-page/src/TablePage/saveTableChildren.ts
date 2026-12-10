@@ -1,0 +1,35 @@
+import { perfSpan, type Resource } from '@tomic/react';
+
+/** Mint in spec order, including for resumable installations. Once their parent
+ * is durable, independent children can wait for storage and the server together. */
+export async function saveTableChildren<T>(
+  inputs: readonly T[],
+  span: 'table.row' | 'table.view' | 'table.tag',
+  create: (input: T) => Promise<Resource>,
+  sequential = false,
+): Promise<string[]> {
+  const subjects: string[] = [];
+  const batchSize = sequential ? 1 : 8;
+
+  for (let offset = 0; offset < inputs.length; offset += batchSize) {
+    const batch: Array<{ resource: Resource; end: () => void }> = [];
+
+    for (const input of inputs.slice(offset, offset + batchSize)) {
+      const end = perfSpan(span);
+      const resource = await create(input);
+      batch.push({ resource, end });
+      subjects.push(resource.subject);
+    }
+
+    const writes = await Promise.allSettled(
+      batch.map(async ({ resource, end }) => {
+        await resource.save();
+        end();
+      }),
+    );
+    const failure = writes.find(write => write.status === 'rejected');
+    if (failure) throw failure.reason;
+  }
+
+  return subjects;
+}

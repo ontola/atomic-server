@@ -11,7 +11,7 @@ import {
 import { core } from './ontologies/core.js';
 import { server } from './ontologies/server.js';
 import { Store } from './store.js';
-import { testStore } from './test-store.js';
+import { mockLocalPersistence, testStore } from './test-store.js';
 
 const GENESIS = 'https://atomicdata.dev/properties/genesis';
 const FAVORITES = 'https://atomicdata.dev/properties/favorites';
@@ -105,6 +105,38 @@ describe('deterministic personal drive', () => {
     const second = await store.ensurePrivateDrive('Other name');
     expect(second.subject).toBe(first.subject);
     expect(second).toBe(first);
+  });
+
+  it('does not persist unchanged home links when provisioning the welcome drive', async ({
+    expect,
+  }) => {
+    const { store } = await testStore();
+    const keys = await Agent.generateKeyPair();
+    const agent = new Agent(
+      new JSCryptoProvider(keys.privateKey),
+      `atomic:agent:${keys.publicKey}`,
+    );
+    store.setAgent(agent);
+    const put = mockLocalPersistence(store);
+    store.setServerUrl(store.getServerUrl(), { connect: false });
+    const profile = store.getResourceLoading(agent.subject!, {
+      newResource: true,
+    });
+    await profile.set(core.properties.isA, [core.classes.agent], false);
+    await profile.save();
+    const home = await store.ensurePrivateDrive();
+    expect(profile.get(core.properties.personalDrive)).toBe(home.subject);
+
+    put.mockClear();
+    await store.ensurePrivateDrive();
+    expect(put).not.toHaveBeenCalled();
+
+    // Pending edits still reach the normal save boundary.
+    await home.set(core.properties.name, 'Renamed at home', false);
+    await store.ensurePrivateDrive();
+    expect(put.mock.calls.some(([subject]) => subject === home.subject)).toBe(
+      true,
+    );
   });
 
   it('does not rename a personal drive the user has titled', async ({

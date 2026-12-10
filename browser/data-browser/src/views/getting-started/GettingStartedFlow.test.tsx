@@ -20,6 +20,7 @@ const state = vi.hoisted(() => ({
   unavailable: false,
   fetchManagedInfo: vi.fn(),
   startLocalIdentity: vi.fn(),
+  preloadEditor: vi.fn(async () => {}),
   startWelcomeDrive: vi.fn(),
   nudge: vi.fn(),
   navigate: vi.fn(),
@@ -62,6 +63,9 @@ const state = vi.hoisted(() => ({
     ) => Promise<string>
   >(async () => 'plain'),
   applyBroughtAlong: vi.fn(async () => true),
+}));
+vi.mock('../../chunks/RTE/LazyCollaborativeEditor', () => ({
+  LazyCollaborativeEditor: { preload: state.preloadEditor },
 }));
 vi.mock('../ResourceRow', () => ({
   ResourceRow: ({ subject }: { subject: string }) => <span>{subject}</span>,
@@ -317,10 +321,16 @@ it.each([true, false])(
 );
 
 it('starts with a real local identity and lands on the Start here document of the Welcome drive, without a nudge', async () => {
+  state.preloadEditor.mockReturnValueOnce(new Promise<void>(() => {}));
   await show();
+  expect(state.preloadEditor).not.toHaveBeenCalled();
   await act(async () => {
     fireEvent.click(screen.getByRole('button', { name: 'Get started' }));
   });
+  expect(state.preloadEditor).toHaveBeenCalledTimes(1);
+  expect(state.preloadEditor.mock.invocationCallOrder[0]).toBeLessThan(
+    state.startLocalIdentity.mock.invocationCallOrder[0],
+  );
   expect(state.startLocalIdentity).toHaveBeenCalledWith(state.store);
   expect(state.setAgent).toHaveBeenCalledWith({ subject: 'did:ad:agent:new' });
   expect(state.startWelcomeDrive).toHaveBeenCalledWith(

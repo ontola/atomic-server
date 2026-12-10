@@ -27,6 +27,7 @@ import { deviceHasDriveData } from '../../helpers/driveData';
 import { discoverHomeServerForApp } from '../../helpers/discoverHomeServer';
 import { startLocalIdentity } from '../../helpers/startLocalIdentity';
 import { startWelcomeDrive } from '../../helpers/startWelcomeDrive';
+import { LazyCollaborativeEditor } from '../../chunks/RTE/LazyCollaborativeEditor';
 import { openPrivateHome } from '../../helpers/openPrivateHome';
 import { privateHomeNudge } from '../../helpers/privateHomeNudge';
 import { withDeadline } from '../../helpers/withDeadline';
@@ -999,6 +1000,8 @@ export function GettingStartedFlow({
    * opened at once. No profile, secret or email; those come later, if wanted.
    */
   async function handleGetStarted() {
+    // The starter opens a document. Load its editor while the drive is written.
+    void LazyCollaborativeEditor.preload?.().catch(() => undefined);
     setError(undefined);
     setWorkspaceStage('setup');
     setStep('opening-workspace');

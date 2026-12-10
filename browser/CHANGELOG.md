@@ -4,7 +4,7 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 ## UNRELEASED
 
-- The browser loads less JavaScript on startup, shows progress when creating a drive, and opens new tables sooner. Sign-in stays available while a slow server checks whether it accepts new drives.
+- The browser loads less JavaScript on startup, shows progress when creating a drive, and opens new tables and the first workspace sooner. Sign-in stays available while a slow server checks whether it accepts new drives.
 
 - Cloud Vault recovers listed drives whose local data is missing and preserves newer items when a snapshot restore is incomplete.
 

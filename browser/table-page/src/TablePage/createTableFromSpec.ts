@@ -20,6 +20,7 @@ import {
   tryExpandRef,
   urls,
 } from '@tomic/react';
+import { saveTableChildren } from './saveTableChildren.js';
 import { ViewKind } from './tableViewKinds.js';
 import type { FilterOperator } from './tableFiltering.js';
 import {
@@ -899,32 +900,6 @@ export function buildViewPropVals(
 }
 
 /**
- * Creates one view under `table` and returns it. Linking it into the table's
- * `tableViews` is the caller's job — a table's views are all written to the
- * same two properties, so a table built from a spec links them in a single
- * commit rather than one per view.
- */
-async function createViewResource(
-  store: Store,
-  table: Resource,
-  view: TableViewSpec,
-  columnSubjectByName: Record<string, string>,
-  tagsByColumn: Record<string, Record<string, string>>,
-  pathNames: Record<string, DerivedVarBinding>,
-): Promise<Resource> {
-  const viewResource = await store.newResource({
-    parent: table.subject,
-    isA: dataBrowser.classes.view,
-    propVals: buildViewPropVals(view, columnSubjectByName, tagsByColumn, {
-      pathNames,
-    }),
-  });
-  await viewResource.save();
-
-  return viewResource;
-}
-
-/**
  * Builds a complete table — row class, columns, table resource, and any saved
  * views — from one declarative spec. This is the single primitive behind both
  * the in-app table templates and the assistant's `create_table` tool: callers
@@ -1017,33 +992,22 @@ export async function buildTableFromSpec(
   await table.save();
   closeTable();
 
-  const viewSubjects: string[] = [];
-  let defaultViewSubject: string | undefined;
-
+  const views = spec.views ?? [];
   const pathNames = await pathFormulaNames(
     store,
     rowClass.subject,
     Object.values(columns),
-    spec.views ?? [],
+    views,
   );
-
-  for (const view of spec.views ?? []) {
-    const closeView = perfSpan('table.view');
-    const created = await createViewResource(
-      store,
-      table,
-      view,
-      columns,
-      tags,
-      pathNames,
-    );
-    closeView();
-    viewSubjects.push(created.subject);
-
-    if (view.default) {
-      defaultViewSubject = created.subject;
-    }
-  }
+  const viewSubjects = await saveTableChildren(views, 'table.view', view =>
+    store.newResource({
+      parent: table.subject,
+      isA: dataBrowser.classes.view,
+      propVals: buildViewPropVals(view, columns, tags, { pathNames }),
+    }),
+  );
+  const defaultViewSubject =
+    viewSubjects[views.findLastIndex(view => view.default)];
 
   if (viewSubjects.length > 0) {
     const closeLink = perfSpan('table.linkViews', { n: viewSubjects.length });
@@ -1060,19 +1024,16 @@ export async function buildTableFromSpec(
     closeLink();
   }
 
-  const rowSubjects: string[] = [];
-
-  for (const row of spec.rows ?? []) {
-    const closeRow = perfSpan('table.row');
-    const rowResource = await store.newResource({
-      parent: table.subject,
-      isA: rowClass.subject,
-      propVals: rowToPropVals(row, columns, tags),
-    });
-    await rowResource.save();
-    closeRow();
-    rowSubjects.push(rowResource.subject);
-  }
+  const rowSubjects = await saveTableChildren(
+    spec.rows ?? [],
+    'table.row',
+    row =>
+      store.newResource({
+        parent: table.subject,
+        isA: rowClass.subject,
+        propVals: rowToPropVals(row, columns, tags),
+      }),
+  );
 
   closeBuild();
 

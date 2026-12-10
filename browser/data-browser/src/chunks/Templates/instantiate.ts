@@ -129,6 +129,8 @@ export async function instantiateTemplate(
       const resource = await store.newResource({
         parent: target.parent,
         isA: dataBrowser.classes.documentV2,
+        // Its ID exists now for links, but the first commit can include the body.
+        deferGenesis: true,
         propVals: { [core.properties.name]: part.name },
       });
       documents.push({

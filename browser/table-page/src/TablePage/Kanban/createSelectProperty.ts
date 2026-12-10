@@ -12,6 +12,7 @@ import {
   getEffectiveConstraint,
   type ConstraintPatch,
 } from '@tomic/react';
+import { saveTableChildren } from '../saveTableChildren.js';
 import { sortSubjectList } from '@tomic/resource-ui/views/OntologyPage/sortSubjectList';
 import { stringToSlug } from '@tomic/resource-ui/helpers/stringToSlug';
 import { randomItem } from '@tomic/resource-ui/helpers/randomItem';
@@ -466,9 +467,6 @@ export async function createOptionTags(
    */
   fallbackParent?: string,
 ): Promise<{ subjects: string[]; byName: Record<string, string> }> {
-  const subjects: string[] = [];
-  const byName: Record<string, string> = {};
-
   // Hosted vocabulary properties cannot have children on this server.
   const ownProperty =
     isAtomicIdentifier(propertySubject) ||
@@ -480,19 +478,17 @@ export async function createOptionTags(
     !isAtomicIdentifier(parent) && isOwnServerUrl(parent, store.getServerUrl());
   // With HTTP names the previous tag must exist before testing the next URL
   // for collisions. Atomic IDs are minted locally, so sibling saves can overlap.
-  const batchSize = needsUniqueUrl ? 1 : 8;
-
-  for (let offset = 0; offset < seeds.length; offset += batchSize) {
-    const batch: Array<{ tag: Resource; close: () => void }> = [];
-
-    for (const seed of seeds.slice(offset, offset + batchSize)) {
-      const close = perfSpan('table.tag');
+  const subjects = await saveTableChildren(
+    seeds,
+    'table.tag',
+    async seed => {
       const closeSubject = perfSpan('table.tagUniqueSubject');
       const subject = needsUniqueUrl
         ? await store.buildUniqueSubjectFromParts(['tag', seed.name], parent)
         : undefined;
       closeSubject();
-      const tag = await store.newResource({
+
+      return store.newResource({
         subject,
         parent,
         isA: dataBrowser.classes.tag,
@@ -507,20 +503,12 @@ export async function createOptionTags(
           ...(seed.emoji ? { [dataBrowser.properties.emoji]: seed.emoji } : {}),
         },
       });
-      batch.push({ tag, close });
-      subjects.push(tag.subject);
-      byName[seed.name] = tag.subject;
-    }
-
-    const writes = await Promise.allSettled(
-      batch.map(async ({ tag, close }) => {
-        await tag.save();
-        close();
-      }),
-    );
-    const failure = writes.find(write => write.status === 'rejected');
-    if (failure) throw failure.reason;
-  }
+    },
+    needsUniqueUrl,
+  );
+  const byName = Object.fromEntries(
+    seeds.map((seed, index) => [seed.name, subjects[index]]),
+  );
 
   return { subjects, byName };
 }

@@ -145,6 +145,9 @@ journeyTest(
       })
       .toBe(subject);
     await expect(page).not.toHaveURL(/\/app\/welcome/);
+    await expect(
+      page.getByText('There is nothing you have to do'),
+    ).toBeVisible();
   },
 );
 
