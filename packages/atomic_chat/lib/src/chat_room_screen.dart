@@ -9,7 +9,7 @@ import 'package:flutter/rendering.dart' show ScrollCacheExtent;
 
 import 'app_shell.dart' show ShellScope;
 import 'app_top_bar.dart';
-import 'meeting_call.dart';
+import 'package:atomic_embed/atomic_embed.dart' show MeetingCall;
 import 'follow_controller.dart';
 import 'presence_facepile.dart';
 import 'home_sections.dart' show HomeSection;

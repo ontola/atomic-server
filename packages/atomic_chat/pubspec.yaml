@@ -9,6 +9,8 @@ environment:
 dependencies:
   atomic_sync_ui:
     path: ../atomic_sync_ui
+  atomic_embed:
+    path: ../atomic_embed
   flutter:
     sdk: flutter
   flutter_svg: ^2.2.0

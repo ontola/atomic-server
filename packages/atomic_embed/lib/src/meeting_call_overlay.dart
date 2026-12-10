@@ -37,7 +37,7 @@ class _CallView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final c = context.appColors;
+    final c = Theme.of(context).colorScheme;
     final room = MediaQuery.sizeOf(context);
     final pad = MediaQuery.paddingOf(context);
     final Rect rect;
@@ -69,8 +69,8 @@ class _CallView extends StatelessWidget {
       child: Material(
         key: const ValueKey('meeting-call'),
         elevation: full || dock != null ? 0 : 8,
-        color: c.bgBody,
-        shadowColor: c.panelShadow,
+        color: c.surface,
+        shadowColor: c.shadow,
         borderRadius: BorderRadius.circular(full || dock != null ? 0 : 12),
         clipBehavior: Clip.antiAlias,
         child: Stack(fit: StackFit.expand, children: [
@@ -79,7 +79,7 @@ class _CallView extends StatelessWidget {
           Padding(
             padding: full ? pad : EdgeInsets.zero,
             child: page == null
-                ? const Center(child: AtomicSpinner())
+                ? const Center(child: CircularProgressIndicator(strokeWidth: 2))
                 : page.build(),
           ),
           if (!call.expanded && dock == null)
@@ -115,7 +115,7 @@ class _CallView extends StatelessWidget {
                 key: const ValueKey('meeting-call-leave'),
                 tooltip: 'Leave call',
                 icon: Icons.call_end,
-                color: c.alert,
+                color: c.error,
                 onPressed: call.leave,
               ),
             ]),

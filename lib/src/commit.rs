@@ -108,6 +108,40 @@ pub struct CommitApplied {
     pub entry_changes: Vec<crate::chat_log::EntryChange>,
 }
 
+/// Sets `drive` from the parent's drive at genesis, whenever `parent` changed
+/// and whenever a commit touches `drive` itself (the stamp is not the
+/// writer's to choose): `drive` is a rights shortcut and the scope of the
+/// query index and of sync, so it must follow the resource when it moves to
+/// another drive. Leaves it as it is when the parent is not on this node, and
+/// returns whether it derived one.
+async fn derive_drive(
+    store: &impl Storelike,
+    applied: &mut CommitApplied,
+    is_new: bool,
+) -> AtomicResult<bool> {
+    let parent_changed = applied.changed_props.iter().any(|p| p == urls::PARENT);
+    let drive_changed = applied.changed_props.iter().any(|p| p == urls::DRIVE_PROP);
+    if !(is_new || parent_changed || drive_changed) {
+        return Ok(false);
+    }
+    let Ok(parent_val) = applied.resource_new.get(urls::PARENT) else {
+        return Ok(false);
+    };
+    let parent_subject = crate::Subject::from(parent_val.to_string());
+    let Ok(parent_res) = store.get_resource(&parent_subject).await else {
+        return Ok(false);
+    };
+    let drive = match parent_res.get(urls::DRIVE_PROP) {
+        Ok(d) => d.to_string(),
+        Err(_) => parent_subject.to_string(),
+    };
+    applied.resource_new.set_unsafe(
+        urls::DRIVE_PROP.into(),
+        crate::values::Value::AtomicUrl(drive.into()),
+    )?;
+    Ok(true)
+}
+
 #[derive(Clone, Debug)]
 /// Describes options for applying a Commit.
 /// Skip the checks you don't need to get better performance, or if you want to break the rules a little.
@@ -1296,23 +1330,7 @@ impl Commit {
             // races ahead of its drive.
             let drive_changed = applied.changed_props.contains(urls::DRIVE_PROP);
             if is_new || parent_changed || drive_changed {
-                let mut derived = false;
-                if let Ok(parent_val) = applied.resource_new.get(urls::PARENT) {
-                    let parent_subject = crate::Subject::from(parent_val.to_string());
-
-                    if let Ok(parent_res) = store.get_resource(&parent_subject).await {
-                        let drive = match parent_res.get(urls::DRIVE_PROP) {
-                            Ok(d) => d.to_string(),
-                            Err(_) => parent_subject.to_string(),
-                        };
-                        applied.resource_new.set_unsafe(
-                            urls::DRIVE_PROP.into(),
-                            crate::values::Value::AtomicUrl(drive.into()),
-                        )?;
-                        derived = true;
-                    }
-                }
-
+                let derived = derive_drive(store, &mut applied, is_new).await?;
                 if !derived && !commit.destroy.unwrap_or(false) {
                     if let Ok(stamp) = applied.resource_new.get(urls::DRIVE_PROP) {
                         let drive_subject = crate::Subject::from(stamp.to_string());
@@ -1405,6 +1423,12 @@ impl Commit {
                     }
                 }
             }
+        } else {
+            // Applied without rights checks (this device's own writes, peer
+            // commits): `drive` still has to follow `parent`, or a resource
+            // moved to another drive stays indexed, listed and synced under the
+            // old one.
+            derive_drive(store, &mut applied, is_new).await?;
         };
         // Check if all required props are there
         if opts.validate_schema {
