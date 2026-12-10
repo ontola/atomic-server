@@ -551,20 +551,21 @@ mod test {
         let other = atomic_lib::test_utils::create_test_drive(store)
             .await
             .unwrap();
-        let plugin = crate::plugins::test_fixture::genesis(
-            store,
-            vec![
-                (
-                    atomic_lib::urls::PARENT,
-                    atomic_lib::Value::AtomicUrl(own.clone()),
-                ),
-                (
-                    atomic_lib::urls::NAME,
-                    atomic_lib::Value::String("plugin".into()),
-                ),
-            ],
-        )
-        .await;
+        let mut plugin = atomic_lib::Resource::new("did:ad:placeholder".into());
+        plugin
+            .set_unsafe(
+                atomic_lib::urls::PARENT.into(),
+                atomic_lib::Value::AtomicUrl(own.clone()),
+            )
+            .unwrap();
+        plugin
+            .set_unsafe(
+                atomic_lib::urls::NAME.into(),
+                atomic_lib::Value::String("plugin".into()),
+            )
+            .unwrap();
+        plugin.save_as_genesis(store).await.unwrap();
+        let plugin = plugin.get_subject().to_string();
 
         plugin_in_drive(store, own.as_str(), &plugin)
             .await
