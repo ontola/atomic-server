@@ -160,6 +160,8 @@ function Headline({ group }: { group: NotificationGroup }): React.JSX.Element {
       ) : (
         <>{`${who}: ${count} replies to you in ${on}`}</>
       );
+    case 'assigned':
+      return <>{`${who} assigned ${on} to you`}</>;
     default:
       return <>{stored}</>;
   }

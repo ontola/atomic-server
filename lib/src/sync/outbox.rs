@@ -765,6 +765,7 @@ mod tests {
                 changed_props: Default::default(),
                 source_id: None,
                 broadcast_update: None,
+                vv_before: None,
             };
             outbox.mark_dirty(&response).await.unwrap();
         }

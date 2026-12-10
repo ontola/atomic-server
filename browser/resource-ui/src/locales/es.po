@@ -1251,6 +1251,7 @@ msgstr "Documento"
 
 #: ../data-browser/src/chunks/PluginRuns/IntegrationConnection.tsx
 #: ../data-browser/src/chunks/PluginRuns/PluginPage.tsx
+#: ../data-browser/src/chunks/PluginRuns/syncablesViews.ts
 #: ../data-browser/src/components/SideBar/AccountMenu.tsx
 #: ../data-browser/src/components/SideBar/SideBarDrive.tsx
 msgid "Sync"
@@ -1811,13 +1812,18 @@ msgid "Toggle whether this resource appears in your Favorites."
 msgstr "Elige si este recurso aparece en tus favoritos."
 
 #: ../data-browser/src/actions/resourceActions.tsx
-#: ../table-page/src/DashboardPage/blocks/ViewBlock.tsx
 #: ../data-browser/src/chunks/PluginRuns/CatalogApps.tsx
-#: ../table-page/src/TablePage/Issues/IssueRow.tsx
-#: ../table-page/src/TablePage/Kanban/KanbanCard.tsx
+#: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
+#: ../data-browser/src/chunks/PluginRuns/SyncableCollectionView.tsx
+#: ../data-browser/src/chunks/PluginRuns/useSyncableTableNavigation.tsx
+#: ../data-browser/src/chunks/PluginRuns/useSyncableTableNavigation.tsx
+#: ../data-browser/src/chunks/PluginRuns/useSyncableTableNavigation.tsx
 #: ../data-browser/src/components/Settings/DriveSettings.tsx
 #: ../data-browser/src/components/Settings/DriveSettings.tsx
 #: ../data-browser/src/routes/IntegrationStore.tsx
+#: ../table-page/src/DashboardPage/blocks/ViewBlock.tsx
+#: ../table-page/src/TablePage/Issues/IssueRow.tsx
+#: ../table-page/src/TablePage/Kanban/KanbanCard.tsx
 msgid "Open"
 msgstr "Abrir"
 
@@ -1999,10 +2005,11 @@ msgstr "Crear"
 msgid "Ok"
 msgstr "Aceptar"
 
-#: ../table-page/src/DashboardPage/BlockConfigDialog.tsx
 #: ../data-browser/src/chunks/FormBuilder/FieldOptions/LinkOptionsDialog.tsx
+#: ../data-browser/src/chunks/PluginRuns/syncablesViews.ts
 #: ../data-browser/src/components/forms/NewForm/CustomCreateActions/CustomForms/NewTableDialog.tsx
 #: ../data-browser/src/views/OntologyPage/Class/NewClassInstanceButton.tsx
+#: ../table-page/src/DashboardPage/BlockConfigDialog.tsx
 msgid "Table"
 msgstr "Tabla"
 
@@ -3054,6 +3061,7 @@ msgstr "Arrastrar columna"
 msgid "View"
 msgstr "Ver"
 
+#: ../data-browser/src/chunks/PluginRuns/SyncableFilterBar.tsx
 #: ../table-page/src/TablePage/TableHeadingMenu.tsx
 #: ../table-page/src/TablePage/TableViewTabs.tsx
 #: ../table-page/src/TablePage/TableViewTabs.tsx
@@ -3404,6 +3412,7 @@ msgstr "Configurando el calendario…"
 msgid "Previous month"
 msgstr "Mes anterior"
 
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
 #: ../table-page/src/TablePage/Calendar/CalendarView.tsx
 msgid "Today"
 msgstr "Hoy"
@@ -5054,6 +5063,7 @@ msgstr "Texto del botón"
 
 #: ../data-browser/src/actions/runAction.ts
 #: ../data-browser/src/chunks/PluginRuns/IntegrationActions.tsx
+#: ../data-browser/src/chunks/PluginRuns/SyncableCollectionView.tsx
 #: ../table-page/src/TablePage/NewColumnButton.tsx
 msgid "Action"
 msgstr "Acción"
@@ -7301,6 +7311,7 @@ msgstr "Aún no hay automatizaciones."
 msgid "Connect services to this workspace. Your data and views stay here when sync is paused."
 msgstr "Conecta servicios a este espacio de trabajo. Tus datos y vistas permanecen aquí cuando la sincronización está en pausa."
 
+#: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
 #: ../data-browser/src/chunks/PluginRuns/WorkspaceControls.tsx
 msgid "Connect a service"
 msgstr "Conectar un servicio"
@@ -7332,6 +7343,7 @@ msgstr "Todo el día"
 msgid "{0} · Recurring meeting (opens its series or exception)"
 msgstr "{0} · Reunión recurrente (abre su serie o excepción)"
 
+#: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
 #: ../data-browser/src/components/Settings/IntegrationSettings.tsx
 msgid "Integration proxy"
 msgstr "Proxy de integración"
@@ -8082,6 +8094,7 @@ msgid "<0/> Copy link"
 msgstr "<0/> Copiar enlace"
 
 #: ../data-browser/src/chunks/FormBuilder/ConditionsEditor.tsx
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
 #: ../data-browser/src/components/Share/ShareDialog.tsx
 #: ../data-browser/src/views/Installation/InstallationPage.tsx
 msgid "Done"
@@ -8495,9 +8508,13 @@ msgid "Install {0}"
 msgstr "Instalar {0}"
 
 #. 0: app.name
+#. 0: name
+#. 0: relationship.title
 #. 0: driveName
 #. 0: driveName
 #: ../data-browser/src/chunks/PluginRuns/CatalogApps.tsx
+#: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
+#: ../data-browser/src/chunks/PluginRuns/SyncableFilterBar.tsx
 #: ../data-browser/src/components/SideBar/SideBarDrive.tsx
 #: ../data-browser/src/components/SideBar/SideBarDrive.tsx
 msgid "Open {0}"
@@ -8564,11 +8581,6 @@ msgstr "Reabrir"
 #: ../table-page/src/TablePage/Issues/IssueRow.tsx
 msgid "Reopen {0}"
 msgstr "Reabrir {0}"
-
-#. 0: title
-#: ../table-page/src/TablePage/Issues/IssueRow.tsx
-msgid "Close {0}"
-msgstr "Cerrar {0}"
 
 #: ../table-page/src/TablePage/Issues/IssuesView.tsx
 msgid "This table has no status or checkbox column to tell open from closed, so it cannot be shown as an issue list."
@@ -11696,6 +11708,7 @@ msgstr "Ajustes de la cuenta"
 msgid "<0/> asks to use your Atomic data. It has its own key, so your secret stays with you, and you can revoke it at any time."
 msgstr "<0/> solicita usar tus datos de Atomic. Tiene su propia clave, por lo que tu secreto se queda contigo y puedes revocarla en cualquier momento."
 
+#: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
 #: ../data-browser/src/components/Settings/AccountSettings.tsx
 msgid "Connected apps"
 msgstr "Aplicaciones conectadas"
@@ -12873,6 +12886,7 @@ msgstr "O describe lo que necesitas"
 msgid "Start with"
 msgstr "Empezar con"
 
+#: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
 #: ../data-browser/src/views/Drive/EmptyDriveStart.tsx
 msgid "Adding…"
 msgstr "Añadiendo…"
@@ -12963,6 +12977,8 @@ msgstr "Exportar enlaces de invitación"
 msgid "Lane options"
 msgstr "Opciones de la columna"
 
+#: ../data-browser/src/chunks/PluginRuns/SyncableFilterBar.tsx
+#: ../data-browser/src/chunks/PluginRuns/SyncableFilterBar.tsx
 #: ../table-page/src/TablePage/TableFilterBar.tsx
 msgid "Add filter"
 msgstr "Añadir filtro"
@@ -14388,82 +14404,11 @@ msgstr "Lee una columna a través de un enlace con un punto, como{0} <0/>, o usa
 #: ../data-browser/src/helpers/managed/vaultAutoBackup.ts
 msgid "Cloud Vault could only restore part of this workspace. Some history or files could not be opened."
 msgstr "Cloud Vault solo pudo restaurar parte de este espacio de trabajo. No se pudo abrir parte del historial o de los archivos."
+
 #. 0: syncChange.progress.done.toLocaleString(); 1: syncChange.progress.total.toLocaleString()
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "Downloading to this device: {0} of {1} items…"
 msgstr "Descargando en este dispositivo: {0} de {1} elementos…"
-
-#. 0: index + 1
-#: ../data-browser/src/chunks/AI/MCPConfigTab.tsx
-msgid "Header {0} key"
-msgstr "Clave del encabezado {0}"
-
-#: ../data-browser/src/chunks/AI/MCPConfigTab.tsx
-msgid "Header key"
-msgstr "Clave del encabezado"
-
-#. 0: index + 1
-#: ../data-browser/src/chunks/AI/MCPConfigTab.tsx
-msgid "Header {0} value"
-msgstr "Valor del encabezado {0}"
-
-#: ../data-browser/src/chunks/AI/MCPConfigTab.tsx
-msgid "Header value"
-msgstr "Valor del encabezado"
-
-#: ../data-browser/src/chunks/AI/MCPConfigTab.tsx
-msgid "Remove header"
-msgstr "Eliminar encabezado"
-
-#. 0: minutes
-#: ../data-browser/src/components/Vault/VaultPanel.tsx
-msgid "{0} min ago"
-msgstr "Hace {0} min"
-
-#. 0: hours
-#: ../data-browser/src/components/Vault/VaultPanel.tsx
-msgid "{0}h ago"
-msgstr "Hace {0} h"
-
-#: ../data-browser/src/helpers/syncPresentation.ts
-msgid "This drive is still syncing with a server, but Cloud Server hosting has not been confirmed."
-msgstr "Esta unidad sigue sincronizándose con un servidor, pero no se ha confirmado el alojamiento del servidor en la nube."
-
-#: ../data-browser/src/chunks/AI/RealAIChat.tsx
-#: ../data-browser/src/chunks/AI/RealAIChat.tsx
-msgid "Choose a model that supports attachments first."
-msgstr "Elige primero un modelo que admita archivos adjuntos."
-
-#. 0: sentTo
-#: ../data-browser/src/views/getting-started/AccountSignInPanel.tsx
-msgid "We sent a link to {0}. Open it, then come back here: this page continues by itself."
-msgstr "Hemos enviado un enlace a {0}. Ábrelo y vuelve aquí: esta página continúa sola."
-
-#. 0: restore.email
-#: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
-msgid "You’re signed in as {0}, but this browser needs your account key to open this private drive. Paste your saved agent secret below. No account recovery backup is available."
-msgstr "Has iniciado sesión como {0}, pero este navegador necesita la clave de tu cuenta para abrir esta unidad privada. Pega el secreto de agente que guardaste a continuación. No hay ninguna copia de seguridad de recuperación de la cuenta disponible."
-
-#. 0: name; 1: write ? 'read and edit' \\: 'read'
-#: ../data-browser/src/routes/ConnectAgentRoute.tsx
-msgid "{0} can now {1} what you shared. You can go back to it. To stop it, revoke it under Connected apps in your account settings."
-msgstr "{0} ya puede {1} lo que has compartido. Puedes volver a ella. Para detenerla, revócala en Aplicaciones conectadas, en los ajustes de tu cuenta."
-
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "This drive hasn’t been synced. It’s safe here, but not backed up and not on your other devices."
-msgstr "Esta unidad no se ha sincronizado. Está segura aquí, pero no tiene copia de seguridad ni está en tus otros dispositivos."
-
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "Cloud Server isn’t on for this drive. This server only accepts it for a short while; after that it stops syncing. Set up Cloud Server to keep it here, or turn off sync to keep it on this device only."
-msgstr "El servidor en la nube no está activado para esta unidad. Este servidor solo la acepta durante un breve periodo; después dejará de sincronizarse. Configura el servidor en la nube para conservarla aquí o desactiva la sincronización para mantenerla solo en este dispositivo."
-
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "Not hosted yet"
-msgstr "Aún no está alojada"
-
-#: ../data-browser/src/components/SideBar/SideBarDrive.tsx
-msgid "This drive is not synced to your other devices. Open the sync settings."
-msgstr "Esta unidad no se sincroniza con tus otros dispositivos. Abre los ajustes de sincronización."
 
 #: ../data-browser/src/chunks/AppPage/AppFrame.tsx
 msgid "This view cannot connect an account"
@@ -14585,15 +14530,6 @@ msgstr "Cuenta sincronizable"
 msgid "A connected account through which remote collection instances can be discovered."
 msgstr "Una cuenta conectada que permite descubrir instancias de colecciones remotas."
 
-#: ../data-browser/src/chunks/AppPage/index.tsx
-msgid "Integration installed in this drive. Manage connected accounts from Apps."
-msgstr "Integración instalada en esta unidad. Gestiona las cuentas conectadas desde Apps."
-
-#: ../data-browser/src/chunks/PluginRuns/BuiltinSyncablesApp.tsx
-#: ../data-browser/src/chunks/PluginRuns/BuiltinSyncablesApp.tsx
-msgid "Opening integration…"
-msgstr "Abriendo integración…"
-
 #: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
 msgid "Loading integration proxy catalog…"
 msgstr "Cargando el catálogo del proxy de integración…"
@@ -14626,16 +14562,8 @@ msgid "Add {0} to drive"
 msgstr "Añadir {0} a la unidad"
 
 #: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
-msgid "From the configured integration proxy at <0/> . Add a service and choose an account for this drive."
-msgstr "Del proxy de integración configurado en <0/>. Añade un servicio y elige una cuenta para esta unidad."
-
-#: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
 msgid "Integration proxy apps"
 msgstr "Aplicaciones del proxy de integración"
-
-#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
-msgid "Make a form here"
-msgstr "Crea un formulario aquí"
 
 #: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
 msgid "GitLab"
@@ -14776,3 +14704,78 @@ msgstr "Colecciones relacionadas"
 #: ../table-page/src/TablePage/TableViewTabs.tsx
 msgid "Syncable Collections"
 msgstr "Colecciones sincronizables"
+
+#: ../data-browser/src/actions/appMenuItems.tsx
+#: ../data-browser/src/actions/appMenuItems.tsx
+msgid "New task"
+msgstr "Nueva tarea"
+
+#: ../data-browser/src/actions/appMenuItems.tsx
+msgid "Could not add the task"
+msgstr "No se pudo añadir la tarea"
+
+#: ../data-browser/src/actions/appMenuItems.tsx
+msgid "Add a task assigned to you in this drive."
+msgstr "Añade una tarea asignada a ti en esta unidad."
+
+#: ../data-browser/src/actions/appMenuItems.tsx
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+#: ../data-browser/src/components/SideBar/AccountMenu.tsx
+#: ../data-browser/src/components/SideBar/AccountMenu.tsx
+msgid "My tasks"
+msgstr "Mis tareas"
+
+#: ../data-browser/src/routes/MyTasksRoute.tsx
+msgid "Sign in to see the tasks assigned to you."
+msgstr "Inicia sesión para ver las tareas asignadas a ti."
+
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+msgid "Overdue"
+msgstr "Atrasadas"
+
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+msgid "This week"
+msgstr "Esta semana"
+
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+msgid "Later"
+msgstr "Más adelante"
+
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+msgid "No date"
+msgstr "Sin fecha"
+
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+msgid "Rows assigned to you in the drives stored on this device."
+msgstr "Filas asignadas a ti en las unidades guardadas en este dispositivo."
+
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+msgid "Rows assigned to you in this drive."
+msgstr "Filas asignadas a ti en esta unidad."
+
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+msgid "Nothing assigned to you. Add yourself to the Assignees of a row in a task table, and it shows up here."
+msgstr "No tienes nada asignado. Añádete a los Assignees de una fila en una tabla de tareas y aparecerá aquí."
+
+#. 0: formatDue(due)
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+msgid "Due {0}"
+msgstr "Vence {0}"
+
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+msgid "Loading tasks"
+msgstr "Cargando tareas"
+
+#. 0: who; 1: on
+#: ../data-browser/src/components/Notifications/NotificationList.tsx
+msgid "{0} assigned {1} to you"
+msgstr "{0} te asignó {1}"
+
+#: ../data-browser/src/helpers/managed/vault.ts
+msgid "Cloud Vault did not answer in time."
+msgstr "La Bóveda en la nube no respondió a tiempo."
+
+#. 0: title
+#: ../table-page/src/TablePage/Issues/IssueRow.tsx
+msgid "Close {0}"
+msgstr "Cerrar {0}"

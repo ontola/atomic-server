@@ -80,6 +80,7 @@ fork review diff) are recorded in their owning plans, not here.
 - [Website publishing](./website-publishing.md) — FOSS publication on `develop` since #1500 (2026-09-17); managed SaaS adapter and the open follow-ups carried from that PR's handoff.
 - [Assistant-authored websites](./assistant-websites.md) — prototype merged with #1500; plugin abstraction audit and remaining SaaS deployment work.
 - [Notifications](./notifications.md) — proposal 2026-09-28: the server delivers into the Inbox, a follow model, and kinds for invites, access requests, new and changed resources and meetings.
+- [Tasks](./tasks.md) — phase 1, 2026-12-10: assignees are Agents, My tasks across local drives, `assigned` notifications, New task action.
 
 Remaining work, not "this file exists."
 
@@ -92,6 +93,7 @@ browser flow; standalone recovery remains self-managed.
 
 | Document | Status |
 | --- | --- |
+| [`tasks.md`](./tasks.md) | **Phase 1 built (2026-12-10), not yet merged.** Assignees as Agents, My tasks across local drives, `assigned` notifications, New task action. Due-date reminders and Flutter follow. |
 | [`production-readiness.md`](./production-readiness.md) | **Gate list.** Still open between `develop` and production: the first npm publish on a `v*` tag (job landed, #1355 merged 2026-09-18), green paired server/SaaS CI, the managed-node abuse gate, private source maps, backend synthetic error reporting, SaaS billing checks. Rate limiting, library-owned durability and desktop CSP shipped 2026-09-15. |
 | [`security-audit-2026-09.md`](./security-audit-2026-09.md) | **Mostly fixed** (beta.6, plus B7 CSP, C18 and rate limits on 2026-09-15). Open: C16 process-global import flags, C17 DID watched-query leak, C20, C24 loopback NFS, permissive CORS, client errors as 500, section F, transitive advisories via actix-http and iroh 0.35. |
 | [`drive-sharing-state.md`](./drive-sharing-state.md) | **In progress.** Verified transition for unenrolled drives shipped (#1466). Remaining: authoritative per-drive editor usage from the backend, root cause of the retained remote routing, staging acceptance. |
