@@ -1,31 +1,43 @@
-# Atomic Data & Artificial Intelligence
+{{#title AI agents that work in your drive}}
+# AI agents in your drive
 
-Recent developments in machine learning (and specifically deep neural networks) have shown how powerful and versatile AI can be.
-Both Atomic Data and AI can be used to store and query knowledge, but we think of these technologies as complementary due to their unique characteristics:
+An assistant that knows nothing about your work is a search engine with good manners.
+The usual fix is to paste your notes into someone else's product, or to give an agent a key that opens everything.
+I don't like either.
 
-- Artificial Intelligence can make sense of (unstructured) data, so you can feed it any type of data. However, AIs often produce unpredictable and sometimes incorrect results.
-- Atomic Data helps to make data interoperable, reliable and predictable. However, it requires very strict inputs.
+With Atomic an agent works on the _same_ data you do, with rights you can see and take back.
+Every edit it makes is a signed [Commit](../commits/intro.md), by an identity of its own, so the history shows what it changed.
+And because your data has typed [Classes](../schema/intro.md), an agent can read a table of tasks as tasks, not as a wall of text.
 
-There are two ways in which Atomic Data and AI can help each other:
+## Three ways in
 
-- AI can help to make creating Atomic Data easier.
-- Atomic Data can help train AIs.
-- Atomic Data can provide AIs with reliable, machine readable data for answering questions.
+**The AI chat in atomic.place.**
+It sees the resources you point it to with `@`, uses the model you choose (a cloud model through OpenRouter, or a local one through Ollama), and can search and edit your data.
+You can make your own agents: a system prompt, a model and a set of tools, including the tools of [MCP](https://modelcontextprotocol.io/) servers you add.
+You can ask it to build a small [app](../app/apps.md) in your drive.
+See [AI chat](../app/ai-chat.md).
 
-## Make it easier to create Atomic Data using AI
+**Your own agent, over MCP.**
+An AtomicServer has an `/mcp` endpoint.
+Claude Code, Codex, Cursor, Claude Desktop and other clients connect to it directly, or through the [`@tomic/mcp`](https://www.npmjs.com/package/@tomic/mcp) bridge for clients that only run a local process.
+The first time one connects, an approval screen in the app asks which drives it may reach and whether it may only read or also edit.
+It shows up under *Connected apps* in your account settings, where you can revoke it.
+The tools read, search and query resources, find and create classes from a JSON Schema, and create, edit and delete resources (never a whole drive).
+The AI settings in the app show the exact commands for your server.
 
-While writing text, an AI might help make suggestions to disambiguate whatever it is you're writing about.
-For example, you may mention `John` and your knowledge graph editor (like `atomic-server`) could suggest `John Wayne` or `John Cena`.
-When making your selection, a link will be created which helps to make your knowledge graph more easily browsable.
-AI could help make these suggestions through context-aware _entity recognition_.
+**A skill for coding agents.**
+The [Atomic drive skill](../atomicserver/atomic-drive-skill.md) lets an agent that can run local commands read and edit resources over signed HTTP, as your colleague's own identity rather than a shared account.
+Building an app instead? See [Build an app with a coding agent](../atomic-sync/build-with-a-coding-agent.md).
 
-## Train AIs with Atomic Data
+## What it is good for
 
-During training, you could feed Atomic Data to your AI to help it construct a reliable, consistent model of the knowledge relevant to your organization or domain.
-You could use `atomic-server` as the knowledge store, and iterate over your resources and let your AI parse them.
+- A meeting that becomes tasks in a table, with a link back to the notes.
+- A question answered from your own documents, by a model running on your own machine.
+- A class designed in conversation, with real rows in it before the conversation ends.
+- New rows triaged and labelled when you ask, by a connection you can revoke without touching anything else.
 
-## Provide AI with query access to answer questions
+## What to keep in mind
 
-Instead of training your AI, you might provide your AI with an interface to perform queries.
-Note that at this moment, I'm not aware of any AIs that can actually construct and execute queries, but because of recent advancements (e.g. ChatGPT), we know that there now exist AIs that can create SQL queries based on human text.
-In the future, you might let your AI query your `atomic-server` to find reliable and up-to-date answers to your questions.
+MCP and the drive skill talk to an AtomicServer, so they reach drives that a server holds, not a drive that only lives in your browser.
+A model provider sees what you send it; use a local model when that matters.
+And an agent with write access can make a mess like any other editor: grant read only where that is enough, and use the history to go back.
