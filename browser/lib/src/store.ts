@@ -2130,17 +2130,16 @@ export class Store {
   }
 
   /**
-   * Whether signing `resource` as `agent` would put another agent's name on a
-   * parentless Agent resource. Compared by key, not spelling: the same key
-   * appears as `atomic:agent:`, `did:ad:agent:`, base64url or padded base64.
-   * An Agent resource with a parent (an access key's profile, filed under
-   * its issuer's folder) is not held here: the issuer publishes it signed by
-   * the key itself (`signOwnResourceAs`), and the server refuses any other
-   * signer.
+   * Whether signing `resource` as `agent` would put another agent's name on
+   * an Agent resource, which the server refuses from any key but its own.
+   * Compared by key, not spelling: the same key appears as `atomic:agent:`,
+   * `did:ad:agent:`, base64url or padded base64. An access key's profile
+   * (filed under its issuer's folder) counts too: its issuer signs it with the
+   * key itself (`signOwnResourceAs`), and an edit left after that key is
+   * released is held, never sent signed by the issuer.
    */
   private signsForeignAgentResource(resource: Resource, agent: Agent): boolean {
     if (!isAgentSubject(resource.subject) || !agent.subject) return false;
-    if (resource.get(core.properties.parent)) return false;
 
     return agentKeyOf(resource.subject) !== agentKeyOf(agent.subject);
   }

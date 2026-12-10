@@ -1602,12 +1602,16 @@ native clients.
   and allowed values against its own HTTP origin, without changing signed data.
   It covers late Store attachment, HTTP query/fragment/port handling, already
   external URLs, and the unchanged server fallback for Atomic/DID/draft subjects.
-- `issue-access-agent.test.ts` ("an issued agent queued while offline"): an
-  app agent queued together with the folder it lives in (the drive-app install
-  after a socket drop, ontola/atomic-plugins#171) drains after that folder, not
-  in the agents-first tier, against a stub server that refuses a child whose
-  parent it has not seen. The real server's rule is `check_append` /
-  `check_agent_self_creation` in `lib/src/hierarchy.rs`.
+- `issue-access-agent.test.ts` ("issuing a key that cannot reach the server"):
+  the new key's Agent resource is signed by that key only while
+  `issueAccessAgent` runs, so on a hosted drive issuing refuses up front while
+  offline, and a profile save that ends up queued (disconnect mid-save, an
+  unacknowledged POST) fails the issuing and leaves no outbox entry or local
+  copy for the new subject. On an unhosted drive it works offline, and the
+  Agent resource's commit is signed by the new key at save time. The server
+  rule is `check_agent_self_creation` in `lib/src/hierarchy.rs`.
+  `agent-resource-signer.test.ts` checks the drain never signs an issued key's
+  profile (an Agent resource with a parent) as its issuer.
 - `server/tests/it/ws_fragmented.rs`: a `COMMIT` sent as a first frame plus
   continuation frames is joined and applied. Chromium sends any message over
   ~128 KB this way; the handler used to drop the socket (`1006`).

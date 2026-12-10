@@ -1,10 +1,8 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { Agent } from './agent.js';
 import type { Commit } from './commit.js';
 import {
-  grantAccessAgent,
   grantedTargetsOf,
-  isRevokedAccessAgentName,
   issueAccessAgent,
   revokeAccessAgent,
 } from './issue-access-agent.js';
@@ -173,40 +171,37 @@ describe('issueAccessAgent', () => {
   });
 });
 
-describe('grantAccessAgent and revokeAccessAgent', () => {
-  it('adds an existing key to another workspace and later removes it', async () => {
-    const { store, agentDID } = await testStore();
+describe('revokeAccessAgent', () => {
+  it('removes the key from every workspace and leaves its Agent resource alone', async () => {
+    const { store, agentDID, posted } = await testStore();
     const notes = await createWorkspace(store, agentDID, 'Notes');
     const photos = await createWorkspace(store, agentDID, 'Photos');
 
     const issued = await issueAccessAgent(store, {
       name: 'Raycast',
       write: false,
-      targets: [notes.subject],
+      targets: [notes.subject, photos.subject],
     });
-
-    await grantAccessAgent(store, issued.subject, [photos.subject], false);
     expect(photos.get(core.properties.read) as string[]).toContain(
       issued.subject,
     );
+    posted.length = 0;
 
-    await revokeAccessAgent(store, issued.subject, [
-      notes.subject,
-      photos.subject,
-    ]);
+    await revokeAccessAgent(store, issued.subject, [notes.subject]);
 
     expect(notes.get(core.properties.read) as string[]).not.toContain(
       issued.subject,
     );
+    // Recorded on the key, so revoked without the caller naming it.
     expect(photos.get(core.properties.read) as string[]).not.toContain(
       issued.subject,
     );
     expect(notes.get(core.properties.write) as string[]).toContain(agentDID);
 
+    // Only the key may edit its Agent resource, so the person does not try.
+    expect(posted.filter(c => c.subject === issued.subject)).toEqual([]);
     const profile = await store.getResource(issued.subject);
-    expect(profile.get(core.properties.name)).toBe('Raycast (revoked)');
-    expect(isRevokedAccessAgentName('Raycast (revoked)')).toBe(true);
-    expect(isRevokedAccessAgentName('Raycast')).toBe(false);
+    expect(profile.get(core.properties.name)).toBe('Raycast');
   });
 
   it('grants a folder without putting the key on the workspace', async () => {
@@ -247,7 +242,6 @@ describe('grantAccessAgent and revokeAccessAgent', () => {
     expect(afterFolder.get(core.properties.read) as string[]).not.toContain(
       issued.subject,
     );
-    expect(await grantedTargetsOf(store, issued.subject)).toEqual([]);
   });
 });
 
@@ -272,18 +266,9 @@ describe('revokeAccessAgent reports what it actually did', () => {
 
     expect(report.revoked).toEqual([reachable.subject]);
     expect(report.failed.map(f => f.target)).toEqual([unreachable]);
-
-    // The key must NOT be labelled revoked while a target was left unchecked:
-    // the label is what the user trusts when they stop worrying about it.
-    const agentResource = await store.getResource(issued.subject);
-    expect(
-      isRevokedAccessAgentName(
-        (agentResource.get(core.properties.name) as string) ?? '',
-      ),
-    ).toBe(false);
   });
 
-  it('marks the key revoked once every target is confirmed clear', async () => {
+  it('confirms every target clear', async () => {
     const { store, agentDID } = await testStore();
     const one = await createWorkspace(store, agentDID, 'Notes');
     const two = await createWorkspace(store, agentDID, 'Projects');
@@ -310,13 +295,6 @@ describe('revokeAccessAgent reports what it actually did', () => {
         issued.subject,
       );
     }
-
-    const agentResource = await store.getResource(issued.subject);
-    expect(
-      isRevokedAccessAgentName(
-        (agentResource.get(core.properties.name) as string) ?? '',
-      ),
-    ).toBe(true);
   });
 
   it('reports a target that never granted the key as untouched', async () => {
@@ -340,26 +318,149 @@ describe('revokeAccessAgent reports what it actually did', () => {
   });
 });
 
-describe('an issued agent queued while offline', () => {
-  // The drive-app install shape (ontola/atomic-plugins#171): the socket drops
-  // mid-install, so the App identities folder and the app agent under it are
-  // both queued, and the reconnect drain sends them. The server lets the
-  // signed-in user create the agent only through the folder's append right;
-  // with no folder yet it falls back to "only the agent itself may create
-  // its Agent resource" and answers 401.
-  it('is posted after the parent it was created under', async () => {
-    const { store, agentDID, posted, postCommitSpy } = await testStore();
+/** Nothing for `subject` may stay queued, nor signable by the person. */
+function expectNothingLeftFor(
+  store: Awaited<ReturnType<typeof testStore>>['store'],
+  agentDID: string,
+  subject: string,
+) {
+  expect(store.outbox.getEntry(subject)).toBeUndefined();
+  expect(store.outbox.pending().map(e => e.subject)).not.toContain(subject);
+  expect(store.resources.get(subject)).toBeUndefined();
+  expect(store.signerFor(subject)?.subject).toBe(agentDID);
+}
+
+/** The agent subject `issueAccessAgent` is about to publish, once it does. */
+function watchNewAgent(
+  store: Awaited<ReturnType<typeof testStore>>['store'],
+  then?: () => void,
+) {
+  const seen: string[] = [];
+  const newResource = store.newResource.bind(store);
+  vi.spyOn(store, 'newResource').mockImplementation(async opts => {
+    const resource = await newResource(opts);
+
+    if (opts?.subject) {
+      seen.push(opts.subject);
+      then?.();
+    }
+
+    return resource;
+  });
+
+  return seen;
+}
+
+// The server accepts an Agent resource only from its own key, which
+// `issueAccessAgent` holds only while it runs. A commit for it that is merely
+// queued would drain after that, signed by the person, and be refused forever.
+describe('issuing a key that cannot reach the server', () => {
+  it('refuses up front while a hosted store is offline', async () => {
+    const { store, agentDID, posted } = await testStore();
     const drive = await createWorkspace(store, agentDID, 'Apps');
-
-    store.setServerConnected(false);
-    mockLocalPersistence(store);
-
     const folder = await store.newResource({
       parent: drive.subject,
       isA: [dataBrowser.classes.folder],
       propVals: { [core.properties.name]: 'App identities' },
     });
     await folder.save();
+    posted.length = 0;
+
+    store.setServerConnected(false);
+    mockLocalPersistence(store);
+    const created = watchNewAgent(store);
+
+    await expect(
+      issueAccessAgent(store, {
+        name: 'Tracker (app)',
+        write: true,
+        targets: [drive.subject],
+        parent: folder.subject,
+      }),
+    ).rejects.toThrow('needs a connection to the server');
+
+    expect(created).toEqual([]);
+    expect(store.outbox.pending()).toEqual([]);
+    expect(drive.get(core.properties.write) as string[]).toEqual([agentDID]);
+
+    store.setServerConnected(true);
+    await store.syncDirtyResources();
+    expect(posted).toEqual([]);
+  });
+
+  it('drops the queued profile when the connection goes during the save', async () => {
+    const { store, agentDID, posted } = await testStore();
+    const drive = await createWorkspace(store, agentDID, 'Apps');
+    mockLocalPersistence(store);
+    // Online when asked, gone by the time the profile is saved.
+    const created = watchNewAgent(store, () => store.setServerConnected(false));
+
+    await expect(
+      issueAccessAgent(store, {
+        name: 'Tracker (app)',
+        write: true,
+        targets: [drive.subject],
+      }),
+    ).rejects.toThrow('needs a connection to the server');
+
+    expect(created).toHaveLength(1);
+    expectNothingLeftFor(store, agentDID, created[0]);
+
+    store.setServerConnected(true);
+    await store.syncDirtyResources();
+    expect(posted.filter(c => c.subject === created[0])).toEqual([]);
+  });
+
+  it('drops the queued profile when its commit is not acknowledged', async () => {
+    const { store, agentDID, posted, postCommitSpy } = await testStore();
+    const drive = await createWorkspace(store, agentDID, 'Apps');
+    mockLocalPersistence(store);
+    const created = watchNewAgent(store);
+
+    const post = postCommitSpy.getMockImplementation()!;
+    postCommitSpy.mockImplementation(async (commit: Commit) => {
+      if (created.includes(commit.subject)) {
+        throw new TypeError('Failed to fetch');
+      }
+
+      return post(commit);
+    });
+
+    await expect(
+      issueAccessAgent(store, {
+        name: 'Tracker (app)',
+        write: true,
+        targets: [drive.subject],
+      }),
+    ).rejects.toThrow();
+
+    expect(created).toHaveLength(1);
+    expectNothingLeftFor(store, agentDID, created[0]);
+
+    postCommitSpy.mockImplementation(post);
+    store.setServerConnected(true);
+    await store.syncDirtyResources();
+    expect(posted.filter(c => c.subject === created[0])).toEqual([]);
+  });
+
+  it('still works offline on an unhosted drive, signed by the new key', async () => {
+    const { store, agentDID } = await testStore({ inMemory: true });
+    store.setServerConnected(false);
+    const drive = await store.createDrive('Apps', { unhosted: true });
+    const folder = await store.newResource({
+      parent: drive.subject,
+      isA: [dataBrowser.classes.folder],
+      propVals: { [core.properties.name]: 'App identities' },
+    });
+    await folder.save();
+
+    const settled: Commit[] = [];
+    const log = store.logUnhostedCommitSettled.bind(store);
+    vi.spyOn(store, 'logUnhostedCommitSettled').mockImplementation(commit => {
+      settled.push(commit);
+
+      return log(commit);
+    });
 
     const issued = await issueAccessAgent(store, {
       name: 'Tracker (app)',
@@ -368,40 +469,22 @@ describe('an issued agent queued while offline', () => {
       parent: folder.subject,
     });
 
-    // A server that knows only what it has been sent.
-    const created = new Set<string>([drive.subject]);
-    postCommitSpy.mockImplementation(async (commit: Commit) => {
-      const parent = store.resources
-        .get(commit.subject)
-        ?.get(core.properties.parent) as string | undefined;
+    // Signed at save time, while the key was held: when this drive is later
+    // hosted or synced, the commit already carries the key's own signature.
+    const own = settled.filter(c => c.subject === issued.subject);
+    expect(own.length).toBeGreaterThan(0);
 
-      if (!created.has(commit.subject) && parent && !created.has(parent)) {
-        throw new Error(
-          `Unauthorized. Only ${commit.subject} itself may create its Agent resource; the commit was signed by ${commit.signer}`,
-        );
-      }
+    for (const commit of own) {
+      expect(sameAgent(commit.signer, issued.subject)).toBe(true);
+    }
 
-      created.add(commit.subject);
-      const acked = {
-        ...commit,
-        id: `https://example.com/commits/${commit.signature}`,
-      } as Commit;
-      posted.push(acked);
-
-      return acked;
-    });
-
-    posted.length = 0;
-    store.setServerConnected(true);
-    await store.syncDirtyResources();
-
-    const order = posted.map(commit => commit.subject);
-    expect(order).toContain(folder.subject);
-    expect(order).toContain(issued.subject);
-    expect(order.indexOf(folder.subject)).toBeLessThan(
-      order.indexOf(issued.subject),
-    );
-    expect(store.outbox.getEntry(issued.subject)).toBeUndefined();
-    expect(store.getSyncStatus().pendingDirtyCount).toBe(0);
+    const grants = settled.filter(c => c.subject === drive.subject);
+    expect(grants.length).toBeGreaterThan(0);
+    expect(grants.every(c => c.signer === agentDID)).toBe(true);
+    expect(store.outbox.pending()).toEqual([]);
+    expect(store.signerFor(issued.subject)?.subject).toBe(agentDID);
+    expect(await grantedTargetsOf(store, issued.subject)).toEqual([
+      drive.subject,
+    ]);
   });
 });

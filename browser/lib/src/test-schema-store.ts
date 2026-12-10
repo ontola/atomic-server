@@ -37,7 +37,7 @@ export function fakeSchemaStore(): {
         [property]: [...current, ...values] as unknown as JSONValue,
       });
     },
-    save: async () => undefined,
+    save: async () => 'persisted',
     destroy: async () => undefined,
     remove: () => undefined,
   });
