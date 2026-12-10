@@ -43,6 +43,7 @@ import {
 } from '@tomic/table-page/TablePage/createTableFromSpec';
 import { useNavigateWithTransition } from '../../../../../hooks/useNavigateWithTransition';
 import { constructOpenURL } from '../../../../../helpers/navigation';
+import { LazyTablePage } from '../../../../../views/LazyTablePage';
 
 interface NewTableDialogProps extends CustomResourceDialogProps {
   initialExistingClass?: string;
@@ -209,7 +210,15 @@ export const NewTableDialog: FC<NewTableDialogProps> = ({
 
   useEffect(() => {
     show();
-  }, []);
+  }, [show]);
+
+  useEffect(() => {
+    if (isOpen && !skipNavigation) {
+      // Load the grid while the user names the table, before the first navigation.
+      // The route handles a failed import when the user actually opens the table.
+      void LazyTablePage.preload?.();
+    }
+  }, [isOpen, skipNavigation]);
 
   useEffect(() => {
     if (isOpen) {
@@ -219,7 +228,11 @@ export const NewTableDialog: FC<NewTableDialogProps> = ({
   }, [isOpen]);
 
   return (
-    <Dialog {...dialogProps}>
+    <Dialog
+      {...dialogProps}
+      disableLightDismiss={creating}
+      aria-busy={creating}
+    >
       {isOpen && (
         <>
           <RelativeDialogTitle key='title'>
@@ -227,7 +240,7 @@ export const NewTableDialog: FC<NewTableDialogProps> = ({
             <BetaBadge key='badge' />
           </RelativeDialogTitle>
           <WiderDialogContent key='content'>
-            <form id={formId} onSubmit={onSubmit}>
+            <form id={formId} onSubmit={onSubmit} inert={creating}>
               <Field key='template' label='Start from'>
                 {!showTemplatePicker && (
                   <Row>

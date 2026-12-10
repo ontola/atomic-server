@@ -345,6 +345,66 @@ describe('column properties are content-addressed', () => {
   });
 });
 
+it('saves independent option tags together and keeps their declared order', async () => {
+  const store = fakeStore();
+  const gate = Promise.withResolvers<void>();
+  const saving: string[] = [];
+  const create = store.newResource.bind(store);
+  vi.spyOn(store, 'newResource').mockImplementation(async opts => {
+    const tag = await create(opts);
+    const save = tag.save.bind(tag);
+
+    tag.save = async () => {
+      saving.push(tag.subject);
+      await gate.promise;
+
+      return save();
+    };
+
+    return tag;
+  });
+
+  const options = createOptionTags(store, 'atomic:column', STATUS_TAGS);
+
+  try {
+    await vi.waitFor(() => expect(saving).toHaveLength(STATUS_TAGS.length));
+  } finally {
+    gate.resolve();
+  }
+
+  const { subjects, byName } = await options;
+  expect(subjects).toEqual(STATUS_TAGS.map(seed => byName[seed.name]));
+});
+
+it('checks the next HTTP tag URL after saving the previous tag', async () => {
+  const store = fakeStore();
+  const parent = 'https://localhost/column';
+  const saved = new Set<string>();
+  vi.spyOn(store, 'buildUniqueSubjectFromParts').mockImplementation(async () =>
+    saved.has(`${parent}/todo`) ? `${parent}/todo-2` : `${parent}/todo`,
+  );
+  const create = store.newResource.bind(store);
+  vi.spyOn(store, 'newResource').mockImplementation(async opts => {
+    const tag = await create(opts);
+    const save = tag.save.bind(tag);
+
+    tag.save = async () => {
+      const receipt = await save();
+      saved.add(tag.subject);
+
+      return receipt;
+    };
+
+    return tag;
+  });
+
+  const { subjects } = await createOptionTags(store, parent, [
+    { name: 'Todo' },
+    { name: 'TODO' },
+  ]);
+  expect(subjects).toEqual([`${parent}/todo`, `${parent}/todo-2`]);
+});
+
 describe('option tags of a hosted property', () => {
   it('are not parented to a property this server does not host', async () => {
     const store = fakeStore();

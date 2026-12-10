@@ -26,6 +26,19 @@ describe('recording a new drive on the personal drive', () => {
     );
   });
 
+  it('creates the ontology of a freshly minted drive without reading it back from the node', async () => {
+    const { store } = await testStore();
+    await store.ensurePrivateDrive();
+    const fetch = vi.spyOn(store, 'fetchResourceFromServer');
+
+    const drive = await store.createDrive('Work', { personal: false });
+
+    expect(drive.get(server.properties.defaultOntology)).toBeTruthy();
+    expect(fetch.mock.calls.map(([subject]) => subject)).not.toContain(
+      drive.subject,
+    );
+  });
+
   it('refuses, rather than making a drive nobody can find', async () => {
     const { store } = await testStore();
     const before = store.resources.size;

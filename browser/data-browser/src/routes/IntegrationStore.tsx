@@ -15,7 +15,6 @@ import { useIntegrationVisibility } from '@hooks/useIntegrationVisibility';
 import { driveHasServer } from '@helpers/driveData';
 import { parseListings, type Listing } from '@helpers/pluginListings';
 import { isOriginWithoutNode } from '@helpers/originNode';
-import { createRoute, redirect } from '@tanstack/react-router';
 import { useEffect, useState } from 'react';
 import { styled } from 'styled-components';
 import { FaGear, FaPlug } from 'react-icons/fa6';
@@ -40,8 +39,8 @@ import {
   type PendingInstallation,
 } from '../chunks/Plugins/InstallationReviewDialog';
 import toast from 'react-hot-toast';
-import { appRoute } from './RootRoutes';
-import { pathNames, paths } from './paths';
+import { IntegrationStoreRoute } from './IntegrationStoreRoute';
+import { paths } from './paths';
 import { Main } from '@components/Main';
 import { ContainerWide } from '@tomic/ui/components/Containers';
 import { Card } from '@tomic/ui/components/Card';
@@ -55,38 +54,7 @@ import { BUILD_APP_PROMPT } from '@components/AI/buildAppPrompt';
 import { useNavigateWithTransition } from '@hooks/useNavigateWithTransition';
 import { constructOpenURL } from '../helpers/navigation';
 
-function validateAppsSearch(search: Record<string, unknown>) {
-  return {
-    workspace:
-      typeof search.workspace === 'string' ? search.workspace : undefined,
-    // A shared app link: `?app=<shortname>[&marketplace=<catalog url>]`.
-    app: typeof search.app === 'string' ? search.app : undefined,
-    marketplace:
-      typeof search.marketplace === 'string' ? search.marketplace : undefined,
-  };
-}
-
-export const IntegrationStoreRoute = createRoute({
-  getParentRoute: () => appRoute,
-  path: pathNames.apps,
-  component: IntegrationStore,
-  validateSearch: validateAppsSearch,
-});
-
-/**
- * The page used to be "Integrations" at /app/integrations. Old links, and the
- * integration proxy, which only returns there, land on Apps with their search.
- */
-export const LegacyIntegrationsRoute = createRoute({
-  getParentRoute: () => appRoute,
-  path: pathNames.integrations,
-  validateSearch: validateAppsSearch,
-  beforeLoad: ({ search }) => {
-    throw redirect({ to: paths.apps, search, replace: true });
-  },
-});
-
-function IntegrationStore(): React.JSX.Element {
+export function IntegrationStore(): React.JSX.Element {
   const store = useStore();
   const { drive } = useSettings();
   // Opened from a workspace: new automations can belong to it.

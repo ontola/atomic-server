@@ -1,5 +1,4 @@
 import { HostingHint } from '../../components/HostingHint';
-import { Spinner } from '../../components/Spinner';
 import { resumeInviteUrl } from '../../helpers/inviteSignup';
 import { signInAccountWithAgent } from '../../helpers/managed/agentSession';
 import { endAccountSession } from '../../helpers/managed/signOut';
@@ -166,12 +165,18 @@ export function GettingStartedFlow({
   const store = useStore();
   const navigate = useNavigateWithTransition();
   const { setAgent, setDrive, setServer, setBaseURL, baseURL } = useSettings();
-  // When the connected node is "managed" (reports a dashboard/portal URL via
-  // /node-info), account creation goes through the portal (email
-  // verification). Self-hosted / FOSS nodes report nothing here, so we keep the
-  // local DID-agent creation unchanged.
-  const [createTarget, setCreateTarget] =
-    useState<AccountCreationTarget | null>(null);
+  // The node decides whether to offer local account creation or its portal.
+  // Never reuse an earlier server's answer while a new check is pending.
+  const [nodeLookupAttempt, setNodeLookupAttempt] = useState(0);
+  const [nodeAnswer, setNodeAnswer] = useState<{
+    server: string;
+    attempt: number;
+    target: AccountCreationTarget | null;
+  }>();
+  const createTarget =
+    nodeAnswer?.server === baseURL && nodeAnswer.attempt === nodeLookupAttempt
+      ? nodeAnswer.target
+      : undefined;
   /**
    * Any control plane this build knows of, which is a weaker question than
    * `createTarget` answers.
@@ -189,11 +194,24 @@ export function GettingStartedFlow({
   );
 
   useEffect(() => {
-    let cancelled = false;
-    void fetchManagedInfo(baseURL).then(info => {
-      if (cancelled) return;
+    const controller = new AbortController();
+    const timer = setTimeout(() => {
+      controller.abort();
+      setNodeAnswer({
+        server: baseURL,
+        attempt: nodeLookupAttempt,
+        target: null,
+      });
+    }, 10_000);
 
-      setCreateTarget(accountCreationTarget(info));
+    void fetchManagedInfo(baseURL, controller.signal).then(info => {
+      if (controller.signal.aborted) return;
+      clearTimeout(timer);
+      setNodeAnswer({
+        server: baseURL,
+        attempt: nodeLookupAttempt,
+        target: accountCreationTarget(info),
+      });
       // The remembered provider covers the desktop and Android apps: their
       // embedded node names no portal, and the build may not either, but a
       // device that linked once knows exactly where its account lives.
@@ -201,9 +219,10 @@ export function GettingStartedFlow({
     });
 
     return () => {
-      cancelled = true;
+      clearTimeout(timer);
+      controller.abort();
     };
-  }, [baseURL]);
+  }, [baseURL, nodeLookupAttempt]);
   // A user who just verified their email via the managed portal lands at
   // /app/welcome?from_portal=true. Skip the generic Create/Sign-in choice and go
   // straight into identity creation, with the username prefilled from their
@@ -1144,15 +1163,23 @@ export function GettingStartedFlow({
     />
   );
 
+  const nodeLookupButton =
+    createTarget === undefined ? (
+      <CtaButton type='button' loading='Checking server…' disabled />
+    ) : createTarget === null ? (
+      <CtaButton
+        type='button'
+        onClick={() => setNodeLookupAttempt(attempt => attempt + 1)}
+      >
+        Server timed out. Try again
+      </CtaButton>
+    ) : null;
+
   return (
     // In a browser that cannot store a drive, signing in to one a server
     // hosts still works, so the storage card offers that way in.
     <Shell onSignIn={() => void handleSignInClick()}>
-      {step === 'welcome' && !createTarget ? (
-        <div role='status' aria-label='Loading account'>
-          <Spinner size='4rem' />
-        </div>
-      ) : step === 'opening-workspace' ? (
+      {step === 'opening-workspace' ? (
         <Swap key='opening-workspace'>
           <OnboardingWrap>
             <OnboardingCard>
@@ -1172,21 +1199,22 @@ export function GettingStartedFlow({
                   still work, and are what someone arriving here actually needs.
                   Guarded rather than always-rendered: on every other node this
                   subtree must not exist at all. */}
-              {createTarget?.kind === 'unavailable' ? (
-                <CardSubtitle key='owned'>
-                  This server is run by one person for their own data. You can
-                  sign in, or open a drive you were invited to.
-                </CardSubtitle>
-              ) : (
-                <CtaButton
-                  key='start'
-                  type='button'
-                  disabled={!createTarget || loading}
-                  onClick={() => void handleGetStarted()}
-                >
-                  Get started
-                </CtaButton>
-              )}
+              {nodeLookupButton ??
+                (createTarget?.kind === 'unavailable' ? (
+                  <CardSubtitle key='owned'>
+                    This server is run by one person for their own data. You can
+                    sign in, or open a drive you were invited to.
+                  </CardSubtitle>
+                ) : (
+                  <CtaButton
+                    key='start'
+                    type='button'
+                    disabled={!createTarget || loading}
+                    onClick={() => void handleGetStarted()}
+                  >
+                    Get started
+                  </CtaButton>
+                ))}
               <CtaButton
                 key='signin'
                 type='button'
@@ -1354,7 +1382,8 @@ export function GettingStartedFlow({
                 {restoreUnlock.hasPasskey && !restoreUnlock.hasCode ? (
                   <PasskeyOnlyHint key='passkey-only' />
                 ) : null}
-                {nextDrive && !returnToPortal ? (
+                {nextDrive && !returnToPortal ? nodeLookupButton : null}
+                {nextDrive && !returnToPortal && createTarget ? (
                   // The sign-in guard (ErrorPage → here with `next`) can't
                   // tell a returning user on a new device from a total
                   // stranger who's never had an account — both hit an
@@ -1365,12 +1394,9 @@ export function GettingStartedFlow({
                     key='create'
                     type='button'
                     subtle
-                    disabled={
-                      !createTarget || createTarget.kind === 'unavailable'
-                    }
+                    disabled={createTarget.kind === 'unavailable'}
                     onClick={() => {
-                      if (!createTarget || createTarget.kind === 'unavailable')
-                        return;
+                      if (createTarget.kind === 'unavailable') return;
                       setError(undefined);
 
                       if (createTarget.kind === 'portal') {

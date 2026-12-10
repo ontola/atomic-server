@@ -469,44 +469,57 @@ export async function createOptionTags(
   const subjects: string[] = [];
   const byName: Record<string, string> = {};
 
-  for (const seed of seeds) {
-    const closeTag = perfSpan('table.tag');
-    const closeSubject = perfSpan('table.tagUniqueSubject');
-    // Only a property of our own may have Tags under it. A reused one from a
-    // hosted ontology (`https://atomicdata.dev/task/v1/status`) is not ours:
-    // the server refuses subjects there and children of it.
-    const ownProperty =
-      isAtomicIdentifier(propertySubject) ||
-      isOwnServerUrl(propertySubject, store.getServerUrl());
-    const parent = ownProperty
-      ? propertySubject
-      : (fallbackParent ?? propertySubject);
-    const subject =
-      isAtomicIdentifier(parent) ||
-      !isOwnServerUrl(parent, store.getServerUrl())
-        ? undefined
-        : await store.buildUniqueSubjectFromParts(['tag', seed.name], parent);
-    closeSubject();
+  // Hosted vocabulary properties cannot have children on this server.
+  const ownProperty =
+    isAtomicIdentifier(propertySubject) ||
+    isOwnServerUrl(propertySubject, store.getServerUrl());
+  const parent = ownProperty
+    ? propertySubject
+    : (fallbackParent ?? propertySubject);
+  const needsUniqueUrl =
+    !isAtomicIdentifier(parent) && isOwnServerUrl(parent, store.getServerUrl());
+  // With HTTP names the previous tag must exist before testing the next URL
+  // for collisions. Atomic IDs are minted locally, so sibling saves can overlap.
+  const batchSize = needsUniqueUrl ? 1 : 8;
 
-    const tag = await store.newResource({
-      subject,
-      parent,
-      isA: dataBrowser.classes.tag,
-      propVals: {
-        // `shortname` is the slug the class requires; `name` carries the
-        // label verbatim, since a seed like "Strongly agree — daily" does not
-        // survive slugification. `useTitle` prefers `name`, so every tag
-        // renderer shows the original text.
-        [core.properties.shortname]: stringToSlug(seed.name),
-        [core.properties.name]: seed.name,
-        [dataBrowser.properties.color]: seed.color ?? randomItem(tagColours),
-        ...(seed.emoji ? { [dataBrowser.properties.emoji]: seed.emoji } : {}),
-      },
-    });
-    await tag.save();
-    closeTag();
-    subjects.push(tag.subject);
-    byName[seed.name] = tag.subject;
+  for (let offset = 0; offset < seeds.length; offset += batchSize) {
+    const batch: Array<{ tag: Resource; close: () => void }> = [];
+
+    for (const seed of seeds.slice(offset, offset + batchSize)) {
+      const close = perfSpan('table.tag');
+      const closeSubject = perfSpan('table.tagUniqueSubject');
+      const subject = needsUniqueUrl
+        ? await store.buildUniqueSubjectFromParts(['tag', seed.name], parent)
+        : undefined;
+      closeSubject();
+      const tag = await store.newResource({
+        subject,
+        parent,
+        isA: dataBrowser.classes.tag,
+        propVals: {
+          // `shortname` is the slug the class requires; `name` carries the
+          // label verbatim, since a seed like "Strongly agree — daily" does not
+          // survive slugification. `useTitle` prefers `name`, so every tag
+          // renderer shows the original text.
+          [core.properties.shortname]: stringToSlug(seed.name),
+          [core.properties.name]: seed.name,
+          [dataBrowser.properties.color]: seed.color ?? randomItem(tagColours),
+          ...(seed.emoji ? { [dataBrowser.properties.emoji]: seed.emoji } : {}),
+        },
+      });
+      batch.push({ tag, close });
+      subjects.push(tag.subject);
+      byName[seed.name] = tag.subject;
+    }
+
+    const writes = await Promise.allSettled(
+      batch.map(async ({ tag, close }) => {
+        await tag.save();
+        close();
+      }),
+    );
+    const failure = writes.find(write => write.status === 'rejected');
+    if (failure) throw failure.reason;
   }
 
   return { subjects, byName };

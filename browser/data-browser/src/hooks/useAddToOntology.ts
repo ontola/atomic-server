@@ -46,7 +46,10 @@ export function useAddToOntology(ontologySubject?: string) {
           return;
         }
 
-        await resource.set(core.properties.parent, driveSubject);
+        if (currentParent !== driveSubject) {
+          await resource.set(core.properties.parent, driveSubject);
+        }
+
         await resource.save();
 
         return;
@@ -58,7 +61,12 @@ export function useAddToOntology(ontologySubject?: string) {
       if (ontology.error) throw ontology.error;
 
       if (!fixedParent) {
-        await resource.set(core.properties.parent, ontology.subject);
+        // A new table row class already has this parent in its signed genesis.
+        // Setting it again would mark it dirty just before its first save.
+        if (currentParent !== ontology.subject) {
+          await resource.set(core.properties.parent, ontology.subject);
+        }
+
         await resource.save();
       }
 

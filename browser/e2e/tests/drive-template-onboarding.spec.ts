@@ -101,12 +101,30 @@ test('the drive switcher makes a drive straight away, without a dialog', async (
 }) => {
   await devDrive(page);
   await sideBarDriveSwitcher(page).click();
-  await page.getByTestId('menu-item-new-drive').click();
-  await expect(page.getByRole('dialog')).toHaveCount(0);
+
+  // Hold the hosting check so even a fast local node exercises pending UI.
+  const gate = Promise.withResolvers<void>();
+  await page.route('**/server', async route => {
+    await gate.promise;
+    await route.continue();
+  });
+  const creating = page
+    .getByRole('status')
+    .filter({ hasText: 'Creating your drive…' });
+
+  try {
+    await page.getByTestId('menu-item-new-drive').click();
+    await expect(creating).toBeVisible();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+  } finally {
+    gate.resolve();
+  }
+
   await expect(page.getByTestId('current-drive-title')).toHaveText('My drive', {
     timeout: 30000,
   });
   await expect(page.getByLabel('Start this drive')).toBeVisible({
     timeout: 30000,
   });
+  await expect(creating).toHaveCount(0);
 });

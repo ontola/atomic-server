@@ -1,5 +1,5 @@
 import { useWebsiteClass } from '@chunks/Website/useWebsiteClass';
-import { useEffect, useState, lazy, Suspense } from 'react';
+import { useEffect, useState, lazy, Suspense, type ReactNode } from 'react';
 import {
   useResource,
   useStore,
@@ -44,18 +44,13 @@ import { Main } from '../components/Main';
 import { TagPage } from './TagPage/TagPage';
 import { DocumentV2FullPage } from './Document/DocumentV2FullPage';
 import { canvas } from '@tomic/lib';
-import { InstallationPage } from '@views/Installation/InstallationPage';
 import { useCustomViews } from '@components/CustomViewProvider';
-import { PluginView } from './PluginView/PluginView';
 import { MeetingPage } from './Meeting/MeetingPage';
 import { useIsPlugin } from '@chunks/PluginRuns/PluginSection';
 import { useAppClass } from '@chunks/PluginRuns/useDriveClass';
+import { ImportResolutionNotice } from '@chunks/PluginRuns/ImportResolutionNotice';
 
-const TablePage = lazy(() =>
-  import('@tomic/table-page/TablePage/index').then(m => ({
-    default: m.TablePage,
-  })),
-);
+import { LazyTablePage } from './LazyTablePage';
 
 const DashboardPage = lazy(() =>
   import('@tomic/table-page/DashboardPage/index').then(m => ({
@@ -78,10 +73,14 @@ const AtomicPluginPage = lazy(() =>
   })),
 );
 
-const ImportResolutionNotice = lazy(() =>
-  import('@chunks/PluginRuns/ImportResolutionNotice').then(m => ({
-    default: m.ImportResolutionNotice,
+const InstallationPage = lazy(() =>
+  import('./Installation/InstallationPage').then(m => ({
+    default: m.InstallationPage,
   })),
+);
+
+const PluginView = lazy(() =>
+  import('./PluginView/PluginView').then(m => ({ default: m.PluginView })),
 );
 
 const OntologyPage = lazy(() =>
@@ -120,23 +119,7 @@ type Props = {
  */
 const ResourcePage: React.FC<Props> = ({ subject, websiteVersion }) => {
   const resource = useResource(subject);
-  const { getPluginForClass, loading } = useCustomViews();
   const [isAList] = useArray(resource, core.properties.isA);
-  const isA = isAList[0];
-  const isPlugin = useIsPlugin(resource);
-  const store = useStore();
-  const drive = store.getDrive();
-  const appClass = useAppClass(drive);
-  // The drive's schema can be unread on a device that has only part of the
-  // drive (the embedded app has no server to ask), so an app is also known
-  // by its class: the plugin schema's `app`.
-  const classResource = useResource(isA);
-  const [classShortname] = useString(classResource, core.properties.shortname);
-  const websiteClass = useWebsiteClass(isAList.join('|'));
-  const websiteExportClass = useWebsiteClass(
-    isAList.join('|'),
-    'website-export',
-  );
 
   // The body can have an inert attribute when the user navigated from an open dialog.
   // we remove it to make the page interactive again.
@@ -214,101 +197,98 @@ const ResourcePage: React.FC<Props> = ({ subject, websiteVersion }) => {
     );
   }
 
-  let ReturnComponent = selectComponent(isA);
-
-  if (ReturnComponent === ResourcePageDefault) {
-    if (loading) return null;
-
-    if (
-      (websiteClass && resource.hasClasses(websiteClass)) ||
-      (websiteExportClass && resource.hasClasses(websiteExportClass))
-    ) {
-      return (
-        <Main subject={subject}>
-          <ErrorBoundary>
-            <Suspense fallback={<Spinner centered />}>
-              {websiteExportClass ? (
-                <WebsiteExportPage resource={resource} />
-              ) : (
-                <>
-                  {websiteVersion ? (
-                    <WebsiteExportPage
-                      resource={resource}
-                      deployment={websiteVersion}
-                    />
-                  ) : (
-                    <WebsitePage resource={resource} />
-                  )}
-                </>
-              )}
-            </Suspense>
-          </ErrorBoundary>
-        </Main>
-      );
-    }
-
-    // Like a plugin's, an app's class is minted per drive, so it cannot be a
-    // case in `selectComponent`. An app opens to its own view.
-    if (
-      (appClass !== undefined && resource.hasClasses(appClass)) ||
-      (appClass === undefined && classShortname === 'app')
-    ) {
-      return (
-        <Main subject={subject}>
-          <ErrorBoundary>
-            <Suspense fallback={<Spinner centered />}>
-              <AppPage resource={resource} />
-            </Suspense>
-          </ErrorBoundary>
-        </Main>
-      );
-    }
-
-    // A plugin's class is minted per drive, so it has no fixed subject and
-    // cannot be a case in `selectComponent`. It gets a real page all the same.
-    if (isPlugin) {
-      return (
-        <Main subject={subject}>
-          <ErrorBoundary>
-            <Suspense fallback={<Spinner centered />}>
-              <AtomicPluginPage resource={resource} drive={drive!} />
-            </Suspense>
-          </ErrorBoundary>
-        </Main>
-      );
-    }
-
-    const plugin = getPluginForClass(isA);
-
-    if (plugin) {
-      return (
-        <Main subject={subject}>
-          <ErrorBoundary>
-            <Suspense fallback={<Spinner centered />}>
-              <PluginView resource={resource} plugin={plugin} />
-            </Suspense>
-          </ErrorBoundary>
-        </Main>
-      );
-    }
-  }
+  const Component = selectComponent(isAList[0]);
+  const page = (
+    <>
+      {/* Forks use the content class's own view; proposals appear on the original. */}
+      <ForkBar resource={resource} />
+      <PendingForks resource={resource} />
+      <ImportResolutionNotice resource={resource} />
+      <Component resource={resource} />
+    </>
+  );
 
   return (
     <Main subject={subject}>
       <ErrorBoundary>
         <Suspense fallback={<Spinner centered />}>
-          {/* A fork renders through its content class's own view, so the bar is
-              the only thing telling you this is not the original. */}
-          <ForkBar resource={resource} />
-          {/* And on the original: the forks proposing changes to it. */}
-          <PendingForks resource={resource} />
-          <ImportResolutionNotice resource={resource} />
-          <ReturnComponent resource={resource} />
+          {Component === ResourcePageDefault ? (
+            <CustomClassView
+              resource={resource}
+              isAList={isAList}
+              websiteVersion={websiteVersion}
+            >
+              {page}
+            </CustomClassView>
+          ) : (
+            page
+          )}
         </Suspense>
       </ErrorBoundary>
     </Main>
   );
 };
+
+/** Built-in classes have a view already. Only look up drive-specific classes
+ * and subscribe to their schemas when the resource could use a custom view. */
+function CustomClassView({
+  resource,
+  isAList,
+  websiteVersion,
+  children,
+}: ResourcePageProps & {
+  isAList: string[];
+  websiteVersion?: string;
+  children: ReactNode;
+}) {
+  const { getPluginForClass, loading } = useCustomViews();
+  const isA = isAList[0];
+  const isPlugin = useIsPlugin(resource);
+  const store = useStore();
+  const drive = store.getDrive();
+  const appClass = useAppClass(drive);
+  // The drive's schema can be unread on a device that has only part of the
+  // drive (the embedded app has no server to ask), so an app is also known
+  // by its class: the plugin schema's `app`.
+  const classResource = useResource(isA);
+  const [classShortname] = useString(classResource, core.properties.shortname);
+  const websiteClass = useWebsiteClass(isAList.join('|'));
+  const websiteExportClass = useWebsiteClass(
+    isAList.join('|'),
+    'website-export',
+  );
+
+  if (loading) return <Spinner centered />;
+
+  if (websiteExportClass && resource.hasClasses(websiteExportClass)) {
+    return <WebsiteExportPage resource={resource} />;
+  }
+
+  if (websiteClass && resource.hasClasses(websiteClass)) {
+    return websiteVersion ? (
+      <WebsiteExportPage resource={resource} deployment={websiteVersion} />
+    ) : (
+      <WebsitePage resource={resource} />
+    );
+  }
+
+  if (
+    (appClass !== undefined && resource.hasClasses(appClass)) ||
+    (appClass === undefined && classShortname === 'app')
+  ) {
+    return <AppPage resource={resource} />;
+  }
+
+  if (isPlugin) {
+    return <AtomicPluginPage resource={resource} drive={drive!} />;
+  }
+
+  const plugin = getPluginForClass(isA);
+
+  if (plugin) return <PluginView resource={resource} plugin={plugin} />;
+
+  return children;
+}
 
 /**
  * A Redirect has two origins. The answer to accepting an invite is never stored
@@ -370,7 +350,7 @@ function selectComponent(klass: string | undefined) {
     case dataBrowser.classes.article:
       return ArticlePage;
     case dataBrowser.classes.table:
-      return TablePage;
+      return LazyTablePage;
     case dataBrowser.classes.dashboard:
       return DashboardPage;
     case core.classes.ontology:

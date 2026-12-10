@@ -4046,15 +4046,14 @@ export class Store {
         oldPointer,
         agent.initialDrive,
       ]);
+      // A personal drive can exist on another device under the same subject.
+      await this.ensureDefaultOntology(drive);
     } else {
       await this.addToSavedDrives(drive, privateDriveResource!);
+      // An additional drive has a freshly minted subject. No other device
+      // could have created its ontology before this save.
+      await this.createDefaultOntology(drive);
     }
-
-    // Every drive gets a default Ontology: the home for classes and
-    // properties created inside the drive (e.g. table Row classes), so they
-    // don't pile up directly under the drive itself. Skip if a previous
-    // device already created one — two random ontology DIDs would fork.
-    await this.ensureDefaultOntology(drive);
 
     return drive;
   }

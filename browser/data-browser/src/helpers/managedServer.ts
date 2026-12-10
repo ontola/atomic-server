@@ -65,6 +65,7 @@ const readString = (value: unknown): string | null =>
 
 export async function fetchManagedInfo(
   serverUrl: string,
+  signal?: AbortSignal,
 ): Promise<ManagedInfo> {
   if (!serverUrl) return DEFAULT;
 
@@ -78,6 +79,7 @@ export async function fetchManagedInfo(
       // Cookies are shared across localhost ports. This public request can
       // ask a different node from the one the active auth cookie signs for.
       credentials: 'omit',
+      signal,
     });
 
     if (!res.ok) return DEFAULT;

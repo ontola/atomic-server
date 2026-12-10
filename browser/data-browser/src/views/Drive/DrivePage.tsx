@@ -1,4 +1,10 @@
-import { Datatype, core, useCanWrite, type Server } from '@tomic/react';
+import {
+  Datatype,
+  core,
+  useCanWrite,
+  useStore,
+  type Server,
+} from '@tomic/react';
 import { ContainerNarrow } from '@tomic/ui/components/Containers';
 import { Button } from '@tomic/ui/components/Button';
 import { useSettings } from '@helpers/AppSettings';
@@ -48,7 +54,10 @@ function DrivePage({ resource }: ResourcePageProps<Server.Drive>): JSX.Element {
   const vectorIndexing = useVectorIndexStatus();
 
   const canEdit = useCanWrite(resource);
-  const empty = useSettledEmpty(!loading && subResources.length === 0);
+  const empty = useSettledEmpty(
+    resource.subject,
+    !loading && subResources.length === 0,
+  );
   // A starter being added: the drive has its first resource, not all of them.
   const [filling, setFilling] = useState(false);
   const showStart =
@@ -183,26 +192,34 @@ function DrivePage({ resource }: ResourcePageProps<Server.Drive>): JSX.Element {
 }
 
 /**
- * Whether the drive has stayed empty for a moment. The child list is built in
- * steps, so it reads empty for a beat while a full drive is still loading;
- * the empty-drive start must not flash up then.
+ * Local-only and synced drives can show the result as soon as useChildren
+ * finishes reading it. Keep the grace period for a partial offline index.
  */
-function useSettledEmpty(empty: boolean): boolean {
-  const [settled, setSettled] = useState(false);
+function useSettledEmpty(drive: string, empty: boolean): boolean {
+  const store = useStore();
+  const complete =
+    empty &&
+    (store.isUnhostedDrive(drive) || store.hasCompletedDriveSyncFor(drive));
+  const [settledDrive, setSettledDrive] = useState<string>();
 
   useEffect(() => {
-    if (!empty) {
-      setSettled(false);
+    if (!empty || complete) {
+      setSettledDrive(undefined);
 
       return;
     }
 
-    const timer = setTimeout(() => setSettled(true), 400);
+    const settle = () => setSettledDrive(drive);
+    const off = store.onceDriveSynced(drive, settle);
+    const timer = setTimeout(settle, 400);
 
-    return () => clearTimeout(timer);
-  }, [empty]);
+    return () => {
+      off();
+      clearTimeout(timer);
+    };
+  }, [store, drive, empty, complete]);
 
-  return settled;
+  return empty && (complete || settledDrive === drive);
 }
 
 export default DrivePage;

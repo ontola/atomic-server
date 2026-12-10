@@ -18,6 +18,7 @@ const state = vi.hoisted(() => ({
   portal: 'https://portal.example',
   hosted: false,
   unavailable: false,
+  fetchManagedInfo: vi.fn(),
   startLocalIdentity: vi.fn(),
   startWelcomeDrive: vi.fn(),
   nudge: vi.fn(),
@@ -105,7 +106,7 @@ vi.mock('../../helpers/managed/session', () => ({
     account.address ?? account.email,
 }));
 vi.mock('../../helpers/managedServer', () => ({
-  fetchManagedInfo: async () => null,
+  fetchManagedInfo: state.fetchManagedInfo,
   isHostedDistribution: () => state.hosted,
   accountCreationTarget: () =>
     state.unavailable
@@ -232,6 +233,7 @@ const show = async (query = '') => {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  state.fetchManagedInfo.mockResolvedValue(null);
   state.portal = 'https://portal.example';
   state.hosted = false;
   state.unavailable = false;
@@ -261,6 +263,39 @@ afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
+});
+
+it('opens sign-in while the node is still checking whether it accepts new drives', async () => {
+  state.fetchManagedInfo.mockImplementationOnce(() => new Promise(() => {}));
+  await show();
+  expect(screen.queryByRole('button', { name: 'Get started' })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+  expect(await screen.findByLabelText('Agent secret')).toBeTruthy();
+});
+
+it('can retry a stalled node without offering new accounts on an owned server', async () => {
+  vi.useFakeTimers();
+
+  try {
+    state.unavailable = true;
+    state.fetchManagedInfo.mockImplementationOnce(
+      (_url, signal: AbortSignal) =>
+        new Promise(resolve =>
+          signal.addEventListener('abort', () => resolve(null)),
+        ),
+    );
+    await show();
+    await act(async () => vi.advanceTimersByTimeAsync(10_000));
+    expect(screen.queryByRole('button', { name: 'Get started' })).toBeNull();
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: /try again/i }));
+    });
+    expect(state.fetchManagedInfo).toHaveBeenCalledTimes(2);
+    expect(screen.queryByRole('button', { name: 'Get started' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Sign in' })).toBeTruthy();
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 it('keeps secret sign-in reachable when a portal is configured', async () => {

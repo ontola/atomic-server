@@ -16,6 +16,7 @@ const preview = {
   save: vi.fn(),
 };
 const loaded = {
+  subject: ontology,
   props: { classes: [previousClass] },
   set: vi.fn(),
   save: vi.fn(),
@@ -45,6 +46,8 @@ it('adds a row class to the loaded ontology, preserving classes omitted by the p
   const { result } = renderHook(() => useAddToOntology());
   await result.current(row);
 
+  expect(row.set).not.toHaveBeenCalled();
+  expect(row.save).toHaveBeenCalledOnce();
   expect(loaded.set).toHaveBeenCalledWith(core.properties.classes, [
     previousClass,
     newClass,
