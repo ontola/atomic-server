@@ -4,6 +4,7 @@ import {
   canonicalizeScheme,
 } from '@tomic/lib';
 import { managedFetch } from './api';
+import { formatBytes } from '../formatBytes';
 
 /**
  * Cloud Vault client: encrypted, blind backup of a drive.
@@ -246,6 +247,29 @@ export type RestoreOutcome = {
   blobs?: BlobRestoreOutcome;
 };
 
+/**
+ * Bring the copies a store holds in memory up to date after an import wrote
+ * the local database. Every import needs this, a restore as much as a pull:
+ * a copy left as it was is written back whole by its next save, over what the
+ * import brought in.
+ */
+export async function mergeImportedIntoStore(
+  store: {
+    mergeFromLocalDatabase(
+      subjects: string[],
+      removed?: string[],
+    ): Promise<void>;
+  },
+  imported: { changedSubjects?: string[]; removedSubjects?: string[] },
+): Promise<void> {
+  const changed = imported.changedSubjects ?? [];
+  const removed = imported.removedSubjects ?? [];
+
+  if (changed.length || removed.length) {
+    await store.mergeFromLocalDatabase(changed, removed);
+  }
+}
+
 /** What restoring file bytes did. Every referenced file lands in one bucket. */
 export type BlobRestoreOutcome = {
   restored: number;
@@ -419,6 +443,96 @@ export class VaultTimeoutError extends Error {
     super(vaultTimeoutMessage());
     this.name = /* @wc-ignore */ 'VaultTimeoutError';
   }
+}
+
+/**
+ * The largest single object the control plane stores. A backup pass writes one
+ * object (a delta, or a checkpoint holding the whole drive), so this is also
+ * the largest drive history a vault can take in one pass. Mirrors the control
+ * plane's own limit; its refusal is recognised as well, in case the two differ.
+ */
+export const VAULT_MAX_OBJECT_BYTES = 64 * 1024 * 1024;
+
+/**
+ * A backup pass sealed an object the vault cannot store. Nothing was uploaded
+ * and the lane did not advance, so the next pass seals the same history again
+ * and fails the same way: the drive is not being backed up until it shrinks or
+ * the format learns to split an object.
+ */
+export class VaultObjectTooLargeError extends Error {
+  constructor(
+    /** `'checkpoint'`: the whole drive. `'pack'`: the changes since the last pass. */
+    readonly kind: SegmentKind,
+    /** Sealed size of the object. */
+    readonly bytes: number,
+    readonly limitBytes: number,
+  ) {
+    super(vaultObjectTooLargeMessage(bytes, limitBytes));
+    this.name = /* @wc-ignore */ 'VaultObjectTooLargeError';
+  }
+}
+
+function vaultObjectTooLargeMessage(bytes: number, limitBytes: number): string {
+  return `This backup needs ${formatBytes(bytes)} in one piece and Cloud Vault stores at most ${formatBytes(limitBytes)}, so it was not backed up.`;
+}
+
+/** Why a drive that has Cloud Vault on is not being backed up from here. */
+export type VaultBackupProblem = {
+  kind: 'too-large';
+  /** Sealed size of the object the last pass could not store. */
+  bytes: number;
+  limitBytes: number;
+  /**
+   * The vault held nothing of this drive when the pass ran. Then the drive is
+   * not backed up at all; otherwise the vault holds an older copy.
+   */
+  nothingStored: boolean;
+};
+
+/**
+ * What the last backup pass of each drive ran into, when it could not store
+ * what it sealed. In memory, per tab: the first pass after a reload finds it
+ * again. Kept here, at the one place every pass goes through, so the automatic
+ * path, "Back up now" and "Compress" all report the same thing.
+ */
+const backupProblems = new Map<string, VaultBackupProblem>();
+const backupProblemListeners = new Set<(driveSubject: string) => void>();
+
+export function getVaultBackupProblem(
+  driveSubject: string | null | undefined,
+): VaultBackupProblem | undefined {
+  return driveSubject ? backupProblems.get(driveSubject) : undefined;
+}
+
+/** Called with the drive whose problem appeared or went away. */
+export function onVaultBackupProblemChanged(
+  listener: (driveSubject: string) => void,
+): () => void {
+  backupProblemListeners.add(listener);
+
+  return () => {
+    backupProblemListeners.delete(listener);
+  };
+}
+
+/** Record or clear a drive's problem. Only a backup pass (and a test) says so. */
+export function setVaultBackupProblem(
+  driveSubject: string,
+  problem: VaultBackupProblem | undefined,
+): void {
+  const before = backupProblems.get(driveSubject);
+
+  if (!problem && !before) return;
+
+  if (problem) backupProblems.set(driveSubject, problem);
+  else backupProblems.delete(driveSubject);
+
+  for (const listener of [...backupProblemListeners]) listener(driveSubject);
+}
+
+/** Only in tests. */
+export function forgetVaultBackupProblems(): void {
+  backupProblems.clear();
 }
 
 /**
@@ -1094,6 +1208,17 @@ async function backupSegment({
 
   const isCheckpoint = sealedPack.kind === 'checkpoint';
 
+  // The size is known before anything is asked of the control plane, which
+  // would refuse it anyway. Stop here with a typed error, so every caller can
+  // say that this drive is not being backed up, and why.
+  if (sealedPack.sealed.length > VAULT_MAX_OBJECT_BYTES) {
+    throw new VaultObjectTooLargeError(
+      sealedPack.kind,
+      sealedPack.sealed.length,
+      VAULT_MAX_OBJECT_BYTES,
+    );
+  }
+
   await beforeNetworkWrite?.();
   signal?.throwIfAborted();
   const { uploads } = await api<{ uploads: UploadUrl[] }>(
@@ -1120,7 +1245,21 @@ async function backupSegment({
         ],
       }),
     },
-  );
+  ).catch(error => {
+    // A control plane with a lower limit than this client knows of.
+    const limit =
+      error instanceof VaultRequestError && error.status === 400
+        ? /per-object limit of (\d+)/.exec(error.message)
+        : null;
+
+    if (!limit) throw error;
+
+    throw new VaultObjectTooLargeError(
+      sealedPack.kind,
+      sealedPack.sealed.length,
+      Number(limit[1]),
+    );
+  });
 
   const upload = uploads?.[0];
 
@@ -2657,6 +2796,9 @@ async function pullDriveLocked({
  */
 const inFlight = new Map<string, Promise<BackupOutcome>>();
 
+/** Per pass in flight: whether the vault held no history when it started. */
+const nothingStored = new Map<string, boolean>();
+
 export function runVaultBackup(args: {
   /** Revalidate the account after encryption or storage I/O. */
   beforeNetworkWrite?: () => Promise<void>;
@@ -2725,6 +2867,8 @@ export function runVaultBackup(args: {
       (await getVaultState(args.drivePseudonym, args.signal));
     args.signal?.throwIfAborted();
 
+    nothingStored.set(args.drivePseudonym, state.confirmed_objects === 0);
+
     // A suspended vault refuses uploads; asking anyway would just produce an
     // error per tick and bury anything else in the log.
     if (state.enrollment.status !== 'active') {
@@ -2755,7 +2899,7 @@ export function runVaultBackup(args: {
       }
     }
 
-    return backupDrive({
+    const outcome = await backupDrive({
       ...args,
       beforeNetworkWrite,
       driveKey,
@@ -2768,6 +2912,11 @@ export function runVaultBackup(args: {
       // replayed before it.
       observedLanes: state.lanes,
     });
+
+    // The pass sealed what there was and the vault took it.
+    setVaultBackupProblem(args.driveSubject, undefined);
+
+    return outcome;
   };
 
   const pass = withVaultLock(
@@ -2775,11 +2924,26 @@ export function runVaultBackup(args: {
     args.signal,
     locked,
     args.lock,
-  ).finally(() => {
-    if (inFlight.get(args.drivePseudonym) === pass) {
-      inFlight.delete(args.drivePseudonym);
-    }
-  });
+  )
+    .catch(error => {
+      if (error instanceof VaultObjectTooLargeError) {
+        setVaultBackupProblem(args.driveSubject, {
+          kind: 'too-large',
+          bytes: error.bytes,
+          limitBytes: error.limitBytes,
+          nothingStored: nothingStored.get(args.drivePseudonym) ?? false,
+        });
+      }
+
+      throw error;
+    })
+    .finally(() => {
+      nothingStored.delete(args.drivePseudonym);
+
+      if (inFlight.get(args.drivePseudonym) === pass) {
+        inFlight.delete(args.drivePseudonym);
+      }
+    });
 
   if (!existing) inFlight.set(args.drivePseudonym, pass);
 

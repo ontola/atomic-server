@@ -8930,6 +8930,7 @@ msgid "Click or drag to open"
 msgstr "Click or drag to open"
 
 #: ../data-browser/src/actions/appMenuItems.tsx
+#: ../data-browser/src/components/CloudVaultWatcher.tsx
 msgid "Open sync settings"
 msgstr "Open sync settings"
 
@@ -14394,7 +14395,31 @@ msgstr "Read a column through a link with a dot, like{0} <0/>, or use another co
 #: ../data-browser/src/helpers/managed/vaultAutoBackup.ts
 msgid "Cloud Vault could only restore part of this workspace. Some history or files could not be opened."
 msgstr "Cloud Vault could only restore part of this workspace. Some history or files could not be opened."
+
 #. 0: syncChange.progress.done.toLocaleString(); 1: syncChange.progress.total.toLocaleString()
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "Downloading to this device: {0} of {1} items…"
 msgstr "Downloading to this device: {0} of {1} items…"
+
+#: ../data-browser/src/components/CloudVaultWatcher.tsx
+msgid "This drive is too large for Cloud Vault, so it is not being backed up."
+msgstr "This drive is too large for Cloud Vault, so it is not being backed up."
+
+#. 0: formatBytes(backupProblem.bytes); 1: formatBytes(backupProblem.limitBytes)
+#: ../data-browser/src/components/Vault/VaultPanel.tsx
+msgid "This drive is not backed up. It needs {0} in one piece, and Cloud Vault stores at most {1}."
+msgstr "This drive is not backed up. It needs {0} in one piece, and Cloud Vault stores at most {1}."
+
+#. 0: formatBytes(backupProblem.bytes); 1: formatBytes(backupProblem.limitBytes)
+#: ../data-browser/src/components/Vault/VaultPanel.tsx
+msgid "New changes are not being backed up. They need {0} in one piece, and Cloud Vault stores at most {1}."
+msgstr "New changes are not being backed up. They need {0} in one piece, and Cloud Vault stores at most {1}."
+
+#: ../data-browser/src/helpers/managed/vault.ts
+msgid "Cloud Vault did not answer in time."
+msgstr "Cloud Vault did not answer in time."
+
+#. 0: formatBytes(bytes); 1: formatBytes(limitBytes)
+#: ../data-browser/src/helpers/managed/vault.ts
+msgid "This backup needs {0} in one piece and Cloud Vault stores at most {1}, so it was not backed up."
+msgstr "This backup needs {0} in one piece and Cloud Vault stores at most {1}, so it was not backed up."

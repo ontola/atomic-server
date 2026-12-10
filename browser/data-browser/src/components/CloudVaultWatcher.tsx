@@ -38,16 +38,22 @@ export function CloudVaultWatcher() {
   useEffect(() => watchForVaultBackups(store), [store]);
 
   // A full vault is an upsell moment, not an error: no Bugsnag, and a button
-  // that goes to the plans for that drive.
+  // that goes to the plans for that drive. A drive that is too large to store
+  // gets the same notice with its own sentence.
   useEffect(
     () =>
-      onVaultFull(drive => {
+      onVaultFull((drive, reason) => {
         toast.custom(
           t => (
-            <VaultFullToast role='alert'>
+            <VaultFullToast
+              role='alert'
+              data-testid={`vault-blocked-${reason}`}
+            >
               <ToastBody>
                 <VaultFullText>
-                  Cloud Vault is full, so this drive is not being backed up.
+                  {reason === 'too-large'
+                    ? 'This drive is too large for Cloud Vault, so it is not being backed up.'
+                    : 'Cloud Vault is full, so this drive is not being backed up.'}
                 </VaultFullText>
               </ToastBody>
               <UpgradeButton
@@ -58,7 +64,13 @@ export function CloudVaultWatcher() {
                   );
                 }}
               >
-                Upgrade to Cloud Server from {amount}
+                {/* A larger plan does not lift the limit on one object, so
+                    this is not an upsell: the sync page says what is wrong. */}
+                {reason === 'too-large' ? (
+                  'Open sync settings'
+                ) : (
+                  <>Upgrade to Cloud Server from {amount}</>
+                )}
               </UpgradeButton>
               <Button subtle onClick={() => toast.dismiss(t.id)}>
                 Not now
