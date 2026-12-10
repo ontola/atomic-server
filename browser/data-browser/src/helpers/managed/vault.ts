@@ -880,8 +880,11 @@ export function nextSegmentFor(
 
 export async function listVaultObjects(
   drivePseudonym: string,
+  signal?: AbortSignal,
 ): Promise<VaultObject[]> {
-  return api<VaultObject[]>(`/cloud-vault/${drivePseudonym}/objects`);
+  return api<VaultObject[]>(`/cloud-vault/${drivePseudonym}/objects`, {
+    signal,
+  });
 }
 
 /**
@@ -1537,7 +1540,13 @@ export async function downloadVaultObjects<T>(
   objects: VaultObject[],
   read: (response: Response) => Promise<T>,
   onProgress?: (done: number, total: number) => void,
-  onMissing?: (object: VaultObject) => T,
+  {
+    onMissing,
+    signal,
+  }: {
+    onMissing?: (object: VaultObject) => T;
+    signal?: AbortSignal;
+  } = {},
 ): Promise<T[]> {
   if (objects.length === 0) return [];
 
@@ -1551,6 +1560,7 @@ export async function downloadVaultObjects<T>(
       `/cloud-vault/${drivePseudonym}/download-urls`,
       {
         method: 'POST',
+        signal,
         body: JSON.stringify({ object_ids: batch.map(o => o.object_id) }),
       },
     );
@@ -1577,7 +1587,7 @@ export async function downloadVaultObjects<T>(
           const url = urlByKey.get(object.object_key);
           if (!url)
             throw new Error(`No download URL issued for ${object.object_key}`);
-          const response = await fetch(url);
+          const response = await fetch(url, { signal });
 
           if (response.ok) {
             fetched[index] = await read(response);
@@ -1606,11 +1616,16 @@ export async function downloadVaultObjects<T>(
 }
 
 /** The cloud vault as a {@link RestoreSource}. */
-export function cloudRestoreSource(drivePseudonym: string): RestoreSource {
+export function cloudRestoreSource(
+  drivePseudonym: string,
+  signal?: AbortSignal,
+): RestoreSource {
   return async onProgress => {
     // File chunks are restored separately by restoreDriveBlobs.
     const listHistory = async () =>
-      (await listVaultObjects(drivePseudonym)).filter(o => o.kind !== 'blob');
+      (await listVaultObjects(drivePseudonym, signal)).filter(
+        o => o.kind !== 'blob',
+      );
 
     const downloadHistory = async (
       objects: VaultObject[],
@@ -1620,8 +1635,11 @@ export function cloudRestoreSource(drivePseudonym: string): RestoreSource {
         objects,
         async response => new Uint8Array(await response.arrayBuffer()),
         onProgress,
-        // Keep the key so replay can tell whether a checkpoint covers it.
-        () => new Uint8Array(0),
+        {
+          // Keep the key so replay can tell whether a checkpoint covers it.
+          onMissing: () => new Uint8Array(0),
+          signal,
+        },
       );
 
       return objects.map((object, i) => ({
@@ -1672,6 +1690,7 @@ export async function restoreDrive({
   keyEpoch = 1,
   onProgress,
   source,
+  signal,
 }: {
   db: VaultCapableDb;
   /**
@@ -1685,10 +1704,14 @@ export async function restoreDrive({
   keyEpoch?: number;
   onProgress?: (downloaded: number, total: number) => void;
   source?: RestoreSource;
+  /** Stop downloads and guard local writes that have not yet started. */
+  signal?: AbortSignal;
 }): Promise<RestoreOutcome> {
-  const fetched = await (source ?? cloudRestoreSource(drivePseudonym))(
+  signal?.throwIfAborted();
+  const fetched = await (source ?? cloudRestoreSource(drivePseudonym, signal))(
     onProgress,
   );
+  signal?.throwIfAborted();
 
   if (fetched.length === 0) {
     return {
@@ -1716,6 +1739,8 @@ export async function restoreDrive({
     fetched,
   );
 
+  signal?.throwIfAborted();
+
   // Files come after the resources that name them, and only from the cloud
   // vault: a backup file or a snapshot carries sealed history only.
   if (source || !driveSubject) return outcome;
@@ -1726,6 +1751,7 @@ export async function restoreDrive({
     drivePseudonym,
     driveKey,
     keyEpoch,
+    signal,
   });
 
   return blobs ? { ...outcome, blobs } : outcome;
@@ -1761,6 +1787,7 @@ export async function restoreDriveBlobs({
   keyEpoch = 1,
   hashes: explicitHashes,
   onProgress,
+  signal,
 }: {
   db: VaultCapableDb;
   driveSubject: string;
@@ -1769,7 +1796,10 @@ export async function restoreDriveBlobs({
   keyEpoch?: number;
   hashes?: string[];
   onProgress?: (done: number, total: number) => void;
+  signal?: AbortSignal;
 }): Promise<BlobRestoreOutcome | undefined> {
+  signal?.throwIfAborted();
+
   if (!db.vaultFileHashes || !db.vaultBlobPresent || !db.vaultBlobRestore) {
     return undefined;
   }
@@ -1796,7 +1826,7 @@ export async function restoreDriveBlobs({
 
   const groups = new Map<string, { chunk: number; object: VaultObject }[]>();
 
-  for (const object of await listVaultObjects(drivePseudonym)) {
+  for (const object of await listVaultObjects(drivePseudonym, signal)) {
     const key = blobKeyOf(object);
 
     if (key) {
@@ -1812,6 +1842,7 @@ export async function restoreDriveBlobs({
   for (const [id, parts] of groups) {
     if (wanted.size === 0) break;
 
+    signal?.throwIfAborted();
     onProgress?.(done++, groups.size);
     parts.sort((a, b) => a.chunk - b.chunk);
 
@@ -1826,7 +1857,10 @@ export async function restoreDriveBlobs({
         drivePseudonym,
         parts.map(part => part.object),
         async response => new Uint8Array(await response.arrayBuffer()),
+        undefined,
+        { signal },
       );
+      signal?.throwIfAborted();
       const result = await db.vaultBlobRestore(driveKey, keyEpoch, id, bodies, [
         ...wanted,
       ]);
@@ -1840,6 +1874,8 @@ export async function restoreDriveBlobs({
       }
     } catch (error) {
       // Losing the session or the network says nothing about this file.
+      signal?.throwIfAborted();
+
       if (
         error instanceof VaultSessionEndedError ||
         error instanceof TypeError

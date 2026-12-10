@@ -7,6 +7,8 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+- Cloud Vault retries missing listed drives, cancels automatic recovery when the account changes, and preserves newer items when a snapshot restore is incomplete.
+
 - Cloud Vault retries a stale restore listing and reports updates whose prerequisites are missing and requires a published checkpoint before freeing backup storage.
 
 - Cloud Vault restores recover readable history when a backup segment is missing and preserve coverage only for history they can verify.

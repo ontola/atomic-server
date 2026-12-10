@@ -27,9 +27,12 @@ import { getManagedEnrollments } from './enrollmentApi';
 import { EMPTY_NODE_INFO, fetchManagedInfo } from '../managedServer';
 import {
   VaultSessionEndedError,
+  restoreDrive as downloadVaultRestore,
   type VaultEnrollment,
   type VaultKeyOps,
 } from './vault';
+
+import { noteManagedSessionChanged } from './session';
 
 /**
  * Cloud Vault is on for everyone, without a button. These cover the three
@@ -547,6 +550,56 @@ describe('restoreFromVault', () => {
       expect(deps.getVaultState).toHaveBeenCalledExactlyOnceWith(PSEUDONYM);
     },
   );
+
+  it('stops automatic recovery when an agent changes during key recovery', async () => {
+    const store = await signedInStore();
+    const otherStore = await signedInStore();
+    const deps = fakeDeps({
+      recoverDriveKey: vi.fn(async () => {
+        store.setAgent(otherStore.getAgent());
+
+        return { driveKey: KEY, keyEpoch: 1 };
+      }),
+    });
+
+    expect(await restoreFromVault(store, DRIVE, deps)).toMatchObject({
+      status: 'failed',
+      error: { name: 'AbortError' },
+    });
+    expect(deps.restoreDrive).not.toHaveBeenCalled();
+    expect(isBackedUpInVault(DRIVE)).toBe(false);
+  });
+
+  it('does not import the downloaded backup after the account session changes', async () => {
+    const store = await signedInStore();
+    const db = {
+      vaultExport: vi.fn(),
+      vaultImport: vi.fn(),
+      vaultCommitSegment: vi.fn(),
+    };
+    const reopenDrive = vi.fn(async () => undefined);
+    const deps = fakeDeps({
+      db: vi.fn(async () => db),
+      reopenDrive,
+      restoreDrive: args =>
+        downloadVaultRestore({
+          ...args,
+          source: async () => {
+            noteManagedSessionChanged();
+
+            return [{ objectKey: 'pack', sealed: new Uint8Array([1]) }];
+          },
+        }),
+    });
+
+    expect(await restoreFromVault(store, DRIVE, deps)).toMatchObject({
+      status: 'failed',
+      error: { name: 'AbortError' },
+    });
+    expect(db.vaultImport).not.toHaveBeenCalled();
+    expect(reopenDrive).not.toHaveBeenCalled();
+    expect(isBackedUpInVault(DRIVE)).toBe(false);
+  });
 
   it('restores a drive with a confirmed backup using its current key epoch', async () => {
     const store = await signedInStore();
@@ -1069,6 +1122,11 @@ describe('restoreListedDrives', () => {
       'did:ad:already-here',
     ]);
     store.registerUnhostedDrive('did:ad:already-here');
+    vi.spyOn(store, 'getLocalResource').mockImplementation(async subject => {
+      if (subject !== 'did:ad:already-here') throw new Error('Missing locally');
+
+      return new Resource(subject);
+    });
     const deps = fakeDeps({
       listVaultDrives: vi.fn(async () => [
         enrollment,
@@ -1086,6 +1144,20 @@ describe('restoreListedDrives', () => {
         .mock.calls.map(([args]) => args.driveSubject),
     ).toEqual([DRIVE]);
     expect(isBackedUpInVault(DRIVE)).toBe(true);
+  });
+
+  it('restores a listed drive whose unhosted marker outlived its data', async () => {
+    const store = await homeListing(['did:ad:home', DRIVE]);
+    store.registerUnhostedDrive(DRIVE);
+    vi.spyOn(store, 'getLocalResource').mockRejectedValue(
+      new Error('Missing locally'),
+    );
+    const deps = fakeDeps();
+
+    const outcomes = await restoreListedDrives(store, 'did:ad:home', deps);
+
+    expect(outcomes.map(outcome => outcome.status)).toEqual(['restored']);
+    expect(deps.restoreDrive).toHaveBeenCalledOnce();
   });
 
   it('asks nothing when the home lists no other drive, or there is no account', async () => {

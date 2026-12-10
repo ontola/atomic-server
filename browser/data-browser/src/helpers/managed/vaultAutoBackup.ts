@@ -3,7 +3,6 @@ import {
   StoreEvents,
   canonicalizeScheme,
   isNotFound,
-  pageRequestSignal,
   type Store,
   isLoopbackHost,
 } from '@tomic/lib';
@@ -604,9 +603,15 @@ export async function restoreFromVault(
   if (!agent || !agentSubject)
     return { status: 'no-backup', reason: 'not signed in' };
 
-  // Taken before the first request, so its pagehide listener is registered
-  // while this document is still the live one. The catch reads it.
-  const pageSignal = pageRequestSignal();
+  const controller = new AbortController();
+  const { signal } = controller;
+  const stop = () => controller.abort();
+  const offAgent = store.on(StoreEvents.AgentChanged, next => {
+    if (next?.subject !== agentSubject) stop();
+  });
+  const offLogout = onManagedLogout(stop);
+  const offSessionChanged = onManagedSessionChanged(stop);
+  if (typeof window !== 'undefined') window.addEventListener('pagehide', stop);
 
   const absentFromNode = isNotFound(
     store.resources.get(store.normalizeSubject(driveSubject))?.error,
@@ -622,6 +627,7 @@ export async function restoreFromVault(
       return { status: 'no-backup', reason: 'no account session' };
     }
 
+    signal.throwIfAborted();
     const readable = (await deps.listVaultDrives()).filter(
       canRestoreVaultEnrollment,
     );
@@ -643,7 +649,9 @@ export async function restoreFromVault(
       };
     }
 
+    signal.throwIfAborted();
     const state = await deps.getVaultState(enrollment.drive_pseudonym);
+    signal.throwIfAborted();
 
     // An empty vault restores zero resources, which on screen is
     // indistinguishable from a failed restore.
@@ -670,12 +678,16 @@ export async function restoreFromVault(
       throw new Error('This device has no identity yet');
     }
 
+    signal.throwIfAborted();
     const keys = await deps.loadKeys();
+    const agentSecret = await agentVaultProof(agent, keys.proofMessage);
+    signal.throwIfAborted();
     const { driveKey, keyEpoch } = await deps.recoverDriveKey({
       keys,
       drivePseudonym: enrollment.drive_pseudonym,
-      agentSecret: await agentVaultProof(agent, keys.proofMessage),
+      agentSecret,
     });
+    signal.throwIfAborted();
     const outcome = await deps.restoreDrive({
       db,
       driveSubject,
@@ -683,7 +695,9 @@ export async function restoreFromVault(
       devicePubkey: lane,
       driveKey,
       keyEpoch,
+      signal,
     });
+    signal.throwIfAborted();
 
     if (outcome.resourcesRestored === 0) {
       throw new Error('The Cloud Vault backup restored no resources');
@@ -693,10 +707,12 @@ export async function restoreFromVault(
     // Cloud Server hosts on this device, so saves and subscriptions stay here.
     // A transport failure alone says nothing about where the drive is hosted.
     await keepUnhostedRestoreLocal(store, driveSubject, absentFromNode);
+    signal.throwIfAborted();
 
     // Reopen against the database after import so the previous missing lookup
     // does not remain cached in the store.
     await deps.reopenDrive?.(store, driveSubject);
+    signal.throwIfAborted();
 
     // The device now holds the drive and the key; later edits here should go
     // back up without a second enrollment round trip.
@@ -710,14 +726,7 @@ export async function restoreFromVault(
 
     return { status: 'restored', outcome };
   } catch (error) {
-    // A discarded document cancels its own in-flight requests, and they land
-    // here as `TypeError: Failed to fetch`, indistinguishable by type from a
-    // control plane that is really unreachable. The page is already gone, so
-    // there is nobody to warn and the warning reads as a defect on every
-    // navigation that happens to interrupt a restore. `Client
-    // .fetchResourceHTTP` draws the same line for reads, and the backup path
-    // above for its own cancellation.
-    if (!pageSignal?.aborted) {
+    if (!signal.aborted && !(error instanceof VaultSessionEndedError)) {
       console.warn('[cloud-vault] restore failed', error);
     }
 
@@ -725,6 +734,12 @@ export async function restoreFromVault(
       status: 'failed',
       error: asError(error),
     };
+  } finally {
+    offAgent();
+    offLogout();
+    offSessionChanged();
+    if (typeof window !== 'undefined')
+      window.removeEventListener('pagehide', stop);
   }
 }
 
@@ -809,6 +824,7 @@ export async function restoreListedDrives(
   deps: VaultAutoBackupDeps = defaultDeps,
 ): Promise<VaultRestoreOutcome[]> {
   const outcomes: VaultRestoreOutcome[] = [];
+  const agent = store.getAgent();
 
   try {
     const listed = (await store.getResource(home)).get(
@@ -817,8 +833,7 @@ export async function restoreListedDrives(
     const drives = (Array.isArray(listed) ? listed : []).filter(
       (drive): drive is string =>
         typeof drive === 'string' &&
-        drive !== home &&
-        !store.isUnhostedDrive(drive),
+        canonicalizeScheme(drive) !== canonicalizeScheme(home),
     );
 
     if (!drives.length || !(await deps.hasAccount())) return outcomes;
@@ -830,8 +845,16 @@ export async function restoreListedDrives(
     );
 
     for (const drive of drives) {
-      if (backedUpHere.has(canonicalizeScheme(drive)))
-        outcomes.push(await restoreFromVault(store, drive, deps));
+      if (store.getAgent() !== agent) break;
+      if (!backedUpHere.has(canonicalizeScheme(drive))) continue;
+
+      // The unhosted registry controls routing and can outlive browser data.
+      // Only a resource we can actually read locally makes recovery redundant.
+      const local = await store.getLocalResource(drive).catch(() => undefined);
+      if (store.getAgent() !== agent) break;
+      if (local) continue;
+
+      outcomes.push(await restoreFromVault(store, drive, deps));
     }
   } catch (error) {
     console.warn('[cloud-vault] restoring the listed drives failed', error);

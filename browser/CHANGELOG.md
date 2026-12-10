@@ -4,6 +4,8 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 ## UNRELEASED
 
+- Cloud Vault retries missing listed drives, cancels automatic recovery when the account changes, and preserves newer items when a snapshot restore is incomplete.
+
 - Cloud Vault retries a stale restore listing and requires a published checkpoint before freeing backup storage.
 
 - Cloud Vault restores recover readable history when a backup segment is missing and preserve coverage only for history they can verify.

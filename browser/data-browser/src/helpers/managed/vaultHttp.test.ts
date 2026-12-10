@@ -72,7 +72,7 @@ it('keeps the cursor and skips cleanup when publishing the checkpoint fails', as
     vaultImport: vi.fn(),
     vaultCommitSegment: vi.fn(),
   };
-  let put = Buffer.alloc(0);
+  let put: Uint8Array = new Uint8Array(0);
   let cleanupBody: unknown;
   const calls = await acrossHttp(
     (req, body, origin) => {
@@ -123,6 +123,7 @@ it('keeps the cursor and skips cleanup when publishing the checkpoint fails', as
               driveHasCheckpoint: false,
               segment: 1,
               checkpointN: 1,
+              observedLanes: {},
             }),
         }),
       ).rejects.toThrow('publication unavailable');
@@ -205,4 +206,58 @@ it('refreshes a stale listing before fetching recovery bytes', async () => {
       );
     },
   );
+});
+
+it('does not import history when the session is cancelled during a download', async () => {
+  const controller = new AbortController();
+  const db: VaultCapableDb = {
+    vaultExport: vi.fn(),
+    vaultImport: vi.fn(),
+    vaultCommitSegment: vi.fn(),
+  };
+  const calls = await acrossHttp(
+    (req, _body, origin) => {
+      if (req.url?.endsWith('/objects')) {
+        return [
+          200,
+          [
+            {
+              object_id: 'checkpoint',
+              object_key: checkpoint,
+              kind: 'checkpoint',
+            },
+          ],
+        ];
+      }
+
+      if (req.url?.endsWith('/download-urls')) {
+        return [
+          200,
+          { downloads: [{ object_key: checkpoint, url: `${origin}/blob` }] },
+        ];
+      }
+
+      if (req.url === '/blob') {
+        controller.abort();
+
+        return [200, Buffer.from([8, 9])];
+      }
+
+      return [404, { error: 'unexpected route' }];
+    },
+    async () => {
+      await expect(
+        restoreDrive({
+          db,
+          drivePseudonym: options.drivePseudonym,
+          driveKey: options.driveKey,
+          devicePubkey: options.devicePubkey,
+          signal: controller.signal,
+        }),
+      ).rejects.toMatchObject({ name: 'AbortError' });
+    },
+  );
+
+  expect(calls).toContain('GET /blob');
+  expect(db.vaultImport).not.toHaveBeenCalled();
 });
