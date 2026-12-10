@@ -14532,3 +14532,15 @@ msgstr "{0} menugaskan {1} kepada Anda"
 #: ../table-page/src/TablePage/Issues/IssueRow.tsx
 msgid "Close {0}"
 msgstr "Tutup {0}"
+
+#: ../data-browser/src/components/Settings/VirtualDriveSettings.tsx
+msgid "The folder is unmounted. The virtual drive service is still running."
+msgstr "Folder sudah dilepas. Layanan drive virtual masih berjalan."
+
+#: ../data-browser/src/components/Settings/VirtualDriveSettings.tsx
+msgid "Stop service"
+msgstr "Hentikan layanan"
+
+#: ../data-browser/src/components/Settings/VirtualDriveSettings.tsx
+msgid "Mount folder"
+msgstr "Kaitkan folder"

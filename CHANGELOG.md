@@ -7,6 +7,8 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+- The desktop virtual drive preserves staged file edits after failed saves and lets Settings retry the final flush or remount. Full overwrites of uncached files no longer require reading the original blob.
+
 - Cloud Vault: whether a deleted resource stays deleted no longer depends on the order of the device ids. A deletion wins over edits made without knowing of it, and a resource re-created after the deletion survives. This also holds when the deletion reached the vault in a checkpoint. Packs gain optional `recreated_after` and `deleted_at` fields that older clients ignore.
 - Cloud Vault: a tab that still has a deleted resource open no longer puts the deleted content back into a resource another device re-created under the same address. The pull hands the re-created resource to the tab in place of its copy.
 - Cloud Vault says when a backup is too large to store (64 MiB per object) instead of failing silently: the drive is no longer shown as backed up and the vault panel gives the reason.

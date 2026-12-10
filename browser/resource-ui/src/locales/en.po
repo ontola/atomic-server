@@ -14543,3 +14543,15 @@ msgstr "{0} assigned {1} to you"
 #: ../table-page/src/TablePage/Issues/IssueRow.tsx
 msgid "Close {0}"
 msgstr "Close {0}"
+
+#: ../data-browser/src/components/Settings/VirtualDriveSettings.tsx
+msgid "The folder is unmounted. The virtual drive service is still running."
+msgstr "The folder is unmounted. The virtual drive service is still running."
+
+#: ../data-browser/src/components/Settings/VirtualDriveSettings.tsx
+msgid "Stop service"
+msgstr "Stop service"
+
+#: ../data-browser/src/components/Settings/VirtualDriveSettings.tsx
+msgid "Mount folder"
+msgstr "Mount folder"

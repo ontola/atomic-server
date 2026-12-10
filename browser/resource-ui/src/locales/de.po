@@ -14540,3 +14540,15 @@ msgstr "{0} hat dir {1} zugewiesen"
 #: ../table-page/src/TablePage/Issues/IssueRow.tsx
 msgid "Close {0}"
 msgstr "{0} schließen"
+
+#: ../data-browser/src/components/Settings/VirtualDriveSettings.tsx
+msgid "The folder is unmounted. The virtual drive service is still running."
+msgstr "Der Ordner ist ausgehängt. Der Dienst für das virtuelle Laufwerk läuft noch."
+
+#: ../data-browser/src/components/Settings/VirtualDriveSettings.tsx
+msgid "Stop service"
+msgstr "Dienst beenden"
+
+#: ../data-browser/src/components/Settings/VirtualDriveSettings.tsx
+msgid "Mount folder"
+msgstr "Ordner einhängen"
