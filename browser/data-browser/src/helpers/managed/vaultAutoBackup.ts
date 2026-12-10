@@ -551,6 +551,8 @@ async function ensureVaultBackupOnce(
           beforeImport: assertSameAccount,
         });
 
+        signal.throwIfAborted();
+
         // The import wrote the local database directly. The copies this tab
         // has open are older; merge them now, so the tab shows what came in
         // and its next save builds on it. (The database itself merges a
