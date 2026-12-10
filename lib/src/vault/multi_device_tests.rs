@@ -271,7 +271,17 @@ async fn three_devices(
     name: &str,
     vault: &MemoryVaultStore,
 ) -> (Device, Device, Device, Subject, Vec<String>) {
-    let a = Device::new(&format!("{name}_a"), 'a').await;
+    three_devices_on_lanes(name, vault, ['a', 'b', 'c']).await
+}
+
+/// [`three_devices`] with the lane ids chosen by the caller, for tests that
+/// must hold whichever lane sorts first.
+async fn three_devices_on_lanes(
+    name: &str,
+    vault: &MemoryVaultStore,
+    lanes: [char; 3],
+) -> (Device, Device, Device, Subject, Vec<String>) {
+    let a = Device::new(&format!("{name}_a"), lanes[0]).await;
     let (_agent, drive) = a.db.setup("alice").await.unwrap();
     let mut notes = Vec::new();
     for i in 0..3 {
@@ -290,8 +300,8 @@ async fn three_devices(
     let first = a.backup(&drive, vault).await.unwrap();
     assert_eq!(first.kind, SegmentKind::Checkpoint);
 
-    let b = Device::new(&format!("{name}_b"), 'b').await;
-    let c = Device::new(&format!("{name}_c"), 'c').await;
+    let b = Device::new(&format!("{name}_b"), lanes[1]).await;
+    let c = Device::new(&format!("{name}_c"), lanes[2]).await;
     assert_eq!(b.restore(vault).await.objects_unreadable, 0);
     assert_eq!(c.restore(vault).await.objects_unreadable, 0);
 
@@ -709,6 +719,300 @@ async fn a_pulled_deletion_is_applied_and_not_sent_back() {
     assert!(a.db.get_resource(&gone).await.is_err());
     assert_eq!(a.contents(&drive).await, b.contents(&drive).await);
     assert_eq!(a.backup(&drive, &vault).await, None);
+}
+
+/// Lane ids for the deletion tests: the deleting device (A) sorts first in
+/// one run and last in the other. Lanes replay in key order, so a rule that
+/// leans on that order gives two different drives.
+const LANE_ORDERS: [[char; 3]; 2] = [['a', 'b', 'c'], ['c', 'b', 'a']];
+
+/// What a deletion test compares: is the resource there, is it marked
+/// deleted, and what the whole drive holds.
+async fn state_of(
+    device: &Device,
+    drive: &Subject,
+    subject: &str,
+) -> (bool, bool, Vec<(String, String)>) {
+    (
+        device
+            .db
+            .get_resource(&Subject::from_raw(subject, None))
+            .await
+            .is_ok(),
+        crate::sync::tombstones::is_tombstoned(&device.db, subject),
+        device.contents(drive).await,
+    )
+}
+
+/// B edits a note and backs up. A, which has not seen the edit, deletes the
+/// note and backs up. The delete wins, as it does between two peers
+/// (`import_sync_push` skips a tombstoned subject): the note is gone on a
+/// fresh restore and on every device that pulls, whichever lane sorts first,
+/// and nothing is left waiting. Before, a restore that read A's lane first
+/// removed the note and then stored B's delta on an empty document: a note
+/// with no values, no tombstone, and a restore reported as partial.
+#[tokio::test]
+async fn an_edit_and_a_later_delete_converge_whatever_the_lane_order() {
+    for (run, lanes) in LANE_ORDERS.into_iter().enumerate() {
+        let vault = MemoryVaultStore::new();
+        let (a, b, c, drive, notes) =
+            three_devices_on_lanes(&format!("vault_md_edit_delete_{run}"), &vault, lanes).await;
+        let note = &notes[1];
+
+        b.rename(note, "edited on b").await;
+        assert_eq!(b.backup(&drive, &vault).await.unwrap().resources, 1);
+        a.db.remove_resource(&Subject::from_raw(note, None))
+            .await
+            .unwrap();
+        assert_eq!(a.backup(&drive, &vault).await.unwrap().tombstones, 1);
+        let expected = (false, true, a.contents(&drive).await);
+
+        let d = Device::new(&format!("vault_md_edit_delete_{run}_d"), 'd').await;
+        let restored = d.restore(&vault).await;
+        assert_eq!(
+            restored.objects_unreadable, 0,
+            "lanes {lanes:?}: {restored:?}"
+        );
+        assert_eq!(
+            state_of(&d, &drive, note).await,
+            expected,
+            "restore, lanes {lanes:?}"
+        );
+
+        for (name, device) in [("c", &c), ("b", &b), ("a", &a)] {
+            assert_eq!(
+                device.pull(&vault).await,
+                0,
+                "pull on {name}, lanes {lanes:?}"
+            );
+            assert_eq!(
+                state_of(device, &drive, note).await,
+                expected,
+                "pull on {name}, lanes {lanes:?}"
+            );
+        }
+        for (name, device) in [("a", &a), ("b", &b), ("c", &c), ("d", &d)] {
+            assert_eq!(
+                device.backup(&drive, &vault).await,
+                None,
+                "{name} has nothing to upload, lanes {lanes:?}"
+            );
+        }
+    }
+}
+
+/// B makes a note and backs up. A pulls it, deletes it and backs up. A whole
+/// (not delta) entry followed by a deletion is the same pair of objects a
+/// deletion followed by a re-creation leaves, so only what each writer had
+/// seen can tell them apart. Here A had seen the note: it stays deleted.
+#[tokio::test]
+async fn a_note_made_on_one_device_and_deleted_on_another_stays_deleted() {
+    for (run, lanes) in LANE_ORDERS.into_iter().enumerate() {
+        let vault = MemoryVaultStore::new();
+        let (a, b, c, drive, _notes) =
+            three_devices_on_lanes(&format!("vault_md_make_delete_{run}"), &vault, lanes).await;
+
+        let note =
+            b.db.create_resource(FOLDER, &drive.to_string(), "made on b", None)
+                .await
+                .unwrap();
+        assert_eq!(b.backup(&drive, &vault).await.unwrap().resources, 1);
+        assert_eq!(a.pull(&vault).await, 0);
+        a.db.remove_resource(&Subject::from_raw(&note, None))
+            .await
+            .unwrap();
+        assert_eq!(a.backup(&drive, &vault).await.unwrap().tombstones, 1);
+        let expected = (false, true, a.contents(&drive).await);
+
+        let d = Device::new(&format!("vault_md_make_delete_{run}_d"), 'd').await;
+        let restored = d.restore(&vault).await;
+        assert_eq!(
+            restored.objects_unreadable, 0,
+            "lanes {lanes:?}: {restored:?}"
+        );
+        assert_eq!(
+            state_of(&d, &drive, &note).await,
+            expected,
+            "restore, lanes {lanes:?}"
+        );
+
+        // C never held the note: both objects reach it in one pull.
+        for (name, device) in [("c", &c), ("b", &b), ("a", &a)] {
+            assert_eq!(
+                device.pull(&vault).await,
+                0,
+                "pull on {name}, lanes {lanes:?}"
+            );
+            assert_eq!(
+                state_of(device, &drive, &note).await,
+                expected,
+                "pull on {name}, lanes {lanes:?}"
+            );
+        }
+    }
+}
+
+/// A deletes a note and backs up. B pulls the deletion, then brings the note
+/// back (same subject) and backs up. B had seen the delete, so its note is a
+/// re-creation and stays: on a fresh restore, on a device that pulls both
+/// objects at once, and on A, which made the deletion.
+#[tokio::test]
+async fn a_recreation_that_saw_the_delete_survives_whatever_the_lane_order() {
+    for (run, lanes) in LANE_ORDERS.into_iter().enumerate() {
+        let vault = MemoryVaultStore::new();
+        let (a, b, c, drive, notes) =
+            three_devices_on_lanes(&format!("vault_md_recreate_{run}"), &vault, lanes).await;
+        let note = &notes[1];
+        let subject = Subject::from_raw(note, None);
+        let kept = b.db.get_resource(&subject).await.unwrap();
+
+        a.db.remove_resource(&subject).await.unwrap();
+        assert_eq!(a.backup(&drive, &vault).await.unwrap().tombstones, 1);
+        assert_eq!(b.pull(&vault).await, 0);
+        assert!(b.db.get_resource(&subject).await.is_err());
+
+        // What a repeat genesis does: the subject is stored again and its
+        // tombstone lifted (`clear_tombstone`, F11).
+        b.db.add_resource_opts(&kept, false, true, true)
+            .await
+            .unwrap();
+        crate::sync::tombstones::clear_tombstone(&b.db, note);
+        b.rename(note, "back on b").await;
+        assert_eq!(b.backup(&drive, &vault).await.unwrap().resources, 1);
+        let expected = (true, false, b.contents(&drive).await);
+
+        let d = Device::new(&format!("vault_md_recreate_{run}_d"), 'd').await;
+        let restored = d.restore(&vault).await;
+        assert_eq!(
+            restored.objects_unreadable, 0,
+            "lanes {lanes:?}: {restored:?}"
+        );
+        assert_eq!(
+            state_of(&d, &drive, note).await,
+            expected,
+            "restore, lanes {lanes:?}"
+        );
+
+        for (name, device) in [("c", &c), ("a", &a), ("b", &b)] {
+            assert_eq!(
+                device.pull(&vault).await,
+                0,
+                "pull on {name}, lanes {lanes:?}"
+            );
+            assert_eq!(
+                state_of(device, &drive, note).await,
+                expected,
+                "pull on {name}, lanes {lanes:?}"
+            );
+            assert_eq!(device.value(note, crate::urls::NAME).await, "back on b");
+        }
+        for (name, device) in [("a", &a), ("b", &b), ("c", &c), ("d", &d)] {
+            assert_eq!(
+                device.backup(&drive, &vault).await,
+                None,
+                "{name} has nothing to upload, lanes {lanes:?}"
+            );
+        }
+    }
+}
+
+/// The same, with a third device that never learned of the deletion and
+/// edits the note it still holds. Its edit is of the note that was deleted,
+/// so it must not leak into the note B brought back: not on a restore, and
+/// not on C itself once it pulls.
+#[tokio::test]
+async fn an_edit_of_the_deleted_note_stays_out_of_its_recreation() {
+    for (run, lanes) in LANE_ORDERS.into_iter().enumerate() {
+        let vault = MemoryVaultStore::new();
+        let (a, b, c, drive, notes) =
+            three_devices_on_lanes(&format!("vault_md_stale_edit_{run}"), &vault, lanes).await;
+        let note = &notes[1];
+        let subject = Subject::from_raw(note, None);
+        let kept = b.db.get_resource(&subject).await.unwrap();
+
+        a.db.remove_resource(&subject).await.unwrap();
+        a.backup(&drive, &vault).await.unwrap();
+        assert_eq!(b.pull(&vault).await, 0);
+        b.db.add_resource_opts(&kept, false, true, true)
+            .await
+            .unwrap();
+        crate::sync::tombstones::clear_tombstone(&b.db, note);
+        b.rename(note, "back on b").await;
+        b.backup(&drive, &vault).await.unwrap();
+        // C has pulled nothing since the three were level.
+        c.describe(note, "written on c, into the deleted note")
+            .await;
+        assert_eq!(c.backup(&drive, &vault).await.unwrap().resources, 1);
+        let expected = (true, false, b.contents(&drive).await);
+
+        let d = Device::new(&format!("vault_md_stale_edit_{run}_d"), 'd').await;
+        let restored = d.restore(&vault).await;
+        assert_eq!(
+            restored.objects_unreadable, 0,
+            "lanes {lanes:?}: {restored:?}"
+        );
+        assert_eq!(
+            state_of(&d, &drive, note).await,
+            expected,
+            "restore, lanes {lanes:?}"
+        );
+
+        for (name, device) in [("c", &c), ("a", &a), ("b", &b)] {
+            assert_eq!(
+                device.pull(&vault).await,
+                0,
+                "pull on {name}, lanes {lanes:?}"
+            );
+            assert_eq!(
+                state_of(device, &drive, note).await,
+                expected,
+                "pull on {name}, lanes {lanes:?}"
+            );
+        }
+        for (name, device) in [("a", &a), ("b", &b), ("c", &c), ("d", &d)] {
+            assert_eq!(
+                device.backup(&drive, &vault).await,
+                None,
+                "{name} has nothing to upload, lanes {lanes:?}"
+            );
+        }
+    }
+}
+
+/// A deletes a note and has not backed up yet when its pull brings in what B
+/// wrote to that note: first an edit in a segment, then a whole checkpoint.
+/// Neither writer can have seen a deletion that is in no object, so the note
+/// stays deleted on A, and A's next pass still uploads the deletion. Before,
+/// the pull stored the note again and lifted the tombstone, so the deletion
+/// never reached the vault.
+#[tokio::test]
+async fn a_deletion_not_uploaded_yet_survives_a_pull() {
+    let vault = MemoryVaultStore::new();
+    let (a, b, c, drive, notes) = three_devices("vault_md_unsent_delete", &vault).await;
+    let note = &notes[1];
+    let subject = Subject::from_raw(note, None);
+
+    a.db.remove_resource(&subject).await.unwrap();
+    b.rename(note, "edited on b").await;
+    b.backup(&drive, &vault).await.unwrap();
+    assert_eq!(a.pull(&vault).await, 0);
+    assert!(a.db.get_resource(&subject).await.is_err());
+    assert!(crate::sync::tombstones::is_tombstoned(&a.db, note));
+
+    b.checkpoint(&drive, &vault).await;
+    assert_eq!(a.pull(&vault).await, 0);
+    assert!(a.db.get_resource(&subject).await.is_err());
+    assert!(crate::sync::tombstones::is_tombstoned(&a.db, note));
+
+    let deletion = a.backup(&drive, &vault).await.unwrap();
+    assert_eq!((deletion.tombstones, deletion.resources), (1, 0));
+    for device in [&b, &c] {
+        assert_eq!(device.pull(&vault).await, 0);
+        assert!(device.db.get_resource(&subject).await.is_err());
+    }
+    let d = Device::new("vault_md_unsent_delete_d", 'd').await;
+    assert_eq!(d.restore(&vault).await.objects_unreadable, 0);
+    assert_eq!(d.contents(&drive).await, a.contents(&drive).await);
 }
 
 /// An upload is in flight when a pull lands. Confirming the upload must not

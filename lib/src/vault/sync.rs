@@ -21,11 +21,13 @@
 //!
 //! What Loro does *not* make order-independent is a delete racing a create for
 //! the same subject, because a tombstone is applied by this code and not by the
-//! CRDT. [`plan_restore`] is where that ordering is decided.
+//! CRDT. [`plan_restore`] decides the order around a checkpoint. Between two
+//! lanes no order is right, so there the result must not depend on one: see
+//! [`admit`].
 
 use super::dek::DriveVaultKey;
 use super::envelope::{self, ObjectKind};
-use super::pack::{Pack, PackEntry};
+use super::pack::{Deletions, Pack, PackEntry};
 use super::store::VaultObjectStore;
 use crate::db::Db;
 use crate::errors::AtomicResult;
@@ -102,6 +104,15 @@ pub struct LaneState {
     /// again.
     #[serde(default)]
     pub applied_checkpoint: u64,
+    /// Subject → the deletions of it this device has applied, each named by
+    /// the lane segment that stores its tombstone. While the subject is gone
+    /// these are what an entry has to name to bring it back; once it exists
+    /// again they are what its entries are stamped with
+    /// ([`Pack::recreated_after`]). Only subjects that were ever deleted are
+    /// here. A deletion that reached the vault inside a checkpoint has no
+    /// segment and is not recorded.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub deleted_at: BTreeMap<String, Deletions>,
 }
 
 impl LaneState {
@@ -219,6 +230,18 @@ pub fn commit_lane_state(
     // one download of this device's own checkpoint and never skips another's.
     state.applied_checkpoint = state.applied_checkpoint.max(committed.applied_checkpoint);
     state.imported_lanes = committed.imported_lanes;
+    // The parked record adds one thing: the segment this pass stored its own
+    // tombstones in. Everything else is what the imports recorded.
+    let parked = std::mem::replace(&mut state.deleted_at, committed.deleted_at);
+    for (subject, deletions) in parked {
+        if let Some(at) = deletions.get(device_pubkey) {
+            raise_deletion(
+                state.deleted_at.entry(subject).or_default(),
+                device_pubkey,
+                *at,
+            );
+        }
+    }
     state.remember_tombstones(store, committed.checkpoint_tombstones);
     store.kv.apply_batch(&[
         Operation {
@@ -244,6 +267,11 @@ fn raise_cursor(cursor: &mut VersionVectorMap, to: &VersionVectorMap) {
     }
 }
 
+fn raise_deletion(deletions: &mut Deletions, lane: &str, segment: u32) {
+    let at = deletions.entry(lane.to_string()).or_default();
+    *at = (*at).max(segment);
+}
+
 /// What one import learned, recorded in the lane state once it is done.
 #[derive(Default)]
 struct ImportProgress {
@@ -261,6 +289,13 @@ struct ImportProgress {
     /// Subjects an imported object deleted. The deletion is in the vault, so
     /// this lane has nothing left to say about them.
     deleted: BTreeSet<String>,
+    /// Subjects whose stored document an entry took the place of
+    /// ([`Admit::Fresh`]). Their old cursor describes the document that was
+    /// deleted, so it goes, as for a deletion.
+    replaced: BTreeSet<String>,
+    /// [`LaneState::deleted_at`] of every subject this import changed it for.
+    /// Empty means the record is dropped.
+    deleted_at: BTreeMap<String, Deletions>,
 }
 
 impl ImportProgress {
@@ -318,12 +353,19 @@ fn record_restore_progress(
     if let Some(n) = progress.applied_checkpoint {
         state.applied_checkpoint = state.applied_checkpoint.max(n);
     }
-    for subject in &progress.deleted {
+    for subject in progress.deleted.iter().chain(&progress.replaced) {
         state.cursors.remove(subject);
         state.envelope_cursors.remove(subject);
     }
     for (subject, reached) in &progress.shipped {
         raise_cursor(state.cursors.entry(subject.clone()).or_default(), reached);
+    }
+    for (subject, deletions) in progress.deleted_at {
+        if deletions.is_empty() {
+            state.deleted_at.remove(&subject);
+        } else {
+            state.deleted_at.insert(subject, deletions);
+        }
     }
     state.remember_tombstones(store, progress.tombstones);
     store.kv.insert(
@@ -770,7 +812,18 @@ pub async fn export_vault_segment(
     }
 
     state.remember_tombstones(store, tombstones.iter().cloned());
-    let (pack, kind, object_key, coverage) = if full {
+    // A subject that was deleted and is in the walk again was re-created
+    // here, or re-created elsewhere and imported. Say which deletions this
+    // device had applied, so no reader takes the entry for an edit of the
+    // resource that was deleted. See `admit`.
+    let recreated_after: BTreeMap<String, Deletions> = entries
+        .iter()
+        .filter_map(|entry| {
+            let deletions = state.deleted_at.get(&entry.subject)?;
+            Some((entry.subject.clone(), deletions.clone()))
+        })
+        .collect();
+    let (mut pack, kind, object_key, coverage) = if full {
         // Coverage is a claim the control plane acts on by deleting, so it
         // names only lanes whose ops this device can show it holds: its own,
         // which it wrote, and any it has imported. Every other lane keeps its
@@ -799,6 +852,18 @@ pub async fn export_vault_segment(
             BTreeMap::new(),
         )
     };
+
+    pack.recreated_after = recreated_after;
+    if kind == SegmentKind::Pack {
+        // This segment is where these deletions are stored from now on.
+        for subject in &pack.tombstones {
+            raise_deletion(
+                state.deleted_at.entry(subject.clone()).or_default(),
+                device_pubkey,
+                segment,
+            );
+        }
+    }
 
     if pack.is_empty() {
         return Ok(None);
@@ -988,15 +1053,19 @@ pub async fn import_vault_batch(
 
 /// Merge one pack entry into the store. True when its update waits on history
 /// this store does not hold.
-async fn apply_entry(store: &Db, entry: &PackEntry) -> AtomicResult<bool> {
+///
+/// `fresh` puts the entry in the place of what is stored instead of merging
+/// into it: the entry re-creates a subject whose deletion has not been applied
+/// here yet, so what is stored is the resource that was deleted.
+async fn apply_entry(store: &Db, entry: &PackEntry, fresh: bool) -> AtomicResult<bool> {
     let subject = Subject::from_raw(&entry.subject, None);
 
     // Merge into whatever is already here rather than replacing it.
     // An existing resource contributes its history; a missing one
     // starts from an empty doc.
     let mut resource = match store.get_resource(&subject).await {
-        Ok(existing) => existing,
-        Err(_) => Resource::new(entry.subject.clone()),
+        Ok(existing) if !fresh => existing,
+        _ => Resource::new(entry.subject.clone()),
     };
     let doc = resource.build_state_doc()?;
     let pending = doc.import_update_status(&entry.update)?;
@@ -1070,6 +1139,7 @@ pub async fn merge_into_stored(store: &Db, subject: &str, snapshot: &[u8]) -> At
             update: snapshot.to_vec(),
             envelopes: Vec::new(),
         },
+        false,
     )
     .await
     .map(|_| ())
@@ -1084,6 +1154,151 @@ fn reached_by(update: &[u8]) -> Option<VersionVectorMap> {
             .map(|(peer, counter)| (peer.to_string(), *counter))
             .collect(),
     )
+}
+
+/// Where an entry or a tombstone comes from, as far as deletions care.
+struct Origin {
+    /// The lane segment it is stored in. `None` for a checkpoint.
+    seat: Option<(String, u32)>,
+    /// The pack's [`Pack::recreated_after`].
+    recreated_after: BTreeMap<String, Deletions>,
+    /// The pack's `observed`; only a checkpoint has one.
+    observed: BTreeMap<String, u32>,
+}
+
+impl Origin {
+    /// Whether the entry for `subject` was written by a device that had
+    /// applied the deletion stored at `lane`'s `segment`: a later segment of
+    /// that same lane, or an entry that names it.
+    fn saw(&self, subject: &str, lane: &str, segment: u32) -> bool {
+        self.seat
+            .as_ref()
+            .is_some_and(|(own, at)| own == lane && *at > segment)
+            || self
+                .recreated_after
+                .get(subject)
+                .and_then(|deletions| deletions.get(lane))
+                .is_some_and(|at| *at >= segment)
+    }
+}
+
+/// What to do with one entry.
+#[derive(Debug, PartialEq, Eq)]
+enum Admit {
+    /// Merge it into what is stored.
+    Merge,
+    /// Put it in the place of what is stored: see [`apply_entry`].
+    Fresh,
+    /// It belongs to a resource that was deleted.
+    Drop,
+}
+
+/// What an import knows about deletions while it runs.
+struct DeletionLedger {
+    /// [`LaneState::deleted_at`], plus what this import applied.
+    deleted_at: BTreeMap<String, Deletions>,
+    /// Subjects whose record this import changed.
+    touched: BTreeSet<String>,
+    /// Deletions the vault holds without a segment to name them by: applied
+    /// from a checkpoint, or recorded before segments were.
+    in_vault: BTreeSet<String>,
+    /// False for a tool that is not a vault client. It keeps no record, so
+    /// every deletion it holds is treated as one the vault knows.
+    has_lane: bool,
+}
+
+impl DeletionLedger {
+    fn set(&mut self, subject: &str, deletions: Deletions) {
+        if deletions.is_empty() {
+            self.deleted_at.remove(subject);
+        } else {
+            self.deleted_at.insert(subject.to_string(), deletions);
+        }
+        self.touched.insert(subject.to_string());
+    }
+
+    /// The record of `subject` raised by what `origin` says it came after.
+    fn joined(&self, subject: &str, origin: &Origin) -> Deletions {
+        let mut deletions = self.deleted_at.get(subject).cloned().unwrap_or_default();
+        for (lane, at) in origin.recreated_after.get(subject).into_iter().flatten() {
+            raise_deletion(&mut deletions, lane, *at);
+        }
+        deletions
+    }
+}
+
+/// Decide whether an entry applies, given the deletions applied here.
+///
+/// The rule is the one two peers follow. There, a replica that deleted a
+/// subject refuses every update for it (`import_sync_push` skips a tombstoned
+/// subject), a re-creation lifts the tombstone, and a deletion that was
+/// applied before the subject was re-created is refused as a replay
+/// (`Db::apply_commit`). So: **a deletion wins over every entry, except an
+/// entry whose writer had applied that deletion.** The writer says so in the
+/// pack ([`Pack::recreated_after`]); a later segment of the deleting lane
+/// itself needs no saying.
+///
+/// That makes the outcome a property of the objects and not of the order they
+/// are read in. Lanes are read in key order, which is the order of the device
+/// ids and says nothing about time.
+///
+/// A checkpoint keeps the place [`plan_restore`] gives it: its entries apply
+/// over deletions from before it, and lose to a deletion stored after it.
+fn admit(store: &Db, ledger: &DeletionLedger, subject: &str, origin: &Origin) -> Admit {
+    let known = ledger.deleted_at.get(subject);
+    let tombstoned = crate::sync::tombstones::is_tombstoned(store, subject);
+
+    if origin.seat.is_none() {
+        if !tombstoned {
+            return Admit::Merge;
+        }
+        return match known {
+            // Stored above the checkpoint's mark for that lane: newer than it.
+            Some(deletions)
+                if deletions.iter().any(|(lane, at)| {
+                    *at > origin.observed.get(lane).copied().unwrap_or(0)
+                        && !origin.saw(subject, lane, *at)
+                }) =>
+            {
+                Admit::Drop
+            }
+            Some(_) => Admit::Merge,
+            None if ledger.has_lane && !ledger.in_vault.contains(subject) => Admit::Drop,
+            None => Admit::Merge,
+        };
+    }
+
+    let saw_all = known.is_none_or(|deletions| {
+        deletions
+            .iter()
+            .all(|(lane, at)| origin.saw(subject, lane, *at))
+    });
+    if !saw_all {
+        // Written without knowing of a deletion applied here: an edit of the
+        // resource that was deleted, whether or not it exists again.
+        return Admit::Drop;
+    }
+    if tombstoned {
+        return match known {
+            Some(_) => Admit::Merge,
+            // Deleted here and not uploaded yet, so no writer can have seen it.
+            None if ledger.has_lane && !ledger.in_vault.contains(subject) => Admit::Drop,
+            None => Admit::Merge,
+        };
+    }
+    // It names a deletion that has not been applied here: what is stored is
+    // the resource from before it.
+    let names_a_new_deletion = origin
+        .recreated_after
+        .get(subject)
+        .into_iter()
+        .flatten()
+        .any(|(lane, at)| known.and_then(|d| d.get(lane)).is_none_or(|have| have < at));
+    if names_a_new_deletion {
+        Admit::Fresh
+    } else {
+        Admit::Merge
+    }
 }
 
 /// What an object earns once every entry in it has applied.
@@ -1129,9 +1344,18 @@ pub async fn import_vault_objects(
     };
     summary.objects_skipped = plan.skipped.len();
     let mut progress = ImportProgress::default();
+    let lane_state = drive_pseudonym
+        .map(|(pseudonym, device)| read_lane_state(store, pseudonym, device))
+        .unwrap_or_default();
+    let mut ledger = DeletionLedger {
+        deleted_at: lane_state.deleted_at,
+        touched: BTreeSet::new(),
+        in_vault: lane_state.checkpoint_tombstones,
+        has_lane: drive_pseudonym.is_some(),
+    };
     // Objects with entries that waited on history, to try again once the rest
-    // of the batch is in: `(object key, credit, waiting entries)`.
-    let mut waiting: Vec<(String, Credit, Vec<PackEntry>)> = Vec::new();
+    // of the batch is in: `(object key, credit, where from, waiting entries)`.
+    let mut waiting: Vec<(String, Credit, Origin, Vec<PackEntry>)> = Vec::new();
 
     for object_key in &plan.order {
         let applies_anchor = anchor.as_ref().is_some_and(|(key, _)| key == object_key);
@@ -1150,11 +1374,43 @@ pub async fn import_vault_objects(
         };
         summary.packs_read += 1;
         let mut pending_entries = Vec::new();
+        let origin = Origin {
+            seat: parse_segment_key(object_key),
+            recreated_after: pack.recreated_after,
+            observed: pack.observed,
+        };
 
         for entry in pack.entries {
+            let admitted = admit(store, &ledger, &entry.subject, &origin);
+            if admitted == Admit::Drop {
+                continue;
+            }
+            // The stored resource now comes after every deletion the entry
+            // names. A checkpoint states it outright.
+            let deletions = if origin.seat.is_some() {
+                ledger.joined(&entry.subject, &origin)
+            } else {
+                origin
+                    .recreated_after
+                    .get(&entry.subject)
+                    .cloned()
+                    .unwrap_or_default()
+            };
+            if ledger
+                .deleted_at
+                .get(&entry.subject)
+                .unwrap_or(&Deletions::new())
+                != &deletions
+            {
+                ledger.set(&entry.subject, deletions);
+            }
             summary.removed.remove(&entry.subject);
             summary.changed.insert(entry.subject.clone());
-            if apply_entry(store, &entry).await? {
+            if admitted == Admit::Fresh {
+                progress.shipped.remove(&entry.subject);
+                progress.replaced.insert(entry.subject.clone());
+            }
+            if apply_entry(store, &entry, admitted == Admit::Fresh).await? {
                 pending_entries.push(entry);
                 continue;
             }
@@ -1175,6 +1431,24 @@ pub async fn import_vault_objects(
             // delete must actually delete. `remove_resource` recurses into
             // children and records tombstones for everything it removes.
             let subject = Subject::from_raw(&subject_str, None);
+            let pure = subject.pure_id();
+            if let Some((lane, at)) = &origin.seat {
+                let answered = ledger
+                    .deleted_at
+                    .get(&pure)
+                    .and_then(|deletions| deletions.get(lane))
+                    .is_some_and(|have| have >= at);
+                if answered && !crate::sync::tombstones::is_tombstoned(store, &pure) {
+                    // The subject was re-created after this very deletion.
+                    // Applying it again would be a replay.
+                    continue;
+                }
+                let mut deletions = ledger.deleted_at.get(&pure).cloned().unwrap_or_default();
+                raise_deletion(&mut deletions, lane, *at);
+                ledger.set(&pure, deletions);
+            } else {
+                ledger.in_vault.insert(pure.clone());
+            }
             match store.remove_resource(&subject).await {
                 Ok(()) => {}
                 // Already absent is the normal case when restoring into an
@@ -1205,7 +1479,7 @@ pub async fn import_vault_objects(
         if pending_entries.is_empty() {
             progress.credit(credit);
         } else {
-            waiting.push((object_key.clone(), credit, pending_entries));
+            waiting.push((object_key.clone(), credit, origin, pending_entries));
         }
     }
 
@@ -1217,14 +1491,16 @@ pub async fn import_vault_objects(
     loop {
         let mut applied_any = false;
         let mut still_waiting = Vec::new();
-        for (object_key, credit, entries) in waiting {
+        for (object_key, credit, origin, entries) in waiting {
             let mut pending_entries = Vec::new();
             for entry in entries {
                 // A later object deleted it: do not bring it back.
-                if progress.deleted.contains(&entry.subject) {
+                if progress.deleted.contains(&entry.subject)
+                    || admit(store, &ledger, &entry.subject, &origin) == Admit::Drop
+                {
                     continue;
                 }
-                if apply_entry(store, &entry).await? {
+                if apply_entry(store, &entry, false).await? {
                     pending_entries.push(entry);
                     continue;
                 }
@@ -1240,7 +1516,7 @@ pub async fn import_vault_objects(
             if pending_entries.is_empty() {
                 progress.credit(credit);
             } else {
-                still_waiting.push((object_key, credit, pending_entries));
+                still_waiting.push((object_key, credit, origin, pending_entries));
             }
         }
         waiting = still_waiting;
@@ -1248,7 +1524,7 @@ pub async fn import_vault_objects(
             break;
         }
     }
-    for (object_key, _, _) in &waiting {
+    for (object_key, _, _, _) in &waiting {
         tracing::warn!(
             "Cloud Vault restore: {object_key} depends on history not available during replay"
         );
@@ -1267,6 +1543,10 @@ pub async fn import_vault_objects(
     }
 
     if let Some((pseudonym, device)) = drive_pseudonym {
+        for subject in ledger.touched {
+            let deletions = ledger.deleted_at.remove(&subject).unwrap_or_default();
+            progress.deleted_at.insert(subject, deletions);
+        }
         record_restore_progress(store, pseudonym, device, progress)?;
     }
 
