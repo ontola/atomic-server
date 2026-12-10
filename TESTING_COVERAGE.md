@@ -3763,3 +3763,11 @@ The paired Loro-only genesis regressions in `lib/src/db/test.rs` construct redb 
 The chat-log browser test dismisses a destructive confirmation and reads the original message from the server. The sign-out test checks all three guest-warning actions at 390 × 844, then cancels and verifies the user remains signed in. Existing table/form specs pair suggested names with focus checks. These are behavior and viewport checks, not a full native Flutter or cross-theme visual audit.
 
 Remaining UI checks from the save audit include aligning the two pending-change discard prompts and checking consequences, Escape cancellation and focus return. Account sign-in and completed backup are separate events: hold account linking past its timeout, retry by keyboard, and verify that success waits for the new attempt. For process and transport claims, preserve a second observer: an orderly close or mocked transport cannot substitute for an abrupt-exit/reopen test or a separate peer reading the result.
+
+### Desktop virtual-drive save boundary and recovery
+
+NFS writes first update in-memory staging. A flush writes the blob and File resource through `Resource::save_locally`; a successful final flush establishes a local database write, not an immediate-fsync guarantee or delivery to another device. This is separate from the durable node/outbox path proposed in #2819.
+
+`desktop/src/vfs.rs` covers failed blob writes, retry, graceful reopen, failed unlink, and preservation of staged bytes. Partial writes and nonzero resizes need readable original bytes. Truncate-to-zero and a write covering the complete original file do not need the missing original blob; shorter prefix writes must retain the original tail. Abrupt process loss with bytes still only in staging remains outside these tests.
+
+`VirtualDriveSettings.test.tsx` checks final-flush rejection after unmount: the service retains staged data, Settings refreshes its status and removes the stale mount path, and the user can retry stopping or mount again. The standard workspace gate excludes the Tauri crate; run `cargo test -p atomic-server-tauri --lib vfs::tests` on a desktop toolchain. A standalone harness importing the production VFS module validates its unit tests without establishing OS-level NFS mounting coverage.

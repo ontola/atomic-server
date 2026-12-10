@@ -20,21 +20,22 @@ import {
  */
 export function VirtualDriveSettings(): React.JSX.Element {
   const [status, setStatus] = useState<VirtualDriveStatus | undefined>();
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState(true);
 
   useEffect(() => {
     getVirtualDriveStatus()
       .then(setStatus)
-      .catch(() => undefined);
+      .catch(() => undefined)
+      .finally(() => setBusy(false));
   }, []);
 
-  const toggle = async () => {
+  const run = async (command: () => Promise<VirtualDriveStatus | void>) => {
     setBusy(true);
-    const action = status?.mounted ? stopVirtualDrive : startVirtualDrive;
-    const next = await action().catch((error: unknown) => {
+    const next = await command().catch((error: unknown) => {
       toast.error(`${error}`);
 
-      return undefined;
+      // Stop can unmount successfully before the final file flush fails.
+      return getVirtualDriveStatus().catch(() => undefined);
     });
 
     if (next) {
@@ -44,9 +45,7 @@ export function VirtualDriveSettings(): React.JSX.Element {
     setBusy(false);
   };
 
-  const open = () => {
-    openVirtualDrive().catch((error: unknown) => toast.error(`${error}`));
-  };
+  const runningUnmounted = status?.running && !status.mounted;
 
   return (
     <Column gap='0.75rem'>
@@ -55,14 +54,43 @@ export function VirtualDriveSettings(): React.JSX.Element {
         folders and documents show up in your file manager, and changes you make
         there sync back.
       </p>
+      {runningUnmounted && (
+        <p role='status'>
+          The folder is unmounted. The virtual drive service is still running.
+        </p>
+      )}
       <Row center gap='1ch'>
-        <Button onClick={toggle} disabled={busy}>
-          {status?.mounted ? 'Turn off' : 'Turn on'}
-        </Button>
+        {runningUnmounted ? (
+          <>
+            <Button onClick={() => run(stopVirtualDrive)} disabled={busy}>
+              Stop service
+            </Button>
+            <Button
+              subtle
+              onClick={() => run(startVirtualDrive)}
+              disabled={busy}
+            >
+              Mount folder
+            </Button>
+          </>
+        ) : status?.mounted ? (
+          <Button onClick={() => run(stopVirtualDrive)} disabled={busy}>
+            Turn off
+          </Button>
+        ) : (
+          <Button onClick={() => run(startVirtualDrive)} disabled={busy}>
+            Turn on
+          </Button>
+        )}
         {status?.mounted && status.mount_path && (
           <>
             <Mounted>Mounted at {status.mount_path}</Mounted>
-            <Button subtle onClick={open} title='Open in file manager'>
+            <Button
+              subtle
+              onClick={() => run(openVirtualDrive)}
+              disabled={busy}
+              title='Open in file manager'
+            >
               <FaFolderOpen /> Open
             </Button>
           </>
