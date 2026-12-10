@@ -13,7 +13,7 @@ Apply the same rule to Classes referenced by `isA`, Properties required by those
 
 Each definition remains subject to its own read permissions. Including it grants no authority to edit the original or change its parent. Verify content-addressed definitions against their identifiers before using them. If a necessary definition is unavailable or cannot be shared with the recipient, treat that dependency as unresolved.
 
-The current sync implementation carries the hash-covered fields of readable `atomic:prop:` definitions used by Resources in a push. General Class and Collection dependency transfer remains unimplemented.
+The current sync implementation carries the hash-covered fields of readable `atomic:prop:` definitions used by Resources in a push. Cloud Vault checkpoints and deltas carry the same fields for external Properties readable by the drive’s backup audience. A fresh store verifies the identifier before caching the definition for datatype lookup. See [Cloud Vault backup](../app/folders-and-drives.md#cloud-vault-backup). General Class and Collection dependency transfer remains unimplemented.
 
 ## Version vectors
 
