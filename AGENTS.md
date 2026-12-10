@@ -443,6 +443,7 @@ cargo test -p atomic_lib --features "iroh,db-redb" --lib -- sync::iroh_e2e -- --
 cargo test -p atomic_lib --features db-redb,iroh --test identity_durability  # identity/peers survive an unclean kill
 cargo test -p atomic_lib --features db-redb,iroh --test cross_process_sync   # two OS processes reconcile over Iroh
 cargo test -p atomic-server --test it iroh_pairing  # two servers pair via POST /iroh-sync
+cd wasm && wasm-pack test --node --test vault   # Cloud Vault through the WASM bindings (Dagger: `wasmTest`)
 cargo test --manifest-path packages/atomic_sync_flutter/rust/Cargo.toml  # Flutter bridge (workspace-excluded, needs --manifest-path)
 node tools/flutter-i18n.mjs --check            # Flutter package translations (locales/*.po + translations.g.dart); without --check it updates them
 cd browser/lib && pnpm test                      # JS unit tests

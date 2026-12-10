@@ -790,6 +790,7 @@ export class AtomicServer {
       // Give the largest Rust compilation first use of a constrained host.
       for (const job of [
         () => this.rustTest(),
+        () => this.wasmTest(),
         () => this.rustClippy(),
         jobs.jsTest,
         jobs.jsTestIntegration,
@@ -802,13 +803,16 @@ export class AtomicServer {
       }
     } else {
       // Clippy and tests share a target cache and must remain serialized;
-      // every other lane retains its existing parallel scheduling.
+      // every other lane retains its existing parallel scheduling. The wasm
+      // tests have their own target volume and follow in the same lane, so
+      // they add no Rust compile to the busiest part of the run.
       await Promise.all([
         ...(overlapStaticChecks ? staticChecks() : []),
         ...Object.values(jobs).map(job => job()),
         (async () => {
           await this.rustClippy();
           await this.rustTest();
+          await this.wasmTest();
         })(),
       ]);
     }
@@ -1052,6 +1056,50 @@ export class AtomicServer {
   wasmBuild(): Directory {
     if (this.bundleWasm) return this.bundleWasm;
     return (
+      this.wasmSource('rust-wasm-target-v3')
+        // The encoded-rustflags separator applies only to the WASM build.
+        .withExec([
+          'sh',
+          '-c',
+          'CARGO_ENCODED_RUSTFLAGS=\'--cfg\x1fgetrandom_backend="wasm_js"\' ' +
+            'wasm-pack build --target web --out-dir pkg',
+        ])
+        .directory('/code/wasm/pkg')
+    );
+  }
+
+  /**
+   * Runs the vault bindings' tests (`wasm/tests/vault.rs`) in Node, through
+   * the real wasm boundary. `atomic_lib` proves the format natively; these
+   * are the only tests of what a browser actually calls (`vaultExport`,
+   * `vaultImport`, `vaultPullPlan`, the snapshot merge on write), and they
+   * ran nowhere until 2026-12-10.
+   *
+   * Its own target volume: the test profile shares no artifacts with the
+   * release build of `wasmBuild()`, and a shared volume would make this wait
+   * on that build's cargo lock. `wasm-pack` fetches the `wasm-bindgen` CLI
+   * that matches `Cargo.lock`, test runner included, as it does for the
+   * build. Node comes from the image the JS lanes use.
+   */
+  @func()
+  wasmTest(): Promise<string> {
+    return this.testExec(
+      this.wasmSource('rust-wasm-test-target-v1')
+        .withFile(
+          '/usr/local/bin/node',
+          dag.container().from(NODE_IMAGE).file('/usr/local/bin/node'),
+        ),
+      // The rustflags come from `wasm/.cargo/config.toml`.
+      ['wasm-pack', 'test', '--node', '--test', 'vault'],
+    ).stdout();
+  }
+
+  /**
+   * The workspace as `wasm-pack` needs it, in `/code/wasm`, with the pinned
+   * `wasm-pack` installed and `target/` on the named cache volume.
+   */
+  private wasmSource(targetCache: string): Container {
+    return (
       this.withCargoHomeCache(
         dag.container().from(RUST_IMAGE),
         CARGO_HOME_BOOKWORM,
@@ -1090,20 +1138,9 @@ export class AtomicServer {
         // The host ABI's WIT, read by the server's and the examples' bindgen.
         .withDirectory('/code/atomic-host', this.source.directory('atomic-host'))
         .withDirectory('/code/tools', this.source.directory('tools'))
-        .withMountedCache(
-          '/code/target',
-          this.targetCache('rust-wasm-target-v3'),
-        )
+        .withMountedCache('/code/target', this.targetCache(targetCache))
         .with(touchWorkspaceSources)
         .withWorkdir('/code/wasm')
-        // The encoded-rustflags separator applies only to the WASM build.
-        .withExec([
-          'sh',
-          '-c',
-          'CARGO_ENCODED_RUSTFLAGS=\'--cfg\x1fgetrandom_backend="wasm_js"\' ' +
-            'wasm-pack build --target web --out-dir pkg',
-        ])
-        .directory('/code/wasm/pkg')
     );
   }
 

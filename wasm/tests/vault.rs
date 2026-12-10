@@ -238,13 +238,29 @@ async fn a_current_state_checkpoint_is_smaller_and_restores() {
 
     let drive = "did:ad:vaultshallowtest";
     let db = ClientDb::new_in_memory(None).await.expect("in-memory db");
+    // The edits have to be in the document's history, the way a tab writes
+    // them: one Loro document that took every edit, stored as its snapshot.
+    // `putResource` is not that. It stores a document seeded from the row's
+    // current values, so twenty calls leave one change and no history, and a
+    // shallow snapshot of a document without history is larger than its
+    // updates (the snapshot's fixed part), not smaller.
+    let doc = atomic_lib::loro::AtomicLoroDoc::new();
     for i in 0..20 {
-        db.put_resource(&format!(
-            r#"{{"@id":"{drive}","https://atomicdata.dev/properties/name":"edit {i}"}}"#
-        ))
-        .await
+        doc.set_property(
+            atomic_lib::urls::NAME,
+            &atomic_lib::Value::String(format!("edit {i}")),
+        )
         .expect("edit");
+        doc.set_property(
+            atomic_lib::urls::DESCRIPTION,
+            &atomic_lib::Value::String(format!("{i}: {}", "lorem ipsum ".repeat(40))),
+        )
+        .expect("edit");
+        doc.commit();
     }
+    db.put_loro_snapshot(drive, doc.export_snapshot(), None, None)
+        .await
+        .expect("store the edited document");
     let key = vault_generate_key();
 
     let mut sizes = Vec::new();
@@ -300,6 +316,17 @@ async fn a_current_state_checkpoint_is_smaller_and_restores() {
         .vault_import(&key, 1, PSEUDONYM, DEVICE, objects)
         .await
         .expect("a shallow checkpoint restores");
+
+    let restored = fresh
+        .get_resource(drive)
+        .await
+        .expect("lookup")
+        .as_string()
+        .unwrap_or_default();
+    assert!(
+        restored.contains("edit 19") && !restored.contains("edit 18"),
+        "the current name, and only that, comes back: {restored}"
+    );
 }
 
 /// The person's profile travels with their drive.
