@@ -1,7 +1,11 @@
+import toast from 'react-hot-toast';
 import { core, type Store } from '@tomic/lib';
 import { deviceHasDriveData } from './driveData';
 import { isOriginWithoutNode } from './originNode';
-import { restoreFromVault } from './managed/vaultAutoBackup';
+import {
+  restoreFromVault,
+  type VaultRestoreOutcome,
+} from './managed/vaultAutoBackup';
 import { withDeadline } from './withDeadline';
 
 const pending = new WeakMap<
@@ -13,7 +17,7 @@ const pending = new WeakMap<
 export function openPrivateHome(
   store: Store,
   subject: string,
-  recoveryAttempted = false,
+  recovery?: VaultRestoreOutcome,
 ): Promise<'existing' | 'created' | undefined> {
   let homes = pending.get(store);
 
@@ -25,7 +29,7 @@ export function openPrivateHome(
   const key = `${store.getAgent()?.subject}:${subject}`;
   const existing = homes.get(key);
   if (existing) return existing;
-  const opening = prepare(store, subject, recoveryAttempted).finally(() =>
+  const opening = prepare(store, subject, recovery).finally(() =>
     homes.delete(key),
   );
   homes.set(key, opening);
@@ -36,20 +40,22 @@ export function openPrivateHome(
 async function prepare(
   store: Store,
   subject: string,
-  recoveryAttempted: boolean,
+  recovery: VaultRestoreOutcome | undefined,
 ): Promise<'existing' | 'created' | undefined> {
   const agent = store.getAgent();
   if (!agent || (await store.privateDriveSubject()) !== subject) return;
   if (await deviceHasDriveData(store, subject)) return 'existing';
 
-  if (!recoveryAttempted) {
-    await withDeadline(
-      restoreFromVault(store, subject),
-      8_000,
-      undefined,
-    ).catch(() => undefined);
-    if (await deviceHasDriveData(store, subject)) return 'existing';
-  }
+  const outcome =
+    recovery ??
+    (await withDeadline(restoreFromVault(store, subject), 8_000, undefined));
+  if (outcome?.status === 'partial' && !recovery)
+    toast.error(outcome.error.message);
+  if (await deviceHasDriveData(store, subject)) return 'existing';
+
+  // A slow or unreadable backup may still contain this drive. Leave recovery
+  // available until the vault answers that there is no backup to restore.
+  if (outcome?.status !== 'no-backup' || outcome.otherBackupAvailable) return;
 
   const name = agent.subject
     ? await ownerName(store, agent.subject)

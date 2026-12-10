@@ -8,7 +8,7 @@ import { registerCustomCreateActions } from './components/forms/NewForm/CustomCr
 import { registerCustomDeleteDialogs } from './components/ResourceContextMenu/customDeleteDialogs';
 import { serverURLStorage } from './helpers/serverURLStorage';
 import { driveStorage } from './helpers/driveStorage';
-import { isRunningInTauri } from './helpers/tauri';
+import { getLocalServerOrigin, isRunningInTauri } from './helpers/tauri';
 import {
   isOriginWithoutNode,
   originMayLackNode,
@@ -42,7 +42,7 @@ import { PerformanceProfiler, attachStoreToProfiler } from './helpers/profiler';
  *   no hardcoded vite port lives in the app anymore.
  */
 const defaultServerUrl = isRunningInTauri()
-  ? 'http://localhost:9883'
+  ? getLocalServerOrigin()
   : (import.meta.env.VITE_ATOMIC_SERVER_URL ?? window.location.origin);
 
 // `?server=` on the entry URL (set by drive links once the app is served

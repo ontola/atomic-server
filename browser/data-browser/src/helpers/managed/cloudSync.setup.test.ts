@@ -151,4 +151,23 @@ describe('Cloud Server setup', () => {
     ).rejects.toThrow(/replicat/i);
     expect(setServer).not.toHaveBeenCalled();
   });
+
+  it("names the source server's reason when replication fails", async () => {
+    // A bare "HTTP 500" gave nothing to act on (Sentry ATOMIC-BROWSER-2A).
+    vi.mocked(fetch).mockResolvedValue({
+      ok: false,
+      status: 500,
+      text: async () =>
+        JSON.stringify({
+          'https://atomicdata.dev/properties/description': `Drive not found: ${drive}`,
+        }),
+    } as Response);
+    const { args } = setup(false);
+    await expect(
+      enableCloudSyncForDrive({
+        ...args,
+        sourceServer: 'http://localhost:9883',
+      }),
+    ).rejects.toThrow(`(HTTP 500: Drive not found: ${drive})`);
+  });
 });

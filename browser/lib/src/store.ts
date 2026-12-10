@@ -9,7 +9,7 @@ import {
 import { randomUUID } from './uuid.js';
 import type { ScheduledSave, ResourceSaveState } from './scheduled-save.js';
 import { SaveStatusCoordinator } from './save-status-coordinator.js';
-import { verifyLocalDriveCopy } from './local-drive-copy.js';
+import { completeLocalDriveCopy } from './local-drive-copy.js';
 import {
   encodeCommit as encodePeerCommit,
   encodeEphemeral as encodePeerEphemeral,
@@ -246,6 +246,12 @@ export type CommitTransport = (commit: Commit) => Promise<Commit>;
  *  These are servers the device may never reach; sign-in must not wait on
  *  them. */
 const LEGACY_FETCH_DEADLINE_MS = 5_000;
+
+/** Subjects per `GET_MANY` when `makeDriveLocal` fills in a drive. */
+const DRIVE_DOWNLOAD_BATCH = 64;
+
+/** How far `makeDriveLocal` is with downloading what this device lacks. */
+export type DriveDownloadProgress = { done: number; total: number };
 
 type Fetch = typeof fetch;
 type CreateResourceOptions = {
@@ -1102,7 +1108,9 @@ export class Store {
     // Unhosted drives (e.g. the demo workspace) survive reloads: their
     // resources live in OPFS, so the routing decisions that keep them off
     // the wire must be restored before any save/subscribe runs.
-    if (typeof window !== 'undefined') {
+    // Native stores read their embedded node, including drives an older UI
+    // registered as browser-only after a Vault restore.
+    if (!this.requireOnlineWrites && typeof window !== 'undefined') {
       try {
         const stored = readStoredUnhostedDrives();
 
@@ -1343,6 +1351,8 @@ export class Store {
    *  looks (`isUnhostedDrive`, `isUnhostedSubject`): a caller's trailing
    *  slash or `did:ad:` spelling would otherwise store a key nothing finds. */
   public registerUnhostedDrive(drive: string): void {
+    if (this.requireOnlineWrites) return;
+
     const normalized = this.normalizeSubject(drive);
 
     this.unhostedDrives.add(normalized);
@@ -1397,8 +1407,16 @@ export class Store {
    * is the only one there is, and waiting on its inventory or on the refused
    * writes would never end. Those writes are dropped from the outbox, since an
    * unhosted drive is never pushed; turning sync on again resyncs the whole
-   * drive rather than replaying them. */
-  public async makeDriveLocal(drive: string): Promise<void> {
+   * drive rather than replaying them.
+   *
+   * What this device does not hold yet is downloaded first, reported through
+   * `onProgress`: a drive opened on a new device is filled in as it is
+   * browsed, and refusing with "not fully stored" left the person to guess
+   * how to get the rest. */
+  public async makeDriveLocal(
+    drive: string,
+    options: { onProgress?: (progress: DriveDownloadProgress) => void } = {},
+  ): Promise<void> {
     const normalized = this.normalizeSubject(drive);
     const agent = this.getAgent();
 
@@ -1507,17 +1525,77 @@ export class Store {
     current();
     // The caller's spelling goes to the socket and to the verification, not the
     // normalized one: `driveInventory` echoes the subjects it was asked about,
-    // `verifyLocalDriveCopy` matches the drive against them, and the drive-wide
+    // `completeLocalDriveCopy` matches the drive against them, and the drive-wide
     // SUB this later drops was sent under `getDrive()`'s own spelling, which is
     // not normalized either. `registerUnhostedDrive` normalizes for itself.
-    const inventory = await ws.driveInventory(drive, '');
-    await verifyLocalDriveCopy(db, drive, inventory);
-    // A second inventory catches changes made while attachment verification ran.
-    await verifyLocalDriveCopy(db, drive, await ws.driveInventory(drive, ''));
+    //
+    // The inventory names every subject and version the server holds, so what
+    // this device lacks is downloaded here. Only the open drive is reconciled
+    // in the background: creating a drive moves the home drive, which was
+    // usually not open, and "retry after syncing" then waited for a sync that
+    // was never going to run (ATOMIC-BROWSER-6M).
+    const fetchers = {
+      resources: (subjects: string[]) =>
+        this.downloadIntoClientDb(ws, db, subjects, options.onProgress),
+      blobs: (hashes: Uint8Array[]) => ws.fetchBlobs(hashes),
+    };
+    await completeLocalDriveCopy(
+      db,
+      drive,
+      await ws.driveInventory(drive, ''),
+      fetchers,
+    );
+    // A second inventory catches changes made while the first was completed.
+    await completeLocalDriveCopy(
+      db,
+      drive,
+      await ws.driveInventory(drive, ''),
+      fetchers,
+    );
     current();
     this.registerUnhostedDrive(drive);
     ws.unsubscribeFromDrive(drive);
     this.emitSyncStatus();
+  }
+
+  /** Fetch `subjects` from the server in batches and write each into `db`,
+   *  for {@link makeDriveLocal}, reporting how many are done through
+   *  `onProgress`. A fetch lands in the local database through `addResource`
+   *  already; the explicit write covers an answer that only confirmed what was
+   *  in memory (an echo of our own commit is not written again), whose
+   *  database copy can still be older. Failures are left for the verification
+   *  that follows to count. */
+  private async downloadIntoClientDb(
+    ws: WSClient,
+    db: ClientDbWorker,
+    subjects: string[],
+    onProgress?: (progress: DriveDownloadProgress) => void,
+  ): Promise<void> {
+    const total = subjects.length;
+    onProgress?.({ done: 0, total });
+
+    for (let i = 0; i < total; i += DRIVE_DOWNLOAD_BATCH) {
+      if (this.getClientDb() !== db) return;
+
+      const batch = subjects.slice(i, i + DRIVE_DOWNLOAD_BATCH);
+      let results: Array<Resource | Error>;
+
+      try {
+        results = await ws.fetchMany(batch);
+      } catch (e) {
+        console.warn('[Store] downloading drive resources failed:', e);
+
+        return;
+      }
+
+      for (const result of results) {
+        if (result instanceof Resource) this.writeToClientDb(result);
+      }
+
+      onProgress?.({ done: i + batch.length, total });
+    }
+
+    await db.flush();
   }
 
   /** Forget an unhosted drive (e.g. after deleting a demo workspace),
@@ -3164,7 +3242,8 @@ export class Store {
       !resource.hasUnsavedChanges() &&
       !this.outbox.mayHavePending(subject);
 
-    if (!resource.importLoroUpdate(snapshot, replace).complete) return false;
+    if (!resource.importLoroUpdate(snapshot, replace, true).complete)
+      return false;
 
     this._withoutLoroHistory.delete(subject);
 
@@ -3177,6 +3256,72 @@ export class Store {
     this.addResource(resource, { skipCommitCompare: true });
 
     return true;
+  }
+
+  /**
+   * Bring the copies this store holds in memory up to date with the local
+   * database, after something wrote to the database directly: a Cloud Vault
+   * pull imports other devices' ops there, behind this store's back.
+   *
+   * Merged, never replaced: the copy in memory can hold an edit the database
+   * has not seen yet. Left alone, that copy would also be written back whole
+   * by its next save and put the older document over the imported one.
+   * Subjects that are not in memory are skipped; their next read takes the
+   * database's copy. `removed` are subjects the import deleted.
+   */
+  public async mergeFromLocalDatabase(
+    subjects: string[],
+    removed: string[] = [],
+  ): Promise<void> {
+    const clientDb = this.clientDb;
+
+    if (!clientDb) return;
+    if (!clientDb.isReady && !(await clientDb.waitForReady())) return;
+
+    for (const raw of removed) {
+      if (this.resources.has(this.resolveSubject(raw)))
+        this.removeResource(raw);
+    }
+
+    for (const raw of subjects) {
+      const subject = this.resolveSubject(raw);
+      const resource = this.resources.get(subject);
+
+      if (
+        !resource ||
+        this.isDestroyed(subject) ||
+        this.hasPendingDestroy(subject)
+      ) {
+        continue;
+      }
+
+      // A cached failure (the drive was not here before): look again.
+      if (resource.error) {
+        await this.reloadResource(subject);
+        continue;
+      }
+
+      const { snapshot } = await clientDb.getResourceWithSnapshot(subject);
+
+      if (!snapshot?.length) continue;
+
+      // As in `replayOnLocalBase`: a doc with no history of its own is
+      // replaced, unless it carries an edit that was not saved yet.
+      const replace =
+        (this._withoutLoroHistory.has(subject) ||
+          !this.hasRenderableContent(resource)) &&
+        !resource.hasUnsavedChanges() &&
+        !this.outbox.mayHavePending(subject);
+
+      if (!resource.importLoroUpdate(snapshot, replace, true).complete) {
+        throw new Error(
+          `Could not merge the stored state of ${subject} into the open copy`,
+        );
+      }
+
+      this._withoutLoroHistory.delete(subject);
+      this.addResource(resource, { skipCommitCompare: true });
+    }
   }
 
   /**
@@ -8889,7 +9034,15 @@ export class Store {
     };
     entry.done = (
       row.kind === 'loro'
-        ? db.putLoroSnapshot(subject, row.snapshot, row.lastCommit, outbox)
+        ? row.replace
+          ? db.putLoroSnapshot(
+              subject,
+              row.snapshot,
+              row.lastCommit,
+              outbox,
+              true,
+            )
+          : db.putLoroSnapshot(subject, row.snapshot, row.lastCommit, outbox)
         : db.putResourceWithSnapshot(subject, row.jsonAd, row.snapshot, outbox)
     ).then(
       () => {

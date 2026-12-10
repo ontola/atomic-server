@@ -2031,6 +2031,30 @@ mod test {
         );
     }
 
+    /// A snapshot without history ("Discard history") names the same version
+    /// in its header as the full one. A write that compares headers to see
+    /// whether a snapshot is behind what is stored therefore takes it as
+    /// current, and stores it in place of the full document.
+    #[test]
+    fn a_shallow_snapshot_header_names_the_full_version() {
+        let doc = AtomicLoroDoc::new();
+        for name in ["first", "second"] {
+            doc.set_property(
+                "https://atomicdata.dev/properties/name",
+                &Value::String(name.into()),
+            )
+            .unwrap();
+            doc.commit();
+        }
+
+        let shallow = doc.export_shallow_snapshot();
+        assert!(AtomicLoroDoc::from_snapshot(&shallow).unwrap().is_shallow());
+        assert_eq!(
+            AtomicLoroDoc::vv_map_from_snapshot(&shallow).unwrap(),
+            doc.oplog_vv_map()
+        );
+    }
+
     #[test]
     fn incremental_update_sync() {
         let doc_a = AtomicLoroDoc::new();

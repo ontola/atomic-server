@@ -9,7 +9,33 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 - Hardening: bounded parent walks, stricter commit validation, capped image rendition work, tighter plugin egress checks. A resource can be nested at most 64 levels deep: a commit that would create or move one deeper than that is refused. A genesis commit for a destroyed subject that was signed before the destroy is refused with the new error code `GENESIS_BEFORE_DESTROY` (`20`), which a client drops and reports instead of retrying. `/download` image renditions come in a fixed set of widths and qualities (and answer `503` with `Retry-After` while the encoder is busy), and `/search` no longer reports match counts in `Server-Timing`. The app page's Content-Security-Policy now also sets `frame-src` (this server's own names and `blob:`), `frame-ancestors 'self'` and `form-action 'self'`, so the app cannot be shown inside another site's frame unless the operator lists that site with `--frame-ancestors` (`ATOMIC_FRAME_ANCESTORS`), and only shows app frames from another server that is listed with `--frame-sources` (`ATOMIC_FRAME_SOURCES`); both take comma-separated origins and are empty by default. `/form` pages and published websites keep their own policy and embed as before. `/plugin-ui` takes `transport=port` for a frame shell that talks to the host over a private `MessagePort`. A table formula is at most 4096 bytes and 512 tokens; a longer one is refused when it is saved. An MCP connection cannot change who has access to data: an edit to `read`, `write` or `append`, a new resource that carries them, or moving a drive is refused with a message to share from the app instead. CSV export quotes fields with quotes, commas or line breaks, and puts a `'` in front of a text value that starts with `=`, `+`, `-` or `@`, so a spreadsheet shows it as text. `/plugin-run` stops a run after 5 minutes and answers `429` when one agent has 2 runs going or the node has 8. Plugin trigger, schedule and secret requests are refused when the plugin is not in the drive they name, and a plugin's outgoing request cannot set connection headers such as `Host` or `Content-Length`. An open WebSocket subscription ends when the agent loses read access to the resource, and the client gets the same `ERROR` (`UNAUTHORIZED_READ`) a refused subscribe gets, and edits in progress are no longer relayed from an agent that lost write access. An Agent resource can only be created and edited by its own key. Restoring a drive from Cloud Vault leaves out resources of another drive; a resource without a `drive` stamp is placed by its parents, and one whose drive cannot be told is left out and counted. A server that listens beyond this machine without `--domain` prints a warning at startup; see "Give the server its name" in the installation docs. The ACME bootstrap listener no longer lists files, and TLS private keys are written owner-only.
 
+- Cloud Vault now also syncs: a device that comes back online fetches only what other devices backed up since it last looked and merges it, before it backs up. A device no longer uploads again what it restored or pulled, and two tabs no longer write the same backup segment.
+- Cloud Vault takes the next checkpoint number when another device published the same one first, instead of failing the backup.
+- Automatic Cloud Vault restore no longer stops when signing in refreshes the session for the same account; it still stops when another account signs in.
+- A Cloud Vault restore no longer leaves a deletion marker on a resource it re-created, so a later checkpoint cannot delete it again.
+
+- Cloud Vault checkpoints preserve deletions learned from other devices, so restoring older backup history no longer brings back those deleted resources.
+
+- Cloud Vault retries a stale restore listing and reports updates whose prerequisites are missing and requires a published checkpoint before freeing backup storage.
+
+- Cloud Vault restores recover readable history when a backup segment is missing and preserve coverage only for history they can verify.
+
+- Cloud Vault retries missing file chunks after an interrupted upload, even when the file plan is cached. Concurrent backups sharing a local database also wait for each other to finish sealing files.
+- Cloud Vault actions stay with the selected drive, and restore refreshes cached keys when their epoch changes.
+- Automatic Cloud Vault restore stops before importing after sign-out and reports unreadable history or files as an incomplete restore.
+- Native Cloud Vault backups and restores include the actual bytes of files stored in the embedded node.
+
+- Mac and Android open Vault-restored drives from the embedded node, including drives an earlier restore marked for browser-only storage.
+
+- The desktop app uses the configured port of its embedded node, so a second instance can use its own database.
+
+- Cloud Vault finds backups saved under legacy drive addresses and keeps recovery available when a backup is slow, temporarily unreachable, or belongs to an older workspace.
+
+- Opening a backed-up drive this device has no copy of (for example after signing in on a new computer) now starts the Cloud Vault restore instead of showing a raw "not found" error, and a restore that stalls fails after two minutes with a retry instead of sitting at 0%.
+- Turning server sync off for a drive (keeping it only on this device) on a device that has not downloaded all of it yet now downloads the rest first, showing how many items are done, instead of refusing with "Some resources are not fully stored on this device yet". When Cloud Server setup cannot replicate a drive, the error now names the source server's reason instead of only an HTTP status.
+- Moving a drive to this device (turning server sync off, creating or sharing a drive) also downloads the attached files and the resource history this device lacks, instead of failing with "An attachment is missing on this device" or "A resource is missing its local history". It only fails when that download falls short, saying how many items or files it could not get.
 - Sandboxed collection views can start on the shared app host without a plugin endpoint.
+- Kanban no longer shows a "No status" column while dragging a card, which compressed the other columns. It still shows when cards have no status.
 
 - Adding a select column (a table template such as Expenses, or a new column) or a choice question in the form builder no longer waits on atomicdata.dev. The browser bundles the `allowsOnly` Property; it used to fetch it from the public host first, and stalled for 30 seconds where that host was unreachable.
 

@@ -16,9 +16,10 @@ use atomic_lib::{
     vault::store::{MemoryVaultStore, VaultObjectStore},
     vault::sync::{
         blob_chunks, blob_id_hex, commit_lane_state, drive_file_hashes, drive_prefix,
-        export_vault_segment, import_vault_batch_into, read_verified_blob, restore_blob_group,
-        seal_blob_chunk, BlobGroupOutcome, CheckpointPolicy, HistoryKeep, SegmentKind,
-        BLOB_SEAL_OVERHEAD,
+        export_vault_segment, import_vault_batch_into, merge_into_stored, plan_pull,
+        read_lane_state, read_verified_blob, restore_blob_group, seal_blob_chunk,
+        stored_holds_ops_missing_from, BlobGroupOutcome, CheckpointPolicy, HistoryKeep,
+        SegmentKind, BLOB_SEAL_OVERHEAD,
     },
     Db, Resource, Subject, Value,
 };
@@ -309,13 +310,23 @@ impl ClientDb {
     /// entries and the stored snapshot are derived from that doc in one
     /// transaction; `last_commit` is the one value no doc holds. Rejects a
     /// snapshot that does not import.
+    ///
+    /// When the stored document holds ops `snapshot` lacks, the two are merged
+    /// (see `merge_if_stored_is_ahead`). `replace` is for a document that is
+    /// meant to take the stored one's place and does not descend from it: the
+    /// tab swapped its copy for an authoritative one (a query answered again,
+    /// a forced refresh). It is then stored as given.
     #[wasm_bindgen(js_name = "putLoroSnapshot")]
     pub async fn put_loro_snapshot(
         &self,
         subject: &str,
         snapshot: Vec<u8>,
         last_commit: Option<String>,
+        replace: Option<bool>,
     ) -> Result<(), JsError> {
+        if !replace.unwrap_or(false) && self.merge_if_stored_is_ahead(subject, &snapshot).await? {
+            return Ok(());
+        }
         self.db()
             .persist_replicated_loro_snapshot(subject, snapshot, last_commit.as_deref())
             .await
@@ -323,22 +334,37 @@ impl ClientDb {
     }
 
     /// [`Self::put_loro_snapshot`] for many resources in one write.
-    /// `last_commits[i]` is a string, or null/undefined.
+    /// `last_commits[i]` is a string, or null/undefined; `replaces[i]` is
+    /// true for a document that replaces the stored one.
     #[wasm_bindgen(js_name = "putLoroSnapshots")]
     pub async fn put_loro_snapshots(
         &self,
         subjects: Vec<String>,
         snapshots: js_sys::Array,
         last_commits: js_sys::Array,
+        replaces: Option<js_sys::Array>,
     ) -> Result<(), JsError> {
-        let puts = subjects
-            .into_iter()
-            .enumerate()
-            .map(|(i, subject)| {
-                let snapshot = js_sys::Uint8Array::new(&snapshots.get(i as u32)).to_vec();
-                (subject, snapshot, last_commits.get(i as u32).as_string())
-            })
-            .collect();
+        let mut puts = Vec::with_capacity(subjects.len());
+        for (i, subject) in subjects.into_iter().enumerate() {
+            let snapshot = js_sys::Uint8Array::new(&snapshots.get(i as u32)).to_vec();
+            let replace = replaces
+                .as_ref()
+                .is_some_and(|replaces| replaces.get(i as u32).is_truthy());
+            if !replace && self.stored_is_ahead(&subject, &snapshot) {
+                // In the order they were made: a write to this subject from
+                // earlier in the batch lands before the merge reads it.
+                if !puts.is_empty() {
+                    self.db()
+                        .persist_replicated_loro_snapshots(std::mem::take(&mut puts))
+                        .await
+                        .map_err(to_js_err)?;
+                }
+                if self.merge_if_stored_is_ahead(&subject, &snapshot).await? {
+                    continue;
+                }
+            }
+            puts.push((subject, snapshot, last_commits.get(i as u32).as_string()));
+        }
         self.db()
             .persist_replicated_loro_snapshots(puts)
             .await
@@ -374,6 +400,21 @@ impl ClientDb {
             } else {
                 Some(js_sys::Uint8Array::new(&value).to_vec())
             };
+            if let Some(snapshot) = &snapshot {
+                let subject = Self::row_subject(json_ad);
+                if let Some(subject) = subject.filter(|s| self.stored_is_ahead(s, snapshot)) {
+                    // As in `put_loro_snapshots`: earlier writes land first.
+                    if !entries.is_empty() {
+                        self.db()
+                            .persist_replicated_resources(std::mem::take(&mut entries))
+                            .await
+                            .map_err(to_js_err)?;
+                    }
+                    if self.merge_if_stored_is_ahead(&subject, snapshot).await? {
+                        continue;
+                    }
+                }
+            }
             let resource = self.resource_for_put(json_ad, snapshot.as_ref()).await?;
             entries.push((resource, snapshot));
         }
@@ -430,6 +471,11 @@ impl ClientDb {
         json_ad: &str,
         snapshot: Option<Vec<u8>>,
     ) -> Result<(), JsError> {
+        if let (Some(snapshot), Some(subject)) = (&snapshot, Self::row_subject(json_ad)) {
+            if self.merge_if_stored_is_ahead(&subject, snapshot).await? {
+                return Ok(());
+            }
+        }
         let resource = self.resource_for_put(json_ad, snapshot.as_ref()).await?;
         match snapshot {
             Some(snapshot) => self
@@ -444,6 +490,53 @@ impl ClientDb {
                 .map_err(to_js_err)?,
         }
         Ok(())
+    }
+
+    /// Keep what is stored when a tab writes a whole snapshot that is behind
+    /// it. True when `snapshot` lacked ops the stored document holds and was
+    /// merged into it instead; the caller then skips its own write.
+    ///
+    /// A tab keeps its own copy of an open resource and writes it back whole.
+    /// That copy can be behind the database: a Cloud Vault import wrote there
+    /// directly, or another tab saved first. Replacing would drop those ops
+    /// for good (a pull's cursor already counts them as imported). The check
+    /// reads only what is stored, so it holds after a leader change or a
+    /// worker restart. A snapshot that holds everything stored is written the
+    /// ordinary way; one that is meant to replace it says so (`replace` on
+    /// `putLoroSnapshot`).
+    async fn merge_if_stored_is_ahead(
+        &self,
+        subject: &str,
+        snapshot: &[u8],
+    ) -> Result<bool, JsError> {
+        if !self.stored_is_ahead(subject, snapshot) {
+            return Ok(false);
+        }
+        let subject = self.stored_key(subject);
+        merge_into_stored(self.db(), &subject, snapshot)
+            .await
+            .map_err(to_js_err)?;
+        Ok(true)
+    }
+
+    fn stored_key(&self, subject: &str) -> String {
+        Subject::from_raw(subject, self.db().get_base_domain().as_deref()).pure_id()
+    }
+
+    /// Whether the document stored for `subject` holds ops `snapshot` lacks.
+    /// Two header reads, no document is built.
+    fn stored_is_ahead(&self, subject: &str, snapshot: &[u8]) -> bool {
+        stored_holds_ops_missing_from(self.db(), &self.stored_key(subject), snapshot)
+    }
+
+    /// The subject a JSON-AD row names.
+    fn row_subject(json_ad: &str) -> Option<String> {
+        #[derive(serde::Deserialize)]
+        struct Id {
+            #[serde(rename = "@id")]
+            id: String,
+        }
+        serde_json::from_str::<Id>(json_ad).ok().map(|row| row.id)
     }
 
     /// The browser outbox's rows for `agent` (`Tree::Outbox`), each the JSON
@@ -1403,6 +1496,23 @@ struct VaultImportResult {
     /// Entries and deletions left out because they are about a subject
     /// outside the drive being restored (only with `drive_subject`).
     out_of_scope: usize,
+    /// Subjects the import wrote to. A tab that holds one in memory merges the
+    /// stored document into its own (`Store.mergeFromLocalDatabase`).
+    changed_subjects: Vec<String>,
+    /// Subjects the import deleted.
+    removed_subjects: Vec<String>,
+}
+
+/// What `vaultPullPlan` decided.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct VaultPullPlan {
+    /// Another device wrote segments this one has not imported.
+    behind: bool,
+    /// Object keys to download and pass to `vaultImport`, in key order.
+    objects: Vec<String>,
+    /// The checkpoint among them, when the pull needs one.
+    anchor: Option<String>,
 }
 
 /// The message an agent signs to derive its vault key-encryption key.
@@ -1752,8 +1862,9 @@ impl ClientDb {
     ///
     /// `drive_subject` is the drive being restored. With it, only subjects in
     /// that drive are written or removed and the rest is counted as
-    /// `outOfScope`; pass it whenever the caller knows the drive. Without it
-    /// (older callers) every entry is applied.
+    /// `outOfScope`; pass it whenever the caller knows the drive, for a pull
+    /// (`vaultPullPlan`'s objects) as much as for a restore. Without it (older
+    /// callers) every entry is applied.
     #[wasm_bindgen(js_name = "vaultImport")]
     pub async fn vault_import(
         &self,
@@ -1796,6 +1907,48 @@ impl ClientDb {
             objects_skipped: summary.objects_skipped,
             objects_unreadable: summary.objects_unreadable,
             out_of_scope: summary.out_of_scope,
+            changed_subjects: summary.changed.into_iter().collect(),
+            removed_subjects: summary.removed.into_iter().collect(),
+        })
+        .map_err(to_js_err)
+    }
+
+    /// Decide what a device that already holds the drive downloads to catch
+    /// up with what other devices backed up.
+    ///
+    /// `lane_heads` is the control plane's `{device: newest segment}` map from
+    /// `GET /state`; `object_keys` is the listing. Call it with an empty
+    /// listing first, and with `published_checkpoint` set to the highest
+    /// `checkpoint_n` that same `/state` answer names: `behind: false` means
+    /// every other lane is imported and no checkpoint is new to this device,
+    /// so there is nothing to list or download. A checkpoint another device
+    /// published is fetched once, because a checkpoint pass writes no segment
+    /// and may carry edits that are nowhere else. The decision lives in
+    /// `plan_pull` (`lib/src/vault/sync.rs`).
+    #[wasm_bindgen(js_name = "vaultPullPlan")]
+    pub fn vault_pull_plan(
+        &self,
+        drive_pseudonym: &str,
+        device_pubkey: &str,
+        lane_heads: JsValue,
+        object_keys: Vec<String>,
+        published_checkpoint: Option<f64>,
+    ) -> Result<JsValue, JsError> {
+        let heads: std::collections::BTreeMap<String, u32> =
+            if lane_heads.is_undefined() || lane_heads.is_null() {
+                Default::default()
+            } else {
+                serde_wasm_bindgen::from_value(lane_heads).map_err(to_js_err)?
+            };
+        let state = read_lane_state(self.db(), drive_pseudonym, device_pubkey);
+        // A float-to-int cast saturates, and NaN becomes 0 ("unknown").
+        let published = published_checkpoint.unwrap_or(0.0) as u64;
+        let plan = plan_pull(&state, device_pubkey, &heads, &object_keys, published);
+
+        serde_wasm_bindgen::to_value(&VaultPullPlan {
+            behind: plan.behind,
+            objects: plan.objects,
+            anchor: plan.anchor,
         })
         .map_err(to_js_err)
     }

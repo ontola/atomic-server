@@ -14431,3 +14431,16 @@ msgstr "Buka di browsermu"
 #: ../data-browser/src/helpers/managed/sendIdentity.ts
 msgid "This app was signed in through another device, so it cannot do this. Open the link in a browser where you are signed in to your account."
 msgstr "Aplikasi ini masuk melalui perangkat lain, jadi tidak bisa melakukan ini. Buka tautannya di browser tempat kamu sudah masuk ke akunmu."
+
+#: ../data-browser/src/helpers/managed/vaultAutoBackup.ts
+msgid "Cloud Vault could only restore part of this workspace. Some history or files could not be opened."
+msgstr "Cloud Vault hanya dapat memulihkan sebagian ruang kerja ini. Sebagian riwayat atau file tidak dapat dibuka."
+
+#. 0: syncChange.progress.done.toLocaleString(); 1: syncChange.progress.total.toLocaleString()
+#: ../data-browser/src/components/Settings/SyncSettings.tsx
+msgid "Downloading to this device: {0} of {1} items…"
+msgstr "Mengunduh ke perangkat ini: {0} dari {1} item…"
+
+#: ../data-browser/src/helpers/managed/vault.ts
+msgid "Cloud Vault did not answer in time."
+msgstr "Cloud Vault tidak menjawab tepat waktu."

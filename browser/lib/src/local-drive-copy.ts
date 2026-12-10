@@ -5,56 +5,90 @@ import { blobHashHex, isBlobSubject } from './subject.js';
  *  counter), as the server's `RBSR_ITEMS` answer lists them. */
 export type DriveItem = { subject: string; vv: Record<string, number> };
 
-/** Verify every readable remote resource and its content-addressed attachment.
- * A root snapshot or matching resource count is not proof of a complete copy. */
-export async function verifyLocalDriveCopy(
+/** What this device lacks of a drive the server holds. Both are things it can
+ *  download: the server listed them, and has them (or says it does). */
+export type LocalDriveCopyGaps = {
+  /** Subjects held here not at all, at an older version, or without their
+   *  history. */
+  behind: string[];
+  /** Attachments (BLAKE3 hashes) the resources point at that are not here. */
+  missingBlobs: Uint8Array[];
+};
+
+/** How {@link completeLocalDriveCopy} downloads what is missing. Each only has
+ *  to try: what arrived is checked again afterwards. */
+export type LocalDriveCopyFetchers = {
+  resources(subjects: string[]): Promise<void>;
+  blobs(hashes: Uint8Array[]): Promise<void>;
+};
+
+const NOT_PORTABLE =
+  'An attachment is not stored as a portable blob. Keep the server connected.';
+
+/** Compare this device's copy against the server's inventory of `drive`.
+ * Throws for what downloading cannot repair (an inventory without the drive,
+ * an attachment that is not content-addressed or whose bytes do not match),
+ * and lists what it can. */
+async function inspectLocalDriveCopy(
   db: ClientDbWorker,
   drive: string,
   remote: DriveItem[],
-): Promise<void> {
+): Promise<LocalDriveCopyGaps> {
   if (!remote.some(item => item.subject === drive))
     throw new Error('The server did not provide a complete drive inventory.');
   await db.flush();
   const local = await db.getVersionVectorsForDrive(drive);
+  const gaps: LocalDriveCopyGaps = { behind: [], missingBlobs: [] };
+  const seenBlobs = new Set<string>();
 
   for (const item of remote) {
+    if (
+      Object.values(item.vv).some(
+        counter => !Number.isSafeInteger(counter) || counter < 0,
+      )
+    )
+      throw new Error('The server did not provide a complete drive inventory.');
+
     const vv = local[item.subject];
+
     if (
       !vv ||
       Object.entries(item.vv).some(
-        ([peer, counter]) =>
-          !Number.isSafeInteger(counter) ||
-          counter < 0 ||
-          (vv[peer] ?? 0) < counter,
+        ([peer, counter]) => (vv[peer] ?? 0) < counter,
       )
-    )
-      throw new Error(
-        'Some resources are not fully stored on this device yet. Keep the server connected and retry after syncing.',
-      );
+    ) {
+      gaps.behind.push(item.subject);
+      continue;
+    }
+
     const { jsonAd, snapshot } = await db.getResourceWithSnapshot(item.subject);
-    if (!jsonAd || !snapshot?.length)
-      throw new Error(
-        'A resource is missing its local history. Keep the server connected.',
-      );
+
+    if (!jsonAd || !snapshot?.length) {
+      gaps.behind.push(item.subject);
+      continue;
+    }
+
     const blob = JSON.parse(jsonAd)['https://atomicdata.dev/properties/blob'];
     if (blob === undefined || blob === null) continue;
     if (typeof blob !== 'string' || !isBlobSubject(blob))
-      throw new Error(
-        'An attachment is not stored as a portable blob. Keep the server connected.',
-      );
+      throw new Error(NOT_PORTABLE);
     const hashHex = blobHashHex(blob);
     if (!hashHex || !/^[0-9a-f]{64}$/i.test(hashHex))
-      throw new Error(
-        'An attachment is not stored as a portable blob. Keep the server connected.',
-      );
+      throw new Error(NOT_PORTABLE);
     const hash = Uint8Array.from(hashHex.match(/../g)!, part =>
       parseInt(part, 16),
     );
     const bytes = await db.getBlob(hash);
-    if (!bytes)
-      throw new Error(
-        'An attachment is missing on this device. Open it to download it, then retry.',
-      );
+
+    if (!bytes) {
+      if (!seenBlobs.has(hashHex.toLowerCase())) {
+        seenBlobs.add(hashHex.toLowerCase());
+        gaps.missingBlobs.push(hash);
+      }
+
+      continue;
+    }
+
     const actual = await db.blake3Hash(bytes);
     if (
       actual.length !== hash.length ||
@@ -64,4 +98,48 @@ export async function verifyLocalDriveCopy(
         'An attachment could not be verified. Keep the server connected.',
       );
   }
+
+  return gaps;
+}
+
+function failOnGaps(gaps: LocalDriveCopyGaps): void {
+  if (gaps.behind.length > 0)
+    throw new Error(
+      `This device could not download ${gaps.behind.length} item(s) of this drive from the server, so it cannot keep the drive on its own yet. Check the connection and try again.`,
+    );
+
+  if (gaps.missingBlobs.length > 0)
+    throw new Error(
+      `This device could not download ${gaps.missingBlobs.length} file(s) of this drive from the server, so it cannot keep the drive on its own yet. Check the connection and try again. If it keeps failing, the server no longer has those files: remove or upload them again.`,
+    );
+}
+
+/**
+ * Make this device's copy of `drive` cover the server's inventory, then verify
+ * every resource and its content-addressed attachment (a root snapshot or a
+ * matching resource count is not proof of a complete copy). The inventory names every subject and version the server holds, so what
+ * is missing or behind here is downloaded first rather than left to a sync that
+ * may never visit it (a drive that is not open is not reconciled). Fails only
+ * when, after downloading, the copy still falls short.
+ */
+export async function completeLocalDriveCopy(
+  db: ClientDbWorker,
+  drive: string,
+  remote: DriveItem[],
+  fetchers: LocalDriveCopyFetchers,
+): Promise<void> {
+  let gaps = await inspectLocalDriveCopy(db, drive, remote);
+
+  if (gaps.behind.length > 0) {
+    await fetchers.resources(gaps.behind);
+    gaps = await inspectLocalDriveCopy(db, drive, remote);
+  }
+
+  // After the resources: a pulled file resource names its blob only now.
+  if (gaps.behind.length === 0 && gaps.missingBlobs.length > 0) {
+    await fetchers.blobs(gaps.missingBlobs);
+    gaps = await inspectLocalDriveCopy(db, drive, remote);
+  }
+
+  failOnGaps(gaps);
 }

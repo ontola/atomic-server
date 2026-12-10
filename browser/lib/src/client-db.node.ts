@@ -192,8 +192,14 @@ export class NodeClientDb {
     snapshot: Uint8Array,
     lastCommit?: string,
     outbox?: ClientDbOutboxWrite,
+    replace?: boolean,
   ): Promise<void> {
-    await this.requireDb().putLoroSnapshot(subject, snapshot, lastCommit);
+    await this.requireDb().putLoroSnapshot(
+      subject,
+      snapshot,
+      lastCommit,
+      replace,
+    );
 
     if (outbox) await this.outboxWrite(outbox, true);
   }

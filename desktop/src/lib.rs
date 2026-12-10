@@ -5,6 +5,7 @@ mod mcp_store;
 mod menu;
 mod system_tray;
 mod updates;
+mod vault_blobs;
 // The NFS virtual drive is unix-only: `nfsserve` does not build for windows
 // (see the dependency note in Cargo.toml).
 #[cfg(unix)]
@@ -501,7 +502,20 @@ fn virtual_drive_open() -> Result<(), String> {
 }
 
 pub fn run() {
+  let mut opts = atomic_server_lib::config::read_opts();
+  // Peers reach the node over Iroh. Keep its default HTTP listener on loopback.
+  if std::env::var_os("ATOMIC_IP").is_none()
+    && !std::env::args().any(|a| a == "--ip" || a.starts_with("--ip="))
+  {
+    opts.ip = std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST);
+  }
+  // The frontend constructs its Store during module evaluation, before it
+  // can await IPC. Publish only the configured HTTP port before it loads.
+  let embedded_port = opts.port;
   let builder = tauri::Builder::default()
+    .append_invoke_initialization_script(format!(
+      "window.__ATOMIC_EMBEDDED_NODE_PORT__ = {embedded_port};"
+    ))
     .plugin(tauri_plugin_deep_link::init())
     .plugin(tauri_plugin_process::init())
     .plugin(tauri_plugin_notification::init())
@@ -540,6 +554,7 @@ pub fn run() {
   let builder = builder
     .manage(PairLinks::default())
     .manage(node)
+    .manage(vault_blobs::BlobCache::default())
     .manage(mcp_stdio);
 
   // The virtual-drive NFS mount is unix-only; register its state + commands
@@ -554,6 +569,12 @@ pub fn run() {
       vault_export,
       vault_commit_segment,
       vault_import,
+      vault_blobs::vault_file_hashes,
+      vault_blobs::vault_blob_present,
+      vault_blobs::vault_blob_open,
+      vault_blobs::vault_blob_chunk,
+      vault_blobs::vault_blob_close,
+      vault_blobs::vault_blob_restore,
       virtual_drive_start,
       virtual_drive_stop,
       virtual_drive_status,
@@ -581,6 +602,12 @@ pub fn run() {
     vault_export,
     vault_commit_segment,
     vault_import,
+    vault_blobs::vault_file_hashes,
+    vault_blobs::vault_blob_present,
+    vault_blobs::vault_blob_open,
+    vault_blobs::vault_blob_chunk,
+    vault_blobs::vault_blob_close,
+    vault_blobs::vault_blob_restore,
     mcp_stdio::mcp_stdio_list,
     mcp_stdio::mcp_stdio_add,
     mcp_stdio::mcp_stdio_add_many,
@@ -639,20 +666,9 @@ pub fn run() {
         });
       }
 
-      let config = {
-        let mut opts = atomic_server_lib::config::read_opts();
-        // Loopback only unless the user asked otherwise: the server's default
-        // is `::` (every interface), which would expose the node to the LAN.
-        // Peers reach this device over Iroh, never over this HTTP port.
-        if std::env::var_os("ATOMIC_IP").is_none()
-          && !std::env::args().any(|a| a == "--ip" || a.starts_with("--ip="))
-        {
-          opts.ip = std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST);
-        }
-        atomic_server_lib::config::build_config(opts)
-          .map_err(|e| format!("Initialization failed: {}", e))
-          .expect("failed init config")
-      };
+      let config = atomic_server_lib::config::build_config(opts)
+        .map_err(|e| format!("Initialization failed: {e}"))
+        .expect("failed init config");
 
       let config_clone = config.clone();
       let _ = node_for_server

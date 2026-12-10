@@ -14436,3 +14436,16 @@ msgstr "Ouvrir dans votre navigateur"
 #: ../data-browser/src/helpers/managed/sendIdentity.ts
 msgid "This app was signed in through another device, so it cannot do this. Open the link in a browser where you are signed in to your account."
 msgstr "Cette application a été connectée depuis un autre appareil et ne peut donc pas faire cela. Ouvrez le lien dans un navigateur où vous êtes connecté à votre compte."
+
+#: ../data-browser/src/helpers/managed/vaultAutoBackup.ts
+msgid "Cloud Vault could only restore part of this workspace. Some history or files could not be opened."
+msgstr "Cloud Vault n'a pu restaurer qu'une partie de cet espace de travail. Une partie de l'historique ou des fichiers n'a pas pu être ouverte."
+
+#. 0: syncChange.progress.done.toLocaleString(); 1: syncChange.progress.total.toLocaleString()
+#: ../data-browser/src/components/Settings/SyncSettings.tsx
+msgid "Downloading to this device: {0} of {1} items…"
+msgstr "Téléchargement sur cet appareil : {0} sur {1} éléments…"
+
+#: ../data-browser/src/helpers/managed/vault.ts
+msgid "Cloud Vault did not answer in time."
+msgstr "Cloud Vault n'a pas répondu à temps."

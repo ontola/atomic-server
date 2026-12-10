@@ -81,24 +81,27 @@ describe('evaluateServerReconciliation', () => {
     vi.restoreAllMocks();
   });
 
-  it('connects the restored drive before reading it and clears unhosted routing', async () => {
-    mockFetch({
-      account: { email: 'a@example.com' },
-      enrollments: [enrollment({})],
-    });
-    const events: string[] = [];
-    const store = {
-      waitForServerConnected: vi.fn().mockResolvedValue(true),
-      setServerUrl: (url: string) => events.push(url),
-      unregisterUnhostedDrive: (drive: string) => events.push(drive),
-    };
-    const persist = vi.fn();
-    expect(await connectHostedDrive(store, 'did:ad:drive1', persist)).toBe(
-      true,
-    );
-    expect(events).toEqual(['did:ad:drive1', 'https://node1.atomicserver.eu']);
-    expect(persist).toHaveBeenCalledWith('https://node1.atomicserver.eu');
-  });
+  it.each(['did:ad:drive1', 'atomic:drive1'])(
+    'connects %s before reading it and clears unhosted routing',
+    async requestedDrive => {
+      mockFetch({
+        account: { email: 'a@example.com' },
+        enrollments: [enrollment({})],
+      });
+      const events: string[] = [];
+      const store = {
+        waitForServerConnected: vi.fn().mockResolvedValue(true),
+        setServerUrl: (url: string) => events.push(url),
+        unregisterUnhostedDrive: (drive: string) => events.push(drive),
+      };
+      const persist = vi.fn();
+      expect(await connectHostedDrive(store, requestedDrive, persist)).toBe(
+        true,
+      );
+      expect(events).toEqual([requestedDrive, 'https://node1.atomicserver.eu']);
+      expect(persist).toHaveBeenCalledWith('https://node1.atomicserver.eu');
+    },
+  );
 
   it.each(['Pending', 'Disabled', 'Suspended'])(
     'does not connect a %s placement',

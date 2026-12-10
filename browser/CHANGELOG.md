@@ -8,7 +8,28 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 - Hardening: a pairing link opened from outside the app asks before it pairs, naming the node and the drive it will sync; a code scanned or pasted in the app pairs as before. Error reports leave out URL fragments, token and code parameters and device codes, and a handed-over secret is taken out of the address bar before reporting starts. The form builder's preview keeps custom CSS inside the form (it is checked rule by rule and `@import` is dropped; `@tomic/form-renderer`: `wrapCustomCss` now returns `undefined` for CSS it cannot make sound, new `sanitizeCustomCss`). Apps cannot set class, parent, drive or rights through the property values of a create. The service worker keeps only the app's own pages for offline use, never exports, downloads, invite pages or URLs with a token. `@tomic/mcp` writes its token file owner-only from the first byte. Sending your identity from an app that was itself signed in through another device now points you to a signed-in browser, and an account sign-in that is too old for an unlock asks for a new sign-in. Desktop: the Virtual Drive only answers this app's own mount (a new random export path and file handle secret per session), and the confirmation for a local MCP server shows environment values that change which code runs.
 - Hardening: the assistant's tools only read resources on your own server, your drives' servers and atomicdata.dev; images from other sites in an assistant reply are shown as a link instead of loaded; a new or changed app is checked without access to your data. Sending your identity to another device now shows where the request came from and asks for your passkey, recovery code, secret or the code on that device.
 
+- Cloud Vault now also syncs: a device that comes back online fetches only what other devices backed up since it last looked and merges it, before it backs up. A device no longer uploads again what it restored or pulled, and two tabs no longer write the same backup segment.
+- Cloud Vault takes the next checkpoint number when another device published the same one first, instead of failing the backup.
+- Automatic Cloud Vault restore no longer stops when signing in refreshes the session for the same account; it still stops when another account signs in.
+
+- Cloud Vault retries a stale restore listing and requires a published checkpoint before freeing backup storage.
+
+- Cloud Vault restores recover readable history when a backup segment is missing and preserve coverage only for history they can verify.
+
+- Cloud Vault retries missing file chunks after an interrupted upload, even when the file plan is cached. Concurrent backups sharing a local database also wait for each other to finish sealing files.
+- Cloud Vault actions stay with the selected drive, and restore refreshes cached keys when their epoch changes.
+- Automatic Cloud Vault restore stops before importing after sign-out and reports unreadable history or files as an incomplete restore.
+- Native Cloud Vault backups and restores include the actual bytes of files stored in the embedded node.
+
+- Native stores read Vault-restored drives from the embedded node and ignore stale browser-only registrations.
+
+- Cloud Vault finds backups saved under legacy drive addresses and keeps recovery available when a backup is slow, temporarily unreachable, or belongs to an older workspace.
+
+- Opening a backed-up drive this device has no copy of (for example after signing in on a new computer) now starts the Cloud Vault restore instead of showing a raw "not found" error, and a restore that stalls fails after two minutes with a retry instead of sitting at 0%.
+- Turning server sync off for a drive (keeping it only on this device) on a device that has not downloaded all of it yet now downloads the rest first, showing how many items are done, instead of refusing with "Some resources are not fully stored on this device yet". When Cloud Server setup cannot replicate a drive, the error now names the source server's reason instead of only an HTTP status.
+- Moving a drive to this device (turning server sync off, creating or sharing a drive) also downloads the attached files and the resource history this device lacks, instead of failing with "An attachment is missing on this device" or "A resource is missing its local history". It only fails when that download falls short, saying how many items or files it could not get.
 - Fixed sandboxed collection views timing out on the shared app host.
+- Kanban: the "No status" column no longer appears during a drag.
 
 - Adding a select column (a table template such as Expenses, or a new column) or a choice question in the form builder no longer waits on atomicdata.dev. The browser bundles the `allowsOnly` Property; it used to fetch it from the public host first, and stalled for 30 seconds where that host was unreachable.
 - Table formulas can read a column of a linked row (`project.rate`, up to three links deep) and use another computed column of the same view, in cells, filters and totals alike. The formula dialog links to the new Formulas section of the tables docs. #1992

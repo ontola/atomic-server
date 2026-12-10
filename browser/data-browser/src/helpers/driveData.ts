@@ -24,6 +24,10 @@ export async function keepUnhostedRestoreLocal(
   drive: string,
   confirmedAbsent = false,
 ): Promise<void> {
+  // The native Vault importer writes to the embedded server. Browser-only
+  // routing would hide the imported drive and bypass its database.
+  if (store.requireOnlineWrites) return;
+
   if (!confirmedAbsent) {
     try {
       if (!(await fetchManagedInfo(store.getServerUrl())).managed) return;
