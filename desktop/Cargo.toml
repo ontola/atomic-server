@@ -30,6 +30,12 @@ serde_json = "1.0"
 # tauri.conf.json sets `macOSPrivateApi` to match.
 tauri = { version = "2", features = ["tray-icon", "image-png", "macos-private-api"] }
 tauri-plugin-deep-link = "2"
+# One app instance at a time: a second launch focuses the first window and
+# exits before its embedded node starts. Two instances share the webview
+# storage, and the second one cannot get the local database lock. The
+# `deep-link` feature hands an `atomic://` link from the second launch to the
+# first instance's deep-link handler (`on_open_url` in lib.rs).
+tauri-plugin-single-instance = { version = "2", features = ["deep-link"] }
 # Native confirmation before a local MCP server is added (src/mcp_stdio.rs).
 tauri-plugin-dialog = "2"
 tauri-plugin-process = "2"
