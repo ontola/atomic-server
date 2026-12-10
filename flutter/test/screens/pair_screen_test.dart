@@ -1,5 +1,6 @@
 import 'package:atomic_app/atomic/atomic_client.dart' show PeerSyncResult;
 import 'package:atomic_app/screens/pair_screen.dart';
+import 'package:atomic_app/theme.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -35,7 +36,10 @@ class _Backend extends PairBackend {
 }
 
 Future<void> _open(WidgetTester tester, Widget screen) async {
-  await tester.pumpWidget(MaterialApp(home: screen));
+  await tester.pumpWidget(MaterialApp(
+    theme: ThemeData(extensions: const [AppColors.light]),
+    home: screen,
+  ));
   await tester.pumpAndSettle();
 }
 
