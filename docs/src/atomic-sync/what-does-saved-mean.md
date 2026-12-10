@@ -25,7 +25,7 @@ The proposed repair makes the acknowledgement apply to the edit it belongs to an
 
 ## Back to the writer
 
-We changed the Article dialog to keep the title on a failed save and retry the same draft. Then we tried creating a child article against a running server. The dialog appended the title to its parent’s identifier as if the identifier were a web address. The server rejected the resulting DID because a DID of this kind cannot contain a path. The proposed fix lets the store mint the child’s identifier. The browser test then makes an authenticated HTTP read and checks **both the title and the parent** returned by the server. [Article repair](https://github.com/ontola/atomic-server/pull/2821) · [Browser test](https://github.com/ontola/atomic-server/blob/0a1decbd38c7ba343aed4576f1370817d33555d4/browser/e2e/tests/article-creation.spec.ts)
+We changed the Article dialog to keep the title on a failed save and retry the same draft when its subject is unchanged. Then we tried creating a child article against a running server. The dialog appended the title to its parent’s identifier as if the identifier were a web address. The server rejected the resulting DID because a DID of this kind cannot contain a path. The proposed fix lets the store mint the child’s identifier. The browser test then makes an authenticated HTTP read and checks **both the title and the parent** returned by the server. [Article repair](https://github.com/ontola/atomic-server/pull/2847) · [Browser test](https://github.com/ontola/atomic-server/blob/0a1decbd38c7ba343aed4576f1370817d33555d4/browser/e2e/tests/article-creation.spec.ts)
 
 ## What if half of Create succeeds?
 
