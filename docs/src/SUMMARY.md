@@ -81,6 +81,7 @@
     - [Concepts](commits/concepts.md)
     - [Compared to](commits/compare.md)
   - [Drive reconciliation](atomic-sync/drive-reconciliation.md)
+  - [Interpreting a Drive after sync or restore](atomic-sync/interpretation-dependencies.md)
   - [Sync performance](atomic-sync/performance.md)
   - [Browser peer sync (WebRTC)](browser-peer-sync.md)
   - [Remote peers](atomic-sync/remote-peers.md)

@@ -21,6 +21,7 @@ Drag things in the sidebar to move them, or use the move option in a resource's 
 ## Cloud Vault backup
 
 Cloud Vault backs up a drive to the cloud so you can restore it on a new device.
+The [sync and restore specification](../atomic-sync/interpretation-dependencies.md) describes which definitions the restored data needs offline.
 Your documents, tables and other resources are encrypted on your device first, so only you can read them.
 
 Files (uploads, images, attachments) are included and are encrypted on your device the same way, so only you can read them.
