@@ -2134,7 +2134,9 @@ export class Store {
    * parentless Agent resource. Compared by key, not spelling: the same key
    * appears as `atomic:agent:`, `did:ad:agent:`, base64url or padded base64.
    * An Agent resource with a parent (an access key's profile, filed under
-   * its issuer's folder) is rightly written by someone else.
+   * its issuer's folder) is not held here: the issuer publishes it signed by
+   * the key itself (`signOwnResourceAs`), and the server refuses any other
+   * signer.
    */
   private signsForeignAgentResource(resource: Resource, agent: Agent): boolean {
     if (!isAgentSubject(resource.subject) || !agent.subject) return false;
@@ -2421,7 +2423,7 @@ export class Store {
       return;
     }
 
-    const agent = this.getAgent();
+    const agent = this.signerFor(resource.subject);
     if (!agent) return;
 
     // An Agent resource is created and written by that agent alone (the
@@ -5781,6 +5783,47 @@ export class Store {
    */
   public getAgent(): Agent | undefined {
     return this.agent ?? undefined;
+  }
+
+  /** Agents whose own Agent resource this store signs with their key, by key. */
+  private ownResourceSigners = new Map<string, Agent>();
+
+  /**
+   * Sign `agent`'s own Agent resource with `agent`'s key until the returned
+   * function is called, without switching the store's current agent.
+   *
+   * The server accepts an Agent resource only from the key it names, so a
+   * person who issues a key (an app's identity) publishes its profile as that
+   * key. Only that one subject is affected; everything else, including the
+   * grants on other resources, is still signed by the current agent. Held in
+   * memory only.
+   */
+  public signOwnResourceAs(agent: Agent): () => void {
+    if (!agent.subject) throw new Error('The agent has no subject');
+
+    const key = agentKeyOf(agent.subject);
+    this.ownResourceSigners.set(key, agent);
+
+    return () => {
+      if (this.ownResourceSigners.get(key) === agent) {
+        this.ownResourceSigners.delete(key);
+      }
+    };
+  }
+
+  /**
+   * The agent that signs commits for `subject`: the agent itself for an
+   * Agent resource registered with `signOwnResourceAs`, otherwise the current
+   * agent.
+   */
+  public signerFor(subject: string): Agent | undefined {
+    if (this.ownResourceSigners.size > 0 && isAgentSubject(subject)) {
+      const own = this.ownResourceSigners.get(agentKeyOf(subject));
+
+      if (own) return own;
+    }
+
+    return this.getAgent();
   }
 
   /**

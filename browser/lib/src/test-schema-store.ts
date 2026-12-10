@@ -55,6 +55,8 @@ export function fakeSchemaStore(): {
     // Signed in: issuing a key is something an agent does, and refusing when
     // signed out is one of `issueAccessAgent`'s own rules.
     getAgent: () => ({ subject: 'did:ad:agent:me' }),
+    // The new key signs its own profile; this store signs nothing.
+    signOwnResourceAs: () => () => undefined,
     resources: new Map(),
     notifyResourceManuallyCreated: () => undefined,
     serverConnected: false,

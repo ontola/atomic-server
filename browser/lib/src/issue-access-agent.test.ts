@@ -11,6 +11,7 @@ import {
 import { core } from './ontologies/core.js';
 import { dataBrowser } from './ontologies/dataBrowser.js';
 import { server } from './ontologies/server.js';
+import { sameAgent } from './subject.js';
 import { mockLocalPersistence, testStore } from './test-store.js';
 
 async function createWorkspace(
@@ -81,6 +82,46 @@ describe('issueAccessAgent', () => {
     expect(profile.new).toBe(false);
     expect(profile.get(core.properties.parent)).toBe(folder.subject);
     expect(profile.get(core.properties.name)).toBe('Raycast');
+  });
+
+  it('signs the key profile with the new key and the grants as the person', async () => {
+    const { store, agentDID, posted } = await testStore();
+    const drive = await createWorkspace(store, agentDID, 'Notes');
+    const folder = await store.newResource({
+      parent: drive.subject,
+      propVals: { [core.properties.name]: 'App identities' },
+    });
+    await folder.save();
+    posted.length = 0;
+
+    const issued = await issueAccessAgent(store, {
+      name: 'Notes (app)',
+      write: true,
+      targets: [drive.subject],
+      parent: folder.subject,
+    });
+
+    // The server accepts an Agent resource only from the key it names, also
+    // when it is filed under a folder the person may write to.
+    const profileCommits = posted.filter(c => c.subject === issued.subject);
+    expect(profileCommits.length).toBeGreaterThan(0);
+
+    for (const commit of profileCommits) {
+      expect(sameAgent(commit.signer, issued.subject)).toBe(true);
+    }
+
+    const grantCommits = posted.filter(c => c.subject === drive.subject);
+    expect(grantCommits.length).toBeGreaterThan(0);
+
+    for (const commit of grantCommits) {
+      expect(commit.signer).toBe(agentDID);
+    }
+
+    expect(store.getAgent()?.subject).toBe(agentDID);
+    expect(store.signerFor(issued.subject)?.subject).toBe(agentDID);
+    expect(await grantedTargetsOf(store, issued.subject)).toEqual([
+      drive.subject,
+    ]);
   });
 
   it('round-trips the secret to a working agent', async () => {

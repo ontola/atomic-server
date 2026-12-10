@@ -71,20 +71,28 @@ export async function issueAccessAgent(
 
   const keys = await Agent.generateKeyPair();
   const subject = agentSubjectOf(keys.publicKey);
+  const secret = Agent.buildSecret(keys.privateKey, subject);
 
-  await publishIssuedAgentProfile(store, {
-    subject,
-    publicKey: keys.publicKey,
-    name,
-    parent: opts.parent,
-    description: opts.description,
-  });
-  await grantAccessAgent(store, subject, opts.targets, opts.write);
+  // The server accepts an Agent resource only from the key it names, so the
+  // new key signs its own profile (and the targets recorded on it). The
+  // grants on the targets are still the signed-in person's commits.
+  const issued = Agent.fromSecret(secret, 'js');
+  const release = store.signOwnResourceAs(issued);
 
-  return {
-    subject,
-    secret: Agent.buildSecret(keys.privateKey, subject),
-  };
+  try {
+    await publishIssuedAgentProfile(store, {
+      subject,
+      publicKey: keys.publicKey,
+      name,
+      parent: opts.parent,
+      description: opts.description,
+    });
+    await grantAccessAgent(store, subject, opts.targets, opts.write);
+  } finally {
+    release();
+  }
+
+  return { subject, secret };
 }
 
 /**
