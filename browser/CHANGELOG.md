@@ -4,6 +4,7 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 ## UNRELEASED
 
+- Tasks: the Project tasks and Issue Tracker templates have an Assignees column that picks people or agents (you and the drive's members first). My tasks, next to the Notifications bell, lists the open rows assigned to you in every drive on this device, grouped by due date, and ticks them Done. New task (Cmd+K) adds a task assigned to you in the drive's task table, creating one from the Project tasks template when there is none.
 - Cloud Vault recovers listed drives whose local data is missing and preserves newer items when a snapshot restore is incomplete.
 
 - Cloud Vault now also syncs: a device that comes back online fetches only what other devices backed up since it last looked and merges it, before it backs up. A device no longer uploads again what it restored or pulled, and two tabs no longer write the same backup segment.

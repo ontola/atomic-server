@@ -16,6 +16,7 @@ import {
   FaComment,
   FaGear,
   FaInfo,
+  FaListCheck,
   FaPlug,
   FaTrash,
   FaUser,
@@ -202,6 +203,13 @@ function AccountMenuRow({
               </Count>
             ),
           },
+          {
+            id: 'my-tasks',
+            label: 'My tasks',
+            icon: <FaListCheck />,
+            helper: 'Rows assigned to you, in every drive on this device',
+            onClick: goTo(paths.myTasks),
+          },
         ]
       : []),
     {
@@ -272,6 +280,17 @@ function AccountMenuRow({
             </IconButton>
             {unread > 0 && <BellDot aria-hidden />}
           </BellWrap>
+        )}
+        {agent && (
+          <IconButton
+            color='textLight'
+            title='My tasks'
+            aria-label='My tasks'
+            data-testid='sidebar-my-tasks-button'
+            onClick={goTo(paths.myTasks)}
+          >
+            <FaListCheck />
+          </IconButton>
         )}
         <IconButton
           color='textLight'
