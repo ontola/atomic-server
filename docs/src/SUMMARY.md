@@ -7,6 +7,11 @@
   - [Strategy, history and roadmap](roadmap.md)
 
 - [Build with Atomic Sync](atomic-sync/building-on-the-sync-engine.md)
+  - [What you can build](usecases/intro.md)
+    - [Personal data apps](usecases/personal-data-store.md)
+    - [Education: learning trees](usecases/education.md)
+    - [AI agents in your drive](usecases/ai.md)
+    - [Websites and a headless CMS](usecases/headless-cms.md)
   - [Quick start: a local-first app with @tomic/lib](local-first-guide/1-index.md)
     - [Step 1: an identity that is a key](local-first-guide/2-identity.md)
     - [Step 2: a Store and a Drive, no server](local-first-guide/3-store-and-drive.md)
@@ -133,16 +138,6 @@
     - [IPFS](interoperability/ipfs.md)
     - [SQL](interoperability/sql.md)
     - [Graph Databases](interoperability/graph-database.md)
-    - [Potential use cases](usecases/intro.md)
-      - [As a Headless CMS](usecases/headless-cms.md)
-      - [Personal Data Store](usecases/personal-data-store.md)
-      - [Artificial Intelligence](usecases/ai.md)
-      - [E-commerce & marketplaces](usecases/e-commerce.md)
-      - [Surveys](usecases/surveys.md)
-      - [Verifiable Credentials](usecases/verifiable-credentials.md)
-      - [Data Catalog](usecases/data-catalog.md)
-      - [Education](usecases/education.md)
-      - [Food labels](usecases/food-labels.md)
 
 ---
 

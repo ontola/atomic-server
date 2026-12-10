@@ -775,7 +775,13 @@ mod tests {
             "{}",
             ran.output
         );
-        assert!(started.elapsed() < Duration::from_secs(5));
+        // The memory limit, not the time limit, stopped it. A fixed few
+        // seconds failed on a busy CI machine, where filling 256 MiB is slow.
+        let took = started.elapsed();
+        assert!(
+            took < Duration::from_millis(MAX_MILLIS.unsigned_abs()),
+            "{took:?}"
+        );
     }
 
     #[actix_rt::test]

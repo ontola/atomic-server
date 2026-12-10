@@ -637,6 +637,11 @@ impl Resource {
         self.loro().checkpoint()
     }
 
+    /// The version vector of the loaded doc, if one is loaded.
+    pub(crate) fn loaded_oplog_vv(&self) -> Option<loro::VersionVector> {
+        self.loro.as_ref().map(|doc| doc.oplog_vv())
+    }
+
     fn loro(&self) -> &crate::loro::AtomicLoroDoc {
         self.loro
             .as_ref()
@@ -1489,6 +1494,7 @@ impl Resource {
             changed_props: std::collections::HashSet::new(),
             source_id: None,
             broadcast_update: None,
+            vv_before: None,
         }
     }
 

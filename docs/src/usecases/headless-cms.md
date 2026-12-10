@@ -1,59 +1,38 @@
-# Using Atomic-Server as an open source headless CMS
+{{#title Websites and a headless CMS on Atomic}}
+# Websites and a headless CMS
 
-## Why people are switching to Headless CMS
+Most websites are a copy of things that already exist somewhere else.
+The team page repeats the people table, the blog repeats the documents, the project list repeats a spreadsheet.
+Then the copies drift apart, and the CMS is one more system with its own logins.
 
-Traditionally, content management systems were responsible for both managing the content as well as producing the actual HTML views that the user saw.
-This approach has some issues regarding performance and flexibility that headless CMS tools solve.
+I would rather publish what is already in the drive.
+The content stays where you write it, with the same rights and the same history, and the website is a view on it.
 
-- **Great performance**. We want pages to load in milliseconds, not seconds. Headless CMS tools + JAMSTACK style architectures are designed to give both performant initial page loads, as well as consecutive / dynamic loads.
-- **High flexibility**. Designs change, and front-end developers want to use the tools that they know and love to create these designs effectively. With a headless CMS, you can build the front-end with the tools that you want, and make it look exactly like you want.
-- **Easier content management**. Not every CMS is as fun and easy to use, as an admin, as others. Headless CMS tools focus on the admin side of things, so the front-end devs don't have to work on the back-end as well.
+## Websites in atomic.place
 
-## Atomic Server
+Start from the *Website* template.
+A website has pages, and you build a page from documents, table rows and images that are already in your drive.
+You see a preview while you work, and review a release before it goes out.
 
-The [Atomic-Server](https://github.com/ontola/atomic-server/blob/master/server/README.md) project may be the right choice for you if you're looking for a Headless CMS:
+- **Publish and roll back.** Publishing makes a release, and *Website versions* lets you go back to an earlier one.
+- **Download it.** *Download website* gives you the static site as a zip, to host anywhere.
+- **Only what you picked is public.** A release contains the pages and files you selected, not the rest of the drive.
 
-<!-- List copied from https://github.com/ontola/atomic-server/blob/master/README.md -->
-- **Free and open source**. MIT licensed, no strings attached.
-- **Easy to use API**. Atomic-Server is built using the [Atomic Data specification](../atomic-data-overview.md). It is well-documented, and uses conventions that most web developers are already familiar with.
-- **Typescript & React libraries**. Use the existing react hooks to make your own fully editable, live-reloaded web application.
-- **Fast**. 1ms responses on my laptop. It's written in Rust, so it squeezes out every cycle of your server.
-- **Lightweight**. It's a single ~70MB binary (server, web app, search and database), no external dependencies needed.
-- **Easy to setup**. Just run the binary and open the address. Even HTTPS support is built-in.
-- **Clean, powerful admin GUI**. The built-in web app gives you a very easy interface to manage your content.
-- **Share your data models**. Atomic Data is designed to achieve a more decentralized web. You can easily re-use existing data models, or share the ones you built.
-- **Files / Attachments**. Upload and preview files.
-- **Pagination / sorting / filtering**. Query your data.
-- **Versioning**. Built-in history, where each transaction is saved.
-- **Websockets**. If you need live updates and highly interactive apps (collaborative documents and chatrooms), we've got your back.
-- **Full-text search**. No need for a big elasticsearch server - atomic-server has one built-in.
-- **Translations / i18n**. Localize content per language — see below.
+Publishing needs an AtomicServer with website hosting turned on: the server option `--website-origin` (or `ATOMIC_WEBSITE_ORIGIN`) names a separate origin, such as `https://sites.example.net`, and each website gets a subdomain of it.
+The website is never served from the same origin as your data.
 
-## Internationalization (i18n)
+## Your drive as the content source for your own site
 
-AtomicServer supports multilingual content with two mechanisms, matching how the mature CMSes model it (see [Translations & Localization](../schema/translations.md) for the full model):
+If you want full control over the design, treat the drive as a headless CMS.
+Editors write in atomic.place; your site reads the same resources.
 
-- **One resource per language** for content that diverges per language (blog posts, pages, documents). Each translation carries a `language` (BCP 47 tag, e.g. `nl`) and points at its canonical resource via `translationOf`. Because a translation is an ordinary resource, per-language paths (`/en/about` vs `/nl/over`), per-language publishing (an unpublished translation is just a resource in a private folder), and per-language edit rights all come for free.
-- **The [`LocalizedText` datatype](../schema/datatypes.md#localizedtext)** for short strings inside shared structure (labels, feature cards, product names): a single value holding all its translations as a `{ "en": "...", "nl": "..." }` map. The structure exists once; only the strings vary. Concurrent edits to different languages merge conflict-free.
+- [Guide: a portfolio with Astro](../astro-guide/1-index.md) builds a site from data on an AtomicServer at build time, with types generated from your ontology, collections for the blog and search.
+- [`@tomic/template`](../create-template/atomic-template.md) starts a Next.js or SvelteKit site with content and blog posts.
+- [`@tomic/react`](react.md) and [`@tomic/svelte`](../svelte.md) give live, editable views in the browser.
 
-Declare `defaultLanguage` (and optionally `languages`) on your website or drive, and resolve a language in the client with the `localizeText` helper from `@tomic/lib` — the fallback chain is exact tag → primary subtag → default language.
+Content in more than one language is modelled either as one resource per language or, for short strings, with the `LocalizedText` datatype. See [Translations & Localization](../schema/translations.md).
 
-## Limitations
+## What it does not do
 
-- No support for image resizing, [as of now](https://github.com/ontola/atomic-server/issues/257)
-- No GraphQL support [(see issue)](https://github.com/ontola/atomic-server/issues/251)
-
-## Setting up the server
-
-- One-liners: `cargo install atomic-server` or `docker run -p 80:80 -v atomic-storage:/atomic-storage ghcr.io/ontola/atomic-server`
-- Check out the [readme!](https://github.com/ontola/atomic-server)
-
-## Using the data in your (React / NextJS) app
-
-The `@tomic/lib` and `@tomic/react` typescript NPM libraries can be used in any JS project.
-
-In the next section, we'll discuss how to use Atomic-Server in your React project.
-
-## Compared to alternative open source headless CMS software
-
-- **Strapi**: Atomic-Server doesn't need an external database, is easier to setup, has live synchronization support and is way faster. However, Strapi has a plugin system, is more polished, and has GraphQL support.
+There is no GraphQL: your site reads resources, collections and search results.
+A public website needs a public origin, so it is the one part of this page that needs a server.

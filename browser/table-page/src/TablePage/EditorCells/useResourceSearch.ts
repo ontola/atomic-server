@@ -5,7 +5,9 @@ import {
   useArray,
   useResource,
   useResources,
+  useCurrentAgent,
   useServerSearch,
+  urls,
 } from '@tomic/react';
 import { useCallback, useMemo } from 'react';
 import { useSettings } from '@tomic/resource-ui/ResourceUIHost';
@@ -26,9 +28,25 @@ export function pastedSubject(searchValue: string): string | undefined {
 const stableEmpty: string[] = [];
 
 /**
- * The agents with direct read or write rights on the drive. An agent's own
- * data is not part of the drive, so search never finds them; the rights list
- * is the one place the drive names them, and each is fetched by subject.
+ * Who an Agent picker offers before anyone types: you first, then everyone the
+ * drive names in its rights. The public agent is a rights marker, not someone
+ * to assign work to.
+ */
+export function agentChoices(
+  me: string | undefined,
+  writers: readonly string[],
+  readers: readonly string[],
+): string[] {
+  return [...new Set([...(me ? [me] : []), ...writers, ...readers])].filter(
+    subject => subject !== urls.instances.publicAgent,
+  );
+}
+
+/**
+ * The agents with direct read or write rights on the drive, and you. An
+ * agent's own data is not part of the drive, so search never finds them; the
+ * rights list is the one place the drive names them, and each is fetched by
+ * subject.
  */
 export function useDriveMembers(
   drive: string,
@@ -36,6 +54,8 @@ export function useDriveMembers(
   searchValue: string,
 ): string[] {
   const driveResource = useResource(drive);
+  const [agent] = useCurrentAgent();
+  const me = agent?.subject;
   const [writers = stableEmpty] = useArray(
     driveResource,
     core.properties.write,
@@ -44,8 +64,8 @@ export function useDriveMembers(
   const wantsAgents = !classType || classType === core.classes.agent;
 
   const members = useMemo(
-    () => (wantsAgents ? [...new Set([...writers, ...readers])] : stableEmpty),
-    [wantsAgents, writers, readers],
+    () => (wantsAgents ? agentChoices(me, writers, readers) : stableEmpty),
+    [wantsAgents, me, writers, readers],
   );
   const loaded = useResources(members);
   const needle = searchValue.trim().toLowerCase();
