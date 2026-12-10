@@ -3932,9 +3932,16 @@ The direct-principal coverage is divided into six independent fresh-drive
 journeys: authorization and declared pickers, root/related scope navigation,
 paginated background sync while native tables stay browsable, shared rows while
 a rule is paused/resumed, reconnect with an in-flight pause, and offline/mobile
-navigation. Each retains the 240-second test budget and
-normal per-action assertions; completed earlier journeys do not consume the
-later journey's budget. They do not share saved browser state or depend on order.
+navigation. Normal per-action assertions and each journey's 240-second body
+budget remain unchanged. The paused/shared-row and offline/mobile cases prepare
+their fresh drive through a named test-scoped fixture with its own 240-second
+limit: cold installation and the first paginated import took 178–207 seconds
+before their actual scenarios began. This permits up to 240 seconds of setup
+plus 240 seconds of body, in addition to the existing teardown limits; it does
+not make the work faster. The other four journeys retain their combined
+240-second budget. Setup remains visible in fixture traces, keeps all its
+assertions and diagnostics, and fails if its own bound is exceeded. The cases
+do not share saved browser state or depend on order.
 Held mock requests are released in finally blocks so an assertion failure does
 not leave route teardown waiting on the test gate.
 

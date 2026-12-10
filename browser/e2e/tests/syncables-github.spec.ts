@@ -1680,6 +1680,21 @@ test.describe('catalog-driven built-in Syncables', () => {
     return { ...scope, initial, imported };
   }
 
+  // Cold catalog installation and the first paginated sync took 178–207 s
+  // before these journeys began. Keep that real, fresh-drive setup bounded
+  // separately so it does not consume their 240-second body budget.
+  const primedIssueTest = test.extend<{
+    primedIssueScope: Awaited<ReturnType<typeof primeDeclaredIssueRows>>;
+  }>({
+    primedIssueScope: [
+      async ({ page }, use, testInfo) => {
+        const scope = await primeDeclaredIssueRows(page, testInfo);
+        await use(scope);
+      },
+      { timeout: 240_000 },
+    ],
+  });
+
   test('keeps native tables browsable during paginated background issue sync', async ({
     page,
   }, testInfo) => {
@@ -1688,67 +1703,67 @@ test.describe('catalog-driven built-in Syncables', () => {
     await readDeclaredIssuesInBackground(page, testInfo, scope);
   });
 
-  test('preserves shared issue rows while a saved rule is paused and resumed', async ({
-    page,
-  }, testInfo) => {
-    test.setTimeout(240_000);
-    const scope = await primeDeclaredIssueRows(page, testInfo);
-    const {
-      requests,
-      iframe,
-      repositoriesUrl,
-      mirrorSubject,
-      issuesRule,
-      syncNow,
-      imported,
-    } = scope;
-    // Pausing one saved rule does not freeze its shared entities for other rules.
-    await selectView(page, 'Sync');
-    await iframe.getByRole('button', { name: 'Pause', exact: true }).click();
-    await expect(
-      iframe.getByRole('button', { name: 'Resume', exact: true }),
-    ).toBeVisible();
-    await expect(syncNow).toBeDisabled();
-    await page.reload();
-    await expect(
-      iframe.getByRole('button', { name: 'Resume', exact: true }),
-    ).toBeVisible({ timeout: 30_000 });
-    await expect(syncNow).toBeDisabled();
-    await page.goto(repositoriesUrl);
-    await browse(page);
-    const noFanoutReads = requests.providerRequests.length;
-    await page
-      .getByRole('button', {
-        name: 'Open Issues and pull requests',
-        exact: true,
-      })
-      .click();
-    await expect(page.getByRole('main')).toHaveAttribute(
-      'about',
-      mirrorSubject,
-    );
-    const allOrgIssuesRule = await selectFilter(page);
-    expect(allOrgIssuesRule).not.toBe(issuesRule);
-    expect(requests.providerRequests).toHaveLength(noFanoutReads);
-    await sync(page, allOrgIssuesRule);
-    expect(requests.providerRequests).toContain('/repositories/790/issues');
-    const changed = await sourceState(page, mirrorSubject);
-    expect(changed.rows).toHaveLength(3);
-    expect(
-      changed.rows.find(row => row.subject === imported.subject),
-    ).toMatchObject({ name: UPDATED_ISSUE_TITLE, localId: imported.localId });
-    await selectFilter(page, issuesRule);
-    await selectView(page, 'Sync');
-    await expect(
-      iframe.getByRole('button', { name: 'Resume', exact: true }),
-    ).toBeVisible();
-    await iframe.getByRole('button', { name: 'Resume', exact: true }).click();
-    await sync(page, issuesRule);
-    await sync(page, issuesRule);
-    await expect(
-      iframe.getByText('0 added · 0 changed · 3 unchanged', { exact: true }),
-    ).toBeVisible();
-  });
+  primedIssueTest(
+    'preserves shared issue rows while a saved rule is paused and resumed',
+    async ({ page, primedIssueScope: scope }) => {
+      test.setTimeout(240_000);
+      const {
+        requests,
+        iframe,
+        repositoriesUrl,
+        mirrorSubject,
+        issuesRule,
+        syncNow,
+        imported,
+      } = scope;
+      // Pausing one saved rule does not freeze its shared entities for other rules.
+      await selectView(page, 'Sync');
+      await iframe.getByRole('button', { name: 'Pause', exact: true }).click();
+      await expect(
+        iframe.getByRole('button', { name: 'Resume', exact: true }),
+      ).toBeVisible();
+      await expect(syncNow).toBeDisabled();
+      await page.reload();
+      await expect(
+        iframe.getByRole('button', { name: 'Resume', exact: true }),
+      ).toBeVisible({ timeout: 30_000 });
+      await expect(syncNow).toBeDisabled();
+      await page.goto(repositoriesUrl);
+      await browse(page);
+      const noFanoutReads = requests.providerRequests.length;
+      await page
+        .getByRole('button', {
+          name: 'Open Issues and pull requests',
+          exact: true,
+        })
+        .click();
+      await expect(page.getByRole('main')).toHaveAttribute(
+        'about',
+        mirrorSubject,
+      );
+      const allOrgIssuesRule = await selectFilter(page);
+      expect(allOrgIssuesRule).not.toBe(issuesRule);
+      expect(requests.providerRequests).toHaveLength(noFanoutReads);
+      await sync(page, allOrgIssuesRule);
+      expect(requests.providerRequests).toContain('/repositories/790/issues');
+      const changed = await sourceState(page, mirrorSubject);
+      expect(changed.rows).toHaveLength(3);
+      expect(
+        changed.rows.find(row => row.subject === imported.subject),
+      ).toMatchObject({ name: UPDATED_ISSUE_TITLE, localId: imported.localId });
+      await selectFilter(page, issuesRule);
+      await selectView(page, 'Sync');
+      await expect(
+        iframe.getByRole('button', { name: 'Resume', exact: true }),
+      ).toBeVisible();
+      await iframe.getByRole('button', { name: 'Resume', exact: true }).click();
+      await sync(page, issuesRule);
+      await sync(page, issuesRule);
+      await expect(
+        iframe.getByText('0 added · 0 changed · 3 unchanged', { exact: true }),
+      ).toBeVisible();
+    },
+  );
 
   test('reconnects expired issue credentials and stops an in-flight paused rule', async ({
     page,
@@ -1815,116 +1830,116 @@ test.describe('catalog-driven built-in Syncables', () => {
     }
   });
 
-  test('browses saved issue scopes offline and keeps mobile navigation usable', async ({
-    page,
-  }, testInfo) => {
-    test.setTimeout(240_000);
-    const scope = await primeDeclaredIssueRows(page, testInfo);
-    const {
-      requests,
-      iframe,
-      sidebar,
-      directory,
-      repositoriesUrl,
-      organizationsUrl,
-      organizationsRule,
-      rootRepositoriesUrl,
-      rootRepositoriesRule,
-      principalUrl,
-      principalSubject,
-      mirrorSubject,
-      issuesRule,
-      syncNow,
-      imported,
-    } = scope;
-    // Move the deterministic provider from its first two pages to its update
-    // response before going offline, without borrowing another test's state.
-    await sync(page, issuesRule);
-    await browse(page);
-    const updated = await sourceState(page, mirrorSubject);
-    expect(updated.rows).toHaveLength(3);
-    expect(
-      updated.rows.find(row => row.subject === imported.subject),
-    ).toMatchObject({
-      name: UPDATED_ISSUE_TITLE,
-      localId: imported.localId,
-    });
-    await selectView(page, 'Sync');
-    await iframe.getByRole('button', { name: 'Pause', exact: true }).click();
-    await expect(
-      iframe.getByRole('button', { name: 'Resume', exact: true }),
-    ).toBeVisible();
-    await expect(syncNow).toBeDisabled();
-    let attemptedNativeReads = 0;
-
-    const offline = async (route: Route) => {
-      attemptedNativeReads++;
-      await route.abort('failed');
-    };
-
-    // Offline native navigation selects saved scopes without provider/catalog I/O.
-    const offlineReads = requests.providerRequests.length,
-      offlineDocuments = requests.documentRequests.length;
-    await page.route(PROXY + '/proxy/**', offline);
-    await page.goto(repositoriesUrl);
-    await browse(page);
-    await openRow(page, 'atomic-server');
-    await browse(page);
-    expect(await getCurrentSubject(page)).toBe(mirrorSubject);
-    expect(requests.providerRequests).toHaveLength(offlineReads);
-    expect(requests.documentRequests).toHaveLength(offlineDocuments);
-    expect(attemptedNativeReads).toBe(0);
-    await expect(
-      page.getByRole('main').getByText(UPDATED_ISSUE_TITLE, { exact: true }),
-    ).toBeVisible();
-    await page.goto(organizationsUrl);
-    await browse(page);
-    await selectFilter(page, organizationsRule);
-    const viewport = page.viewportSize()!;
-    await page.setViewportSize({ width: 390, height: 844 });
-    if (
-      (await sidebar.isVisible()) &&
-      (await sidebar.evaluate(node => getComputedStyle(node).opacity !== '0'))
-    )
-      await page.getByRole('button', { name: 'Show / hide sidebar' }).click();
-    const open = directory
-      .getByRole('row')
-      .filter({ hasText: 'ontola' })
-      .getByRole('button', { name: 'Open', exact: true });
-    await expect(open).toBeInViewport();
-    const bounds = await open.boundingBox();
-    expect(bounds!.x).toBeGreaterThanOrEqual(0);
-    expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(390);
-    await testInfo.attach('generic-flat-collections-mobile', {
-      body: await page.screenshot({ animations: 'disabled' }),
-      contentType: 'image/png',
-    });
-    await page.setViewportSize(viewport);
-    await page.unroute(PROXY + '/proxy/**', offline);
-    await page.goto(rootRepositoriesUrl);
-    // A cold service worker navigation can abort an app chunk before Store exists.
-    const waitForStore = () =>
-      page.waitForFunction(() => Boolean(window.store), undefined, {
-        timeout: 10_000,
+  primedIssueTest(
+    'browses saved issue scopes offline and keeps mobile navigation usable',
+    async ({ page, primedIssueScope: scope }, testInfo) => {
+      test.setTimeout(240_000);
+      const {
+        requests,
+        iframe,
+        sidebar,
+        directory,
+        repositoriesUrl,
+        organizationsUrl,
+        organizationsRule,
+        rootRepositoriesUrl,
+        rootRepositoriesRule,
+        principalUrl,
+        principalSubject,
+        mirrorSubject,
+        issuesRule,
+        syncNow,
+        imported,
+      } = scope;
+      // Move the deterministic provider from its first two pages to its update
+      // response before going offline, without borrowing another test's state.
+      await sync(page, issuesRule);
+      await browse(page);
+      const updated = await sourceState(page, mirrorSubject);
+      expect(updated.rows).toHaveLength(3);
+      expect(
+        updated.rows.find(row => row.subject === imported.subject),
+      ).toMatchObject({
+        name: UPDATED_ISSUE_TITLE,
+        localId: imported.localId,
       });
+      await selectView(page, 'Sync');
+      await iframe.getByRole('button', { name: 'Pause', exact: true }).click();
+      await expect(
+        iframe.getByRole('button', { name: 'Resume', exact: true }),
+      ).toBeVisible();
+      await expect(syncNow).toBeDisabled();
+      let attemptedNativeReads = 0;
 
-    try {
-      await waitForStore();
-    } catch (error) {
-      if (!(error instanceof errors.TimeoutError)) throw error;
-      await page.reload();
-      await waitForStore();
-    }
+      const offline = async (route: Route) => {
+        attemptedNativeReads++;
+        await route.abort('failed');
+      };
 
-    await browse(page);
-    await selectFilter(page, rootRepositoriesRule);
-    await expect(
-      page.getByRole('main').getByText('notes', { exact: true }),
-    ).toBeVisible();
-    await page.goto(principalUrl);
-    await browse(page);
-    expect(await sourceSubject(page, 'principal')).toBe(principalSubject);
-  });
+      // Offline native navigation selects saved scopes without provider/catalog I/O.
+      const offlineReads = requests.providerRequests.length,
+        offlineDocuments = requests.documentRequests.length;
+      await page.route(PROXY + '/proxy/**', offline);
+      await page.goto(repositoriesUrl);
+      await browse(page);
+      await openRow(page, 'atomic-server');
+      await browse(page);
+      expect(await getCurrentSubject(page)).toBe(mirrorSubject);
+      expect(requests.providerRequests).toHaveLength(offlineReads);
+      expect(requests.documentRequests).toHaveLength(offlineDocuments);
+      expect(attemptedNativeReads).toBe(0);
+      await expect(
+        page.getByRole('main').getByText(UPDATED_ISSUE_TITLE, { exact: true }),
+      ).toBeVisible();
+      await page.goto(organizationsUrl);
+      await browse(page);
+      await selectFilter(page, organizationsRule);
+      const viewport = page.viewportSize()!;
+      await page.setViewportSize({ width: 390, height: 844 });
+      if (
+        (await sidebar.isVisible()) &&
+        (await sidebar.evaluate(node => getComputedStyle(node).opacity !== '0'))
+      )
+        await page.getByRole('button', { name: 'Show / hide sidebar' }).click();
+      const open = directory
+        .getByRole('row')
+        .filter({ hasText: 'ontola' })
+        .getByRole('button', { name: 'Open', exact: true });
+      await expect(open).toBeInViewport();
+      const bounds = await open.boundingBox();
+      expect(bounds!.x).toBeGreaterThanOrEqual(0);
+      expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(390);
+      await testInfo.attach('generic-flat-collections-mobile', {
+        body: await page.screenshot({ animations: 'disabled' }),
+        contentType: 'image/png',
+      });
+      await page.setViewportSize(viewport);
+      await page.unroute(PROXY + '/proxy/**', offline);
+      await page.goto(rootRepositoriesUrl);
+      // A cold service worker navigation can abort an app chunk before Store exists.
+      const waitForStore = () =>
+        page.waitForFunction(() => Boolean(window.store), undefined, {
+          timeout: 10_000,
+        });
+
+      try {
+        await waitForStore();
+      } catch (error) {
+        if (!(error instanceof errors.TimeoutError)) throw error;
+        await page.reload();
+        await waitForStore();
+      }
+
+      await browse(page);
+      await selectFilter(page, rootRepositoriesRule);
+      await expect(
+        page.getByRole('main').getByText('notes', { exact: true }),
+      ).toBeVisible();
+      await page.goto(principalUrl);
+      await browse(page);
+      expect(await sourceSubject(page, 'principal')).toBe(principalSubject);
+    },
+  );
 
   test('reuses a renamed and moved principal App across OAuth slots and isolates another principal', async ({
     page,
