@@ -476,9 +476,14 @@ export default defineConfig(({ mode }) => {
       // the oxc styled-components options still apply so displayName works.
       // The app compiles `@tomic/react` too: it is linked from outside
       // `node_modules`, so the compiler sees its hooks. Tests compile just
-      // that package, so a hook the compiler would cache wrongly fails here.
+      // that package and the Syncables gates, whose Resource handles stay
+      // stable while their stored metadata changes.
       ...oxcReactCompiler(
-        isVitest ? { only: /\/browser\/react\/src\// } : { compile: true },
+        isVitest
+          ? {
+              only: /\/browser\/(?:react\/src\/|data-browser\/src\/(?:hooks\/useSyncableSetupSubjects\.ts|components\/TableExtensionGate\.tsx)$)/,
+            }
+          : { compile: true },
       ),
       react(),
       !isVitest &&

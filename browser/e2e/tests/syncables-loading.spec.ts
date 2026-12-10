@@ -174,10 +174,13 @@ test('loads the Syncables production bundles only when a saved Sync view opens',
   expect(requests, 'iframe runtime').toContain(iframeScript.href);
   await expect
     .poll(() =>
-      page.evaluate(
-        async asset => !!(await caches.match(asset)),
-        firstHostChunk!,
-      ),
+      page.evaluate(async asset => {
+        // A URL-only Request lacks the module fetch's Vary headers. Check
+        // the stored request itself, including on compressed deployments.
+        const cache = await caches.open('syncables-chunks');
+
+        return (await cache.keys()).some(request => request.url === asset);
+      }, firstHostChunk!),
     )
     .toBe(true);
   await testInfo.attach('saved-sync-view-requests', {

@@ -3,9 +3,14 @@ import {
   dataBrowser,
   findSchema,
   syncablesSchema,
+  useDrive,
+  useResource,
   useResourceSnapshot,
+  useString,
   useStore,
   type Resource,
+  type ResourceSnapshot,
+  type Store,
 } from '@tomic/react';
 import { TableExtensionContext } from '@tomic/table-page/TablePage/TableExtension';
 import { getTableDrive } from '@tomic/table-page/TablePage/tableDrive';
@@ -45,9 +50,29 @@ function hasLegacyTableMetadata(resource: Resource): boolean {
   });
 }
 
+// The handle inside a snapshot is mutable. Pass the snapshot to these readers so
+// the production compiler keys their results on the store notification.
+function tableDrive(store: Store, snapshot: ResourceSnapshot) {
+  return getTableDrive(store, snapshot.resource);
+}
+
+function tableMetadata({ resource }: ResourceSnapshot) {
+  if (
+    resource.get(syncablesSchema.properties['syncable-collection-view']) !==
+      undefined ||
+    resource.get(syncablesSchema.properties['syncable-source-config']) !==
+      undefined
+  )
+    return 'syncables';
+
+  return hasLegacyTableMetadata(resource) ? 'legacy' : undefined;
+}
+
 function LegacyTableExtension(props: Props) {
   const store = useStore();
-  const drive = getTableDrive(store, props.table) ?? store.getDrive();
+  const [activeDrive] = useDrive();
+  const snapshot = useResourceSnapshot(props.table.subject);
+  const drive = tableDrive(store, snapshot) ?? activeDrive;
   const [binding, setBinding] = useState<{
     drive: string;
     properties?: string[];
@@ -76,7 +101,6 @@ function LegacyTableExtension(props: Props) {
       active = false;
     };
   }, [store, drive]);
-  const snapshot = useResourceSnapshot(props.table.subject);
   const eligible = useMemo(
     () =>
       binding?.properties?.some(p => snapshot.resource.get(p) !== undefined) ??
@@ -96,24 +120,10 @@ function LegacyTableExtension(props: Props) {
 export function TableExtensionGate(props: Props) {
   const { table, viewSubject, embedded } = props;
   const { requested } = useRequestedTableView(table, viewSubject, embedded);
-  const view = useResourceSnapshot(requested);
+  const view = useResource(requested);
+  const [kind] = useString(view, dataBrowser.properties.viewKind);
   const snapshot = useResourceSnapshot(table.subject);
-  const kind = useMemo(
-    () => view.resource.get(dataBrowser.properties.viewKind),
-    [view],
-  );
-  const metadata = useMemo(() => {
-    const resource = snapshot.resource;
-    if (
-      resource.get(syncablesSchema.properties['syncable-collection-view']) !==
-        undefined ||
-      resource.get(syncablesSchema.properties['syncable-source-config']) !==
-        undefined
-    )
-      return 'syncables';
-
-    return hasLegacyTableMetadata(resource) ? 'legacy' : undefined;
-  }, [snapshot]);
+  const metadata = tableMetadata(snapshot);
 
   if (
     metadata === 'syncables' ||

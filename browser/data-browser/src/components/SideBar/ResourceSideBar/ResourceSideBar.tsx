@@ -147,8 +147,7 @@ export const ResourceSideBar: React.FC<ResourceSideBarProps> = memo(
     );
     const candidates = withoutTableViews(children, hiddenNavigation);
     const checkLegacyAccounts =
-      isPlatformRoot &&
-      hasPossibleLegacyAccounts(snapshot.resource, candidates);
+      isPlatformRoot && hasPossibleLegacyAccounts(snapshot, candidates);
     const [legacyNavigation, setLegacyNavigation] = useState<{
       snapshot: typeof snapshot;
       drive: string;

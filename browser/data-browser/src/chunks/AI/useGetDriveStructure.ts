@@ -165,7 +165,8 @@ export function useGetDriveStructure() {
     const hidden = await store
       .getResource(drive)
       .then(async root => {
-        if (!hasSyncableSetupIndex(root)) return new Set<string>();
+        if (!hasSyncableSetupIndex({ resource: root }))
+          return new Set<string>();
         const { readHiddenSyncableSetups } = await loadSetupVisibility();
 
         return readHiddenSyncableSetups(store, drive);

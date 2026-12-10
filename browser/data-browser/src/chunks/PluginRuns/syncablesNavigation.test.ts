@@ -167,7 +167,7 @@ it('checks legacy Accounts only when a marked App points at a displayed child', 
     'local:binding': 'did:ad:accounts',
     'local:marker': 'syncables',
   };
-  const root = { getPropVals: () => values };
+  const root = { resource: { getPropVals: () => values } };
 
   expect(hasPossibleLegacyAccounts(root, [])).toBe(false);
   expect(hasPossibleLegacyAccounts(root, ['atomic:unrelated'])).toBe(false);
