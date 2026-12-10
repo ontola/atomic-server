@@ -14722,7 +14722,6 @@ msgstr "Ajouter une tâche qui vous est assignée dans ce drive."
 #: ../data-browser/src/components/MyTasks/MyTasksList.tsx
 #: ../data-browser/src/components/SideBar/AccountMenu.tsx
 #: ../data-browser/src/components/SideBar/AccountMenu.tsx
-#: ../data-browser/src/components/SideBar/AccountMenu.tsx
 msgid "My tasks"
 msgstr "Mes tâches"
 
@@ -14772,15 +14771,11 @@ msgstr "Chargement des tâches"
 msgid "{0} assigned {1} to you"
 msgstr "{0} vous a assigné {1}"
 
-#: ../data-browser/src/components/SideBar/AccountMenu.tsx
-msgid "Rows assigned to you, in every drive on this device"
-msgstr "Lignes qui vous sont assignées, dans chaque drive de cet appareil"
-
 #: ../data-browser/src/helpers/managed/vault.ts
 msgid "Cloud Vault did not answer in time."
-msgstr ""
+msgstr "Le Coffre cloud n'a pas répondu à temps."
 
 #. 0: title
 #: ../table-page/src/TablePage/Issues/IssueRow.tsx
 msgid "Close {0}"
-msgstr ""
+msgstr "Fermer {0}"

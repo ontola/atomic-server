@@ -14728,7 +14728,6 @@ msgstr "Add a task assigned to you in this drive."
 #: ../data-browser/src/components/MyTasks/MyTasksList.tsx
 #: ../data-browser/src/components/SideBar/AccountMenu.tsx
 #: ../data-browser/src/components/SideBar/AccountMenu.tsx
-#: ../data-browser/src/components/SideBar/AccountMenu.tsx
 msgid "My tasks"
 msgstr "My tasks"
 
@@ -14777,10 +14776,6 @@ msgstr "Loading tasks"
 #: ../data-browser/src/components/Notifications/NotificationList.tsx
 msgid "{0} assigned {1} to you"
 msgstr "{0} assigned {1} to you"
-
-#: ../data-browser/src/components/SideBar/AccountMenu.tsx
-msgid "Rows assigned to you, in every drive on this device"
-msgstr "Rows assigned to you, in every drive on this device"
 
 #: ../data-browser/src/helpers/managed/vault.ts
 msgid "Cloud Vault did not answer in time."

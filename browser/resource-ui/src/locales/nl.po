@@ -14728,7 +14728,6 @@ msgstr "Voeg een taak toe in deze drive die aan jou is toegewezen."
 #: ../data-browser/src/components/MyTasks/MyTasksList.tsx
 #: ../data-browser/src/components/SideBar/AccountMenu.tsx
 #: ../data-browser/src/components/SideBar/AccountMenu.tsx
-#: ../data-browser/src/components/SideBar/AccountMenu.tsx
 msgid "My tasks"
 msgstr "Mijn taken"
 
@@ -14778,15 +14777,11 @@ msgstr "Taken laden"
 msgid "{0} assigned {1} to you"
 msgstr "{0} heeft {1} aan jou toegewezen"
 
-#: ../data-browser/src/components/SideBar/AccountMenu.tsx
-msgid "Rows assigned to you, in every drive on this device"
-msgstr "Rijen die aan jou zijn toegewezen, in elke drive op dit apparaat"
-
 #: ../data-browser/src/helpers/managed/vault.ts
 msgid "Cloud Vault did not answer in time."
-msgstr ""
+msgstr "Cloud Vault antwoordde niet op tijd."
 
 #. 0: title
 #: ../table-page/src/TablePage/Issues/IssueRow.tsx
 msgid "Close {0}"
-msgstr ""
+msgstr "{0} sluiten"

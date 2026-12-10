@@ -53,7 +53,7 @@ export function useAppMenuItems(): {
 
     try {
       const ontology = await driveOntology(store, drive);
-      const { row } = await createAssignedTask(store, {
+      const row = await createAssignedTask(store, {
         drive,
         agent: me,
         name: 'New task',

@@ -5579,6 +5579,7 @@ impl Storelike for Db {
                     commit_response.changed_props.iter().cloned().collect(),
                 )
                 .await
+                .map(|event| event.with_commit(&commit_response))
                 .into_iter()
                 .collect(),
                 None => Vec::new(),

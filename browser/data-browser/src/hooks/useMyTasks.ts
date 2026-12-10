@@ -54,13 +54,18 @@ export async function findMyTasks(
   }
 
   if (!local && drive) {
-    const collection = new CollectionBuilder(store)
-      .setDrive(drive)
-      .setProperty(taskSchema.properties.assignees)
-      .setValue(agent)
-      .setPageSize(100)
-      .build();
-    (await collection.getAllMembers()).forEach(s => found.add(s));
+    const lists = await Promise.all(
+      agentSpellings(agent).map(value =>
+        new CollectionBuilder(store)
+          .setDrive(drive)
+          .setProperty(taskSchema.properties.assignees)
+          .setValue(value)
+          .setPageSize(100)
+          .build()
+          .getAllMembers(),
+      ),
+    );
+    lists.flat().forEach(s => found.add(s));
   }
 
   done({ count: found.size, local });

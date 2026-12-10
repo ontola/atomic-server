@@ -47,40 +47,44 @@ async function taskTableCandidates(
     .setPageSize(100)
     .build()
     .getAllMembers();
-  const out: TaskTableCandidate[] = [];
 
-  for (const table of tables) {
-    const rowClass = (await store.getResource(table)).get(
-      core.properties.classtype,
-    );
+  const found = await Promise.all(
+    tables.map(async (table): Promise<TaskTableCandidate | undefined> => {
+      const rowClass = (await store.getResource(table)).get(
+        core.properties.classtype,
+      );
 
-    if (typeof rowClass !== 'string') continue;
+      if (typeof rowClass !== 'string') return undefined;
 
-    const cls = await store.getResource(rowClass);
+      const cls = await store.getResource(rowClass);
 
-    const list = (prop: string) => {
-      const value = cls.get(prop);
+      const list = (prop: string) => {
+        const value = cls.get(prop);
 
-      return Array.isArray(value) ? (value as string[]) : [];
-    };
+        return Array.isArray(value) ? (value as string[]) : [];
+      };
 
-    out.push({
-      table,
-      rowClass,
-      properties: [
-        ...list(core.properties.recommends),
-        ...list(core.properties.requires),
-      ],
-    });
-  }
+      return {
+        table,
+        rowClass,
+        properties: [
+          ...list(core.properties.recommends),
+          ...list(core.properties.requires),
+        ],
+      };
+    }),
+  );
 
-  return out;
+  return found.filter(c => c !== undefined);
 }
 
 /**
  * Adds a task assigned to `agent` in `drive`: in the drive's task table, or in
  * a new one made from the "Project tasks" template when it has none. A task
- * table without an Assignees column gets one, so the assignment shows.
+ * table without an Assignees column gets one, so the assignment shows, when
+ * `agent` may change its row class; otherwise the row still carries the
+ * assignment (My tasks finds it) and the table just has no column for it.
+ * Returns the new row.
  */
 export async function createAssignedTask(
   store: Store,
@@ -90,9 +94,8 @@ export async function createAssignedTask(
     name: string;
     addToOntology: (resource: Resource) => Promise<void>;
   },
-): Promise<{ row: string; table: string; createdTable: boolean }> {
+): Promise<string> {
   let picked = pickTaskTable(await taskTableCandidates(store, opts.drive));
-  let createdTable = false;
 
   if (!picked) {
     const template = TABLE_TEMPLATES.find(t => t.id === 'project-tasks')!;
@@ -114,13 +117,15 @@ export async function createAssignedTask(
       rowClass: built.classSubject,
       properties: Object.values(built.columns),
     };
-    createdTable = true;
   } else if (!picked.properties.includes(taskSchema.properties.assignees)) {
-    await attachPropertiesToClass(
-      store,
-      await store.getResource(picked.rowClass),
-      [taskSchema.properties.assignees],
-    );
+    const cls = await store.getResource(picked.rowClass);
+    const [canWrite] = await cls.canWrite(opts.agent);
+
+    if (canWrite) {
+      await attachPropertiesToClass(store, cls, [
+        taskSchema.properties.assignees,
+      ]);
+    }
   }
 
   const row = await store.newResource({
@@ -134,5 +139,5 @@ export async function createAssignedTask(
   });
   await row.save();
 
-  return { row: row.subject, table: picked.table, createdTable };
+  return row.subject;
 }

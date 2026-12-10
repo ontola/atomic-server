@@ -27,10 +27,11 @@
 //! **`assigned`**: when an agent is added to a row's `task/v1/assignees` by
 //! someone else, that agent is told, follow or not. The notifier watches the
 //! drives an Inbox owner shares with someone (read or write rights naming
-//! more than one agent) and remembers the assignees it last saw per resource,
-//! so only an agent who is new on the list hears about it. It compares the
-//! list as it is when a round runs, so taken off and put back within one
-//! round is no change.
+//! more than one agent) and compares the list right before and right after
+//! each commit that touched it, read from the row's Loro history, so only an
+//! agent the commit added hears about it, and the one who signed that commit
+//! is the one named. A change that arrives as a replica (peer sync) carries
+//! no commit and is told by the node that took the commit.
 //!
 //! An **`Announcement`** is the explicit kind: someone who may write next to a
 //! resource tells chosen `recipients` about it ("the new version of this
@@ -108,8 +109,6 @@ const QUEUE_PREFIX: &str = "notify-queue/v1/";
 const DIGEST_PREFIX: &str = "notify-digest/v1/";
 const SENT_PREFIX: &str = "notify-sent/v1/";
 const DIGEST_DAY_KEY: &str = "notify-digest-day/v1";
-/// The assignees last seen per resource, so a change tells only who is new.
-const ASSIGNED_PREFIX: &str = "notify-assignees/v1/";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -476,8 +475,9 @@ impl Notifier {
             .collect();
         let follows = self.follows(&owners).await;
 
-        // The drives to watch: those holding something followed.
-        let mut drives: BTreeSet<String> = BTreeSet::new();
+        // The drives to watch: those holding something followed, and those
+        // where someone can be given a task.
+        let mut followed: BTreeSet<String> = BTreeSet::new();
         for f in &follows {
             if let Ok(r) = self
                 .store
@@ -485,12 +485,14 @@ impl Notifier {
                 .await
             {
                 if let Some(d) = drive_of(&self.store, &r).await {
-                    drives.insert(d);
+                    followed.insert(d);
                 }
             }
         }
+        let mut drives = followed.clone();
         drives.extend(self.shared_drives(&by_agent).await);
         for drive in &drives {
+            let is_followed = followed.contains(drive);
             if !self.store.drive_events_enabled(drive) {
                 self.store.enable_drive_events(drive)?;
                 // Start from now: what happened before anyone followed is old.
@@ -504,7 +506,8 @@ impl Notifier {
                     break;
                 };
                 for event in &batch {
-                    self.handle_event(event, &follows, &by_agent).await?;
+                    self.handle_event(event, &follows, &by_agent, is_followed)
+                        .await?;
                 }
                 self.store.ack_events(drive, CONSUMER, last)?;
                 if batch.len() < 200 {
@@ -522,21 +525,24 @@ impl Notifier {
         event: &DriveEvent,
         follows: &[FollowRow],
         owners: &HashMap<String, Owner>,
+        followed: bool,
     ) -> AtomicResult<()> {
-        if event.destroyed {
-            let key = format!("{ASSIGNED_PREFIX}{}", pure(&event.subject));
-            self.store.kv.remove(Tree::PluginMeta, key.as_bytes())?;
-            return Ok(());
-        }
-        if event
-            .classes
-            .iter()
-            .any(|c| QUIET_CLASSES.contains(&c.as_str()))
+        if event.destroyed
+            || event
+                .classes
+                .iter()
+                .any(|c| QUIET_CLASSES.contains(&c.as_str()))
         {
             return Ok(());
         }
         if event.props.contains(ASSIGNEES) {
             self.handle_assignment(event, owners).await?;
+        }
+        // A drive watched only for assignments (shared, nothing followed in
+        // it) costs one event row per commit and this check: every other
+        // event stops here, before the parent walk and resource reads below.
+        if !followed {
+            return Ok(());
         }
         let subject = pure(&event.subject);
         let ancestors = self
@@ -574,7 +580,10 @@ impl Notifier {
         else {
             return Ok(());
         };
-        let actor = last_signer(&self.store, &resource).await;
+        let actor = match &event.signer {
+            Some(signer) => Some(signer.clone()),
+            None => last_signer(&self.store, &resource).await,
+        };
         let server_agent = self
             .store
             .get_default_agent()
@@ -670,13 +679,44 @@ impl Notifier {
         out
     }
 
-    /// Tells every agent newly added to `assignees`, other than the one who
-    /// added them. Not batched: being given a task is not an edit.
+    /// Tells every agent this event's commit added to `assignees`, other
+    /// than the one who signed it. Not batched: being given a task is not an
+    /// edit.
     async fn handle_assignment(
         &self,
         event: &DriveEvent,
         owners: &HashMap<String, Owner>,
     ) -> AtomicResult<()> {
+        // Both lists come from the row's history at this commit, not from
+        // what the notifier saw before: a row assigned before its drive was
+        // watched, or edited again before this round, still compares right.
+        let (Some((before, after)), Some(signer)) = (event.states(&self.store), &event.signer)
+        else {
+            return Ok(());
+        };
+        let actor = self.agent_id(signer);
+        let server_agent = self
+            .store
+            .get_default_agent()
+            .ok()
+            .map(|a| self.agent_id(&a.subject.to_string()));
+        if Some(&actor) == server_agent.as_ref() {
+            return Ok(());
+        }
+        let assignees = |r: &Resource| -> Vec<String> {
+            subjects(r, ASSIGNEES)
+                .iter()
+                .map(|a| self.agent_id(a))
+                .collect()
+        };
+        let before = assignees(&before);
+        let added: Vec<String> = assignees(&after)
+            .into_iter()
+            .filter(|a| !before.contains(a) && *a != actor)
+            .collect();
+        if added.is_empty() {
+            return Ok(());
+        }
         let subject = pure(&event.subject);
         let Ok(resource) = self
             .store
@@ -685,57 +725,25 @@ impl Notifier {
         else {
             return Ok(());
         };
-        let current: Vec<String> = subjects(&resource, ASSIGNEES)
-            .iter()
-            .map(|a| self.agent_id(a))
-            .collect();
-        let key = format!("{ASSIGNED_PREFIX}{subject}");
-        // Unknown before (the drive was not watched yet): everyone listed is
-        // taken as new, since the event says the list just changed.
-        let before: Vec<String> = self
-            .store
-            .kv
-            .get(Tree::PluginMeta, key.as_bytes())?
-            .and_then(|b| serde_json::from_slice(&b).ok())
-            .unwrap_or_default();
-        self.store.kv.insert(
-            Tree::PluginMeta,
-            key.as_bytes(),
-            &serde_json::to_vec(&current)?,
-        )?;
-        let actor = last_signer(&self.store, &resource)
-            .await
-            .map(|a| self.agent_id(&a));
-        let server_agent = self
-            .store
-            .get_default_agent()
-            .ok()
-            .map(|a| self.agent_id(&a.subject.to_string()));
-        if actor.is_some() && actor == server_agent {
-            return Ok(());
-        }
-        for agent in current.iter().filter(|a| !before.contains(a)) {
-            if actor.as_ref() == Some(agent) {
-                continue;
-            }
-            let Some(owner) = owners.get(agent) else {
+        for agent in added {
+            let Some(owner) = owners.get(&agent) else {
                 continue;
             };
             if owner.prefs.muted_kinds.iter().any(|k| k == "assigned") {
                 continue;
             }
-            if !can_read(&self.store, &resource, agent).await {
+            if !can_read(&self.store, &resource, &agent).await {
                 continue;
             }
             self.enqueue(Queued {
-                agent: agent.clone(),
+                agent,
                 about: subject.clone(),
                 kind: "assigned".into(),
                 first_at: event.at_ms,
                 // Due on the next delivery, like an announcement.
                 last_at: event.at_ms - self.quiet_ms,
                 count: 1,
-                actors: actor.clone().into_iter().collect(),
+                actors: vec![actor.clone()],
                 props: BTreeSet::new(),
                 source: None,
                 action_required: false,
