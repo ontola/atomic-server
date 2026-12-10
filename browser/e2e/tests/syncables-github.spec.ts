@@ -1435,105 +1435,113 @@ test.describe('catalog-driven built-in Syncables', () => {
     requests.issueGate = new Promise(resolve => {
       release = resolve;
     });
-    await syncNow.click();
-    await expect.poll(() => requests.issueConnections.length).toBe(1);
-    // The two paged source reads also count toward this related sync.
-    const pageProgress = iframe.getByRole('status').filter({
-      hasText: /^Syncing page 3$/,
-    });
-    await expect(pageProgress).toBeVisible();
-    await testInfo.attach('github-sync-page-progress', {
-      body: await page.screenshot(),
-      contentType: 'image/png',
-    });
-    await sidebar
-      .getByRole('button', { name: 'Organizations', exact: true })
-      .click();
-    await expect(page.getByRole('main')).toHaveAttribute(
-      'about',
-      organizationsSubject,
-    );
-    await browse(page);
-    await selectFilter(page, organizationsRule);
-    await expect(directory.getByText('ontola', { exact: true })).toBeVisible();
-    await expect(frame).toHaveCount(0);
-    await expect(page.locator('iframe[title="App"]')).toHaveCount(1);
-    await testInfo.attach('github-native-browse-during-rule-sync', {
-      body: await page.screenshot(),
-      contentType: 'image/png',
-    });
-    const backgroundReads = requests.providerRequests.length,
-      backgroundDocuments = requests.documentRequests.length;
-    await sidebar
-      .getByRole('button', { name: 'Issues and pull requests', exact: true })
-      .click();
-    await expect(page.getByRole('main')).toHaveAttribute(
-      'about',
-      mirrorSubject,
-    );
-    await selectFilter(page, issuesRule);
-    await selectView(page, 'Sync');
-    await expect(
-      iframe.getByRole('button', { name: 'Syncing', exact: true }),
-    ).toBeDisabled();
-    await expect(pageProgress).toBeVisible();
-    expect(requests.providerRequests).toHaveLength(backgroundReads);
-    // The native view did no provider/catalog reads. Reopening the Sync iframe
-    // derives a fresh scoped host profile from the current document + selection,
-    // while the existing background worker keeps running without another read.
-    expect(requests.documentRequests.slice(backgroundDocuments)).toEqual([
-      '/catalog/github-issues.yaml',
-      '/catalog/github-issues.selection.json',
-    ]);
-    release?.();
-    requests.issueGate = undefined;
-    await expect(
-      iframe.getByText('3 entries read in the last attempt for this filter', {
-        exact: true,
-      }),
-    ).toBeVisible({ timeout: 60_000 });
-    await expect(syncNow).toBeEnabled();
-    await browse(page);
-    const initial = await sourceState(page, mirrorSubject);
-    expect(initial.rows).toHaveLength(3);
-    // The catalog declares GitHub REST Issues, including its PR-shaped record.
-    expect(initial.rows.find(row => row.raw?.number === 17)?.name).toBe(
-      PULL_REQUEST_TITLE,
-    );
-    expect(initial.rows.find(row => row.raw?.number === 17)?.managed).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({
-          datatype: 'https://atomicdata.dev/datatypes/json',
-          value: {},
-        }),
-      ]),
-    );
-    const imported = initial.rows.find(row => row.raw?.number === 15)!;
-    expect(imported.managed).toContainEqual(
-      expect.objectContaining({
-        datatype: 'https://atomicdata.dev/datatypes/atomicURL',
-        value: personalOwner,
-      }),
-    );
-    expect(imported.name).toBe(FIRST_ISSUE_TITLE);
-    expect(imported.managed).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({
-          datatype: 'https://atomicdata.dev/datatypes/integer',
-          value: 15,
-        }),
-        expect.objectContaining({
-          datatype: 'https://atomicdata.dev/datatypes/timestamp',
-          value: Date.parse('2026-11-13T10:00:00Z'),
-        }),
-      ]),
-    );
-    await testInfo.attach('github-flat-principal-collections-desktop', {
-      body: await page.screenshot({ animations: 'disabled' }),
-      contentType: 'image/png',
-    });
 
-    return { ...scope, initial, imported };
+    try {
+      await syncNow.click();
+      await expect.poll(() => requests.issueConnections.length).toBe(1);
+      // The two paged source reads also count toward this related sync.
+      const pageProgress = iframe.getByRole('status').filter({
+        hasText: /^Syncing page 3$/,
+      });
+      await expect(pageProgress).toBeVisible();
+      await testInfo.attach('github-sync-page-progress', {
+        body: await page.screenshot(),
+        contentType: 'image/png',
+      });
+      await sidebar
+        .getByRole('button', { name: 'Organizations', exact: true })
+        .click();
+      await expect(page.getByRole('main')).toHaveAttribute(
+        'about',
+        organizationsSubject,
+      );
+      await browse(page);
+      await selectFilter(page, organizationsRule);
+      await expect(
+        directory.getByText('ontola', { exact: true }),
+      ).toBeVisible();
+      await expect(frame).toHaveCount(0);
+      await expect(page.locator('iframe[title="App"]')).toHaveCount(1);
+      await testInfo.attach('github-native-browse-during-rule-sync', {
+        body: await page.screenshot(),
+        contentType: 'image/png',
+      });
+      const backgroundReads = requests.providerRequests.length,
+        backgroundDocuments = requests.documentRequests.length;
+      await sidebar
+        .getByRole('button', { name: 'Issues and pull requests', exact: true })
+        .click();
+      await expect(page.getByRole('main')).toHaveAttribute(
+        'about',
+        mirrorSubject,
+      );
+      await selectFilter(page, issuesRule);
+      await selectView(page, 'Sync');
+      await expect(
+        iframe.getByRole('button', { name: 'Syncing', exact: true }),
+      ).toBeDisabled();
+      await expect(pageProgress).toBeVisible();
+      expect(requests.providerRequests).toHaveLength(backgroundReads);
+      // The native view did no provider/catalog reads. Reopening the Sync iframe
+      // derives a fresh scoped host profile from the current document + selection,
+      // while the existing background worker keeps running without another read.
+      expect(requests.documentRequests.slice(backgroundDocuments)).toEqual([
+        '/catalog/github-issues.yaml',
+        '/catalog/github-issues.selection.json',
+      ]);
+      release?.();
+      requests.issueGate = undefined;
+      await expect(
+        iframe.getByText('3 entries read in the last attempt for this filter', {
+          exact: true,
+        }),
+      ).toBeVisible({ timeout: 60_000 });
+      await expect(syncNow).toBeEnabled();
+      await browse(page);
+      const initial = await sourceState(page, mirrorSubject);
+      expect(initial.rows).toHaveLength(3);
+      // The catalog declares GitHub REST Issues, including its PR-shaped record.
+      expect(initial.rows.find(row => row.raw?.number === 17)?.name).toBe(
+        PULL_REQUEST_TITLE,
+      );
+      expect(initial.rows.find(row => row.raw?.number === 17)?.managed).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            datatype: 'https://atomicdata.dev/datatypes/json',
+            value: {},
+          }),
+        ]),
+      );
+      const imported = initial.rows.find(row => row.raw?.number === 15)!;
+      expect(imported.managed).toContainEqual(
+        expect.objectContaining({
+          datatype: 'https://atomicdata.dev/datatypes/atomicURL',
+          value: personalOwner,
+        }),
+      );
+      expect(imported.name).toBe(FIRST_ISSUE_TITLE);
+      expect(imported.managed).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            datatype: 'https://atomicdata.dev/datatypes/integer',
+            value: 15,
+          }),
+          expect.objectContaining({
+            datatype: 'https://atomicdata.dev/datatypes/timestamp',
+            value: Date.parse('2026-11-13T10:00:00Z'),
+          }),
+        ]),
+      );
+      await testInfo.attach('github-flat-principal-collections-desktop', {
+        body: await page.screenshot({ animations: 'disabled' }),
+        contentType: 'image/png',
+      });
+
+      return { ...scope, initial, imported };
+    } finally {
+      release?.();
+      requests.issueGate = undefined;
+    }
   }
 
   test('authorizes a principal and prepares only declared source pickers', async ({
@@ -1626,31 +1634,12 @@ test.describe('catalog-driven built-in Syncables', () => {
     await openDeclaredIssueScope(page, testInfo, roots, scoped.repositoriesUrl);
   });
 
-  test('keeps native tables browsable during paginated background issue sync', async ({
-    page,
-  }, testInfo) => {
-    test.setTimeout(240_000);
-    const principal = await prepareDeclaredPrincipal(page, testInfo);
-    const roots = await prepareDeclaredRootCollections(
-      page,
-      testInfo,
-      principal,
-    );
-    const scope = await openDeclaredIssueScope(page, testInfo, roots);
-    await readDeclaredIssuesInBackground(page, testInfo, scope);
-  });
-
-  test('preserves shared issue rows through pause reconnect and offline navigation', async ({
-    page,
-    browserDiagnostics,
-  }, testInfo) => {
-    test.setTimeout(240_000);
-    const principal = await prepareDeclaredPrincipal(page, testInfo);
-    const roots = await prepareDeclaredRootCollections(
-      page,
-      testInfo,
-      principal,
-    );
+  // These journeys need the organization-scoped repository path: the root
+  // repository path has a different related-sync page count.
+  async function prepareDeclaredOrganizationRepositories(
+    page: Page,
+    roots: DeclaredRoots,
+  ) {
     await page.goto(roots.organizationsUrl);
     await browse(page);
     await selectFilter(page, roots.organizationsRule);
@@ -1658,40 +1647,61 @@ test.describe('catalog-driven built-in Syncables', () => {
     const repositoriesRule = await selectFilter(page);
     const repositoriesUrl = page.url();
     await sync(page, repositoriesRule);
-    const scope = await openDeclaredIssueScope(
+
+    return repositoriesUrl;
+  }
+
+  async function prepareDeclaredIssueJourney(page: Page, testInfo: TestInfo) {
+    const principal = await prepareDeclaredPrincipal(page, testInfo);
+    const roots = await prepareDeclaredRootCollections(
       page,
       testInfo,
-      roots,
-      repositoriesUrl,
+      principal,
     );
+    const repositoriesUrl = await prepareDeclaredOrganizationRepositories(
+      page,
+      roots,
+    );
+
+    return openDeclaredIssueScope(page, testInfo, roots, repositoriesUrl);
+  }
+
+  async function primeDeclaredIssueRows(page: Page, testInfo: TestInfo) {
+    const scope = await prepareDeclaredIssueJourney(page, testInfo);
+    await sync(page, scope.issuesRule);
+    await browse(page);
+    const initial = await sourceState(page, scope.mirrorSubject);
+    expect(initial.rows).toHaveLength(3);
+    // The first complete sync is two real provider pages; later reads update
+    // one row while retaining the other imported identities.
+    expect(scope.requests.issueConnections).toHaveLength(2);
+    const imported = initial.rows.find(row => row.raw?.number === 15)!;
+
+    return { ...scope, initial, imported };
+  }
+
+  test('keeps native tables browsable during paginated background issue sync', async ({
+    page,
+  }, testInfo) => {
+    test.setTimeout(240_000);
+    const scope = await prepareDeclaredIssueJourney(page, testInfo);
+    await readDeclaredIssuesInBackground(page, testInfo, scope);
+  });
+
+  test('preserves shared issue rows while a saved rule is paused and resumed', async ({
+    page,
+  }, testInfo) => {
+    test.setTimeout(240_000);
+    const scope = await primeDeclaredIssueRows(page, testInfo);
     const {
       requests,
       iframe,
-      sidebar,
-      directory,
-      organizationsUrl,
-      organizationsRule,
-      rootRepositoriesUrl,
-      rootRepositoriesRule,
-      principalUrl,
-      principalSubject,
+      repositoriesUrl,
       mirrorSubject,
       issuesRule,
       syncNow,
+      imported,
     } = scope;
-    await sync(page, issuesRule);
-    await browse(page);
-    const initial = await sourceState(page, mirrorSubject);
-    expect(initial.rows).toHaveLength(3);
-    const imported = initial.rows.find(row => row.raw?.number === 15)!;
-    let release: (() => void) | undefined;
-    let attemptedNativeReads = 0;
-
-    const offline = async (route: Route) => {
-      attemptedNativeReads++;
-      await route.abort('failed');
-    };
-
     // Pausing one saved rule does not freeze its shared entities for other rules.
     await selectView(page, 'Sync');
     await iframe.getByRole('button', { name: 'Pause', exact: true }).click();
@@ -1738,7 +1748,18 @@ test.describe('catalog-driven built-in Syncables', () => {
     await expect(
       iframe.getByText('0 added · 0 changed · 3 unchanged', { exact: true }),
     ).toBeVisible();
+  });
 
+  test('reconnects expired issue credentials and stops an in-flight paused rule', async ({
+    page,
+    browserDiagnostics,
+  }, testInfo) => {
+    test.setTimeout(240_000);
+    const scope = await primeDeclaredIssueRows(page, testInfo);
+    const { requests, iframe, mirrorSubject, issuesRule, syncNow, initial } =
+      scope;
+    await selectView(page, 'Sync');
+    let release: (() => void) | undefined;
     const connection = requests.redeemed[0];
     browserDiagnostics.expect(
       'error',
@@ -1769,23 +1790,77 @@ test.describe('catalog-driven built-in Syncables', () => {
     requests.issueGate = new Promise(resolve => {
       release = resolve;
     });
-    await syncNow.click();
-    await expect
-      .poll(() => requests.issueConnections.length)
-      .toBe(pendingReads + 1);
+
+    try {
+      await syncNow.click();
+      await expect
+        .poll(() => requests.issueConnections.length)
+        .toBe(pendingReads + 1);
+      await iframe.getByRole('button', { name: 'Pause', exact: true }).click();
+      await expect(
+        iframe.getByRole('button', { name: 'Resume', exact: true }),
+      ).toBeVisible();
+      await expect(syncNow).toBeDisabled();
+      release?.();
+      requests.issueGate = undefined;
+      await browse(page);
+      expect(
+        (await sourceState(page, mirrorSubject)).rows
+          .map(row => row.subject)
+          .sort(),
+      ).toEqual(completedRows.map(row => row.subject).sort());
+    } finally {
+      release?.();
+      requests.issueGate = undefined;
+    }
+  });
+
+  test('browses saved issue scopes offline and keeps mobile navigation usable', async ({
+    page,
+  }, testInfo) => {
+    test.setTimeout(240_000);
+    const scope = await primeDeclaredIssueRows(page, testInfo);
+    const {
+      requests,
+      iframe,
+      sidebar,
+      directory,
+      repositoriesUrl,
+      organizationsUrl,
+      organizationsRule,
+      rootRepositoriesUrl,
+      rootRepositoriesRule,
+      principalUrl,
+      principalSubject,
+      mirrorSubject,
+      issuesRule,
+      syncNow,
+      imported,
+    } = scope;
+    // Move the deterministic provider from its first two pages to its update
+    // response before going offline, without borrowing another test's state.
+    await sync(page, issuesRule);
+    await browse(page);
+    const updated = await sourceState(page, mirrorSubject);
+    expect(updated.rows).toHaveLength(3);
+    expect(
+      updated.rows.find(row => row.subject === imported.subject),
+    ).toMatchObject({
+      name: UPDATED_ISSUE_TITLE,
+      localId: imported.localId,
+    });
+    await selectView(page, 'Sync');
     await iframe.getByRole('button', { name: 'Pause', exact: true }).click();
     await expect(
       iframe.getByRole('button', { name: 'Resume', exact: true }),
     ).toBeVisible();
     await expect(syncNow).toBeDisabled();
-    release?.();
-    requests.issueGate = undefined;
-    await browse(page);
-    expect(
-      (await sourceState(page, mirrorSubject)).rows
-        .map(row => row.subject)
-        .sort(),
-    ).toEqual(completedRows.map(row => row.subject).sort());
+    let attemptedNativeReads = 0;
+
+    const offline = async (route: Route) => {
+      attemptedNativeReads++;
+      await route.abort('failed');
+    };
 
     // Offline native navigation selects saved scopes without provider/catalog I/O.
     const offlineReads = requests.providerRequests.length,
