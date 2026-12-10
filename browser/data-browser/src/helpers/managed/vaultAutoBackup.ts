@@ -9,6 +9,7 @@ import {
 } from '@tomic/lib';
 import {
   VaultSessionEndedError,
+  VaultTimeoutError,
   agentVaultProof,
   canEnrollVault,
   canRestoreVaultEnrollment,
@@ -21,11 +22,14 @@ import {
   runVaultBackup,
   setUpVaultForDrive,
   vaultLaneId,
+  withVaultLock,
   type BackupOutcome,
   type DriveKeyHandle,
   type RestoreOutcome,
   type VaultCapableDb,
+  type VaultDriveState,
   type VaultKeyOps,
+  type VaultLockHold,
 } from './vault';
 import { loadVaultKeyOps } from './vaultKeyOps';
 import { getOrCreateDeviceId } from './devices';
@@ -108,6 +112,12 @@ export type VaultAutoBackupDeps = {
    * so a host or a test without it simply backs up.
    */
   pullDrive?: typeof pullDrive;
+  /**
+   * Hold the drive's lock across the pull and the backup that follows, so the
+   * backup can use the vault state the pull just read instead of asking
+   * again. Optional: without it each takes the lock, and its own state.
+   */
+  withVaultLock?: typeof withVaultLock;
   listVaultDrives: typeof listVaultDrives;
   getVaultState: typeof getVaultState;
   recoverDriveKey: typeof recoverDriveKey;
@@ -204,6 +214,7 @@ const defaultDeps: VaultAutoBackupDeps = {
   setUpVaultForDrive,
   runVaultBackup,
   pullDrive,
+  withVaultLock,
   listVaultDrives,
   getVaultState,
   recoverDriveKey,
@@ -507,13 +518,30 @@ async function ensureVaultBackupOnce(
       return fresh;
     };
 
+    const backUp = (lock?: VaultLockHold, state?: VaultDriveState) =>
+      deps.runVaultBackup({
+        signal,
+        db,
+        driveSubject,
+        drivePseudonym: held.drivePseudonym,
+        devicePubkey: lane,
+        driveKey: held.driveKey,
+        driveKeyEpoch: held.keyEpoch,
+        beforeNetworkWrite: assertSameAccount,
+        refreshDriveKey,
+        ...(lock ? { lock, state } : {}),
+      });
+
     // Other devices first. What they backed up is merged in before this
     // device exports, so its pass ships only what it wrote itself and a
     // checkpoint it publishes covers what it now holds.
-    if (pull && deps.pullDrive) {
+    const pullThenBackUp = async (lock?: VaultLockHold) => {
+      let state: VaultDriveState | undefined;
+
       try {
-        const pulled = await deps.pullDrive({
+        const pulled = await deps.pullDrive!({
           signal,
+          lock,
           db,
           drivePseudonym: held.drivePseudonym,
           devicePubkey: lane,
@@ -524,8 +552,9 @@ async function ensureVaultBackupOnce(
         });
 
         // The import wrote the local database directly. The copies this tab
-        // has open are older; merge them now, or their next save would write
-        // the older document back over the imported one.
+        // has open are older; merge them now, so the tab shows what came in
+        // and its next save builds on it. (The database itself merges a
+        // snapshot that is behind it, so nothing is lost if a tab misses this.)
         if (pulled.changedSubjects.length || pulled.removedSubjects.length) {
           await store.mergeFromLocalDatabase(
             pulled.changedSubjects,
@@ -538,8 +567,16 @@ async function ensureVaultBackupOnce(
             '[cloud-vault] other devices backed up changes this device could not fully apply yet',
           );
         }
+
+        ({ state } = pulled);
       } catch (error) {
-        if (signal.aborted || error instanceof VaultSessionEndedError) {
+        if (
+          signal.aborted ||
+          error instanceof VaultSessionEndedError ||
+          // The vault is not answering. The backup would wait on it just as
+          // long, holding the drive's lock; the pass failed, and is retried.
+          error instanceof VaultTimeoutError
+        ) {
           throw error;
         }
 
@@ -549,19 +586,15 @@ async function ensureVaultBackupOnce(
       }
 
       signal.throwIfAborted();
-    }
 
-    const outcome = await deps.runVaultBackup({
-      signal,
-      db,
-      driveSubject,
-      drivePseudonym: held.drivePseudonym,
-      devicePubkey: lane,
-      driveKey: held.driveKey,
-      driveKeyEpoch: held.keyEpoch,
-      beforeNetworkWrite: assertSameAccount,
-      refreshDriveKey,
-    });
+      return backUp(lock, state);
+    };
+
+    const outcome = await (!pull || !deps.pullDrive
+      ? backUp()
+      : deps.withVaultLock
+        ? deps.withVaultLock(held.drivePseudonym, signal, pullThenBackUp)
+        : pullThenBackUp());
     signal.throwIfAborted();
     backedUp.add(driveSubject);
     notifyVaultChanged(driveSubject);
@@ -649,6 +682,12 @@ function clearVaultFull(store: Store, driveSubject: string): void {
 export const AUTO_BACKUP_IDLE_MS = 5_000;
 export const AUTO_BACKUP_MAX_WAIT_MS = 30_000;
 export const AUTO_BACKUP_RETRY_MS = 60_000;
+/**
+ * A tab that becomes visible looks for other devices' changes, but not more
+ * often than this: switching tabs back and forth is not a reason to ask the
+ * vault each time. Coming back online and the periodic pass always look.
+ */
+export const VISIBLE_PULL_MIN_MS = 60_000;
 
 export type VaultRestoreOutcome =
   | { status: 'restored'; outcome: RestoreOutcome }
@@ -986,6 +1025,8 @@ export function watchForVaultBackups(
     idleMs?: number;
     maxWaitMs?: number;
     retryMs?: number;
+    /** See {@link VISIBLE_PULL_MIN_MS}. */
+    visiblePullMs?: number;
     window?: Window | null;
   } = {},
 ): () => void {
@@ -1005,6 +1046,9 @@ export function watchForVaultBackups(
   // Whether the next pass also fetches other devices' changes. Set at mount
   // and by `resume` (online, visible, the periodic pass), not by an edit.
   let pullNext = true;
+  // When a pass that pulls last started; see `onVisibility`.
+  let lastPullAt: number | undefined;
+  const visiblePullMs = options.visiblePullMs ?? VISIBLE_PULL_MIN_MS;
 
   const flush = () => {
     clearTimeout(timer);
@@ -1018,7 +1062,10 @@ export function watchForVaultBackups(
 
     if (!identity) return;
 
-    if (drives.length) pullNext = false;
+    if (drives.length) {
+      pullNext = false;
+      if (pull) lastPullAt = Date.now();
+    }
 
     void (async () => {
       // Avoid enrollment discovery requests when signed out. Failures keep
@@ -1091,8 +1138,20 @@ export function watchForVaultBackups(
   };
 
   const onVisibility = () => {
-    if (win?.document.visibilityState === 'hidden') flush();
-    else resume();
+    if (win?.document.visibilityState === 'hidden') {
+      flush();
+
+      return;
+    }
+
+    // Visible again. Back up as before, and pull unless a pass pulled a
+    // moment ago; a pull that is already due (a retry) stays due.
+    if (lastPullAt === undefined || Date.now() - lastPullAt >= visiblePullMs) {
+      resume();
+    } else {
+      schedule();
+      flush();
+    }
   };
 
   const reset = () => {

@@ -5,6 +5,8 @@ import {
 } from 'node:http';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
+  VAULT_REQUEST_TIMEOUT_MS,
+  VaultTimeoutError,
   forgetStuckPulls,
   pullDrive,
   runVaultBackup,
@@ -215,6 +217,8 @@ const pullArgs = {
 
 afterEach(() => {
   forgetStuckPulls();
+  vi.useRealTimers();
+  vi.unstubAllEnvs();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
@@ -243,6 +247,8 @@ describe('pullDrive', () => {
       objects: 0,
       changedSubjects: [],
       removedSubjects: [],
+      // The answer to that one request, for the backup that follows.
+      state: expect.objectContaining({ lanes: { [ME]: 2, [OTHER]: 1 } }),
     });
     expect(db.vaultImport).not.toHaveBeenCalled();
   });
@@ -591,6 +597,105 @@ describe('one Cloud Vault writer per drive across tabs', () => {
       `atomic-cloud-vault:${PSEUDONYM}`,
       `atomic-cloud-vault:${PSEUDONYM}`,
     ]);
+  });
+
+  it('reads the vault state once when a pull and the backup after it share a hold', async () => {
+    const locks = fakeLocks();
+    vi.stubGlobal('navigator', { locks });
+    const { db } = pullingDb({});
+
+    const calls = await acrossHttp(vaultRoutes([], {}), async () => {
+      await withVaultLock(PSEUDONYM, undefined, async lock => {
+        const pulled = await pullDrive({ ...pullArgs, db, lock });
+        expect(pulled.state?.enrollment.drive_pseudonym).toBe(PSEUDONYM);
+        await runVaultBackup({
+          ...pullArgs,
+          db,
+          driveSubject: 'did:ad:drive',
+          lock,
+          state: pulled.state,
+        });
+      });
+    });
+
+    expect(calls).toEqual(['GET state']);
+    expect(db.vaultExport).toHaveBeenCalledTimes(1);
+    expect(locks.request).toHaveBeenCalledTimes(1);
+  });
+
+  it('asks for the state again when the backup does not hold the lock the pull had', async () => {
+    vi.stubGlobal('navigator', { locks: fakeLocks() });
+    const { db } = pullingDb({});
+
+    const calls = await acrossHttp(vaultRoutes([], {}), async () => {
+      let released: Parameters<Parameters<typeof withVaultLock>[2]>[0];
+      const pulled = await withVaultLock(PSEUDONYM, undefined, lock => {
+        released = lock;
+
+        return pullDrive({ ...pullArgs, db, lock });
+      });
+      // Another tab may have written this lane's next segment since.
+      await runVaultBackup({
+        ...pullArgs,
+        db,
+        driveSubject: 'did:ad:drive',
+        lock: released!,
+        state: pulled.state,
+      });
+    });
+
+    expect(calls).toEqual(['GET state', 'GET state']);
+  });
+
+  it('fails a pass whose request never answers, and lets the next caller in', async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal('navigator', { locks: fakeLocks() });
+    vi.stubEnv('VITE_MANAGED_PORTAL_URL', 'https://vault.test');
+    let stateRequests = 0;
+    const signals: (AbortSignal | null | undefined)[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+        expect(String(input)).toMatch(/\/state$/);
+        signals.push(init?.signal);
+
+        // The first request hangs, and does not even react to its signal.
+        if (stateRequests++ === 0)
+          return new Promise<Response>(() => undefined);
+
+        return Promise.resolve(
+          Response.json({
+            enrollment,
+            lanes: {},
+            checkpoints: [],
+            pending_uploads: 0,
+            confirmed_objects: 0,
+          }),
+        );
+      }),
+    );
+    const { db } = pullingDb({});
+
+    const hung = pullDrive({ ...pullArgs, db }).then(
+      () => 'synced',
+      (error: unknown) => error,
+    );
+    // Another tab, or this one's next pass: queued behind the same lock.
+    let secondDone = false;
+    const second = pullDrive({ ...pullArgs, db }).finally(() => {
+      secondDone = true;
+    });
+
+    await vi.advanceTimersByTimeAsync(VAULT_REQUEST_TIMEOUT_MS - 1);
+    expect(secondDone).toBe(false);
+    expect(stateRequests).toBe(1);
+
+    await vi.advanceTimersByTimeAsync(1);
+    // A failure, never a pass that looks as if it synced.
+    expect(await hung).toBeInstanceOf(VaultTimeoutError);
+    expect(signals[0]?.aborted).toBe(true);
+    expect((await second).status).toBe('up-to-date');
+    expect(stateRequests).toBe(2);
   });
 
   it('runs the work as it is where Web Locks are missing', async () => {

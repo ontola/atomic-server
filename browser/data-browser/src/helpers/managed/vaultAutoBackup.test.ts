@@ -28,6 +28,7 @@ import { noteManagedSessionChanged } from './session';
 import { EMPTY_NODE_INFO, fetchManagedInfo } from '../managedServer';
 import {
   VaultSessionEndedError,
+  VaultTimeoutError,
   type VaultEnrollment,
   type VaultKeyOps,
 } from './vault';
@@ -538,6 +539,87 @@ describe('pulling before a backup', () => {
     ...overrides,
   });
 
+  it('holds one lock for the pull and the backup, and gives the backup the state the pull read', async () => {
+    const store = await signedInStore();
+    vi.spyOn(store, 'mergeFromLocalDatabase').mockResolvedValue(undefined);
+    const state = {
+      enrollment,
+      lanes: { [LANE]: 4 },
+      checkpoints: [],
+      pending_uploads: 0,
+      confirmed_objects: 4,
+    };
+    const hold = { drivePseudonym: PSEUDONYM, held: true };
+    const deps = fakeDeps({
+      pullDrive: vi.fn(async () =>
+        pulled({
+          status: 'up-to-date',
+          objects: 0,
+          changedSubjects: [],
+          removedSubjects: [],
+          state,
+        }),
+      ),
+      withVaultLock: vi.fn(async (_pseudonym, _signal, work) => work(hold)),
+    });
+
+    await ensureVaultBackup(store, DRIVE, deps, { pull: true });
+
+    expect(deps.withVaultLock).toHaveBeenCalledTimes(1);
+    expect(deps.withVaultLock).toHaveBeenCalledWith(
+      PSEUDONYM,
+      expect.any(AbortSignal),
+      expect.any(Function),
+    );
+    expect(deps.pullDrive).toHaveBeenCalledWith(
+      expect.objectContaining({ lock: hold }),
+    );
+    // One `GET /state` per pass: the backup is handed the pull's.
+    expect(deps.runVaultBackup).toHaveBeenCalledWith(
+      expect.objectContaining({ lock: hold, state }),
+    );
+    expect(deps.getVaultState).not.toHaveBeenCalled();
+  });
+
+  it('does not hand over a state when the pull failed, and takes no lock for a pass that does not pull', async () => {
+    const store = await signedInStore();
+    const hold = { drivePseudonym: PSEUDONYM, held: true };
+    const deps = fakeDeps({
+      pullDrive: vi.fn(async () => {
+        throw new Error('listing failed');
+      }),
+      withVaultLock: vi.fn(async (_pseudonym, _signal, work) => work(hold)),
+    });
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+
+    await ensureVaultBackup(store, DRIVE, deps, { pull: true });
+    expect(deps.runVaultBackup).toHaveBeenLastCalledWith(
+      expect.objectContaining({ lock: hold, state: undefined }),
+    );
+
+    await ensureVaultBackup(store, DRIVE, deps, { pull: false });
+    expect(deps.withVaultLock).toHaveBeenCalledTimes(1);
+    expect(deps.runVaultBackup).toHaveBeenLastCalledWith(
+      expect.not.objectContaining({ lock: expect.anything() }),
+    );
+  });
+
+  it('reports a pull that timed out as a failed pass, and does not back up behind it', async () => {
+    const store = await signedInStore();
+    const deps = fakeDeps({
+      pullDrive: vi.fn(async () => {
+        throw new VaultTimeoutError();
+      }),
+    });
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+
+    const outcome = await ensureVaultBackup(store, DRIVE, deps, { pull: true });
+
+    expect(outcome.status).toBe('failed');
+    expect(deps.runVaultBackup).not.toHaveBeenCalled();
+    expect(isBackedUpInVault(DRIVE)).toBe(false);
+  });
+
   it('pulls first, merges what the pull imported, then backs up', async () => {
     const store = await signedInStore();
     const merge = vi
@@ -666,6 +748,7 @@ describe('pulling before a backup', () => {
     const stop = watchForVaultBackups(store, deps, {
       idleMs: 10,
       retryMs: 10_000,
+      visiblePullMs: 1_000,
       window: win,
     });
     const passes = () => [
@@ -686,6 +769,8 @@ describe('pulling before a backup', () => {
     await vi.advanceTimersByTimeAsync(20);
     expect(passes()).toEqual([2, 3]);
 
+    // Long enough after the last pull; see the throttle test below.
+    await vi.advanceTimersByTimeAsync(1_000);
     listeners.get('document:visibilitychange')?.();
     await vi.advanceTimersByTimeAsync(20);
     expect(passes()).toEqual([3, 4]);
@@ -699,6 +784,65 @@ describe('pulling before a backup', () => {
 
     await vi.advanceTimersByTimeAsync(10_000);
     expect(passes()).toEqual([4, 6]);
+    stop();
+  });
+
+  it('does not pull each time the tab becomes visible, only once the last pull is old enough', async () => {
+    vi.useFakeTimers();
+    const store = await signedInStore();
+    store.setDrive(DRIVE);
+    store.registerUnhostedDrive(DRIVE);
+    const deps = fakeDeps({
+      pullDrive: vi.fn(async () =>
+        pulled({ changedSubjects: [], removedSubjects: [] }),
+      ),
+    });
+    const listeners = new Map<string, () => void>();
+    const win = {
+      document: {
+        visibilityState: 'visible',
+        addEventListener: (name: string, fn: () => void) =>
+          listeners.set(`document:${name}`, fn),
+        removeEventListener: () => undefined,
+      },
+      addEventListener: (name: string, fn: () => void) =>
+        listeners.set(name, fn),
+      removeEventListener: () => undefined,
+    } as unknown as Window;
+    const stop = watchForVaultBackups(store, deps, {
+      idleMs: 10,
+      retryMs: 600_000,
+      visiblePullMs: 60_000,
+      window: win,
+    });
+    const passes = () => [
+      vi.mocked(deps.pullDrive!).mock.calls.length,
+      vi.mocked(deps.runVaultBackup).mock.calls.length,
+    ];
+
+    const becomeVisible = async () => {
+      listeners.get('document:visibilitychange')?.();
+      await vi.advanceTimersByTimeAsync(20);
+    };
+
+    await vi.advanceTimersByTimeAsync(20);
+    expect(passes()).toEqual([1, 1]);
+
+    // Switching back and forth: each return backs up, none pulls again.
+    await becomeVisible();
+    await vi.advanceTimersByTimeAsync(30_000);
+    await becomeVisible();
+    expect(passes()).toEqual([1, 3]);
+
+    // A minute after the last pull, a return pulls.
+    await vi.advanceTimersByTimeAsync(30_000);
+    await becomeVisible();
+    expect(passes()).toEqual([2, 4]);
+
+    // Coming back online always pulls, however recent the last one.
+    listeners.get('online')?.();
+    await vi.advanceTimersByTimeAsync(20);
+    expect(passes()).toEqual([3, 5]);
     stop();
   });
 

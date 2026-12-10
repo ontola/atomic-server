@@ -405,6 +405,94 @@ export class VaultSessionEndedError extends Error {
   }
 }
 
+function vaultTimeoutMessage(): string {
+  return 'Cloud Vault did not answer in time.';
+}
+
+/**
+ * A Cloud Vault request that did not finish in time. A failure, not a
+ * cancellation: the pass it belonged to did not sync, and is tried again on
+ * the normal schedule.
+ */
+export class VaultTimeoutError extends Error {
+  constructor() {
+    super(vaultTimeoutMessage());
+    this.name = /* @wc-ignore */ 'VaultTimeoutError';
+  }
+}
+
+/**
+ * How long a request to the control plane may take: its answers are small
+ * (state, a listing, signed URLs, a confirmation).
+ */
+export const VAULT_REQUEST_TIMEOUT_MS = 30_000;
+
+/**
+ * An upload has no progress to watch, so its deadline grows with its size:
+ * this long for the request itself, plus the body at the slowest link worth
+ * waiting for.
+ */
+const UPLOAD_TIMEOUT_BASE_MS = 60_000;
+const UPLOAD_MIN_BYTES_PER_MS = 64;
+
+function uploadTimeoutMs(bytes: number): number {
+  return UPLOAD_TIMEOUT_BASE_MS + Math.ceil(bytes / UPLOAD_MIN_BYTES_PER_MS);
+}
+
+/**
+ * Run one request with a deadline. `run` gets a signal that aborts at the
+ * deadline or when `signal` does. A pass holds the drive's Web Lock across
+ * its requests ({@link withVaultLock}), so one that never settles would keep
+ * every tab out of the vault until this one closed. The wait itself ends at
+ * the deadline, also for a request that ignores its signal.
+ */
+async function withDeadline<T>(
+  ms: number,
+  signal: AbortSignal | null | undefined,
+  run: (signal: AbortSignal) => Promise<T>,
+): Promise<T> {
+  signal?.throwIfAborted();
+  const abort = new AbortController();
+  const onAbort = () => abort.abort(signal?.reason);
+  signal?.addEventListener('abort', onAbort, { once: true });
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      const error = new VaultTimeoutError();
+      reject(error);
+      abort.abort(error);
+    }, ms);
+  });
+  const work = run(abort.signal);
+  // The loser of the race still settles; nobody is left to hear it.
+  work.catch(() => undefined);
+
+  try {
+    return await Promise.race([work, late]);
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener('abort', onAbort);
+  }
+}
+
+/**
+ * A caller's check that a pass runs while it holds the drive's lock (is this
+ * still the same account?). It may ask the network, so it gets the deadline
+ * of any other request.
+ */
+function withinDeadline(
+  check: (() => void | Promise<void>) | undefined,
+  signal: AbortSignal | undefined,
+): (() => Promise<void>) | undefined {
+  return (
+    check &&
+    (() =>
+      withDeadline(VAULT_REQUEST_TIMEOUT_MS, signal, async () => {
+        await check();
+      }))
+  );
+}
+
 /** The control plane does not offer this route (yet): a 404 or a non-JSON page. */
 export class VaultNotAvailableError extends Error {
   constructor() {
@@ -449,7 +537,17 @@ class VaultRequestError extends Error {
   }
 }
 
-async function api<T>(
+function api<T>(
+  path: string,
+  init?: RequestInit & { body?: string },
+): Promise<T> {
+  // The deadline covers reading the answer too, not only its headers.
+  return withDeadline(VAULT_REQUEST_TIMEOUT_MS, init?.signal, signal =>
+    apiRequest<T>(path, { ...init, signal }),
+  );
+}
+
+async function apiRequest<T>(
   path: string,
   init?: RequestInit & { body?: string },
 ): Promise<T> {
@@ -630,11 +728,19 @@ export type DriveKeyHandle = {
  * optional on the wire only for a control plane predating epoch tracking; it
  * reads as 1, the epoch every drive started at.
  */
-export async function getVaultKeyEnvelopeRecord(
+export function getVaultKeyEnvelopeRecord(
   drivePseudonym: string,
   signal?: AbortSignal,
 ): Promise<{ envelope: string; keyEpoch: number } | null> {
-  signal?.throwIfAborted();
+  return withDeadline(VAULT_REQUEST_TIMEOUT_MS, signal, deadline =>
+    readVaultKeyEnvelopeRecord(drivePseudonym, deadline),
+  );
+}
+
+async function readVaultKeyEnvelopeRecord(
+  drivePseudonym: string,
+  signal: AbortSignal,
+): Promise<{ envelope: string; keyEpoch: number } | null> {
   const response = await managedFetch(`/cloud-vault/${drivePseudonym}/key`, {
     signal,
     credentials: 'include',
@@ -899,8 +1005,11 @@ export function nextSegmentFor(
 
 export async function listVaultObjects(
   drivePseudonym: string,
+  signal?: AbortSignal,
 ): Promise<VaultObject[]> {
-  return api<VaultObject[]>(`/cloud-vault/${drivePseudonym}/objects`);
+  return api<VaultObject[]>(`/cloud-vault/${drivePseudonym}/objects`, {
+    signal,
+  });
 }
 
 /**
@@ -1069,18 +1178,24 @@ async function backupSegment({
     );
   }
 
-  const put = await fetch(upload.url, {
-    method: 'PUT',
+  const body = sealedPack.sealed;
+  const put = await withDeadline(
+    uploadTimeoutMs(body.byteLength),
     signal,
-    body: sealedPack.sealed as BodyInit,
-    headers: Object.fromEntries(
-      // Content-Length is set by the browser and cannot be assigned; passing it
-      // through would throw before the request is made.
-      upload.headers.filter(
-        ([name]) => name.toLowerCase() !== 'content-length',
-      ),
-    ),
-  });
+    deadline =>
+      fetch(upload.url, {
+        method: 'PUT',
+        signal: deadline,
+        body: body as BodyInit,
+        headers: Object.fromEntries(
+          // Content-Length is set by the browser and cannot be assigned; passing
+          // it through would throw before the request is made.
+          upload.headers.filter(
+            ([name]) => name.toLowerCase() !== 'content-length',
+          ),
+        ),
+      }),
+  );
 
   if (!put.ok) {
     throw new Error(`Vault upload failed (${put.status})`);
@@ -1361,7 +1476,7 @@ async function backupFileBytes({
   const hashes = (await blobDb.vaultFileHashes(driveSubject)).map(h =>
     h.toLowerCase(),
   );
-  const stored = storedBlobs(await listVaultObjects(drivePseudonym));
+  const stored = storedBlobs(await listVaultObjects(drivePseudonym, signal));
   const batch: ReadyFile[] = [];
   let batchObjects = 0;
 
@@ -1545,17 +1660,22 @@ async function putBlobChunk(
   bytes: Uint8Array,
   signal?: AbortSignal,
 ): Promise<void> {
-  const put = await fetch(upload.url, {
-    method: upload.method || 'PUT',
+  const put = await withDeadline(
+    uploadTimeoutMs(bytes.byteLength),
     signal,
-    body: bytes as BodyInit,
-    headers: Object.fromEntries(
-      // Content-Length is set by the browser and cannot be assigned.
-      upload.headers.filter(
-        ([name]) => name.toLowerCase() !== 'content-length',
-      ),
-    ),
-  });
+    deadline =>
+      fetch(upload.url, {
+        method: upload.method || 'PUT',
+        signal: deadline,
+        body: bytes as BodyInit,
+        headers: Object.fromEntries(
+          // Content-Length is set by the browser and cannot be assigned.
+          upload.headers.filter(
+            ([name]) => name.toLowerCase() !== 'content-length',
+          ),
+        ),
+      }),
+  );
 
   if (!put.ok) {
     throw new Error(`Vault file upload failed (${put.status})`);
@@ -1565,8 +1685,84 @@ async function putBlobChunk(
 /** Matches `MAX_URL_BATCH` in the control plane's vault API. */
 const DOWNLOAD_URL_BATCH = 64;
 
-/** A download that has not started answering by now fails the restore, instead of leaving it at 0%. */
+/**
+ * A download that has not started answering by now, or whose body stopped
+ * arriving for this long, fails instead of leaving a restore at 0% or a pull
+ * holding the drive's lock. A large body on a slow link may take as long as
+ * it needs while bytes keep coming.
+ */
 const DOWNLOAD_TIMEOUT_MS = 120_000;
+
+/**
+ * Download one object and read it with `read`, giving up when nothing arrived
+ * for {@link DOWNLOAD_TIMEOUT_MS}.
+ */
+async function downloadWithStallTimeout<T>(
+  url: string,
+  signal: AbortSignal | undefined,
+  read: (response: Response) => Promise<T>,
+): Promise<T> {
+  signal?.throwIfAborted();
+  const abort = new AbortController();
+  const onAbort = () => abort.abort(signal?.reason);
+  signal?.addEventListener('abort', onAbort, { once: true });
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let stall: (error: Error) => void = () => undefined;
+  const stalled = new Promise<never>((_, reject) => {
+    stall = reject;
+  });
+
+  const progress = () => {
+    clearTimeout(timer);
+    timer = setTimeout(() => {
+      const error = new VaultTimeoutError();
+      stall(error);
+      abort.abort(error);
+    }, DOWNLOAD_TIMEOUT_MS);
+  };
+
+  const work = (async () => {
+    const response = await fetch(url, { signal: abort.signal });
+    progress();
+
+    // Every chunk of the body counts as progress. Without a stream to watch
+    // (an old WebView) the read as a whole gets one more window.
+    if (
+      !response.ok ||
+      !response.body ||
+      typeof TransformStream === 'undefined'
+    ) {
+      return read(response);
+    }
+
+    const watched = response.body.pipeThrough(
+      new TransformStream<Uint8Array, Uint8Array>({
+        transform(chunk, controller) {
+          progress();
+          controller.enqueue(chunk);
+        },
+      }),
+    );
+
+    return read(
+      new Response(watched, {
+        status: response.status,
+        statusText: response.statusText,
+        headers: response.headers,
+      }),
+    );
+  })();
+
+  work.catch(() => undefined);
+  progress();
+
+  try {
+    return await Promise.race([work, stalled]);
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener('abort', onAbort);
+  }
+}
 
 /** One sealed object as the importer takes it. */
 export type SealedObject = { objectKey: string; sealed: Uint8Array };
@@ -1591,6 +1787,7 @@ export async function downloadVaultObjects<T>(
   read: (response: Response) => Promise<T>,
   onProgress?: (done: number, total: number) => void,
   onMissing?: (object: VaultObject) => T,
+  signal?: AbortSignal,
 ): Promise<T[]> {
   if (objects.length === 0) return [];
 
@@ -1604,6 +1801,7 @@ export async function downloadVaultObjects<T>(
       `/cloud-vault/${drivePseudonym}/download-urls`,
       {
         method: 'POST',
+        signal,
         body: JSON.stringify({ object_ids: batch.map(o => o.object_id) }),
       },
     );
@@ -1630,26 +1828,24 @@ export async function downloadVaultObjects<T>(
           const url = urlByKey.get(object.object_key);
           if (!url)
             throw new Error(`No download URL issued for ${object.object_key}`);
-          // Only the wait for the response is bounded; a large body on a slow
-          // link may take longer once it has started.
-          const abort = new AbortController();
-          const timer = setTimeout(() => abort.abort(), DOWNLOAD_TIMEOUT_MS);
-          const response = await fetch(url, { signal: abort.signal }).finally(
-            () => clearTimeout(timer),
-          );
+          fetched[index] = await downloadWithStallTimeout(
+            url,
+            signal,
+            async response => {
+              if (response.ok) return read(response);
 
-          if (response.ok) {
-            fetched[index] = await read(response);
-          } else if (
-            onMissing &&
-            (response.status === 404 || response.status === 410)
-          ) {
-            fetched[index] = onMissing(object);
-          } else {
-            throw new Error(
-              `Vault download failed for ${object.object_key} (${response.status})`,
-            );
-          }
+              if (
+                onMissing &&
+                (response.status === 404 || response.status === 410)
+              ) {
+                return onMissing(object);
+              }
+
+              throw new Error(
+                `Vault download failed for ${object.object_key} (${response.status})`,
+              );
+            },
+          );
 
           completed++;
           if (!failed) onProgress?.(completed, objects.length);
@@ -2161,22 +2357,47 @@ export async function recoverDriveKey({
  * Where the Web Locks API is missing (an old WebView, a test runner) the work
  * runs unguarded, as it did before; the in-flight map below still keeps one
  * pass per drive inside this tab.
+ *
+ * The lock is held for as long as `work` runs, so everything `work` waits on
+ * must end by itself: every request under it has a deadline (`withDeadline`,
+ * the stall timeout on downloads). A request that hangs fails its pass with a
+ * {@link VaultTimeoutError}, which releases the lock for the next caller.
  */
 export async function withVaultLock<T>(
   drivePseudonym: string,
   signal: AbortSignal | undefined,
-  work: () => Promise<T>,
+  work: (hold: VaultLockHold) => Promise<T>,
+  /** A hold the caller already has: `work` runs inside it. */
+  within?: VaultLockHold,
 ): Promise<T> {
+  if (within?.held && within.drivePseudonym === drivePseudonym) {
+    return work(within);
+  }
+
+  const hold: VaultLockHold = { drivePseudonym, held: true };
+  const run = () =>
+    work(hold).finally(() => {
+      hold.held = false;
+    });
   const locks = typeof navigator === 'undefined' ? undefined : navigator.locks;
 
-  if (!locks?.request) return work();
+  // No lock to take: the work runs, but its hold proves nothing, so a backup
+  // under it reads the vault's state itself and joins a pass in flight.
+  if (!locks?.request) return work({ drivePseudonym, held: false });
 
   return (await locks.request(
     /* @wc-ignore */ `atomic-cloud-vault:${drivePseudonym}`,
     signal ? { signal } : {},
-    work,
+    run,
   )) as T;
 }
+
+/**
+ * Proof that the caller is inside {@link withVaultLock} for a drive. Passing
+ * it on lets one hold span a pull and the backup that follows, so the backup
+ * may use the vault state the pull read: nobody else wrote in between.
+ */
+export type VaultLockHold = { readonly drivePseudonym: string; held: boolean };
 
 /** What a pull did. `partial`: something another device wrote is still missing. */
 export type PullOutcome = {
@@ -2185,6 +2406,12 @@ export type PullOutcome = {
   objects: number;
   changedSubjects: string[];
   removedSubjects: string[];
+  /**
+   * The vault state this pull read, when it downloaded nothing and so
+   * returned at once. A backup that runs under the same lock hold takes it
+   * instead of asking again; see {@link runVaultBackup}.
+   */
+  state?: VaultDriveState;
 };
 
 /** Objects per `vaultImport` call, so a long catch-up is not held in memory whole. */
@@ -2230,9 +2457,18 @@ export function pullDrive(args: {
   /** Revalidate the account before anything is written to this device. */
   beforeImport?: () => void | Promise<void>;
   signal?: AbortSignal;
+  /** The caller's hold on this drive's lock; the pull then runs inside it. */
+  lock?: VaultLockHold;
 }): Promise<PullOutcome> {
-  return withVaultLock(args.drivePseudonym, args.signal, () =>
-    pullDriveLocked(args),
+  return withVaultLock(
+    args.drivePseudonym,
+    args.signal,
+    () =>
+      pullDriveLocked({
+        ...args,
+        beforeImport: withinDeadline(args.beforeImport, args.signal),
+      }),
+    args.lock,
   );
 }
 
@@ -2271,13 +2507,13 @@ async function pullDriveLocked({
   if (!idle.behind) {
     stuckPulls.delete(drivePseudonym);
 
-    return outcome;
+    return { ...outcome, state };
   }
 
   const seen = JSON.stringify([Object.entries(state.lanes).sort(), published]);
 
   if (stuckPulls.get(drivePseudonym) === seen) {
-    return { ...outcome, status: 'partial' };
+    return { ...outcome, status: 'partial', state };
   }
 
   // As in a backup pass: the epoch comes from the state just read, and the
@@ -2295,7 +2531,7 @@ async function pullDriveLocked({
     ({ driveKey, keyEpoch } = await refreshDriveKey());
   }
 
-  const listed = (await listVaultObjects(drivePseudonym)).filter(
+  const listed = (await listVaultObjects(drivePseudonym, signal)).filter(
     o => o.kind !== 'blob',
   );
   const byKey = new Map(listed.map(o => [o.object_key, o]));
@@ -2311,6 +2547,9 @@ async function pullDriveLocked({
       drivePseudonym,
       objects,
       async response => new Uint8Array(await response.arrayBuffer()),
+      undefined,
+      undefined,
+      signal,
     );
     signal?.throwIfAborted();
     await beforeImport?.();
@@ -2445,10 +2684,23 @@ export function runVaultBackup(args: {
   forceCheckpoint?: boolean;
   /** Make that checkpoint keep only the current state. See {@link backupDrive}. */
   currentStateOnly?: boolean;
+  /** The caller's hold on this drive's lock; the pass then runs inside it. */
+  lock?: VaultLockHold;
+  /**
+   * The vault state a pull read under `lock` (see {@link PullOutcome}). Saves
+   * this pass its own `GET /state`. Ignored without `lock`: only the hold
+   * guarantees no other tab wrote this lane's next segment since it was read.
+   */
+  state?: VaultDriveState;
 }): Promise<BackupOutcome> {
   const existing = inFlight.get(args.drivePseudonym);
+  const holdsLock =
+    !!args.lock?.held && args.lock.drivePseudonym === args.drivePseudonym;
 
-  if (existing) {
+  // A pass that already holds the lock cannot wait for one that is queued
+  // behind that same lock. It runs now; the queued one runs after it and
+  // reads the vault's state afresh.
+  if (existing && !holdsLock) {
     if (!args.forceCheckpoint) return existing;
 
     // Joining a pass that is only a delta would hand back something other
@@ -2459,12 +2711,18 @@ export function runVaultBackup(args: {
     );
   }
 
-  const pass = withVaultLock(args.drivePseudonym, args.signal, async () => {
+  const locked = async () => {
     args.signal?.throwIfAborted();
-    await args.beforeNetworkWrite?.();
+    const beforeNetworkWrite = withinDeadline(
+      args.beforeNetworkWrite,
+      args.signal,
+    );
+    await beforeNetworkWrite?.();
     // Read inside the lock: another tab may have written this lane's next
     // segment while this pass waited.
-    const state = await getVaultState(args.drivePseudonym, args.signal);
+    const state =
+      (holdsLock && args.state) ||
+      (await getVaultState(args.drivePseudonym, args.signal));
     args.signal?.throwIfAborted();
 
     // A suspended vault refuses uploads; asking anyway would just produce an
@@ -2499,6 +2757,7 @@ export function runVaultBackup(args: {
 
     return backupDrive({
       ...args,
+      beforeNetworkWrite,
       driveKey,
       keyEpoch: currentEpoch,
       segment: nextSegmentFor(state, args.devicePubkey),
@@ -2509,11 +2768,20 @@ export function runVaultBackup(args: {
       // replayed before it.
       observedLanes: state.lanes,
     });
-  }).finally(() => {
-    inFlight.delete(args.drivePseudonym);
+  };
+
+  const pass = withVaultLock(
+    args.drivePseudonym,
+    args.signal,
+    locked,
+    args.lock,
+  ).finally(() => {
+    if (inFlight.get(args.drivePseudonym) === pass) {
+      inFlight.delete(args.drivePseudonym);
+    }
   });
 
-  inFlight.set(args.drivePseudonym, pass);
+  if (!existing) inFlight.set(args.drivePseudonym, pass);
 
   return pass;
 }

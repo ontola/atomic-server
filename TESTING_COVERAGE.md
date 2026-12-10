@@ -1783,13 +1783,27 @@ it backs up itself (`planning/encrypted-vault-format.md`, "Pull").
 - vitest, `vaultAutoBackup.test.ts` ("pulling before a backup"): pull, then
   merge of the open copies, then backup; a failed pull does not block the
   backup; no pull without a session; pull at start, `online`, on becoming
-  visible and on the periodic pass, not after an edit.
+  visible (at most once a minute) and on the periodic pass, not after an
+  edit; one lock hold for the pull and the backup, with the pull's state
+  handed to the backup; a pull that timed out fails the pass and nothing is
+  backed up behind it.
+- vitest, `vaultPull.test.ts`: one `GET /state` when a pull and a backup share
+  a hold, two when they do not; a request that never answers fails its pass
+  with `VaultTimeoutError` at the deadline and the next caller gets the lock.
 - vitest, `browser/lib/src/store-merge-local.test.ts`:
   `Store.mergeFromLocalDatabase` merges the stored document into the open copy
-  and keeps the open copy's own edit.
+  and keeps the open copy's own edit; `Resource.toClientDbRow` asks for a
+  replace once after its document was swapped for another one, and not after
+  a first load or after taking the database's own copy.
+- Rust, `lib/src/vault/multi_device_tests.rs`
+  `a_stale_snapshot_written_after_a_pull_keeps_the_pulled_ops`: the check
+  that a stored document is ahead of a snapshot reads only what is stored.
 - WASM, `wasm/tests/vault.rs`
   `a_pull_names_the_new_segment_and_survives_a_stale_write`: the plan and the
-  import across the JS boundary, and the write guard (`keep_vault_import`).
+  import across the JS boundary, and a stale write after it;
+  `a_tab_that_is_behind_does_not_undo_what_is_stored` (the merge on write with
+  no import involved, single and batched) and
+  `an_explicit_replace_still_replaces`.
   **Not in CI**: no workflow runs `wasm-pack test --node --test vault`, and
   `a_current_state_checkpoint_is_smaller_and_restores` in that file already
   fails on `develop`.

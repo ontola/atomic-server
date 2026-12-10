@@ -395,15 +395,30 @@ The import is the restore's own. In the browser it writes the local database
 directly, so two more things happen. The tab that pulled merges the changed
 subjects into the copies it has open (`Store.mergeFromLocalDatabase`). And
 because any tab that still holds an older copy would write it back whole, the
-database merges a write to a just-imported subject instead of replacing it,
-until a write arrives that holds the imported ops (`keep_vault_import` in
-`wasm/src/lib.rs`, in memory per worker).
+database never lets a tab's snapshot drop what is stored: when the stored
+document holds ops the incoming snapshot lacks, the two are merged
+(`merge_if_stored_is_ahead` in `wasm/src/lib.rs`). The check compares the
+stored version vector row with the snapshot's header, so it costs two small
+reads per write and builds documents only when it has to merge. Nothing is
+kept in memory, so it holds after a leader change or a worker restart, and it
+covers a second tab's save as well as a pull. A document that is meant to take
+the stored one's place and does not descend from it (the tab swapped its copy
+for an authoritative one: a query answered again, a forced refresh) says so
+with `replace` on `putLoroSnapshot`; `Resource` sets it once, on the first
+write after such a swap. A history discard or a `revertTo` restore needs no
+flag: those documents hold every stored op, so they are written as they are.
 
-The browser pulls before a backup pass at start, on `online`, on becoming
-visible and on the periodic pass (`vaultAutoBackup.ts`), never after an edit
-alone, and only with an account session. Pull and backup hold one Web Lock per
-drive (`withVaultLock`), so two tabs never write the same segment or the same
-parked lane state.
+The browser pulls before a backup pass at start, on `online`, on the periodic
+pass, and on becoming visible when the last pull is at least a minute old
+(`vaultAutoBackup.ts`), never after an edit alone, and only with an account
+session. Pull and backup hold one Web Lock per drive (`withVaultLock`), so two
+tabs never write the same segment or the same parked lane state. A pass that
+pulls takes the lock once for the pull and the backup, and the backup uses the
+vault state the pull read (one `GET /state` per pass). Every request under the
+lock has a deadline: 30 s for the control plane, a size-based one for an
+upload, and two minutes without a byte for a download. A request that hangs
+fails the pass with `VaultTimeoutError`, which releases the lock; the pass
+counts as failed and is retried on the normal schedule.
 
 Not done: file bytes are not fetched by a pull (finding one file still scans
 the stored files); the desktop app's node has no `vaultPullPlan` command yet,
