@@ -15,7 +15,13 @@ export async function selectEmbedHost(
   if (flutter) return createFlutterHost(flutter);
   const { createMockHost } = await import('./mockHost');
 
-  return createMockHost();
+  // `?host=memory`: a web demo's editor in an iframe keeps its documents in
+  // the tab's sessionStorage (`mockHost.ts`).
+  return createMockHost(
+    new URLSearchParams(location.search).get('host') === 'memory'
+      ? sessionStorage
+      : undefined,
+  );
 }
 
 /**

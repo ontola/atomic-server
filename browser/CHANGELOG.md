@@ -4,6 +4,9 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 ## UNRELEASED
 
+- The embedded page can show one resource on its own (`?lock=1`), and keep a web demo's documents in the tab (`?host=memory`). Calls show whether they go through the LiveKit server or directly between participants, and can be recorded.
+- A mention in a comment or chat now shows up as a notification.
+
 - Cloud Vault recovers listed drives whose local data is missing and preserves newer items when a snapshot restore is incomplete.
 
 - Cloud Vault now also syncs: a device that comes back online fetches only what other devices backed up since it last looked and merges it, before it backs up. A device no longer uploads again what it restored or pulled, and two tabs no longer write the same backup segment.
