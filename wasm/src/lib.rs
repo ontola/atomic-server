@@ -17,9 +17,8 @@ use atomic_lib::{
     vault::sync::{
         blob_chunks, blob_id_hex, commit_lane_state, drive_file_hashes, drive_prefix,
         export_vault_segment, import_vault_batch, merge_into_stored, plan_pull, read_lane_state,
-        read_verified_blob, restore_blob_group, seal_blob_chunk, snapshot_includes, stored_version,
-        BlobGroupOutcome, CheckpointPolicy, HistoryKeep, SegmentKind, VersionVectorMap,
-        BLOB_SEAL_OVERHEAD,
+        read_verified_blob, restore_blob_group, seal_blob_chunk, stored_holds_ops_missing_from,
+        BlobGroupOutcome, CheckpointPolicy, HistoryKeep, SegmentKind, BLOB_SEAL_OVERHEAD,
     },
     Db, Resource, Subject, Value,
 };
@@ -66,17 +65,6 @@ pub struct ClientDb {
     /// The store hands out whole values, so one file at a time is held in
     /// memory; see `vaultBlobOpen`.
     blob_cache: std::cell::RefCell<Option<(String, std::rc::Rc<Vec<u8>>)>>,
-    /// Subjects a Cloud Vault import wrote, with the version it left them at.
-    ///
-    /// The import writes straight to this database, behind the back of every
-    /// tab's store. A tab that holds one of these resources in memory still has
-    /// the older document, and `putResourceWithSnapshot` replaces what is
-    /// stored: its next write would drop the imported ops, for good, because
-    /// the pull cursor already counts them as imported. So until a tab writes
-    /// a document that holds them, a snapshot written to one of these subjects
-    /// is merged instead (see `keep_vault_import`). In memory only: a new worker starts
-    /// without it.
-    vault_imported: std::cell::RefCell<std::collections::HashMap<String, VersionVectorMap>>,
 }
 
 impl ClientDb {
@@ -171,7 +159,6 @@ impl ClientDb {
             peer_sessions: Default::default(),
             next_peer_session: 0,
             blob_cache: Default::default(),
-            vault_imported: Default::default(),
         })
     }
 
@@ -186,7 +173,6 @@ impl ClientDb {
             peer_sessions: Default::default(),
             next_peer_session: 0,
             blob_cache: Default::default(),
-            vault_imported: Default::default(),
         })
     }
 
@@ -323,14 +309,21 @@ impl ClientDb {
     /// entries and the stored snapshot are derived from that doc in one
     /// transaction; `last_commit` is the one value no doc holds. Rejects a
     /// snapshot that does not import.
+    ///
+    /// When the stored document holds ops `snapshot` lacks, the two are merged
+    /// (see `merge_if_stored_is_ahead`). `replace` is for a document that is
+    /// meant to take the stored one's place and does not descend from it: the
+    /// tab swapped its copy for an authoritative one (a query answered again,
+    /// a forced refresh). It is then stored as given.
     #[wasm_bindgen(js_name = "putLoroSnapshot")]
     pub async fn put_loro_snapshot(
         &self,
         subject: &str,
         snapshot: Vec<u8>,
         last_commit: Option<String>,
+        replace: Option<bool>,
     ) -> Result<(), JsError> {
-        if self.keep_vault_import(subject, &snapshot).await? {
+        if !replace.unwrap_or(false) && self.merge_if_stored_is_ahead(subject, &snapshot).await? {
             return Ok(());
         }
         self.db()
@@ -340,19 +333,34 @@ impl ClientDb {
     }
 
     /// [`Self::put_loro_snapshot`] for many resources in one write.
-    /// `last_commits[i]` is a string, or null/undefined.
+    /// `last_commits[i]` is a string, or null/undefined; `replaces[i]` is
+    /// true for a document that replaces the stored one.
     #[wasm_bindgen(js_name = "putLoroSnapshots")]
     pub async fn put_loro_snapshots(
         &self,
         subjects: Vec<String>,
         snapshots: js_sys::Array,
         last_commits: js_sys::Array,
+        replaces: Option<js_sys::Array>,
     ) -> Result<(), JsError> {
         let mut puts = Vec::with_capacity(subjects.len());
         for (i, subject) in subjects.into_iter().enumerate() {
             let snapshot = js_sys::Uint8Array::new(&snapshots.get(i as u32)).to_vec();
-            if self.keep_vault_import(&subject, &snapshot).await? {
-                continue;
+            let replace = replaces
+                .as_ref()
+                .is_some_and(|replaces| replaces.get(i as u32).is_truthy());
+            if !replace && self.stored_is_ahead(&subject, &snapshot) {
+                // In the order they were made: a write to this subject from
+                // earlier in the batch lands before the merge reads it.
+                if !puts.is_empty() {
+                    self.db()
+                        .persist_replicated_loro_snapshots(std::mem::take(&mut puts))
+                        .await
+                        .map_err(to_js_err)?;
+                }
+                if self.merge_if_stored_is_ahead(&subject, &snapshot).await? {
+                    continue;
+                }
             }
             puts.push((subject, snapshot, last_commits.get(i as u32).as_string()));
         }
@@ -392,8 +400,18 @@ impl ClientDb {
                 Some(js_sys::Uint8Array::new(&value).to_vec())
             };
             if let Some(snapshot) = &snapshot {
-                if self.keep_vault_import_row(json_ad, snapshot).await? {
-                    continue;
+                let subject = Self::row_subject(json_ad);
+                if let Some(subject) = subject.filter(|s| self.stored_is_ahead(s, snapshot)) {
+                    // As in `put_loro_snapshots`: earlier writes land first.
+                    if !entries.is_empty() {
+                        self.db()
+                            .persist_replicated_resources(std::mem::take(&mut entries))
+                            .await
+                            .map_err(to_js_err)?;
+                    }
+                    if self.merge_if_stored_is_ahead(&subject, snapshot).await? {
+                        continue;
+                    }
                 }
             }
             let resource = self.resource_for_put(json_ad, snapshot.as_ref()).await?;
@@ -452,8 +470,8 @@ impl ClientDb {
         json_ad: &str,
         snapshot: Option<Vec<u8>>,
     ) -> Result<(), JsError> {
-        if let Some(snapshot) = &snapshot {
-            if self.keep_vault_import_row(json_ad, snapshot).await? {
+        if let (Some(snapshot), Some(subject)) = (&snapshot, Self::row_subject(json_ad)) {
+            if self.merge_if_stored_is_ahead(&subject, snapshot).await? {
                 return Ok(());
             }
         }
@@ -473,44 +491,51 @@ impl ClientDb {
         Ok(())
     }
 
-    /// Guard a write against dropping ops a Cloud Vault import just stored (see
-    /// `vault_imported`). True when `snapshot` lacked them and was merged into
-    /// the stored document instead; the caller then skips its own write.
-    async fn keep_vault_import(&self, subject: &str, snapshot: &[u8]) -> Result<bool, JsError> {
-        // The common case, and the only cost a write pays outside a pull.
-        if self.vault_imported.borrow().is_empty() {
+    /// Keep what is stored when a tab writes a whole snapshot that is behind
+    /// it. True when `snapshot` lacked ops the stored document holds and was
+    /// merged into it instead; the caller then skips its own write.
+    ///
+    /// A tab keeps its own copy of an open resource and writes it back whole.
+    /// That copy can be behind the database: a Cloud Vault import wrote there
+    /// directly, or another tab saved first. Replacing would drop those ops
+    /// for good (a pull's cursor already counts them as imported). The check
+    /// reads only what is stored, so it holds after a leader change or a
+    /// worker restart. A snapshot that holds everything stored is written the
+    /// ordinary way; one that is meant to replace it says so (`replace` on
+    /// `putLoroSnapshot`).
+    async fn merge_if_stored_is_ahead(
+        &self,
+        subject: &str,
+        snapshot: &[u8],
+    ) -> Result<bool, JsError> {
+        if !self.stored_is_ahead(subject, snapshot) {
             return Ok(false);
         }
-        let subject = Subject::from_raw(subject, self.db().get_base_domain().as_deref()).pure_id();
-        let Some(imported) = self.vault_imported.borrow().get(&subject).cloned() else {
-            return Ok(false);
-        };
-        if snapshot_includes(snapshot, &imported) {
-            // The tab caught up: its document holds what the import wrote.
-            self.vault_imported.borrow_mut().remove(&subject);
-            return Ok(false);
-        }
+        let subject = self.stored_key(subject);
         merge_into_stored(self.db(), &subject, snapshot)
             .await
             .map_err(to_js_err)?;
         Ok(true)
     }
 
-    /// [`Self::keep_vault_import`] for a write that names its subject in a
-    /// JSON-AD row.
-    async fn keep_vault_import_row(&self, json_ad: &str, snapshot: &[u8]) -> Result<bool, JsError> {
-        if self.vault_imported.borrow().is_empty() {
-            return Ok(false);
-        }
+    fn stored_key(&self, subject: &str) -> String {
+        Subject::from_raw(subject, self.db().get_base_domain().as_deref()).pure_id()
+    }
+
+    /// Whether the document stored for `subject` holds ops `snapshot` lacks.
+    /// Two header reads, no document is built.
+    fn stored_is_ahead(&self, subject: &str, snapshot: &[u8]) -> bool {
+        stored_holds_ops_missing_from(self.db(), &self.stored_key(subject), snapshot)
+    }
+
+    /// The subject a JSON-AD row names.
+    fn row_subject(json_ad: &str) -> Option<String> {
         #[derive(serde::Deserialize)]
         struct Id {
             #[serde(rename = "@id")]
             id: String,
         }
-        match serde_json::from_str::<Id>(json_ad) {
-            Ok(Id { id }) => self.keep_vault_import(&id, snapshot).await,
-            Err(_) => Ok(false),
-        }
+        serde_json::from_str::<Id>(json_ad).ok().map(|row| row.id)
     }
 
     /// The browser outbox's rows for `agent` (`Tree::Outbox`), each the JSON
@@ -1859,18 +1884,6 @@ impl ClientDb {
         )
         .await
         .map_err(to_js_err)?;
-
-        {
-            let mut imported = self.vault_imported.borrow_mut();
-            for subject in &summary.removed {
-                imported.remove(subject);
-            }
-            for subject in &summary.changed {
-                if let Some(version) = stored_version(self.db(), subject) {
-                    imported.insert(subject.clone(), version);
-                }
-            }
-        }
 
         serde_wasm_bindgen::to_value(&VaultImportResult {
             packs_read: summary.packs_read,

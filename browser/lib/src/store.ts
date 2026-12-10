@@ -3233,7 +3233,8 @@ export class Store {
       !resource.hasUnsavedChanges() &&
       !this.outbox.mayHavePending(subject);
 
-    if (!resource.importLoroUpdate(snapshot, replace).complete) return false;
+    if (!resource.importLoroUpdate(snapshot, replace, true).complete)
+      return false;
 
     this._withoutLoroHistory.delete(subject);
 
@@ -3303,7 +3304,7 @@ export class Store {
         !resource.hasUnsavedChanges() &&
         !this.outbox.mayHavePending(subject);
 
-      if (!resource.importLoroUpdate(snapshot, replace).complete) {
+      if (!resource.importLoroUpdate(snapshot, replace, true).complete) {
         throw new Error(
           `Could not merge the stored state of ${subject} into the open copy`,
         );
@@ -9024,7 +9025,15 @@ export class Store {
     };
     entry.done = (
       row.kind === 'loro'
-        ? db.putLoroSnapshot(subject, row.snapshot, row.lastCommit, outbox)
+        ? row.replace
+          ? db.putLoroSnapshot(
+              subject,
+              row.snapshot,
+              row.lastCommit,
+              outbox,
+              true,
+            )
+          : db.putLoroSnapshot(subject, row.snapshot, row.lastCommit, outbox)
         : db.putResourceWithSnapshot(subject, row.jsonAd, row.snapshot, outbox)
     ).then(
       () => {

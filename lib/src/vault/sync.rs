@@ -1035,27 +1035,33 @@ async fn apply_entry(store: &Db, entry: &PackEntry) -> AtomicResult<bool> {
     Ok(pending)
 }
 
-/// The version of the document stored for `subject`, read from the snapshot
-/// header. `None` when nothing is stored or it cannot be read.
-pub fn stored_version(store: &Db, subject: &str) -> Option<VersionVectorMap> {
-    cheap_version_vector(store, subject)
-}
-
-/// Whether the Loro blob `snapshot` holds every op `version` names.
-pub fn snapshot_includes(snapshot: &[u8], version: &VersionVectorMap) -> bool {
-    let Some(held) = reached_by(snapshot) else {
+/// Whether the document stored for `subject` (a `pure_id`) holds ops that the
+/// Loro blob `snapshot` lacks, so that writing `snapshot` over it would drop
+/// them.
+///
+/// Cheap enough for every write: the stored side is its `Tree::VersionVectors`
+/// row and the incoming side the blob's header; neither document is built.
+/// False when nothing is stored, and when either side cannot be read: the
+/// ordinary write then decides, and rejects a snapshot that does not import.
+pub fn stored_holds_ops_missing_from(store: &Db, subject: &str, snapshot: &[u8]) -> bool {
+    let Some(stored) = crate::db::version_vectors::read(&*store.kv, subject.as_bytes()) else {
         return false;
     };
-    version
+    let Ok(incoming) = AtomicLoroDoc::vv_map_from_snapshot(snapshot) else {
+        return false;
+    };
+    stored
         .iter()
-        .all(|(peer, counter)| held.get(peer).is_some_and(|have| have >= counter))
+        .any(|(peer, counter)| *counter > 0 && incoming.get(peer).is_none_or(|have| have < counter))
 }
 
 /// Merge a document into the one stored for `subject`, instead of replacing it.
 ///
-/// For a host that keeps its own copy of a document (the browser store) and
-/// writes whole snapshots back: after an import wrote ops that copy has not
-/// seen, a plain write would put the older document back and drop them.
+/// For a host that keeps its own copy of a document (a browser tab) and writes
+/// whole snapshots back. Its copy can be behind what is stored: an import
+/// wrote ops behind its back, or another tab saved first. A plain write would
+/// put the older document back and drop those ops; see
+/// [`stored_holds_ops_missing_from`].
 pub async fn merge_into_stored(store: &Db, subject: &str, snapshot: &[u8]) -> AtomicResult<()> {
     apply_entry(
         store,

@@ -134,13 +134,15 @@ export interface ClientDbRpc {
   /** A resource written from its Loro snapshot alone: the WASM side derives the
    *  row and the indexes from the doc, in one transaction, and the outbox rows
    *  and the flush are as for `putResourceWithSnapshot`. `lastCommit` is the
-   *  one value no doc holds. */
+   *  one value no doc holds. A snapshot that lacks ops the stored document
+   *  holds is merged into it, unless `replace` says it takes its place. */
   putLoroSnapshot: [
     {
       subject: string;
       snapshot: Uint8Array;
       lastCommit?: string;
       outbox?: ClientDbOutboxWrite;
+      replace?: boolean;
     },
     void,
   ];
@@ -152,6 +154,7 @@ export interface ClientDbRpc {
         snapshot: Uint8Array;
         lastCommit?: string;
         outbox?: ClientDbOutboxWrite;
+        replace?: boolean;
       }[];
     },
     void,
@@ -393,7 +396,12 @@ const handlers: Handlers = {
     flushNow();
   },
   putLoroSnapshot: async m => {
-    await db!.putLoroSnapshot(m.subject, m.snapshot, m.lastCommit ?? null);
+    await db!.putLoroSnapshot(
+      m.subject,
+      m.snapshot,
+      m.lastCommit ?? null,
+      m.replace ?? null,
+    );
 
     // Same durability contract as `putResourceWithSnapshot`.
     if (m.outbox) writeOutbox(m.outbox);
@@ -405,6 +413,7 @@ const handlers: Handlers = {
       m.items.map(item => item.subject),
       m.items.map(item => item.snapshot),
       m.items.map(item => item.lastCommit ?? null),
+      m.items.map(item => !!item.replace),
     );
 
     for (const item of m.items) {

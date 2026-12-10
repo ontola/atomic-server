@@ -105,3 +105,78 @@ describe('Store.mergeFromLocalDatabase', () => {
     ).resolves.toBeUndefined();
   });
 });
+
+/**
+ * The local database merges a snapshot that is behind what it stores, so a
+ * tab's older copy cannot undo a pull or another tab's save. A document that
+ * is meant to take the stored one's place has to say so.
+ */
+describe('a write that replaces the stored document', () => {
+  const SUBJECT = 'did:ad:answer';
+
+  /** A document with a history of its own, as a server answers a query. */
+  const independent = async (name: string) => {
+    const other = new Resource(SUBJECT);
+    other.setStore(new Store());
+    await other.set(core.properties.name, name, false);
+    const row = other.toClientDbRow();
+
+    if (row?.kind !== 'loro') throw new Error('expected a Loro row');
+
+    return row.snapshot;
+  };
+
+  const loroRow = (resource: Resource) => {
+    const row = resource.toClientDbRow();
+
+    if (row?.kind !== 'loro') throw new Error('expected a Loro row');
+
+    return row;
+  };
+
+  it('is asked for once, after the open copy was swapped for another document', async () => {
+    await enableLoro();
+    const store = new Store();
+    const answer = new Resource(SUBJECT);
+    store.addResource(answer);
+    await answer.set(core.properties.name, 'First answer', false);
+    // An ordinary edit only adds to what is stored.
+    expect(loroRow(answer).replace).toBeUndefined();
+
+    answer.importLoroUpdate(await independent('Second answer'), true);
+
+    const worker = {
+      putLoroSnapshot: vi.fn(async () => undefined),
+    } as unknown as ClientDbWorker;
+    const row = loroRow(answer);
+    expect(row.replace).toBe(true);
+    await store.persistState(worker, SUBJECT, row);
+    expect(worker.putLoroSnapshot).toHaveBeenCalledWith(
+      SUBJECT,
+      row.snapshot,
+      undefined,
+      undefined,
+      true,
+    );
+
+    // What is written next descends from the stored document again.
+    await answer.set(core.properties.description, 'Edited after', false);
+    expect(loroRow(answer).replace).toBeUndefined();
+  });
+
+  it("is not asked for by a first load, nor by taking the database's own copy", async () => {
+    await enableLoro();
+    const fresh = new Resource(SUBJECT);
+    fresh.setStore(new Store());
+    fresh.importLoroUpdate(await independent('Loaded'), true);
+    // Nothing was swapped out: if the database holds more, it is merged.
+    expect(loroRow(fresh).replace).toBeUndefined();
+
+    const open = new Resource(SUBJECT);
+    open.setStore(new Store());
+    await open.set(core.properties.name, 'Open copy', false);
+    open.importLoroUpdate(await independent('Stored copy'), true, true);
+    expect(open.get(core.properties.name)).toBe('Stored copy');
+    expect(loroRow(open).replace).toBeUndefined();
+  });
+});

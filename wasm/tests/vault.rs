@@ -471,7 +471,7 @@ async fn a_pull_names_the_new_segment_and_survives_a_stale_write() {
     doc.set_property(NAME, &atomic_lib::Value::String("Renamed on A".into()))
         .expect("rename");
     doc.commit();
-    a.put_loro_snapshot(drive, doc.export_snapshot(), None)
+    a.put_loro_snapshot(drive, doc.export_snapshot(), None, None)
         .await
         .expect("store the rename");
     let delta = a
@@ -547,7 +547,7 @@ async fn a_pull_names_the_new_segment_and_survives_a_stale_write() {
     assert!(strings(&done, "objects").is_empty());
 
     // The tab saves the copy it had open before the pull.
-    b.put_loro_snapshot(drive, open_in_tab, None)
+    b.put_loro_snapshot(drive, open_in_tab, None, None)
         .await
         .expect("stale write");
     let stored = b
@@ -578,4 +578,156 @@ async fn a_pull_names_the_new_segment_and_survives_a_stale_write() {
         .await
         .expect("export");
     assert!(nothing.is_null(), "B re-uploaded what it pulled");
+}
+
+const TAB_NAME: &str = "https://atomicdata.dev/properties/name";
+const TAB_DESCRIPTION: &str = "https://atomicdata.dev/properties/description";
+
+/// A stored resource, and the document a tab would have open for it.
+async fn stored_with_open_copy(subject: &str) -> (ClientDb, atomic_lib::loro::AtomicLoroDoc) {
+    use wasm_bindgen::JsCast;
+
+    let db = ClientDb::new_in_memory(None).await.expect("in-memory db");
+    db.put_resource(&format!(
+        r#"{{"@id":"{subject}","{TAB_NAME}":"First name"}}"#
+    ))
+    .await
+    .expect("seed");
+    let open = atomic_lib::loro::AtomicLoroDoc::from_snapshot(
+        &db.get_loro_snapshot(subject)
+            .expect("snapshot")
+            .unchecked_into::<js_sys::Uint8Array>()
+            .to_vec(),
+    )
+    .expect("doc");
+    (db, open)
+}
+
+async fn stored_row(db: &ClientDb, subject: &str) -> String {
+    db.get_resource(subject)
+        .await
+        .expect("lookup")
+        .as_string()
+        .unwrap_or_default()
+}
+
+/// The write itself notices that the stored document is ahead: nothing has to
+/// remember that something else wrote there. Here the other writer is a second
+/// tab, which no import bookkeeping ever saw; a worker that started after a
+/// pull is in the same position. Both edits survive, whichever tab saves last,
+/// one at a time and in a batch.
+#[wasm_bindgen_test]
+async fn a_tab_that_is_behind_does_not_undo_what_is_stored() {
+    let subject = "did:ad:twotabstest";
+    let (db, first_tab) = stored_with_open_copy(subject).await;
+    let second_tab =
+        atomic_lib::loro::AtomicLoroDoc::from_snapshot(&first_tab.export_snapshot()).expect("doc");
+
+    first_tab
+        .set_property(TAB_NAME, &atomic_lib::Value::String("Renamed".into()))
+        .expect("rename");
+    first_tab.commit();
+    db.put_loro_snapshot(subject, first_tab.export_snapshot(), None, None)
+        .await
+        .expect("first tab saves");
+
+    // The second tab never saw the rename and saves its own edit.
+    second_tab
+        .set_property(
+            TAB_DESCRIPTION,
+            &atomic_lib::Value::String("Typed in the other tab".into()),
+        )
+        .expect("describe");
+    second_tab.commit();
+    db.put_loro_snapshot(subject, second_tab.export_snapshot(), None, None)
+        .await
+        .expect("second tab saves");
+
+    let stored = stored_row(&db, subject).await;
+    assert!(
+        stored.contains("Renamed"),
+        "the rename was dropped: {stored}"
+    );
+    assert!(
+        stored.contains("Typed in the other tab"),
+        "the second tab's edit was dropped: {stored}"
+    );
+
+    // The same in a batch, behind an earlier write to the same subject.
+    first_tab
+        .set_property(TAB_NAME, &atomic_lib::Value::String("Renamed again".into()))
+        .expect("rename");
+    first_tab.commit();
+    let snapshots = js_sys::Array::new();
+    for doc in [&first_tab, &second_tab] {
+        snapshots.push(&js_sys::Uint8Array::from(doc.export_snapshot().as_slice()));
+    }
+    db.put_loro_snapshots(
+        vec![subject.to_string(), subject.to_string()],
+        snapshots,
+        js_sys::Array::new(),
+        None,
+    )
+    .await
+    .expect("batch");
+    let stored = stored_row(&db, subject).await;
+    assert!(
+        stored.contains("Renamed again") && stored.contains("Typed in the other tab"),
+        "the batch dropped an edit: {stored}"
+    );
+}
+
+/// A document that is meant to take the stored one's place still does: one
+/// with a history of its own (a query answered again, a forced refresh) is
+/// stored as given, and what the stored document held is gone.
+#[wasm_bindgen_test]
+async fn an_explicit_replace_still_replaces() {
+    let subject = "did:ad:replacetest";
+    let (db, open) = stored_with_open_copy(subject).await;
+    open.set_property(
+        TAB_DESCRIPTION,
+        &atomic_lib::Value::String("Only in the old document".into()),
+    )
+    .expect("describe");
+    open.commit();
+    db.put_loro_snapshot(subject, open.export_snapshot(), None, None)
+        .await
+        .expect("save");
+
+    let fresh = atomic_lib::loro::AtomicLoroDoc::new();
+    fresh
+        .set_property(TAB_NAME, &atomic_lib::Value::String("Fresh answer".into()))
+        .expect("name");
+    fresh.commit();
+
+    db.put_loro_snapshot(subject, fresh.export_snapshot(), None, Some(true))
+        .await
+        .expect("replace");
+    let stored = stored_row(&db, subject).await;
+    assert!(stored.contains("Fresh answer"), "got: {stored}");
+    assert!(
+        !stored.contains("Only in the old document"),
+        "a replace kept the old document's value: {stored}"
+    );
+
+    // In a batch too, and only for the entry that says so.
+    open.set_property(TAB_NAME, &atomic_lib::Value::String("Old again".into()))
+        .expect("rename");
+    open.commit();
+    let snapshots =
+        js_sys::Array::of1(&js_sys::Uint8Array::from(open.export_snapshot().as_slice()));
+    db.put_loro_snapshots(
+        vec![subject.to_string()],
+        snapshots,
+        js_sys::Array::new(),
+        Some(js_sys::Array::of1(&JsValue::TRUE)),
+    )
+    .await
+    .expect("batch replace");
+    let stored = stored_row(&db, subject).await;
+    assert!(
+        stored.contains("Old again") && stored.contains("Only in the old document"),
+        "got: {stored}"
+    );
+    assert!(!stored.contains("Fresh answer"), "got: {stored}");
 }

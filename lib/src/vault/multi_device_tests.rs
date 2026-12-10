@@ -751,8 +751,10 @@ async fn confirming_an_upload_keeps_what_a_pull_recorded_meanwhile() {
 
 /// The browser keeps its own copy of an open resource and writes whole
 /// snapshots back. One taken before a pull lacks the pulled ops; written as it
-/// is, it would replace them. `snapshot_includes` is how the write notices and
-/// `merge_into_stored` is what it does instead.
+/// is, it would replace them. `stored_holds_ops_missing_from` is how the write
+/// notices and `merge_into_stored` is what it does instead. Both read only
+/// what is stored: nothing in memory records that a pull happened, so a tab
+/// that takes over after the pulling one closed is covered too.
 #[tokio::test]
 async fn a_stale_snapshot_written_after_a_pull_keeps_the_pulled_ops() {
     let vault = MemoryVaultStore::new();
@@ -770,14 +772,20 @@ async fn a_stale_snapshot_written_after_a_pull_keeps_the_pulled_ops() {
         .unwrap();
     open_doc.commit_with_message("typing");
     let stale = open_doc.export_snapshot();
+    // Before the pull the snapshot only adds to what is stored: an ordinary
+    // write, no merge.
+    assert!(!stored_holds_ops_missing_from(
+        &a.db,
+        &note.pure_id(),
+        &stale
+    ));
 
     b.rename(&notes[0], "b's name").await;
     b.backup(&drive, &vault).await.unwrap();
     assert_eq!(a.pull(&vault).await, 0);
-    let pulled = stored_version(&a.db, &note.pure_id()).unwrap();
 
     assert!(
-        !snapshot_includes(&stale, &pulled),
+        stored_holds_ops_missing_from(&a.db, &note.pure_id(), &stale),
         "the open copy does not hold what the pull stored"
     );
     merge_into_stored(&a.db, &note.pure_id(), &stale)
@@ -793,7 +801,11 @@ async fn a_stale_snapshot_written_after_a_pull_keeps_the_pulled_ops() {
     // the ordinary way.
     let merged = a.db.get_resource(&note).await.unwrap();
     let merged = merged.build_state_doc().unwrap().export_snapshot();
-    assert!(snapshot_includes(&merged, &pulled));
+    assert!(!stored_holds_ops_missing_from(
+        &a.db,
+        &note.pure_id(),
+        &merged
+    ));
 
     // The tab's edit is A's own: it is uploaded, B's rename is not.
     let from_a = a.backup(&drive, &vault).await.unwrap();

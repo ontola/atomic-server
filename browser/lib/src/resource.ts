@@ -327,6 +327,11 @@ export class Resource<C extends OptionalClass = any> {
   private _loroUndoManager?: LoroUndoManager;
   /** Version vector at the time of last save, used to export deltas */
   private _loroVersionAtLastSave?: VersionVector;
+  /** The Loro doc was swapped for one that does not descend from it, and
+   *  that has not been written to the local database yet. The next write
+   *  must replace the stored document rather than merge into it; see
+   *  {@link toClientDbRow}. */
+  private _loroDocSwapped = false;
 
   /**
    * The id of the most recently applied commit (`did:ad:commit:{sig}`).
@@ -1121,6 +1126,18 @@ export class Resource<C extends OptionalClass = any> {
     }
   }
 
+  /** Call before swapping the Loro doc for another document's state (not for
+   *  a merge). Remembers it when there was a document to swap out, so the
+   *  local database replaces its copy too instead of merging the two. */
+  private noteLoroDocSwap(): void {
+    if (
+      this._loroSnapshotBytes?.length ||
+      (this._loroDoc && this._loroDoc.oplogVersion().toJSON().size > 0)
+    ) {
+      this._loroDocSwapped = true;
+    }
+  }
+
   private resetLoroState(): void {
     for (const unsubscribe of this._loroSubscriptions) unsubscribe();
     this._loroSubscriptions = [];
@@ -1868,6 +1885,7 @@ export class Resource<C extends OptionalClass = any> {
     res.commitError = this.commitError;
     res._dirty = this._dirty;
     res.appliedCommitSignatures = this.appliedCommitSignatures;
+    res._loroDocSwapped = this._loroDocSwapped;
 
     res.cloneLoroStateFrom(this);
 
@@ -1922,6 +1940,7 @@ export class Resource<C extends OptionalClass = any> {
         }
 
         if (options.replaceLoroDocs) {
+          this.noteLoroDocSwap();
           this.cloneLoroStateFrom(resourceB);
           this._loroSnapshotBytes = resourceB._loroSnapshotBytes;
           this.#cache = structuredClone(resourceB.#cache);
@@ -1942,6 +1961,7 @@ export class Resource<C extends OptionalClass = any> {
               `[Resource] Loro merge failed for ${this.subject}, replacing:`,
               e,
             );
+            this.noteLoroDocSwap();
             this.resetLoroState();
             this._loroSnapshotBytes = resourceB._loroSnapshotBytes;
             this.#cache = structuredClone(resourceB.#cache);
@@ -2913,11 +2933,17 @@ export class Resource<C extends OptionalClass = any> {
 
     this.sealPendingEdits();
     const lastCommit = this.#cache[properties.commit.lastCommit];
+    // Said once: the write that follows stores this document, and every later
+    // one descends from it. If that write fails, the retry merges instead,
+    // which keeps too much rather than too little.
+    const replace = this._loroDocSwapped;
+    this._loroDocSwapped = false;
 
     return {
       kind: 'loro',
       snapshot: loroCall('export', doc, () => doc.export({ mode: 'snapshot' })),
       lastCommit: typeof lastCommit === 'string' ? lastCommit : undefined,
+      ...(replace ? { replace } : {}),
     };
   }
 
@@ -4531,9 +4557,17 @@ export class Resource<C extends OptionalClass = any> {
      * replace makes the authoritative state win. Never pass `true` for a delta.
      */
     replace = false,
+    /**
+     * With `replace`: these bytes are the local database's own copy. The
+     * database then already holds what this document becomes, so the next
+     * write to it merges as usual instead of replacing, and cannot undo
+     * something written there in between.
+     */
+    fromLocalDatabase = false,
   ): { complete: boolean } {
     // Drop any seeded/partial state so the incoming snapshot is authoritative.
     if (replace) {
+      if (!fromLocalDatabase) this.noteLoroDocSwap();
       this.resetLoroState();
 
       // The cache is kept: `getLoroDoc()`'s heal pass restores from it what
