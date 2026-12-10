@@ -8881,6 +8881,7 @@ msgid "Open the assistant."
 msgstr "Buka asisten."
 
 #: ../data-browser/src/actions/appMenuItems.tsx
+#: ../data-browser/src/components/CloudVaultWatcher.tsx
 msgid "Open settings"
 msgstr "Buka pengaturan"
 
@@ -8927,7 +8928,6 @@ msgid "Click or drag to open"
 msgstr "Klik atau seret untuk membuka"
 
 #: ../data-browser/src/actions/appMenuItems.tsx
-#: ../data-browser/src/components/CloudVaultWatcher.tsx
 msgid "Open sync settings"
 msgstr "Buka pengaturan sinkronisasi"
 

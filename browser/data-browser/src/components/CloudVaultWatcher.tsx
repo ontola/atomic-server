@@ -59,15 +59,17 @@ export function CloudVaultWatcher() {
               <UpgradeButton
                 onClick={() => {
                   toast.dismiss(t.id);
+                  // The vault panel, which gives the sizes, is under
+                  // "Account & security".
                   void navigate(
-                    `${paths.sync}&${new URLSearchParams({ drive })}`,
+                    `${reason === 'too-large' ? paths.accountSettings : paths.sync}&${new URLSearchParams({ drive })}`,
                   );
                 }}
               >
                 {/* A larger plan does not lift the limit on one object, so
-                    this is not an upsell: the sync page says what is wrong. */}
+                    this is not an upsell: the vault panel says what is wrong. */}
                 {reason === 'too-large' ? (
-                  'Open sync settings'
+                  'Open settings'
                 ) : (
                   <>Upgrade to Cloud Server from {amount}</>
                 )}

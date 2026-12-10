@@ -8878,6 +8878,7 @@ msgid "Open the assistant."
 msgstr "Ouvrir l’assistant."
 
 #: ../data-browser/src/actions/appMenuItems.tsx
+#: ../data-browser/src/components/CloudVaultWatcher.tsx
 msgid "Open settings"
 msgstr "Ouvrir les paramètres"
 
@@ -8924,7 +8925,6 @@ msgid "Click or drag to open"
 msgstr "Cliquez ou faites glisser pour ouvrir"
 
 #: ../data-browser/src/actions/appMenuItems.tsx
-#: ../data-browser/src/components/CloudVaultWatcher.tsx
 msgid "Open sync settings"
 msgstr "Ouvrir les paramètres de synchronisation"
 
