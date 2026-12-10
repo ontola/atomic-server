@@ -61,7 +61,7 @@ export const TABLE_TEMPLATES: TableTemplate[] = [
     id: 'issue-tracker',
     title: 'Issue Tracker',
     description:
-      'Status, Assignee and Priority, on a kanban board or in a table.',
+      'Status, Assignees and Priority, on a kanban board or in a table.',
     rowName: 'Issue',
     icon: FaBug,
     spec: {
@@ -79,9 +79,9 @@ export const TABLE_TEMPLATES: TableTemplate[] = [
           default: 'Todo',
         },
         {
-          name: 'Assignee',
-          type: 'text',
-          propertySubject: taskSchema.properties.assignee,
+          name: 'Assignees',
+          type: 'relation',
+          propertySubject: taskSchema.properties.assignees,
         },
         {
           name: 'Priority',
@@ -121,9 +121,9 @@ export const TABLE_TEMPLATES: TableTemplate[] = [
           propertySubject: taskSchema.properties.dueDate,
         },
         {
-          name: 'Assignee',
-          type: 'text',
-          propertySubject: taskSchema.properties.assignee,
+          name: 'Assignees',
+          type: 'relation',
+          propertySubject: taskSchema.properties.assignees,
         },
         { name: 'Estimate', type: 'decimal', description: 'In hours' },
         {
