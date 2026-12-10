@@ -4,7 +4,7 @@ import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { core, server } from '@tomic/react';
 import { platformLocalId } from './syncablePlatform';
-import { useSyncableSetupSubjects } from './useSyncableSetupSubjects';
+import { useSyncableSetupSubjects } from '@hooks/useSyncableSetupSubjects';
 
 const state = vi.hoisted(() => ({
   rows: new Map<string, Record<string, unknown>>(),
@@ -16,6 +16,7 @@ vi.mock('@tomic/react', async original => {
   const React = await import('react');
   const row = (subject: string) => ({
     subject,
+    getPropVals: () => state.rows.get(subject) ?? {},
     get: (property: string) => state.rows.get(subject)?.[property],
   });
 
@@ -31,6 +32,17 @@ vi.mock('@tomic/react', async original => {
     ...(await original<typeof import('@tomic/react')>()),
     useStore: () => store,
     useResource: row,
+    useResourceSnapshot: (subject: string) => {
+      const revision = React.useSyncExternalStore(
+        subscribe,
+        () => state.revision,
+      );
+
+      return React.useMemo(
+        () => ({ resource: row(subject) }),
+        [subject, revision],
+      );
+    },
     useValue: (resource: ReturnType<typeof row>, property: string) => [
       React.useSyncExternalStore(
         subscribe,
@@ -52,8 +64,10 @@ vi.mock('@tomic/react', async original => {
     },
   };
 });
-vi.mock('./syncableSetupVisibility', async original => ({
-  ...(await original<typeof import('./syncableSetupVisibility')>()),
+vi.mock('@helpers/syncableMetadata/setupVisibility', async original => ({
+  ...(await original<
+    typeof import('@helpers/syncableMetadata/setupVisibility')
+  >()),
   syncableSetupVisibilityTerms: (...args: unknown[]) => state.lookup(...args),
 }));
 const store = { getServerUrl: () => 'https://atomic.example' };
@@ -108,7 +122,7 @@ it('discovers metadata installed after drive entry and reacts when a resource be
   state.rows.set(setup, app);
   state.lookup.mockResolvedValue({ properties: {} });
   const { result } = renderHook(() => useSyncableSetupSubjects('drive'));
-  await waitFor(() => expect(state.lookup).toHaveBeenCalledTimes(1));
+  expect(state.lookup).not.toHaveBeenCalled();
   expect(result.current.size).toBe(0);
   state.lookup.mockResolvedValue(terms);
   await act(async () => {

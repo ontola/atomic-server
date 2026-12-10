@@ -159,7 +159,11 @@ export const TableResource: React.FC<TableResourceProps> = props => {
   const Extension = useContext(TableExtensionContext);
 
   return Extension ? (
-    <Extension table={props.resource} embedded={!!props.embedded}>
+    <Extension
+      table={props.resource}
+      embedded={!!props.embedded}
+      viewSubject={props.viewSubject}
+    >
       {extension => <TableResourceContent {...props} extension={extension} />}
     </Extension>
   ) : (

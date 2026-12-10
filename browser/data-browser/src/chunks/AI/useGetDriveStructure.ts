@@ -1,12 +1,12 @@
-import { resolveSyncableSchema } from '@chunks/PluginRuns/syncableSchema';
 import { useSettings } from '@helpers/AppSettings';
 import {
-  isSyncablesNavigationTable,
+  hasSyncableSetupIndex,
+  loadSetupVisibility,
+  loadDirectoryNavigation,
+  isSyncablesDirectoryId,
   isSyncablesPlatformRoot,
   withoutTableViews,
-} from '@chunks/PluginRuns/syncablesNavigation';
-import { syncableHierarchySchema } from '@chunks/PluginRuns/syncableHierarchy';
-import { readHiddenSyncableSetups } from '@chunks/PluginRuns/syncableSetupVisibility';
+} from '@helpers/syncableNavigationHints';
 import { canonicalizeScheme } from '@tomic/lib';
 import { shortenSubject } from '@tomic/react';
 import {
@@ -18,6 +18,8 @@ import {
   useStore,
   type Store,
 } from '@tomic/react';
+
+type DirectoryNavigation = Awaited<ReturnType<typeof loadDirectoryNavigation>>;
 
 export type TreeElement = {
   subject: string;
@@ -83,7 +85,7 @@ export function useGetDriveStructure() {
   const buildTree = async (
     subjects: string[],
     visited: Set<string>,
-    getSourceKeyProperty: () => Promise<string | undefined>,
+    getDirectoryNavigation: () => Promise<DirectoryNavigation | undefined>,
     hidden: ReadonlySet<string>,
   ): Promise<TreeNode> => {
     const node: TreeNode = {};
@@ -111,17 +113,15 @@ export function useGetDriveStructure() {
       const localId = resource.get(core.properties.localId);
       const legacyDirectory =
         classes.includes(dataBrowser.classes.table) &&
-        isSyncablesNavigationTable(localId);
-      const keyProperty =
+        isSyncablesDirectoryId(localId);
+      const navigation =
         legacyDirectory && !isSyncablesPlatformRoot(localId)
-          ? await getSourceKeyProperty()
+          ? await getDirectoryNavigation()
           : undefined;
       const isDirectory =
         legacyDirectory &&
-        isSyncablesNavigationTable(
-          localId,
-          keyProperty ? resource.get(keyProperty) : undefined,
-        );
+        (!navigation?.key ||
+          navigation.isDirectory(localId, resource.get(navigation.key)));
 
       if (!hideChildrenOf(classes, isDirectory)) {
         const children = await fetchChildren(store, subject);
@@ -136,7 +136,7 @@ export function useGetDriveStructure() {
           element.children = await buildTree(
             visibleChildren,
             visited,
-            getSourceKeyProperty,
+            getDirectoryNavigation,
             hidden,
           );
         }
@@ -149,31 +149,33 @@ export function useGetDriveStructure() {
   };
 
   return async (): Promise<TreeNode> => {
-    let sourceKeyProperty: Promise<string | undefined> | undefined;
+    let navigation: Promise<DirectoryNavigation | undefined> | undefined;
 
-    const getSourceKeyProperty = () => {
-      if (!sourceKeyProperty)
-        sourceKeyProperty = resolveSyncableSchema(
-          store,
-          drive,
-          syncableHierarchySchema(),
-        )
-          .then(terms => terms.properties?.['syncable-source-key'])
-          .catch(() => undefined);
+    const getDirectoryNavigation = () => {
+      if (!navigation) {
+        navigation = loadDirectoryNavigation(store, drive).catch(
+          () => undefined,
+        );
+      }
 
-      return sourceKeyProperty;
+      return navigation;
     };
 
     const rootSubjects = await fetchChildren(store, drive);
+    const hidden = await store
+      .getResource(drive)
+      .then(async root => {
+        if (!hasSyncableSetupIndex(root)) return new Set<string>();
+        const { readHiddenSyncableSetups } = await loadSetupVisibility();
 
-    const hidden = await readHiddenSyncableSetups(store, drive).catch(
-      () => new Set<string>(),
-    );
+        return readHiddenSyncableSetups(store, drive);
+      })
+      .catch(() => new Set<string>());
 
     return buildTree(
       rootSubjects,
       new Set([drive]),
-      getSourceKeyProperty,
+      getDirectoryNavigation,
       hidden,
     );
   };

@@ -15,7 +15,7 @@ import {
   readHiddenSyncableSetups,
   syncableSetupSubjects,
   syncableSetupVisibilityTerms,
-} from './syncableSetupVisibility';
+} from '@helpers/syncableMetadata/setupVisibility';
 
 const terms = {
   appClass: 'class:app',

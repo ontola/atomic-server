@@ -1,11 +1,16 @@
-import { useEffect, useState } from 'react';
+import { lazy, useEffect, useState } from 'react';
 import { styled } from 'styled-components';
 import { useStore, type Resource, type DataBrowser } from '@tomic/react';
 import { LoaderBlock } from '@tomic/ui/components/Loader';
 import { AppFrame } from './AppFrame';
-import { BuiltinSyncablesApp } from '@chunks/PluginRuns/BuiltinSyncablesApp';
 import { resolveBuiltinApp, type BuiltinApp } from './builtinApp';
 import { TableResource } from '@tomic/table-page/TablePage/TableResource';
+
+const BuiltinSyncablesApp = lazy(() =>
+  import('@chunks/PluginRuns/BuiltinSyncablesApp').then(module => ({
+    default: module.BuiltinSyncablesApp,
+  })),
+);
 
 /**
  * An app opens to its view.

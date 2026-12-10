@@ -18,11 +18,7 @@ import { isEmbedded } from './helpers/embedMode';
 import { loadAtomicWasm } from './helpers/managed/recovery';
 import { useDriveApps } from './chunks/AppPage/useDriveApps';
 import { TableExtensionContext } from '@tomic/table-page/TablePage/TableExtension';
-const SyncableTableExtension = lazy(() =>
-  import('./chunks/PluginRuns/SyncableTableExtension').then(m => ({
-    default: m.SyncableTableExtension,
-  })),
-);
+import { TableExtensionGate } from './components/TableExtensionGate';
 const LazyAppFrame = lazy(() =>
   import('./chunks/AppPage/AppFrame').then(m => ({ default: m.AppFrame })),
 );
@@ -150,7 +146,7 @@ export function AtomicResourceUIHost({ children }: PropsWithChildren) {
 
   return (
     <ResourceUIHostProvider value={value}>
-      <TableExtensionContext value={SyncableTableExtension}>
+      <TableExtensionContext value={TableExtensionGate}>
         {children}
       </TableExtensionContext>
     </ResourceUIHostProvider>

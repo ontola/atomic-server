@@ -1,10 +1,10 @@
 import { useWebsiteClass } from '@chunks/Website/useWebsiteClass';
 import {
+  hasPossibleLegacyAccounts,
   isSyncablesPlatformRoot,
   withoutTableViews,
-} from '@chunks/PluginRuns/syncablesNavigation';
-import { useSyncablesNavigation } from '@chunks/PluginRuns/useSyncablesNavigation';
-import { findSyncableLegacyAccounts } from '@chunks/PluginRuns/syncablePlatform';
+} from '@helpers/syncableNavigationHints';
+import { useSyncablesNavigation } from '@hooks/useSyncablesNavigation';
 import {
   Fragment,
   memo,
@@ -45,6 +45,9 @@ import { SIDEBAR_CHILD_LIMIT, SideBarMoreRow } from '../SideBarMoreRow';
 import { SideBarDragData, SideBarDropData } from '../useSidebarDnd';
 import { transparentize } from 'polished';
 import { transition } from '@tomic/ui/helpers/transition';
+
+const loadLegacyAccounts = () =>
+  import('@helpers/syncableMetadata/legacyAccounts');
 
 interface ResourceSideBarProps {
   subject: string;
@@ -117,6 +120,35 @@ export const ResourceSideBar: React.FC<ResourceSideBarProps> = memo(
         ],
       };
     }, [snapshot, syncableNavigation.isDirectory]);
+    const hiddenNavigation = [
+      ...navigationDecorations,
+      ...(hiddenSubjects ?? []),
+    ];
+    const websiteClass = useWebsiteClass(classes.join('|'));
+    const hideChildren =
+      recursive ||
+      !!websiteClass ||
+      classes.length === 0 ||
+      (isTable && !isDirectory) ||
+      classes.includes(dataBrowser.classes.chatroom) ||
+      classes.includes(dataBrowser.classes.meeting) ||
+      classes.includes(ai.classes.aiChat) ||
+      classes.includes(core.classes.ontology) ||
+      classes.includes(forms.classes.form);
+
+    const { subjects: children, total } = useChildren(
+      hideChildren ? undefined : subject,
+      {
+        limit:
+          SIDEBAR_CHILD_LIMIT +
+          hiddenNavigation.length +
+          Number(isPlatformRoot),
+      },
+    );
+    const candidates = withoutTableViews(children, hiddenNavigation);
+    const checkLegacyAccounts =
+      isPlatformRoot &&
+      hasPossibleLegacyAccounts(snapshot.resource, candidates);
     const [legacyNavigation, setLegacyNavigation] = useState<{
       snapshot: typeof snapshot;
       drive: string;
@@ -127,10 +159,13 @@ export const ResourceSideBar: React.FC<ResourceSideBarProps> = memo(
       { allowIncomplete: true },
     );
     useEffect(() => {
-      if (!isPlatformRoot || !drive || snapshot.loading || snapshot.error)
+      if (!checkLegacyAccounts || !drive || snapshot.loading || snapshot.error)
         return;
       let cancelled = false;
-      void findSyncableLegacyAccounts(store, drive, subject)
+      void loadLegacyAccounts()
+        .then(module =>
+          module.findSyncableLegacyAccounts(store, drive, subject),
+        )
         .then(hidden => {
           if (!cancelled) setLegacyNavigation({ snapshot, drive, hidden });
         })
@@ -142,37 +177,17 @@ export const ResourceSideBar: React.FC<ResourceSideBarProps> = memo(
       return () => {
         cancelled = true;
       };
-    }, [store, drive, subject, snapshot, isPlatformRoot, legacySnapshot]);
+    }, [store, drive, subject, snapshot, checkLegacyAccounts, legacySnapshot]);
     const validatingLegacy =
-      isPlatformRoot &&
+      checkLegacyAccounts &&
       (legacyNavigation?.snapshot !== snapshot ||
         legacyNavigation?.drive !== drive);
-    const hiddenNavigation = [
-      ...navigationDecorations,
-      ...(hiddenSubjects ?? []),
-      ...(isPlatformRoot && legacyNavigation?.hidden
-        ? [legacyNavigation.hidden]
-        : []),
-    ];
-    const websiteClass = useWebsiteClass(classes.join('|'));
-    const hideChildren =
-      recursive ||
-      validatingLegacy ||
-      !!websiteClass ||
-      classes.length === 0 ||
-      (isTable && !isDirectory) ||
-      classes.includes(dataBrowser.classes.chatroom) ||
-      classes.includes(dataBrowser.classes.meeting) ||
-      classes.includes(ai.classes.aiChat) ||
-      classes.includes(core.classes.ontology) ||
-      classes.includes(forms.classes.form);
-    const hideDropTargets = hideChildren || isTable;
-
-    const { subjects: children, total } = useChildren(
-      hideChildren ? undefined : subject,
-      { limit: SIDEBAR_CHILD_LIMIT + hiddenNavigation.length },
-    );
-    const visibleChildren = withoutTableViews(children, hiddenNavigation);
+    const hideDropTargets = hideChildren || validatingLegacy || isTable;
+    const visibleChildren = validatingLegacy
+      ? []
+      : checkLegacyAccounts && legacyNavigation?.hidden
+        ? withoutTableViews(candidates, [legacyNavigation.hidden])
+        : candidates;
     const totalChildren = total - (children.length - visibleChildren.length);
     const subResources =
       visibleChildren.length > SIDEBAR_CHILD_LIMIT

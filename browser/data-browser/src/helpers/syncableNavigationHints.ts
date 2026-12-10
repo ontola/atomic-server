@@ -1,5 +1,10 @@
-import { canonicalizeScheme } from '@tomic/lib';
-import { parseSyncableSourceKey } from './syncableSource';
+// @wc-ignore-file
+import {
+  canonicalizeScheme,
+  subjectsReferToSameResource,
+  type Resource,
+  type SchemaStore,
+} from '@tomic/lib';
 
 const PLATFORM_ID = /^syncables:platform:https?%3A%2F%2F[^:]+:[a-z0-9-]{1,80}$/;
 const NODE_PREFIX = 'syncables:node:';
@@ -10,20 +15,7 @@ export function isSyncablesPlatformRoot(localId: unknown): boolean {
 }
 
 /** These tables hold resources that belong in the drive's navigation tree. */
-export function isSyncablesNavigationTable(
-  localId: unknown,
-  currentSourceKey?: unknown,
-): boolean {
-  if (currentSourceKey !== undefined) {
-    try {
-      const source = parseSyncableSourceKey(currentSourceKey);
-      // Adoption keeps the local ID but changes the collection's current role.
-      if (source.version === 3 && source.kind === 'collection') return false;
-    } catch {
-      // Malformed metadata grants no navigation exception or role override.
-    }
-  }
-
+export function isSyncablesDirectoryId(localId: unknown): boolean {
   if (typeof localId !== 'string') return false;
   if (localId === 'syncables:accounts') return true;
   if (isSyncablesPlatformRoot(localId)) return true;
@@ -77,4 +69,53 @@ export function withoutTableViews(
   const views = new Set(viewSubjects.filter(Boolean).map(canonicalizeScheme));
 
   return children.filter(subject => !views.has(canonicalizeScheme(subject)));
+}
+
+/** Preexisting drives may store their platform index under a drive-local
+ * property. A matching index key warrants loading the validator, which checks
+ * the property's schema binding and each setup before hiding any resource. */
+export function hasSyncableSetupIndex(resource: Resource): boolean {
+  return Object.values(resource.getPropVals()).some(
+    value =>
+      value !== null &&
+      typeof value === 'object' &&
+      !Array.isArray(value) &&
+      Object.keys(value).some(key => key.startsWith('syncables:platform:')),
+  );
+}
+
+// A legacy Accounts container is always a direct child named by a string
+// binding on the built-in App. The validator verifies that binding's schema.
+export function hasPossibleLegacyAccounts(
+  resource: Pick<Resource, 'getPropVals'>,
+  children: string[],
+): boolean {
+  if (children.length === 0) return false;
+  const values = Object.values(resource.getPropVals());
+
+  return (
+    values.includes('syncables') &&
+    children.some(child =>
+      values.some(
+        value =>
+          typeof value === 'string' &&
+          subjectsReferToSameResource(value, child),
+      ),
+    )
+  );
+}
+
+// Keep import expressions outside React Compiler scopes. Both the sidebar
+// and the assistant use these readers only for matching saved metadata.
+export const loadSetupVisibility = () =>
+  import('@helpers/syncableMetadata/setupVisibility');
+
+export async function loadDirectoryNavigation(
+  store: SchemaStore,
+  drive: string,
+) {
+  const { resolveDirectoryNavigation } =
+    await import('@helpers/syncableMetadata/directoryNavigation');
+
+  return resolveDirectoryNavigation(store, drive);
 }
