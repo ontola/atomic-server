@@ -39,17 +39,11 @@ import { TableNewRow, TableRow } from './TableRow.js';
 import { hasUserContent, isSavedDraft, isUnsavedDraft } from './draftRow.js';
 import { resolveRowSubject } from './resolveRowSubject.js';
 import type { TableColumn } from './useTableColumns.js';
-import {
-  retainHiddenViews,
-  TableExtensionContext,
-  type TableExtension,
-} from './TableExtension.js';
 import { useTableData } from './useTableData.js';
 import {
   useId,
   useState,
   useCallback,
-  useContext,
   useEffect,
   useMemo,
   useRef,
@@ -135,7 +129,6 @@ const columnToKey = (column: TableColumn) => column.key;
 const DRAFT_POOL_SIZE = 2;
 
 const NO_ROWS: string[] = [];
-const NO_COLUMNS: TableColumn[] = [];
 
 /**
  * Which rows a query asks for, as one comparable string — so the collection in
@@ -155,26 +148,11 @@ const queryIdentity = (
     s: [sortBy ?? null, !!sortDesc],
   });
 
-export const TableResource: React.FC<TableResourceProps> = props => {
-  const Extension = useContext(TableExtensionContext);
-
-  return Extension ? (
-    <Extension table={props.resource} embedded={!!props.embedded}>
-      {extension => <TableResourceContent {...props} extension={extension} />}
-    </Extension>
-  ) : (
-    <TableResourceContent {...props} />
-  );
-};
-
-const TableResourceContent: React.FC<
-  TableResourceProps & { extension?: TableExtension }
-> = ({
+export const TableResource: React.FC<TableResourceProps> = ({
   resource,
   viewSubject,
   embedded,
   viewCatalogUrl: catalogOverride,
-  extension,
 }) => {
   const {
     AppFrame,
@@ -201,9 +179,7 @@ const TableResourceContent: React.FC<
     viewName,
     renameView,
     views,
-    visibleTabs,
     activeView,
-    view,
     setActiveView,
     createView,
     setViewKind,
@@ -241,7 +217,6 @@ const TableResourceContent: React.FC<
     setViewQuickAdd,
     queryFilters,
     queryExpressionFilters,
-    queryProperty,
     queryValue,
     queryAggregation,
     unresolvedFilters,
@@ -250,7 +225,7 @@ const TableResourceContent: React.FC<
     allColumns,
     hideColumn,
     showColumn,
-  } = useTableData(resource, viewSubject, embedded, extension);
+  } = useTableData(resource, viewSubject, embedded);
 
   const [catalog, setCatalog] = useState<{
     url: string;
@@ -367,10 +342,7 @@ const TableResourceContent: React.FC<
   );
 
   // A dashboard or an app shows no rows of its own, so there's nothing to narrow.
-  const showsRows =
-    appView === undefined &&
-    viewKind !== 'dashboard' &&
-    viewKind !== 'syncables';
+  const showsRows = appView === undefined && viewKind !== 'dashboard';
 
   // The visible stored columns, each language of a split column on its own:
   // what the quick filter reads a row's text from.
@@ -393,11 +365,6 @@ const TableResourceContent: React.FC<
     showsRows && !unresolvedFilters ? quickFilterText : '',
   );
   const rowCollection = quickFilter.collection;
-  const extensionView = extension?.renderView?.({
-    kind: viewKind,
-    collection: rowCollection,
-    ready,
-  });
   const quickFilterQuery = quickFilterText.trim();
 
   // The rendered column's property, per grid index (split columns repeat
@@ -597,8 +564,6 @@ const TableResourceContent: React.FC<
   // Configured row-action buttons. Hidden entirely from a viewer who cannot
   // write: a button that is going to be rejected is worse than no button.
   const actionColumns = useRowActions(viewRowActions, allColumns, !canWrite);
-  const navigationColumns =
-    viewKind === 'table' ? (extension?.columns ?? NO_COLUMNS) : NO_COLUMNS;
 
   const addRowAction = useCallback(
     (spec: RowActionSpec) =>
@@ -639,33 +604,23 @@ const TableResourceContent: React.FC<
   const virtualColumns = useMemo(
     () =>
       isTimer
-        ? [
-            ...derivedColumns,
-            ...actionColumns,
-            ...navigationColumns,
-            ...timer.columns,
-          ]
-        : [...derivedColumns, ...actionColumns, ...navigationColumns],
-    [isTimer, derivedColumns, actionColumns, navigationColumns, timer.columns],
+        ? [...derivedColumns, ...actionColumns, ...timer.columns]
+        : [...derivedColumns, ...actionColumns],
+    [isTimer, derivedColumns, actionColumns, timer.columns],
   );
 
-  // Navigation leads so Open remains reachable before a wide API schema on a
-  // small screen. Other view-added columns follow stored properties, except
-  // the timer's Duration and Start/Stop, which lead their view as before.
+  // The default order: stored columns, then the ones the view adds — except in a
+  // timer view, where its Duration and Start/Stop lead. Timing something is the
+  // point of that view, so its controls belong where the eye starts, not past
+  // four columns of data.
   const defaultOrder = useMemo(
     () =>
       virtualColumns.length === 0
         ? columns
         : isTimer
           ? [...virtualColumns, ...columns]
-          : [
-              ...navigationColumns,
-              ...columns,
-              ...virtualColumns.filter(
-                column => !navigationColumns.includes(column),
-              ),
-            ],
-    [isTimer, columns, virtualColumns, navigationColumns],
+          : [...columns, ...virtualColumns],
+    [isTimer, columns, virtualColumns],
   );
 
   // A saved order (from dragging a heading) wins over that default, for every
@@ -710,7 +665,7 @@ const TableResourceContent: React.FC<
   // Totals ride their own query so they can be re-read on every edit without
   // clearing the grid's pages. See `useTableAggregates`.
   const viewAggregateOutcomes = useTableAggregates({
-    property: queryProperty,
+    property: core.properties.parent,
     value: queryValue,
     filters: queryFilters,
     expressionFilters: queryExpressionFilters,
@@ -1717,20 +1672,15 @@ const TableResourceContent: React.FC<
           {!embedded && (
             <TableViewTabs
               rowClass={tableClass.subject}
-              drive={getTableDrive(store, resource) ?? store.getDrive()}
               viewCatalogUrl={viewCatalogUrl}
-              views={visibleTabs.views}
-              activeView={visibleTabs.activeView}
-              builtinKinds={extension?.builtinKinds}
-              refreshViews={extension?.refreshViews}
+              views={views}
+              activeView={activeView}
               setActiveView={setActiveView}
               createView={createView}
               setViewKind={setViewKind}
               duplicateView={duplicateView}
               deleteView={deleteView}
-              reorderViews={next =>
-                reorderViews(retainHiddenViews(next, views, visibleTabs.hidden))
-              }
+              reorderViews={reorderViews}
               viewName={viewName}
               renameView={renameView}
               allColumns={allColumns}
@@ -1750,17 +1700,6 @@ const TableResourceContent: React.FC<
               }
             />
           )}
-          {!embedded &&
-            extension?.renderToolbar?.({
-              kind: viewKind,
-              tableView:
-                viewKind === 'table' &&
-                !appView &&
-                !!activeView &&
-                !view.loading &&
-                !view.error,
-              empty: ready && collection.totalMembers === 0,
-            })}
           {/* Above the view switch, not inside the table branch: the filter
            * dropdown in the tab bar is offered for every view kind, so a kanban /
            * calendar / timer view could add a filter that then had nowhere to
@@ -1797,9 +1736,7 @@ const TableResourceContent: React.FC<
               A total is unavailable. Check its column.
             </NoMatches>
           )}
-          {extension?.error ? (
-            <p role='alert'>{extension.error}</p>
-          ) : showsRows && unresolvedFilters ? (
+          {showsRows && unresolvedFilters ? (
             <NoMatches role='status'>
               A filter is unavailable. Edit or remove it to see rows.
             </NoMatches>
@@ -1814,12 +1751,6 @@ const TableResourceContent: React.FC<
                 table={resource.subject}
               />
             </AppViewWrapper>
-          ) : extensionView !== undefined ? (
-            viewKind === 'syncables' ? (
-              <AppViewWrapper>{extensionView}</AppViewWrapper>
-            ) : (
-              extensionView
-            )
           ) : ready &&
             bundle &&
             viewBindings &&
@@ -1880,23 +1811,22 @@ const TableResourceContent: React.FC<
                               return allRows.getAllMembers();
                             },
                             setExclusive: async exclusive => {
-                              const timerView =
-                                await store.getResource(activeView);
+                              const view = await store.getResource(activeView);
                               const agent = store.getAgent();
                               if (
                                 !agent ||
-                                timerView.error ||
-                                timerView.get(core.properties.parent) !==
+                                view.error ||
+                                view.get(core.properties.parent) !==
                                   resource.subject ||
-                                !(await timerView.canWrite(agent.subject))[0] ||
+                                !(await view.canWrite(agent.subject))[0] ||
                                 agent !== store.getAgent()
                               )
                                 throw new Error('This view is read-only.');
-                              await timerView.set(
+                              await view.set(
                                 dataBrowser.properties.viewTimerExclusive,
                                 exclusive,
                               );
-                              await saveTableChange(timerView);
+                              await saveTableChange(view);
                             },
                           }
                         : undefined,

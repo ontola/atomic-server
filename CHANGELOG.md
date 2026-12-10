@@ -10,7 +10,6 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 - Cloud Vault recovers listed drives whose local data is missing and preserves newer items when a snapshot restore is incomplete.
 
 - Cloud Vault now also syncs: a device that comes back online fetches only what other devices backed up since it last looked and merges it, before it backs up. A device no longer uploads again what it restored or pulled, and two tabs no longer write the same backup segment.
-- After recovering from an interrupted app-script download, the browser can recover from a later interrupted reload without getting stuck on the loading screen. Consecutive failed boots still stop after one automatic retry.
 - Cloud Vault takes the next checkpoint number when another device published the same one first, instead of failing the backup.
 - Automatic Cloud Vault restore no longer stops when signing in refreshes the session for the same account; it still stops when another account signs in.
 - A Cloud Vault restore no longer leaves a deletion marker on a resource it re-created, so a later checkpoint cannot delete it again.
@@ -37,7 +36,6 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 - Moving a drive to this device (turning server sync off, creating or sharing a drive) also downloads the attached files and the resource history this device lacks, instead of failing with "An attachment is missing on this device" or "A resource is missing its local history". It only fails when that download falls short, saying how many items or files it could not get.
 - Sandboxed collection views can start on the shared app host without a plugin endpoint.
 - Kanban no longer shows a "No status" column while dragging a card, which compressed the other columns. It still shows when cards have no status.
-- The experimental Apps catalog can add integrations from the configured proxy and connect them to a provider account.
 
 - Adding a select column (a table template such as Expenses, or a new column) or a choice question in the form builder no longer waits on atomicdata.dev. The browser bundles the `allowsOnly` Property; it used to fetch it from the public host first, and stalled for 30 seconds where that host was unreachable.
 

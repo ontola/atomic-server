@@ -602,9 +602,7 @@ function waitForCommitForSubject(page: Page, subject: string, since: number) {
     { polling: 100, timeout: 15000 },
   );
 
-  // Only the active transport will acknowledge this commit. A timeout from
-  // the unused watcher must not defeat a later successful acknowledgement.
-  return Promise.any([http, ws]);
+  return Promise.race([http, ws]);
 }
 
 /**
@@ -987,8 +985,7 @@ export async function waitForCommitOnCurrentResource(
     { polling: 100, timeout: 15000 },
   );
 
-  // HTTP and WebSocket are alternative transports, not competing failures.
-  await Promise.any([httpMatch, wsMatch]);
+  await Promise.race([httpMatch, wsMatch]);
   // The commit is on the wire; wait until this resource is no longer saving
   // so callers that read the store or UI are not racing the apply.
   await page.waitForFunction(
