@@ -976,6 +976,7 @@ export async function restoreListedDrives(
   deps: VaultAutoBackupDeps = defaultDeps,
 ): Promise<VaultRestoreOutcome[]> {
   const outcomes: VaultRestoreOutcome[] = [];
+  const agent = store.getAgent();
 
   try {
     const listed = (await store.getResource(home)).get(
@@ -984,8 +985,7 @@ export async function restoreListedDrives(
     const drives = (Array.isArray(listed) ? listed : []).filter(
       (drive): drive is string =>
         typeof drive === 'string' &&
-        drive !== home &&
-        !store.isUnhostedDrive(drive),
+        canonicalizeScheme(drive) !== canonicalizeScheme(home),
     );
 
     if (!drives.length || !(await deps.hasAccount())) return outcomes;
@@ -997,8 +997,16 @@ export async function restoreListedDrives(
     );
 
     for (const drive of drives) {
-      if (backedUpHere.has(canonicalizeScheme(drive)))
-        outcomes.push(await restoreFromVault(store, drive, deps));
+      if (store.getAgent() !== agent) break;
+      if (!backedUpHere.has(canonicalizeScheme(drive))) continue;
+
+      // The unhosted registry controls routing and can outlive browser data.
+      // Only a resource we can actually read locally makes recovery redundant.
+      const local = await store.getLocalResource(drive).catch(() => undefined);
+      if (store.getAgent() !== agent) break;
+      if (local) continue;
+
+      outcomes.push(await restoreFromVault(store, drive, deps));
     }
   } catch (error) {
     console.warn('[cloud-vault] restoring the listed drives failed', error);
