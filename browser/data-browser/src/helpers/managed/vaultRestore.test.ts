@@ -302,8 +302,14 @@ describe('restoreDriveToSnapshot', () => {
     });
   }
 
-  const run = (s: ReturnType<typeof scenario>, listed: string[]) =>
-    restoreDriveToSnapshot({
+  const run = (
+    s: ReturnType<typeof scenario>,
+    listed: string[],
+    afterImport = [...listed, 'gone'],
+  ) => {
+    let enumerations = 0;
+
+    return restoreDriveToSnapshot({
       store: s.store as never,
       db: s.db,
       drive: 'drive',
@@ -313,8 +319,10 @@ describe('restoreDriveToSnapshot', () => {
       keyEpoch: 1,
       snapshotId: 'snap-2',
       openScratchDb: async () => s.scratch,
-      listDriveSubjects: async () => listed,
+      listDriveSubjects: async () =>
+        enumerations++ === 0 ? listed : afterImport,
     });
+  };
 
   it('maps the snapshot id to its checkpoint object and reads only that', async () => {
     mockVault();
@@ -407,21 +415,59 @@ describe('restoreDriveToSnapshot', () => {
     expect(s.db.vaultImport).toHaveBeenCalledTimes(0);
   });
 
-  it('reports resources that could not be restored instead of hiding them', async () => {
+  it('preserves added parents if a snapshot resource could not be saved', async () => {
     mockVault();
     const s = scenario();
 
-    s.store.getResource = async (subject: string) => {
-      if (subject === 'note') throw new Error('no write access');
+    await s.resources.note.set(PARENT, 'added');
 
-      return s.resources[subject];
+    s.resources.note.save = async () => {
+      throw new Error('no write access');
     };
 
-    await expect(run(s, ['drive', 'note', 'folder', 'same'])).rejects.toThrow(
+    await expect(
+      run(s, ['drive', 'note', 'folder', 'same', 'added']),
+    ).rejects.toThrow(
       /1 items could not be restored \(note: no write access\)/,
     );
-    // The rest still went through.
+    expect(s.store.trash).not.toHaveBeenCalled();
+    // The other snapshot resources still went through.
     expect(s.resources.folder.get(PARENT)).toBe('drive');
+  });
+
+  it('preserves new items when the checkpoint did not recover a missing item', async () => {
+    mockVault();
+    const s = scenario();
+    const listed = ['drive', 'note', 'folder', 'same', 'added'];
+
+    await expect(run(s, listed, listed)).rejects.toThrow(/missing/i);
+    expect(s.store.trash).not.toHaveBeenCalled();
+    expect(s.resources.note.get(NAME)).toBe('Note, edited');
+  });
+
+  it('preserves new items when their parent relationships cannot be read', async () => {
+    mockVault();
+    const s = scenario();
+    const read = s.store.getResource;
+
+    s.store.getResource = async subject => {
+      if (subject === 'added') throw new Error('resource unavailable');
+
+      return read(subject);
+    };
+
+    await expect(
+      run(s, [
+        'drive',
+        'note',
+        'folder',
+        'same',
+        'gone',
+        'added',
+        'addedChild',
+      ]),
+    ).rejects.toThrow('added: resource unavailable');
+    expect(s.store.trash).not.toHaveBeenCalled();
   });
 
   /**
