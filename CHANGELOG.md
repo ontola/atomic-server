@@ -7,6 +7,7 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+- Tasks: `task/v1/assignees` names the Agents (people or AI agents) responsible for a row; the free-text `assignee` stays readable as legacy. The server notifier tells an agent when someone else adds them to a row's assignees (`assigned` kind, mutable through `mutedNotificationKinds`), in drives an Inbox owner shares with others.
 - Cloud Vault recovers listed drives whose local data is missing and preserves newer items when a snapshot restore is incomplete.
 
 - Cloud Vault now also syncs: a device that comes back online fetches only what other devices backed up since it last looked and merges it, before it backs up. A device no longer uploads again what it restored or pulled, and two tabs no longer write the same backup segment.

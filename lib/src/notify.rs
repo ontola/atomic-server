@@ -24,6 +24,14 @@
 //! - **`PushRegistration`** (a child of the Inbox): one per device, with the
 //!   `pushEndpoint` URL its push distributor gave it.
 //!
+//! **`assigned`**: when an agent is added to a row's `task/v1/assignees` by
+//! someone else, that agent is told, follow or not. The notifier watches the
+//! drives an Inbox owner shares with someone (read or write rights naming
+//! more than one agent) and remembers the assignees it last saw per resource,
+//! so only an agent who is new on the list hears about it. It compares the
+//! list as it is when a round runs, so taken off and put back within one
+//! round is no change.
+//!
 //! An **`Announcement`** is the explicit kind: someone who may write next to a
 //! resource tells chosen `recipients` about it ("the new version of this
 //! document is up", "action needed"), whether or not they follow anything.
@@ -78,6 +86,9 @@ pub const MUTED_KINDS: &str = "https://atomicdata.dev/properties/mutedNotificati
 pub const NOTIFY_LANGUAGE: &str = "https://atomicdata.dev/properties/notifyLanguage";
 pub const PUSH_REGISTRATION: &str = "https://atomicdata.dev/classes/PushRegistration";
 pub const PUSH_ENDPOINT: &str = "https://atomicdata.dev/properties/pushEndpoint";
+/// The shared task vocabulary's Agents responsible for a row
+/// (`lib/defaults/tasks.json`).
+pub const ASSIGNEES: &str = "https://atomicdata.dev/task/v1/assignees";
 
 /// The notifier's name as a consumer of drive events.
 pub const CONSUMER: &str = "notifier";
@@ -97,6 +108,8 @@ const QUEUE_PREFIX: &str = "notify-queue/v1/";
 const DIGEST_PREFIX: &str = "notify-digest/v1/";
 const SENT_PREFIX: &str = "notify-sent/v1/";
 const DIGEST_DAY_KEY: &str = "notify-digest-day/v1";
+/// The assignees last seen per resource, so a change tells only who is new.
+const ASSIGNED_PREFIX: &str = "notify-assignees/v1/";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -179,7 +192,7 @@ pub struct Delivery {
     pub agent: String,
     /// The Notification in the Inbox (empty for a digest).
     pub notification: String,
-    /// `created`, `changed`, `announcement` or `digest`.
+    /// `created`, `changed`, `assigned`, `announcement` or `digest`.
     pub kind: String,
     pub title: String,
     pub body: String,
@@ -476,6 +489,7 @@ impl Notifier {
                 }
             }
         }
+        drives.extend(self.shared_drives(&by_agent).await);
         for drive in &drives {
             if !self.store.drive_events_enabled(drive) {
                 self.store.enable_drive_events(drive)?;
@@ -509,13 +523,20 @@ impl Notifier {
         follows: &[FollowRow],
         owners: &HashMap<String, Owner>,
     ) -> AtomicResult<()> {
-        if event.destroyed
-            || event
-                .classes
-                .iter()
-                .any(|c| QUIET_CLASSES.contains(&c.as_str()))
+        if event.destroyed {
+            let key = format!("{ASSIGNED_PREFIX}{}", pure(&event.subject));
+            self.store.kv.remove(Tree::PluginMeta, key.as_bytes())?;
+            return Ok(());
+        }
+        if event
+            .classes
+            .iter()
+            .any(|c| QUIET_CLASSES.contains(&c.as_str()))
         {
             return Ok(());
+        }
+        if event.props.contains(ASSIGNEES) {
+            self.handle_assignment(event, owners).await?;
         }
         let subject = pure(&event.subject);
         let ancestors = self
@@ -611,6 +632,111 @@ impl Notifier {
                 count: 1,
                 actors: actor.clone().into_iter().collect(),
                 props: event.props.clone(),
+                source: None,
+                action_required: false,
+                title: None,
+                body: None,
+            })?;
+        }
+        Ok(())
+    }
+
+    /// How the notifier spells an agent, so the assignees of a row compare
+    /// with Inbox owners.
+    fn agent_id(&self, agent: &str) -> String {
+        self.store
+            .normalize_subject(&Subject::from(crate::agents::migrate_legacy_agent_subject(
+                agent,
+            )))
+            .to_string()
+    }
+
+    /// Drives an Inbox owner shares with someone: their rights name the owner
+    /// and at least one other agent. A drive only its owner uses has nobody
+    /// to assign work to them.
+    async fn shared_drives(&self, owners: &HashMap<String, Owner>) -> BTreeSet<String> {
+        let mut out = BTreeSet::new();
+        for drive in self.query_class(urls::DRIVE).await {
+            let mut members = HashSet::new();
+            for prop in [urls::READ, urls::WRITE] {
+                for agent in subjects(&drive, prop) {
+                    members.insert(self.agent_id(&agent));
+                }
+            }
+            if members.len() > 1 && members.iter().any(|m| owners.contains_key(m)) {
+                out.insert(pure(&drive.get_subject().to_string()));
+            }
+        }
+        out
+    }
+
+    /// Tells every agent newly added to `assignees`, other than the one who
+    /// added them. Not batched: being given a task is not an edit.
+    async fn handle_assignment(
+        &self,
+        event: &DriveEvent,
+        owners: &HashMap<String, Owner>,
+    ) -> AtomicResult<()> {
+        let subject = pure(&event.subject);
+        let Ok(resource) = self
+            .store
+            .get_resource(&Subject::from(subject.clone()))
+            .await
+        else {
+            return Ok(());
+        };
+        let current: Vec<String> = subjects(&resource, ASSIGNEES)
+            .iter()
+            .map(|a| self.agent_id(a))
+            .collect();
+        let key = format!("{ASSIGNED_PREFIX}{subject}");
+        // Unknown before (the drive was not watched yet): everyone listed is
+        // taken as new, since the event says the list just changed.
+        let before: Vec<String> = self
+            .store
+            .kv
+            .get(Tree::PluginMeta, key.as_bytes())?
+            .and_then(|b| serde_json::from_slice(&b).ok())
+            .unwrap_or_default();
+        self.store.kv.insert(
+            Tree::PluginMeta,
+            key.as_bytes(),
+            &serde_json::to_vec(&current)?,
+        )?;
+        let actor = last_signer(&self.store, &resource)
+            .await
+            .map(|a| self.agent_id(&a));
+        let server_agent = self
+            .store
+            .get_default_agent()
+            .ok()
+            .map(|a| self.agent_id(&a.subject.to_string()));
+        if actor.is_some() && actor == server_agent {
+            return Ok(());
+        }
+        for agent in current.iter().filter(|a| !before.contains(a)) {
+            if actor.as_ref() == Some(agent) {
+                continue;
+            }
+            let Some(owner) = owners.get(agent) else {
+                continue;
+            };
+            if owner.prefs.muted_kinds.iter().any(|k| k == "assigned") {
+                continue;
+            }
+            if !can_read(&self.store, &resource, agent).await {
+                continue;
+            }
+            self.enqueue(Queued {
+                agent: agent.clone(),
+                about: subject.clone(),
+                kind: "assigned".into(),
+                first_at: event.at_ms,
+                // Due on the next delivery, like an announcement.
+                last_at: event.at_ms - self.quiet_ms,
+                count: 1,
+                actors: actor.clone().into_iter().collect(),
+                props: BTreeSet::new(),
                 source: None,
                 action_required: false,
                 title: None,
@@ -812,6 +938,8 @@ impl Notifier {
                     t
                 }
             }
+            "assigned" if nl => format!("Aan jou toegewezen: {what}"),
+            "assigned" => format!("Assigned to you: {what}"),
             "created" if nl => format!("Nieuw: {what}"),
             "created" => format!("New: {what}"),
             _ if nl => format!("Gewijzigd: {what}"),
@@ -829,6 +957,15 @@ impl Notifier {
                     };
                 }
                 b
+            }
+            "assigned" => {
+                if who.is_empty() {
+                    String::new()
+                } else if nl {
+                    format!("Door {who}")
+                } else {
+                    format!("By {who}")
+                }
             }
             "created" => {
                 if who.is_empty() {

@@ -97,7 +97,7 @@
     "https://atomicdata.dev/properties/parent": "https://atomicdata.dev/properties",
     "https://atomicdata.dev/properties/shortname": "notification-kind",
     "https://atomicdata.dev/properties/datatype": "https://atomicdata.dev/datatypes/string",
-    "https://atomicdata.dev/properties/description": "Why this concerns the recipient: `chat` (a message in a chat room), `comment` (a comment on something they made) or `reply` (a reply to their message)."
+    "https://atomicdata.dev/properties/description": "Why this concerns the recipient: `chat` (a message in a chat room), `comment` (a comment on something they made) or `reply` (a reply to their message) or `assigned` (they were added to a task's assignees)."
   },
   {
     "@id": "https://atomicdata.dev/properties/actor",
@@ -282,7 +282,7 @@
     "https://atomicdata.dev/properties/parent": "https://atomicdata.dev/properties",
     "https://atomicdata.dev/properties/shortname": "muted-notification-kinds",
     "https://atomicdata.dev/properties/datatype": "https://atomicdata.dev/datatypes/json",
-    "https://atomicdata.dev/properties/description": "On the Inbox: Notification kinds the owner does not want, such as `[\"changed\"]`. Kinds: `created`, `changed`, `announcement`, `chat`, `comment`, `reply`, `mention`."
+    "https://atomicdata.dev/properties/description": "On the Inbox: Notification kinds the owner does not want, such as `[\"changed\"]`. Kinds: `created`, `changed`, `assigned`, `announcement`, `chat`, `comment`, `reply`, `mention`."
   },
   {
     "@id": "https://atomicdata.dev/properties/notifyLanguage",

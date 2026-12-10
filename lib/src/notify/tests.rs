@@ -592,3 +592,119 @@ async fn the_changes_level_skips_new_items() {
     assert_eq!(d.len(), 1);
     assert_eq!(d[0].kind, "changed");
 }
+
+const TASK: &str = "https://example.test/classes/Task";
+
+#[tokio::test]
+async fn a_new_assignee_is_told_once_without_following_anything() {
+    let w = World::new().await;
+    let n = w.notifier();
+    // The first round only starts watching the drive Anna shares with Bert.
+    assert!(n.tick(crate::utils::now()).await.unwrap().is_empty());
+
+    let task = create_as(
+        &w.store,
+        &w.bert,
+        TASK,
+        Some(&w.council),
+        "Fix the roof",
+        vec![(ASSIGNEES, agents(&[&w.anna]))],
+    )
+    .await;
+
+    let deliveries = n.tick(crate::utils::now()).await.unwrap();
+    assert_eq!(deliveries.len(), 1, "{deliveries:?}");
+    let d = &deliveries[0];
+    assert_eq!(d.agent, w.anna.subject.to_string());
+    assert_eq!(d.kind, "assigned");
+    assert_eq!(pure(&d.about), pure(&task));
+    assert_eq!(d.title, "Assigned to you: Fix the roof");
+    assert_eq!(d.body, "By Bert");
+    let items = w.inbox_items().await;
+    assert_eq!(items.len(), 1);
+    assert_eq!(
+        text(&items[0], NOTIFICATION_KIND).as_deref(),
+        Some("assigned")
+    );
+
+    // Other edits, and adding someone else, say nothing more to Anna.
+    edit_as(
+        &w.store,
+        &w.bert,
+        &task,
+        urls::NAME,
+        Value::String("Fix the roof today".into()),
+    )
+    .await;
+    edit_as(
+        &w.store,
+        &w.bert,
+        &task,
+        ASSIGNEES,
+        agents(&[&w.anna, &w.bert]),
+    )
+    .await;
+    assert!(n.tick(later()).await.unwrap().is_empty());
+
+    // Taken off and, in a later round, put back on: told again. (Within one
+    // round the notifier only sees the list as it is now, so off and on again
+    // in between is no change.)
+    edit_as(&w.store, &w.bert, &task, ASSIGNEES, agents(&[&w.bert])).await;
+    assert!(n.tick(later()).await.unwrap().is_empty());
+    edit_as(&w.store, &w.bert, &task, ASSIGNEES, agents(&[&w.anna])).await;
+    let again = n.tick(later()).await.unwrap();
+    assert_eq!(again.len(), 1, "{again:?}");
+    assert_eq!(again[0].kind, "assigned");
+}
+
+#[tokio::test]
+async fn own_and_muted_assignments_are_quiet() {
+    let w = World::new().await;
+    let team = create_as(
+        &w.store,
+        &w.bert,
+        urls::DRIVE,
+        None,
+        "Team",
+        vec![
+            (urls::WRITE, agents(&[&w.anna, &w.bert])),
+            (urls::READ, agents(&[&w.anna, &w.bert])),
+        ],
+    )
+    .await;
+    let n = w.notifier();
+    n.tick(crate::utils::now()).await.unwrap();
+
+    // Anna takes a task herself.
+    create_as(
+        &w.store,
+        &w.anna,
+        TASK,
+        Some(&team),
+        "Mine",
+        vec![(ASSIGNEES, agents(&[&w.anna]))],
+    )
+    .await;
+    assert!(n.tick(later()).await.unwrap().is_empty());
+
+    // Anna does not want to hear about assignments.
+    edit_as(
+        &w.store,
+        &w.anna,
+        &w.inbox,
+        MUTED_KINDS,
+        Value::Json(serde_json::json!(["assigned"])),
+    )
+    .await;
+    create_as(
+        &w.store,
+        &w.bert,
+        TASK,
+        Some(&team),
+        "Yours",
+        vec![(ASSIGNEES, agents(&[&w.anna]))],
+    )
+    .await;
+    assert!(n.tick(later()).await.unwrap().is_empty());
+    assert!(w.inbox_items().await.is_empty());
+}
