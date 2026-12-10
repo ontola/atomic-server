@@ -55,6 +55,10 @@ interface BlankTableDraft {
   table?: Resource;
 }
 
+function revealSaveError(element: HTMLSpanElement | null) {
+  element?.scrollIntoView?.({ block: 'nearest' });
+}
+
 /** Carry corrections into the same resource when the first save failed. */
 async function updateDraft(resource: Resource, fields: Record<string, string>) {
   for (const [property, value] of Object.entries(fields)) {
@@ -394,7 +398,9 @@ export const NewTableDialog: FC<NewTableDialogProps> = ({
                 </React.Fragment>
               )}
               {error && (
-                <InlineErrMessage role='alert'>{error}</InlineErrMessage>
+                <InlineErrMessage ref={revealSaveError} role='alert'>
+                  {error}
+                </InlineErrMessage>
               )}
             </form>
           </WiderDialogContent>
