@@ -1556,8 +1556,11 @@ pub async fn import_vault_objects_into(
             }
         }
     }
-    // Left out, but its object is still credited: what this device holds of
-    // the drive does not depend on an entry that is not in it.
+    // Left out, and its object is not credited: the entry may belong to this
+    // drive after all (its parent can arrive with a later pull), and a
+    // credited object can be claimed by a checkpoint and pruned. The lane
+    // stops before it, as it does at an object that could not be read.
+    let mut undecided: HashSet<usize> = HashSet::new();
     for pending in held.values() {
         tracing::warn!(
             "Cloud Vault restore: the drive of {} could not be told from its parents; left out",
@@ -1565,10 +1568,14 @@ pub async fn import_vault_objects_into(
         );
         summary.out_of_scope += 1;
         summary.drive_unknown += 1;
+        undecided.extend(pending.entries.iter().map(|(from, _)| *from));
     }
 
     let mut waiting = Vec::new();
-    for (object_key, credit, entries) in read {
+    for (object, (object_key, credit, entries)) in read.into_iter().enumerate() {
+        if undecided.contains(&object) {
+            continue;
+        }
         if entries.is_empty() {
             progress.credit(credit);
         } else {
@@ -3752,6 +3759,39 @@ mod tests {
         let state = read_lane_state(&target, PSEUDONYM, OTHER);
         assert_eq!(state.imported_lanes.get(DEVICE), Some(&2));
         assert!(!plan_pull(&state, OTHER, &heads, &keys, 0).behind);
+
+        // A resource whose parent is not known yet is left out, and its
+        // segment is not counted as held: the next pull fetches it again.
+        put(
+            3,
+            Pack::new(vec![entry("did:ad:late", "did:ad:later-folder")], vec![]),
+        );
+        let summary = pull(vec![segment_key(PSEUDONYM, DEVICE, 3)]).await;
+        assert_eq!(summary.drive_unknown, 1, "{summary:?}");
+        assert!(target.get_resource(&"did:ad:late".into()).await.is_err());
+        let state = read_lane_state(&target, PSEUDONYM, OTHER);
+        assert_eq!(state.imported_lanes.get(DEVICE), Some(&2));
+
+        // Once its parent arrives, both segments are written and counted.
+        put(
+            4,
+            Pack::new(vec![entry("did:ad:later-folder", drive)], vec![]),
+        );
+        let keys = vault.list(&drive_prefix(PSEUDONYM)).unwrap();
+        let heads = BTreeMap::from([(DEVICE.to_string(), 4)]);
+        let plan = plan_pull(&state, OTHER, &heads, &keys, 0);
+        assert_eq!(
+            plan.objects,
+            vec![
+                segment_key(PSEUDONYM, DEVICE, 3),
+                segment_key(PSEUDONYM, DEVICE, 4)
+            ]
+        );
+        let summary = pull(plan.objects).await;
+        assert_eq!(summary.drive_unknown, 0, "{summary:?}");
+        assert!(target.get_resource(&"did:ad:late".into()).await.is_ok());
+        let state = read_lane_state(&target, PSEUDONYM, OTHER);
+        assert_eq!(state.imported_lanes.get(DEVICE), Some(&4));
     }
 
     /// Restores get retried, and lanes from several devices overlap by design.
