@@ -21,3 +21,11 @@ level = 0
 [output.html.redirect]
 "/js-sdks.html" = "tooling.html"
 "/rust.html" = "tooling.html"
+
+# Use cases from before Atomic Sync, removed because Atomic does not serve
+# them today. Targets are relative to the old page's folder.
+"/usecases/e-commerce.html" = "intro.html"
+"/usecases/surveys.html" = "../app/forms.html"
+"/usecases/verifiable-credentials.html" = "../commits/intro.html"
+"/usecases/data-catalog.html" = "intro.html"
+"/usecases/food-labels.html" = "intro.html"
