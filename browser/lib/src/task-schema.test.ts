@@ -24,4 +24,11 @@ it('ships each shared property and option with consistent embedded definitions',
       'https://atomicdata.dev/properties/datatype'
     ],
   ).toBe('https://atomicdata.dev/datatypes/markdown');
+  const assignees = byId.get(taskSchema.properties.assignees);
+  expect(assignees?.['https://atomicdata.dev/properties/datatype']).toBe(
+    'https://atomicdata.dev/datatypes/resourceArray',
+  );
+  expect(assignees?.['https://atomicdata.dev/properties/classtype']).toBe(
+    'https://atomicdata.dev/classes/Agent',
+  );
 });

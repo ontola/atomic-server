@@ -1,0 +1,116 @@
+import { canonicalizeScheme, toLegacyScheme } from '@tomic/lib';
+import { taskSchema } from '@tomic/react';
+
+/** The groups of My tasks, in the order they are shown. */
+export type DueGroup = 'overdue' | 'today' | 'thisWeek' | 'later' | 'noDate';
+
+export const DUE_GROUPS: readonly DueGroup[] = [
+  'overdue',
+  'today',
+  'thisWeek',
+  'later',
+  'noDate',
+];
+
+/** `YYYY-MM-DD` of `date` in local time, the shape a `date` value has. */
+export function localDateKey(date: Date): string {
+  const pad = (n: number) => String(n).padStart(2, '0');
+
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+}
+
+/** The Sunday that ends `today`'s week (weeks start on Monday). */
+function endOfWeekKey(today: Date): string {
+  const end = new Date(today);
+  const daysToSunday = (7 - today.getDay()) % 7;
+  end.setDate(today.getDate() + daysToSunday);
+
+  return localDateKey(end);
+}
+
+/** A due date as `YYYY-MM-DD`, or undefined when it is not a date. */
+export function dueDateKey(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined;
+
+  const key = value.slice(0, 10);
+
+  return /^\d{4}-\d{2}-\d{2}$/.test(key) ? key : undefined;
+}
+
+/** Which group a due date falls in, seen from `today`. */
+export function dueGroup(due: unknown, today: Date): DueGroup {
+  const key = dueDateKey(due);
+
+  if (!key) return 'noDate';
+
+  const todayKey = localDateKey(today);
+
+  if (key < todayKey) return 'overdue';
+  if (key === todayKey) return 'today';
+  if (key <= endOfWeekKey(today)) return 'thisWeek';
+
+  return 'later';
+}
+
+/** Whether a task's status says it is finished. */
+export function isTaskDone(status: unknown): boolean {
+  return Array.isArray(status) && status.includes(taskSchema.tags.Done);
+}
+
+export interface TaskLike {
+  subject: string;
+  due: unknown;
+  status: unknown;
+  createdAt?: number;
+}
+
+/**
+ * Open tasks per group, in group order, leaving out empty groups. Within a
+ * group the earliest due date comes first, then the oldest task.
+ */
+export function groupTasks<T extends TaskLike>(
+  tasks: T[],
+  today: Date,
+): Array<{ group: DueGroup; tasks: T[] }> {
+  const byGroup = new Map<DueGroup, T[]>();
+
+  for (const task of tasks) {
+    if (isTaskDone(task.status)) continue;
+
+    const group = dueGroup(task.due, today);
+    const list = byGroup.get(group) ?? [];
+    list.push(task);
+    byGroup.set(group, list);
+  }
+
+  const order = (a: T, b: T) => {
+    const dueA = dueDateKey(a.due) ?? '';
+    const dueB = dueDateKey(b.due) ?? '';
+
+    if (dueA !== dueB) return dueA < dueB ? -1 : 1;
+
+    return (a.createdAt ?? 0) - (b.createdAt ?? 0);
+  };
+
+  return DUE_GROUPS.filter(group => byGroup.has(group)).map(group => ({
+    group,
+    tasks: byGroup.get(group)!.sort(order),
+  }));
+}
+
+/** Whether `assignees` names `agent`, in either spelling of its scheme. */
+export function isAssignedTo(assignees: unknown, agent: string): boolean {
+  const me = canonicalizeScheme(agent);
+
+  return (
+    Array.isArray(assignees) &&
+    assignees.some(a => typeof a === 'string' && canonicalizeScheme(a) === me)
+  );
+}
+
+/** Both spellings of an agent subject (`atomic:` and `did:ad:`), to query by. */
+export function agentSpellings(agent: string): string[] {
+  return [
+    ...new Set([agent, canonicalizeScheme(agent), toLegacyScheme(agent)]),
+  ];
+}

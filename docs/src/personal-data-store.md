@@ -34,5 +34,5 @@ Be honest about the trade-offs: losing the secret means losing access, and losin
 ## Related
 
 - [Local-first and data ownership](local-first.md)
-- [Personal data stores as a use case](usecases/personal-data-store.md)
+- [Building a personal data app](usecases/personal-data-store.md)
 - [Authentication](authentication.md) and [Agents](agents.md)

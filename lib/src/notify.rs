@@ -24,6 +24,15 @@
 //! - **`PushRegistration`** (a child of the Inbox): one per device, with the
 //!   `pushEndpoint` URL its push distributor gave it.
 //!
+//! **`assigned`**: when an agent is added to a row's `task/v1/assignees` by
+//! someone else, that agent is told, follow or not. The notifier watches the
+//! drives an Inbox owner shares with someone (read or write rights naming
+//! more than one agent) and compares the list right before and right after
+//! each commit that touched it, read from the row's Loro history, so only an
+//! agent the commit added hears about it, and the one who signed that commit
+//! is the one named. A change that arrives as a replica (peer sync) carries
+//! no commit and is told by the node that took the commit.
+//!
 //! An **`Announcement`** is the explicit kind: someone who may write next to a
 //! resource tells chosen `recipients` about it ("the new version of this
 //! document is up", "action needed"), whether or not they follow anything.
@@ -78,6 +87,9 @@ pub const MUTED_KINDS: &str = "https://atomicdata.dev/properties/mutedNotificati
 pub const NOTIFY_LANGUAGE: &str = "https://atomicdata.dev/properties/notifyLanguage";
 pub const PUSH_REGISTRATION: &str = "https://atomicdata.dev/classes/PushRegistration";
 pub const PUSH_ENDPOINT: &str = "https://atomicdata.dev/properties/pushEndpoint";
+/// The shared task vocabulary's Agents responsible for a row
+/// (`lib/defaults/tasks.json`).
+pub const ASSIGNEES: &str = "https://atomicdata.dev/task/v1/assignees";
 
 /// The notifier's name as a consumer of drive events.
 pub const CONSUMER: &str = "notifier";
@@ -179,7 +191,7 @@ pub struct Delivery {
     pub agent: String,
     /// The Notification in the Inbox (empty for a digest).
     pub notification: String,
-    /// `created`, `changed`, `announcement` or `digest`.
+    /// `created`, `changed`, `assigned`, `announcement` or `digest`.
     pub kind: String,
     pub title: String,
     pub body: String,
@@ -463,8 +475,9 @@ impl Notifier {
             .collect();
         let follows = self.follows(&owners).await;
 
-        // The drives to watch: those holding something followed.
-        let mut drives: BTreeSet<String> = BTreeSet::new();
+        // The drives to watch: those holding something followed, and those
+        // where someone can be given a task.
+        let mut followed: BTreeSet<String> = BTreeSet::new();
         for f in &follows {
             if let Ok(r) = self
                 .store
@@ -472,11 +485,14 @@ impl Notifier {
                 .await
             {
                 if let Some(d) = drive_of(&self.store, &r).await {
-                    drives.insert(d);
+                    followed.insert(d);
                 }
             }
         }
+        let mut drives = followed.clone();
+        drives.extend(self.shared_drives(&by_agent).await);
         for drive in &drives {
+            let is_followed = followed.contains(drive);
             if !self.store.drive_events_enabled(drive) {
                 self.store.enable_drive_events(drive)?;
                 // Start from now: what happened before anyone followed is old.
@@ -490,7 +506,8 @@ impl Notifier {
                     break;
                 };
                 for event in &batch {
-                    self.handle_event(event, &follows, &by_agent).await?;
+                    self.handle_event(event, &follows, &by_agent, is_followed)
+                        .await?;
                 }
                 self.store.ack_events(drive, CONSUMER, last)?;
                 if batch.len() < 200 {
@@ -508,6 +525,7 @@ impl Notifier {
         event: &DriveEvent,
         follows: &[FollowRow],
         owners: &HashMap<String, Owner>,
+        followed: bool,
     ) -> AtomicResult<()> {
         if event.destroyed
             || event
@@ -515,6 +533,15 @@ impl Notifier {
                 .iter()
                 .any(|c| QUIET_CLASSES.contains(&c.as_str()))
         {
+            return Ok(());
+        }
+        if event.props.contains(ASSIGNEES) {
+            self.handle_assignment(event, owners).await?;
+        }
+        // A drive watched only for assignments (shared, nothing followed in
+        // it) costs one event row per commit and this check: every other
+        // event stops here, before the parent walk and resource reads below.
+        if !followed {
             return Ok(());
         }
         let subject = pure(&event.subject);
@@ -553,7 +580,10 @@ impl Notifier {
         else {
             return Ok(());
         };
-        let actor = last_signer(&self.store, &resource).await;
+        let actor = match &event.signer {
+            Some(signer) => Some(signer.clone()),
+            None => last_signer(&self.store, &resource).await,
+        };
         let server_agent = self
             .store
             .get_default_agent()
@@ -611,6 +641,110 @@ impl Notifier {
                 count: 1,
                 actors: actor.clone().into_iter().collect(),
                 props: event.props.clone(),
+                source: None,
+                action_required: false,
+                title: None,
+                body: None,
+            })?;
+        }
+        Ok(())
+    }
+
+    /// How the notifier spells an agent, so the assignees of a row compare
+    /// with Inbox owners.
+    fn agent_id(&self, agent: &str) -> String {
+        self.store
+            .normalize_subject(&Subject::from(crate::agents::migrate_legacy_agent_subject(
+                agent,
+            )))
+            .to_string()
+    }
+
+    /// Drives an Inbox owner shares with someone: their rights name the owner
+    /// and at least one other agent. A drive only its owner uses has nobody
+    /// to assign work to them.
+    async fn shared_drives(&self, owners: &HashMap<String, Owner>) -> BTreeSet<String> {
+        let mut out = BTreeSet::new();
+        for drive in self.query_class(urls::DRIVE).await {
+            let mut members = HashSet::new();
+            for prop in [urls::READ, urls::WRITE] {
+                for agent in subjects(&drive, prop) {
+                    members.insert(self.agent_id(&agent));
+                }
+            }
+            if members.len() > 1 && members.iter().any(|m| owners.contains_key(m)) {
+                out.insert(pure(&drive.get_subject().to_string()));
+            }
+        }
+        out
+    }
+
+    /// Tells every agent this event's commit added to `assignees`, other
+    /// than the one who signed it. Not batched: being given a task is not an
+    /// edit.
+    async fn handle_assignment(
+        &self,
+        event: &DriveEvent,
+        owners: &HashMap<String, Owner>,
+    ) -> AtomicResult<()> {
+        // Both lists come from the row's history at this commit, not from
+        // what the notifier saw before: a row assigned before its drive was
+        // watched, or edited again before this round, still compares right.
+        let (Some((before, after)), Some(signer)) = (event.states(&self.store), &event.signer)
+        else {
+            return Ok(());
+        };
+        let actor = self.agent_id(signer);
+        let server_agent = self
+            .store
+            .get_default_agent()
+            .ok()
+            .map(|a| self.agent_id(&a.subject.to_string()));
+        if Some(&actor) == server_agent.as_ref() {
+            return Ok(());
+        }
+        let assignees = |r: &Resource| -> Vec<String> {
+            subjects(r, ASSIGNEES)
+                .iter()
+                .map(|a| self.agent_id(a))
+                .collect()
+        };
+        let before = assignees(&before);
+        let added: Vec<String> = assignees(&after)
+            .into_iter()
+            .filter(|a| !before.contains(a) && *a != actor)
+            .collect();
+        if added.is_empty() {
+            return Ok(());
+        }
+        let subject = pure(&event.subject);
+        let Ok(resource) = self
+            .store
+            .get_resource(&Subject::from(subject.clone()))
+            .await
+        else {
+            return Ok(());
+        };
+        for agent in added {
+            let Some(owner) = owners.get(&agent) else {
+                continue;
+            };
+            if owner.prefs.muted_kinds.iter().any(|k| k == "assigned") {
+                continue;
+            }
+            if !can_read(&self.store, &resource, &agent).await {
+                continue;
+            }
+            self.enqueue(Queued {
+                agent,
+                about: subject.clone(),
+                kind: "assigned".into(),
+                first_at: event.at_ms,
+                // Due on the next delivery, like an announcement.
+                last_at: event.at_ms - self.quiet_ms,
+                count: 1,
+                actors: vec![actor.clone()],
+                props: BTreeSet::new(),
                 source: None,
                 action_required: false,
                 title: None,
@@ -812,6 +946,8 @@ impl Notifier {
                     t
                 }
             }
+            "assigned" if nl => format!("Aan jou toegewezen: {what}"),
+            "assigned" => format!("Assigned to you: {what}"),
             "created" if nl => format!("Nieuw: {what}"),
             "created" => format!("New: {what}"),
             _ if nl => format!("Gewijzigd: {what}"),
@@ -829,6 +965,15 @@ impl Notifier {
                     };
                 }
                 b
+            }
+            "assigned" => {
+                if who.is_empty() {
+                    String::new()
+                } else if nl {
+                    format!("Door {who}")
+                } else {
+                    format!("By {who}")
+                }
             }
             "created" => {
                 if who.is_empty() {

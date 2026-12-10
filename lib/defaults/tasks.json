@@ -42,8 +42,23 @@
     ],
     "https://atomicdata.dev/properties/name": "Assignee",
     "https://atomicdata.dev/properties/shortname": "assignee",
-    "https://atomicdata.dev/properties/description": "Free-text assignee label. Not an identity or person relation.",
+    "https://atomicdata.dev/properties/description": "Legacy free-text assignee label, kept readable for existing tables. Not an identity or person relation: new tables use assignees.",
     "https://atomicdata.dev/properties/datatype": "https://atomicdata.dev/datatypes/string",
+    "https://atomicdata.dev/properties/parent": "https://atomicdata.dev/task/v1",
+    "https://atomicdata.dev/properties/read": [
+      "https://atomicdata.dev/agents/publicAgent"
+    ]
+  },
+  {
+    "@id": "https://atomicdata.dev/task/v1/assignees",
+    "https://atomicdata.dev/properties/isA": [
+      "https://atomicdata.dev/classes/Property"
+    ],
+    "https://atomicdata.dev/properties/name": "Assignees",
+    "https://atomicdata.dev/properties/shortname": "assignees",
+    "https://atomicdata.dev/properties/description": "The people or agents responsible for the task. Each is an Agent, a person or an AI agent alike.",
+    "https://atomicdata.dev/properties/datatype": "https://atomicdata.dev/datatypes/resourceArray",
+    "https://atomicdata.dev/properties/classtype": "https://atomicdata.dev/classes/Agent",
     "https://atomicdata.dev/properties/parent": "https://atomicdata.dev/task/v1",
     "https://atomicdata.dev/properties/read": [
       "https://atomicdata.dev/agents/publicAgent"
@@ -123,6 +138,7 @@
       "https://atomicdata.dev/task/v1/status",
       "https://atomicdata.dev/task/v1/body",
       "https://atomicdata.dev/task/v1/assignee",
+      "https://atomicdata.dev/task/v1/assignees",
       "https://atomicdata.dev/task/v1/due-date"
     ],
     "https://atomicdata.dev/properties/read": [

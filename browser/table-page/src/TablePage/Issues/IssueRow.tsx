@@ -1,7 +1,7 @@
 import { resourceTheme } from '@tomic/resource-ui/theme';
 import { commits, useResource, useTitle } from '@tomic/react';
 import { styled } from 'styled-components';
-import { type JSX } from 'react';
+import { type JSX, type ReactNode } from 'react';
 import {
   FaRegCircleDot,
   FaRegCircleCheck,
@@ -27,6 +27,12 @@ interface IssueRowProps {
   numberProp: string | undefined;
   readOnly: boolean;
   onToggleClosed: (subject: string, closed: boolean) => void | Promise<void>;
+  /** Shown in the line under the title instead of `opened …`: My tasks puts
+   *  the due date and the drive there. */
+  meta?: ReactNode;
+  /** The toggle's words. A task list says "Done" where an issue list says
+   *  "Close". */
+  closeLabel?: string;
 }
 
 /**
@@ -41,6 +47,8 @@ export function IssueRow({
   numberProp,
   readOnly,
   onToggleClosed,
+  meta,
+  closeLabel,
 }: IssueRowProps): JSX.Element {
   const resource = useResource(subject);
   const [title] = useTitle(resource);
@@ -79,7 +87,7 @@ export function IssueRow({
         </TitleLine>
         <Meta>
           {shownNumber !== undefined && <span>#{shownNumber}</span>}
-          {opened && <span>opened {opened}</span>}
+          {meta ?? (opened && <span>opened {opened}</span>)}
         </Meta>
       </Body>
       <Side>
@@ -96,10 +104,16 @@ export function IssueRow({
             subtle
             type='button'
             // The visible word alone is ambiguous in a list of them.
-            aria-label={closed ? `Reopen ${title}` : `Close ${title}`}
+            aria-label={
+              closed
+                ? `Reopen ${title}`
+                : closeLabel
+                  ? `${closeLabel} ${title}`
+                  : `Close ${title}`
+            }
             onClick={() => void onToggleClosed(subject, !closed)}
           >
-            {closed ? 'Reopen' : 'Close'}
+            {closed ? 'Reopen' : (closeLabel ?? 'Close')}
           </ToggleButton>
         )}
       </Side>
@@ -114,6 +128,11 @@ const ToggleButton = styled(Button)`
   font-size: 0.85em;
 
   &:focus-visible {
+    opacity: 1;
+  }
+
+  /* No hover on touch screens: keep it reachable. */
+  @media (hover: none) {
     opacity: 1;
   }
 `;

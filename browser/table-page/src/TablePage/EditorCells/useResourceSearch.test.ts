@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { pastedSubject } from './useResourceSearch.js';
+import { agentChoices, pastedSubject } from './useResourceSearch.js';
 
 describe('pastedSubject', () => {
   it('accepts atomic: and did:ad: subjects', () => {
@@ -20,5 +20,25 @@ describe('pastedSubject', () => {
     expect(pastedSubject('joep')).toBeUndefined();
     expect(pastedSubject('atomic design')).toBeUndefined();
     expect(pastedSubject('')).toBeUndefined();
+  });
+});
+
+describe('agentChoices', () => {
+  const publicAgent = 'https://atomicdata.dev/agents/publicAgent';
+
+  it('offers me first, then the drive members, once each', () => {
+    expect(
+      agentChoices(
+        'did:ad:agent:me',
+        ['did:ad:agent:sanne', 'did:ad:agent:me'],
+        ['did:ad:agent:polle', 'did:ad:agent:sanne'],
+      ),
+    ).toEqual(['did:ad:agent:me', 'did:ad:agent:sanne', 'did:ad:agent:polle']);
+  });
+
+  it('leaves out the public agent', () => {
+    expect(
+      agentChoices(undefined, [], [publicAgent, 'did:ad:agent:a']),
+    ).toEqual(['did:ad:agent:a']);
   });
 });

@@ -1812,13 +1812,13 @@ msgid "Toggle whether this resource appears in your Favorites."
 msgstr "Toggle whether this resource appears in your Favorites."
 
 #: ../data-browser/src/actions/resourceActions.tsx
-#: ../table-page/src/DashboardPage/blocks/ViewBlock.tsx
 #: ../data-browser/src/chunks/PluginRuns/CatalogApps.tsx
-#: ../table-page/src/TablePage/Issues/IssueRow.tsx
-#: ../table-page/src/TablePage/Kanban/KanbanCard.tsx
 #: ../data-browser/src/components/Settings/DriveSettings.tsx
 #: ../data-browser/src/components/Settings/DriveSettings.tsx
 #: ../data-browser/src/routes/IntegrationStore.tsx
+#: ../table-page/src/DashboardPage/blocks/ViewBlock.tsx
+#: ../table-page/src/TablePage/Issues/IssueRow.tsx
+#: ../table-page/src/TablePage/Kanban/KanbanCard.tsx
 msgid "Open"
 msgstr "Open"
 
@@ -2000,10 +2000,10 @@ msgstr "Create"
 msgid "Ok"
 msgstr "Ok"
 
-#: ../table-page/src/DashboardPage/BlockConfigDialog.tsx
 #: ../data-browser/src/chunks/FormBuilder/FieldOptions/LinkOptionsDialog.tsx
 #: ../data-browser/src/components/forms/NewForm/CustomCreateActions/CustomForms/NewTableDialog.tsx
 #: ../data-browser/src/views/OntologyPage/Class/NewClassInstanceButton.tsx
+#: ../table-page/src/DashboardPage/BlockConfigDialog.tsx
 msgid "Table"
 msgstr "Table"
 
@@ -3405,6 +3405,7 @@ msgstr "Setting up the calendar…"
 msgid "Previous month"
 msgstr "Previous month"
 
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
 #: ../table-page/src/TablePage/Calendar/CalendarView.tsx
 msgid "Today"
 msgstr "Today"
@@ -8085,6 +8086,7 @@ msgid "<0/> Copy link"
 msgstr "<0/> Copy link"
 
 #: ../data-browser/src/chunks/FormBuilder/ConditionsEditor.tsx
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
 #: ../data-browser/src/components/Share/ShareDialog.tsx
 #: ../data-browser/src/views/Installation/InstallationPage.tsx
 msgid "Done"
@@ -8567,11 +8569,6 @@ msgstr "Reopen"
 #: ../table-page/src/TablePage/Issues/IssueRow.tsx
 msgid "Reopen {0}"
 msgstr "Reopen {0}"
-
-#. 0: title
-#: ../table-page/src/TablePage/Issues/IssueRow.tsx
-msgid "Close {0}"
-msgstr "Close {0}"
 
 #: ../table-page/src/TablePage/Issues/IssuesView.tsx
 msgid "This table has no status or checkbox column to tell open from closed, so it cannot be shown as an issue list."
@@ -14398,9 +14395,299 @@ msgstr "Cloud Vault could only restore part of this workspace. Some history or f
 msgid "Downloading to this device: {0} of {1} items…"
 msgstr "Downloading to this device: {0} of {1} items…"
 
+#~ msgid "This view cannot connect an account"
+#~ msgstr "This view cannot connect an account"
+
+#~ msgid "Return to the app"
+#~ msgstr "Return to the app"
+
+#~ msgid "Built-in app"
+#~ msgstr "Built-in app"
+
+#~ msgid "A registered app delivered by this Atomic Server release."
+#~ msgstr "A registered app delivered by this Atomic Server release."
+
+#~ msgid "Legacy Accounts container"
+#~ msgstr "Legacy Accounts container"
+
+#~ msgid "Installation-owned compatibility data retained after moving source roots directly under the App."
+#~ msgstr "Installation-owned compatibility data retained after moving source roots directly under the App."
+
+#~ msgid "Integration API description"
+#~ msgstr "Integration API description"
+
+#~ msgid "Public composed OpenAPI metadata saved from the configured integration catalog."
+#~ msgstr "Public composed OpenAPI metadata saved from the configured integration catalog."
+
+#~ msgid "Integration API selection"
+#~ msgstr "Integration API selection"
+
+#~ msgid "Public catalog consumer selections for the saved API description."
+#~ msgstr "Public catalog consumer selections for the saved API description."
+
+#~ msgid "Integration connection manager"
+#~ msgstr "Integration connection manager"
+
+#~ msgid "A native provider setup resource accessed from Apps rather than the drive tree."
+#~ msgstr "A native provider setup resource accessed from Apps rather than the drive tree."
+
+#~ msgid "Principal App index"
+#~ msgstr "Principal App index"
+
+#~ msgid "Native lookup hint for validated principal Apps; registrations remain authoritative."
+#~ msgstr "Native lookup hint for validated principal Apps; registrations remain authoritative."
+
+#~ msgid "Principal App registration key"
+#~ msgstr "Principal App registration key"
+
+#~ msgid "Native-only typed principal installation identity; independent of physical location."
+#~ msgstr "Native-only typed principal installation identity; independent of physical location."
+
+#~ msgid "Principal App registration complete"
+#~ msgstr "Principal App registration complete"
+
+#~ msgid "Native recovery marker written after promotion reaches its drive destination."
+#~ msgstr "Native recovery marker written after promotion reaches its drive destination."
+
+#~ msgid "Registered principal App"
+#~ msgstr "Registered principal App"
+
+#~ msgid "Native-only registration target retained across same-drive moves."
+#~ msgstr "Native-only registration target retained across same-drive moves."
+
+#~ msgid "Connected platform tables"
+#~ msgstr "Connected platform tables"
+
+#~ msgid "Drive-owned lookup of platform identity to Atomic table, independent of parent path."
+#~ msgstr "Drive-owned lookup of platform identity to Atomic table, independent of parent path."
+
+#~ msgid "Syncable platform ID"
+#~ msgstr "Syncable platform ID"
+
+#~ msgid "Platform identifier in the selected integration proxy catalog."
+#~ msgstr "Platform identifier in the selected integration proxy catalog."
+
+#~ msgid "Integration proxy origin"
+#~ msgstr "Integration proxy origin"
+
+#~ msgid "The HTTPS origin of the proxy describing this platform."
+#~ msgstr "The HTTPS origin of the proxy describing this platform."
+
+#~ msgid "Principal App registration"
+#~ msgstr "Principal App registration"
+
+#~ msgid "Native uniqueness registration outside any integration iframe write root."
+#~ msgstr "Native uniqueness registration outside any integration iframe write root."
+
+#~ msgid "Syncable account"
+#~ msgstr "Syncable account"
+
+#~ msgid "A connected account through which remote collection instances can be discovered."
+#~ msgstr "A connected account through which remote collection instances can be discovered."
+
+#~ msgid "Loading integration proxy catalog…"
+#~ msgstr "Loading integration proxy catalog…"
+
+#~ msgid "Could not load apps from {0}: {1}"
+#~ msgstr "Could not load apps from {0}: {1}"
+
+#~ msgid "The app is ready, but its icon could not be loaded."
+#~ msgstr "The app is ready, but its icon could not be loaded."
+
+#~ msgid "Could not determine installed services: {0}"
+#~ msgstr "Could not determine installed services: {0}"
+
+#~ msgid "No matching services."
+#~ msgstr "No matching services."
+
+#~ msgid "Add to Drive"
+#~ msgstr "Add to Drive"
+
+#~ msgid "Add {0} to drive"
+#~ msgstr "Add {0} to drive"
+
+#~ msgid "Integration proxy apps"
+#~ msgstr "Integration proxy apps"
+
+#~ msgid "GitLab"
+#~ msgstr "GitLab"
+
+#~ msgid "Todoist"
+#~ msgstr "Todoist"
+
+#~ msgid "Spotify"
+#~ msgstr "Spotify"
+
+#~ msgid "Airtable"
+#~ msgstr "Airtable"
+
+#~ msgid "Discord"
+#~ msgstr "Discord"
+
+#~ msgid "Notion"
+#~ msgstr "Notion"
+
+#~ msgid "Moneybird"
+#~ msgstr "Moneybird"
+
+#~ msgid "Clockify"
+#~ msgstr "Clockify"
+
+#~ msgid "Loading stored rows…"
+#~ msgstr "Loading stored rows…"
+
+#~ msgid "Opening Sync…"
+#~ msgstr "Opening Sync…"
+
+#~ msgid "No stored rows yet."
+#~ msgstr "No stored rows yet."
+
+#~ msgid "Syncable Collection"
+#~ msgstr "Syncable Collection"
+
+#~ msgid "Open integration App"
+#~ msgstr "Open integration App"
+
+#~ msgid "From the configured integration proxy at <0/> . Add a service to browse its catalog collections and sync data into your drive."
+#~ msgstr "From the configured integration proxy at <0/> . Add a service to browse its catalog collections and sync data into your drive."
+
+#~ msgid "The app did not start. Try again."
+#~ msgstr "The app did not start. Try again."
+
+#~ msgid "The app could not be prepared"
+#~ msgstr "The app could not be prepared"
+
+#~ msgid "Saved filter"
+#~ msgstr "Saved filter"
+
+#~ msgid "Paused"
+#~ msgstr "Paused"
+
+#~ msgid "Queued"
+#~ msgstr "Queued"
+
+#~ msgid "Syncing"
+#~ msgstr "Syncing"
+
+#~ msgid "Needs attention"
+#~ msgstr "Needs attention"
+
+#~ msgid "Partially synced"
+#~ msgstr "Partially synced"
+
+#~ msgid "Synced"
+#~ msgstr "Synced"
+
+#~ msgid "Ready to sync"
+#~ msgstr "Ready to sync"
+
+#~ msgid "Rename filter"
+#~ msgstr "Rename filter"
+
+#~ msgid "Filter name"
+#~ msgstr "Filter name"
+
+#~ msgid "Save name"
+#~ msgstr "Save name"
+
+#~ msgid "Sync settings"
+#~ msgstr "Sync settings"
+
+#~ msgid "Manage sync filters"
+#~ msgstr "Manage sync filters"
+
+#~ msgid "Saved collection filters"
+#~ msgstr "Saved collection filters"
+
+#~ msgid "This saved filter is unavailable or no longer belongs to this collection."
+#~ msgstr "This saved filter is unavailable or no longer belongs to this collection."
+
+#~ msgid "All cached rows"
+#~ msgstr "All cached rows"
+
+#~ msgid "This filter has no completed sync yet. Choose All cached rows to browse data stored by other filters or earlier imports."
+#~ msgstr "This filter has no completed sync yet. Choose All cached rows to browse data stored by other filters or earlier imports."
+
+#~ msgid "Related collections"
+#~ msgstr "Related collections"
+
+#~ msgid "Syncable Collections"
+#~ msgstr "Syncable Collections"
+
+#: ../data-browser/src/actions/appMenuItems.tsx
+#: ../data-browser/src/actions/appMenuItems.tsx
+msgid "New task"
+msgstr "New task"
+
+#: ../data-browser/src/actions/appMenuItems.tsx
+msgid "Could not add the task"
+msgstr "Could not add the task"
+
+#: ../data-browser/src/actions/appMenuItems.tsx
+msgid "Add a task assigned to you in this drive."
+msgstr "Add a task assigned to you in this drive."
+
+#: ../data-browser/src/actions/appMenuItems.tsx
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+#: ../data-browser/src/components/SideBar/AccountMenu.tsx
+#: ../data-browser/src/components/SideBar/AccountMenu.tsx
+msgid "My tasks"
+msgstr "My tasks"
+
+#: ../data-browser/src/routes/MyTasksRoute.tsx
+msgid "Sign in to see the tasks assigned to you."
+msgstr "Sign in to see the tasks assigned to you."
+
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+msgid "Overdue"
+msgstr "Overdue"
+
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+msgid "This week"
+msgstr "This week"
+
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+msgid "Later"
+msgstr "Later"
+
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+msgid "No date"
+msgstr "No date"
+
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+msgid "Rows assigned to you in the drives stored on this device."
+msgstr "Rows assigned to you in the drives stored on this device."
+
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+msgid "Rows assigned to you in this drive."
+msgstr "Rows assigned to you in this drive."
+
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+msgid "Nothing assigned to you. Add yourself to the Assignees of a row in a task table, and it shows up here."
+msgstr "Nothing assigned to you. Add yourself to the Assignees of a row in a task table, and it shows up here."
+
+#. 0: formatDue(due)
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+msgid "Due {0}"
+msgstr "Due {0}"
+
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+msgid "Loading tasks"
+msgstr "Loading tasks"
+
+#. 0: who; 1: on
+#: ../data-browser/src/components/Notifications/NotificationList.tsx
+msgid "{0} assigned {1} to you"
+msgstr "{0} assigned {1} to you"
+
 #: ../data-browser/src/helpers/managed/vault.ts
 msgid "Cloud Vault did not answer in time."
 msgstr "Cloud Vault did not answer in time."
+
+#. 0: title
+#: ../table-page/src/TablePage/Issues/IssueRow.tsx
+msgid "Close {0}"
+msgstr "Close {0}"
 
 #: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
 msgid "Server timed out. Try again"

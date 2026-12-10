@@ -9,6 +9,7 @@ export const pathNames = {
   // Old name of the Apps page; redirects (see IntegrationStoreRoute).
   integrations: '/integrations',
   notifications: '/notifications',
+  myTasks: '/my-tasks',
   sync: '/sync',
   storage: '/storage',
   serverSettings: '/server',
@@ -49,6 +50,7 @@ export const paths = {
   apps: `${pathNames.app}${pathNames.apps}`,
   integrations: `${pathNames.app}${pathNames.integrations}`,
   notifications: `${pathNames.app}${pathNames.notifications}`,
+  myTasks: `${pathNames.app}${pathNames.myTasks}`,
   // `/app/sync` itself only redirects here (see SyncRoute).
   sync: `${pathNames.app}${pathNames.appSettings}?section=sync`,
   storage: `${pathNames.app}${pathNames.storage}`,
