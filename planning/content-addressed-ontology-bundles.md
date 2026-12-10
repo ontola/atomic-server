@@ -18,6 +18,10 @@ The ontology namespace is a stable logical source identity, not a bundle revisio
 
 Properties remain independent of Classes. `classtype: "#user"` hashes as the literal symbol; it does not dereference and substitute a Class hash. When the property is used by a bundle, the bundle's Class-name mapping resolves the symbol. This keeps Property identity stable when the `user` Class changes, and allows recursion.
 
+For bundled Properties and content-addressed Classes, the canonical hash input excludes the parent atom. The ontology namespace comes from the source definition. Installation parents each Property and Class to the drive-bound Ontology instance for that revision. Existing v1 Properties retain their parent-derived namespace.
+
+Installing the same bundle on two drives gives identical term IDs but distinct installation parents. A store currently has one resource per subject with one parent. Overwriting that parent on a second installation would change which drive includes the term in sync and backup. How to represent both placements remains open: candidates include per-installation parent metadata and a drive-owned membership resource pointing to the global definition. Each drive must remain independently restorable.
+
 ### Class identity
 
 Introduce immutable content-addressed Class definitions alongside editable Classes. A Class representation contains its normalized stable ontology namespace, local shortname, canonical required and recommended Property IDs, intrinsic Class definition fields, and contextual constraints. Its references to Properties are IDs; it never embeds Property bodies. Its ID is `atomic:class:{lowercase-hex}` computed over JCS with a domain-separated BLAKE3 derive-key context such as `atomic class identity v1`.

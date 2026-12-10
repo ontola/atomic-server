@@ -17,6 +17,10 @@ Retain v1 verification unchanged. Define a v2 identity format for Properties tha
 
 The compatibility policy for v2 Properties without `classtype` is unresolved. The proposal must select either an always-versioned v2 identity or a canonical fallback to v1 when no new field is present before implementation. No existing Property identifier may be reinterpreted.
 
+For bundled Properties and content-addressed Classes, the canonical hash input excludes the parent atom. The ontology namespace comes from the source definition. Installation parents each Property and Class to the drive-bound Ontology instance for that revision. Existing v1 Properties retain their parent-derived namespace.
+
+Installing the same bundle on two drives gives identical term IDs but distinct installation parents. A store currently has one resource per subject with one parent. Overwriting that parent on a second installation would change which drive includes the term in sync and backup. How to represent both placements remains open: candidates include per-installation parent metadata and a drive-owned membership resource pointing to the global definition. Each drive must remain independently restorable.
+
 ## Proposed Class and bundle identities
 
 Class definitions refer to Property identifiers and include required and recommended Properties and validation-relevant class constraints. Class hashes use canonical representations and a Class-specific BLAKE3 derive-key context. Since symbolic Class references remain text in Property definitions, Classes can refer to themselves or one another without cyclic hashes.
