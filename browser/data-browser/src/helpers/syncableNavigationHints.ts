@@ -74,7 +74,13 @@ export function withoutTableViews(
 /** Preexisting drives may store their platform index under a drive-local
  * property. A matching index key warrants loading the validator, which checks
  * the property's schema binding and each setup before hiding any resource. */
-export function hasSyncableSetupIndex(resource: Resource): boolean {
+// Pass the complete snapshot so React Compiler tracks its changing identity.
+// The contained Resource is a stable mutable handle even across store updates.
+export function hasSyncableSetupIndex({
+  resource,
+}: {
+  resource: Pick<Resource, 'getPropVals'>;
+}): boolean {
   return Object.values(resource.getPropVals()).some(
     value =>
       value !== null &&
@@ -87,7 +93,7 @@ export function hasSyncableSetupIndex(resource: Resource): boolean {
 // A legacy Accounts container is always a direct child named by a string
 // binding on the built-in App. The validator verifies that binding's schema.
 export function hasPossibleLegacyAccounts(
-  resource: Pick<Resource, 'getPropVals'>,
+  { resource }: { resource: Pick<Resource, 'getPropVals'> },
   children: string[],
 ): boolean {
   if (children.length === 0) return false;

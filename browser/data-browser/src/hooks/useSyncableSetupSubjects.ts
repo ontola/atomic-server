@@ -23,10 +23,7 @@ export function useSyncableSetupSubjects(drive: string): Set<string> {
   const store = useStore();
   const snapshot = useResourceSnapshot(drive);
   const resource = snapshot.resource;
-  const hasIndex = useMemo(
-    () => hasSyncableSetupIndex(snapshot.resource),
-    [snapshot],
-  );
+  const hasIndex = hasSyncableSetupIndex(snapshot);
   const serverOrigin = store.getServerUrl?.() ?? '';
   const [ontologySubject] = useValue(
     resource,
