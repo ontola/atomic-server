@@ -247,6 +247,16 @@ export async function restoreDriveToSnapshot({
       source: async () => [sealed],
     });
 
+    if (imported.packsRead !== 1 || imported.objectsUnreadable > 0) {
+      throw new Error('Some snapshot items are still missing after import.');
+    }
+
+    const recovered = new Set((await listDriveSubjects(drive)).map(pureId));
+
+    if (missing.some(subject => !recovered.has(subject))) {
+      throw new Error('Some snapshot items are still missing after import.');
+    }
+
     outcome.packsRead = imported.packsRead;
     outcome.resourcesRestored += missing.length;
   }
@@ -275,41 +285,39 @@ export async function restoreDriveToSnapshot({
 
   outcome.resourcesRestored += outcome.reverted;
 
-  // Only now that the snapshot's own resources are back: what is new since is
-  // moved aside, not deleted, so the person can still fetch it from the Trash.
-  const added = current.filter(subject => !wantedSet.has(subject));
-  // The Trash is where these go, so it is never one of them.
-  const trashFolder = (await store.getResource(drive)).get(
-    dataBrowser.properties.trashFolder,
-  ) as string | undefined;
+  // Moving a newly added parent can hide a snapshot item whose revert
+  // failed. Only move items aside after restoring the snapshot's resources.
+  if (failures.length === 0) {
+    const added = current.filter(subject => !wantedSet.has(subject));
+    const trashFolder = (await store.getResource(drive)).get(
+      dataBrowser.properties.trashFolder,
+    ) as string | undefined;
 
-  for (const subject of added) {
-    try {
-      parents.set(
-        subject,
-        (await store.getResource(subject)).get(core.properties.parent) as
-          | string
-          | undefined,
-      );
-    } catch (e) {
-      failures.push(`${subject}: ${(e as Error).message}`);
+    for (const subject of added) {
+      try {
+        parents.set(
+          subject,
+          (await store.getResource(subject)).get(core.properties.parent) as
+            | string
+            | undefined,
+        );
+      } catch (e) {
+        failures.push(`${subject}: ${(e as Error).message}`);
+      }
     }
-  }
 
-  for (const subject of newTopLevelSubjects(current, wantedSet, s =>
-    parents.get(s),
-  )) {
-    if (
-      subject === trashFolder ||
-      !parents.has(subject) ||
-      isPropertySubject(subject)
-    )
-      continue;
+    if (failures.length === 0) {
+      for (const subject of newTopLevelSubjects(current, wantedSet, s =>
+        parents.get(s),
+      )) {
+        if (subject === trashFolder || isPropertySubject(subject)) continue;
 
-    try {
-      if (await store.trash(subject, drive)) outcome.tombstonesApplied++;
-    } catch (e) {
-      failures.push(`${subject}: ${(e as Error).message}`);
+        try {
+          if (await store.trash(subject, drive)) outcome.tombstonesApplied++;
+        } catch (e) {
+          failures.push(`${subject}: ${(e as Error).message}`);
+        }
+      }
     }
   }
 
@@ -329,7 +337,7 @@ export async function restoreDriveToSnapshot({
 
   if (failures.length > 0) {
     throw new Error(
-      `${failures.length} items could not be restored (${failures[0]}). The rest was restored.`,
+      `${failures.length} items could not be restored (${failures[0]}).`,
     );
   }
 
