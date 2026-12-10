@@ -42,7 +42,7 @@ This changes the current decision that all constraints are contextual and outsid
 
 `atomic-plugins` generates bundles deterministically and publishes them on GitHub Pages under `https://ontola.github.io/atomic-plugins/ontology/generated/`, with `properties/<hash>`, `classes/<hash>`, `bundles/<hash>.json`, and human-readable source indexes. Each generated source index preserves provenance to the exact OAD and overlays. The IAP catalog entry links the OAD, overlays, and generated bundle and pins the exact bundle hash.
 
-Installing an integration copies the complete bundle into the installed app resource or attaches it as a content-addressed blob. That app resource and its blob references replicate through ordinary Atomic Sync. A peer verifies and materializes definitions under their global identifiers in its local store, without a network fetch. This extends `install_ontology_bundle`; it does not give individual resources multi-drive ownership. The precise blob attachment and atomic install transaction are design details to settle alongside the existing bundle installer.
+On installation, the app verifies the downloaded bundle and creates an Ontology resource for that revision with the drive’s default Ontology as its parent. The revision resource carries the complete manifest, including the Class mapping and term definitions. The app records the exact bundle ID it uses. Ordinary drive sync delivers the revision resource to peers, where a bundle-aware reader can verify and materialize the terms under their global IDs offline. Each drive owns its own revision resource. The logical namespace used for hashing stays independent of that resource’s subject and parent.
 
 ### Mechanical generation
 
@@ -147,5 +147,5 @@ If a later revision changes only the `user` Class, it gets a new Class ID and th
 - Which fields belong in Class identity, and what canonical ordering applies to required/recommended properties and constraints?
 - Are intrinsic and contextual class constraints intersected, and how should class inheritance or multiple target classes behave?
 - Can a bundle reference an absolute Class outside its included verified closure?
-- How should the bundle blob attach to installed app resources and how does installation ensure all peers materialize it atomically?
+- Which ordinary Class and Property resources, if any, should the installer also expose to older peers? Those peers can receive the drive-owned Ontology but cannot unpack its manifest or resolve symbolic targets. A link to a global term alone does not replicate its definition.
 - What exact enriched OAD overlay vocabulary declares relationships and resolves conflicts?
