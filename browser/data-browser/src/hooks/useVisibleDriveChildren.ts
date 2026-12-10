@@ -19,6 +19,7 @@ import {
   isHiddenFromChildLists,
   isStandardNamedFolder,
 } from '../helpers/hiddenFromChildLists';
+import { useSyncableSetupSubjects } from '@chunks/PluginRuns/useSyncableSetupSubjects';
 
 /**
  * The children of a drive minus its schema plumbing, shared by the sidebar and
@@ -78,7 +79,7 @@ export function useVisibleDriveChildren(
     [allSubjects, children, hidden, emptyFolders],
   );
 
-  return { subjects, allSubjects, loading, total };
+  return { subjects, allSubjects, loading, total, hiddenSubjects: hidden };
 }
 
 /**
@@ -87,6 +88,7 @@ export function useVisibleDriveChildren(
  * app identities folder (listed in Drive settings).
  */
 export function useHiddenDriveSubjects(drive: string): Set<string> {
+  const setupSubjects = useSyncableSetupSubjects(drive);
   const driveResource = useResource(drive);
   const [defaultOntology] = useString(
     driveResource,
@@ -114,6 +116,7 @@ export function useHiddenDriveSubjects(drive: string): Set<string> {
           inbox,
           trashFolder,
           appIdentities,
+          ...setupSubjects,
         ]
           .filter((subject): subject is string => !!subject)
           .map(canonicalizeScheme),
@@ -125,6 +128,7 @@ export function useHiddenDriveSubjects(drive: string): Set<string> {
       inbox,
       trashFolder,
       appIdentities,
+      setupSubjects,
     ],
   );
 }
