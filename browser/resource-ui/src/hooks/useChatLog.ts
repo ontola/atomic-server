@@ -1,11 +1,5 @@
 // @wc-ignore-file
-import {
-  useCallback,
-  useEffect,
-  useMemo,
-  useState,
-  useSyncExternalStore,
-} from 'react';
+import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 import {
   commits,
   ResourceEvents,
@@ -95,29 +89,11 @@ export function useChatLogPages(
   }, [collection, store, scope, value, enabled, refreshes]);
 
   const current = state.scope === scope;
-  // A send already has its page locally. Do not make displaying it wait for
-  // the collection index (which may still be busy or unavailable offline).
-  // Scope changes must never carry pages from the previous chat along.
-  const pages = useMemo(
-    () => (enabled ? mergePages(store, scope, current ? state.pages : []) : []),
-    [store, scope, current, state.pages, enabled],
-  );
 
   return {
-    pages,
+    pages: current ? state.pages : [],
     ready: !enabled || (ready && current && state.loaded),
-    refresh: () => {
-      setState(previous => ({
-        scope,
-        pages: mergePages(
-          store,
-          scope,
-          previous.scope === scope ? previous.pages : [],
-        ),
-        loaded: previous.scope === scope && previous.loaded,
-      }));
-      setRefreshes(n => n + 1);
-    },
+    refresh: () => setRefreshes(n => n + 1),
   };
 }
 

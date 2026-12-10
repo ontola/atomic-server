@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { before, waitForServerConnected, waitForSynced } from './test-utils';
+import { before, waitForSynced } from './test-utils';
 import {
   installWebsiteReadFailure,
   type WebsiteReadFailureControl,
@@ -9,10 +9,6 @@ test('unreadable website content reports an error, stops loading and recovers', 
   page,
 }) => {
   await before({ page });
-  // A rendered drive can still be awaiting authentication or its initial save.
-  // Direct authoring needs both barriers; the model rejects local-only saves.
-  await waitForServerConnected(page);
-  await waitForSynced(page);
   const errors: string[] = [];
   page.on('console', message => {
     if (message.type() === 'error') errors.push(message.text());
@@ -84,8 +80,6 @@ test('hosting status failures are logged and clear after reconnecting', async ({
   page,
 }) => {
   await before({ page });
-  await waitForServerConnected(page);
-  await waitForSynced(page);
   const errors: string[] = [];
   page.on('console', message => {
     if (message.type() === 'error') errors.push(message.text());
@@ -143,8 +137,6 @@ test('a preview that failed on a slow read comes back without being asked', asyn
 }) => {
   test.setTimeout(120_000);
   await before({ page });
-  await waitForServerConnected(page);
-  await waitForSynced(page);
   await page
     .getByRole('button', { name: 'New Document', exact: true })
     .first()

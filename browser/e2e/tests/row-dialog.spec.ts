@@ -15,9 +15,7 @@ import { createTableFromDialog, waitForGridInteractive } from './test-utils';
 test.describe('row dialog', () => {
   test.beforeEach(before);
 
-  test('labels fields by name and names the checkbox', async ({
-    page,
-  }, testInfo) => {
+  test('labels fields by name and names the checkbox', async ({ page }) => {
     await createTableFromDialog(page, {
       template: /Grocery list/,
       name: 'Groceries',
@@ -29,16 +27,17 @@ test.describe('row dialog', () => {
     await add.fill('Milk');
     await add.press('Enter');
 
-    // Quick-add is asynchronous; row 1 already exists as an empty draft.
-    // Open the created item, not whichever resource had that position earlier.
-    const row = page
-      .getByRole('grid')
-      .getByRole('row')
-      .filter({
-        has: page.getByRole('gridcell', { name: 'Milk', exact: true }),
-      });
-    await expect(row).toBeVisible();
-    const rowHeader = row.getByRole('rowheader');
+    // The empty draft already has row header 1. Wait for the created member,
+    // so Open resource targets Milk rather than that temporary empty slot.
+    await expect(
+      page
+        .getByRole('grid')
+        .getByRole('gridcell', { name: 'Milk', exact: true }),
+    ).toBeVisible();
+
+    const rowHeader = page
+      .locator('[role="rowheader"]')
+      .filter({ hasText: /^1$/ });
     await rowHeader.hover();
     await rowHeader.getByTitle('Open resource').click();
 
@@ -75,7 +74,7 @@ test.describe('row dialog', () => {
       .withRules(['label', 'link-name'])
       .analyze();
     expect(violations.map(v => `${v.id}: ${v.nodes.length}`)).toEqual([]);
-    await testInfo.attach('table-row-dialog', {
+    await test.info().attach('table-row-dialog', {
       body: await page.screenshot(),
       contentType: 'image/png',
     });

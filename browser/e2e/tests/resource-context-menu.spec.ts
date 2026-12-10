@@ -116,19 +116,13 @@ test.describe('resource context menu', () => {
       .getByRole('button', { name: 'Create', exact: true })
       .click();
     await waitForTableBuild(page);
-    // Dialog closure precedes route/title mounting. Start sidebar interaction
-    // only once the new table view is actually ready.
-    await expect(page.getByRole('grid')).toBeVisible();
 
     // --- Sidebar link (AtomicLink seam) ---
     const sidebarLink = page
       .getByRole('navigation')
       .getByRole('button', { name: 'Widgets' })
       .first();
-    // Focus uses the supported keyboard path to arm lazy sidebar actions;
-    // a lone hover during navigation can finish before the view is mounted.
     // The embedded sidebar button offers the same filter as right-click.
-    await sidebarLink.focus();
     await sidebarLink.hover();
     await sidebarLink
       .locator('xpath=ancestor::*[.//button[@title="Open menu"]][1]')

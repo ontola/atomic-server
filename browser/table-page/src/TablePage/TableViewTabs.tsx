@@ -72,8 +72,6 @@ import { usePropertyTitles } from './helpers/usePropertyTitles.js';
 import { ColumnFilterDropdown } from './ColumnFilterDropdown.js';
 import {
   normalizeViewKind,
-  isDefaultSyncableCollectionName,
-  VIEW_KINDS,
   VIEW_KIND_LABELS,
   VIEW_KIND_ICONS,
   ViewKind,
@@ -100,19 +98,12 @@ import { resolveViewBundle } from './viewBundle.js';
 
 /** Tabs sit in a row: a dragged one must not wander off it. */
 const keepHorizontal: Modifier = ({ transform }) => ({ ...transform, y: 0 });
-const defaultKinds: ViewKind[] = VIEW_KINDS.filter(
-  kind => kind !== 'syncables' && kind !== 'syncable-collection',
-);
 
 interface TableViewTabsProps {
-  /** Owning drive, for a table opened independently of the active drive. */
-  drive?: string;
   /** The class of this table's rows, which decides what apps can show it. */
   rowClass: string;
   /** Supplied by the host; omitted means retain native view discovery fallback. */
   viewCatalogUrl?: string;
-  builtinKinds?: ViewKind[];
-  refreshViews?: () => void;
   views: string[];
   activeView: string | undefined;
   setActiveView: (subject: string) => void;
@@ -170,7 +161,7 @@ export function TableViewTabs(props: TableViewTabsProps): JSX.Element {
   const { DriveApps: Apps, reportError } = useResourceUIHost();
 
   return (
-    <Apps drive={props.drive}>
+    <Apps>
       {driveApps => (
         <TableViewTabsContent
           {...props}
@@ -186,8 +177,6 @@ function TableViewTabsContent({
   rowClass,
   viewCatalogUrl,
   driveApps,
-  builtinKinds = defaultKinds,
-  refreshViews,
   views,
   activeView,
   setActiveView,
@@ -216,12 +205,6 @@ function TableViewTabsContent({
 }): JSX.Element {
   // A table with no saved views yet still shows one implicit "Default View" tab.
   const tabs = views.length > 0 ? views : [undefined];
-
-  const refreshApps = () => {
-    driveApps.refresh();
-    refreshViews?.();
-  };
-
   const apps = appsForClass(driveApps.apps, rowClass);
   const typesBySubject = useViewTypes(views);
   const store = useStore();
@@ -276,21 +259,10 @@ function TableViewTabsContent({
 
     return {};
   }, [activeView, currentKind, savedEnd, savedGroupBy]);
-  const offeredKinds = useMemo(() => {
-    if (!catalog) return builtinKinds;
-
-    const catalogChoices = offeredViewKinds(
-      catalog,
-      allColumns,
-      savedBindings,
-      currentKind,
-    ).filter(kind => builtinKinds.includes(kind));
-    const extensionChoices = builtinKinds.filter(
-      kind => !defaultKinds.includes(kind),
-    );
-
-    return [...catalogChoices, ...extensionChoices];
-  }, [catalog, allColumns, savedBindings, currentKind, builtinKinds]);
+  const offeredKinds = useMemo(
+    () => offeredViewKinds(catalog, allColumns, savedBindings, currentKind),
+    [catalog, allColumns, savedBindings, currentKind],
+  );
   const setupKinds = useMemo(
     () => setupRequiredKinds(catalog, allColumns, savedBindings, currentKind),
     [catalog, allColumns, savedBindings, currentKind],
@@ -426,7 +398,7 @@ function TableViewTabsContent({
                 offeredKinds={offeredKinds}
                 setupKinds={setupKinds}
                 selectViewKind={selectViewKind}
-                refreshApps={refreshApps}
+                refreshApps={driveApps.refresh}
                 duplicateView={duplicateView}
                 deleteView={deleteView}
                 classProperties={allColumns}
@@ -441,7 +413,7 @@ function TableViewTabsContent({
                 offeredKinds={offeredKinds}
                 setupKinds={setupKinds}
                 selectViewKind={selectViewKind}
-                refreshApps={refreshApps}
+                refreshApps={driveApps.refresh}
               />
             )}
           </Tabs>
@@ -692,14 +664,7 @@ function ViewTab({
   const [storedKind] = useString(resource, dataBrowser.properties.viewKind);
   const currentKind = normalizeViewKind(storedKind);
   const ownType = viewTypeKey(storedKind);
-  const storedName = subject
-    ? title || 'Untitled view'
-    : (fallbackName ?? 'View');
-  const name =
-    currentKind === 'syncable-collection' &&
-    isDefaultSyncableCollectionName(storedName)
-      ? 'Syncable Collections'
-      : storedName;
+  const name = subject ? title || 'Untitled view' : (fallbackName ?? 'View');
   const ViewKindIcon = VIEW_KIND_ICONS[currentKind];
 
   const [editing, setEditing] = useState(false);
