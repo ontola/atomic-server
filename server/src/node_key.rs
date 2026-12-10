@@ -71,8 +71,10 @@ pub fn load_or_create(config_dir: &Path) -> AtomicResult<[u8; KEK_LEN]> {
 ///
 /// Created private rather than created and then chmod'ed: between those two
 /// steps the key would be readable, and that window is exactly when a
-/// multi-user machine is interesting.
-fn write_private(file: &Path, bytes: &[u8]) -> AtomicResult<()> {
+/// multi-user machine is interesting. A file that already exists keeps the
+/// mode it had, so it is narrowed before anything is written to it.
+pub(crate) fn write_private(file: &Path, bytes: &[u8]) -> AtomicResult<()> {
+    restrict(file)?;
     let mut options = std::fs::OpenOptions::new();
     options.write(true).create(true).truncate(true);
 
@@ -187,6 +189,27 @@ mod tests {
 
         let mode = std::fs::metadata(&file).unwrap().permissions().mode() & 0o777;
         assert_eq!(mode, PRIVATE);
+    }
+
+    /// What the TLS private key is written with: owner-only when new, and
+    /// narrowed first when a file from an earlier version is replaced.
+    #[cfg(unix)]
+    #[test]
+    fn a_private_file_is_owner_only_new_or_replaced() {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = |file: &Path| std::fs::metadata(file).unwrap().permissions().mode() & 0o777;
+
+        let dir = temp_dir("private");
+        let fresh = dir.join("fresh.pem");
+        write_private(&fresh, b"key").unwrap();
+        assert_eq!(mode(&fresh), PRIVATE);
+
+        let old = dir.join("old.pem");
+        std::fs::write(&old, "earlier key").unwrap();
+        std::fs::set_permissions(&old, std::fs::Permissions::from_mode(0o644)).unwrap();
+        write_private(&old, b"key").unwrap();
+        assert_eq!(mode(&old), PRIVATE);
+        assert_eq!(std::fs::read(&old).unwrap(), b"key");
     }
 
     #[test]

@@ -48,7 +48,7 @@ const BM25_B: f32 = 0.75;
 /// still length-normalizes. Good enough that we don't need a `SearchMeta` tree.
 const AVGDL: f32 = 32.0;
 const DEFAULT_LIMIT: u32 = 30;
-const MAX_PARENT_WALK: usize = 64;
+const MAX_PARENT_WALK: usize = crate::hierarchy::MAX_PARENT_DEPTH;
 /// Generate the full 1-edit neighborhood (and prefix-scan it) up to this
 /// token length. Longer tokens use trigrams + verify.
 const EDIT_GEN_MAX_LEN: usize = 12;

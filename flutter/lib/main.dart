@@ -280,8 +280,11 @@ class _AtomicAppState extends State<AtomicApp> with WidgetsBindingObserver {
     }
     final peer = PairScreen.parsePeerInfo(uri);
     if (peer == null) return;
+    // Only the node ID is taken from a link, and it only fills in the pairing
+    // screen's confirm step: a link can be opened by any page or app, so it
+    // never dials, adopts a drive or adds a server by itself.
     final nodeId = peer.nodeId;
-    // Show pair dialog once the app is ready
+    // Show the pairing screen once the app is ready
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final ctx = _navKey.currentContext;
       if (ctx != null) {

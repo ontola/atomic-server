@@ -14,7 +14,7 @@ use atomic_lib::{
 use crate::{
     appstate::AppState,
     errors::{AtomicServerError, AtomicServerResult},
-    helpers::authorize_plugin_write,
+    helpers::authorize_plugin_in_drive,
     plugins::scheduler::drive_terms,
 };
 
@@ -42,7 +42,9 @@ pub async fn handle_set_schedule(
     context: crate::context::RequestContext,
 ) -> AtomicServerResult<HttpResponse> {
     let body: SetScheduleBody = crate::helpers::parse_json(&raw)?;
-    let agent = authorize_plugin_write(&appstate, &req, &context, &raw, &body.plugin).await?;
+    let agent =
+        authorize_plugin_in_drive(&appstate, &req, &context, &raw, &body.drive, &body.plugin)
+            .await?;
 
     let key = PluginScheduleKey::new(&body.drive, &body.plugin);
 
@@ -82,7 +84,7 @@ pub async fn handle_get_schedule(
     req: actix_web::HttpRequest,
     context: crate::context::RequestContext,
 ) -> AtomicServerResult<HttpResponse> {
-    authorize_plugin_write(&appstate, &req, &context, &[], &query.plugin).await?;
+    authorize_plugin_in_drive(&appstate, &req, &context, &[], &query.drive, &query.plugin).await?;
 
     Ok(HttpResponse::Ok().json(read(
         &appstate,
@@ -98,7 +100,7 @@ pub async fn handle_clear_pending(
     req: actix_web::HttpRequest,
     context: crate::context::RequestContext,
 ) -> AtomicServerResult<HttpResponse> {
-    authorize_plugin_write(&appstate, &req, &context, &[], &query.plugin).await?;
+    authorize_plugin_in_drive(&appstate, &req, &context, &[], &query.drive, &query.plugin).await?;
 
     let key = PluginScheduleKey::new(&query.drive, &query.plugin);
 
@@ -132,7 +134,9 @@ pub async fn handle_set_auto_apply(
     context: crate::context::RequestContext,
 ) -> AtomicServerResult<HttpResponse> {
     let body: AutoApplyBody = crate::helpers::parse_json(&raw)?;
-    let agent = authorize_plugin_write(&appstate, &req, &context, &raw, &body.plugin).await?;
+    let agent =
+        authorize_plugin_in_drive(&appstate, &req, &context, &raw, &body.drive, &body.plugin)
+            .await?;
     let key = PluginScheduleKey::new(&body.drive, &body.plugin);
 
     let mut schedule = appstate.store.get_plugin_schedule(&key)?.ok_or_else(|| {
@@ -319,7 +323,7 @@ pub async fn handle_resume(
     context: crate::context::RequestContext,
 ) -> AtomicServerResult<HttpResponse> {
     let body: ScheduleQuery = crate::helpers::parse_json(&raw)?;
-    authorize_plugin_write(&appstate, &req, &context, &raw, &body.plugin).await?;
+    authorize_plugin_in_drive(&appstate, &req, &context, &raw, &body.drive, &body.plugin).await?;
     let _execution = crate::plugins::scheduler::EXECUTION_LOCK.lock().await;
     let key = PluginScheduleKey::new(&body.drive, &body.plugin);
     let mut schedule = appstate

@@ -35,6 +35,10 @@ export type PeerSyncOutcome = {
  * with write rights on the drive. Without one the request goes out unsigned
  * and the node's refusal is what the caller sees.
  *
+ * Only call this for a code the person chose: one they scanned or entered in
+ * the app, or one from a link that they confirmed (`PairingLinkHandler`). A
+ * link alone must never get here, since the node it names syncs `drive`.
+ *
  * Throws with a message fit to show the user.
  */
 export async function pairAndSync(

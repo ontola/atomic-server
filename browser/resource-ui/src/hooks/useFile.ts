@@ -8,6 +8,7 @@ import {
   useString,
 } from '@tomic/react';
 import { useCallback, useEffect, useState } from 'react';
+import { saveBlob } from '../helpers/saveBlob.js';
 
 type FileInfo =
   | {
@@ -91,6 +92,15 @@ function useConnectedServerFallback(
   return answer && answer.url === url ? (answer.use ?? url) : url;
 }
 
+/** Read as the browser reads it: spaces and control characters do not hide a scheme. */
+function isObjectUrl(url: string): boolean {
+  try {
+    return new URL(url, window.location.href).protocol === 'blob:';
+  } catch {
+    return false;
+  }
+}
+
 export function useFileInfo(resource: Resource): FileInfo {
   const [serverDownloadUrl] = useString(
     resource,
@@ -106,13 +116,28 @@ export function useFileInfo(resource: Resource): FileInfo {
   const objectUrl = useFileObjectUrl(resource, serverDownloadUrl);
   const downloadUrl = useConnectedServerFallback(objectUrl);
 
+  const [filename] = useString(resource, server.properties.filename);
+  const saveAs = filename || resource.title;
+
   const downloadFile = useCallback(() => {
     // The URL is the resource's own claim; refuse anything that would run
     // rather than download.
-    if (downloadUrl && isSafeHref(downloadUrl)) {
-      window.open(downloadUrl);
+    if (!downloadUrl || !isSafeHref(downloadUrl)) return;
+
+    // A local object URL opens as a page of this origin, of whatever type the
+    // File claims to be. Save its bytes instead; only a server's `/download`
+    // (sent as an attachment) is opened.
+    if (isObjectUrl(downloadUrl)) {
+      fetch(downloadUrl)
+        .then(response => response.blob())
+        .then(blob => saveBlob(blob, saveAs))
+        .catch(() => {});
+
+      return;
     }
-  }, [downloadUrl]);
+
+    window.open(downloadUrl);
+  }, [downloadUrl, saveAs]);
 
   // A File that has not arrived (or arrived without its properties) is not
   // loaded yet: show the placeholder instead of throwing into an error page.

@@ -55,6 +55,25 @@ function rememberUrl(db: object, blobDid: string, url: string) {
 }
 
 /**
+ * An object URL is a page on this origin when something navigates to it, and
+ * its type is the File resource's own claim. So only types that an `<img>`,
+ * `<audio>`, `<video>` or the PDF viewer renders keep their type; everything
+ * else (`text/html` first of all) becomes a plain download. `image/svg+xml`
+ * stays because every reader of these URLs is an `<img>` or a `fetch`, where
+ * an SVG cannot run script; do not put one of these URLs in a frame, a link
+ * or `window.open`.
+ */
+const RENDERABLE_TYPE =
+  /^(?:image\/(?:png|jpeg|gif|webp|avif|svg\+xml)|(?:audio|video)\/[a-z0-9.+-]+|application\/pdf)$/;
+
+/** The type an object URL for a file claiming `mimetype` gets. */
+export function objectUrlType(mimetype: string | undefined): string {
+  const type = mimetype?.split(';', 1)[0].trim().toLowerCase() ?? '';
+
+  return RENDERABLE_TYPE.test(type) ? type : 'application/octet-stream';
+}
+
+/**
  * Returns a `blob:` object URL for the file's bytes when they are available
  * locally in the WASM clientDb (e.g. just-uploaded files, or anything cached
  * from a prior session). Waits for the local lookup before returning the
@@ -118,7 +137,10 @@ export function useBlobObjectUrl(
         // only render SVG when the type is exactly `image/svg+xml`.
         const url = bytes
           ? URL.createObjectURL(
-              new Blob([bytes as BlobPart], mimetype ? { type: mimetype } : {}),
+              new Blob(
+                [bytes as BlobPart],
+                mimetype ? { type: objectUrlType(mimetype) } : {},
+              ),
             )
           : undefined;
 

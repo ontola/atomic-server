@@ -36,4 +36,5 @@ mod ws_fragmented;
 mod ws_get;
 mod ws_get_unauthorized_latency;
 mod ws_parent_fanout;
+mod ws_rights_revocation;
 mod ws_unsub;

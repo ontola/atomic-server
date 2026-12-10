@@ -11,18 +11,25 @@ import {
 import { getAccountServiceUrl } from '../helpers/managed/cloudSync';
 import { canHoldProviderCookie } from '../helpers/managed/deviceLink';
 import {
+  FreshSignInRequiredError,
   getUnlockableRecoverySecret,
   tryAutoUnlock,
+  unlockBackup,
+  unlockMethods,
   type RecoverySecret,
   type UnlockMethod,
 } from '../helpers/managed/recovery';
 import {
   describeLink,
+  isSamePairingCode,
+  LinkedSessionError,
+  portalLinkUrl,
   sendIdentity,
   unlockForSend,
   type LinkDescription,
 } from '../helpers/managed/sendIdentity';
 import { UnlockBackupForm } from '../components/UnlockBackupForm';
+import { ExternalLink } from '../components/ExternalLink';
 import { fetchManagedInfo } from '../helpers/managedServer';
 import { useSettings } from '../helpers/AppSettings';
 import { useSignOut } from '../hooks/useSignOut';
@@ -63,7 +70,11 @@ const LeftAlignedCard = styled(OnboardingCard)`
 
 type Phase =
   | { name: 'loading' }
-  | { name: 'sign-in' }
+  | {
+      name: 'sign-in';
+      /** The account's sign-in was too old to open the backup with. */
+      again?: boolean;
+    }
   | { name: 'confirm'; link: LinkDescription; account: ManagedAccount }
   | {
       name: 'unlock';
@@ -72,10 +83,21 @@ type Phase =
       methods: UnlockMethod[];
       /** Why the silent unlock did not open the backup, when known. */
       reason?: string;
+      /**
+       * The backup has no passkey and no recovery code, only the account's own
+       * way in. Then typing the code the device shows is what stands for the
+       * person being here, before the account opens the backup.
+       */
+      pairingCode: boolean;
     }
   | { name: 'sending' }
   | { name: 'done'; deviceName: string }
-  | { name: 'failed'; message: string };
+  | {
+      name: 'failed';
+      message: string;
+      /** The account service wants this done in a browser signed in there. */
+      inBrowser?: boolean;
+    };
 
 /**
  * /app/send-identity?code=<user code>
@@ -84,6 +106,11 @@ type Phase =
  * app) receive their identity. The app waits with a code and a key it made;
  * this page unlocks the account's backup here and seals the secret to that key,
  * so the provider only relays ciphertext. Nothing is sent without a press.
+ *
+ * The key comes from whoever asked, so being signed in is not enough to hand
+ * the identity over: the page says where the request came from, and the person
+ * shows they are here with a passkey, a recovery code or secret, or, when the
+ * backup has none of those, by typing the code their device shows.
  */
 function SendIdentityPage() {
   const { code } = SendIdentityRoute.useSearch();
@@ -113,8 +140,8 @@ function SendIdentityPage() {
 
   useEffect(() => {
     let cancelled = false;
-    const fail = (message: string) =>
-      !cancelled && setPhase({ name: 'failed', message });
+    const fail = (message: string, inBrowser = false) =>
+      !cancelled && setPhase({ name: 'failed', message, inBrowser });
 
     if (!code) {
       fail('This link has no code. Start again from your device.');
@@ -146,6 +173,7 @@ function SendIdentityPage() {
       } catch (err) {
         fail(
           err instanceof Error ? err.message : 'Could not look up that code.',
+          err instanceof LinkedSessionError,
         );
       }
     })();
@@ -174,6 +202,7 @@ function SendIdentityPage() {
         name: 'failed',
         message:
           err instanceof Error ? err.message : 'Could not send your identity.',
+        inBrowser: err instanceof LinkedSessionError,
       });
     }
   }
@@ -187,23 +216,39 @@ function SendIdentityPage() {
     setError(undefined);
 
     try {
-      await deliver(
-        p.link,
-        p.recovery,
-        await unlockForSend(
-          p.recovery,
-          method,
-          input,
-          store.getAgent()?.subject,
-        ),
-      );
+      await deliver(p.link, p.recovery, await unlockSecret(p, method, input));
     } catch (err) {
+      // The same session would be refused again: ask for a new sign-in.
+      if (err instanceof FreshSignInRequiredError) {
+        setPhase({ name: 'sign-in', again: true });
+
+        return;
+      }
+
       setError(
         err instanceof Error ? err.message : 'Could not unlock your backup.',
       );
     } finally {
       setBusy(false);
     }
+  }
+
+  /** The secret, by what the person just did: a passkey, or what they typed. */
+  async function unlockSecret(
+    p: Extract<Phase, { name: 'unlock' }>,
+    method: UnlockMethod,
+    input?: string,
+  ): Promise<string> {
+    // Anything typed that is not a secret can only be the device's code here.
+    if (p.pairingCode && method !== 'passkey' && method !== 'secret') {
+      if (!isSamePairingCode(input ?? '', code)) {
+        throw new Error('That is not the code your device shows.');
+      }
+
+      return unlockBackup(p.recovery, 'assisted');
+    }
+
+    return unlockForSend(p.recovery, method, input, store.getAgent()?.subject);
   }
 
   async function handleSend(link: LinkDescription, account: ManagedAccount) {
@@ -223,8 +268,11 @@ function SendIdentityPage() {
         return;
       }
 
-      // The account alone, then the passkey on this same press; otherwise ask.
-      const outcome = await tryAutoUnlock(recovery, account.email);
+      // Never the account alone: the secret goes to a key the requester
+      // chose. The passkey asks on this same press; otherwise the person types.
+      const outcome = await tryAutoUnlock(recovery, account.email, {
+        assisted: false,
+      });
 
       if ('secret' in outcome) {
         await deliver(link, recovery, outcome.secret);
@@ -235,6 +283,9 @@ function SendIdentityPage() {
           recovery,
           methods: outcome.methods,
           reason: outcome.reason,
+          pairingCode:
+            outcome.methods.every(method => method === 'secret') &&
+            unlockMethods(recovery, account.email).includes('assisted'),
         });
       }
     } catch (err) {
@@ -278,9 +329,16 @@ function SendIdentityPage() {
             {phase.name === 'sign-in' ? (
               <>
                 <CardTitle>Sign in to continue</CardTitle>
-                <CardSubtitle>
-                  Sign in to your account to continue on your other device.
-                </CardSubtitle>
+                {phase.again ? (
+                  <CardSubtitle>
+                    You signed in to your account too long ago for this. Sign in
+                    again to continue on your other device.
+                  </CardSubtitle>
+                ) : (
+                  <CardSubtitle>
+                    Sign in to your account to continue on your other device.
+                  </CardSubtitle>
+                )}
                 {portalUrl && canHoldProviderCookie(portalUrl) ? (
                   <AccountSignInPanel
                     portalUrl={portalUrl}
@@ -302,10 +360,21 @@ function SendIdentityPage() {
             {phase.name === 'confirm' ? (
               <>
                 <CardTitle>Sign in to {phase.link.deviceName}?</CardTitle>
+                {phase.link.requestedOrigin ? (
+                  <CardSubtitle>
+                    {phase.link.deviceName} asks to use your account. The
+                    request comes from {phase.link.requestedOrigin}.
+                  </CardSubtitle>
+                ) : (
+                  <CardSubtitle>
+                    {phase.link.deviceName} asks to use your account. The
+                    request comes from an app that did not say where it runs.
+                  </CardSubtitle>
+                )}
                 <CardSubtitle>
-                  {phase.link.deviceName} asks to use your account. Only
-                  continue if you started this on your own device just now and
-                  it shows code {code}.
+                  Continuing gives that device the secret key of this account,
+                  which is full access to the account and its data. Only
+                  continue if you started this on your own device just now.
                 </CardSubtitle>
                 <CardSubtitle>
                   Signed in as {accountAddress(phase.account)}.
@@ -334,10 +403,20 @@ function SendIdentityPage() {
             {phase.name === 'unlock' ? (
               <>
                 <CardTitle>Confirm it’s you</CardTitle>
-                <CardSubtitle>
-                  Choose how to finish signing in to {phase.link.deviceName}.
-                </CardSubtitle>
+                {phase.pairingCode ? (
+                  <CardSubtitle>
+                    Type the code that {phase.link.deviceName} shows, or paste
+                    your secret.
+                  </CardSubtitle>
+                ) : (
+                  <CardSubtitle>
+                    Choose how to finish signing in to {phase.link.deviceName}.
+                  </CardSubtitle>
+                )}
                 <UnlockBackupForm
+                  inputLabel={
+                    phase.pairingCode ? 'Code from your device' : undefined
+                  }
                   methods={phase.methods}
                   busy={busy}
                   error={error ?? phase.reason}
@@ -359,6 +438,11 @@ function SendIdentityPage() {
               <>
                 <CardTitle>Could not finish signing in</CardTitle>
                 <CardError role='alert'>{phase.message}</CardError>
+                {phase.inBrowser && portalUrl && code ? (
+                  <ExternalLink to={portalLinkUrl(portalUrl, code)}>
+                    Open in your browser
+                  </ExternalLink>
+                ) : null}
               </>
             ) : null}
           </Column>

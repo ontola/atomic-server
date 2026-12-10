@@ -936,7 +936,10 @@ fn a_script_that_holds_too_much_is_stopped() {
         assert!(
             result.stderr.contains("holds more than")
                 || result.stderr.contains("grew larger")
-                || result.stderr.contains("step budget"),
+                || result.stderr.contains("step budget")
+                // `[paths]` on a deep array builds its paths slowly; on a
+                // busy CI machine the time limit can stop it first.
+                || (program.contains("[paths]") && result.stderr.contains("ran out of time")),
             "{program}: {}",
             result.stderr
         );

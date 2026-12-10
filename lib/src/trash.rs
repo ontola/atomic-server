@@ -22,8 +22,9 @@ use crate::{
 /// Name of the folder created for a drive's Trash.
 pub const TRASH_FOLDER_NAME: &str = "Trash";
 
-/// Longest ancestor chain followed. Parent cycles end earlier (visited set).
-pub const MAX_TRASH_DEPTH: usize = 64;
+/// Longest ancestor chain followed: the shared parent chain bound. Parent
+/// cycles end earlier (visited set).
+pub const MAX_TRASH_DEPTH: usize = crate::hierarchy::MAX_PARENT_DEPTH;
 
 fn pure(subject: &str) -> String {
     Subject::from(subject).pure_id()

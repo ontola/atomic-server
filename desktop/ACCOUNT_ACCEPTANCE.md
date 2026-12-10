@@ -76,8 +76,11 @@ For an interactive check with an existing account, stop the local acceptance
 stack above. Point the Tauri frontend at `https://atomic.place` with
 `VITE_MANAGED_PORTAL_URL` and at `https://atomic.place/api` with
 `VITE_MANAGED_API_BASE`. Use Vite on `localhost:6747` or `localhost:5173`:
-the production API accepts those development origins, but rejected the local
-acceptance port `6751` during this check. The frontend origin also separates
+a hosted control plane accepts those development origins only when it runs
+with `ATOMIC_SAAS_TRUST_DEV_ORIGINS=true`; without it, device link and account
+calls with a bearer still work, but peer signaling, meetings and included AI
+are refused from a localhost origin. The local acceptance port `6751` was
+rejected during this check. The frontend origin also separates
 its WebView local storage from the local acceptance portal link. Confirm the
 restore screen names `AtomicServer.eu` before requesting a device code.
 

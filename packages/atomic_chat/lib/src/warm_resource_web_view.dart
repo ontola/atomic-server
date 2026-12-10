@@ -59,6 +59,21 @@ String newChannelToken([Random? random]) {
 Uri withChannelToken(Uri url, String token) => url.replace(
     fragment: url.fragment.isEmpty ? 'ch=$token' : '${url.fragment}&ch=$token');
 
+/// True when [url] is on [origin] (`scheme://host[:port]`): scheme, host and
+/// port are compared as parsed. A prefix test would also take
+/// `https://app.example.other.test/` for `https://app.example`.
+bool isSameOrigin(String url, String origin) {
+  final target = Uri.tryParse(url);
+  final own = Uri.tryParse(origin);
+  if (target == null || own == null) return false;
+  if (!target.hasScheme || target.host.isEmpty || own.host.isEmpty) {
+    return false;
+  }
+  return target.scheme == own.scheme &&
+      target.host.toLowerCase() == own.host.toLowerCase() &&
+      target.port == own.port;
+}
+
 /// True when [raw] comes from the page that was given [expected]: its
 /// messages are JSON objects that start with `"token"`. Android hands the
 /// channel to every frame of the web view, so an embedded app's frame can
@@ -184,7 +199,7 @@ class WebViewEmbedPage implements WarmPage {
                 ? NavigationDecision.navigate
                 : NavigationDecision.prevent;
           }
-          return request.url.startsWith(origin)
+          return isSameOrigin(request.url, origin)
               ? NavigationDecision.navigate
               : NavigationDecision.prevent;
         },

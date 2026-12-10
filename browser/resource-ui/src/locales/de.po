@@ -13750,11 +13750,6 @@ msgstr "Melde dich bei deinem Konto an, um auf deinem anderen Gerät weiterzumac
 msgid "Sign in to {0}?"
 msgstr "Bei {0} anmelden?"
 
-#. 0: phase.link.deviceName; 1: code
-#: ../data-browser/src/routes/SendIdentityRoute.tsx
-msgid "{0} asks to use your account. Only continue if you started this on your own device just now and it shows code {1}."
-msgstr "{0} möchte dein Konto verwenden. Fahre nur fort, wenn du dies gerade selbst auf deinem eigenen Gerät gestartet hast und es den Code {1} zeigt."
-
 #: ../data-browser/src/components/UnlockBackupForm.tsx
 msgid "Use your passkey"
 msgstr "Deinen Passkey verwenden"
@@ -14404,6 +14399,63 @@ msgstr "{0} kann jetzt die von dir geteilten Inhalte {1}. Um den Zugriff zu been
 msgid "Read a column through a link with a dot, like{0} <0/>, or use another computed column by its name. <1>How formulas work</1>"
 msgstr "Lies eine Spalte über eine Verknüpfung mit einem Punkt, etwa{0} <0/>, oder verwende eine andere berechnete Spalte über ihren Namen. <1>So funktionieren Formeln</1>"
 
+#. 0: phase.link.deviceName; 1: phase.link.requestedOrigin
+#: ../data-browser/src/routes/SendIdentityRoute.tsx
+msgid "{0} asks to use your account. The request comes from {1}."
+msgstr "{0} möchte dein Konto verwenden. Die Anfrage kommt von {1}."
+
+#. 0: phase.link.deviceName
+#: ../data-browser/src/routes/SendIdentityRoute.tsx
+msgid "{0} asks to use your account. The request comes from an app that did not say where it runs."
+msgstr "{0} möchte dein Konto verwenden. Die Anfrage kommt von einer App, die nicht angegeben hat, wo sie läuft."
+
+#: ../data-browser/src/routes/SendIdentityRoute.tsx
+msgid "Continuing gives that device the secret key of this account, which is full access to the account and its data. Only continue if you started this on your own device just now."
+msgstr "Wenn du fortfährst, erhält dieses Gerät den geheimen Schlüssel dieses Kontos. Das ist voller Zugriff auf das Konto und seine Daten. Fahre nur fort, wenn du dies gerade eben auf deinem eigenen Gerät gestartet hast."
+
+#. 0: phase.link.deviceName
+#: ../data-browser/src/routes/SendIdentityRoute.tsx
+msgid "Type the code that {0} shows, or paste your secret."
+msgstr "Gib den Code ein, den {0} anzeigt, oder füge dein Geheimnis ein."
+
+#: ../data-browser/src/routes/SendIdentityRoute.tsx
+msgid "Code from your device"
+msgstr "Code von deinem Gerät"
+
+#: ../data-browser/src/components/PairingLinkHandler.tsx
+msgid "It will be remembered as one of your devices."
+msgstr "Es wird als eines deiner Geräte gespeichert."
+
+#: ../data-browser/src/components/PairingLinkHandler.tsx
+msgid "Only pair with a device that is yours. Check that its node ID starts with the same characters."
+msgstr "Kopple nur ein Gerät, das dir gehört. Prüfe, ob seine Knoten-ID mit denselben Zeichen beginnt."
+
+#. 0: shortId
+#: ../data-browser/src/components/PairingLinkHandler.tsx
+msgid "Pair with {0}?"
+msgstr "Mit {0} koppeln?"
+
+#: ../data-browser/src/components/PairingLinkHandler.tsx
+msgid "Pair"
+msgstr "Koppeln"
+
+#. 0: title
+#: ../data-browser/src/components/PairingLinkHandler.tsx
+msgid "It can read and change {0}."
+msgstr "Es kann {0} lesen und ändern."
+
+#: ../data-browser/src/routes/SendIdentityRoute.tsx
+msgid "You signed in to your account too long ago for this. Sign in again to continue on your other device."
+msgstr "Deine Anmeldung bei deinem Konto liegt dafür zu lange zurück. Melde dich erneut an, um auf deinem anderen Gerät weiterzumachen."
+
+#: ../data-browser/src/routes/SendIdentityRoute.tsx
+msgid "Open in your browser"
+msgstr "Im Browser öffnen"
+
+#: ../data-browser/src/helpers/managed/sendIdentity.ts
+msgid "This app was signed in through another device, so it cannot do this. Open the link in a browser where you are signed in to your account."
+msgstr "Diese App wurde über ein anderes Gerät angemeldet und kann das deshalb nicht tun. Öffne den Link in einem Browser, in dem du bei deinem Konto angemeldet bist."
+
 #: ../data-browser/src/helpers/managed/vaultAutoBackup.ts
 msgid "Cloud Vault could only restore part of this workspace. Some history or files could not be opened."
 msgstr "Cloud Vault konnte diesen Arbeitsbereich nur teilweise wiederherstellen. Ein Teil des Verlaufs oder der Dateien konnte nicht geöffnet werden."
@@ -14782,3 +14834,6 @@ msgstr "Cloud Vault hat nicht rechtzeitig geantwortet."
 #: ../table-page/src/TablePage/Issues/IssueRow.tsx
 msgid "Close {0}"
 msgstr "{0} schließen"
+#: ../data-browser/src/helpers/managed/vault.ts
+msgid "Cloud Vault did not answer in time."
+msgstr "Cloud Vault hat nicht rechtzeitig geantwortet."

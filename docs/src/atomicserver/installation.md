@@ -182,6 +182,32 @@ Three things worth knowing:
 You can read the current setting back from the `/server` endpoint, under
 `https://atomicdata.dev/properties/server/homeDrive`.
 
+## Frames: showing the app in another site, or apps from another server (opt-in)
+
+The app page sends a Content-Security-Policy that keeps frames to this server:
+other sites cannot show the app in a frame (`frame-ancestors 'self'`), and the
+app only shows app and plugin frames that come from this server's own names
+(`frame-src`). Two options widen that, each a comma-separated list of origins
+(a scheme, a host and an optional port). Both are empty by default, and the
+server refuses to start when an entry is not an origin.
+
+```env
+# Sites that may show this server's app in a frame, for example a Home
+# Assistant dashboard (Webpage card or panel) or an intranet portal. Use the
+# origin people open that site under, and list each one if there are several.
+ATOMIC_FRAME_ANCESTORS=http://homeassistant.local:8123
+
+# Other AtomicServers whose drives people open in this server's app. The app
+# loads a drive's app frames from the server the drive is on.
+ATOMIC_FRAME_SOURCES=https://atomic.example.org
+```
+
+The flags are `--frame-ancestors` and `--frame-sources`. `/form` pages and
+published websites have their own policy and can be embedded anywhere without
+either option. The framing site has to point at the server's own address:
+AtomicServer has no option to run under a path prefix, so Home Assistant
+ingress is not supported.
+
 ## Vector search embeddings (opt-in)
 
 Semantic search is opt-in twice over: it has to be **compiled in**, and then **switched on**.
@@ -300,6 +326,16 @@ free storage.
 
 This is not about privacy of what you already have — your existing Drives stay
 as private as their permissions say. It is about who may put *new* data here.
+
+### Give the server its name
+
+A server left on the default domain (`ATOMIC_DOMAIN=localhost`) has not been told what it is called, so it answers under any name a request's `Host` header gives. That suits a desktop or a development machine. On a server other machines can reach, set its name, so it only answers as itself:
+
+```
+ATOMIC_DOMAIN=atomic.example.com
+```
+
+`--domain` does the same. To keep an unnamed server to its own machine, bind it there with `ATOMIC_IP=127.0.0.1` (or `--ip`). The server prints a warning at start when it has no domain and listens on more than the local machine; the default bind address (`::`) is every interface.
 
 ### Name yourself as the owner
 

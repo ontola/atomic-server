@@ -105,6 +105,7 @@ impl CommitRefused {
             error_code::GENESIS_COLLISION
                 | error_code::MISSING_REQUIRED_PROPERTY
                 | error_code::IMMUTABLE_COMMIT
+                | error_code::GENESIS_BEFORE_DESTROY
         )
     }
 
@@ -1037,6 +1038,27 @@ mod tests {
             message: "is_genesis: true, but the resource already exists".into(),
         });
         let report = outbox.drain(&mut transport).await.unwrap();
+        assert_eq!(report.dropped, 1, "{report:?}");
+        assert!(!outbox.has_pending(&subject));
+    }
+
+    /// A genesis refused as older than a destroy is the same on every
+    /// attempt: the entry is dropped and reported, never retried.
+    #[tokio::test]
+    async fn genesis_before_destroy_drops_the_entry() {
+        let device = Db::init_temp("outbox_genesis_before_destroy")
+            .await
+            .unwrap();
+        let (_alice, drive) = device.setup("Alice").await.unwrap();
+        let (subject, edit) = create_and_edit(&device, &drive).await;
+        let outbox = Outbox::new(device.clone());
+        outbox.mark_dirty(&edit).await.unwrap();
+        let refused = CommitRefused {
+            code: error_code::GENESIS_BEFORE_DESTROY,
+            message: "wording is irrelevant".into(),
+        };
+        assert!(refused.is_terminal() && !refused.is_blocking());
+        let report = outbox.drain(&mut Refusing(refused)).await.unwrap();
         assert_eq!(report.dropped, 1, "{report:?}");
         assert!(!outbox.has_pending(&subject));
     }

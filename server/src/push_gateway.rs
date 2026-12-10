@@ -50,6 +50,17 @@ pub struct FcmGateway {
 
 static GATEWAY: OnceLock<FcmGateway> = OnceLock::new();
 
+/// Messages one address may send per minute. The route takes no credentials
+/// (a sender is any server whose users registered a token here), so the
+/// address is what bounds how much of the FCM quota one sender can use.
+/// Generous: a sender is a whole server, not a person.
+const PER_SENDER_PER_MINUTE: u32 = 3000;
+
+/// The server's write limiter, with a budget of its own for this route. Keyed
+/// by peer address like every unsigned request (see `helpers::peer_ip`).
+static SENDERS: std::sync::LazyLock<crate::rate_limit::WriteRateLimiter> =
+    std::sync::LazyLock::new(|| crate::rate_limit::WriteRateLimiter::new(0, PER_SENDER_PER_MINUTE));
+
 /// Reads the service account. Called once at start when
 /// `--push-fcm-credentials` is set; the route answers 404 without it.
 pub fn init(path: &std::path::Path) -> Result<(), String> {
@@ -227,10 +238,19 @@ impl FcmGateway {
 
 /// `POST /push/fcm/{token}`: forwards the JSON body to that FCM token. Answers
 /// 410 when FCM no longer knows the token, so a sender can drop it.
-pub async fn handle(token: web::Path<String>, body: web::Bytes) -> HttpResponse {
+pub async fn handle(
+    req: actix_web::HttpRequest,
+    token: web::Path<String>,
+    body: web::Bytes,
+) -> HttpResponse {
     let Some(gateway) = GATEWAY.get() else {
         return HttpResponse::NotFound().finish();
     };
+    if let Err(limited) = SENDERS.check(&crate::helpers::peer_ip(&req), true) {
+        return HttpResponse::TooManyRequests()
+            .insert_header(("Retry-After", limited.retry_after_secs.to_string()))
+            .finish();
+    }
     if body.len() > MAX_BODY {
         return HttpResponse::PayloadTooLarge().finish();
     }
@@ -249,6 +269,16 @@ pub async fn handle(token: web::Path<String>, body: web::Bytes) -> HttpResponse 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_sender_has_a_budget_of_its_own() {
+        for _ in 0..PER_SENDER_PER_MINUTE {
+            assert!(SENDERS.check("192.0.2.1", true).is_ok());
+        }
+        let limited = SENDERS.check("192.0.2.1", true).unwrap_err();
+        assert!(limited.retry_after_secs >= 1);
+        assert!(SENDERS.check("192.0.2.2", true).is_ok());
+    }
 
     #[test]
     fn data_values_become_strings_and_titles_become_notifications() {

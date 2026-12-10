@@ -254,6 +254,31 @@ Flutter already attempts PKARR through `syncConnectivityNow`; its automatic
 fetch behavior is unchanged in this desktop debugging change. The new shared
 Rust inspection is available for a future matching confirmation step there.
 
+## A pairing code from a link is confirmed first (2026-12-09)
+
+Pairing with a node lets it sync the drive this device is on, so a node ID
+that this device did not choose itself never starts a sync.
+
+- **From outside the app** (a tapped `did:ad:node:` / `atomic:node:` /
+  `atomic://pair` link, an Android intent, a code scanned by the system
+  camera): the code only fills in a confirm step. It shows the start of the
+  node ID ("Pair with 0f1e2d3c4b5a…?") and what the node will reach ("It can
+  read and change <drive name>"), and dials only after **Pair**. Cancel
+  dials nothing and remembers nothing. From a link only the node ID is used:
+  it does not adopt a drive or add a server.
+- **Inside the app** (the camera on the pairing screen, a code pasted into
+  "Paste node ID" / "Add a device" and sent with its button): no second
+  question. Opening that screen and scanning, or pressing Connect, is the
+  choice.
+- Web and desktop: `PairingLinkHandler.tsx` shows `ConfirmationDialog` for a
+  link the shell forwarded (`DeepLinkSource` `external` in
+  `helpers/deepLinkQueue.ts`); `deliverDeepLink` marks an in-app code
+  `in-app`. Flutter: `PairScreen(initialNodeId:)` shows the confirm step
+  unless `nodeIdEntered` is set (the login screen's paste dialog).
+- A link in a chat message leaves the app only as `http`, `https`, `mailto`
+  or `tel` (`launchableLink` in `packages/atomic_chat`), so a message cannot
+  hand a pairing code to the OS.
+
 ### Account recovery after code sign-in
 
 The browser/Tauri Account recovery card offers recovery-code unlock independently of passkeys, including after a WebAuthn failure. A portal session plus the existing recovery code can add a passkey without replacing the code or older passkeys. Each passkey uses its own PRF salt. Flutter has no corresponding envelope-management card yet.
@@ -404,3 +429,11 @@ The card says "Data size unknown" instead of guessing.
   own store, shown as such ("as of 2 h ago"); it grants nothing.
 - [ ] Then show it in the peer card and per drive ("holds 3.1 MB of Team").
 - [ ] Same for always-on servers: `driveUsage` already gives the server's side.
+
+## Sending your identity to a device (`/app/send-identity`)
+
+- The confirm card names who asks: the requesting site when the account service recorded one, otherwise "an app that did not say where it runs". It states that continuing hands over the secret key.
+- One press is not enough. The backup is opened with a passkey, a recovery code or the secret; the account alone does not open it here. A backup that has only the account wrapper asks for the code the device shows.
+- A session that came from a device link may not look up or approve a code. The page then says so and links to the account service's own `/link?code=…`, to be opened in a browser that is signed in there.
+- When the account's sign-in is too old to open the backup (`fresh_sign_in_required`), the page asks for a new sign-in instead of trying the same session again. After a mailed link, `AccountSignInPanel` waits until `/api/me` reports `fresh_sign_in: true` (services that do not report it behave as before).
+- The Flutter twin of this screen does not have these changes yet.

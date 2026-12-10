@@ -568,3 +568,63 @@ async fn a_data_command_stops_at_the_deadline() {
     );
     assert_eq!(capped.exit_code, 0);
 }
+
+/// The verbs name classes and properties by reading them. A term defined in
+/// a drive is read as the agent, like everything else: who cannot read the
+/// drive does not learn the term's name or type through a lookup.
+#[tokio::test]
+async fn schema_terms_are_read_as_the_agent() {
+    use crate::Storelike;
+    let world = world("verbs_schema_terms").await;
+
+    let mut property = Resource::new_instance(urls::PROPERTY, &world.db)
+        .await
+        .unwrap();
+    for (key, value) in [
+        (urls::SHORTNAME, Value::Slug("budget".into())),
+        (urls::DESCRIPTION, Value::Markdown("A budget".into())),
+        (urls::DATATYPE_PROP, Value::AtomicUrl(urls::STRING.into())),
+        (urls::PARENT, Value::AtomicUrl(world.drive.clone().into())),
+    ] {
+        property.set_unsafe(key.into(), value).unwrap();
+    }
+    let commit = property
+        .sign_genesis_pending(&world.owner, &world.db)
+        .await
+        .unwrap();
+    let subject = commit.subject.to_string();
+    DbBackend::new(&world.db, world.owner.subject.as_str(), ORIGIN)
+        .post_commit(&commit, "the property")
+        .await
+        .unwrap();
+
+    let lookup = |agent: &Agent| {
+        let backend = DbBackend::new(&world.db, agent.subject.as_str(), ORIGIN);
+        let subject = subject.clone();
+        async move { backend.store().get_property(&subject).await }
+    };
+    assert_eq!(lookup(&world.owner).await.unwrap().shortname, "budget");
+    assert_eq!(lookup(&world.reader).await.unwrap().shortname, "budget");
+    assert!(lookup(&world.stranger).await.is_err());
+
+    // Built-in terms stay readable by anyone.
+    let backend = DbBackend::new(&world.db, world.stranger.subject.as_str(), ORIGIN);
+    assert_eq!(
+        backend
+            .store()
+            .get_property(urls::NAME)
+            .await
+            .unwrap()
+            .shortname,
+        "name"
+    );
+    assert_eq!(
+        backend
+            .store()
+            .get_class(urls::FOLDER)
+            .await
+            .unwrap()
+            .shortname,
+        "folder"
+    );
+}
