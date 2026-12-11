@@ -1862,6 +1862,29 @@ it backs up itself (`planning/encrypted-vault-format.md`, "Pull").
   drive with nothing stored is not shown as backed up; `VaultPanel.test.tsx`
   the two status lines. Not tested against a real control plane or with a
   real object of that size.
+- Objects in parts (a checkpoint or segment over 64 MiB, see
+  `planning/encrypted-vault-format.md`, "Objects in parts"). Rust,
+  `lib/src/vault/parts.rs` (split and reassemble, a part opens only at its own
+  index and object) and `multi_device_tests.rs` with a part size of a few KiB:
+  `a_checkpoint_in_parts_restores_the_drive` (one note spans parts),
+  `a_segment_in_parts_is_pulled_by_another_device`,
+  `parts_without_a_head_are_ignored_and_a_retry_completes`,
+  `a_missing_or_swapped_part_is_partial_never_synced`,
+  `a_pruned_segment_in_parts_leaves_a_restorable_vault`,
+  `an_object_beyond_the_parts_allowed_is_not_stored`; old single-object vaults
+  are every other vault test. `envelope.rs`
+  `a_bound_object_opens_only_under_its_binding` (a version-1 reader refuses
+  version 2). WASM, `wasm/tests/vault.rs`
+  `a_checkpoint_in_parts_crosses_the_boundary_part_by_part`. vitest,
+  `vault.test.ts` ("an object in parts"): parts then head, one at a time, in
+  one URL request, a deadline per part, a part already stored is a taken
+  number, too large only beyond the parts allowed, pull batches keep a head
+  with its parts; `vaultRestore.test.ts` reads a checkpoint with its parts.
+  SaaS `vault.rs`: a head is confirmed and published only after all its parts,
+  lane heads count whole segments, prune removes every part, a checkpoint
+  missing a part is not an anchor, `/state` says `max_object_parts`. Not
+  tested: real S3 uploads of 32 MiB parts, browser memory at 1 GiB, the desktop
+  backup (it does not write parts).
 - vitest, a restore reaching the open tab: `vault.test.ts`
   (`mergeImportedIntoStore`) and `vaultAutoBackup.test.ts` ("merges what a
   restore imported into the copies the tab holds"). The call in

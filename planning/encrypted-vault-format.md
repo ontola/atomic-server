@@ -77,7 +77,7 @@ Every stored object is `header ‖ nonce ‖ ciphertext+tag`.
 
 | Field | Bytes | Notes |
 | --- | --- | --- |
-| version | 1 | Currently `1`. Unknown versions are refused, not partially parsed. |
+| version | 1 | `1`, or `2` for the head and parts of an object in parts (see "Objects in parts"). Unknown versions are refused, not partially parsed. |
 | kind | 1 | `1` pack, `2` checkpoint, `3` index, `4` blob |
 | key_epoch | 4 | big-endian |
 | nonce | 24 | random per seal |
@@ -177,7 +177,9 @@ the operator sees one object of some size, not a countable per-resource stream.
 ```text
 vault/<drive-pseudonym>/
   lanes/<device-pubkey>/seg-000001.pack   ← append-only per device
+  lanes/<device-pubkey>/seg-000001.part/000000  ← a part, when the segment is in parts
   checkpoints/ckpt-000001.loro            ← self-sufficient anchor
+  checkpoints/ckpt-000001.image/000000    ← a part, when the checkpoint is in parts
   indexes/ckpt-000001.idx                 ← not yet written
   blobs/<keyed-hash>/<chunk:06>           ← sealed file chunks (kind Blob)
 ```
@@ -564,6 +566,90 @@ published checkpoint is no longer stored (its snapshot was deleted), a
 no-change pull costs the listing as well as the state, until the next
 checkpoint.
 
+## Objects in parts
+
+The control plane stores at most 64 MiB in one object. A checkpoint holds the
+whole drive and a drive's first backup is a checkpoint, so before this a drive
+whose history sealed to more than that was never backed up. A segment hits the
+same limit after a large import.
+
+**Layout: one logical object, cut by bytes.** The pack is encoded exactly as
+before; when the sealed result would exceed 64 MiB the encoded plaintext is cut
+into parts of 32 MiB, each sealed on its own. The object's own key holds a small
+sealed **head**; the parts sit next to it:
+
+```text
+checkpoints/ckpt-000007.loro            head: {format 1, parts, length, object id}
+checkpoints/ckpt-000007.image/000000    part 0 (key shape from PR 325, never used before)
+lanes/<device>/seg-000012.pack          head
+lanes/<device>/seg-000012.part/000000   part 0
+```
+
+Cutting by bytes rather than by content (several self-contained packs) was
+chosen because it changes nothing that reasons about objects: restore ordering,
+`coverage`/`observed`, lane contiguity, pull cursors and prune all still see
+one checkpoint `N` or one segment `N`. A content split would turn one
+checkpoint into several anchors whose coverage only holds together, which
+restore, pull and retention would all have to learn, and it still could not
+hold a single resource larger than one part. Here a resource simply spans
+parts. The parts are reassembled before the pack is decoded, so nothing past
+the reader changes and the pack `format` stays 2.
+
+**Sealing.** Head and parts use envelope version 2: the same header, cipher,
+subkeys and epoch as version 1, with extra associated data after the header.
+The head binds `"atomic-vault 2026 parts head"`; part `i` of `n` binds
+`"atomic-vault 2026 part" ‖ object-id(16) ‖ i (u32 BE) ‖ n (u32 BE)`, where the
+object id is random per sealing and carried in the head. A part therefore opens
+only at its own index, in an object of its own part count, of this upload of
+this object: a reordered, dropped, duplicated or foreign part fails to open.
+An object that fits stays one version-1 object, byte for byte as before, so
+nothing changes for a drive under the limit.
+
+**Atomicity.** A writer uploads every part, then the head, and confirms them in
+that order; the head carries `part_count` to the control plane, which refuses
+to confirm a head (or publish a checkpoint on it) until parts `0..n` are
+confirmed. A reader only ever starts from a head: parts with no head (a crash
+mid-upload) are ignored, and a head whose parts do not all open (a missing,
+damaged or swapped part) is counted as unreadable, so the restore or pull is
+reported as partial and never as synced, and nothing is credited for it.
+Racing devices: any part of a checkpoint number already being stored marks the
+number as taken, exactly like the head, and the writer moves to the next
+number. Retention prunes a segment's parts with its head or not at all, deletes
+a pruned checkpoint's parts, and never takes a checkpoint whose parts are
+incomplete as the anchor. Quota counts every part.
+
+**Limits and capability.** The control plane says how many parts it takes:
+`max_object_parts` in `GET /cloud-vault/<drive>/state` (32). A control plane
+without the field takes none, so a client writes parts only when the field is
+there; otherwise it behaves as before. The client cuts into at most
+`min(max_object_parts, 32)` parts, so the largest backup is 1 GiB sealed;
+beyond that, and only then, `VaultObjectTooLargeError` reports "too large" and
+the panel shows its existing line, now worded "at most 1.0 GB in one backup".
+
+**Memory.** The browser's WASM export seals every part (plaintext and sealed
+copies of the whole object are briefly in WASM memory), then JS takes and
+uploads one part at a time (`vaultExportPart`, with its own stall deadline), so
+JS never holds more than one part. Import and restore download the head with
+its parts and reassemble them inside WASM; restore still downloads the whole
+checkpoint into JS before importing. Streaming the seal itself would need an
+incremental encoder and was not worth it at a 1 GiB cap.
+
+**What a 0.41.3 client sees.** It refuses envelope version 2, so a head or a
+part is an object it cannot open: never imported, never decoded as a pack.
+Restore and pull report partial and do not credit the object: coverage is only
+claimed for contiguous segments and the anchor actually applied, so an unread
+segment in parts stops that lane's cursor and an unread checkpoint in parts is
+not an anchor for it. It cannot write parts (it sends no `part_count`), so
+it cannot make the control plane prune anything; prune is decided by the
+control plane from confirmed objects, as before. The one residual: an old
+client that cannot read checkpoint `N` in parts may publish its own,
+smaller checkpoint `N+1` from what it holds; that is no worse than an old
+client publishing today.
+
+**Desktop and self-hosted.** The desktop backup still exports whole objects
+(`ObjectSplit::WHOLE`) and so still reports too-large above 64 MiB; it reads
+objects in parts through the shared import path.
+
 ## What this does not do yet
 
 - **Indexes.** The `kind` byte already reserves the value; nothing writes them.
@@ -578,15 +664,11 @@ checkpoint.
   proves the object was sealed by someone holding the drive key. Signing
   objects with the agent key is a planned addition for provenance across
   multi-agent drives.
-- **Objects over 64 MiB.** The control plane refuses a larger object, and a
-  checkpoint is one object, so a drive whose history seals to more than that
-  cannot publish a checkpoint (and a first backup, or one after a lane break,
-  is a checkpoint). The client checks the sealed size before it asks for an
-  upload URL and reports `VaultObjectTooLargeError`; the drive is shown as not
-  backed up when nothing of it is stored, and as "new changes are not being
-  backed up" otherwise. The object format is unchanged: splitting a checkpoint
-  over several objects is not done. The automatic pass still seals the object
-  again on each attempt.
+- **Objects over 1 GiB.** An object in parts holds at most 32 parts of
+  32 MiB (see "Objects in parts"). A larger checkpoint or segment is reported
+  as `VaultObjectTooLargeError` before anything is uploaded; the automatic pass
+  still seals it again on each attempt. The desktop backup does not write parts
+  yet, so its limit is still 64 MiB.
 - **A sticky "history discarded" preference.** After "Discard history" the
   automatic cadence still takes `Full` checkpoints, which re-ship the history a
   device holds locally. The lane does not remember the choice.
