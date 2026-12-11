@@ -79,6 +79,20 @@
     ]
   },
   {
+    "@id": "https://atomicdata.dev/task/v1/completed-at",
+    "https://atomicdata.dev/properties/isA": [
+      "https://atomicdata.dev/classes/Property"
+    ],
+    "https://atomicdata.dev/properties/name": "Completed at",
+    "https://atomicdata.dev/properties/shortname": "completed-at",
+    "https://atomicdata.dev/properties/description": "When the resource was marked done. Any resource can carry it, not only a task row: a resource is done when it has this, or (for older rows) when its status is Done.",
+    "https://atomicdata.dev/properties/datatype": "https://atomicdata.dev/datatypes/timestamp",
+    "https://atomicdata.dev/properties/parent": "https://atomicdata.dev/task/v1",
+    "https://atomicdata.dev/properties/read": [
+      "https://atomicdata.dev/agents/publicAgent"
+    ]
+  },
+  {
     "@id": "https://atomicdata.dev/task/v1/todo",
     "https://atomicdata.dev/properties/isA": [
       "https://atomicdata.dev/classes/Tag"
@@ -139,7 +153,8 @@
       "https://atomicdata.dev/task/v1/body",
       "https://atomicdata.dev/task/v1/assignee",
       "https://atomicdata.dev/task/v1/assignees",
-      "https://atomicdata.dev/task/v1/due-date"
+      "https://atomicdata.dev/task/v1/due-date",
+      "https://atomicdata.dev/task/v1/completed-at"
     ],
     "https://atomicdata.dev/properties/read": [
       "https://atomicdata.dev/agents/publicAgent"

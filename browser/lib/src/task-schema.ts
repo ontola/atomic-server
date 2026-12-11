@@ -10,6 +10,11 @@ export const taskSchema = {
     /** The Agents (people or AI agents) responsible for the task. */
     assignees: `${base}assignees`,
     dueDate: `${base}due-date`,
+    /**
+     * When the resource was marked done. Any resource can carry it (a row, a
+     * document, a message), so anything assignable can be finished.
+     */
+    completedAt: `${base}completed-at`,
   },
   tags: {
     Todo: `${base}todo`,
@@ -18,3 +23,14 @@ export const taskSchema = {
     Done: `${base}done`,
   },
 } as const;
+
+/**
+ * Whether a resource is done: it has `completed-at`, or (rows from before that
+ * property) its status is Done.
+ */
+export function isResourceDone(completedAt: unknown, status: unknown): boolean {
+  return (
+    completedAt !== undefined ||
+    (Array.isArray(status) && status.includes(taskSchema.tags.Done))
+  );
+}
