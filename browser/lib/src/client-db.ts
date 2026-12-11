@@ -1436,6 +1436,7 @@ export class ClientDbWorker {
     driveHasCheckpoint: boolean,
     observedLanes: Record<string, number>,
     currentStateOnly = false,
+    maxObjectParts?: number,
   ): Promise<VaultExportResult | null> {
     return (
       (await this.call('vaultExport', {
@@ -1449,8 +1450,22 @@ export class ClientDbWorker {
         driveHasCheckpoint,
         observedLanes,
         currentStateOnly,
+        maxObjectParts,
       })) ?? null
     );
+  }
+
+  /**
+   * One part of the object the last {@link vaultExport} cut into parts,
+   * sealed. Handed over once; the database keeps no copy.
+   */
+  vaultExportPart(objectKey: string): Promise<Uint8Array> {
+    return this.call('vaultExportPart', { objectKey });
+  }
+
+  /** Drop what is left of the last export's parts. */
+  vaultExportClose(): Promise<void> {
+    return this.call('vaultExportClose');
   }
 
   /**

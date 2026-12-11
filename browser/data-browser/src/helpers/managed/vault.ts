@@ -397,8 +397,15 @@ export type VaultCapableDb = Partial<VaultBlobDb> & {
      * default, which keeps the whole edit history.
      */
     currentStateOnly?: boolean,
+    /**
+     * The control plane's `max_object_parts`: an object larger than one may
+     * be cut into that many parts. Omit for one object, whatever its size (a
+     * database that cannot cut objects ignores it).
+     */
+    maxObjectParts?: number,
   ): Promise<{
     objectKey: string;
+    /** The whole object, or the head of one in `parts`. */
     sealed: Uint8Array;
     kind: SegmentKind;
     resources: number;
@@ -406,7 +413,20 @@ export type VaultCapableDb = Partial<VaultBlobDb> & {
     tombstones: number;
     /** Checkpoints only; published verbatim to the control plane. */
     coverage: Record<string, number>;
+    /**
+     * The parts of an object too large for one, in order. Fetch each with
+     * `vaultExportPart`; every part is stored before the head.
+     */
+    parts?: { objectKey: string; sealedLength: number }[];
+    /** Every sealed byte, head and parts. */
+    bytes?: number;
+    /** More parts than allowed: nothing was sealed and the lane did not move. */
+    tooLarge?: boolean;
   } | null>;
+  /** One part of the last export, sealed. Handed over once. */
+  vaultExportPart?(objectKey: string): Promise<Uint8Array> | Uint8Array;
+  /** Drop what is left of the last export's parts. */
+  vaultExportClose?(): Promise<void> | void;
   vaultImport(
     key: Uint8Array,
     keyEpoch: number,
@@ -477,10 +497,79 @@ export class VaultTimeoutError extends Error {
 export const VAULT_MAX_OBJECT_BYTES = 64 * 1024 * 1024;
 
 /**
- * A backup pass sealed an object the vault cannot store. Nothing was uploaded
- * and the lane did not advance, so the next pass seals the same history again
- * and fails the same way: the drive is not being backed up until it shrinks or
- * the format learns to split an object.
+ * Plaintext per part when a checkpoint or segment is cut into parts, and the
+ * most parts this client cuts one into (`PART_BYTES`, `MAX_PARTS` in
+ * `lib/src/vault/parts.rs`). The control plane says how many it takes
+ * (`max_object_parts`); the lower of the two applies.
+ */
+export const VAULT_PART_BYTES = 32 * 1024 * 1024;
+export const VAULT_MAX_OBJECT_PARTS = 32;
+
+/**
+ * The largest backup pass a control plane takes: one object, or as many
+ * parts as it and this client allow.
+ */
+export function vaultMaxBackupBytes(
+  maxObjectParts: number | undefined,
+): number {
+  const parts = Math.min(maxObjectParts ?? 0, VAULT_MAX_OBJECT_PARTS);
+
+  return parts > 0 ? parts * VAULT_PART_BYTES : VAULT_MAX_OBJECT_BYTES;
+}
+
+/**
+ * The key of the object a part key belongs to, or the key itself. A head and
+ * its parts are downloaded and imported together.
+ */
+export function vaultObjectHead(objectKey: string): string {
+  const checkpoint = /^(.*\/checkpoints\/ckpt-\d+)\.image\/\d{6}$/.exec(
+    objectKey,
+  );
+
+  if (checkpoint) return `${checkpoint[1]}.loro`;
+
+  const segment = /^(.*\/lanes\/[^/]+\/seg-\d+)\.part\/\d{6}$/.exec(objectKey);
+
+  if (segment) return `${segment[1]}.pack`;
+
+  return objectKey;
+}
+
+/**
+ * Cut `objects` (in key order) into batches of about `size`, never putting a
+ * head and its parts in different batches.
+ */
+export function batchVaultObjects<T extends { object_key: string }>(
+  objects: T[],
+  size: number,
+): T[][] {
+  const batches: T[][] = [];
+  let batch: T[] = [];
+  let head: string | undefined;
+
+  for (const object of objects) {
+    const next = vaultObjectHead(object.object_key);
+
+    if (batch.length >= size && next !== head) {
+      batches.push(batch);
+      batch = [];
+    }
+
+    batch.push(object);
+    head = next;
+  }
+
+  if (batch.length) batches.push(batch);
+
+  return batches;
+}
+
+/**
+ * A backup pass sealed more than the vault can store in one pass: more than
+ * one object where the control plane takes no parts, or more than the parts
+ * it allows. Nothing was uploaded and the lane did not advance, so the next
+ * pass seals the same history again and fails the same way: the drive is not
+ * being backed up until it shrinks.
  */
 export class VaultObjectTooLargeError extends Error {
   constructor(
@@ -496,13 +585,13 @@ export class VaultObjectTooLargeError extends Error {
 }
 
 function vaultObjectTooLargeMessage(bytes: number, limitBytes: number): string {
-  return `This backup needs ${formatBytes(bytes)} in one piece and Cloud Vault stores at most ${formatBytes(limitBytes)}, so it was not backed up.`;
+  return `This backup needs ${formatBytes(bytes)} and Cloud Vault stores at most ${formatBytes(limitBytes)} in one backup, so it was not backed up.`;
 }
 
 /** Why a drive that has Cloud Vault on is not being backed up from here. */
 export type VaultBackupProblem = {
   kind: 'too-large';
-  /** Sealed size of the object the last pass could not store. */
+  /** Sealed size of what the last pass could not store. */
   bytes: number;
   limitBytes: number;
   /**
@@ -928,6 +1017,11 @@ export type VaultDriveState = {
    * with the old key, until this client re-seals and drops it.
    */
   stale_epoch_objects?: number;
+  /**
+   * Most parts one checkpoint or segment may be cut into. Absent on a control
+   * plane that takes no parts: then nothing is written in parts.
+   */
+  max_object_parts?: number;
 };
 
 /**
@@ -1179,6 +1273,7 @@ async function backupSegment({
   forceCheckpoint = false,
   currentStateOnly = false,
   observedLanes,
+  maxObjectParts,
   collisionRetries = 0,
   beforeNetworkWrite,
 }: {
@@ -1208,6 +1303,12 @@ async function backupSegment({
    */
   currentStateOnly?: boolean;
   observedLanes: Record<string, number>;
+  /**
+   * The control plane's `max_object_parts` (`GET /state`). With it, a pass
+   * larger than one object is stored in parts; without it, such a pass is
+   * refused as too large, as before parts existed.
+   */
+  maxObjectParts?: number;
 }): Promise<BackupOutcome> {
   signal?.throwIfAborted();
   const sealedPack = await db.vaultExport(
@@ -1221,94 +1322,254 @@ async function backupSegment({
     driveHasCheckpoint && !forceCheckpoint,
     observedLanes,
     currentStateOnly,
+    maxObjectParts,
   );
 
-  signal?.throwIfAborted();
-  // An untouched drive produces nothing. Since incremental cursors landed this
-  // is the ordinary outcome for an idle device rather than a rare one: a pass
-  // whose version vectors all match the lane cursor writes no object at all.
-  if (!sealedPack) return { status: 'nothing-to-do' };
-
-  const isCheckpoint = sealedPack.kind === 'checkpoint';
-
-  // The size is known before anything is asked of the control plane, which
-  // would refuse it anyway. Stop here with a typed error, so every caller can
-  // say that this drive is not being backed up, and why.
-  if (sealedPack.sealed.length > VAULT_MAX_OBJECT_BYTES) {
-    throw new VaultObjectTooLargeError(
-      sealedPack.kind,
-      sealedPack.sealed.length,
-      VAULT_MAX_OBJECT_BYTES,
-    );
+  try {
+    return await uploadSealed();
+  } finally {
+    // Whatever parts were not handed over are of no further use.
+    if (sealedPack?.parts?.length) await db.vaultExportClose?.();
   }
 
-  await beforeNetworkWrite?.();
-  signal?.throwIfAborted();
-  const { uploads } = await api<{ uploads: UploadUrl[] }>(
-    `/cloud-vault/${drivePseudonym}/upload-urls`,
-    {
-      method: 'POST',
-      signal,
-      body: JSON.stringify({
-        objects: [
-          isCheckpoint
-            ? {
-                kind: 'checkpoint',
-                size_bytes: sealedPack.sealed.length,
-                key_epoch: keyEpoch,
-                checkpoint_n: checkpointN,
-              }
-            : {
-                kind: 'pack',
-                size_bytes: sealedPack.sealed.length,
-                key_epoch: keyEpoch,
-                lane_device_pubkey: devicePubkey,
-                segment,
-              },
-        ],
-      }),
-    },
-  ).catch(error => {
-    // A control plane with a lower limit than this client knows of.
-    const limit =
-      error instanceof VaultRequestError && error.status === 400
-        ? /per-object limit of (\d+)/.exec(error.message)
-        : null;
+  async function uploadSealed(): Promise<BackupOutcome> {
+    signal?.throwIfAborted();
+    // An untouched drive produces nothing. Since incremental cursors landed
+    // this is the ordinary outcome for an idle device rather than a rare one:
+    // a pass whose version vectors all match the lane cursor writes no
+    // object at all.
+    if (!sealedPack) return { status: 'nothing-to-do' };
 
-    if (!limit) throw error;
+    const isCheckpoint = sealedPack.kind === 'checkpoint';
+    const parts = sealedPack.parts ?? [];
+    const totalBytes = sealedPack.bytes ?? sealedPack.sealed.length;
 
-    throw new VaultObjectTooLargeError(
-      sealedPack.kind,
-      sealedPack.sealed.length,
-      Number(limit[1]),
-    );
-  });
-
-  const upload = uploads?.[0];
-
-  if (!upload) {
-    throw new Error('The control plane issued no upload URL for this object.');
-  }
-
-  // The server decides where an object lives; the client never picks its own
-  // location. A mismatch means the two sides disagree about the key layout,
-  // which would otherwise only surface as a restore that comes up short.
-  if (upload.object_key !== sealedPack.objectKey) {
-    throw new Error(
-      `Vault key mismatch: control plane issued ${upload.object_key}, client sealed ${sealedPack.objectKey}`,
-    );
-  }
-
-  if (upload.already_stored) {
-    // A cancelled pass may have confirmed bytes without publishing its anchor.
-    // Those bytes need not match this export. Never overwrite them, publish
-    // this export's coverage over them, or advance this export's cursor.
-    if (collisionRetries >= 8) {
-      throw new Error(
-        'Vault backup could not reserve a fresh object after 8 collisions.',
+    // The size is known before anything is asked of the control plane, which
+    // would refuse it anyway. Stop here with a typed error, so every caller
+    // can say that this drive is not being backed up, and why. An object in
+    // parts is refused only beyond the parts allowed.
+    if (
+      sealedPack.tooLarge ||
+      (parts.length === 0 && sealedPack.sealed.length > VAULT_MAX_OBJECT_BYTES)
+    ) {
+      throw new VaultObjectTooLargeError(
+        sealedPack.kind,
+        totalBytes,
+        vaultMaxBackupBytes(maxObjectParts),
       );
     }
 
+    if (parts.length > 0 && !db.vaultExportPart) {
+      throw new Error(
+        'This database cut a backup into parts and cannot hand them over.',
+      );
+    }
+
+    // Parts first, then the head, in one request: a checkpoint number another
+    // device holds then protects every part, and the control plane confirms
+    // the head only after its parts.
+    const partRequests = parts.map((part, index) =>
+      isCheckpoint
+        ? {
+            kind: 'checkpoint_image',
+            size_bytes: part.sealedLength,
+            key_epoch: keyEpoch,
+            checkpoint_n: checkpointN,
+            chunk_index: index,
+          }
+        : {
+            kind: 'pack',
+            size_bytes: part.sealedLength,
+            key_epoch: keyEpoch,
+            lane_device_pubkey: devicePubkey,
+            segment,
+            chunk_index: index,
+          },
+    );
+    const headRequest = {
+      ...(isCheckpoint
+        ? { kind: 'checkpoint', checkpoint_n: checkpointN }
+        : { kind: 'pack', lane_device_pubkey: devicePubkey, segment }),
+      size_bytes: sealedPack.sealed.length,
+      key_epoch: keyEpoch,
+      ...(parts.length > 0 ? { part_count: parts.length } : {}),
+    };
+
+    await beforeNetworkWrite?.();
+    signal?.throwIfAborted();
+    const { uploads } = await api<{ uploads: UploadUrl[] }>(
+      `/cloud-vault/${drivePseudonym}/upload-urls`,
+      {
+        method: 'POST',
+        signal,
+        body: JSON.stringify({ objects: [...partRequests, headRequest] }),
+      },
+    ).catch(error => {
+      // A control plane with a lower limit than this client knows of.
+      const limit =
+        error instanceof VaultRequestError && error.status === 400
+          ? /per-object limit of (\d+)/.exec(error.message)
+          : null;
+
+      if (!limit) throw error;
+
+      throw new VaultObjectTooLargeError(
+        sealedPack.kind,
+        totalBytes,
+        Number(limit[1]),
+      );
+    });
+
+    const upload = uploads?.[parts.length];
+
+    if (!upload || uploads.length !== parts.length + 1) {
+      throw new Error(
+        'The control plane issued no upload URL for this object.',
+      );
+    }
+
+    // The server decides where an object lives; the client never picks its
+    // own location. A mismatch means the two sides disagree about the key
+    // layout, which would otherwise only surface as a restore that comes up
+    // short.
+    const expected = [
+      ...parts.map(part => part.objectKey),
+      sealedPack.objectKey,
+    ];
+
+    uploads.forEach((issued, i) => {
+      if (issued.object_key !== expected[i]) {
+        throw new Error(
+          `Vault key mismatch: control plane issued ${issued.object_key}, client sealed ${expected[i]}`,
+        );
+      }
+    });
+
+    if (uploads.some(issued => issued.already_stored)) {
+      // A cancelled pass may have confirmed bytes without publishing its
+      // anchor. Those bytes need not match this export. Never overwrite them,
+      // publish this export's coverage over them, or advance this export's
+      // cursor. The same holds for any part of them.
+      if (collisionRetries >= 8) {
+        throw new Error(
+          'Vault backup could not reserve a fresh object after 8 collisions.',
+        );
+      }
+
+      return retryAt(
+        isCheckpoint ? checkpointN + 1 : checkpointN,
+        isCheckpoint ? segment : segment + 1,
+      );
+    }
+
+    // Guard the type rather than assert it. `fetch` accepts any value as
+    // `body` and stringifies whatever it does not recognise, so a plain number
+    // array — which is what `serde_wasm_bindgen` produces for a `Vec<u8>`
+    // unless the boundary is explicit — uploads as the text "1,1,0,0,..."
+    // instead of ciphertext. That stores fine, counts fine, and is
+    // unrestorable: exactly the kind of success this vault must never report.
+    if (!(sealedPack.sealed instanceof Uint8Array)) {
+      throw new Error(
+        'Vault export returned non-binary data; refusing to upload a corrupt object.',
+      );
+    }
+
+    // One part at a time, each with its own deadline: the db hands a part
+    // over once, so only one sealed part is held here at a time. A part that
+    // fails fails the pass: nothing is confirmed, the lane does not move, and
+    // the next pass seals and uploads every part again.
+    for (const [index, part] of parts.entries()) {
+      signal?.throwIfAborted();
+      const body = await db.vaultExportPart!(part.objectKey);
+
+      if (
+        !(body instanceof Uint8Array) ||
+        body.byteLength !== part.sealedLength
+      ) {
+        throw new Error(
+          'Vault export returned a part that does not match its size; refusing to upload it.',
+        );
+      }
+
+      await putSealed(uploads[index], body, signal);
+    }
+
+    await putSealed(upload, sealedPack.sealed, signal);
+
+    await beforeNetworkWrite?.();
+    signal?.throwIfAborted();
+    // Parts first: the control plane takes the head as "the object is whole"
+    // and refuses it while a part is unconfirmed.
+    await api(`/cloud-vault/${drivePseudonym}/confirm-upload`, {
+      method: 'POST',
+      signal,
+      body: JSON.stringify({
+        confirmations: [
+          ...parts.map((part, index) => ({
+            object_id: uploads[index].object_id,
+            size_bytes: part.sealedLength,
+          })),
+          { object_id: upload.object_id, size_bytes: sealedPack.sealed.length },
+        ],
+      }),
+    });
+
+    // Publishing is what makes a checkpoint an anchor. Until this lands the
+    // control plane has bytes it cannot prune against, so a checkpoint that
+    // uploaded and never published costs storage and frees none.
+    if (isCheckpoint) {
+      await beforeNetworkWrite?.();
+      signal?.throwIfAborted();
+
+      try {
+        await api(`/cloud-vault/${drivePseudonym}/checkpoint`, {
+          method: 'POST',
+          signal,
+          body: JSON.stringify({
+            checkpoint_n: checkpointN,
+            coverage: sealedPack.coverage,
+            checkpoint_object_id: upload.object_id,
+          }),
+        });
+      } catch (e) {
+        // Another device published this number first. Like an occupied key
+        // above, that is a collision, not a failure: seal again under the
+        // next number. The lane state was not committed, so nothing is
+        // skipped.
+        if (
+          !(e instanceof VaultRequestError && e.status === 409) ||
+          collisionRetries >= 8
+        ) {
+          throw e;
+        }
+
+        return retryAt(checkpointN + 1, segment);
+      }
+    }
+
+    // Only now is the lane's progress official. Sealing parked it; if the
+    // upload above had failed, the next pass would retry against the same
+    // view of what has been backed up rather than one that assumed success.
+    // That matters more than it did before cursors existed: an advanced
+    // cursor whose object never landed leaves ops no later delta would ever
+    // ship again.
+    signal?.throwIfAborted();
+    await db.vaultCommitSegment(drivePseudonym, devicePubkey, segment);
+
+    return {
+      status: 'backed-up',
+      kind: sealedPack.kind,
+      resources: sealedPack.resources,
+      unchanged: sealedPack.unchanged,
+      bytes: totalBytes,
+      objectKey: sealedPack.objectKey,
+    };
+  }
+
+  function retryAt(
+    nextCheckpoint: number,
+    nextSegment: number,
+  ): Promise<BackupOutcome> {
     return backupSegment({
       db,
       signal,
@@ -1321,26 +1582,21 @@ async function backupSegment({
       forceCheckpoint,
       currentStateOnly,
       observedLanes,
-      checkpointN: isCheckpoint ? checkpointN + 1 : checkpointN,
-      segment: isCheckpoint ? segment : segment + 1,
+      maxObjectParts,
+      checkpointN: nextCheckpoint,
+      segment: nextSegment,
       collisionRetries: collisionRetries + 1,
       beforeNetworkWrite,
     });
   }
+}
 
-  // Guard the type rather than assert it. `fetch` accepts any value as `body`
-  // and stringifies whatever it does not recognise, so a plain number array —
-  // which is what `serde_wasm_bindgen` produces for a `Vec<u8>` unless the
-  // boundary is explicit — uploads as the text "1,1,0,0,..." instead of
-  // ciphertext. That stores fine, counts fine, and is unrestorable: exactly
-  // the kind of success this vault must never report.
-  if (!(sealedPack.sealed instanceof Uint8Array)) {
-    throw new Error(
-      'Vault export returned non-binary data; refusing to upload a corrupt object.',
-    );
-  }
-
-  const body = sealedPack.sealed;
+/** PUT one sealed object to its presigned URL, with a deadline by size. */
+async function putSealed(
+  upload: UploadUrl,
+  body: Uint8Array,
+  signal: AbortSignal | undefined,
+): Promise<void> {
   const put = await withDeadline(
     uploadTimeoutMs(body.byteLength),
     signal,
@@ -1350,8 +1606,8 @@ async function backupSegment({
         signal: deadline,
         body: body as BodyInit,
         headers: Object.fromEntries(
-          // Content-Length is set by the browser and cannot be assigned; passing
-          // it through would throw before the request is made.
+          // Content-Length is set by the browser and cannot be assigned;
+          // passing it through would throw before the request is made.
           upload.headers.filter(
             ([name]) => name.toLowerCase() !== 'content-length',
           ),
@@ -1362,84 +1618,6 @@ async function backupSegment({
   if (!put.ok) {
     throw new Error(`Vault upload failed (${put.status})`);
   }
-
-  await beforeNetworkWrite?.();
-  signal?.throwIfAborted();
-  await api(`/cloud-vault/${drivePseudonym}/confirm-upload`, {
-    method: 'POST',
-    signal,
-    body: JSON.stringify({
-      confirmations: [
-        { object_id: upload.object_id, size_bytes: sealedPack.sealed.length },
-      ],
-    }),
-  });
-
-  // Publishing is what makes a checkpoint an anchor. Until this lands the
-  // control plane has bytes it cannot prune against, so a checkpoint that
-  // uploaded and never published costs storage and frees none.
-  //
-  if (isCheckpoint) {
-    await beforeNetworkWrite?.();
-    signal?.throwIfAborted();
-
-    try {
-      await api(`/cloud-vault/${drivePseudonym}/checkpoint`, {
-        method: 'POST',
-        signal,
-        body: JSON.stringify({
-          checkpoint_n: checkpointN,
-          coverage: sealedPack.coverage,
-          checkpoint_object_id: upload.object_id,
-        }),
-      });
-    } catch (e) {
-      // Another device published this number first. Like an occupied key
-      // above, that is a collision, not a failure: seal again under the next
-      // number. The lane state was not committed, so nothing is skipped.
-      if (
-        !(e instanceof VaultRequestError && e.status === 409) ||
-        collisionRetries >= 8
-      ) {
-        throw e;
-      }
-
-      return backupSegment({
-        db,
-        signal,
-        driveSubject,
-        drivePseudonym,
-        devicePubkey,
-        driveKey,
-        keyEpoch,
-        driveHasCheckpoint,
-        forceCheckpoint,
-        currentStateOnly,
-        observedLanes,
-        checkpointN: checkpointN + 1,
-        segment,
-        collisionRetries: collisionRetries + 1,
-        beforeNetworkWrite,
-      });
-    }
-  }
-
-  // Only now is the lane's progress official. Sealing parked it; if the upload
-  // above had failed, the next pass would retry against the same view of what
-  // has been backed up rather than one that assumed success. That matters more
-  // than it did before cursors existed: an advanced cursor whose object never
-  // landed leaves ops no later delta would ever ship again.
-  signal?.throwIfAborted();
-  await db.vaultCommitSegment(drivePseudonym, devicePubkey, segment);
-
-  return {
-    status: 'backed-up',
-    kind: sealedPack.kind,
-    resources: sealedPack.resources,
-    unchanged: sealedPack.unchanged,
-    bytes: sealedPack.sealed.length,
-    objectKey: sealedPack.objectKey,
-  };
 }
 
 type BackupDriveArgs = Parameters<typeof backupSegment>[0];
@@ -2343,7 +2521,7 @@ export async function readVaultSnapshot({
   devicePubkey: string;
   openScratchDb: () => Promise<ScratchVaultDb>;
   onProgress?: (done: number, total: number) => void;
-}): Promise<{ state: Map<string, Uint8Array>; sealed: SealedObject }> {
+}): Promise<{ state: Map<string, Uint8Array>; sealed: SealedObject[] }> {
   const vaultState = await getVaultState(drivePseudonym);
   const checkpoint = vaultState.checkpoints.find(c => c.id === snapshotId);
 
@@ -2351,7 +2529,8 @@ export async function readVaultSnapshot({
     throw new Error('This snapshot is no longer stored. Choose another one.');
   }
 
-  const object = (await listVaultObjects(drivePseudonym)).find(
+  const listed = await listVaultObjects(drivePseudonym);
+  const object = listed.find(
     o => o.object_id === checkpoint.checkpoint_object_id,
   );
 
@@ -2359,13 +2538,25 @@ export async function readVaultSnapshot({
     throw new Error('This snapshot is no longer stored. Choose another one.');
   }
 
-  const [body] = await downloadVaultObjects(
+  // A checkpoint larger than one object comes with its parts.
+  const objects = [
+    ...listed.filter(
+      o =>
+        o.object_key !== object.object_key &&
+        vaultObjectHead(o.object_key) === object.object_key,
+    ),
+    object,
+  ];
+  const bodies = await downloadVaultObjects(
     drivePseudonym,
-    [object],
+    objects,
     async response => new Uint8Array(await response.arrayBuffer()),
     onProgress,
   );
-  const sealed = { objectKey: object.object_key, sealed: body };
+  const sealed = objects.map((o, i) => ({
+    objectKey: o.object_key,
+    sealed: bodies[i],
+  }));
   const scratch = await openScratchDb();
 
   try {
@@ -2377,7 +2568,7 @@ export async function readVaultSnapshot({
       keyEpoch,
       drivePseudonym,
       devicePubkey,
-      [sealed],
+      sealed,
     );
 
     if (summary.packsRead !== 1 || summary.objectsUnreadable > 0) {
@@ -2870,10 +3061,13 @@ async function pullDriveLocked({
     });
 
     // A checkpoint determines the replay order for everything in its plan.
-    const batchSize = plan.anchor ? objects.length : PULL_IMPORT_BATCH;
+    // A head is imported with its parts, never apart from them.
+    const batches = plan.anchor
+      ? [objects]
+      : batchVaultObjects(objects, PULL_IMPORT_BATCH);
 
-    for (let i = 0; i < objects.length; i += batchSize) {
-      if (!(await importObjects(objects.slice(i, i + batchSize)))) {
+    for (const batch of batches) {
+      if (!(await importObjects(batch))) {
         interrupted = true;
         break rounds;
       }
@@ -3038,6 +3232,8 @@ export function runVaultBackup(args: {
       // a restore can tell which segments predate the anchor and must be
       // replayed before it.
       observedLanes: state.lanes,
+      // Present only on a control plane that takes objects in parts.
+      maxObjectParts: state.max_object_parts,
     });
 
     // The pass sealed what there was and the vault took it.
