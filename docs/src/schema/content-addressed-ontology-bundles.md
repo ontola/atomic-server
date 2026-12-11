@@ -49,8 +49,8 @@ For the OAD producer, the proposed publication location is `https://ontola.githu
 
 On installation, the app verifies the downloaded bundle and creates an Ontology resource for that revision with the drive’s default Ontology as its parent. The revision resource carries the complete manifest, including the Class mapping and term definitions. The app records the exact bundle ID it uses. Ordinary drive sync delivers the revision resource to peers, where a bundle-aware reader can verify and materialize the terms under their global IDs offline. Each drive owns its own revision resource. The logical namespace used for hashing stays independent of that resource’s subject and parent.
 
-## Generation boundary
+## OpenAPI generation boundary
 
-Generation preserves source field names, except for required Atomic slug normalization. It performs no semantic translation, generated semantic labeling, or schema.org alignment. Entity relationships require explicit declarations from enriched OADs; `$ref` alone is not enough. This is separate from future ontology translation through lenses.
+The OpenAPI generator preserves source field names, except for required Atomic slug normalization. It performs no semantic translation, generated semantic labeling, or schema.org alignment. Entity relationships require explicit declarations from enriched OADs; `$ref` alone is not enough. This is separate from future ontology translation through lenses.
 
 All sections on this page are proposals for discussion. They should become normative only after the open architecture questions are resolved and a follow-on implementation is approved.

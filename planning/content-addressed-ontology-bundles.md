@@ -50,9 +50,9 @@ For the OAD producer, `atomic-plugins` generates bundles deterministically and p
 
 On installation, the app verifies the downloaded bundle and creates an Ontology resource for that revision with the drive’s default Ontology as its parent. The revision resource carries the complete manifest, including the Class mapping and term definitions. The app records the exact bundle ID it uses. Ordinary drive sync delivers the revision resource to peers, where a bundle-aware reader can verify and materialize the terms under their global IDs offline. Each drive owns its own revision resource. The logical namespace used for hashing stays independent of that resource’s subject and parent.
 
-### Mechanical generation
+### Mechanical generation from OpenAPI
 
-Generation preserves source field names as Property shortnames, applying only the slug normalization Atomic requires. It does not rename `title` to `name`, align fields to schema.org, infer meaning, or use generated semantic descriptions. Only explicit relationship declarations in enriched OADs create entity links; a JSON Schema `$ref` alone does not assert that a field is an Atomic resource relationship. Explicit overlay declarations take precedence according to a deterministic, versioned generator contract. The exact overlay vocabulary and conflict rules are open.
+The OpenAPI generator preserves source field names as Property shortnames, applying only the slug normalization Atomic requires. It does not rename `title` to `name`, align fields to schema.org, infer meaning, or use generated semantic descriptions. Only explicit relationship declarations in enriched OADs create entity links; a JSON Schema `$ref` alone does not assert that a field is an Atomic resource relationship. Explicit overlay declarations take precedence according to a deterministic, versioned generator contract. The exact overlay vocabulary and conflict rules are open.
 
 ## GitHub Issues example
 
