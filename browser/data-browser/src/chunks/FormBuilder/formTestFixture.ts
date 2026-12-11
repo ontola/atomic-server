@@ -1,5 +1,5 @@
 import { vi } from 'vitest';
-import { core, Datatype, type Resource, type Store } from '@tomic/react';
+import { core, Datatype, type Resource, Store } from '@tomic/react';
 
 export function formTestFixture() {
   const resources = new Map<string, Resource>();
@@ -28,6 +28,8 @@ export function formTestFixture() {
       destroy: vi.fn(async () => {}),
       save: vi.fn(async () => {
         saved.push({ subject, values: structuredClone(values) });
+
+        return 'persisted' as const;
       }),
     } as unknown as Resource;
     resources.set(subject, resource);
@@ -44,6 +46,8 @@ export function formTestFixture() {
     core.properties.name,
   );
   const store = {
+    canBatchLocalSaves: false,
+    saveResources: Store.prototype.saveResources,
     // The synchronous read the constraint helpers use; unknown resources read
     // as empty rather than throwing, like a resource that is still loading.
     getResourceLoading: (s: string) =>
