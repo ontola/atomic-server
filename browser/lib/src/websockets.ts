@@ -13,6 +13,7 @@ import { createAuthentication } from './authentication.js';
 import {
   isAgentSubject,
   isBlobSubject,
+  isPropertySubject,
   canonicalizeScheme,
   emitSubjectForCaps,
 } from './subject.js';
