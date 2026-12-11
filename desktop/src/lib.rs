@@ -501,6 +501,17 @@ fn virtual_drive_open() -> Result<(), String> {
   vfs::open_mount()
 }
 
+/// Bring the main window forward, also when it was hidden or minimized.
+fn show_main_window(app: &tauri::AppHandle) {
+  use tauri::Manager;
+  let Some(main) = app.get_webview_window("main") else {
+    return;
+  };
+  let _ = main.show();
+  let _ = main.unminimize();
+  let _ = main.set_focus();
+}
+
 pub fn run() {
   let mut opts = atomic_server_lib::config::read_opts();
   // Peers reach the node over Iroh. Keep its default HTTP listener on loopback.
@@ -516,6 +527,16 @@ pub fn run() {
     .append_invoke_initialization_script(format!(
       "window.__ATOMIC_EMBEDDED_NODE_PORT__ = {embedded_port};"
     ))
+    // Must be the first plugin. A second launch exits here, before `setup`
+    // boots its embedded node: two instances share the webview storage, and
+    // the second cannot get the local database lock, so its saves fail
+    // (Sentry ATOMIC-BROWSER-6V/6W/6X). The running instance only brings its
+    // window forward. An `atomic://` link in the second launch's arguments is
+    // passed on by the plugin's `deep-link` feature to `on_open_url` below,
+    // so this callback must not handle `argv` itself.
+    .plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {
+      show_main_window(app);
+    }))
     .plugin(tauri_plugin_deep_link::init())
     .plugin(tauri_plugin_process::init())
     .plugin(tauri_plugin_notification::init())

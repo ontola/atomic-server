@@ -33,6 +33,16 @@ use crate::{
 // Escape hatch: `ATOMIC_ALLOW_PRIVATE_FETCH=1` disables the guard for
 // deployments that intentionally want `/import` to reach internal
 // hosts. Secure by default.
+/// Whether an outbound request made for someone else must not connect to
+/// this address: anything that is not a public unicast address (loopback,
+/// private, link-local, CGNAT, reserved and documentation ranges, and IPv6
+/// forms that carry an IPv4 address inside them). The one address check
+/// shared by the import fetch and the server's plugin egress.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn ip_is_blocked(ip: std::net::IpAddr) -> bool {
+    ssrf_guard::ip_is_blocked(ip)
+}
+
 #[cfg(not(target_arch = "wasm32"))]
 mod ssrf_guard {
     use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, ToSocketAddrs};

@@ -288,12 +288,20 @@ describe('canHoldProviderCookie', () => {
     globalThis.window = saved;
   });
 
-  it('is true on the portal itself and on a subdomain of it', () => {
+  it('is true on the portal itself and on the app the portal serves', () => {
     at('https://portal.example/app');
     expect(canHoldProviderCookie(PORTAL)).toBe(true);
 
     at('https://app.portal.example/app');
+    (
+      globalThis.window as unknown as { __ATOMIC_MANAGED__?: object }
+    ).__ATOMIC_MANAGED__ = { portalUrl: PORTAL };
     expect(canHoldProviderCookie(PORTAL)).toBe(true);
+  });
+
+  it('is false on a subdomain the portal does not serve the app on', () => {
+    at('https://acme.portal.example/app');
+    expect(canHoldProviderCookie(PORTAL)).toBe(false);
   });
 
   it('is true across ports in local development (cookies ignore the port)', () => {

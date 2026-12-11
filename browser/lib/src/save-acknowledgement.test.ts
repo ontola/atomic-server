@@ -431,17 +431,21 @@ describe('terminal drops are classified by error code, not message text', () => 
     expect(pending).toBe(true);
   });
 
-  it('a lost-write terminal code drops the entry and tells the user', async () => {
-    const { pending, notified } = await saveRejectedWith(
-      new AtomicError(
-        'unrelated wording',
-        ErrorType.Server,
-        ErrorCode.MISSING_REQUIRED_PROPERTY,
-      ),
-    );
-    expect(pending).toBe(false);
-    expect(notified).toBe(1);
-  });
+  it.each([
+    ErrorCode.MISSING_REQUIRED_PROPERTY,
+    // The genesis was refused and the resource does not exist on the server:
+    // not a redundant genesis, so it is reported like any other lost write.
+    ErrorCode.GENESIS_BEFORE_DESTROY,
+  ])(
+    'lost-write terminal code %s drops the entry and tells the user',
+    async code => {
+      const { pending, notified } = await saveRejectedWith(
+        new AtomicError('unrelated wording', ErrorType.Server, code),
+      );
+      expect(pending).toBe(false);
+      expect(notified).toBe(1);
+    },
+  );
 
   it('announces the end of a save so sync status does not stay in progress', async () => {
     const { store } = await testStore();

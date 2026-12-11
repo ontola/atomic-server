@@ -534,6 +534,7 @@ Everything else is open to an anonymous socket and gated per subject by
 | `16` | `PENDING_DEPS` | A commit's Loro delta starts past ops the node never received, so none of it applied. Retrying the same delta cannot succeed: drop the save cursor and send a self-contained snapshot. |
 | `17` | `MISSING_PARENT` | The node does not hold the resource's parent. Blocking: park the entry; a finished resync of the drive re-arms it. |
 | `19` | `DESTROY_SETTLED` | A destroy with nothing left to do: the resource is already gone, or was re-created after the destroy was signed. An acknowledgement for the sender. |
+| `20` | `GENESIS_BEFORE_DESTROY` | A genesis for a subject the node holds a destroy for: the genesis the node had already applied, or one signed more than 10 seconds (the clock allowance) before that destroy. Terminal: the same envelope is refused every time and nothing was kept, so drop the entry and tell the person. To create the subject again, sign a new genesis. |
 
 The code is set where the refusal is raised (`AtomicError::code`) and no layer
 reads the message text; the HTTP `/commit` error body carries it as `errorCode`.
@@ -730,6 +731,14 @@ ERROR (0x03) request_id=0 code=UNAUTHORIZED_READ(7)
 missing subject and an unreadable one give the same reason (`not readable`):
 which of the two it is is not something an agent without read rights gets to
 learn. One frame gets one answer. An accepted subscription is silent.
+
+**Rights that change later.** A commit that changes `read`, `write` or
+`append`, or moves a resource, has the open registrations in that drive
+checked again. One whose agent may no longer read is dropped and answered
+with the same refusal frame, with the reason `read access was removed`, once
+per frame the client sent. A Loro registration whose agent may still read
+but no longer write is kept, and its edits in progress are no longer
+relayed. A client that is given access again subscribes again.
 
 **Identity follows the connection.** Each registration remembers the agent
 it was admitted under. When an `AUTH` changes the connection's identity, the

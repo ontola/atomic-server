@@ -1,7 +1,7 @@
 import { canViewAccess } from '@helpers/extensions/viewPolicy';
 import type { NativeAppWrite, Store } from '@tomic/react';
 import { HostError, toHostErrorCode } from '@tomic/plugin';
-import type { ProxyHost } from '@helpers/proxyConnections';
+import type { MintedCapability, ProxyHost } from '@helpers/proxyConnections';
 import { parseViewQuery, runViewQuery } from '@helpers/extensions/viewQuery';
 import { noServerHost } from './noServer';
 import { appUploadFile, readViewFile } from './viewFiles';
@@ -305,20 +305,30 @@ export async function handleRequest(
       if (!proxy)
         throw new Error('This host cannot reach the integration proxy.');
 
-      return await proxy.capability({
+      const minted = await proxy.capability({
         platform: required(request.platform, 'platform'),
         connectionId: required(request.connectionId, 'connectionId'),
         publicKey: required(request.publicKey, 'publicKey'),
       });
+      rememberCapability(mintedKey(store, proxy, app), minted);
+
+      return minted;
     }
 
     // The frame's CSP allows no network, so the signed request it built is
-    // sent from here. Only to the proxy this host is configured for.
+    // sent from here. Only to the proxy this host is configured for, and only
+    // for a connection this page minted this app a capability for: that is
+    // where it was checked that the connection is the user's and delegated to
+    // this app.
     case 'proxyFetch': {
       if (!proxy)
         throw new Error('This host cannot reach the integration proxy.');
 
-      return await proxyFetch(proxy.origin, request);
+      return await proxyFetch(
+        proxy.origin,
+        request,
+        mintedCapabilities.get(mintedKey(store, proxy, app)) ?? [],
+      );
     }
 
     // Another app's export, over the same signed route as MCP uses. The
@@ -666,10 +676,39 @@ async function callExport(
   );
 }
 
-/** Send a frame's signed proxy request, if it stays within the proxy. */
+/**
+ * The capabilities this page minted, per signed-in user, proxy and app. A
+ * frame's request is only sent with one of these. Expired ones are dropped at
+ * the next mint; until then the proxy refuses them, which is how the frame
+ * learns to ask for a new one.
+ */
+const mintedCapabilities = new Map<string, MintedCapability[]>();
+
+function mintedKey(store: Store, proxy: ProxyHost, app: string): string {
+  return JSON.stringify([store.getAgent()?.subject, proxy.origin, app]);
+}
+
+/** The `Authorization` value a request with this capability carries. */
+const authorizationOf = (minted: MintedCapability) =>
+  /* @wc-ignore */ `Capability ${minted.capability}`;
+
+const stillRuns = (minted: MintedCapability) => minted.exp * 1000 > Date.now();
+
+function rememberCapability(key: string, minted: MintedCapability): void {
+  mintedCapabilities.set(key, [
+    ...(mintedCapabilities.get(key) ?? []).filter(stillRuns),
+    minted,
+  ]);
+}
+
+/**
+ * Send a frame's signed proxy request, if it stays within the proxy and
+ * within a connection this page minted the app a capability for.
+ */
 async function proxyFetch(
   origin: string,
   request: HostRequest,
+  minted: MintedCapability[],
 ): Promise<{ status: number; headers: Record<string, string>; text: string }> {
   const method = String(request.method ?? '').toUpperCase();
 
@@ -712,6 +751,31 @@ async function proxyFetch(
 
     headers.set(lower, value);
   }
+
+  // `/proxy/<connection>/<platform>/…`: the capability the frame names must
+  // be one this page minted for exactly that connection.
+  const [, , connection = '', platform] = url.pathname.split('/');
+  let connectionId = '';
+
+  try {
+    connectionId = decodeURIComponent(connection);
+  } catch {
+    // Not a connection id; refused below.
+  }
+
+  const capability = minted.find(
+    candidate =>
+      candidate.connectionId === connectionId &&
+      candidate.platform === platform &&
+      headers.get('authorization') === authorizationOf(candidate),
+  );
+
+  if (!connectionId || !capability)
+    throw new Error('This app has no access to that connection');
+
+  // The credentials are the host's own copies, whatever the frame sent.
+  headers.set('authorization', authorizationOf(capability));
+  headers.set('x-connection-key', capability.connectionKey);
 
   const response = await fetch(url.href, {
     method,

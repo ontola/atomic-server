@@ -312,6 +312,13 @@ pub mod error_code {
     /// here, or was re-created after the destroy was signed. The sender's goal
     /// is met, so treat it as an acknowledgement.
     pub const DESTROY_SETTLED: u16 = 19;
+    /// A genesis for a subject this node holds a destroy for: the genesis it
+    /// had already applied, or one signed before that destroy (see
+    /// `reject_genesis_older_than_destroy` in `commit.rs`).
+    /// The same envelope is refused on every attempt and the resource does
+    /// not exist afterwards, so unlike `GENESIS_COLLISION` the write is not
+    /// kept anywhere. Terminal: drop the entry and tell the person.
+    pub const GENESIS_BEFORE_DESTROY: u16 = 20;
 }
 
 /// An error that knows which [`error_code`] answers it on the wire.

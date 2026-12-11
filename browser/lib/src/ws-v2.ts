@@ -155,6 +155,10 @@ export const ErrorCode = {
   /** A destroy with nothing left to do (already gone, or the subject was
    *  re-created after it was signed): an acknowledgement. */
   DESTROY_SETTLED: 19,
+  /** A genesis for a subject the server holds a destroy for, signed before
+   *  that destroy. Refused on every attempt and nothing is kept: terminal,
+   *  and reported to the person (not a benign drop). */
+  GENESIS_BEFORE_DESTROY: 20,
 } as const;
 
 /** The `retry_after_ms=<n>` hint of a BUSY error message (or an HTTP error

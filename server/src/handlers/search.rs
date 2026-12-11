@@ -127,21 +127,26 @@ pub async fn search_query(
     result_vec.push(results_resource);
 
     let mut builder = HttpResponse::Ok();
-    let ms = |d: std::time::Duration| d.as_secs_f64() * 1000.0;
-    // Sub-steps of `execute_query`, plus how many documents were considered.
-    let server_timing = format!(
-        "{}, score;dur={:.1}, scope;dur={:.1}, rank;dur={:.1}, candidates;desc=\"{} in scope of {}\"",
-        timer.header_value(),
-        ms(timings.score),
-        ms(timings.scope),
-        ms(timings.rank),
-        timings.in_scope,
-        timings.candidates,
-    );
+    let server_timing = search_server_timing(&timer.header_value(), &timings);
     builder.append_header(("Server-Timing", server_timing));
     builder.content_type("application/ad+json");
 
     Ok(builder.body(Resource::vec_to_json_ad(&result_vec, Some(&origin))?))
+}
+
+/// The `Server-Timing` value of a search: the handler's own steps plus the
+/// sub-steps of `execute_query`. Durations only. How many documents matched
+/// or were in scope is counted over the whole index, before any rights check,
+/// so it is not this caller's to know.
+fn search_server_timing(steps: &str, timings: &atomic_lib::search::QueryTimings) -> String {
+    let ms = |d: std::time::Duration| d.as_secs_f64() * 1000.0;
+    format!(
+        "{}, score;dur={:.1}, scope;dur={:.1}, rank;dur={:.1}",
+        steps,
+        ms(timings.score),
+        ms(timings.scope),
+        ms(timings.rank),
+    )
 }
 
 #[tracing::instrument(skip(appstate, req))]
@@ -175,4 +180,36 @@ pub async fn get_resources(
         }
     }
     Ok(resources)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// `Server-Timing` reports durations and nothing about the size of the
+    /// index or of the result set before rights are applied.
+    #[test]
+    fn server_timing_carries_durations_only() {
+        let timings = atomic_lib::search::QueryTimings {
+            score: std::time::Duration::from_millis(3),
+            scope: std::time::Duration::from_millis(2),
+            rank: std::time::Duration::from_millis(1),
+            candidates: 987_654,
+            in_scope: 123_456,
+        };
+        let header = search_server_timing("parse;dur=0.1", &timings);
+
+        assert_eq!(
+            header,
+            "parse;dur=0.1, score;dur=3.0, scope;dur=2.0, rank;dur=1.0"
+        );
+        assert!(!header.contains("987654") && !header.contains("123456"));
+        assert!(!header.contains("candidates") && !header.contains("desc="));
+        for metric in header.split(", ") {
+            let (_, value) = metric
+                .split_once(";dur=")
+                .expect("every metric is a duration");
+            value.parse::<f64>().expect("a number of milliseconds");
+        }
+    }
 }

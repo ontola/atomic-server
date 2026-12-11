@@ -198,15 +198,127 @@ pub fn check_rights_cached<'a, S: Storelike>(
     cache: Option<&'a std::sync::Mutex<RightsCache>>,
 ) -> AsyncResult<'a, AtomicResult<String>> {
     Box::pin(async move {
+        let walk = RightsWalk::default();
+        check_rights_step(store, resource, for_agent_enum, right, cache, &walk, 0).await
+    })
+}
+
+/// The one bound on parent chains. A commit that would give a resource more
+/// ancestors than this is refused ([`check_parent_chain`]), and every walk up
+/// a chain (rights, [`crate::Resource::get_parent_tree`], trash, search,
+/// envelope retention) follows at most this many, so a stored chain is always
+/// walked to its end.
+pub const MAX_PARENT_DEPTH: usize = 64;
+
+/// Most resources one rights check ascends through (parents, drive stamps
+/// and commit targets together): [`MAX_PARENT_DEPTH`] under its earlier name.
+pub const MAX_RIGHTS_DEPTH: usize = MAX_PARENT_DEPTH;
+
+/// The subjects one top-level rights check has looked at. Every hop goes
+/// through [`check_rights_step`], which answers each subject at most once, so
+/// the walk is bounded by [`MAX_RIGHTS_DEPTH`] and never revisits a subject.
+#[derive(Default)]
+struct RightsWalk {
+    /// `false` while the subject is being resolved, `true` once it was denied.
+    /// An allowed subject ends the whole walk, so it is never looked up again.
+    seen: std::sync::Mutex<std::collections::HashMap<String, bool>>,
+}
+
+fn chain_too_deep_err(subject: &crate::Subject) -> crate::errors::AtomicError {
+    crate::errors::AtomicError::unauthorized(format!(
+        "Cannot resolve rights for {subject}: its parent chain is deeper than {MAX_RIGHTS_DEPTH} levels"
+    ))
+}
+
+fn chain_cycle_err(subject: &crate::Subject) -> crate::errors::AtomicError {
+    crate::errors::AtomicError::unauthorized(format!(
+        "Cannot resolve rights for {subject}: its parent chain refers back to itself"
+    ))
+}
+
+/// The refusal for a resource that grants nothing itself and has no ancestor
+/// that does.
+fn no_right_err(right: Right, for_agent_enum: &ForAgent) -> crate::errors::AtomicError {
+    if for_agent_enum == &ForAgent::Public {
+        let action = match right {
+            Right::Read => "readable",
+            Right::Write => "editable",
+            Right::Append => "appendable",
+        };
+        return crate::errors::AtomicError::unauthorized(format!(
+            "This resource is not publicly {}. Try signing in",
+            action,
+        ));
+    }
+    crate::errors::AtomicError::unauthorized(format!(
+        "No {} right has been found for {} in this resource or its parents",
+        right, for_agent_enum
+    ))
+}
+
+/// One hop of a rights check: `resource` itself, then whatever it ascends to.
+/// Consults and fills the per-request cache, and keeps the walk bounded: a
+/// hop past [`MAX_RIGHTS_DEPTH`] or back onto a subject that is still being
+/// resolved is denied.
+fn check_rights_step<'a, S: Storelike>(
+    store: &'a S,
+    resource: &'a Resource,
+    for_agent_enum: &'a ForAgent,
+    right: Right,
+    cache: Option<&'a std::sync::Mutex<RightsCache>>,
+    walk: &'a RightsWalk,
+    depth: usize,
+) -> AsyncResult<'a, AtomicResult<String>> {
+    Box::pin(async move {
         match cached_outcome(cache, right, resource.get_subject()) {
             Some(true) => return Ok(cached_allow_msg()),
             Some(false) => return Err(cached_deny_err(right, for_agent_enum)),
             None => {}
         }
 
-        let result = check_rights_impl(store, resource, for_agent_enum, right, cache)
-            .await
-            .map_err(|e| code_write_denial(e, right));
+        let key = resource.get_subject().pure_id();
+        let bounded = if depth > MAX_RIGHTS_DEPTH {
+            tracing::warn!(
+                subject = %resource.get_subject(),
+                "rights walk TERMINATED: parent chain deeper than the bound"
+            );
+            Err(chain_too_deep_err(resource.get_subject()))
+        } else {
+            let mut seen = walk.seen.lock().unwrap_or_else(|e| e.into_inner());
+            match seen.get(&key) {
+                // Already denied earlier in this walk (say, as the drive
+                // stamp, and now again as the parent): the answer stands.
+                Some(true) => Err(no_right_err(right, for_agent_enum)),
+                Some(false) => {
+                    tracing::warn!(
+                        subject = %resource.get_subject(),
+                        "rights walk TERMINATED: parent chain refers back to itself"
+                    );
+                    Err(chain_cycle_err(resource.get_subject()))
+                }
+                None => {
+                    seen.insert(key.clone(), false);
+                    Ok(())
+                }
+            }
+        };
+
+        let result = match bounded {
+            Ok(()) => {
+                let result =
+                    check_rights_impl(store, resource, for_agent_enum, right, cache, walk, depth)
+                        .await;
+                if result.is_err() {
+                    walk.seen
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .insert(key, true);
+                }
+                result
+            }
+            Err(e) => Err(e),
+        }
+        .map_err(|e| code_write_denial(e, right));
 
         if let Some(cache) = cache {
             if let Ok(mut guard) = cache.lock() {
@@ -218,6 +330,76 @@ pub fn check_rights_cached<'a, S: Storelike>(
         }
         result
     })
+}
+
+/// The parent of a resource that is not stored yet, by `pure_id`:
+/// `Some(parent)` when the lookup knows the subject (`Some(None)` when it has
+/// no parent), `None` to read the store instead.
+pub type StagedParents<'a> = dyn Fn(&str) -> Option<Option<String>> + Sync + 'a;
+
+/// Checks the ancestry `subject` would have with `parent` as its parent:
+/// refused when the chain leads back to `subject`, loops, or is longer than
+/// [`MAX_PARENT_DEPTH`]. Parent chains are finite and bounded; every walker
+/// relies on that. A chain ends at the first ancestor that cannot be read.
+///
+/// `staged` answers for resources that are about to be written but are not
+/// stored yet: see [`StagedParents`].
+pub async fn check_parent_chain<S: Storelike>(
+    store: &S,
+    subject: &crate::Subject,
+    parent: &crate::Subject,
+    staged: Option<&StagedParents<'_>>,
+) -> AtomicResult<()> {
+    let own = store.normalize_subject(subject).pure_id();
+    let mut seen = std::collections::HashSet::new();
+    let mut current = store.normalize_subject(parent);
+    for _ in 0..MAX_PARENT_DEPTH {
+        let key = current.pure_id();
+        if key == own || !seen.insert(key.clone()) {
+            return Err(format!(
+                "Circular parent reference: the parent chain of {subject} leads back to itself"
+            )
+            .into());
+        }
+        let next = match staged.and_then(|lookup| lookup(&key)) {
+            Some(parent) => parent,
+            None => match store.get_resource_shallow(&current).await {
+                Ok(ancestor) => ancestor.get(urls::PARENT).ok().map(|v| v.to_string()),
+                Err(_) => return Ok(()),
+            },
+        };
+        let Some(next) = next else {
+            return Ok(());
+        };
+        current = store.normalize_subject(&crate::Subject::from(next));
+    }
+    Err(format!("The parent chain of {subject} is deeper than {MAX_PARENT_DEPTH} levels").into())
+}
+
+/// Whether `resource` is a Commit, going by what it is rather than by the
+/// properties it carries: a commit id (`atomic:commit:` / `did:ad:commit:`),
+/// or a pre-DID commit row (`…/commits/{signature}` with `isA: Commit`).
+/// Any resource can hold a `subject` property; that alone says nothing.
+pub fn is_commit_resource(resource: &Resource) -> bool {
+    let subject = resource.get_subject();
+    if subject.is_commit_did() {
+        return true;
+    }
+    if subject.is_did() {
+        return false;
+    }
+    let legacy_path = match subject {
+        crate::Subject::Internal { url, .. } | crate::Subject::External(url) => {
+            url.path().contains("/commits/")
+        }
+        crate::Subject::Did { .. } => false,
+    };
+    legacy_path
+        && resource
+            .get(urls::IS_A)
+            .ok()
+            .and_then(|v| v.to_subjects(None).ok())
+            .is_some_and(|classes| classes.iter().any(|c| c == urls::COMMIT))
 }
 
 /// Does the Agent have the right to _append_ to its parent?
@@ -252,6 +434,15 @@ async fn check_append_inner(
     resource: &Resource,
     for_agent: &ForAgent,
 ) -> AtomicResult<String> {
+    // An Agent resource is an identity. Only the key it names (or the node
+    // itself) may create it, wherever the genesis says it lives: a parent
+    // grants nothing here, so nobody can create `did:ad:agent:X` with their
+    // own grants or profile before X ever signs in.
+    let agent_subject =
+        crate::agents::migrate_legacy_agent_subject(resource.get_subject().as_str());
+    if crate::identifiers::is_agent_id(&agent_subject) {
+        return check_agent_self_creation(store, &agent_subject, for_agent);
+    }
     match resource.get_parent(store).await {
         // `Append` on the parent already honours the parent's `write` grants
         // (see `check_rights_impl`). Do NOT fall back to the new resource's
@@ -260,13 +451,6 @@ async fn check_append_inner(
         Ok(parent) => check_rights(store, &parent, for_agent, Right::Append).await,
         Err(e) => {
             let subject = resource.get_subject().to_string();
-            if crate::identifiers::is_agent_id(&subject) {
-                // An Agent resource is an identity. With no parent to grant
-                // anything, only the key it names (or the node itself) may
-                // create it — otherwise anyone could squat `did:ad:agent:X`
-                // with their own `write` grant before X ever signs in.
-                return check_agent_self_creation(store, &subject, for_agent);
-            }
             if crate::identifiers::is_atomic_identifier(&subject) {
                 // A cert-bound resource that names no parent at all is a
                 // top-level resource (a drive): anyone may mint one, and its
@@ -474,9 +658,8 @@ pub fn check_rights<'a>(
     right: Right,
 ) -> AsyncResult<'a, AtomicResult<String>> {
     Box::pin(async move {
-        check_rights_impl(store, resource, for_agent_enum, right, None)
-            .await
-            .map_err(|e| code_write_denial(e, right))
+        let walk = RightsWalk::default();
+        check_rights_step(store, resource, for_agent_enum, right, None, &walk, 0).await
     })
 }
 
@@ -486,6 +669,8 @@ fn check_rights_impl<'a, S: Storelike>(
     for_agent_enum: &'a ForAgent,
     right: Right,
     cache: Option<&'a std::sync::Mutex<RightsCache>>,
+    walk: &'a RightsWalk,
+    depth: usize,
 ) -> AsyncResult<'a, AtomicResult<String>> {
     Box::pin(async move {
         if for_agent_enum == &ForAgent::Sudo {
@@ -527,15 +712,42 @@ fn check_rights_impl<'a, S: Storelike>(
             return Ok("Agents are publicly readable.".into());
         }
 
-        // Handle Commits.
-        if let Ok(commit_subject) = resource.get(urls::SUBJECT) {
+        // Writing an Agent is the owner's alone (handled above, with the
+        // node). Grants stored in the Agent resource or inherited from a
+        // parent do not extend it, so an Agent resource that was created
+        // with someone else's grants gives them nothing.
+        if matches!(right, Right::Write) {
+            let agent_subject =
+                crate::agents::migrate_legacy_agent_subject(resource.get_subject().as_str());
+            if crate::identifiers::is_agent_id(&agent_subject) {
+                // The same key in an older spelling is still the owner.
+                if same_agent_key(normalized_for_agent.as_str(), &agent_subject) {
+                    return Ok("Agents can always edit themselves.".into());
+                }
+                return Err(no_right_err(right, for_agent_enum));
+            }
+        }
+
+        // Handle Commits. Only a resource that is a commit by identity counts;
+        // a `subject` property on anything else has no say over its rights.
+        if is_commit_resource(resource) {
             return match right {
                 Right::Read => {
                     // Commits can be read when their subject / target is readable.
+                    let commit_subject = resource.get(urls::SUBJECT)?;
                     let target =
                         fetch_for_rights(store, &commit_subject.to_string().as_str().into())
                             .await?;
-                    check_rights_cached(store, &target, for_agent_enum, right, cache).await
+                    check_rights_step(
+                        store,
+                        &target,
+                        for_agent_enum,
+                        right,
+                        cache,
+                        walk,
+                        depth + 1,
+                    )
+                    .await
                 }
                 Right::Write => Err(
                     crate::errors::AtomicError::from("Commits cannot be edited.")
@@ -606,9 +818,16 @@ fn check_rights_impl<'a, S: Storelike>(
                     Some(false) => {}
                     None => {
                         if let Ok(drive_res) = fetch_for_rights(store, &drive_subject).await {
-                            if let Ok(reason) =
-                                check_rights_cached(store, &drive_res, for_agent_enum, right, cache)
-                                    .await
+                            if let Ok(reason) = check_rights_step(
+                                store,
+                                &drive_res,
+                                for_agent_enum,
+                                right,
+                                cache,
+                                walk,
+                                depth + 1,
+                            )
+                            .await
                             {
                                 return Ok(reason);
                             }
@@ -647,12 +866,14 @@ fn check_rights_impl<'a, S: Storelike>(
                                     parent = %parent.get_subject(),
                                     "rights walk: ascending"
                                 );
-                                return check_rights_cached(
+                                return check_rights_step(
                                     store,
                                     &parent,
                                     for_agent_enum,
                                     right,
                                     cache,
+                                    walk,
+                                    depth + 1,
                                 )
                                 .await;
                             }
@@ -679,25 +900,8 @@ fn check_rights_impl<'a, S: Storelike>(
                 );
             }
         }
-        {
-            if for_agent_enum == &ForAgent::Public {
-                // resource has no parent and agent is not in rights array - check fails
-                let action = match right {
-                    Right::Read => "readable",
-                    Right::Write => "editable",
-                    Right::Append => "appendable",
-                };
-                return Err(crate::errors::AtomicError::unauthorized(format!(
-                    "This resource is not publicly {}. Try signing in",
-                    action,
-                )));
-            }
-            // resource has no parent and agent is not in rights array - check fails
-            Err(crate::errors::AtomicError::unauthorized(format!(
-                "No {} right has been found for {} in this resource or its parents",
-                right, for_agent
-            )))
-        }
+        // resource has no parent and agent is not in rights array - check fails
+        Err(no_right_err(right, for_agent_enum))
     })
 }
 
@@ -801,6 +1005,32 @@ mod test {
                 .is_err(),
             "reading an agent must not imply editing it",
         );
+
+        // A grant stored in the Agent resource does not widen that: an
+        // identity is written by its own key only.
+        agent_resource
+            .set(
+                crate::urls::WRITE.into(),
+                Value::from(vec![someone_else.to_string()]),
+                &store,
+            )
+            .await
+            .unwrap();
+        agent_resource.save_locally(&store).await.unwrap();
+        assert!(
+            check_rights(&store, &agent_resource, &someone_else, Right::Write)
+                .await
+                .is_err(),
+            "a write grant on an Agent resource gives no one else write",
+        );
+        check_rights(
+            &store,
+            &agent_resource,
+            &ForAgent::AgentSubject(owner.as_str().into()),
+            Right::Write,
+        )
+        .await
+        .expect("the owner keeps write");
     }
 
     // The end-to-end checks for a malicious genesis (granting itself `write`
@@ -1325,5 +1555,298 @@ mod test {
         move_to(folder_shared.clone())
             .await
             .expect("moving to a folder the signer may append to is allowed");
+    }
+
+    /// Stores `subject` as given, without a commit, and returns it.
+    #[cfg(feature = "db")]
+    async fn seed(
+        store: &crate::db::Db,
+        subject: &str,
+        props: &[(&str, Value)],
+    ) -> crate::Resource {
+        let mut resource = crate::Resource::new(subject.into());
+        for (prop, value) in props {
+            resource
+                .set_unsafe((*prop).to_string(), value.clone())
+                .unwrap();
+        }
+        store
+            .add_resource_opts(&resource, false, true, true)
+            .await
+            .unwrap();
+        store.get_resource(&subject.into()).await.unwrap()
+    }
+
+    #[cfg(feature = "db")]
+    fn url(subject: &str) -> Value {
+        Value::AtomicUrl(subject.into())
+    }
+
+    #[cfg(feature = "db")]
+    fn public_read() -> Value {
+        Value::ResourceArray(vec![crate::urls::PUBLIC_AGENT.into()])
+    }
+
+    /// A chain of `len` resources below a publicly readable root, stored as
+    /// they are. Returns the subjects from the root (index 0) downwards.
+    #[cfg(feature = "db")]
+    async fn seed_chain(store: &crate::db::Db, name: &str, len: usize) -> Vec<String> {
+        let mut subjects = vec![format!("did:ad:{name}-0")];
+        seed(store, &subjects[0], &[(crate::urls::READ, public_read())]).await;
+        for level in 1..=len {
+            let subject = format!("did:ad:{name}-{level}");
+            seed(
+                store,
+                &subject,
+                &[(crate::urls::PARENT, url(&subjects[level - 1]))],
+            )
+            .await;
+            subjects.push(subject);
+        }
+        subjects
+    }
+
+    /// Parent chains are bounded: a rights check on resources whose parents
+    /// refer to each other ends, and ends in a denial.
+    #[tokio::test]
+    #[cfg(feature = "db")]
+    #[ntest::timeout(30000)]
+    async fn rights_check_on_a_parent_loop_ends_in_a_denial() {
+        use crate::agents::ForAgent;
+        use crate::hierarchy::{check_read, check_rights_cached, check_write, Right, RightsCache};
+
+        let store = crate::db::Db::init_temp("rights_parent_loop")
+            .await
+            .unwrap();
+        crate::test_utils::setup_test_env(&store).await.unwrap();
+        let (a, b, c) = ("did:ad:loop-a", "did:ad:loop-b", "did:ad:loop-c");
+        // Two resources that are each other's parent, also through the
+        // `drive` stamp, and a third below them.
+        let res_a = seed(
+            &store,
+            a,
+            &[
+                (crate::urls::PARENT, url(b)),
+                (crate::urls::DRIVE_PROP, url(b)),
+            ],
+        )
+        .await;
+        let res_b = seed(
+            &store,
+            b,
+            &[
+                (crate::urls::PARENT, url(a)),
+                (crate::urls::DRIVE_PROP, url(a)),
+            ],
+        )
+        .await;
+        let res_c = seed(&store, c, &[(crate::urls::PARENT, url(a))]).await;
+
+        let agent = ForAgent::AgentSubject("did:ad:agent:someone".into());
+        for resource in [&res_a, &res_b, &res_c] {
+            let err = check_read(&store, resource, &ForAgent::Public)
+                .await
+                .expect_err("a loop grants nothing");
+            assert!(
+                matches!(
+                    err.error_type,
+                    crate::errors::AtomicErrorType::UnauthorizedError
+                ),
+                "{err}"
+            );
+            check_write(&store, resource, &agent)
+                .await
+                .expect_err("a loop grants nothing");
+            let cache = std::sync::Mutex::new(RightsCache::default());
+            check_rights_cached(&store, resource, &agent, Right::Append, Some(&cache))
+                .await
+                .expect_err("a loop grants nothing, with a cache too");
+        }
+
+        // The ancestor walk for other callers is bounded as well.
+        let tree = res_c.get_parent_tree(&store).await.unwrap();
+        assert_eq!(tree.len(), 2, "each ancestor is listed once");
+
+        // A grant on the resource itself is found before any ascent.
+        let granted = seed(
+            &store,
+            c,
+            &[
+                (crate::urls::PARENT, url(a)),
+                (crate::urls::READ, public_read()),
+            ],
+        )
+        .await;
+        check_read(&store, &granted, &ForAgent::Public)
+            .await
+            .expect("an explicit grant still counts");
+    }
+
+    /// A deep but sane tree keeps working; past the depth bound rights are
+    /// denied instead of the walk going on.
+    #[tokio::test]
+    #[cfg(feature = "db")]
+    #[ntest::timeout(60000)]
+    async fn rights_are_inherited_through_deep_trees_up_to_the_depth_bound() {
+        use crate::agents::ForAgent;
+        use crate::hierarchy::{check_read, MAX_RIGHTS_DEPTH};
+
+        let store = crate::db::Db::init_temp("rights_depth_bound")
+            .await
+            .unwrap();
+        crate::test_utils::setup_test_env(&store).await.unwrap();
+        let chain = seed_chain(&store, "deep", 600).await;
+        let at = |level: usize| {
+            let subject: crate::Subject = chain[level].as_str().into();
+            let store = &store;
+            async move { store.get_resource(&subject).await.unwrap() }
+        };
+
+        for level in [1, 30, MAX_RIGHTS_DEPTH] {
+            check_read(&store, &at(level).await, &ForAgent::Public)
+                .await
+                .unwrap_or_else(|e| panic!("level {level} inherits the root's grant: {e}"));
+        }
+        for level in [MAX_RIGHTS_DEPTH + 1, 100, 600] {
+            let err = check_read(&store, &at(level).await, &ForAgent::Public)
+                .await
+                .expect_err("past the bound nothing is inherited");
+            assert!(err.to_string().contains("deeper than"), "{level}: {err}");
+        }
+        assert_eq!(
+            at(600).await.get_parent_tree(&store).await.unwrap().len(),
+            MAX_RIGHTS_DEPTH
+        );
+    }
+
+    /// What makes a resource a Commit is its identity. A `subject` property
+    /// on any other resource changes nothing about who may read or write it.
+    #[tokio::test]
+    #[cfg(feature = "db")]
+    async fn a_subject_property_does_not_change_rights() {
+        use crate::agents::ForAgent;
+        use crate::hierarchy::{check_append, check_read, check_write, is_commit_resource};
+
+        let store = crate::db::Db::init_temp("rights_subject_prop")
+            .await
+            .unwrap();
+        crate::test_utils::setup_test_env(&store).await.unwrap();
+        let owner = "did:ad:agent:+/UHiCrMCWr7O5waaKRPJ5Pq90T8ncocNkH0kYihCFM=";
+        let owner_agent = ForAgent::AgentSubject(owner.into());
+        let stranger = ForAgent::AgentSubject("did:ad:agent:someone-else".into());
+        let writers = Value::ResourceArray(vec![owner.into()]);
+
+        seed(&store, "did:ad:open", &[(crate::urls::READ, public_read())]).await;
+        let plain = seed(
+            &store,
+            "did:ad:closed",
+            &[(crate::urls::WRITE, writers.clone())],
+        )
+        .await;
+        let with_subject = seed(
+            &store,
+            "did:ad:closed-with-subject",
+            &[
+                (crate::urls::WRITE, writers.clone()),
+                (crate::urls::SUBJECT, url("did:ad:open")),
+                (
+                    crate::urls::IS_A,
+                    Value::ResourceArray(vec![crate::urls::COMMIT.into()]),
+                ),
+            ],
+        )
+        .await;
+        let child = seed(
+            &store,
+            "did:ad:closed-child",
+            &[(crate::urls::PARENT, url("did:ad:closed-with-subject"))],
+        )
+        .await;
+
+        assert!(!is_commit_resource(&with_subject));
+        for resource in [&plain, &with_subject] {
+            check_read(&store, resource, &ForAgent::Public)
+                .await
+                .expect_err("not public");
+            check_read(&store, resource, &stranger)
+                .await
+                .expect_err("not shared");
+            check_read(&store, resource, &owner_agent).await.unwrap();
+            check_write(&store, resource, &owner_agent).await.unwrap();
+        }
+        check_append(&store, &child, &owner_agent).await.unwrap();
+        check_read(&store, &child, &ForAgent::Public)
+            .await
+            .expect_err("the parent's `subject` shares nothing");
+    }
+
+    /// Commits keep their rights: readable by whoever may read the resource
+    /// they are about, and never writable or appendable.
+    #[tokio::test]
+    #[cfg(feature = "db")]
+    async fn commits_follow_their_target_for_reading_and_stay_immutable() {
+        use crate::agents::ForAgent;
+        use crate::hierarchy::{check_read, check_rights, check_write, is_commit_resource, Right};
+
+        let store = crate::db::Db::init_temp("rights_commits").await.unwrap();
+        crate::test_utils::setup_test_env(&store).await.unwrap();
+        let owner = "did:ad:agent:+/UHiCrMCWr7O5waaKRPJ5Pq90T8ncocNkH0kYihCFM=";
+        let owner_agent = ForAgent::AgentSubject(owner.into());
+        seed(&store, "did:ad:open", &[(crate::urls::READ, public_read())]).await;
+        seed(
+            &store,
+            "did:ad:closed",
+            &[(crate::urls::WRITE, Value::ResourceArray(vec![owner.into()]))],
+        )
+        .await;
+
+        let commit_class = Value::ResourceArray(vec![crate::urls::COMMIT.into()]);
+        let commit = |subject: &str, target: &str| {
+            let mut resource = crate::Resource::new(subject.into());
+            resource
+                .set_unsafe(crate::urls::IS_A.into(), commit_class.clone())
+                .unwrap();
+            resource
+                .set_unsafe(crate::urls::SUBJECT.into(), url(target))
+                .unwrap();
+            resource
+        };
+
+        for subject in [
+            "did:ad:commit:c2lnbmF0dXJl",
+            "atomic:commit:c2lnbmF0dXJl",
+            "internal:/commits/c2lnbmF0dXJl",
+            "https://example.test/commits/c2lnbmF0dXJl",
+        ] {
+            let open = commit(subject, "did:ad:open");
+            let closed = commit(subject, "did:ad:closed");
+            assert!(is_commit_resource(&open), "{subject}");
+
+            check_read(&store, &open, &ForAgent::Public)
+                .await
+                .unwrap_or_else(|e| panic!("{subject}: readable like its target: {e}"));
+            check_read(&store, &closed, &ForAgent::Public)
+                .await
+                .expect_err("not readable when its target is not");
+            check_read(&store, &closed, &owner_agent).await.unwrap();
+
+            let err = check_write(&store, &closed, &owner_agent)
+                .await
+                .expect_err("commits are immutable");
+            assert_eq!(
+                err.code,
+                crate::sync::protocol::error_code::IMMUTABLE_COMMIT
+            );
+            check_rights(&store, &closed, &owner_agent, Right::Append)
+                .await
+                .expect_err("commits have no children");
+        }
+
+        // A commit-looking path alone, without the class, is an ordinary resource.
+        let mut plain = crate::Resource::new("internal:/commits/notes".into());
+        plain
+            .set_unsafe(crate::urls::SUBJECT.into(), url("did:ad:open"))
+            .unwrap();
+        assert!(!is_commit_resource(&plain));
     }
 }

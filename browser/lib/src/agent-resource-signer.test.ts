@@ -74,4 +74,38 @@ describe('Agent resource signer', () => {
     expect(sent.length).toBeGreaterThan(0);
     expect(sent.every(c => keyOf(c.signer) === keyOf(agentA))).toBe(true);
   });
+
+  it("never signs an issued key's profile as its issuer once the key is released", async () => {
+    const { store, agentDID: issuer, posted } = await testStore();
+    const folder = await store.newResource({
+      noParent: true,
+      propVals: { [core.properties.name]: 'App identities' },
+    });
+    await folder.save();
+
+    const key = await otherAgent();
+    const release = store.signOwnResourceAs(key);
+    const profile = await store.newResource({
+      subject: key.subject,
+      parent: folder.subject,
+      isA: core.classes.agent,
+      propVals: { [core.properties.name]: 'Tracker (app)' },
+    });
+    await profile.save();
+    release();
+
+    // Filed under the issuer's folder, but only the key may sign it.
+    await profile.set(core.properties.name, 'Renamed', false);
+    await profile.save().catch(() => undefined);
+    await store.syncDirtyResources();
+
+    const forKey = posted.filter(c => keyOf(c.subject) === keyOf(key.subject));
+    expect(forKey.length).toBeGreaterThan(0);
+    expect(forKey.every(c => keyOf(c.signer) === keyOf(key.subject))).toBe(
+      true,
+    );
+    expect(forKey.some(c => keyOf(c.signer) === keyOf(issuer))).toBe(false);
+    expect(store.outbox.getEntry(profile.subject)).toBeUndefined();
+    expect(store.getSyncStatus().blockedCount).toBe(0);
+  });
 });

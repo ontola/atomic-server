@@ -2,6 +2,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 
 const db = vi.hoisted(() => ({
   vaultCommitSegment: vi.fn(),
+  vaultImport: vi.fn(),
   flush: vi.fn(),
 }));
 vi.mock('./client-db-open.js', () => ({
@@ -60,5 +61,59 @@ it.each([false, true])(
     expect(order).toEqual(['commit', 'flush']);
     expect(response.type).toBe(fail ? 'error' : 'ok');
     if (fail) expect(response.message).toBe('disk unavailable');
+  },
+);
+
+it.each([['did:ad:drive'], [undefined]])(
+  'forwards the drive being restored to the import (%s)',
+  async driveSubject => {
+    const worker = {
+      onmessage: null as unknown as (event: unknown) => void,
+      postMessage: vi.fn(),
+    };
+    vi.stubGlobal('self', worker);
+    await import('./client-db.worker.js');
+    let id = 0;
+
+    async function send(message: object) {
+      const requestId = ++id;
+      const response = new Promise<Record<string, unknown>>(resolve => {
+        worker.postMessage.mockImplementation(value => {
+          if (value.id === requestId) resolve(value);
+        });
+      });
+      worker.onmessage({ data: { ...message, id: requestId } });
+
+      return response;
+    }
+
+    await send({
+      type: 'init',
+      wasmUrl: 'data:text/javascript,export default async function() {}',
+    });
+    const summary = { packsRead: 1, outOfScope: 2 };
+    db.vaultImport.mockResolvedValue(summary);
+    const key = new Uint8Array([1]);
+    const objects = [{ objectKey: 'k', sealed: new Uint8Array([2]) }];
+
+    const response = await send({
+      type: 'vaultImport',
+      key,
+      keyEpoch: 3,
+      drivePseudonym: 'pseudo',
+      devicePubkey: 'device',
+      objects,
+      driveSubject,
+    });
+
+    expect(db.vaultImport).toHaveBeenCalledWith(
+      key,
+      3,
+      'pseudo',
+      'device',
+      objects,
+      driveSubject,
+    );
+    expect(response.type).toBe('ok');
   },
 );

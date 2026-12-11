@@ -10,9 +10,28 @@
 // callback), so the shell re-dispatches pending links for a while. The
 // seen-set makes each link handled exactly once per page.
 
-const queue: string[] = [];
+/**
+ * Where a link came from. `external`: the shell forwarded it (a tapped link,
+ * another app, the system camera), so nobody in this app chose it and a
+ * pairing code among them must be confirmed before anything is dialed.
+ * `in-app`: the person scanned or pasted it on a pairing screen of this app
+ * and pressed the button there.
+ */
+export type DeepLinkSource = 'external' | 'in-app';
+
+export type DeepLinkSink = (uri: string, source: DeepLinkSource) => void;
+
+const queue: { uri: string; source: DeepLinkSource }[] = [];
 const seen = new Set<string>();
-let sink: ((uri: string) => void) | undefined;
+let sink: DeepLinkSink | undefined;
+
+function deliver(uri: string, source: DeepLinkSource): void {
+  if (sink) {
+    sink(uri, source);
+  } else {
+    queue.push({ uri, source });
+  }
+}
 
 // A signed-in account coming back from the browser (`atomic://account-return`,
 // see helpers/managed/deviceLink.ts). Only meaningful to the sign-in screen
@@ -48,31 +67,29 @@ if (typeof window !== 'undefined') {
       return;
     }
 
-    if (sink) {
-      sink(uri);
-    } else {
-      queue.push(uri);
-    }
+    // Anything arriving as a DOM event is treated as external: the event
+    // carries no proof of who dispatched it.
+    deliver(uri, 'external');
   });
 }
 
 /** Install the live handler and immediately drain anything that arrived early. */
-export function setDeepLinkSink(handler: (uri: string) => void): void {
+export function setDeepLinkSink(handler: DeepLinkSink): void {
   sink = handler;
-  queue.splice(0).forEach(handler);
+  queue.splice(0).forEach(({ uri, source }) => handler(uri, source));
 }
 
 /**
  * Feed a pairing link into the same pipeline a scanned deep link takes —
- * used by in-app entry points (the Pair dialog's paste field). Clears the
- * seen-set first so an explicit user action always re-processes the code.
+ * used by in-app entry points (the Pair dialog's paste field). It goes to the
+ * handler directly, marked `in-app`, rather than through the DOM event: the
+ * press that sent it is the person's choice, so it needs no second confirm.
  */
 export function deliverDeepLink(uri: string): void {
-  seen.delete(uri);
-  window.dispatchEvent(new CustomEvent('atomic-deep-link', { detail: uri }));
+  deliver(uri, 'in-app');
 }
 
-export function clearDeepLinkSink(handler: (uri: string) => void): void {
+export function clearDeepLinkSink(handler: DeepLinkSink): void {
   if (sink === handler) {
     sink = undefined;
   }

@@ -13742,11 +13742,6 @@ msgstr "Masuk ke akunmu untuk melanjutkan di perangkat lainmu."
 msgid "Sign in to {0}?"
 msgstr "Masuk ke {0}?"
 
-#. 0: phase.link.deviceName; 1: code
-#: ../data-browser/src/routes/SendIdentityRoute.tsx
-msgid "{0} asks to use your account. Only continue if you started this on your own device just now and it shows code {1}."
-msgstr "{0} meminta untuk menggunakan akunmu. Lanjutkan hanya jika kamu baru saja memulai ini di perangkatmu sendiri dan perangkat itu menampilkan kode {1}."
-
 #: ../data-browser/src/components/UnlockBackupForm.tsx
 msgid "Use your passkey"
 msgstr "Gunakan passkey-mu"
@@ -14395,6 +14390,63 @@ msgstr "{0} sekarang dapat {1} data yang Anda bagikan. Untuk menghentikannya, ca
 #: ../table-page/src/TablePage/DerivedColumnDialog.tsx
 msgid "Read a column through a link with a dot, like{0} <0/>, or use another computed column by its name. <1>How formulas work</1>"
 msgstr "Baca kolom melalui tautan dengan titik, seperti{0} <0/>, atau gunakan kolom terhitung lain dengan namanya. <1>Cara kerja rumus</1>"
+
+#. 0: phase.link.deviceName; 1: phase.link.requestedOrigin
+#: ../data-browser/src/routes/SendIdentityRoute.tsx
+msgid "{0} asks to use your account. The request comes from {1}."
+msgstr "{0} meminta untuk menggunakan akun Anda. Permintaan ini berasal dari {1}."
+
+#. 0: phase.link.deviceName
+#: ../data-browser/src/routes/SendIdentityRoute.tsx
+msgid "{0} asks to use your account. The request comes from an app that did not say where it runs."
+msgstr "{0} meminta untuk menggunakan akun Anda. Permintaan ini berasal dari aplikasi yang tidak menyebutkan di mana ia berjalan."
+
+#: ../data-browser/src/routes/SendIdentityRoute.tsx
+msgid "Continuing gives that device the secret key of this account, which is full access to the account and its data. Only continue if you started this on your own device just now."
+msgstr "Jika melanjutkan, perangkat itu menerima kunci rahasia akun ini, yaitu akses penuh ke akun dan datanya. Lanjutkan hanya jika Anda baru saja memulainya di perangkat Anda sendiri."
+
+#. 0: phase.link.deviceName
+#: ../data-browser/src/routes/SendIdentityRoute.tsx
+msgid "Type the code that {0} shows, or paste your secret."
+msgstr "Ketik kode yang ditampilkan {0}, atau tempel kunci rahasia Anda."
+
+#: ../data-browser/src/routes/SendIdentityRoute.tsx
+msgid "Code from your device"
+msgstr "Kode dari perangkat Anda"
+
+#: ../data-browser/src/components/PairingLinkHandler.tsx
+msgid "It will be remembered as one of your devices."
+msgstr "Perangkat itu akan diingat sebagai salah satu perangkatmu."
+
+#: ../data-browser/src/components/PairingLinkHandler.tsx
+msgid "Only pair with a device that is yours. Check that its node ID starts with the same characters."
+msgstr "Pasangkan hanya dengan perangkat milikmu. Periksa apakah ID node perangkat itu diawali karakter yang sama."
+
+#. 0: shortId
+#: ../data-browser/src/components/PairingLinkHandler.tsx
+msgid "Pair with {0}?"
+msgstr "Pasangkan dengan {0}?"
+
+#: ../data-browser/src/components/PairingLinkHandler.tsx
+msgid "Pair"
+msgstr "Pasangkan"
+
+#. 0: title
+#: ../data-browser/src/components/PairingLinkHandler.tsx
+msgid "It can read and change {0}."
+msgstr "Perangkat itu dapat membaca dan mengubah {0}."
+
+#: ../data-browser/src/routes/SendIdentityRoute.tsx
+msgid "You signed in to your account too long ago for this. Sign in again to continue on your other device."
+msgstr "Kamu sudah terlalu lama masuk ke akunmu untuk melakukan ini. Masuk lagi untuk melanjutkan di perangkat lainmu."
+
+#: ../data-browser/src/routes/SendIdentityRoute.tsx
+msgid "Open in your browser"
+msgstr "Buka di browsermu"
+
+#: ../data-browser/src/helpers/managed/sendIdentity.ts
+msgid "This app was signed in through another device, so it cannot do this. Open the link in a browser where you are signed in to your account."
+msgstr "Aplikasi ini masuk melalui perangkat lain, jadi tidak bisa melakukan ini. Buka tautannya di browser tempat kamu sudah masuk ke akunmu."
 
 #: ../data-browser/src/helpers/managed/vaultAutoBackup.ts
 msgid "Cloud Vault could only restore part of this workspace. Some history or files could not be opened."

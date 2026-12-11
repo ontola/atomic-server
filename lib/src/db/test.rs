@@ -7108,3 +7108,37 @@ async fn query_total_counts_only_readable_members() {
         assert_eq!(store.query(&query).await.unwrap().count, 3);
     }
 }
+
+/// A cascade delete removes each resource once, so it ends even when parent
+/// links form a loop.
+#[tokio::test]
+#[timeout(30000)]
+async fn destroying_resources_whose_parents_loop_ends() {
+    let store = Db::init_temp("destroy_parent_loop").await.unwrap();
+    let subjects = ["did:ad:loop-a", "did:ad:loop-b", "did:ad:loop-c"];
+    // a and b are each other's parent; c hangs below a.
+    for (subject, parent) in [
+        (subjects[0], subjects[1]),
+        (subjects[1], subjects[0]),
+        (subjects[2], subjects[0]),
+    ] {
+        let mut resource = Resource::new(subject.into());
+        resource
+            .set_unsafe(urls::PARENT.into(), Value::AtomicUrl(parent.into()))
+            .unwrap();
+        store
+            .add_resource_opts(&resource, false, true, true)
+            .await
+            .unwrap();
+    }
+
+    store.remove_resource(&subjects[0].into()).await.unwrap();
+
+    for subject in subjects {
+        assert!(
+            store.get_resource(&subject.into()).await.is_err(),
+            "{subject} is removed with the cascade"
+        );
+        assert!(crate::sync::tombstones::is_tombstoned(&store, subject));
+    }
+}

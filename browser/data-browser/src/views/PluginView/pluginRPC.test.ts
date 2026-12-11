@@ -194,3 +194,50 @@ it('accepts v1 requests without trusting caller-supplied policy and acknowledges
   );
   f.adapter.stopServer();
 });
+
+it('refuses a create whose property values set class, place or rights', async () => {
+  const f = fixture();
+  const newResource = vi.fn(async () => f.rows.get('outside'));
+  Object.assign(f.store, { newResource });
+  const reserved = [
+    core.properties.isA,
+    core.properties.parent,
+    core.properties.read,
+    core.properties.write,
+    'https://atomicdata.dev/properties/append',
+    'https://atomicdata.dev/properties/drive',
+  ];
+
+  for (const [index, key] of reserved.entries()) {
+    const value =
+      key === core.properties.isA ? [server.classes.plugin] : 'outside';
+    f.wire({
+      type: 'atomic.view.request',
+      version: 1,
+      id: index + 1,
+      op: 'create',
+      args: { isA: [], propVals: { [key]: value } },
+    });
+    await vi.waitFor(() =>
+      expect(f.target.postMessage).toHaveBeenCalledWith(
+        expect.objectContaining({
+          id: index + 1,
+          error: `App cannot set ${key} when creating a resource`,
+        }),
+        '*',
+      ),
+    );
+  }
+
+  expect(newResource).not.toHaveBeenCalled();
+
+  f.wire({
+    type: 'atomic.view.request',
+    version: 1,
+    id: 99,
+    op: 'create',
+    args: { isA: [], propVals: { [core.properties.name]: 'Fine' } },
+  });
+  await vi.waitFor(() => expect(newResource).toHaveBeenCalledTimes(1));
+  f.adapter.stopServer();
+});

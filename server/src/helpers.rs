@@ -282,6 +282,66 @@ pub(crate) async fn authorize_plugin_write(
     Ok(agent)
 }
 
+/// [`authorize_plugin_write`] for host state kept per `(drive, plugin)`: a
+/// schedule, a trigger, a secret. The `drive` in the request is the caller's
+/// word, so it is held to the plugin: the plugin must live in that drive.
+/// State is then only ever read or written for the drive the caller's write
+/// right on the plugin comes from.
+pub(crate) async fn authorize_plugin_in_drive(
+    appstate: &AppState,
+    req: &actix_web::HttpRequest,
+    context: &crate::context::RequestContext,
+    body: &[u8],
+    drive: &str,
+    plugin: &str,
+) -> AtomicServerResult<ForAgent> {
+    let agent = authorize_plugin_write(appstate, req, context, body, plugin).await?;
+    plugin_in_drive(&appstate.store, drive, plugin)
+        .await
+        .map_err(AtomicServerError::bad_request)?;
+
+    Ok(agent)
+}
+
+/// Whether `plugin` lives in `drive`: its parent chain ends at the drive, and
+/// no `drive` stamp on the way names another. A paused installation still
+/// belongs to its drive, so this does not ask whether the plugin may run.
+///
+/// Subjects are compared as this store keys them: a URL drive on this server
+/// may be named by its `http(s)` URL or its `internal:` form, and a DID by
+/// either scheme.
+pub(crate) async fn plugin_in_drive(
+    store: &atomic_lib::Db,
+    drive: &str,
+    plugin: &str,
+) -> Result<(), String> {
+    use atomic_lib::Storelike;
+    const NOT_IN_DRIVE: &str = "the plugin does not belong to this drive";
+    let key = |subject: &atomic_lib::Subject| {
+        atomic_lib::identifiers::canonicalize_scheme(&store.normalize_subject(subject).pure_id())
+    };
+    let expected = key(&drive.into());
+    let mut current = store
+        .get_resource(&plugin.into())
+        .await
+        .map_err(|e| e.to_string())?;
+    for _ in 0..64 {
+        if let Some(owner) = current.get_drive() {
+            if key(&owner) != expected {
+                return Err(NOT_IN_DRIVE.into());
+            }
+        }
+        if key(current.get_subject()) == expected {
+            return Ok(());
+        }
+        current = current
+            .get_parent(store)
+            .await
+            .map_err(|_| NOT_IN_DRIVE.to_string())?;
+    }
+    Err(NOT_IN_DRIVE.into())
+}
+
 /// The URL a client signs for `req`: its path and query, resolved against
 /// `origin`.
 pub(crate) fn signed_subject(
@@ -477,6 +537,133 @@ mod test {
 
     use super::*;
     use crate::tests::init_test_appstate;
+
+    /// Host state is kept per `(drive, plugin)`, and the drive a request
+    /// names must be the one the plugin lives in. Naming another drive is
+    /// refused, also by someone who may write the plugin.
+    #[actix_rt::test]
+    async fn a_plugin_is_bound_to_the_drive_it_lives_in() {
+        let appstate = init_test_appstate(&[]).await;
+        let store = &appstate.store;
+        let own = atomic_lib::test_utils::create_test_drive(store)
+            .await
+            .unwrap();
+        let other = atomic_lib::test_utils::create_test_drive(store)
+            .await
+            .unwrap();
+        let mut plugin = atomic_lib::Resource::new("did:ad:placeholder".into());
+        plugin
+            .set_unsafe(
+                atomic_lib::urls::PARENT.into(),
+                atomic_lib::Value::AtomicUrl(own.clone()),
+            )
+            .unwrap();
+        plugin
+            .set_unsafe(
+                atomic_lib::urls::NAME.into(),
+                atomic_lib::Value::String("plugin".into()),
+            )
+            .unwrap();
+        plugin.save_as_genesis(store).await.unwrap();
+        let plugin = plugin.get_subject().to_string();
+
+        plugin_in_drive(store, own.as_str(), &plugin)
+            .await
+            .expect("its own drive");
+        let refused = plugin_in_drive(store, other.as_str(), &plugin)
+            .await
+            .unwrap_err();
+        assert!(refused.contains("does not belong"), "{refused}");
+        // A drive is not inside another drive either.
+        assert!(plugin_in_drive(store, other.as_str(), own.as_str())
+            .await
+            .is_err());
+        assert!(plugin_in_drive(store, own.as_str(), "did:ad:nothing")
+            .await
+            .is_err());
+    }
+
+    /// A drive from before DID subjects has a URL on this server, which a
+    /// request may spell as `http(s)://<domain>/...` or as the store keeps it
+    /// (`internal:/...`). Both name the same drive.
+    #[actix_rt::test]
+    async fn a_plugin_in_a_url_drive_is_found_by_either_spelling() {
+        let appstate = init_test_appstate(&[]).await;
+        let store = &appstate.store;
+        let base = store.get_base_domain().expect("a test server has a domain");
+        let id = atomic_lib::utils::random_string(8).to_lowercase();
+        let origin = if base.contains("://") {
+            base.trim_end_matches('/').to_string()
+        } else {
+            format!("http://{base}")
+        };
+        let url = |path: &str| format!("{origin}/{path}-{id}");
+        async fn add(
+            store: &atomic_lib::Db,
+            subject: String,
+            props: Vec<(&str, atomic_lib::Value)>,
+        ) {
+            let mut resource = atomic_lib::Resource::new(
+                store
+                    .normalize_subject(&subject.as_str().into())
+                    .to_string(),
+            );
+            for (prop, value) in props {
+                resource.set_unsafe(prop.into(), value).unwrap();
+            }
+            store
+                .add_resource_opts(&resource, false, true, true)
+                .await
+                .unwrap();
+        }
+        let drive_class = || atomic_lib::Value::ResourceArray(vec![atomic_lib::urls::DRIVE.into()]);
+        let parent = |subject: &str| atomic_lib::Value::AtomicUrl(subject.into());
+
+        let drive = url("legacy-drive");
+        let other = url("other-drive");
+        add(
+            store,
+            drive.clone(),
+            vec![(atomic_lib::urls::IS_A, drive_class())],
+        )
+        .await;
+        add(
+            store,
+            other.clone(),
+            vec![(atomic_lib::urls::IS_A, drive_class())],
+        )
+        .await;
+        // A flat URL under the drive through `parent`, as older servers made
+        // them, and one stamped with the drive's URL.
+        let plugin = url("plugin");
+        add(
+            store,
+            plugin.clone(),
+            vec![(atomic_lib::urls::PARENT, parent(&drive))],
+        )
+        .await;
+        let stamped = url("stamped-plugin");
+        add(
+            store,
+            stamped.clone(),
+            vec![
+                (atomic_lib::urls::PARENT, parent(&drive)),
+                (atomic_lib::urls::DRIVE_PROP, parent(&drive)),
+            ],
+        )
+        .await;
+        let internal = store.normalize_subject(&drive.as_str().into()).to_string();
+        assert!(internal.starts_with("internal:"), "{internal}");
+
+        for plugin in [&plugin, &stamped] {
+            for name in [&drive, &internal] {
+                plugin_in_drive(store, name, plugin)
+                    .await
+                    .unwrap_or_else(|e| panic!("{plugin} in {name}: {e}"));
+            }
+            assert!(plugin_in_drive(store, &other, plugin).await.is_err());
+        }
+    }
 
     /// A 32-byte ed25519 seed. Any 32 bytes are a valid one.
     const PRIVATE_KEY: &str = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";

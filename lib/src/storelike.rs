@@ -206,6 +206,14 @@ pub trait Storelike: Sized + Send + Sync {
     /// this to call the real KV-backed implementation.
     fn clear_tombstone(&self, _subject: &str) {}
 
+    /// When `subject` was destroyed here by a signed destroy commit that this
+    /// store still holds: that commit's `createdAt`. `None` when the subject
+    /// is not tombstoned, or no destroy commit is kept for it. No-op default
+    /// for stores with no tombstone concept; `Db` overrides it.
+    fn destroyed_at(&self, _subject: &str) -> Option<i64> {
+        None
+    }
+
     /// Set the active drive subject.
     fn set_active_drive(&self, _drive: &str) -> AtomicResult<()> {
         Err("set_active_drive not implemented for this store".into())
