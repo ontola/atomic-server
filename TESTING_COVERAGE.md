@@ -1521,6 +1521,14 @@ not terminal; the outbox's existing tests cover bounded retries and keeping
 blocked edits pending. `lib/src/sync/outbox.rs` checks the same verdict for
 native clients.
 
+### Datatype tags across property edits
+
+`lib/src/loro.rs` checks snapshot reload after replacement and deletion, and
+the dropped and added atoms when the primitive stays the same and only its tag
+changes. `browser/lib/src/resource.test.ts` checks removal before signing,
+repair of stale tags on export, and preservation of tags for live properties
+whose schema is unavailable.
+
 ### Save durability and identity lifecycle regressions
 
 - `lib/tests/outbox_destroy_during_ack.rs` queues a signed delete while a
