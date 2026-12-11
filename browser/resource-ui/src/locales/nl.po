@@ -13735,11 +13735,6 @@ msgstr "Log in op je account om verder te gaan op je andere apparaat."
 msgid "Sign in to {0}?"
 msgstr "Inloggen bij {0}?"
 
-#. 0: phase.link.deviceName; 1: code
-#: ../data-browser/src/routes/SendIdentityRoute.tsx
-msgid "{0} asks to use your account. Only continue if you started this on your own device just now and it shows code {1}."
-msgstr "{0} vraagt om je account te gebruiken. Ga alleen verder als je dit zojuist op je eigen apparaat hebt gestart en het code {1} toont."
-
 #: ../data-browser/src/components/UnlockBackupForm.tsx
 msgid "Use your passkey"
 msgstr "Gebruik je passkey"
@@ -14388,6 +14383,63 @@ msgstr "{0} kan wat je hebt gedeeld nu {1}. Trek de toegang in onder Verbonden a
 #: ../table-page/src/TablePage/DerivedColumnDialog.tsx
 msgid "Read a column through a link with a dot, like{0} <0/>, or use another computed column by its name. <1>How formulas work</1>"
 msgstr "Lees een kolom via een koppeling met een punt, zoals{0} <0/>, of gebruik een andere berekende kolom via de naam. <1>Zo werken formules</1>"
+
+#. 0: phase.link.deviceName; 1: phase.link.requestedOrigin
+#: ../data-browser/src/routes/SendIdentityRoute.tsx
+msgid "{0} asks to use your account. The request comes from {1}."
+msgstr "{0} vraagt om je account te gebruiken. Het verzoek komt van {1}."
+
+#. 0: phase.link.deviceName
+#: ../data-browser/src/routes/SendIdentityRoute.tsx
+msgid "{0} asks to use your account. The request comes from an app that did not say where it runs."
+msgstr "{0} vraagt om je account te gebruiken. Het verzoek komt van een app die niet heeft gezegd waar die draait."
+
+#: ../data-browser/src/routes/SendIdentityRoute.tsx
+msgid "Continuing gives that device the secret key of this account, which is full access to the account and its data. Only continue if you started this on your own device just now."
+msgstr "Als je doorgaat, krijgt dat apparaat de geheime sleutel van dit account. Dat is volledige toegang tot het account en de gegevens ervan. Ga alleen verder als je dit zojuist op je eigen apparaat hebt gestart."
+
+#. 0: phase.link.deviceName
+#: ../data-browser/src/routes/SendIdentityRoute.tsx
+msgid "Type the code that {0} shows, or paste your secret."
+msgstr "Typ de code die {0} toont, of plak je geheime sleutel."
+
+#: ../data-browser/src/routes/SendIdentityRoute.tsx
+msgid "Code from your device"
+msgstr "Code van je apparaat"
+
+#: ../data-browser/src/components/PairingLinkHandler.tsx
+msgid "It will be remembered as one of your devices."
+msgstr "Het wordt onthouden als een van je apparaten."
+
+#: ../data-browser/src/components/PairingLinkHandler.tsx
+msgid "Only pair with a device that is yours. Check that its node ID starts with the same characters."
+msgstr "Koppel alleen met een apparaat dat van jou is. Controleer of het Node-ID daar met dezelfde tekens begint."
+
+#. 0: shortId
+#: ../data-browser/src/components/PairingLinkHandler.tsx
+msgid "Pair with {0}?"
+msgstr "Koppelen met {0}?"
+
+#: ../data-browser/src/components/PairingLinkHandler.tsx
+msgid "Pair"
+msgstr "Koppelen"
+
+#. 0: title
+#: ../data-browser/src/components/PairingLinkHandler.tsx
+msgid "It can read and change {0}."
+msgstr "Het kan {0} lezen en wijzigen."
+
+#: ../data-browser/src/routes/SendIdentityRoute.tsx
+msgid "You signed in to your account too long ago for this. Sign in again to continue on your other device."
+msgstr "Je hebt hiervoor te lang geleden ingelogd op je account. Log opnieuw in om verder te gaan op je andere apparaat."
+
+#: ../data-browser/src/routes/SendIdentityRoute.tsx
+msgid "Open in your browser"
+msgstr "Openen in je browser"
+
+#: ../data-browser/src/helpers/managed/sendIdentity.ts
+msgid "This app was signed in through another device, so it cannot do this. Open the link in a browser where you are signed in to your account."
+msgstr "Deze app is ingelogd via een ander apparaat en kan dit daarom niet doen. Open de link in een browser waarin je bent ingelogd op je account."
 
 #: ../data-browser/src/helpers/managed/vaultAutoBackup.ts
 msgid "Cloud Vault could only restore part of this workspace. Some history or files could not be opened."

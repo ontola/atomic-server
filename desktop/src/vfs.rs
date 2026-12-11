@@ -15,6 +15,13 @@
 //! which the desktop app sets to the signed-in user via `adopt_agent` — so
 //! writes are attributed to the user and sync with the user's rights.
 //!
+//! **Access.** Loopback is shared by every user and process on the machine,
+//! and NFS v3 itself asks for no proof of who is calling. So each session of
+//! the server makes two random 128-bit secrets (`MountAccess`): one is the
+//! only export path it answers a MOUNT for, and only while this app's own
+//! `mount` command runs; the other is part of every file handle. A request
+//! with any other path or handle is refused.
+//!
 //! Addressed here: filename sanitization at the materialization boundary,
 //! commit coalescing, admission caps (max file size, name length), persisted
 //! stable fileids, a per-directory listing cache (paging is O(N) per enumeration
@@ -28,6 +35,7 @@
 //! browser pagination); and conflicted-copy naming for concurrent binary edits.
 
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -37,7 +45,8 @@ use atomic_lib::db::trees::{Method, Operation, Tree};
 use atomic_lib::values::SubResource;
 use atomic_lib::{urls, Db, Resource, Storelike, Subject, Value};
 use nfsserve::nfs::{
-  fattr3, fileid3, filename3, ftype3, nfspath3, nfsstat3, nfstime3, sattr3, set_size3, specdata3,
+  fattr3, fileid3, filename3, ftype3, nfs_fh3, nfspath3, nfsstat3, nfstime3, sattr3, set_size3,
+  specdata3,
 };
 use nfsserve::tcp::{NFSTcp, NFSTcpListener};
 use nfsserve::vfs::{DirEntry, NFSFileSystem, ReadDirResult, VFSCapabilities};
@@ -49,6 +58,111 @@ const ROOT_ID: fileid3 = 1;
 /// Loopback address + port the NFS server listens on. The OS mounts it with
 /// `port=`/`mountport=` pointing here, so no privileged (<1024) port is needed.
 pub const NFS_ADDR: &str = "127.0.0.1:11111";
+
+/// Bytes in each per-session secret (128 bit).
+const SECRET_BYTES: usize = 16;
+
+/// What a client has to present to this session of the NFS server. The server
+/// listens on loopback, which any local user or process can reach, so the
+/// address alone must not be enough.
+///
+/// - The **export secret** is the only path a MOUNT request is answered for
+///   (`/<32 hex digits>`), and only while `open_for_mount` is in effect: the
+///   controller opens it around this app's own `mount` command. The path ends
+///   up in the OS mount table, which other users can read; by then it no
+///   longer opens anything.
+/// - The **handle secret** is the first half of every file handle. It only
+///   travels inside NFS replies to a client that mounted. Every NFS call
+///   carries a handle, so a caller that never mounted has nothing to send.
+///
+/// Both are new for every start of the server, so nothing from an earlier
+/// session works.
+pub struct MountAccess {
+  export_secret: [u8; SECRET_BYTES],
+  handle_secret: [u8; SECRET_BYTES],
+  accepting_mounts: AtomicBool,
+}
+
+impl MountAccess {
+  /// New secrets from the OS random source. Fails rather than fall back to
+  /// anything guessable.
+  pub fn new() -> std::io::Result<Self> {
+    use std::io::Read;
+
+    let mut bytes = [0u8; SECRET_BYTES * 2];
+    std::fs::File::open("/dev/urandom")?.read_exact(&mut bytes)?;
+
+    let mut export_secret = [0u8; SECRET_BYTES];
+    let mut handle_secret = [0u8; SECRET_BYTES];
+    export_secret.copy_from_slice(&bytes[..SECRET_BYTES]);
+    handle_secret.copy_from_slice(&bytes[SECRET_BYTES..]);
+
+    Ok(MountAccess {
+      export_secret,
+      handle_secret,
+      accepting_mounts: AtomicBool::new(false),
+    })
+  }
+
+  /// The export path to mount: `/<export secret in hex>`.
+  pub fn export_path(&self) -> String {
+    format!("/{}", hex::encode(self.export_secret))
+  }
+
+  /// Answer MOUNT requests for the export path from now on.
+  pub fn open_for_mount(&self) {
+    self.accepting_mounts.store(true, Ordering::SeqCst);
+  }
+
+  /// Answer no further MOUNT request, whatever path it names.
+  pub fn close_for_mount(&self) {
+    self.accepting_mounts.store(false, Ordering::SeqCst);
+  }
+
+  /// Whether a MOUNT request for `path` is answered.
+  fn allows_mount(&self, path: &[u8]) -> bool {
+    let expected = self.export_path();
+    // One trailing slash is how some clients write a directory.
+    let path = path.strip_suffix(b"/").unwrap_or(path);
+    let matches = constant_time_eq(path, expected.as_bytes());
+
+    matches && self.accepting_mounts.load(Ordering::SeqCst)
+  }
+
+  /// The file handle of `id` in this session.
+  fn handle(&self, id: fileid3) -> Vec<u8> {
+    let mut data = Vec::with_capacity(SECRET_BYTES + 8);
+    data.extend_from_slice(&self.handle_secret);
+    data.extend_from_slice(&id.to_le_bytes());
+    data
+  }
+
+  /// The fileid a handle of this session names.
+  fn id_of(&self, handle: &[u8]) -> Result<fileid3, nfsstat3> {
+    if handle.len() != SECRET_BYTES + 8 {
+      return Err(nfsstat3::NFS3ERR_BADHANDLE);
+    }
+
+    let (secret, id) = handle.split_at(SECRET_BYTES);
+
+    // A handle of the right shape with another secret is what a client still
+    // holds from an earlier session: stale.
+    if !constant_time_eq(secret, &self.handle_secret) {
+      return Err(nfsstat3::NFS3ERR_STALE);
+    }
+
+    Ok(u64::from_le_bytes(id.try_into().expect("8 bytes")))
+  }
+}
+
+/// Compares without stopping at the first difference.
+fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
+  if a.len() != b.len() {
+    return false;
+  }
+
+  a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
+}
 
 /// Permission bits. Read-write now: dirs traversable + writable, files
 /// read/write. World-accessible so the mount works regardless of which uid the
@@ -331,11 +445,21 @@ pub struct AtomicNfsFs {
   /// notifications once cache invalidation subscribes to them.
   #[allow(dead_code)]
   source_id: String,
+  /// The secrets a MOUNT path and a file handle must carry.
+  access: Arc<MountAccess>,
 }
 
 impl AtomicNfsFs {
+  /// A filesystem with its own fresh `MountAccess`.
   pub fn new(store: Db) -> Self {
+    let access = MountAccess::new().expect("the OS random source is readable");
+
+    Self::with_access(store, Arc::new(access))
+  }
+
+  pub fn with_access(store: Db, access: Arc<MountAccess>) -> Self {
     AtomicNfsFs {
+      access,
       ids: IdMap::new(store.clone()),
       store,
       staging: Arc::new(Staging::default()),
@@ -642,6 +766,26 @@ impl NFSFileSystem for AtomicNfsFs {
 
   fn root_dir(&self) -> fileid3 {
     ROOT_ID
+  }
+
+  /// MOUNT: the only path that resolves is this session's export path, and
+  /// only while the app's own mount is under way. There are no sub-paths.
+  async fn path_to_id(&self, path: &[u8]) -> Result<fileid3, nfsstat3> {
+    if self.access.allows_mount(path) {
+      Ok(ROOT_ID)
+    } else {
+      Err(nfsstat3::NFS3ERR_ACCES)
+    }
+  }
+
+  fn id_to_fh(&self, id: fileid3) -> nfs_fh3 {
+    nfs_fh3 {
+      data: self.access.handle(id),
+    }
+  }
+
+  fn fh_to_id(&self, handle: &nfs_fh3) -> Result<fileid3, nfsstat3> {
+    self.access.id_of(&handle.data)
   }
 
   async fn getattr(&self, id: fileid3) -> Result<fattr3, nfsstat3> {
@@ -1301,9 +1445,10 @@ pub struct VfsStatus {
 /// writes, and flushes anything still pending on the way out.
 async fn serve_until(
   store: Db,
+  access: Arc<MountAccess>,
   shutdown: tokio::sync::oneshot::Receiver<()>,
 ) -> std::io::Result<()> {
-  let fs = AtomicNfsFs::new(store.clone());
+  let fs = AtomicNfsFs::with_access(store.clone(), access);
   let staging = fs.staging.clone();
   let listener = NFSTcpListener::bind(NFS_ADDR, fs).await?;
 
@@ -1468,8 +1613,11 @@ fn wait_until_listening() -> bool {
 /// Mount the running NFS server into the filesystem. On macOS a normal user can
 /// mount NFS to a directory they own (no sudo); on Linux `mount` usually needs
 /// privilege, so the error is surfaced to the UI.
+///
+/// `export_path` is the session's secret path (`MountAccess::export_path`);
+/// the server answers a MOUNT for nothing else.
 #[cfg(unix)]
-fn os_mount(mount_point: &std::path::Path) -> Result<(), String> {
+fn os_mount(mount_point: &std::path::Path, export_path: &str) -> Result<(), String> {
   // A previous run that was hard-killed (rather than cleanly stopped) leaves a
   // dead NFS mount here; mounting onto it fails with EPERM. Clear any stale
   // mount first so toggling the drive on always works.
@@ -1482,7 +1630,8 @@ fn os_mount(mount_point: &std::path::Path) -> Result<(), String> {
   let options = format!("nolocks,vers=3,tcp,port={port},mountport={port},soft");
 
   let output = std::process::Command::new("mount")
-    .args(["-t", "nfs", "-o", &options, "127.0.0.1:/"])
+    .args(["-t", "nfs", "-o", &options])
+    .arg(format!("127.0.0.1:{export_path}"))
     .arg(mount_point)
     .output()
     .map_err(|e| format!("Could not run mount: {e}"))?;
@@ -1524,7 +1673,7 @@ fn force_unmount(mount_point: &str) {
 }
 
 #[cfg(not(unix))]
-fn os_mount(_mount_point: &std::path::Path) -> Result<(), String> {
+fn os_mount(_mount_point: &std::path::Path, _export_path: &str) -> Result<(), String> {
   Err("Mounting the virtual drive isn't supported on this platform yet.".into())
 }
 
@@ -1552,7 +1701,7 @@ pub fn open_mount() -> Result<(), String> {
 /// the app (via a Tauri command) turns it on and off with one action.
 #[derive(Default)]
 pub struct VfsController {
-  running: Mutex<Option<tokio::sync::oneshot::Sender<()>>>,
+  running: Mutex<Option<(tokio::sync::oneshot::Sender<()>, Arc<MountAccess>)>>,
   mount_path: Mutex<Option<String>>,
 }
 
@@ -1561,11 +1710,16 @@ impl VfsController {
   /// server runs on its own thread + runtime, independent of the embedded
   /// server's actix reactor.
   pub fn start(&self, store: Db) -> Result<(), String> {
-    {
+    let access = {
       let mut running = self.running.lock().unwrap();
 
       if running.is_none() {
         let (shutdown_tx, shutdown_rx) = tokio::sync::oneshot::channel();
+        let access = Arc::new(
+          MountAccess::new()
+            .map_err(|e| format!("Could not make the virtual drive's access secrets: {e}"))?,
+        );
+        let server_access = access.clone();
 
         std::thread::Builder::new()
           .name("atomic-vfs-nfs".to_string())
@@ -1581,16 +1735,21 @@ impl VfsController {
               }
             };
 
-            if let Err(error) = runtime.block_on(serve_until(store, shutdown_rx)) {
+            if let Err(error) = runtime.block_on(serve_until(store, server_access, shutdown_rx)) {
               eprintln!("[vfs] NFS server stopped: {error}");
             }
           })
           .expect("failed to spawn the atomic-vfs-nfs thread");
 
-        *running = Some(shutdown_tx);
+        *running = Some((shutdown_tx, access));
         println!("[vfs] virtual drive listening on {NFS_ADDR}");
       }
-    }
+
+      running
+        .as_ref()
+        .map(|(_, access)| access.clone())
+        .expect("the server was just started")
+    };
 
     if self.mount_path.lock().unwrap().is_some() {
       return Ok(()); // already mounted
@@ -1601,7 +1760,12 @@ impl VfsController {
     }
 
     let mount_point = mount_point().ok_or("Could not find a home folder to mount into.")?;
-    os_mount(&mount_point)?;
+    // The server answers a MOUNT only while this command runs, and only for
+    // this session's secret path.
+    access.open_for_mount();
+    let mounted = os_mount(&mount_point, &access.export_path());
+    access.close_for_mount();
+    mounted?;
 
     let path = mount_point.to_string_lossy().to_string();
     println!("[vfs] virtual drive mounted at {path}");
@@ -2233,5 +2397,73 @@ mod benches {
       listing.entries.len()
     );
     assert!(listing.entries.len() >= N);
+  }
+  /// What `mountproc3_mnt` does with a path: resolve it, then hand out the
+  /// root handle.
+  async fn mount(fs: &AtomicNfsFs, path: &str) -> Result<nfs_fh3, nfsstat3> {
+    fs.path_to_id(path.as_bytes())
+      .await
+      .map(|id| fs.id_to_fh(id))
+  }
+
+  #[tokio::test(flavor = "multi_thread")]
+  async fn mount_needs_the_session_export_path_while_the_app_mounts() {
+    let store = Db::init_temp("vfs_mount_access").await.unwrap();
+    let access = Arc::new(MountAccess::new().unwrap());
+    let fs = AtomicNfsFs::with_access(store, access.clone());
+    let path = access.export_path();
+
+    assert_eq!(path.len(), 1 + 2 * SECRET_BYTES);
+
+    // Not before the app's own mount starts.
+    assert!(mount(&fs, &path).await.is_err());
+
+    access.open_for_mount();
+
+    assert!(mount(&fs, "/").await.is_err());
+    assert!(mount(&fs, "").await.is_err());
+    assert!(mount(&fs, &"/0".repeat(SECRET_BYTES)).await.is_err());
+    assert!(mount(&fs, &format!("{path}/sub")).await.is_err());
+    assert!(mount(&fs, &path[..path.len() - 1]).await.is_err());
+
+    let root = mount(&fs, &path).await.expect("the export path mounts");
+    assert_eq!(fs.fh_to_id(&root).unwrap(), ROOT_ID);
+    assert!(mount(&fs, &format!("{path}/")).await.is_ok());
+
+    // Nor after it: the path is in the OS mount table by then.
+    access.close_for_mount();
+    assert!(mount(&fs, &path).await.is_err());
+    // What was mounted keeps working.
+    assert_eq!(fs.fh_to_id(&root).unwrap(), ROOT_ID);
+  }
+
+  #[tokio::test(flavor = "multi_thread")]
+  async fn file_handles_carry_the_session_secret() {
+    let store = Db::init_temp("vfs_handle_access").await.unwrap();
+    let fs = AtomicNfsFs::new(store.clone());
+    let other_session = AtomicNfsFs::new(store);
+
+    let handle = fs.id_to_fh(42);
+    assert_eq!(handle.data.len(), SECRET_BYTES + 8);
+    assert_eq!(fs.fh_to_id(&handle).unwrap(), 42);
+
+    // The library's default handle: a generation number and the id.
+    let mut guessed = Vec::new();
+    guessed.extend_from_slice(&0u64.to_le_bytes());
+    guessed.extend_from_slice(&ROOT_ID.to_le_bytes());
+    assert!(fs.fh_to_id(&nfs_fh3 { data: guessed }).is_err());
+
+    // Right shape, wrong secret.
+    let mut zeroed = vec![0u8; SECRET_BYTES];
+    zeroed.extend_from_slice(&ROOT_ID.to_le_bytes());
+    assert!(fs.fh_to_id(&nfs_fh3 { data: zeroed }).is_err());
+
+    // A handle of another session of the server.
+    assert!(fs.fh_to_id(&other_session.id_to_fh(42)).is_err());
+    assert!(fs.fh_to_id(&nfs_fh3 { data: Vec::new() }).is_err());
+
+    // Two sessions never share secrets.
+    assert_ne!(handle.data, other_session.id_to_fh(42).data);
+    assert_ne!(fs.access.export_path(), other_session.access.export_path());
   }
 }

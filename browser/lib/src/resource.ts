@@ -3511,7 +3511,7 @@ export class Resource<C extends OptionalClass = any> {
    * + `resource.save()`, never this directly.
    */
   public async signChanges(differentAgent?: Agent): Promise<Commit> {
-    const agent = this.store.getAgent() ?? differentAgent;
+    const agent = this.store.signerFor(this.subject) ?? differentAgent;
 
     if (!agent) {
       throw new Error('No agent has been set or passed, you cannot sign.');

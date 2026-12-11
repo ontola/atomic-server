@@ -16,6 +16,7 @@ import { Agent } from '@tomic/lib';
 import { signInWithAccountPasskey } from '../../helpers/managed/accountPasskey';
 import {
   getManagedAccount,
+  hasFreshSignIn,
   noteManagedSessionChanged,
 } from '../../helpers/managed/session';
 import {
@@ -123,7 +124,10 @@ export function AccountSignInPanel({
   }, [portalUrl]);
 
   // The email link opens on the portal, in another tab or on the phone that
-  // got the mail. The shared cookie is how this page hears about it.
+  // got the mail. The shared cookie is how this page hears about it. A
+  // session that was already here before the mail went out does not count:
+  // when the service says it is not a fresh sign-in, the link has not been
+  // opened yet, and continuing would retry with the session that was refused.
   useEffect(() => {
     if (!sentTo) return;
 
@@ -131,7 +135,7 @@ export function AccountSignInPanel({
       void getManagedAccount({ fresh: true })
         .catch(() => null)
         .then(account => {
-          if (account) {
+          if (hasFreshSignIn(account)) {
             noteManagedSessionChanged();
             window.clearInterval(timer);
             signedIn.current();

@@ -60,6 +60,11 @@ export interface VaultImportSummary {
   objectsSkipped: number;
   objectsUnreadable: number;
   /**
+   * Entries and deletions left out because they belong to another drive than
+   * the one restored. Only counted when a drive subject was passed.
+   */
+  outOfScope?: number;
+  /**
    * Subjects the import wrote to. It writes the database directly, so a store
    * that holds one in memory merges it (`Store.mergeFromLocalDatabase`).
    */
@@ -228,6 +233,8 @@ export interface ClientDbRpc {
       drivePseudonym: string;
       devicePubkey: string;
       objects: { objectKey: string; sealed: Uint8Array }[];
+      /** The drive being restored; entries outside it are left out. */
+      driveSubject?: string;
     },
     VaultImportSummary,
   ];
@@ -529,6 +536,7 @@ const handlers: Handlers = {
       m.drivePseudonym,
       m.devicePubkey,
       m.objects,
+      m.driveSubject,
     );
 
     // A restore writes a whole drive behind `Durability::None`, and the caller

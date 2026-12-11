@@ -503,22 +503,52 @@ describe('integration-proxy capabilities', () => {
 
 describe('proxyFetch', () => {
   const proxy = {
-    capability: vi.fn(),
+    // Stands in for the page's check that the connection is the user's and
+    // delegated to this app; it only knows `c1`.
+    capability: vi.fn(async ({ connectionId }: { connectionId: string }) => {
+      if (connectionId !== 'c1') throw new Error('Not delegated to this app');
+
+      return {
+        capability: 'cap-c1',
+        connectionKey: 's1.grant-c1',
+        aud: 'https://proxy.example',
+        exp: Date.now() / 1000 + 600,
+        connectionId,
+        platform: 'pets',
+      };
+    }),
     connections: vi.fn(),
     origin: 'https://proxy.example',
   };
-  const call = (extra: Record<string, unknown>) =>
+  const mint = (connectionId: string, app = APP, store = fakeStore()) =>
     handleRequest(
-      fakeStore(),
-      APP,
+      store,
+      app,
+      DRIVE,
+      req('proxyCapability', {
+        platform: 'pets',
+        connectionId,
+        publicKey: 'frame-key',
+      }),
+      undefined,
+      proxy,
+    );
+  const call = (
+    extra: Record<string, unknown>,
+    app = APP,
+    store = fakeStore(),
+  ) =>
+    handleRequest(
+      store,
+      app,
       DRIVE,
       req('proxyFetch', {
         url: 'https://proxy.example/proxy/c1/pets/pets',
         method: 'GET',
         headers: {
-          Authorization: 'Capability x',
+          Authorization: 'Capability cap-c1',
           'x-atomic-agent': 'a',
-          'x-connection-key': 's1.grant',
+          'x-connection-key': 's1.grant-c1',
         },
         ...extra,
       }),
@@ -526,7 +556,72 @@ describe('proxyFetch', () => {
       proxy,
     );
 
+  beforeEach(() => mint('c1'));
   afterEach(() => vi.unstubAllGlobals());
+
+  it('sends only for a connection this page minted this app a capability for', async () => {
+    const fetchMock = vi.fn(async () => new Response('{}'));
+    vi.stubGlobal('fetch', fetchMock);
+    const refused = 'no access to that connection';
+
+    // A connection nobody minted for, whatever the frame puts in the header.
+    await expect(
+      call({ url: 'https://proxy.example/proxy/c2/pets/pets' }),
+    ).rejects.toThrow(refused);
+    await expect(mint('c2')).rejects.toThrow('Not delegated');
+    await expect(
+      call({ url: 'https://proxy.example/proxy/c2/pets/pets' }),
+    ).rejects.toThrow(refused);
+    // Not the proxy's connection routes at all.
+    await expect(call({ url: 'https://proxy.example/proxy/' })).rejects.toThrow(
+      refused,
+    );
+    await expect(
+      call({ url: 'https://proxy.example/proxy/x/../c1/../c2/pets/pets' }),
+    ).rejects.toThrow(refused);
+    // The right connection, with a capability the page did not mint, or none.
+    await expect(
+      call({ headers: { Authorization: 'Capability other' } }),
+    ).rejects.toThrow(refused);
+    await expect(call({ headers: {} })).rejects.toThrow(refused);
+    // Another platform than the capability names.
+    await expect(
+      call({ url: 'https://proxy.example/proxy/c1/other/pets' }),
+    ).rejects.toThrow(refused);
+    // Another app, or another signed-in user, has its own capabilities.
+    await expect(call({}, 'did:ad:other-app')).rejects.toThrow(refused);
+    await expect(
+      call({}, APP, {
+        ...fakeStore(),
+        getAgent: () => ({ subject: 'did:ad:agent:someone-else' }),
+      } as never),
+    ).rejects.toThrow(refused);
+
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('sends the credentials the page minted, not the ones the frame built', async () => {
+    const fetchMock = vi.fn(async () => new Response('{}'));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await call({
+      headers: {
+        authorization: 'Capability cap-c1',
+        'x-connection-key': 's1.something-else',
+        'x-atomic-signature': 'sig',
+      },
+    });
+
+    const [url, init] = fetchMock.mock.calls[0] as unknown as [
+      string,
+      RequestInit,
+    ];
+    const headers = new Headers(init.headers);
+    expect(url).toBe('https://proxy.example/proxy/c1/pets/pets');
+    expect(headers.get('authorization')).toBe('Capability cap-c1');
+    expect(headers.get('x-connection-key')).toBe('s1.grant-c1');
+    expect(headers.get('x-atomic-signature')).toBe('sig');
+  });
 
   it('sends to the proxy origin and returns only allowlisted headers', async () => {
     const fetchMock = vi.fn(
@@ -552,7 +647,9 @@ describe('proxyFetch', () => {
     expect(init.redirect).toBe('error');
     // The key grant reaches the proxy; it is the only way to open the
     // connection's credential.
-    expect(new Headers(init.headers).get('x-connection-key')).toBe('s1.grant');
+    expect(new Headers(init.headers).get('x-connection-key')).toBe(
+      's1.grant-c1',
+    );
   });
 
   it('refuses another origin, a non-proxy path and bad methods', async () => {

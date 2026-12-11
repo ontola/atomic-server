@@ -315,6 +315,29 @@ pub struct Opts {
     #[clap(long, env = "ATOMIC_SERVED_DOMAIN_SUFFIX")]
     pub served_domain_suffix: Option<String>,
 
+    /// Other sites that may show this server's app inside a frame, as a
+    /// comma-separated list of origins (`https://portal.example.com`,
+    /// `http://homeassistant.local:8123`).
+    ///
+    /// Unset by default: the app page then only allows frames on its own
+    /// origin (`frame-ancestors 'self'`). Each origin listed here is added to
+    /// that directive. An origin is a scheme, a host and an optional port,
+    /// nothing else; the server refuses to start on anything it cannot read
+    /// as one. `/form` pages and published websites have their own policy
+    /// and are not affected.
+    #[clap(long, env = "ATOMIC_FRAME_ANCESTORS")]
+    pub frame_ancestors: Option<String>,
+
+    /// Other servers whose pages this server's app may show in a frame, as a
+    /// comma-separated list of origins (`https://atomic.example.org`).
+    ///
+    /// The app loads app and plugin frames from the server a drive is on.
+    /// Unset by default: frames then come from this server's own names only.
+    /// List the origin of every other AtomicServer whose drives people open
+    /// in this server's app. Same format and checks as `--frame-ancestors`.
+    #[clap(long, env = "ATOMIC_FRAME_SOURCES")]
+    pub frame_sources: Option<String>,
+
     /// Serve one Drive as this server's front page.
     ///
     /// Set this to a Drive's subject (e.g. `internal:/` for the Drive at the
@@ -711,6 +734,13 @@ pub fn build_config(opts: Opts) -> AtomicServerResult<Config> {
         }
     }
 
+    for (flag, value) in [
+        ("--frame-ancestors", &opts.frame_ancestors),
+        ("--frame-sources", &opts.frame_sources),
+    ] {
+        origin_list(value.as_deref()).map_err(|e| format!("{flag}: {e}"))?;
+    }
+
     // Resolved before anything binds: Owner mode with an unusable owner must
     // fail here, not after the socket is open. Mirrors the `--https` without
     // `--email` refusal above.
@@ -784,6 +814,39 @@ pub fn build_config(opts: Opts) -> AtomicServerResult<Config> {
         uploads_path,
         base_domain,
     })
+}
+
+/// Reads a comma-separated list of origins (`--frame-ancestors`,
+/// `--frame-sources`). Each entry has to be exactly an `http` or `https`
+/// origin: scheme, host, optional port. The result is each origin in its
+/// normal form, without duplicates, so it can stand in a header as is.
+pub fn origin_list(raw: Option<&str>) -> Result<Vec<String>, String> {
+    let mut origins = Vec::new();
+    for entry in raw.unwrap_or_default().split(',') {
+        let entry = entry.trim();
+        if entry.is_empty() {
+            continue;
+        }
+        let not_an_origin = || {
+            format!("`{entry}` is not an origin. Use a scheme, a host and an optional port, like https://example.com or http://192.168.1.10:8123.")
+        };
+        let url = url::Url::parse(entry).map_err(|_| not_an_origin())?;
+        let origin = url.origin().ascii_serialization();
+        if !matches!(url.scheme(), "http" | "https")
+            || url.host_str().is_none_or(str::is_empty)
+            || !url.username().is_empty()
+            || url.password().is_some()
+            || url.query().is_some()
+            || url.fragment().is_some()
+            || url.path() != "/"
+        {
+            return Err(not_an_origin());
+        }
+        if !origins.contains(&origin) {
+            origins.push(origin);
+        }
+    }
+    Ok(origins)
 }
 
 #[cfg(test)]

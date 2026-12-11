@@ -237,6 +237,11 @@ export type RestoreOutcome = {
    */
   objectsUnreadable: number;
   /**
+   * Entries and deletions left out because they belong to another drive than
+   * the one restored. Only counted when the import was given the drive.
+   */
+  outOfScope?: number;
+  /**
    * Subjects the import wrote to, and those it deleted. The import writes the
    * local database directly, so a store that holds one of them in memory has
    * to merge it (`Store.mergeFromLocalDatabase`).
@@ -408,6 +413,11 @@ export type VaultCapableDb = Partial<VaultBlobDb> & {
     drivePseudonym: string,
     devicePubkey: string,
     objects: { objectKey: string; sealed: Uint8Array }[],
+    /**
+     * The drive being restored. With it, entries outside that drive are left
+     * out and counted as `outOfScope`. Omit only when the drive is unknown.
+     */
+    driveSubject?: string,
   ): Promise<RestoreOutcome>;
   /**
    * What a pull has to download (`plan_pull` in `lib/src/vault/sync.rs`).
@@ -2084,8 +2094,9 @@ export async function restoreDrive({
 }: {
   db: VaultCapableDb;
   /**
-   * The drive being restored. With it (and the cloud vault as the source) the
-   * files its File resources reference are restored after the history.
+   * The drive being restored. With it the import leaves out anything outside
+   * that drive, and (with the cloud vault as the source) the files its File
+   * resources reference are restored after the history.
    */
   driveSubject?: string;
   drivePseudonym: string;
@@ -2126,7 +2137,10 @@ export async function restoreDrive({
     drivePseudonym,
     devicePubkey,
     fetched,
+    driveSubject,
   );
+
+  warnOutOfScope(outcome, driveSubject);
 
   // Files come after the resources that name them, and only from the cloud
   // vault: a backup file or a snapshot carries sealed history only.
@@ -2142,6 +2156,24 @@ export async function restoreDrive({
   });
 
   return blobs ? { ...outcome, blobs } : outcome;
+}
+
+/**
+ * Log entries a scoped import left out. They belong to another drive, so
+ * nothing is lost by skipping them, but a vault that holds them is odd enough
+ * to want a trace.
+ */
+export function warnOutOfScope(
+  outcome: { outOfScope?: number } | undefined,
+  driveSubject: string | undefined,
+): void {
+  const outOfScope = outcome?.outOfScope ?? 0;
+
+  if (outOfScope > 0) {
+    console.warn(
+      `[vault] restore of ${driveSubject} left out ${outOfScope} entries outside that drive`,
+    );
+  }
 }
 
 /**
@@ -2616,6 +2648,11 @@ function isRetryablePullDownload(error: unknown): boolean {
  */
 export function pullDrive(args: {
   db: VaultCapableDb;
+  /**
+   * The drive being pulled. The import leaves out entries and deletions
+   * outside it, as a restore does (`import_vault_objects_into`).
+   */
+  driveSubject: string;
   drivePseudonym: string;
   devicePubkey: string;
   driveKey: Uint8Array;
@@ -2642,6 +2679,7 @@ export function pullDrive(args: {
 
 async function pullDriveLocked({
   db,
+  driveSubject,
   drivePseudonym,
   devicePubkey,
   driveKey,
@@ -2769,9 +2807,11 @@ async function pullDriveLocked({
         objectKey: object.object_key,
         sealed: bodies[i],
       })),
+      driveSubject,
     );
     signal?.throwIfAborted();
 
+    warnOutOfScope(result, driveSubject);
     outcome.objects += objects.length;
     unreadable += result.objectsUnreadable;
 

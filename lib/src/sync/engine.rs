@@ -2612,6 +2612,34 @@ pub async fn import_sync_push(
                 }
             }
 
+            // Parent chains are finite and bounded, also for state that
+            // arrives without a commit. Entries staged by this frame count as
+            // stored.
+            if new_resource || reparented {
+                if let Ok(parent_val) = resource.get(crate::urls::PARENT) {
+                    let staged_parent = |key: &str| {
+                        staged_by_subject.get(&normalize(key)).map(|index| {
+                            staged[*index]
+                                .0
+                                .get(crate::urls::PARENT)
+                                .ok()
+                                .map(|v| v.to_string())
+                        })
+                    };
+                    if let Err(e) = crate::hierarchy::check_parent_chain(
+                        store,
+                        resource.get_subject(),
+                        &crate::Subject::from(parent_val.to_string()),
+                        Some(&staged_parent),
+                    )
+                    .await
+                    {
+                        tracing::warn!("import_sync_push: {} skipped: {e}", entry.subject);
+                        break 'entry;
+                    }
+                }
+            }
+
             // Only persist after every scope check succeeds. In particular, a
             // rejected new subject must not leave a snapshot that a later valid
             // import would merge. add_resource_opts stores the validated state.
@@ -3047,6 +3075,83 @@ mod bootstrap_and_sub_tests {
             "the child snapshot has a parent and no drive stamp"
         );
         (source, alice, drive, note, root_bytes, child_bytes)
+    }
+
+    /// State that arrives without a commit is held to the same rule as a
+    /// commit: resources whose parents refer to each other are not all
+    /// stored, so no parent loop exists on the receiver.
+    #[tokio::test]
+    async fn pushed_resources_cannot_form_a_parent_loop() {
+        let (source, alice, drive, a, root_bytes, _child_bytes) =
+            genesis_drive_and_child("push_parent_loop_source").await;
+        let mut child = crate::Resource::new("did:ad:placeholder".into());
+        child
+            .set_unsafe(
+                crate::urls::PARENT.into(),
+                crate::Value::AtomicUrl(a.clone().into()),
+            )
+            .unwrap();
+        child.save_as_genesis(&source).await.unwrap();
+        let b = child.get_subject().to_string();
+        // On the source, `a` is filed below its own child, bypassing commits.
+        let mut looped = source.get_resource(&a.as_str().into()).await.unwrap();
+        looped
+            .set_unsafe(
+                crate::urls::PARENT.into(),
+                crate::Value::AtomicUrl(b.clone().into()),
+            )
+            .unwrap();
+        // Stamped into the drive, so neither entry depends on its parent
+        // being present to be admitted.
+        looped
+            .set_unsafe(
+                crate::urls::DRIVE_PROP.into(),
+                crate::Value::AtomicUrl(drive.clone().into()),
+            )
+            .unwrap();
+        source
+            .add_resource_opts(&looped, false, true, true)
+            .await
+            .unwrap();
+        let a_bytes = source.get_loro_snapshot(looped.get_subject()).unwrap();
+        let b_bytes = source.get_loro_snapshot(child.get_subject()).unwrap();
+
+        let sink = Db::init_temp("push_parent_loop_sink").await.unwrap();
+        let entries: [(&str, &[u8]); 3] = [(&drive, &root_bytes), (&a, &a_bytes), (&b, &b_bytes)];
+        let frame = protocol::encode_sync_push(&drive, &entries, true);
+        let push = protocol::decode_sync_push(&frame[1..]).unwrap();
+        let (count, _) = import_sync_push(&push, &sink, &ForAgent::from(&alice), false)
+            .await
+            .unwrap();
+        assert_eq!(count, 2, "the drive and one of the two");
+
+        let parent_of = |subject: &str| {
+            let (sink, subject) = (&sink, crate::Subject::from(subject));
+            async move {
+                let resource = sink.get_resource(&subject).await.ok()?;
+                let parent = resource.get(crate::urls::PARENT).ok()?.to_string();
+                Some(crate::Subject::from(parent).pure_id())
+            }
+        };
+        let (a_id, b_id) = (
+            crate::Subject::from(a.as_str()).pure_id(),
+            crate::Subject::from(b.as_str()).pure_id(),
+        );
+        assert!(
+            !(parent_of(&a).await == Some(b_id) && parent_of(&b).await == Some(a_id)),
+            "the two are not stored as each other's parent"
+        );
+
+        // Sent again on its own, the one that was left out is still refused.
+        let (count, _) = import_sync_push(&push, &sink, &ForAgent::from(&alice), false)
+            .await
+            .unwrap();
+        assert!(count <= 2);
+        let stored = [&a, &b]
+            .into_iter()
+            .filter(|s| sink.has_resource_locally(&crate::Subject::from(s.as_str()).pure_id()))
+            .count();
+        assert_eq!(stored, 1);
     }
 
     fn assert_no_snapshot(store: &Db, subject: &str) {

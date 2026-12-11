@@ -7,6 +7,7 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { sha256, sha512 } from '@noble/hashes/sha2.js';
 import App from './App';
+import { captureSecretFragment } from './helpers/secretFragment';
 import { initSentry } from './helpers/sentry';
 import { reloadOnStaleChunk } from './helpers/staleChunkReload';
 import {
@@ -73,6 +74,8 @@ if (
   }
 }
 
+// A handed-over `#secret=` leaves the URL before anything records URLs.
+captureSecretFragment();
 // Before the first render, so errors thrown while mounting are reported too.
 initSentry();
 reloadOnStaleChunk();

@@ -23,6 +23,13 @@ const state = vi.hoisted(() => ({
   inTauri: false,
   requested: [] as (string | undefined)[],
   redeem: vi.fn(async (..._args: unknown[]) => true),
+  account: null as null | { email: string; fresh_sign_in?: boolean },
+}));
+
+vi.mock('../../helpers/managed/session', async original => ({
+  ...(await original<typeof import('../../helpers/managed/session')>()),
+  getManagedAccount: async () => state.account,
+  noteManagedSessionChanged: () => undefined,
 }));
 
 vi.mock('../../helpers/managed/accountProviders', async original => ({
@@ -61,6 +68,8 @@ import {
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  vi.useRealTimers();
+  state.account = null;
 });
 
 const PORTAL = 'https://portal.example';
@@ -192,4 +201,50 @@ it('replaces the form with the confirmation once the email link is sent', async 
   expect((screen.getByRole('textbox') as HTMLInputElement).value).toBe(
     'me@example.com',
   );
+});
+
+async function sendMailLink(onSignedIn: () => void) {
+  vi.useFakeTimers();
+  await show(
+    <AccountSignInPanel
+      portalUrl={PORTAL}
+      onSignedIn={onSignedIn}
+      initialEmail='me@example.com'
+    />,
+  );
+  await act(async () => {
+    fireEvent.submit(screen.getByRole('textbox').closest('form')!);
+  });
+}
+
+const nextPoll = () =>
+  act(async () => {
+    await vi.advanceTimersByTimeAsync(2100);
+  });
+
+it('waits for the new sign-in when an older session is already here', async () => {
+  const onSignedIn = vi.fn();
+  state.account = { email: 'me@example.com', fresh_sign_in: false };
+  await sendMailLink(onSignedIn);
+
+  await nextPoll();
+  await nextPoll();
+  expect(onSignedIn).not.toHaveBeenCalled();
+
+  // The link was opened: the service now reports a fresh sign-in.
+  state.account = { email: 'me@example.com', fresh_sign_in: true };
+  await nextPoll();
+  expect(onSignedIn).toHaveBeenCalledOnce();
+});
+
+it('continues on any session when the service does not report freshness', async () => {
+  const onSignedIn = vi.fn();
+  await sendMailLink(onSignedIn);
+
+  await nextPoll();
+  expect(onSignedIn).not.toHaveBeenCalled();
+
+  state.account = { email: 'me@example.com' };
+  await nextPoll();
+  expect(onSignedIn).toHaveBeenCalledOnce();
 });

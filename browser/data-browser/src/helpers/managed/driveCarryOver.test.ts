@@ -62,6 +62,7 @@ function fakeDb(options: { sealedSize?: number; file?: Uint8Array } = {}) {
         pseudonym: string,
         _lane: string,
         objects: { objectKey: string; sealed: Uint8Array }[],
+        _driveSubject?: string,
       ) => {
         db.imported.push({
           drive: new TextDecoder().decode(objects[0].sealed),
@@ -226,6 +227,11 @@ describe('importing into the account identity database', () => {
     expect(store.registerUnhostedDrive.mock.calls).toEqual([
       ['did:ad:home'],
       ['did:ad:kept'],
+    ]);
+    // Each import is scoped to the drive it carries.
+    expect(db.vaultImport.mock.calls.map(call => call[5])).toEqual([
+      'did:ad:home',
+      'did:ad:kept',
     ]);
     expect(db.blobs.get(hashHex)).toEqual(file);
     expect(idb.has(DRIVE_CARRY_OVER_KEY)).toBe(false);

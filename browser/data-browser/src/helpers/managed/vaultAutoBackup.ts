@@ -550,6 +550,7 @@ async function ensureVaultBackupOnce(
           signal,
           lock,
           db,
+          driveSubject,
           drivePseudonym: held.drivePseudonym,
           devicePubkey: lane,
           driveKey: held.driveKey,

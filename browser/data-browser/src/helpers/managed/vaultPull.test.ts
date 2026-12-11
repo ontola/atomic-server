@@ -183,6 +183,7 @@ function pullingDb(imported: Record<string, number>) {
         _pseudonym: string,
         _device: string,
         objects: { objectKey: string; sealed: Uint8Array }[],
+        _driveSubject?: string,
       ): Promise<RestoreOutcome> => {
         imports.push(objects.map(o => o.objectKey));
 
@@ -209,7 +210,10 @@ function pullingDb(imported: Record<string, number>) {
   return { db, imports };
 }
 
+const DRIVE = 'did:ad:pulleddrive';
+
 const pullArgs = {
+  driveSubject: DRIVE,
   drivePseudonym: PSEUDONYM,
   devicePubkey: ME,
   driveKey: new Uint8Array(32).fill(7),
@@ -274,6 +278,15 @@ describe('pullDrive', () => {
     );
 
     expect(imports).toEqual([[segmentKey(OTHER, 2), segmentKey(OTHER, 3)]]);
+    // Held to the drive it pulls, like a restore: entries outside it are left out.
+    expect(db.vaultImport).toHaveBeenCalledWith(
+      pullArgs.driveKey,
+      1,
+      PSEUDONYM,
+      ME,
+      expect.any(Array),
+      DRIVE,
+    );
     // One state read, one listing, one signing request, the two bodies.
     expect(calls.slice(0, 3)).toEqual([
       'GET state',

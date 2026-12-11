@@ -13729,11 +13729,6 @@ msgstr "Connectez-vous à votre compte pour continuer sur votre autre appareil."
 msgid "Sign in to {0}?"
 msgstr "Se connecter à {0} ?"
 
-#. 0: phase.link.deviceName; 1: code
-#: ../data-browser/src/routes/SendIdentityRoute.tsx
-msgid "{0} asks to use your account. Only continue if you started this on your own device just now and it shows code {1}."
-msgstr "{0} demande à utiliser votre compte. Continuez seulement si vous venez de lancer cela sur votre propre appareil et qu'il affiche le code {1}."
-
 #: ../data-browser/src/components/UnlockBackupForm.tsx
 msgid "Use your passkey"
 msgstr "Utiliser votre passkey"
@@ -14382,6 +14377,63 @@ msgstr "{0} peut maintenant {1} ce que vous avez partagé. Pour l’arrêter, r�
 #: ../table-page/src/TablePage/DerivedColumnDialog.tsx
 msgid "Read a column through a link with a dot, like{0} <0/>, or use another computed column by its name. <1>How formulas work</1>"
 msgstr "Lisez une colonne à travers un lien avec un point, comme{0} <0/>, ou utilisez une autre colonne calculée par son nom. <1>Fonctionnement des formules</1>"
+
+#. 0: phase.link.deviceName; 1: phase.link.requestedOrigin
+#: ../data-browser/src/routes/SendIdentityRoute.tsx
+msgid "{0} asks to use your account. The request comes from {1}."
+msgstr "{0} demande à utiliser votre compte. La demande vient de {1}."
+
+#. 0: phase.link.deviceName
+#: ../data-browser/src/routes/SendIdentityRoute.tsx
+msgid "{0} asks to use your account. The request comes from an app that did not say where it runs."
+msgstr "{0} demande à utiliser votre compte. La demande vient d'une application qui n'a pas indiqué où elle s'exécute."
+
+#: ../data-browser/src/routes/SendIdentityRoute.tsx
+msgid "Continuing gives that device the secret key of this account, which is full access to the account and its data. Only continue if you started this on your own device just now."
+msgstr "En continuant, vous donnez à cet appareil la clé secrète de ce compte, soit un accès complet au compte et à ses données. Ne continuez que si vous venez de lancer cette demande sur votre propre appareil."
+
+#. 0: phase.link.deviceName
+#: ../data-browser/src/routes/SendIdentityRoute.tsx
+msgid "Type the code that {0} shows, or paste your secret."
+msgstr "Saisissez le code affiché par {0}, ou collez votre secret."
+
+#: ../data-browser/src/routes/SendIdentityRoute.tsx
+msgid "Code from your device"
+msgstr "Code de votre appareil"
+
+#: ../data-browser/src/components/PairingLinkHandler.tsx
+msgid "It will be remembered as one of your devices."
+msgstr "Il sera enregistré comme l’un de vos appareils."
+
+#: ../data-browser/src/components/PairingLinkHandler.tsx
+msgid "Only pair with a device that is yours. Check that its node ID starts with the same characters."
+msgstr "N’associez qu’un appareil qui vous appartient. Vérifiez que son identifiant du nœud commence par les mêmes caractères."
+
+#. 0: shortId
+#: ../data-browser/src/components/PairingLinkHandler.tsx
+msgid "Pair with {0}?"
+msgstr "Associer avec {0} ?"
+
+#: ../data-browser/src/components/PairingLinkHandler.tsx
+msgid "Pair"
+msgstr "Associer"
+
+#. 0: title
+#: ../data-browser/src/components/PairingLinkHandler.tsx
+msgid "It can read and change {0}."
+msgstr "Il peut lire et modifier {0}."
+
+#: ../data-browser/src/routes/SendIdentityRoute.tsx
+msgid "You signed in to your account too long ago for this. Sign in again to continue on your other device."
+msgstr "Votre connexion à votre compte est trop ancienne pour cela. Reconnectez-vous pour continuer sur votre autre appareil."
+
+#: ../data-browser/src/routes/SendIdentityRoute.tsx
+msgid "Open in your browser"
+msgstr "Ouvrir dans votre navigateur"
+
+#: ../data-browser/src/helpers/managed/sendIdentity.ts
+msgid "This app was signed in through another device, so it cannot do this. Open the link in a browser where you are signed in to your account."
+msgstr "Cette application a été connectée depuis un autre appareil et ne peut donc pas faire cela. Ouvrez le lien dans un navigateur où vous êtes connecté à votre compte."
 
 #: ../data-browser/src/helpers/managed/vaultAutoBackup.ts
 msgid "Cloud Vault could only restore part of this workspace. Some history or files could not be opened."

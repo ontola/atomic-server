@@ -572,9 +572,18 @@ pub struct RestoreSummary {
     /// Objects that could not be opened or fully applied. A non-zero count
     /// indicates a partial restore even when other objects were applied.
     pub objects_unreadable: usize,
+    /// Entries and deletions left out because they are about a subject
+    /// outside the drive being restored. Only counted when the caller named
+    /// the drive (see [`import_vault_batch_into`]).
+    pub out_of_scope: usize,
+    /// Of [`Self::out_of_scope`], the entries whose drive could not be told:
+    /// a DID resource without a `drive` stamp whose `parent` chain, in this
+    /// store and in the restored data, does not reach a resource that says.
+    pub drive_unknown: usize,
     /// Subjects an object wrote to, as `pure_id()`. A host that keeps its own
     /// copy of a resource in memory (the browser store) has to merge these, or
-    /// its next write puts the older document back.
+    /// its next write puts the older document back. Entries left out of the
+    /// drive are not in it: nothing was written for them.
     pub changed: BTreeSet<String>,
     /// Subjects an object deleted.
     pub removed: BTreeSet<String>,
@@ -587,6 +596,236 @@ pub struct RestoreSummary {
     /// document, would bring the deleted content back, so the host drops its
     /// copy and reads the stored one.
     pub replaced: BTreeSet<String>,
+}
+
+/// What a restore of one drive may touch: the drive, what is stamped as
+/// belonging to it, and the agents that travel with it (see
+/// [`drive_agent_subjects`]). The same rule a peer session holds incoming
+/// data to. A vault is written by every device that has the drive key, so a
+/// pack is held to its drive rather than trusted to stay inside it.
+struct RestoreScope {
+    drive: Subject,
+    drive_id: String,
+    base_domain: Option<String>,
+}
+
+impl RestoreScope {
+    fn new(store: &Db, drive: &Subject) -> Self {
+        let drive = store.normalize_subject(drive);
+        Self {
+            drive_id: crate::identifiers::canonicalize_scheme(&drive.pure_id()),
+            drive,
+            base_domain: store.get_base_domain(),
+        }
+    }
+
+    fn is_drive(&self, subject: &Subject) -> bool {
+        let subject = Subject::from_raw(subject.as_str(), self.base_domain.as_deref());
+        crate::identifiers::canonicalize_scheme(&subject.pure_id()) == self.drive_id
+    }
+
+    /// Whether `resource` belongs to the drive by what it says itself: its
+    /// subject, its `drive` stamp, or being a drive itself. `None` for a DID
+    /// resource with none of these, whose drive only its `parent` chain can
+    /// tell (see [`Self::place`]).
+    fn by_stamp(&self, resource: &Resource) -> Option<bool> {
+        let subject = resource.get_subject();
+        if self.is_drive(subject) {
+            return Some(true);
+        }
+        if let Some(drive) = resource.get_drive() {
+            return Some(self.is_drive(&drive));
+        }
+        // No stamp: an agent, or a URL subject from before stamps, which is
+        // in a drive through `parent` and is judged on what the store holds.
+        if subject.is_agent_did() || !subject.is_did() {
+            return Some(true);
+        }
+        None
+    }
+
+    /// Where `resource` stands: by its own stamp, or else by the first
+    /// resource up its `parent` chain that says, looked up among `pending`
+    /// (restored data not yet written) and then in the store.
+    async fn place(
+        &self,
+        store: &Db,
+        resource: &Resource,
+        pending: &BTreeMap<String, PendingEntry>,
+    ) -> Placement {
+        match self.by_stamp(resource) {
+            Some(true) => return Placement::Inside,
+            Some(false) => return Placement::Outside,
+            None => {}
+        }
+        let mut current = resource.clone();
+        for _ in 0..crate::hierarchy::MAX_PARENT_DEPTH {
+            let Ok(parent) = current.get(crate::urls::PARENT) else {
+                return Placement::Unknown;
+            };
+            let parent = store.normalize_subject(&Subject::from(parent.to_string()));
+            if self.is_drive(&parent) {
+                return Placement::Inside;
+            }
+            let next = match pending.get(&pending_key(store, &parent)) {
+                Some(held) => held.resource.clone(),
+                None => match store.get_resource(&parent).await {
+                    Ok(stored) => stored,
+                    Err(_) => return Placement::Unknown,
+                },
+            };
+            let next_subject = next.get_subject();
+            if next.get_drive().is_some() {
+                return self.place_stamped(&next);
+            }
+            if !next_subject.is_did() {
+                return self.place_url(store, next_subject);
+            }
+            if next_subject.is_agent_did() {
+                return Placement::Unknown;
+            }
+            current = next;
+        }
+        Placement::Unknown
+    }
+
+    fn place_stamped(&self, resource: &Resource) -> Placement {
+        match self.by_stamp(resource) {
+            Some(true) => Placement::Inside,
+            _ => Placement::Outside,
+        }
+    }
+
+    /// A URL subject without a stamp is in the drive through the `parent`
+    /// chain the store holds.
+    fn place_url(&self, store: &Db, subject: &Subject) -> Placement {
+        if crate::sync::engine::drive_owner_chain(store, subject)
+            .iter()
+            .any(|owner| owner.is_within_drive(&self.drive))
+        {
+            Placement::Inside
+        } else {
+            Placement::Outside
+        }
+    }
+
+    /// Whether a resource this store already has belongs to the drive. Its
+    /// stored `parent` decides, not what the restore would make of it.
+    async fn holds_stored(&self, store: &Db, resource: &Resource) -> bool {
+        let subject = resource.get_subject();
+        match self.by_stamp(resource) {
+            Some(false) => false,
+            None => self.place(store, resource, &BTreeMap::new()).await == Placement::Inside,
+            Some(true) => {
+                subject.is_did()
+                    || resource.get(crate::urls::DRIVE_PROP).is_ok()
+                    || self.place_url(store, subject) == Placement::Inside
+            }
+        }
+    }
+}
+
+/// Where a restored resource stands against the drive being restored.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Placement {
+    Inside,
+    Outside,
+    /// Nothing up its `parent` chain says yet: its parent may still come
+    /// later in the restore.
+    Unknown,
+}
+
+/// A restored resource whose drive is not known yet, kept until its parent
+/// has been read.
+///
+/// `resource` is what was read of it so far, merged in memory, and only
+/// answers where it stands. What gets written are the `entries` themselves,
+/// through the same path as every other entry ([`apply_entry`]), so a held
+/// entry that waits on history is retried like any other.
+struct PendingEntry {
+    subject: String,
+    resource: Resource,
+    /// The entries read for this subject, in replay order, each with the
+    /// index of the object it came from (its credit waits on it).
+    entries: Vec<(usize, PackEntry)>,
+}
+
+fn pending_key(store: &Db, subject: &Subject) -> String {
+    crate::identifiers::canonicalize_scheme(&store.normalize_subject(subject).pure_id())
+}
+
+/// What a scoped restore does with one entry.
+enum Admission {
+    /// In the drive: write these entries (the held ones for this subject, then
+    /// this one), each with the index of its object.
+    Write(Vec<(usize, PackEntry)>),
+    /// Its drive is not known yet; held until its parent has been read.
+    Held,
+    /// Not in the drive: left out.
+    Outside,
+}
+
+impl RestoreScope {
+    /// Decide whether `entry`, read from object number `object`, may be
+    /// written. Merges it, in memory, into what this store or the held entries
+    /// already have for that subject, and places the result.
+    async fn admit(
+        &self,
+        store: &Db,
+        entry: PackEntry,
+        object: usize,
+        held: &mut BTreeMap<String, PendingEntry>,
+    ) -> AtomicResult<Admission> {
+        let subject = Subject::from_raw(&entry.subject, None);
+        let key = pending_key(store, &subject);
+
+        // One still waiting for its parent carries on from what was read of
+        // it so far. A stored one is judged by what the store holds.
+        let (mut resource, mut entries) = match held.remove(&key) {
+            Some(pending) => (pending.resource, pending.entries),
+            None => match store.get_resource(&subject).await {
+                Ok(existing) => {
+                    if !self.holds_stored(store, &existing).await {
+                        tracing::warn!(
+                            "Cloud Vault restore: {} is kept in another drive here; \
+                             left as it is",
+                            entry.subject
+                        );
+                        return Ok(Admission::Outside);
+                    }
+                    (existing, Vec::new())
+                }
+                Err(_) => (Resource::new(entry.subject.clone()), Vec::new()),
+            },
+        };
+        let doc = resource.build_state_doc()?;
+        doc.import_update(&entry.update)?;
+        resource.apply_state_doc(doc)?;
+        let subject = entry.subject.clone();
+        entries.push((object, entry));
+
+        match self.place(store, &resource, held).await {
+            Placement::Inside => Ok(Admission::Write(entries)),
+            Placement::Outside => {
+                tracing::warn!(
+                    "Cloud Vault restore: {subject} is not in the drive being restored; left out"
+                );
+                Ok(Admission::Outside)
+            }
+            // Its parent may come later: decided after the last object.
+            Placement::Unknown => {
+                held.insert(
+                    key,
+                    PendingEntry {
+                        subject,
+                        resource,
+                        entries,
+                    },
+                );
+                Ok(Admission::Held)
+            }
+        }
+    }
 }
 
 /// The agents named in a drive's `read` and `write` rights.
@@ -1103,6 +1342,22 @@ pub async fn import_vault_batch(
     prefix: &str,
     drive_pseudonym: Option<(&str, &str)>,
 ) -> AtomicResult<RestoreSummary> {
+    import_vault_batch_into(store, key, vault, prefix, drive_pseudonym, None).await
+}
+
+/// [`import_vault_batch`] for a caller that knows which drive it is
+/// restoring. With `drive`, entries and deletions are applied only to
+/// subjects inside that drive; anything else is left out, logged and counted
+/// in [`RestoreSummary::out_of_scope`]. Without it nothing is left out: the
+/// objects themselves do not say which drive they are for.
+pub async fn import_vault_batch_into(
+    store: &Db,
+    key: &DriveVaultKey,
+    vault: &dyn VaultObjectStore,
+    prefix: &str,
+    drive_pseudonym: Option<(&str, &str)>,
+    drive: Option<&Subject>,
+) -> AtomicResult<RestoreSummary> {
     // Sorted by the store contract, so segments replay in the order written.
     // File chunks live under the same drive prefix but are not history; they
     // are restored separately (`import_vault_blobs`), and opening them here
@@ -1112,7 +1367,7 @@ pub async fn import_vault_batch(
         .into_iter()
         .filter(|key| parse_blob_key(key).is_none())
         .collect();
-    import_vault_objects(store, key, vault, &keys, drive_pseudonym).await
+    import_vault_objects_into(store, key, vault, &keys, drive_pseudonym, drive).await
 }
 
 /// Merge one pack entry into the store. True when its update waits on history
@@ -1387,7 +1642,99 @@ pub async fn import_vault_objects(
     keys: &[String],
     drive_pseudonym: Option<(&str, &str)>,
 ) -> AtomicResult<RestoreSummary> {
+    import_vault_objects_into(store, key, vault, keys, drive_pseudonym, None).await
+}
+
+/// Write one entry the drive's scope admitted, if the deletion rule
+/// ([`admit`]) lets it, and note what it proves. Gives the entry back when its
+/// update waits on history this store does not hold.
+///
+/// Runs only after the scope check, so an entry outside the drive never
+/// reaches the ledger. `origin` is that of the object the entry was read from,
+/// also for an entry that was held until its parent was read.
+async fn write_admitted(
+    store: &Db,
+    entry: PackEntry,
+    origin: &Origin,
+    ledger: &mut DeletionLedger,
+    summary: &mut RestoreSummary,
+    progress: &mut ImportProgress,
+) -> AtomicResult<Option<PackEntry>> {
+    let admitted = admit(store, ledger, &entry.subject, origin);
+    if admitted == Admit::Drop {
+        return Ok(None);
+    }
+    // The stored resource now comes after every deletion the entry
+    // names. A checkpoint states it outright.
+    let deletions = if origin.seat.is_some() {
+        ledger.joined(&entry.subject, origin)
+    } else {
+        origin
+            .recreated_after
+            .get(&entry.subject)
+            .cloned()
+            .unwrap_or_default()
+    };
+    if ledger
+        .deleted_at
+        .get(&entry.subject)
+        .unwrap_or(&Deletions::new())
+        != &deletions
+    {
+        ledger.set(&entry.subject, deletions);
+    }
+    // A tombstoned subject that is stored again was re-created after
+    // its deletion, by another device or earlier in this import.
+    if admitted == Admit::Fresh || crate::sync::tombstones::is_tombstoned(store, &entry.subject) {
+        summary.replaced.insert(entry.subject.clone());
+    }
+    if admitted == Admit::Fresh {
+        progress.shipped.remove(&entry.subject);
+        progress.replaced.insert(entry.subject.clone());
+    }
+    apply_admitted(store, entry, admitted == Admit::Fresh, summary, progress).await
+}
+
+/// Apply one entry that may be written, and note what it proves. Gives the
+/// entry back when its update waits on history this store does not hold.
+async fn apply_admitted(
+    store: &Db,
+    entry: PackEntry,
+    fresh: bool,
+    summary: &mut RestoreSummary,
+    progress: &mut ImportProgress,
+) -> AtomicResult<Option<PackEntry>> {
+    summary.removed.remove(&entry.subject);
+    summary.changed.insert(entry.subject.clone());
+    if apply_entry(store, &entry, fresh).await? {
+        return Ok(Some(entry));
+    }
+    summary.resources_restored += 1;
+    if let Some(reached) = reached_by(&entry.update) {
+        raise_cursor(
+            progress.shipped.entry(entry.subject.clone()).or_default(),
+            &reached,
+        );
+    }
+    Ok(None)
+}
+
+/// [`import_vault_objects`] held to one drive, as in
+/// [`import_vault_batch_into`]. A restore and a pull both come through here,
+/// so a pull is held to the drive just like a full restore.
+pub async fn import_vault_objects_into(
+    store: &Db,
+    key: &DriveVaultKey,
+    vault: &dyn VaultObjectStore,
+    keys: &[String],
+    drive_pseudonym: Option<(&str, &str)>,
+    drive: Option<&Subject>,
+) -> AtomicResult<RestoreSummary> {
     let mut summary = RestoreSummary::default();
+    let scope = drive.map(|drive| RestoreScope::new(store, drive));
+    // Entries whose drive is not known until their parent is read. Only
+    // filled when `drive` is given.
+    let mut held: BTreeMap<String, PendingEntry> = BTreeMap::new();
 
     // Read the anchor first — not to apply it first, but because its own
     // coverage and observed maps are what decide the order everything else is
@@ -1423,9 +1770,14 @@ pub async fn import_vault_objects(
         in_vault: lane_state.checkpoint_tombstones,
         has_lane: drive_pseudonym.is_some(),
     };
-    // Objects with entries that waited on history, to try again once the rest
-    // of the batch is in: `(object key, credit, where from, waiting entries)`.
-    let mut waiting: Vec<(String, Credit, Origin, Vec<PackEntry>)> = Vec::new();
+    // Every object read, with what it earns and its entries that waited on
+    // history: `(object key, credit, waiting entries)`. Credited only once the
+    // held entries are settled, because a held entry written late can still
+    // wait on history and then its object has not applied in full.
+    let mut read: Vec<(String, Credit, Vec<PackEntry>)> = Vec::new();
+    // Where each object in `read` comes from, by the same index: the deletion
+    // rule judges an entry by its own object, also when it was held.
+    let mut origins: Vec<Origin> = Vec::new();
 
     for object_key in &plan.order {
         let applies_anchor = anchor.as_ref().is_some_and(|(key, _)| key == object_key);
@@ -1443,61 +1795,53 @@ pub async fn import_vault_objects(
             }
         };
         summary.packs_read += 1;
-        let mut pending_entries = Vec::new();
-        let origin = Origin {
+
+        let credit = if let Some((lane, segment)) = parse_segment_key(object_key) {
+            Credit::Segment(lane, segment)
+        } else if applies_anchor {
+            match parse_checkpoint_key(object_key) {
+                Some(n) => Credit::Anchor(n, pack.coverage.clone()),
+                None => Credit::None,
+            }
+        } else {
+            Credit::None
+        };
+        let object = read.len();
+        read.push((object_key.clone(), credit, Vec::new()));
+        origins.push(Origin {
             seat: parse_segment_key(object_key),
             recreated_after: pack.recreated_after,
             observed: pack.observed,
             deleted_at: pack.deleted_at,
-        };
+        });
 
+        // The drive's scope first, then the deletion rule: an entry outside
+        // the drive is never written and never moves the ledger.
         for entry in pack.entries {
-            let admitted = admit(store, &ledger, &entry.subject, &origin);
-            if admitted == Admit::Drop {
-                continue;
-            }
-            // The stored resource now comes after every deletion the entry
-            // names. A checkpoint states it outright.
-            let deletions = if origin.seat.is_some() {
-                ledger.joined(&entry.subject, &origin)
-            } else {
-                origin
-                    .recreated_after
-                    .get(&entry.subject)
-                    .cloned()
-                    .unwrap_or_default()
+            let admitted = match &scope {
+                None => vec![(object, entry)],
+                Some(scope) => match scope.admit(store, entry, object, &mut held).await? {
+                    Admission::Write(entries) => entries,
+                    Admission::Held => continue,
+                    Admission::Outside => {
+                        summary.out_of_scope += 1;
+                        continue;
+                    }
+                },
             };
-            if ledger
-                .deleted_at
-                .get(&entry.subject)
-                .unwrap_or(&Deletions::new())
-                != &deletions
-            {
-                ledger.set(&entry.subject, deletions);
-            }
-            summary.removed.remove(&entry.subject);
-            summary.changed.insert(entry.subject.clone());
-            // A tombstoned subject that is stored again was re-created after
-            // its deletion, by another device or earlier in this import.
-            if admitted == Admit::Fresh
-                || crate::sync::tombstones::is_tombstoned(store, &entry.subject)
-            {
-                summary.replaced.insert(entry.subject.clone());
-            }
-            if admitted == Admit::Fresh {
-                progress.shipped.remove(&entry.subject);
-                progress.replaced.insert(entry.subject.clone());
-            }
-            if apply_entry(store, &entry, admitted == Admit::Fresh).await? {
-                pending_entries.push(entry);
-                continue;
-            }
-            summary.resources_restored += 1;
-            if let Some(reached) = reached_by(&entry.update) {
-                raise_cursor(
-                    progress.shipped.entry(entry.subject.clone()).or_default(),
-                    &reached,
-                );
+            for (from, entry) in admitted {
+                if let Some(waiting) = write_admitted(
+                    store,
+                    entry,
+                    &origins[from],
+                    &mut ledger,
+                    &mut summary,
+                    &mut progress,
+                )
+                .await?
+                {
+                    read[from].2.push(waiting);
+                }
             }
         }
 
@@ -1509,6 +1853,18 @@ pub async fn import_vault_objects(
             // delete must actually delete. `remove_resource` recurses into
             // children and records tombstones for everything it removes.
             let subject = Subject::from_raw(&subject_str, None);
+            // A deletion only removes what this store holds in the drive.
+            if let (Some(scope), Ok(existing)) = (&scope, store.get_resource(&subject).await) {
+                if !scope.holds_stored(store, &existing).await || subject.is_agent_did() {
+                    tracing::warn!(
+                        "Cloud Vault restore: deletion of {subject_str} is outside the drive \
+                         being restored; left as it is"
+                    );
+                    summary.out_of_scope += 1;
+                    continue;
+                }
+            }
+            let origin = &origins[object];
             let pure = subject.pure_id();
             if let Some((lane, at)) = &origin.seat {
                 let answered = ledger
@@ -1545,6 +1901,8 @@ pub async fn import_vault_objects(
             } else {
                 ledger.in_vault.insert(pure.clone());
             }
+            // Deleted later than it was written: it is not written at all.
+            held.remove(&pending_key(store, &subject));
             match store.remove_resource(&subject).await {
                 Ok(()) => {}
                 // Already absent is the normal case when restoring into an
@@ -1561,22 +1919,77 @@ pub async fn import_vault_objects(
             progress.tombstones.insert(subject);
             summary.tombstones_applied += 1;
         }
+    }
 
-        let credit = if let Some((lane, segment)) = parse_segment_key(object_key) {
-            Credit::Segment(lane, segment)
-        } else if applies_anchor {
-            match parse_checkpoint_key(object_key) {
-                Some(n) => Credit::Anchor(n, pack.coverage),
-                None => Credit::None,
+    // What waited for a parent: each pass writes those whose chain now
+    // reaches a resource that says where it is, until a pass decides none.
+    if let Some(scope) = &scope {
+        loop {
+            let mut decided = Vec::new();
+            for (key, pending) in &held {
+                match scope.place(store, &pending.resource, &held).await {
+                    Placement::Unknown => {}
+                    placement => decided.push((key.clone(), placement)),
+                }
             }
-        } else {
-            Credit::None
-        };
+            if decided.is_empty() {
+                break;
+            }
+            for (key, placement) in decided {
+                let Some(pending) = held.remove(&key) else {
+                    continue;
+                };
+                if placement != Placement::Inside {
+                    tracing::warn!(
+                        "Cloud Vault restore: {} is not in the drive being restored; left out",
+                        pending.subject
+                    );
+                    summary.out_of_scope += 1;
+                    continue;
+                }
+                for (from, entry) in pending.entries {
+                    if let Some(waiting) = write_admitted(
+                        store,
+                        entry,
+                        &origins[from],
+                        &mut ledger,
+                        &mut summary,
+                        &mut progress,
+                    )
+                    .await?
+                    {
+                        read[from].2.push(waiting);
+                    }
+                }
+            }
+        }
+    }
+    // Left out, and its object is not credited: the entry may belong to this
+    // drive after all (its parent can arrive with a later pull), and a
+    // credited object can be claimed by a checkpoint and pruned. The lane
+    // stops before it, as it does at an object that could not be read.
+    let mut undecided: HashSet<usize> = HashSet::new();
+    for pending in held.values() {
+        tracing::warn!(
+            "Cloud Vault restore: the drive of {} could not be told from its parents; left out",
+            pending.subject
+        );
+        summary.out_of_scope += 1;
+        summary.drive_unknown += 1;
+        undecided.extend(pending.entries.iter().map(|(from, _)| *from));
+    }
 
-        if pending_entries.is_empty() {
+    let mut waiting = Vec::new();
+    for (object, ((object_key, credit, entries), origin)) in
+        read.into_iter().zip(origins).enumerate()
+    {
+        if undecided.contains(&object) {
+            continue;
+        }
+        if entries.is_empty() {
             progress.credit(credit);
         } else {
-            waiting.push((object_key.clone(), credit, origin, pending_entries));
+            waiting.push((object_key, credit, origin, entries));
         }
     }
 
@@ -1584,7 +1997,8 @@ pub async fn import_vault_objects(
     // key order, and a delta one device wrote on top of another device's
     // segment sorts before it as often as after. Loro does not keep a parked
     // op once the document is stored, so apply those entries again now that
-    // the rest of the batch is in, until a round brings nothing new.
+    // the rest of the batch is in, until a round brings nothing new. Every
+    // entry here was admitted to the drive already.
     loop {
         let mut applied_any = false;
         let mut still_waiting = Vec::new();
@@ -1597,18 +2011,13 @@ pub async fn import_vault_objects(
                 {
                     continue;
                 }
-                if apply_entry(store, &entry, false).await? {
+                if let Some(entry) =
+                    apply_admitted(store, entry, false, &mut summary, &mut progress).await?
+                {
                     pending_entries.push(entry);
                     continue;
                 }
                 applied_any = true;
-                summary.resources_restored += 1;
-                if let Some(reached) = reached_by(&entry.update) {
-                    raise_cursor(
-                        progress.shipped.entry(entry.subject.clone()).or_default(),
-                        &reached,
-                    );
-                }
             }
             if pending_entries.is_empty() {
                 progress.credit(credit);
@@ -3356,6 +3765,449 @@ mod tests {
             "a delta whose predecessor is gone cannot be applied — if this ever \
              passes, deltas became self-sufficient and the pruning rule can relax"
         );
+    }
+
+    /// A lane's imported mark says "this device holds every segment up to
+    /// here", and a checkpoint turns it into coverage the control plane prunes
+    /// by. So it advances only through segments that were read one after the
+    /// other: a segment past a missing one does not move it.
+    #[tokio::test]
+    async fn a_lane_mark_stops_at_the_first_missing_segment() {
+        let source = Db::init_temp("vault_lane_gap").await.unwrap();
+        let (_agent, drive) = source.setup("alice").await.unwrap();
+        let note = source
+            .create_resource(FOLDER, &drive, "note", None)
+            .await
+            .unwrap();
+        let drive_subject = Subject::from_raw(&drive, source.get_base_domain().as_deref());
+        let key = key();
+        let vault = MemoryVaultStore::new();
+
+        backup(&source, &drive_subject, &key, &vault, DEVICE)
+            .await
+            .unwrap();
+        for name in ["one", "two", "three"] {
+            rename(&source, &note, name).await;
+            backup_delta(&source, &drive_subject, &key, &vault, DEVICE)
+                .await
+                .unwrap();
+        }
+        let without = |missing: u32| {
+            let partial = MemoryVaultStore::new();
+            let dropped = segment_key(PSEUDONYM, DEVICE, missing);
+            for object_key in vault.list(&drive_prefix(PSEUDONYM)).unwrap() {
+                if object_key != dropped {
+                    partial
+                        .put(&object_key, &vault.get(&object_key).unwrap())
+                        .unwrap();
+                }
+            }
+            partial
+        };
+        const OTHER: &str = "otherdevice";
+        let mark = |store: &Db| {
+            read_lane_state(store, PSEUDONYM, OTHER)
+                .imported_lanes
+                .get(DEVICE)
+                .copied()
+        };
+
+        // Segment 1 read, 2 missing, 3 read: held through 1, not 3.
+        let target = Db::init_temp("vault_lane_gap_target").await.unwrap();
+        import_vault_batch(
+            &target,
+            &key,
+            &without(2),
+            &drive_prefix(PSEUDONYM),
+            Some((PSEUDONYM, OTHER)),
+        )
+        .await
+        .unwrap();
+        assert_eq!(mark(&target), Some(1));
+
+        // Once the missing one is read too, the mark reaches the end.
+        import_vault_batch(
+            &target,
+            &key,
+            &vault,
+            &drive_prefix(PSEUDONYM),
+            Some((PSEUDONYM, OTHER)),
+        )
+        .await
+        .unwrap();
+        assert_eq!(mark(&target), Some(3));
+
+        // A lane whose first segment is missing is not held at all.
+        let fresh = Db::init_temp("vault_lane_gap_fresh").await.unwrap();
+        import_vault_batch(
+            &fresh,
+            &key,
+            &without(1),
+            &drive_prefix(PSEUDONYM),
+            Some((PSEUDONYM, OTHER)),
+        )
+        .await
+        .unwrap();
+        assert_eq!(mark(&fresh), None);
+
+        // A checkpoint stands in for the segments it covers, which may be
+        // gone: the lane continues from its coverage.
+        rename(&source, &note, "four").await;
+        let anchor = backup_with(
+            &source,
+            &drive_subject,
+            &key,
+            &vault,
+            DEVICE,
+            CheckpointPolicy {
+                max_segments: 1,
+                bytes_ratio: 1.0,
+                history: HistoryKeep::Full,
+            },
+            true,
+        )
+        .await
+        .unwrap();
+        assert_eq!(anchor.kind, SegmentKind::Checkpoint);
+        assert_eq!(anchor.coverage.get(DEVICE), Some(&3));
+        rename(&source, &note, "five").await;
+        backup_delta(&source, &drive_subject, &key, &vault, DEVICE)
+            .await
+            .unwrap();
+        let pruned = MemoryVaultStore::new();
+        for object_key in [anchor.object_key, segment_key(PSEUDONYM, DEVICE, 4)] {
+            pruned
+                .put(&object_key, &vault.get(&object_key).unwrap())
+                .unwrap();
+        }
+        let late = Db::init_temp("vault_lane_gap_late").await.unwrap();
+        import_vault_batch(
+            &late,
+            &key,
+            &pruned,
+            &drive_prefix(PSEUDONYM),
+            Some((PSEUDONYM, OTHER)),
+        )
+        .await
+        .unwrap();
+        assert_eq!(mark(&late), Some(4));
+    }
+
+    /// A restore of one drive writes and removes only what is in that drive.
+    /// Objects do not say which drive they are for, so a caller that names
+    /// the drive has every entry and deletion held to it.
+    #[tokio::test]
+    async fn a_restore_stays_inside_the_drive_it_was_asked_for() {
+        // The drive whose vault is being read.
+        let source = Db::init_temp("vault_scope_source").await.unwrap();
+        let (_agent, drive) = source.setup("bob").await.unwrap();
+        let note = source
+            .create_resource(FOLDER, &drive, "note", None)
+            .await
+            .unwrap();
+        let doomed = source
+            .create_resource(FOLDER, &drive, "doomed", None)
+            .await
+            .unwrap();
+        let drive_subject = Subject::from_raw(&drive, source.get_base_domain().as_deref());
+        let note_subject = Subject::from_raw(&note, None);
+        let doomed_subject = Subject::from_raw(&doomed, None);
+        let key = key();
+        let vault = MemoryVaultStore::new();
+        backup(&source, &drive_subject, &key, &vault, DEVICE)
+            .await
+            .unwrap();
+
+        // A device that holds this drive, and another drive of its own.
+        let target = Db::init_temp("vault_scope_target").await.unwrap();
+        let (_agent, own_drive) = target.setup("alice").await.unwrap();
+        let own_drive = Subject::from_raw(&own_drive, target.get_base_domain().as_deref());
+        restore(&target, &key, &vault).await;
+        assert!(target.get_resource(&doomed_subject).await.is_ok());
+
+        // The vault moves on: a rename and a deletion.
+        rename(&source, &note, "renamed").await;
+        source.remove_resource(&doomed_subject).await.unwrap();
+        backup_delta(&source, &drive_subject, &key, &vault, DEVICE)
+            .await
+            .unwrap();
+        let name = |store: &Db| {
+            let subject = note_subject.clone();
+            let store = store.clone();
+            async move {
+                store
+                    .get_resource(&subject)
+                    .await
+                    .unwrap()
+                    .get(crate::urls::NAME)
+                    .unwrap()
+                    .to_string()
+            }
+        };
+
+        // Read as the vault of the device's own drive, none of it applies:
+        // these subjects are kept in another drive here.
+        let summary = import_vault_batch_into(
+            &target,
+            &key,
+            &vault,
+            &drive_prefix(PSEUDONYM),
+            None,
+            Some(&own_drive),
+        )
+        .await
+        .unwrap();
+        assert!(summary.out_of_scope >= 2, "{}", summary.out_of_scope);
+        // Only the agent named in the drive's rights, which belongs to no drive.
+        assert!(
+            summary.resources_restored <= 1,
+            "{}",
+            summary.resources_restored
+        );
+        assert_eq!(summary.tombstones_applied, 0);
+        assert_eq!(name(&target).await, "note");
+        assert!(target.get_resource(&doomed_subject).await.is_ok());
+
+        // Read as the vault of the drive it is, all of it applies.
+        let summary = import_vault_batch_into(
+            &target,
+            &key,
+            &vault,
+            &drive_prefix(PSEUDONYM),
+            None,
+            Some(&drive_subject),
+        )
+        .await
+        .unwrap();
+        assert_eq!(summary.out_of_scope, 0);
+        assert_eq!(name(&target).await, "renamed");
+        assert!(target.get_resource(&doomed_subject).await.is_err());
+    }
+
+    /// A DID resource without a `drive` stamp (older data) is placed by its
+    /// `parent` chain, also when the parent comes later in the restore. One
+    /// whose chain reaches no resource that says where it is, or leads into
+    /// another drive, is left out and counted.
+    #[tokio::test]
+    async fn an_unstamped_resource_is_placed_by_its_parents() {
+        use crate::Value;
+        let target = Db::init_temp("vault_unstamped_target").await.unwrap();
+        let (_agent, other) = target.setup("alice").await.unwrap();
+        let drive = "did:ad:restoreddrive";
+
+        let entry = |subject: &str, parent: Option<&str>, is_drive: bool| {
+            let mut resource = Resource::new(subject.to_string());
+            resource
+                .set_unsafe(crate::urls::NAME.into(), Value::String(subject.into()))
+                .unwrap();
+            if let Some(parent) = parent {
+                resource
+                    .set_unsafe(crate::urls::PARENT.into(), Value::AtomicUrl(parent.into()))
+                    .unwrap();
+            }
+            if is_drive {
+                resource
+                    .set_unsafe(
+                        crate::urls::IS_A.into(),
+                        Value::ResourceArray(vec![crate::urls::DRIVE.into()]),
+                    )
+                    .unwrap();
+            }
+            PackEntry {
+                subject: subject.into(),
+                update: resource.build_state_doc().unwrap().export_snapshot(),
+                envelopes: Vec::new(),
+            }
+        };
+        let vault = MemoryVaultStore::new();
+        let put = |segment: u32, pack: Pack| {
+            let sealed = envelope::seal(&key(), ObjectKind::Pack, &pack.encode().unwrap()).unwrap();
+            vault
+                .put(&segment_key(PSEUDONYM, DEVICE, segment), &sealed)
+                .unwrap();
+        };
+        // The child is written before the folder it is in.
+        put(
+            1,
+            Pack::new(
+                vec![
+                    entry("did:ad:child", Some("did:ad:folder"), false),
+                    entry("did:ad:orphan", Some("did:ad:missing"), false),
+                    entry("did:ad:stray", Some(other.as_str()), false),
+                    entry("did:ad:deleted", Some("did:ad:missing"), false),
+                ],
+                vec![],
+            ),
+        );
+        put(
+            2,
+            Pack::new(
+                vec![
+                    entry(drive, None, true),
+                    entry("did:ad:folder", Some(drive), false),
+                    entry("did:ad:another-drive", None, true),
+                ],
+                vec!["did:ad:deleted".into()],
+            ),
+        );
+
+        let summary = import_vault_batch_into(
+            &target,
+            &key(),
+            &vault,
+            &drive_prefix(PSEUDONYM),
+            None,
+            Some(&Subject::from_raw(drive, None)),
+        )
+        .await
+        .unwrap();
+
+        let held = |subject: &'static str| {
+            let target = target.clone();
+            async move { target.get_resource(&subject.into()).await.is_ok() }
+        };
+        assert!(held(drive).await);
+        assert!(held("did:ad:folder").await);
+        assert!(held("did:ad:child").await, "{summary:?}");
+        assert!(!held("did:ad:orphan").await);
+        assert!(!held("did:ad:stray").await);
+        assert!(!held("did:ad:deleted").await);
+        assert!(!held("did:ad:another-drive").await);
+        assert_eq!(summary.resources_restored, 3, "{summary:?}");
+        // The stray, the other drive and the orphan; only the orphan's drive
+        // is unknown. A deletion that came later is not counted.
+        assert_eq!(summary.out_of_scope, 3, "{summary:?}");
+        assert_eq!(summary.drive_unknown, 1, "{summary:?}");
+    }
+
+    /// A pull imports only what [`plan_pull`] chose, through the same import
+    /// as a restore, so it is held to the drive just the same. What it leaves
+    /// out does not hold the lane back: the next pull does not fetch the
+    /// segment again.
+    #[tokio::test]
+    async fn a_pull_stays_inside_the_drive_it_was_asked_for() {
+        use crate::Value;
+        let target = Db::init_temp("vault_pull_scope_target").await.unwrap();
+        let (_agent, other) = target.setup("alice").await.unwrap();
+        let drive = "did:ad:pulleddrive";
+        const OTHER: &str = "otherdevice";
+
+        let entry = |subject: &str, parent: &str| {
+            let mut resource = Resource::new(subject.to_string());
+            resource
+                .set_unsafe(crate::urls::NAME.into(), Value::String(subject.into()))
+                .unwrap();
+            resource
+                .set_unsafe(crate::urls::PARENT.into(), Value::AtomicUrl(parent.into()))
+                .unwrap();
+            PackEntry {
+                subject: subject.into(),
+                update: resource.build_state_doc().unwrap().export_snapshot(),
+                envelopes: Vec::new(),
+            }
+        };
+        let mut drive_resource = Resource::new(drive.to_string());
+        drive_resource
+            .set_unsafe(
+                crate::urls::IS_A.into(),
+                Value::ResourceArray(vec![crate::urls::DRIVE.into()]),
+            )
+            .unwrap();
+        let drive_entry = PackEntry {
+            subject: drive.into(),
+            update: drive_resource.build_state_doc().unwrap().export_snapshot(),
+            envelopes: Vec::new(),
+        };
+        let vault = MemoryVaultStore::new();
+        let put = |segment: u32, pack: Pack| {
+            let sealed = envelope::seal(&key(), ObjectKind::Pack, &pack.encode().unwrap()).unwrap();
+            vault
+                .put(&segment_key(PSEUDONYM, DEVICE, segment), &sealed)
+                .unwrap();
+        };
+        put(
+            1,
+            Pack::new(vec![drive_entry, entry("did:ad:folder", drive)], vec![]),
+        );
+        put(
+            2,
+            Pack::new(
+                vec![
+                    entry("did:ad:note", "did:ad:folder"),
+                    entry("did:ad:stray", other.as_str()),
+                ],
+                vec![],
+            ),
+        );
+        let drive_subject = Subject::from_raw(drive, None);
+        let pull = |keys: Vec<String>| {
+            let target = target.clone();
+            let vault = &vault;
+            let drive_subject = drive_subject.clone();
+            async move {
+                import_vault_objects_into(
+                    &target,
+                    &key(),
+                    vault,
+                    &keys,
+                    Some((PSEUDONYM, OTHER)),
+                    Some(&drive_subject),
+                )
+                .await
+                .unwrap()
+            }
+        };
+
+        // The device holds segment 1; the pull plans segment 2 only.
+        pull(vec![segment_key(PSEUDONYM, DEVICE, 1)]).await;
+        let keys = vault.list(&drive_prefix(PSEUDONYM)).unwrap();
+        let heads = BTreeMap::from([(DEVICE.to_string(), 2)]);
+        let state = read_lane_state(&target, PSEUDONYM, OTHER);
+        let plan = plan_pull(&state, OTHER, &heads, &keys, 0);
+        assert_eq!(plan.objects, vec![segment_key(PSEUDONYM, DEVICE, 2)]);
+
+        let summary = pull(plan.objects).await;
+        assert!(target.get_resource(&"did:ad:note".into()).await.is_ok());
+        assert!(target.get_resource(&"did:ad:stray".into()).await.is_err());
+        assert_eq!(summary.out_of_scope, 1, "{summary:?}");
+        assert!(!summary.changed.contains("did:ad:stray"), "{summary:?}");
+
+        let state = read_lane_state(&target, PSEUDONYM, OTHER);
+        assert_eq!(state.imported_lanes.get(DEVICE), Some(&2));
+        assert!(!plan_pull(&state, OTHER, &heads, &keys, 0).behind);
+
+        // A resource whose parent is not known yet is left out, and its
+        // segment is not counted as held: the next pull fetches it again.
+        put(
+            3,
+            Pack::new(vec![entry("did:ad:late", "did:ad:later-folder")], vec![]),
+        );
+        let summary = pull(vec![segment_key(PSEUDONYM, DEVICE, 3)]).await;
+        assert_eq!(summary.drive_unknown, 1, "{summary:?}");
+        assert!(target.get_resource(&"did:ad:late".into()).await.is_err());
+        let state = read_lane_state(&target, PSEUDONYM, OTHER);
+        assert_eq!(state.imported_lanes.get(DEVICE), Some(&2));
+
+        // Once its parent arrives, both segments are written and counted.
+        put(
+            4,
+            Pack::new(vec![entry("did:ad:later-folder", drive)], vec![]),
+        );
+        let keys = vault.list(&drive_prefix(PSEUDONYM)).unwrap();
+        let heads = BTreeMap::from([(DEVICE.to_string(), 4)]);
+        let plan = plan_pull(&state, OTHER, &heads, &keys, 0);
+        assert_eq!(
+            plan.objects,
+            vec![
+                segment_key(PSEUDONYM, DEVICE, 3),
+                segment_key(PSEUDONYM, DEVICE, 4)
+            ]
+        );
+        let summary = pull(plan.objects).await;
+        assert_eq!(summary.drive_unknown, 0, "{summary:?}");
+        assert!(target.get_resource(&"did:ad:late".into()).await.is_ok());
+        let state = read_lane_state(&target, PSEUDONYM, OTHER);
+        assert_eq!(state.imported_lanes.get(DEVICE), Some(&4));
     }
 
     /// Restores get retried, and lanes from several devices overlap by design.

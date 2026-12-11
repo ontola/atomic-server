@@ -1,5 +1,6 @@
 import * as Sentry from '@sentry/react';
 import { StoreEvents, type Store } from '@tomic/react';
+import { scrubbingOptions } from './sentryScrub';
 
 /**
  * Browser error reporting. Strictly opt-in: nothing is initialised, and no
@@ -64,9 +65,11 @@ export function initSentry(): void {
     // a new session on every in-app navigation, which sent two requests to the
     // tunnel each time.
     integrations: [Sentry.browserSessionIntegration({ lifecycle: 'page' })],
+    // No URL leaves with a fragment, a token parameter or a device code.
+    ...scrubbingOptions,
   });
 
-  // Runs before the Dedupe integration and before any `beforeSend`, so it sees
+  // Runs before the Dedupe integration and before `beforeSend`, so it sees
   // every event the page raised, including those the SDK is about to drop.
   Sentry.getClient()?.on(
     'preprocessEvent',

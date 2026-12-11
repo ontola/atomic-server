@@ -616,6 +616,12 @@ where
         message.push('\n');
     }
 
+    // Whatever the host mode: a node on the default domain takes any Host.
+    if let Some(warning) = crate::host_mode::unnamed_host_warning(&config.opts) {
+        tracing::warn!("{}", warning);
+        message.push_str(&format!("{}\n\n", warning));
+    }
+
     // Always say which it is. A node that silently changed who may write to it
     // would be worse than one that never gated at all.
     match config.host_mode.mode {

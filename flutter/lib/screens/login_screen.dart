@@ -782,8 +782,11 @@ class _LoginScreenState extends State<LoginScreen> {
 
   /// Pair with [nodeId] (or scan a code when null), then continue when the
   /// drive arrived.
-  Future<void> _pairThenCheck(String? nodeId) async {
-    await PairScreen.show(context, nodeId: nodeId);
+  ///
+  /// [entered]: the person typed or pasted [nodeId] here and pressed
+  /// "Connect", so the pairing screen does not ask a second time.
+  Future<void> _pairThenCheck(String? nodeId, {bool entered = false}) async {
+    await PairScreen.show(context, nodeId: nodeId, nodeIdEntered: entered);
     final drive = AtomicClient.getActiveDrive();
     if (drive != null) {
       try {
@@ -848,7 +851,9 @@ class _LoginScreenState extends State<LoginScreen> {
       },
     );
     controller.dispose();
-    if (nodeId != null && mounted) await _pairThenCheck(nodeId);
+    if (nodeId != null && mounted) {
+      await _pairThenCheck(nodeId, entered: true);
+    }
   }
 
   Widget _errorWidget() {

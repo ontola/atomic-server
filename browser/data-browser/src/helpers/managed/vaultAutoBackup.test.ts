@@ -674,6 +674,7 @@ describe('pulling before a backup', () => {
     expect(outcome.status).toBe('backed-up');
     expect(deps.pullDrive).toHaveBeenCalledWith(
       expect.objectContaining({
+        driveSubject: DRIVE,
         drivePseudonym: PSEUDONYM,
         devicePubkey: LANE,
         driveKey: KEY,

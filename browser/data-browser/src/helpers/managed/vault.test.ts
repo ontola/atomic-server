@@ -635,6 +635,73 @@ describe('restoreDrive', () => {
     expect(db.vaultImport).not.toHaveBeenCalled();
   });
 
+  it('scopes the import to the drive being restored', async () => {
+    const drive = 'did:ad:drive-being-restored';
+    const sealed = { objectKey: 'k1', sealed: new Uint8Array([1]) };
+    const db = {
+      vaultExport: vi.fn(),
+      vaultCommitSegment: vi.fn(),
+      vaultImport: vi.fn(async () => ({
+        packsRead: 1,
+        resourcesRestored: 3,
+        tombstonesApplied: 0,
+        objectsSkipped: 0,
+        objectsUnreadable: 0,
+        outOfScope: 2,
+      })),
+    };
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+    const outcome = await restoreDrive({
+      db,
+      driveSubject: drive,
+      drivePseudonym: PSEUDONYM,
+      devicePubkey: DEVICE,
+      driveKey: KEY,
+      source: async () => [sealed],
+    });
+
+    expect(db.vaultImport).toHaveBeenCalledWith(
+      KEY,
+      1,
+      PSEUDONYM,
+      DEVICE,
+      [sealed],
+      drive,
+    );
+    expect(outcome.outOfScope).toBe(2);
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('left out 2'));
+    warn.mockRestore();
+  });
+
+  it('leaves the import unscoped when the drive is not known', async () => {
+    const db = {
+      vaultExport: vi.fn(),
+      vaultCommitSegment: vi.fn(),
+      vaultImport: vi.fn(async () => ({
+        packsRead: 1,
+        resourcesRestored: 1,
+        tombstonesApplied: 0,
+        objectsSkipped: 0,
+        objectsUnreadable: 0,
+      })),
+    };
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+    await restoreDrive({
+      db,
+      drivePseudonym: PSEUDONYM,
+      devicePubkey: DEVICE,
+      driveKey: KEY,
+      source: async () => [{ objectKey: 'k1', sealed: new Uint8Array([1]) }],
+    });
+
+    expect(db.vaultImport.mock.calls[0]).toHaveLength(6);
+    expect((db.vaultImport.mock.calls[0] as unknown[])[5]).toBeUndefined();
+    expect(warn).not.toHaveBeenCalled();
+    warn.mockRestore();
+  });
+
   /**
    * The listing is ordered for replay; `download-urls` answers per request and
    * is not required to echo that order. Applying out of order would let a later
@@ -2241,10 +2308,18 @@ it('restores a readable checkpoint alongside a missing segment', async () => {
       driveKey: KEY,
     }),
   ).resolves.toMatchObject({ packsRead: 1, objectsUnreadable: 1 });
-  expect(db.vaultImport).toHaveBeenCalledWith(KEY, 1, PSEUDONYM, DEVICE, [
-    { objectKey: checkpoint, sealed: new Uint8Array([1]) },
-    { objectKey: delta, sealed: new Uint8Array(0) },
-  ]);
+  expect(db.vaultImport).toHaveBeenCalledWith(
+    KEY,
+    1,
+    PSEUDONYM,
+    DEVICE,
+    [
+      { objectKey: checkpoint, sealed: new Uint8Array([1]) },
+      { objectKey: delta, sealed: new Uint8Array(0) },
+    ],
+    // No drive was named, so the import is not held to one.
+    undefined,
+  );
 });
 
 describe('mergeImportedIntoStore', () => {

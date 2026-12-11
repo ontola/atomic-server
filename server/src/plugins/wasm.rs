@@ -410,8 +410,15 @@ fn scoped_data_dir(
 }
 
 /// Writes the package's `assets/` into the module's folder, where it reads them.
+///
+/// The folder is also the module's writable storage, so nothing found in it
+/// is trusted: every directory on the way is opened relative to its parent
+/// without following links, and a link where a file or directory should be
+/// fails the load. A host write therefore always lands inside `data_dir`.
 fn extract_assets(zip: &mut ZipArchive<Cursor<Vec<u8>>>, data_dir: &Path) -> AtomicResult<()> {
     super::package_archive::check_sizes(zip)?;
+    let root = contained_fs::Dir::open(data_dir)
+        .map_err(|e| AtomicError::from(format!("Failed to open {}: {e}", data_dir.display())))?;
     for i in 0..zip.len() {
         let file = zip
             .by_index(i)
@@ -424,25 +431,151 @@ fn extract_assets(zip: &mut ZipArchive<Cursor<Vec<u8>>>, data_dir: &Path) -> Ato
             continue;
         };
         // Zip entry names are attacker-controlled: only plain relative paths.
-        let target = data_dir.join(
-            safe_relative_path(stripped.trim_end_matches('/')).ok_or_else(|| {
-                AtomicError::from(format!("Plugin zip contains an unsafe asset path: {name}"))
-            })?,
-        );
+        let relative = safe_relative_path(stripped.trim_end_matches('/')).ok_or_else(|| {
+            AtomicError::from(format!("Plugin zip contains an unsafe asset path: {name}"))
+        })?;
         let written = if file.is_dir() {
-            std::fs::create_dir_all(&target)
+            root.create_dir_all(&relative).map(|_| ())
         } else {
             let size = file.size();
             let content = super::package_archive::read_file(file, size)?;
-            target
-                .parent()
-                .map_or(Ok(()), std::fs::create_dir_all)
-                .and_then(|()| std::fs::write(&target, content))
+            root.write(&relative, &content)
         };
-        written
-            .map_err(|e| AtomicError::from(format!("Failed to write {}: {e}", target.display())))?;
+        written.map_err(|e| {
+            AtomicError::from(format!(
+                "Failed to write {}: {e}",
+                data_dir.join(&relative).display()
+            ))
+        })?;
     }
     Ok(())
+}
+
+/// File writes that stay inside one directory whatever that directory holds.
+mod contained_fs {
+    use std::io;
+    use std::path::Path;
+
+    #[cfg(unix)]
+    pub struct Dir(std::os::fd::OwnedFd);
+
+    #[cfg(unix)]
+    impl Dir {
+        const DIR_FLAGS: libc::c_int =
+            libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC;
+
+        pub fn open(path: &Path) -> io::Result<Self> {
+            Self::openat(libc::AT_FDCWD, path.as_os_str(), Self::DIR_FLAGS, 0).map(Self)
+        }
+
+        fn openat(
+            parent: libc::c_int,
+            name: &std::ffi::OsStr,
+            flags: libc::c_int,
+            mode: libc::c_uint,
+        ) -> io::Result<std::os::fd::OwnedFd> {
+            use std::os::fd::FromRawFd;
+            use std::os::unix::ffi::OsStrExt;
+            let name = std::ffi::CString::new(name.as_bytes())
+                .map_err(|_| io::Error::from(io::ErrorKind::InvalidInput))?;
+            // Safety: `name` is a valid C string and `parent` an open
+            // descriptor (or AT_FDCWD) for the duration of the call.
+            let fd = unsafe { libc::openat(parent, name.as_ptr(), flags, mode) };
+            if fd < 0 {
+                return Err(io::Error::last_os_error());
+            }
+            // Safety: `fd` was just returned by `openat` and is owned here.
+            Ok(unsafe { std::os::fd::OwnedFd::from_raw_fd(fd) })
+        }
+
+        /// One existing or new child directory; a link in its place is an error.
+        fn child_dir(&self, name: &std::ffi::OsStr) -> io::Result<Self> {
+            use std::os::fd::AsRawFd;
+            use std::os::unix::ffi::OsStrExt;
+            let c_name = std::ffi::CString::new(name.as_bytes())
+                .map_err(|_| io::Error::from(io::ErrorKind::InvalidInput))?;
+            // Safety: as in `openat`.
+            let made = unsafe { libc::mkdirat(self.0.as_raw_fd(), c_name.as_ptr(), 0o755) };
+            if made < 0 {
+                let err = io::Error::last_os_error();
+                if err.kind() != io::ErrorKind::AlreadyExists {
+                    return Err(err);
+                }
+            }
+            Self::openat(self.0.as_raw_fd(), name, Self::DIR_FLAGS, 0).map(Self)
+        }
+
+        pub fn create_dir_all(&self, relative: &Path) -> io::Result<Self> {
+            use std::os::fd::AsFd;
+            let mut dir = Self(self.0.as_fd().try_clone_to_owned()?);
+            for part in relative.iter() {
+                dir = dir.child_dir(part)?;
+            }
+            Ok(dir)
+        }
+
+        pub fn write(&self, relative: &Path, content: &[u8]) -> io::Result<()> {
+            use std::io::Write;
+            use std::os::fd::AsRawFd;
+            let name = relative
+                .file_name()
+                .ok_or_else(|| io::Error::from(io::ErrorKind::InvalidInput))?;
+            let dir = self.create_dir_all(relative.parent().unwrap_or(Path::new("")))?;
+            let fd = Self::openat(
+                dir.0.as_raw_fd(),
+                name,
+                libc::O_WRONLY | libc::O_CREAT | libc::O_TRUNC | libc::O_NOFOLLOW | libc::O_CLOEXEC,
+                0o644,
+            )?;
+            std::fs::File::from(fd).write_all(content)
+        }
+    }
+
+    /// Without `openat`, each step is checked before it is used.
+    #[cfg(not(unix))]
+    pub struct Dir(std::path::PathBuf);
+
+    #[cfg(not(unix))]
+    impl Dir {
+        pub fn open(path: &Path) -> io::Result<Self> {
+            Self::refuse_link(path)?;
+            Ok(Self(path.to_path_buf()))
+        }
+
+        fn refuse_link(path: &Path) -> io::Result<()> {
+            match std::fs::symlink_metadata(path) {
+                Ok(meta) if meta.file_type().is_symlink() => Err(io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    "a link is in the way",
+                )),
+                Ok(_) => Ok(()),
+                Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
+                Err(e) => Err(e),
+            }
+        }
+
+        pub fn create_dir_all(&self, relative: &Path) -> io::Result<Self> {
+            let mut path = self.0.clone();
+            for part in relative.iter() {
+                path.push(part);
+                Self::refuse_link(&path)?;
+                if !path.is_dir() {
+                    std::fs::create_dir(&path)?;
+                }
+            }
+            Ok(Self(path))
+        }
+
+        pub fn write(&self, relative: &Path, content: &[u8]) -> io::Result<()> {
+            let name = relative
+                .file_name()
+                .ok_or_else(|| io::Error::from(io::ErrorKind::InvalidInput))?;
+            let dir = self.create_dir_all(relative.parent().unwrap_or(Path::new("")))?;
+            let target = dir.0.join(name);
+            Self::refuse_link(&target)?;
+            std::fs::write(target, content)
+        }
+    }
 }
 
 fn find_wasm_files(dir: &Path) -> Vec<PathBuf> {
@@ -691,6 +824,62 @@ mod path_safety_tests {
         assert_eq!(
             safe_relative_path("img/logo.png"),
             Some(PathBuf::from("img/logo.png"))
+        );
+    }
+
+    fn zip_with(entries: &[(&str, &[u8])]) -> ZipArchive<Cursor<Vec<u8>>> {
+        use std::io::Write;
+        let mut writer = zip::ZipWriter::new(Cursor::new(Vec::new()));
+        for (name, content) in entries {
+            writer
+                .start_file(*name, zip::write::SimpleFileOptions::default())
+                .unwrap();
+            writer.write_all(content).unwrap();
+        }
+        ZipArchive::new(Cursor::new(writer.finish().unwrap().into_inner())).unwrap()
+    }
+
+    #[test]
+    fn extract_assets_writes_plain_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut zip = zip_with(&[("assets/a.txt", b"a"), ("assets/img/logo.txt", b"logo")]);
+        extract_assets(&mut zip, dir.path()).unwrap();
+        assert_eq!(std::fs::read(dir.path().join("a.txt")).unwrap(), b"a");
+        assert_eq!(
+            std::fs::read(dir.path().join("img/logo.txt")).unwrap(),
+            b"logo"
+        );
+        // A second release overwrites what the first one extracted.
+        let mut zip = zip_with(&[("assets/a.txt", b"b")]);
+        extract_assets(&mut zip, dir.path()).unwrap();
+        assert_eq!(std::fs::read(dir.path().join("a.txt")).unwrap(), b"b");
+    }
+
+    /// The data dir is writable by the module, so it can hold links. A host
+    /// write must stay inside the data dir whatever is there.
+    #[cfg(unix)]
+    #[test]
+    fn extract_assets_stays_inside_the_data_dir() {
+        let outer = tempfile::tempdir().unwrap();
+        let data_dir = outer.path().join("data");
+        let outside = outer.path().join("outside");
+        std::fs::create_dir_all(&data_dir).unwrap();
+        std::fs::create_dir_all(&outside).unwrap();
+        std::fs::write(outside.join("file.txt"), b"original").unwrap();
+        std::os::unix::fs::symlink("../outside", data_dir.join("dir")).unwrap();
+        std::os::unix::fs::symlink("../outside/file.txt", data_dir.join("file.txt")).unwrap();
+
+        // A link where a directory is expected.
+        let mut zip = zip_with(&[("assets/dir/new.txt", b"x")]);
+        assert!(extract_assets(&mut zip, &data_dir).is_err());
+        assert!(!outside.join("new.txt").exists());
+
+        // A link where the file itself is expected.
+        let mut zip = zip_with(&[("assets/file.txt", b"x")]);
+        assert!(extract_assets(&mut zip, &data_dir).is_err());
+        assert_eq!(
+            std::fs::read(outside.join("file.txt")).unwrap(),
+            b"original"
         );
     }
 }

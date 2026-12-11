@@ -40,6 +40,17 @@ pub fn destroy_envelope(store: &Db, subject: &str) -> Option<String> {
         .map(|envelope| envelope.json)
 }
 
+/// `createdAt` of the signed destroy commit kept for this tombstone, if any
+/// (see [`destroy_envelope`] for when there is none).
+pub fn destroyed_at(store: &Db, subject: &str) -> Option<i64> {
+    if !is_tombstoned(store, subject) {
+        return None;
+    }
+    crate::envelopes::latest_envelope(store, subject)
+        .filter(|envelope| envelope.is_destroy())
+        .map(|envelope| envelope.created_at)
+}
+
 /// True if we previously destroyed this subject here (do not re-import from peers).
 pub fn is_tombstoned(store: &Db, subject: &str) -> bool {
     let key = tombstone_key(subject);
