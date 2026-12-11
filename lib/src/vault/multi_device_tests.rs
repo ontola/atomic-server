@@ -410,7 +410,10 @@ async fn a_device_back_online_pulls_only_what_changed() {
         vec![from_b.object_key.clone(), from_c.object_key.clone()],
         "only the two new segments: not the checkpoint, not A's own lane"
     );
-    assert_eq!(seen.bytes(), from_b.sealed_bytes + from_c.sealed_bytes);
+    assert_eq!(
+        seen.bytes() as u64,
+        from_b.sealed_bytes + from_c.sealed_bytes
+    );
     assert!(
         seen.bytes() * 5 < sealed_size(&vault, &checkpoint),
         "the download tracks the edits ({} bytes), not the drive ({} bytes)",
@@ -1758,6 +1761,62 @@ async fn a_missing_or_swapped_part_is_partial_never_synced() {
     assert_eq!(b.contents(&drive).await, a.contents(&drive).await);
 }
 
+/// A pull whose anchor is a checkpoint in parts with a part missing reports
+/// it unapplied, applies nothing of it and does not move past it: the device
+/// does not record the checkpoint as applied, so the next pull fetches it
+/// again and, once it is whole, applies it.
+#[tokio::test]
+async fn a_pull_does_not_move_past_an_incomplete_anchor() {
+    let vault = MemoryVaultStore::new();
+    let (a, b, drive, notes, _) = drive_backed_up_in_parts("vault_md_parts_anchor", &vault).await;
+    b.backup_split(&drive, &vault, CheckpointPolicy::default(), SMALL)
+        .await
+        .unwrap();
+    assert_eq!(a.pull(&vault).await, 0);
+    a.rename(&notes[2], "only in a's checkpoint").await;
+    let anchor = a.backup_split(&drive, &vault, FULL, SMALL).await.unwrap();
+    assert_eq!(anchor.kind, SegmentKind::Checkpoint);
+    assert!(anchor.parts.len() > 2, "{} parts", anchor.parts.len());
+    let before = b.value(&notes[2], crate::urls::NAME).await;
+
+    let broken = copy_vault(&vault);
+    broken.remove(&anchor.parts[1]).unwrap();
+    let keys = broken.list(&drive_prefix(PSEUDONYM)).unwrap();
+    let state = read_lane_state(&b.db, PSEUDONYM, &b.lane);
+    let plan = plan_pull(&state, &b.lane, &BTreeMap::new(), &keys, 0);
+    assert_eq!(plan.anchor.as_deref(), Some(anchor.object_key.as_str()));
+    let summary = import_vault_objects(
+        &b.db,
+        &key(),
+        &broken,
+        &plan.objects,
+        Some((PSEUDONYM, &b.lane)),
+    )
+    .await
+    .unwrap();
+    assert_eq!(summary.objects_unreadable, 1, "the anchor is reported");
+    assert!(b.pull(&broken).await > 0, "partial, not synced");
+    assert_eq!(b.value(&notes[2], crate::urls::NAME).await, before);
+    let state = read_lane_state(&b.db, PSEUDONYM, &b.lane);
+    assert_eq!(state.applied_checkpoint, 1, "not recorded as applied");
+    assert_eq!(
+        plan_pull(&state, &b.lane, &BTreeMap::new(), &keys, 0).anchor,
+        plan.anchor,
+        "the next pull asks for it again"
+    );
+
+    // Whole again, the same pull applies it.
+    assert_eq!(b.pull(&vault).await, 0);
+    assert_eq!(
+        b.value(&notes[2], crate::urls::NAME).await,
+        "only in a's checkpoint"
+    );
+    assert_eq!(
+        read_lane_state(&b.db, PSEUDONYM, &b.lane).applied_checkpoint,
+        2
+    );
+}
+
 /// What the control plane prunes goes whole: a covered segment with all its
 /// parts. The restore then falls back to the checkpoint, which is in parts
 /// too. A segment whose head was pruned but whose parts linger is ignored.
@@ -1813,7 +1872,7 @@ async fn an_object_beyond_the_parts_allowed_is_not_stored() {
         .await
         .unwrap();
     assert!(refused.too_large);
-    assert!(refused.sealed_bytes > 4 * SMALL.part_bytes);
+    assert!(refused.sealed_bytes > 4 * SMALL.part_bytes as u64);
     assert!(vault.is_empty(), "nothing stored");
     let stored = a
         .backup_split(&drive, &vault, CheckpointPolicy::default(), SMALL)

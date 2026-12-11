@@ -555,7 +555,7 @@ pub struct BackupSummary {
     /// a healthy incremental pass this is nearly the whole drive.
     pub unchanged: usize,
     pub tombstones: usize,
-    pub sealed_bytes: usize,
+    pub sealed_bytes: u64,
     /// Checkpoints only — the lanes this object provably subsumes, which is
     /// what the control plane prunes against. Empty for a delta pack.
     pub coverage: BTreeMap<String, u32>,
@@ -1222,7 +1222,13 @@ pub async fn export_vault_segment_split(
         SegmentKind::Pack => ObjectKind::Pack,
         SegmentKind::Checkpoint => ObjectKind::Checkpoint,
     };
-    let sealed = parts::seal_object(key, object_kind, &object_key, &pack.encode()?, split)?;
+    // Each copy of the drive goes as soon as the next exists: the pack once it
+    // is encoded, the plaintext once it is sealed, the sealed bytes as they are
+    // handed to the store. A browser holds all of this in linear memory.
+    let plaintext = pack.encode()?;
+    drop(pack);
+    let sealed = parts::seal_object(key, object_kind, &object_key, &plaintext, split)?;
+    drop(plaintext);
     let sealed_bytes = sealed.total_bytes();
     let part_keys: Vec<String> = match &sealed {
         Sealed::Parts { parts, .. } => parts.iter().map(|(at, _)| at.clone()).collect(),
@@ -1235,15 +1241,14 @@ pub async fn export_vault_segment_split(
                 resources,
                 unchanged,
                 tombstones: tombstone_count,
-                sealed_bytes: sealed_bytes as usize,
+                sealed_bytes,
                 coverage,
                 parts: Vec::new(),
                 too_large: true,
             }));
         }
     };
-    parts::put_sealed(vault, &object_key, &sealed)?;
-    drop(sealed);
+    parts::put_sealed(vault, &object_key, sealed)?;
 
     // Subjects this pass did not ship keep their marker.
     for (subject, at) in &state.envelope_cursors {
@@ -1289,7 +1294,7 @@ pub async fn export_vault_segment_split(
         resources,
         unchanged,
         tombstones: tombstone_count,
-        sealed_bytes: sealed_bytes as usize,
+        sealed_bytes,
         coverage,
         parts: part_keys,
         too_large: false,
@@ -2284,7 +2289,8 @@ enum HistoryRead {
     Pack(Pack),
     /// Not history (an index, say).
     Skip,
-    /// A head whose parts do not add up. Unreadable, but not a wrong key.
+    /// A head whose parts do not add up, or that is larger than this client
+    /// reads. Unreadable, but not a wrong key.
     Incomplete(String),
 }
 
@@ -2297,7 +2303,9 @@ fn read_history_pack(
     // A head reads its parts from the same store; all of them or none.
     let (header, plaintext) = match parts::open_stored(key, vault, object_key, &sealed)? {
         parts::Opened::Object(header, plaintext) => (header, plaintext),
-        parts::Opened::Incomplete(why) => return Ok(HistoryRead::Incomplete(why)),
+        parts::Opened::Incomplete(why) | parts::Opened::TooLarge(why) => {
+            return Ok(HistoryRead::Incomplete(why))
+        }
     };
     if parse_checkpoint_key(object_key).is_some() && header.kind != ObjectKind::Checkpoint {
         return Err("vault checkpoint has an unexpected object kind".into());

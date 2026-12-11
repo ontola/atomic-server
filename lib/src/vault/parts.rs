@@ -38,10 +38,33 @@ pub const MAX_OBJECT_BYTES: usize = 64 * 1024 * 1024;
 /// upload is a bounded amount of work.
 pub const PART_BYTES: usize = 32 * 1024 * 1024;
 
-/// Most parts this client cuts an object into: 1 GiB of sealed history. The
-/// control plane says how many it takes (`max_object_parts` in `GET /state`);
-/// the lower of the two applies.
+/// Most parts this client cuts an object into. The control plane says how
+/// many it takes (`max_object_parts` in `GET /state`); the lower of the two
+/// applies.
+///
+/// Native: 32, 1 GiB of sealed history. In a browser tab (wasm32) the whole
+/// object sits in the module's linear memory while it is sealed and while it
+/// is read back, next to the encoded pack, so a browser writes at most 8
+/// parts, 256 MiB.
+#[cfg(not(target_arch = "wasm32"))]
 pub const MAX_PARTS: u32 = 32;
+#[cfg(target_arch = "wasm32")]
+pub const MAX_PARTS: u32 = 8;
+
+/// Most plaintext bytes this client reassembles from one object in parts.
+/// Above it a head is refused as too large ([`Opened::TooLarge`]): counted as
+/// unreadable, never applied in part.
+///
+/// Native: 4 GiB, four times what any writer produces. wasm32: 512 MiB,
+/// twice what a browser writes. Reading takes the parts, the reassembled
+/// object and the decoded pack at once, and a failed allocation in wasm
+/// aborts the module rather than returning an error, so a browser refuses an
+/// object it may not have the memory for instead of trying. A larger object
+/// (written natively) restores on a native client.
+#[cfg(not(target_arch = "wasm32"))]
+pub const READ_MAX_BYTES: u64 = 4 * 1024 * 1024 * 1024;
+#[cfg(target_arch = "wasm32")]
+pub const READ_MAX_BYTES: u64 = 512 * 1024 * 1024;
 
 /// What sealing adds to a piece: header (6) + nonce (24) + tag (16).
 pub const SEAL_OVERHEAD: usize = 46;
@@ -85,6 +108,12 @@ impl ObjectSplit {
             max_parts: max_parts.min(MAX_PARTS),
         }
     }
+
+    /// The most plaintext one pass may store in parts, or `None` when
+    /// objects are never cut (then the store's own limit is all there is).
+    pub fn max_bytes(&self) -> Option<u64> {
+        (self.max_parts > 0).then(|| u64::from(self.max_parts) * self.part_bytes as u64)
+    }
 }
 
 /// What a head says.
@@ -100,7 +129,7 @@ struct Head {
 }
 
 /// An object, sealed.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub enum Sealed {
     /// One object, sealed exactly as before parts existed.
     Whole(Vec<u8>),
@@ -196,9 +225,9 @@ pub fn seal_object(
     };
     let head_plain = rmp_serde::to_vec_named(&head).map_err(|e| format!("vault head: {e}"))?;
     if count > split.max_parts as usize {
-        let bytes = plaintext.len() + count * SEAL_OVERHEAD + head_plain.len() + SEAL_OVERHEAD;
+        let overhead = (count as u64 + 1) * SEAL_OVERHEAD as u64 + head_plain.len() as u64;
         return Ok(Sealed::TooLarge {
-            bytes: bytes as u64,
+            bytes: plaintext.len() as u64 + overhead,
         });
     }
     let total = head.parts;
@@ -215,19 +244,21 @@ pub fn seal_object(
 }
 
 /// Write a sealed object to `vault`: every part first, the head last, so a
-/// store never holds a head whose parts are not there yet.
+/// store never holds a head whose parts are not there yet. The bytes are
+/// handed over ([`VaultObjectStore::put_owned`]): a store in memory keeps
+/// them without a second copy.
 pub fn put_sealed(
     vault: &dyn VaultObjectStore,
     object_key: &str,
-    sealed: &Sealed,
+    sealed: Sealed,
 ) -> AtomicResult<()> {
     match sealed {
-        Sealed::Whole(bytes) => vault.put(object_key, bytes),
+        Sealed::Whole(bytes) => vault.put_owned(object_key, bytes),
         Sealed::Parts { head, parts } => {
             for (at, bytes) in parts {
-                vault.put(at, bytes)?;
+                vault.put_owned(&at, bytes)?;
             }
-            vault.put(object_key, head)
+            vault.put_owned(object_key, head)
         }
         Sealed::TooLarge { .. } => Err(format!("{object_key} is too large to store").into()),
     }
@@ -240,6 +271,10 @@ pub enum Opened {
     /// The head opened (so the key is right), and its parts do not add up:
     /// one is missing, out of place, from another object, or short.
     Incomplete(String),
+    /// The head opened, and says the object is larger than this client
+    /// reassembles ([`READ_MAX_BYTES`]) or than its parts can hold. Nothing
+    /// was read past the head.
+    TooLarge(String),
 }
 
 /// Open the object stored at `object_key`, whose sealed bytes (or head) are
@@ -254,17 +289,32 @@ pub fn open_object(
 ) -> AtomicResult<(EnvelopeHeader, Vec<u8>)> {
     match open_stored(key, vault, object_key, sealed)? {
         Opened::Object(header, plaintext) => Ok((header, plaintext)),
-        Opened::Incomplete(why) => Err(why.into()),
+        Opened::Incomplete(why) | Opened::TooLarge(why) => Err(why.into()),
     }
 }
 
 /// [`open_object`], telling an object that does not open (an error: a wrong
-/// key, a damaged head) from one whose parts do not add up.
+/// key, a damaged head) from one whose parts do not add up or that is too
+/// large to read here.
+///
+/// Parts are read with [`VaultObjectStore::get_once`], so a staging store
+/// built to be read once lets go of each part as it is added.
 pub fn open_stored(
     key: &DriveVaultKey,
     vault: &dyn VaultObjectStore,
     object_key: &str,
     sealed: &[u8],
+) -> AtomicResult<Opened> {
+    open_stored_within(key, vault, object_key, sealed, READ_MAX_BYTES)
+}
+
+/// [`open_stored`] with the most plaintext it reassembles.
+fn open_stored_within(
+    key: &DriveVaultKey,
+    vault: &dyn VaultObjectStore,
+    object_key: &str,
+    sealed: &[u8],
+    max_bytes: u64,
 ) -> AtomicResult<Opened> {
     let header = envelope::peek_header(sealed)?;
     if header.version != PARTS_ENVELOPE_VERSION {
@@ -277,12 +327,31 @@ pub fn open_stored(
     if head.format != 1 || head.parts == 0 || head.parts > READ_MAX_PARTS {
         return Err(format!("vault head {object_key} is not one this build reads").into());
     }
+    // The declared length decides the one allocation below, so it is checked
+    // first: no part holds more than one object, and this client reads at
+    // most `max_bytes`.
+    if head.length > u64::from(head.parts) * MAX_OBJECT_BYTES as u64 {
+        return Err(format!("vault head {object_key} claims more than its parts can hold").into());
+    }
+    if head.length > max_bytes {
+        return Ok(Opened::TooLarge(format!(
+            "{object_key} holds {} bytes, more than the {max_bytes} this client reads in one object",
+            head.length
+        )));
+    }
     let mut out = Vec::new();
+    let length = usize::try_from(head.length).ok();
+    if length.is_none_or(|length| out.try_reserve_exact(length).is_err()) {
+        return Ok(Opened::TooLarge(format!(
+            "{object_key} holds {} bytes, more than this client has the memory for",
+            head.length
+        )));
+    }
     for index in 0..head.parts {
         let Some(at) = part_key(object_key, index) else {
             return Err(format!("{object_key} cannot have parts").into());
         };
-        let bytes = match vault.get(&at) {
+        let bytes = match vault.get_once(&at) {
             Ok(bytes) => bytes,
             Err(e) => {
                 return Ok(Opened::Incomplete(format!(
@@ -299,12 +368,13 @@ pub fn open_stored(
                 )))
             }
         };
-        out.extend_from_slice(&plain);
-        if out.len() as u64 > head.length {
+        drop(bytes);
+        if (out.len() + plain.len()) as u64 > head.length {
             return Ok(Opened::Incomplete(format!(
                 "{object_key} is longer than its head says"
             )));
         }
+        out.extend_from_slice(&plain);
     }
     if out.len() as u64 != head.length {
         return Ok(Opened::Incomplete(format!(
@@ -337,7 +407,7 @@ mod tests {
 
     fn stored(sealed: &Sealed, at: &str) -> MemoryVaultStore {
         let vault = MemoryVaultStore::new();
-        put_sealed(&vault, at, sealed).unwrap();
+        put_sealed(&vault, at, sealed.clone()).unwrap();
         vault
     }
 
@@ -405,6 +475,60 @@ mod tests {
         // to the upload, as before.
         let whole = seal_object(&key(), ObjectKind::Pack, SEG, &[0; 1000], small(0)).unwrap();
         assert!(matches!(whole, Sealed::Whole(_)));
+    }
+
+    /// A head larger than the reader takes is refused before any part is
+    /// read or any room is reserved, also when the head is genuine.
+    #[test]
+    fn a_head_beyond_the_read_limit_is_too_large_and_reads_no_part() {
+        let plain = vec![3u8; 1000];
+        let sealed = seal_object(&key(), ObjectKind::Pack, SEG, &plain, small(32)).unwrap();
+        let Sealed::Parts { head, .. } = &sealed else {
+            panic!()
+        };
+        let vault = MemoryVaultStore::read_once();
+        put_sealed(&vault, SEG, sealed.clone()).unwrap();
+        let stored = vault.len();
+        let opened = open_stored_within(&key(), &vault, SEG, head, 999).unwrap();
+        assert!(matches!(opened, Opened::TooLarge(_)), "{opened:?}");
+        assert_eq!(vault.len(), stored, "no part was taken");
+        assert!(open_stored_within(&key(), &vault, SEG, head, 1000).is_ok());
+    }
+
+    /// A head that claims more than its parts can hold is refused before
+    /// anything is reserved for it.
+    #[test]
+    fn a_head_claiming_more_than_its_parts_hold_is_refused() {
+        let claim = Head {
+            format: 1,
+            parts: 2,
+            length: 2 * MAX_OBJECT_BYTES as u64 + 1,
+            object: [7; 16],
+        };
+        let plain = rmp_serde::to_vec_named(&claim).unwrap();
+        let head = envelope::seal_bound(&key(), ObjectKind::Pack, &plain, HEAD_BINDING).unwrap();
+        let err = open_stored_within(&key(), &MemoryVaultStore::new(), SEG, &head, u64::MAX)
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("more than its parts"), "{err}");
+    }
+
+    /// A staging store read once lets go of each part as it is added; an
+    /// ordinary one keeps them.
+    #[test]
+    fn a_store_read_once_hands_its_parts_over() {
+        let plain: Vec<u8> = (0..=255u8).cycle().take(500).collect();
+        let sealed = seal_object(&key(), ObjectKind::Pack, SEG, &plain, small(32)).unwrap();
+        let Sealed::Parts { head, parts } = &sealed else {
+            panic!()
+        };
+        let once = MemoryVaultStore::read_once();
+        put_sealed(&once, SEG, sealed.clone()).unwrap();
+        assert_eq!(open_object(&key(), &once, SEG, head).unwrap().1, plain);
+        assert_eq!(once.list("").unwrap(), vec![SEG.to_string()]);
+        let kept = stored(&sealed, SEG);
+        assert_eq!(open_object(&key(), &kept, SEG, head).unwrap().1, plain);
+        assert_eq!(kept.len(), parts.len() + 1);
     }
 
     #[test]
