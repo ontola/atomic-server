@@ -9,7 +9,10 @@ import {
   type VaultEnrollment,
 } from '../helpers/managed/vault';
 import { getManagedAccount } from '../helpers/managed/session';
-import { driveHostingState } from '../helpers/managed/driveHostingState';
+import {
+  driveHostingState,
+  type DriveHostingKind,
+} from '../helpers/managed/driveHostingState';
 
 type Services = {
   agent: string | undefined;
@@ -78,9 +81,10 @@ export function useDriveHostingStates() {
 
   return {
     refresh,
-    states: (subject: string) => {
+    /** One drive's hosting: a dot colour and a short label. */
+    state: (subject: string): { kind: DriveHostingKind; label: string } => {
       const canonical = canonicalizeScheme(subject);
-      const labels = driveHostingState(
+      const { kind, labels } = driveHostingState(
         store.isUnhostedDrive(subject),
         current?.servers.find(
           e => canonicalizeScheme(e.drive_subject) === canonical,
@@ -91,7 +95,7 @@ export function useDriveHostingStates() {
       if (offered && !current)
         labels.push(unavailable ? 'Cloud unknown' : 'Checking cloud…');
 
-      return labels.join(' · ');
+      return { kind, label: labels.join(' · ') };
     },
   };
 }

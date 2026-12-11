@@ -4,6 +4,7 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 ## UNRELEASED
 
+- Drive lists: the drive picker and Settings > Drives show the same drives, in the same order (private drive first, then most recently visited), with the drive's emoji or logo and a coloured hosting dot. A drive on a Cloud Server just says "Cloud server". Right-click a drive to remove it from your list, or to delete a drive that no server hosts (asking first, and saying when it exists only on this device). Drives that fail to load show muted and can be removed. The Cloud Vault and Cloud Server card moved from Account to Sync & devices; Profile is now "Profile & account" and the rest of Account is "Security".
 - Cloud Vault: whether a deleted resource stays deleted no longer depends on the order of the device ids. A deletion wins over edits made without knowing of it, and a resource re-created after the deletion survives. This also holds when the deletion reached the vault in a checkpoint. Packs gain optional `recreated_after` and `deleted_at` fields that older clients ignore.
 - Cloud Vault: a tab that still has a deleted resource open no longer puts the deleted content back into a resource another device re-created under the same address. The pull hands the re-created resource to the tab in place of its copy.
 - Cloud Vault says when a backup is too large to store (64 MiB per object) instead of failing silently: the drive is no longer shown as backed up and the vault panel gives the reason.

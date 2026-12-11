@@ -1,5 +1,4 @@
 import { FaRotateLeft } from 'react-icons/fa6';
-import { canonicalizeScheme } from '@tomic/lib';
 import { styled } from 'styled-components';
 import { Button } from '@tomic/ui/components/Button';
 import { useEffect } from 'react';
@@ -9,13 +8,11 @@ import {
   RESTORE_MISSING_DRIVE,
   type UseVaultBackup,
 } from '../../helpers/managed/useVaultBackup';
-import { hasManagedApi, managedFetch } from '../../helpers/managed/api';
 import { useSettings } from '../../helpers/AppSettings';
 import { constructOpenURL } from '../../helpers/navigation';
-import { useDriveHistory } from '../../hooks/useDriveHistory';
+import { useForgetDrive } from '../../hooks/useForgetDrive';
 import { useNavigateWithTransition } from '../../hooks/useNavigateWithTransition';
 import { usePrivateDrive } from '../../hooks/usePrivateDrive';
-import { useSavedDrives } from '../../hooks/useSavedDrives';
 
 import type { JSX } from 'react';
 
@@ -116,37 +113,12 @@ export function VaultRestoreAction({
 }
 
 /**
- * Tells the account service to stop listing `subject`, so the drive does not
- * return through the account catalog. `forget_only` is load-bearing: without it
- * the endpoint deletes the Cloud Vault backup. Best effort, never awaited by
- * the caller: the local forgetting stays the source of truth, and the catalog
- * refresh (30 s, focus) picks the removal up.
- */
-function forgetOnAccount(subject: string): void {
-  if (!hasManagedApi()) return;
-
-  void managedFetch('/drives/remove', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ drive_subject: subject, forget_only: true }),
-  })
-    .then(response => {
-      if (!response.ok) {
-        console.warn(
-          `Could not remove drive from account (${response.status})`,
-        );
-      }
-    })
-    .catch(error => console.warn('Could not remove drive from account', error));
-}
-
-/**
  * Its own component so the hooks below (private drive lookup, navigation) only
  * run once the button is shown: every other unavailable drive, including a
  * second device that is still signed out, must not pay for them.
  */
 function ForgetDriveButton({ subject }: { subject: string }): JSX.Element {
-  const forget = useForgetDrive(subject);
+  const forget = useForgetDriveAndLeave(subject);
 
   return (
     <Button subtle data-testid='vault-forget-drive' onClick={forget}>
@@ -156,25 +128,18 @@ function ForgetDriveButton({ subject }: { subject: string }): JSX.Element {
 }
 
 /**
- * Forgets `subject` in this client's lists (saved drives, recently visited)
- * and opens the private drive. Leaves the backup and every resource alone.
+ * Forgets `subject` in this client's lists (saved drives, recently visited,
+ * the account catalog) and opens the private drive. Leaves the backup and
+ * every resource alone.
  */
-function useForgetDrive(subject: string): () => void {
+function useForgetDriveAndLeave(subject: string): () => void {
   const { setDrive } = useSettings();
   const navigate = useNavigateWithTransition();
   const { privateDrive } = usePrivateDrive();
-  const [savedDrives, , unsaveDrive] = useSavedDrives();
-  const [, , removeFromHistory] = useDriveHistory();
+  const forgetDrive = useForgetDrive();
 
   return () => {
-    // One drive can be stored as `did:ad:` or `atomic:`; match any spelling.
-    const key = canonicalizeScheme(subject);
-    const saved = savedDrives.find(d => canonicalizeScheme(d) === key);
-
-    if (saved) unsaveDrive(saved);
-
-    removeFromHistory(subject);
-    forgetOnAccount(subject);
+    forgetDrive(subject);
 
     if (!privateDrive) return;
 

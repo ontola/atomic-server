@@ -1568,6 +1568,7 @@ msgstr "Read"
 msgid "Write"
 msgstr "Write"
 
+#: ../data-browser/src/components/Drives/DriveRow.tsx
 #: ../data-browser/src/routes/UnavailableLazyRoute.tsx
 msgid "Unavailable"
 msgstr "Unavailable"
@@ -2034,7 +2035,6 @@ msgstr "Name your Collection"
 msgid "Set a value filter (optional)"
 msgstr "Set a value filter (optional)"
 
-#: ../data-browser/src/components/Drives/DrivesCard.tsx
 #: ../data-browser/src/components/SideBar/DriveSwitcher.tsx
 msgid "New Drive"
 msgstr "New Drive"
@@ -2062,9 +2062,7 @@ msgstr "New tag"
 msgid "Add tag"
 msgstr "Add tag"
 
-#. 0: label
-#. 0: label
-#: ../data-browser/src/components/SideBar/DriveSwitcher.tsx
+#. 0: entry.label
 #: ../data-browser/src/components/SideBar/DriveSwitcher.tsx
 msgid "Switch to {0}"
 msgstr "Switch to {0}"
@@ -2269,10 +2267,6 @@ msgstr "Add another property..."
 #: src/components/forms/ResourceForm.tsx
 msgid "In Atomic Data, any Resource could have any single Property. Use this field to add new property-value combinations to your resource."
 msgstr "In Atomic Data, any Resource could have any single Property. Use this field to add new property-value combinations to your resource."
-
-#: ../data-browser/src/components/Drives/DrivesCard.tsx
-msgid "Nothing to show"
-msgstr "Nothing to show"
 
 #: ../data-browser/src/routes/Share/AgentRights.tsx
 msgid "Read access. Toggle to remove access."
@@ -2603,6 +2597,7 @@ msgstr "Open tag page"
 msgid "Link copied to clipboard"
 msgstr "Link copied to clipboard"
 
+#: ../data-browser/src/components/Drives/DriveRow.tsx
 #: ../data-browser/src/components/ResourceContextMenu/ParentContextMenuTrigger.tsx
 msgid "More"
 msgstr "More"
@@ -2650,10 +2645,6 @@ msgstr "new {0}"
 #: src/components/forms/NewForm/NewFormTitle.tsx
 msgid "Toggle show Class details"
 msgstr "Toggle show Class details"
-
-#: ../data-browser/src/components/Drives/DriveRow.tsx
-msgid "Remove drive from list"
-msgstr "Remove drive from list"
 
 #: ../table-page/src/TablePage/NewColumnButton.tsx
 #: ../data-browser/src/components/ParentPicker/ParentPickerDialog.tsx
@@ -3871,20 +3862,12 @@ msgid "<0/> and{0} <1/> are typing"
 msgstr "<0/> and{0} <1/> are typing"
 
 #: ../data-browser/src/components/SideBar/DriveSwitcher.tsx
-msgid "Private drive"
-msgstr "Private drive"
-
-#: ../data-browser/src/components/SideBar/DriveSwitcher.tsx
 msgid "View and organize all your drives."
 msgstr "View and organize all your drives."
 
 #: ../data-browser/src/components/Settings/DriveSettings.tsx
 msgid "My drives"
 msgstr "My drives"
-
-#: ../data-browser/src/components/Settings/DriveSettings.tsx
-msgid "Recently visited"
-msgstr "Recently visited"
 
 #. 0: status.lastDriveSync.count.toLocaleString()
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
@@ -5746,10 +5729,6 @@ msgstr "Use Cloud Server"
 msgid "See plans"
 msgstr "See plans"
 
-#: ../data-browser/src/components/SideBar/DriveSwitcher.tsx
-msgid "Switch to your personal drive."
-msgstr "Switch to your personal drive."
-
 #: ../data-browser/src/hooks/useDriveHostingStates.ts
 msgid "Cloud unknown"
 msgstr "Cloud unknown"
@@ -5758,27 +5737,9 @@ msgstr "Cloud unknown"
 msgid "Checking cloud…"
 msgstr "Checking cloud…"
 
-#: ../data-browser/src/helpers/managed/driveHostingState.ts
 #: ../data-browser/src/views/DriveUnavailable.tsx
 msgid "Server"
 msgstr "Server"
-
-#: ../data-browser/src/helpers/managed/driveHostingState.ts
-#: ../data-browser/src/helpers/managed/driveHostingState.ts
-msgid "Server setup"
-msgstr "Server setup"
-
-#: ../data-browser/src/helpers/managed/driveHostingState.ts
-msgid "Server paused"
-msgstr "Server paused"
-
-#: ../data-browser/src/helpers/managed/driveHostingState.ts
-msgid "Server error"
-msgstr "Server error"
-
-#: ../data-browser/src/helpers/managed/driveHostingState.ts
-msgid "Server unknown"
-msgstr "Server unknown"
 
 #: ../data-browser/src/helpers/managed/driveHostingState.ts
 msgid "Local"
@@ -5803,10 +5764,6 @@ msgstr "Vault paused"
 #: ../data-browser/src/components/SideBar/DriveSwitcher.tsx
 msgid "Storage and hosting"
 msgstr "Storage and hosting"
-
-#: ../data-browser/src/components/SideBar/DriveSwitcher.tsx
-msgid "Local stays on your devices. Vault is encrypted backup. Server hosts a readable copy. Remote is another connected server."
-msgstr "Local stays on your devices. Vault is encrypted backup. Server hosts a readable copy. Remote is another connected server."
 
 #: ../data-browser/src/components/SideBar/AccountMenu.tsx
 #: ../data-browser/src/components/SideBar/FeedbackButton.tsx
@@ -9794,7 +9751,6 @@ msgstr "{0} more, open to see all"
 msgid "Show older messages ({0})"
 msgstr "Show older messages ({0})"
 
-#: ../data-browser/src/components/Settings/AccountSettings.tsx
 #: ../data-browser/src/components/SideBar/AccountMenu.tsx
 msgid "Profile"
 msgstr "Profile"
@@ -13186,35 +13142,9 @@ msgid "This secret belongs to a different agent. Paste the secret you just saved
 msgstr "This secret belongs to a different agent. Paste the secret you just saved for this account."
 
 #: ../data-browser/src/actions/appActions.ts
-msgid "Profile settings"
-msgstr "Profile settings"
-
-#: ../data-browser/src/actions/appActions.ts
-msgid "Your name, avatar and signing out."
-msgstr "Your name, avatar and signing out."
-
-#: ../data-browser/src/actions/appActions.ts
-#: ../data-browser/src/components/Settings/AccountSettings.tsx
-#: ../data-browser/src/components/Settings/AccountSettings.tsx
-msgid "Account & security"
-msgstr "Account & security"
-
-#: ../data-browser/src/actions/appActions.ts
-msgid "Sign in, recovery, your plan and this device."
-msgstr "Sign in, recovery, your plan and this device."
-
-#: ../data-browser/src/actions/appActions.ts
-msgid "Your drives and recently visited ones."
-msgstr "Your drives and recently visited ones."
-
-#: ../data-browser/src/actions/appActions.ts
 #: ../data-browser/src/routes/AppSettings.tsx
 msgid "Sync & devices"
 msgstr "Sync & devices"
-
-#: ../data-browser/src/actions/appActions.ts
-msgid "Where this drive syncs, and connecting a device."
-msgstr "Where this drive syncs, and connecting a device."
 
 #: ../data-browser/src/actions/appActions.ts
 msgid "Appearance settings"
@@ -14543,3 +14473,101 @@ msgstr "This drive is not backed up. It needs {0}, and Cloud Vault stores at mos
 #: ../data-browser/src/components/Vault/VaultPanel.tsx
 msgid "New changes are not being backed up. They need {0}, and Cloud Vault stores at most {1} in one backup."
 msgstr "New changes are not being backed up. They need {0}, and Cloud Vault stores at most {1} in one backup."
+
+#: ../data-browser/src/actions/appActions.ts
+#: ../data-browser/src/components/Settings/AccountSettings.tsx
+#: ../data-browser/src/components/Settings/AccountSettings.tsx
+msgid "Profile & account"
+msgstr "Profile & account"
+
+#: ../data-browser/src/actions/appActions.ts
+msgid "Your name, avatar, signing in and out."
+msgstr "Your name, avatar, signing in and out."
+
+#: ../data-browser/src/actions/appActions.ts
+msgid "Security settings"
+msgstr "Security settings"
+
+#: ../data-browser/src/actions/appActions.ts
+msgid "Recovery, connected apps and this device."
+msgstr "Recovery, connected apps and this device."
+
+#: ../data-browser/src/actions/appActions.ts
+msgid "All your drives, and removing them."
+msgstr "All your drives, and removing them."
+
+#: ../data-browser/src/actions/appActions.ts
+msgid "Cloud Vault, Cloud Server, your plan and connecting a device."
+msgstr "Cloud Vault, Cloud Server, your plan and connecting a device."
+
+#: ../data-browser/src/components/Drives/DriveRow.tsx
+msgid "This drive could not be opened on this device."
+msgstr "This drive could not be opened on this device."
+
+#: ../data-browser/src/components/Drives/DriveRow.tsx
+msgid "Current drive"
+msgstr "Current drive"
+
+#. 0: entry.label; 1: (e as Error).message
+#: ../data-browser/src/components/Drives/DriveMenu.tsx
+msgid "Could not delete {0}: {1}"
+msgstr "Could not delete {0}: {1}"
+
+#: ../data-browser/src/components/Drives/DriveMenu.tsx
+msgid "Your private drive cannot be removed"
+msgstr "Your private drive cannot be removed"
+
+#: ../data-browser/src/components/Drives/DriveMenu.tsx
+#: ../data-browser/src/components/Drives/DriveMenu.tsx
+msgid "Delete drive"
+msgstr "Delete drive"
+
+#: ../data-browser/src/components/Drives/DriveMenu.tsx
+msgid "Remove from my list"
+msgstr "Remove from my list"
+
+#: ../data-browser/src/components/Drives/DriveMenu.tsx
+msgid "The drive itself stays as it is."
+msgstr "The drive itself stays as it is."
+
+#: ../data-browser/src/components/Drives/DriveMenu.tsx
+msgid "This drive exists only on this device. Deleting it removes its data for good: there is no other copy."
+msgstr "This drive exists only on this device. Deleting it removes its data for good: there is no other copy."
+
+#: ../data-browser/src/components/Drives/DriveMenu.tsx
+msgid "Deleting this drive cannot be undone."
+msgstr "Deleting this drive cannot be undone."
+
+#. 0: entry.label
+#: ../data-browser/src/components/Drives/DriveMenu.tsx
+msgid "Delete {0}?"
+msgstr "Delete {0}?"
+
+#: ../data-browser/src/components/Settings/AccountSettings.tsx
+msgid "Security"
+msgstr "Security"
+
+#: ../data-browser/src/components/SideBar/DriveSwitcher.tsx
+msgid "Local stays on your devices. Vault is encrypted backup. Cloud server hosts a readable copy. Remote is another connected server."
+msgstr "Local stays on your devices. Vault is encrypted backup. Cloud server hosts a readable copy. Remote is another connected server."
+
+#: ../data-browser/src/helpers/managed/driveHostingState.ts
+msgid "Cloud server"
+msgstr "Cloud server"
+
+#: ../data-browser/src/helpers/managed/driveHostingState.ts
+#: ../data-browser/src/helpers/managed/driveHostingState.ts
+msgid "Cloud server setup"
+msgstr "Cloud server setup"
+
+#: ../data-browser/src/helpers/managed/driveHostingState.ts
+msgid "Cloud server paused"
+msgstr "Cloud server paused"
+
+#: ../data-browser/src/helpers/managed/driveHostingState.ts
+msgid "Cloud server error"
+msgstr "Cloud server error"
+
+#: ../data-browser/src/helpers/managed/driveHostingState.ts
+msgid "Cloud server unknown"
+msgstr "Cloud server unknown"

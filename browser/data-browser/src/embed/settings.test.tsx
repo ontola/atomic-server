@@ -99,7 +99,7 @@ vi.mock('@components/Settings', () => ({
   ),
 }));
 vi.mock('@components/Settings/AccountSettings', () => ({
-  AccountSettings: () => <section aria-label='Account & security' />,
+  AccountSettings: () => <section aria-label='Profile & account' />,
 }));
 vi.mock('@components/Settings/DriveSettings', () => ({
   DriveSettings: () => <section aria-label='Drive' />,
@@ -190,11 +190,11 @@ it('renders the full page outside the embed', async () => {
   renderPage();
 
   // Account and Drive load lazily, out of the embed's bundle.
-  expect(await screen.findByLabelText('Account & security')).toBeTruthy();
+  expect(await screen.findByLabelText('Profile & account')).toBeTruthy();
   expect(await screen.findByLabelText('Drive')).toBeTruthy();
 
   for (const label of [
-    'Account & security',
+    'Profile & account',
     'Drive',
     'Sync & devices',
     'Appearance',
@@ -223,7 +223,7 @@ it('renders only Appearance, without the chrome options, in the embed', () => {
   expect(screen.getByText('Hide templates on new resource page')).toBeTruthy();
 
   for (const label of [
-    'Account & security',
+    'Profile & account',
     'Drive',
     'Sync & devices',
     'Accessibility',

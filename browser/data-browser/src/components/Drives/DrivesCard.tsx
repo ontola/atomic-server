@@ -1,77 +1,60 @@
-import { NewInstanceButton } from '../../components/NewInstanceButton';
 import { Card } from '../../components/Card';
-import { server } from '@tomic/react';
+import { useResources } from '@tomic/react';
 import { styled } from 'styled-components';
 import { useSettings } from '../../helpers/AppSettings';
-import { DriveRow } from './DriveRow';
+import { useDriveHostingStates } from '../../hooks/useDriveHostingStates';
+import { useAllDrives } from '../../hooks/useAllDrives';
+import { usePrivateDrive } from '../../hooks/usePrivateDrive';
+import { DriveRow, driveEntry } from './DriveRow';
+import { useDriveMenu } from './DriveMenu';
 
 import type { JSX } from 'react';
 
-export interface DriveCardProps {
-  drives: string[];
-  labels?: Record<string, string>;
-  /** Lets a test name this list, since two of them render on the same page. */
-  testId?: string;
-  /** Which of these, if any, is the user's private drive. */
-  privateDrive?: string;
-  showNewOption?: boolean;
-  hideFavorite?: boolean;
-  onDriveSelect: (drive: string) => void;
-  onDriveRemove?: (drive: string) => void;
-}
-
 /**
- * The list of drives, one of which is the one you are on.
+ * Every drive this person has, in the drive picker's order and with the
+ * picker's labels: the picker shows the first ten of this same list.
  *
  * Lays out its own rows rather than reaching for CardRow, which is built for
  * blocks of content and pads accordingly — two rows of one word each came out
- * taller than the heading above them. CardInsideFull then pulled the rows wider
- * than their own padding, so the dividing line stopped short at both ends.
+ * taller than the heading above them.
  */
 export function DrivesCard({
-  drives,
-  labels,
-  testId,
-  privateDrive,
-  showNewOption,
-  hideFavorite,
   onDriveSelect,
-  onDriveRemove,
-}: DriveCardProps): JSX.Element {
+}: {
+  onDriveSelect: (drive: string) => void;
+}): JSX.Element {
   const { drive } = useSettings();
-
-  if (drives.length === 0 && !showNewOption) {
-    return <span data-testid={testId}>Nothing to show</span>;
-  }
+  const { privateDrive } = usePrivateDrive();
+  const { drives, catalogNames } = useAllDrives();
+  const resources = useResources(drives);
+  const hosting = useDriveHostingStates();
+  const entries = drives.map(subject =>
+    driveEntry({
+      subject,
+      resource: resources.get(subject),
+      catalogName: catalogNames[subject],
+      privateDrive,
+      drive,
+      hosting: hosting.state(subject),
+    }),
+  );
+  const { openMenu, menu } = useDriveMenu(subject =>
+    entries.find(e => e.subject === subject),
+  );
 
   return (
-    <ContainerCard data-testid={testId}>
+    <ContainerCard data-testid='my-drives'>
       <List role='radiogroup' aria-label='Drives'>
-        {drives.map(subject => (
+        {entries.map(entry => (
           <DriveRow
-            key={subject}
-            subject={subject}
-            label={labels?.[subject]}
-            selected={subject === drive}
-            isPrivate={subject === privateDrive}
-            // Never unstarrable: it is not in the list by choice, and a star
-            // that removes your home is a trap.
-            hideFavorite={hideFavorite || subject === privateDrive}
-            onRemove={onDriveRemove}
+            key={entry.subject}
+            entry={entry}
             onClick={onDriveSelect}
+            onMenu={openMenu}
           />
         ))}
       </List>
-      {showNewOption && (
-        <NewRow>
-          <StyledNewInstanceButton
-            klass={server.classes.drive}
-            subtle
-            icon
-            label='New Drive'
-          />
-        </NewRow>
-      )}
+      {menu}
     </ContainerCard>
   );
 }
@@ -93,21 +76,5 @@ const List = styled.div`
 
   > * + * {
     border-top: solid 1px ${p => p.theme.colors.bg2};
-  }
-`;
-
-const NewRow = styled.div`
-  border-top: solid 1px ${p => p.theme.colors.bg2};
-  padding: 0.5rem 0.75rem;
-`;
-
-const StyledNewInstanceButton = styled(NewInstanceButton)`
-  border: none;
-  box-shadow: none;
-  padding: 0;
-
-  &&:hover,
-  &&:focus-visible {
-    box-shadow: none;
   }
 `;
