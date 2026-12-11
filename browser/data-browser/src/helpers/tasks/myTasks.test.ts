@@ -6,8 +6,8 @@ import {
   dueGroup,
   groupTasks,
   isAssignedTo,
-  isTaskDone,
   localDateKey,
+  textSnippet,
 } from './myTasks';
 
 // Thursday 10 December 2026, local time.
@@ -53,6 +53,19 @@ describe('groupTasks', () => {
       [
         { subject: 'later', due: '2027-02-01', status: [Todo] },
         { subject: 'done', due: '2026-12-01', status: [Done] },
+        // Any resource: done by completed-at, whatever (if any) its status.
+        {
+          subject: 'completed',
+          due: undefined,
+          status: [Doing],
+          completedAt: 1,
+        },
+        {
+          subject: 'message-done',
+          due: undefined,
+          status: undefined,
+          completedAt: 1,
+        },
         { subject: 'none-new', due: undefined, status: [Todo], createdAt: 2 },
         { subject: 'none-old', due: undefined, status: [Todo], createdAt: 1 },
         { subject: 'overdue-b', due: '2026-12-08', status: [Doing] },
@@ -79,13 +92,7 @@ describe('groupTasks', () => {
   });
 });
 
-describe('isTaskDone and isAssignedTo', () => {
-  it('reads the shared Done tag', () => {
-    expect(isTaskDone([Done])).toBe(true);
-    expect(isTaskDone([Doing])).toBe(false);
-    expect(isTaskDone(undefined)).toBe(false);
-  });
-
+describe('isAssignedTo', () => {
   it('matches an agent in the assignees', () => {
     expect(
       isAssignedTo(['did:ad:agent:a', 'did:ad:agent:b'], 'did:ad:agent:b'),
@@ -100,5 +107,19 @@ describe('isTaskDone and isAssignedTo', () => {
       'atomic:agent:x',
       'did:ad:agent:x',
     ]);
+  });
+});
+
+describe('textSnippet', () => {
+  it('makes one plain line of a message', () => {
+    expect(textSnippet('**Can you** check\n\nthe `invoice`?')).toBe(
+      'Can you check the invoice?',
+    );
+  });
+
+  it('shortens long text and skips empty text', () => {
+    expect(textSnippet('a'.repeat(100), 10)).toBe(`${'a'.repeat(9)}…`);
+    expect(textSnippet('  ')).toBeUndefined();
+    expect(textSnippet(undefined)).toBeUndefined();
   });
 });

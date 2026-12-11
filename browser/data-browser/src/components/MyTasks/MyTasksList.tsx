@@ -2,6 +2,7 @@ import { styled } from 'styled-components';
 import {
   commits,
   core,
+  dataBrowser,
   taskSchema,
   unknownSubject,
   useCanWrite,
@@ -12,18 +13,17 @@ import {
   type Resource,
 } from '@tomic/react';
 import { IssueRow } from '@tomic/table-page/TablePage/Issues/IssueRow';
-import {
-  selectStatusModel,
-  statusValueFor,
-} from '@tomic/table-page/TablePage/Issues/issueStatus';
+import { selectStatusModel } from '@tomic/table-page/TablePage/Issues/issueStatus';
 import { LoaderBlock } from '@tomic/ui/components/Loader';
 import { useMyTasks } from '../../hooks/useMyTasks';
 import {
   dueDateKey,
   groupTasks,
   isAssignedTo,
+  textSnippet,
   type DueGroup,
 } from '../../helpers/tasks/myTasks';
+import { setDone } from '../../helpers/tasks/done';
 import { driveDisplayName } from '../../helpers/driveDisplayName';
 
 const { Todo, Doing, Blocked, Done } = taskSchema.tags;
@@ -54,9 +54,10 @@ function groupTitle(group: DueGroup): string {
 }
 
 /**
- * Every open row assigned to you, from every drive stored on this device,
- * grouped by due date. A row is a task through the shared `task/v1`
- * vocabulary, whatever table it is in; the rows are the issue list's.
+ * Everything open that is assigned to you, from every drive stored on this
+ * device, grouped by due date. Any resource is a task through the shared
+ * `task/v1` vocabulary (a table row, a document, a message); the rows are the
+ * issue list's. Done is `completed-at`, or a legacy Done status.
  */
 export function MyTasksList({ me }: { me: string }): React.JSX.Element {
   const store = useStore();
@@ -77,19 +78,14 @@ export function MyTasksList({ me }: { me: string }): React.JSX.Element {
       subject: r.subject,
       due: r.get(taskSchema.properties.dueDate),
       status: r.get(taskSchema.properties.status),
+      completedAt: r.get(taskSchema.properties.completedAt),
       createdAt: r.get(commits.properties.createdAt) as number | undefined,
     }));
   const groups = groupTasks(tasks, today);
 
   const toggle = async (subject: string, toClosed: boolean) => {
-    const target = statusValueFor(model, toClosed);
-
-    if (target === undefined) return;
-
     try {
-      const resource = store.getResourceLoading(subject);
-      await resource.set(model.property, target);
-      await resource.save();
+      await setDone(store.getResourceLoading(subject), toClosed);
     } catch (error) {
       store.notifyError(error as Error);
     }
@@ -100,14 +96,14 @@ export function MyTasksList({ me }: { me: string }): React.JSX.Element {
       <h1>My tasks</h1>
       <Scope>
         {scope === 'device'
-          ? 'Rows assigned to you in the drives stored on this device.'
-          : 'Rows assigned to you in this drive.'}
+          ? 'Everything assigned to you in the drives stored on this device.'
+          : 'Everything assigned to you in this drive.'}
       </Scope>
       {loading && <Skeleton />}
       {!loading && groups.length === 0 && (
         <Empty>
-          Nothing assigned to you. Add yourself to the Assignees of a row in a
-          task table, and it shows up here.
+          Nothing assigned to you. Assign yourself to a row, a document or a
+          message (Assign in its menu), and it shows up here.
         </Empty>
       )}
       {groups.map(({ group, tasks: inGroup }) => (
@@ -150,6 +146,18 @@ function MyTaskRow({
   const drive = useResource(driveSubject ?? unknownSubject);
   const [driveTitle] = useTitle(drive);
   const due = dueDateKey(resource.get(taskSchema.properties.dueDate));
+  // Anything can be assigned. A message has no name: show its text, and open
+  // the chat or the commented resource it belongs to.
+  const isMessage = resource.getClasses().includes(dataBrowser.classes.message);
+  const about = resource.get(dataBrowser.properties.about);
+  const title =
+    resource.get(core.properties.name) === undefined
+      ? textSnippet(resource.get(core.properties.description))
+      : undefined;
+  const linkTo = isMessage
+    ? ((typeof about === 'string' ? about : undefined) ??
+      (typeof parent === 'string' ? parent : undefined))
+    : undefined;
   const where = [
     typeof parent === 'string' ? tableTitle : undefined,
     driveSubject ? driveDisplayName(driveTitle, driveSubject) : undefined,
@@ -165,6 +173,8 @@ function MyTaskRow({
       readOnly={!canWrite}
       onToggleClosed={onToggleClosed}
       closeLabel='Done'
+      title={title}
+      linkTo={linkTo}
       meta={
         <>
           {due && <span>Due {formatDue(due)}</span>}
