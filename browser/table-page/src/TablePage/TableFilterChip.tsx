@@ -19,6 +19,7 @@ import {
   operatorLabel,
   operatorLabelForColumn,
   operatorsForDatatype,
+  ME_VALUE,
   type TableFilter,
 } from './tableFiltering.js';
 import type { DerivedColumnSpec } from './derivedColumns.js';
@@ -117,6 +118,10 @@ function FilterValueSummary({
   value: string;
   suffix?: string;
 }): JSX.Element {
+  if (value === ME_VALUE) {
+    return <span>me</span>;
+  }
+
   if (value.startsWith('http') || isAtomicIdentifier(value)) {
     return <ResourceInline subject={value} untabbable />;
   }

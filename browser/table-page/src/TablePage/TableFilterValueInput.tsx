@@ -1,13 +1,15 @@
-import { Datatype, Property, server } from '@tomic/react';
+import { core, Datatype, Property, server } from '@tomic/react';
 import { useLayoutEffect, useRef, type JSX } from 'react';
 import { ResourceSelector } from '@tomic/resource-ui/components/forms/ResourceSelector/index';
 import { BasicSelect } from '@tomic/ui/components/forms/BasicSelect';
+import { Column } from '@tomic/ui/components/Row';
 import {
   InputStyled,
   InputWrapper,
 } from '@tomic/ui/components/forms/InputStyles';
 import { TagOption } from './RowActionDialog.js';
 import { canonicalJson } from './canonicalJson.js';
+import { ME_VALUE } from './tableFiltering.js';
 
 interface TableFilterValueInputProps {
   property: Property;
@@ -66,6 +68,39 @@ export function TableFilterValueInput({
           <TagOption key={tag} subject={tag} />
         ))}
       </BasicSelect>
+    );
+  }
+
+  // An Agent column (assignees) can match whoever is looking: "me" is kept as
+  // a marker, so the same view shows each person their own rows.
+  if (
+    property.classType === core.classes.agent &&
+    (datatype === Datatype.ATOMIC_URL || datatype === Datatype.RESOURCEARRAY)
+  ) {
+    const isMe = value === ME_VALUE;
+
+    return (
+      <Column gap='0.5rem'>
+        <BasicSelect
+          aria-label='Match'
+          value={isMe ? ME_VALUE : 'someone'}
+          autoFocus={autoFocus}
+          disabled={disabled}
+          onChange={e => change(e.target.value === ME_VALUE ? ME_VALUE : '')}
+        >
+          <option value={ME_VALUE}>Me (whoever is viewing)</option>
+          <option value='someone'>A specific person</option>
+        </BasicSelect>
+        {!isMe && (
+          <ResourceSelector
+            value={value || undefined}
+            isA={core.classes.agent}
+            hideCreateOption
+            disabled={disabled}
+            setSubject={subject => change(subject ?? '')}
+          />
+        )}
+      </Column>
     );
   }
 

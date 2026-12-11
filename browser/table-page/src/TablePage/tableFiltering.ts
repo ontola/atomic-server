@@ -205,6 +205,13 @@ const UNITS: Record<DerivedValueKind, DerivedFilterUnit> = {
 /** The value that means "the moment the query runs". */
 export const NOW_VALUE = 'now';
 
+/**
+ * The value that means "whoever is looking" in a filter on an Agent column,
+ * such as a task's assignees: stored as this marker, not a subject, so each
+ * viewer of the same view sees their own rows ("Assigned to me").
+ */
+export const ME_VALUE = 'me';
+
 export function derivedFilterUnit(spec: DerivedColumnSpec): DerivedFilterUnit {
   return UNITS[spec.valueKind ?? 'number'];
 }
@@ -221,6 +228,8 @@ export function splitFilters(
   filters: TableFilter[],
   derivedColumns: DerivedColumnSpec[],
   now: number,
+  /** The viewer's agent, for {@link ME_VALUE}. */
+  me?: string,
 ): {
   propVals: PropVal[];
   expressionFilters: ExpressionFilter[];
@@ -251,7 +260,8 @@ export function splitFilters(
       if (filter.property && supported) {
         propVals.push({
           property: filter.property,
-          value: filter.value,
+          // Without a signed-in agent the marker stays, and matches no one.
+          value: filter.value === ME_VALUE ? (me ?? ME_VALUE) : filter.value,
           operator: filter.operator,
         });
       } else {
