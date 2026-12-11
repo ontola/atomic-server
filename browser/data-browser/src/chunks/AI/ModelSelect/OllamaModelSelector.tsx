@@ -76,7 +76,8 @@ export const OllamaModelSelector: React.FC<OllamaModelSelectorProps> = ({
       <ErrorLook className={TAB_PANEL_HAS_ERROR_CLASS} role='alert'>
         Could not reach Ollama at {ollamaEndpoint}. Check that it is running and
         accepts requests from this app. Set this in the environment of Ollama
-        and restart it: <code>{originsSetting}</code>
+        and restart it:{' '}
+        <code style={{ overflowWrap: 'anywhere' }}>{originsSetting}</code>
       </ErrorLook>
     );
   }
