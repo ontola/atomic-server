@@ -14571,115 +14571,115 @@ msgstr "This view cannot connect an account"
 msgid "Return to the app"
 msgstr "Return to the app"
 
-#: ../data-browser/src/chunks/PluginRuns/syncablePlatform.ts
+#: ../data-browser/src/chunks/PluginRuns/syncablePlatformSchema.ts
 msgid "Built-in app"
 msgstr "Built-in app"
 
-#: ../data-browser/src/chunks/PluginRuns/syncablePlatform.ts
+#: ../data-browser/src/chunks/PluginRuns/syncablePlatformSchema.ts
 msgid "A registered app delivered by this Atomic Server release."
 msgstr "A registered app delivered by this Atomic Server release."
 
-#: ../data-browser/src/chunks/PluginRuns/syncablePlatform.ts
+#: ../data-browser/src/chunks/PluginRuns/syncablePlatformSchema.ts
 msgid "Legacy Accounts container"
 msgstr "Legacy Accounts container"
 
-#: ../data-browser/src/chunks/PluginRuns/syncablePlatform.ts
+#: ../data-browser/src/chunks/PluginRuns/syncablePlatformSchema.ts
 msgid "Installation-owned compatibility data retained after moving source roots directly under the App."
 msgstr "Installation-owned compatibility data retained after moving source roots directly under the App."
 
-#: ../data-browser/src/chunks/PluginRuns/syncablePlatform.ts
+#: ../data-browser/src/chunks/PluginRuns/syncablePlatformSchema.ts
 msgid "Integration API description"
 msgstr "Integration API description"
 
-#: ../data-browser/src/chunks/PluginRuns/syncablePlatform.ts
+#: ../data-browser/src/chunks/PluginRuns/syncablePlatformSchema.ts
 msgid "Public composed OpenAPI metadata saved from the configured integration catalog."
 msgstr "Public composed OpenAPI metadata saved from the configured integration catalog."
 
-#: ../data-browser/src/chunks/PluginRuns/syncablePlatform.ts
+#: ../data-browser/src/chunks/PluginRuns/syncablePlatformSchema.ts
 msgid "Integration API selection"
 msgstr "Integration API selection"
 
-#: ../data-browser/src/chunks/PluginRuns/syncablePlatform.ts
+#: ../data-browser/src/chunks/PluginRuns/syncablePlatformSchema.ts
 msgid "Public catalog consumer selections for the saved API description."
 msgstr "Public catalog consumer selections for the saved API description."
 
-#: ../data-browser/src/chunks/PluginRuns/syncablePlatform.ts
+#: ../data-browser/src/chunks/PluginRuns/syncablePlatformSchema.ts
 msgid "Integration connection manager"
 msgstr "Integration connection manager"
 
-#: ../data-browser/src/chunks/PluginRuns/syncablePlatform.ts
+#: ../data-browser/src/chunks/PluginRuns/syncablePlatformSchema.ts
 msgid "A native provider setup resource accessed from Apps rather than the drive tree."
 msgstr "A native provider setup resource accessed from Apps rather than the drive tree."
 
-#: ../data-browser/src/chunks/PluginRuns/syncablePlatform.ts
+#: ../data-browser/src/chunks/PluginRuns/syncablePlatformSchema.ts
 msgid "Principal App index"
 msgstr "Principal App index"
 
-#: ../data-browser/src/chunks/PluginRuns/syncablePlatform.ts
+#: ../data-browser/src/chunks/PluginRuns/syncablePlatformSchema.ts
 msgid "Native lookup hint for validated principal Apps; registrations remain authoritative."
 msgstr "Native lookup hint for validated principal Apps; registrations remain authoritative."
 
-#: ../data-browser/src/chunks/PluginRuns/syncablePlatform.ts
+#: ../data-browser/src/chunks/PluginRuns/syncablePlatformSchema.ts
 msgid "Principal App registration key"
 msgstr "Principal App registration key"
 
-#: ../data-browser/src/chunks/PluginRuns/syncablePlatform.ts
+#: ../data-browser/src/chunks/PluginRuns/syncablePlatformSchema.ts
 msgid "Native-only typed principal installation identity; independent of physical location."
 msgstr "Native-only typed principal installation identity; independent of physical location."
 
-#: ../data-browser/src/chunks/PluginRuns/syncablePlatform.ts
+#: ../data-browser/src/chunks/PluginRuns/syncablePlatformSchema.ts
 msgid "Principal App registration complete"
 msgstr "Principal App registration complete"
 
-#: ../data-browser/src/chunks/PluginRuns/syncablePlatform.ts
+#: ../data-browser/src/chunks/PluginRuns/syncablePlatformSchema.ts
 msgid "Native recovery marker written after promotion reaches its drive destination."
 msgstr "Native recovery marker written after promotion reaches its drive destination."
 
-#: ../data-browser/src/chunks/PluginRuns/syncablePlatform.ts
+#: ../data-browser/src/chunks/PluginRuns/syncablePlatformSchema.ts
 msgid "Registered principal App"
 msgstr "Registered principal App"
 
-#: ../data-browser/src/chunks/PluginRuns/syncablePlatform.ts
+#: ../data-browser/src/chunks/PluginRuns/syncablePlatformSchema.ts
 msgid "Native-only registration target retained across same-drive moves."
 msgstr "Native-only registration target retained across same-drive moves."
 
-#: ../data-browser/src/chunks/PluginRuns/syncablePlatform.ts
+#: ../data-browser/src/chunks/PluginRuns/syncablePlatformSchema.ts
 msgid "Connected platform tables"
 msgstr "Connected platform tables"
 
-#: ../data-browser/src/chunks/PluginRuns/syncablePlatform.ts
+#: ../data-browser/src/chunks/PluginRuns/syncablePlatformSchema.ts
 msgid "Drive-owned lookup of platform identity to Atomic table, independent of parent path."
 msgstr "Drive-owned lookup of platform identity to Atomic table, independent of parent path."
 
-#: ../data-browser/src/chunks/PluginRuns/syncablePlatform.ts
+#: ../data-browser/src/chunks/PluginRuns/syncablePlatformSchema.ts
 msgid "Syncable platform ID"
 msgstr "Syncable platform ID"
 
-#: ../data-browser/src/chunks/PluginRuns/syncablePlatform.ts
+#: ../data-browser/src/chunks/PluginRuns/syncablePlatformSchema.ts
 msgid "Platform identifier in the selected integration proxy catalog."
 msgstr "Platform identifier in the selected integration proxy catalog."
 
-#: ../data-browser/src/chunks/PluginRuns/syncablePlatform.ts
+#: ../data-browser/src/chunks/PluginRuns/syncablePlatformSchema.ts
 msgid "Integration proxy origin"
 msgstr "Integration proxy origin"
 
-#: ../data-browser/src/chunks/PluginRuns/syncablePlatform.ts
+#: ../data-browser/src/chunks/PluginRuns/syncablePlatformSchema.ts
 msgid "The HTTPS origin of the proxy describing this platform."
 msgstr "The HTTPS origin of the proxy describing this platform."
 
-#: ../data-browser/src/chunks/PluginRuns/syncablePlatform.ts
+#: ../data-browser/src/chunks/PluginRuns/syncablePlatformSchema.ts
 msgid "Principal App registration"
 msgstr "Principal App registration"
 
-#: ../data-browser/src/chunks/PluginRuns/syncablePlatform.ts
+#: ../data-browser/src/chunks/PluginRuns/syncablePlatformSchema.ts
 msgid "Native uniqueness registration outside any integration iframe write root."
 msgstr "Native uniqueness registration outside any integration iframe write root."
 
-#: ../data-browser/src/chunks/PluginRuns/syncablePlatform.ts
+#: ../data-browser/src/chunks/PluginRuns/syncablePlatformSchema.ts
 msgid "Syncable account"
 msgstr "Syncable account"
 
-#: ../data-browser/src/chunks/PluginRuns/syncablePlatform.ts
+#: ../data-browser/src/chunks/PluginRuns/syncablePlatformSchema.ts
 msgid "A connected account through which remote collection instances can be discovered."
 msgstr "A connected account through which remote collection instances can be discovered."
 
@@ -14717,38 +14717,6 @@ msgstr "Add {0} to drive"
 #: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
 msgid "Integration proxy apps"
 msgstr "Integration proxy apps"
-
-#: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
-msgid "GitLab"
-msgstr "GitLab"
-
-#: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
-msgid "Todoist"
-msgstr "Todoist"
-
-#: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
-msgid "Spotify"
-msgstr "Spotify"
-
-#: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
-msgid "Airtable"
-msgstr "Airtable"
-
-#: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
-msgid "Discord"
-msgstr "Discord"
-
-#: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
-msgid "Notion"
-msgstr "Notion"
-
-#: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
-msgid "Moneybird"
-msgstr "Moneybird"
-
-#: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
-msgid "Clockify"
-msgstr "Clockify"
 
 #: ../data-browser/src/chunks/PluginRuns/SyncableCollectionView.tsx
 msgid "Loading stored rows…"
@@ -14857,3 +14825,7 @@ msgstr "Related collections"
 #: ../table-page/src/TablePage/TableViewTabs.tsx
 msgid "Syncable Collections"
 msgstr "Syncable Collections"
+
+#: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
+msgid "OpenAPI document"
+msgstr "OpenAPI document"
