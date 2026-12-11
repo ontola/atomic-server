@@ -36,6 +36,7 @@ import { addIf } from '../../../helpers/addIf.js';
 import { Row } from '@tomic/ui/components/Row';
 import React from 'react';
 import { externalOrigin, searchLoadedExternal } from './loadedExternal.js';
+import { useAgentOptions } from '../../../hooks/useAgentOptions.js';
 
 /**
  * Options shown at the top of the results when the `isA` prop matches a key in this object.
@@ -73,6 +74,8 @@ interface SearchBoxWindowProps {
   searchValue: string;
   isA?: string;
   scopes?: string[];
+  /** The drive to search in; the open drive by default. */
+  drive?: string;
   placeholder?: string;
   allowsOnly?: string[];
   triggerRef: RefObject<HTMLButtonElement | null>;
@@ -91,6 +94,7 @@ export function SearchBoxWindow({
   onChange,
   isA,
   scopes,
+  drive: driveProp,
   placeholder,
   triggerRef,
   allowsOnly,
@@ -98,11 +102,12 @@ export function SearchBoxWindow({
   onSelect,
   onCreateItem,
 }: SearchBoxWindowProps): JSX.Element {
-  const { drive } = useSettings();
+  const { drive: openDrive } = useSettings();
+  const drive = driveProp ?? openDrive;
   const store = useStore();
 
   const [index, setIndex] = useState<number | undefined>(undefined);
-  const [results, setResults] = useState<string[]>([]);
+  const [searchResults, setResults] = useState<string[]>([]);
   const [searchError, setSearchError] = useState<Error | undefined>();
   const [valueIsURL, setValueIsURL] = useState(false);
 
@@ -112,8 +117,24 @@ export function SearchBoxWindow({
 
   const isAboveTrigger = below < remToPixels(BOX_HEIGHT_REM);
 
+  // An Agent picker offers you and the drive's people first: their agents live
+  // outside the drive, so the drive-scoped search below never finds them. App
+  // identities, which do live in the drive, go last. A caller that passes
+  // `scopes` or `allowsOnly` asked for exactly those.
+  const results = useAgentOptions(
+    drive,
+    scopes || allowsOnly ? undefined : isA,
+    searchValue,
+    searchResults,
+  );
+
   const showCreateOption =
-    !!onCreateItem && !!searchValue && !valueIsURL && !allowsOnly;
+    !!onCreateItem &&
+    !!searchValue &&
+    !valueIsURL &&
+    !allowsOnly &&
+    // An Agent is a key pair: a name alone does not make one.
+    isA !== core.classes.agent;
 
   const standardOptions = useMemo(() => {
     if (!searchValue && isA && isA in STANDARD_OPTIONS) {
@@ -444,7 +465,7 @@ const ServerSearchUnit = ({
       // If a classtype is given we want to prefill the searchbox with data.
       allowEmptyQuery: !!isA,
     }),
-    [isA, scopes],
+    [isA, scopes, drive],
   );
 
   const { results, error } = useServerSearch(searchValue, searchOptions);

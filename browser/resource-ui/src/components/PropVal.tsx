@@ -141,8 +141,10 @@ export const PropValRow = styled.div<PropValRowProps>`
   column-gap: 1rem;
   row-gap: 0.15rem;
 
-  @container ${ALL_PROPS_CONTAINER} (min-width: 500px) {
-    grid-template-columns: minmax(0, 12rem) minmax(0, 1fr);
+  /* Two columns from about the width of a dialog on a laptop: below that the
+     labels go above their values, as on a phone. */
+  @container ${ALL_PROPS_CONTAINER} (min-width: 360px) {
+    grid-template-columns: minmax(0, 11rem) minmax(0, 1fr);
 
     /* An expanded JSON value needs the full width. */
     &:has(.${JSON_RENDERER_CLASS}) {

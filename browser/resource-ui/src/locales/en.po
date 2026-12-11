@@ -118,6 +118,7 @@ msgstr "AI Agents"
 #: ../data-browser/src/chunks/Plugins/InstallationReviewDialog.tsx
 #: ../data-browser/src/chunks/Website/WebsitePage.tsx
 #: ../data-browser/src/chunks/Website/WebsitePage.tsx
+#: ../data-browser/src/components/Assign/AssignDialogHost.tsx
 #: ../data-browser/src/components/Cloud/DriveAddress.tsx
 #: ../data-browser/src/components/ConnectAppForm.tsx
 #: ../data-browser/src/components/HostUI/hostUIDialogs.tsx
@@ -1937,6 +1938,7 @@ msgstr "folder"
 msgid "Pick a resource"
 msgstr "Pick a resource"
 
+#: ../data-browser/src/components/Assign/AssignDialogHost.tsx
 #: ../data-browser/src/views/Installation/AssignRights.tsx
 msgid "Assign"
 msgstr "Assign"
@@ -2604,6 +2606,7 @@ msgid "Link copied to clipboard"
 msgstr "Link copied to clipboard"
 
 #: ../data-browser/src/components/ResourceContextMenu/ParentContextMenuTrigger.tsx
+#: ../table-page/src/TablePage/ExpandedRowDialog.tsx
 msgid "More"
 msgstr "More"
 
@@ -8564,6 +8567,7 @@ msgid_plural "# comments"
 msgstr[0] "# comment"
 msgstr[1] "# comments"
 
+#: ../data-browser/src/actions/resourceActions.tsx
 #: ../table-page/src/TablePage/Issues/IssueRow.tsx
 msgid "Reopen"
 msgstr "Reopen"
@@ -14498,18 +14502,6 @@ msgstr "Later"
 msgid "No date"
 msgstr "No date"
 
-#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
-msgid "Rows assigned to you in the drives stored on this device."
-msgstr "Rows assigned to you in the drives stored on this device."
-
-#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
-msgid "Rows assigned to you in this drive."
-msgstr "Rows assigned to you in this drive."
-
-#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
-msgid "Nothing assigned to you. Add yourself to the Assignees of a row in a task table, and it shows up here."
-msgstr "Nothing assigned to you. Add yourself to the Assignees of a row in a task table, and it shows up here."
-
 #. 0: formatDue(due)
 #: ../data-browser/src/components/MyTasks/MyTasksList.tsx
 msgid "Due {0}"
@@ -14543,3 +14535,75 @@ msgstr "This drive is not backed up. It needs {0}, and Cloud Vault stores at mos
 #: ../data-browser/src/components/Vault/VaultPanel.tsx
 msgid "New changes are not being backed up. They need {0}, and Cloud Vault stores at most {1} in one backup."
 msgstr "New changes are not being backed up. They need {0}, and Cloud Vault stores at most {1} in one backup."
+
+#: src/components/forms/ValueForm/AssignMeButton.tsx
+msgid "<0/> Assign me"
+msgstr "<0/> Assign me"
+
+#: ../data-browser/src/actions/resourceActions.tsx
+msgid "Assign…"
+msgstr "Assign…"
+
+#: ../data-browser/src/actions/resourceActions.tsx
+msgid "Make someone responsible for this. It shows up in their My tasks."
+msgstr "Make someone responsible for this. It shows up in their My tasks."
+
+#: ../data-browser/src/actions/resourceActions.tsx
+msgid "Assign to me"
+msgstr "Assign to me"
+
+#: ../data-browser/src/actions/resourceActions.tsx
+msgid "Add yourself to the assignees. It shows up in My tasks."
+msgstr "Add yourself to the assignees. It shows up in My tasks."
+
+#: ../data-browser/src/actions/resourceActions.tsx
+msgid "Mark done"
+msgstr "Mark done"
+
+#: ../data-browser/src/actions/resourceActions.tsx
+msgid "Mark this as not done, so it is open again in My tasks."
+msgstr "Mark this as not done, so it is open again in My tasks."
+
+#: ../data-browser/src/actions/resourceActions.tsx
+msgid "Mark this as done. It leaves My tasks."
+msgstr "Mark this as done. It leaves My tasks."
+
+#: ../table-page/src/TablePage/TableFilterChip.tsx
+msgid "me"
+msgstr "me"
+
+#: ../table-page/src/TablePage/TableFilterValueInput.tsx
+msgid "Me (whoever is viewing)"
+msgstr "Me (whoever is viewing)"
+
+#: ../table-page/src/TablePage/TableFilterValueInput.tsx
+msgid "A specific person"
+msgstr "A specific person"
+
+#: ../table-page/src/TablePage/TableFilterValueInput.tsx
+msgid "Match"
+msgstr "Match"
+
+#: ../data-browser/src/components/Assign/AssignDialogHost.tsx
+msgid "Assigned"
+msgstr "Assigned"
+
+#: ../data-browser/src/components/Assign/AssignDialogHost.tsx
+msgid "Search people"
+msgstr "Search people"
+
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+msgid "Everything assigned to you in the drives stored on this device."
+msgstr "Everything assigned to you in the drives stored on this device."
+
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+msgid "Everything assigned to you in this drive."
+msgstr "Everything assigned to you in this drive."
+
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+msgid "Nothing assigned to you. Assign yourself to a row, a document or a message (Assign in its menu), and it shows up here."
+msgstr "Nothing assigned to you. Assign yourself to a row, a document or a message (Assign in its menu), and it shows up here."
+
+#: ../table-page/src/TablePage/ExpandedRowDialog.tsx
+msgid "Open as page"
+msgstr "Open as page"

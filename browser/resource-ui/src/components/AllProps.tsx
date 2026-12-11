@@ -11,7 +11,7 @@ import type { JSX } from 'react';
 type Props = {
   resource: Resource;
   /** A list of property subjects (URLs) that need not be rendered */
-  except?: string[];
+  except?: readonly string[];
   /** If set to true, adds a button which opens up a form for each property */
   editable?: boolean;
   /**
@@ -69,7 +69,7 @@ function AllProps({
  */
 function useSortedProps(
   resource: Resource,
-  exept: string[],
+  exept: readonly string[],
   editable: boolean,
 ): string[] {
   const classResource = useResource<Core.Class>(resource.getClasses()[0]);
@@ -112,16 +112,12 @@ const AllPropsWrapper = styled.div<{ $basic: boolean | undefined }>`
 
   display: flex;
   flex-direction: column;
-  border-radius: ${p => resourceTheme(p.theme).radius};
 
   ${p =>
     !p.$basic &&
     css`
-      background-color: ${resourceTheme(p.theme).colors.bg};
-      border: 1px solid ${resourceTheme(p.theme).colors.bg2};
-
       & > * {
-        padding: 0.45rem 0.75rem;
+        padding-block: 0.45rem;
       }
 
       & > * + * {

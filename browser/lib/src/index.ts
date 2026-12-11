@@ -380,7 +380,7 @@ export {
 } from './plugin-install.js';
 export * from './integration-actions.js';
 
-export { taskSchema } from './task-schema.js';
+export { taskSchema, isResourceDone } from './task-schema.js';
 export {
   workSchema,
   contactSchema,

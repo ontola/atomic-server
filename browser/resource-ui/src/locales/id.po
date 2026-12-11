@@ -118,6 +118,7 @@ msgstr "Agen AI"
 #: ../data-browser/src/chunks/Plugins/InstallationReviewDialog.tsx
 #: ../data-browser/src/chunks/Website/WebsitePage.tsx
 #: ../data-browser/src/chunks/Website/WebsitePage.tsx
+#: ../data-browser/src/components/Assign/AssignDialogHost.tsx
 #: ../data-browser/src/components/Cloud/DriveAddress.tsx
 #: ../data-browser/src/components/ConnectAppForm.tsx
 #: ../data-browser/src/components/HostUI/hostUIDialogs.tsx
@@ -1937,6 +1938,7 @@ msgstr "folder"
 msgid "Pick a resource"
 msgstr "Pilih sumber daya"
 
+#: ../data-browser/src/components/Assign/AssignDialogHost.tsx
 #: ../data-browser/src/views/Installation/AssignRights.tsx
 msgid "Assign"
 msgstr "Tetapkan"
@@ -2603,6 +2605,7 @@ msgid "Link copied to clipboard"
 msgstr "Tautan disalin ke papan klip"
 
 #: ../data-browser/src/components/ResourceContextMenu/ParentContextMenuTrigger.tsx
+#: ../table-page/src/TablePage/ExpandedRowDialog.tsx
 msgid "More"
 msgstr "Lainnya"
 
@@ -8561,6 +8564,7 @@ msgid "# comment"
 msgid_plural "# comments"
 msgstr[0] "# komentar"
 
+#: ../data-browser/src/actions/resourceActions.tsx
 #: ../table-page/src/TablePage/Issues/IssueRow.tsx
 msgid "Reopen"
 msgstr "Buka kembali"
@@ -14487,18 +14491,6 @@ msgstr "Nanti"
 msgid "No date"
 msgstr "Tanpa tanggal"
 
-#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
-msgid "Rows assigned to you in the drives stored on this device."
-msgstr "Baris yang ditugaskan kepada Anda di drive yang tersimpan di perangkat ini."
-
-#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
-msgid "Rows assigned to you in this drive."
-msgstr "Baris yang ditugaskan kepada Anda di drive ini."
-
-#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
-msgid "Nothing assigned to you. Add yourself to the Assignees of a row in a task table, and it shows up here."
-msgstr "Tidak ada yang ditugaskan kepada Anda. Tambahkan diri Anda ke Assignees sebuah baris di tabel tugas, dan baris itu akan muncul di sini."
-
 #. 0: formatDue(due)
 #: ../data-browser/src/components/MyTasks/MyTasksList.tsx
 msgid "Due {0}"
@@ -14532,3 +14524,75 @@ msgstr "Drive ini tidak dicadangkan. Drive ini memerlukan {0}, dan Cloud Vault m
 #: ../data-browser/src/components/Vault/VaultPanel.tsx
 msgid "New changes are not being backed up. They need {0}, and Cloud Vault stores at most {1} in one backup."
 msgstr "Perubahan baru tidak dicadangkan. Perubahan ini memerlukan {0}, dan Cloud Vault menyimpan paling banyak {1} dalam satu cadangan."
+
+#: src/components/forms/ValueForm/AssignMeButton.tsx
+msgid "<0/> Assign me"
+msgstr "<0/> Tugaskan ke saya"
+
+#: ../data-browser/src/actions/resourceActions.tsx
+msgid "Assign…"
+msgstr "Tugaskan…"
+
+#: ../data-browser/src/actions/resourceActions.tsx
+msgid "Make someone responsible for this. It shows up in their My tasks."
+msgstr "Jadikan seseorang bertanggung jawab atas ini. Ini muncul di Tugas saya miliknya."
+
+#: ../data-browser/src/actions/resourceActions.tsx
+msgid "Assign to me"
+msgstr "Tugaskan ke saya"
+
+#: ../data-browser/src/actions/resourceActions.tsx
+msgid "Add yourself to the assignees. It shows up in My tasks."
+msgstr "Tambahkan diri Anda ke penerima tugas. Ini muncul di Tugas saya."
+
+#: ../data-browser/src/actions/resourceActions.tsx
+msgid "Mark done"
+msgstr "Tandai selesai"
+
+#: ../data-browser/src/actions/resourceActions.tsx
+msgid "Mark this as not done, so it is open again in My tasks."
+msgstr "Tandai belum selesai, agar terbuka lagi di Tugas saya."
+
+#: ../data-browser/src/actions/resourceActions.tsx
+msgid "Mark this as done. It leaves My tasks."
+msgstr "Tandai selesai. Ini keluar dari Tugas saya."
+
+#: ../table-page/src/TablePage/TableFilterChip.tsx
+msgid "me"
+msgstr "saya"
+
+#: ../table-page/src/TablePage/TableFilterValueInput.tsx
+msgid "Me (whoever is viewing)"
+msgstr "Saya (siapa pun yang melihat)"
+
+#: ../table-page/src/TablePage/TableFilterValueInput.tsx
+msgid "A specific person"
+msgstr "Orang tertentu"
+
+#: ../table-page/src/TablePage/TableFilterValueInput.tsx
+msgid "Match"
+msgstr "Kecocokan"
+
+#: ../data-browser/src/components/Assign/AssignDialogHost.tsx
+msgid "Assigned"
+msgstr "Ditugaskan"
+
+#: ../data-browser/src/components/Assign/AssignDialogHost.tsx
+msgid "Search people"
+msgstr "Cari orang"
+
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+msgid "Everything assigned to you in the drives stored on this device."
+msgstr "Semua yang ditugaskan kepada Anda di drive yang tersimpan di perangkat ini."
+
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+msgid "Everything assigned to you in this drive."
+msgstr "Semua yang ditugaskan kepada Anda di drive ini."
+
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+msgid "Nothing assigned to you. Assign yourself to a row, a document or a message (Assign in its menu), and it shows up here."
+msgstr "Tidak ada yang ditugaskan kepada Anda. Tugaskan diri Anda ke baris, dokumen, atau pesan (Tugaskan di menunya), dan itu muncul di sini."
+
+#: ../table-page/src/TablePage/ExpandedRowDialog.tsx
+msgid "Open as page"
+msgstr "Buka sebagai halaman"

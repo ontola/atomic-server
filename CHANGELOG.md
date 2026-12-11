@@ -7,6 +7,14 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+- Right-click on a Kanban card opens the resource menu again. The board on the web is now a sandboxed catalog view, which had no way to ask for the menu; collection views get `collection.openMenu(subject, at)`, and a right-click on a row marked `data-atomic-subject` opens it.
+- A table row's dialog has an Open as page button and a More menu (the resource menu, which now shows above dialogs), an editable title, and the same property list as the resource's page: labels by property name, no border, and two columns whenever the dialog has room, also on a laptop.
+- A resource's default page lists its properties like the row dialog, and shows Add icon / Add cover on hover on the class line instead of on a line of their own.
+- Anything can be assigned, not only task rows: every resource you may change has "Assign…" (the agent picker), "Assign to me" and, once it has assignees, "Mark done" / "Reopen" in its menu and Cmd+J. A task's status decides whether it is done; anything without a status is done by the new `task/v1/completed-at` (a timestamp any resource can carry), which a status of Done also stamps and another status clears. My tasks lists anything assigned to you that is not done, a message by the start of its text.
+- Table filters on an Agent column (such as Assignees) can match "me", whoever is viewing, so one view shows each person their own rows. New Issue tracker and Project tasks tables get an "Assigned to me" view next to Board.
+- Property tables show a status or tag pill whole and centred on its line; it was cut off at the bottom and got a needless "Show all" chevron.
+- An Agent list such as a task's assignees has a one-click "Assign me" in the property table, shown while you are not in the list yet. Rights (`read`, `write`) are left to the Share dialog.
+- The Agent picker in the property table offers you first, then the people with rights on the drive, and finds them by name; it offered only app identities and found nobody by name, because people's agents live outside the drive it searched. App identities come last there and in table cells, and the picker no longer offers to create an Agent from a typed name.
 - Tighten what a fetch from another host may store, and what a rejected commit says back.
 - Cloud Vault: whether a deleted resource stays deleted no longer depends on the order of the device ids. A deletion wins over edits made without knowing of it, and a resource re-created after the deletion survives. This also holds when the deletion reached the vault in a checkpoint. Packs gain optional `recreated_after` and `deleted_at` fields that older clients ignore.
 - Cloud Vault: a tab that still has a deleted resource open no longer puts the deleted content back into a resource another device re-created under the same address. The pull hands the re-created resource to the tab in place of its copy.

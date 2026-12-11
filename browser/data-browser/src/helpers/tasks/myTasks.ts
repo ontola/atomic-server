@@ -1,5 +1,4 @@
-import { canonicalizeScheme, toLegacyScheme } from '@tomic/lib';
-import { taskSchema } from '@tomic/react';
+import { canonicalizeScheme, isResourceDone, toLegacyScheme } from '@tomic/lib';
 
 /** The groups of My tasks, in the order they are shown. */
 export type DueGroup = 'overdue' | 'today' | 'thisWeek' | 'later' | 'noDate';
@@ -52,15 +51,11 @@ export function dueGroup(due: unknown, today: Date): DueGroup {
   return 'later';
 }
 
-/** Whether a task's status says it is finished. */
-export function isTaskDone(status: unknown): boolean {
-  return Array.isArray(status) && status.includes(taskSchema.tags.Done);
-}
-
 export interface TaskLike {
   subject: string;
   due: unknown;
   status: unknown;
+  completedAt?: unknown;
   createdAt?: number;
 }
 
@@ -75,7 +70,7 @@ export function groupTasks<T extends TaskLike>(
   const byGroup = new Map<DueGroup, T[]>();
 
   for (const task of tasks) {
-    if (isTaskDone(task.status)) continue;
+    if (isResourceDone(task.completedAt, task.status)) continue;
 
     const group = dueGroup(task.due, today);
     const list = byGroup.get(group) ?? [];
@@ -113,4 +108,21 @@ export function agentSpellings(agent: string): string[] {
   return [
     ...new Set([agent, canonicalizeScheme(agent), toLegacyScheme(agent)]),
   ];
+}
+
+/**
+ * A one-line title for something assigned that has no name, such as a
+ * message: the start of its text, without Markdown marks.
+ */
+export function textSnippet(text: unknown, max = 80): string | undefined {
+  if (typeof text !== 'string') return undefined;
+
+  const line = text
+    .replace(/[#*_`>~[\]]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  if (!line) return undefined;
+
+  return line.length > max ? `${line.slice(0, max - 1).trimEnd()}…` : line;
 }

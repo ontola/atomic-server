@@ -44,6 +44,7 @@ import { isUnauthorized, RequestCancelledError } from './error.js';
 import { commits } from './ontologies/commits.js';
 import { core } from './ontologies/core.js';
 import { server } from './ontologies/server.js';
+import { taskSchema } from './task-schema.js';
 
 import {
   getKnownClassDefBySubject,
@@ -3497,6 +3498,7 @@ export class Resource<C extends OptionalClass = any> {
     this.removeUnsafe(propertyUrl);
     this._dirty = true;
     this.eventManager.emit(ResourceEvents.LocalChange, propertyUrl, undefined);
+    this.stampCompletedAt(propertyUrl, undefined);
   }
 
   /**
@@ -4494,6 +4496,7 @@ export class Resource<C extends OptionalClass = any> {
 
     // Write to Loro only — cache is rebuilt lazily on next get()
     this.loroSetProperty(prop, value as JSONValue);
+    this.stampCompletedAt(prop, value);
 
     if (tagDatatype) {
       const tags = this.getLoroDoc()?.getMap('datatypes');
@@ -4510,6 +4513,29 @@ export class Resource<C extends OptionalClass = any> {
       prop,
       value as JSONValue,
     );
+  }
+
+  /**
+   * Keeps `task/v1/completed-at` in step with a local status edit: Done stamps
+   * it (once), any other status or none clears it. Informational only: the
+   * status decides whether a task is done ({@link isResourceDone}).
+   */
+  private stampCompletedAt(prop: string, status: unknown): void {
+    if (prop !== taskSchema.properties.status) return;
+
+    const completedAt = taskSchema.properties.completedAt;
+    const done = [status].flat().includes(taskSchema.tags.Done);
+    const stamped = this.get(completedAt) !== undefined;
+
+    if (done && !stamped) {
+      const now = Date.now();
+      this.loroSetProperty(completedAt, now);
+      this.#cacheDirty = true;
+      this._dirty = true;
+      this.eventManager.emit(ResourceEvents.LocalChange, completedAt, now);
+    } else if (!done && stamped) {
+      this.remove(completedAt);
+    }
   }
 
   public removeUnsafe(prop: string): void {

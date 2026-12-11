@@ -1,4 +1,5 @@
-import { type JSX } from 'react';
+import { useMemo, type JSX } from 'react';
+import { DropdownPortalContext } from '@tomic/ui/components/Dropdown/dropdownContext';
 import { ResourceContextMenu } from './index';
 import { useResourceContextMenuState } from '@tomic/resource-ui/components/ResourceContextMenu/ResourceContextMenuContext';
 
@@ -12,6 +13,14 @@ import { useResourceContextMenuState } from '@tomic/resource-ui/components/Resou
  */
 export function ResourceContextMenuHost(): JSX.Element | null {
   const { state } = useResourceContextMenuState();
+  const openId = state?.openId;
+  // A modal dialog (a table row's dialog) sits in the top layer: a menu opened
+  // from inside it must render inside it too, or it ends up behind it. Picked
+  // when the menu opens, so a dialog one of its items opens does not move it.
+  const dialogPortal = useMemo(
+    () => (openId === undefined ? undefined : topDialogPortal()),
+    [openId],
+  );
 
   if (!state) {
     return null;
@@ -23,11 +32,30 @@ export function ResourceContextMenuHost(): JSX.Element | null {
   // dialogs its items open — Delete confirmation, "Use in code" — survive; they
   // live inside this component and would otherwise unmount the instant the menu
   // closed.
-  return (
+  const menu = (
     <ResourceContextMenu
       key={state.openId}
       subject={state.subject}
       anchorPoint={state.point}
     />
   );
+
+  if (dialogPortal) {
+    return (
+      <DropdownPortalContext value={{ current: dialogPortal }}>
+        {menu}
+      </DropdownPortalContext>
+    );
+  }
+
+  return menu;
+}
+
+/** The dropdown portal of the topmost open modal dialog, if any. */
+function topDialogPortal(): HTMLDivElement | undefined {
+  const portals = document.querySelectorAll<HTMLDivElement>(
+    'dialog[open] [data-dropdown-portal]',
+  );
+
+  return portals[portals.length - 1];
 }

@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 // @wc-ignore-file
-import { Datatype, type Property } from '@tomic/react';
+import { core, Datatype, type Property } from '@tomic/react';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
+import { ME_VALUE } from './tableFiltering.js';
 import { TableFilterValueInput } from './TableFilterValueInput.js';
 
 vi.mock('./RowActionDialog.js', () => ({
@@ -150,4 +151,30 @@ it('guards disabled values, normalization and resource-picker callbacks', () => 
   expect(reference.disabled).toBe(true);
   fireEvent.change(reference, { target: { value: 'other' } });
   expect(change).not.toHaveBeenCalled();
+});
+
+it('offers "me" for an Agent column, kept as the viewer marker', () => {
+  const change = vi.fn();
+  const agents = {
+    datatype: Datatype.RESOURCEARRAY,
+    classType: core.classes.agent,
+  } as Property;
+  const view = render(
+    <TableFilterValueInput property={agents} value='' onChange={change} />,
+  );
+  const match = screen.getByRole('combobox', { name: 'Match' });
+  // A specific person: the picker is there.
+  expect(screen.getByRole('textbox', { name: 'Reference' })).toBeTruthy();
+
+  fireEvent.change(match, { target: { value: ME_VALUE } });
+  expect(change).toHaveBeenLastCalledWith(ME_VALUE);
+
+  view.rerender(
+    <TableFilterValueInput
+      property={agents}
+      value={ME_VALUE}
+      onChange={change}
+    />,
+  );
+  expect(screen.queryByRole('textbox', { name: 'Reference' })).toBeNull();
 });
