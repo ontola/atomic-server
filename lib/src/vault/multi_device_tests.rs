@@ -1321,3 +1321,102 @@ fn a_pull_plan_names_only_what_the_cursor_lacks() {
     assert!(plan.behind);
     assert_eq!(plan.objects, Vec::<String>::new());
 }
+
+/// A deletes a note, and its next pass is a checkpoint, so the deletion first
+/// reaches the vault inside a checkpoint and in no segment. B has not pulled
+/// it and edits the note. The delete wins over an edit made without knowing
+/// of it, as it does when the deletion is in a segment: on a fresh restore and
+/// on every device that pulls, whichever lane sorts first. Before the
+/// checkpoint carried where its deletions are stored (`Pack::deleted_at`), B
+/// (which applies the checkpoint's tombstone) ended with the note deleted and
+/// every other device with B's edit of it.
+#[tokio::test]
+async fn a_deletion_only_in_a_checkpoint_wins_over_an_edit_made_without_it() {
+    for (run, lanes) in LANE_ORDERS.into_iter().enumerate() {
+        let vault = MemoryVaultStore::new();
+        let (a, b, c, drive, notes) =
+            three_devices_on_lanes(&format!("vault_md_ckpt_delete_{run}"), &vault, lanes).await;
+        let note = &notes[1];
+
+        a.db.remove_resource(&Subject::from_raw(note, None))
+            .await
+            .unwrap();
+        let checkpoint = a.checkpoint(&drive, &vault).await;
+        assert_eq!(checkpoint.kind, SegmentKind::Checkpoint);
+        assert_eq!(checkpoint.tombstones, 1);
+        b.rename(note, "edited on b, which never saw the delete")
+            .await;
+        assert_eq!(b.backup(&drive, &vault).await.unwrap().resources, 1);
+        let expected = (false, true, a.contents(&drive).await);
+
+        let d = Device::new(&format!("vault_md_ckpt_delete_{run}_d"), 'd').await;
+        let restored = d.restore(&vault).await;
+        assert_eq!(
+            restored.objects_unreadable, 0,
+            "lanes {lanes:?}: {restored:?}"
+        );
+        assert_eq!(
+            state_of(&d, &drive, note).await,
+            expected,
+            "restore, lanes {lanes:?}"
+        );
+
+        for (name, device) in [("c", &c), ("b", &b), ("a", &a)] {
+            assert_eq!(
+                device.pull(&vault).await,
+                0,
+                "pull on {name}, lanes {lanes:?}"
+            );
+            assert_eq!(
+                state_of(device, &drive, note).await,
+                expected,
+                "pull on {name}, lanes {lanes:?}"
+            );
+        }
+    }
+}
+
+/// The other half of the rule for a deletion only in a checkpoint: B pulls
+/// the checkpoint, so it has applied the deletion, and makes the note again.
+/// Its entry names the checkpoint, and the re-creation survives a restore and
+/// every pull, whichever lane sorts first.
+#[tokio::test]
+async fn a_recreation_after_a_deletion_only_in_a_checkpoint_survives() {
+    for (run, lanes) in LANE_ORDERS.into_iter().enumerate() {
+        let vault = MemoryVaultStore::new();
+        let (a, b, c, drive, notes) =
+            three_devices_on_lanes(&format!("vault_md_ckpt_recreate_{run}"), &vault, lanes).await;
+        let note = &notes[1];
+        let subject = Subject::from_raw(note, None);
+        let kept = b.db.get_resource(&subject).await.unwrap();
+
+        a.db.remove_resource(&subject).await.unwrap();
+        assert_eq!(a.checkpoint(&drive, &vault).await.tombstones, 1);
+        assert_eq!(b.pull(&vault).await, 0);
+        assert!(b.db.get_resource(&subject).await.is_err());
+        b.db.add_resource_opts(&kept, false, true, true)
+            .await
+            .unwrap();
+        crate::sync::tombstones::clear_tombstone(&b.db, note);
+        b.rename(note, "back on b").await;
+        assert_eq!(b.backup(&drive, &vault).await.unwrap().resources, 1);
+        let expected = (true, false, b.contents(&drive).await);
+
+        let d = Device::new(&format!("vault_md_ckpt_recreate_{run}_d"), 'd').await;
+        let restored = d.restore(&vault).await;
+        assert_eq!(restored.objects_unreadable, 0, "lanes {lanes:?}");
+        assert_eq!(
+            state_of(&d, &drive, note).await,
+            expected,
+            "restore, lanes {lanes:?}"
+        );
+        for (name, device) in [("c", &c), ("a", &a), ("b", &b)] {
+            assert_eq!(device.pull(&vault).await, 0, "pull on {name}");
+            assert_eq!(
+                state_of(device, &drive, note).await,
+                expected,
+                "pull on {name}, lanes {lanes:?}"
+            );
+        }
+    }
+}

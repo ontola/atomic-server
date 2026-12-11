@@ -112,6 +112,9 @@ struct Pack {
     // Optional, omitted when empty. subject -> lane -> segment: the deletions
     // of that subject this pack's entry was written after. See "Deletions".
     recreated_after: BTreeMap<String, BTreeMap<String, u32>>,
+    // Optional, omitted when empty; checkpoints only. subject -> lane ->
+    // segment: where each of `tombstones` is stored. See "Deletions".
+    deleted_at: BTreeMap<String, BTreeMap<String, u32>>,
 }
 
 struct PackEntry {
@@ -157,6 +160,10 @@ a 0.41.3 client reads a pack that has the field exactly as before
 (`a_reader_without_recreated_after_reads_a_pack_that_has_it`). A pack without
 it, from an older writer or because nothing in it was re-created, reads as
 "written without having seen any deletion in another lane". `format` stays 2.
+`deleted_at` is added the same way
+(`a_reader_without_deleted_at_reads_a_checkpoint_that_has_it` decodes it with
+the struct that has only `recreated_after`); a checkpoint without it reads as
+before: its deletions have no name.
 
 MessagePack rather than JSON because these are byte payloads, and base64ing
 every CRDT update into JSON would inflate the one thing the format exists to
@@ -388,6 +395,22 @@ that deletion.**
 - A checkpoint keeps the place the plan gives it: its entries apply over
   deletions from before it and lose to a deletion stored above its `observed`
   mark.
+- A checkpoint names where each of its deletions is stored (`deleted_at`). A
+  deletion made since the writer's last pass is in no segment, so it is named
+  by the checkpoint itself: lane `checkpoint:<device>`, the checkpoint's
+  number. One that came from a segment keeps that segment's name, which also
+  keeps it once the control plane prunes the segment. An importer treats such
+  a tombstone as one from a segment: it records the names, and skips the
+  tombstone when the subject was re-created after every deletion it names.
+  So an edit made without knowing of a deletion that is only in a checkpoint
+  loses to it on every reader. Before, the device that made the edit applied
+  the checkpoint's tombstone and kept the note deleted, while every other
+  device and a fresh restore kept the edit
+  (`a_deletion_only_in_a_checkpoint_wins_over_an_edit_made_without_it`, red
+  before; `a_recreation_after_a_deletion_only_in_a_checkpoint_survives`). A
+  deletion named by an older checkpoint does not decide over a newer
+  checkpoint's entries: only the newest checkpoint is read, so that stays the
+  plan's.
 
 So the outcome is a property of the objects, not of the order they are read
 in. `multi_device_tests.rs` runs each case with the lane ids in both orders
@@ -416,8 +439,8 @@ unsent. Tests: `a_pull_reports_the_document_a_recreation_took_the_place_of`
 
 Not done here:
 
-- A deletion that first reaches the vault inside a checkpoint has no segment
-  to be named by. For those the plan order still decides, as before.
+- A checkpoint written before `deleted_at` names none of its deletions; for
+  those the plan order still decides, as before.
 - A writer that keeps no record does not stamp: the desktop node (it never
   pulls) and 0.41.3 clients. Their edit of a subject another device deleted
   and re-created is dropped by a current reader, and a re-creation they write

@@ -109,8 +109,9 @@ pub struct LaneState {
     /// these are what an entry has to name to bring it back; once it exists
     /// again they are what its entries are stamped with
     /// ([`Pack::recreated_after`]). Only subjects that were ever deleted are
-    /// here. A deletion that reached the vault inside a checkpoint has no
-    /// segment and is not recorded.
+    /// here. A deletion that reached the vault inside a checkpoint is named by
+    /// that checkpoint ([`Pack::deleted_at`]); one in a checkpoint that does
+    /// not name it (written before that field) is not recorded.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub deleted_at: BTreeMap<String, Deletions>,
 }
@@ -230,16 +231,20 @@ pub fn commit_lane_state(
     // one download of this device's own checkpoint and never skips another's.
     state.applied_checkpoint = state.applied_checkpoint.max(committed.applied_checkpoint);
     state.imported_lanes = committed.imported_lanes;
-    // The parked record adds one thing: the segment this pass stored its own
-    // tombstones in. Everything else is what the imports recorded.
+    // The parked record adds one thing: the segment (or the checkpoint) this
+    // pass stored its own tombstones in. Everything else is what the imports
+    // recorded.
     let parked = std::mem::replace(&mut state.deleted_at, committed.deleted_at);
+    let own_checkpoint = checkpoint_seat(device_pubkey);
     for (subject, deletions) in parked {
-        if let Some(at) = deletions.get(device_pubkey) {
-            raise_deletion(
-                state.deleted_at.entry(subject).or_default(),
-                device_pubkey,
-                *at,
-            );
+        for lane in [device_pubkey, own_checkpoint.as_str()] {
+            if let Some(at) = deletions.get(lane) {
+                raise_deletion(
+                    state.deleted_at.entry(subject.clone()).or_default(),
+                    lane,
+                    *at,
+                );
+            }
         }
     }
     state.remember_tombstones(store, committed.checkpoint_tombstones);
@@ -270,6 +275,17 @@ fn raise_cursor(cursor: &mut VersionVectorMap, to: &VersionVectorMap) {
 fn raise_deletion(deletions: &mut Deletions, lane: &str, segment: u32) {
     let at = deletions.entry(lane.to_string()).or_default();
     *at = (*at).max(segment);
+}
+
+/// The lane a deletion that first reached the vault in `device`'s checkpoint
+/// is named by, with the checkpoint's number ([`Pack::deleted_at`]). Never a
+/// device pubkey, so it never names a segment.
+fn checkpoint_seat(device: &str) -> String {
+    format!("checkpoint:{device}")
+}
+
+fn is_checkpoint_seat(lane: &str) -> bool {
+    lane.starts_with("checkpoint:")
 }
 
 /// What one import learned, recorded in the lane state once it is done.
@@ -832,6 +848,8 @@ pub async fn export_vault_segment(
             Some((entry.subject.clone(), deletions.clone()))
         })
         .collect();
+    // Deleted since this lane's last pass: in no object yet.
+    let deleted_this_pass: BTreeSet<String> = tombstones.iter().cloned().collect();
     let (mut pack, kind, object_key, coverage) = if full {
         // Coverage is a claim the control plane acts on by deleting, so it
         // names only lanes whose ops this device can show it holds: its own,
@@ -871,6 +889,24 @@ pub async fn export_vault_segment(
                 device_pubkey,
                 segment,
             );
+        }
+    } else {
+        // A deletion made since this lane's last pass is in no segment: this
+        // checkpoint is where it is stored. The others keep the name they
+        // have, also once the segment that named them is pruned.
+        let seat = checkpoint_seat(device_pubkey);
+        let n = u32::try_from(checkpoint_n).unwrap_or(u32::MAX);
+        for subject in &pack.tombstones {
+            if deleted_this_pass.contains(subject) {
+                raise_deletion(
+                    state.deleted_at.entry(subject.clone()).or_default(),
+                    &seat,
+                    n,
+                );
+            }
+            if let Some(deletions) = state.deleted_at.get(subject) {
+                pack.deleted_at.insert(subject.clone(), deletions.clone());
+            }
         }
     }
 
@@ -1173,6 +1209,8 @@ struct Origin {
     recreated_after: BTreeMap<String, Deletions>,
     /// The pack's `observed`; only a checkpoint has one.
     observed: BTreeMap<String, u32>,
+    /// The pack's [`Pack::deleted_at`]; only a checkpoint has one.
+    deleted_at: BTreeMap<String, Deletions>,
 }
 
 impl Origin {
@@ -1263,9 +1301,13 @@ fn admit(store: &Db, ledger: &DeletionLedger, subject: &str, origin: &Origin) ->
         }
         return match known {
             // Stored above the checkpoint's mark for that lane: newer than it.
+            // A checkpoint's place among other checkpoints is the plan's to
+            // decide (only the newest is read), so a deletion named by an
+            // older checkpoint does not count here.
             Some(deletions)
                 if deletions.iter().any(|(lane, at)| {
-                    *at > origin.observed.get(lane).copied().unwrap_or(0)
+                    !is_checkpoint_seat(lane)
+                        && *at > origin.observed.get(lane).copied().unwrap_or(0)
                         && !origin.saw(subject, lane, *at)
                 }) =>
             {
@@ -1387,6 +1429,7 @@ pub async fn import_vault_objects(
             seat: parse_segment_key(object_key),
             recreated_after: pack.recreated_after,
             observed: pack.observed,
+            deleted_at: pack.deleted_at,
         };
 
         for entry in pack.entries {
@@ -1462,6 +1505,24 @@ pub async fn import_vault_objects(
                 let mut deletions = ledger.deleted_at.get(&pure).cloned().unwrap_or_default();
                 raise_deletion(&mut deletions, lane, *at);
                 ledger.set(&pure, deletions);
+            } else if let Some(seats) = origin.deleted_at.get(&pure).filter(|s| !s.is_empty()) {
+                // A checkpoint that names where its deletion is stored: the
+                // same as a segment's, for each name it gives.
+                let known = ledger.deleted_at.get(&pure);
+                let answered = seats.iter().all(|(lane, at)| {
+                    known
+                        .and_then(|deletions| deletions.get(lane))
+                        .is_some_and(|have| have >= at)
+                });
+                if answered && !crate::sync::tombstones::is_tombstoned(store, &pure) {
+                    continue;
+                }
+                let mut deletions = known.cloned().unwrap_or_default();
+                for (lane, at) in seats {
+                    raise_deletion(&mut deletions, lane, *at);
+                }
+                ledger.set(&pure, deletions);
+                ledger.in_vault.insert(pure.clone());
             } else {
                 ledger.in_vault.insert(pure.clone());
             }

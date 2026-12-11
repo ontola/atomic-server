@@ -1823,8 +1823,12 @@ it backs up itself (`planning/encrypted-vault-format.md`, "Pull").
   not uploaded yet (`a_deletion_not_uploaded_yet_survives_a_pull`). The first
   three failed before the rule, each in one lane order. `pack.rs`
   `a_reader_without_recreated_after_reads_a_pack_that_has_it` decodes a new
-  pack with the old struct. Not tested: a deletion that exists only in a
-  checkpoint, a writer that does not stamp (desktop node, 0.41.3) against a
+  pack with the old struct. A deletion that exists only in a checkpoint:
+  `a_deletion_only_in_a_checkpoint_wins_over_an_edit_made_without_it` (red
+  before the checkpoint named its deletions) and
+  `a_recreation_after_a_deletion_only_in_a_checkpoint_survives`; `pack.rs`
+  `a_reader_without_deleted_at_reads_a_checkpoint_that_has_it`. Not tested: a
+  writer that does not stamp (desktop node, 0.41.3) against a
   re-creation.
 - A re-creation reaching an open tab. Rust
   `a_pull_reports_the_document_a_recreation_took_the_place_of` (both lane

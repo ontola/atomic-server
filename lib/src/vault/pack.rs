@@ -96,6 +96,17 @@ pub struct Pack {
     /// "saw no deletion in another lane".
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub recreated_after: BTreeMap<String, Deletions>,
+    /// Checkpoints only: subject → where each deletion of it among
+    /// [`Self::tombstones`] is stored, as in [`Self::recreated_after`]. A
+    /// deletion that first reached the vault in a checkpoint is named by the
+    /// checkpoint (lane `checkpoint:<device pubkey>`, its number), one that
+    /// came from a segment keeps that segment's name, so a pruned segment's
+    /// deletion keeps its name too. Without a name, a reader cannot tell an
+    /// edit made without knowing of the deletion from a re-creation.
+    ///
+    /// Added 2026-12-11, optional and additive like `recreated_after`.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub deleted_at: BTreeMap<String, Deletions>,
 }
 
 /// Deletions of one subject, each named by the lane segment that stores its
@@ -111,6 +122,7 @@ impl Pack {
             coverage: BTreeMap::new(),
             observed: BTreeMap::new(),
             recreated_after: BTreeMap::new(),
+            deleted_at: BTreeMap::new(),
         }
     }
 
@@ -129,6 +141,7 @@ impl Pack {
             coverage,
             observed,
             recreated_after: BTreeMap::new(),
+            deleted_at: BTreeMap::new(),
         }
     }
 
@@ -288,6 +301,49 @@ mod tests {
         let bytes = plain.encode().unwrap();
         assert!(!bytes.windows(15).any(|w| w == b"recreated_after"));
         assert!(Pack::decode(&bytes).unwrap().recreated_after.is_empty());
+    }
+
+    /// `deleted_at` came after `recreated_after`: a reader that knows only
+    /// that one (or neither) still reads a checkpoint that carries it.
+    #[test]
+    fn a_reader_without_deleted_at_reads_a_checkpoint_that_has_it() {
+        #[derive(Deserialize)]
+        struct PreviousPack {
+            format: u8,
+            entries: Vec<PackEntry>,
+            tombstones: Vec<String>,
+            #[serde(default)]
+            coverage: BTreeMap<String, u32>,
+            #[serde(default)]
+            observed: BTreeMap<String, u32>,
+            #[serde(default)]
+            recreated_after: BTreeMap<String, Deletions>,
+        }
+
+        let mut pack = Pack::checkpoint(
+            sample().entries,
+            vec!["did:ad:drive/gone".into()],
+            BTreeMap::from([("dev-a".to_string(), 2u32)]),
+            BTreeMap::from([("dev-a".to_string(), 2u32)]),
+        );
+        pack.deleted_at.insert(
+            "did:ad:drive/gone".into(),
+            BTreeMap::from([("checkpoint:dev-a".to_string(), 4u32)]),
+        );
+        let encoded = pack.encode().unwrap();
+        let previous: PreviousPack = rmp_serde::from_slice(&encoded).unwrap();
+        assert_eq!(previous.format, PACK_FORMAT);
+        assert_eq!(previous.entries, pack.entries);
+        assert_eq!(previous.tombstones, pack.tombstones);
+        assert_eq!(previous.coverage, pack.coverage);
+        assert_eq!(previous.observed, pack.observed);
+        assert!(previous.recreated_after.is_empty());
+        assert_eq!(Pack::decode(&encoded).unwrap(), pack);
+
+        let plain = sample();
+        let bytes = plain.encode().unwrap();
+        assert!(!bytes.windows(10).any(|w| w == b"deleted_at"));
+        assert!(Pack::decode(&bytes).unwrap().deleted_at.is_empty());
     }
 
     #[test]
