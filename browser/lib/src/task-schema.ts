@@ -25,12 +25,15 @@ export const taskSchema = {
 } as const;
 
 /**
- * Whether a resource is done: it has `completed-at`, or (rows from before that
- * property) its status is Done.
+ * Whether a resource is done. A task status decides when there is one, so a
+ * reopened task is open even if a stale `completed-at` survived (an old
+ * client, a concurrent edit, a removed status). Without a status, the
+ * resource is done when it has `completed-at`.
  */
 export function isResourceDone(completedAt: unknown, status: unknown): boolean {
-  return (
-    completedAt !== undefined ||
-    (Array.isArray(status) && status.includes(taskSchema.tags.Done))
-  );
+  const statuses = [status].flat().filter(s => s !== undefined && s !== null);
+
+  if (statuses.length > 0) return statuses.includes(taskSchema.tags.Done);
+
+  return completedAt !== undefined && completedAt !== null;
 }

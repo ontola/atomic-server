@@ -85,7 +85,7 @@
     ],
     "https://atomicdata.dev/properties/name": "Completed at",
     "https://atomicdata.dev/properties/shortname": "completed-at",
-    "https://atomicdata.dev/properties/description": "When the resource was marked done. Any resource can carry it, not only a task row: a resource is done when it has this, or (for older rows) when its status is Done.",
+    "https://atomicdata.dev/properties/description": "When the resource was marked done. Any resource can carry it, not only a task row. A resource with a status is done when that status is Done; one without a status is done when it has this.",
     "https://atomicdata.dev/properties/datatype": "https://atomicdata.dev/datatypes/timestamp",
     "https://atomicdata.dev/properties/parent": "https://atomicdata.dev/task/v1",
     "https://atomicdata.dev/properties/read": [

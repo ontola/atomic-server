@@ -3,6 +3,8 @@ import { readFileSync } from 'node:fs';
 import { isResourceDone, taskSchema } from './task-schema.js';
 import { Resource } from './resource.js';
 import { Store } from './store.js';
+import { Datatype } from './datatypes.js';
+import { LoroList } from 'loro-crdt';
 it('ships each shared property and option with consistent embedded definitions', () => {
   const records = JSON.parse(
     readFileSync(
@@ -55,12 +57,54 @@ describe('done', () => {
     return resource;
   }
 
-  it('is done with completed-at, or with a legacy Done status', () => {
+  it('lets the status decide, and completed-at only without one', () => {
     expect(isResourceDone(undefined, undefined)).toBe(false);
     expect(isResourceDone(undefined, [Todo])).toBe(false);
-    expect(isResourceDone(1765000000000, undefined)).toBe(true);
-    expect(isResourceDone(1765000000000, [Todo])).toBe(true);
     expect(isResourceDone(undefined, [Done])).toBe(true);
+    expect(isResourceDone(1765000000000, undefined)).toBe(true);
+    expect(isResourceDone(1765000000000, [])).toBe(true);
+    // A stale stamp next to a reopened status (an old client, say).
+    expect(isResourceDone(1765000000000, [Todo])).toBe(false);
+  });
+
+  it('a stamp another writer left behind does not keep a reopened task done', async () => {
+    const a = row();
+    await a.set(status, [Done], false);
+    const b = row();
+    b.getLoroDoc()!.import(a.getLoroDoc()!.export({ mode: 'snapshot' }));
+
+    // B reopens it without touching completed-at, as a client from before
+    // that property (or a concurrent edit that keeps A's stamp) would.
+    const list = b
+      .getLoroDoc()!
+      .getMap('properties')
+      .setContainer(status, new LoroList());
+    list.insert(0, Todo);
+    b.getLoroDoc()!.commit();
+    const merged = b.getLoroDoc()!.getMap('properties').toJSON();
+
+    expect(merged[status]).toEqual([Todo]);
+    expect(merged[completedAt]).toBeTypeOf('number');
+    expect(isResourceDone(merged[completedAt], merged[status])).toBe(false);
+  });
+
+  it('removing the status, by any route, clears the stamp', async () => {
+    const resource = row();
+    await resource.set(status, [Done], false);
+    // Callers that remove instead of set (a frame patch with null, paste).
+    resource.remove(status);
+    expect(resource.get(completedAt)).toBeUndefined();
+    expect(
+      isResourceDone(resource.get(completedAt), resource.get(status)),
+    ).toBe(false);
+  });
+
+  it('does not stamp when validation rejects the status', async () => {
+    const resource = row();
+    await expect(
+      resource.set(status, 5 as never, true, Datatype.RESOURCEARRAY),
+    ).rejects.toThrow();
+    expect(resource.get(completedAt)).toBeUndefined();
   });
 
   it('setting status to Done stamps completed-at, once', async () => {

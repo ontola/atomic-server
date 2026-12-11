@@ -3498,6 +3498,7 @@ export class Resource<C extends OptionalClass = any> {
     this.removeUnsafe(propertyUrl);
     this._dirty = true;
     this.eventManager.emit(ResourceEvents.LocalChange, propertyUrl, undefined);
+    this.stampCompletedAt(propertyUrl, undefined);
   }
 
   /**
@@ -4431,10 +4432,6 @@ export class Resource<C extends OptionalClass = any> {
   ): Promise<void> {
     prop = canonicalPropKey(prop) as Prop;
 
-    if (prop === taskSchema.properties.status) {
-      this.stampCompletedAt(value);
-    }
-
     if (value === undefined) {
       // Removal is not a value to validate or a reason to fetch Property metadata.
       // `remove` emits the `LocalChange` for this property.
@@ -4499,6 +4496,7 @@ export class Resource<C extends OptionalClass = any> {
 
     // Write to Loro only — cache is rebuilt lazily on next get()
     this.loroSetProperty(prop, value as JSONValue);
+    this.stampCompletedAt(prop, value);
 
     if (tagDatatype) {
       const tags = this.getLoroDoc()?.getMap('datatypes');
@@ -4518,23 +4516,25 @@ export class Resource<C extends OptionalClass = any> {
   }
 
   /**
-   * A status of Done marks the resource done (`task/v1/completed-at`, now) and
-   * any other status reopens it. A local edit only: a synced change brings its
-   * own, and the server never stamps it.
+   * Keeps `task/v1/completed-at` in step with a local status edit: Done stamps
+   * it (once), any other status or none clears it. Informational only: the
+   * status decides whether a task is done ({@link isResourceDone}).
    */
-  private stampCompletedAt(status: unknown): void {
-    const prop = taskSchema.properties.completedAt;
+  private stampCompletedAt(prop: string, status: unknown): void {
+    if (prop !== taskSchema.properties.status) return;
+
+    const completedAt = taskSchema.properties.completedAt;
     const done = [status].flat().includes(taskSchema.tags.Done);
-    const stamped = this.get(prop) !== undefined;
+    const stamped = this.get(completedAt) !== undefined;
 
     if (done && !stamped) {
       const now = Date.now();
-      this.loroSetProperty(prop, now);
+      this.loroSetProperty(completedAt, now);
       this.#cacheDirty = true;
       this._dirty = true;
-      this.eventManager.emit(ResourceEvents.LocalChange, prop, now);
+      this.eventManager.emit(ResourceEvents.LocalChange, completedAt, now);
     } else if (!done && stamped) {
-      this.remove(prop);
+      this.remove(completedAt);
     }
   }
 

@@ -53,13 +53,14 @@ describe('groupTasks', () => {
       [
         { subject: 'later', due: '2027-02-01', status: [Todo] },
         { subject: 'done', due: '2026-12-01', status: [Done] },
-        // Any resource: done by completed-at, whatever (if any) its status.
+        // The status decides: a stale stamp does not hide a reopened task.
         {
-          subject: 'completed',
+          subject: 'reopened',
           due: undefined,
           status: [Doing],
           completedAt: 1,
         },
+        // Without a status, completed-at marks it done.
         {
           subject: 'message-done',
           due: undefined,
@@ -86,6 +87,7 @@ describe('groupTasks', () => {
       'overdue-b',
     ]);
     expect(groups[3].tasks.map(t => t.subject)).toEqual([
+      'reopened',
       'none-old',
       'none-new',
     ]);

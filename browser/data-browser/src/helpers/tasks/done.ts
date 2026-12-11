@@ -3,9 +3,10 @@ import { taskSchema, type Resource } from '@tomic/react';
 const { status, completedAt } = taskSchema.properties;
 
 /**
- * Marks any resource done or open again, and saves. `completed-at` decides;
- * a resource with a task status follows along (Done, or Todo when reopened),
- * and `Resource.set` stamps or clears `completed-at` with that status.
+ * Marks any resource done or open again, and saves. A resource with a task
+ * status gets Done, or Todo when reopened (the status decides, and
+ * `Resource.set` stamps or clears `completed-at` with it); one without a
+ * status is done by `completed-at` alone.
  */
 export async function setDone(
   resource: Resource,

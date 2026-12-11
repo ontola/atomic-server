@@ -33,11 +33,15 @@ project-management module.
   class you may write except conversations and properties. The picker is the
   Assignees field's (`useAgentOptions` through `SearchBox`), in a dialog
   opened through `assignDialogState`.
-- **Done is `task/v1/completed-at`** (timestamp), or a legacy Done status.
-  `Resource.set` on `task/v1/status` stamps it when Done and clears it
-  otherwise; local edits only, the server never stamps. `setDone` (My tasks,
+- **Done**: a status decides when there is one (Done or not); without a
+  status, `task/v1/completed-at` (timestamp) marks it done (`isResourceDone`).
+  A local `set`/`remove` of `task/v1/status` stamps `completed-at` when Done
+  and clears it otherwise, so it is informational for tasks; a stale stamp
+  (old client, concurrent edit) never hides a reopened task. The server never
+  stamps. `setDone` (My tasks,
   Mark done) sets it and moves a task status along (Done, Todo on reopen).
-- **"Assigned to me"**: a filter value `me` on an Agent column is resolved to
+- **"Assigned to me"**: the filter marker `did:ad:agent:me` (`ME_VALUE`; a bare
+  `me` on `task/v1/assignees` from older views) on an Agent column is resolved to
   the viewer when the query is compiled (`splitFilters`), so a view is per
   viewer. The task templates ship an "Assigned to me" table view next to
   Board; existing tables are untouched.
