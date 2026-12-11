@@ -123,11 +123,6 @@ async fn hold_open(ws: WsClient, hold: Duration, shared: &Shared) {
                 shared.held.fetch_add(1, Relaxed);
                 return;
             }
-            _ = ws.wait_closed() => {
-                shared.dropped.fetch_add(1, Relaxed);
-                shared.errors.add("dropped_while_holding: socket closed");
-                return;
-            }
             msg = rx.recv() => match msg {
                 Ok(WsMessage::Keepalive) => {
                     if let Some(t) = probe_sent.take() {
@@ -144,7 +139,11 @@ async fn hold_open(ws: WsClient, hold: Duration, shared: &Shared) {
                     last_inbound = Instant::now();
                 }
                 Err(RecvError::Lagged(_)) => {}
-                Err(RecvError::Closed) => return,
+                Err(RecvError::Closed) => {
+                    shared.dropped.fetch_add(1, Relaxed);
+                    shared.errors.add("dropped_while_holding: socket closed");
+                    return;
+                }
             },
             _ = tick.tick() => {
                 match probe_sent {

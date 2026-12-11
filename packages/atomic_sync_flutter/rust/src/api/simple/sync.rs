@@ -718,12 +718,6 @@ pub(crate) async fn fetch_other_drive(
     false
 }
 
-/// Iroh: known peers, then pkarr discover. Returns true if any sync ran.
-pub(crate) async fn try_auto_peer_sync(store: &atomic_lib::Db) -> Result<bool, String> {
-    let report = sync_connectivity_inner(store).await?;
-    Ok(report.imported > 0 || report.live_peers > 0)
-}
-
 /// Block until a local DB event arrives. Returns JSON, or None on timeout.
 pub async fn poll_db_event(timeout_ms: u32) -> Result<Option<String>, String> {
     let store = db()?;
