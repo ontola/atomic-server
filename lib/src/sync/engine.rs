@@ -2159,36 +2159,36 @@ pub(crate) async fn sync_push_chunks_for_agent(
     // Properties it uses. Test the Property's own ACL independently.
     let mut definitions = std::collections::HashMap::new();
     let mut properties = std::collections::HashMap::new();
-    let transmitted: std::collections::HashSet<_> =
-        entries.iter().map(|(s, _)| s.as_str()).collect();
+    let members = entries
+        .iter()
+        .map(|(s, _)| crate::identifiers::canonicalize_scheme(s))
+        .collect();
     for (subject, _) in entries {
         let Ok(props) = store.get_propvals(subject) else {
             continue;
         };
-        let mut used = Vec::new();
-        for field in props
-            .keys()
-            .filter(|s| crate::property_identity::is_property_id(s))
-        {
-            let field = crate::identifiers::canonicalize_scheme(field);
-            if transmitted.contains(field.as_str()) {
-                continue;
-            }
-            if !definitions.contains_key(&field) {
-                let identity = match store.get_resource_shallow(&field.as_str().into()) {
-                    Ok(r) if crate::hierarchy::check_read(store, &r, agent).await.is_ok() => {
-                        protocol::SyncProperty::from_definition(&r)
-                            .ok()
-                            .filter(|identity| identity.id().ok().as_ref() == Some(&field))
-                    }
-                    _ => None,
+        let fields =
+            crate::property_identity::used_property_ids(props.keys().map(String::as_str)).collect();
+        let used = protocol::SyncProperty::used_property_identities(
+            fields,
+            &members,
+            &mut definitions,
+            |field| async move {
+                let resource = match store.get_resource_shallow(&field.as_str().into()) {
+                    Ok(resource) => resource,
+                    Err(_) => return Ok(None),
                 };
-                definitions.insert(field.clone(), identity);
-            }
-            if let Some(identity) = &definitions[&field] {
-                used.push(identity.clone());
-            }
-        }
+                if crate::hierarchy::check_read(store, &resource, agent)
+                    .await
+                    .is_err()
+                {
+                    return Ok(None);
+                }
+                Ok(protocol::SyncProperty::from_definition(&resource).ok())
+            },
+        )
+        .await;
+        let Ok(used) = used else { continue };
         if !used.is_empty() {
             properties.insert(wire.subject(subject), used);
         }
@@ -2750,9 +2750,11 @@ pub async fn import_sync_push(
     } else {
         staged
             .iter()
-            .flat_map(|(r, _)| r.get_propvals().keys())
-            .filter(|p| crate::property_identity::is_property_id(p))
-            .map(|p| crate::identifiers::canonicalize_scheme(p))
+            .flat_map(|(r, _)| {
+                crate::property_identity::used_property_ids(
+                    r.get_propvals().keys().map(String::as_str),
+                )
+            })
             .collect()
     };
     let post_commit = store

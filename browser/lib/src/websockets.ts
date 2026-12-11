@@ -12,7 +12,6 @@ import {
 import { createAuthentication } from './authentication.js';
 import {
   isAgentSubject,
-  isPropertySubject,
   isBlobSubject,
   canonicalizeScheme,
   emitSubjectForCaps,
@@ -1748,9 +1747,12 @@ export class WSClient {
                 typeof drive === 'string' &&
                 canonicalizeScheme(drive) === canonicalizeScheme(msg.drive)
               ) {
-                (resource.getLoroDoc()?.getMap('properties').keys() ?? [])
-                  .filter(isPropertySubject)
-                  .forEach(key => usedProperties.add(canonicalizeScheme(key)));
+                for (const key of resource
+                  .getLoroDoc()
+                  ?.getMap('properties')
+                  .keys() ?? []) {
+                  usedProperties.add(key);
+                }
               }
             }
           }

@@ -845,10 +845,9 @@ async fn drive_agent_subjects(store: &Db, drive: &Subject) -> Vec<String> {
         return Vec::new();
     };
 
-    [crate::urls::READ, crate::urls::WRITE]
-        .iter()
-        .filter_map(|right| resource.get(right).ok())
-        .filter_map(|value| value.to_subjects(None).ok())
+    crate::hierarchy::Right::Read
+        .explicit_grants(&resource)
+        .filter_map(Result::ok)
         .flatten()
         .filter(|subject| Subject::from_raw(subject, None).is_agent_did())
         .collect()
@@ -874,7 +873,11 @@ fn cheap_version_vector(store: &Db, subject: &str) -> Option<VersionVectorMap> {
 /// One resource's contribution to this pass.
 enum Contribution {
     /// Ship these bytes and advance the cursor to this vector.
-    Update(Vec<u8>, VersionVectorMap),
+    Update {
+        update: Vec<u8>,
+        reached: VersionVectorMap,
+        used_fields: BTreeSet<String>,
+    },
     /// Nothing moved since the cursor.
     Unchanged,
     /// The store could not produce it; leave the cursor alone.
@@ -934,7 +937,17 @@ async fn contribution(
         return Contribution::Unchanged;
     }
 
-    Contribution::Update(update, reached)
+    // Resolve fields from the resource whose bytes we are shipping. Agent
+    // profiles can be synthesized on read without any stored property row.
+    let used_fields = crate::property_identity::used_property_ids(
+        resource.get_propvals().keys().map(String::as_str),
+    )
+    .collect();
+    Contribution::Update {
+        update,
+        reached,
+        used_fields,
+    }
 }
 
 /// Export one pass of a drive's history into `vault`.
@@ -991,7 +1004,11 @@ pub async fn export_vault_segment(
         )
         .await
         {
-            Contribution::Update(update, reached) => {
+            Contribution::Update {
+                update,
+                reached,
+                used_fields,
+            } => {
                 // Envelopes attribute ops; a shallow checkpoint no longer
                 // carries those ops, so it ships none.
                 let stored = if full && policy.history == HistoryKeep::CurrentStateOnly {
@@ -1021,7 +1038,7 @@ pub async fn export_vault_segment(
                 };
                 entries.push(PackEntry {
                     subject: subject_str.clone(),
-                    properties: properties.for_entry(store, subject_str, &subjects).await?,
+                    properties: properties.for_entry(store, used_fields, &subjects).await?,
                     update,
                     envelopes: stored
                         .into_iter()

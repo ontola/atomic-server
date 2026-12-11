@@ -315,8 +315,11 @@ impl ClientDb {
         identities: &[u8],
     ) -> Result<(), JsError> {
         let identities = decode_sync_properties(identities)?;
+        let used =
+            atomic_lib::property_identity::used_property_ids(used.iter().map(String::as_str))
+                .collect();
         self.db()
-            .cache_used_property_identities(&used.into_iter().collect(), &identities)
+            .cache_used_property_identities(&used, &identities)
             .map_err(to_js_err)
     }
 

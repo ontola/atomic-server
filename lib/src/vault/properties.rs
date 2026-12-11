@@ -8,11 +8,10 @@ use crate::{
     agents::ForAgent,
     db::trees::Tree,
     errors::{AtomicErrorType, AtomicResult},
-    hierarchy::check_read,
-    identifiers::canonicalize_scheme,
-    property_identity::is_property_id,
+    hierarchy::{check_read, drive_readers},
+    property_identity::used_property_ids,
     sync::protocol::SyncProperty,
-    urls, Db, Resource, Subject,
+    Db, Resource, Subject,
 };
 use std::collections::{BTreeSet, HashMap, HashSet};
 
@@ -38,7 +37,7 @@ impl ExportProperties {
             readers: store
                 .get_resource_shallow(drive)
                 .ok()
-                .and_then(|root| readers(&root)),
+                .and_then(|root| drive_readers(&root)),
             definitions: HashMap::new(),
         }
     }
@@ -46,95 +45,54 @@ impl ExportProperties {
     pub async fn for_entry(
         &mut self,
         store: &Db,
-        subject: &str,
+        fields: BTreeSet<String>,
         members: &HashSet<String>,
     ) -> AtomicResult<Vec<SyncProperty>> {
-        let props = store.get_propvals(subject)?;
-        let keys: BTreeSet<_> = props
-            .keys()
-            .filter(|p| is_property_id(p))
-            .map(|p| canonicalize_scheme(p))
-            .collect();
-        let mut result = Vec::new();
-        for field in keys {
-            if members.contains(&field) {
-                continue;
-            }
-            if !self.definitions.contains_key(&field) {
-                let definition = match store.get_resource_shallow(&field.as_str().into()) {
-                    Ok(resource) if self.can_export(store, &resource).await => {
-                        SyncProperty::from_definition(&resource)
-                            .ok()
-                            .filter(|p| p.id().ok().as_ref() == Some(&field))
+        let readers = self.readers.as_deref();
+        let prefix = &self.receipt;
+        SyncProperty::used_property_identities(
+            fields,
+            members,
+            &mut self.definitions,
+            |field| async move {
+                match store.get_resource_shallow(&field.as_str().into()) {
+                    Ok(resource) if can_export(store, &resource, readers).await => {
+                        Ok(SyncProperty::from_definition(&resource).ok())
                     }
-                    Ok(_) => None,
-                    Err(e) if e.error_type == AtomicErrorType::NotFoundError => {
-                        let receipt = format!("{}{field}", self.receipt);
+                    Ok(_) => Ok(None),
+                    Err(err) if err.error_type == AtomicErrorType::NotFoundError => {
+                        let receipt = format!("{prefix}{field}");
                         if store
                             .kv
                             .get(Tree::PluginMeta, receipt.as_bytes())?
                             .is_some()
                         {
-                            store.cached_property_identity(&field)?
+                            store.cached_property_identity(&field)
                         } else {
-                            None
+                            Ok(None)
                         }
                     }
-                    Err(e) => return Err(e),
-                };
-                self.definitions.insert(field.clone(), definition);
-            }
-            if let Some(definition) = &self.definitions[&field] {
-                result.push(definition.clone());
-            }
-        }
-        Ok(result)
-    }
-
-    async fn can_export(&self, store: &Db, resource: &Resource) -> bool {
-        if check_read(store, resource, &ForAgent::Public).await.is_ok() {
-            return true;
-        }
-        let Some(readers) = &self.readers else {
-            return false;
-        };
-        for reader in readers {
-            if check_read(store, resource, reader).await.is_err() {
-                return false;
-            }
-        }
-        true
+                    Err(err) => Err(err),
+                }
+            },
+        )
+        .await
     }
 }
 
-/// For a plain drive root the effective audience is its read/write grants.
-/// Fall back to publicly readable schema for inherited or unrecognised grants.
-fn readers(root: &Resource) -> Option<Vec<ForAgent>> {
-    if root.get(urls::PARENT).is_ok()
-        || root.get(urls::SUBJECT).is_ok()
-        || root
-            .get(urls::DRIVE_PROP)
-            .is_ok_and(|v| Subject::from(v.to_string()) != *root.get_subject())
-    {
-        return None;
+async fn can_export(store: &Db, resource: &Resource, readers: Option<&[ForAgent]>) -> bool {
+    if check_read(store, resource, &ForAgent::Public).await.is_ok() {
+        return true;
     }
-    let mut agents = BTreeSet::new();
-    for key in [urls::READ, urls::WRITE] {
-        if let Ok(value) = root.get(key) {
-            for id in value.to_subjects(None).ok()? {
-                if !Subject::from_raw(&id, None).is_agent_did() {
-                    return None;
-                }
-                agents.insert(id);
-            }
+    let Some(readers) = readers else {
+        return false;
+    };
+    for reader in readers {
+        if check_read(store, resource, reader).await.is_err() {
+            return false;
         }
     }
-    (!agents.is_empty()).then(|| {
-        agents
-            .into_iter()
-            .map(|id| ForAgent::AgentSubject(id.into()))
-            .collect()
-    })
+    true
 }
 
 pub(super) fn restore(
@@ -146,12 +104,7 @@ pub(super) fn restore(
     if definitions.is_empty() {
         return Ok(());
     }
-    let used: HashSet<_> = resource
-        .get_propvals()
-        .keys()
-        .filter(|k| is_property_id(k))
-        .map(|k| canonicalize_scheme(k))
-        .collect();
+    let used = used_property_ids(resource.get_propvals().keys().map(String::as_str)).collect();
     store.cache_used_property_identities(&used, definitions)?;
     for definition in definitions {
         if let Ok(id) = definition.id() {

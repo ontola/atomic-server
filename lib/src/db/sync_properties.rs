@@ -2,11 +2,16 @@
 //! intentionally separate from Resources: a peer authorized to write a drive
 //! cannot install a resource (including its permissions) in another drive.
 
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 use crate::{
-    db::trees::Tree, errors::AtomicResult, identifiers, property_identity, schema::Property,
-    sync::protocol::SyncProperty, Db, Resource,
+    db::trees::Tree,
+    errors::AtomicResult,
+    identifiers,
+    property_identity::{self, used_property_ids},
+    schema::Property,
+    sync::protocol::SyncProperty,
+    Db, Resource,
 };
 
 impl SyncProperty {
@@ -33,6 +38,40 @@ impl SyncProperty {
             class_type: None,
             allows_only: None,
         })
+    }
+
+    /// Collect the external Property identities needed by one outgoing row.
+    /// The caller resolves a field for this transfer's audience. The shared
+    /// cache includes denied fields so each definition is checked once.
+    pub(crate) async fn used_property_identities<F, Fut>(
+        fields: BTreeSet<String>,
+        members: &HashSet<String>,
+        definitions: &mut HashMap<String, Option<SyncProperty>>,
+        mut resolve: F,
+    ) -> AtomicResult<Vec<SyncProperty>>
+    where
+        F: FnMut(String) -> Fut,
+        Fut: std::future::Future<Output = AtomicResult<Option<SyncProperty>>>,
+    {
+        let mut used = Vec::new();
+        for field in fields {
+            if members.contains(&field) {
+                continue;
+            }
+            let identity = match definitions.entry(field.clone()) {
+                std::collections::hash_map::Entry::Occupied(entry) => entry.into_mut(),
+                std::collections::hash_map::Entry::Vacant(entry) => {
+                    let identity = resolve(field.clone())
+                        .await?
+                        .filter(|identity| identity.id().ok().as_ref() == Some(&field));
+                    entry.insert(identity)
+                }
+            };
+            if let Some(identity) = identity {
+                used.push(identity.clone());
+            }
+        }
+        Ok(used)
     }
 }
 
@@ -92,12 +131,9 @@ impl Db {
             if crate::sync::engine::held_in_another_drive(self, subject, drive) {
                 continue;
             }
-            used.extend(
-                row.get_propvals()
-                    .keys()
-                    .filter(|key| property_identity::is_property_id(key))
-                    .map(|key| identifiers::canonicalize_scheme(key)),
-            );
+            used.extend(used_property_ids(
+                row.get_propvals().keys().map(String::as_str),
+            ));
         }
         self.cache_used_property_identities(&used, identities)
     }

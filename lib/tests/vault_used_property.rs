@@ -2,8 +2,10 @@
 #![cfg(feature = "db-redb")]
 
 use atomic_lib::{
+    agents::ForAgent,
     datatype::DataType,
     schema::json_schema::{ensure_ontology, OntologyPlan, PropertyPlan},
+    sync::{engine, protocol},
     urls,
     vault::{
         dek::DriveVaultKey,
@@ -69,6 +71,7 @@ async fn backup(
     drive: &Subject,
     key: &DriveVaultKey,
     vault: &MemoryVaultStore,
+    pseudonym: &str,
     has_checkpoint: bool,
 ) {
     let result = export_vault_segment(
@@ -76,7 +79,7 @@ async fn backup(
         drive,
         key,
         vault,
-        VAULT,
+        pseudonym,
         LANE,
         1,
         1,
@@ -95,12 +98,12 @@ async fn backup(
             SegmentKind::Checkpoint
         }
     );
-    commit_lane_state(source, VAULT, LANE, 1).unwrap();
+    commit_lane_state(source, pseudonym, LANE, 1).unwrap();
 }
 
-async fn restore(name: &str, vault: &MemoryVaultStore, key: &DriveVaultKey) -> Db {
+async fn restore(name: &str, vault: &MemoryVaultStore, key: &DriveVaultKey, pseudonym: &str) -> Db {
     let db = Db::init_temp(name).await.unwrap();
-    let summary = import_vault_batch(&db, key, vault, &drive_prefix(VAULT), None)
+    let summary = import_vault_batch(&db, key, vault, &drive_prefix(pseudonym), None)
         .await
         .unwrap();
     assert_eq!(summary.objects_unreadable, 0);
@@ -112,8 +115,8 @@ async fn vault_restores_external_property_identities_from_checkpoint_and_delta()
     let f = fixture("vault_property_source").await;
     let key = DriveVaultKey::generate(1);
     let vault = MemoryVaultStore::new();
-    backup(&f.source, &f.data, &key, &vault, false).await;
-    let checkpoint = restore("vault_property_checkpoint", &vault, &key).await;
+    backup(&f.source, &f.data, &key, &vault, VAULT, false).await;
+    let checkpoint = restore("vault_property_checkpoint", &vault, &key, VAULT).await;
     assert_eq!(
         checkpoint
             .get_property(&f.priority)
@@ -126,9 +129,9 @@ async fn vault_restores_external_property_identities_from_checkpoint_and_delta()
     let mut root = f.source.get_resource(&f.data).await.unwrap();
     root.set_unsafe(f.votes.clone(), Value::Integer(3)).unwrap();
     root.save(&f.source).await.unwrap();
-    backup(&f.source, &f.data, &key, &vault, true).await;
+    backup(&f.source, &f.data, &key, &vault, VAULT, true).await;
 
-    let restored = restore("vault_property_restored", &vault, &key).await;
+    let restored = restore("vault_property_restored", &vault, &key, VAULT).await;
     assert!(!restored.has_stored_resource(&f.schema));
     let root = restored.get_resource(&f.data).await.unwrap();
     for (field, name, value) in [(&f.priority, "priority", 2), (&f.votes, "votes", 3)] {
@@ -149,15 +152,17 @@ async fn a_restored_replica_can_recheckpoint_definitions_only_for_the_same_vault
     let f = fixture("vault_property_recheckpoint").await;
     let key = DriveVaultKey::generate(1);
     let vault = MemoryVaultStore::new();
-    backup(&f.source, &f.data, &key, &vault, false).await;
-    let replica = restore("vault_property_recheckpoint_replica", &vault, &key).await;
+    backup(&f.source, &f.data, &key, &vault, VAULT, false).await;
+    let replica = restore("vault_property_recheckpoint_replica", &vault, &key, VAULT).await;
     let other_key = DriveVaultKey::generate(1);
-    for (name, backup_key, expect_definition) in
-        [("other", &other_key, false), ("same", &key, true)]
-    {
+    for (name, backup_key, pseudonym, expect_definition) in [
+        ("other_key", &other_key, VAULT, false),
+        ("other_pseudonym", &key, "other-issues", false),
+        ("same_vault", &key, VAULT, true),
+    ] {
         let checkpoint = MemoryVaultStore::new();
-        backup(&replica, &f.data, backup_key, &checkpoint, false).await;
-        let restored = restore(name, &checkpoint, backup_key).await;
+        backup(&replica, &f.data, backup_key, &checkpoint, pseudonym, false).await;
+        let restored = restore(name, &checkpoint, backup_key, pseudonym).await;
         let root = restored.get_resource(&f.data).await.unwrap();
         assert!(matches!(root.get(&f.priority), Ok(Value::Integer(2))));
         assert_eq!(
@@ -165,6 +170,47 @@ async fn a_restored_replica_can_recheckpoint_definitions_only_for_the_same_vault
             expect_definition
         );
     }
+}
+
+#[tokio::test]
+async fn a_peer_synced_property_identity_alone_cannot_be_exported_to_vault() {
+    let f = fixture("vault_property_peer_source").await;
+    let replica = Db::init_temp("vault_property_peer_replica").await.unwrap();
+    let owner = f.source.get_default_agent().unwrap().subject;
+    for frame in engine::handle_sync_vv(
+        &f.data.to_string(),
+        "",
+        &[],
+        &Default::default(),
+        &f.source,
+        &ForAgent::AgentSubject(owner.clone()),
+    )
+    .await
+    {
+        if frame[0] == protocol::tag::SYNC_PUSH {
+            let push = protocol::decode_sync_push(&frame[1..]).unwrap();
+            engine::import_sync_push(&push, &replica, &ForAgent::Sudo, false)
+                .await
+                .unwrap();
+        }
+    }
+    assert_eq!(
+        replica.get_property(&f.priority).await.unwrap().data_type,
+        DataType::Integer
+    );
+    assert!(!replica.has_stored_resource(&f.priority.as_str().into()));
+    assert!(
+        !replica.has_stored_resource(&owner),
+        "the checkpoint must also handle an agent profile synthesized on read"
+    );
+
+    let key = DriveVaultKey::generate(1);
+    let vault = MemoryVaultStore::new();
+    backup(&replica, &f.data, &key, &vault, VAULT, false).await;
+    let restored = restore("vault_property_peer_checkpoint", &vault, &key, VAULT).await;
+    let root = restored.get_resource(&f.data).await.unwrap();
+    assert!(matches!(root.get(&f.priority), Ok(Value::Integer(2))));
+    assert!(restored.get_property(&f.priority).await.is_err());
 }
 
 #[tokio::test]
@@ -198,8 +244,8 @@ async fn backup_omits_private_schema_for_ineligible_drive_readers_and_writers() 
             .is_err());
         let key = DriveVaultKey::generate(1);
         let vault = MemoryVaultStore::new();
-        backup(&f.source, &f.data, &key, &vault, false).await;
-        let restored = restore("vault_private_property", &vault, &key).await;
+        backup(&f.source, &f.data, &key, &vault, VAULT, false).await;
+        let restored = restore("vault_private_property", &vault, &key, VAULT).await;
         assert!(matches!(
             restored
                 .get_resource(&f.data)
