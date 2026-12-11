@@ -15,7 +15,7 @@ The current [Property identity](property-identity.md) hashes the ontology namesp
 
 Retain v1 verification unchanged. Define a v2 identity format for Properties that specify `classtype`, using canonical JSON (JCS) and BLAKE3 derive-key context `atomic property identity v2`. The v2 object may include the normalized `classtype` as a symbolic reference such as `#user` or as an absolute Class identifier. A symbolic reference is hashed literally and resolved only in the consuming bundle's Class mapping. It is not replaced by a Class hash before hashing.
 
-The compatibility policy for v2 Properties without `classtype` is unresolved. The proposal must select either an always-versioned v2 identity or a canonical fallback to v1 when no new field is present before implementation. No existing Property identifier may be reinterpreted.
+A Property without `classtype` uses the v1 canonical input and `atomic property identity v1` hash context. Adding a target Class produces a new v2 Property ID. Historical v1 IDs continue to verify under v1.
 
 For bundled Properties and content-addressed Classes, the canonical hash input excludes the parent atom. The ontology namespace comes from the source definition. Installation parents each Property and Class to the drive-bound Ontology instance for that revision. Existing v1 Properties retain their parent-derived namespace.
 
