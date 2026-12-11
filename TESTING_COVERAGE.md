@@ -1,6 +1,3 @@
-The [invariant register](INVARIANTS.md) records the historical edit/delete delivery race, failed local save and stale datatype tag, with replay instructions pinned to the audited implementation.
-
-
 Row actions (#2552): `ConfiguredViewDialogs.test.tsx` verifies that removing the last or selected tag disables Save and restoring the tag recovers the open draft and edited label. Integer/float cases retain unfinished text, enforce the existing parsers, and accept zero after repair. `RowActionFields.test.tsx` covers raw numeric input even with legacy empty or stale options, and unrestricted literals.
 
 Grid extraction and shared helpers: `browser/table/src` retains the existing grid,
@@ -3018,6 +3015,8 @@ panel (memo is per-query, not per-request).
 ---
 
 ## Commit delivery and the Loro save cursor
+
+The [invariant register](INVARIANTS.md) records the historical edit/delete delivery race, failed local save and stale datatype tag, with replay instructions pinned to the audited implementation.
 
 The client exports each commit as a delta starting at its save cursor
 (`_loroVersionAtLastSave`). If the cursor ever sits past ops the server never
