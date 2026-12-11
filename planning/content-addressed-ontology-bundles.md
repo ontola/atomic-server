@@ -24,9 +24,9 @@ Installing the same bundle on two drives gives identical term IDs but distinct i
 
 ### Class identity
 
-Introduce immutable content-addressed Class definitions alongside editable Classes. A Class representation contains its normalized stable ontology namespace, local shortname, canonical required and recommended Property IDs, intrinsic Class definition fields, and contextual constraints. Its references to Properties are IDs; it never embeds Property bodies. Its ID is `atomic:class:{lowercase-hex}` computed over JCS with a domain-separated BLAKE3 derive-key context such as `atomic class identity v1`.
+Use the Class identity in [atomic-server#2387](https://github.com/ontola/atomic-server/pull/2387) and its [TypeScript implementation](https://github.com/ontola/atomic-server/pull/2388). The canonical input has exactly three fields: `ontology`, `requires`, and `shortname`. Normalize the ontology and required Property IDs using the shared Class identity rules, reject duplicate required IDs, and sort them by UTF-8 bytes. Hash the JCS bytes with the BLAKE3 derive-key context `atomic class identity v1` to obtain `atomic:class:{lowercase-hex}`.
 
-The exact field set, which descriptive fields belong in identity, how set-valued lists are ordered/deduplicated, and the identifier prefix need review before standardization. The proposed representation treats all validation-affecting fields as identity-bearing and excludes mutable labels/descriptions. It includes the ontology namespace and local shortname to prevent a class definition from being transplanted into another vocabulary without changing its ID. Existing editable Class subjects and their semantics remain supported; they are not silently converted or frozen.
+The bundle manifest carries the full definition, including `recommends` and contextual constraints. Editing either changes the bundle revision while preserving the Class ID. Adding a required Property changes both IDs.
 
 ### Bundle identity and resolution
 
@@ -102,7 +102,7 @@ If the overlay declares `user` as a resource relationship, a Property can use a 
 }
 ```
 
-An illustrative Issue Class refers only to Property IDs:
+The manifest carries the following Issue Class definition. Only its first three fields enter the Class hash:
 
 ```json
 {
@@ -134,7 +134,7 @@ The bundle maps local names to stable Class IDs and carries the definitions:
 
 The `user` Class may have a `followers` Property whose `classtype` is `#user`. The Property ID hashes the symbol, not the Class ID, so this recursive edge is resolvable without a circular hash dependency. Mutual references between `issue` and `user` work the same way.
 
-If a later revision changes only the `user` Class, it gets a new Class ID and the bundle gets a new ID and mapping. An unchanged `title` Property and `issue` Class are reused if their definitions did not change; `followers` retains its Property ID because `#user` remains the same symbol. Both bundle manifests remain installable side by side.
+If a later revision adds a required Property to the `user` Class, it gets a new Class ID and the bundle gets a new ID and mapping. An unchanged `title` Property and `issue` Class are reused if their definitions did not change; `followers` retains its Property ID because `#user` remains the same symbol. Both bundle manifests remain installable side by side.
 
 ## Acceptance criteria
 
@@ -151,7 +151,7 @@ If a later revision changes only the `user` Class, it gets a new Class ID and th
 
 - Which stable logical namespace URI should represent a given OAD identity, and how should source versioning be expressed?
 - Should v2 Property IDs be new even when optional `classtype` is absent, or should a compatibility encoding preserve v1 IDs for the no-classtype case?
-- Which fields belong in Class identity, and what canonical ordering applies to required/recommended properties and constraints?
+- How should the bundle manifest canonicalize recommendations and constraints for its own revision hash?
 - Are intrinsic and contextual class constraints intersected, and how should class inheritance or multiple target classes behave?
 - Can a bundle reference an absolute Class outside its included verified closure?
 - Which ordinary Class and Property resources, if any, should the installer also expose to older peers? Those peers can receive the drive-owned Ontology but cannot unpack its manifest or resolve symbolic targets. A link to a global term alone does not replicate its definition.
