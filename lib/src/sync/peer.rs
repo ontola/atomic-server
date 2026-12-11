@@ -548,7 +548,7 @@ async fn await_push_verdict(
     let outcome = tokio::time::timeout(budget, rx).await;
     if let Ok(mut map) = PUSH_VERDICT_WAITERS.lock() {
         // A timed-out waiter must not count a later verdict for another push.
-        if matches!(outcome, Err(_)) {
+        if outcome.is_err() {
             map.remove(&normalize_node_id(peer_key));
         }
     }
@@ -4940,7 +4940,7 @@ mod dialer_verdict_tests {
                     &mut send,
                     &protocol::encode_sync_diff(
                         &drive,
-                        &[drive.clone()],
+                        std::slice::from_ref(&drive),
                         &[],
                         &[],
                         &Default::default(),
@@ -5013,7 +5013,7 @@ mod dialer_verdict_tests {
                     &mut send,
                     &protocol::encode_sync_diff(
                         &drive,
-                        &[drive.clone()],
+                        std::slice::from_ref(&drive),
                         &[],
                         &[],
                         &Default::default(),
