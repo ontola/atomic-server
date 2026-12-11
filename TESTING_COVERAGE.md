@@ -3977,10 +3977,10 @@ remain unchanged.
 
 ## Flat Syncables collections
 
-`browser/e2e/tests/syncables-loading.spec.ts` captures page and service-worker
-requests in a fresh production browser. It opens a drive and an ordinary table,
-checks the precache, then verifies that opening a saved Sync view downloads the
-host modules and the iframe script and renders the Public action.
+`browser/e2e/tests/syncables-loading.spec.ts` checks that opening a drive and an
+ordinary table defers the provider iframe. It verifies that the installed web
+app has precached the host modules before opening a saved Sync view, then checks
+the iframe script loads and renders the Public action.
 
 `browser/e2e/tests/syncables-flat.spec.ts` installs a provider from Apps, saves
 a Public input filter, imports typed rows and replays the sync idempotently.

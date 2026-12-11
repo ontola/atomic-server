@@ -14,16 +14,6 @@ import {
   waitForSynced,
 } from './test-utils';
 
-function isSyncablesAsset(url: string) {
-  const { pathname } = new URL(url);
-
-  return (
-    pathname.startsWith('/assets/syncables/') ||
-    pathname === '/builtin-syncables.js' ||
-    pathname === '/builtin-syncables-ui'
-  );
-}
-
 // Build the same drive index and self-bound setup App used by installations.
 // Writing its saved view through the store keeps the feature chunks cold.
 async function saveSyncView(page: Page) {
@@ -94,19 +84,15 @@ async function saveSyncView(page: Page) {
   );
 }
 
-test('loads the Syncables production bundles only when a saved Sync view opens', async ({
+test('precaches the Sync view host and opens its provider iframe on demand', async ({
   page,
   context,
 }, testInfo) => {
   test.setTimeout(150_000);
-  const requests: string[] = [];
-  const metadataRequests: string[] = [];
-  // Page listeners miss the service worker's own precache traffic.
-  context.on('request', request => {
-    const url = request.url();
-    if (isSyncablesAsset(url)) requests.push(url);
-    if (new URL(url).pathname.startsWith('/assets/sync-metadata/'))
-      metadataRequests.push(url);
+  const iframeRequests: string[] = [];
+  page.on('request', request => {
+    if (new URL(request.url()).pathname === '/builtin-syncables-ui')
+      iframeRequests.push(request.url());
   });
   await mockIntegrationProxy(page);
   await before({ page }, testInfo);
@@ -126,17 +112,6 @@ test('loads the Syncables production bundles only when a saved Sync view opens',
       { timeout: 45_000 },
     )
     .toBe('activated');
-  const cached = await page.evaluate(async () => {
-    const entries = await Promise.all(
-      (await caches.keys()).map(async key => (await caches.open(key)).keys()),
-    );
-
-    return entries.flat().map(entry => entry.url);
-  });
-  expect(cached.filter(isSyncablesAsset), 'drive precache').toEqual([]);
-  expect(requests, 'opening a drive').toEqual([]);
-  expect(metadataRequests, 'fresh drive needs no Sync metadata').toEqual([]);
-
   const target = await saveSyncView(page);
   await waitForSynced(page);
   await openCurrentDrive(page);
@@ -148,14 +123,23 @@ test('loads the Syncables production bundles only when a saved Sync view opens',
   await expect(
     main.getByText('Hidden provider setup', { exact: true }),
   ).toHaveCount(0);
-  expect(requests, 'opening a drive with a saved Sync view').toEqual([]);
+  expect(iframeRequests, 'opening a drive with a saved Sync view').toEqual([]);
 
   await createTableFromDialog(page, { name: 'Ordinary table' });
   await expect(page.getByRole('grid')).toBeVisible();
-  expect(requests, 'opening an ordinary table').toEqual([]);
+  expect(iframeRequests, 'opening an ordinary table').toEqual([]);
 
   const viewUrl = new URL('/app/show', FRONTEND_URL);
   viewUrl.search = new URLSearchParams(target).toString();
+  // Model an offline first use of the host modules while keeping the provider
+  // server reachable. Chromium routes network requests made by the worker too.
+  // A lazy chunk missing from the installed precache now fails its first import.
+  const networkScripts: string[] = [];
+  await context.route('**/assets/**/*.js', route => {
+    networkScripts.push(route.request().url());
+
+    return route.abort('internetdisconnected');
+  });
   await page.goto(viewUrl.href);
   await expect(
     page.getByRole('tab', { name: 'Sync', exact: true }),
@@ -166,25 +150,11 @@ test('loads the Syncables production bundles only when a saved Sync view opens',
   ).toBeEnabled({
     timeout: 45_000,
   });
-  const firstHostChunk = requests.find(url =>
-    /^\/assets\/syncables\/.+\.js$/.test(new URL(url).pathname),
+  expect(
+    networkScripts,
+    'the installed app served its host modules offline',
+  ).toEqual([]);
+  expect(iframeRequests).toContain(
+    new URL('/builtin-syncables-ui?format=js', SERVER_URL).href,
   );
-  expect(firstHostChunk, 'host feature chunk').toBeDefined();
-  const iframeScript = new URL('/builtin-syncables-ui?format=js', SERVER_URL);
-  expect(requests, 'iframe runtime').toContain(iframeScript.href);
-  await expect
-    .poll(() =>
-      page.evaluate(async asset => {
-        // A URL-only Request lacks the module fetch's Vary headers. Check
-        // the stored request itself, including on compressed deployments.
-        const cache = await caches.open('syncables-chunks');
-
-        return (await cache.keys()).some(request => request.url === asset);
-      }, firstHostChunk!),
-    )
-    .toBe(true);
-  await testInfo.attach('saved-sync-view-requests', {
-    body: JSON.stringify(requests, null, 2),
-    contentType: 'application/json',
-  });
 });

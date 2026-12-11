@@ -3,6 +3,7 @@ import {
   dataBrowser,
   findSchema,
   syncablesSchema,
+  useArray,
   useDrive,
   useResource,
   useResourceSnapshot,
@@ -14,7 +15,7 @@ import {
 } from '@tomic/react';
 import { TableExtensionContext } from '@tomic/table-page/TablePage/TableExtension';
 import { getTableDrive } from '@tomic/table-page/TablePage/tableDrive';
-import { useRequestedTableView } from '@tomic/table-page/TablePage/useRequestedTableView';
+import { useResourceUIHost } from '@tomic/resource-ui/ResourceUIHost';
 import { LoaderBlock } from '@tomic/ui/components/Loader';
 import {
   collectionViewProperty,
@@ -119,7 +120,17 @@ function LegacyTableExtension(props: Props) {
 
 export function TableExtensionGate(props: Props) {
   const { table, viewSubject, embedded } = props;
-  const { requested } = useRequestedTableView(table, viewSubject, embedded);
+  const { search } = useResourceUIHost();
+  const [defaultView] = useString(
+    table,
+    dataBrowser.properties.tableDefaultView,
+  );
+  const [views] = useArray(table, dataBrowser.properties.tableViews);
+  const requested =
+    viewSubject ??
+    (embedded ? undefined : search.view) ??
+    defaultView ??
+    views[0];
   const view = useResource(requested);
   const [kind] = useString(view, dataBrowser.properties.viewKind);
   const snapshot = useResourceSnapshot(table.subject);
