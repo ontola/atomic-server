@@ -432,6 +432,15 @@ wrong-key cache recovery, and propagation of blocked/corrupt-storage errors.
 The save-state and crash-durability browser tests exercise the generated WASM
 factory through the real worker and OPFS; the async constructor is no longer used.
 
+`browser/lib/src/client-db-progress.test.ts` models a serialized worker with
+three six-second writes ahead of a point read. Both owning and follower tabs
+must return the persisted state after the queue drains, without a false
+ten-second timeout. The watchdog still rejects a read after ten seconds with
+no earlier-request progress. Later replies, unknown request IDs and progress
+from an old leader cannot keep a lost read alive. These deterministic adapter
+tests reproduce a queueing defect consistent with the catalog-create timeout;
+they do not establish its sole historical cause or replace live-worker E2E.
+
 ## E2E isolation and performance harness (#1461)
 
 `search.test.ts` verifies search-cache invalidation only evicts memory entries,
@@ -2897,6 +2906,12 @@ Not covered: `ad-generate ontologies` end-to-end against a live server (no CLI t
 The aggregate held-memory regression serializes its JSON seed once, then retains
 distinct copies with index suffixes. This keeps JSON formatting speed from
 deciding whether the memory guard or the separate time guard fires first.
+
+The MCP tool's memory-cap regression checks the actual 256 MiB refusal and
+then runs another script on the same connection to prove its turn was released.
+It does not benchmark the whole tool call against five seconds: that interval
+also includes queueing and backend preparation under CI load. The separate
+deadline regression continues to check the real execution-time limit.
 
 `lib/src/shell/tests.rs` covers the grammar and the text commands with a fake host; `lib/src/verbs/tests.rs` runs the data commands through the shell against a `Db` with three agents (owner, reader, stranger), and checks that a data command stops at the script's deadline before the next row and gives 2,000 rows at most. `lib/src/shell/hardening.rs` holds what a hostile script tries, one test per way in: every recursive shape (commands, `${...}`, `[[ ]]`, `test`, arithmetic, jq) at the depth limit and 20,000 deep on a 2 MiB stack, numbers at the edges (printf width and precision, brace ranges, sed occurrence, dates), expansion past the buffer, some fifty scripts whose time goes into one command or one expansion (each has to end within the deadline plus 1 s in release, 3 s in debug), a file named 30,000 times, jq numbers and pieces, and scripts that keep thousands of values that are each within their limit (stopped at 256 MiB, measured by `shell::Counted`). `lib/tests/shell_property.rs` generates scripts from a seed under a counting allocator and a 300 ms deadline and starts with the scripts found by hand; `SHELL_PROPERTY_CASES` and `SHELL_PROPERTY_SEED` run more. `server/src/mcp/sh.rs` tests the tool: rights, read-only connections, one script per connection with a clear refusal, the 10 s deadline, the memory limit, scratch files per connection. Run the lib ones in debug and with `--release` (release has no overflow checks). Not covered: the shell on wasm32 beyond a type check (depth limit 40 there, no big stack, no memory measurement), the time of one store query behind a data command on a large drive, `call` into an app export under the script's deadline, and four heavy scripts at once on a real node.
 

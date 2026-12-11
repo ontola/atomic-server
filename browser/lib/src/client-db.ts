@@ -250,6 +250,8 @@ type PendingRequest = {
   resolve: (value: unknown) => void;
   reject: (reason: Error) => void;
   onLeaderChanged?: () => void;
+  /** A request ahead of this read in the serialized worker queue completed. */
+  onQueueProgress?: () => void;
 };
 
 /** Legacy shared database file name, used when no `dbName` is given. */
@@ -263,9 +265,9 @@ const RPC_CHANNEL_PREFIX = 'atomic-db-rpc';
 
 /**
  * Point reads that answer in milliseconds from a healthy leader. One that has
- * gone unanswered this long means the leader's database is stuck, and the
- * caller is better served by an error it can fall back from (to the server)
- * than by half a minute of nothing.
+ * made no progress through earlier requests for this long means the database
+ * is stuck. Time spent behind a queue that is advancing is not a hung read;
+ * replies to later requests must never extend a lost read's deadline.
  */
 const POINT_READ_TIMEOUT_MS = 10_000;
 const POINT_READ_TYPES = new Set([
@@ -378,6 +380,7 @@ const OWN_BOOT_SETTLE_WAIT_MS = 15_000;
 type BroadcastMessage =
   | { type: 'leader-ping' }
   | { type: 'leader-announce'; tabId?: string }
+  | { type: 'rpc-progress'; fromTab: string; toTab: string; id: string }
   | {
       type: 'rpc-req';
       fromTab: string;
@@ -884,6 +887,15 @@ export class ClientDbWorker {
       if (!pending) return;
       this.pending.delete(String(id));
 
+      // The worker is FIFO. A completed earlier request proves that a read
+      // waiting behind it is advancing, even if the whole queue takes more
+      // than ten seconds. Later or unknown replies prove nothing about a
+      // lost read, so they cannot keep its watchdog alive.
+      for (const [queuedId, queued] of this.pending) {
+        if (Number(queuedId) > Number(id) && !queued.onLeaderChanged)
+          queued.onQueueProgress?.();
+      }
+
       if (type === 'error') {
         pending.reject(new Error((rest as { message: string }).message));
       } else {
@@ -990,7 +1002,14 @@ export class ClientDbWorker {
         if (this.role !== 'leader') return;
         // A follower sent us a DB call. Forward to our worker and broadcast
         // the result back keyed by the requester's tab id.
-        this.sendToWorker(msg.payload as Record<string, unknown>).then(
+        this.sendToWorker(msg.payload as Record<string, unknown>, () => {
+          this.bc?.postMessage({
+            type: 'rpc-progress',
+            fromTab: this.tabId,
+            toTab: msg.fromTab,
+            id: msg.id,
+          } satisfies BroadcastMessage);
+        }).then(
           data => {
             this.bc?.postMessage({
               type: 'rpc-res',
@@ -1010,6 +1029,17 @@ export class ClientDbWorker {
             } satisfies BroadcastMessage);
           },
         );
+        break;
+
+      case 'rpc-progress':
+        if (
+          this.role === 'follower' &&
+          msg.toTab === this.tabId &&
+          msg.fromTab === this.observedLeader
+        ) {
+          this.pending.get(msg.id)?.onQueueProgress?.();
+        }
+
         break;
 
       case 'rpc-res':
@@ -1812,8 +1842,10 @@ export class ClientDbWorker {
     throw new Error('ClientDbWorker send() called before init() completed');
   }
 
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  private sendToWorker(msg: Record<string, any>): Promise<unknown> {
+  private sendToWorker(
+    msg: Record<string, unknown>,
+    onProgress?: () => void,
+  ): Promise<unknown> {
     if (!this.worker) {
       return Promise.reject(new Error('ClientDb worker not initialized'));
     }
@@ -1831,19 +1863,31 @@ export class ClientDbWorker {
         : undefined;
 
     return new Promise((resolve, reject) => {
-      const timer =
-        limit === undefined
-          ? undefined
-          : setTimeout(() => {
-              if (!this.pending.delete(id)) return;
-              reject(
-                new Error(
-                  `ClientDb worker did not answer ${msg.type} within ${limit / 1000}s — the local database is not responding.`,
-                ),
-              );
-            }, limit);
+      let timer: ReturnType<typeof setTimeout> | undefined;
+
+      const watch = () => {
+        clearTimeout(timer);
+        if (limit === undefined) return;
+        timer = setTimeout(() => {
+          if (!this.pending.delete(id)) return;
+          reject(
+            new Error(
+              `ClientDb worker made no progress toward ${msg.type} for ${limit / 1000}s — the local database is not responding.`,
+            ),
+          );
+        }, limit);
+      };
+
+      watch();
 
       this.pending.set(id, {
+        onQueueProgress:
+          limit === undefined
+            ? undefined
+            : () => {
+                watch();
+                onProgress?.();
+              },
         resolve: (data: unknown) => {
           clearTimeout(timer);
           resolve(data);
@@ -1918,7 +1962,7 @@ export class ClientDbWorker {
         if (this.pending.has(id)) void this.reclaimFromSilentLeader();
       }, LEADER_LIVENESS_CHECK_MS);
 
-      const timer = setTimeout(() => {
+      const onTimeout = () => {
         clearTimeout(liveness);
 
         if (this.pending.has(id)) {
@@ -1938,9 +1982,17 @@ export class ClientDbWorker {
 
           reject(error);
         }
-      }, timeoutMs);
+      };
+
+      let timer = setTimeout(onTimeout, timeoutMs);
 
       this.pending.set(id, {
+        onQueueProgress: POINT_READ_TYPES.has(String(msg.type))
+          ? () => {
+              clearTimeout(timer);
+              timer = setTimeout(onTimeout, timeoutMs);
+            }
+          : undefined,
         onLeaderChanged: () => {
           this.pending.delete(id);
           clearTimeout(timer);
