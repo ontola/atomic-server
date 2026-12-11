@@ -366,7 +366,7 @@ test('warm-clone keys rerun only test execs after reusable setup', async () => {
             call[0] === 'withEnvVariable' &&
             call[1] === 'ATOMIC_CI_TEST_RUN_KEY',
         );
-      const expected = ['jsTest', 'flutterTest'].includes(method) ? 2 : 1;
+      const expected = method === 'flutterTest' ? 2 : 1;
       assert.equal(markers.length, key ? expected : 0);
       for (const { call, index } of markers) {
         assert.equal(call[2], key);

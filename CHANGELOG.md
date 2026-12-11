@@ -7,6 +7,10 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+- Restore experimental integration apps and their catalog for connected drives.
+- After recovering from an interrupted app-script download, the browser can recover from a later interrupted reload without getting stuck on the loading screen. Consecutive failed boots still stop after one automatic retry.
+- The experimental Apps catalog can add integrations from the configured proxy and connect them to a provider account.
+
 ## [v0.41.5] - 2026-12-14
 
 - Property names in the row dialog and on a resource page are muted links to the property, without the extra open-in-new-tab icon after each name.

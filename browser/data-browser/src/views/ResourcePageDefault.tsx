@@ -2,10 +2,11 @@ import {
   useCreatedBy,
   useCreatedAt,
   useCanWrite,
+  useValue,
   core,
   type Resource,
 } from '@tomic/react';
-import { useState } from 'react';
+
 import { styled } from 'styled-components';
 import AllProps from '@tomic/resource-ui/components/AllProps';
 import { ClassDetail } from '../components/ClassDetail';
@@ -28,7 +29,13 @@ import { Column, Row } from '@tomic/ui/components/Row';
 import { useNavigateWithTransition } from '../hooks/useNavigateWithTransition';
 import { editURL } from '../helpers/navigation';
 
-import type { JSX } from 'react';
+import { lazy, Suspense, useState, type JSX } from 'react';
+
+const SyncableRecordActions = lazy(() =>
+  import('../chunks/PluginRuns/SyncableRecordActions').then(module => ({
+    default: module.SyncableRecordActions,
+  })),
+);
 
 /**
  * The properties that are shown in an alternative, custom way in default views
@@ -51,6 +58,9 @@ export function ResourcePageDefault({
   const createdAt = useCreatedAt(resource);
   const inlineAffordances = useInlineTitleAffordances();
   const [iconPickerOpen, setIconPickerOpen] = useState<boolean>();
+  const [localId] = useValue(resource, core.properties.localId);
+  const hasSyncableHint =
+    typeof localId === 'string' && localId.startsWith('syncables:');
 
   return (
     <>
@@ -75,6 +85,11 @@ export function ResourcePageDefault({
               )}
             </CompactDetails>
           </Header>
+          {hasSyncableHint && (
+            <Suspense fallback={null}>
+              <SyncableRecordActions resource={resource} />
+            </Suspense>
+          )}
           {/* The same list as the row dialog over a table. */}
           <AllProps
             resource={resource}
