@@ -1918,6 +1918,10 @@ export class Resource<C extends OptionalClass = any> {
     const hadContent = this.getEntries().length > 0;
 
     const incomingSnapshot = Resource.extractLoroSnapshot(resourceB);
+    // Set when the incoming state could not be imported and the local doc
+    // was kept because it holds unsent edits: `resourceB` was then not
+    // merged, so it must not settle anything about the local state.
+    let keptLocalDoc = false;
 
     if (
       incomingSnapshot &&
@@ -1955,19 +1959,42 @@ export class Resource<C extends OptionalClass = any> {
             this.sealPendingEdits();
             localDoc.import(incomingSnapshot);
           } catch (e) {
-            // Import can fail if the snapshot is from an incompatible version.
-            // Fall back to replacing state entirely.
-            console.warn(
-              `[Resource] Loro merge failed for ${this.subject}, replacing:`,
-              e,
-            );
-            this.noteLoroDocSwap();
-            this.resetLoroState();
-            this._loroSnapshotBytes = resourceB._loroSnapshotBytes;
-            this.#cache = structuredClone(resourceB.#cache);
-            this._auxValues = new Map(
-              structuredClone(Array.from(resourceB._auxValues.entries())),
-            );
+            // Import can fail if the snapshot is from an incompatible version
+            // or the local doc is unusable. Replacing the doc then drops any
+            // edit not yet sent: the outbox entry survives, but its next
+            // drain exports the replaced doc and clears the entry. So keep
+            // the local doc whenever it holds unsent work, and report it.
+            if (this.hasLocalWorkToKeep()) {
+              const error = new Error(
+                `Could not merge incoming changes into ${this.subject}; kept the local edits that are not sent yet`,
+                { cause: e },
+              );
+              console.error(error);
+
+              try {
+                this._store?.notifyErrorOnce(
+                  `loro-merge-failed:${this.subject}`,
+                  error,
+                );
+              } catch {
+                // No error listener: already logged above.
+              }
+
+              keptLocalDoc = true;
+            } else {
+              // Nothing unsent: fall back to replacing state entirely.
+              console.warn(
+                `[Resource] Loro merge failed for ${this.subject}, replacing:`,
+                e,
+              );
+              this.noteLoroDocSwap();
+              this.resetLoroState();
+              this._loroSnapshotBytes = resourceB._loroSnapshotBytes;
+              this.#cache = structuredClone(resourceB.#cache);
+              this._auxValues = new Map(
+                structuredClone(Array.from(resourceB._auxValues.entries())),
+              );
+            }
           }
         }
 
@@ -2042,7 +2069,11 @@ export class Resource<C extends OptionalClass = any> {
       .get(properties.commit.lastCommit)
       ?.toString();
 
-    if (remoteLastCommit && remoteLastCommit !== this._lastCommit) {
+    if (
+      !keptLocalDoc &&
+      remoteLastCommit &&
+      remoteLastCommit !== this._lastCommit
+    ) {
       this.setLastCommitValue(remoteLastCommit);
     }
 
@@ -2062,6 +2093,7 @@ export class Resource<C extends OptionalClass = any> {
     // `removeUnsafe`, not `remove`: this is reconciliation, not an edit, and
     // must not leave a pending change for the drain to commit.
     if (
+      !keptLocalDoc &&
       resourceB.get(core.properties.incomplete) === undefined &&
       this.get(core.properties.incomplete) !== undefined
     ) {
@@ -2246,6 +2278,17 @@ export class Resource<C extends OptionalClass = any> {
    */
   public hasUnsavedChanges(): boolean {
     return this._dirty || this._pendingLocalCommits.length > 0;
+  }
+
+  /** Whether replacing this resource's Loro doc would discard local work the
+   *  server may not have: unsaved edits, ops past the save cursor, or a
+   *  pending outbox entry. */
+  private hasLocalWorkToKeep(): boolean {
+    return (
+      this.hasUnsavedChanges() ||
+      this.hasOpsPastSaveCursor() ||
+      this.hasPendingCommits
+    );
   }
 
   /** Clear the dirty flag after a successful drain has signed + POSTed
