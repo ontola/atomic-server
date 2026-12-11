@@ -14543,3 +14543,15 @@ msgstr "Van deze schijf is geen back-up gemaakt. Er is {0} nodig, en Cloud Vault
 #: ../data-browser/src/components/Vault/VaultPanel.tsx
 msgid "New changes are not being backed up. They need {0}, and Cloud Vault stores at most {1} in one backup."
 msgstr "Van nieuwe wijzigingen wordt geen back-up gemaakt. Er is {0} nodig, en Cloud Vault bewaart hooguit {1} in één back-up."
+
+#: ../data-browser/src/components/Settings/VirtualDriveSettings.tsx
+msgid "The folder is unmounted. The virtual drive service is still running."
+msgstr "De map is ontkoppeld. De service voor de virtuele schijf is nog actief."
+
+#: ../data-browser/src/components/Settings/VirtualDriveSettings.tsx
+msgid "Stop service"
+msgstr "Service stoppen"
+
+#: ../data-browser/src/components/Settings/VirtualDriveSettings.tsx
+msgid "Mount folder"
+msgstr "Map koppelen"

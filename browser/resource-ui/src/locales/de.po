@@ -14540,3 +14540,15 @@ msgstr "Dieses Laufwerk ist nicht gesichert. Es braucht {0}, und Cloud Vault spe
 #: ../data-browser/src/components/Vault/VaultPanel.tsx
 msgid "New changes are not being backed up. They need {0}, and Cloud Vault stores at most {1} in one backup."
 msgstr "Neue Änderungen werden nicht gesichert. Sie brauchen {0}, und Cloud Vault speichert höchstens {1} in einer Sicherung."
+
+#: ../data-browser/src/components/Settings/VirtualDriveSettings.tsx
+msgid "The folder is unmounted. The virtual drive service is still running."
+msgstr "Der Ordner ist ausgehängt. Der Dienst für das virtuelle Laufwerk läuft noch."
+
+#: ../data-browser/src/components/Settings/VirtualDriveSettings.tsx
+msgid "Stop service"
+msgstr "Dienst beenden"
+
+#: ../data-browser/src/components/Settings/VirtualDriveSettings.tsx
+msgid "Mount folder"
+msgstr "Ordner einhängen"

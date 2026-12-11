@@ -14532,3 +14532,15 @@ msgstr "Drive ini tidak dicadangkan. Drive ini memerlukan {0}, dan Cloud Vault m
 #: ../data-browser/src/components/Vault/VaultPanel.tsx
 msgid "New changes are not being backed up. They need {0}, and Cloud Vault stores at most {1} in one backup."
 msgstr "Perubahan baru tidak dicadangkan. Perubahan ini memerlukan {0}, dan Cloud Vault menyimpan paling banyak {1} dalam satu cadangan."
+
+#: ../data-browser/src/components/Settings/VirtualDriveSettings.tsx
+msgid "The folder is unmounted. The virtual drive service is still running."
+msgstr "Folder sudah dilepas. Layanan drive virtual masih berjalan."
+
+#: ../data-browser/src/components/Settings/VirtualDriveSettings.tsx
+msgid "Stop service"
+msgstr "Hentikan layanan"
+
+#: ../data-browser/src/components/Settings/VirtualDriveSettings.tsx
+msgid "Mount folder"
+msgstr "Kaitkan folder"

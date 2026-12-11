@@ -36,7 +36,7 @@
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
@@ -209,6 +209,19 @@ struct StagedFile {
 #[derive(Default)]
 struct Staging {
   files: Mutex<HashMap<fileid3, StagedFile>>,
+  stopping: AtomicBool,
+}
+
+impl Staging {
+  /// Check under the same lock used to snapshot final-flush bytes. A write
+  /// that already holds this guard is included before the final pass starts.
+  fn writable_files(&self) -> Result<MutexGuard<'_, HashMap<fileid3, StagedFile>>, nfsstat3> {
+    let files = self.files.lock().unwrap();
+    if self.stopping.load(Ordering::Acquire) {
+      return Err(nfsstat3::NFS3ERR_JUKEBOX);
+    }
+    Ok(files)
+  }
 }
 
 /// How long a cached directory listing is reused. A fresh `ls` always starts at
@@ -501,16 +514,6 @@ impl AtomicNfsFs {
     Err(nfsstat3::NFS3ERR_NOENT)
   }
 
-  /// The current persisted bytes of a file, for seeding a staging buffer before
-  /// a partial (offset) write.
-  async fn current_blob(&self, subject: &str) -> Vec<u8> {
-    let Ok(resource) = self.store.get_resource(&Subject::from(subject)).await else {
-      return Vec::new();
-    };
-
-    read_blob(&self.store, &resource).unwrap_or_default()
-  }
-
   /// The staged (unflushed) size of a file, if it is being written.
   fn staged_size(&self, id: fileid3) -> Option<u64> {
     self
@@ -522,8 +525,6 @@ impl AtomicNfsFs {
       .map(|file| file.data.len() as u64)
   }
 
-  /// Ensure a staging buffer exists for `id`, seeded from the file's current
-  /// bytes so a partial (offset) write extends rather than truncates.
   /// Reject a mutation aimed at a read-only link (`.inetloc`) resource before it
   /// gets staged as if it were a File — staging + flushing one would overwrite
   /// the real resource with location-file bytes. Only checks on first touch (an
@@ -541,12 +542,28 @@ impl AtomicNfsFs {
     Ok(())
   }
 
-  async fn ensure_staged(&self, id: fileid3, subject: &str) {
+  /// Preserve the original bytes for partial edits. An explicit replacement
+  /// starts empty, so a file can be replaced before its old blobs arrive.
+  async fn ensure_staged(
+    &self,
+    id: fileid3,
+    subject: &str,
+    preserve_existing: bool,
+  ) -> Result<(), nfsstat3> {
     if self.staging.files.lock().unwrap().contains_key(&id) {
-      return;
+      return Ok(());
     }
 
-    let current = self.current_blob(subject).await;
+    let current = if preserve_existing {
+      let resource = self
+        .store
+        .get_resource(&Subject::from(subject))
+        .await
+        .map_err(|_| nfsstat3::NFS3ERR_IO)?;
+      read_blob(&self.store, &resource)?
+    } else {
+      Vec::new()
+    };
     self
       .staging
       .files
@@ -559,6 +576,7 @@ impl AtomicNfsFs {
         dirty: false,
         last_write: Instant::now(),
       });
+    Ok(())
   }
 
   /// Create an empty, valid File under `parent` and return its fileid.
@@ -943,9 +961,9 @@ impl NFSFileSystem for AtomicNfsFs {
       self.deny_if_link(id)?;
 
       let subject = self.ids.subject(id).ok_or(nfsstat3::NFS3ERR_NOENT)?;
-      self.ensure_staged(id, &subject).await;
+      self.ensure_staged(id, &subject, new_size != 0).await?;
 
-      let mut files = self.staging.files.lock().unwrap();
+      let mut files = self.staging.writable_files()?;
 
       if let Some(file) = files.get_mut(&id) {
         file.data.resize(new_size as usize, 0);
@@ -967,10 +985,15 @@ impl NFSFileSystem for AtomicNfsFs {
     self.deny_if_link(id)?;
 
     let subject = self.ids.subject(id).ok_or(nfsstat3::NFS3ERR_NOENT)?;
-    self.ensure_staged(id, &subject).await;
+    // A write beginning at zero can still be only a prefix. Skip the old
+    // bytes only when this write covers their complete declared extent.
+    let replaces_all = offset == 0
+      && matches!(self.get_shallow(id)?.get(urls::FILESIZE),
+        Ok(Value::Integer(size)) if *size >= 0 && data.len() as u64 >= *size as u64);
+    self.ensure_staged(id, &subject, !replaces_all).await?;
 
     let size = {
-      let mut files = self.staging.files.lock().unwrap();
+      let mut files = self.staging.writable_files()?;
       let file = files.get_mut(&id).ok_or(nfsstat3::NFS3ERR_IO)?;
 
       if file.data.len() < end {
@@ -1044,15 +1067,14 @@ impl NFSFileSystem for AtomicNfsFs {
     let mut resource = self.find_child(&parent, filename.as_ref()).await?;
     let subject = resource.get_subject().to_string();
 
-    // Drop any pending staged writes for it before it goes away.
-    let id = self.ids.get_or_alloc(&subject);
-    self.staging.files.lock().unwrap().remove(&id);
-
     resource
       .destroy(&self.store)
       .await
       .map_err(|_| nfsstat3::NFS3ERR_IO)?;
 
+    // A failed destroy leaves the file and its staged edits in place.
+    let id = self.ids.get_or_alloc(&subject);
+    self.staging.files.lock().unwrap().remove(&id);
     // Reclaim its persisted fileid entry.
     self.ids.forget(id, &subject);
     self.invalidate_dir(dirid);
@@ -1235,11 +1257,14 @@ fn blob_by_did(store: &Db, did: &str) -> Result<Vec<u8>, nfsstat3> {
 fn blob_by_hash_hex(store: &Db, hash_hex: &str) -> Result<Vec<u8>, nfsstat3> {
   let hash_bytes = hex::decode(hash_hex).map_err(|_| nfsstat3::NFS3ERR_IO)?;
 
-  store
+  match store
     .kv
     .get(Tree::Blobs, &hash_bytes)
     .map_err(|_| nfsstat3::NFS3ERR_IO)?
-    .ok_or(nfsstat3::NFS3ERR_NOENT)
+  {
+    Some(bytes) => Ok(bytes),
+    None => Err(nfsstat3::NFS3ERR_NOENT),
+  }
 }
 
 /// The blob-dependent File properties — everything that changes when the bytes
@@ -1440,45 +1465,44 @@ pub struct VfsStatus {
   pub mount_path: Option<String>,
 }
 
-/// Serve the NFS filesystem until `shutdown` resolves (fired, or its sender
-/// dropped). Bound to loopback. Runs a background flusher that commits quiesced
-/// writes, and flushes anything still pending on the way out.
+type StopReply = std::sync::mpsc::Sender<Result<(), String>>;
+
+/// Keep serving and retrying writes if an explicit stop cannot finish its
+/// final flush. On success return the reply channel so the caller can signal
+/// completion after the listener has been dropped.
 async fn serve_until(
   store: Db,
   access: Arc<MountAccess>,
-  shutdown: tokio::sync::oneshot::Receiver<()>,
-) -> std::io::Result<()> {
+  shutdown: tokio::sync::mpsc::UnboundedReceiver<StopReply>,
+) -> std::io::Result<Option<StopReply>> {
   let fs = AtomicNfsFs::with_access(store.clone(), access);
   let staging = fs.staging.clone();
   let listener = NFSTcpListener::bind(NFS_ADDR, fs).await?;
 
-  let flush_store = store.clone();
-  let flush_staging = staging.clone();
-  let flusher = tokio::spawn(async move { flush_loop(flush_store, flush_staging).await });
-
-  let result = tokio::select! {
-    result = listener.handle_forever() => result,
-    _ = shutdown => Ok(()),
-  };
-
-  flusher.abort();
-  flush_ready(&store, &staging, false).await; // final flush, ignore debounce
-  result
+  tokio::select! {
+    result = listener.handle_forever() => {
+      final_flush(&store, &staging).await?;
+      result.map(|()| None)
+    }
+    result = flush_loop(&store, &staging, shutdown) => result,
+  }
 }
 
 /// Commit the file bytes: hash → blob → a signed commit updating the File
 /// resource's `internalId` + `filesize`. Signed by the store's default agent.
-async fn commit_file(store: &Db, subject: &str, data: &[u8]) {
-  let hash = blake3::hash(data);
-  let hash_hex = hash.to_hex().to_string();
+async fn commit_file(
+  store: &Db,
+  subject: &str,
+  data: &[u8],
+) -> atomic_lib::errors::AtomicResult<()> {
+  let hash_hex = blake3::hash(data).to_hex().to_string();
+  let mut resource = store.get_resource(&Subject::from(subject)).await?;
 
-  let Ok(mut resource) = store.get_resource(&Subject::from(subject)).await else {
-    return;
-  };
+  // A full overwrite can restore bytes whose hash is already in the File
+  // metadata but whose blob has not arrived on this device yet.
+  let chunks = store_bytes(store, data)?;
 
-  // Content-addressed no-op skip: if the bytes are unchanged, there's nothing to
-  // commit — avoids a redundant blob write + commit when an editor saves a file
-  // it didn't actually change.
+  // Unchanged bytes already have the desired File metadata.
   if resource
     .get(urls::INTERNAL_ID)
     .ok()
@@ -1486,55 +1510,40 @@ async fn commit_file(store: &Db, subject: &str, data: &[u8]) {
     .as_deref()
     == Some(hash_hex.as_str())
   {
-    return;
+    return Ok(());
   }
-
-  // Store bytes: chunk large files, single blob for small ones.
-  let chunks = match store_bytes(store, data) {
-    Ok(chunks) => chunks,
-    Err(()) => return,
-  };
 
   for (prop, value) in hash_props(store, &hash_hex, data.len()) {
-    if let Err(error) = resource.set(prop.into(), value, store).await {
-      eprintln!("[vfs] flush set {prop} failed for {subject}: {error}");
+    resource.set(prop.into(), value, store).await?;
+  }
 
-      return;
+  // A file shrinking below the chunking threshold must lose its old list.
+  match chunks {
+    Some(refs) => {
+      resource
+        .set(urls::CHUNKS.into(), Value::ResourceArray(refs), store)
+        .await?;
     }
+    None if resource.get(urls::CHUNKS).is_ok() => resource.remove_propval(urls::CHUNKS)?,
+    None => {}
   }
 
-  // Record the chunk list (or clear a stale one if the file shrank below the
-  // chunking threshold), so a read reconstructs the bytes correctly.
-  let chunk_result = match chunks {
-    Some(refs) => resource
-      .set(urls::CHUNKS.into(), Value::ResourceArray(refs), store)
-      .await
-      .map(|_| ()),
-    None if resource.get(urls::CHUNKS).is_ok() => resource.remove_propval(urls::CHUNKS),
-    None => Ok(()),
-  };
-
-  if let Err(error) = chunk_result {
-    eprintln!("[vfs] flush set chunks failed for {subject}: {error}");
-
-    return;
-  }
-
-  if let Err(error) = resource.save_locally(store).await {
-    eprintln!("[vfs] flush commit failed for {subject}: {error}");
-  }
+  resource.save_locally(store).await?;
+  Ok(())
 }
 
 /// Persist a file's bytes: a single blob for small files, or FastCDC chunk-blobs
 /// for large ones. Returns the ordered chunk references, or `None` for a single
 /// blob. Chunk (and whole-file) blobs dedupe by hash, so an unchanged chunk is a
 /// no-op insert.
-fn store_bytes(store: &Db, data: &[u8]) -> Result<Option<Vec<SubResource>>, ()> {
+fn store_bytes(
+  store: &Db,
+  data: &[u8],
+) -> atomic_lib::errors::AtomicResult<Option<Vec<SubResource>>> {
   if data.len() <= CHUNK_THRESHOLD {
     store
       .kv
-      .insert(Tree::Blobs, blake3::hash(data).as_bytes(), data)
-      .map_err(|_| ())?;
+      .insert(Tree::Blobs, blake3::hash(data).as_bytes(), data)?;
 
     return Ok(None);
   }
@@ -1544,10 +1553,7 @@ fn store_bytes(store: &Db, data: &[u8]) -> Result<Option<Vec<SubResource>>, ()> 
   for chunk in fastcdc::v2020::FastCDC::new(data, CHUNK_MIN, CHUNK_AVG, CHUNK_MAX) {
     let bytes = &data[chunk.offset..chunk.offset + chunk.length];
     let hash = blake3::hash(bytes);
-    store
-      .kv
-      .insert(Tree::Blobs, hash.as_bytes(), bytes)
-      .map_err(|_| ())?;
+    store.kv.insert(Tree::Blobs, hash.as_bytes(), bytes)?;
     refs.push(SubResource::from(atomic_lib::identifiers::blob_subject(
       &hash.to_hex(),
     )));
@@ -1559,7 +1565,7 @@ fn store_bytes(store: &Db, data: &[u8]) -> Result<Option<Vec<SubResource>>, ()> 
 /// Flush files whose writes have quiesced (or all dirty files when `gated` is
 /// false). Snapshots the ready set, releases the lock, commits, then clears the
 /// dirty flag only if no newer write arrived meanwhile.
-async fn flush_ready(store: &Db, staging: &Staging, gated: bool) {
+async fn flush_ready(store: &Db, staging: &Staging, gated: bool) -> std::io::Result<()> {
   let ready: Vec<(fileid3, String, Vec<u8>, Instant)> = {
     let files = staging.files.lock().unwrap();
     files
@@ -1576,8 +1582,12 @@ async fn flush_ready(store: &Db, staging: &Staging, gated: bool) {
       .collect()
   };
 
+  let mut failures = Vec::new();
   for (id, subject, data, wrote_at) in ready {
-    commit_file(store, &subject, &data).await;
+    if let Err(error) = commit_file(store, &subject, &data).await {
+      failures.push(format!("{subject}: {error}"));
+      continue;
+    }
 
     let mut files = staging.files.lock().unwrap();
 
@@ -1587,12 +1597,47 @@ async fn flush_ready(store: &Db, staging: &Staging, gated: bool) {
       }
     }
   }
+
+  if failures.is_empty() {
+    Ok(())
+  } else {
+    Err(std::io::Error::other(format!(
+      "could not save virtual drive files: {}",
+      failures.join(", ")
+    )))
+  }
 }
 
-async fn flush_loop(store: Db, staging: Arc<Staging>) {
+async fn final_flush(store: &Db, staging: &Staging) -> std::io::Result<()> {
+  staging.stopping.store(true, Ordering::Release);
+  let result = flush_ready(store, staging, false).await;
+  if result.is_err() {
+    staging.stopping.store(false, Ordering::Release);
+  }
+  result
+}
+
+/// One flusher handles periodic and final passes so an older delayed pass
+/// cannot overwrite a newer write during unmount.
+async fn flush_loop(
+  store: &Db,
+  staging: &Staging,
+  mut shutdown: tokio::sync::mpsc::UnboundedReceiver<StopReply>,
+) -> std::io::Result<Option<StopReply>> {
   loop {
-    tokio::time::sleep(FLUSH_TICK).await;
-    flush_ready(&store, &staging, true).await;
+    tokio::select! {
+      _ = tokio::time::sleep(FLUSH_TICK) => {
+        if let Err(error) = flush_ready(store, staging, true).await {
+          eprintln!("[vfs] {error}");
+        }
+      }
+      request = shutdown.recv() => {
+        match (final_flush(store, staging).await, request) {
+          (Err(error), Some(reply)) => { let _ = reply.send(Err(error.to_string())); }
+          (result, reply) => return result.map(|()| reply),
+        }
+      }
+    }
   }
 }
 
@@ -1647,13 +1692,36 @@ fn os_mount(mount_point: &std::path::Path, export_path: &str) -> Result<(), Stri
 }
 
 #[cfg(unix)]
-fn os_unmount(mount_point: &str) {
-  force_unmount(mount_point);
+fn os_unmount(mount_point: &str) -> Result<(), String> {
+  // A normal unmount lets the kernel send its pending NFS writes before
+  // the final flush. If the mount is busy, leave it running for the user.
+  let output = std::process::Command::new("umount")
+    .arg(mount_point)
+    .output()
+    .map_err(|e| format!("Could not run umount: {e}"))?;
+  if output.status.success() {
+    return Ok(());
+  }
+  // The user may already have unmounted it through the file manager.
+  use std::os::unix::fs::MetadataExt;
+  let path = std::path::Path::new(mount_point);
+  let detached = match std::fs::metadata(path) {
+    Err(error) => error.kind() == std::io::ErrorKind::NotFound,
+    Ok(file) => path
+      .parent()
+      .and_then(|parent| std::fs::metadata(parent).ok())
+      .is_some_and(|parent| parent.dev() == file.dev()),
+  };
+  if detached {
+    return Ok(());
+  }
+  Err(format!(
+    "umount failed: {}",
+    String::from_utf8_lossy(&output.stderr).trim()
+  ))
 }
 
-/// Best-effort force-unmount. Used to tear down on stop and to clear a dead
-/// mount left by a hard-killed previous run before mounting again. All errors
-/// are ignored: unmounting a path that isn't mounted is a harmless no-op.
+/// Best-effort cleanup at startup for a dead mount left by a previous process.
 #[cfg(unix)]
 fn force_unmount(mount_point: &str) {
   let _ = std::process::Command::new("umount")
@@ -1678,7 +1746,9 @@ fn os_mount(_mount_point: &std::path::Path, _export_path: &str) -> Result<(), St
 }
 
 #[cfg(not(unix))]
-fn os_unmount(_mount_point: &str) {}
+fn os_unmount(_mount_point: &str) -> Result<(), String> {
+  Ok(())
+}
 
 /// Open the mounted folder in the OS file manager.
 pub fn open_mount() -> Result<(), String> {
@@ -1701,7 +1771,14 @@ pub fn open_mount() -> Result<(), String> {
 /// the app (via a Tauri command) turns it on and off with one action.
 #[derive(Default)]
 pub struct VfsController {
-  running: Mutex<Option<(tokio::sync::oneshot::Sender<()>, Arc<MountAccess>)>>,
+  // Serialize mount/unmount while keeping the status read responsive.
+  lifecycle: Mutex<()>,
+  running: Mutex<
+    Option<(
+      tokio::sync::mpsc::UnboundedSender<StopReply>,
+      Arc<MountAccess>,
+    )>,
+  >,
   mount_path: Mutex<Option<String>>,
 }
 
@@ -1710,11 +1787,12 @@ impl VfsController {
   /// server runs on its own thread + runtime, independent of the embedded
   /// server's actix reactor.
   pub fn start(&self, store: Db) -> Result<(), String> {
+    let _lifecycle = self.lifecycle.lock().unwrap();
     let access = {
       let mut running = self.running.lock().unwrap();
 
       if running.is_none() {
-        let (shutdown_tx, shutdown_rx) = tokio::sync::oneshot::channel();
+        let (shutdown_tx, shutdown_rx) = tokio::sync::mpsc::unbounded_channel();
         let access = Arc::new(
           MountAccess::new()
             .map_err(|e| format!("Could not make the virtual drive's access secrets: {e}"))?,
@@ -1735,8 +1813,12 @@ impl VfsController {
               }
             };
 
-            if let Err(error) = runtime.block_on(serve_until(store, server_access, shutdown_rx)) {
-              eprintln!("[vfs] NFS server stopped: {error}");
+            match runtime.block_on(serve_until(store, server_access, shutdown_rx)) {
+              Ok(Some(reply)) => {
+                let _ = reply.send(Ok(()));
+              }
+              Ok(None) => {}
+              Err(error) => eprintln!("[vfs] NFS server stopped: {error}"),
             }
           })
           .expect("failed to spawn the atomic-vfs-nfs thread");
@@ -1774,14 +1856,29 @@ impl VfsController {
     Ok(())
   }
 
-  /// Unmount and stop the server. Dropping the shutdown sender ends the accept
-  /// loop; the worker thread then exits on its own.
-  pub fn stop(&self) {
-    if let Some(path) = self.mount_path.lock().unwrap().take() {
-      os_unmount(&path);
+  /// Unmount and wait for staged writes. A failed flush leaves the server
+  /// alive with its staged bytes so a subsequent pass can retry.
+  pub fn stop(&self) -> Result<(), String> {
+    let _lifecycle = self.lifecycle.lock().unwrap();
+    let mount_path = self.mount_path.lock().unwrap().clone();
+    if let Some(path) = mount_path {
+      os_unmount(&path)?;
+      self.mount_path.lock().unwrap().take();
     }
 
+    let Some((shutdown, _)) = self.running.lock().unwrap().clone() else {
+      return Ok(());
+    };
+    let (reply, result) = std::sync::mpsc::channel();
+    if shutdown.send(reply).is_ok() {
+      if let Ok(result) = result.recv() {
+        result?;
+        self.running.lock().unwrap().take();
+        return Ok(());
+      }
+    }
     self.running.lock().unwrap().take();
+    Err("The virtual drive stopped before confirming its final flush.".into())
   }
 
   pub fn status(&self) -> VfsStatus {
@@ -1798,6 +1895,8 @@ impl VfsController {
 #[cfg(test)]
 mod tests {
   use super::*;
+  use atomic_lib::db::kv_store::KvIter;
+  use atomic_lib::errors::AtomicResult;
 
   fn name_of(entry: &DirEntry) -> String {
     String::from_utf8_lossy(entry.name.as_ref()).to_string()
@@ -1961,6 +2060,271 @@ mod tests {
     }
   }
 
+  /// Fails the selected write once and delegates everything else to the real store.
+  struct RejectWriteOnce {
+    inner: Arc<dyn atomic_lib::db::kv_store::KvStore>,
+    reject_blob: AtomicBool,
+    reject_unlink: AtomicBool,
+  }
+
+  impl atomic_lib::db::kv_store::KvStore for RejectWriteOnce {
+    fn get(&self, tree: Tree, key: &[u8]) -> AtomicResult<Option<Vec<u8>>> {
+      self.inner.get(tree, key)
+    }
+    fn insert(&self, tree: Tree, key: &[u8], value: &[u8]) -> AtomicResult<()> {
+      if tree == Tree::Blobs && self.reject_blob.swap(false, Ordering::SeqCst) {
+        return Err("injected blob write failure".into());
+      }
+      self.inner.insert(tree, key, value)
+    }
+    fn remove(&self, tree: Tree, key: &[u8]) -> AtomicResult<()> {
+      self.inner.remove(tree, key)
+    }
+    fn contains_key(&self, tree: Tree, key: &[u8]) -> AtomicResult<bool> {
+      self.inner.contains_key(tree, key)
+    }
+    fn scan_prefix(&self, tree: Tree, prefix: &[u8]) -> KvIter {
+      self.inner.scan_prefix(tree, prefix)
+    }
+    fn range(&self, tree: Tree, start: Vec<u8>, end: Vec<u8>, reverse: bool) -> KvIter {
+      self.inner.range(tree, start, end, reverse)
+    }
+    fn iter_tree(&self, tree: Tree) -> KvIter {
+      self.inner.iter_tree(tree)
+    }
+    fn clear_tree(&self, tree: Tree) -> AtomicResult<()> {
+      self.inner.clear_tree(tree)
+    }
+    fn apply_batch(&self, ops: &[Operation]) -> AtomicResult<()> {
+      if ops
+        .iter()
+        .any(|op| op.tree == Tree::Resources && matches!(op.method, Method::Delete))
+        && self.reject_unlink.swap(false, Ordering::SeqCst)
+      {
+        return Err("injected unlink failure".into());
+      }
+      self.inner.apply_batch(ops)
+    }
+    fn flush(&self) -> AtomicResult<()> {
+      self.inner.flush()
+    }
+    fn len(&self, tree: Tree) -> AtomicResult<usize> {
+      self.inner.len(tree)
+    }
+  }
+
+  #[tokio::test]
+  async fn a_failed_flush_retries_the_staged_bytes_and_the_file_reopens() {
+    let dir = std::env::temp_dir().join(format!(
+      "atomic-vfs-flush-{}",
+      atomic_lib::utils::random_string(12)
+    ));
+    let data = b"retry these bytes";
+    let subject = {
+      let mut store = Db::init_redb_file(&dir, None, &dir.join("uploads"))
+        .await
+        .unwrap();
+      let (_, drive) = store.setup("VFS flush retry").await.unwrap();
+      let fs = AtomicNfsFs::new(store.clone());
+      let drive_id = fs.ids.get_or_alloc(&drive);
+      let (id, _) = fs
+        .create(drive_id, &fname("file.txt"), no_op_sattr())
+        .await
+        .unwrap();
+      fs.write(id, 0, data).await.unwrap();
+      let subject = Subject::from(fs.ids.subject(id).unwrap());
+      store.kv = Arc::new(RejectWriteOnce {
+        inner: store.kv.clone(),
+        reject_blob: true.into(),
+        reject_unlink: false.into(),
+      });
+      // Drive the same stop requests used by the desktop command. Polling the
+      // loop here also lets us examine the failed pass before its next tick.
+      let (stop, requests) = tokio::sync::mpsc::unbounded_channel();
+      let (reply, first_result) = std::sync::mpsc::channel();
+      stop.send(reply).unwrap();
+      let flusher = flush_loop(&store, &fs.staging, requests);
+      tokio::pin!(flusher);
+      let error = tokio::select! {
+        _ = &mut flusher => panic!("a failed stop discarded the flusher"),
+        result = tokio::task::spawn_blocking(move || first_result.recv()) => result.unwrap().unwrap().unwrap_err(),
+      };
+      assert!(error.contains("injected blob write failure"));
+      assert!(
+        fs.staging.files.lock().unwrap()[&id].dirty,
+        "failed writes must be retried"
+      );
+      assert_ne!(
+        store
+          .get_resource(&subject)
+          .await
+          .unwrap()
+          .get(urls::INTERNAL_ID)
+          .unwrap()
+          .to_string(),
+        blake3::hash(data).to_hex().as_str()
+      );
+
+      let (reply, _second_result) = std::sync::mpsc::channel();
+      stop.send(reply).unwrap();
+      assert!(flusher.await.unwrap().is_some());
+      assert!(!fs.staging.files.lock().unwrap()[&id].dirty);
+      assert!(matches!(
+        fs.write(id, 0, b"late").await,
+        Err(nfsstat3::NFS3ERR_JUKEBOX)
+      ));
+      subject
+    };
+    // A periodic durable flush can briefly hold the last redb handle after the
+    // foreground store is dropped. Wait for that handle to release this path.
+    tokio::time::timeout(std::time::Duration::from_secs(5), async {
+      while atomic_lib::db::recovery::OpenFileGuard::acquire(&dir.join("atomic.redb")).is_err() {
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+      }
+    })
+    .await
+    .expect("the original database handle should close");
+    let reopened = Db::init_redb_file(&dir, None, &dir.join("uploads"))
+      .await
+      .unwrap();
+    let resource = reopened.get_resource(&subject).await.unwrap();
+    assert_eq!(read_blob(&reopened, &resource).unwrap(), data);
+    drop(reopened);
+    std::fs::remove_dir_all(dir).unwrap();
+  }
+
+  #[tokio::test]
+  async fn partial_writes_and_resize_require_the_original_file_bytes() {
+    let store = Db::init_temp("vfs_partial_write_retry").await.unwrap();
+    let drive = store.create_drive("Drive").await.unwrap();
+    let fs = AtomicNfsFs::new(store.clone());
+    let drive_id = fs.ids.get_or_alloc(&drive);
+    let (id, _) = fs
+      .create(drive_id, &fname("original.txt"), no_op_sattr())
+      .await
+      .unwrap();
+    // A genuinely empty resource remains editable even before its empty blob
+    // has arrived. Read through a fresh handle below when testing a missing
+    // nonempty base, so the first edit really does have to load that data.
+    store
+      .kv
+      .remove(Tree::Blobs, blake3::hash(&[]).as_bytes())
+      .unwrap();
+    fs.write(id, 0, b"").await.unwrap();
+    let subject = fs.ids.subject(id).unwrap();
+    let fs = AtomicNfsFs::new(store.clone());
+    let id = fs.ids.get_or_alloc(&subject);
+    let original = b"original";
+    let key = blake3::hash(original);
+    commit_file(&store, &subject, original).await.unwrap();
+    store.kv.remove(Tree::Blobs, key.as_bytes()).unwrap();
+
+    let mut resize = no_op_sattr();
+    resize.size = set_size3::size(3);
+    assert!(
+      fs.setattr(id, resize).await.is_err(),
+      "resize requires the surviving prefix"
+    );
+    assert!(
+      fs.write(id, 2, b"X").await.is_err(),
+      "partial write requires untouched bytes"
+    );
+    assert!(
+      fs.write(id, 0, b"prefix").await.is_err(),
+      "an offset-zero prefix still requires the untouched suffix"
+    );
+    assert!(!fs.staging.files.lock().unwrap().contains_key(&id));
+
+    store
+      .kv
+      .insert(Tree::Blobs, key.as_bytes(), original)
+      .unwrap();
+    fs.write(id, 2, b"X").await.unwrap();
+    flush_ready(&store, &fs.staging, false).await.unwrap();
+    let resource = store.get_resource(&Subject::from(subject)).await.unwrap();
+    assert_eq!(read_blob(&store, &resource).unwrap(), b"orXginal");
+  }
+
+  async fn file_without_cached_bytes(db_name: &str) -> (Db, AtomicNfsFs, fileid3, String) {
+    let store = Db::init_temp(db_name).await.unwrap();
+    let drive = store.create_drive("Drive").await.unwrap();
+    let fs = AtomicNfsFs::new(store.clone());
+    let drive_id = fs.ids.get_or_alloc(&drive);
+    let (id, _) = fs
+      .create(drive_id, &fname("uncached.txt"), no_op_sattr())
+      .await
+      .unwrap();
+    let subject = fs.ids.subject(id).unwrap();
+    let original = b"original";
+    commit_file(&store, &subject, original).await.unwrap();
+    store
+      .kv
+      .remove(Tree::Blobs, blake3::hash(original).as_bytes())
+      .unwrap();
+    // Start without any staged bytes from creating the file.
+    let fs = AtomicNfsFs::new(store.clone());
+    let id = fs.ids.get_or_alloc(&subject);
+    (store, fs, id, subject)
+  }
+
+  #[tokio::test]
+  async fn complete_overwrites_do_not_require_the_original_file_bytes() {
+    for (db_name, replacement) in [
+      ("vfs_overwrite_identical", b"original".as_slice()),
+      ("vfs_overwrite_same_length", b"replaced".as_slice()),
+      ("vfs_overwrite_longer", b"a longer replacement".as_slice()),
+    ] {
+      let (store, fs, id, subject) = file_without_cached_bytes(db_name).await;
+      fs.write(id, 0, replacement).await.unwrap();
+      flush_ready(&store, &fs.staging, false).await.unwrap();
+      let resource = store.get_resource(&Subject::from(subject)).await.unwrap();
+      assert_eq!(read_blob(&store, &resource).unwrap(), replacement);
+    }
+  }
+
+  #[tokio::test]
+  async fn truncating_to_zero_does_not_require_the_original_file_bytes() {
+    let (store, fs, id, subject) = file_without_cached_bytes("vfs_truncate_uncached").await;
+    let mut resize = no_op_sattr();
+    resize.size = set_size3::size(0);
+    fs.setattr(id, resize).await.unwrap();
+    flush_ready(&store, &fs.staging, false).await.unwrap();
+    let resource = store
+      .get_resource(&Subject::from(subject.clone()))
+      .await
+      .unwrap();
+    assert_eq!(read_blob(&store, &resource).unwrap(), b"");
+    fs.write(id, 0, b"new").await.unwrap();
+    flush_ready(&store, &fs.staging, false).await.unwrap();
+    let resource = store.get_resource(&Subject::from(subject)).await.unwrap();
+    assert_eq!(read_blob(&store, &resource).unwrap(), b"new");
+  }
+
+  #[tokio::test]
+  async fn failed_unlink_keeps_pending_writes() {
+    let store = Db::init_temp("vfs_failed_unlink").await.unwrap();
+    let drive = store.create_drive("Drive").await.unwrap();
+    let mut fs = AtomicNfsFs::new(store.clone());
+    let drive_id = fs.ids.get_or_alloc(&drive);
+    let name = fname("pending.txt");
+    let (id, _) = fs.create(drive_id, &name, no_op_sattr()).await.unwrap();
+    let subject = Subject::from(fs.ids.subject(id).unwrap());
+    fs.write(id, 0, b"unsaved").await.unwrap();
+    fs.store.kv = Arc::new(RejectWriteOnce {
+      inner: store.kv.clone(),
+      reject_blob: false.into(),
+      reject_unlink: true.into(),
+    });
+    assert!(fs.remove(drive_id, &name).await.is_err());
+    flush_ready(&store, &fs.staging, false).await.unwrap();
+    assert_eq!(
+      read_blob(&store, &store.get_resource(&subject).await.unwrap()).unwrap(),
+      b"unsaved"
+    );
+    fs.remove(drive_id, &name).await.unwrap();
+    assert!(!fs.staging.files.lock().unwrap().contains_key(&id));
+  }
+
   /// Create → write → (staged) read → flush → persist, plus mkdir, rename,
   /// truncate and remove, all through the NFS trait against a real store.
   #[tokio::test(flavor = "multi_thread")]
@@ -1993,7 +2357,7 @@ mod tests {
     assert_eq!(staged, b"hello vfs");
 
     // flush → the File resource persists the bytes as a signed commit.
-    flush_ready(&store, &fs.staging, false).await;
+    flush_ready(&store, &fs.staging, false).await.unwrap();
     let subject = fs.ids.subject(file_id).unwrap();
     let resource = store
       .get_resource(&Subject::from(subject.as_str()))
@@ -2009,7 +2373,7 @@ mod tests {
     })
     .await
     .unwrap();
-    flush_ready(&store, &fs.staging, false).await;
+    flush_ready(&store, &fs.staging, false).await.unwrap();
     let resource = store
       .get_resource(&Subject::from(subject.as_str()))
       .await
@@ -2169,7 +2533,7 @@ mod tests {
       .await
       .unwrap();
     fs.write(file_id, 0, &data).await.unwrap();
-    flush_ready(&store, &fs.staging, false).await;
+    flush_ready(&store, &fs.staging, false).await.unwrap();
 
     let subject = fs.ids.subject(file_id).unwrap();
     let resource = store
@@ -2184,7 +2548,7 @@ mod tests {
     // Overwrite a few bytes near the start; the rest of the file is unchanged.
     data[100..110].copy_from_slice(b"CHANGEDXYZ");
     fs.write(file_id, 100, b"CHANGEDXYZ").await.unwrap();
-    flush_ready(&store, &fs.staging, false).await;
+    flush_ready(&store, &fs.staging, false).await.unwrap();
 
     let resource = store
       .get_resource(&Subject::from(subject.as_str()))
@@ -2254,7 +2618,7 @@ mod benches {
       .await
       .unwrap();
 
-    commit_file(&store, &subject, bytes).await;
+    commit_file(&store, &subject, bytes).await.unwrap();
 
     (store, subject)
   }
@@ -2333,7 +2697,7 @@ mod benches {
     edited[SIZE / 2] ^= 0xFF;
 
     let start = Instant::now();
-    commit_file(&store, &subject, &edited).await;
+    commit_file(&store, &subject, &edited).await.unwrap();
     let secs = start.elapsed().as_secs_f64();
     let mib = SIZE as f64 / (1024.0 * 1024.0);
     println!(
@@ -2356,7 +2720,7 @@ mod benches {
     for i in 0..EDITS {
       let mut data = pseudo_random(SIZE);
       data[0] = i as u8; // guarantee distinct content each edit
-      commit_file(&store, &subject, &data).await;
+      commit_file(&store, &subject, &data).await.unwrap();
     }
 
     let (c1, b1) = blob_stats(&store);

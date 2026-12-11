@@ -14537,3 +14537,15 @@ msgstr "Esta unidad no tiene copia de seguridad. Necesita {0}, y Cloud Vault gua
 #: ../data-browser/src/components/Vault/VaultPanel.tsx
 msgid "New changes are not being backed up. They need {0}, and Cloud Vault stores at most {1} in one backup."
 msgstr "Los cambios nuevos no se están guardando en la copia de seguridad. Necesitan {0}, y Cloud Vault guarda como máximo {1} en una copia de seguridad."
+
+#: ../data-browser/src/components/Settings/VirtualDriveSettings.tsx
+msgid "The folder is unmounted. The virtual drive service is still running."
+msgstr "La carpeta está desmontada. El servicio de la unidad virtual sigue en ejecución."
+
+#: ../data-browser/src/components/Settings/VirtualDriveSettings.tsx
+msgid "Stop service"
+msgstr "Detener el servicio"
+
+#: ../data-browser/src/components/Settings/VirtualDriveSettings.tsx
+msgid "Mount folder"
+msgstr "Montar la carpeta"

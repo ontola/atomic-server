@@ -466,24 +466,35 @@ async fn vault_import(
   .await
 }
 
-/// Start the read-only NFS virtual drive (unix only). Returns the current status, including the `mount` command to run.
+/// Start and mount the writable NFS virtual drive on Unix.
 #[cfg(unix)]
 #[tauri::command]
-fn virtual_drive_start(
+async fn virtual_drive_start(
   node: tauri::State<'_, std::sync::Arc<EmbeddedNode>>,
   vfs: tauri::State<'_, std::sync::Arc<vfs::VfsController>>,
 ) -> Result<vfs::VfsStatus, String> {
   let store = node.require_store()?;
-  vfs.start(store)?;
-
-  Ok(vfs.status())
+  let vfs = vfs.inner().clone();
+  tokio::task::spawn_blocking(move || {
+    vfs.start(store)?;
+    Ok(vfs.status())
+  })
+  .await
+  .map_err(|e| e.to_string())?
 }
 
 #[cfg(unix)]
 #[tauri::command]
-fn virtual_drive_stop(vfs: tauri::State<'_, std::sync::Arc<vfs::VfsController>>) -> vfs::VfsStatus {
-  vfs.stop();
-  vfs.status()
+async fn virtual_drive_stop(
+  vfs: tauri::State<'_, std::sync::Arc<vfs::VfsController>>,
+) -> Result<vfs::VfsStatus, String> {
+  let vfs = vfs.inner().clone();
+  tokio::task::spawn_blocking(move || {
+    vfs.stop()?;
+    Ok(vfs.status())
+  })
+  .await
+  .map_err(|e| e.to_string())?
 }
 
 #[cfg(unix)]
