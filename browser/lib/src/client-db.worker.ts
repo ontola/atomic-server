@@ -29,6 +29,22 @@ export interface VaultExportResult {
   unchanged: number;
   tombstones: number;
   coverage: Record<string, number>;
+  /**
+   * The parts an object too large for one was cut into, in order; `sealed`
+   * is then its small head. Fetch each with `vaultExportPart` and upload
+   * every part before the head. Absent or empty for a whole object.
+   */
+  parts?: { objectKey: string; sealedLength: number }[];
+  /** Every sealed byte, head and parts. */
+  bytes?: number;
+  /** More parts than allowed: nothing was sealed and the lane did not move. */
+  tooLarge?: boolean;
+  /**
+   * The most this export stores in parts: the lower of the control plane's
+   * parts and this client's (8 of 32 MiB in a browser). Absent when objects
+   * are not cut.
+   */
+  maxBytes?: number;
 }
 
 /** How a local file would be uploaded; see `vaultBlobOpen` in `wasm/`. */
@@ -223,9 +239,13 @@ export interface ClientDbRpc {
       driveHasCheckpoint: boolean;
       observedLanes: Record<string, number>;
       currentStateOnly?: boolean;
+      /** The control plane's `max_object_parts`; absent: one object. */
+      maxObjectParts?: number;
     },
     VaultExportResult | null,
   ];
+  vaultExportPart: [{ objectKey: string }, Uint8Array];
+  vaultExportClose: [{ objectKey: string }, void];
   vaultImport: [
     {
       key: Uint8Array;
@@ -529,7 +549,10 @@ const handlers: Handlers = {
       m.driveHasCheckpoint,
       m.observedLanes,
       m.currentStateOnly ?? false,
+      m.maxObjectParts,
     ),
+  vaultExportPart: m => db!.vaultExportPart(m.objectKey),
+  vaultExportClose: m => db!.vaultExportClose(m.objectKey),
   vaultImport: async m => {
     const summary = await db!.vaultImport(
       m.key,
