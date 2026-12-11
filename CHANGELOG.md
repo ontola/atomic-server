@@ -7,6 +7,8 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+- Opening a drive before it becomes active now lists its children and counts its standard folders in the displayed drive.
+
 ## [v0.41.5] - 2026-12-14
 
 - Property names in the row dialog and on a resource page are muted links to the property, without the extra open-in-new-tab icon after each name.
