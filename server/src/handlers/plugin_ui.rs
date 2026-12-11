@@ -378,7 +378,7 @@ pub async fn handle_builtin_syncables_ui(
     match query.format.as_str() {
         "html" => {
             let nonce = frame_nonce();
-            let html = render_drive_plugin_ui_html_with("format=html", false, &nonce, true)
+            let html = render_drive_plugin_ui_html_with("format=html", false, &nonce, true, true)
                 .replace("/plugin-ui?format=", "/builtin-syncables-ui?format=");
             Ok(HttpResponse::Ok()
                 .content_type("text/html; charset=utf-8")
@@ -735,6 +735,32 @@ mod tests {
         // Nothing but the ready message goes to the window.
         assert_eq!(app.matches("window.parent.postMessage(").count(), 1);
         assert_eq!(packaged.matches("window.parent.postMessage(").count(), 1);
+    }
+
+    #[actix_web::test]
+    async fn builtin_syncables_frame_uses_the_private_port() {
+        let response = handle_builtin_syncables_ui(web::Query(BuiltinSyncablesQuery {
+            format: "html".into(),
+        }))
+        .await
+        .unwrap();
+
+        assert!(response.status().is_success());
+        assert!(response.headers()[header::CONTENT_SECURITY_POLICY]
+            .to_str()
+            .unwrap()
+            .contains("connect-src 'none'"));
+
+        let bytes = actix_web::body::to_bytes(response.into_body())
+            .await
+            .unwrap();
+        let html = std::str::from_utf8(&bytes).unwrap();
+        let (transport, ready) = host_transport(true);
+
+        assert!(html.contains(transport));
+        assert!(html.contains(ready));
+        assert!(html.contains("/builtin-syncables-ui?format=js"));
+        assert!(html.contains("/builtin-syncables-ui?format=client"));
     }
 
     /// A host that does not ask keeps the window: it may not know about ports,
