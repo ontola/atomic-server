@@ -24,6 +24,13 @@ use rand::RngCore;
 /// newer client must not be half-parsed by an older one.
 pub const ENVELOPE_VERSION: u8 = 1;
 
+/// Envelope version of the head and the parts of an object sealed in parts
+/// (`super::parts`). Same layout as version 1; the associated data adds a
+/// binding (which object, which part, how many), so a part opens only in its
+/// own place. A reader that knows only version 1 refuses these, which is the
+/// point: it must not take a part, or a head that lists parts, for a pack.
+pub const PARTS_ENVELOPE_VERSION: u8 = 2;
+
 const NONCE_LEN: usize = 24;
 
 /// What kind of object the ciphertext holds. Visible to the vault operator by
@@ -95,7 +102,7 @@ impl EnvelopeHeader {
             return Err("vault object truncated: header incomplete".into());
         }
         let version = bytes[0];
-        if version != ENVELOPE_VERSION {
+        if version != ENVELOPE_VERSION && version != PARTS_ENVELOPE_VERSION {
             return Err(format!(
                 "unsupported vault envelope version {version}, this build understands {ENVELOPE_VERSION}"
             )
@@ -114,8 +121,41 @@ impl EnvelopeHeader {
 /// Layout: `header | nonce | ciphertext+tag`. The header is authenticated but
 /// not encrypted; everything else is both.
 pub fn seal(key: &DriveVaultKey, kind: ObjectKind, plaintext: &[u8]) -> AtomicResult<Vec<u8>> {
-    let header = EnvelopeHeader::new(kind, key.epoch());
+    seal_with(key, EnvelopeHeader::new(kind, key.epoch()), plaintext, &[])
+}
+
+/// Seal under [`PARTS_ENVELOPE_VERSION`], with `binding` authenticated after
+/// the header. The binding is not stored: the reader supplies it from where
+/// the object sits ([`open_bound`]).
+pub fn seal_bound(
+    key: &DriveVaultKey,
+    kind: ObjectKind,
+    plaintext: &[u8],
+    binding: &[u8],
+) -> AtomicResult<Vec<u8>> {
+    let header = EnvelopeHeader {
+        version: PARTS_ENVELOPE_VERSION,
+        kind,
+        key_epoch: key.epoch(),
+    };
+    seal_with(key, header, plaintext, binding)
+}
+
+/// The cleartext header of a sealed object, without opening it.
+pub fn peek_header(sealed: &[u8]) -> AtomicResult<EnvelopeHeader> {
+    EnvelopeHeader::from_bytes(sealed)
+}
+
+fn seal_with(
+    key: &DriveVaultKey,
+    header: EnvelopeHeader,
+    plaintext: &[u8],
+    binding: &[u8],
+) -> AtomicResult<Vec<u8>> {
     let header_bytes = header.to_bytes();
+    let kind = header.kind;
+    let mut aad = header_bytes.to_vec();
+    aad.extend_from_slice(binding);
 
     let subkey = key.subkey(kind.purpose());
     let cipher = XChaCha20Poly1305::new(Key::from_slice(&subkey));
@@ -129,7 +169,7 @@ pub fn seal(key: &DriveVaultKey, kind: ObjectKind, plaintext: &[u8]) -> AtomicRe
             nonce,
             Payload {
                 msg: plaintext,
-                aad: &header_bytes,
+                aad: &aad,
             },
         )
         .map_err(|_| "vault seal failed")?;
@@ -148,7 +188,42 @@ pub fn seal(key: &DriveVaultKey, kind: ObjectKind, plaintext: &[u8]) -> AtomicRe
 /// than an error a restore can report.
 pub fn open(key: &DriveVaultKey, sealed: &[u8]) -> AtomicResult<(EnvelopeHeader, Vec<u8>)> {
     let header = EnvelopeHeader::from_bytes(sealed)?;
+    if header.version != ENVELOPE_VERSION {
+        return Err(format!(
+            "vault envelope version {} is a head or part of an object in parts, not a whole object",
+            header.version
+        )
+        .into());
+    }
+    open_with(key, header, sealed, &[])
+}
+
+/// Open an object sealed with [`seal_bound`] under the same `binding`.
+pub fn open_bound(
+    key: &DriveVaultKey,
+    sealed: &[u8],
+    binding: &[u8],
+) -> AtomicResult<(EnvelopeHeader, Vec<u8>)> {
+    let header = EnvelopeHeader::from_bytes(sealed)?;
+    if header.version != PARTS_ENVELOPE_VERSION {
+        return Err(format!(
+            "vault envelope version {} is a whole object, not a head or part of one in parts",
+            header.version
+        )
+        .into());
+    }
+    open_with(key, header, sealed, binding)
+}
+
+fn open_with(
+    key: &DriveVaultKey,
+    header: EnvelopeHeader,
+    sealed: &[u8],
+    binding: &[u8],
+) -> AtomicResult<(EnvelopeHeader, Vec<u8>)> {
     let header_bytes = header.to_bytes();
+    let mut aad = header_bytes.to_vec();
+    aad.extend_from_slice(binding);
 
     if header.key_epoch != key.epoch() {
         return Err(format!(
@@ -173,7 +248,7 @@ pub fn open(key: &DriveVaultKey, sealed: &[u8]) -> AtomicResult<(EnvelopeHeader,
             XNonce::from_slice(nonce_bytes),
             Payload {
                 msg: ciphertext,
-                aad: &header_bytes,
+                aad: &aad,
             },
         )
         .map_err(|_| {
@@ -272,6 +347,24 @@ mod tests {
         sealed[0] = 99;
         let err = open(&k, &sealed).unwrap_err().to_string();
         assert!(err.contains("version"), "{err}");
+    }
+
+    #[test]
+    fn a_bound_object_opens_only_under_its_binding() {
+        let k = key(1);
+        let sealed = seal_bound(&k, ObjectKind::Checkpoint, b"part", b"here").unwrap();
+        assert_eq!(
+            peek_header(&sealed).unwrap().version,
+            PARTS_ENVELOPE_VERSION
+        );
+        assert_eq!(open_bound(&k, &sealed, b"here").unwrap().1, b"part");
+        assert!(open_bound(&k, &sealed, b"there").is_err());
+        // A version-1 reader refuses it rather than reading it as a pack.
+        let err = open(&k, &sealed).unwrap_err().to_string();
+        assert!(err.contains("version"), "{err}");
+        // And a whole object is not a part.
+        let whole = seal(&k, ObjectKind::Checkpoint, b"whole").unwrap();
+        assert!(open_bound(&k, &whole, b"").is_err());
     }
 
     /// Blobs and packs use different subkeys, so a blob sealed under one cannot
