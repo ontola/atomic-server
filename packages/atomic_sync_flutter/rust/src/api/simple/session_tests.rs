@@ -3,20 +3,27 @@
 //! a recorder standing in for the hub (`SyncSession::set_test_sink`); the
 //! transport itself is tested in `atomic_lib`.
 
-use super::ws_sync::CommitSink;
 use crate::api::resources::{AtomicStore, AtomicValue, Datatype, PropValue};
 use crate::api::simple::tests::shared_drive;
-use atomic_lib::{sync::outbox::CommitRefused, urls};
+use atomic_lib::{sync::outbox::{CommitRefused, CommitTransport}, urls};
 use std::sync::{Arc, Mutex};
 
-/// A hub that takes every commit and remembers the JSON it was sent.
-#[derive(Default)]
-struct Recorder(Mutex<Vec<String>>);
+/// A hub that records successful deliveries or asks the client to retry.
+#[derive(Clone, Default)]
+pub(super) struct Recorder {
+    seen: Arc<Mutex<Vec<String>>>,
+    busy: bool,
+}
 
-#[async_trait::async_trait]
-impl CommitSink for Recorder {
-    async fn post(&self, _request_id: u16, commit_json: &str) -> Result<String, CommitRefused> {
-        let mut seen = self.0.lock().unwrap();
+impl CommitTransport for Recorder {
+    async fn post_commit(&mut self, _request_id: u16, commit_json: &str) -> Result<String, CommitRefused> {
+        if self.busy {
+            return Err(CommitRefused {
+                code: atomic_lib::sync::protocol::error_code::BUSY,
+                message: "retry later".into(),
+            });
+        }
+        let mut seen = self.seen.lock().unwrap();
         seen.push(commit_json.to_string());
         Ok(format!("did:ad:commit:recorded-{}", seen.len()))
     }
@@ -24,7 +31,7 @@ impl CommitSink for Recorder {
 
 impl Recorder {
     fn commits(&self) -> Vec<String> {
-        self.0.lock().unwrap().clone()
+        self.seen.lock().unwrap().clone()
     }
 
     fn signed_by(&self, agent: &str) -> bool {
@@ -91,7 +98,7 @@ async fn a_write_goes_out_over_its_own_handles_session() {
     assert!(a.node().outbox().has_pending(&queued));
     assert!(!a.push_pending().await, "no session, nothing sent");
 
-    let (hub_a, hub_b) = (Arc::new(Recorder::default()), Arc::new(Recorder::default()));
+    let (hub_a, hub_b) = (Recorder::default(), Recorder::default());
     a.sync.set_test_sink(hub_a.clone());
     b.sync.set_test_sink(hub_b.clone());
     assert!(a.is_syncing() && b.is_syncing());
@@ -120,6 +127,11 @@ async fn a_write_goes_out_over_its_own_handles_session() {
         .await
         .unwrap();
     assert!(b.node().outbox().has_pending(&held));
+    b.sync.set_test_sink(Recorder { busy: true, ..Recorder::default() });
+    assert!(!b.push_pending().await);
+    assert!(b.is_syncing(), "a backlog does not mean the session closed");
+    assert!(b.node().outbox().has_pending(&held));
+    b.close_ws_sync().await;
     let sent_by_b = hub_b.commits().len();
     a.create_resource_with_values(folder("More", &sa.drive))
         .await
@@ -133,7 +145,7 @@ async fn handles_on_other_files_sync_independently() {
     let (dir_a, dir_b) = (temp_dir("file-a"), temp_dir("file-b"));
     let (a, b) = (open(&dir_a).await, open(&dir_b).await);
     let (sa, sb) = (a.setup("Alice".into()).await.unwrap(), b.setup("Bob".into()).await.unwrap());
-    let (hub_a, hub_b) = (Arc::new(Recorder::default()), Arc::new(Recorder::default()));
+    let (hub_a, hub_b) = (Recorder::default(), Recorder::default());
     a.sync.set_test_sink(hub_a.clone());
     b.sync.set_test_sink(hub_b.clone());
     a.create_resource_with_values(folder("A's", &sa.drive)).await.unwrap();

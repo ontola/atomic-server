@@ -14,7 +14,6 @@
 use super::tests::{shared_drive, PRIVATE_DRIVE};
 use super::*;
 use atomic_lib::client::connected::Client;
-use atomic_lib::Storelike;
 
 const SERVER_BIN_ENV: &str = "ATOMIC_SERVER_BIN";
 const FROM_SERVER: &str = "written-on-the-server";
@@ -109,7 +108,7 @@ async fn a_resource_round_trips_with_a_real_server_over_iroh_and_websocket() {
         std::process::id()
     )))
     .unwrap();
-    let _server = ServerProcess(
+    let server = ServerProcess(
         std::process::Command::new(bin)
             .args(["--initialize", "--ip", "127.0.0.1", "--port", &port.to_string()])
             .arg("--data-dir")
@@ -206,6 +205,11 @@ async fn a_resource_round_trips_with_a_real_server_over_iroh_and_websocket() {
             "the server's resource never reached the bridge over WebSocket"
         );
     }
+    // Replace a running connection. The next edit must use the new session.
+    let handle = state::default_store().unwrap();
+    assert!(handle.is_syncing());
+    open_ws_sync(base_url.clone()).await.expect("reconnect");
+    assert!(handle.is_syncing());
     // Device to server, over WebSocket.
     set_property(
         subject.clone(),
@@ -220,6 +224,10 @@ async fn a_resource_round_trips_with_a_real_server_over_iroh_and_websocket() {
             .is_some_and(|d| d.contains(FROM_DEVICE))
     })
     .await;
+    drop(server);
+    assert!(eventually(5, || async { !handle.is_syncing() }).await);
+    assert!(!handle.push_pending().await);
+    assert_eq!(handle.connected_server().as_deref(), Some(base_url.as_str()));
     let _ = close_ws_sync().await;
     set_active_drive(drive_before.to_string()).await.unwrap();
     assert!(arrived, "the bridge's edit never reached the server");

@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 use atomic_lib::{
     client::ws::{WsClient, WsMessage},
     sync::{
-        outbox::{CommitRefused, CommitTransport, Outbox},
+        outbox::{CommitTransport, Outbox},
         protocol, ws_apply,
     },
     Storelike,
@@ -17,33 +17,14 @@ use super::state::{default_store, err};
 
 static COMMIT_REQUEST_ID: std::sync::atomic::AtomicU16 = std::sync::atomic::AtomicU16::new(1);
 
-/// Where a drain delivers a commit: the session's WebSocket, or in tests a
-/// recorder. One `COMMIT` per call, answered with the id the hub stored it as.
+/// Dropping or replacing the connection cancels all its workers together.
+#[derive(Default)]
 #[flutter_rust_bridge::frb(ignore)]
-#[async_trait::async_trait]
-pub(crate) trait CommitSink: Send + Sync {
-    async fn post(&self, request_id: u16, commit_json: &str) -> Result<String, CommitRefused>;
-}
-
-#[async_trait::async_trait]
-impl CommitSink for Arc<WsClient> {
-    async fn post(&self, request_id: u16, commit_json: &str) -> Result<String, CommitRefused> {
-        let mut transport = self.clone();
-        transport.post_commit(request_id, commit_json).await
-    }
-}
-
-/// An outbox transport over a [`CommitSink`].
-struct SinkTransport(Arc<dyn CommitSink>);
-
-impl CommitTransport for SinkTransport {
-    async fn post_commit(
-        &mut self,
-        request_id: u16,
-        commit_json: &str,
-    ) -> Result<String, CommitRefused> {
-        self.0.post(request_id, commit_json).await
-    }
+struct Connection {
+    client: Option<Arc<WsClient>>,
+    tasks: tokio::task::JoinSet<()>,
+    #[cfg(test)]
+    recorder: Option<super::session_tests::Recorder>,
 }
 
 /// One WebSocket sync session to a server: the connection, the task applying
@@ -55,11 +36,9 @@ impl CommitTransport for SinkTransport {
 #[derive(Default)]
 #[flutter_rust_bridge::frb(ignore)]
 pub(crate) struct SyncSession {
-    client: Mutex<Option<Arc<WsClient>>>,
-    sink: Mutex<Option<Arc<dyn CommitSink>>>,
-    task: Mutex<Option<tokio::task::JoinHandle<()>>>,
-    /// Forwards the presence hub's updates to the server.
-    presence_task: Mutex<Option<tokio::task::JoinHandle<()>>>,
+    /// Serialize changes of server, without blocking synchronous status reads.
+    lifecycle: tokio::sync::Mutex<()>,
+    connection: Mutex<Connection>,
     origin: Mutex<Option<String>>,
     /// Drives a server refused (401/403) for an agent: not asked again.
     denied: Mutex<DeniedDrives>,
@@ -97,43 +76,32 @@ impl SyncSession {
             Some(origin.trim_end_matches('/').to_string());
     }
 
-    /// Whether a connection is open (and not known to be closed).
+    fn connection(&self) -> std::sync::MutexGuard<'_, Connection> {
+        self.connection.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
     pub(crate) fn is_open(&self) -> bool {
-        self.sink.lock().map(|g| g.is_some()).unwrap_or(false)
+        #[cfg(test)]
+        if self.connection().recorder.is_some() {
+            return true;
+        }
+        self.client().is_ok()
     }
 
     fn client(&self) -> Result<Arc<WsClient>, String> {
-        self.client
-            .lock()
-            .map_err(|e| e.to_string())?
-            .clone()
+        self.connection().client.clone()
+            .filter(|client| !client.is_closed())
             .ok_or_else(|| "WS session not open".to_string())
     }
 
     pub(crate) async fn close(&self) {
-        if let Ok(mut guard) = self.task.lock() {
-            if let Some(handle) = guard.take() {
-                handle.abort();
-            }
-        }
-        if let Ok(mut guard) = self.presence_task.lock() {
-            if let Some(handle) = guard.take() {
-                handle.abort();
-            }
-        }
-        if let Ok(mut guard) = self.client.lock() {
-            *guard = None;
-        }
-        if let Ok(mut guard) = self.sink.lock() {
-            *guard = None;
-        }
+        let _guard = self.lifecycle.lock().await;
+        *self.connection() = Connection::default();
     }
 
-    /// Replace the session's commit delivery (tests: a recorder that stands
-    /// in for the server).
     #[cfg(test)]
-    pub(crate) fn set_test_sink(&self, sink: Arc<dyn CommitSink>) {
-        *self.sink.lock().unwrap() = Some(sink);
+    pub(super) fn set_test_sink(&self, recorder: super::session_tests::Recorder) {
+        *self.connection() = Connection { recorder: Some(recorder), ..Connection::default() };
     }
 
     /// Connect to `server_origin` as `store`'s agent, subscribe to `drive`
@@ -142,12 +110,13 @@ impl SyncSession {
     /// Returns whether the drive is here now (so the caller may follow the
     /// person's other drives).
     pub(crate) async fn open(
-        self: &Arc<Self>,
+        &self,
         store: &Arc<atomic_lib::Db>,
         drive: Option<String>,
         server_origin: &str,
     ) -> Result<bool, String> {
-        self.close().await;
+        let _guard = self.lifecycle.lock().await;
+        *self.connection() = Connection::default();
 
         let ws_url = server_origin_to_ws_url(server_origin)?;
         tracing::info!("[ws_sync] connecting to {ws_url}");
@@ -159,11 +128,9 @@ impl SyncSession {
         let agent = store.get_default_agent().map_err(err)?;
         client.authenticate(&agent).await.map_err(err)?;
 
+        // A server can answer SUB before this task is scheduled again.
+        let mut rx = client.subscribe();
         if let Some(drive) = &drive {
-            // Drive-wide SUB now covers everything that used to require a
-            // separate `subscribe_query(parent, drive, drive)` — every commit
-            // under the drive fans out as `UPDATE` / `DESTROY` on this
-            // subscription. See `planning/sync.md` ("QUERY_UPDATE removed").
             client.subscribe_drive(drive).await.map_err(err)?;
             tracing::info!(
                 "[ws_sync] subscribed to drive {}",
@@ -172,44 +139,29 @@ impl SyncSession {
             subscribe_presence(&client, drive).await;
         }
 
-        // Local presence updates go out; the server's come in via the loop
-        // below. The forwarder listens before the heartbeat, so that it sends
-        // our entry to the server's fresh per-connection cache.
-        let presence_handle = spawn_presence_forwarder(client.clone(), store);
+        let mut connection = Connection {
+            client: Some(client.clone()),
+            ..Connection::default()
+        };
+        connection.tasks.spawn(forward_presence(client.clone(), store.subscribe_ephemeral()));
         atomic_lib::host::presence::heartbeat(store);
 
-        let client_loop = client.clone();
-        let store_loop = store.clone();
-        let handle = tokio::spawn(async move {
-            let mut rx = client_loop.subscribe();
+        let db = store.clone();
+        connection.tasks.spawn(async move {
             loop {
                 match rx.recv().await {
                     Ok(msg) => {
-                        if let Err(e) = handle_ws_message(store_loop.as_ref(), msg).await {
+                        if let Err(e) = handle_ws_message(&db, msg).await {
                             tracing::warn!("[ws_sync] message error: {e}");
                         }
                     }
                     Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
-                    Err(_) => {
-                        tracing::info!("[ws_sync] broadcast closed, exiting loop");
-                        break;
-                    }
+                    Err(_) => break,
                 }
             }
         });
 
-        if let Ok(mut guard) = self.client.lock() {
-            *guard = Some(client.clone());
-        }
-        if let Ok(mut guard) = self.sink.lock() {
-            *guard = Some(Arc::new(client));
-        }
-        if let Ok(mut guard) = self.task.lock() {
-            *guard = Some(handle);
-        }
-        if let Ok(mut guard) = self.presence_task.lock() {
-            *guard = Some(presence_handle);
-        }
+        *self.connection() = connection;
 
         let mut have_drive = false;
         if let Some(drive) = &drive {
@@ -219,11 +171,9 @@ impl SyncSession {
             }
         }
 
-        // Whatever was written while there was no session goes out now, in
-        // dependency order, before any bulk reconcile can race it.
-        let (session, store_drain) = (self.clone(), store.clone());
-        tokio::spawn(async move {
-            session.drain_outbox(store_drain.as_ref()).await;
+        let db = store.clone();
+        self.connection().tasks.spawn(async move {
+            Self::drain(&db, client).await;
         });
 
         Ok(have_drive)
@@ -328,21 +278,24 @@ impl SyncSession {
     /// left waiting. Without a session nothing is attempted; the entries
     /// stay on disk for the next `open`.
     pub(crate) async fn drain_outbox(&self, store: &atomic_lib::Db) -> bool {
-        let Some(sink) = self.sink.lock().ok().and_then(|guard| guard.clone()) else {
-            return false;
-        };
-        let mut transport = SinkTransport(sink);
+        #[cfg(test)]
+        {
+            let recorder = self.connection().recorder.clone();
+            if let Some(recorder) = recorder {
+                return Self::drain(store, recorder).await;
+            }
+        }
+        match self.client() {
+            Ok(client) => Self::drain(store, client).await,
+            Err(_) => false,
+        }
+    }
+
+    async fn drain(store: &atomic_lib::Db, mut transport: impl CommitTransport) -> bool {
         match Outbox::drain_all(store, &mut transport).await {
             Ok(report) => {
                 if report.remaining > 0 {
-                    tracing::info!(
-                        "[ws_sync] outbox: {} sent, {} deferred, {} blocked, {} dropped, {} remaining",
-                        report.sent,
-                        report.deferred,
-                        report.blocked,
-                        report.dropped,
-                        report.remaining
-                    );
+                    tracing::info!(?report, "[ws_sync] outbox still has pending entries");
                 }
                 report.remaining == 0
             }
@@ -488,29 +441,26 @@ async fn subscribe_presence(client: &WsClient, drive: &str) {
     }
 }
 
-/// Send the presence hub's own updates (not those that came from this
-/// session's server) over `client`. Ends with the store's event channel or
-/// when aborted by [`SyncSession::close`].
-fn spawn_presence_forwarder(
+/// Forward local presence until this connection closes.
+async fn forward_presence(
     client: Arc<WsClient>,
-    store: &atomic_lib::Db,
-) -> tokio::task::JoinHandle<()> {
-    let mut events = store.subscribe_ephemeral();
-    tokio::spawn(async move {
-        loop {
-            match events.recv().await {
-                Ok(event) => {
-                    if event.kind == protocol::ephemeral_kind::PRESENCE && event.from_peer != "ws" {
-                        if let Err(e) = client.send_presence_update(&event.drive, &event.payload).await {
-                            tracing::debug!("[ws_sync] presence send failed: {e}");
-                        }
-                    }
+    mut events: tokio::sync::broadcast::Receiver<atomic_lib::db::EphemeralEvent>,
+) {
+    loop {
+        let event = tokio::select! {
+            _ = client.wait_closed() => break,
+            event = events.recv() => event,
+        };
+        match event {
+            Ok(event) if event.kind == protocol::ephemeral_kind::PRESENCE && event.from_peer != "ws" => {
+                if let Err(e) = client.send_presence_update(&event.drive, &event.payload).await {
+                    tracing::debug!("[ws_sync] presence send failed: {e}");
                 }
-                Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
-                Err(_) => break,
             }
+            Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
+            _ => {}
         }
-    })
+    }
 }
 
 async fn handle_ws_message(store: &atomic_lib::Db, msg: WsMessage) -> Result<(), String> {

@@ -21,7 +21,7 @@ use crate::{
     sync::protocol,
 };
 use futures::{SinkExt, StreamExt};
-use tokio::sync::{broadcast, mpsc, watch};
+use tokio::sync::{broadcast, mpsc};
 #[cfg(not(target_os = "android"))]
 use tokio_tungstenite::connect_async;
 use tokio_tungstenite::tungstenite::Message;
@@ -137,8 +137,8 @@ pub enum WsMessage {
 pub struct WsClient {
     /// Send frames (text or binary) to the writer task
     tx: mpsc::Sender<Message>,
-    /// Broadcast channel for incoming messages
-    broadcast_tx: broadcast::Sender<WsMessage>,
+    /// Only the socket reader keeps subscriptions alive.
+    broadcast_tx: broadcast::WeakSender<WsMessage>,
     /// `http(s)://host[:port]` of the server, derived from the `ws(s)://`
     /// URL. This is what `authenticate` signs as `requestedSubject`: the
     /// server binds an AUTH proof to its own origin, so a proof signed for
@@ -150,8 +150,6 @@ pub struct WsClient {
     /// The nonce from the server's `CHALLENGE`, once it arrived. `None` on a
     /// server that predates the frame.
     challenge: std::sync::Arc<std::sync::Mutex<Option<String>>>,
-    /// Flips to `true` when the reader task ends, i.e. the socket closed.
-    closed: watch::Receiver<bool>,
 }
 
 /// How long `authenticate` waits for the server's `CHALLENGE` when it has
@@ -215,21 +213,17 @@ impl WsClient {
 
         let (mut write, mut read) = ws_stream.split();
         let (tx, mut rx) = mpsc::channel::<Message>(64);
-        let (broadcast_tx, _) = broadcast::channel::<WsMessage>(256);
-        let broadcast_tx_clone = broadcast_tx.clone();
-        let (closed_tx, closed_rx) = watch::channel(false);
+        let (incoming, _) = broadcast::channel::<WsMessage>(256);
+        let broadcast_tx = incoming.downgrade();
 
-        // Writer task: forwards frames verbatim to the WebSocket
-        tokio::spawn(async move {
+        let writer = async move {
             while let Some(msg) = rx.recv().await {
                 if write.send(msg).await.is_err() {
                     break;
                 }
             }
-        });
-
-        // Reader task: parses incoming frames into WsMessages
-        tokio::spawn(async move {
+        };
+        let reader = async move {
             while let Some(Ok(msg)) = read.next().await {
                 let parsed = match msg {
                     Message::Text(text) => Some(parse_server_message(&text)),
@@ -249,13 +243,22 @@ impl WsClient {
                         }
                         parse_binary_message(&bin)
                     }
+                    Message::Close(_) => break,
                     _ => None,
                 };
                 if let Some(parsed) = parsed {
-                    let _ = broadcast_tx_clone.send(parsed);
+                    let _ = incoming.send(parsed);
                 }
             }
-            let _ = closed_tx.send(true);
+        };
+
+        // Either half ending closes the other. In particular, dropping the
+        // last client closes the writer channel and releases the socket.
+        tokio::spawn(async move {
+            tokio::select! {
+                _ = writer => {},
+                _ = reader => {},
+            }
         });
 
         let client = Self {
@@ -264,7 +267,6 @@ impl WsClient {
             origin,
             server_capabilities,
             challenge,
-            closed: closed_rx,
         };
         // Introduce ourselves: the capabilities we speak, so the server can
         // answer COMMIT with a slim COMMIT_OK. A pre-2026-09 server drops the
@@ -280,18 +282,13 @@ impl WsClient {
 
     /// Whether the socket has closed (the server went away or dropped us).
     pub fn is_closed(&self) -> bool {
-        *self.closed.borrow()
+        self.tx.is_closed()
     }
 
     /// Resolves once the socket has closed. Used by load tests to notice a
     /// server restart without waiting for a keepalive to fail.
     pub async fn wait_closed(&self) {
-        let mut rx = self.closed.clone();
-        while !*rx.borrow_and_update() {
-            if rx.changed().await.is_err() {
-                return;
-            }
-        }
+        self.tx.closed().await;
     }
 
     /// The nonce the server issued in its `CHALLENGE`, if it has arrived.
@@ -347,7 +344,10 @@ impl WsClient {
     /// Subscribe to incoming messages. Returns a broadcast receiver.
     /// Multiple subscribers can be created.
     pub fn subscribe(&self) -> broadcast::Receiver<WsMessage> {
-        self.broadcast_tx.subscribe()
+        self.broadcast_tx
+            .upgrade()
+            .map(|tx| tx.subscribe())
+            .unwrap_or_else(|| broadcast::channel(1).1)
     }
 
     /// Authenticate with the server using an Agent's credentials.
@@ -758,4 +758,43 @@ fn decode_update_frame(payload: &[u8]) -> Option<WsMessage> {
         is_snapshot: decoded.flag_bits & flags::SNAPSHOT != 0,
         is_push: decoded.flag_bits & flags::PUSH != 0,
     })
+}
+
+#[tokio::test]
+async fn subscriptions_end_on_either_disconnect_after_buffered_frames() {
+    use tokio::sync::broadcast::error::RecvError::Closed;
+    use tokio::time::{timeout, Duration};
+
+    for remote_close in [true, false] {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("ws://{}/ws", listener.local_addr().unwrap());
+        let (client, mut peer) = tokio::join!(WsClient::connect(&url), async {
+            tokio_tungstenite::accept_async(listener.accept().await.unwrap().0)
+                .await
+                .unwrap()
+        });
+        let client = client.unwrap();
+        let mut rx = client.subscribe();
+        if remote_close {
+            peer.send(Message::Binary(protocol::encode_keepalive().into()))
+                .await
+                .unwrap();
+            peer.close(None).await.unwrap();
+            timeout(Duration::from_secs(3), client.wait_closed())
+                .await
+                .unwrap();
+            assert!(client.is_closed());
+            assert!(matches!(rx.recv().await, Ok(WsMessage::Keepalive)));
+            assert!(matches!(
+                client.subscribe().try_recv(),
+                Err(broadcast::error::TryRecvError::Closed)
+            ));
+        } else {
+            drop(client);
+        }
+        assert!(matches!(
+            timeout(Duration::from_secs(3), rx.recv()).await,
+            Ok(Err(Closed))
+        ));
+    }
 }
