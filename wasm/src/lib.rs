@@ -48,6 +48,13 @@ const WRONG_KEY_MARKER: &str = "ATOMIC_DB_WRONG_KEY";
 /// as a plain degraded-mode sentence rather than a wasm stack trace.
 const STORAGE_BLOCKED_MARKER: &str = "ATOMIC_DB_STORAGE_BLOCKED";
 
+/// Supply the optional, version-matched catalog if its download has completed.
+/// Opening a database works without it, including offline.
+#[wasm_bindgen(js_name = setDefaultCatalog)]
+pub fn set_default_catalog(bytes: Vec<u8>) -> bool {
+    atomic_lib::db::set_default_catalog(bytes)
+}
+
 /// A client-side Atomic Data database backed by redb with in-memory and
 /// persistent browser OPFS storage.
 /// Provides indexed queries, resource storage, and commit application.

@@ -13,6 +13,46 @@ type AsyncResult<'a, T> = std::pin::Pin<Box<dyn std::future::Future<Output = T> 
 #[cfg(not(target_arch = "wasm32"))]
 type AsyncResult<'a, T> = std::pin::Pin<Box<dyn std::future::Future<Output = T> + Send + 'a>>;
 
+/// Add-only import of already typed properties.
+pub(crate) async fn merge_propvals(
+    store: &impl Storelike,
+    subj: String,
+    propvals: PropVals,
+) -> AtomicResult<Resource> {
+    // `has_stored_resource`, not `get_resource`: the latter may fetch
+    // an `https://` subject from the network and would turn a missing
+    // default into a remote copy instead of the embedded one.
+    let stored = if store.has_stored_resource(&subj.as_str().into()) {
+        Some(store.get_resource(&subj.as_str().into()).await?)
+    } else {
+        None
+    };
+    match stored {
+        Some(mut existing) => {
+            let mut added = false;
+            for (prop, val) in propvals {
+                if existing.get_propvals().contains_key(&prop) {
+                    continue;
+                }
+                existing.set_unsafe(prop, val)?;
+                added = true;
+            }
+            if added {
+                store
+                    .add_resource_opts(&existing, false, true, true)
+                    .await?;
+            }
+            Ok(existing)
+        }
+        None => {
+            let mut r = Resource::new(subj);
+            r.set_propvals_unsafe(propvals);
+            store.add_resource_opts(&r, false, true, true).await?;
+            Ok(r)
+        }
+    }
+}
+
 pub fn parse_json_array(string: &str) -> AtomicResult<Vec<String>> {
     let vector: Vec<String> = serde_json::from_str(string)?;
     Ok(vector)
@@ -784,38 +824,7 @@ async fn parse_json_ad_map_to_resource(
             let subj = subject.ok_or_else(|| {
                 AtomicError::parse_error("No @id or localId found in resource", None, None)
             })?;
-            // `has_stored_resource`, not `get_resource`: the latter may fetch
-            // an `https://` subject from the network and would turn a missing
-            // default into a remote copy instead of the embedded one.
-            let stored = if store.has_stored_resource(&subj.as_str().into()) {
-                Some(store.get_resource(&subj.as_str().into()).await?)
-            } else {
-                None
-            };
-            match stored {
-                Some(mut existing) => {
-                    let mut added = false;
-                    for (prop, val) in propvals {
-                        if existing.get_propvals().contains_key(&prop) {
-                            continue;
-                        }
-                        existing.set_unsafe(prop, val)?;
-                        added = true;
-                    }
-                    if added {
-                        store
-                            .add_resource_opts(&existing, false, true, true)
-                            .await?;
-                    }
-                    existing
-                }
-                None => {
-                    let mut r = Resource::new(subj);
-                    r.set_propvals_unsafe(propvals);
-                    store.add_resource_opts(&r, false, true, true).await?;
-                    r
-                }
-            }
+            merge_propvals(store, subj, propvals).await?
         }
         SaveOpts::Commit => {
             let signer = parse_opts

@@ -583,45 +583,58 @@ describe('ClientDbWorker losing its lock to another tab', () => {
 });
 
 describe('ClientDbWorker with a precompiled WebAssembly module', () => {
-  it('hands the module to its worker instead of a url to fetch', async () => {
-    const request = vi.fn((_name, _options, callback) => callback());
-    vi.stubGlobal('navigator', {
-      locks: { request },
-      storage: { getDirectory() {} },
-    });
-    vi.stubGlobal(
-      'BroadcastChannel',
-      class {
-        postMessage() {}
-        close() {}
-      },
-    );
-    const sent: Record<string, unknown>[] = [];
-    vi.stubGlobal(
-      'Worker',
-      class {
-        onmessage?: (event: unknown) => void;
-        postMessage(message: { id: string } & Record<string, unknown>) {
-          sent.push(message);
-          queueMicrotask(() =>
-            this.onmessage?.({ data: { id: message.id, type: 'result' } }),
-          );
-        }
-        terminate() {}
-      },
-    );
-    const compiled = { compiled: true } as unknown as WebAssembly.Module;
-    const db = new ClientDbWorker('wasm-url', 'worker-url', {
-      wasmModule: Promise.resolve(compiled),
-    });
+  it.each([false, true])(
+    'hands off the compiled module without waiting for optional catalog bytes (ready=%s)',
+    async catalogReady => {
+      const request = vi.fn((_name, _options, callback) => callback());
+      vi.stubGlobal('navigator', {
+        locks: { request },
+        storage: { getDirectory() {} },
+      });
+      vi.stubGlobal(
+        'BroadcastChannel',
+        class {
+          postMessage() {}
+          close() {}
+        },
+      );
+      const sent: Record<string, unknown>[] = [];
+      vi.stubGlobal(
+        'Worker',
+        class {
+          onmessage?: (event: unknown) => void;
+          postMessage(message: { id: string } & Record<string, unknown>) {
+            sent.push(message);
+            queueMicrotask(() =>
+              this.onmessage?.({ data: { id: message.id, type: 'result' } }),
+            );
+          }
+          terminate() {}
+        },
+      );
+      const compiled = { compiled: true } as unknown as WebAssembly.Module;
+      const bytes = new Uint8Array([1, 2]);
+      const download = Promise.withResolvers<Uint8Array>();
+      let catalog: Uint8Array | undefined;
+      void download.promise.then(result => {
+        catalog = result;
+      });
+      if (catalogReady) download.resolve(bytes);
+      const db = new ClientDbWorker('wasm-url', 'worker-url', {
+        wasmModule: Promise.resolve(compiled),
+        getDefaultCatalog: () => catalog,
+      });
 
-    try {
-      await db.init('https://example.com');
-      const init = sent.find(message => message.type === 'init');
-      expect(init?.wasmModule).toBe(compiled);
-    } finally {
-      db.destroy();
-      vi.unstubAllGlobals();
-    }
-  });
+      try {
+        await db.init('https://example.com');
+        const init = sent.find(message => message.type === 'init');
+        expect(init?.wasmModule).toBe(compiled);
+        expect(init?.defaultCatalog).toBe(catalogReady ? bytes : undefined);
+        download.resolve(bytes);
+      } finally {
+        db.destroy();
+        vi.unstubAllGlobals();
+      }
+    },
+  );
 });

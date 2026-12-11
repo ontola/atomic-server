@@ -117,3 +117,52 @@ it.each([['did:ad:drive'], [undefined]])(
     expect(response.type).toBe('ok');
   },
 );
+
+it.each(['supported', 'missing', 'rejected', 'throws'])(
+  'opens after attempting an optional catalog with %s WASM glue',
+  async mode => {
+    const worker = {
+      onmessage: null as unknown as (event: unknown) => void,
+      postMessage: vi.fn(),
+    };
+    vi.stubGlobal('self', worker);
+    const record = vi.fn(() => {
+      if (mode === 'throws') throw new Error('incompatible catalog');
+
+      return mode !== 'rejected';
+    });
+    vi.stubGlobal('recordCatalog', record);
+    const wasmReady = vi.fn();
+    vi.stubGlobal('recordWasmReady', wasmReady);
+    const setter =
+      mode === 'missing'
+        ? ''
+        : 'export function setDefaultCatalog(bytes) { return globalThis.recordCatalog(bytes); }';
+    const glue =
+      'export default async function() { globalThis.recordWasmReady(); } ' +
+      setter;
+    await import('./client-db.worker.js');
+    const bytes = new Uint8Array([1]);
+    const response = Promise.withResolvers<{ type: string }>();
+    worker.postMessage.mockImplementation(value => response.resolve(value));
+    worker.onmessage({
+      data: {
+        id: 1,
+        type: 'init',
+        wasmUrl: 'data:text/javascript,' + encodeURIComponent(glue),
+        defaultCatalog: bytes,
+      },
+    });
+    expect((await response.promise).type).toBe('ok');
+    expect(wasmReady).toHaveBeenCalledOnce();
+
+    if (mode === 'missing') {
+      expect(record).not.toHaveBeenCalled();
+    } else {
+      expect(record).toHaveBeenCalledWith(bytes);
+      expect(wasmReady.mock.invocationCallOrder[0]).toBeLessThan(
+        record.mock.invocationCallOrder[0],
+      );
+    }
+  },
+);

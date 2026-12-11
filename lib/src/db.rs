@@ -15,6 +15,10 @@ mod chat_migration_test;
 #[cfg(all(feature = "db", not(target_arch = "wasm32")))]
 pub mod compaction;
 mod compressed_kv;
+#[cfg(any(test, target_arch = "wasm32"))]
+mod default_catalog;
+#[cfg(target_arch = "wasm32")]
+pub use default_catalog::set_default_catalog;
 pub mod drive_events;
 pub(crate) mod encoding;
 pub mod encrypted_backend;
@@ -674,6 +678,10 @@ impl Db {
 
     /// The steps every backend runs once its KV is ready.
     async fn open(self) -> AtomicResult<Db> {
+        // Check before migrations write their markers. A partial/legacy database,
+        // including one with only an outbox, keeps its add-only upgrade path.
+        #[cfg(target_arch = "wasm32")]
+        let use_catalog = default_catalog::eligible(&self)?;
         self.add_class_extender(crate::collections::get_collection_class_extender())?;
 
         // Load persisted watched-queries (if any) into the in-memory map
@@ -711,6 +719,10 @@ impl Db {
         // (`lib/defaults/*.json` + base models) changed since this store was
         // last seeded: `bootstrap` compares a fingerprint of them against the
         // one stored in `Tree::PluginMeta` and adds what is missing.
+        #[cfg(target_arch = "wasm32")]
+        if use_catalog {
+            default_catalog::install(&self).await?;
+        }
         crate::populate::bootstrap(&self)
             .await
             .map_err(|e| format!("Failed to populate base models. {}", e))?;

@@ -235,6 +235,9 @@ export interface ClientDbOptions {
    *  index.html), and a compiled module crosses into the worker for free. A
    *  rejection, or none, falls back to the worker fetching it itself. */
   wasmModule?: Promise<WebAssembly.Module | undefined>;
+  /** Optional prepared defaults for a new database. Sampled once by the leader;
+   *  return undefined while downloading so opening never waits on the catalog. */
+  getDefaultCatalog?: () => Uint8Array | undefined;
   /** When true, this instance never leads: it does not bid for the leader lock
    *  and never steals it, so it never opens OPFS. It only forwards to a leader
    *  tab over the BroadcastChannel and, with no leader, runs without a local
@@ -903,6 +906,7 @@ export class ClientDbWorker {
       type: 'init',
       wasmUrl: this.wasmUrl,
       wasmModule,
+      defaultCatalog: this.opts.getDefaultCatalog?.(),
       baseUrl,
       dbName: this.opts.dbName,
       dbKey: this.opts.dbKey,

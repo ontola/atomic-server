@@ -1582,6 +1582,15 @@ native clients.
   saves against browser OPFS and checks acceptance after reconnecting.
   `client-db.test.ts` covers online saves when Web Locks are unavailable.
   The interrupted-save scenarios do not exercise leader handoff.
+- Browser ontology catalog. `db::default_catalog::tests` compares the prepared
+  catalog with the JSON importer across all 20 database tables, including the
+  resource projections, search and property indexes, CRDT history and version
+  vectors. It also checks concurrent edits from old and new clients, import
+  fallback for absent or invalid bytes, local ontology hosts and pending writes.
+  After changing the defaults or their indexes, run
+  `cargo test -p atomic_lib --features db --lib regenerate_default_catalog -- --ignored`
+  and commit both generated files in `lib/defaults`, `catalog.msgpack.deflate`
+  and `catalog.blake3`.
 - Slow database startup: `client-db.test.ts`, `outbox-client-db.test.ts`, and
   `local-outbox-database.test.ts` distinguish the short read fallback from write
   readiness. Parked-worker regressions cover 20/40-second opening, no send or

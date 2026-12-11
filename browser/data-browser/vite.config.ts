@@ -58,6 +58,7 @@ const libDefaultsDir = fs.existsSync(
 )
   ? repoLibDefaults
   : ciLibDefaults;
+const defaultCatalogFile = path.join(libDefaultsDir, 'catalog.msgpack.deflate');
 
 // Build/version info surfaced on the About page. Computed at build time and
 // injected via `define`. Falls back gracefully outside a git checkout.
@@ -509,7 +510,7 @@ export default defineConfig(({ mode }) => {
             // just park ~6MB per generation that nothing ever reads. The
             // runtimeCaching rule below still caches them (keyed by the full
             // versioned url), so offline use is unaffected after first load.
-            globIgnores: ['**/index.html', '**/wasm/**'],
+            globIgnores: ['**/index.html', '**/wasm/**', '**/catalog*.deflate'],
             // Purge precache entries from prior builds on SW activation, so a
             // stale worker/wasm can never linger after the hashed names change.
             cleanupOutdatedCaches: true,
@@ -805,6 +806,8 @@ export default defineConfig(({ mode }) => {
           // Keep this grant restricted to the shell and its raw import.
           collectionFrameShell,
           `${collectionFrameShell}?raw`,
+          defaultCatalogFile,
+          `${defaultCatalogFile}?url`,
         ],
       },
       // Kept in step with VITE_ATOMIC_SERVER_URL in .env.development — these

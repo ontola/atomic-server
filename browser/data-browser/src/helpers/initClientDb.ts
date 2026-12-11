@@ -11,6 +11,7 @@ import {
   waitForSessionDbKey,
 } from './localDbKey';
 import { paths } from '../routes/paths';
+import { getDefaultCatalog, preloadDefaultCatalog } from './defaultCatalog';
 import { compiledAtomicWasm, wasmJsUrl } from './wasmUrls';
 
 // Track the current worker so we can terminate it on HMR reload and on
@@ -60,6 +61,13 @@ export function initClientDb(
   // Routes that immediately provision an identity do not need to open and
   // seed an anonymous database only to flush and destroy it moments later.
   const initialAgent = store.getAgent()?.subject;
+
+  if (
+    !initialAgent &&
+    (options.deferAnonymous || globalThis.location?.pathname === '/app/welcome')
+  ) {
+    preloadDefaultCatalog();
+  }
 
   if (!options.deferAnonymous || initialAgent) {
     scheduleStart(store, initialAgent);
@@ -187,7 +195,22 @@ async function startForIdentity(
   // Do not briefly attach its predecessor and release saves into the wrong DB.
   if (store.getAgent()?.subject !== agentSubject) return;
 
-  let dbName = ANON_DB_NAME;
+  const dbName = agentSubject
+    ? await dbNameForAgent(agentSubject)
+    : ANON_DB_NAME;
+  // The existing seed marker also tells us this database has already opened.
+  const fingerprintKey = `atomic.client-db.bootstrap-fingerprint.${dbName}`;
+  let storedFingerprint: string | null = null;
+
+  try {
+    storedFingerprint =
+      globalThis.localStorage?.getItem(fingerprintKey) ?? null;
+  } catch {
+    // Browsers can deny access to localStorage even when OPFS is available.
+  }
+
+  if (storedFingerprint === null) preloadDefaultCatalog();
+
   let dbKey: Uint8Array | undefined;
   // Only an unrecoverable key justifies discarding the file it can't open.
   // A wrapped record is a path back to the real key, so its absence is the
@@ -195,7 +218,6 @@ async function startForIdentity(
   let discardUndecryptable = false;
 
   if (agentSubject) {
-    dbName = await dbNameForAgent(agentSubject);
     const resolved = await resolveDbKey(agentSubject);
 
     // No key we could use, and the database is not ours to replace. Leave
@@ -221,6 +243,8 @@ async function startForIdentity(
     discardUndecryptable,
     // Fetched and compiled once for the whole page, starting in index.html.
     wasmModule: compiledAtomicWasm(),
+    getDefaultCatalog:
+      storedFingerprint === null ? getDefaultCatalog : undefined,
     // The desktop launcher is a hidden window the OS may suspend. If it led,
     // the main window would see a dead leader and fail to open OPFS.
     followerOnly:
@@ -351,13 +375,7 @@ async function startForIdentity(
     return `${subjects.length}:${(hash >>> 0).toString(16)}`;
   };
 
-  // Per-database: each identity's database seeds independently.
-  const FINGERPRINT_KEY = `atomic.client-db.bootstrap-fingerprint.${dbName}`;
   const currentFingerprint = computeBootstrapFingerprint();
-  const storedFingerprint =
-    typeof localStorage !== 'undefined'
-      ? localStorage.getItem(FINGERPRINT_KEY)
-      : null;
   const bootstrapChanged = storedFingerprint !== currentFingerprint;
 
   // Start init — this creates the Worker immediately (sync) and
@@ -525,7 +543,7 @@ async function startForIdentity(
     // be the old/empty fingerprint, mismatching the new bundle).
     if (typeof localStorage !== 'undefined') {
       try {
-        localStorage.setItem(FINGERPRINT_KEY, currentFingerprint);
+        localStorage.setItem(fingerprintKey, currentFingerprint);
       } catch {
         // Quota or privacy mode — non-fatal, just means we'll reseed
         // next load.
