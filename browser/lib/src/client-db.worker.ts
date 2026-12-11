@@ -205,13 +205,29 @@ export interface ClientDbRpc {
   historyAttribution: [{ subject: string }, unknown];
   envelopesFor: [{ subjects: string[] }, string];
   importEnvelopes: [{ envelopes: string }, unknown];
+  cacheUsedPropertyIdentities: [
+    { used: string[]; identities: Uint8Array },
+    void,
+  ];
+  cachedPropertyIdentity: [
+    { subject: string },
+    { ontology: string; shortname: string; datatype: string } | null,
+  ];
   putBlob: [{ hash: Uint8Array; data: Uint8Array }, void];
   getBlob: [{ hash: Uint8Array }, Uint8Array | null];
   blake3Hash: [{ data: Uint8Array }, Uint8Array];
   getAllVersionVectors: [object, unknown];
   getVersionVectorsForDrive: [{ drive: string }, unknown];
   getDriveSubjects: [{ drive: string }, string[]];
-  applyStateUpdates: [{ subjects: string[]; states: Uint8Array[] }, number];
+  applyStateUpdates: [
+    {
+      subjects: string[];
+      states: Uint8Array[];
+      drive?: string;
+      identities?: Uint8Array;
+    },
+    number,
+  ];
   getVersionVectorsForSubjects: [{ subjects: string[] }, unknown];
   indexPendingSearch: [{ limit: number }, number];
   createPeerSession: [
@@ -223,6 +239,10 @@ export interface ClientDbRpc {
     { frames: number[][]; changed: string[]; ephemeral?: number[] },
   ];
   canSendPeerFrame: [{ session: number; subject: string }, boolean];
+  commitWithProperties: [
+    { session: number; subject: string; frame: Uint8Array },
+    Uint8Array | undefined,
+  ];
   closePeerSession: [{ session: number }, void];
   // Cloud Vault. These live in the worker because it holds the only Db handle;
   // the network half stays on the main thread, where the control-plane session
@@ -350,6 +370,8 @@ const handlers: Handlers = {
     return initPromise;
   },
   canSendPeerFrame: m => db!.canSendPeerFrame(m.session, m.subject),
+  commitWithProperties: m =>
+    db!.commitWithProperties?.(m.session, m.subject, m.frame),
   createPeerSession: m =>
     db!.createPeerSession(m.drive, m.expectedPeer, m.challenge),
   handlePeerFrame: m => db!.handlePeerFrame(m.session, m.frame),
@@ -519,6 +541,11 @@ const handlers: Handlers = {
   historyAttribution: async m =>
     (await db!.historyAttribution(m.subject)) as string,
   envelopesFor: m => db!.envelopesFor(JSON.stringify(m.subjects)) as string,
+  cacheUsedPropertyIdentities: m => {
+    db!.cacheUsedPropertyIdentities(m.used, m.identities);
+    dirty = true;
+  },
+  cachedPropertyIdentity: m => db!.cachedPropertyIdentity?.(m.subject) ?? null,
   importEnvelopes: async m => {
     const imported = (await db!.importEnvelopes(m.envelopes)) as number;
 
@@ -622,7 +649,13 @@ const handlers: Handlers = {
   // Search entries are about three quarters of a pulled resource's index
   // writes; they are added afterwards by `indexPendingSearch`.
   applyStateUpdates: async m => {
-    const applied = await db!.applyStateUpdates(m.subjects, m.states, true);
+    const applied = await db!.applyStateUpdates(
+      m.subjects,
+      m.states,
+      true,
+      m.drive,
+      m.identities,
+    );
 
     dirty = true;
 
@@ -929,7 +962,7 @@ function queueApplyStates(msg: ApplyStatesRequest): void {
 self.onmessage = (event: MessageEvent<WorkerRequest>) => {
   const msg = event.data;
 
-  if (msg.type === 'applyStateUpdates') {
+  if (msg.type === 'applyStateUpdates' && !msg.identities) {
     queueApplyStates(msg);
 
     return;

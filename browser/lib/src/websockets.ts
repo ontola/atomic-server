@@ -12,6 +12,7 @@ import {
 import { createAuthentication } from './authentication.js';
 import {
   isAgentSubject,
+  isPropertySubject,
   isBlobSubject,
   canonicalizeScheme,
   emitSubjectForCaps,
@@ -136,6 +137,12 @@ const REQUEST_TIMEOUT = 10000;
 const BLOB_FETCH_TIMEOUT = 15_000;
 /** Attachments {@link WSClient.fetchBlobs} asks for at once. */
 const BLOB_FETCH_CONCURRENCY = 8;
+
+function usedPropertyIds(resource: Resource): string[] {
+  return (resource.getLoroDoc()?.getMap('properties').keys() ?? [])
+    .filter(isPropertySubject)
+    .map(canonicalizeScheme);
+}
 
 /** The typed error a GET (or one GET_MANY entry) is refused with. Legacy GET
  *  errors carry UNKNOWN plus the typed Rust error prefix; preserving the
@@ -1552,7 +1559,7 @@ export class WSClient {
         // pre-import lastCommit equals the post-import (e.g. a
         // properties-only push) — applyIncoming sets it
         // unconditionally, so the gate runs once at the top.
-        this.store.applyIncoming({
+        const result = this.store.applyIncoming({
           subject: msg.subject,
           loroBytes: msg.loroBytes,
           commitId: msg.commitId,
@@ -1560,7 +1567,33 @@ export class WSClient {
         });
 
         const resource = this.hydratedResource(msg.subject);
-        if (resource) this.checkForMissingBlobs(resource);
+
+        if (resource) {
+          this.checkForMissingBlobs(resource);
+
+          // A commit echo can arrive after the row, via a peer that is
+          // allowed to send its definition. A deletion is also deduped.
+          if (
+            msg.propertyIdentities &&
+            (result === 'applied' ||
+              (result === 'deduped' &&
+                msg.commitId &&
+                !this.store.isDestroyed(msg.subject) &&
+                !this.store.hasPendingDestroy(msg.subject)))
+          ) {
+            const used = usedPropertyIds(resource);
+            if (used.length)
+              this.store
+                .getClientDb()
+                ?.cacheUsedPropertyIdentities?.(used, msg.propertyIdentities)
+                .catch(error =>
+                  console.warn(
+                    '[WS] caching live Property identities failed:',
+                    error,
+                  ),
+                );
+          }
+        }
 
         break;
       }
@@ -1696,6 +1729,7 @@ export class WSClient {
           // that is waiting on one still gets it.
           const workerDb = this.store.getClientDb();
           let entries = msg.entries;
+          const usedProperties = new Set<string>();
 
           // Only for a real pull. A handful of resources arriving is a live
           // change that mounted views are waiting on, so it takes the path
@@ -1719,6 +1753,8 @@ export class WSClient {
                 .applyStateUpdates(
                   direct.map(e => e.subject),
                   direct.map(e => e.loroBytes),
+                  msg.propertyIdentities ? msg.drive : undefined,
+                  msg.propertyIdentities,
                 )
                 .catch(e =>
                   console.warn('[WS] applying pulled states failed:', e),
@@ -1727,13 +1763,48 @@ export class WSClient {
           }
 
           for (const { subject, loroBytes } of entries) {
-            this.store.applyIncoming({
+            const result = this.store.applyIncoming({
               subject,
               loroBytes,
               source: 'ws-sync-push',
             });
             const resource = this.hydratedResource(subject);
             if (resource) this.checkForMissingBlobs(resource);
+
+            if (resource && result === 'applied' && msg.propertyIdentities) {
+              const drive =
+                resource.get('https://atomicdata.dev/properties/drive') ??
+                this.store.driveOfSubject(subject);
+
+              if (
+                typeof drive === 'string' &&
+                canonicalizeScheme(drive) === canonicalizeScheme(msg.drive)
+              ) {
+                for (const key of usedPropertyIds(resource)) {
+                  usedProperties.add(key);
+                }
+              }
+            }
+          }
+
+          // Foreground rows may be waiting for an offline outbox write. Collect
+          // their keys from the admitted in-memory state before the final flush.
+          if (
+            msg.propertyIdentities &&
+            usedProperties.size &&
+            workerDb?.cacheUsedPropertyIdentities
+          ) {
+            workerDb
+              .cacheUsedPropertyIdentities(
+                Array.from(usedProperties),
+                msg.propertyIdentities,
+              )
+              .catch(e =>
+                console.warn(
+                  '[WS] caching synced Property identities failed:',
+                  e,
+                ),
+              );
           }
 
           // The signed envelopes of what was just applied, so History can

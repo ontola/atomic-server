@@ -55,6 +55,7 @@ pub enum WsMessage {
         commit_id: Option<String>,
         is_snapshot: bool,
         is_push: bool,
+        properties: Vec<protocol::SyncProperty>,
     },
     /// A binary v2 `DESTROY` (0x12) frame: a subscribed resource was deleted.
     Destroy { subject: String },
@@ -94,6 +95,7 @@ pub enum WsMessage {
     SyncPush {
         drive: String,
         entries: Vec<(String, Vec<u8>)>,
+        properties: Vec<protocol::SyncProperty>,
         last: bool,
     },
     /// A `BLOB_REQUEST` (0x34) frame: the server imported a resource that
@@ -732,6 +734,7 @@ fn parse_binary_message(bin: &[u8]) -> Option<WsMessage> {
                     .into_iter()
                     .map(|e| (e.subject, e.loro_bytes))
                     .collect(),
+                properties: push.properties,
                 last: push.last,
             })
         }
@@ -757,5 +760,6 @@ fn decode_update_frame(payload: &[u8]) -> Option<WsMessage> {
         commit_id: decoded.commit_id,
         is_snapshot: decoded.flag_bits & flags::SNAPSHOT != 0,
         is_push: decoded.flag_bits & flags::PUSH != 0,
+        properties: decoded.properties,
     })
 }

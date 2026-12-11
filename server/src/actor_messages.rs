@@ -183,6 +183,8 @@ pub struct UnsubscribeAll {
 #[derive(Message, Clone)]
 #[rtype(result = "()")]
 pub struct SendFrame {
+    /// Hashed fields in this UPDATE’s row, shared across subscribers.
+    pub property_ids: Option<Arc<[String]>>,
     pub frame: Arc<[u8]>,
 }
 
@@ -207,6 +209,7 @@ pub fn refuse_subscription(
         &format!("{what} refused for {subject}: {reason}"),
     );
     addr.do_send(SendFrame {
+        property_ids: None,
         frame: Arc::from(frame),
     });
 }
@@ -225,6 +228,7 @@ pub fn refuse_subscription(
 #[derive(Message, Clone)]
 #[rtype(result = "()")]
 pub struct ExternalChange {
+    pub property_ids: Option<Arc<[String]>>,
     /// Subject that changed, resolved against the base domain.
     pub subject: String,
     /// The subject's drive, used to route drive-wide subscribers. `None` keeps

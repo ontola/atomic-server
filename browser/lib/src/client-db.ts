@@ -1253,6 +1253,14 @@ export class ClientDbWorker {
     return this.call('canSendPeerFrame', { session, subject });
   }
 
+  commitWithProperties(
+    session: number,
+    subject: string,
+    frame: Uint8Array,
+  ): Promise<Uint8Array | undefined> {
+    return this.call('commitWithProperties', { session, subject, frame });
+  }
+
   closePeerSession(session: number): Promise<void> {
     return this.call('closePeerSession', { session });
   }
@@ -1325,6 +1333,17 @@ export class ClientDbWorker {
     }
   }
 
+  cacheUsedPropertyIdentities(
+    used: string[],
+    identities: Uint8Array,
+  ): Promise<void> {
+    return this.call('cacheUsedPropertyIdentities', { used, identities });
+  }
+
+  cachedPropertyIdentity(subject: string) {
+    return this.call('cachedPropertyIdentity', { subject });
+  }
+
   /** Keep envelopes that arrived with a `SYNC_PUSH`; each is verified in
    *  WASM before it is stored. Resolves to how many were kept. */
   async importEnvelopes(
@@ -1384,8 +1403,18 @@ export class ClientDbWorker {
 
   /** Merge and persist pulled resource states inside the worker, without
    *  building them in this thread. */
-  applyStateUpdates(subjects: string[], states: Uint8Array[]): Promise<number> {
-    return this.call('applyStateUpdates', { subjects, states });
+  applyStateUpdates(
+    subjects: string[],
+    states: Uint8Array[],
+    drive?: string,
+    identities?: Uint8Array,
+  ): Promise<number> {
+    return this.call('applyStateUpdates', {
+      subjects,
+      states,
+      drive,
+      identities,
+    });
   }
 
   /** Add search entries for up to `limit` resources stored without them.

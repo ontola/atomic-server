@@ -2098,7 +2098,7 @@ pub async fn handle_sync_vv_reconcile(
     ));
 
     if !push_entries.is_empty() {
-        frames.extend(sync_push_chunks_for_wire(store, drive, &push_entries, wire));
+        frames.extend(sync_push_chunks_for_agent(store, drive, &push_entries, wire, agent).await);
     }
 
     frames
@@ -2112,12 +2112,19 @@ pub async fn handle_sync_vv_reconcile(
 /// envelopes ride in its chunk so the receiver can attribute what it imports
 /// (`envelopes::import_envelope`); the envelope JSON is signed and travels
 /// as stored, only the key it is filed under follows the scheme.
-pub fn sync_push_chunks_for_wire(
+pub(crate) async fn sync_push_chunks_for_agent(
     store: &Db,
     drive: &str,
     entries: &[(String, Vec<u8>)],
     wire: WireScheme,
+    agent: &crate::agents::ForAgent,
 ) -> Vec<Vec<u8>> {
+    let subjects: Vec<_> = entries.iter().map(|(s, _)| s.as_str()).collect();
+    let properties = used_properties_for_agent(store, &subjects, agent).await;
+    let properties_wire = properties
+        .into_iter()
+        .map(|(s, list)| (wire.subject(&s), list))
+        .collect();
     let envelopes = crate::envelopes::for_subjects(store, entries.iter().map(|(s, _)| s.as_str()));
     let envelopes_wire: std::collections::HashMap<String, Vec<String>> = envelopes
         .into_iter()
@@ -2128,7 +2135,43 @@ pub fn sync_push_chunks_for_wire(
         .map(|(s, b)| (wire.subject(s), b.as_slice()))
         .collect();
     let refs: Vec<(&str, &[u8])> = wire_entries.iter().map(|(s, b)| (s.as_str(), *b)).collect();
-    protocol::encode_sync_push_chunks_with_envelopes(&wire.subject(drive), &refs, &envelopes_wire)
+    protocol::encode_sync_push_chunks_with_properties(
+        &wire.subject(drive),
+        &refs,
+        &envelopes_wire,
+        &properties_wire,
+    )
+}
+
+/// Include the hash inputs of used Properties that the recipient may read.
+/// Pass only rows already authorized for transfer. Result keys retain the
+/// input subject spelling so the transport can rewrite them for its peer.
+pub async fn used_properties_for_agent(
+    store: &Db,
+    subjects: &[&str],
+    agent: &crate::agents::ForAgent,
+) -> std::collections::HashMap<String, Vec<protocol::SyncProperty>> {
+    let members: std::collections::HashSet<_> = subjects
+        .iter()
+        .map(|s| crate::identifiers::canonicalize_scheme(s))
+        .collect();
+    let mut definitions = std::collections::HashMap::new();
+    let mut properties = std::collections::HashMap::new();
+    for &subject in subjects {
+        let Ok(props) = store.get_propvals(&crate::identifiers::canonicalize_scheme(subject))
+        else {
+            continue;
+        };
+        let fields =
+            crate::property_identity::used_property_ids(props.keys().map(String::as_str)).collect();
+        let used = store
+            .readable_property_identities_cached(fields, &members, agent, &mut definitions)
+            .await;
+        if !used.is_empty() {
+            properties.insert(subject.to_owned(), used);
+        }
+    }
+    properties
 }
 
 /// Whether an incoming write to `drive_resource` should be accepted.
@@ -2251,7 +2294,7 @@ pub(crate) fn admit_unknown_drive(
 /// `import_sync_push` would skip it. Uses the same rule as the import: the
 /// explicit drive stamp, else the drive of the parent chain. A resource without
 /// either (or one only re-parented) is left to be pulled.
-fn held_in_another_drive(store: &Db, subject: &str, drive: &str) -> bool {
+pub(crate) fn held_in_another_drive(store: &Db, subject: &str, drive: &str) -> bool {
     let base = store.get_base_domain();
     let normalize = |s: &str| crate::Subject::from_raw(s, base.as_deref()).pure_id();
     let Ok(resource) =
@@ -2680,6 +2723,18 @@ pub async fn import_sync_push(
         }
     }
 
+    let used = if push.properties.is_empty() {
+        Default::default()
+    } else {
+        staged
+            .iter()
+            .flat_map(|(r, _)| {
+                crate::property_identity::used_property_ids(
+                    r.get_propvals().keys().map(String::as_str),
+                )
+            })
+            .collect()
+    };
     let post_commit = store
         .persist_replicated_resources_prepared(staged, false, Some(&push.drive))
         .await
@@ -2689,6 +2744,13 @@ pub async fn import_sync_push(
         })?;
     drop(_subject_guards);
     store.finish_replicated_resources(post_commit).await;
+
+    store
+        .cache_used_property_identities(&used, &push.properties)
+        .map_err(|error| SyncPushRejected {
+            drive: push.drive.clone(),
+            reason: format!("Failed to persist Property identities: {error}"),
+        })?;
 
     // Envelopes ride with the entries they sign. Only a subject imported
     // above may receive one (same admission as its entry), and each is

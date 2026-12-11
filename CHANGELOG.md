@@ -7,6 +7,7 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+- A fresh replica can resolve the datatype of a hashed Property used on a synced record even when the Property belongs to another drive the reader can access. Live updates can carry the definition when an edit introduces a field.
 - Tighten what a fetch from another host may store, and what a rejected commit says back.
 - Cloud Vault: whether a deleted resource stays deleted no longer depends on the order of the device ids. A deletion wins over edits made without knowing of it, and a resource re-created after the deletion survives. This also holds when the deletion reached the vault in a checkpoint. Packs gain optional `recreated_after` and `deleted_at` fields that older clients ignore.
 - Cloud Vault: a tab that still has a deleted resource open no longer puts the deleted content back into a resource another device re-created under the same address. The pull hands the re-created resource to the tab in place of its copy.
@@ -14,6 +15,7 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 - Cloud Vault backs up a drive or a change larger than 64 MiB: it is stored in parts of 32 MiB, once the control plane says it accepts parts. The browser writes up to 256 MiB in one backup (8 parts) and reads up to 512 MiB in one object; a native client writes up to 1 GiB (32 parts). Smaller backups are stored exactly as before. Clients of 0.41.3 cannot read a backup in parts and report it as partial; they never import it. In the browser the too-large line now only appears beyond 256 MiB. The desktop app does not write parts yet.
 - A manual Cloud Vault restore, also from a file, now updates the resources the tab has open, so a later save no longer writes the older copy back.
 - The Cloud Vault WASM tests (`wasm/tests/vault.rs`) run in CI.
+- Cloud Vault preserves the datatype of eligible external hash-identified Properties when restoring a drive on a new device.
 - Cloud Vault retries incomplete sync pulls and shows changes already applied when a later download fails.
 
 - Docs: the "Potential use cases" pages from the RDF era are now "What you can build", at the top of "Build with Atomic Sync". Personal data apps, education (learning trees), AI agents in your drive and websites are rewritten around what Atomic does today; e-commerce, surveys, verifiable credentials, data catalog and food labels are removed and redirect to the index, Forms or Commits.

@@ -944,6 +944,8 @@ Two things worth knowing about the runners:
 | Two Iroh nodes reconcile (bulk + live) | `lib/src/sync/iroh_e2e.rs` (26 tests, real QUIC) |
 | Stroke appended after sync propagates | `lib/src/sync/iroh_e2e.rs` |
 | Iroh initiator probes first: level drives end on `SYNC_OK` (`probe_hit`), a miss falls back to the full sparse `SYNC` and reconciles both ways; both ends reach live mode | `lib/src/sync/iroh_e2e.rs` (`e2e_probe_*`). Not covered: a responder without `sync-probe` / `sparse-sync` (no cheap way to hide a capability) |
+| A fresh store resolves a hashed Property from another drive during reconciliation, a WebRTC pull, or a signed WebRTC edit | `lib/tests/sync_used_property.rs`, `browser/lib/src/browser-peer-sync-auth.test.ts` |
+| Live updates supply a readable Property and preserve the ordinary frame for older peers or readers without schema access | `lib/src/sync/peer.rs` (Iroh), `browser/lib/src/websockets.test.ts` (browser), Rust/TypeScript wire vectors |
 | A peer only receives what its agent may read | `iroh_e2e.rs`, `peer.rs` |
 | A hosted invite goes only to its verified issuer, and a refusal is final | `packages/atomic_sync_flutter/rust/src/api/node.rs` (`the_issuing_servers_refusal_is_final`), `packages/atomic_sync_flutter/test/node_parts_test.dart` (issuing host passed to signer) |
 | A peer cannot forge a third agent's resource | `iroh_e2e.rs` |
@@ -1742,6 +1744,8 @@ re-creation clears the remembered deletion.
 `vaultAutoBackup.test.ts` and `vault.test.ts` verify that sign-out before import prevents local writes and that unreadable backup objects are reported as partial recovery.
 
 `vaultHttp.test.ts` also publishes a checkpoint whose number another device took first (409) and checks that the pass seals again under the next number and commits the lane once. `vaultAutoBackup.test.ts` checks that a session change for the same account during first sign-in does not stop the restore, and that a different account still stops it before import. The Rust Vault test `a_pending_recreation_still_clears_its_tombstone` restores an edit whose creating delta is unreadable onto a device that had the subject tombstoned, and checks the stored resource is no longer tombstoned.
+
+The Rust integration tests in `lib/tests/vault_used_property.rs` restore a drive-root atom and its external integer Property from a checkpoint and a later delta into a fresh database. They also check private schema permissions for data-drive readers and writers. A restored replica can re-checkpoint a cached definition for the same key and pseudonym. Changing either one, or learning the definition only through peer sync, leaves that definition out of the backup.
 
 ### Cloud Vault as a sync method (pull)
 

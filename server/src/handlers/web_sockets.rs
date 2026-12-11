@@ -907,13 +907,47 @@ struct RbsrItemsRequest {
 impl Handler<SendFrame> for WebSocketConnection {
     type Result = ();
 
-    /// Receives a pre-encoded `UPDATE` / `DESTROY` wire frame from
-    /// `CommitMonitor`'s fanout and writes it to the WebSocket. The
-    /// encoding work happened once at the fanout site; here we hand
-    /// the `Arc<[u8]>` to `Bytes::from_owner` so actix shares ownership
-    /// without copying the bytes.
+    /// Ordinary pushes share one encoding. When the client supports live
+    /// Property identities, resolve the selected fields for its own agent.
     fn handle(&mut self, msg: SendFrame, ctx: &mut ws::WebsocketContext<Self>) {
-        ctx.binary(actix_web::web::Bytes::from_owner(msg.frame));
+        let ids = msg.property_ids.filter(|_| {
+            self.client_capabilities
+                .iter()
+                .any(|cap| cap == ws_v2::CAP_UPDATE_PROPERTIES)
+        });
+        let Some(ids) = ids else {
+            ctx.binary(web::Bytes::from_owner(msg.frame));
+            return;
+        };
+        let store = self.store.clone();
+        let agent = self.agent.clone();
+        // Keep pushes ordered and keep the authorization bound to this session.
+        ctx.wait(
+            async move {
+                let frame = msg.frame;
+                let properties = store
+                    .readable_property_identities(ids.iter().cloned(), &agent)
+                    .await;
+                if properties.is_empty() {
+                    return Some(web::Bytes::from_owner(frame));
+                }
+                let update = ws_v2::decode_update(&frame[1..])?;
+                Some(web::Bytes::from(ws_v2::encode_update_with_properties(
+                    update.flag_bits,
+                    update.request_id,
+                    &update.subject,
+                    update.commit_id.as_deref(),
+                    &update.loro_bytes,
+                    &properties,
+                )))
+            }
+            .into_actor(self)
+            .map(|bytes, _, ctx| {
+                if let Some(bytes) = bytes {
+                    ctx.binary(bytes);
+                }
+            }),
+        );
     }
 }
 

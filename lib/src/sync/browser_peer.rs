@@ -107,6 +107,34 @@ impl BrowserPeerSession {
                 .is_ok()
     }
 
+    /// Wrap a signed live COMMIT for a peer advertising commit-properties.
+    /// The caller falls back to the original frame when there is no section.
+    pub async fn commit_with_properties(
+        &self,
+        db: &Db,
+        subject: &str,
+        frame: &[u8],
+    ) -> Option<Vec<u8>> {
+        if frame.first() != Some(&protocol::tag::COMMIT) || !self.can_send(db, subject).await {
+            return None;
+        }
+        let identities = engine::used_properties_for_agent(db, &[subject], &self.agent)
+            .await
+            .remove(subject)?;
+        protocol::encode_commit_properties(frame, &identities)
+    }
+
+    pub(super) async fn push_chunks(&self, db: &Db, entries: &[(String, Vec<u8>)]) -> Vec<Vec<u8>> {
+        engine::sync_push_chunks_for_agent(
+            db,
+            &self.drive,
+            entries,
+            engine::WireScheme::CANONICAL,
+            &self.agent,
+        )
+        .await
+    }
+
     pub async fn handle(&mut self, db: &Db, frame: &[u8]) -> AtomicResult<BrowserPeerOutput> {
         if self.closed {
             return Err("Peer session closed".into());
@@ -123,7 +151,7 @@ impl BrowserPeerSession {
         let cap = if matches!(self.agent, ForAgent::Public) {
             8192
         } else {
-            16 * 1024 * 1024
+            protocol::WEBRTC_FRAME_MAX_BYTES
         };
         if frame.len() > cap {
             return Err("Peer frame exceeds session budget".into());
@@ -151,7 +179,9 @@ impl BrowserPeerSession {
             } else if self.expected_peer.is_none() {
                 return Err("An unknown drive requires an explicitly selected peer".into());
             }
-            out.frames.push(protocol::encode_auth_ok());
+            let mut caps = protocol::CAPABILITIES.to_vec();
+            caps.push(protocol::CAP_COMMIT_PROPERTIES);
+            out.frames.push(protocol::encode_auth_ok_with_caps(&caps));
             return Ok(out);
         }
         if matches!(self.agent, ForAgent::Public) {
@@ -249,7 +279,7 @@ impl BrowserPeerSession {
                 // Apply signed parents before considering cascaded tombstones.
                 for subject in &diff.remove {
                     if let Some(envelope) = diff.remove_commits.get(subject) {
-                        self.apply_commit(db, envelope, &mut out).await?;
+                        self.apply_commit(db, envelope, &[], &mut out).await?;
                     }
                 }
                 for subject in &diff.remove {
@@ -280,23 +310,21 @@ impl BrowserPeerSession {
                     }
                 }
                 if !entries.is_empty() {
-                    let refs: Vec<_> = entries
-                        .iter()
-                        .map(|(s, b)| (s.as_str(), b.as_slice()))
-                        .collect();
-                    let envelopes =
-                        crate::envelopes::for_subjects(db, entries.iter().map(|(s, _)| s.as_str()));
-                    out.frames
-                        .extend(protocol::encode_sync_push_chunks_with_envelopes(
-                            &self.drive,
-                            &refs,
-                            &envelopes,
-                        ));
+                    out.frames.extend(self.push_chunks(db, &entries).await);
                 }
             }
-            protocol::tag::COMMIT => {
-                let commit = protocol::decode_commit(payload).ok_or("Invalid COMMIT")?;
-                self.apply_commit(db, commit.commit_json, &mut out).await?;
+            protocol::tag::COMMIT | protocol::tag::COMMIT_PROPERTIES => {
+                let (commit, identities) = if tag == protocol::tag::COMMIT_PROPERTIES {
+                    protocol::decode_commit_properties(payload)
+                        .ok_or("Invalid COMMIT_PROPERTIES")?
+                } else {
+                    (
+                        protocol::decode_commit(payload).ok_or("Invalid COMMIT")?,
+                        Vec::new(),
+                    )
+                };
+                self.apply_commit(db, commit.commit_json, &identities, &mut out)
+                    .await?;
                 out.frames.push(protocol::encode_commit_ok(
                     commit.request_id,
                     commit.commit_json,
@@ -374,6 +402,7 @@ impl BrowserPeerSession {
         &self,
         db: &Db,
         json: &str,
+        identities: &[protocol::SyncProperty],
         out: &mut BrowserPeerOutput,
     ) -> AtomicResult<()> {
         let value: serde_json::Value = serde_json::from_str(json)?;
@@ -419,6 +448,9 @@ impl BrowserPeerSession {
             }
             result => {
                 result?;
+                if !is_destroy && !identities.is_empty() {
+                    db.cache_stored_sync_properties(&self.drive, &[subject.into()], identities)?;
+                }
                 out.changed.push(subject.into());
                 Ok(())
             }

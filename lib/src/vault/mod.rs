@@ -25,6 +25,8 @@ pub mod pack;
 #[cfg(feature = "db")]
 pub mod parts;
 #[cfg(feature = "db")]
+mod properties;
+#[cfg(feature = "db")]
 pub mod secret_envelope;
 #[cfg(feature = "db")]
 pub mod store;
