@@ -14443,24 +14443,9 @@ msgstr "Mengunduh ke perangkat ini: {0} dari {1} item…"
 msgid "This drive is too large for Cloud Vault, so it is not being backed up."
 msgstr "Drive ini terlalu besar untuk Cloud Vault, sehingga tidak dicadangkan."
 
-#. 0: formatBytes(backupProblem.bytes); 1: formatBytes(backupProblem.limitBytes)
-#: ../data-browser/src/components/Vault/VaultPanel.tsx
-msgid "This drive is not backed up. It needs {0} in one piece, and Cloud Vault stores at most {1}."
-msgstr "Drive ini tidak dicadangkan. Drive ini memerlukan {0} dalam satu bagian, dan Cloud Vault menyimpan paling banyak {1}."
-
-#. 0: formatBytes(backupProblem.bytes); 1: formatBytes(backupProblem.limitBytes)
-#: ../data-browser/src/components/Vault/VaultPanel.tsx
-msgid "New changes are not being backed up. They need {0} in one piece, and Cloud Vault stores at most {1}."
-msgstr "Perubahan baru tidak dicadangkan. Perubahan ini memerlukan {0} dalam satu bagian, dan Cloud Vault menyimpan paling banyak {1}."
-
 #: ../data-browser/src/helpers/managed/vault.ts
 msgid "Cloud Vault did not answer in time."
 msgstr "Cloud Vault tidak menjawab tepat waktu."
-
-#. 0: formatBytes(bytes); 1: formatBytes(limitBytes)
-#: ../data-browser/src/helpers/managed/vault.ts
-msgid "This backup needs {0} in one piece and Cloud Vault stores at most {1}, so it was not backed up."
-msgstr "Cadangan ini memerlukan {0} dalam satu bagian dan Cloud Vault menyimpan paling banyak {1}, sehingga tidak dicadangkan."
 
 #: ../data-browser/src/actions/appMenuItems.tsx
 #: ../data-browser/src/actions/appMenuItems.tsx
@@ -14532,6 +14517,21 @@ msgstr "{0} menugaskan {1} kepada Anda"
 #: ../table-page/src/TablePage/Issues/IssueRow.tsx
 msgid "Close {0}"
 msgstr "Tutup {0}"
+
+#. 0: formatBytes(bytes); 1: formatBytes(limitBytes)
+#: ../data-browser/src/helpers/managed/vault.ts
+msgid "This backup needs {0} and Cloud Vault stores at most {1} in one backup, so it was not backed up."
+msgstr "Cadangan ini memerlukan {0} dan Cloud Vault menyimpan paling banyak {1} dalam satu cadangan, sehingga tidak dicadangkan."
+
+#. 0: formatBytes(backupProblem.bytes); 1: formatBytes(backupProblem.limitBytes)
+#: ../data-browser/src/components/Vault/VaultPanel.tsx
+msgid "This drive is not backed up. It needs {0}, and Cloud Vault stores at most {1} in one backup."
+msgstr "Drive ini tidak dicadangkan. Drive ini memerlukan {0}, dan Cloud Vault menyimpan paling banyak {1} dalam satu cadangan."
+
+#. 0: formatBytes(backupProblem.bytes); 1: formatBytes(backupProblem.limitBytes)
+#: ../data-browser/src/components/Vault/VaultPanel.tsx
+msgid "New changes are not being backed up. They need {0}, and Cloud Vault stores at most {1} in one backup."
+msgstr "Perubahan baru tidak dicadangkan. Perubahan ini memerlukan {0}, dan Cloud Vault menyimpan paling banyak {1} dalam satu cadangan."
 
 #: ../data-browser/src/components/Settings/VirtualDriveSettings.tsx
 msgid "The folder is unmounted. The virtual drive service is still running."

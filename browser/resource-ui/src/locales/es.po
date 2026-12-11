@@ -14448,24 +14448,9 @@ msgstr "Descargando en este dispositivo: {0} de {1} elementos…"
 msgid "This drive is too large for Cloud Vault, so it is not being backed up."
 msgstr "Esta unidad es demasiado grande para Cloud Vault, así que no se está haciendo una copia de seguridad."
 
-#. 0: formatBytes(backupProblem.bytes); 1: formatBytes(backupProblem.limitBytes)
-#: ../data-browser/src/components/Vault/VaultPanel.tsx
-msgid "This drive is not backed up. It needs {0} in one piece, and Cloud Vault stores at most {1}."
-msgstr "Esta unidad no tiene copia de seguridad. Necesita {0} en una sola pieza, y Cloud Vault guarda como máximo {1}."
-
-#. 0: formatBytes(backupProblem.bytes); 1: formatBytes(backupProblem.limitBytes)
-#: ../data-browser/src/components/Vault/VaultPanel.tsx
-msgid "New changes are not being backed up. They need {0} in one piece, and Cloud Vault stores at most {1}."
-msgstr "Los cambios nuevos no se están guardando en la copia de seguridad. Necesitan {0} en una sola pieza, y Cloud Vault guarda como máximo {1}."
-
 #: ../data-browser/src/helpers/managed/vault.ts
 msgid "Cloud Vault did not answer in time."
 msgstr "La Bóveda en la nube no respondió a tiempo."
-
-#. 0: formatBytes(bytes); 1: formatBytes(limitBytes)
-#: ../data-browser/src/helpers/managed/vault.ts
-msgid "This backup needs {0} in one piece and Cloud Vault stores at most {1}, so it was not backed up."
-msgstr "Esta copia de seguridad necesita {0} en una sola pieza y Cloud Vault guarda como máximo {1}, así que no se guardó."
 
 #: ../data-browser/src/actions/appMenuItems.tsx
 #: ../data-browser/src/actions/appMenuItems.tsx
@@ -14537,6 +14522,21 @@ msgstr "{0} te asignó {1}"
 #: ../table-page/src/TablePage/Issues/IssueRow.tsx
 msgid "Close {0}"
 msgstr "Cerrar {0}"
+
+#. 0: formatBytes(bytes); 1: formatBytes(limitBytes)
+#: ../data-browser/src/helpers/managed/vault.ts
+msgid "This backup needs {0} and Cloud Vault stores at most {1} in one backup, so it was not backed up."
+msgstr "Esta copia de seguridad necesita {0} y Cloud Vault guarda como máximo {1} en una copia de seguridad, así que no se guardó."
+
+#. 0: formatBytes(backupProblem.bytes); 1: formatBytes(backupProblem.limitBytes)
+#: ../data-browser/src/components/Vault/VaultPanel.tsx
+msgid "This drive is not backed up. It needs {0}, and Cloud Vault stores at most {1} in one backup."
+msgstr "Esta unidad no tiene copia de seguridad. Necesita {0}, y Cloud Vault guarda como máximo {1} en una copia de seguridad."
+
+#. 0: formatBytes(backupProblem.bytes); 1: formatBytes(backupProblem.limitBytes)
+#: ../data-browser/src/components/Vault/VaultPanel.tsx
+msgid "New changes are not being backed up. They need {0}, and Cloud Vault stores at most {1} in one backup."
+msgstr "Los cambios nuevos no se están guardando en la copia de seguridad. Necesitan {0}, y Cloud Vault guarda como máximo {1} en una copia de seguridad."
 
 #: ../data-browser/src/components/Settings/VirtualDriveSettings.tsx
 msgid "The folder is unmounted. The virtual drive service is still running."
