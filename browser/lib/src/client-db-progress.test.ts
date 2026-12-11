@@ -180,7 +180,9 @@ it.each(['leader', 'follower'])(
     const writes = [1, 2].map(n => leader.putResource(JSON.stringify({ n })));
     let error: unknown;
     const read = reader.getResourceWithSnapshot('atomic:row');
-    void read.catch(value => { error = value; });
+    void read.catch(value => {
+      error = value;
+    });
     await vi.advanceTimersByTimeAsync(12_001);
     await Promise.all(writes);
     expect(error).toBeUndefined();
@@ -196,7 +198,9 @@ it('ignores progress from a stale leader', async () => {
   await openTab();
   const follower = await openTab();
   workers[0].holdReads = true;
-  const read = expect(follower.getResourceWithSnapshot('atomic:row')).rejects.toThrow(/10s/);
+  const read = expect(
+    follower.getResourceWithSnapshot('atomic:row'),
+  ).rejects.toThrow(/10s/);
   await vi.advanceTimersByTimeAsync(8000);
   const request = broadcasts.find(message => message.type === 'rpc-req');
   expect(request).toBeDefined();
