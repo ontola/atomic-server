@@ -1420,3 +1420,59 @@ async fn a_recreation_after_a_deletion_only_in_a_checkpoint_survives() {
         }
     }
 }
+
+/// Why `LaneState::deleted_at` is not pruned. A deletes the note, B pulls and
+/// makes it again, C pulls that. All three now hold the record of A's
+/// deletion. If B alone dropped it (a prune on B's own view of the vault),
+/// B's next edit of the note would carry no stamp, and C, which still holds
+/// the record, would take it for an edit made without knowing of the
+/// deletion and drop it. A record is shared knowledge: one device cannot
+/// tell from its own state that every other device has let go of it too, nor
+/// that no device that missed the deletion will still write to the subject.
+/// This pins that loss, so a prune that ignores it fails here.
+#[tokio::test]
+async fn a_recreator_that_forgot_the_deletion_would_lose_its_later_edits() {
+    for (run, lanes) in LANE_ORDERS.into_iter().enumerate() {
+        let vault = MemoryVaultStore::new();
+        let (a, b, c, drive, notes) =
+            three_devices_on_lanes(&format!("vault_md_forget_{run}"), &vault, lanes).await;
+        let note = &notes[1];
+        let subject = Subject::from_raw(note, None);
+        let kept = b.db.get_resource(&subject).await.unwrap();
+
+        a.db.remove_resource(&subject).await.unwrap();
+        a.backup(&drive, &vault).await.unwrap();
+        assert_eq!(b.pull(&vault).await, 0);
+        b.db.add_resource_opts(&kept, false, true, true)
+            .await
+            .unwrap();
+        crate::sync::tombstones::clear_tombstone(&b.db, note);
+        b.rename(note, "back on b").await;
+        b.backup(&drive, &vault).await.unwrap();
+        assert_eq!(c.pull(&vault).await, 0);
+        assert_eq!(c.value(note, crate::urls::NAME).await, "back on b");
+
+        // Kept: B's next edit reaches C.
+        b.rename(note, "edited on b with the record").await;
+        b.backup(&drive, &vault).await.unwrap();
+        assert_eq!(c.pull(&vault).await, 0);
+        assert_eq!(
+            c.value(note, crate::urls::NAME).await,
+            "edited on b with the record",
+            "lanes {lanes:?}"
+        );
+
+        // Forgotten on B alone: the next one does not.
+        let mut state = read_lane_state(&b.db, PSEUDONYM, &b.lane);
+        assert!(state.deleted_at.remove(note.as_str()).is_some());
+        write_lane_state(&b.db, PSEUDONYM, &b.lane, &state);
+        b.rename(note, "edited on b without it").await;
+        b.backup(&drive, &vault).await.unwrap();
+        assert_eq!(c.pull(&vault).await, 0);
+        assert_eq!(
+            c.value(note, crate::urls::NAME).await,
+            "edited on b with the record",
+            "lanes {lanes:?}"
+        );
+    }
+}

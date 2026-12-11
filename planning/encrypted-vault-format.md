@@ -451,8 +451,23 @@ Not done here:
   save is merged into the stored document as any write that is behind, which
   brings its copy's content into the re-creation. The database cannot tell
   that write from one of a tab that is merely behind.
-- `deleted_at` is never pruned, and a subject re-created and deleted again
-  before any export names only the first deletion.
+- A subject re-created and deleted again before any export names only the
+  first deletion.
+- `deleted_at` is never pruned, on purpose. A record is shared knowledge: the
+  re-creating device stamps with it, and every device that applied the
+  deletion requires the stamp. When one device drops its record, its next
+  edit of a re-created subject carries no stamp and a device that kept the
+  record drops that edit
+  (`a_recreator_that_forgot_the_deletion_would_lose_its_later_edits` pins
+  this). For a subject that is still deleted, the record is what drops an
+  edit from a writer that has not pulled the deletion yet, and no local
+  state (coverage, the applied anchor) bounds when the last such writer
+  backs up: a lane's later segments are not proof its writer saw the
+  deletion. Pruning needs something every device agrees on, for example a
+  checkpoint that declares the deletions before it settled and that every
+  lane acknowledges, which is not built. The cost: one entry per deleted
+  subject (a lane id and a number per deleting device) in the lane state,
+  the same growth as `checkpoint_tombstones` and the tombstone tree.
 
 Restore imports with validation disabled. It replays history that was already
 valid when written, and re-imposing today's required-property rules on old data

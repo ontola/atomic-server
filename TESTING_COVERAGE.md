@@ -1827,7 +1827,9 @@ it backs up itself (`planning/encrypted-vault-format.md`, "Pull").
   `a_deletion_only_in_a_checkpoint_wins_over_an_edit_made_without_it` (red
   before the checkpoint named its deletions) and
   `a_recreation_after_a_deletion_only_in_a_checkpoint_survives`; `pack.rs`
-  `a_reader_without_deleted_at_reads_a_checkpoint_that_has_it`. Not tested: a
+  `a_reader_without_deleted_at_reads_a_checkpoint_that_has_it`.
+  `a_recreator_that_forgot_the_deletion_would_lose_its_later_edits` pins why
+  `deleted_at` is not pruned. Not tested: a
   writer that does not stamp (desktop node, 0.41.3) against a
   re-creation.
 - A re-creation reaching an open tab. Rust

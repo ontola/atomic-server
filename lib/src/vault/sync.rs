@@ -183,6 +183,25 @@ pub fn read_lane_state(store: &Db, drive_pseudonym: &str, device_pubkey: &str) -
         .unwrap_or_default()
 }
 
+/// Overwrite this lane's committed state, for tests that need a state no
+/// pass produces.
+#[cfg(test)]
+pub(crate) fn write_lane_state(
+    store: &Db,
+    drive_pseudonym: &str,
+    device_pubkey: &str,
+    state: &LaneState,
+) {
+    store
+        .kv
+        .insert(
+            crate::db::trees::Tree::PluginMeta,
+            &lane_state_key(drive_pseudonym, device_pubkey),
+            &serde_json::to_vec(state).unwrap(),
+        )
+        .unwrap();
+}
+
 // Confirmation and restore both modify the same lane metadata. Hold this
 // only across synchronous metadata operations, never while replaying packs.
 static LANE_STATE_WRITE: std::sync::Mutex<()> = std::sync::Mutex::new(());
