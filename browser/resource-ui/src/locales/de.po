@@ -118,6 +118,7 @@ msgstr "KI-Agenten"
 #: ../data-browser/src/chunks/Plugins/InstallationReviewDialog.tsx
 #: ../data-browser/src/chunks/Website/WebsitePage.tsx
 #: ../data-browser/src/chunks/Website/WebsitePage.tsx
+#: ../data-browser/src/components/Assign/AssignDialogHost.tsx
 #: ../data-browser/src/components/Cloud/DriveAddress.tsx
 #: ../data-browser/src/components/ConnectAppForm.tsx
 #: ../data-browser/src/components/HostUI/hostUIDialogs.tsx
@@ -1937,6 +1938,7 @@ msgstr "Ordner"
 msgid "Pick a resource"
 msgstr "Ressource auswählen"
 
+#: ../data-browser/src/components/Assign/AssignDialogHost.tsx
 #: ../data-browser/src/views/Installation/AssignRights.tsx
 msgid "Assign"
 msgstr "Zuweisen"
@@ -8561,6 +8563,7 @@ msgid_plural "# comments"
 msgstr[0] "# Kommentar"
 msgstr[1] "# Kommentare"
 
+#: ../data-browser/src/actions/resourceActions.tsx
 #: ../table-page/src/TablePage/Issues/IssueRow.tsx
 msgid "Reopen"
 msgstr "Wieder öffnen"
@@ -14495,18 +14498,6 @@ msgstr "Später"
 msgid "No date"
 msgstr "Kein Datum"
 
-#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
-msgid "Rows assigned to you in the drives stored on this device."
-msgstr "Dir zugewiesene Zeilen in den Drives auf diesem Gerät."
-
-#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
-msgid "Rows assigned to you in this drive."
-msgstr "Dir zugewiesene Zeilen in diesem Drive."
-
-#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
-msgid "Nothing assigned to you. Add yourself to the Assignees of a row in a task table, and it shows up here."
-msgstr "Dir ist nichts zugewiesen. Trage dich bei den Assignees einer Zeile in einer Aufgabentabelle ein, dann erscheint sie hier."
-
 #. 0: formatDue(due)
 #: ../data-browser/src/components/MyTasks/MyTasksList.tsx
 msgid "Due {0}"
@@ -14544,3 +14535,67 @@ msgstr "Neue Änderungen werden nicht gesichert. Sie brauchen {0}, und Cloud Vau
 #: src/components/forms/ValueForm/AssignMeButton.tsx
 msgid "<0/> Assign me"
 msgstr "<0/> Mir zuweisen"
+
+#: ../data-browser/src/actions/resourceActions.tsx
+msgid "Assign…"
+msgstr "Zuweisen…"
+
+#: ../data-browser/src/actions/resourceActions.tsx
+msgid "Make someone responsible for this. It shows up in their My tasks."
+msgstr "Jemanden dafür verantwortlich machen. Es erscheint in deren Meine Aufgaben."
+
+#: ../data-browser/src/actions/resourceActions.tsx
+msgid "Assign to me"
+msgstr "Mir zuweisen"
+
+#: ../data-browser/src/actions/resourceActions.tsx
+msgid "Add yourself to the assignees. It shows up in My tasks."
+msgstr "Füge dich zu den Zugewiesenen hinzu. Es erscheint in Meine Aufgaben."
+
+#: ../data-browser/src/actions/resourceActions.tsx
+msgid "Mark done"
+msgstr "Als erledigt markieren"
+
+#: ../data-browser/src/actions/resourceActions.tsx
+msgid "Mark this as not done, so it is open again in My tasks."
+msgstr "Als nicht erledigt markieren, damit es in Meine Aufgaben wieder offen ist."
+
+#: ../data-browser/src/actions/resourceActions.tsx
+msgid "Mark this as done. It leaves My tasks."
+msgstr "Als erledigt markieren. Es verschwindet aus Meine Aufgaben."
+
+#: ../table-page/src/TablePage/TableFilterChip.tsx
+msgid "me"
+msgstr "mich"
+
+#: ../table-page/src/TablePage/TableFilterValueInput.tsx
+msgid "Me (whoever is viewing)"
+msgstr "Mich (wer gerade ansieht)"
+
+#: ../table-page/src/TablePage/TableFilterValueInput.tsx
+msgid "A specific person"
+msgstr "Eine bestimmte Person"
+
+#: ../table-page/src/TablePage/TableFilterValueInput.tsx
+msgid "Match"
+msgstr "Treffer"
+
+#: ../data-browser/src/components/Assign/AssignDialogHost.tsx
+msgid "Assigned"
+msgstr "Zugewiesen"
+
+#: ../data-browser/src/components/Assign/AssignDialogHost.tsx
+msgid "Search people"
+msgstr "Personen suchen"
+
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+msgid "Everything assigned to you in the drives stored on this device."
+msgstr "Alles, was dir in den Drives auf diesem Gerät zugewiesen ist."
+
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+msgid "Everything assigned to you in this drive."
+msgstr "Alles, was dir in diesem Drive zugewiesen ist."
+
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+msgid "Nothing assigned to you. Assign yourself to a row, a document or a message (Assign in its menu), and it shows up here."
+msgstr "Dir ist nichts zugewiesen. Weise dich einer Zeile, einem Dokument oder einer Nachricht zu (Zuweisen im Menü), dann erscheint es hier."

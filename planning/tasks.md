@@ -28,11 +28,32 @@ project-management module.
   per-row state. Drives watched only for this skip every event that does not
   touch assignees. A replica (peer sync) carries no commit and is told by the
   node that took the commit.
+- **Any resource is assignable** (2026-12-11): "Assign…", "Assign to me" and
+  "Mark done" / "Reopen" are resource actions (context menu, Cmd+J), for any
+  class you may write except conversations and properties. The picker is the
+  Assignees field's (`useAgentOptions` through `SearchBox`), in a dialog
+  opened through `assignDialogState`.
+- **Done is `task/v1/completed-at`** (timestamp), or a legacy Done status.
+  `Resource.set` on `task/v1/status` stamps it when Done and clears it
+  otherwise; local edits only, the server never stamps. `setDone` (My tasks,
+  Mark done) sets it and moves a task status along (Done, Todo on reopen).
+- **"Assigned to me"**: a filter value `me` on an Agent column is resolved to
+  the viewer when the query is compiled (`splitFilters`), so a view is per
+  viewer. The task templates ship an "Assigned to me" table view next to
+  Board; existing tables are untouched.
 - **New task** (Cmd+K, More menu): the drive's table whose class has
   `task/v1/status` (preferring one with Assignees), else a new "Project
   tasks" table; adds the Assignees column when the class is writable.
 
 ## Known limits
+
+- Chat messages and comments written since the chat log are entries of a
+  ChatLog page (`page#key`), not resources, so they cannot carry assignees;
+  only Message resources (older messages) and every other resource can.
+- "me" resolves to the viewer's subject as spelled by their agent; a row that
+  names them in the other scheme spelling (`atomic:` / `did:ad:`) is not
+  matched by the table filter (My tasks queries both).
+- Template view names ("Assigned to me") are stored data, not translated.
 
 - "This week" is Monday to Sunday.
 - The drive name in a My tasks row comes from the row's `drive` property
