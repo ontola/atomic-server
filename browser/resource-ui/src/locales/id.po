@@ -14537,7 +14537,6 @@ msgid "Cloud server"
 msgstr "Server cloud"
 
 #: ../data-browser/src/helpers/managed/driveHostingState.ts
-#: ../data-browser/src/helpers/managed/driveHostingState.ts
 msgid "Cloud server setup"
 msgstr "Menyiapkan server cloud"
 
@@ -14556,3 +14555,55 @@ msgstr "Status server cloud tidak diketahui"
 #: ../data-browser/src/components/Drives/DriveMenu.tsx
 msgid "Deleting this drive cannot be undone. Paired devices and its Cloud Vault backup lose it too."
 msgstr "Menghapus drive ini tidak dapat dibatalkan. Perangkat yang dipasangkan dan cadangan Cloud Vault-nya juga kehilangan drive ini."
+
+#: ../data-browser/src/hooks/useDriveHostingStates.ts
+msgid "Could not reach atomic.place to check for a cloud server or backup."
+msgstr "Tidak dapat menghubungi atomic.place untuk memeriksa server cloud atau cadangan."
+
+#: ../data-browser/src/hooks/useDriveHostingStates.ts
+msgid "Checking atomic.place for a cloud server or backup."
+msgstr "Memeriksa atomic.place untuk server cloud atau cadangan."
+
+#: ../data-browser/src/components/Drives/DriveRow.tsx
+msgid "This drive could not be loaded."
+msgstr "Drive ini tidak dapat dimuat."
+
+#: ../data-browser/src/helpers/managed/driveHostingState.ts
+msgid "A cloud server on atomic.place is being set up for this drive. It counts as hosted once the first data has arrived."
+msgstr "Server cloud di atomic.place sedang disiapkan untuk drive ini. Drive dianggap di-host setelah data pertama tiba."
+
+#: ../data-browser/src/helpers/managed/driveHostingState.ts
+msgid "The cloud server for this drive on atomic.place is paused and does not take new changes."
+msgstr "Server cloud untuk drive ini di atomic.place dijeda dan tidak menerima perubahan baru."
+
+#: ../data-browser/src/helpers/managed/driveHostingState.ts
+msgid "The cloud server for this drive on atomic.place reports an error."
+msgstr "Server cloud untuk drive ini di atomic.place melaporkan kesalahan."
+
+#: ../data-browser/src/helpers/managed/driveHostingState.ts
+msgid "No server hosts this drive. It stays on your devices, and syncs between the ones you pair."
+msgstr "Tidak ada server yang meng-host drive ini. Drive tetap di perangkat Anda, dan disinkronkan antar perangkat yang Anda pasangkan."
+
+#: ../data-browser/src/helpers/managed/driveHostingState.ts
+msgid "Another server hosts this drive, and this app connects to it."
+msgstr "Server lain meng-host drive ini, dan aplikasi ini terhubung ke sana."
+
+#: ../data-browser/src/helpers/managed/driveHostingState.ts
+msgid "Cloud Vault keeps an encrypted backup of this drive on atomic.place."
+msgstr "Cloud Vault menyimpan cadangan terenkripsi dari drive ini di atomic.place."
+
+#: ../data-browser/src/helpers/managed/driveHostingState.ts
+msgid "Cloud Vault is on for this drive, but has not made its first backup yet."
+msgstr "Cloud Vault aktif untuk drive ini, tetapi belum membuat cadangan pertamanya."
+
+#: ../data-browser/src/helpers/managed/driveHostingState.ts
+msgid "Cloud Vault backups of this drive are paused."
+msgstr "Cadangan Cloud Vault untuk drive ini dijeda."
+
+#: ../data-browser/src/helpers/managed/driveHostingState.ts
+msgid "A readable copy of this drive is hosted on atomic.place, so it stays online when your devices are not. It includes an encrypted backup."
+msgstr "Salinan drive ini yang dapat dibaca di-host di atomic.place, sehingga tetap online saat perangkat Anda tidak. Termasuk cadangan terenkripsi."
+
+#: ../data-browser/src/helpers/managed/driveHostingState.ts
+msgid "The cloud server for this drive on atomic.place reports a state this app does not know."
+msgstr "Server cloud untuk drive ini di atomic.place melaporkan status yang tidak dikenal aplikasi ini."

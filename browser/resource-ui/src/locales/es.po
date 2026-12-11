@@ -14542,7 +14542,6 @@ msgid "Cloud server"
 msgstr "Servidor en la nube"
 
 #: ../data-browser/src/helpers/managed/driveHostingState.ts
-#: ../data-browser/src/helpers/managed/driveHostingState.ts
 msgid "Cloud server setup"
 msgstr "Configurando servidor en la nube"
 
@@ -14561,3 +14560,55 @@ msgstr "Estado del servidor en la nube desconocido"
 #: ../data-browser/src/components/Drives/DriveMenu.tsx
 msgid "Deleting this drive cannot be undone. Paired devices and its Cloud Vault backup lose it too."
 msgstr "Eliminar esta unidad no se puede deshacer. Los dispositivos vinculados y su copia de seguridad en Cloud Vault también la pierden."
+
+#: ../data-browser/src/hooks/useDriveHostingStates.ts
+msgid "Could not reach atomic.place to check for a cloud server or backup."
+msgstr "No se pudo contactar con atomic.place para comprobar si hay un servidor en la nube o una copia de seguridad."
+
+#: ../data-browser/src/hooks/useDriveHostingStates.ts
+msgid "Checking atomic.place for a cloud server or backup."
+msgstr "Comprobando en atomic.place si hay un servidor en la nube o una copia de seguridad."
+
+#: ../data-browser/src/components/Drives/DriveRow.tsx
+msgid "This drive could not be loaded."
+msgstr "No se pudo cargar esta unidad."
+
+#: ../data-browser/src/helpers/managed/driveHostingState.ts
+msgid "A cloud server on atomic.place is being set up for this drive. It counts as hosted once the first data has arrived."
+msgstr "Se está configurando un servidor en la nube en atomic.place para esta unidad. Cuenta como alojada en cuanto lleguen los primeros datos."
+
+#: ../data-browser/src/helpers/managed/driveHostingState.ts
+msgid "The cloud server for this drive on atomic.place is paused and does not take new changes."
+msgstr "El servidor en la nube de esta unidad en atomic.place está en pausa y no acepta cambios nuevos."
+
+#: ../data-browser/src/helpers/managed/driveHostingState.ts
+msgid "The cloud server for this drive on atomic.place reports an error."
+msgstr "El servidor en la nube de esta unidad en atomic.place informa de un error."
+
+#: ../data-browser/src/helpers/managed/driveHostingState.ts
+msgid "No server hosts this drive. It stays on your devices, and syncs between the ones you pair."
+msgstr "Ningún servidor aloja esta unidad. Se queda en tus dispositivos y se sincroniza entre los que vincules."
+
+#: ../data-browser/src/helpers/managed/driveHostingState.ts
+msgid "Another server hosts this drive, and this app connects to it."
+msgstr "Otro servidor aloja esta unidad, y esta app se conecta a él."
+
+#: ../data-browser/src/helpers/managed/driveHostingState.ts
+msgid "Cloud Vault keeps an encrypted backup of this drive on atomic.place."
+msgstr "Cloud Vault guarda una copia de seguridad cifrada de esta unidad en atomic.place."
+
+#: ../data-browser/src/helpers/managed/driveHostingState.ts
+msgid "Cloud Vault is on for this drive, but has not made its first backup yet."
+msgstr "Cloud Vault está activado para esta unidad, pero aún no ha hecho su primera copia de seguridad."
+
+#: ../data-browser/src/helpers/managed/driveHostingState.ts
+msgid "Cloud Vault backups of this drive are paused."
+msgstr "Las copias de seguridad de Cloud Vault de esta unidad están en pausa."
+
+#: ../data-browser/src/helpers/managed/driveHostingState.ts
+msgid "A readable copy of this drive is hosted on atomic.place, so it stays online when your devices are not. It includes an encrypted backup."
+msgstr "Una copia legible de esta unidad está alojada en atomic.place, así que sigue en línea cuando tus dispositivos no lo están. Incluye una copia de seguridad cifrada."
+
+#: ../data-browser/src/helpers/managed/driveHostingState.ts
+msgid "The cloud server for this drive on atomic.place reports a state this app does not know."
+msgstr "El servidor en la nube de esta unidad en atomic.place informa de un estado que esta app no conoce."

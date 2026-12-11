@@ -13,11 +13,11 @@ import { IconButton } from '@tomic/ui/components/IconButton/IconButton';
 import { useSettings } from '../../helpers/AppSettings';
 import { driveDisplayName } from '../../helpers/driveDisplayName';
 import { lazyDriveSubjects } from '../../helpers/lazyDriveSubjects';
-import type { DriveHostingKind } from '../../helpers/managed/driveHostingState';
 import { useAllDrives } from '../../hooks/useAllDrives';
 import { useDriveHostingStates } from '../../hooks/useDriveHostingStates';
 import { usePrivateDrive } from '../../hooks/usePrivateDrive';
 import { FavoriteButton } from './FavoriteButton';
+import { HostingTag } from './HostingTag';
 import { PrivateDriveBadge } from './PrivateDriveBadge';
 
 /** What the drive picker and the Drives settings both show for one drive. */
@@ -70,7 +70,12 @@ export function useDriveEntries(opened = true, fetchFirst = Infinity) {
       selected:
         !!drive && canonicalizeScheme(subject) === canonicalizeScheme(drive),
       hosting: unavailable
-        ? { kind: 'problem' as const, label: 'Unavailable', known: false }
+        ? {
+            kind: 'problem' as const,
+            label: 'Unavailable',
+            hint: 'This drive could not be loaded.',
+            known: false,
+          }
         : hosting.state(subject),
     };
   });
@@ -95,8 +100,7 @@ export function DriveSuffix({ entry }: { entry: DriveEntry }): JSX.Element {
   return (
     <Suffix>
       {entry.isPrivate && <PrivateDriveBadge />}
-      <Dot $kind={entry.hosting.kind} aria-hidden />
-      {entry.hosting.label}
+      <HostingTag hosting={entry.hosting} />
       {entry.selected && <FaCheck aria-label='Current drive' />}
     </Suffix>
   );
@@ -194,18 +198,4 @@ const Suffix = styled.span`
   svg {
     color: ${p => p.theme.colors.main};
   }
-`;
-
-const Dot = styled.span<{ $kind: DriveHostingKind }>`
-  display: inline-block;
-  width: 0.5rem;
-  height: 0.5rem;
-  border-radius: 50%;
-  background-color: ${p =>
-    ({
-      server: p.theme.colors.success,
-      remote: p.theme.colors.main,
-      local: p.theme.colors.textLight,
-      problem: p.theme.colors.warning,
-    })[p.$kind]};
 `;

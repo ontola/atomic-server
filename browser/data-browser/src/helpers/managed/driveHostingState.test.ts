@@ -3,11 +3,11 @@ import { driveHostingState } from './driveHostingState';
 
 describe('drive hosting states', () => {
   it('only labels explicit device-only storage Local', () => {
-    expect(driveHostingState(true)).toEqual({
+    expect(driveHostingState(true)).toMatchObject({
       kind: 'local',
       labels: ['Local'],
     });
-    expect(driveHostingState(false)).toEqual({
+    expect(driveHostingState(false)).toMatchObject({
       kind: 'remote',
       labels: ['Remote'],
     });
@@ -27,7 +27,7 @@ describe('drive hosting states', () => {
         { status: 'Active', resource_count: 5 },
         { status: 'active', last_backup_at: 123 },
       ),
-    ).toEqual({ kind: 'server', labels: ['Cloud server'] });
+    ).toMatchObject({ kind: 'server', labels: ['Cloud server'] });
   });
   it('shows the vault next to a drive without a server', () => {
     expect(
@@ -54,7 +54,9 @@ describe('drive hosting states', () => {
     ['Error', 'Cloud server error'],
     ['unrecognized', 'Cloud server unknown'],
   ])('preserves %s instead of showing a healthy server', (status, label) => {
-    expect(driveHostingState(false, { status, resource_count: 5 })).toEqual({
+    expect(
+      driveHostingState(false, { status, resource_count: 5 }),
+    ).toMatchObject({
       kind: 'problem',
       labels: [label],
     });
@@ -66,6 +68,34 @@ describe('drive hosting states', () => {
         { status: 'Disabled' },
         { status: 'disabled', last_backup_at: 123 },
       ),
-    ).toEqual({ kind: 'local', labels: ['Local'] });
+    ).toMatchObject({ kind: 'local', labels: ['Local'] });
+  });
+  it('explains every label in its tooltip hint', () => {
+    const states = [
+      driveHostingState(true),
+      driveHostingState(false, undefined, {
+        status: 'active',
+        last_backup_at: 1,
+      }),
+      driveHostingState(true, undefined, {
+        status: 'suspended',
+        last_backup_at: 1,
+      }),
+      ...['Active', 'Pending', 'Suspended', 'Error', 'odd'].map(status =>
+        driveHostingState(false, { status, resource_count: 5 }),
+      ),
+    ];
+
+    for (const { labels, hints } of states) {
+      expect(hints).toHaveLength(labels.length);
+      hints.forEach(hint => expect(hint).toMatch(/^\S.*\.$/));
+    }
+
+    expect(
+      driveHostingState(false, { status: 'Active', resource_count: 5 }).hints,
+    ).toEqual([expect.stringContaining('readable copy')]);
+    expect(driveHostingState(true).hints).toEqual([
+      expect.stringContaining('stays on your devices'),
+    ]);
   });
 });

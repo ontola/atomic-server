@@ -14548,7 +14548,6 @@ msgid "Cloud server"
 msgstr "Cloudserver"
 
 #: ../data-browser/src/helpers/managed/driveHostingState.ts
-#: ../data-browser/src/helpers/managed/driveHostingState.ts
 msgid "Cloud server setup"
 msgstr "Cloudserver instellen"
 
@@ -14567,3 +14566,55 @@ msgstr "Cloudserverstatus onbekend"
 #: ../data-browser/src/components/Drives/DriveMenu.tsx
 msgid "Deleting this drive cannot be undone. Paired devices and its Cloud Vault backup lose it too."
 msgstr "Het verwijderen van deze schijf kan niet ongedaan worden gemaakt. Gekoppelde apparaten en de Cloud Vault-back-up raken hem ook kwijt."
+
+#: ../data-browser/src/hooks/useDriveHostingStates.ts
+msgid "Could not reach atomic.place to check for a cloud server or backup."
+msgstr "Kon atomic.place niet bereiken om te controleren op een cloudserver of back-up."
+
+#: ../data-browser/src/hooks/useDriveHostingStates.ts
+msgid "Checking atomic.place for a cloud server or backup."
+msgstr "atomic.place controleren op een cloudserver of back-up."
+
+#: ../data-browser/src/components/Drives/DriveRow.tsx
+msgid "This drive could not be loaded."
+msgstr "Deze schijf kon niet worden geladen."
+
+#: ../data-browser/src/helpers/managed/driveHostingState.ts
+msgid "A cloud server on atomic.place is being set up for this drive. It counts as hosted once the first data has arrived."
+msgstr "Er wordt een cloudserver op atomic.place ingesteld voor deze schijf. Hij telt als gehost zodra de eerste gegevens zijn aangekomen."
+
+#: ../data-browser/src/helpers/managed/driveHostingState.ts
+msgid "The cloud server for this drive on atomic.place is paused and does not take new changes."
+msgstr "De cloudserver voor deze schijf op atomic.place is gepauzeerd en neemt geen nieuwe wijzigingen aan."
+
+#: ../data-browser/src/helpers/managed/driveHostingState.ts
+msgid "The cloud server for this drive on atomic.place reports an error."
+msgstr "De cloudserver voor deze schijf op atomic.place meldt een fout."
+
+#: ../data-browser/src/helpers/managed/driveHostingState.ts
+msgid "No server hosts this drive. It stays on your devices, and syncs between the ones you pair."
+msgstr "Geen server host deze schijf. Hij blijft op je apparaten en synchroniseert tussen de apparaten die je koppelt."
+
+#: ../data-browser/src/helpers/managed/driveHostingState.ts
+msgid "Another server hosts this drive, and this app connects to it."
+msgstr "Een andere server host deze schijf, en deze app maakt er verbinding mee."
+
+#: ../data-browser/src/helpers/managed/driveHostingState.ts
+msgid "Cloud Vault keeps an encrypted backup of this drive on atomic.place."
+msgstr "Cloud Vault bewaart een versleutelde back-up van deze schijf op atomic.place."
+
+#: ../data-browser/src/helpers/managed/driveHostingState.ts
+msgid "Cloud Vault is on for this drive, but has not made its first backup yet."
+msgstr "Cloud Vault staat aan voor deze schijf, maar heeft nog geen eerste back-up gemaakt."
+
+#: ../data-browser/src/helpers/managed/driveHostingState.ts
+msgid "Cloud Vault backups of this drive are paused."
+msgstr "Cloud Vault-back-ups van deze schijf zijn gepauzeerd."
+
+#: ../data-browser/src/helpers/managed/driveHostingState.ts
+msgid "A readable copy of this drive is hosted on atomic.place, so it stays online when your devices are not. It includes an encrypted backup."
+msgstr "Een leesbare kopie van deze schijf wordt gehost op atomic.place, dus hij blijft online als je apparaten dat niet zijn. Er hoort een versleutelde back-up bij."
+
+#: ../data-browser/src/helpers/managed/driveHostingState.ts
+msgid "The cloud server for this drive on atomic.place reports a state this app does not know."
+msgstr "De cloudserver voor deze schijf op atomic.place meldt een status die deze app niet kent."

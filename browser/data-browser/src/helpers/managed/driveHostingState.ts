@@ -9,38 +9,78 @@ export type DriveHostingKind = 'server' | 'local' | 'remote' | 'problem';
  *
  * A Cloud Server already includes the encrypted backup, so a hosted drive just
  * says "Cloud server". Without one, the drive is Local or Remote, followed by
- * the state of its Cloud Vault backup when there is one.
+ * the state of its Cloud Vault backup when there is one. Each label has a
+ * hint, one sentence on what it means, for the tag's tooltip.
  */
 export function driveHostingState(
   local: boolean,
   server?: Pick<ManagedEnrollmentSummary, 'status' | 'resource_count'>,
   vault?: Pick<VaultEnrollment, 'status' | 'last_backup_at'>,
-): { kind: DriveHostingKind; labels: string[] } {
+): { kind: DriveHostingKind; labels: string[]; hints: string[] } {
+  const only = (kind: DriveHostingKind, label: string, hint: string) => ({
+    kind,
+    labels: [label],
+    hints: [hint],
+  });
+  const setup = () =>
+    only(
+      'server',
+      'Cloud server setup',
+      'A cloud server on atomic.place is being set up for this drive. It counts as hosted once the first data has arrived.',
+    );
+
   switch (server?.status) {
     case /* @wc-ignore */ 'Active':
       return (server.resource_count ?? 0) > 0
-        ? { kind: 'server', labels: ['Cloud server'] }
-        : { kind: 'server', labels: ['Cloud server setup'] };
+        ? only(
+            'server',
+            'Cloud server',
+            'A readable copy of this drive is hosted on atomic.place, so it stays online when your devices are not. It includes an encrypted backup.',
+          )
+        : setup();
     case /* @wc-ignore */ 'Pending':
-      return { kind: 'server', labels: ['Cloud server setup'] };
+      return setup();
     case /* @wc-ignore */ 'Suspended':
-      return { kind: 'problem', labels: ['Cloud server paused'] };
+      return only(
+        'problem',
+        'Cloud server paused',
+        'The cloud server for this drive on atomic.place is paused and does not take new changes.',
+      );
     case /* @wc-ignore */ 'Error':
-      return { kind: 'problem', labels: ['Cloud server error'] };
+      return only(
+        'problem',
+        'Cloud server error',
+        'The cloud server for this drive on atomic.place reports an error.',
+      );
     case undefined:
     case /* @wc-ignore */ 'Disabled':
       break;
     default:
-      return { kind: 'problem', labels: ['Cloud server unknown'] };
+      return only(
+        'problem',
+        'Cloud server unknown',
+        'The cloud server for this drive on atomic.place reports a state this app does not know.',
+      );
   }
 
   const labels = [local ? 'Local' : 'Remote'];
+  const hints = [
+    local
+      ? 'No server hosts this drive. It stays on your devices, and syncs between the ones you pair.'
+      : 'Another server hosts this drive, and this app connects to it.',
+  ];
 
   if (vault?.status === /* @wc-ignore */ 'active') {
     labels.push(vault.last_backup_at ? 'Vault' : 'Vault setup');
+    hints.push(
+      vault.last_backup_at
+        ? 'Cloud Vault keeps an encrypted backup of this drive on atomic.place.'
+        : 'Cloud Vault is on for this drive, but has not made its first backup yet.',
+    );
   } else if (vault && vault.status !== /* @wc-ignore */ 'disabled') {
     labels.push('Vault paused');
+    hints.push('Cloud Vault backups of this drive are paused.');
   }
 
-  return { kind: local ? 'local' : 'remote', labels };
+  return { kind: local ? 'local' : 'remote', labels, hints };
 }

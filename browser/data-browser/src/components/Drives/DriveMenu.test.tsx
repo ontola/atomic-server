@@ -63,7 +63,7 @@ const entry = (
   unavailable: false,
   isPrivate: false,
   selected: false,
-  hosting: { kind: 'local', label: 'Local', known: true },
+  hosting: { kind: 'local', label: 'Local', hint: '', known: true },
   ...over,
 });
 // A drive's creator; the other spelling of this agent still counts as it.
