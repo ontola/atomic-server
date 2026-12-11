@@ -10,19 +10,19 @@ import {
 } from '../../../helpers/agentChoices.js';
 
 /**
- * Adds `me` to an Agent list and saves, in one click. Leaves the rest of the
- * list as it is.
+ * Adds `agent` to an Agent list (such as a task's assignees) and saves. Leaves
+ * the rest of the list as it is.
  */
-export async function assignMe(
+export async function assignAgent(
   resource: Resource,
   property: string,
-  me: string,
+  agent: string,
 ): Promise<void> {
   const current = (resource.get(property) as string[] | undefined) ?? [];
 
-  if (includesAgent(current, me)) return;
+  if (includesAgent(current, agent)) return;
 
-  await resource.set(property, [...current, me]);
+  await resource.set(property, [...current, agent]);
   await resource.save();
 }
 
@@ -52,7 +52,7 @@ export function AssignMeButton({
     setBusy(true);
 
     try {
-      await assignMe(resource, property.subject, me);
+      await assignAgent(resource, property.subject, me);
     } catch (e) {
       toast.error((e as Error).message);
     }

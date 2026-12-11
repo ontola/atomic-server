@@ -8,7 +8,7 @@ import {
   offersAssignMe,
   orderAgentOptions,
 } from './agentChoices.js';
-import { assignMe } from '../components/forms/ValueForm/AssignMeButton.js';
+import { assignAgent } from '../components/forms/ValueForm/AssignMeButton.js';
 
 const KEY = 'JaeewcPFRve6aYf9afTptbrvDhAwjyK8L2pnRkR8mVA';
 const ME = `atomic:agent:${KEY}`;
@@ -142,7 +142,7 @@ describe('offersAssignMe', () => {
   });
 });
 
-describe('assignMe', () => {
+describe('assignAgent', () => {
   function fakeResource(initial?: string[]) {
     let value = initial;
 
@@ -158,7 +158,7 @@ describe('assignMe', () => {
   it('adds me to an empty list and saves, in one call', async () => {
     const resource = fakeResource();
 
-    await assignMe(resource as unknown as Resource, ASSIGNEES, ME);
+    await assignAgent(resource as unknown as Resource, ASSIGNEES, ME);
 
     expect(resource.set).toHaveBeenCalledWith(ASSIGNEES, [ME]);
     expect(resource.save).toHaveBeenCalledTimes(1);
@@ -167,7 +167,7 @@ describe('assignMe', () => {
   it('keeps the others who are assigned', async () => {
     const resource = fakeResource([SANNE]);
 
-    await assignMe(resource as unknown as Resource, ASSIGNEES, ME);
+    await assignAgent(resource as unknown as Resource, ASSIGNEES, ME);
 
     expect(resource.set).toHaveBeenCalledWith(ASSIGNEES, [SANNE, ME]);
   });
@@ -175,7 +175,7 @@ describe('assignMe', () => {
   it('does nothing when I am already assigned, in either spelling', async () => {
     const resource = fakeResource([ME_LEGACY]);
 
-    await assignMe(resource as unknown as Resource, ASSIGNEES, ME);
+    await assignAgent(resource as unknown as Resource, ASSIGNEES, ME);
 
     expect(resource.set).not.toHaveBeenCalled();
     expect(resource.save).not.toHaveBeenCalled();
