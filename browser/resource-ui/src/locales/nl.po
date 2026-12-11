@@ -14837,6 +14837,3 @@ msgstr "Cloud Vault antwoordde niet op tijd."
 #: ../table-page/src/TablePage/Issues/IssueRow.tsx
 msgid "Close {0}"
 msgstr "{0} sluiten"
-#: ../data-browser/src/helpers/managed/vault.ts
-msgid "Cloud Vault did not answer in time."
-msgstr "Cloud Vault antwoordde niet op tijd."

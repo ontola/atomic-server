@@ -14831,6 +14831,3 @@ msgstr "Le Coffre cloud n'a pas répondu à temps."
 #: ../table-page/src/TablePage/Issues/IssueRow.tsx
 msgid "Close {0}"
 msgstr "Fermer {0}"
-#: ../data-browser/src/helpers/managed/vault.ts
-msgid "Cloud Vault did not answer in time."
-msgstr "Cloud Vault n'a pas répondu à temps."
