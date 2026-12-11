@@ -4,6 +4,8 @@
 
 _status: draft_
 
+> A proposed extension that adds symbolic Class references and content-addressed ontology revisions is described in [Content-addressed ontology bundles](content-addressed-ontology-bundles.md). It does not change this v1 identity specification.
+
 A Property is immutable and content-addressed. Its ID is a hash of exactly three fields: the namespace it belongs to, its shortname, and its datatype.
 
 The namespace is the resource the Property belongs to: its `parent`. This is usually an Ontology. It can also be a Class acting as one, for example a table column whose table has no Ontology. In the hash this field is called `ontology`.

@@ -5,6 +5,8 @@ The following Classes are some of the most fundamental concepts in Atomic Data, 
 
 Click the URLs of the classes to read the most actual data, and discover their properties!
 
+> Content-addressed Classes and bundle revisions are proposed in [Content-addressed ontology bundles](content-addressed-ontology-bundles.md). This page describes current editable Classes and constraints.
+
 ## Property
 
 _URL: [`https://atomicdata.dev/classes/Property`](https://atomicdata.dev/classes/Property)_
