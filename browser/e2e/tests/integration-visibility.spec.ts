@@ -163,11 +163,22 @@ test('experimental plugins default off, behind an unlock, and the preference sur
   expect(proxyRequests.length).toBeGreaterThan(0);
 
   const desktopViewport = page.viewportSize()!;
+  await expect(page.locator('#boot-splash')).toBeHidden();
   await testInfo.attach('IAP integrations on desktop', {
     body: await integrations.screenshot(),
     contentType: 'image/png',
   });
   await page.setViewportSize({ width: 390, height: 844 });
+  // Reopen Apps as on a phone. An open desktop sidebar becomes a drawer
+  // over the service cards when the viewport shrinks.
+  await page.evaluate(() => localStorage.setItem('sideBarOpen', 'false'));
+  await page.reload();
+  await expect(page.getByTestId('sidebar')).toHaveCSS('opacity', '0');
+  await integrations
+    .getByRole('link', { name: /OpenAPI document/ })
+    .first()
+    .click({ trial: true });
+  await expect(page.locator('#boot-splash')).toBeHidden();
   await testInfo.attach('IAP integrations on mobile', {
     body: await integrations.screenshot(),
     contentType: 'image/png',
