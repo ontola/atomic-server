@@ -5,7 +5,7 @@ _Status: proposed draft for architectural discussion. This proposal is not imple
 
 This proposal describes immutable, verifiable ontology revisions that any schema producer can publish. One producer generates these revisions from OpenAPI Documents (OADs) enriched with OpenAPI Overlays. It proposes content-addressed Properties, Classes, and bundle manifests so independently generated schemas can share identifiers, coexist by revision, and travel with data through Atomic Sync.
 
-The full design rationale, migration discussion, GitHub Issues example, and open questions are in the [planning proposal](https://github.com/ontola/atomic-server/blob/97b4de9bde772c53723870f52ce3388d5159ca27/planning/content-addressed-ontology-bundles.md).
+The full design rationale, migration discussion, GitHub Issues example, and open questions are in the [planning proposal](https://github.com/ontola/atomic-server/blob/7a2364d82f92bcff2c352d2cc15ba4a22ff8a77b/planning/content-addressed-ontology-bundles.md).
 
 ## Current behavior
 
@@ -25,7 +25,7 @@ Installing the same bundle on two drives gives identical term IDs but distinct i
 
 Use the [shared Class identity](https://github.com/ontola/atomic-server/pull/2387). Hash the normalized ontology, shortname and sorted required Property IDs using JCS and the BLAKE3 derive-key context `atomic class identity v1`. The bundle manifest carries recommendations and contextual constraints. Changing a recommendation or constraint changes the bundle hash while preserving the Class ID. Adding a required Property changes both hashes. Since symbolic Class references remain text in Property definitions, Classes can refer to themselves or one another without cyclic hashes.
 
-A content-addressed ontology bundle includes a stable logical ontology namespace, a local-name-to-Class-ID mapping, and the complete definitions needed to verify and resolve its Classes and Properties. Its own hash identifies one exact revision. Consumers select the bundle by exact ID; no latest-revision fallback is defined. The bundle manifest format and canonical ordering of its metadata remain under discussion; see the [design proposal](https://github.com/ontola/atomic-server/blob/97b4de9bde772c53723870f52ce3388d5159ca27/planning/content-addressed-ontology-bundles.md#proposed-model).
+A content-addressed ontology bundle includes a stable logical ontology namespace, a local-name-to-Class-ID mapping, and the complete definitions needed to verify and resolve its Classes and Properties. Its own hash identifies one exact revision. Consumers select the bundle by exact ID; no latest-revision fallback is defined. The bundle manifest format and canonical ordering of its metadata remain under discussion; see the [design proposal](https://github.com/ontola/atomic-server/blob/7a2364d82f92bcff2c352d2cc15ba4a22ff8a77b/planning/content-addressed-ontology-bundles.md#proposed-model).
 
 ## Proposed resolution and verification
 
