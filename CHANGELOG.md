@@ -7,6 +7,8 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+- Local databases open faster by avoiding a scan of stored resources on the web and reusing property datatypes while importing the built-in ontologies.
+
 - New workspaces open faster when the browser has finished downloading the optional catalog of built-in resources and indexes. Table creation groups local writes, and new empty drives show their starter actions as soon as their local children have loaded.
 
 - The browser loads less JavaScript on startup, shows progress when creating a drive, and opens new tables and the first workspace sooner. Sign-in stays available while a slow server checks whether it accepts new drives.
