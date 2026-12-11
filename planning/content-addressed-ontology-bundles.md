@@ -12,7 +12,7 @@ The upstream inputs are [openapi-directory](https://github.com/ontola/openapi-di
 
 ### Property identity and `classtype`
 
-Keep the current Property identity input (`ontology`, `shortname`, `datatype`) unchanged for existing Properties. Add an optional `classtype` input only for a new identity version. The proposed v2 input is JCS of the normalized object, with absent `classtype` omitted (not `null`), and BLAKE3 derive-key context `atomic property identity v2`. A present value is either a normalized absolute Class identifier or a validated symbolic reference such as `#user`. The ID remains `atomic:prop:{lowercase-hex}`. V1 IDs are verified only with v1; they are never reinterpreted as v2. Whether to mint a v2 ID or use the existing v1 encoding when `classtype` is absent remains open.
+Keep the current Property identity input (`ontology`, `shortname`, `datatype`) unchanged for existing Properties. Add an optional `classtype` input only for a new identity version. The proposed v2 input is JCS of the normalized object, and BLAKE3 derive-key context `atomic property identity v2`. A present value is either a normalized absolute Class identifier or a validated symbolic reference such as `#user`. The ID remains `atomic:prop:{lowercase-hex}`. V1 IDs are verified only with v1; they are never reinterpreted as v2. A Property without `classtype` uses the existing v1 encoding and hash context.
 
 The ontology namespace is a stable logical source identity, not a bundle revision, URL to a particular OAD commit, or drive-local resource. For GitHub Issues, a candidate is `https://github.com/ontola/openapi-directory/APIs/github.com/github-issues/1.1.4` or a dedicated stable URI derived from this OAD identity; choosing the canonical URI is open. The OAD's own API server (`https://api.github.com`) is not the ontology namespace.
 
@@ -138,6 +138,7 @@ If a later revision adds a required Property to the `user` Class, it gets a new 
 
 ## Acceptance criteria
 
+- Generators reproduce the existing v1 identity vectors for Properties without a target Class.
 - A Ponder Source data module emits its bundle and adapter term IDs from its JSON Schema, RDF mappings and application contract. It publishes the bundle on its own static host. A standalone app and a Drive app pin that revision and install it through the same verifier as IAP. After Drive sync a fresh replica resolves the definitions offline with identical IDs.
 - Independent generators produce identical IDs for identical normalized inputs.
 - Legacy v1 Property IDs still verify, and existing editable Classes continue to work.
@@ -150,7 +151,6 @@ If a later revision adds a required Property to the `user` Class, it gets a new 
 ## Questions for review
 
 - Which stable logical namespace URI should represent a given OAD identity, and how should source versioning be expressed?
-- Should v2 Property IDs be new even when optional `classtype` is absent, or should a compatibility encoding preserve v1 IDs for the no-classtype case?
 - How should the bundle manifest canonicalize recommendations and constraints for its own revision hash?
 - Are intrinsic and contextual class constraints intersected, and how should class inheritance or multiple target classes behave?
 - Can a bundle reference an absolute Class outside its included verified closure?
