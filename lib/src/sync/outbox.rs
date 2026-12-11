@@ -58,7 +58,7 @@ pub struct OutboxEntry {
     pub subject: String,
     /// When the subject first went dirty since its last successful drain.
     pub enqueued_at: i64,
-    /// Bumped on every [`Outbox::mark_dirty`], so a drain can tell whether a
+    /// Bumped on every queued write, so a drain can tell whether a
     /// subject was edited again while its commit was in flight.
     #[serde(default)]
     pub generation: u64,
@@ -280,24 +280,8 @@ impl Outbox {
         self.db.normalize_subject(&subject.into()).pure_id()
     }
 
-    /// Forget a subject's entry, acknowledged or not. Retry if a local write
-    /// or drain is currently changing the row.
-    pub fn clear(&self, subject: &str) -> AtomicResult<()> {
-        let subject = pure(subject);
-        let _guard = self
-            .db
-            .subject_locks
-            .try_lock(&self.stored_subject(&subject))
-            .ok_or_else(|| {
-                crate::AtomicError::from(
-                    "Subject is being updated. Retry clearing the outbox entry.",
-                )
-                .with_code(error_code::BUSY)
-            })?;
-        self.clear_locked(&subject)
-    }
-
-    fn clear_locked(&self, subject: &str) -> AtomicResult<()> {
+    /// Callers serialize removal with local writes to this subject.
+    fn clear(&self, subject: &str) -> AtomicResult<()> {
         let key = self.key(subject)?;
         self.db.kv.apply_batch(&[Operation {
             tree: Tree::Outbox,
@@ -339,12 +323,12 @@ impl Outbox {
     /// A genesis or destroy keeps its signed envelope to send verbatim; any
     /// other commit only moves the dirty bit, and the drain re-exports the
     /// accumulated delta. A fresh edit re-arms a blocked entry.
-    pub async fn mark_dirty(&self, response: &CommitResponse) -> AtomicResult<bool> {
+    #[cfg(test)]
+    async fn mark_dirty(&self, response: &CommitResponse) -> AtomicResult<bool> {
         let commit = &response.commit;
         let storage_subject = self.db.normalize_subject(&commit.subject).pure_id();
         let _guard = self.db.subject_locks.lock(&storage_subject).await;
-        let wire_json = crate::client::commit_to_wire_json(commit, &self.db);
-        let Some(op) = self.dirty_operation(commit, wire_json).await? else {
+        let Some(op) = self.dirty_operation(response)? else {
             return Ok(false);
         };
         self.db.kv.apply_batch(&[op])?;
@@ -352,11 +336,11 @@ impl Outbox {
     }
 
     /// The caller holds the pure subject's lock until the batch lands.
-    pub(crate) async fn dirty_operation(
+    pub(crate) fn dirty_operation(
         &self,
-        commit: &crate::Commit,
-        wire_json: impl std::future::Future<Output = AtomicResult<String>>,
+        response: &CommitResponse,
     ) -> AtomicResult<Option<Operation>> {
+        let commit = &response.commit;
         let agent = self.signer()?;
         if commit.signer.pure_id() != agent.subject.pure_id() || commit.signature.is_none() {
             return Ok(None);
@@ -394,7 +378,9 @@ impl Outbox {
         });
 
         if is_genesis || is_destroy {
-            entry.envelope_json = Some(wire_json.await?);
+            entry.envelope_json = Some(crate::client::commit_resource_to_wire_json(
+                &response.commit_resource,
+            )?);
             entry.destroy = is_destroy;
             if is_genesis {
                 // The genesis envelope carries its own ops; the delta the
@@ -536,7 +522,7 @@ impl Outbox {
                 return Ok(SubjectOutcome::Sent(sent));
             }
             if entry.destroy && latest == entry {
-                self.clear_locked(&subject)?;
+                self.clear(&subject)?;
                 return Ok(SubjectOutcome::Sent(sent));
             }
             if entry.destroy {
@@ -556,7 +542,7 @@ impl Outbox {
         // Capture the dirty row and the bytes it describes under the same
         // guard as the local commit. The resource supplies its routing hint,
         // while the snapshot supplies the exact update being acknowledged.
-        let (delta, resource) = {
+        let (delta, exported_vv, resource) = {
             let _guard = self.db.subject_locks.lock(&stored_subject).await;
             if self.get(&subject)?.as_ref() != Some(&entry) {
                 return Ok(SubjectOutcome::Sent(sent));
@@ -566,7 +552,7 @@ impl Outbox {
                 .kv
                 .get(Tree::LoroSnapshots, stored_subject.as_bytes())?
             else {
-                self.clear_locked(&subject)?;
+                self.clear(&subject)?;
                 return Ok(SubjectOutcome::Sent(sent));
             };
             let doc = AtomicLoroDoc::from_snapshot(&snapshot)?;
@@ -579,11 +565,12 @@ impl Outbox {
                 None => doc.export_snapshot(),
             };
             if delta.is_empty() {
-                self.clear_locked(&subject)?;
+                self.clear(&subject)?;
                 return Ok(SubjectOutcome::Sent(sent));
             }
             (
                 delta,
+                doc.oplog_vv(),
                 self.db.get_resource_shallow(&subject.as_str().into())?,
             )
         };
@@ -604,11 +591,16 @@ impl Outbox {
         let latest = self.get(&subject)?;
         match result {
             Ok(_) => {
-                if latest.as_ref() == Some(&entry) {
-                    self.clear_locked(&subject)?;
+                if let Some(mut latest) = latest {
+                    if latest == entry {
+                        self.clear(&subject)?;
+                    } else if latest.envelope_json == entry.envelope_json {
+                        // The hub now holds these ops. A replacement signed
+                        // envelope carries its own base and acknowledgement.
+                        latest.base_version = Some(exported_vv.encode());
+                        self.put(&latest)?;
+                    }
                 }
-                // A newer row keeps its original base and signed envelope.
-                // Re-exporting overlapping Loro ops is idempotent.
                 Ok(SubjectOutcome::Sent(sent + 1))
             }
             Err(refused) => match latest {
@@ -666,7 +658,7 @@ impl Outbox {
                 "outbox: dropping {}: {refused}",
                 &entry.subject[..entry.subject.len().min(30)]
             );
-            self.clear_locked(&entry.subject)?;
+            self.clear(&entry.subject)?;
             return Ok(SubjectOutcome::Dropped);
         }
         entry.failures += 1;
@@ -886,14 +878,13 @@ mod tests {
         (subject, response)
     }
 
-    /// `create_resource` and `save_locally` are the local write paths; the
-    /// binding records each with `mark_dirty`.
+    /// Populate the test outbox from commits already applied to the device.
     async fn record_all(outbox: &Outbox, device: &Db, subject: &str) {
         for envelope in crate::envelopes::envelopes(device, subject) {
             let commit = crate::commit::Commit::from_json_ad(&envelope.json).unwrap();
             let response = CommitResponse {
+                commit_resource: commit.into_resource(device).await.unwrap(),
                 commit,
-                commit_resource: crate::Resource::new("x".into()),
                 resource_new: None,
                 resource_old: None,
                 add_atoms: vec![],

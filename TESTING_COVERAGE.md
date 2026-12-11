@@ -1526,7 +1526,8 @@ native clients.
 - `lib/tests/outbox_destroy_during_ack.rs` queues a signed delete while a
   transport holds an edit acknowledgement. It checks which signed commits
   the transport actually receives on two drain passes. A second case replays
-  two overlapping edits into a replica and checks the value after each one.
+  two overlapping edits into a replica, checks the value after each delivery,
+  and verifies that the queued edit starts at the version the peer acknowledged.
 - `lib/src/runtime/node.rs` injects a failure into the batch that writes the
   outbox. The old resource value remains visible, and the same resource can
   be saved again. `lib/tests/outbox_save_durability.rs` exits a child process

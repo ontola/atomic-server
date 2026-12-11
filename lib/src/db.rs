@@ -5241,476 +5241,6 @@ impl Db {
 
         Err(format!("No endpoint found for {}", subject).into())
     }
-
-    pub(crate) async fn apply_commit_with_outbox(
-        &self,
-        commit: Commit,
-        opts: &CommitOpts,
-        outbox: Option<&crate::sync::outbox::Outbox>,
-    ) -> AtomicResult<CommitResponse> {
-        let store = self;
-
-        // Persisting a commit is a read-modify-write: `validate_and_build_response`
-        // reads the resource's stored Loro snapshot, applies this commit's ops to
-        // it, and the transaction below writes the result back as a *replace*. A
-        // peer update landing in that window would be overwritten and lost, so the
-        // whole span is exclusive per subject. See `subject_lock` for why this is
-        // a lock rather than a merge, and for the no-reentrancy invariant.
-        let storage_subject = store.normalize_subject(&commit.subject).pure_id();
-        let subject_guard = store.subject_locks.lock(&storage_subject).await;
-
-        // A signed destroy is durable (tombstone envelope, re-sent by bulk
-        // sync). If this exact commit is already stored here and the subject
-        // exists again, the subject was recreated after the destroy and this
-        // is a replay, not a delete. Local presence only — a commit DID must
-        // never be resolved over the network.
-        if commit.destroy.unwrap_or(false) && opts.validate_rights {
-            if let Some(sig) = commit.signature.as_ref() {
-                let commit_id = crate::identifiers::commit_subject(sig);
-                if store.has_resource_locally(&commit_id)
-                    && store.has_resource_locally(&commit.subject.pure_id())
-                {
-                    return Err(crate::AtomicError::from(format!(
-                        "Destroy commit for {} was already applied here; refusing replay",
-                        commit.subject
-                    ))
-                    .with_code(crate::sync::protocol::error_code::DESTROY_SETTLED));
-                }
-            }
-        }
-
-        // The same holds for a genesis. If this exact commit is already
-        // stored here and its subject has since been destroyed by a signed
-        // destroy, it is the genesis of the destroyed resource and not a
-        // re-create, whatever the two timestamps say. (A re-create signed on
-        // another clock is judged by `reject_genesis_older_than_destroy`.)
-        if !commit.destroy.unwrap_or(false)
-            && commit.is_genesis != Some(false)
-            && opts.validate_rights
-        {
-            if let Some(sig) = commit.signature.as_ref() {
-                let commit_id = crate::identifiers::commit_subject(sig);
-                if store.has_resource_locally(&commit_id)
-                    && !store.has_resource_locally(&commit.subject.pure_id())
-                    && store.destroyed_at(commit.subject.as_str()).is_some()
-                {
-                    return Err(crate::AtomicError::from(format!(
-                        "Genesis commit for {} was already applied here before that subject was destroyed; refusing replay",
-                        commit.subject
-                    ))
-                    .with_code(crate::sync::protocol::error_code::GENESIS_BEFORE_DESTROY));
-                }
-            }
-        }
-
-        let commit_response = commit.validate_and_build_response(opts, store).await?;
-
-        if let Some(old) = &commit_response.resource_old {
-            if old.get(crate::urls::IMPORT_RESOLUTION).is_ok() {
-                let same_identity = commit_response.resource_new.as_ref().is_some_and(|new| {
-                    crate::import_identity::identity(old) == crate::import_identity::identity(new)
-                });
-                if !same_identity {
-                    return Err(
-                        "A reviewed primary record must retain its identity and history".into(),
-                    );
-                }
-            }
-        }
-        let import_guard = if let Some(new) = &commit_response.resource_new {
-            crate::import_identity::validate_baseline(commit_response.resource_old.as_ref(), new)?;
-            crate::import_identity::validate_reference_review(
-                commit_response.resource_old.as_ref(),
-                new,
-            )?;
-            if let Some((parent, id)) = crate::import_identity::identity(new) {
-                let guard = self
-                    .subject_locks
-                    .lock(&crate::import_identity::lock_key(&parent, &id))
-                    .await;
-                if let Some(found) = crate::import_identity::validate_candidate(
-                    self,
-                    commit_response.resource_old.as_ref(),
-                    new,
-                )
-                .await?
-                {
-                    if Subject::from(found).pure_id() != new.get_subject().pure_id() {
-                        return Err("Import identity already exists; preview again instead of creating a duplicate".into());
-                    }
-                }
-                Some(guard)
-            } else {
-                None
-            }
-        } else {
-            None
-        };
-        let mut transaction = Transaction::new();
-
-        let mut root_subject: Option<String> = None;
-
-        // BEFORE APPLY COMMIT HANDLERS
-        let resource_before = commit_response
-            .resource_new
-            .as_ref()
-            .or(commit_response.resource_old.as_ref());
-
-        if let Some(resource) = resource_before {
-            let extenders = self
-                .class_extenders
-                .read()
-                .map_err(|e| format!("Failed to read class extenders: {}", e))?
-                .clone();
-            for extender in extenders.iter() {
-                if extender.resource_has_extender(resource)? {
-                    if !extender.can_extend(resource) {
-                        // A plugin may not extend a plugin. Silently skipping
-                        // read as "the hook did not run" with no way to tell
-                        // this apart from a class mismatch.
-                        tracing::debug!(
-                            resource = %resource.get_subject(),
-                            "class extender skipped: a plugin cannot extend another plugin"
-                        );
-                        continue;
-                    }
-
-                    let (is_in_scope, cached_root) =
-                        extender.check_scope(resource, self, root_subject).await?;
-
-                    root_subject = cached_root;
-
-                    if !is_in_scope {
-                        continue;
-                    }
-
-                    let Some(handler) = extender.before_commit.as_ref() else {
-                        continue;
-                    };
-
-                    let fut = (handler)(CommitExtenderContext {
-                        store,
-                        commit: &commit_response.commit,
-                        resource,
-                        is_new: commit_response.resource_old.is_none(),
-                        changed_props: &commit_response.changed_props,
-                    });
-                    fut.await?;
-                }
-            }
-        }
-
-        // Commits are signed envelopes, not a queryable class. Keep genesis
-        // and rights/parent/destroy; drop ordinary content certificates.
-        if commit_response.auth_impact().is_critical() {
-            store.add_resource_tx(&commit_response.commit_resource, &mut transaction)?;
-            // A creation's commit is found by its id (it names the resource),
-            // so its atoms stay out of the indexes: five rows and about
-            // 0.5 KB for every new resource that no query asks for. Later
-            // critical commits (rights, parent, destroy) stay queryable by
-            // the subject they are about.
-            if !commit_response.creates_resource() {
-                for atom in commit_response.commit_resource.to_atoms() {
-                    store.add_atom_to_index(
-                        &atom,
-                        &commit_response.commit_resource,
-                        &mut transaction,
-                    )?;
-                }
-            }
-        }
-
-        // The signed envelope itself lives in `Tree::Envelopes`, keyed by the
-        // resource it is about, in the same transaction as the state it
-        // signs. This is what lets any node that holds the resource say who
-        // signed it, independent of the commit rows above.
-        crate::envelopes::record_ops(store, &commit_response, &mut transaction)?;
-
-        // Every subject a destroy removes below (the resource and its
-        // cascade-deleted children). Tombstoned and announced once the
-        // transaction has landed; empty for anything but a destroy.
-        let mut removed: Vec<RemovedSubject> = Vec::new();
-        // The destroyed resource's drive event and one per cascade-deleted
-        // child, each with its own query edges.
-        let mut destroy_events: Vec<drive_events::PendingEvent> = Vec::new();
-
-        match (&commit_response.resource_old, &commit_response.resource_new) {
-            (None, None) if !commit_response.commit.destroy.unwrap_or(false) => {
-                return Err("Neither an old nor a new resource is returned from the commit - something went wrong.".into());
-            }
-            (None, None) => {}
-            (Some(old), None) => {
-                let normalized_commit_subject =
-                    self.normalize_subject(&commit_response.commit.subject);
-                if old.get_subject().as_str() != normalized_commit_subject.as_str() {
-                    return Err(format!(
-                        "Commit for {} removed a different resource ({}) - refusing to apply.",
-                        normalized_commit_subject,
-                        old.get_subject()
-                    )
-                    .into());
-                }
-                if !commit_response.commit.destroy.unwrap_or(false) {
-                    return Err(format!(
-                        "Resource {} was removed but `commit.destroy` was not set.",
-                        normalized_commit_subject
-                    )
-                    .into());
-                }
-                let subject: Subject = commit_response.commit.subject.clone();
-                // Queue the removal (resource, Loro snapshot, index and search
-                // rows, cascaded children) into the same transaction as the
-                // envelope row `record_ops` queued above, so the signed
-                // destroy — what `SYNC_DIFF.removeCommits` carries — lands
-                // with the deletion it signs, or not at all. Tombstones and
-                // the children's `Destroyed` events follow the apply below.
-                self.recursive_remove(
-                    &subject,
-                    &mut transaction,
-                    &mut removed,
-                    None,
-                    Some(&mut destroy_events),
-                )
-                .await?;
-            }
-            _ => {}
-        };
-
-        if let Some(new) = &commit_response.resource_new {
-            self.add_resource_tx(new, &mut transaction)?;
-
-            // Persist the Loro snapshot so VV-based sync can find it.
-            // Use pure_id() (strips query params/drive hints) for a canonical key.
-            if let Some(snapshot) = new.materialized_state() {
-                transaction.push(trees::Operation {
-                    tree: trees::Tree::LoroSnapshots,
-                    method: trees::Method::Insert,
-                    key: new.get_subject().pure_id().as_bytes().to_vec(),
-                    val: Some(snapshot),
-                });
-            }
-        }
-
-        // A destroy's `recursive_remove` above already queued the index and
-        // search removals for every stored atom of the subject (and its
-        // children); queuing them again here would only duplicate the same
-        // deletes and re-run the watched-query checks.
-        let removal_queued = !removed.is_empty();
-
-        if opts.update_index {
-            if let Some(old) = &commit_response.resource_old {
-                if !removal_queued {
-                    for atom in &commit_response.remove_atoms {
-                        store
-                            .remove_atom_from_index(atom, old, &mut transaction)
-                            .map_err(|e| {
-                                format!("Error removing atom from index: {e}  Atom: {e}")
-                            })?
-                    }
-                }
-            }
-            if let Some(new) = &commit_response.resource_new {
-                for atom in &commit_response.add_atoms {
-                    store
-                        .add_atom_to_index(atom, new, &mut transaction)
-                        .map_err(|e| format!("Error adding atom to index: {e}  Atom: {e}"))?
-                }
-
-                store.index_genesis_derived_atoms(
-                    &commit_response.add_atoms,
-                    new,
-                    &mut transaction,
-                )?;
-                if let Some(old) = &commit_response.resource_old {
-                    if !removal_queued {
-                        query_index::refile_sort_order_entries(store, old, new, &mut transaction)?;
-                    }
-                }
-                crate::search::index_resource(store, new, &mut transaction)?;
-            }
-            if commit_response.resource_new.is_none() && !removal_queued {
-                if let Some(old) = &commit_response.resource_old {
-                    crate::search::unindex_subject(
-                        store,
-                        &old.get_subject().pure_id(),
-                        &mut transaction,
-                    )?;
-                }
-            }
-        }
-
-        let drive_events_for_commit: Vec<drive_events::PendingEvent> = if !removed.is_empty() {
-            // A destroy: the cascade already built the event of every subject
-            // it removes, the destroyed one first.
-            destroy_events
-        } else {
-            match commit_response
-                .resource_new
-                .as_ref()
-                .or(commit_response.resource_old.as_ref())
-            {
-                Some(resource) => drive_events::PendingEvent::new(
-                    store,
-                    resource,
-                    commit_response.commit.destroy.unwrap_or(false),
-                    commit_response.changed_props.iter().cloned().collect(),
-                )
-                .await
-                .map(|event| event.with_commit(&commit_response))
-                .into_iter()
-                .collect(),
-                None => Vec::new(),
-            }
-        };
-        // A node-authored edit and the work needed to deliver it must survive
-        // together. The subject guard also serializes this read/modify/write
-        // of the ledger against drain acknowledgements.
-        let delivery = match outbox {
-            Some(outbox) => {
-                let wire_json = async {
-                    crate::client::commit_resource_to_wire_json(&commit_response.commit_resource)
-                };
-                outbox
-                    .dirty_operation(&commit_response.commit, wire_json)
-                    .await?
-            }
-            None => None,
-        };
-        let queued = delivery.is_some();
-        transaction.extend(delivery);
-        store.apply_transaction_with_source(
-            &mut transaction,
-            commit_response.source_id.as_deref(),
-            drive_events_for_commit,
-            queued,
-        )?;
-
-        // An import receipt may be the only evidence available when retrying
-        // after a process kill. Persist identity, snapshot and index before ACK.
-        if !queued
-            && [&commit_response.resource_new, &commit_response.resource_old]
-                .into_iter()
-                .filter_map(|r| r.as_ref())
-                .any(|r| {
-                    crate::import_identity::identity(r).is_some()
-                        || r.get(crate::urls::IMPORT_REFERENCE_REVIEW).is_ok()
-                })
-        {
-            store.flush()?;
-        }
-
-        // Tombstone every subject the destroy removed, so bulk sync (Iroh /
-        // WS `SYNC`) does not resurrect them from a peer that still holds a
-        // stale copy. Only after the transaction above succeeded: a tombstone
-        // for a resource that is still present would suppress it forever.
-        for r in &removed {
-            crate::sync::tombstones::record_tombstone(store, &r.subject.pure_id());
-        }
-
-        // Announce the cascade-deleted children now that the removal has
-        // landed. The destroyed subject itself is announced below, wrapped in
-        // the signed destroy commit, so it is left out here.
-        let top_level = commit_response.commit.subject.pure_id();
-        store.emit_destroyed(removed.iter().filter(|r| r.subject.pure_id() != top_level));
-
-        // Notify subscribers
-        let subject = commit_response.commit.subject.without_params();
-        let is_destroy = commit_response.commit.destroy.unwrap_or(false);
-        let event = if is_destroy {
-            // The signed destroy itself, so a peer transport can forward it
-            // as a `COMMIT` frame. Serialisation failure is not fatal for the
-            // local apply; the event just carries no commit and the destroy
-            // reaches peers on the next bulk reconcile instead.
-            let commit_json = commit_response.commit_resource.to_json_ad(None).ok();
-            DbEvent::Destroyed {
-                subject,
-                drive: commit_response
-                    .resource_old
-                    .as_ref()
-                    .and_then(|old| old.get_drive()),
-                source_id: commit_response.source_id.clone(),
-                from_commit: true,
-                commit_json,
-            }
-        } else {
-            DbEvent::Changed {
-                subject,
-                delta: commit_response.fanout_delta().map(<[u8]>::to_vec),
-                source_id: commit_response.source_id.clone(),
-                is_new: commit_response.resource_old.is_none(),
-                from_commit: true,
-            }
-        };
-        let _ = store.db_events.send(event);
-
-        store.handle_commit(&commit_response);
-
-        // The read-modify-write this lock protects (read snapshot, apply ops,
-        // write back the transaction above) is done. Release it before running
-        // AFTER APPLY COMMIT HANDLERS: an `after_commit` extender is allowed to
-        // issue its own follow-up commit to the same subject (see
-        // `atomic_plugin::commit` / `server/src/plugins/wasm.rs`'s `commit`
-        // host function), which re-enters `apply_commit` and tries to lock the
-        // same subject again. Holding the guard across that call would be the
-        // exact self-reentrancy `subject_lock` warns against and deadlocks the
-        // request forever, since nothing else can ever release a lock this
-        // task already holds.
-        drop(import_guard);
-        drop(subject_guard);
-
-        // A Lens starts (or, destroyed, stops) applying. Not part of the
-        // commit: it cannot fail it.
-        if is_destroy {
-            if crate::identifiers::is_lens_id(&top_level) {
-                store.unregister_lens(&top_level);
-            }
-        } else if let Some(new) = &commit_response.resource_new {
-            store.note_lens_related(new).await;
-        }
-
-        // AFTER APPLY COMMIT HANDLERS
-        // Commit has been checked and saved.
-        // Here you can add side-effects, such as creating new Commits.
-        //
-        // Nothing below may fail the commit: it is already persisted, so an
-        // error here would tell the client a saved change failed, and it would
-        // retry or show an error for data that did change (#1848). Each
-        // extender's failure is logged and the next extender still runs.
-        let resource_after = commit_response
-            .resource_new
-            .as_ref()
-            .or(commit_response.resource_old.as_ref());
-
-        if let Some(resource) = resource_after {
-            // A poisoned lock still holds a usable list; a panic elsewhere is
-            // no reason to skip every after-commit side effect.
-            let extenders = match self.class_extenders.read() {
-                Ok(extenders) => extenders.clone(),
-                Err(poisoned) => poisoned.into_inner().clone(),
-            };
-            for extender in extenders.iter() {
-                let result = self
-                    .run_after_commit_extender(
-                        extender,
-                        resource,
-                        &commit_response,
-                        &mut root_subject,
-                    )
-                    .await;
-                if let Err(e) = result {
-                    tracing::error!(
-                        extender = extender.id.as_deref().unwrap_or("<anonymous>"),
-                        plugin = extender.subject.as_deref(),
-                        subject = %commit_response.commit.subject,
-                        commit = %commit_response.commit_resource.get_subject(),
-                        error = %e,
-                        "after_commit extender failed; the commit is saved and still succeeds"
-                    );
-                }
-            }
-        }
-        Ok(commit_response)
-    }
 }
 
 // Drop is handled by SledStore's own Drop impl which flushes on drop.
@@ -6455,6 +5985,471 @@ impl Storelike for Db {
 
     fn commit_batch(&self) -> AtomicResult<()> {
         self.kv.commit_batch()
+    }
+}
+
+impl Db {
+    pub(crate) async fn apply_commit_with_outbox(
+        &self,
+        commit: Commit,
+        opts: &CommitOpts,
+        outbox: Option<&crate::sync::outbox::Outbox>,
+    ) -> AtomicResult<CommitResponse> {
+        let store = self;
+
+        // Persisting a commit is a read-modify-write: `validate_and_build_response`
+        // reads the resource's stored Loro snapshot, applies this commit's ops to
+        // it, and the transaction below writes the result back as a *replace*. A
+        // peer update landing in that window would be overwritten and lost, so the
+        // whole span is exclusive per subject. See `subject_lock` for why this is
+        // a lock rather than a merge, and for the no-reentrancy invariant.
+        let storage_subject = store.normalize_subject(&commit.subject).pure_id();
+        let subject_guard = store.subject_locks.lock(&storage_subject).await;
+
+        // A signed destroy is durable (tombstone envelope, re-sent by bulk
+        // sync). If this exact commit is already stored here and the subject
+        // exists again, the subject was recreated after the destroy and this
+        // is a replay, not a delete. Local presence only — a commit DID must
+        // never be resolved over the network.
+        if commit.destroy.unwrap_or(false) && opts.validate_rights {
+            if let Some(sig) = commit.signature.as_ref() {
+                let commit_id = crate::identifiers::commit_subject(sig);
+                if store.has_resource_locally(&commit_id)
+                    && store.has_resource_locally(&commit.subject.pure_id())
+                {
+                    return Err(crate::AtomicError::from(format!(
+                        "Destroy commit for {} was already applied here; refusing replay",
+                        commit.subject
+                    ))
+                    .with_code(crate::sync::protocol::error_code::DESTROY_SETTLED));
+                }
+            }
+        }
+
+        // The same holds for a genesis. If this exact commit is already
+        // stored here and its subject has since been destroyed by a signed
+        // destroy, it is the genesis of the destroyed resource and not a
+        // re-create, whatever the two timestamps say. (A re-create signed on
+        // another clock is judged by `reject_genesis_older_than_destroy`.)
+        if !commit.destroy.unwrap_or(false)
+            && commit.is_genesis != Some(false)
+            && opts.validate_rights
+        {
+            if let Some(sig) = commit.signature.as_ref() {
+                let commit_id = crate::identifiers::commit_subject(sig);
+                if store.has_resource_locally(&commit_id)
+                    && !store.has_resource_locally(&commit.subject.pure_id())
+                    && store.destroyed_at(commit.subject.as_str()).is_some()
+                {
+                    return Err(crate::AtomicError::from(format!(
+                        "Genesis commit for {} was already applied here before that subject was destroyed; refusing replay",
+                        commit.subject
+                    ))
+                    .with_code(crate::sync::protocol::error_code::GENESIS_BEFORE_DESTROY));
+                }
+            }
+        }
+
+        let commit_response = commit.validate_and_build_response(opts, store).await?;
+
+        if let Some(old) = &commit_response.resource_old {
+            if old.get(crate::urls::IMPORT_RESOLUTION).is_ok() {
+                let same_identity = commit_response.resource_new.as_ref().is_some_and(|new| {
+                    crate::import_identity::identity(old) == crate::import_identity::identity(new)
+                });
+                if !same_identity {
+                    return Err(
+                        "A reviewed primary record must retain its identity and history".into(),
+                    );
+                }
+            }
+        }
+        let import_guard = if let Some(new) = &commit_response.resource_new {
+            crate::import_identity::validate_baseline(commit_response.resource_old.as_ref(), new)?;
+            crate::import_identity::validate_reference_review(
+                commit_response.resource_old.as_ref(),
+                new,
+            )?;
+            if let Some((parent, id)) = crate::import_identity::identity(new) {
+                let guard = self
+                    .subject_locks
+                    .lock(&crate::import_identity::lock_key(&parent, &id))
+                    .await;
+                if let Some(found) = crate::import_identity::validate_candidate(
+                    self,
+                    commit_response.resource_old.as_ref(),
+                    new,
+                )
+                .await?
+                {
+                    if Subject::from(found).pure_id() != new.get_subject().pure_id() {
+                        return Err("Import identity already exists; preview again instead of creating a duplicate".into());
+                    }
+                }
+                Some(guard)
+            } else {
+                None
+            }
+        } else {
+            None
+        };
+        let mut transaction = Transaction::new();
+
+        let mut root_subject: Option<String> = None;
+
+        // BEFORE APPLY COMMIT HANDLERS
+        let resource_before = commit_response
+            .resource_new
+            .as_ref()
+            .or(commit_response.resource_old.as_ref());
+
+        if let Some(resource) = resource_before {
+            let extenders = self
+                .class_extenders
+                .read()
+                .map_err(|e| format!("Failed to read class extenders: {}", e))?
+                .clone();
+            for extender in extenders.iter() {
+                if extender.resource_has_extender(resource)? {
+                    if !extender.can_extend(resource) {
+                        // A plugin may not extend a plugin. Silently skipping
+                        // read as "the hook did not run" with no way to tell
+                        // this apart from a class mismatch.
+                        tracing::debug!(
+                            resource = %resource.get_subject(),
+                            "class extender skipped: a plugin cannot extend another plugin"
+                        );
+                        continue;
+                    }
+
+                    let (is_in_scope, cached_root) =
+                        extender.check_scope(resource, self, root_subject).await?;
+
+                    root_subject = cached_root;
+
+                    if !is_in_scope {
+                        continue;
+                    }
+
+                    let Some(handler) = extender.before_commit.as_ref() else {
+                        continue;
+                    };
+
+                    let fut = (handler)(CommitExtenderContext {
+                        store,
+                        commit: &commit_response.commit,
+                        resource,
+                        is_new: commit_response.resource_old.is_none(),
+                        changed_props: &commit_response.changed_props,
+                    });
+                    fut.await?;
+                }
+            }
+        }
+
+        // Commits are signed envelopes, not a queryable class. Keep genesis
+        // and rights/parent/destroy; drop ordinary content certificates.
+        if commit_response.auth_impact().is_critical() {
+            store.add_resource_tx(&commit_response.commit_resource, &mut transaction)?;
+            // A creation's commit is found by its id (it names the resource),
+            // so its atoms stay out of the indexes: five rows and about
+            // 0.5 KB for every new resource that no query asks for. Later
+            // critical commits (rights, parent, destroy) stay queryable by
+            // the subject they are about.
+            if !commit_response.creates_resource() {
+                for atom in commit_response.commit_resource.to_atoms() {
+                    store.add_atom_to_index(
+                        &atom,
+                        &commit_response.commit_resource,
+                        &mut transaction,
+                    )?;
+                }
+            }
+        }
+
+        // The signed envelope itself lives in `Tree::Envelopes`, keyed by the
+        // resource it is about, in the same transaction as the state it
+        // signs. This is what lets any node that holds the resource say who
+        // signed it, independent of the commit rows above.
+        crate::envelopes::record_ops(store, &commit_response, &mut transaction)?;
+
+        // Every subject a destroy removes below (the resource and its
+        // cascade-deleted children). Tombstoned and announced once the
+        // transaction has landed; empty for anything but a destroy.
+        let mut removed: Vec<RemovedSubject> = Vec::new();
+        // The destroyed resource's drive event and one per cascade-deleted
+        // child, each with its own query edges.
+        let mut destroy_events: Vec<drive_events::PendingEvent> = Vec::new();
+
+        match (&commit_response.resource_old, &commit_response.resource_new) {
+            (None, None) if !commit_response.commit.destroy.unwrap_or(false) => {
+                return Err("Neither an old nor a new resource is returned from the commit - something went wrong.".into());
+            }
+            (None, None) => {}
+            (Some(old), None) => {
+                let normalized_commit_subject =
+                    self.normalize_subject(&commit_response.commit.subject);
+                if old.get_subject().as_str() != normalized_commit_subject.as_str() {
+                    return Err(format!(
+                        "Commit for {} removed a different resource ({}) - refusing to apply.",
+                        normalized_commit_subject,
+                        old.get_subject()
+                    )
+                    .into());
+                }
+                if !commit_response.commit.destroy.unwrap_or(false) {
+                    return Err(format!(
+                        "Resource {} was removed but `commit.destroy` was not set.",
+                        normalized_commit_subject
+                    )
+                    .into());
+                }
+                let subject: Subject = commit_response.commit.subject.clone();
+                // Queue the removal (resource, Loro snapshot, index and search
+                // rows, cascaded children) into the same transaction as the
+                // envelope row `record_ops` queued above, so the signed
+                // destroy — what `SYNC_DIFF.removeCommits` carries — lands
+                // with the deletion it signs, or not at all. Tombstones and
+                // the children's `Destroyed` events follow the apply below.
+                self.recursive_remove(
+                    &subject,
+                    &mut transaction,
+                    &mut removed,
+                    None,
+                    Some(&mut destroy_events),
+                )
+                .await?;
+            }
+            _ => {}
+        };
+
+        if let Some(new) = &commit_response.resource_new {
+            self.add_resource_tx(new, &mut transaction)?;
+
+            // Persist the Loro snapshot so VV-based sync can find it.
+            // Use pure_id() (strips query params/drive hints) for a canonical key.
+            if let Some(snapshot) = new.materialized_state() {
+                transaction.push(trees::Operation {
+                    tree: trees::Tree::LoroSnapshots,
+                    method: trees::Method::Insert,
+                    key: new.get_subject().pure_id().as_bytes().to_vec(),
+                    val: Some(snapshot),
+                });
+            }
+        }
+
+        // A destroy's `recursive_remove` above already queued the index and
+        // search removals for every stored atom of the subject (and its
+        // children); queuing them again here would only duplicate the same
+        // deletes and re-run the watched-query checks.
+        let removal_queued = !removed.is_empty();
+
+        if opts.update_index {
+            if let Some(old) = &commit_response.resource_old {
+                if !removal_queued {
+                    for atom in &commit_response.remove_atoms {
+                        store
+                            .remove_atom_from_index(atom, old, &mut transaction)
+                            .map_err(|e| {
+                                format!("Error removing atom from index: {e}  Atom: {e}")
+                            })?
+                    }
+                }
+            }
+            if let Some(new) = &commit_response.resource_new {
+                for atom in &commit_response.add_atoms {
+                    store
+                        .add_atom_to_index(atom, new, &mut transaction)
+                        .map_err(|e| format!("Error adding atom to index: {e}  Atom: {e}"))?
+                }
+
+                store.index_genesis_derived_atoms(
+                    &commit_response.add_atoms,
+                    new,
+                    &mut transaction,
+                )?;
+                if let Some(old) = &commit_response.resource_old {
+                    if !removal_queued {
+                        query_index::refile_sort_order_entries(store, old, new, &mut transaction)?;
+                    }
+                }
+                crate::search::index_resource(store, new, &mut transaction)?;
+            }
+            if commit_response.resource_new.is_none() && !removal_queued {
+                if let Some(old) = &commit_response.resource_old {
+                    crate::search::unindex_subject(
+                        store,
+                        &old.get_subject().pure_id(),
+                        &mut transaction,
+                    )?;
+                }
+            }
+        }
+
+        let drive_events_for_commit: Vec<drive_events::PendingEvent> = if !removed.is_empty() {
+            // A destroy: the cascade already built the event of every subject
+            // it removes, the destroyed one first.
+            destroy_events
+        } else {
+            match commit_response
+                .resource_new
+                .as_ref()
+                .or(commit_response.resource_old.as_ref())
+            {
+                Some(resource) => drive_events::PendingEvent::new(
+                    store,
+                    resource,
+                    commit_response.commit.destroy.unwrap_or(false),
+                    commit_response.changed_props.iter().cloned().collect(),
+                )
+                .await
+                .map(|event| event.with_commit(&commit_response))
+                .into_iter()
+                .collect(),
+                None => Vec::new(),
+            }
+        };
+        // A node-authored edit and the work needed to deliver it must survive
+        // together. The subject guard also serializes this read/modify/write
+        // of the ledger against drain acknowledgements.
+        let delivery = match outbox {
+            Some(outbox) => outbox.dirty_operation(&commit_response)?,
+            None => None,
+        };
+        let queued = delivery.is_some();
+        transaction.extend(delivery);
+        store.apply_transaction_with_source(
+            &mut transaction,
+            commit_response.source_id.as_deref(),
+            drive_events_for_commit,
+            queued,
+        )?;
+
+        // An import receipt may be the only evidence available when retrying
+        // after a process kill. Persist identity, snapshot and index before ACK.
+        if !queued
+            && [&commit_response.resource_new, &commit_response.resource_old]
+                .into_iter()
+                .filter_map(|r| r.as_ref())
+                .any(|r| {
+                    crate::import_identity::identity(r).is_some()
+                        || r.get(crate::urls::IMPORT_REFERENCE_REVIEW).is_ok()
+                })
+        {
+            store.flush()?;
+        }
+
+        // Tombstone every subject the destroy removed, so bulk sync (Iroh /
+        // WS `SYNC`) does not resurrect them from a peer that still holds a
+        // stale copy. Only after the transaction above succeeded: a tombstone
+        // for a resource that is still present would suppress it forever.
+        for r in &removed {
+            crate::sync::tombstones::record_tombstone(store, &r.subject.pure_id());
+        }
+
+        // Announce the cascade-deleted children now that the removal has
+        // landed. The destroyed subject itself is announced below, wrapped in
+        // the signed destroy commit, so it is left out here.
+        let top_level = commit_response.commit.subject.pure_id();
+        store.emit_destroyed(removed.iter().filter(|r| r.subject.pure_id() != top_level));
+
+        // Notify subscribers
+        let subject = commit_response.commit.subject.without_params();
+        let is_destroy = commit_response.commit.destroy.unwrap_or(false);
+        let event = if is_destroy {
+            // The signed destroy itself, so a peer transport can forward it
+            // as a `COMMIT` frame. Serialisation failure is not fatal for the
+            // local apply; the event just carries no commit and the destroy
+            // reaches peers on the next bulk reconcile instead.
+            let commit_json = commit_response.commit_resource.to_json_ad(None).ok();
+            DbEvent::Destroyed {
+                subject,
+                drive: commit_response
+                    .resource_old
+                    .as_ref()
+                    .and_then(|old| old.get_drive()),
+                source_id: commit_response.source_id.clone(),
+                from_commit: true,
+                commit_json,
+            }
+        } else {
+            DbEvent::Changed {
+                subject,
+                delta: commit_response.fanout_delta().map(<[u8]>::to_vec),
+                source_id: commit_response.source_id.clone(),
+                is_new: commit_response.resource_old.is_none(),
+                from_commit: true,
+            }
+        };
+        let _ = store.db_events.send(event);
+
+        store.handle_commit(&commit_response);
+
+        // The read-modify-write this lock protects (read snapshot, apply ops,
+        // write back the transaction above) is done. Release it before running
+        // AFTER APPLY COMMIT HANDLERS: an `after_commit` extender is allowed to
+        // issue its own follow-up commit to the same subject (see
+        // `atomic_plugin::commit` / `server/src/plugins/wasm.rs`'s `commit`
+        // host function), which re-enters `apply_commit` and tries to lock the
+        // same subject again. Holding the guard across that call would be the
+        // exact self-reentrancy `subject_lock` warns against and deadlocks the
+        // request forever, since nothing else can ever release a lock this
+        // task already holds.
+        drop(import_guard);
+        drop(subject_guard);
+
+        // A Lens starts (or, destroyed, stops) applying. Not part of the
+        // commit: it cannot fail it.
+        if is_destroy {
+            if crate::identifiers::is_lens_id(&top_level) {
+                store.unregister_lens(&top_level);
+            }
+        } else if let Some(new) = &commit_response.resource_new {
+            store.note_lens_related(new).await;
+        }
+
+        // AFTER APPLY COMMIT HANDLERS
+        // Commit has been checked and saved.
+        // Here you can add side-effects, such as creating new Commits.
+        //
+        // Nothing below may fail the commit: it is already persisted, so an
+        // error here would tell the client a saved change failed, and it would
+        // retry or show an error for data that did change (#1848). Each
+        // extender's failure is logged and the next extender still runs.
+        let resource_after = commit_response
+            .resource_new
+            .as_ref()
+            .or(commit_response.resource_old.as_ref());
+
+        if let Some(resource) = resource_after {
+            // A poisoned lock still holds a usable list; a panic elsewhere is
+            // no reason to skip every after-commit side effect.
+            let extenders = match self.class_extenders.read() {
+                Ok(extenders) => extenders.clone(),
+                Err(poisoned) => poisoned.into_inner().clone(),
+            };
+            for extender in extenders.iter() {
+                let result = self
+                    .run_after_commit_extender(
+                        extender,
+                        resource,
+                        &commit_response,
+                        &mut root_subject,
+                    )
+                    .await;
+                if let Err(e) = result {
+                    tracing::error!(
+                        extender = extender.id.as_deref().unwrap_or("<anonymous>"),
+                        plugin = extender.subject.as_deref(),
+                        subject = %commit_response.commit.subject,
+                        commit = %commit_response.commit_resource.get_subject(),
+                        error = %e,
+                        "after_commit extender failed; the commit is saved and still succeeds"
+                    );
+                }
+            }
+        }
+        Ok(commit_response)
     }
 }
 

@@ -119,6 +119,17 @@ async fn acknowledging_an_edit_keeps_a_second_edit_deliverable() {
             .as_deref()
             .unwrap();
         replica.import_update(update).unwrap();
+        if count == 1 {
+            let entries = outbox.entries().unwrap();
+            assert_eq!(entries.len(), 1);
+            let base =
+                loro::VersionVector::decode(entries[0].base_version.as_ref().unwrap()).unwrap();
+            assert_eq!(
+                base,
+                replica.oplog_vv(),
+                "advance the queued edit to the ACK"
+            );
+        }
         assert_eq!(
             replica.get_string_property(urls::NAME).as_deref(),
             Some(name)
