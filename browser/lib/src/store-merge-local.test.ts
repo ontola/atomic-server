@@ -192,6 +192,33 @@ describe('Store.mergeFromLocalDatabase', () => {
       }
     });
 
+    it('drops a queued write of the deleted copy, but not a queued destroy', async () => {
+      const { store } = await setUp();
+      const key = store.normalizeSubject(SUBJECT);
+      // An edit made just before the pull, waiting in the outbox with the
+      // deleted document's version as its base.
+      store.outbox.markDirty(key);
+      store.outbox.setBaseVersion(key, 'base-of-the-deleted-document');
+      expect(store.outbox.hasPending(key)).toBe(true);
+
+      await store.mergeFromLocalDatabase([SUBJECT], [], [SUBJECT]);
+
+      expect(store.outbox.hasPending(key)).toBe(false);
+
+      // An unsent destroy still wins: it stays queued.
+      const destroying = await setUp();
+      const destroyKey = destroying.store.normalizeSubject(SUBJECT);
+      destroying.store.outbox.setDestroyCommit(
+        destroyKey,
+        {} as Parameters<typeof destroying.store.outbox.setDestroyCommit>[1],
+      );
+
+      await destroying.store.mergeFromLocalDatabase([SUBJECT], [], [SUBJECT]);
+
+      expect(destroying.store.hasPendingDestroy(SUBJECT)).toBe(true);
+      expect(destroying.store.outbox.hasPending(destroyKey)).toBe(true);
+    });
+
     it('lets a subject this store destroyed come back', async () => {
       const { store, stored } = await setUp();
       const internal = store as unknown as {

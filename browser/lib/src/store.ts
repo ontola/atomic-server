@@ -3297,8 +3297,15 @@ export class Store {
     // Re-created after this store destroyed it, and the import admitted the
     // re-creation: the destroy no longer describes what is stored. An unsent
     // destroy (`hasPendingDestroy`) still wins.
+    //
+    // A queued write of the copy that is dropped goes with it: its delta was
+    // made on the deleted document, and draining it would export against that
+    // document's base.
     for (const subject of takeStored) {
-      if (!this.hasPendingDestroy(subject)) this.clearDestroyed(subject);
+      if (this.hasPendingDestroy(subject)) continue;
+
+      this.clearDestroyed(subject);
+      this.outbox.discard(subject);
     }
 
     for (const raw of subjects) {
