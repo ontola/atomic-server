@@ -5497,7 +5497,7 @@ msgid "Could not update your list: no private drive is set up for this account y
 msgstr "Deine Liste konnte nicht aktualisiert werden: Für dieses Konto ist noch kein privates Laufwerk eingerichtet."
 
 #: ../data-browser/src/actions/appActions.ts
-#: ../data-browser/src/components/Drives/DrivesCard.tsx
+#: ../data-browser/src/components/Settings/DriveSettings.tsx
 #: ../data-browser/src/components/Settings/DriveSettings.tsx
 msgid "Drives"
 msgstr "Laufwerke"
@@ -14498,10 +14498,6 @@ msgid "Cloud Vault, Cloud Server, your plan and connecting a device."
 msgstr "Cloud Vault, Cloud Server, dein Tarif und ein Gerät verbinden."
 
 #: ../data-browser/src/components/Drives/DriveRow.tsx
-msgid "This drive could not be opened on this device."
-msgstr "Dieses Laufwerk konnte auf diesem Gerät nicht geöffnet werden."
-
-#: ../data-browser/src/components/Drives/DriveRow.tsx
 msgid "Current drive"
 msgstr "Aktuelles Laufwerk"
 
@@ -14535,7 +14531,7 @@ msgstr "Dieses Laufwerk gibt es nur auf diesem Gerät. Wenn du es löschst, sind
 msgid "Deleting this drive cannot be undone."
 msgstr "Das Löschen dieses Laufwerks kann nicht rückgängig gemacht werden."
 
-#. 0: entry.label
+#. 0: deleting.label
 #: ../data-browser/src/components/Drives/DriveMenu.tsx
 msgid "Delete {0}?"
 msgstr "{0} löschen?"

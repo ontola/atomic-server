@@ -8,11 +8,7 @@ import {
   RESTORE_MISSING_DRIVE,
   type UseVaultBackup,
 } from '../../helpers/managed/useVaultBackup';
-import { useSettings } from '../../helpers/AppSettings';
-import { constructOpenURL } from '../../helpers/navigation';
 import { useForgetDrive } from '../../hooks/useForgetDrive';
-import { useNavigateWithTransition } from '../../hooks/useNavigateWithTransition';
-import { usePrivateDrive } from '../../hooks/usePrivateDrive';
 
 import type { JSX } from 'react';
 
@@ -113,39 +109,22 @@ export function VaultRestoreAction({
 }
 
 /**
- * Its own component so the hooks below (private drive lookup, navigation) only
- * run once the button is shown: every other unavailable drive, including a
- * second device that is still signed out, must not pay for them.
+ * Its own component so the hooks behind it (private drive lookup, navigation)
+ * only run once the button is shown: every other unavailable drive, including
+ * a second device that is still signed out, must not pay for them.
  */
 function ForgetDriveButton({ subject }: { subject: string }): JSX.Element {
-  const forget = useForgetDriveAndLeave(subject);
+  const forget = useForgetDrive();
 
   return (
-    <Button subtle data-testid='vault-forget-drive' onClick={forget}>
+    <Button
+      subtle
+      data-testid='vault-forget-drive'
+      onClick={() => forget(subject, true)}
+    >
       Remove from my drives
     </Button>
   );
-}
-
-/**
- * Forgets `subject` in this client's lists (saved drives, recently visited,
- * the account catalog) and opens the private drive. Leaves the backup and
- * every resource alone.
- */
-function useForgetDriveAndLeave(subject: string): () => void {
-  const { setDrive } = useSettings();
-  const navigate = useNavigateWithTransition();
-  const { privateDrive } = usePrivateDrive();
-  const forgetDrive = useForgetDrive();
-
-  return () => {
-    forgetDrive(subject);
-
-    if (!privateDrive) return;
-
-    setDrive(privateDrive);
-    navigate(constructOpenURL(privateDrive));
-  };
 }
 
 /** True when the vault holds a backup this device can restore. */

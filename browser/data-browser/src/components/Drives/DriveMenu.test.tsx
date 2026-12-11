@@ -12,7 +12,7 @@ import { DropdownPortalContext } from '@tomic/ui/components/Dropdown/dropdownCon
 import { buildTheme } from '../../styling';
 import { DialogGlobalContextProvider } from '../Dialog/DialogGlobalContextProvider';
 import { RootWelcomeLayoutProvider } from '../../context/RootWelcomeLayoutContext';
-import { driveRemoval, useDriveMenu } from './DriveMenu';
+import { useDriveMenu } from './DriveMenu';
 import type { DriveEntry } from './DriveRow';
 
 const mocks = vi.hoisted(() => ({
@@ -35,15 +35,6 @@ vi.mock('@tomic/react', async importOriginal => ({
 vi.mock('../../hooks/useForgetDrive', () => ({
   useForgetDrive: () => mocks.forget,
 }));
-vi.mock('../../hooks/usePrivateDrive', () => ({
-  usePrivateDrive: () => ({ privateDrive: 'did:ad:home' }),
-}));
-vi.mock('../../hooks/useNavigateWithTransition', () => ({
-  useNavigateWithTransition: () => vi.fn(),
-}));
-vi.mock('../../helpers/AppSettings', () => ({
-  useSettings: () => ({ drive: 'did:ad:home', setDrive: vi.fn() }),
-}));
 vi.mock('../../helpers/managed/useVaultBackedUp', () => ({
   useVaultBackedUp: () => mocks.backedUp,
 }));
@@ -56,6 +47,7 @@ const entry = (
   over: Partial<DriveEntry> = {},
 ): DriveEntry => ({
   subject,
+  resource: undefined,
   label: subject,
   unavailable: false,
   isPrivate: false,
@@ -72,14 +64,12 @@ const entries = [
 ];
 
 function List() {
-  const { openMenu, menu } = useDriveMenu(s =>
-    entries.find(e => e.subject === s),
-  );
+  const { openMenu, menu } = useDriveMenu();
 
   return (
     <>
       {entries.map(e => (
-        <div key={e.subject} onContextMenu={ev => openMenu(e.subject, ev)}>
+        <div key={e.subject} onContextMenu={ev => openMenu(e, ev)}>
           {e.label}
         </div>
       ))}
@@ -122,25 +112,6 @@ afterEach(() => {
   mocks.paired = false;
   mocks.forget.mockReset();
   mocks.destroy.mockReset();
-});
-
-describe('driveRemoval', () => {
-  it('never removes the private drive', () => {
-    expect(driveRemoval({ isPrivate: true, unavailable: false }, true)).toBe(
-      'none',
-    );
-  });
-  it('deletes a readable unhosted drive and forgets the rest', () => {
-    expect(driveRemoval({ isPrivate: false, unavailable: false }, true)).toBe(
-      'delete',
-    );
-    expect(driveRemoval({ isPrivate: false, unavailable: false }, false)).toBe(
-      'forget',
-    );
-    expect(driveRemoval({ isPrivate: false, unavailable: true }, true)).toBe(
-      'forget',
-    );
-  });
 });
 
 describe('drive menu', () => {

@@ -1,6 +1,10 @@
 import { canonicalizeScheme } from '@tomic/lib';
+import { useSettings } from '../helpers/AppSettings';
 import { hasManagedApi, managedFetch } from '../helpers/managed/api';
+import { constructOpenURL } from '../helpers/navigation';
 import { useDriveHistory } from './useDriveHistory';
+import { useNavigateWithTransition } from './useNavigateWithTransition';
+import { usePrivateDrive } from './usePrivateDrive';
 import { useSavedDrives } from './useSavedDrives';
 
 /**
@@ -31,13 +35,17 @@ function forgetOnAccount(subject: string): void {
 /**
  * Takes a drive off every list of this person: saved drives, recently
  * visited and the account catalog. Leaves the drive, its backup and every
- * resource in it alone.
+ * resource in it alone. With `leave` (by default: when it is the current
+ * drive) it then opens the private drive.
  */
-export function useForgetDrive(): (subject: string) => void {
+export function useForgetDrive(): (subject: string, leave?: boolean) => void {
+  const { drive, setDrive } = useSettings();
+  const { privateDrive } = usePrivateDrive();
+  const navigate = useNavigateWithTransition();
   const [savedDrives, , unsaveDrive] = useSavedDrives();
   const [history, , removeFromHistory] = useDriveHistory();
 
-  return (subject: string) => {
+  return (subject, leave = subject === drive) => {
     // One drive can be stored as `did:ad:` or `atomic:`; match any spelling.
     const key = canonicalizeScheme(subject);
     const same = (d: string) => canonicalizeScheme(d) === key;
@@ -47,5 +55,10 @@ export function useForgetDrive(): (subject: string) => void {
 
     removeFromHistory(history.find(same) ?? subject);
     forgetOnAccount(subject);
+
+    if (!leave || !privateDrive) return;
+
+    setDrive(privateDrive);
+    navigate(constructOpenURL(privateDrive));
   };
 }

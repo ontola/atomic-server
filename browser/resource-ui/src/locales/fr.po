@@ -5494,7 +5494,7 @@ msgid "Could not update your list: no private drive is set up for this account y
 msgstr "Impossible de mettre à jour votre liste : aucun lecteur privé n’est encore configuré pour ce compte."
 
 #: ../data-browser/src/actions/appActions.ts
-#: ../data-browser/src/components/Drives/DrivesCard.tsx
+#: ../data-browser/src/components/Settings/DriveSettings.tsx
 #: ../data-browser/src/components/Settings/DriveSettings.tsx
 msgid "Drives"
 msgstr "Lecteurs"
@@ -14495,10 +14495,6 @@ msgid "Cloud Vault, Cloud Server, your plan and connecting a device."
 msgstr "Cloud Vault, Cloud Server, votre abonnement et la connexion d’un appareil."
 
 #: ../data-browser/src/components/Drives/DriveRow.tsx
-msgid "This drive could not be opened on this device."
-msgstr "Ce lecteur n’a pas pu être ouvert sur cet appareil."
-
-#: ../data-browser/src/components/Drives/DriveRow.tsx
 msgid "Current drive"
 msgstr "Lecteur actuel"
 
@@ -14532,7 +14528,7 @@ msgstr "Ce lecteur n’existe que sur cet appareil. Le supprimer efface ses donn
 msgid "Deleting this drive cannot be undone."
 msgstr "La suppression de ce lecteur est irréversible."
 
-#. 0: entry.label
+#. 0: deleting.label
 #: ../data-browser/src/components/Drives/DriveMenu.tsx
 msgid "Delete {0}?"
 msgstr "Supprimer {0} ?"

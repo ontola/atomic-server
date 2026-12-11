@@ -5500,7 +5500,7 @@ msgid "Could not update your list: no private drive is set up for this account y
 msgstr "Kan je lijst niet bijwerken: er is nog geen privéschijf ingesteld voor dit account."
 
 #: ../data-browser/src/actions/appActions.ts
-#: ../data-browser/src/components/Drives/DrivesCard.tsx
+#: ../data-browser/src/components/Settings/DriveSettings.tsx
 #: ../data-browser/src/components/Settings/DriveSettings.tsx
 msgid "Drives"
 msgstr "Schijven"
@@ -14501,10 +14501,6 @@ msgid "Cloud Vault, Cloud Server, your plan and connecting a device."
 msgstr "Cloud Vault, Cloud Server, je abonnement en een apparaat koppelen."
 
 #: ../data-browser/src/components/Drives/DriveRow.tsx
-msgid "This drive could not be opened on this device."
-msgstr "Deze schijf kon op dit apparaat niet worden geopend."
-
-#: ../data-browser/src/components/Drives/DriveRow.tsx
 msgid "Current drive"
 msgstr "Huidige schijf"
 
@@ -14538,7 +14534,7 @@ msgstr "Deze schijf bestaat alleen op dit apparaat. Als je hem verwijdert, zijn 
 msgid "Deleting this drive cannot be undone."
 msgstr "Het verwijderen van deze schijf kan niet ongedaan worden gemaakt."
 
-#. 0: entry.label
+#. 0: deleting.label
 #: ../data-browser/src/components/Drives/DriveMenu.tsx
 msgid "Delete {0}?"
 msgstr "{0} verwijderen?"

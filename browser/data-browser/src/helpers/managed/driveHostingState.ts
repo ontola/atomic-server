@@ -4,11 +4,6 @@ import type { VaultEnrollment } from './vault';
 /** Where a drive lives, which picks the colour of its dot. */
 export type DriveHostingKind = 'server' | 'local' | 'remote' | 'problem';
 
-export interface DriveHosting {
-  kind: DriveHostingKind;
-  labels: string[];
-}
-
 /**
  * Service receipts describe copies, not this device's current connection.
  *
@@ -20,7 +15,7 @@ export function driveHostingState(
   local: boolean,
   server?: Pick<ManagedEnrollmentSummary, 'status' | 'resource_count'>,
   vault?: Pick<VaultEnrollment, 'status' | 'last_backup_at'>,
-): DriveHosting {
+): { kind: DriveHostingKind; labels: string[] } {
   switch (server?.status) {
     case /* @wc-ignore */ 'Active':
       return (server.resource_count ?? 0) > 0

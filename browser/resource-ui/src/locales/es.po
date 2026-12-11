@@ -5494,7 +5494,7 @@ msgid "Could not update your list: no private drive is set up for this account y
 msgstr "No se ha podido actualizar tu lista: aún no hay ninguna unidad privada configurada para esta cuenta."
 
 #: ../data-browser/src/actions/appActions.ts
-#: ../data-browser/src/components/Drives/DrivesCard.tsx
+#: ../data-browser/src/components/Settings/DriveSettings.tsx
 #: ../data-browser/src/components/Settings/DriveSettings.tsx
 msgid "Drives"
 msgstr "Unidades"
@@ -14495,10 +14495,6 @@ msgid "Cloud Vault, Cloud Server, your plan and connecting a device."
 msgstr "Cloud Vault, Cloud Server, tu plan y conectar un dispositivo."
 
 #: ../data-browser/src/components/Drives/DriveRow.tsx
-msgid "This drive could not be opened on this device."
-msgstr "No se pudo abrir esta unidad en este dispositivo."
-
-#: ../data-browser/src/components/Drives/DriveRow.tsx
 msgid "Current drive"
 msgstr "Unidad actual"
 
@@ -14532,7 +14528,7 @@ msgstr "Esta unidad solo existe en este dispositivo. Al eliminarla, sus datos se
 msgid "Deleting this drive cannot be undone."
 msgstr "Eliminar esta unidad no se puede deshacer."
 
-#. 0: entry.label
+#. 0: deleting.label
 #: ../data-browser/src/components/Drives/DriveMenu.tsx
 msgid "Delete {0}?"
 msgstr "¿Eliminar {0}?"

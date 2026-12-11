@@ -1,5 +1,6 @@
 import { styled } from 'styled-components';
-import { core, type Resource } from '@tomic/react';
+import { useMemo, type JSX, type MouseEvent } from 'react';
+import { core, useResources, useStore } from '@tomic/react';
 import {
   FaCheck,
   FaEllipsisVertical,
@@ -8,58 +9,71 @@ import {
 } from 'react-icons/fa6';
 import { ResourceGlyph } from '@tomic/resource-ui/components/ResourceGlyph';
 import { IconButton } from '@tomic/ui/components/IconButton/IconButton';
+import { useSettings } from '../../helpers/AppSettings';
 import { driveDisplayName } from '../../helpers/driveDisplayName';
+import { lazyDriveSubjects } from '../../helpers/lazyDriveSubjects';
 import type { DriveHostingKind } from '../../helpers/managed/driveHostingState';
+import { useAllDrives } from '../../hooks/useAllDrives';
+import { useDriveHostingStates } from '../../hooks/useDriveHostingStates';
+import { usePrivateDrive } from '../../hooks/usePrivateDrive';
 import { FavoriteButton } from './FavoriteButton';
 import { PrivateDriveBadge } from './PrivateDriveBadge';
 
-import type { JSX, MouseEvent } from 'react';
-
 /** What the drive picker and the Drives settings both show for one drive. */
-export interface DriveEntry {
-  subject: string;
-  /** Absent while the picker has not fetched the drive yet. */
-  resource?: Resource;
-  label: string;
-  /** The drive could not be loaded: shown muted, and still removable. */
-  unavailable: boolean;
-  isPrivate: boolean;
-  /** The drive the app is on. */
-  selected: boolean;
-  hosting: { kind: DriveHostingKind; label: string };
-}
+export type DriveEntry = ReturnType<typeof useDriveEntries>['entries'][number];
 
-/** One drive's entry, from whatever of it is known on this device. */
-export function driveEntry({
-  subject,
-  resource,
-  catalogName,
-  privateDrive,
-  drive,
-  hosting,
-}: {
-  subject: string;
-  resource?: Resource;
-  catalogName?: string;
-  privateDrive?: string;
-  drive?: string;
-  hosting: DriveEntry['hosting'];
-}): DriveEntry {
-  const unavailable = !!resource?.error;
-  const name =
-    resource && !unavailable
-      ? (resource.get(core.properties.name) as string | undefined)
-      : undefined;
+/**
+ * Every drive this person has ({@link useAllDrives}), as the drive picker and
+ * the Drives settings show them. Only the first `fetchFirst` drives are
+ * fetched, and only once `opened` (see {@link lazyDriveSubjects}); the others
+ * are labelled from the account catalog.
+ */
+export function useDriveEntries(opened = true, fetchFirst = Infinity) {
+  const store = useStore();
+  const { drive } = useSettings();
+  const { privateDrive } = usePrivateDrive();
+  const { drives, catalog } = useAllDrives();
+  const hosting = useDriveHostingStates();
+  const firstKey = drives.slice(0, fetchFirst).join('\n');
+  // Memoized: `useResources` needs a stable array.
+  const fetchable = useMemo(
+    () =>
+      lazyDriveSubjects(drives.slice(0, fetchFirst), {
+        opened,
+        isLocal: s => store.isUnhostedDrive(s),
+        isLoaded: s => store.resources.has(store.normalizeSubject(s)),
+      }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [firstKey, opened, store],
+  );
+  const resources = useResources(fetchable);
 
-  return {
-    subject,
-    resource: unavailable ? undefined : resource,
-    label: driveDisplayName(name || catalogName, subject),
-    unavailable,
-    isPrivate: subject === privateDrive,
-    selected: subject === drive,
-    hosting,
-  };
+  const entries = drives.map(subject => {
+    const resource = resources.get(subject);
+    const unavailable = !!resource?.error;
+    const name = unavailable
+      ? undefined
+      : (resource?.get(core.properties.name) as string | undefined);
+
+    return {
+      subject,
+      // Absent while not fetched, or when it could not be loaded: then the
+      // row is muted, and still removable.
+      resource: unavailable ? undefined : resource,
+      label: driveDisplayName(
+        name || catalog.find(e => e.drive_subject === subject)?.drive_name,
+        subject,
+      ),
+      unavailable,
+      isPrivate: subject === privateDrive,
+      selected: subject === drive,
+      hosting: unavailable
+        ? { kind: 'problem' as const, label: 'Unavailable' }
+        : hosting.state(subject),
+    };
+  });
+
+  return { entries, refreshHosting: hosting.refresh };
 }
 
 /** The drive's own logo or emoji, else a drive (or, for the private drive, a
@@ -79,16 +93,8 @@ export function DriveSuffix({ entry }: { entry: DriveEntry }): JSX.Element {
   return (
     <Suffix>
       {entry.isPrivate && <PrivateDriveBadge />}
-      {entry.unavailable ? (
-        <span title='This drive could not be opened on this device.'>
-          Unavailable
-        </span>
-      ) : (
-        <span data-testid='drive-hosting' data-kind={entry.hosting.kind}>
-          <Dot $kind={entry.hosting.kind} aria-hidden />
-          {entry.hosting.label}
-        </span>
-      )}
+      <Dot $kind={entry.hosting.kind} aria-hidden />
+      {entry.hosting.label}
       {entry.selected && <FaCheck aria-label='Current drive' />}
     </Suffix>
   );
@@ -98,7 +104,7 @@ interface DriveRowProps {
   entry: DriveEntry;
   onClick: (subject: string) => void;
   /** Opens the drive's menu, at the pointer or at the "more" button. */
-  onMenu: (subject: string, event: MouseEvent) => void;
+  onMenu: (entry: DriveEntry, event: MouseEvent) => void;
 }
 
 /**
@@ -111,7 +117,7 @@ export function DriveRow({ entry, onClick, onMenu }: DriveRowProps) {
     <Wrapper
       data-drive={entry.subject}
       $muted={entry.unavailable}
-      onContextMenu={e => onMenu(entry.subject, e)}
+      onContextMenu={e => onMenu(entry, e)}
     >
       <Choice
         type='button'
@@ -126,11 +132,7 @@ export function DriveRow({ entry, onClick, onMenu }: DriveRowProps) {
       {/* Not for the private drive: it is not in the list by choice, and a
           star that removes your home is a trap. */}
       {!entry.isPrivate && <FavoriteButton subject={entry.subject} />}
-      <IconButton
-        title='More'
-        data-testid='drive-row-menu'
-        onClick={e => onMenu(entry.subject, e)}
-      >
+      <IconButton title='More' onClick={e => onMenu(entry, e)}>
         <FaEllipsisVertical />
       </IconButton>
     </Wrapper>
@@ -196,7 +198,6 @@ const Dot = styled.span<{ $kind: DriveHostingKind }>`
   display: inline-block;
   width: 0.5rem;
   height: 0.5rem;
-  margin-right: 0.35rem;
   border-radius: 50%;
   background-color: ${p =>
     ({

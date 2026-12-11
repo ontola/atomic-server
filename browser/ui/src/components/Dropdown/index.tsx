@@ -693,9 +693,8 @@ export function DropdownMenu({
                   onContextMenu={
                     onContextMenu &&
                     ((event: React.MouseEvent) => {
-                      // The item's own menu takes over: close this one without
-                      // handing focus back to the trigger, which would close
-                      // the new menu on its first blur.
+                      // The item's own menu takes over. Close this one without
+                      // refocusing the trigger, which would close the new one.
                       event.preventDefault();
                       setIsActive(false);
                       onContextMenu(event);

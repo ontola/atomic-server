@@ -1,9 +1,12 @@
 import { server } from '@tomic/react';
 import { useId, useState, type JSX } from 'react';
+import { styled } from 'styled-components';
 import { Button } from '@components/Button';
+import { Card } from '@components/Card';
+import { DriveRow, useDriveEntries } from '@components/Drives/DriveRow';
+import { useDriveMenu } from '@components/Drives/DriveMenu';
 import { ErrorLook } from '@components/ErrorLook';
 import { Column, Row } from '@components/Row';
-import { DrivesCard } from '@components/Drives/DrivesCard';
 import { NewInstanceButton } from '@components/NewInstanceButton';
 import {
   InputStyled,
@@ -11,7 +14,6 @@ import {
   LabelStyled,
 } from '@components/forms/InputStyles';
 import { useDriveHistory } from '@hooks/useDriveHistory';
-import { useDriveVisits } from '@hooks/useDriveVisits';
 import { constructOpenURL } from '@helpers/navigation';
 import { useSettings } from '@helpers/AppSettings';
 import { useNavigateWithTransition } from '@hooks/useNavigateWithTransition';
@@ -38,17 +40,19 @@ function DriveLists(): JSX.Element {
   const { drive, setDrive } = useSettings();
   const navigate = useNavigateWithTransition();
   const [, addToHistory] = useDriveHistory();
-  const [, recordVisit] = useDriveVisits();
 
   const driveUrlId = useId();
   const [driveInput, setDriveInput] = useState('');
   const [driveErr, setDriveErr] = useState<Error | undefined>();
   const [showDriveUrl, setShowDriveUrl] = useState(false);
+  // Every drive, in the drive picker's order and with its labels: the picker
+  // shows the first ten of this same list.
+  const { entries } = useDriveEntries();
+  const { openMenu, menu } = useDriveMenu();
 
   function handleSetDrive(url: string) {
     setDrive(url);
     addToHistory(url);
-    recordVisit(url);
     navigate(constructOpenURL(url));
   }
 
@@ -114,8 +118,37 @@ function DriveLists(): JSX.Element {
             {driveErr && <ErrorLook>{driveErr.message}</ErrorLook>}
           </div>
         )}
-        <DrivesCard onDriveSelect={handleSetDrive} />
+        <ContainerCard data-testid='my-drives'>
+          <List role='radiogroup' aria-label='Drives'>
+            {entries.map(entry => (
+              <DriveRow
+                key={entry.subject}
+                entry={entry}
+                onClick={handleSetDrive}
+                onMenu={openMenu}
+              />
+            ))}
+          </List>
+          {menu}
+        </ContainerCard>
       </Column>
     </SettingsSection>
   );
 }
+
+/** Rows lay themselves out rather than using CardRow, which pads for blocks of
+ *  content, and divide themselves so the line runs the card's full width. */
+const ContainerCard = styled(Card)`
+  container-type: inline-size;
+  padding: 0;
+  overflow: hidden;
+`;
+
+const List = styled.div`
+  display: flex;
+  flex-direction: column;
+
+  > * + * {
+    border-top: solid 1px ${p => p.theme.colors.bg2};
+  }
+`;
