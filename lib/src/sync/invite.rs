@@ -30,7 +30,7 @@ pub use iroh::Endpoint;
 use super::protocol::{self, InviteGranted};
 use crate::{
     agents::ForAgent,
-    invite_token::{grant_rights, InviteToken},
+    invite_token::{prepare_grant_rights, InviteToken},
     Db, Storelike,
 };
 
@@ -87,21 +87,21 @@ pub(crate) async fn serve(payload: &[u8], store: &Db, via: &ForAgent) -> Vec<Vec
     }
 
     let target = token.target.to_string();
-    let outbox = super::outbox::Outbox::new(store.clone());
     // A write right is also a read right (the Share dialog lists writers as
     // readers), so no reader has to infer it.
     for write in [false, true] {
         if write && !token.write {
             continue;
         }
-        match grant_rights(&invitee, &target, write, store).await {
-            Ok(response) => {
-                let _ = outbox.mark_dirty(&response).await;
-            }
-            Err(e) => {
-                tracing::warn!("[invite] could not grant {invitee} on {target}: {e}");
-                return refuse("Could not share this just now. Try again.");
-            }
+        let grant = async {
+            let mut resource = prepare_grant_rights(&invitee, &target, write, store).await?;
+            resource
+                .save_and_queue(store, &agent, crate::resources::QueuedWrite::Edit)
+                .await
+        };
+        if let Err(e) = grant.await {
+            tracing::warn!("[invite] could not grant {invitee} on {target}: {e}");
+            return refuse("Could not share this just now. Try again.");
         }
     }
     tracing::info!(

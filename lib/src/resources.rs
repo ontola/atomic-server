@@ -33,6 +33,14 @@ pub struct Resource {
     loro: Option<crate::loro::AtomicLoroDoc>,
 }
 
+#[cfg(feature = "db")]
+#[derive(Clone, Copy)]
+pub(crate) enum QueuedWrite {
+    Edit,
+    Genesis,
+    Destroy,
+}
+
 /// Maps Property URLs to their values
 pub type PropVals = HashMap<String, Value>;
 
@@ -778,23 +786,7 @@ impl Resource {
         agent: &crate::agents::Agent,
         store: &impl Storelike,
     ) -> AtomicResult<crate::Commit> {
-        self.subject = Subject::from_raw("did:ad:placeholder", None);
-        self.commit.set_subject(self.subject.clone());
-        self.sync_loro_changes_to_commit_builder()?;
-
-        let mut builder = self.get_commit_builder().clone();
-        builder.is_genesis = true;
-        let mut commit = builder.sign(agent, store, self).await?;
-        let signature = commit
-            .signature
-            .as_ref()
-            .ok_or("No signature generated for genesis commit")?;
-        let did = Subject::from_raw(&crate::identifiers::resource_subject(signature), None);
-
-        self.subject = did.clone();
-        commit.subject = did;
-
-        Ok(commit)
+        self.sign_genesis(agent, store, true).await
     }
 
     /// Load versioned state before history reads (`get_history`, `view_at`).
@@ -1456,30 +1448,56 @@ impl Resource {
         Ok(())
     }
 
-    /// Sign, apply to the store, and adopt the resulting resource state.
-    async fn apply_signed_commit(
-        &mut self,
-        store: &impl Storelike,
-        commit: crate::Commit,
-        agent: &crate::agents::Agent,
-    ) -> AtomicResult<CommitResponse> {
-        let opts = CommitOpts {
+    fn local_commit_opts(agent: &crate::agents::Agent, genesis: bool) -> CommitOpts {
+        CommitOpts {
             validate_schema: true,
             validate_constraints: true,
-            validate_signature: false,
+            validate_signature: genesis,
             validate_timestamp: false,
             validate_rights: false,
             validate_for_agent: Some(agent.subject.to_string()),
             validate_loro_causality: false,
             update_index: true,
             source_id: None,
-        };
-        let commit_response = store.apply_commit(commit, &opts).await?;
-        if let Some(new) = &commit_response.resource_new {
+        }
+    }
+
+    fn finish_save(&mut self, response: CommitResponse) -> AtomicResult<CommitResponse> {
+        if let Some(new) = &response.resource_new {
             self.adopt_resource_state(new)?;
         }
         self.reset_commit_builder();
-        Ok(commit_response)
+        Ok(response)
+    }
+
+    /// The edit and the delivery row use one commit transaction. Choosing
+    /// delivery here keeps reads, extenders and peer ingestion on their
+    /// ordinary store handle.
+    #[cfg(feature = "db")]
+    pub(crate) async fn save_and_queue(
+        &mut self,
+        db: &crate::Db,
+        agent: &crate::agents::Agent,
+        write: QueuedWrite,
+    ) -> AtomicResult<CommitResponse> {
+        let commit = match write {
+            QueuedWrite::Genesis => self.sign_genesis(agent, db, false).await?,
+            QueuedWrite::Destroy | QueuedWrite::Edit => {
+                if matches!(write, QueuedWrite::Destroy) {
+                    self.commit.destroy(true);
+                }
+                let Some(commit) = self.sign_pending(agent, db).await? else {
+                    return Ok(self.empty_commit_response(agent.subject.clone()));
+                };
+                commit
+            }
+        };
+        let opts = Self::local_commit_opts(agent, matches!(write, QueuedWrite::Genesis));
+        let outbox = crate::sync::outbox::Outbox::for_signer(db.clone(), agent.clone());
+        let response = db
+            .apply_commit_with_outbox(commit, &opts, Some(&outbox))
+            .await?;
+        self.finish_save(response)
     }
 
     /// No-op save response when there is nothing to commit.
@@ -1532,16 +1550,9 @@ impl Resource {
         agent: &crate::agents::Agent,
         store: &impl Storelike,
     ) -> AtomicResult<crate::commit::CommitResponse> {
-        self.sync_loro_changes_to_commit_builder()?;
-        if !self.get_commit_builder().has_changes() {
-            self.reset_commit_builder();
+        let Some(commit) = self.sign_pending(agent, store).await? else {
             return Ok(self.empty_commit_response(agent.subject.clone()));
-        }
-        let commit = self
-            .get_commit_builder()
-            .clone()
-            .sign(agent, store, self)
-            .await?;
+        };
         let should_post = match self.subject.clone() {
             crate::Subject::Internal { .. } => false,
             crate::Subject::External(_) => true,
@@ -1550,7 +1561,10 @@ impl Resource {
         if should_post {
             crate::client::post_commit(&commit, store).await?;
         }
-        self.apply_signed_commit(store, commit, agent).await
+        let response = store
+            .apply_commit(commit, &Self::local_commit_opts(agent, false))
+            .await?;
+        self.finish_save(response)
     }
 
     /// Saves the resource (with all the changes) to the store by creating a Commit.
@@ -1560,17 +1574,13 @@ impl Resource {
     /// Does not store these changes on the server of the Subject - the Commit will be lost, unless you handle it manually.
     pub async fn save_locally(&mut self, store: &impl Storelike) -> AtomicResult<CommitResponse> {
         let agent = store.get_default_agent()?;
-        self.sync_loro_changes_to_commit_builder()?;
-        if !self.get_commit_builder().has_changes() {
-            self.reset_commit_builder();
+        let Some(commit) = self.sign_pending(&agent, store).await? else {
             return Ok(self.empty_commit_response(agent.subject.clone()));
-        }
-        let commit = self
-            .get_commit_builder()
-            .clone()
-            .sign(&agent, store, self)
+        };
+        let response = store
+            .apply_commit(commit, &Self::local_commit_opts(&agent, false))
             .await?;
-        self.apply_signed_commit(store, commit, &agent).await
+        self.finish_save(response)
     }
 
     /// Saves the resource as a new DID-native resource.
@@ -1595,9 +1605,25 @@ impl Resource {
         agent: &crate::agents::Agent,
         store: &impl Storelike,
     ) -> AtomicResult<CommitResponse> {
+        let commit = self.sign_genesis(agent, store, false).await?;
+        let response = store
+            .apply_commit(commit, &Self::local_commit_opts(agent, true))
+            .await?;
+        self.finish_save(response)
+    }
+
+    async fn sign_genesis(
+        &mut self,
+        agent: &crate::agents::Agent,
+        store: &impl Storelike,
+        include_open_changes: bool,
+    ) -> AtomicResult<crate::Commit> {
         // Use a placeholder that starts with did:ad: to trigger special genesis serialization logic
         self.subject = Subject::from_raw("did:ad:placeholder", None);
         self.commit.set_subject(self.subject.clone());
+        if include_open_changes {
+            self.sync_loro_changes_to_commit_builder()?;
+        }
 
         let mut commitbuilder = self.get_commit_builder().clone();
         commitbuilder.is_genesis = true;
@@ -1614,24 +1640,7 @@ impl Resource {
         let mut final_commit = commit;
         final_commit.subject = did_subject.clone();
 
-        let opts = CommitOpts {
-            validate_schema: true,
-            validate_constraints: true,
-            validate_signature: true,
-            validate_timestamp: false,
-            validate_rights: false,
-            validate_for_agent: Some(agent.subject.to_string()),
-            validate_loro_causality: false,
-            update_index: true,
-            source_id: None,
-        };
-
-        let commit_response = store.apply_commit(final_commit, &opts).await?;
-        if let Some(new) = &commit_response.resource_new {
-            self.adopt_resource_state(new)?;
-        }
-        self.reset_commit_builder();
-        Ok(commit_response)
+        Ok(final_commit)
     }
 
     /// Save the resource to a remote server via HTTP POST.
