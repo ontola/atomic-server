@@ -784,13 +784,18 @@ export class AtomicServer {
       jsTest: () => this.jsTest(),
       jsTestIntegration: () => this.jsTestIntegration(),
       flutterTest: () => this.flutterTest(),
+      // Its own lane: a cold `rust-wasm-test-target-v1` volume costs about
+      // five minutes of wasm32 compile, which at the end of the
+      // clippy-then-test lane (already the slowest) lengthened the whole run.
+      // About 30 s once that volume is warm.
+      wasmTest: () => this.wasmTest(),
     };
 
     if (sequential) {
       // Give the largest Rust compilation first use of a constrained host.
       for (const job of [
         () => this.rustTest(),
-        () => this.wasmTest(),
+        jobs.wasmTest,
         () => this.rustClippy(),
         jobs.jsTest,
         jobs.jsTestIntegration,
@@ -804,15 +809,14 @@ export class AtomicServer {
     } else {
       // Clippy and tests share a target cache and must remain serialized;
       // every other lane retains its existing parallel scheduling. The wasm
-      // tests have their own target volume and follow in the same lane, so
-      // they add no Rust compile to the busiest part of the run.
+      // tests have their own target volume, so they run in a lane of their
+      // own instead of after `rustTest`.
       await Promise.all([
         ...(overlapStaticChecks ? staticChecks() : []),
         ...Object.values(jobs).map(job => job()),
         (async () => {
           await this.rustClippy();
           await this.rustTest();
-          await this.wasmTest();
         })(),
       ]);
     }

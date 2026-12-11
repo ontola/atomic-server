@@ -1805,8 +1805,10 @@ it backs up itself (`planning/encrypted-vault-format.md`, "Pull").
   no import involved, single and batched) and
   `an_explicit_replace_still_replaces`.
   In CI: the Dagger `wasmTest` step runs `wasm-pack test --node --test vault`
-  after the Rust unit tests (16 tests; about 13 s of tests, about 30 s with a
-  warm target, about 5 minutes cold on two jobs).
+  in a lane of its own, next to the JS lanes, not after the Rust unit tests
+  (16 tests; about 15 s of tests, about 27 s with a warm target, about 70 s
+  after an `atomic_lib` change, about 5 minutes cold on two jobs, measured
+  locally 2026-12-11).
   `a_current_state_checkpoint_is_smaller_and_restores` stores a real Loro
   document with 20 edits; it used to build its history with `putResource`,
   which keeps none, and was red.

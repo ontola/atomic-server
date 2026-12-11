@@ -315,9 +315,9 @@ const heavyChecks = [
   'jsTest',
   'jsTestIntegration',
   'flutterTest',
+  'wasmTest',
   'rustClippy',
   'rustTest',
-  'wasmTest',
 ];
 
 function stubCi(pipeline) {
@@ -632,14 +632,15 @@ for (const sequential of [false, true]) {
         'typedocPublish',
       ]);
     } else {
-      assert.equal(peak, 7);
+      assert.equal(peak, 8);
       assert.deepEqual(starts, heavyChecks);
       assert.ok(
         events.indexOf('start rustTest') > events.indexOf('end rustClippy'),
       );
-      // Same lane, after the native tests: no extra Rust compile alongside.
+      // A lane of its own: a cold wasm build no longer waits for, or
+      // lengthens, the clippy-then-test lane.
       assert.ok(
-        events.indexOf('start wasmTest') > events.indexOf('end rustTest'),
+        events.indexOf('start wasmTest') < events.indexOf('end rustClippy'),
       );
     }
   });
