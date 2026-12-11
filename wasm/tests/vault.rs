@@ -1003,7 +1003,7 @@ async fn a_checkpoint_in_parts_crosses_the_boundary_part_by_part() {
 
     let fresh = ClientDb::new_in_memory(None).await.expect("in-memory db");
     let summary = fresh
-        .vault_import(&key, 1, PSEUDONYM, DEVICE, objects.into())
+        .vault_import(&key, 1, PSEUDONYM, DEVICE, objects.into(), None)
         .await
         .expect("a checkpoint in parts restores");
     assert_eq!(get(&summary, "objectsUnreadable").as_f64(), Some(0.0));
