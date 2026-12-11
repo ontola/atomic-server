@@ -935,6 +935,21 @@ impl Handler<RebindAgent> for CommitMonitor {
     }
 }
 
+// Comparing document text opens its full Loro state. Only an active vector
+// index needs this work, and only for updates to existing resources.
+fn vector_text_changed(
+    old: Option<&atomic_lib::Resource>,
+    new: Option<&atomic_lib::Resource>,
+) -> bool {
+    match (old, new) {
+        (Some(old), Some(new)) => {
+            crate::vector_search::get_resource_text_parts(old)
+                != crate::vector_search::get_resource_text_parts(new)
+        }
+        _ => true,
+    }
+}
+
 impl Handler<CommitMessage> for CommitMonitor {
     type Result = ResponseActFuture<Self, ()>;
 
@@ -1106,24 +1121,12 @@ impl Handler<CommitMessage> for CommitMonitor {
 
         let store = self.store.clone();
         let vector_search_state = self.vector_search_state.clone();
-        let resource_old = msg.commit_response.resource_old.clone();
-        let resource_new = msg.commit_response.resource_new.clone();
+        let resource_old = msg.commit_response.resource_old;
+        let resource_new = msg.commit_response.resource_new;
         let target_str = target_subject.to_string();
 
         Box::pin(
             async move {
-                // Skip vector re-indexing when only non-text properties changed (e.g. parent adding
-                // a child to its subResources array). If the indexable text content is identical,
-                // neither a remove nor an add is needed — the existing vector entry is still correct.
-                // This is important for performance!
-                let vector_text_unchanged = resource_old
-                    .as_ref()
-                    .zip(resource_new.as_ref())
-                    .is_some_and(|(old, new)| {
-                        crate::vector_search::get_resource_text_parts(old)
-                            == crate::vector_search::get_resource_text_parts(new)
-                    });
-
                 if let Some(resource) = resource_new.as_ref() {
                     if let Ok(classes) = resource.get(atomic_lib::urls::IS_A) {
                         if let Ok(subjects) = classes.to_subjects(None) {
@@ -1134,7 +1137,9 @@ impl Handler<CommitMessage> for CommitMonitor {
                     }
                 }
 
-                if vector_search_state.is_enabled() && !vector_text_unchanged {
+                if vector_search_state.is_enabled()
+                    && vector_text_changed(resource_old.as_ref(), resource_new.as_ref())
+                {
                     if resource_old.is_some() {
                         vector_search_state
                             .remove_resource(&target_str)
@@ -1763,6 +1768,31 @@ mod tests {
 
     fn subject(s: &str) -> atomic_lib::Subject {
         atomic_lib::Subject::from_raw(s, None)
+    }
+
+    #[test]
+    fn vector_index_tracks_creation_body_edits_and_deletion() {
+        let doc = atomic_lib::loro::AtomicLoroDoc::new();
+        let body = doc.doc().get_text("documentContent");
+        let text = "A paragraph of a long document.\n".repeat(4096);
+        body.insert(0, &text).unwrap();
+        let mut document = atomic_lib::Resource::new("https://example.com/doc".into());
+        document.apply_state_doc(doc).unwrap();
+
+        assert!(vector_text_changed(None, Some(&document)));
+        assert!(!vector_text_changed(Some(&document), Some(&document)));
+
+        let edited = document.build_state_doc().unwrap();
+        edited
+            .doc()
+            .get_text("documentContent")
+            .insert(0, "New ")
+            .unwrap();
+        let mut revision = atomic_lib::Resource::new("https://example.com/doc".into());
+        revision.apply_state_doc(edited).unwrap();
+
+        assert!(vector_text_changed(Some(&document), Some(&revision)));
+        assert!(vector_text_changed(Some(&revision), None));
     }
 
     #[test]
