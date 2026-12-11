@@ -197,7 +197,7 @@ it('says the drive is not backed up when it is too large to store', () => {
 
   expect(screen.queryByTestId('vault-summary')).toBeNull();
   expect(screen.getByTestId('vault-too-large').textContent).toBe(
-    'This drive is not backed up. It needs 80 MB in one piece, and Cloud Vault stores at most 64 MB.',
+    'This drive is not backed up. It needs 80 MB, and Cloud Vault stores at most 64 MB in one backup.',
   );
 });
 
@@ -215,7 +215,7 @@ it('says new changes are not backed up when an older copy is stored', () => {
 
   expect(screen.queryByTestId('vault-summary')).toBeNull();
   expect(screen.getByTestId('vault-too-large').textContent).toBe(
-    'New changes are not being backed up. They need 70 MB in one piece, and Cloud Vault stores at most 64 MB.',
+    'New changes are not being backed up. They need 70 MB, and Cloud Vault stores at most 64 MB in one backup.',
   );
 });
 

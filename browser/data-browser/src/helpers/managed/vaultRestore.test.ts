@@ -336,7 +336,7 @@ describe('restoreDriveToSnapshot', () => {
       openScratchDb: async () => s.scratch,
     });
 
-    expect(read.sealed.objectKey).toBe(CKPT_KEY);
+    expect(read.sealed.map(o => o.objectKey)).toEqual([CKPT_KEY]);
     expect([...read.state.keys()].sort()).toEqual(
       ['drive', 'folder', 'gone', 'note', 'same'].sort(),
     );
@@ -348,6 +348,67 @@ describe('restoreDriveToSnapshot', () => {
       [{ objectKey: CKPT_KEY, sealed: new Uint8Array([9, 9]) }],
     );
     expect(s.scratch.free).toHaveBeenCalled();
+  });
+
+  it('reads a checkpoint in parts with its parts, and no other checkpoint’s', async () => {
+    const part = (n: number, i: number) =>
+      `vault/${PSEUDONYM}/checkpoints/ckpt-00000${n}.image/00000${i}`;
+    const listed = [
+      { object_id: 'o1', object_key: CKPT_KEY.replace('2', '1') },
+      { object_id: 'p10', object_key: part(1, 0) },
+      { object_id: 'o2', object_key: CKPT_KEY },
+      { object_id: 'p20', object_key: part(2, 0) },
+      { object_id: 'p21', object_key: part(2, 1) },
+    ];
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = String(input);
+
+      if (url.endsWith('/state'))
+        return new Response(
+          JSON.stringify({
+            checkpoints: [
+              { id: 'snap-2', checkpoint_n: 2, checkpoint_object_id: 'o2' },
+            ],
+          }),
+        );
+      if (url.endsWith('/objects')) return new Response(JSON.stringify(listed));
+
+      if (url.endsWith('/download-urls')) {
+        const { object_ids } = JSON.parse(String(init?.body)) as {
+          object_ids: string[];
+        };
+
+        return new Response(
+          JSON.stringify({
+            downloads: listed
+              .filter(o => object_ids.includes(o.object_id))
+              .map(o => ({ ...o, url: `https://s3.test/${o.object_id}` })),
+          }),
+        );
+      }
+
+      return new Response(new TextEncoder().encode(url.slice(-3)));
+    });
+    const s = scenario();
+    const read = await readVaultSnapshot({
+      drivePseudonym: PSEUDONYM,
+      snapshotId: 'snap-2',
+      driveKey: KEY,
+      keyEpoch: 1,
+      devicePubkey: DEVICE,
+      openScratchDb: async () => s.scratch,
+    });
+
+    expect(read.sealed.map(o => o.objectKey)).toEqual([
+      part(2, 0),
+      part(2, 1),
+      CKPT_KEY,
+    ]);
+    expect(read.sealed.map(o => new TextDecoder().decode(o.sealed))).toEqual([
+      'p20',
+      'p21',
+      '/o2',
+    ]);
   });
 
   it('refuses a snapshot that is no longer stored', async () => {
