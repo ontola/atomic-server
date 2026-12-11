@@ -12,7 +12,7 @@ use atomic_lib::{
     storelike::{Query, QueryResult, Storelike},
     vault::dek::DriveVaultKey,
     vault::keys::{argon2id_derive_key, Argon2Params},
-    vault::parts::ObjectSplit,
+    vault::parts::{parse_part_key, ObjectSplit},
     vault::secret_envelope::{NewWrapper, SecretEnvelope, Unlock},
     vault::store::{MemoryVaultStore, VaultObjectStore},
     vault::sync::{
@@ -67,9 +67,12 @@ pub struct ClientDb {
     /// The store hands out whole values, so one file at a time is held in
     /// memory; see `vaultBlobOpen`.
     blob_cache: std::cell::RefCell<Option<(String, std::rc::Rc<Vec<u8>>)>>,
-    /// The parts of the object the last `vaultExport` cut into parts, until
-    /// `vaultExportPart` hands each over or `vaultExportClose` drops them.
-    export_parts: std::cell::RefCell<Option<MemoryVaultStore>>,
+    /// The parts of each object a `vaultExport` cut into parts, by the
+    /// object's key, until `vaultExportPart` hands each over or
+    /// `vaultExportClose` drops them. Keyed, because the backup lock is per
+    /// drive: two drives may be between export and upload at once, and one
+    /// must not drop the other's parts.
+    export_parts: std::cell::RefCell<std::collections::BTreeMap<String, MemoryVaultStore>>,
 }
 
 impl ClientDb {
@@ -1448,6 +1451,11 @@ struct VaultExportResult {
     /// More parts than allowed: nothing was sealed (`sealed` is empty) and the
     /// lane did not move. `bytes` is what it would have taken.
     too_large: bool,
+    /// The most plaintext this export stores in parts: the lower of the
+    /// control plane's parts and this client's (8 parts of 32 MiB in a
+    /// browser). Absent when objects are not cut. What JS tells the user is
+    /// the limit.
+    max_bytes: Option<u64>,
 }
 
 #[derive(Serialize)]
@@ -1837,8 +1845,12 @@ impl ClientDb {
     ) -> Result<JsValue, JsError> {
         let key = drive_key(key_bytes, key_epoch)?;
         let split = object_split(split)?;
-        // A pass starts afresh: parts of an earlier one are not handed over.
-        *self.export_parts.borrow_mut() = None;
+        // A pass for this drive starts afresh: parts an earlier pass of the
+        // same drive left are not handed over. Other drives keep theirs.
+        let prefix = drive_prefix(drive_pseudonym);
+        self.export_parts
+            .borrow_mut()
+            .retain(|object_key, _| !object_key.starts_with(&prefix));
         let subject = Subject::from_raw(drive_subject, self.db().get_base_domain().as_deref());
         let staging = MemoryVaultStore::new();
 
@@ -1895,7 +1907,10 @@ impl ClientDb {
             })
             .collect::<Result<Vec<_>, JsError>>()?;
         if !parts.is_empty() {
-            *self.export_parts.borrow_mut() = Some(staging);
+            // Moved, not copied: the parts stay where the export put them.
+            self.export_parts
+                .borrow_mut()
+                .insert(summary.object_key.clone(), staging);
         }
         let result = serde_wasm_bindgen::to_value(&VaultExportResult {
             object_key: summary.object_key,
@@ -1908,34 +1923,45 @@ impl ClientDb {
             tombstones: summary.tombstones,
             coverage: summary.coverage,
             parts,
-            bytes: summary.sealed_bytes as u64,
+            bytes: summary.sealed_bytes,
             too_large: summary.too_large,
+            max_bytes: split.max_bytes(),
         })
         .map_err(to_js_err)?;
 
         attach_sealed(result, &sealed)
     }
 
-    /// One part of the object the last `vaultExport` cut into parts, sealed.
-    /// Handed over once: the db keeps no copy after this.
+    /// One part of an object a `vaultExport` cut into parts, sealed. Handed
+    /// over once: the db keeps no copy after this.
     #[wasm_bindgen(js_name = "vaultExportPart")]
     pub fn vault_export_part(&self, object_key: &str) -> Result<js_sys::Uint8Array, JsError> {
-        let parts = self.export_parts.borrow();
-        let bytes = parts
+        let mut exports = self.export_parts.borrow_mut();
+        let head = parse_part_key(object_key).map(|(head, _)| head);
+        let bytes = head
             .as_ref()
+            .and_then(|head| exports.get(head))
             .and_then(|staging| staging.remove(object_key))
             .ok_or_else(|| {
                 JsError::new(&format!(
-                    "{object_key} is not a part of the last vault export, or was handed over already"
+                    "{object_key} is not a part of a pending vault export, or was handed over already"
                 ))
             })?;
+        if let Some(head) = head {
+            if exports.get(&head).is_some_and(MemoryVaultStore::is_empty) {
+                exports.remove(&head);
+            }
+        }
+        drop(exports);
         Ok(js_sys::Uint8Array::from(bytes.as_slice()))
     }
 
-    /// Drop whatever is left of the last export's parts.
+    /// Drop whatever is left of the parts of the export of `object_key` (the
+    /// head's key, `objectKey` of the `vaultExport` result). Other exports
+    /// keep theirs.
     #[wasm_bindgen(js_name = "vaultExportClose")]
-    pub fn vault_export_close(&self) {
-        *self.export_parts.borrow_mut() = None;
+    pub fn vault_export_close(&self, object_key: &str) {
+        self.export_parts.borrow_mut().remove(object_key);
     }
 
     /// Record that a sealed segment is durably in the vault.
@@ -1988,10 +2014,13 @@ impl ClientDb {
         let objects: Vec<VaultObjectInput> =
             serde_wasm_bindgen::from_value(objects).map_err(to_js_err)?;
 
-        let staging = MemoryVaultStore::new();
-        for object in &objects {
+        // Moved in, not copied, and read once: a part leaves the staging
+        // store as it is added to its object, so an object in parts is not
+        // held twice while it is reassembled.
+        let staging = MemoryVaultStore::read_once();
+        for object in objects {
             staging
-                .put(&object.object_key, &object.sealed)
+                .put_owned(&object.object_key, object.sealed)
                 .map_err(to_js_err)?;
         }
 

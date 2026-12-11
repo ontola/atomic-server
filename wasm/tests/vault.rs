@@ -984,7 +984,8 @@ async fn a_checkpoint_in_parts_crosses_the_boundary_part_by_part() {
         objects.push(&object);
     }
     assert_eq!(get(&out, "bytes").as_f64(), Some(total));
-    db.vault_export_close();
+    assert_eq!(get(&out, "maxBytes").as_f64(), Some(64.0 * 1024.0));
+    db.vault_export_close(&get(&out, "objectKey").as_string().unwrap());
 
     let head_object = js_sys::Object::new();
     js_sys::Reflect::set(
@@ -1040,5 +1041,277 @@ async fn a_checkpoint_in_parts_crosses_the_boundary_part_by_part() {
             .unchecked_into::<js_sys::Uint8Array>()
             .length(),
         0
+    );
+}
+
+/// Tiny ceilings, so a test drive is cut into several parts.
+fn tiny_split() -> JsValue {
+    let split = js_sys::Object::new();
+    for (name, value) in [
+        ("maxObjectBytes", 2048.0),
+        ("partBytes", 1024.0),
+        ("maxParts", 64.0),
+    ] {
+        js_sys::Reflect::set(&split, &JsValue::from_str(name), &value.into()).unwrap();
+    }
+    split.into()
+}
+
+fn field(value: &JsValue, name: &str) -> JsValue {
+    js_sys::Reflect::get(value, &JsValue::from_str(name)).expect(name)
+}
+
+fn import_object(object_key: &str, sealed: &js_sys::Uint8Array) -> js_sys::Object {
+    let object = js_sys::Object::new();
+    js_sys::Reflect::set(&object, &JsValue::from_str("objectKey"), &object_key.into()).unwrap();
+    js_sys::Reflect::set(&object, &JsValue::from_str("sealed"), sealed).unwrap();
+    object
+}
+
+/// Two drives backing up at once on one database (the backup lock is per
+/// drive): each export keeps its own parts. Fetching them interleaved, and
+/// closing one export, leaves the other's parts in place, and both restore.
+#[wasm_bindgen_test]
+async fn two_drives_exporting_in_parts_at_once_keep_their_own_parts() {
+    use wasm_bindgen::JsCast;
+
+    let db = ClientDb::new_in_memory(None).await.expect("in-memory db");
+    let key = vault_generate_key();
+    let drives = [
+        ("did:ad:vaultpartsfirst", "pseudonymfirst", "first drive "),
+        (
+            "did:ad:vaultpartssecond",
+            "pseudonymsecond",
+            "second drive ",
+        ),
+    ];
+    let mut exports = Vec::new();
+    for (drive, pseudonym, text) in drives {
+        let long = text.repeat(700);
+        db.put_resource(&format!(
+            r#"{{"@id":"{drive}","https://atomicdata.dev/properties/description":"{long}"}}"#
+        ))
+        .await
+        .expect("seed a resource larger than a part");
+        // Both exported before either hands a part over.
+        let out = db
+            .vault_export(
+                drive,
+                &key,
+                1,
+                pseudonym,
+                DEVICE,
+                1,
+                1,
+                false,
+                JsValue::UNDEFINED,
+                None,
+                tiny_split(),
+            )
+            .await
+            .expect("export");
+        let parts: Vec<(String, f64)> = js_sys::Array::from(&field(&out, "parts"))
+            .iter()
+            .map(|part| {
+                (
+                    field(&part, "objectKey").as_string().unwrap(),
+                    field(&part, "sealedLength").as_f64().unwrap(),
+                )
+            })
+            .collect();
+        assert!(parts.len() > 3, "{} parts", parts.len());
+        let head_key = field(&out, "objectKey").as_string().unwrap();
+        assert!(head_key.starts_with(&format!("vault/{pseudonym}/")));
+        let head = field(&out, "sealed").unchecked_into::<js_sys::Uint8Array>();
+        exports.push((
+            drive,
+            pseudonym,
+            long,
+            head_key,
+            head,
+            parts,
+            js_sys::Array::new(),
+        ));
+    }
+
+    // Interleaved: a part of one, then a part of the other.
+    for (_, _, _, _, _, parts, objects) in &exports {
+        let (object_key, length) = &parts[0];
+        let sealed = db.vault_export_part(object_key).expect("its own part");
+        assert_eq!(sealed.length() as f64, *length);
+        objects.push(&import_object(object_key, &sealed));
+    }
+    // A new pass of the first drive drops what that drive's last pass left,
+    // and nothing of the second drive's.
+    let (drive, pseudonym, ..) = exports[0];
+    db.vault_export(
+        drive,
+        &key,
+        1,
+        pseudonym,
+        DEVICE,
+        1,
+        1,
+        false,
+        JsValue::UNDEFINED,
+        None,
+        tiny_split(),
+    )
+    .await
+    .expect("export again");
+    // Closing the first drive's export leaves the second's parts.
+    db.vault_export_close(&exports[0].3);
+    assert!(db.vault_export_part(&exports[0].5[1].0).is_err());
+    let (_, _, _, head_key, _, parts, objects) = &exports[1];
+    for (object_key, length) in &parts[1..] {
+        let sealed = db.vault_export_part(object_key).expect("its own part");
+        assert_eq!(sealed.length() as f64, *length);
+        objects.push(&import_object(object_key, &sealed));
+    }
+    db.vault_export_close(head_key);
+
+    // The second drive, whose parts were all handed over, restores whole.
+    let (drive, pseudonym, long, head_key, head, _, objects) = &exports[1];
+    objects.push(&import_object(head_key, head));
+    let fresh = ClientDb::new_in_memory(None).await.expect("in-memory db");
+    let summary = fresh
+        .vault_import(&key, 1, pseudonym, DEVICE, objects.into(), None)
+        .await
+        .expect("restores");
+    assert_eq!(field(&summary, "objectsUnreadable").as_f64(), Some(0.0));
+    let restored = fresh
+        .get_resource(drive)
+        .await
+        .expect("lookup")
+        .as_string()
+        .unwrap_or_default();
+    assert!(
+        restored.contains(long.as_str()),
+        "the whole value comes back"
+    );
+}
+
+/// Two drives exporting at once, each completing: every part of each comes
+/// back from its own export, and both restore.
+#[wasm_bindgen_test]
+async fn two_drives_interleaved_both_complete() {
+    use wasm_bindgen::JsCast;
+
+    let db = ClientDb::new_in_memory(None).await.expect("in-memory db");
+    let key = vault_generate_key();
+    let mut exports = Vec::new();
+    for (drive, pseudonym, text) in [
+        ("did:ad:vaultbotha", "pseudonymbotha", "drive a "),
+        ("did:ad:vaultbothb", "pseudonymbothb", "drive b "),
+    ] {
+        let long = text.repeat(700);
+        db.put_resource(&format!(
+            r#"{{"@id":"{drive}","https://atomicdata.dev/properties/description":"{long}"}}"#
+        ))
+        .await
+        .expect("seed");
+        let out = db
+            .vault_export(
+                drive,
+                &key,
+                1,
+                pseudonym,
+                DEVICE,
+                1,
+                1,
+                false,
+                JsValue::UNDEFINED,
+                None,
+                tiny_split(),
+            )
+            .await
+            .expect("export");
+        let parts: Vec<(String, f64)> = js_sys::Array::from(&field(&out, "parts"))
+            .iter()
+            .map(|part| {
+                (
+                    field(&part, "objectKey").as_string().unwrap(),
+                    field(&part, "sealedLength").as_f64().unwrap(),
+                )
+            })
+            .collect();
+        let head_key = field(&out, "objectKey").as_string().unwrap();
+        let head = field(&out, "sealed").unchecked_into::<js_sys::Uint8Array>();
+        exports.push((
+            drive,
+            pseudonym,
+            long,
+            head_key,
+            head,
+            parts,
+            js_sys::Array::new(),
+        ));
+    }
+    let most = exports.iter().map(|e| e.5.len()).max().unwrap();
+    for index in 0..most {
+        for (_, _, _, _, _, parts, objects) in &exports {
+            if let Some((object_key, length)) = parts.get(index) {
+                let sealed = db.vault_export_part(object_key).expect("its own part");
+                assert_eq!(sealed.length() as f64, *length);
+                objects.push(&import_object(object_key, &sealed));
+            }
+        }
+    }
+    for (drive, pseudonym, long, head_key, head, _, objects) in &exports {
+        db.vault_export_close(head_key);
+        objects.push(&import_object(head_key, head));
+        let fresh = ClientDb::new_in_memory(None).await.expect("in-memory db");
+        let summary = fresh
+            .vault_import(&key, 1, pseudonym, DEVICE, objects.into(), None)
+            .await
+            .expect("restores");
+        assert_eq!(field(&summary, "objectsUnreadable").as_f64(), Some(0.0));
+        let restored = fresh
+            .get_resource(drive)
+            .await
+            .expect("lookup")
+            .as_string()
+            .unwrap_or_default();
+        assert!(restored.contains(long.as_str()), "{drive} comes back whole");
+    }
+}
+
+/// A browser writes at most 8 parts of 32 MiB, whatever the control plane
+/// allows, and says so: `maxBytes` is what JS shows as the limit.
+#[wasm_bindgen_test]
+async fn a_browser_writes_at_most_eight_parts() {
+    use atomic_lib::vault::parts::{ObjectSplit, MAX_PARTS, PART_BYTES, READ_MAX_BYTES};
+
+    assert_eq!(MAX_PARTS, 8);
+    assert_eq!(ObjectSplit::hosted(32).max_parts, 8);
+    assert_eq!(ObjectSplit::hosted(4).max_parts, 4);
+    assert!(READ_MAX_BYTES >= u64::from(MAX_PARTS) * PART_BYTES as u64);
+
+    let db = ClientDb::new_in_memory(None).await.expect("in-memory db");
+    let drive = "did:ad:vaultlimittest";
+    db.put_resource(&format!(
+        r#"{{"@id":"{drive}","https://atomicdata.dev/properties/name":"Limit"}}"#
+    ))
+    .await
+    .expect("seed");
+    let out = db
+        .vault_export(
+            drive,
+            &vault_generate_key(),
+            1,
+            PSEUDONYM,
+            DEVICE,
+            1,
+            1,
+            false,
+            JsValue::UNDEFINED,
+            None,
+            JsValue::from_f64(32.0),
+        )
+        .await
+        .expect("export");
+    assert_eq!(
+        field(&out, "maxBytes").as_f64(),
+        Some(8.0 * 32.0 * 1024.0 * 1024.0)
     );
 }
