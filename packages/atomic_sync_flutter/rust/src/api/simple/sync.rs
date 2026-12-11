@@ -1,6 +1,8 @@
 //! Server sync: websocket, resume, connectivity, followed drives, events.
 
 use super::*;
+use crate::api::node::{PeerSyncOutcome, PeersSyncOutcome};
+use atomic_lib::sync::peer;
 
 // ── 6b. WebSocket sync (server-backed, same as browser) ─────────────────────
 
@@ -222,6 +224,10 @@ pub struct SyncConnectivityReport {
 
 /// Start Iroh, sync known peers (then pkarr). Returns JSON [`SyncConnectivityReport`].
 pub async fn sync_connectivity_now() -> Result<String, String> {
+    serde_json::to_string(&sync_now_report().await?).map_err(|e| e.to_string())
+}
+
+pub(crate) async fn sync_now_report() -> Result<SyncConnectivityReport, String> {
     let store = db()?;
     // The user asked: every known device is tried again.
     atomic_lib::sync::dial_gate::reset_unreachable_peers();
@@ -241,7 +247,7 @@ pub async fn sync_connectivity_now() -> Result<String, String> {
     } else if !report.message.starts_with("No other device found yet") {
         activity_status::record_error(report.message.lines().next().unwrap_or("Sync failed"));
     }
-    serde_json::to_string(&report).map_err(|e| e.to_string())
+    Ok(report)
 }
 
 pub(crate) async fn sync_connectivity_inner(store: &atomic_lib::Db) -> Result<SyncConnectivityReport, String> {
@@ -252,39 +258,20 @@ pub(crate) async fn sync_connectivity_inner(store: &atomic_lib::Db) -> Result<Sy
     // the known peers are dialled at once: one after the other, a few gone
     // devices at 22 s each held the "Looking for your devices" screen for
     // minutes.
-    let peers_json = get_known_peers();
-    let peers: Vec<serde_json::Value> = serde_json::from_str(&peers_json).unwrap_or_default();
-    let known_ids: Vec<String> = peers
-        .iter()
-        .filter_map(|p| p.get("node_id").and_then(|v| v.as_str()))
-        .filter(|id| !id.is_empty())
-        .map(str::to_string)
+    let peers = peer::get_known_peers(store);
+    let known_ids: Vec<_> = peers.iter()
+        .filter(|p| !p.node_id.is_empty())
+        .map(|p| p.node_id.clone())
         .collect();
-    let drive_ref = drive.as_str();
-    let known = dial_all(&known_ids, PEER_SYNC_ATTEMPT_TIMEOUT, |node_id| async move {
-        atomic_lib::sync::peer::sync_drive_with_peer_if_needed(&node_id, drive_ref, store)
-            .await
-            .map_err(|e| e.to_string())
-    });
-    let (known, announced) = tokio::join!(known, pkarr_peers(store, drive_ref));
+    let (known, announced) = tokio::join!(
+        sync_peers(store, &drive, &known_ids),
+        pkarr_peers(store, &drive),
+    );
 
-    let mut imported: i32 = 0;
-    let mut errors: Vec<String> = Vec::new();
-    let mut peers_failed = false;
+    let mut imported = known.imported as i32;
+    let mut errors = known.failures;
+    let mut peers_failed = !errors.is_empty();
     let mut lookup_failed = false;
-    for (node_id, result) in known {
-        match result {
-            Ok(count) => {
-                imported += count as i32;
-                tracing::info!("[sync_now] peer {node_id}: {count} resources");
-            }
-            Err(e) => {
-                tracing::warn!("[sync_now] peer {node_id} failed: {e}");
-                peers_failed = true;
-                errors.push(format!("{}: {e}", short_id(&node_id)));
-            }
-        }
-    }
     match announced {
         PkarrOutcome::NoneAnnounced => {}
         PkarrOutcome::Synced(count) => imported += count as i32,
@@ -302,24 +289,15 @@ pub(crate) async fn sync_connectivity_inner(store: &atomic_lib::Db) -> Result<Sy
         tokio::spawn(follow_listed_drives(drive.clone()));
     }
 
-    let live = atomic_lib::sync::peer::live_peer_count() as u32;
-    let live_ids: std::collections::HashSet<String> = atomic_lib::sync::peer::live_peer_ids()
+    let live_ids: std::collections::HashSet<_> = peer::live_peer_ids().into_iter().collect();
+    let live = live_ids.len() as u32;
+    let live_names: Vec<_> = peers
         .into_iter()
-        .collect();
-    let live_names: Vec<String> = peers
-        .iter()
-        .filter_map(|p| {
-            let id = p.get("node_id")?.as_str()?;
-            if live_ids.contains(&atomic_lib::sync::peer::normalize_node_id(id)) {
-                let name = p.get("name").and_then(|v| v.as_str()).unwrap_or("");
-                if name.is_empty() {
-                    Some(format!("{}…", &id[..id.len().min(8)]))
-                } else {
-                    Some(name.to_string())
-                }
-            } else {
-                None
-            }
+        .filter(|p| live_ids.contains(&peer::normalize_node_id(&p.node_id)))
+        .map(|p| if p.name.is_empty() {
+            format!("{}…", &p.node_id[..p.node_id.len().min(8)])
+        } else {
+            p.name
         })
         .collect();
     let message = if live > 0 {
@@ -355,6 +333,41 @@ pub(crate) async fn sync_connectivity_inner(store: &atomic_lib::Db) -> Result<Sy
         details: if failed { errors } else { Vec::new() },
         kind,
     })
+}
+
+/// An explicit dial replaces the live connection. Background sync reuses it.
+pub(crate) async fn sync_one(store: &Db, drive: &str, id: &str) -> Result<PeerSyncOutcome, String> {
+    let outcome = peer::sync_drive_with_peer_outcome(id, drive, store).await.map_err(err)?;
+    Ok(PeerSyncOutcome {
+        imported: outcome.count as u32,
+        pushed: outcome.pushed as u32,
+        in_sync: outcome.in_sync,
+        peer_name: outcome.peer_name,
+    })
+}
+
+pub(crate) async fn sync_peers(store: &Db, drive: &str, ids: &[String]) -> PeersSyncOutcome {
+    let results = dial_all(ids, PEER_SYNC_ATTEMPT_TIMEOUT, |id| async move {
+        peer::sync_drive_with_peer_if_needed(&id, drive, store)
+            .await
+            .map_err(|e| e.to_string())
+    })
+    .await;
+    let mut outcome = PeersSyncOutcome { imported: 0, answered: 0, failures: vec![] };
+    for (id, result) in results {
+        match result {
+            Ok(count) => {
+                tracing::info!("[sync_now] peer {id}: {count} resources");
+                outcome.imported += count as u32;
+                outcome.answered += 1;
+            }
+            Err(e) => {
+                tracing::warn!("[sync_now] peer {id} failed: {e}");
+                outcome.failures.push(format!("{}: {e}", short_id(&id)));
+            }
+        }
+    }
+    outcome
 }
 
 /// Dials every node at once, each bounded by `per_attempt`, and returns each
@@ -402,7 +415,7 @@ pub(crate) async fn pkarr_peers(store: &atomic_lib::Db, drive: &str) -> PkarrOut
     // answer.
     peer_search::search_again_now();
     let lookup = tokio::time::timeout(PKARR_RESOLVE_TIMEOUT, async {
-        let my_node_id = atomic_lib::sync::peer::get_node_id()
+        let my_node_id = peer::get_node_id()
             .ok_or("Peer not started")?
             .to_string();
         // Only other devices: a drive on this device alone names none,
@@ -434,7 +447,7 @@ pub(crate) async fn pkarr_peers(store: &atomic_lib::Db, drive: &str) -> PkarrOut
         Box::pin(async move {
             tokio::time::timeout(
                 PEER_SYNC_ATTEMPT_TIMEOUT,
-                atomic_lib::sync::peer::sync_drive_with_peer_if_needed(node_id, drive, store),
+                peer::sync_drive_with_peer_if_needed(node_id, drive, store),
             )
             .await
             .map_err(|_| format!("{}: timed out", short_id(node_id)))?
@@ -509,19 +522,14 @@ pub async fn connect_home_server(origin: String) -> Result<(), String> {
     Ok(())
 }
 
-/// Node ids of the live peers, then the known (paired) ones, minus `skip`.
-pub(crate) fn peer_ids_to_try(skip: &std::collections::HashSet<String>) -> Vec<String> {
-    let mut ids = atomic_lib::sync::peer::live_peer_ids();
-    let known: Vec<serde_json::Value> =
-        serde_json::from_str(&get_known_peers()).unwrap_or_default();
-    for peer in known {
-        if let Some(id) = peer.get("node_id").and_then(|v| v.as_str()) {
-            if !id.is_empty() && !ids.iter().any(|i| i == id) {
-                ids.push(id.to_string());
-            }
+/// Live devices first, then paired devices from the calling store.
+pub(crate) fn live_and_paired_ids(store: &Db) -> Vec<String> {
+    let mut ids = peer::live_peer_ids();
+    for peer in peer::get_known_peers(store) {
+        if !peer.node_id.is_empty() && !ids.contains(&peer.node_id) {
+            ids.push(peer.node_id);
         }
     }
-    ids.retain(|id| !skip.contains(id));
     ids
 }
 
@@ -665,8 +673,11 @@ pub(crate) async fn fetch_other_drive(
     }
 
     // 2. Paired devices, then 3. pkarr's nodes for this drive.
-    let mut candidates = peer_ids_to_try(&dead_peers.lock().map(|d| d.clone()).unwrap_or_default());
-    let own = atomic_lib::sync::peer::get_node_id().map(|n| n.to_string());
+    let mut candidates = live_and_paired_ids(store);
+    if let Ok(dead) = dead_peers.lock() {
+        candidates.retain(|id| !dead.contains(id));
+    }
+    let own = peer::get_node_id().map(|n| n.to_string());
     // In the background nothing asks the directory (the connected server and
     // the paired devices above still work).
     let lookup = if peer_search::PEER_SEARCH.is_paused() {
@@ -692,7 +703,7 @@ pub(crate) async fn fetch_other_drive(
     for node_id in candidates.into_iter().take(6) {
         let attempt = tokio::time::timeout(
             PEER_SYNC_ATTEMPT_TIMEOUT,
-            atomic_lib::sync::peer::sync_drive_with_peer_if_needed(&node_id, &drive, store),
+            peer::sync_drive_with_peer_if_needed(&node_id, &drive, store),
         )
         .await;
         match attempt {
@@ -772,14 +783,14 @@ pub(crate) fn db_event_to_json(event: atomic_lib::DbEvent) -> String {
 }
 
 pub fn poll_sync_events() -> String {
-    let events = atomic_lib::sync::peer::poll_sync_events();
+    let events = peer::poll_sync_events();
     serde_json::to_string(&events).unwrap_or_else(|_| "[]".into())
 }
 
 pub async fn wait_for_sync_event() -> String {
     let result = tokio::time::timeout(
         std::time::Duration::from_secs(60),
-        atomic_lib::sync::peer::wait_for_sync_event(),
+        peer::wait_for_sync_event(),
     )
     .await;
     match result {
