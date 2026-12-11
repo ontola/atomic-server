@@ -746,7 +746,10 @@ mod tests {
         .unwrap();
 
         assert!(response.status().is_success());
-        assert!(response.headers()[header::CONTENT_SECURITY_POLICY]
+        assert!(response
+            .headers()
+            .get(header::CONTENT_SECURITY_POLICY)
+            .expect("frame must send a Content-Security-Policy header")
             .to_str()
             .unwrap()
             .contains("connect-src 'none'"));
