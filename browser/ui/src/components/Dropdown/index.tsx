@@ -690,7 +690,17 @@ export function DropdownMenu({
                   suffix={suffix}
                   header={header}
                   danger={danger}
-                  onContextMenu={onContextMenu}
+                  onContextMenu={
+                    onContextMenu &&
+                    ((event: React.MouseEvent) => {
+                      // The item's own menu takes over: close this one without
+                      // handing focus back to the trigger, which would close
+                      // the new menu on its first blur.
+                      event.preventDefault();
+                      setIsActive(false);
+                      onContextMenu(event);
+                    })
+                  }
                   // In searchable mode focus stays in the filter input;
                   // selection is shown by highlight + scrolled into view.
                   focusOnSelect={!searchable}

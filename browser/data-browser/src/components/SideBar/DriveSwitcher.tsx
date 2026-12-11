@@ -24,6 +24,26 @@ import { useDriveMenu } from '../Drives/DriveMenu';
 
 const MAX_SHOWN_DRIVES = 10;
 
+/**
+ * Runs `open` once the picker has closed. A closing menu pops its Back entry
+ * (`useBackToClose`), and that pop would close a menu opened before it lands.
+ */
+function afterMenuClosed(open: () => void) {
+  let done = false;
+
+  const run = () => {
+    if (done) return;
+
+    done = true;
+    window.removeEventListener('popstate', run);
+    open();
+  };
+
+  window.addEventListener('popstate', run);
+  // Without a router there is no entry to pop.
+  setTimeout(run, 300);
+}
+
 const DefaultTrigger = buildDefaultTrigger(
   <FaCaretDown />,
   () => 'Switch Drive',
@@ -111,7 +131,10 @@ export function DriveSwitcher({
       suffix: <DriveSuffix entry={entry} />,
       searchOnly: i >= MAX_SHOWN_DRIVES,
       onClick: (): void => switchTo(entry.subject),
-      onContextMenu: (e: MouseEvent) => openMenu(entry.subject, e),
+      onContextMenu: (e: MouseEvent) => {
+        const at = { clientX: e.clientX, clientY: e.clientY };
+        afterMenuClosed(() => openMenu(entry.subject, at));
+      },
     })),
     DIVIDER,
     {

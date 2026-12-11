@@ -72,18 +72,19 @@ export function useDriveMenu(
     }
   };
 
-  const openMenu = (subject: string, event: MouseEvent) => {
+  const openMenu = (
+    subject: string,
+    event: Pick<MouseEvent, 'clientX' | 'clientY'> &
+      Partial<Pick<MouseEvent, 'preventDefault' | 'stopPropagation'>>,
+  ) => {
     const entry = entryFor(subject);
-    event.preventDefault();
-    event.stopPropagation();
+    event.preventDefault?.();
+    event.stopPropagation?.();
 
     if (!entry) return;
 
-    setOpen({
-      entry,
-      point: { x: event.clientX, y: event.clientY },
-      id: (open?.id ?? 0) + 1,
-    });
+    const point = { x: event.clientX, y: event.clientY };
+    setOpen(prev => ({ entry, point, id: (prev?.id ?? 0) + 1 }));
   };
 
   const items = (entry: DriveEntry): DropdownItem[] => {
