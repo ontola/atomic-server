@@ -1660,32 +1660,30 @@ async fn write_admitted(
     summary: &mut RestoreSummary,
     progress: &mut ImportProgress,
 ) -> AtomicResult<Option<PackEntry>> {
-    let admitted = admit(store, ledger, &entry.subject, origin);
+    // The ledger and the tombstones are kept under the canonical spelling; a
+    // pack from an older build may still say `did:ad:`.
+    let key = Subject::from_raw(&entry.subject, None).pure_id();
+    let admitted = admit(store, ledger, &key, origin);
     if admitted == Admit::Drop {
         return Ok(None);
     }
     // The stored resource now comes after every deletion the entry
     // names. A checkpoint states it outright.
     let deletions = if origin.seat.is_some() {
-        ledger.joined(&entry.subject, origin)
+        ledger.joined(&key, origin)
     } else {
         origin
             .recreated_after
-            .get(&entry.subject)
+            .get(&key)
             .cloned()
             .unwrap_or_default()
     };
-    if ledger
-        .deleted_at
-        .get(&entry.subject)
-        .unwrap_or(&Deletions::new())
-        != &deletions
-    {
-        ledger.set(&entry.subject, deletions);
+    if ledger.deleted_at.get(&key).unwrap_or(&Deletions::new()) != &deletions {
+        ledger.set(&key, deletions);
     }
     // A tombstoned subject that is stored again was re-created after
     // its deletion, by another device or earlier in this import.
-    if admitted == Admit::Fresh || crate::sync::tombstones::is_tombstoned(store, &entry.subject) {
+    if admitted == Admit::Fresh || crate::sync::tombstones::is_tombstoned(store, &key) {
         summary.replaced.insert(entry.subject.clone());
     }
     if admitted == Admit::Fresh {
@@ -4281,6 +4279,58 @@ mod tests {
             );
             assert_eq!(summary.drive_unknown, 0, "{writer}: {summary:?}");
         }
+    }
+
+    /// A pack from an older build spells a subject `did:ad:`; the deletion
+    /// ledger and the tombstones use the canonical spelling. A deletion still
+    /// wins over such an entry read after it.
+    #[tokio::test]
+    async fn a_deletion_wins_over_an_entry_in_the_old_spelling() {
+        use crate::Value;
+        let target = Db::init_temp("vault_old_spelling_deletion").await.unwrap();
+        let mut resource = Resource::new("did:ad:oldspellingnote".to_string());
+        resource
+            .set_unsafe(crate::urls::NAME.into(), Value::String("old".into()))
+            .unwrap();
+        let entry = PackEntry {
+            subject: "did:ad:oldspellingnote".into(),
+            update: resource.build_state_doc().unwrap().export_snapshot(),
+            envelopes: Vec::new(),
+        };
+        let vault = MemoryVaultStore::new();
+        for (lane, pack) in [
+            (
+                "lane-b",
+                Pack::new(vec![], vec!["did:ad:oldspellingnote".into()]),
+            ),
+            ("lane-z", Pack::new(vec![entry], vec![])),
+        ] {
+            let sealed = envelope::seal(&key(), ObjectKind::Pack, &pack.encode().unwrap()).unwrap();
+            vault
+                .put(&segment_key(PSEUDONYM, lane, 1), &sealed)
+                .unwrap();
+        }
+        let summary = import_vault_batch_into(
+            &target,
+            &key(),
+            &vault,
+            &drive_prefix(PSEUDONYM),
+            None,
+            None,
+        )
+        .await
+        .unwrap();
+        assert!(
+            target
+                .get_resource(&"did:ad:oldspellingnote".into())
+                .await
+                .is_err(),
+            "{summary:?}"
+        );
+        assert!(
+            crate::sync::tombstones::is_tombstoned(&target, "atomic:oldspellingnote"),
+            "{summary:?}"
+        );
     }
 
     /// A pull imports only what [`plan_pull`] chose, through the same import
