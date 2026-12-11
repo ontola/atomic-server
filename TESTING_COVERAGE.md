@@ -3043,6 +3043,10 @@ verifies the upload targets the displayed drive even when the current drive
 setting differs. Native drag events, overlay geometry and the refreshed child
 list are not covered by this component test.
 
+The same suite verifies that a newly created, unsynced drive shows its starter
+actions as soon as its local children are read. It checks populated drives and
+reopening the same unsynced drive with a partial index.
+
 ---
 
 ## Collection query authorization
