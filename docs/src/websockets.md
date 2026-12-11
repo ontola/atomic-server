@@ -859,6 +859,17 @@ straight away. If the `SYNC_DIFF` has an empty `push` list the initiator
 sends its pushback immediately and stops reading, rather than waiting for
 `SYNC_PUSH` frames that will not come.
 
+The initiator counts the exchange as complete only when it reaches its end:
+`SYNC_OK`, a `SYNC_DIFF` with an empty `push` list, or the responder's `LAST`
+chunk. A stream that ends (or stays silent for 120 seconds) before that is
+reported as an incomplete sync, never as a success, even when some chunks were
+imported. Its own push is not done when written: the responder answers each
+chunk with `SYNC_OK` or `ERROR` (every responder since 0.41 does), and those
+answers arrive once the link is live. The initiator waits for them, up to 60
+seconds per chunk, before it reports the sync or stamps the peer as synced. A
+`SYNC_REJECTED` fails the sync and closes the link; no answer in time is
+reported as "not confirmed" and keeps the link, since the data may still land.
+
 Both sides then transition to live mode. On the accept side that happens once
 the bulk exchange completes: a probe answered with `SYNC_OK`, a `SYNC_DIFF`
 whose `pull` list is empty, or the initiator's `SYNC_PUSH`. A `SYNC_RESEND` is
