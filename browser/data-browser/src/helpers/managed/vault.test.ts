@@ -8,11 +8,17 @@ import {
   vaultLaneId,
   backupDrive,
   restoreDrive,
+  mergeImportedIntoStore,
   setUpVaultForDrive,
   recoverDriveKey,
   nextSegmentFor,
   runVaultBackup,
   compactVaultBackup,
+  forgetVaultBackupProblems,
+  getVaultBackupProblem,
+  onVaultBackupProblemChanged,
+  VAULT_MAX_OBJECT_BYTES,
+  VaultObjectTooLargeError,
   VaultSessionEndedError,
   type VaultCapableDb,
   type VaultKeyOps,
@@ -1471,6 +1477,164 @@ describe('scheduling', () => {
     expect(exports).toBe(2);
   });
 
+  describe('an object the vault cannot store', () => {
+    const args = (db: VaultCapableDb) => ({
+      db,
+      driveSubject: 'did:ad:drive',
+      drivePseudonym: PSEUDONYM,
+      devicePubkey: DEVICE,
+      driveKey: KEY,
+    });
+    const dbSealing = (
+      pack: ReturnType<typeof sealedPack | typeof sealedCheckpoint>,
+    ): VaultCapableDb => ({
+      vaultExport: vi.fn(async () => pack),
+      vaultImport: vi.fn(),
+      vaultCommitSegment: vi.fn(),
+    });
+    const stored = (confirmed: number): VaultDriveState => ({
+      ...state({}),
+      confirmed_objects: confirmed,
+    });
+    /** Stands in for the control plane and for storage. */
+    const servePass = (confirmed: number, refuseUpload?: string) =>
+      mockFetch(url => {
+        if (url.endsWith('/state')) {
+          return { ok: true, status: 200, json: async () => stored(confirmed) };
+        }
+
+        if (url.endsWith('/upload-urls')) {
+          return refuseUpload
+            ? {
+                ok: false,
+                status: 400,
+                json: async () => ({ error: refuseUpload }),
+              }
+            : {
+                ok: true,
+                status: 200,
+                json: async () => ({
+                  uploads: [
+                    {
+                      object_id: 'o1',
+                      object_key: PACK_KEY,
+                      url: 'https://storage.test/put',
+                      method: 'PUT',
+                      headers: [],
+                      size_bytes: 4,
+                    },
+                  ],
+                }),
+              };
+        }
+
+        return undefined;
+      });
+
+    beforeEach(forgetVaultBackupProblems);
+
+    /**
+     * The first pass of a drive is a checkpoint: the whole drive as one
+     * object. Over the limit, the control plane refuses it and nothing is
+     * ever stored. That used to be a console warning under a Sync page that
+     * said the vault was on.
+     */
+    it('is a typed failure, known before anything is asked of the control plane', async () => {
+      const tooBig = {
+        ...sealedCheckpoint(CKPT_KEY),
+        sealed: new Uint8Array(VAULT_MAX_OBJECT_BYTES + 1),
+      };
+      const db = dbSealing(tooBig);
+      const calls = servePass(0);
+      const heard: string[] = [];
+      const off = onVaultBackupProblemChanged(drive => heard.push(drive));
+
+      const error = await runVaultBackup(args(db)).catch(e => e);
+      off();
+
+      expect(error).toBeInstanceOf(VaultObjectTooLargeError);
+      expect(error).toMatchObject({
+        kind: 'checkpoint',
+        bytes: VAULT_MAX_OBJECT_BYTES + 1,
+        limitBytes: VAULT_MAX_OBJECT_BYTES,
+      });
+      // A sentence a person can read, with both sizes.
+      expect(error.message).toContain('64 MB');
+      expect(calls.map(c => c.url.split('/').pop())).toEqual(['state']);
+      expect(db.vaultCommitSegment).not.toHaveBeenCalled();
+      expect(getVaultBackupProblem('did:ad:drive')).toEqual({
+        kind: 'too-large',
+        bytes: VAULT_MAX_OBJECT_BYTES + 1,
+        limitBytes: VAULT_MAX_OBJECT_BYTES,
+        nothingStored: true,
+      });
+      expect(heard).toEqual(['did:ad:drive']);
+    });
+
+    /** A control plane whose limit is lower than the one this client knows. */
+    it('is recognised when the control plane is the one that refuses', async () => {
+      const db = dbSealing(sealedPack(PACK_KEY));
+      servePass(12, 'size_bytes exceeds per-object limit of 2');
+
+      const error = await runVaultBackup(args(db)).catch(e => e);
+
+      expect(error).toBeInstanceOf(VaultObjectTooLargeError);
+      expect(error).toMatchObject({ kind: 'pack', bytes: 4, limitBytes: 2 });
+      expect(db.vaultCommitSegment).not.toHaveBeenCalled();
+      // The vault holds earlier objects: an older copy exists.
+      expect(getVaultBackupProblem('did:ad:drive')).toMatchObject({
+        nothingStored: false,
+      });
+    });
+
+    it('leaves other refusals as they were', async () => {
+      const db = dbSealing(sealedPack(PACK_KEY));
+      servePass(0, 'key_epoch must be greater than zero');
+
+      const error = await runVaultBackup(args(db)).catch(e => e);
+
+      expect(error).not.toBeInstanceOf(VaultObjectTooLargeError);
+      expect(error.message).toBe('key_epoch must be greater than zero');
+      expect(getVaultBackupProblem('did:ad:drive')).toBeUndefined();
+    });
+
+    it('is forgotten once a pass goes through', async () => {
+      const tooBig = {
+        ...sealedPack(PACK_KEY),
+        sealed: new Uint8Array(VAULT_MAX_OBJECT_BYTES + 1),
+      };
+      servePass(3);
+      await runVaultBackup(args(dbSealing(tooBig))).catch(() => undefined);
+      expect(getVaultBackupProblem('did:ad:drive')).toBeDefined();
+
+      // A pass that had nothing to seal is not proof: the oversized object
+      // was not uploaded. Only a suspended vault skips the export.
+      mockFetch(url =>
+        url.endsWith('/state')
+          ? {
+              ok: true,
+              status: 200,
+              json: async () => state({}, 'suspended'),
+            }
+          : undefined,
+      );
+      await runVaultBackup(args(dbSealing(tooBig)));
+      expect(getVaultBackupProblem('did:ad:drive')).toBeDefined();
+
+      const heard: string[] = [];
+      const off = onVaultBackupProblemChanged(drive => heard.push(drive));
+      servePass(3);
+      const outcome = await runVaultBackup(
+        args(dbSealing(sealedPack(PACK_KEY))),
+      );
+      off();
+
+      expect(outcome.status).toBe('backed-up');
+      expect(getVaultBackupProblem('did:ad:drive')).toBeUndefined();
+      expect(heard).toEqual(['did:ad:drive']);
+    });
+  });
+
   /** A suspended vault refuses uploads; asking every tick just buries the log. */
   it('does not attempt a backup while the vault is suspended', async () => {
     const db: VaultCapableDb = {
@@ -2156,4 +2320,52 @@ it('restores a readable checkpoint alongside a missing segment', async () => {
     // No drive was named, so the import is not held to one.
     undefined,
   );
+});
+
+describe('mergeImportedIntoStore', () => {
+  /** A manual restore used to leave the open tab on its older copies. */
+  it('hands what an import wrote and deleted to the store', async () => {
+    const store = { mergeFromLocalDatabase: vi.fn(async () => undefined) };
+
+    await mergeImportedIntoStore(store, {
+      changedSubjects: ['did:ad:note'],
+      removedSubjects: ['did:ad:gone'],
+    });
+
+    expect(store.mergeFromLocalDatabase).toHaveBeenCalledExactlyOnceWith(
+      ['did:ad:note'],
+      ['did:ad:gone'],
+      [],
+    );
+  });
+
+  /** A re-creation: merging it into the open (deleted) copy would leak. */
+  it('says which subjects the store must read again instead of merging', async () => {
+    const store = { mergeFromLocalDatabase: vi.fn(async () => undefined) };
+
+    await mergeImportedIntoStore(store, {
+      changedSubjects: ['did:ad:note', 'did:ad:remade'],
+      removedSubjects: [],
+      replacedSubjects: ['did:ad:remade'],
+    });
+
+    expect(store.mergeFromLocalDatabase).toHaveBeenCalledExactlyOnceWith(
+      ['did:ad:note', 'did:ad:remade'],
+      [],
+      ['did:ad:remade'],
+    );
+  });
+
+  it('leaves the store alone when the import changed nothing', async () => {
+    const store = { mergeFromLocalDatabase: vi.fn(async () => undefined) };
+
+    // A db that does not report subjects (the desktop node) counts as nothing.
+    await mergeImportedIntoStore(store, {});
+    await mergeImportedIntoStore(store, {
+      changedSubjects: [],
+      removedSubjects: [],
+    });
+
+    expect(store.mergeFromLocalDatabase).not.toHaveBeenCalled();
+  });
 });

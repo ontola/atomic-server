@@ -4,6 +4,10 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 ## UNRELEASED
 
+- Cloud Vault: whether a deleted resource stays deleted no longer depends on the order of the device ids. A deletion wins over edits made without knowing of it, and a resource re-created after the deletion survives. This also holds when the deletion reached the vault in a checkpoint. Packs gain optional `recreated_after` and `deleted_at` fields that older clients ignore.
+- Cloud Vault: a tab that still has a deleted resource open no longer puts the deleted content back into a resource another device re-created under the same address. The pull hands the re-created resource to the tab in place of its copy.
+- Cloud Vault says when a backup is too large to store (64 MiB per object) instead of failing silently: the drive is no longer shown as backed up and the vault panel gives the reason.
+- A manual Cloud Vault restore, also from a file, now updates the resources the tab has open, so a later save no longer writes the older copy back.
 - Cloud Vault retries incomplete sync pulls and shows changes already applied when a later download fails.
 
 - Tasks: the Project tasks and Issue Tracker templates have an Assignees column that picks people or agents (you and the drive's members first). My tasks, next to the Notifications bell, lists the open rows assigned to you in every drive on this device, grouped by due date, and ticks them Done. New task (Cmd+K) adds a task assigned to you in the drive's task table, creating one from the Project tasks template when there is none.

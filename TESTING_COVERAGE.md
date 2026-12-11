@@ -1808,9 +1808,65 @@ it backs up itself (`planning/encrypted-vault-format.md`, "Pull").
   `a_tab_that_is_behind_does_not_undo_what_is_stored` (the merge on write with
   no import involved, single and batched) and
   `an_explicit_replace_still_replaces`.
-  **Not in CI**: no workflow runs `wasm-pack test --node --test vault`, and
-  `a_current_state_checkpoint_is_smaller_and_restores` in that file already
-  fails on `develop`.
+  In CI: the Dagger `wasmTest` step runs `wasm-pack test --node --test vault`
+  in a lane of its own, next to the JS lanes, not after the Rust unit tests
+  (16 tests; about 15 s of tests, about 27 s with a warm target, about 70 s
+  after an `atomic_lib` change, about 5 minutes cold on two jobs, measured
+  locally 2026-12-11).
+  `a_current_state_checkpoint_is_smaller_and_restores` stores a real Loro
+  document with 20 edits; it used to build its history with `putResource`,
+  which keeps none, and was red.
+- Rust, `lib/src/vault/multi_device_tests.rs`, deletions and lane order. Each
+  case runs with the three lane ids in both orders and compares a restore with
+  a pull: an edit and a later delete
+  (`an_edit_and_a_later_delete_converge_whatever_the_lane_order`), a note made
+  on one device and deleted on another
+  (`a_note_made_on_one_device_and_deleted_on_another_stays_deleted`), a
+  re-creation by a device that had applied the delete
+  (`a_recreation_that_saw_the_delete_survives_whatever_the_lane_order`), an
+  edit of the deleted note arriving next to its re-creation
+  (`an_edit_of_the_deleted_note_stays_out_of_its_recreation`), and a deletion
+  not uploaded yet (`a_deletion_not_uploaded_yet_survives_a_pull`). The first
+  three failed before the rule, each in one lane order. `pack.rs`
+  `a_reader_without_recreated_after_reads_a_pack_that_has_it` decodes a new
+  pack with the old struct. A deletion that exists only in a checkpoint:
+  `a_deletion_only_in_a_checkpoint_wins_over_an_edit_made_without_it` (red
+  before the checkpoint named its deletions) and
+  `a_recreation_after_a_deletion_only_in_a_checkpoint_survives`; `pack.rs`
+  `a_reader_without_deleted_at_reads_a_checkpoint_that_has_it`.
+  `a_recreator_that_forgot_the_deletion_would_lose_its_later_edits` pins why
+  `deleted_at` is not pruned. Not tested: a
+  writer that does not stamp (desktop node, 0.41.3) against a
+  re-creation.
+- A re-creation reaching an open tab. Rust
+  `a_pull_reports_the_document_a_recreation_took_the_place_of` (both lane
+  orders): the import lists the subject in `replaced`, on the device that
+  held the deleted note and on the one that deleted it. WASM
+  `a_pull_reports_a_recreated_subject_as_replaced`: `replacedSubjects` across
+  the boundary, and a write built on the stored document keeps the
+  re-creation and the tab's edit and nothing of the deleted note. vitest
+  `browser/lib/src/store-merge-local.test.ts` ("a subject the import
+  replaced"): with the note open, a merge would leak its deleted description
+  (pinned as the hazard), `replaced` takes the stored document into the same
+  object, drops an unsaved edit, and the next save shares no Loro peer with
+  the deleted document; a subject the store destroyed comes back.
+  `vaultPull.test.ts` joins `replacedSubjects` over batches, a deletion in one
+  and the re-creation in the next included. Not tested: a second tab of the
+  same device holding the deleted note (it is not told, and its save still
+  merges).
+- vitest, a backup too large to store: `vault.test.ts` ("an object the vault
+  cannot store") checks that no upload URL is requested for an object over
+  64 MiB, that the control plane's refusal maps to the same typed error, and
+  that the problem is recorded and cleared; `vaultAutoBackup.test.ts` the
+  `too-large` outcome and its one notice; `useVaultBackedUp.test.tsx` that a
+  drive with nothing stored is not shown as backed up; `VaultPanel.test.tsx`
+  the two status lines. Not tested against a real control plane or with a
+  real object of that size.
+- vitest, a restore reaching the open tab: `vault.test.ts`
+  (`mergeImportedIntoStore`) and `vaultAutoBackup.test.ts` ("merges what a
+  restore imported into the copies the tab holds"). The call in
+  `useVaultBackup` (manual restore, restore from a file) is not rendered in a
+  test.
 
 Gaps: no test drives a real pull end to end (two browser contexts against the
 control plane; `vault-backup-restore.spec.ts` is skipped without one); the

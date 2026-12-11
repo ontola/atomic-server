@@ -174,3 +174,54 @@ it('reloads after a restore that brought everything back', async () => {
 
   await waitFor(() => expect(onRestored).toHaveBeenCalled());
 });
+
+/**
+ * Cloud Vault is on and the drive is too large to store: the row must not say
+ * "Backed up" or "Nothing backed up yet" in the tone of a healthy backup.
+ */
+it('says the drive is not backed up when it is too large to store', () => {
+  const MB = 1024 ** 2;
+  const vault = vaultWith(0);
+  (vault.status as { details: { confirmed_objects: number } }).details = {
+    confirmed_objects: 0,
+  };
+  show(0, false, {
+    ...vault,
+    problem: {
+      kind: 'too-large',
+      bytes: 80 * MB,
+      limitBytes: 64 * MB,
+      nothingStored: true,
+    },
+  });
+
+  expect(screen.queryByTestId('vault-summary')).toBeNull();
+  expect(screen.getByTestId('vault-too-large').textContent).toBe(
+    'This drive is not backed up. It needs 80 MB in one piece, and Cloud Vault stores at most 64 MB.',
+  );
+});
+
+it('says new changes are not backed up when an older copy is stored', () => {
+  const MB = 1024 ** 2;
+  show(5 * MB, false, {
+    ...vaultWith(5 * MB),
+    problem: {
+      kind: 'too-large',
+      bytes: 70 * MB,
+      limitBytes: 64 * MB,
+      nothingStored: false,
+    },
+  });
+
+  expect(screen.queryByTestId('vault-summary')).toBeNull();
+  expect(screen.getByTestId('vault-too-large').textContent).toBe(
+    'New changes are not being backed up. They need 70 MB in one piece, and Cloud Vault stores at most 64 MB.',
+  );
+});
+
+it('shows the usual summary without a problem', () => {
+  show(5 * 1024 ** 2, false);
+
+  expect(screen.queryByTestId('vault-too-large')).toBeNull();
+  expect(screen.getByTestId('vault-summary')).toBeTruthy();
+});
