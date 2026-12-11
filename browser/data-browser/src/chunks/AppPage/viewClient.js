@@ -179,10 +179,14 @@ window.addEventListener('keydown', event => {
 
 /**
  * Right-click on a row opens the host's resource menu, as it does everywhere
- * else in the app. A view marks its rows with `data-atomic-subject`; Kanban
- * cards carry `data-kanban-card-subject`. Text fields keep the browser's menu
- * (paste, spelling), and a view that handles the event itself calls
- * `preventDefault()`.
+ * else in the app. The contract: a view marks each row with
+ * `data-atomic-subject="<subject>"`. `data-kanban-card-subject` is only a
+ * fallback for the Kanban view published before that contract; new views
+ * must not rely on it, and it goes once Kanban ships `data-atomic-subject`.
+ * Text fields keep the browser's menu (paste, spelling), and a view that
+ * handles the event itself calls `preventDefault()`. The host opens the menu
+ * only right after a user interaction, so `store.collection.openMenu` from
+ * anything but a gesture does nothing.
  */
 const ROW_SELECTOR = '[data-atomic-subject], [data-kanban-card-subject]';
 

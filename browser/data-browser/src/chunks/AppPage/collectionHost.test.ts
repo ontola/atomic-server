@@ -244,6 +244,34 @@ describe('scoped collection view host', () => {
     expect(openMenu).toHaveBeenCalledWith(mine.subject, { x: 110, y: 70 });
   });
 
+  it('opens no menu without a recent user interaction', async () => {
+    const { store, context, mine } = fixture();
+    const openMenu = vi.fn();
+    context.openMenu = openMenu;
+    const menu = () =>
+      collectionRequest(
+        store,
+        context,
+        { action: 'menu', subject: mine.subject, x: 10, y: 20 },
+        active,
+        undefined,
+        (x, y) => ({ x, y }),
+      );
+    const activation = { isActive: false };
+    vi.stubGlobal('navigator', { ...navigator, userActivation: activation });
+
+    try {
+      await menu();
+      expect(openMenu).not.toHaveBeenCalled();
+
+      activation.isActive = true;
+      await menu();
+      expect(openMenu).toHaveBeenCalledWith(mine.subject, { x: 10, y: 20 });
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('cannot create rows with a frame-selected parent or write after frame disposal', async () => {
     const { store, context, mine } = fixture();
     await expect(
