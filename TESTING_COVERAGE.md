@@ -3048,6 +3048,8 @@ panel (memo is per-query, not per-request).
 
 ## Commit delivery and the Loro save cursor
 
+The [invariant register](INVARIANTS.md) records the historical edit/delete delivery race, failed local save and stale datatype tag, with replay instructions pinned to the audited implementation.
+
 The client exports each commit as a delta starting at its save cursor
 (`_loroVersionAtLastSave`). If the cursor ever sits past ops the server never
 received, every later delta is un-importable server-side — and Loro parks such
