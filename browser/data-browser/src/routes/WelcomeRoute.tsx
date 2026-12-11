@@ -2,7 +2,8 @@ import * as React from 'react';
 import { createRoute } from '@tanstack/react-router';
 import { appRoute } from './RootRoutes';
 import { pathNames } from './paths';
-import { RootWelcomeGate } from '../views/RootWelcomeGate';
+import { preloadWelcome, RootWelcomeGate } from '../views/RootWelcomeGate';
+import { Spinner } from '../components/Spinner';
 import { useSettings } from '../helpers/AppSettings';
 import { getLocalServerOrigin } from '../helpers/tauri';
 
@@ -28,6 +29,10 @@ export const WelcomeRoute = createRoute({
     from_portal:
       search.from_portal === true || search.from_portal === 'true' || undefined,
   }),
+  loader: preloadWelcome,
+  pendingComponent: () => <Spinner centered />,
+  pendingMs: 200,
+  pendingMinMs: 0,
   component: WelcomeRouteComponent,
 });
 

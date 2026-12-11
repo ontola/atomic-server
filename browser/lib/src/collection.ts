@@ -979,6 +979,18 @@ export class Collection {
     return url.toString();
   }
 
+  /** A new parent can have locally saved children before its first commit is
+   * delivered. Only the local index can answer for that parent. */
+  private hasUnpostedParent(): boolean {
+    return (
+      this.params.property === core.properties.parent &&
+      typeof this.params.value === 'string' &&
+      !!this.store.outbox.getEntry(
+        this.store.normalizeSubject(this.params.value),
+      )?.signedGenesis
+    );
+  }
+
   private async fetchPage(page: number): Promise<void> {
     // No-op when there's nothing to filter by. Without this, callers who
     // pass an undefined `value` (e.g. `useChildren(undefined)` for tables
@@ -1007,6 +1019,7 @@ export class Collection {
     // connection; without one the local database answers as usual.
     if (
       this.preferServer &&
+      !this.hasUnpostedParent() &&
       (this.store.serverConnected ||
         (await this.store.waitForServerConnected(3000)))
     ) {
@@ -1054,6 +1067,7 @@ export class Collection {
       // empty page instead cost a `/query` per table row for its comments.
       if (
         this.store.serverConnected &&
+        !this.hasUnpostedParent() &&
         !this.store.hasCompletedDriveSyncFor(
           this.params.drive ?? this.store.getDrive(),
         ) &&
@@ -1296,12 +1310,20 @@ export class Collection {
       return 'no-db';
     }
 
+    // A server query cannot include local changes still in the outbox. A
+    // partial drive may have to be completed remotely, but read its local
+    // members first. An opening queue has yet to report those pending edits.
+    const remoteCanAnswerAlone =
+      this.store.serverConnected &&
+      this.store.outbox.hydrated &&
+      this.store.outbox.size === 0;
+
     // While a drive sync is still pulling data, the local database may hold
     // only part of the members (a chat of thousands of messages, say). The
     // server has them all, so let it answer instead of a partial list, and do
     // not queue a query behind the sync's writes first.
     if (
-      this.store.serverConnected &&
+      remoteCanAnswerAlone &&
       this.store.isDriveSyncPulling() &&
       !this.store.hasCompletedDriveSyncFor(drive)
     ) {
@@ -1340,6 +1362,7 @@ export class Collection {
     // unhosted parent has no server to ask, so it waits as long as it takes.
     const result =
       this.store.serverConnected &&
+      !this.hasUnpostedParent() &&
       !(
         typeof this.params.value === 'string' &&
         this.store.isUnhostedSubject(this.params.value)
@@ -1357,7 +1380,7 @@ export class Collection {
 
     // The sync may have started pulling while the query ran.
     if (
-      this.store.serverConnected &&
+      remoteCanAnswerAlone &&
       this.store.isDriveSyncPulling() &&
       !this.store.hasCompletedDriveSyncFor(drive)
     ) {
@@ -1370,7 +1393,12 @@ export class Collection {
     this._assemblingPage = true;
 
     try {
-      return this.finishLocalDbPage(page, result, drive, syncedWhenAsked);
+      return this.finishLocalDbPage(
+        page,
+        result,
+        drive,
+        syncedWhenAsked || this.hasUnpostedParent(),
+      );
     } finally {
       this._assemblingPage = false;
     }
@@ -1678,7 +1706,15 @@ export class Collection {
    * the next local answer believable, so ask once it has finished.
    */
   private retryAfterDriveSync(): void {
-    if (this.pages.has(0) || this._syncRetry) return;
+    if (this._syncRetry) return;
+    // The server can legitimately report an empty page while the local
+    // database is catching up. Recheck it for unacknowledged edits too.
+    if (
+      this.pages.has(0) &&
+      this.store.outbox.hydrated &&
+      this.store.outbox.size === 0
+    )
+      return;
 
     const drive = this.params.drive ?? this.store.getDrive();
 

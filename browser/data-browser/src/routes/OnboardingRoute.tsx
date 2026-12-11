@@ -1,11 +1,16 @@
-import * as React from 'react';
-import { createRoute } from '@tanstack/react-router';
+import { createRoute, lazyRouteComponent } from '@tanstack/react-router';
 import { appRoute } from './RootRoutes';
 import { pathNames } from './paths';
-import { FullScreenNewIdentityPage } from '../views/FullScreenNewIdentityPage';
+import { Spinner } from '../components/Spinner';
 
 export const OnboardingRoute = createRoute({
   path: pathNames.onboarding,
-  component: () => <FullScreenNewIdentityPage />,
+  component: lazyRouteComponent(
+    () => import('../views/FullScreenNewIdentityPage'),
+    'FullScreenNewIdentityPage',
+  ),
+  pendingComponent: () => <Spinner centered />,
+  pendingMs: 200,
+  pendingMinMs: 0,
   getParentRoute: () => appRoute,
 });

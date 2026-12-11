@@ -60,7 +60,7 @@ export function TimerToolbar({
 
               if (typeof start === 'number' && typeof end !== 'number') {
                 await row.set(endProp.subject, stamp, false);
-                await row.save();
+                await row.save({ localFirst: true });
               }
             }
           } catch {
@@ -80,7 +80,7 @@ export function TimerToolbar({
           isA: tableClass.subject,
           propVals: await withTableRowDefaults(store, tableSubject, propVals),
         });
-        await row.save();
+        await row.save({ localFirst: true });
         store.notifyResourceManuallyCreated(row);
         // The grid freezes its member count at first load and renders anything
         // past it as a session draft, so a new row is invisible until the count

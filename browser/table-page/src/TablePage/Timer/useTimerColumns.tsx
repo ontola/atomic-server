@@ -49,7 +49,7 @@ async function stopAllRunning(
       readInstant(values, endProp) === undefined
     ) {
       await row.set(endProp, stamp, false);
-      await row.save();
+      await row.save({ localFirst: true });
     }
   }
 }
@@ -121,7 +121,7 @@ export function useTimerColumns(
         // A restarted entry must not keep its old end, or it reads as finished
         // the moment it starts.
         row.remove(endSubject);
-        await row.save();
+        await row.save({ localFirst: true });
       })().catch(() => undefined);
     },
     [store, collection, startSubject, endSubject, exclusive],
@@ -182,7 +182,7 @@ export function useTimerColumns(
           isA: tableClass.subject,
           propVals,
         });
-        await row.save();
+        await row.save({ localFirst: true });
         store.notifyResourceManuallyCreated(row);
         onEntryCreated();
       })().catch(() => undefined);
@@ -209,7 +209,7 @@ export function useTimerColumns(
 
         const row = store.getResourceLoading(subject);
         await row.set(endSubject, Date.now(), false);
-        await row.save();
+        await row.save({ localFirst: true });
       })().catch(() => undefined);
     },
     [store, endSubject],

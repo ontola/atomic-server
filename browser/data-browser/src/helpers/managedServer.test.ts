@@ -26,7 +26,50 @@ describe('public node metadata', () => {
     expect(fetcher).toHaveBeenCalledWith('http://localhost:9894/server', {
       headers: { Accept: 'application/ad+json' },
       credentials: 'omit',
+      signal: expect.any(AbortSignal),
     });
+  });
+
+  it('aborts a stalled response body at the deadline and propagates the timeout', async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal('fetch', async (_url: string, { signal }: RequestInit) => ({
+      ok: true,
+      json: () =>
+        new Promise((_resolve, reject) => {
+          signal!.addEventListener('abort', () => reject(signal!.reason));
+        }),
+    }));
+
+    try {
+      const timedOut = expect(
+        fetchManagedInfo('https://node.example'),
+      ).rejects.toThrow('Server timed out. Try again');
+      await vi.advanceTimersByTimeAsync(10_000);
+      await timedOut;
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('retains the caller’s reason when a lookup is cancelled', async () => {
+    const caller = new AbortController();
+    vi.stubGlobal(
+      'fetch',
+      (_url: string, { signal }: RequestInit) =>
+        new Promise((_resolve, reject) => {
+          signal!.addEventListener('abort', () => reject(signal!.reason));
+        }),
+    );
+    const lookup = fetchManagedInfo('https://node.example', caller.signal);
+    caller.abort();
+    await expect(lookup).rejects.toBe(caller.signal.reason);
+  });
+
+  it('keeps the legacy fallback when a node has no metadata endpoint', async () => {
+    vi.stubGlobal('fetch', async () => new Response(null, { status: 404 }));
+    await expect(fetchManagedInfo('https://node.example')).resolves.toBe(
+      EMPTY_NODE_INFO,
+    );
   });
 });
 

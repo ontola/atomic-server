@@ -1,5 +1,7 @@
 import { describe, it, vi } from 'vitest';
 import { Agent } from './agent.js';
+import { AtomicError, ErrorType } from './error.js';
+import { noteOriginReachable } from './origin-backoff.js';
 import { JSCryptoProvider } from './CryptoProvider.js';
 import { decodeB64 } from './base64.js';
 import {
@@ -11,7 +13,7 @@ import {
 import { core } from './ontologies/core.js';
 import { server } from './ontologies/server.js';
 import { Store } from './store.js';
-import { testStore } from './test-store.js';
+import { mockLocalPersistence, testStore } from './test-store.js';
 
 const GENESIS = 'https://atomicdata.dev/properties/genesis';
 const FAVORITES = 'https://atomicdata.dev/properties/favorites';
@@ -107,6 +109,131 @@ describe('deterministic personal drive', () => {
     expect(second).toBe(first);
   });
 
+  it('does not persist unchanged home links when provisioning the welcome drive', async ({
+    expect,
+  }) => {
+    const { store } = await testStore();
+    const keys = await Agent.generateKeyPair();
+    const agent = new Agent(
+      new JSCryptoProvider(keys.privateKey),
+      `atomic:agent:${keys.publicKey}`,
+    );
+    store.setAgent(agent);
+    const put = mockLocalPersistence(store);
+    store.setServerUrl(store.getServerUrl(), { connect: false });
+    const profile = store.getResourceLoading(agent.subject!, {
+      newResource: true,
+    });
+    await profile.set(core.properties.isA, [core.classes.agent], false);
+    await profile.save();
+    const home = await store.ensurePrivateDrive();
+    expect(profile.get(core.properties.personalDrive)).toBe(home.subject);
+
+    put.mockClear();
+    await store.ensurePrivateDrive();
+    expect(put).not.toHaveBeenCalled();
+
+    // Pending edits still reach the normal save boundary.
+    await home.set(core.properties.name, 'Renamed at home', false);
+    await store.ensurePrivateDrive();
+    expect(put.mock.calls.some(([subject]) => subject === home.subject)).toBe(
+      true,
+    );
+  });
+
+  it('can retry a fresh personal drive without fetching its locally saved agent or home', async ({
+    expect,
+  }) => {
+    const { store, agentDID } = await testStore();
+    const profile = store.getResourceLoading(agentDID, { newResource: true });
+    await profile.set(
+      core.properties.publicKey,
+      await store.getAgent()!.getPublicKey(),
+      false,
+    );
+    await profile.set(core.properties.isA, [core.classes.agent], false);
+    await profile.save();
+    const options = { localFirst: true, freshAgent: profile };
+    const home = await store.getAgent()!.privateDriveSubject();
+    const fetch = vi.spyOn(store, 'fetchResourceFromServer');
+    const createOntology = vi
+      .spyOn(store, 'createDefaultOntology')
+      .mockRejectedValueOnce(new Error('checkpoint unavailable'));
+
+    await expect(store.ensurePrivateDrive(undefined, options)).rejects.toThrow(
+      'checkpoint unavailable',
+    );
+    const retried = await store.ensurePrivateDrive(undefined, options);
+
+    expect(retried.subject).toBe(home);
+    expect(retried.get(server.properties.defaultOntology)).toBeTruthy();
+    expect(retried.getSubjects(server.properties.drives)).toEqual([home]);
+    expect(profile.get(core.properties.personalDrive)).toBe(home);
+    expect(createOntology).toHaveBeenCalledTimes(2);
+    expect(fetch.mock.calls.map(([subject]) => subject)).not.toContain(
+      agentDID,
+    );
+    expect(fetch.mock.calls.map(([subject]) => subject)).not.toContain(home);
+  });
+
+  it('retains the first home genesis across early 404s and a cold cache read', async ({
+    expect,
+  }) => {
+    const { store } = await testStore();
+    store.setServerConnected(false);
+    mockLocalPersistence(store);
+    const id = await store.getAgent()!.privateDriveSubject();
+    const placeholder = store.getResourceLoading(id, { newResource: true });
+    placeholder.setError(
+      new AtomicError('No such home yet', ErrorType.NotFound),
+    );
+    const home = await store.ensurePrivateDrive();
+    expect(home.isReady()).toBe(true);
+    const first = store.outbox.getEntry(id)!.signedGenesis!;
+    expect(first).toBeDefined();
+
+    // The setup fixture rejected the initial profile GET as unreachable.
+    noteOriginReachable(store.getServerUrl());
+    store.injectFetch(async () => new Response('Not found', { status: 404 }));
+    expect(
+      (
+        await store.fetchResourceFromServer(id, { noWebSocket: true })
+      ).isReady(),
+    ).toBe(true);
+    store.evictResource(id, false);
+    const localRead = vi
+      .spyOn(store, 'getLocalResource')
+      .mockResolvedValue(home);
+    expect(await store.ensurePrivateDrive()).toBe(home);
+    expect(localRead).toHaveBeenCalledWith(id);
+    expect(store.outbox.getEntry(id)?.signedGenesis).toBe(first);
+
+    const ingress = vi.spyOn(store, 'applyIncoming');
+    store.injectFetch(
+      async () => new Response('Access denied', { status: 401 }),
+    );
+    await store.fetchResourceFromServer(id, { noWebSocket: true });
+    expect(ingress).toHaveBeenCalledWith(
+      expect.objectContaining({
+        source: 'http-fetch',
+        resource: expect.objectContaining({
+          error: expect.objectContaining({ type: ErrorType.Unauthorized }),
+        }),
+      }),
+    );
+    store.outbox.clearGenesis(id);
+    store.injectFetch(async () => new Response('Not found', { status: 404 }));
+    await store.fetchResourceFromServer(id, { noWebSocket: true });
+    expect(ingress).toHaveBeenCalledWith(
+      expect.objectContaining({
+        source: 'http-fetch',
+        resource: expect.objectContaining({
+          error: expect.objectContaining({ type: ErrorType.NotFound }),
+        }),
+      }),
+    );
+  });
+
   it('does not rename a personal drive the user has titled', async ({
     expect,
   }) => {
@@ -133,6 +260,93 @@ describe('deterministic personal drive', () => {
     expect(listed).toContain(extra.subject);
     expect(extra.subject).not.toBe(personal.subject);
   });
+
+  it.for([
+    'complete',
+    'remote link',
+    'unverified',
+    'incomplete',
+    'other server',
+    'signed out',
+    'legacy home',
+  ])(
+    'checks the agent link for an additional drive only when needed (%s)',
+    async (state, { expect }) => {
+      const { store, agentDID } = await testStore();
+      const agent = store.getAgent()!;
+      const profile = store.getResourceLoading(agentDID, { newResource: true });
+      await profile.set(core.properties.isA, [core.classes.agent], false);
+      await profile.set(
+        core.properties.publicKey,
+        await agent.getPublicKey(),
+        false,
+      );
+      await profile.save();
+      const home = await store.createDrive('Home', {
+        freshAgent: profile,
+        localFirst: true,
+      });
+
+      if (state === 'remote link' || state === 'unverified') {
+        const revalidate = vi.spyOn(store, 'fetchResourceFromServer');
+        if (state === 'remote link') revalidate.mockResolvedValueOnce(profile);
+        else revalidate.mockRejectedValueOnce(new Error('Offline'));
+        await store.ensurePrivateDrive(undefined, { localFirst: true });
+        revalidate.mockRestore();
+      }
+
+      if (state === 'signed out') {
+        store.setAgent(undefined);
+        store.setAgent(agent);
+      }
+
+      if (state === 'incomplete')
+        home.remove(server.properties.defaultOntology);
+
+      if (state === 'other server') {
+        store.setServerUrl('https://other.example.com');
+        store.setServerConnected(true);
+      }
+
+      if (state === 'legacy home') agent.initialDrive = 'atomic:old-home';
+
+      const reading = Promise.withResolvers<void>();
+      const allowRead = Promise.withResolvers<void>();
+      const fetch = store.fetchResourceFromServer.bind(store);
+      vi.spyOn(store, 'fetchResourceFromServer').mockImplementation(
+        async (subject, options) => {
+          if (subject !== agentDID) return fetch(subject, options);
+          reading.resolve();
+          await allowRead.promise;
+
+          return profile;
+        },
+      );
+
+      const creating = store.createDrive('Project', {
+        personal: false,
+        localFirst: true,
+      });
+
+      try {
+        expect(
+          await Promise.race([
+            creating.then(() => 'created'),
+            reading.promise.then(() => 'read'),
+          ]),
+        ).toBe(
+          state === 'complete' || state === 'remote link' ? 'created' : 'read',
+        );
+      } finally {
+        allowRead.resolve();
+        const extra = await creating;
+        expect(home.getSubjects(server.properties.drives)).toContain(
+          extra.subject,
+        );
+        store.setServerConnected(false);
+      }
+    },
+  );
 
   it('unions lists from a previous random-DID home onto the derived drive', async ({
     expect,

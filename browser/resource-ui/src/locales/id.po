@@ -528,6 +528,7 @@ msgstr "Terhubung"
 
 #: ../data-browser/src/components/AI/ProviderStatus.tsx
 #: ../data-browser/src/components/AI/ProviderStatus.tsx
+#: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
 msgid "Checking server…"
 msgstr "Memeriksa server…"
 
@@ -6184,10 +6185,6 @@ msgstr "Buka cadangan Anda, lalu pilih kunci sandi akun Anda. Metode pemulihan y
 #: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
 msgid "Unlock this drive"
 msgstr "Buka kunci drive ini"
-
-#: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
-msgid "Loading account"
-msgstr "Memuat akun"
 
 #: ../data-browser/src/components/AccountRecoveryCard.tsx
 msgid "Unlock with recovery code"
@@ -12975,6 +12972,7 @@ msgstr "Tambahkan tampilan"
 msgid "Guest"
 msgstr "Tamu"
 
+#: ../data-browser/src/components/forms/NewForm/CustomCreateActions/CustomForms/NewDriveDialog.tsx
 #: ../data-browser/src/routes/NewDriveRoute.tsx
 msgid "Creating your drive…"
 msgstr "Membuat drive Anda…"
@@ -14532,3 +14530,9 @@ msgstr "Drive ini tidak dicadangkan. Drive ini memerlukan {0}, dan Cloud Vault m
 #: ../data-browser/src/components/Vault/VaultPanel.tsx
 msgid "New changes are not being backed up. They need {0}, and Cloud Vault stores at most {1} in one backup."
 msgstr "Perubahan baru tidak dicadangkan. Perubahan ini memerlukan {0}, dan Cloud Vault menyimpan paling banyak {1} dalam satu cadangan."
+
+#: ../data-browser/src/helpers/managedServer.ts
+#: ../data-browser/src/views/InvitePage.tsx
+#: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
+msgid "Server timed out. Try again"
+msgstr "Server tidak merespons tepat waktu. Coba lagi"

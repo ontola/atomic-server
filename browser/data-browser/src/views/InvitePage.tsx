@@ -42,19 +42,27 @@ import { styled } from 'styled-components';
 /** A View that opens an invite */
 function InvitePage({ resource }: ResourcePageProps): JSX.Element {
   const store = useStore();
-  const [signupTarget, setSignupTarget] = useState<string | null>();
+  const [signupTarget, setSignupTarget] = useState<string | null | false>();
+  const [lookupAttempt, setLookupAttempt] = useState(0);
   useEffect(() => {
     let active = true;
-    void fetchManagedInfo(store.getServerUrl()).then(info => {
-      const token = new URL(resource.subject).searchParams.get('token');
-      if (active)
-        setSignupTarget(token ? (inviteSignupUrl(info, token) ?? null) : null);
-    });
+    void fetchManagedInfo(store.getServerUrl()).then(
+      info => {
+        const token = new URL(resource.subject).searchParams.get('token');
+        if (active)
+          setSignupTarget(
+            token ? (inviteSignupUrl(info, token) ?? null) : null,
+          );
+      },
+      () => {
+        if (active) setSignupTarget(false);
+      },
+    );
 
     return () => {
       active = false;
     };
-  }, [store, resource.subject]);
+  }, [store, resource.subject, lookupAttempt]);
   const [usagesLeft] = useNumber(resource, server.properties.usagesLeft);
   const [write] = useBoolean(resource, server.properties.write);
   const [description] = useString(resource, core.properties.description);
@@ -288,7 +296,8 @@ function InvitePage({ resource }: ResourcePageProps): JSX.Element {
   const [accepted, setAccepted] = useState(false);
 
   async function handleNew() {
-    if (creating || signupTarget === undefined) return;
+    if (creating || signupTarget === undefined || signupTarget === false)
+      return;
 
     if (signupTarget) {
       window.location.assign(signupTarget);
@@ -498,6 +507,15 @@ function InvitePage({ resource }: ResourcePageProps): JSX.Element {
                   }}
                 >
                   Accept as {agentTitle}
+                </CtaButton>
+              ) : signupTarget === false ? (
+                <CtaButton
+                  onClick={() => {
+                    setSignupTarget(undefined);
+                    setLookupAttempt(attempt => attempt + 1);
+                  }}
+                >
+                  Server timed out. Try again
                 </CtaButton>
               ) : (
                 <>

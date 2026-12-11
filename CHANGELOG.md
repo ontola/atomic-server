@@ -7,6 +7,10 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+- New workspaces open faster when the browser has finished downloading the optional catalog of built-in resources and indexes. Table creation groups local writes, and new empty drives show their starter actions as soon as their local children have loaded.
+
+- The browser loads less JavaScript on startup, shows progress when creating a drive, and opens new tables and the first workspace sooner. Sign-in stays available while a slow server checks whether it accepts new drives.
+- Saving a resource skips unchanged index entries and avoids reloading the Commit schema for its signed envelope.
 - Cloud Vault: whether a deleted resource stays deleted no longer depends on the order of the device ids. A deletion wins over edits made without knowing of it, and a resource re-created after the deletion survives. This also holds when the deletion reached the vault in a checkpoint. Packs gain optional `recreated_after` and `deleted_at` fields that older clients ignore.
 - Cloud Vault: a tab that still has a deleted resource open no longer puts the deleted content back into a resource another device re-created under the same address. The pull hands the re-created resource to the tab in place of its copy.
 - Cloud Vault says when a backup is too large to store (64 MiB per object) instead of failing silently: the drive is no longer shown as backed up and the vault panel gives the reason.

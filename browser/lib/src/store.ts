@@ -55,6 +55,7 @@ import {
   RequestCancelledError,
   ErrorType,
   isTransportError,
+  isNotFound,
   isUnreachableLoopbackSubject,
   UNHOSTED_NOT_FOUND_MESSAGE,
   notInHostStoreMessage,
@@ -81,6 +82,7 @@ import {
   SaveQueuedError,
   unknownSubject,
   type ResourceReadState,
+  type SaveOptions,
 } from './resource.js';
 import {
   type SearchOpts,
@@ -514,6 +516,11 @@ function searchDebug(...args: unknown[]): void {
 }
 
 export interface CreateDriveOpts {
+  /** Return after the durable browser checkpoint; deliver to the node in the background. */
+  localFirst?: boolean;
+  /** Complete Agent row saved by the caller for a key it just generated on this
+   * device. Only that new identity can have no existing personal drive elsewhere. */
+  freshAgent?: Resource;
   /** Create the drive unhosted: no server hosts it until explicit hosting enrollment. */
   unhosted?: boolean;
   /** Shown on the drive page. Personal drives default to 'Your personal drive.'. */
@@ -760,6 +767,18 @@ function describeError(e: unknown): string {
   }
 }
 
+/** A sibling save failed. Subjects that completed at the requested save boundary
+ * are listed in input order, including siblings that finished after the failure. */
+export class ResourceBatchSaveError extends Error {
+  constructor(
+    cause: unknown,
+    public readonly savedSubjects: readonly string[],
+  ) {
+    super(describeError(cause), { cause });
+    this.name = 'ResourceBatchSaveError';
+  }
+}
+
 /** How long a refused-drive lookup that found nothing is trusted. */
 const REFUSED_DRIVE_RETRY_MS = 30_000;
 
@@ -843,6 +862,8 @@ export class Store {
   /** Agent subjects already re-checked against the server this session — see
    *  the agent branch in {@link fetchResourceWithLocalFallback}. */
   private _revalidatedAgents: Set<string> = new Set();
+  /** Home linked in this store for the current identity and server. */
+  private linkedHome?: Resource;
 
   /**
    * Subjects this store has destroyed — the in-memory half of the tombstone
@@ -927,7 +948,7 @@ export class Store {
     // an existing timer: a fresh edit (due now) must not wait behind a failing
     // entry's backoff window, and a drain that skipped only-backing-off entries
     // must still re-arm so they retry when due.
-    const dueAt = this.outbox.nextDueAt();
+    const dueAt = this.outbox.nextDueAt(this.canDrainOutboxEntry);
 
     // `undefined` means nothing is drainable (e.g. every entry is blocked on an
     // unrecoverable 401). Don't arm a timer — those wait for a fresh edit.
@@ -1938,6 +1959,7 @@ export class Store {
     await this.outbox.whenHydrated();
 
     if (this.outbox.size === 0 || !this.getAgent()) return;
+    await LoroLoader.ensure();
     perfMark('store.syncDirtyResources.subjects', { count: this.outbox.size });
     this.emitSyncStatus();
 
@@ -1945,6 +1967,7 @@ export class Store {
       await this.outbox.drain({
         sort: this.sortOutboxEntries,
         tierOf: this.outboxTierOf,
+        canDrain: this.canDrainOutboxEntry,
         drainSubject: this.drainOutboxSubject,
         isTerminalError: (_entry, e) => {
           const msg = e instanceof Error ? e.message : String(e);
@@ -2088,8 +2111,8 @@ export class Store {
    * The ordering tier of an outbox subject: `[priority, depth]`. Entries in
    * one tier have no ordering dependency on each other, so the outbox drains
    * them concurrently (pipelined COMMITs) and barriers between tiers; see
-   * `OutboxDrainContext.tierOf`. Subjects whose resource is not loaded
-   * report depth 0, as the sort always did.
+   * `OutboxDrainContext.tierOf`. A cold queue gets its parent edges from its
+   * signed creations before any of the resources have loaded.
    */
   private outboxTier(subject: string): [number, number] {
     let priority = 2;
@@ -2100,9 +2123,7 @@ export class Store {
     let current = subject;
 
     while (depth < 20) {
-      const r = this.resources.get(current);
-      if (!r) break;
-      const parent = r.get(core.properties.parent) as string | undefined;
+      const parent = this.outboxParent(current);
       if (!parent || parent === current) break;
       depth++;
       current = parent;
@@ -2110,6 +2131,55 @@ export class Store {
 
     return [priority, depth];
   }
+
+  // Legacy outbox rows already hold the original signed Loro update. Decode
+  // a cold row at most once while sorting or checking the delivery barrier.
+  private coldGenesisParents = new WeakMap<Commit, string | undefined>();
+
+  private outboxParent(subject: string): string | undefined {
+    const live = this.resources.get(subject);
+
+    if (live?.isReady()) {
+      const parent = live.get(core.properties.parent);
+
+      return typeof parent === 'string'
+        ? this.normalizeSubject(parent)
+        : undefined;
+    }
+
+    const genesis = this.outbox.getEntry(subject)?.signedGenesis;
+    if (!genesis) return undefined;
+    if (this.coldGenesisParents.has(genesis))
+      return this.coldGenesisParents.get(genesis);
+
+    let parent = genesis.set?.[core.properties.parent];
+
+    if (parent === undefined && genesis.loroUpdate) {
+      // The scheduler can ask before WASM has opened. The drain itself waits
+      // for initialization, so never cache that temporary lack of an answer.
+      if (!LoroLoader.isLoaded()) return undefined;
+      const restored = new Resource(subject);
+      restored.importLoroUpdate(genesis.loroUpdate);
+      parent = restored.get(core.properties.parent);
+    }
+
+    const normalized =
+      typeof parent === 'string' ? this.normalizeSubject(parent) : undefined;
+    this.coldGenesisParents.set(genesis, normalized);
+
+    return normalized;
+  }
+
+  private canDrainOutboxEntry = (entry: OutboxEntry): boolean => {
+    if (entry.signedDestroy) return true;
+    const parent = this.outboxParent(entry.subject);
+
+    return (
+      !parent ||
+      parent === entry.subject ||
+      !this.outbox.getEntry(parent)?.signedGenesis
+    );
+  };
 
   /**
    * Whether `subject`'s parent is itself still waiting in the outbox. An
@@ -2120,7 +2190,7 @@ export class Store {
    * order below, after its parent, instead of first.
    */
   private hasQueuedParent(subject: string): boolean {
-    const parent = this.resources.get(subject)?.get(core.properties.parent);
+    const parent = this.outboxParent(subject);
 
     return (
       typeof parent === 'string' &&
@@ -2202,6 +2272,7 @@ export class Store {
    *  replay accept.
    */
   private drainOutboxSubject = async (subject: string): Promise<void> => {
+    await this.outbox.waitForCheckpoint(subject);
     let entry = this.outbox.getEntry(subject);
     if (!entry) return;
 
@@ -2234,20 +2305,10 @@ export class Store {
 
     const endpoint = new URL('/commit', this.serverUrl).toString();
 
-    // Step 0: a queued destroy supersedes everything else for this subject.
-    // Handled BEFORE the cold-drain `getResource` below, which would refetch
-    // the (server-side still existing) resource and resurrect it locally.
-    if (entry.signedDestroy) {
-      await this.drainDestroy(subject, entry.signedDestroy, endpoint, {
-        neverSynced: !!entry.signedGenesis,
-      });
-
-      return;
-    }
-
     const db = this.clientDb;
     const agentAtStart = this.getAgent();
     const transportAtStart = this.commitTransport;
+    const destroyAtStart = entry.signedDestroy;
     const boundary = transportAtStart ? 'host-accepted' : 'server-accepted';
     const durable = db?.supportsDurablePersistence === true;
 
@@ -2258,11 +2319,33 @@ export class Store {
         transportAtStart !== this.commitTransport ||
         endpoint !== new URL('/commit', this.serverUrl).toString() ||
         entry !== this.outbox.getEntry(subject) ||
-        entry?.signedDestroy
+        entry?.signedDestroy !== destroyAtStart
       ) {
         throw new RequestCancelledError('Save queue changed during delivery');
       }
     };
+
+    const post = async (commit: Commit) => {
+      try {
+        return await this.postCommit(commit, endpoint);
+      } finally {
+        // A refusal from a previous server or identity must not drop or
+        // back off the active queue. Wait for a concurrent checkpoint too.
+        await this.outbox.waitForCheckpoint(subject);
+        assertCurrent();
+      }
+    };
+
+    // Step 0: a queued destroy supersedes everything else for this subject.
+    // Handled BEFORE the cold-drain `getResource` below, which would refetch
+    // the (server-side still existing) resource and resurrect it locally.
+    if (entry.signedDestroy) {
+      await this.drainDestroy(subject, entry.signedDestroy, post, {
+        neverSynced: !!entry.signedGenesis,
+      });
+
+      return;
+    }
 
     let offlineSnapshotLoaded = false;
 
@@ -2335,8 +2418,7 @@ export class Store {
           ?.appliedCommitSignatures.add(genesis.signature);
       }
 
-      const created = await this.postCommit(genesis, endpoint);
-      assertCurrent();
+      const created = await post(genesis);
       // Publish the acknowledgement before ResourceSaved listeners decide
       // whether this new resource can be subscribed on the server.
       this.outbox.clearGenesis(subject);
@@ -2468,7 +2550,10 @@ export class Store {
         // existing personal drive) still enqueue a baseline. Clear them only
         // after reading that snapshot, never from a possibly stale server copy.
         this.outbox.clearBaseVersion(subject);
-        this.outbox.clearDirty(subject);
+        this.outbox.clearDirty(
+          subject,
+          durable ? resource.getLoroDoc()?.oplogVersion().toJSON() : undefined,
+        );
         this.emitSyncStatus();
 
         return;
@@ -2484,7 +2569,10 @@ export class Store {
       }
 
       this.outbox.clearBaseVersion(subject);
-      this.outbox.clearDirty(subject);
+      this.outbox.clearDirty(
+        subject,
+        durable ? resource.getLoroDoc()?.oplogVersion().toJSON() : undefined,
+      );
       this.emitSyncStatus();
 
       return;
@@ -2513,10 +2601,27 @@ export class Store {
     let created: Commit;
 
     try {
-      created = await this.postCommit(commit, endpoint);
-      assertCurrent();
+      created = await post(commit);
       this.saveAcceptances.set(resource.__internalObject, { boundary });
     } catch (e) {
+      if (e instanceof RequestCancelledError) throw e;
+      const message = e instanceof Error ? e.message : String(e);
+      const code = e instanceof AtomicError ? e.code : undefined;
+
+      if (isTerminalCommitError(message, code)) {
+        // A correction made during the POST has never been tried. Keep the
+        // old cursor so the next attempt includes the corrected state.
+        if (
+          resource.getLoroDoc()?.oplogVersion().compare(versionAfterExport) !==
+          0
+        )
+          throw new RequestCancelledError(
+            'Resource changed during the refused save',
+          );
+        if (durable)
+          this.outbox.guardRemovalThrough(subject, versionAfterExport.toJSON());
+      }
+
       // Pending-deps rejection: the delta we just sent starts past ops the
       // server never received (an earlier commit was lost after the save
       // cursor advanced). Retrying the same delta can never succeed — the
@@ -2524,13 +2629,7 @@ export class Store {
       // drain attempt (scheduled by the outbox backoff) exports a
       // self-contained snapshot, which the server can always merge; that
       // re-delivers the lost range too.
-      if (
-        e instanceof Error &&
-        isPendingDepsRefusal(
-          e.message,
-          e instanceof AtomicError ? e.code : undefined,
-        )
-      ) {
+      if (isPendingDepsRefusal(message, code)) {
         assertCurrent();
         resource.clearLoroSaveCursor();
         if (durable) await resource.checkpointPendingSave(undefined, true);
@@ -2543,6 +2642,17 @@ export class Store {
     const commitId = commitIdOf(created);
 
     if (commitId) {
+      // A key-derived agent profile is created by an ordinary commit. Unlike
+      // a signed genesis, signing this delta did not clear the draft flag.
+      // Its accepted profile must now enqueue subsequent editor changes.
+      if (
+        resource.new &&
+        boundary === 'server-accepted' &&
+        isAgentSubject(subject) &&
+        resource.hasClasses(core.classes.agent) &&
+        resource.get(core.properties.publicKey) === agentPublicKey(subject)
+      )
+        resource.new = false;
       resource.setLastCommitValue(commitId);
       resource.applyToStore('local-acked', { commitId });
     }
@@ -2553,11 +2663,6 @@ export class Store {
     // dirty until the next drain pass.
     resource.markLoroSavedAt(versionAfterExport);
 
-    // The offline baseline (if any) has now been exported and acked — the
-    // cursor sits at or past it, so drop it. Any still-dirty ops past the
-    // cursor are online edits with the live cursor as their baseline.
-    this.outbox.clearBaseVersion(subject);
-
     // Did this commit capture everything, or did the user type more
     // during the `await postCommit` round-trip? Compute BEFORE firing
     // `notifyResourceSaved` so the `_dirty` flag is already cleared
@@ -2566,8 +2671,12 @@ export class Store {
     const caughtUp = !resource.hasOpsPastSaveCursor();
 
     if (caughtUp) {
+      this.outbox.clearBaseVersion(subject);
       resource.markSynced();
-      this.outbox.clearDirty(subject);
+      this.outbox.clearDirty(
+        subject,
+        durable ? versionAfterExport.toJSON() : undefined,
+      );
 
       // Persist the now-synced state to the local ClientDb (OPFS). The
       // `applyToStore('local-acked')` above ran while this subject still had a
@@ -2583,6 +2692,12 @@ export class Store {
       // against the pre-edit index.
       this.addResource(resource, { skipCommitCompare: true });
     } else {
+      // The next drain, including after reload, must recover the pending
+      // snapshot and export only the edits beyond this acknowledgement.
+      if (entry.baseVersion) {
+        entry.baseVersion = encodeB64(versionAfterExport.encode());
+      }
+
       this.outbox.markDirty(subject);
     }
 
@@ -2610,7 +2725,7 @@ export class Store {
   private async drainDestroy(
     subject: string,
     destroy: Commit,
-    endpoint: string,
+    post: (commit: Commit) => Promise<Commit>,
     opts: { neverSynced: boolean },
   ): Promise<void> {
     if (!opts.neverSynced) {
@@ -2623,7 +2738,7 @@ export class Store {
       }
 
       try {
-        await this.postCommit(destroy, endpoint);
+        await post(destroy);
       } catch (e) {
         const msg = e instanceof Error ? e.message : String(e);
 
@@ -3012,13 +3127,37 @@ export class Store {
     return isTransportError(got.error) ? 'unreachable' : 'answered';
   }
 
+  /** Before the first server acknowledgement, its 404 can race the durable
+   * local creation. Only a signed genesis checkpoint proves the local row;
+   * an ordinary dirty edit or a permissions error cannot override a refusal. */
+  private isPendingGenesisNotFound(
+    resource: Resource | undefined,
+    error?: Error,
+  ): boolean {
+    if (
+      !resource ||
+      !isNotFound(error) ||
+      (resource.error && !isNotFound(resource.error)) ||
+      !this.hasRenderableContent(resource)
+    )
+      return false;
+    const genesis = this.outbox.getEntry(resource.subject)?.signedGenesis;
+
+    return (
+      !!genesis &&
+      resource.getLastCommitForChain() === commitSubject(genesis.signature)
+    );
+  }
+
   /** Mark a resource as errored + not-loading + notify. No-op if
    *  the subject isn't in the store. */
   private failResource(subject: string, error: Error): void {
     const resource = this.getResolved(subject);
     if (!resource) return;
     resource.loading = false;
-    resource.setError(error);
+    if (this.isPendingGenesisNotFound(resource, error))
+      resource.error = undefined;
+    else resource.setError(error);
     this.notify(resource);
   }
 
@@ -3382,6 +3521,70 @@ export class Store {
     }
   }
 
+  /** A node that has never stored an agent serves its public key and class
+   * from a synthetic document with peer 0. The first accepted commit starts
+   * from an empty document on that node. Importing the synthetic ops into
+   * our saved profile would make its next edit depend on history the node
+   * discards when it accepts the profile. */
+  private isSupersededAgentLookup(change: IncomingChange): boolean {
+    const subject = change.resource?.subject ?? change.subject;
+    if (
+      !isAgentSubject(subject) ||
+      change.commitId ||
+      (change.source !== 'ws-pending-get' &&
+        change.source !== 'ws-sub-push' &&
+        change.source !== 'http-fetch')
+    )
+      return false;
+
+    const local = this.getResolved(subject);
+    const key = agentPublicKey(subject);
+    if (
+      !local?.isReady() ||
+      !local.hasClasses(core.classes.agent) ||
+      local.get(core.properties.publicKey) !== key ||
+      !(
+        local.getLastCommitForChain() || this.outbox.hasPending(local.subject)
+      ) ||
+      change.resource?.error ||
+      change.resource?.getLastCommitForChain() ||
+      !LoroLoader.isLoaded()
+    )
+      return false;
+
+    try {
+      let doc = change.resource?.getLoroDoc();
+
+      if (!doc && change.loroBytes) {
+        doc = new LoroLoader.Loro.LoroDoc();
+        if (doc.import(change.loroBytes).pending) return false;
+      }
+
+      if (!doc) return false;
+      const peers = doc.oplogVersion().toJSON();
+      if (
+        peers.size !== 1 ||
+        !peers.has('0') ||
+        doc.getChangeAt({ peer: '0', counter: 0 }).timestamp !== 0
+      )
+        return false;
+      // An imported or invited profile can also lack lastCommit. Only the
+      // node's deterministic public key, class and read grant are a fallback.
+      const props = doc.getMap('properties');
+      const keys = props.keys();
+
+      return (
+        keys.length === 3 &&
+        props.get(core.properties.publicKey) === key &&
+        keys.includes(core.properties.isA) &&
+        keys.includes(core.properties.read)
+      );
+    } catch {
+      // Let the normal import path report a malformed response.
+      return false;
+    }
+  }
+
   /**
    * Single ingress for resource state from any source: subject
    * normalisation, commit-id dedup, Loro hydration, atomic OPFS
@@ -3401,16 +3604,31 @@ export class Store {
     )
       return 'deduped';
 
+    if (this.isSupersededAgentLookup(change)) {
+      if (change.resource && change.subject !== change.resource.subject) {
+        this.aliases.set(
+          this.normalizeSubject(change.subject),
+          this.normalizeSubject(change.resource.subject),
+        );
+      }
+
+      return 'deduped';
+    }
+
     // Resource-direct path: caller is the authoritative producer.
     if (change.resource) {
       if (
-        change.source === 'local-acked' &&
-        change.commitId &&
-        change.resource.error instanceof AtomicError &&
-        change.resource.error.type === ErrorType.NotFound
+        isNotFound(change.resource.error) &&
+        (change.source === 'local-acked' ||
+          ((change.source === 'local-pre-push' ||
+            change.source === 'offline-replay') &&
+            this.isPendingGenesisNotFound(
+              change.resource,
+              change.resource.error,
+            )))
       ) {
-        // A pre-genesis lookup may fail while the creation is in flight.
-        // The server acknowledgement proves that this resource now exists.
+        // A read may fail before creation. Either acknowledgement establishes
+        // this copy: its first durable local checkpoint or the server receipt.
         change.resource.error = undefined;
         change.resource.loading = false;
       }
@@ -3996,6 +4214,64 @@ export class Store {
     return resource;
   }
 
+  /** True when a snapshot and its delivery queue share the local database. */
+  public get canBatchLocalSaves(): boolean {
+    const db = this.getClientDb();
+
+    return (
+      !this.requireOnlineWrites &&
+      db?.supportsDurablePersistence === true &&
+      this.outbox.isStoredIn(db)
+    );
+  }
+
+  /**
+   * Save independent siblings after their parents exist, returning their subjects
+   * in order. Factories are called in order and only for the current group.
+   * Local checkpoints can share a worker batch. A server-backed save finishes
+   * before the next sibling is created. On failure, see ResourceBatchSaveError.
+   */
+  public async saveResources(
+    resources: readonly (Resource | (() => Promise<Resource>))[],
+    options?: SaveOptions,
+  ): Promise<string[]> {
+    const saved: string[] = [];
+    const size = options?.localFirst && this.canBatchLocalSaves ? 8 : 1;
+
+    try {
+      for (let start = 0; start < resources.length; start += size) {
+        const group: Resource[] = [];
+
+        for (const item of resources.slice(start, start + size)) {
+          group.push(typeof item === 'function' ? await item() : item);
+        }
+
+        const results = await Promise.allSettled(
+          group.map(async resource => {
+            if ((await resource.save(options)) === 'queued') {
+              throw new SaveQueuedError(
+                `Resource ${resource.subject} is waiting for its parent to be saved.`,
+              );
+            }
+
+            return resource.subject;
+          }),
+        );
+
+        for (const result of results) {
+          if (result.status === 'fulfilled') saved.push(result.value);
+        }
+
+        const failure = results.find(result => result.status === 'rejected');
+        if (failure) throw failure.reason;
+      }
+    } catch (cause) {
+      throw new ResourceBatchSaveError(cause, saved);
+    }
+
+    return saved;
+  }
+
   /**
    * Creates a new Drive for the current Agent, saves it, links it into the
    * agent's drive list, and gives it a default Ontology. Returns the Drive's
@@ -4010,13 +4286,22 @@ export class Store {
     name: string,
     opts: CreateDriveOpts = {},
   ): Promise<Resource> {
-    const { description, subdomain, agentName, personal = true } = opts;
+    const { description, subdomain, personal = true, localFirst } = opts;
     const agent = this.getAgent();
 
     if (!agent?.subject) {
       throw new Error('Cannot create a drive without an Agent');
     }
 
+    const freshAgent =
+      opts.freshAgent &&
+      agentKeyOf(opts.freshAgent.subject) === agentKeyOf(agent.subject) &&
+      opts.freshAgent.isReady() &&
+      opts.freshAgent.hasClasses(core.classes.agent) &&
+      opts.freshAgent.get(core.properties.publicKey) ===
+        agentPublicKey(agent.subject)
+        ? opts.freshAgent
+        : undefined;
     const propVals: Record<string, JSONValue> = {
       [core.properties.name]: name,
       [core.properties.write]: [agent.subject],
@@ -4036,7 +4321,22 @@ export class Store {
 
     if (personal) {
       const existingDid = await this.resolvePrivateDriveSubject(agent);
-      const existing = this._resources.get(existingDid);
+      let existing = this._resources.get(existingDid);
+      const pendingGenesis = this.outbox.getEntry(existingDid)?.signedGenesis;
+
+      if (pendingGenesis && !existing?.isReady()) {
+        // After reload the outbox may be ready before this home is in memory.
+        // Another genesis would export only the delta after the original one.
+        if (
+          existing?.error &&
+          !isNotFound(existing.error) &&
+          !isTransportError(existing.error)
+        ) {
+          throw existing.error;
+        }
+
+        existing = await this.getLocalResource(existingDid);
+      }
 
       if (
         existing?.isReady() &&
@@ -4047,15 +4347,23 @@ export class Store {
         const oldPointer = await this.linkPrivateDrive(
           existing,
           agent.subject,
-          agentName,
+          opts,
+          freshAgent,
         );
         await this.maybeMigrateOldPrivateDrive(existing, [
           oldPointer,
           agent.initialDrive,
         ]);
 
+        if (localFirst && !existing.get(server.properties.defaultOntology)) {
+          await this.ensureDefaultOntology(existing, localFirst, !!freshAgent);
+        }
+
         return existing;
       }
+
+      if (pendingGenesis)
+        throw new Error('The saved personal drive could not be loaded.');
     }
 
     // An additional drive is only useful if the user can find it again, and
@@ -4068,7 +4376,8 @@ export class Store {
     // here means nothing is made and the reason is the one thing they see.
     const privateDriveResource = personal
       ? undefined
-      : await this.ensurePrivateDrive();
+      : (this.linkedPersonalDrive(agent) ??
+        (await this.ensurePrivateDrive(undefined, { localFirst, freshAgent })));
 
     const genesisCert = personal
       ? privateDriveCert(decodeB64(await agent.getPublicKey()))
@@ -4083,6 +4392,9 @@ export class Store {
       ? await this.resolvePrivateDriveSubject(agent)
       : undefined;
 
+    // The certificate fixes the home ID before genesis, including its self-link.
+    if (personalSubject) propVals[server.properties.drives] = [personalSubject];
+
     const drive = await this.newResource({
       isA: server.classes.drive,
       noParent: true,
@@ -4092,29 +4404,55 @@ export class Store {
     });
 
     if (opts.unhosted) this.registerUnhostedDrive(drive.subject);
-    await drive.save();
 
     if (personal) {
       const oldPointer = await this.linkPrivateDrive(
         drive,
         agent.subject,
-        agentName,
+        opts,
+        freshAgent,
       );
       await this.maybeMigrateOldPrivateDrive(drive, [
         oldPointer,
         agent.initialDrive,
       ]);
+      // A returning identity can already have an ontology on another device.
+      // A key just minted here has never had a personal drive elsewhere.
+      await this.ensureDefaultOntology(drive, localFirst, !!freshAgent);
     } else {
-      await this.addToSavedDrives(drive, privateDriveResource!);
+      await drive.save({ localFirst });
+      await this.addToSavedDrives(drive, privateDriveResource!, localFirst);
+      // An additional drive has a freshly minted subject. No other device
+      // could have created its ontology before this save.
+      await this.createDefaultOntology(drive, { localFirst });
     }
 
-    // Every drive gets a default Ontology: the home for classes and
-    // properties created inside the drive (e.g. table Row classes), so they
-    // don't pile up directly under the drive itself. Skip if a previous
-    // device already created one — two random ontology DIDs would fork.
-    await this.ensureDefaultOntology(drive);
-
     return drive;
+  }
+
+  private linkedPersonalDrive(agent: Agent): Resource | undefined {
+    const home = this.linkedHome;
+    if (!home || home.subject !== agent.privateDrive || !agent.subject) return;
+    const profile = this.getResolved(agent.subject);
+    if (
+      !profile?.isReady() ||
+      !profile.hasClasses(core.classes.agent) ||
+      profile.get(core.properties.publicKey) !==
+        agentPublicKey(agent.subject) ||
+      profile.get(core.properties.personalDrive) !== home.subject ||
+      (agent.initialDrive && agent.initialDrive !== home.subject)
+    )
+      return;
+
+    if (
+      this.getResolved(home.subject) === home &&
+      home.isReady() &&
+      !home.new &&
+      home.hasClasses(server.classes.drive) &&
+      home.get(server.properties.defaultOntology) &&
+      home.getSubjects(server.properties.drives).includes(home.subject)
+    )
+      return home;
   }
 
   /**
@@ -4134,15 +4472,22 @@ export class Store {
   private async linkPrivateDrive(
     drive: Resource,
     agentSubject: string,
-    agentName?: string,
+    { agentName, localFirst }: CreateDriveOpts,
+    freshAgent?: Resource,
   ): Promise<string | undefined> {
+    const owner = this.getAgent();
+    const origin = this.serverUrl;
+    let verifiedProfile = !!freshAgent;
+    this.linkedHome = undefined;
+
     // The user's saved-drives switcher list lives on the personal DRIVE itself
     // (the per-user home index), not on the Agent. Seed it with this drive so
-    // it shows up in the switcher. This must be a second commit: the drive's
-    // genesis commit is signed before this value exists, so it can't be part
-    // of the creation commit.
-    drive.push(server.properties.drives, [drive.subject], true);
-    await drive.save();
+    // it shows up in the switcher. Older homes may still need the self-link.
+    if (!drive.getSubjects(server.properties.drives).includes(drive.subject)) {
+      drive.push(server.properties.drives, [drive.subject], true);
+    }
+
+    await drive.save({ localFirst });
 
     // Capture any local pointer before the server fetch. A failed GET
     // applies an error stub into the same map slot and would otherwise
@@ -4159,11 +4504,9 @@ export class Store {
     // the outgoing snapshot, and the edit form later errors with
     // "<class> is not a Class". HTTP (not WS): onboarding can still be
     // authenticated as a previous agent on the socket.
-    let agentResource: Resource | undefined = prior?.isReady()
-      ? prior
-      : undefined;
+    let agentResource = freshAgent ?? (prior?.isReady() ? prior : undefined);
 
-    if (this.serverUrlWithoutSocket !== this.serverUrl) {
+    if (!freshAgent && this.serverUrlWithoutSocket !== this.serverUrl) {
       try {
         agentResource = await this.fetchResourceFromServer(agentSubject, {
           noWebSocket: true,
@@ -4172,6 +4515,8 @@ export class Store {
         if (agentResource.error) {
           throw agentResource.error;
         }
+
+        verifiedProfile = true;
       } catch {
         // Offline / unhosted. An error stub is not usable — writing on
         // it would mint a partial Agent Loro doc. The derived DID is
@@ -4203,14 +4548,19 @@ export class Store {
         : undefined;
     }
 
-    await agentResource.set(
-      core.properties.personalDrive,
-      drive.subject,
-      false,
-    );
+    if (agentResource.get(core.properties.personalDrive) !== drive.subject) {
+      await agentResource.set(
+        core.properties.personalDrive,
+        drive.subject,
+        false,
+      );
+    }
 
     if (agentName) {
-      await agentResource.set(core.properties.name, agentName, false);
+      if (agentResource.get(core.properties.name) !== agentName) {
+        await agentResource.set(core.properties.name, agentName, false);
+      }
+
       const currentIsA = (agentResource.get(core.properties.isA) ??
         []) as string[];
 
@@ -4223,7 +4573,15 @@ export class Store {
       }
     }
 
-    await agentResource.save();
+    const saved = await agentResource.save({ localFirst });
+    if (
+      verifiedProfile &&
+      saved !== 'queued' &&
+      this.getAgent() === owner &&
+      this.serverUrl === origin &&
+      (!oldPointer || oldPointer === drive.subject)
+    )
+      this.linkedHome = drive;
 
     return oldPointer && oldPointer !== drive.subject ? oldPointer : undefined;
   }
@@ -4235,12 +4593,13 @@ export class Store {
   private async addToSavedDrives(
     drive: Resource,
     privateDriveResource: Resource,
+    localFirst?: boolean,
   ): Promise<void> {
     const already = privateDriveResource.getSubjects(server.properties.drives);
 
     if (!already.includes(drive.subject)) {
       privateDriveResource.push(server.properties.drives, [drive.subject]);
-      await privateDriveResource.save();
+      await privateDriveResource.save({ localFirst });
     }
   }
 
@@ -4342,7 +4701,11 @@ export class Store {
    * synced the drive yet sees no pointer and would add an Ontology (and move
    * the pointer) on every login.
    */
-  private ensureDefaultOntology(drive: Resource): Promise<void> {
+  private ensureDefaultOntology(
+    drive: Resource,
+    localFirst?: boolean,
+    newIdentity = false,
+  ): Promise<void> {
     const key = drive.subject;
     const pending = this.defaultOntologyRequests.get(key);
 
@@ -4352,6 +4715,7 @@ export class Store {
       const prop = server.properties.defaultOntology;
 
       if (
+        !newIdentity &&
         !drive.get(prop) &&
         this.serverConnected &&
         !this.isUnhostedSubject(key)
@@ -4366,7 +4730,8 @@ export class Store {
         }
       }
 
-      if (!drive.get(prop)) await this.createDefaultOntology(drive);
+      if (!drive.get(prop))
+        await this.createDefaultOntology(drive, { localFirst });
     })();
     const forget = () => this.defaultOntologyRequests.delete(key);
     this.defaultOntologyRequests.set(key, request);
@@ -4381,7 +4746,10 @@ export class Store {
    * the drive (table Row classes, columns, …) are organized under it instead
    * of directly under the drive.
    */
-  public async createDefaultOntology(drive: Resource): Promise<Resource> {
+  public async createDefaultOntology(
+    drive: Resource,
+    { localFirst }: Pick<CreateDriveOpts, 'localFirst'> = {},
+  ): Promise<Resource> {
     const ontology = await this.newResource({
       isA: core.classes.ontology,
       parent: drive.subject,
@@ -4395,10 +4763,10 @@ export class Store {
       },
     });
 
-    await ontology.save();
+    await ontology.save({ localFirst });
 
     await drive.set(server.properties.defaultOntology, ontology.subject);
-    await drive.save();
+    await drive.save({ localFirst });
 
     return ontology;
   }
@@ -5569,6 +5937,14 @@ export class Store {
         // so concurrent getResource callers receive the failure, not a timeout.
         const pending = this.getResolved(subject);
 
+        if (pending && this.isPendingGenesisNotFound(pending, asError(error))) {
+          pending.error = undefined;
+          pending.loading = false;
+          this.notify(pending);
+
+          return pending as Resource<C>;
+        }
+
         if (pending && !this.hasRenderableContent(pending)) {
           this.failResource(subject, asError(error));
 
@@ -5647,11 +6023,19 @@ export class Store {
       // "Error loading resource" — and nothing clears it. An unreachable
       // server is no evidence about the resource: keep what we have and
       // let the reconnect refetch settle it.
+      const existing = this.resources.get(normalizedSubject);
+      const pendingGenesis = this.isPendingGenesisNotFound(
+        existing,
+        resource.error,
+      );
+
       if (
-        isTransportError(resource.error) &&
-        this.hasRenderableContent(this.resources.get(normalizedSubject))
+        existing &&
+        (pendingGenesis ||
+          (isTransportError(resource.error) &&
+            this.hasRenderableContent(existing)))
       ) {
-        const existing = this.resources.get(normalizedSubject)!;
+        if (pendingGenesis) existing.error = undefined;
         existing.loading = false;
         this.notify(existing);
 
@@ -7298,6 +7682,7 @@ export class Store {
    * might have security implications for your application.
    */
   public setAgent(agent: Agent | undefined): void {
+    if (agent !== this.agent) this.linkedHome = undefined;
     // The current drive is an account context, not a server preference. Clear
     // it before reauthenticating, so the next identity never subscribes or
     // reconciles the previous identity's private workspace.
@@ -7675,6 +8060,7 @@ export class Store {
     // overwriting them, which surfaces the previous server's error on the new
     // server's card.
     if (previous && previous !== url) {
+      this.linkedHome = undefined;
       const stale = this.webSockets.get(previous);
 
       if (stale) {

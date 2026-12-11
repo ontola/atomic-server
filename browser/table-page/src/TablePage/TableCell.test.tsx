@@ -215,6 +215,30 @@ function openCellEditor(): HTMLInputElement {
   return screen.getByRole('textbox') as HTMLInputElement;
 }
 
+it('checkpoints the final edit when leaving a cell before the typing delay expires', async () => {
+  const row = await renderCell(localizedProperty, { en: 'Before' });
+  const saved = vi
+    .spyOn(row.__internalObject, 'save')
+    .mockResolvedValue('persisted');
+  const input = openCellEditor();
+  vi.useFakeTimers();
+
+  try {
+    await act(async () => {
+      fireEvent.change(input, { target: { value: 'After' } });
+    });
+    expect(saved).not.toHaveBeenCalled();
+    await act(async () => {
+      fireEvent.keyDown(input, { key: 'Escape' });
+    });
+    expect(row.get(TAGLINE)).toEqual({ en: 'After' });
+    expect(saved).toHaveBeenCalledOnce();
+  } finally {
+    vi.useRealTimers();
+    saved.mockRestore();
+  }
+});
+
 describe('localized cells preserve languages changed since their last render', () => {
   it.each([
     ['content language', { contentLanguage: 'nl' }],

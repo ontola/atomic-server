@@ -23,6 +23,29 @@ fn table_def(tree: Tree) -> TableDefinition<'static, &'static [u8], &'static [u8
     TableDefinition::new(tree.name())
 }
 
+/// A projection removes and re-inserts its index keys. If all the earlier
+/// operations delete this key and the final put restores its current bytes,
+/// redb can leave its page alone. Check inside the write transaction: an
+/// absent or stale index entry must still be repaired.
+fn restores_existing_value(
+    table: &redb::Table<&[u8], &[u8]>,
+    operations: &[&Operation],
+) -> AtomicResult<bool> {
+    let (last, earlier) = operations.split_last().expect("nonempty key group");
+    // Blob uploads store content-addressed data; avoid reading an entire blob before writing it.
+    if last.tree == Tree::Blobs
+        || !matches!(last.method, Method::Insert)
+        || earlier.iter().any(|op| matches!(op.method, Method::Insert))
+    {
+        return Ok(false);
+    }
+    let value = last.val.as_deref().unwrap_or(b"");
+    Ok(table
+        .get(last.key.as_slice())
+        .map_err(|e| format!("redb batch get: {e}"))?
+        .is_some_and(|stored| stored.value() == value))
+}
+
 /// Tables redb used to open under names that had drifted from `Tree::name`.
 /// The query-members and watched-query layouts moved to v6 and v5 while
 /// redb kept writing both into their v3 tables, so a store from before
@@ -654,24 +677,39 @@ impl KvStore for RedbStore {
         tx.set_durability(redb::Durability::None)
             .map_err(|e| format!("redb set_durability: {e}"))?;
         {
-            for op in operations {
+            // The stable sort preserves the original order of writes to each
+            // key. Only references are sorted, keeping large values in place.
+            let mut ordered: Vec<_> = operations.iter().collect();
+            ordered.sort_by(|a, b| (a.tree as usize, &a.key).cmp(&(b.tree as usize, &b.key)));
+            let mut changed = false;
+            for tree_ops in ordered.chunk_by(|a, b| a.tree == b.tree) {
                 let mut table = tx
-                    .open_table(table_def(op.tree))
+                    .open_table(table_def(tree_ops[0].tree))
                     .map_err(|e| format!("redb open table: {e}"))?;
-
-                match op.method {
-                    Method::Insert => {
-                        let val = op.val.as_deref().unwrap_or(b"");
-                        table
-                            .insert(op.key.as_slice(), val)
-                            .map_err(|e| format!("redb batch insert: {e}"))?;
+                for key_ops in tree_ops.chunk_by(|a, b| a.key == b.key) {
+                    if restores_existing_value(&table, key_ops)? {
+                        continue;
                     }
-                    Method::Delete => {
-                        table
-                            .remove(op.key.as_slice())
-                            .map_err(|e| format!("redb batch remove: {e}"))?;
+                    changed = true;
+                    for op in key_ops {
+                        match op.method {
+                            Method::Insert => {
+                                let val = op.val.as_deref().unwrap_or(b"");
+                                table
+                                    .insert(op.key.as_slice(), val)
+                                    .map_err(|e| format!("redb batch insert: {e}"))?;
+                            }
+                            Method::Delete => {
+                                table
+                                    .remove(op.key.as_slice())
+                                    .map_err(|e| format!("redb batch remove: {e}"))?;
+                            }
+                        }
                     }
                 }
+            }
+            if !changed {
+                return Ok(());
             }
         }
         tx.commit().map_err(|e| format!("redb commit batch: {e}"))?;
@@ -854,6 +892,61 @@ mod tests {
         check();
         store.commit_batch().unwrap();
         check();
+    }
+
+    #[test]
+    fn projection_rewrites_only_changed_keys_and_repairs_missing_entries() {
+        let path = temp_path("projection-update");
+        let store = RedbStore::new_file(&path).unwrap();
+        let put = |tree, key: &[u8], value: &[u8]| Operation {
+            tree,
+            method: Method::Insert,
+            key: key.to_vec(),
+            val: Some(value.to_vec()),
+        };
+        let delete = |tree, key: &[u8]| Operation {
+            tree,
+            method: Method::Delete,
+            key: key.to_vec(),
+            val: None,
+        };
+        let rows = Tree::Resources;
+        let index = Tree::PropValSub;
+        store.insert(rows, b"key", b"before").unwrap();
+        store.insert(index, b"key", b"").unwrap();
+        store.flush().unwrap();
+
+        // A projection removes and re-inserts the index row even when only
+        // another property changed. Its empty value is still a real entry.
+        store
+            .apply_batch(&[
+                delete(index, b"key"),
+                put(rows, b"key", b"before"),
+                put(index, b"key", b""),
+            ])
+            .unwrap();
+        assert!(!store.dirty.load(Ordering::SeqCst));
+
+        store
+            .apply_batch(&[
+                delete(index, b"missing"),
+                delete(rows, b"key"),
+                put(index, b"missing", b""),
+                put(rows, b"key", b"intermediate"),
+                delete(index, b"key"),
+                delete(rows, b"key"),
+                put(rows, b"key", b"after"),
+            ])
+            .unwrap();
+        assert!(store.dirty.load(Ordering::SeqCst));
+        store.flush().unwrap();
+        drop(store);
+        let reopened = RedbStore::new_file(&path).unwrap();
+        assert_eq!(reopened.get(rows, b"key").unwrap(), Some(b"after".to_vec()));
+        assert_eq!(reopened.get(index, b"key").unwrap(), None);
+        assert_eq!(reopened.get(index, b"missing").unwrap(), Some(vec![]));
+        drop(reopened);
+        std::fs::remove_dir_all(path.parent().unwrap()).unwrap();
     }
 
     /// A store opened with a small read cache (the phone's) stores and

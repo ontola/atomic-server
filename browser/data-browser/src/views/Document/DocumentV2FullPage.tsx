@@ -6,7 +6,8 @@ import {
   FormattingToolbarToggle,
   TitleRow,
 } from '@chunks/RTE/useFormattingToolbarVisible';
-import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
+import { LazyCollaborativeEditor } from '@chunks/RTE/LazyCollaborativeEditor';
+import { Suspense, useEffect, useMemo, useState } from 'react';
 import styled from 'styled-components';
 import {
   useCustomContextItems,
@@ -19,10 +20,6 @@ import {
   upgradeDocument,
 } from './upgradeDocument';
 import { Spinner } from '../../components/Spinner';
-
-const CollaborativeEditor = lazy(
-  () => import('@chunks/RTE/CollaborativeEditor'),
-);
 
 export const DocumentV2FullPage: React.FC<ResourcePageProps> = ({
   resource,
@@ -143,7 +140,7 @@ export const DocumentV2FullPage: React.FC<ResourcePageProps> = ({
         </TitleRow>
 
         <Suspense fallback={<Spinner centered />}>
-          <CollaborativeEditor
+          <LazyCollaborativeEditor
             id='document-editor'
             resource={resource}
             doc={doc}

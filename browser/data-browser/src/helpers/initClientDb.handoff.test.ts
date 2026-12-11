@@ -1,8 +1,13 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import type { Store } from '@tomic/lib';
+import type { ClientDbWorker, Store } from '@tomic/lib';
+
+type ClientDbOptions = NonNullable<
+  ConstructorParameters<typeof ClientDbWorker>[2]
+>;
 
 const state = vi.hoisted(() => ({
   seeded: [] as string[][],
+  options: [] as ClientDbOptions[],
   workers: [] as {
     ready: PromiseWithResolvers<void>;
     barrier: PromiseWithResolvers<void>;
@@ -17,8 +22,9 @@ vi.mock('@tomic/lib', () => ({
     barrier = Promise.withResolvers<void>();
     initError = undefined;
     isFollower = false;
-    constructor() {
+    constructor(_wasm: string, _worker: string, options: ClientDbOptions) {
       state.workers.push(this);
+      state.options.push(options);
     }
     init() {
       return this.ready.promise;
@@ -60,6 +66,7 @@ beforeEach(() => {
   vi.resetModules();
   state.workers.splice(0);
   state.seeded.splice(0);
+  state.options.splice(0);
 });
 afterEach(() => vi.unstubAllGlobals());
 it('an anonymous worker finishing initialization cannot reattach after sign-in', async () => {
@@ -132,6 +139,7 @@ it('dev-drive setup can defer the anonymous worker and initialize only its fresh
   listener(agent);
   await vi.waitFor(() => expect(state.workers).toHaveLength(1));
   expect(store.setClientDb).toHaveBeenLastCalledWith(state.workers[0]);
+  expect(state.options[0].getDefaultCatalog).toBeTypeOf('function');
   state.workers[0].ready.resolve();
   state.workers[0].barrier.resolve();
   await new Promise(resolve => setTimeout(resolve, 0));
@@ -140,6 +148,7 @@ it('dev-drive setup can defer the anonymous worker and initialize only its fresh
 
 it('a follower tab does not wait for the leader to finish its seed before switching identity', async () => {
   vi.stubGlobal('Worker', class {});
+  vi.stubGlobal('localStorage', { getItem: () => 'existing-seed' });
   let agent: { subject: string } | undefined = {
     subject: 'did:ad:agent:old',
   };
@@ -160,6 +169,8 @@ it('a follower tab does not wait for the leader to finish its seed before switch
   const { initClientDb } = await import('./initClientDb');
   initClientDb(store as unknown as Store);
   await vi.waitFor(() => expect(state.workers).toHaveLength(1));
+  // Reopening an already seeded database skips the catalog copy.
+  expect(state.options[0].getDefaultCatalog).toBeUndefined();
   // Another tab leads this database and is busy seeding it, so this tab's
   // seed and flush calls queue behind that work in the leader's worker.
   state.workers[0].isFollower = true;

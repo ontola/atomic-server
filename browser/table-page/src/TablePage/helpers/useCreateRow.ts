@@ -53,7 +53,7 @@ export function useCreateRow(
         isA: tableClass.subject,
         propVals,
       });
-      await row.save();
+      await row.save({ localFirst: true });
       store.notifyResourceManuallyCreated(row);
 
       return row;

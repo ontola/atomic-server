@@ -3,15 +3,17 @@ import {
   Datatype,
   JSONValue,
   Property,
-  useDebouncedSave,
   useResource,
+  useStore,
   useValue,
 } from '@tomic/react';
 import {
   useCallback,
   useContext,
   useEffect,
+  useLayoutEffect,
   useMemo,
+  useRef,
   useState,
   type JSX,
 } from 'react';
@@ -103,8 +105,14 @@ export function TableCell({
   const { addItemsToHistoryStack } = useContext(TablePageContext);
   const calendarRow = useContext(TableCalendarRowContext);
   const { openResourceMenu } = useResourceContextMenu();
-  // We give an empty error handler to debouncedSave so it doesn't spam the user with error popups when the value is invalid.
-  const [save] = useDebouncedSave(resource, SAVE_DEBOUNCE_TIME, emptyFunc);
+  const store = useStore();
+  const row = resource.__internalObject;
+  // The cell renders its value directly. Other save-status subscribers still
+  // observe this scheduler, including the page's pending-changes indicator.
+  const scheduler = useMemo(
+    () => store.createSaveScheduler(row, { onError: emptyFunc }),
+    [store, row],
+  );
   const [value, setValue] = useValue(resource, property.subject, valueOpts);
 
   const [createdAt, setCreatedAt] = useValue(
@@ -122,6 +130,18 @@ export function TableCell({
 
   const dataType = property.datatype;
   const isEditing = useIsEditing(rowIndex, columnIndex);
+  const editing = useRef(isEditing);
+
+  useLayoutEffect(() => {
+    editing.current = isEditing;
+
+    if (isEditing) {
+      return () => {
+        editing.current = false;
+        void scheduler.flush();
+      };
+    }
+  }, [isEditing, scheduler]);
   // Announced to screen readers with every cell, so it should be the label
   // the column heading shows rather than the property's identifier.
   const propertyLabel = useColumnLabel(property);
@@ -181,7 +201,9 @@ export function TableCell({
       if (isUnsavedDraft(resource)) {
         onFirstContent?.();
       } else {
-        save();
+        scheduler.schedule(SAVE_DEBOUNCE_TIME);
+        // Validation or createdAt can finish after the editor has already closed.
+        if (!editing.current) void scheduler.flush();
       }
     },
     [
@@ -190,7 +212,7 @@ export function TableCell({
       createdAt,
       resource,
       property.subject,
-      save,
+      scheduler,
       onFirstContent,
       addItemsToHistoryStack,
       dataType,

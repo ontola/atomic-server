@@ -528,6 +528,7 @@ msgstr "Verbunden"
 
 #: ../data-browser/src/components/AI/ProviderStatus.tsx
 #: ../data-browser/src/components/AI/ProviderStatus.tsx
+#: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
 msgid "Checking server…"
 msgstr "Server wird geprüft …"
 
@@ -6183,10 +6184,6 @@ msgstr "Entsperre deine Sicherung und wähle dann deinen Konto-Passkey. Deine bi
 #: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
 msgid "Unlock this drive"
 msgstr "Dieses Laufwerk entsperren"
-
-#: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
-msgid "Loading account"
-msgstr "Konto wird geladen"
 
 #: ../data-browser/src/components/AccountRecoveryCard.tsx
 msgid "Unlock with recovery code"
@@ -12980,6 +12977,7 @@ msgstr "Ansicht hinzufügen"
 msgid "Guest"
 msgstr "Gast"
 
+#: ../data-browser/src/components/forms/NewForm/CustomCreateActions/CustomForms/NewDriveDialog.tsx
 #: ../data-browser/src/routes/NewDriveRoute.tsx
 msgid "Creating your drive…"
 msgstr "Dein Laufwerk wird erstellt…"
@@ -14540,3 +14538,9 @@ msgstr "Dieses Laufwerk ist nicht gesichert. Es braucht {0}, und Cloud Vault spe
 #: ../data-browser/src/components/Vault/VaultPanel.tsx
 msgid "New changes are not being backed up. They need {0}, and Cloud Vault stores at most {1} in one backup."
 msgstr "Neue Änderungen werden nicht gesichert. Sie brauchen {0}, und Cloud Vault speichert höchstens {1} in einer Sicherung."
+
+#: ../data-browser/src/helpers/managedServer.ts
+#: ../data-browser/src/views/InvitePage.tsx
+#: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
+msgid "Server timed out. Try again"
+msgstr "Der Server hat nicht rechtzeitig geantwortet. Erneut versuchen"

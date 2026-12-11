@@ -135,6 +135,23 @@ describe('useChildren across parents', () => {
     await waitFor(() => expect(result.current.subjects).toEqual(bChildren));
   });
 
+  it('stays loading until the new parent has resolved its own children', async () => {
+    const { promise, resolve } = Promise.withResolvers<string>();
+    collections.get(B)!.getMemberWithIndex = () => promise;
+    const { result, rerender } = renderHook(
+      ({ parent }: { parent: string }) => useChildren(parent),
+      { wrapper, initialProps: { parent: A } },
+    );
+    await waitFor(() => expect(result.current.subjects).toEqual(aChildren));
+
+    rerender({ parent: B });
+    expect(result.current.subjects).toEqual([]);
+    expect(result.current.loading).toBe(true);
+    resolve(bChildren[0]);
+    await waitFor(() => expect(result.current.subjects).toEqual(bChildren));
+    expect(result.current.loading).toBe(false);
+  });
+
   it('re-reads a first answer that was empty before the index had the children', async () => {
     const stale = new FakeCollection(A, aChildren);
     stale.emptyUntilRefresh = true;

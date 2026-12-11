@@ -19,6 +19,7 @@ import {
   setClassConstraint,
   tryExpandRef,
   urls,
+  type SaveOptions,
 } from '@tomic/react';
 import { ViewKind } from './tableViewKinds.js';
 import type { FilterOperator } from './tableFiltering.js';
@@ -302,6 +303,8 @@ export async function createColumnOnClass(
    * every column of the table in one go. See `attachPropertiesToClass`.
    */
   deferAttach = false,
+  saveOptions?: SaveOptions,
+  pendingProperties?: Resource[],
 ): Promise<{ subject: string; tags?: Record<string, string> }> {
   // The assistant names the target class by the short ref a tool result gave
   // it (`#3f9a…`), which is not a subject.
@@ -369,6 +372,7 @@ export async function createColumnOnClass(
           property.subject,
           (column.options ?? []).map(name => ({ name })),
           tableClass.subject,
+          saveOptions,
         );
         Object.assign(tags, created.byName);
         await setClassConstraint(
@@ -384,7 +388,12 @@ export async function createColumnOnClass(
     }
 
     if (!deferAttach)
-      await attachPropertiesToClass(store, tableClass, [property.subject]);
+      await attachPropertiesToClass(
+        store,
+        tableClass,
+        [property.subject],
+        saveOptions,
+      );
 
     return {
       subject: property.subject,
@@ -397,11 +406,14 @@ export async function createColumnOnClass(
       name: column.name,
       tags: (column.options ?? []).map(name => ({ name })),
       deferAttach,
+      saveOptions,
     });
   }
 
   const subject = await createPropertyOnClass(store, tableClass, {
     deferAttach,
+    pendingProperties,
+    saveOptions,
     name: column.name,
     datatype: DATATYPE_BY_TYPE[column.type],
     // A money or measurement column renders with two decimals rather than as a
@@ -904,32 +916,6 @@ export function buildViewPropVals(
 }
 
 /**
- * Creates one view under `table` and returns it. Linking it into the table's
- * `tableViews` is the caller's job — a table's views are all written to the
- * same two properties, so a table built from a spec links them in a single
- * commit rather than one per view.
- */
-async function createViewResource(
-  store: Store,
-  table: Resource,
-  view: TableViewSpec,
-  columnSubjectByName: Record<string, string>,
-  tagsByColumn: Record<string, Record<string, string>>,
-  pathNames: Record<string, DerivedVarBinding>,
-): Promise<Resource> {
-  const viewResource = await store.newResource({
-    parent: table.subject,
-    isA: dataBrowser.classes.view,
-    propVals: buildViewPropVals(view, columnSubjectByName, tagsByColumn, {
-      pathNames,
-    }),
-  });
-  await viewResource.save();
-
-  return viewResource;
-}
-
-/**
  * Builds a complete table — row class, columns, table resource, and any saved
  * views — from one declarative spec. This is the single primitive behind both
  * the in-app table templates and the assistant's `create_table` tool: callers
@@ -944,7 +930,11 @@ export async function buildTableFromSpec(
   opts: {
     parent: string;
     driveSubject: string;
-    addToOntology: (resource: Resource) => Promise<void>;
+    addToOntology: (
+      resource: Resource,
+      saveOptions?: SaveOptions,
+    ) => Promise<void>;
+    saveOptions?: SaveOptions;
     /** Stable app-owned setup key. Repeating the same spec resumes its resources. */
     installationKey?: string;
   },
@@ -968,7 +958,7 @@ export async function buildTableFromSpec(
     tableName: spec.name,
     rowName: spec.rowName,
   });
-  await opts.addToOntology(rowClass);
+  await opts.addToOntology(rowClass, opts.saveOptions);
   closeClass();
 
   const reusable = spec.schema
@@ -978,6 +968,13 @@ export async function buildTableFromSpec(
   const tags: Record<string, Record<string, string>> = {};
 
   const columnSubjects: string[] = [];
+  const groupWrites =
+    !!opts.saveOptions?.localFirst &&
+    store.canBatchLocalSaves &&
+    !opts.installationKey;
+  const pendingProperties: Resource[] | undefined = groupWrites
+    ? []
+    : undefined;
 
   for (const column of spec.columns) {
     const closeColumn = perfSpan('table.column', { type: column.type });
@@ -994,6 +991,8 @@ export async function buildTableFromSpec(
       rowClass,
       { ...column, propertySubject },
       true,
+      opts.saveOptions,
+      pendingProperties,
     );
     closeColumn();
     columns[column.name] = created.subject;
@@ -1004,9 +1003,22 @@ export async function buildTableFromSpec(
     }
   }
 
-  await attachPropertiesToClass(store, rowClass, columnSubjects);
+  if (pendingProperties?.length) {
+    await store.saveResources(pendingProperties, opts.saveOptions);
+  }
+
+  if (!groupWrites) {
+    await attachPropertiesToClass(
+      store,
+      rowClass,
+      columnSubjects,
+      opts.saveOptions,
+    );
+  }
 
   const closeTable = perfSpan('table.tableResource');
+  const views = spec.views ?? [];
+  const rows = spec.rows ?? [];
   const rowDefaults = specRowDefaults(spec.columns, columns, tags);
   const table = await store.newResource({
     parent: opts.parent,
@@ -1019,65 +1031,65 @@ export async function buildTableFromSpec(
         : {}),
     },
   });
-  await table.save();
-  closeTable();
 
-  const viewSubjects: string[] = [];
-  let defaultViewSubject: string | undefined;
+  if (groupWrites) {
+    // The row class and its properties have been created. The table and the
+    // edits listing those properties have no pending parent between them.
+    await attachPropertiesToClass(
+      store,
+      rowClass,
+      columnSubjects,
+      opts.saveOptions,
+      table,
+    );
+  } else {
+    await table.save(opts.saveOptions);
+  }
+
+  closeTable();
 
   const pathNames = await pathFormulaNames(
     store,
     rowClass.subject,
     Object.values(columns),
-    spec.views ?? [],
+    views,
   );
+  // The table is durable. Mint each child in spec order when its batch is ready.
+  const createViews = views.map(
+    view => () =>
+      store.newResource({
+        parent: table.subject,
+        isA: dataBrowser.classes.view,
+        propVals: buildViewPropVals(view, columns, tags, { pathNames }),
+      }),
+  );
+  const createRows = rows.map(
+    row => () =>
+      store.newResource({
+        parent: table.subject,
+        isA: rowClass.subject,
+        propVals: rowToPropVals(row, columns, tags),
+      }),
+  );
+  const subjects = await store.saveResources(
+    groupWrites ? [...createViews, ...createRows] : createViews,
+    opts.saveOptions,
+  );
+  const viewSubjects = subjects.slice(0, views.length);
 
-  for (const view of spec.views ?? []) {
-    const closeView = perfSpan('table.view');
-    const created = await createViewResource(
-      store,
-      table,
-      view,
-      columns,
-      tags,
-      pathNames,
-    );
-    closeView();
-    viewSubjects.push(created.subject);
-
-    if (view.default) {
-      defaultViewSubject = created.subject;
-    }
-  }
-
-  if (viewSubjects.length > 0) {
+  if (viewSubjects.length) {
     const closeLink = perfSpan('table.linkViews', { n: viewSubjects.length });
     await table.push(dataBrowser.properties.tableViews, viewSubjects, true);
-
-    if (defaultViewSubject) {
-      await table.set(
-        dataBrowser.properties.tableDefaultView,
-        defaultViewSubject,
-      );
-    }
-
-    await table.save();
+    const defaultView = viewSubjects[views.findLastIndex(view => view.default)];
+    if (defaultView)
+      await table.set(dataBrowser.properties.tableDefaultView, defaultView);
+    await table.save(opts.saveOptions);
     closeLink();
   }
 
-  const rowSubjects: string[] = [];
-
-  for (const row of spec.rows ?? []) {
-    const closeRow = perfSpan('table.row');
-    const rowResource = await store.newResource({
-      parent: table.subject,
-      isA: rowClass.subject,
-      propVals: rowToPropVals(row, columns, tags),
-    });
-    await rowResource.save();
-    closeRow();
-    rowSubjects.push(rowResource.subject);
-  }
+  const rowSubjects = groupWrites
+    ? subjects.slice(views.length)
+    : await store.saveResources(createRows, opts.saveOptions);
 
   closeBuild();
 

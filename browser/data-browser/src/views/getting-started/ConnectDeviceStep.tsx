@@ -319,9 +319,11 @@ export function ConnectDeviceStep({
 
     let cancelled = false;
 
-    void fetchManagedInfo(baseURL).then(info => {
-      if (!cancelled && info.nodeId) setReachableNodeDid(info.nodeId);
-    });
+    void fetchManagedInfo(baseURL)
+      .then(info => {
+        if (!cancelled && info.nodeId) setReachableNodeDid(info.nodeId);
+      })
+      .catch(() => {});
 
     return () => {
       cancelled = true;

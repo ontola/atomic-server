@@ -1033,7 +1033,7 @@ describe('WSClient drive subscription', () => {
     socket.sent.length = 0;
     const drive = new Resource('did:ad:new-drive');
     store.resources.set(drive.subject, drive);
-    store.outbox.setGenesisCommit(drive.subject, signedCommit());
+    store.outbox.expectDatabase();
     // Locally stamped metadata does not prove the server has the genesis.
     drive.setLastCommitValue('did:ad:commit:local');
     vi.mocked(store.getDrive).mockReturnValue(drive.subject);
@@ -1045,6 +1045,12 @@ describe('WSClient drive subscription', () => {
     });
     store.setDrive(drive.subject);
     await Promise.resolve();
+    expect(framesWithTag(socket, Tag.SUB)).toHaveLength(0);
+    expect(framesWithTag(socket, Tag.SYNC)).toHaveLength(0);
+    // The local queue was empty when the socket opened. Hydration discovers
+    // this drive's original genesis; only its acknowledgement releases the SUB.
+    store.outbox.setGenesisCommit(drive.subject, signedCommit());
+    store.outbox.databaseUnavailable(store.getAgent()?.subject);
     expect(framesWithTag(socket, Tag.SUB)).toHaveLength(0);
     expect(framesWithTag(socket, Tag.SYNC)).toHaveLength(0);
     store.outbox.clearGenesis(drive.subject);
@@ -1087,6 +1093,20 @@ describe('WSClient drive subscription', () => {
       store.outbox.setGenesisCommit(PRIVATE, signedCommit());
       store.subscribeLive(PRIVATE);
       assert(framesWithTag(socket, Tag.SUB)).toHaveLength(0);
+      client.close();
+    });
+
+    it('subscribes a hosted resource when its cold outbox opens without a genesis', async () => {
+      const { client, socket, store } = await liveClient();
+      store.outbox.rebind(undefined);
+      store.outbox.expectDatabase();
+      store.subscribeLive(PRIVATE);
+      assert(framesWithTag(socket, Tag.SUB)).toHaveLength(0);
+      await store.outbox.attachDatabase(undefined, {
+        outboxEntries: async () => [],
+        outboxWrite: async () => {},
+      });
+      assert(framesWithTag(socket, Tag.SUB)).toHaveLength(1);
       client.close();
     });
 

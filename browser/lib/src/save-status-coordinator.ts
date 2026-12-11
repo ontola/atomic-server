@@ -37,7 +37,7 @@ export class SaveStatusCoordinator {
         if (options.shouldSave?.() === false) return;
 
         try {
-          await target.save({ background: true });
+          await target.save({ background: true, localFirst: true });
         } catch (error) {
           // A queued edit is a normal state, visible through getState.
           if (error instanceof SaveQueuedError) return;

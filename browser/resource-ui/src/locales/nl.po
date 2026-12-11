@@ -528,6 +528,7 @@ msgstr "Verbonden"
 
 #: ../data-browser/src/components/AI/ProviderStatus.tsx
 #: ../data-browser/src/components/AI/ProviderStatus.tsx
+#: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
 msgid "Checking server…"
 msgstr "Server controleren…"
 
@@ -6186,10 +6187,6 @@ msgstr "Ontgrendel je back-up en kies daarna je accountpasskey. Je bestaande her
 #: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
 msgid "Unlock this drive"
 msgstr "Deze schijf ontgrendelen"
-
-#: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
-msgid "Loading account"
-msgstr "Account laden"
 
 #: ../data-browser/src/components/AccountRecoveryCard.tsx
 msgid "Unlock with recovery code"
@@ -12983,6 +12980,7 @@ msgstr "Weergave toevoegen"
 msgid "Guest"
 msgstr "Gast"
 
+#: ../data-browser/src/components/forms/NewForm/CustomCreateActions/CustomForms/NewDriveDialog.tsx
 #: ../data-browser/src/routes/NewDriveRoute.tsx
 msgid "Creating your drive…"
 msgstr "Je schijf wordt gemaakt…"
@@ -14543,3 +14541,9 @@ msgstr "Van deze schijf is geen back-up gemaakt. Er is {0} nodig, en Cloud Vault
 #: ../data-browser/src/components/Vault/VaultPanel.tsx
 msgid "New changes are not being backed up. They need {0}, and Cloud Vault stores at most {1} in one backup."
 msgstr "Van nieuwe wijzigingen wordt geen back-up gemaakt. Er is {0} nodig, en Cloud Vault bewaart hooguit {1} in één back-up."
+
+#: ../data-browser/src/helpers/managedServer.ts
+#: ../data-browser/src/views/InvitePage.tsx
+#: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
+msgid "Server timed out. Try again"
+msgstr "De server reageerde niet op tijd. Probeer het opnieuw"

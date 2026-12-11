@@ -137,7 +137,7 @@ export function KanbanCard({
       // a reload right after editing can race the pending write and lose it.
       void (async () => {
         await resource.set(core.properties.name, next);
-        await resource.save();
+        await resource.save({ localFirst: true });
       })()
         .catch(e => store.notifyError(e))
         .finally(() => setPendingTitle(undefined));

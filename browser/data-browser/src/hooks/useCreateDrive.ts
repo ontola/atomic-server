@@ -1,5 +1,6 @@
 import { core, useResources, useStore, type Resource } from '@tomic/react';
 import { useSettings } from '../helpers/AppSettings';
+import { newlyOpenedDrives } from '../helpers/newlyOpenedDrives';
 import { constructOpenURL } from '../helpers/navigation';
 import { prepareTemplateDrive } from '../chunks/Templates/prepareTemplateDrive';
 import { showUiHint } from './uiHint';
@@ -54,6 +55,7 @@ export function useCreateDrive(): (options?: {
           ),
           {
             personal: false,
+            localFirst: true,
             unhosted,
           },
         );
@@ -76,8 +78,10 @@ export function useCreateDrive(): (options?: {
     })();
 
     return inFlight.then(resource => {
-      if (!options?.skipNavigation)
+      if (!options?.skipNavigation) {
+        newlyOpenedDrives.add(resource.__internalObject);
         navigate(constructOpenURL(resource.subject));
+      }
 
       return resource;
     });

@@ -30,6 +30,67 @@ const test = journeyTest.extend<{ workspacePage: Page }>({
   ],
 });
 
+journeyTest(
+  'opens a complete workspace before delivery and syncs it after reload',
+  async ({ page }) => {
+    journeyTest.setTimeout(120_000);
+    await page.goto(`${FRONTEND_URL}/app/welcome`);
+    await page.waitForFunction(() => !!window.store);
+    // Keep the socket online and hold outgoing commits until reload.
+    await page.evaluate(() => {
+      window.store.postCommit = () => new Promise(() => {});
+    });
+    await clickGetStartedWhenReady(page);
+    await expect(editableTitle(page)).toHaveText('Start here', {
+      timeout: 60_000,
+    });
+    await expect(
+      page
+        .getByText('There is nothing you have to do.', { exact: false })
+        .first(),
+    ).toBeVisible();
+
+    const rows = await page.evaluate(() => {
+      const expected = [
+        'My drive',
+        'Welcome to Atomic',
+        'Start here',
+        'Tasks',
+        'Sketch',
+        'Example task 1',
+      ];
+
+      return [...window.store.resources.values()].flatMap(resource => {
+        const name = resource.get('https://atomicdata.dev/properties/name');
+
+        return typeof name === 'string' && expected.includes(name)
+          ? [{ subject: resource.subject, name }]
+          : [];
+      });
+    });
+    expect(rows).toHaveLength(6);
+    await page.reload();
+    await expect(editableTitle(page)).toHaveText('Start here');
+    await waitForSynced(page, 60_000);
+    const remoteNames = await page.evaluate(
+      resources =>
+        Promise.all(
+          resources.map(async ({ subject }) => {
+            const resource = await window.store.fetchResourceFromServer(
+              subject,
+              { noWebSocket: true },
+            );
+            if (resource.error) throw resource.error;
+
+            return resource.get('https://atomicdata.dev/properties/name');
+          }),
+        ),
+      rows,
+    );
+    expect(remoteNames).toEqual(rows.map(row => row.name));
+  },
+);
+
 const mobileTest = test.extend({
   viewport: { width: 390, height: 844 },
 });
@@ -145,6 +206,9 @@ journeyTest(
       })
       .toBe(subject);
     await expect(page).not.toHaveURL(/\/app\/welcome/);
+    await expect(
+      page.getByText('There is nothing you have to do'),
+    ).toBeVisible();
   },
 );
 

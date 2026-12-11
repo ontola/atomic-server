@@ -76,6 +76,7 @@ fn main() -> std::io::Result<()> {
                 // touches a JS/TS path and masks the bug. See #1517.
                 PathBuf::from("../wasm/src"),
                 PathBuf::from("../lib/src"),
+                PathBuf::from("../lib/defaults"),
                 // Not just sources: how the bundle is *built* decides what
                 // ends up embedded. A vite.config.ts change (say, turning
                 // source maps off) leaves every file under src/ untouched, so
@@ -94,6 +95,7 @@ fn main() -> std::io::Result<()> {
         }
     };
     println!("cargo:rerun-if-changed={}", BROWSER_ROOT);
+    println!("cargo:rerun-if-changed=../lib/defaults");
 
     let start_should_build = Instant::now();
     let needs_build = should_build(&dirs);

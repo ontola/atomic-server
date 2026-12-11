@@ -60,6 +60,15 @@ beforeEach(() => {
 });
 
 describe('template drive preparation', () => {
+  it('stops creation when the node does not answer the hosting check', async () => {
+    const store = fixture();
+    const timeout = new DOMException('Timed out', 'TimeoutError');
+    vi.mocked(fetchManagedInfo).mockRejectedValueOnce(timeout);
+    await expect(prepareTemplateDrive(store)).rejects.toBe(timeout);
+    expect(getManagedEnrollments).not.toHaveBeenCalled();
+    expect(store.makeDriveLocal).not.toHaveBeenCalled();
+  });
+
   it('verifies the unenrolled home before creating a browser-only drive', async () => {
     const store = fixture();
     await prepareTemplateDrive(store);

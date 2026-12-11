@@ -1775,10 +1775,9 @@ impl Commit {
     }
 
     /// Converts the Commit into a Resource with Atomic Values.
-    /// Creates an identifier using the server_url
-    /// Works for both Signed and Unsigned Commits
+    /// Works for both signed and unsigned commits.
     #[tracing::instrument(skip_all)]
-    pub async fn into_resource(&self, store: &impl Storelike) -> AtomicResult<Resource> {
+    pub async fn into_resource(&self, _store: &impl Storelike) -> AtomicResult<Resource> {
         let commit_subject = match self.signature.as_ref() {
             Some(sig) => crate::identifiers::commit_subject(sig),
             None => {
@@ -1786,19 +1785,16 @@ impl Commit {
                 format!("internal:/commitsUnsigned/{}", now)
             }
         };
-        // `new_instance(COMMIT, …)` already set `isA: Commit`, so the
-        // resource is `is_native()` from here on: every `set_unsafe`
-        // below takes the propval-only branch and never materializes a Loro
-        // state doc. That is exactly what keeps the commit's `loroUpdate`
-        // (its signed payload) from being re-derived as a doc snapshot.
-        let mut resource = Resource::new_instance(urls::COMMIT, store).await?;
-        resource.set_subject(commit_subject);
+        // The signed envelope has a protocol-defined class and subject. A generic
+        // new_instance would load the Commit and isA definitions just to generate
+        // a temporary subject. Set isA first so unsigned envelopes are native too.
+        let mut resource = Resource::new(commit_subject);
+        let classes = vec![urls::COMMIT.to_string()];
+        resource.set_unsafe(urls::IS_A.into(), classes.into())?;
         resource.set_unsafe(
             urls::SUBJECT.into(),
             Value::new(self.subject.as_str(), &DataType::AtomicUrl)?,
         )?;
-        let classes = vec![urls::COMMIT.to_string()];
-        resource.set_unsafe(urls::IS_A.into(), classes.into())?;
         resource.set_unsafe(
             urls::CREATED_AT.into(),
             Value::new(&self.created_at.to_string(), &DataType::Timestamp)?,
@@ -2226,8 +2222,6 @@ mod test {
     #[tokio::test]
     async fn serialize_commit() {
         let store = Store::init().await.unwrap();
-        store.set_base_url("http://localhost:9883");
-        store.populate().await.unwrap();
         // Build a Loro update with some properties
         let doc = crate::loro::AtomicLoroDoc::new();
         doc.set_property(urls::SHORTNAME, &Value::String("shortname".into()))
@@ -2236,6 +2230,7 @@ mod test {
             .unwrap();
         let loro_update = doc.export_snapshot();
 
+        let payload = Value::LoroDoc(loro_update.clone()).to_string();
         let commit = Commit {
             subject: "https://localhost/test".into(),
             created_at: 1603638837,
@@ -2251,15 +2246,14 @@ mod test {
             .serialize_deterministically_json_ad(&store)
             .await
             .unwrap();
-        // Verify deterministic: serialize twice, must match
-        let serialized2 = commit
-            .serialize_deterministically_json_ad(&store)
-            .await
-            .unwrap();
-        assert_eq!(serialized, serialized2);
-        // Must contain loroUpdate and core fields
-        assert!(serialized.contains("loroUpdate"));
-        assert!(serialized.contains("https://atomicdata.dev/properties/signer"));
+        let expected = serde_json::json!({
+            urls::IS_A: [urls::COMMIT],
+            urls::CREATED_AT: commit.created_at,
+            urls::SIGNER: "https://localhost/author",
+            urls::SUBJECT: "https://localhost/test",
+            urls::LORO_UPDATE: payload,
+        });
+        assert_eq!(serialized, serde_jcs::to_string(&expected).unwrap());
     }
 
     /// Regression: `sign()` must not export a stale live Loro snapshot when the
@@ -4416,6 +4410,9 @@ mod test {
     #[tokio::test]
     async fn agent_resource_under_a_parent_can_only_be_created_by_its_own_key() {
         let (store, _known) = store_with_known_agent().await;
+        // A miss in this in-memory store fetches and caches public resources
+        // from its base URL. Keep the fixture independent of a running server.
+        store.set_base_url("internal:");
         let victim = Agent::new(Some("victim")).unwrap();
         let stranger = Agent::new(Some("stranger")).unwrap();
         let drive = owned_drive(&store, &stranger).await;
@@ -4436,6 +4433,7 @@ mod test {
             b
         };
 
+        assert!(!store.has_stored_resource(&victim.subject));
         let by_stranger = genesis(&stranger)
             .sign(
                 &stranger,
@@ -4448,10 +4446,7 @@ mod test {
             .apply_commit(by_stranger, &rights_opts())
             .await
             .expect_err("a parent does not let anyone else create an Agent resource");
-        assert!(
-            store.get_resource(&victim.subject).await.is_err(),
-            "the refused Agent resource must not have been stored"
-        );
+        assert!(!store.has_stored_resource(&victim.subject));
 
         let by_victim = genesis(&victim)
             .sign(&victim, &store, &Resource::new(victim.subject.to_string()))
@@ -4461,6 +4456,7 @@ mod test {
             .apply_commit(by_victim, &rights_opts())
             .await
             .expect("an agent creates its own Agent resource");
+        assert!(store.has_stored_resource(&victim.subject));
     }
 
     /// A parentless DID drive whose `write` names `owner`; returns its DID.

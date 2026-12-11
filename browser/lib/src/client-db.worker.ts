@@ -104,6 +104,7 @@ export interface ClientDbInitRequest {
   wasmUrl: string;
   /** The binary behind `wasmUrl`, compiled by the page ahead of time. */
   wasmModule?: WebAssembly.Module;
+  defaultCatalog?: Uint8Array;
   baseUrl?: string;
   /** OPFS file name of the database; the WASM side defaults to the
    *  legacy shared `atomic_data.redb` when omitted. */
@@ -312,6 +313,7 @@ function writeOutbox(write: ClientDbOutboxWrite): void {
     write.agent,
     JSON.stringify(write.puts),
     JSON.stringify(write.deletes),
+    write.confirmedVersions && JSON.stringify(write.confirmedVersions),
   );
 }
 
@@ -336,16 +338,7 @@ const handlers: Handlers = {
   // Return the per-phase init timings so the main thread can fold the
   // worker-side WASM/OPFS boot into its perf trace.
   init: msg => {
-    initPromise ??= doInit(
-      msg.wasmUrl,
-      msg.wasmModule,
-      msg.baseUrl,
-      msg.dbName,
-      msg.dbKey,
-      msg.migrateLegacy,
-      msg.discardUndecryptable,
-      msg.unhostedDrives,
-    );
+    initPromise ??= doInit(msg);
 
     return initPromise;
   },
@@ -670,16 +663,17 @@ export interface ClientDbInitTimings {
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
-async function doInit(
-  wasmUrl: string,
-  wasmModule: WebAssembly.Module | undefined,
-  baseUrl?: string,
-  dbName?: string,
-  dbKey?: Uint8Array,
-  migrateLegacy?: boolean,
-  discardUndecryptable?: boolean,
-  unhostedDrives?: string[],
-): Promise<ClientDbInitTimings> {
+async function doInit({
+  wasmUrl,
+  wasmModule,
+  defaultCatalog,
+  baseUrl,
+  dbName,
+  dbKey,
+  migrateLegacy,
+  discardUndecryptable,
+  unhostedDrives,
+}: ClientDbInitRequest): Promise<ClientDbInitTimings> {
   // Dynamic import of the WASM glue code.
   // The URL should point to the directory containing atomic_wasm.js and atomic_wasm_bg.wasm
   const t0 = performance.now();
@@ -691,6 +685,16 @@ async function doInit(
   // a different build — see `wasmBinaryUrl`.
   await wasm.default({ module_or_path: wasmModule ?? wasmBinaryUrl(wasmUrl) });
   const t2 = performance.now();
+
+  // Older WASM has no optional catalog. A mismatched asset is rejected by
+  // Rust before it can touch the database; its ordinary importer runs instead.
+  if (defaultCatalog) {
+    try {
+      wasm.setDefaultCatalog?.(defaultCatalog);
+    } catch {
+      // A host can provide incompatible glue. The normal open still works.
+    }
+  }
 
   // One-time migration of the legacy shared DB file into the per-agent
   // `dbName`. Must run BEFORE `ClientDb.open` takes the OPFS handle. A failed

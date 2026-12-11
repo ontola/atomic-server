@@ -7,6 +7,7 @@ import {
   core,
   Core,
   type Store,
+  type SaveOptions,
 } from '@tomic/react';
 import { useSettings } from '../helpers/AppSettings';
 import { useCallback } from 'react';
@@ -24,8 +25,8 @@ export function useAddToOntology(ontologySubject?: string) {
   ).subject;
 
   return useCallback(
-    (resource: Resource) =>
-      addToOntology(store, driveSubject, targetSubject, resource),
+    (resource: Resource, saveOptions?: SaveOptions) =>
+      addToOntology(store, driveSubject, targetSubject, resource, saveOptions),
     [store, driveSubject, targetSubject],
   );
 }
@@ -41,6 +42,7 @@ export async function addToOntology(
   driveSubject: string,
   targetSubject: string,
   resource: Resource,
+  saveOptions?: SaveOptions,
 ): Promise<void> {
   const hasResolvedOntologySubject =
     targetSubject !== unknownSubject &&
@@ -64,8 +66,11 @@ export async function addToOntology(
       return;
     }
 
-    await resource.set(core.properties.parent, driveSubject);
-    await resource.save();
+    if (currentParent !== driveSubject) {
+      await resource.set(core.properties.parent, driveSubject);
+    }
+
+    await resource.save(saveOptions);
 
     return;
   }
@@ -75,9 +80,14 @@ export async function addToOntology(
   const ontology = await store.getResource<Core.Ontology>(targetSubject);
   if (ontology.error) throw ontology.error;
 
+  const groupWrites = !!saveOptions?.localFirst && store.canBatchLocalSaves;
+
   if (!fixedParent) {
-    await resource.set(core.properties.parent, ontology.subject);
-    await resource.save();
+    if (currentParent !== ontology.subject) {
+      await resource.set(core.properties.parent, ontology.subject);
+    }
+
+    if (!groupWrites) await resource.save(saveOptions);
   }
 
   if (resource.hasClasses(core.classes.class)) {
@@ -97,10 +107,14 @@ export async function addToOntology(
       ]),
     );
   } else {
-    ontology.push(core.properties.instances, [resource.subject], true);
+    await ontology.push(core.properties.instances, [resource.subject], true);
   }
 
-  await ontology.save();
+  if (groupWrites && !fixedParent) {
+    await store.saveResources([resource, ontology], saveOptions);
+  } else {
+    await ontology.save(saveOptions);
+  }
 }
 
 /** The drive's default ontology, or `unknownSubject` when it has none. */

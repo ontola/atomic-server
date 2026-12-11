@@ -18,7 +18,10 @@ const state = vi.hoisted(() => ({
   portal: 'https://portal.example',
   hosted: false,
   unavailable: false,
+  fetchManagedInfo: vi.fn(),
   startLocalIdentity: vi.fn(),
+  newAgentResource: { subject: 'did:ad:agent:new', get: vi.fn() },
+  preloadEditor: vi.fn(async () => {}),
   startWelcomeDrive: vi.fn(),
   nudge: vi.fn(),
   navigate: vi.fn(),
@@ -61,6 +64,9 @@ const state = vi.hoisted(() => ({
     ) => Promise<string>
   >(async () => 'plain'),
   applyBroughtAlong: vi.fn(async () => true),
+}));
+vi.mock('../../chunks/RTE/LazyCollaborativeEditor', () => ({
+  LazyCollaborativeEditor: { preload: state.preloadEditor },
 }));
 vi.mock('../ResourceRow', () => ({
   ResourceRow: ({ subject }: { subject: string }) => <span>{subject}</span>,
@@ -105,7 +111,7 @@ vi.mock('../../helpers/managed/session', () => ({
     account.address ?? account.email,
 }));
 vi.mock('../../helpers/managedServer', () => ({
-  fetchManagedInfo: async () => null,
+  fetchManagedInfo: state.fetchManagedInfo,
   isHostedDistribution: () => state.hosted,
   accountCreationTarget: () =>
     state.unavailable
@@ -232,11 +238,13 @@ const show = async (query = '') => {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  state.fetchManagedInfo.mockResolvedValue(null);
   state.portal = 'https://portal.example';
   state.hosted = false;
   state.unavailable = false;
   state.startLocalIdentity.mockResolvedValue({
     agent: { subject: 'did:ad:agent:new' },
+    agentResource: state.newAgentResource,
     drive: 'did:ad:newhome',
   });
   state.startWelcomeDrive.mockResolvedValue({
@@ -263,6 +271,29 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+it('opens sign-in while the node is still checking whether it accepts new drives', async () => {
+  state.fetchManagedInfo.mockImplementationOnce(() => new Promise(() => {}));
+  await show();
+  expect(screen.queryByRole('button', { name: 'Get started' })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+  expect(await screen.findByLabelText('Agent secret')).toBeTruthy();
+});
+
+it('can retry a stalled node without offering new accounts on an owned server', async () => {
+  state.unavailable = true;
+  state.fetchManagedInfo.mockRejectedValueOnce(
+    new DOMException('Timed out', 'TimeoutError'),
+  );
+  await show();
+  expect(screen.queryByRole('button', { name: 'Get started' })).toBeNull();
+  await act(async () => {
+    fireEvent.click(screen.getByRole('button', { name: /try again/i }));
+  });
+  expect(state.fetchManagedInfo).toHaveBeenCalledTimes(2);
+  expect(screen.queryByRole('button', { name: 'Get started' })).toBeNull();
+  expect(screen.getByRole('button', { name: 'Sign in' })).toBeTruthy();
+});
+
 it('keeps secret sign-in reachable when a portal is configured', async () => {
   await show();
   fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
@@ -282,15 +313,22 @@ it.each([true, false])(
 );
 
 it('starts with a real local identity and lands on the Start here document of the Welcome drive, without a nudge', async () => {
+  state.preloadEditor.mockReturnValueOnce(new Promise<void>(() => {}));
   await show();
+  expect(state.preloadEditor).not.toHaveBeenCalled();
   await act(async () => {
     fireEvent.click(screen.getByRole('button', { name: 'Get started' }));
   });
+  expect(state.preloadEditor).toHaveBeenCalledTimes(1);
+  expect(state.preloadEditor.mock.invocationCallOrder[0]).toBeLessThan(
+    state.startLocalIdentity.mock.invocationCallOrder[0],
+  );
   expect(state.startLocalIdentity).toHaveBeenCalledWith(state.store);
   expect(state.setAgent).toHaveBeenCalledWith({ subject: 'did:ad:agent:new' });
   expect(state.startWelcomeDrive).toHaveBeenCalledWith(
     state.store,
     'did:ad:newhome',
+    state.newAgentResource,
   );
   expect(state.setDrive).toHaveBeenCalledWith('did:ad:welcome');
   expect(state.navigate).toHaveBeenCalledWith(

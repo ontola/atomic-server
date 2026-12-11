@@ -37,6 +37,6 @@ export async function instantiateTableTemplate(
           }))
         : [],
     },
-    target,
+    { ...target, saveOptions: { localFirst: true } },
   );
 }

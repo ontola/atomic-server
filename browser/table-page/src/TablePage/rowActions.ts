@@ -208,7 +208,7 @@ export async function applyRowAction(
     await row.set(spec.property, next as never, false);
   }
 
-  await row.save();
+  await row.save({ localFirst: true });
 }
 
 /** Which of the class's properties a verb can be pointed at. */

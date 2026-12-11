@@ -65,6 +65,7 @@ const readString = (value: unknown): string | null =>
 
 export async function fetchManagedInfo(
   serverUrl: string,
+  signal?: AbortSignal,
 ): Promise<ManagedInfo> {
   if (!serverUrl) return DEFAULT;
 
@@ -72,12 +73,21 @@ export async function fetchManagedInfo(
   // this every few seconds, and index.html does not change its mind.
   if (isOriginWithoutNode(serverUrl)) return DEFAULT;
 
+  signal?.throwIfAborted();
+  const request = new AbortController();
+  const cancel = () => request.abort(signal?.reason);
+  signal?.addEventListener('abort', cancel, { once: true });
+  const timer = setTimeout(() => {
+    request.abort(new Error('Server timed out. Try again'));
+  }, 10_000);
+
   try {
     const res = await fetch(new URL('/server', serverUrl).toString(), {
       headers: { Accept: 'application/ad+json' },
       // Cookies are shared across localhost ports. This public request can
       // ask a different node from the one the active auth cookie signs for.
       credentials: 'omit',
+      signal: request.signal,
     });
 
     if (!res.ok) return DEFAULT;
@@ -155,8 +165,13 @@ export async function fetchManagedInfo(
       acceptsNewDrives: data?.[serverProps.acceptsNewDrives] !== false,
     };
   } catch {
+    request.signal.throwIfAborted();
+
     // Older/self-hosted nodes have no such endpoint — treat as non-managed.
     return DEFAULT;
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener('abort', cancel);
   }
 }
 

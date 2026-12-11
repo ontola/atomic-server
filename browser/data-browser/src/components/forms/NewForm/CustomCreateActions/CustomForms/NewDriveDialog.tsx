@@ -1,5 +1,6 @@
 import { useEffect, useRef, type FC } from 'react';
 import { useStore } from '@tomic/react';
+import toast from 'react-hot-toast';
 import { useCreateDrive } from '../../../../../hooks/useCreateDrive';
 import type { CustomResourceDialogProps } from '../../useNewResourceUI';
 
@@ -21,10 +22,14 @@ export const NewDriveDialog: FC<CustomResourceDialogProps> = ({
     if (started.current) return;
     started.current = true;
 
+    const loading = toast.loading('Creating your drive…');
     createDrive({ skipNavigation })
       .then(resource => onCreated?.(resource))
       .catch(e => store.notifyError(e))
-      .then(onClose);
+      .finally(() => {
+        toast.dismiss(loading);
+        onClose();
+      });
   });
 
   return null;

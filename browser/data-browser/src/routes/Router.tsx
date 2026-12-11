@@ -7,7 +7,7 @@ import { AppSettingsRoute } from './AppSettings';
 import {
   IntegrationStoreRoute,
   LegacyIntegrationsRoute,
-} from './IntegrationStore';
+} from './IntegrationStoreRoute';
 import { EditRoute } from './EditRoute';
 import { DataRoute } from './DataRoute';
 import { ShortcutsRoute } from './ShortcutsRoute';

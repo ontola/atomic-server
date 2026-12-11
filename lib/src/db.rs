@@ -15,6 +15,10 @@ mod chat_migration_test;
 #[cfg(all(feature = "db", not(target_arch = "wasm32")))]
 pub mod compaction;
 mod compressed_kv;
+#[cfg(any(test, target_arch = "wasm32"))]
+mod default_catalog;
+#[cfg(target_arch = "wasm32")]
+pub use default_catalog::set_default_catalog;
 pub mod drive_events;
 pub(crate) mod encoding;
 pub mod encrypted_backend;
@@ -674,6 +678,10 @@ impl Db {
 
     /// The steps every backend runs once its KV is ready.
     async fn open(self) -> AtomicResult<Db> {
+        // Check before migrations write their markers. A partial/legacy database,
+        // including one with only an outbox, keeps its add-only upgrade path.
+        #[cfg(target_arch = "wasm32")]
+        let use_catalog = default_catalog::eligible(&self)?;
         self.add_class_extender(crate::collections::get_collection_class_extender())?;
 
         // Load persisted watched-queries (if any) into the in-memory map
@@ -711,6 +719,10 @@ impl Db {
         // (`lib/defaults/*.json` + base models) changed since this store was
         // last seeded: `bootstrap` compares a fingerprint of them against the
         // one stored in `Tree::PluginMeta` and adds what is missing.
+        #[cfg(target_arch = "wasm32")]
+        if use_catalog {
+            default_catalog::install(&self).await?;
+        }
         crate::populate::bootstrap(&self)
             .await
             .map_err(|e| format!("Failed to populate base models. {}", e))?;
@@ -1199,24 +1211,27 @@ impl Db {
         // state of its own (it would be seeded from its properties, with a
         // fresh peer id each time) is compared by its properties instead.
         // Which properties differ is listed either way, as extra information.
-        let differing: std::collections::BTreeSet<String> = match &existing {
-            None => replicated_props(resource),
-            Some(old) => {
-                let new = resource.get_propvals();
-                new.iter()
-                    .filter(|(prop, value)| {
-                        // `Value` has no equality; its debug form names the
-                        // variant and the content.
-                        old.get(*prop).map(|v| format!("{v:?}")) != Some(format!("{value:?}"))
-                    })
-                    .map(|(prop, _)| prop.clone())
-                    .chain(old.keys().filter(|prop| !new.contains_key(*prop)).cloned())
-                    .collect()
+        let differing = || -> std::collections::BTreeSet<String> {
+            match &existing {
+                None => replicated_props(resource),
+                Some(old) => {
+                    let new = resource.get_propvals();
+                    new.iter()
+                        .filter(|(prop, value)| {
+                            // `Value` has no equality; its debug form names the
+                            // variant and the content.
+                            old.get(*prop)
+                                .is_none_or(|v| format!("{v:?}") != format!("{value:?}"))
+                        })
+                        .map(|(prop, _)| prop.clone())
+                        .chain(old.keys().filter(|prop| !new.contains_key(*prop)).cloned())
+                        .collect()
+                }
             }
         };
         let incoming = snapshot.clone().or_else(|| resource.materialized_state());
         let changed = match (&existing, incoming) {
-            (None, _) => Some(differing),
+            (None, _) => Some(differing()),
             (Some(_), Some(incoming)) => {
                 let stored = self.get_loro_snapshot_bytes(&subject_str);
                 let same = match &stored {
@@ -1232,9 +1247,12 @@ impl Db {
                         }
                     }
                 };
-                (!same).then_some(differing)
+                (!same).then(differing)
             }
-            (Some(_), None) => (!differing.is_empty()).then_some(differing),
+            (Some(_), None) => {
+                let differing = differing();
+                (!differing.is_empty()).then_some(differing)
+            }
         };
         if check_required_props {
             resource.check_required_props(self).await?;

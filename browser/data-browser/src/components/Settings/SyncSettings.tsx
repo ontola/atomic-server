@@ -40,6 +40,7 @@ import {
   type JSX,
   type MouseEvent,
   type ReactNode,
+  useSyncExternalStore,
 } from 'react';
 import { Link } from '@tanstack/react-router';
 import toast from 'react-hot-toast';
@@ -1012,12 +1013,14 @@ export function SyncSettings({
     let cancelled = false;
 
     const poll = () =>
-      fetchManagedInfo(serverUrl).then(info => {
-        if (cancelled) return;
+      fetchManagedInfo(serverUrl)
+        .then(info => {
+          if (cancelled) return;
 
-        setManagedInfo(prev => sameInfo(prev, info));
-        setManagedInfoServer(serverUrl);
-      });
+          setManagedInfo(prev => sameInfo(prev, info));
+          setManagedInfoServer(serverUrl);
+        })
+        .catch(() => {});
 
     void poll();
 
@@ -1085,16 +1088,26 @@ export function SyncSettings({
     };
   }, [status.drive, store]);
 
+  // The device can open a drive before its genesis reaches this node.
+  // On reload the queue must first restore any outstanding genesis from disk.
+  const driveQueueReady = useSyncExternalStore(
+    notify => store.on(StoreEvents.SyncStatusChanged, notify),
+    () =>
+      store.outbox.hydrated &&
+      !(status.drive && store.outbox.getEntry(status.drive)?.signedGenesis),
+    () => false,
+  );
   useEffect(() => {
     const drive = status.drive;
     const serverUrl = status.serverUrl;
     const agent = store.getAgent();
 
-    // An unhosted drive isn't on the server — asking for its usage 500s.
     if (
       !drive ||
       !serverUrl ||
       !agent ||
+      !status.serverConnected ||
+      !driveQueueReady ||
       cloudBusy ||
       store.isUnhostedDrive(drive)
     ) {
@@ -1121,7 +1134,9 @@ export function SyncSettings({
   }, [
     status.drive,
     status.serverUrl,
+    status.serverConnected,
     status.lastDriveSync?.timestamp,
+    driveQueueReady,
     cloudBusy,
     store,
   ]);
@@ -1829,7 +1844,9 @@ export function SyncSettings({
       setPeerSyncResult('Error: could not disconnect that device');
     }
 
-    fetchManagedInfo(serverUrl).then(setManagedInfo);
+    fetchManagedInfo(serverUrl)
+      .then(setManagedInfo)
+      .catch(() => {});
   }
 
   async function syncWithPeer(input: string) {

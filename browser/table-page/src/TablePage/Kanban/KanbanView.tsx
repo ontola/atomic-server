@@ -440,7 +440,7 @@ export function KanbanView({
           await resource.set(groupBy, targetTag ? [targetTag] : []);
         }
 
-        await resource.save();
+        await resource.save({ localFirst: true });
       })().catch(() => undefined);
     },
     [preview, groupBy, store, setActiveCard, buckets, rows],

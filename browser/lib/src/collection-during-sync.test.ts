@@ -51,6 +51,7 @@ function childrenOf(store: Store) {
 }
 
 afterEach(() => {
+  localStorage.clear();
   vi.useRealTimers();
 });
 
@@ -65,6 +66,56 @@ describe('a collection query while the drive syncs', () => {
     const collection = await pending;
 
     expect(query).toHaveBeenCalled();
+    expect(requests.length).toBeGreaterThan(0);
+    expect(await collection.getMemberWithIndex(0)).toBe(ROW);
+  });
+
+  it('keeps a local row while its commit is pending during a drive pull', async () => {
+    const localRow = 'did:ad:pending-row';
+    const query = vi.fn(async () => ({ subjects: [localRow], count: 1 }));
+    const { store } = setup(query);
+    store.outbox.markDirty(localRow);
+    store.startDriveSyncPull();
+
+    const collection = await childrenOf(store);
+
+    expect(query).toHaveBeenCalled();
+    expect(collection.totalMembers).toBe(2);
+    expect(await collection.getMemberWithIndex(0)).toBe(ROW);
+    expect(await collection.getMemberWithIndex(1)).toBe(localRow);
+  });
+
+  it('reads an undelivered parent locally while the drive is pulling', async () => {
+    const query = vi.fn(async () => ({ subjects: [], count: 0 }));
+    const { store, requests } = setup(query);
+    const parent = store.normalizeSubject(DRIVE);
+    store.outbox.setGenesisCommit(parent, {
+      subject: parent,
+      signer: 'did:ad:agent',
+      createdAt: 1,
+      signature: 'genesis',
+      isGenesis: true,
+    });
+    store.startDriveSyncPull();
+
+    const collection = await childrenOf(store);
+
+    expect(query).toHaveBeenCalled();
+    expect(collection.totalMembers).toBe(0);
+    expect(requests).toEqual([]);
+  });
+
+  it('uses the server deadline for a busy database with an unrelated pending change', async () => {
+    const query = vi.fn(() => new Promise<never>(() => undefined));
+    const { store, requests } = setup(query);
+    store.outbox.markDirty('did:ad:another-subject');
+    store.startDriveSyncPull();
+    vi.useFakeTimers();
+
+    const pending = childrenOf(store);
+    await vi.advanceTimersByTimeAsync(200);
+    const collection = await pending;
+
     expect(requests.length).toBeGreaterThan(0);
     expect(await collection.getMemberWithIndex(0)).toBe(ROW);
   });

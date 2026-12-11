@@ -1,5 +1,12 @@
 import { describe, it, expect } from 'vitest';
-import { core, Store } from '@tomic/lib';
+import {
+  core,
+  Datatype,
+  moneySchema,
+  Store,
+  taskSchema,
+  workSchema,
+} from '@tomic/lib';
 import { bootstrap } from './bootstrap';
 
 const PUBLIC_AGENT = 'https://atomicdata.dev/agents/publicAgent';
@@ -45,6 +52,25 @@ describe('bootstrap', () => {
       expect(property, name).toBeDefined();
       expect(property?.isReady(), name).toBe(true);
       expect(property?.get(core.properties.datatype), name).toBeDefined();
+    }
+  });
+
+  it('makes shared table template columns ready with their datatypes before network access', () => {
+    const store = new Store({
+      serverUrl: 'https://example.com',
+      connect: false,
+    });
+    bootstrap(store);
+
+    for (const [subject, datatype] of [
+      [taskSchema.properties.assignees, Datatype.RESOURCEARRAY],
+      [workSchema.properties.start, Datatype.TIMESTAMP],
+      [workSchema.properties.end, Datatype.TIMESTAMP],
+      [moneySchema.properties.amount, Datatype.FLOAT],
+    ]) {
+      const property = store.resources.get(subject);
+      expect(property?.isReady(), subject).toBe(true);
+      expect(property?.get(core.properties.datatype), subject).toBe(datatype);
     }
   });
 

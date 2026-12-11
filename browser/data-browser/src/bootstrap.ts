@@ -2,6 +2,8 @@ import { core, JSONADParser, type Resource, type Store } from '@tomic/react';
 import baseModels from '@repo-lib-defaults/default_base_models.json';
 import defaultStore from '@repo-lib-defaults/default_store.json';
 import tableDefaults from '@repo-lib-defaults/table.json';
+import taskDefaults from '@repo-lib-defaults/tasks.json';
+import vocabularyDefaults from '@repo-lib-defaults/vocabularies.json';
 import dashboardDefaults from '@repo-lib-defaults/dashboard.json';
 import chatroomDefaults from '@repo-lib-defaults/chatroom.json';
 import conversationsDefaults from '@repo-lib-defaults/conversations.json';
@@ -83,6 +85,8 @@ export function bootstrap(store: Store): void {
     addBootstrapped(baseModels);
     addBootstrapped(defaultStore);
     addBootstrapped(tableDefaults);
+    addBootstrapped(taskDefaults);
+    addBootstrapped(vocabularyDefaults);
     addBootstrapped(dashboardDefaults);
     addBootstrapped(chatroomDefaults);
     addBootstrapped(conversationsDefaults);

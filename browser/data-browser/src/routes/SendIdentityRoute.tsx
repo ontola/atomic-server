@@ -127,11 +127,13 @@ function SendIdentityPage() {
 
   useEffect(() => {
     let cancelled = false;
-    void fetchManagedInfo(baseURL).then(info => {
-      if (!cancelled) {
-        setPortalUrl(getAccountServiceUrl(info));
-      }
-    });
+    void fetchManagedInfo(baseURL)
+      .then(info => {
+        if (!cancelled) {
+          setPortalUrl(getAccountServiceUrl(info));
+        }
+      })
+      .catch(() => {});
 
     return () => {
       cancelled = true;

@@ -268,6 +268,7 @@ export function NewIdentitySection({
         store,
         identity.agentSubject,
         username,
+        { localFirst: !picture && !onAfterCreate },
       );
 
       // The agent exists on the server only from the save above, so the
@@ -295,6 +296,8 @@ export function NewIdentitySection({
       const driveName = username ? `${username}'s Drive` : 'Personal';
 
       const resource = await store.createDrive(driveName, {
+        localFirst: !onAfterCreate,
+        freshAgent: presetKeys ? undefined : agentResource,
         description:
           'Your private space on this server. Only you can read and write here.',
       });

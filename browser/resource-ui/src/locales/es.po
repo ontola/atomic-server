@@ -528,6 +528,7 @@ msgstr "Conectado"
 
 #: ../data-browser/src/components/AI/ProviderStatus.tsx
 #: ../data-browser/src/components/AI/ProviderStatus.tsx
+#: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
 msgid "Checking server…"
 msgstr "Comprobando servidor…"
 
@@ -6180,10 +6181,6 @@ msgstr "Desbloquea tu copia de seguridad y, después, elige tu clave de acceso d
 #: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
 msgid "Unlock this drive"
 msgstr "Desbloquear esta unidad"
-
-#: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
-msgid "Loading account"
-msgstr "Cargando cuenta"
 
 #: ../data-browser/src/components/AccountRecoveryCard.tsx
 msgid "Unlock with recovery code"
@@ -12977,6 +12974,7 @@ msgstr "Añadir vista"
 msgid "Guest"
 msgstr "Invitado"
 
+#: ../data-browser/src/components/forms/NewForm/CustomCreateActions/CustomForms/NewDriveDialog.tsx
 #: ../data-browser/src/routes/NewDriveRoute.tsx
 msgid "Creating your drive…"
 msgstr "Creando tu unidad…"
@@ -14537,3 +14535,9 @@ msgstr "Esta unidad no tiene copia de seguridad. Necesita {0}, y Cloud Vault gua
 #: ../data-browser/src/components/Vault/VaultPanel.tsx
 msgid "New changes are not being backed up. They need {0}, and Cloud Vault stores at most {1} in one backup."
 msgstr "Los cambios nuevos no se están guardando en la copia de seguridad. Necesitan {0}, y Cloud Vault guarda como máximo {1} en una copia de seguridad."
+
+#: ../data-browser/src/helpers/managedServer.ts
+#: ../data-browser/src/views/InvitePage.tsx
+#: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
+msgid "Server timed out. Try again"
+msgstr "El servidor no respondió a tiempo. Volver a intentar"

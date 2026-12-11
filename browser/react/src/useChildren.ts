@@ -47,6 +47,9 @@ export function useChildren(
   const store = useStore();
   const [subjects, setSubjects] = useState<string[]>([]);
   const [total, setTotal] = useState(0);
+  // The collection count can be ready before its pages and sort keys have
+  // resolved. An empty array at that point is still the initial placeholder.
+  const [readChildren, setReadChildren] = useState(false);
   const disabled = !parentSubject;
 
   // The hook stays mounted when the parent changes (the sidebar switching
@@ -57,6 +60,7 @@ export function useChildren(
 
   if (listParent !== parentSubject) {
     setListParent(parentSubject);
+    setReadChildren(false);
     setSubjects([]);
     setTotal(0);
   }
@@ -215,10 +219,15 @@ export function useChildren(
       const sorted = await sortMembers(candidates);
       if (cancelled) return;
       setSubjects(sorted);
+      setReadChildren(true);
     };
 
     // Never leave the list empty without saying why.
-    extractMembers().catch(e => store.notifyError(e));
+    extractMembers().catch(e => {
+      if (cancelled) return;
+      setReadChildren(true);
+      store.notifyError(e);
+    });
 
     return () => {
       cancelled = true;
@@ -342,7 +351,7 @@ export function useChildren(
 
   return {
     subjects: disabled ? [] : subjects,
-    loading: disabled ? false : !ready,
+    loading: !disabled && (!ready || !readChildren),
     total: disabled ? 0 : total,
   };
 }

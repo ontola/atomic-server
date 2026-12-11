@@ -184,11 +184,13 @@ export function EditableTitle({
   // when the user exits the editor. The next interaction — back-to-back
   // rename, route change, reload — can run before the timer fires and
   // drop that last keystroke. Force-flush on every exit path (Enter,
-  // Escape, blur) so the commit posts before the editor unmounts.
+  // Escape, blur) so the edit goes to local storage as the editor closes.
   // `save()` is a no-op when there are no dirty changes, so the still-
   // armed debounce timer that fires afterwards is harmless.
   const flushPending = () => {
-    void resource.__internalObject.save().catch(() => undefined);
+    void resource.__internalObject
+      .save({ localFirst: true })
+      .catch(() => undefined);
   };
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {

@@ -18,6 +18,8 @@ property names so a pre-existing missing-name fallback cannot obscure the format
 assertions. Onboarding E2E checks the four basic self-hosted steps and the exact
 Connect a device route; existing progress/panel unit tests cover AI in Next steps.
 
+`browser/data-browser/src/views/ResourcePage.test.tsx` checks that built-in drives and preloaded tables render immediately, custom classes still run view discovery, and the page remains visible while an imported resource loads its resolution notice.
+
 Shared UI extraction: `browser/data-browser/src/components/sharedUI.test.tsx`
 checks that compatibility paths and the extracted package share keyboard locks,
 the dialog tree and generated background CSS variables. Existing spinner,
@@ -37,7 +39,13 @@ Browser state across reloads: `browser/lib/src/sync-delta-local-base.test.ts` ve
 
 Chat log entries (2026-10-09, `planning/chat-log.md`): `lib/tests/chat_log.rs` applies signed commits through the real rights path for a `ChatLog` page: an author adds, edits and deletes own entries; a member cannot touch another's entry, claim or forge one, or change page properties; a writer on the chat moderates; page genesis grants no `write` and refuses a self-granted one; entries more than ten minutes ahead of the server clock are rejected. `lib/src/db/test.rs` checks entries reach no propval, index or search row, and `measure_chat_log_entry_bytes` (ignored) prints bytes per message. `browser/lib/src/chat-log.test.ts` covers the TS helpers and that entry changes ride in a saved commit's `loroUpdate`. Step 2 (group chat and comments in the log): `browser/lib/tests/chat-log.integration.test.ts` runs two agents against a real server (an appender adds, edits and removes own entries, is refused on another's, a writer moderates). `helpers/chatLog.test.ts` covers entry ids, the merge and window of old messages and entries, and the page choice; `messageNotification.test.ts` covers entry notifications. Playwright: `chat-log.spec.ts` (entry, edit, reply, copy link, delete, reload, a second member seeing entries and edits live and no edit buttons on another's), `e2e.spec.ts` chatroom, `offline-chatroom.spec.ts`, `chat-mention.spec.ts`, `table-row-comments.spec.ts` (comment and count as entries) and `notifications.spec.ts` (chat, reply and comment toasts for entries, unseen badge). Migration of existing messages (`planning/chat-log.md`, "Existing messages"): `lib/src/db/chat_migration_test.rs` checks grouping by chat and by commented item, the split at 256 with the oldest on the first page, authors and times kept, deterministic keys, replies mapped across pages and left alone for an outside target, follow events keeping their kind, an edited message getting `e`, the old resource and its genesis commit row, snapshot, envelopes and indexes gone, a re-run being a no-op, a run that stopped after the pages and a straggler arriving meanwhile, the slices resuming from the stored state, a member editing own migrated entry and not another's while the chat owner can, a cache of a hosted drive only dropping rows that have their entry, opening a store migrating it, and the bytes per message before and after (`migrating_a_chat_shrinks_the_store`). `client-db.worker.migration.test.ts` covers the worker running the message slices after the index rebuild with progress and the unhosted drives; `migratedEntryKey` has one test vector in Rust and TS; `helpers/chatLog.test.ts` covers hiding migrated old messages. Playwright: `chat-log-migration.spec.ts` shows old Message resources, then the same chat once their entries exist (stale copies hidden, one without an entry still listed, order kept); `meetings.spec.ts` covers follow events as entries. Not covered: the browser worker migrating an unhosted drive end to end (WASM and OPFS), a real server restart with old messages in an e2e run, and an edited message's genesis commit row (kept). Not covered: concurrent edits of one entry by two members, a chat past one page (256 entries) in the browser, scrolling to a linked entry (not built), and DMs (later step).
 
-When a chat reloads, `snapshot-replace.test.ts` checks that fresh HTTP and WebSocket query snapshots replace earlier member lists. The chatroom and chat-log Playwright tests read the messages with a separate authenticated client before checking the reopened thread. The table creation hook test checks that adding a class preserves existing ontology members when its first view was incomplete.
+When a chat reloads, `snapshot-replace.test.ts` checks that fresh HTTP and WebSocket query snapshots replace earlier member lists. It also checks an agent's first server lookup over HTTP and WebSocket, delivery of a profile restored from a local checkpoint, and a later profile edit whose dependencies the server must already hold. The chatroom and chat-log Playwright tests read the messages with a separate authenticated client before checking the reopened thread. The table creation hook test checks that adding a class preserves existing ontology members when its first view was incomplete and saves a new row class without rewriting its parent. `createSelectProperty.test.ts` checks that independent option saves can overlap and the returned options keep their declared order. `sharedVocabulary.test.ts` holds view and sample-row writes open to check ordered server saves, concurrent local checkpoints and the view links published after success. `outbox-client-db.test.ts` checks the reported subjects against stored rows when two checkpoints fail in the second group. It verifies that later siblings in that group are reported, subsequent factories are skipped, and a child waiting for its parent is excluded.
+
+The outbox database tests cover a new resource's signed creation traveling with
+its snapshot, a failed checkpoint, a pagehide flush, and discarding a creation
+while its worker reply is pending across an identity switch. The table builder
+tests cover grouping independent local children and preserving the ordering
+of saves when delivery requires a server acknowledgement.
 
 Tab writes to the local database as Loro bytes only (2026-11-17): `lib/src/db/test.rs` `loro_only_put_matches_json_ad_plus_snapshot_put` checks `persist_replicated_loro_snapshot` stores the row, the snapshot and the name/parent/resource-array query results of the JSON-AD + snapshot put for strings, an integer, a resource array, nested JSON and an atomicUrl, and `loro_only_put_rejects_a_snapshot_that_does_not_import` that a bad snapshot is an error. `browser/lib/src/persist-state.test.ts`, `client-db-durable-put.test.ts` (worker `putLoroSnapshot`: outbox rows and one flush) and `client-db.native.test.ts` cover the tab side. Not covered: the WASM binding `putLoroSnapshot(s)` itself (the wasm crate is wasm32-only; no Playwright run of a reload against it yet), and rows from old builds read back after a new-path write over them.
 
@@ -57,6 +65,8 @@ are still needed before claiming the original incident's cause is fixed.
 
 File uploads during tab handoff (2026-09-22): `browser/lib/src/client-db-handoff.test.ts` closes the leader during hashing and blob storage, verifies recovery when the uploader or a third tab takes over, and covers duplicate announcements, non-repeatable mutations, timeout and teardown. A local Chromium harness also exercised these four handoffs with real Web Locks, BroadcastChannel, WASM and OPFS, verifying the blob survives reload. The exact reported staging profile-picture event could not be retrieved from Sentry on this host; a live-but-unresponsive leader without a handoff still uses the bounded timeout.
 
+The managed-server tests cover a timeout while reading the response body, caller cancellation and a legacy node without a metadata endpoint. Onboarding and template-drive tests cover retrying a timed-out lookup before the first write.
+
 Account redirects (2026-09-22): mounted `GettingStartedFlow.test.tsx` and `IdentityReconcileGate.test.tsx` cover hosted local sign-in, settings/passkey continuation, invite/drive priority, missing-data recovery and cancellation of stale identity/hosting checks. See [the route map](browser/data-browser/AUTH_FLOWS.md). Portal session, email-link and dashboard browser checks live in atomic-saas and use HTTP fixtures; real production passkey registration is not covered by these checks.
 
 PR #1585 frontend regressions: Vault backup tests verify a legacy drive ID reads canonical cached metadata and refreshes it after edits. Deep-link and peer-pairing tests retain legacy inputs while checking canonical identity behavior.
@@ -65,7 +75,7 @@ PR #1585 upgrade regressions: library tests pin the pre-rename AI Chats singleto
 
 Collection alias indexing: `sorted_parent_query_deduplicates_legacy_and_canonical_subjects` reproduces an old `did:ad:` query-member key beside its `atomic:` key, then verifies one member, a count of one, canonical output in both sort directions, correct pagination, and stale-key removal on update. It also checks a Table View's class-filtered query without an explicit sort. `basic_parent_query_deduplicates_legacy_and_canonical_subjects` covers the separate property/value and value-only index paths, including both primary index trees and offset pagination. The production drive's duplicate labels were observed on two devices, but their individual resource IDs have not been inspected; these tests prove the alias failure paths rather than the identity of each live row.
 
-New-drive sync: WebSocket unit coverage verifies SUB and SYNC wait for a pending genesis acknowledgement, then resume on ResourceSaved. The Local DB-off rendering E2E exercises this ordering with real server persistence.
+New-drive sync: WebSocket unit coverage verifies that SUB and SYNC wait for the local outbox to load on cold start. A hosted resource can subscribe immediately afterwards. A new drive waits for its genesis acknowledgement and resumes on ResourceSaved. The Local DB-off rendering E2E exercises this ordering with real server persistence.
 
 Document images: `document-image.spec.ts` uploads a freshly generated PNG through the editor's image picker in a browser-only drive, whose bytes never reach a server, and verifies the image renders from the local blob store before and after a reload instead of showing "Failed to load image". `subject.test.ts` covers mapping a content-addressed `/download/files/<hash>` URL back to its blob. An image in a server-synced drive on a device that has not got the bytes still loads from the server URL; that path is not separately covered.
 
@@ -412,7 +422,7 @@ caught it, and if the answer is "none", that is the row to add.
 
 ## WASM database opening
 
-`populate::tests::defaults_avoid_repeated_property_reads_within_each_file` checks how many resource reads an add-only import makes when definitions are already present. The redb unit test `buffered_writes_preserve_final_values_per_tree` covers same-key writes across tables, deletions, reinsertion and empty values before and after the bootstrap batch commits.
+`populate::tests::defaults_avoid_repeated_property_reads_within_each_file` checks how many resource reads an add-only import makes when definitions are already present. The redb unit test `buffered_writes_preserve_final_values_per_tree` covers same-key writes across tables, deletions, reinsertion and empty values before and after the bootstrap batch commits. `projection_rewrites_only_changed_keys_and_repairs_missing_entries` checks that an unchanged projection leaves redb clean and that mixed index repairs, updates and deletions survive a flush and reopen. The Get started Playwright journey verifies the starter document body survives a reload.
 
 Main-thread embedding (2026-11-22, #2633): `lib/src/db/snapshot_backend.rs` tests the dirty flag, a redb store surviving an export/import roundtrip, and an encrypted snapshot (ciphertext on export, wrong key refused); CI type-checks `atomic_lib` for wasm32 with `--no-default-features --features db,wasm`. Not covered: `snapshot_load`/`snapshot_save`/`flush_snapshot` (async OPFS), `WebSocketTransport` and `device_key` (IndexedDB and WebCrypto) all need a browser and have no test.
 
@@ -439,8 +449,10 @@ factory through the real worker and OPFS; the async constructor is no longer use
 `search.test.ts` verifies search-cache invalidation only evicts memory entries,
 without deleting persisted resources or adding pending database writes.
 
-`bootstrap.test.ts` verifies website language properties are ready from bundled
-definitions without fetching atomicdata.dev. The discussion badge test uses the
+`bootstrap.test.ts` verifies that website language properties and the shared
+Assignees, time tracker and expense amount columns are ready from bundled
+definitions without fetching atomicdata.dev. It checks the datatypes used by
+the table templates. The discussion badge test uses the
 shared reconnecting reload helper before asserting device-local unseen state.
 
 A live Dagger service probe confirmed identical definitions share a process,
@@ -1365,6 +1377,8 @@ No automated end-to-end coverage: uploaded-file conversion through the full UI a
 | Repeat genesis without a cert is still rejected | `lib/src/commit.rs::repeat_genesis_without_cert_is_still_rejected` |
 | `createDrive({ personal: true })` uses the derived DID | `browser/lib/src/store.private-drive.test.ts` |
 | Two stores with the same key mint the same subject | `store.private-drive.test.ts` |
+| Rechecking an existing home skips unchanged storage writes and persists pending edits | `store.private-drive.test.ts` |
+| Retrying fresh identity setup after an ontology write fails reuses its home and saved profile without a server lookup | `store.private-drive.test.ts` |
 | Extra drives are listed on the derived personal drive | `store.private-drive.test.ts` |
 | Extra drive created offline drains on reconnect (genesis must not set a rewind baseline) | `browser/lib/src/offline-create-drain.test.ts` |
 | Idempotent offline saves clear only after a complete local snapshot matches the synced baseline | `browser/lib/src/offline-create-drain.test.ts`, `browser/e2e/tests/offline-create-then-online.spec.ts` |
@@ -1570,6 +1584,15 @@ native clients.
   saves against browser OPFS and checks acceptance after reconnecting.
   `client-db.test.ts` covers online saves when Web Locks are unavailable.
   The interrupted-save scenarios do not exercise leader handoff.
+- Browser ontology catalog. `db::default_catalog::tests` compares the prepared
+  catalog with the JSON importer across all 20 database tables, including the
+  resource projections, search and property indexes, CRDT history and version
+  vectors. It also checks concurrent edits from old and new clients, import
+  fallback for absent or invalid bytes, local ontology hosts and pending writes.
+  After changing the defaults or their indexes, run
+  `cargo test -p atomic_lib --features db --lib regenerate_default_catalog -- --ignored`
+  and commit both generated files in `lib/defaults`, `catalog.msgpack.deflate`
+  and `catalog.blake3`.
 - Slow database startup: `client-db.test.ts`, `outbox-client-db.test.ts`, and
   `local-outbox-database.test.ts` distinguish the short read fallback from write
   readiness. Parked-worker regressions cover 20/40-second opening, no send or
@@ -1950,6 +1973,8 @@ product bug it is kept and marked (`#[ignore = "known bug: ..."]`,
 | After linking, the reconcile gate backs the personal drive up in Cloud Vault (not after a refused link) | `IdentityReconcileGate.test.tsx`; the journey (a fresh browser sees the drive) is saas `email-only-round-trip.spec.ts` | green |
 | Guest Save row says "Only saved on this device" only for an unhosted drive (the sidebar's condition), not while the drive is on the server | `get-started.spec.ts`, `GettingStartedPanel.test.tsx` | green |
 | Sidebar "Only on this device" shows exactly for an unhosted drive, leads to the sync settings, goes after promotion | `get-started.spec.ts` | new |
+| Get started preloads the document editor on click while identity and welcome-drive creation proceed | `GettingStartedFlow.test.tsx` | Resolves the welcome document navigation even with the editor import still pending |
+| Welcome keeps sign-in available while the node checks whether it accepts new drives, and offers a retry after a timeout | `GettingStartedFlow.test.tsx` | green: a stalled read keeps account creation gated until the node answers |
 | `from_portal` link in a browser that holds an identity: keeps it and opens the app (cold load); a different `#secret=` asks first; no identity still creates one | `GettingStartedFlow.test.tsx`, `get-started.spec.ts` (`@signin`, no account service: the gate's adoption is covered in `IdentityReconcileGate.test.tsx` and saas `identity-reconcile.spec.ts`) | green |
 
 Playwright fixes in the same pass: `onboarding.spec.ts` no longer accepts the
@@ -2627,7 +2652,11 @@ lists, and that every starter and the welcome document carry a checklist.
 button), checks the empty drive offers Document, Table, Canvas and the Student,
 Team and Personal starters (not the welcome template), and that a starter fills
 the drive it was chosen in, the block then disappears, and its document shows a
-task list. `template-recovery.spec.ts` covers drive creation on a managed build
+task list. The switcher test holds the hosting check to verify loading feedback
+through creation. `useChildren.test.tsx` delays a member of the next parent to check
+that an unresolved list stays loading. `store.saved-drives.test.ts` checks that creating an additional
+drive sets its default ontology without reading the new drive back from the node.
+`template-recovery.spec.ts` covers drive creation on a managed build
 with an unenrolled home, and reporting a failed create.
 Existing `table-templates.spec.ts` exercises the same table adapter.
 The scripted demo (`/app/demo`, `demo-chat.spec.ts`, `integration-demo.spec.ts`,
@@ -3030,6 +3059,10 @@ and upload hook, then delivers multiple files through the drop callback. It
 verifies the upload targets the displayed drive even when the current drive
 setting differs. Native drag events, overlay geometry and the refreshed child
 list are not covered by this component test.
+
+The same suite verifies that a newly created, unsynced drive shows its starter
+actions as soon as its local children are read. It checks populated drives and
+reopening the same unsynced drive with a partial index.
 
 ---
 

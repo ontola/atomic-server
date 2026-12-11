@@ -65,7 +65,7 @@ it.each([
 ])('keeps agent and drive unhosted on %s', async (_name, portal, noNode) => {
   env.portal = portal;
   env.noNode = noNode;
-  const { store } = fakeStore();
+  const { store, resource } = fakeStore();
   const { agent, drive } = await startLocalIdentity(store as unknown as Store);
 
   expect(drive).toBe('did:ad:home');
@@ -74,16 +74,21 @@ it.each([
   expect(calls.slice(0, 2)).toEqual(['setAgent', `unhosted:${agent.subject}`]);
   expect(store.ensurePrivateDrive).toHaveBeenCalledWith(undefined, {
     unhosted: true,
+    freshAgent: resource,
+    localFirst: true,
   });
 });
 
 it('makes the identity on the server when a node is behind the app', async () => {
-  const { store } = fakeStore();
+  const { store, resource } = fakeStore();
   await startLocalIdentity(store as unknown as Store);
 
+  expect(resource.save).toHaveBeenCalledWith({ localFirst: true });
   expect(store.registerUnhostedDrive).not.toHaveBeenCalled();
   expect(store.ensurePrivateDrive).toHaveBeenCalledWith(undefined, {
     unhosted: false,
+    freshAgent: resource,
+    localFirst: true,
   });
 });
 
@@ -94,7 +99,9 @@ it('stores the key as the account identity, not a disposable guest', async () =>
   expect(saved.saveAgentToIDB).toHaveBeenCalledTimes(1);
   // No `adoptOnDevice: false`: that is what marks the demo's throwaway guest.
   expect(saved.saveAgentToIDB.mock.calls[0]).toHaveLength(1);
-  expect(store.setAgent).toHaveBeenLastCalledWith(agent);
+  expect(store.setAgent).toHaveBeenCalledTimes(1);
+  expect(store.setAgent).toHaveBeenCalledWith(agent);
+  expect(agent.initialDrive).toBe('did:ad:home');
 });
 
 it('keeps a sealed copy of the secret for the account backup', async () => {

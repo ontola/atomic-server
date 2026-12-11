@@ -5,13 +5,20 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { createRoot } from 'react-dom/client';
 import { act } from 'react';
 import type { DefaultTheme } from 'styled-components';
+import type { Resource } from '@tomic/lib';
+import { newlyOpenedDrives } from '@helpers/newlyOpenedDrives';
 import { ThemeProvider } from '../../../../resource-ui/test/providers.js';
 import DrivePage from './DrivePage';
 
 const state = vi.hoisted(() => ({
+  childrenLoading: false,
+  children: [] as string[],
   drop: undefined as ((files: File[]) => Promise<void>) | undefined,
   settings: { drive: 'did:ad:settings-drive', setDrive: vi.fn() },
   store: {
+    isUnhostedDrive: vi.fn(() => false),
+    hasCompletedDriveSyncFor: vi.fn(() => false),
+    onceDriveSynced: () => () => undefined,
     getResourceAncestry: vi.fn(),
     uploadFiles: vi.fn(),
   },
@@ -20,7 +27,7 @@ const state = vi.hoisted(() => ({
 vi.mock('@tomic/react', () => ({
   Datatype: { MARKDOWN: 'markdown' },
   core: { properties: { description: 'description' } },
-  useCanWrite: () => false,
+  useCanWrite: () => true,
   useStore: () => state.store,
 }));
 
@@ -50,9 +57,9 @@ vi.mock('@tomic/resource-ui/components/EditableTitle', () => ({
 }));
 vi.mock('@hooks/useVisibleDriveChildren', () => ({
   useVisibleDriveChildren: () => ({
-    subjects: [],
-    allSubjects: [],
-    loading: false,
+    subjects: state.children,
+    allSubjects: state.children,
+    loading: state.childrenLoading,
     total: 0,
   }),
 }));
@@ -83,7 +90,9 @@ vi.mock('react-icons/fa6', () => ({
 vi.mock('@tomic/ui/components/Dialog/useDialog', () => ({
   useDialog: () => [{}, vi.fn(), vi.fn(), false],
 }));
-vi.mock('./EmptyDriveStart', () => ({ EmptyDriveStart: () => <div /> }));
+vi.mock('./EmptyDriveStart', () => ({
+  EmptyDriveStart: () => <div>Start this drive</div>,
+}));
 vi.mock('@tomic/ui/components/IconButton/IconButton', () => ({
   IconButton: ({ children }: { children?: React.ReactNode }) => (
     <button>{children}</button>
@@ -151,6 +160,84 @@ describe('drive root file drops', () => {
         resource.subject,
         { optimistic: undefined },
       );
+    },
+  );
+});
+
+describe('empty drive actions on first render', () => {
+  it.each([
+    { child: undefined, leaveWhileLoading: false, show: true },
+    { child: 'did:ad:child', leaveWhileLoading: false, show: false },
+    { child: undefined, leaveWhileLoading: true, show: false },
+  ])(
+    'reads local children before showing starters (child=$child, leaveWhileLoading=$leaveWhileLoading)',
+    async ({ child, leaveWhileLoading, show }) => {
+      vi.useFakeTimers();
+      const raw = { subject: 'did:ad:new-drive' } as Resource;
+      const resource = { subject: raw.subject, __internalObject: raw };
+      const host = document.createElement('div');
+      const root = createRoot(host);
+      const view = (key = 'first') => (
+        <ThemeProvider theme={theme}>
+          <DrivePage key={key} resource={resource as never} />
+        </ThemeProvider>
+      );
+      newlyOpenedDrives.add(raw);
+      state.childrenLoading = true;
+
+      try {
+        await act(async () => root.render(view()));
+        expect(host.textContent).not.toContain('Start this drive');
+
+        state.children = child ? [child] : [];
+        state.childrenLoading = false;
+        await act(async () =>
+          root.render(view(leaveWhileLoading ? 'back' : 'first')),
+        );
+        expect(host.textContent?.includes('Start this drive')).toBe(show);
+
+        // A later visit to this still-unsynced drive uses the normal grace period.
+        state.children = [];
+        await act(async () => root.render(view('reopened')));
+        expect(host.textContent).not.toContain('Start this drive');
+        await act(async () => {
+          vi.advanceTimersByTime(400);
+        });
+        expect(host.textContent).toContain('Start this drive');
+      } finally {
+        await act(async () => root.unmount());
+        state.children = [];
+        state.childrenLoading = false;
+        vi.useRealTimers();
+      }
+    },
+  );
+
+  it.each([
+    { local: true, synced: false, loading: false, show: true },
+    { local: false, synced: true, loading: false, show: true },
+    { local: false, synced: false, loading: false, show: false },
+    { local: false, synced: true, loading: true, show: false },
+  ])(
+    'local=$local synced=$synced loading=$loading shows starters=$show',
+    ({ local, synced, loading, show }) => {
+      state.store.isUnhostedDrive.mockReturnValue(local);
+      state.store.hasCompletedDriveSyncFor.mockReturnValue(synced);
+      state.childrenLoading = loading;
+
+      try {
+        const html = renderToStaticMarkup(
+          <ThemeProvider theme={theme}>
+            <DrivePage resource={{ subject: 'did:ad:viewed-drive' } as never} />
+          </ThemeProvider>,
+        );
+
+        expect(html.includes('Start this drive')).toBe(show);
+      } finally {
+        state.childrenLoading = false;
+        state.store.isUnhostedDrive.mockReturnValue(false);
+        state.store.hasCompletedDriveSyncFor.mockReturnValue(false);
+      }
     },
   );
 });

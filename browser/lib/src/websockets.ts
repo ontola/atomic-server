@@ -305,6 +305,7 @@ export class WSClient {
   private _savedDriveUnsub: (() => void) | undefined;
   private _liveUpdatedUnsub: (() => void) | undefined;
   private _liveSavedUnsub: (() => void) | undefined;
+  private _outboxReadyUnsub: (() => void) | undefined;
   /** Subjects whose live SUB is considered sent on the current socket. Entries
    *  are removed by `unsubscribeResource`, and the set is cleared when the
    *  socket closes and in `reSubscribeAll` (which resends them). */
@@ -714,6 +715,8 @@ export class WSClient {
     this._liveUpdatedUnsub = undefined;
     this._liveSavedUnsub?.();
     this._liveSavedUnsub = undefined;
+    this._outboxReadyUnsub?.();
+    this._outboxReadyUnsub = undefined;
 
     if (
       this._onlineListener &&
@@ -2193,6 +2196,30 @@ export class WSClient {
   /** A local save can finish before its genesis is acknowledged by the server.
    * ResourceSaved retries subscription after that acknowledgement arrives. */
   private awaitingDriveGenesis(drive: string): boolean {
+    // On reload an empty in-memory queue is inconclusive until the durable
+    // outbox has loaded. Retry the current subscriptions once that is known.
+    if (!this.store.outbox.hydrated) {
+      this._outboxReadyUnsub ??= this.store.on(
+        StoreEvents.SyncStatusChanged,
+        () => {
+          if (!this.store.outbox.hydrated) return;
+          this._outboxReadyUnsub?.();
+          this._outboxReadyUnsub = undefined;
+
+          if (this._subscribedDrive !== this.store.getDrive()) {
+            this.subscribeToDrive();
+            void this.reconcileSubscribedDrive();
+          }
+
+          for (const subject of this.store.liveSubjects.keys()) {
+            this.retryLiveSubscription(subject);
+          }
+        },
+      );
+
+      return true;
+    }
+
     return !!this.store.outbox.getEntry(drive)?.signedGenesis;
   }
 
