@@ -349,12 +349,10 @@ impl WebRtcPeerLink {
                         _ => return vec![],
                     },
                 };
-                let envelopes = crate::envelopes::for_subjects(&self.db, [subject.as_str()]);
-                protocol::encode_sync_push_chunks_with_envelopes(
-                    &self.drive,
-                    &[(subject.as_str(), bytes.as_slice())],
-                    &envelopes,
-                )
+                state
+                    .session
+                    .push_chunks(&self.db, &[(subject, bytes)])
+                    .await
             }
             // A deletion crosses as the signed commit that caused it. The
             // resource is gone, so the drive's remaining read grant decides.

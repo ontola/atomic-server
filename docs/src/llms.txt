@@ -16,6 +16,7 @@ Things to know before writing code:
 - [What you can build]({{SITE_URL}}/usecases/intro.md): personal data apps, education, AI agents, websites, offline apps, and where Atomic does not fit
 - [Build an app with a coding agent]({{SITE_URL}}/atomic-sync/build-with-a-coding-agent.md): the skill, common mistakes, and what is not there yet
 - [Local-first guide]({{SITE_URL}}/local-first-guide/1-index.md): identity, Store and Drive, persistence, sync to a server, a second device
+- [What does ‘saved’ mean in AtomicServer?]({{SITE_URL}}/atomic-sync/what-does-saved-mean.md) explains save receipts, local recovery and peer delivery through real failures.
 - [Choose transports and design for offline edits]({{SITE_URL}}/local-first-guide/7-design-decisions.md): availability, record identity, merging versus business rules
 - [Coming from older Atomic Data]({{SITE_URL}}/atomic-sync/coming-from-older-atomic-data.md): what changed since the 2020 to 2023 API
 

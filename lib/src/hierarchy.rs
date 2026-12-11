@@ -35,6 +35,52 @@ impl fmt::Display for Right {
     }
 }
 
+impl Right {
+    /// Each ACL that grants this right, in authorization-check order.
+    pub(crate) fn explicit_grants(
+        self,
+        resource: &Resource,
+    ) -> impl Iterator<Item = AtomicResult<Vec<String>>> + '_ {
+        let properties: &[&str] = match self {
+            Right::Read => &[urls::READ, urls::WRITE],
+            Right::Write => &[urls::WRITE],
+            Right::Append => &[urls::APPEND, urls::WRITE],
+        };
+        properties
+            .iter()
+            .filter_map(|property| resource.get(property).ok())
+            .map(|value| value.to_subjects(None))
+    }
+}
+
+/// Named readers when a drive root's direct grants describe its whole audience.
+/// Inherited, public, unrecognised or empty grants require a public-only export.
+#[cfg(feature = "db")]
+pub(crate) fn drive_readers(root: &Resource) -> Option<Vec<ForAgent>> {
+    if root.get(urls::PARENT).is_ok()
+        || root.get(urls::SUBJECT).is_ok()
+        || is_commit_resource(root)
+        || crate::identifiers::is_agent_id(&crate::agents::migrate_legacy_agent_subject(
+            root.get_subject().as_str(),
+        ))
+        || root.get(urls::DRIVE_PROP).is_ok_and(
+            |v| !matches!(v, crate::Value::AtomicUrl(drive) if drive == root.get_subject()),
+        )
+    {
+        return None;
+    }
+    let mut agents = std::collections::BTreeSet::new();
+    for grant in Right::Read.explicit_grants(root) {
+        for id in grant.ok()? {
+            if !crate::identifiers::is_agent_id(&id) {
+                return None;
+            }
+            agents.insert(id);
+        }
+    }
+    (!agents.is_empty()).then(|| agents.into_iter().map(ForAgent::from).collect())
+}
+
 /// The authorization relevance of a single commit: which authority-defining
 /// facts it establishes or mutates. A cross-agent verifier (e.g. a granted
 /// replica reconstructing a drive) must retain and replay these to prove who
@@ -760,41 +806,33 @@ fn check_rights_impl<'a, S: Storelike>(
         }
 
         // Check if the resource's rights explicitly refers to the agent or the public agent
-        let mut properties_to_check = vec![right.to_string()];
-        if matches!(right, Right::Read | Right::Append) {
-            properties_to_check.push(urls::WRITE.to_string());
-        }
-
-        for prop in properties_to_check {
-            if let Ok(arr_val) = resource.get(&prop) {
-                for s in arr_val.to_subjects(None)? {
-                    match s.as_str() {
-                        urls::PUBLIC_AGENT => {
+        for grant in right.explicit_grants(resource) {
+            for s in grant? {
+                match s.as_str() {
+                    urls::PUBLIC_AGENT => {
+                        return Ok(format!(
+                            "PublicAgent has been granted rights in {}",
+                            resource.get_subject()
+                        ));
+                    }
+                    agent => {
+                        // A store migrated from the pre-DID era holds its
+                        // grants as `internal:/agents/{pubkey}`, while the
+                        // agent signing in is `did:ad:agent:{pubkey}`.
+                        // Same key, same identity, two spellings — and
+                        // this is a string comparison, so without the
+                        // translation the owner of a resource silently
+                        // loses every explicit right to it.
+                        let migrated = crate::agents::migrate_legacy_agent_subject(agent);
+                        let normalized_agent = store.normalize_subject(&migrated.as_str().into());
+                        if normalized_agent == normalized_for_agent {
                             return Ok(format!(
-                                "PublicAgent has been granted rights in {}",
+                                "Right has been explicitly set in {}",
                                 resource.get_subject()
                             ));
                         }
-                        agent => {
-                            // A store migrated from the pre-DID era holds its
-                            // grants as `internal:/agents/{pubkey}`, while the
-                            // agent signing in is `did:ad:agent:{pubkey}`.
-                            // Same key, same identity, two spellings — and
-                            // this is a string comparison, so without the
-                            // translation the owner of a resource silently
-                            // loses every explicit right to it.
-                            let migrated = crate::agents::migrate_legacy_agent_subject(agent);
-                            let normalized_agent =
-                                store.normalize_subject(&migrated.as_str().into());
-                            if normalized_agent == normalized_for_agent {
-                                return Ok(format!(
-                                    "Right has been explicitly set in {}",
-                                    resource.get_subject()
-                                ));
-                            }
-                        }
-                    };
-                }
+                    }
+                };
             }
         }
 
@@ -909,6 +947,53 @@ fn check_rights_impl<'a, S: Storelike>(
 mod test {
     // use super::*;
     use crate::{datatype::DataType, Storelike, Value};
+
+    #[test]
+    #[cfg(feature = "db")]
+    fn drive_readers_requires_an_enumerable_root_audience() {
+        use super::{drive_readers, urls, ForAgent, Resource};
+
+        let mut root = Resource::new("atomic:drive".to_string());
+        assert_eq!(drive_readers(&root), None);
+        let reader = "atomic:agent:reader";
+        let writer = "atomic:agent:writer";
+        root.set_unsafe(urls::READ.into(), vec![reader.to_string()].into())
+            .unwrap();
+        root.set_unsafe(
+            urls::WRITE.into(),
+            vec![reader.to_string(), writer.to_string()].into(),
+        )
+        .unwrap();
+        root.set_unsafe(
+            urls::APPEND.into(),
+            vec![urls::PUBLIC_AGENT.to_string()].into(),
+        )
+        .unwrap();
+        assert_eq!(
+            drive_readers(&root),
+            Some(vec![ForAgent::from(reader), ForAgent::from(writer)])
+        );
+
+        for (property, value) in [
+            (urls::PARENT, Value::AtomicUrl("atomic:parent".into())),
+            (
+                urls::DRIVE_PROP,
+                Value::AtomicUrl("atomic:other-drive".into()),
+            ),
+            (
+                urls::READ,
+                Value::ResourceArray(vec![urls::PUBLIC_AGENT.into()]),
+            ),
+            (
+                urls::WRITE,
+                Value::ResourceArray(vec!["atomic:unknown".into()]),
+            ),
+        ] {
+            let mut other = root.clone();
+            other.set_unsafe(property.into(), value).unwrap();
+            assert_eq!(drive_readers(&other), None, "{property}");
+        }
+    }
 
     /// End-to-end guard for the migration's biggest rights hazard.
     ///

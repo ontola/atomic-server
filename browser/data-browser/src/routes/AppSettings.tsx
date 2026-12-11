@@ -11,10 +11,6 @@ import { Main } from '../components/Main';
 import { Panel, usePanelList } from '../components/SideBar/usePanelList';
 import { pathNames } from './paths';
 import { appRoute } from './RootRoutes';
-import { IntegrationSettings } from '@components/Settings/IntegrationSettings';
-import AISettings from '@components/AI/AISettings';
-import { VirtualDriveSettings } from '@components/Settings/VirtualDriveSettings';
-import { NotificationSettings } from '@components/Settings/NotificationSettings';
 import { isVirtualDriveAvailable } from '../helpers/virtualDrive';
 import { useLocale } from '@components/LocaleContext';
 import { SUPPORTED_LOCALES } from '@helpers/preloadLocale';
@@ -42,6 +38,22 @@ const DriveSettings = lazy(() =>
 const SyncSettings = lazy(() =>
   import('@components/Settings/SyncSettings').then(m => ({
     default: m.SyncSettings,
+  })),
+);
+const AISettings = lazy(() => import('@components/AI/AISettings'));
+const IntegrationSettings = lazy(() =>
+  import('@components/Settings/IntegrationSettings').then(m => ({
+    default: m.IntegrationSettings,
+  })),
+);
+const VirtualDriveSettings = lazy(() =>
+  import('@components/Settings/VirtualDriveSettings').then(m => ({
+    default: m.VirtualDriveSettings,
+  })),
+);
+const NotificationSettings = lazy(() =>
+  import('@components/Settings/NotificationSettings').then(m => ({
+    default: m.NotificationSettings,
   })),
 );
 import { presetColors } from '../styling';
@@ -376,17 +388,29 @@ const AppSettings: React.FunctionComponent = () => {
                 id='notifications'
                 childSearchKeywords={settingsKeywords.notifications}
               >
-                <NotificationSettings />
+                <Suspense>
+                  <NotificationSettings />
+                </Suspense>
               </SettingsSection>
             )}
             {showSettingsSection('virtualDrive') &&
               isVirtualDriveAvailable() && (
                 <SettingsSection label='Virtual drive' id='virtual-drive'>
-                  <VirtualDriveSettings />
+                  <Suspense>
+                    <VirtualDriveSettings />
+                  </Suspense>
                 </SettingsSection>
               )}
-            {showSettingsSection('ai') && <AISettings />}
-            {showSettingsSection('apps') && <IntegrationSettings />}
+            {showSettingsSection('ai') && (
+              <Suspense>
+                <AISettings />
+              </Suspense>
+            )}
+            {showSettingsSection('apps') && (
+              <Suspense>
+                <IntegrationSettings />
+              </Suspense>
+            )}
           </SettingsGroup>
         </SettingsSearchProvider>
       </ContainerNarrow>

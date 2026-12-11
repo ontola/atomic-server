@@ -96,10 +96,11 @@ error. The browser stores the list per origin; the Rust client exposes it as
 **Client capabilities.** Since 2026-09 a WebSocket client introduces itself
 too: the browser and `WsClient` send a `HELLO` on open, listing what they
 speak (`protocol::CLIENT_CAPABILITIES`, `CLIENT_CAPABILITIES` in `ws-v2.ts`).
-The server answers nothing (its own list rides on `AUTH_OK`); the list steers
-what that connection is sent from then on. The one name a responder acts on
-today are `commit-ok-slim` and `commit-pace`. A server that predates client `HELLO`s drops the
-frame unread, and the client gets the pre-2026-09 behaviour.
+The server advertises its capabilities in `AUTH_OK`. Each connection’s
+`HELLO` selects its identifier scheme (`canonical-scheme`), commit
+acknowledgement format (`commit-ok-slim`, `commit-pace`), and support
+for live Property identities (`update-properties`). Older servers ignore
+the client’s `HELLO` and send their ordinary frames.
 
 
 ## Binary tag table
@@ -120,6 +121,7 @@ logged and dropped, not answered.
 | `0x14` | `COMMIT_OK` | responder | client / initiator only. Payload is the full commit JSON-AD, or the bare commit id for a client whose `HELLO` listed `commit-ok-slim`. |
 | `0x15` | `GET_MANY` | client | engine (both transports). Sent only to a responder advertising `get-many`. |
 | `0x16` | `GET_MANY_RESULT` | responder | client only. |
+| `0x17` | `COMMIT_PROPERTIES` | browser WebRTC peer after its recipient advertises `commit-properties` | WebRTC peer session |
 | `0x20` | `SUB` | client | WS handler only. **No engine arm**, so an Iroh peer cannot subscribe. |
 | `0x21` | `UNSUB` | client | WS handler only. **No engine arm.** |
 | `0x30` | `SYNC` | Iroh initiator (probe first, with `sync-probe`); the browser, as a hash-only probe and then filtered to the differing subjects | engine (both transports) |
@@ -179,17 +181,36 @@ everything that does not answer a specific request; see
 blob. A `COMMIT` payload is the same signed JSON-AD body HTTP `POST /commit`
 accepts.
 
+### COMMIT_PROPERTIES (0x17, WebRTC)
+
+```
+[0x17] [commit_frame_len: u32] [complete COMMIT frame] [properties_json]
+```
+
+A WebRTC peer may advertise `commit-properties` in its `AUTH_OK`. A browser
+sending that peer a signed edit can include the same readable Property
+identities as a `SYNC_PUSH` in one frame. The recipient validates and applies
+the embedded commit once, acknowledges its request ID, and checks the
+identities against the accepted row. Deletions and edits without shareable
+definitions use ordinary `COMMIT`, as do connections to older peers.
+
 ### UPDATE (0x11)
 
 ```
 [0x11] [flags: u8] [request_id: u16] [subject_len: u16] [subject_utf8]
        [commit_id_len: u16] [commit_id_utf8]        // only if HAS_COMMIT_ID
+       [properties_len: u32] [properties_json]      // only if PROPERTIES
        [loro_bytes...]
 ```
 
 Flags: `0x01` `SNAPSHOT` (`loro_bytes` is a full Loro snapshot; clear means a
 delta), `0x02` `HAS_COMMIT_ID` (the two commit-id fields are present),
-`0x04` `PUSH` (a subscription-driven push, not a `GET` response).
+`0x04` `PUSH` (a subscription-driven push), and `0x08` `PROPERTIES`
+(the identity list is present). Send the latter only to peers advertising
+`update-properties`. Its UTF-8 JSON uses the same hash inputs and 1 MiB
+limit as the `SYNC_PUSH` Property section. Check each definition against
+the recipient’s read permissions. Cache an identity only if its verified
+identifier occurs in the accepted row. Reject truncated sections. If the section is complete but the identities are malformed, discard them and apply the Loro payload.
 
 `commit_id` is the full `atomic:commit:<signature>` DID, which the receiver
 stores as `lastCommit` and uses as `previousCommit` on its next write.
@@ -262,6 +283,9 @@ entry := [subject_len: u16] [subject_utf8] [bytes_len: u32] [loro_bytes...]
 # only when flag 0x02 ENVELOPES is set, after the last entry:
 [env_count: u16] [envelope × env_count]
 envelope := [subject_len: u16] [subject_utf8] [json_len: u32] [commit_json_ad_utf8]
+
+# only when flag 0x04 PROPERTIES is set, after entries and any envelopes:
+[UTF-8 JSON array of {"ontology": "...", "shortname": "...", "datatype": "..."}]
 ```
 
 Flags: `0x01` `LAST` marks the final chunk of a run. See
@@ -273,6 +297,16 @@ history it imports. The receiver verifies each envelope's signature and that
 it names a subject imported from the same frame before keeping it; a bad
 envelope is dropped, never the push. A decoder that predates the flag stops
 after `count` entries and does not see the section. Each frame contains at most 100 resource entries. Receivers reject incomplete entries and incomplete flagged trailers before importing the frame.
+
+A sender can include the v1 hash inputs for a readable Property used as a key
+in a record it pushes. This lets a fresh receiver interpret that field when
+the Property belongs to another drive. The receiver recomputes the Property
+ID and accepts the definition only if a record accepted in this chunk uses
+that ID. The receiver caches the verified identity for datatype lookup.
+Ownership, permissions, descriptions, and other editable metadata remain with
+the Property resource. Older receivers can read the resource entries and
+ignore the optional trailer. A peer already at the same version receives no
+record and therefore no definitions on that exchange. If a receiver parks a delta while waiting for its causal base, it needs a later applicable transfer carrying the identity to cache it.
 
 ### HELLO (0x37)
 

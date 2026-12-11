@@ -1251,6 +1251,7 @@ msgstr "Document"
 
 #: ../data-browser/src/chunks/PluginRuns/IntegrationConnection.tsx
 #: ../data-browser/src/chunks/PluginRuns/PluginPage.tsx
+#: ../data-browser/src/chunks/PluginRuns/syncablesViews.ts
 #: ../data-browser/src/components/SideBar/AccountMenu.tsx
 #: ../data-browser/src/components/SideBar/SideBarDrive.tsx
 msgid "Sync"
@@ -1658,6 +1659,7 @@ msgid "Resource"
 msgstr "Resource"
 
 #: ../data-browser/src/hooks/useCreateAndNavigate.ts
+#: ../data-browser/src/hooks/useCreateAndNavigate.ts
 msgid "Failed to save new resource"
 msgstr "Nieuwe resource opslaan mislukt"
 
@@ -1812,6 +1814,11 @@ msgstr "Bepaal of deze resource in je favorieten verschijnt."
 
 #: ../data-browser/src/actions/resourceActions.tsx
 #: ../data-browser/src/chunks/PluginRuns/CatalogApps.tsx
+#: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
+#: ../data-browser/src/chunks/PluginRuns/SyncableCollectionView.tsx
+#: ../data-browser/src/chunks/PluginRuns/useSyncableTableNavigation.tsx
+#: ../data-browser/src/chunks/PluginRuns/useSyncableTableNavigation.tsx
+#: ../data-browser/src/chunks/PluginRuns/useSyncableTableNavigation.tsx
 #: ../data-browser/src/components/Settings/DriveSettings.tsx
 #: ../data-browser/src/components/Settings/DriveSettings.tsx
 #: ../data-browser/src/routes/IntegrationStore.tsx
@@ -2000,6 +2007,7 @@ msgid "Ok"
 msgstr "Oké"
 
 #: ../data-browser/src/chunks/FormBuilder/FieldOptions/LinkOptionsDialog.tsx
+#: ../data-browser/src/chunks/PluginRuns/syncablesViews.ts
 #: ../data-browser/src/components/forms/NewForm/CustomCreateActions/CustomForms/NewTableDialog.tsx
 #: ../data-browser/src/views/OntologyPage/Class/NewClassInstanceButton.tsx
 #: ../table-page/src/DashboardPage/BlockConfigDialog.tsx
@@ -3054,6 +3062,7 @@ msgstr "Kolom verslepen"
 msgid "View"
 msgstr "Weergave"
 
+#: ../data-browser/src/chunks/PluginRuns/SyncableFilterBar.tsx
 #: ../table-page/src/TablePage/TableHeadingMenu.tsx
 #: ../table-page/src/TablePage/TableViewTabs.tsx
 #: ../table-page/src/TablePage/TableViewTabs.tsx
@@ -5061,6 +5070,7 @@ msgstr "Tekst op knop"
 
 #: ../data-browser/src/actions/runAction.ts
 #: ../data-browser/src/chunks/PluginRuns/IntegrationActions.tsx
+#: ../data-browser/src/chunks/PluginRuns/SyncableCollectionView.tsx
 #: ../table-page/src/TablePage/NewColumnButton.tsx
 msgid "Action"
 msgstr "Actie"
@@ -5917,6 +5927,7 @@ msgstr "Nieuwe instantie"
 
 #: ../data-browser/src/chunks/AI/AIChatMessageParts/MessageToolPart.tsx
 #: ../data-browser/src/chunks/AI/AIChatMessageParts/MessageToolPart.tsx
+#: ../data-browser/src/components/forms/NewForm/CustomCreateActions/CustomForms/NewArticleDialog.tsx
 msgid "Creating"
 msgstr "Maken"
 
@@ -7308,6 +7319,7 @@ msgstr "Nog geen automatiseringen."
 msgid "Connect services to this workspace. Your data and views stay here when sync is paused."
 msgstr "Verbind diensten met deze werkruimte. Je gegevens en weergaven blijven hier wanneer synchronisatie is gepauzeerd."
 
+#: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
 #: ../data-browser/src/chunks/PluginRuns/WorkspaceControls.tsx
 msgid "Connect a service"
 msgstr "Een dienst verbinden"
@@ -7339,6 +7351,7 @@ msgstr "Hele dag"
 msgid "{0} · Recurring meeting (opens its series or exception)"
 msgstr "{0} · Terugkerende vergadering (opent de reeks of uitzondering)"
 
+#: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
 #: ../data-browser/src/components/Settings/IntegrationSettings.tsx
 msgid "Integration proxy"
 msgstr "Integratieproxy"
@@ -8503,9 +8516,13 @@ msgid "Install {0}"
 msgstr "{0} installeren"
 
 #. 0: app.name
+#. 0: name
+#. 0: relationship.title
 #. 0: driveName
 #. 0: driveName
 #: ../data-browser/src/chunks/PluginRuns/CatalogApps.tsx
+#: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
+#: ../data-browser/src/chunks/PluginRuns/SyncableFilterBar.tsx
 #: ../data-browser/src/components/SideBar/SideBarDrive.tsx
 #: ../data-browser/src/components/SideBar/SideBarDrive.tsx
 msgid "Open {0}"
@@ -11700,6 +11717,7 @@ msgstr "Accountinstellingen"
 msgid "<0/> asks to use your Atomic data. It has its own key, so your secret stays with you, and you can revoke it at any time."
 msgstr "<0/> vraagt om je Atomic-gegevens te gebruiken. De app heeft een eigen sleutel, zodat je geheime sleutel bij jou blijft. Je kunt de toegang altijd intrekken."
 
+#: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
 #: ../data-browser/src/components/Settings/AccountSettings.tsx
 msgid "Connected apps"
 msgstr "Verbonden apps"
@@ -12877,6 +12895,7 @@ msgstr "Of beschrijf wat je nodig hebt"
 msgid "Start with"
 msgstr "Begin met"
 
+#: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
 #: ../data-browser/src/views/Drive/EmptyDriveStart.tsx
 msgid "Adding…"
 msgstr "Toevoegen…"
@@ -12967,6 +12986,8 @@ msgstr "Uitnodigingslinks exporteren"
 msgid "Lane options"
 msgstr "Baanopties"
 
+#: ../data-browser/src/chunks/PluginRuns/SyncableFilterBar.tsx
+#: ../data-browser/src/chunks/PluginRuns/SyncableFilterBar.tsx
 #: ../table-page/src/TablePage/TableFilterBar.tsx
 msgid "Add filter"
 msgstr "Filter toevoegen"
@@ -14543,3 +14564,282 @@ msgstr "{0} heeft {1} aan jou toegewezen"
 #: ../table-page/src/TablePage/Issues/IssueRow.tsx
 msgid "Close {0}"
 msgstr "{0} sluiten"
+
+#: ../data-browser/src/chunks/AppPage/AppFrame.tsx
+msgid "This view cannot connect an account"
+msgstr "Deze weergave kan geen account verbinden"
+
+#: ../data-browser/src/chunks/AppPage/ProxyConnectReturn.tsx
+msgid "Return to the app"
+msgstr "Terug naar de app"
+
+#: ../data-browser/src/chunks/PluginRuns/syncablePlatformSchema.ts
+msgid "Built-in app"
+msgstr "Ingebouwde app"
+
+#: ../data-browser/src/chunks/PluginRuns/syncablePlatformSchema.ts
+msgid "A registered app delivered by this Atomic Server release."
+msgstr "Een geregistreerde app die met deze versie van Atomic Server wordt meegeleverd."
+
+#: ../data-browser/src/chunks/PluginRuns/syncablePlatformSchema.ts
+msgid "Legacy Accounts container"
+msgstr "Oude Accounts-container"
+
+#: ../data-browser/src/chunks/PluginRuns/syncablePlatformSchema.ts
+msgid "Installation-owned compatibility data retained after moving source roots directly under the App."
+msgstr "Compatibiliteitsgegevens van deze installatie, bewaard nadat de bronresources rechtstreeks onder de app zijn geplaatst."
+
+#: ../data-browser/src/chunks/PluginRuns/syncablePlatformSchema.ts
+msgid "Integration API description"
+msgstr "API-beschrijving van de integratie"
+
+#: ../data-browser/src/chunks/PluginRuns/syncablePlatformSchema.ts
+msgid "Public composed OpenAPI metadata saved from the configured integration catalog."
+msgstr "Samengevoegde openbare OpenAPI-metadata, opgeslagen vanuit de ingestelde integratiecatalogus."
+
+#: ../data-browser/src/chunks/PluginRuns/syncablePlatformSchema.ts
+msgid "Integration API selection"
+msgstr "API-selectie voor de integratie"
+
+#: ../data-browser/src/chunks/PluginRuns/syncablePlatformSchema.ts
+msgid "Public catalog consumer selections for the saved API description."
+msgstr "Openbare clientinstellingen uit de catalogus voor de opgeslagen API-beschrijving."
+
+#: ../data-browser/src/chunks/PluginRuns/syncablePlatformSchema.ts
+msgid "Integration connection manager"
+msgstr "Verbindingsbeheer voor integraties"
+
+#: ../data-browser/src/chunks/PluginRuns/syncablePlatformSchema.ts
+msgid "A native provider setup resource accessed from Apps rather than the drive tree."
+msgstr "Een ingebouwde bron voor het instellen van een aanbieder, bereikbaar via Apps in plaats van de mappenboom van de drive."
+
+#: ../data-browser/src/chunks/PluginRuns/syncablePlatformSchema.ts
+msgid "Principal App index"
+msgstr "Index van identiteitsapps"
+
+#: ../data-browser/src/chunks/PluginRuns/syncablePlatformSchema.ts
+msgid "Native lookup hint for validated principal Apps; registrations remain authoritative."
+msgstr "Ingebouwde zoekverwijzing voor gevalideerde identiteitsapps; registraties blijven leidend."
+
+#: ../data-browser/src/chunks/PluginRuns/syncablePlatformSchema.ts
+msgid "Principal App registration key"
+msgstr "Registratiesleutel van de identiteitsapp"
+
+#: ../data-browser/src/chunks/PluginRuns/syncablePlatformSchema.ts
+msgid "Native-only typed principal installation identity; independent of physical location."
+msgstr "Getypeerde installatie-identiteit, uitsluitend voor het ingebouwde systeem en onafhankelijk van de fysieke locatie."
+
+#: ../data-browser/src/chunks/PluginRuns/syncablePlatformSchema.ts
+msgid "Principal App registration complete"
+msgstr "Registratie van de identiteitsapp voltooid"
+
+#: ../data-browser/src/chunks/PluginRuns/syncablePlatformSchema.ts
+msgid "Native recovery marker written after promotion reaches its drive destination."
+msgstr "Ingebouwde herstelmarkering die wordt geschreven zodra de omzetting de bestemming in de drive bereikt."
+
+#: ../data-browser/src/chunks/PluginRuns/syncablePlatformSchema.ts
+msgid "Registered principal App"
+msgstr "Geregistreerde identiteitsapp"
+
+#: ../data-browser/src/chunks/PluginRuns/syncablePlatformSchema.ts
+msgid "Native-only registration target retained across same-drive moves."
+msgstr "Registratiedoel dat uitsluitend door het ingebouwde systeem wordt beheerd en bij verplaatsingen binnen dezelfde drive behouden blijft."
+
+#: ../data-browser/src/chunks/PluginRuns/syncablePlatformSchema.ts
+msgid "Connected platform tables"
+msgstr "Tabellen van verbonden platforms"
+
+#: ../data-browser/src/chunks/PluginRuns/syncablePlatformSchema.ts
+msgid "Drive-owned lookup of platform identity to Atomic table, independent of parent path."
+msgstr "Koppeling op schijfniveau van platformidentiteit naar Atomic-tabel, onafhankelijk van het pad van de bovenliggende bron."
+
+#: ../data-browser/src/chunks/PluginRuns/syncablePlatformSchema.ts
+msgid "Syncable platform ID"
+msgstr "ID van synchroniseerbaar platform"
+
+#: ../data-browser/src/chunks/PluginRuns/syncablePlatformSchema.ts
+msgid "Platform identifier in the selected integration proxy catalog."
+msgstr "Platform-ID in de catalogus van de geselecteerde integratieproxy."
+
+#: ../data-browser/src/chunks/PluginRuns/syncablePlatformSchema.ts
+msgid "Integration proxy origin"
+msgstr "Herkomst van de integratieproxy"
+
+#: ../data-browser/src/chunks/PluginRuns/syncablePlatformSchema.ts
+msgid "The HTTPS origin of the proxy describing this platform."
+msgstr "De HTTPS-herkomst van de proxy die dit platform beschrijft."
+
+#: ../data-browser/src/chunks/PluginRuns/syncablePlatformSchema.ts
+msgid "Principal App registration"
+msgstr "Registratie van de identiteitsapp"
+
+#: ../data-browser/src/chunks/PluginRuns/syncablePlatformSchema.ts
+msgid "Native uniqueness registration outside any integration iframe write root."
+msgstr "Ingebouwde registratie voor uniciteit buiten elke schrijfgrens van het integratie-iframe."
+
+#: ../data-browser/src/chunks/PluginRuns/syncablePlatformSchema.ts
+msgid "Syncable account"
+msgstr "Synchroniseerbaar account"
+
+#: ../data-browser/src/chunks/PluginRuns/syncablePlatformSchema.ts
+msgid "A connected account through which remote collection instances can be discovered."
+msgstr "Een verbonden account waarmee externe verzamelingsinstanties kunnen worden gevonden."
+
+#: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
+msgid "Loading integration proxy catalog…"
+msgstr "Catalogus van de integratieproxy laden…"
+
+#. 0: catalog.origin; 1: catalog.message
+#: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
+msgid "Could not load apps from {0}: {1}"
+msgstr "Apps van {0} konden niet worden geladen: {1}"
+
+#: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
+msgid "The app is ready, but its icon could not be loaded."
+msgstr "De app is klaar, maar het pictogram kon niet worden geladen."
+
+#. 0: lookupError
+#: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
+msgid "Could not determine installed services: {0}"
+msgstr "Geïnstalleerde diensten konden niet worden bepaald: {0}"
+
+#: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
+msgid "No matching services."
+msgstr "Geen overeenkomende diensten."
+
+#: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
+msgid "Add to Drive"
+msgstr "Aan schijf toevoegen"
+
+#. 0: name
+#: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
+msgid "Add {0} to drive"
+msgstr "{0} aan schijf toevoegen"
+
+#: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
+msgid "Integration proxy apps"
+msgstr "Apps van de integratieproxy"
+
+#: ../data-browser/src/chunks/PluginRuns/SyncableCollectionView.tsx
+msgid "Loading stored rows…"
+msgstr "Opgeslagen rijen laden…"
+
+#: ../data-browser/src/chunks/PluginRuns/BuiltinSyncablesApp.tsx
+msgid "Opening Sync…"
+msgstr "Sync openen…"
+
+#: ../data-browser/src/chunks/PluginRuns/SyncableCollectionView.tsx
+msgid "No stored rows yet."
+msgstr "Nog geen opgeslagen rijen."
+
+#: ../data-browser/src/chunks/PluginRuns/SyncableCollectionView.tsx
+msgid "Syncable Collection"
+msgstr "Synchroniseerbare collectie"
+
+#: ../data-browser/src/chunks/PluginRuns/BuiltinSyncablesApp.tsx
+msgid "Open integration App"
+msgstr "Integratie-app openen"
+
+#: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
+msgid "From the configured integration proxy at <0/> . Add a service to browse its catalog collections and sync data into your drive."
+msgstr "Van de ingestelde integratieproxy op <0/>. Voeg een dienst toe om door de cataloguscollecties te bladeren en gegevens naar je schijf te synchroniseren."
+
+#: ../data-browser/src/chunks/AppPage/AppExecutionRuntime.tsx
+msgid "The app did not start. Try again."
+msgstr "De app is niet gestart. Probeer het opnieuw."
+
+#: ../data-browser/src/chunks/AppPage/AppExecutionRuntime.tsx
+msgid "The app could not be prepared"
+msgstr "De app kon niet worden voorbereid"
+
+#: ../data-browser/src/chunks/PluginRuns/SyncableFilterBar.tsx
+msgid "Saved filter"
+msgstr "Opgeslagen filter"
+
+#: ../data-browser/src/chunks/PluginRuns/SyncableFilterBar.tsx
+msgid "Paused"
+msgstr "Gepauzeerd"
+
+#: ../data-browser/src/chunks/PluginRuns/SyncableFilterBar.tsx
+msgid "Queued"
+msgstr "In wachtrij"
+
+#: ../data-browser/src/chunks/PluginRuns/SyncableFilterBar.tsx
+msgid "Syncing"
+msgstr "Synchroniseren"
+
+#: ../data-browser/src/chunks/PluginRuns/SyncableFilterBar.tsx
+msgid "Needs attention"
+msgstr "Aandacht nodig"
+
+#: ../data-browser/src/chunks/PluginRuns/SyncableFilterBar.tsx
+msgid "Partially synced"
+msgstr "Gedeeltelijk gesynchroniseerd"
+
+#: ../data-browser/src/chunks/PluginRuns/SyncableFilterBar.tsx
+msgid "Synced"
+msgstr "Gesynchroniseerd"
+
+#: ../data-browser/src/chunks/PluginRuns/SyncableFilterBar.tsx
+msgid "Ready to sync"
+msgstr "Klaar om te synchroniseren"
+
+#: ../data-browser/src/chunks/PluginRuns/SyncableFilterBar.tsx
+msgid "Rename filter"
+msgstr "Filter hernoemen"
+
+#: ../data-browser/src/chunks/PluginRuns/SyncableFilterBar.tsx
+msgid "Filter name"
+msgstr "Filternaam"
+
+#: ../data-browser/src/chunks/PluginRuns/SyncableFilterBar.tsx
+msgid "Save name"
+msgstr "Naam opslaan"
+
+#: ../data-browser/src/chunks/PluginRuns/SyncableFilterBar.tsx
+msgid "Sync settings"
+msgstr "Synchronisatie-instellingen"
+
+#: ../data-browser/src/chunks/PluginRuns/SyncableFilterBar.tsx
+msgid "Manage sync filters"
+msgstr "Synchronisatiefilters beheren"
+
+#: ../data-browser/src/chunks/PluginRuns/SyncableFilterBar.tsx
+msgid "Saved collection filters"
+msgstr "Opgeslagen collectiefilters"
+
+#: ../data-browser/src/chunks/PluginRuns/useSyncableFilters.ts
+msgid "This saved filter is unavailable or no longer belongs to this collection."
+msgstr "Dit opgeslagen filter is niet beschikbaar of hoort niet meer bij deze collectie."
+
+#: ../data-browser/src/chunks/PluginRuns/SyncableFilterBar.tsx
+msgid "All cached rows"
+msgstr "Alle lokaal opgeslagen rijen"
+
+#: ../data-browser/src/chunks/PluginRuns/SyncableFilterBar.tsx
+msgid "This filter has no completed sync yet. Choose All cached rows to browse data stored by other filters or earlier imports."
+msgstr "Voor dit filter is nog geen synchronisatie voltooid. Kies Alle opgeslagen rijen om gegevens uit andere filters of eerdere imports te bekijken."
+
+#: ../data-browser/src/chunks/PluginRuns/SyncableRecordActions.tsx
+msgid "Related collections"
+msgstr "Gerelateerde collecties"
+
+#: ../table-page/src/TablePage/TableViewTabs.tsx
+msgid "Syncable Collections"
+msgstr "Synchroniseerbare collecties"
+
+#: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
+msgid "OpenAPI document"
+msgstr "OpenAPI-document"
+
+#: ../data-browser/src/components/Settings/VirtualDriveSettings.tsx
+msgid "The folder is unmounted. The virtual drive service is still running."
+msgstr "De map is ontkoppeld. De service voor de virtuele schijf is nog actief."
+
+#: ../data-browser/src/components/Settings/VirtualDriveSettings.tsx
+msgid "Stop service"
+msgstr "Service stoppen"
+
+#: ../data-browser/src/components/Settings/VirtualDriveSettings.tsx
+msgid "Mount folder"
+msgstr "Map koppelen"

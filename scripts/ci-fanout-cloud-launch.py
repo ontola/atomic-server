@@ -61,8 +61,9 @@ def private_input_helper():
 
 def validate_config(config):
     config = BASE.validate_config(dict(config))
-    if len(config['accounts']) != 1 or not 2 <= config['accounts'][0]['nodes'] <= 35:
-        raise ValueError('cloud launch requires one account and between 2 and 35 test machines')
+    minimum_nodes = 1 if config.get('check_only') else 2
+    if len(config['accounts']) != 1 or not minimum_nodes <= config['accounts'][0]['nodes'] <= 35:
+        raise ValueError('cloud launch requires one account and between ' + str(minimum_nodes) + ' and 35 test machines')
     if not re.fullmatch(r'[a-z0-9][a-z0-9-]{0,49}', config['batch_key']):
         raise ValueError('cloud batch_key must be a short lowercase hostname component')
     for field in ('cloud_controller_size', 'cloud_volume_name'):
@@ -336,9 +337,14 @@ class CloudLauncher:
         userdata_bytes = len(cloud_init(scripts['ci-fanout-cloud.py'],remote,credentials).encode())
         if userdata_bytes > 65536-512:
             raise ValueError('cloud-init leaves insufficient room under the 64 KiB user-data limit')
-        scope = ({'validation_scope': 'selected-check', 'configured_test_nodes': total,
-                  'initial_nodes': 1, 'browser_shards': 0, 'check_jobs': ['flutter-test']}
+        focused = self.config.get('check_only') == 'browser-focused'
+        scope = ({'validation_scope': BASE.selected_validation_scope(self.config), 'configured_test_nodes': total,
+                  'initial_nodes': 1, 'browser_shards': 1 if focused else 0,
+                  'check_jobs': [] if focused else ['flutter-test']}
                  if self.config.get('check_only') else {})
+        if focused:
+            scope.update(focused_browser=self.config['focused_browser'],
+                         selected_test_count=len(BASE.focused_browser_selections(self.config['focused_browser'])))
         if 'cloud_cache_min_free_gib' in self.config:
             scope['cloud_cache_min_free_gib'] = self.config['cloud_cache_min_free_gib']
         if self.config.get('cold_scratch_gib'):
@@ -348,7 +354,7 @@ class CloudLauncher:
         return {**scope, 'source_commit': self.config['source_commit'],
                 'test_nodes': 1 if self.config.get('check_only') else total,
                 'initial_nodes': 1 if self.config.get('check_only') else self.config['initial_nodes'],
-                'browser_shards': 0 if self.config.get('check_only') else total,
+                'browser_shards': (1 if focused else 0) if self.config.get('check_only') else total,
                 'worker_budget': BASE.worker_budget(self.config),
                 'controller_size': self.config['cloud_controller_size'], 'region': self.config['region'],
                 'controller_region': self.config['cloud_controller_region'], 'cloud_worker_mode': self.config['cloud_worker_mode'],

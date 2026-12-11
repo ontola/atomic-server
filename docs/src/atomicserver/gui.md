@@ -29,6 +29,7 @@ The desktop app is the same workspace in its own window.
 It has a small AtomicServer built in, bound to `127.0.0.1`, so the app works without any account or network.
 Your devices find each other and sync directly.
 On desktop it can also mount a drive as a folder in Finder or your file manager (the virtual drive).
+The mount stages file writes in memory and saves them in the background. If storage fails, keep the desktop app running so it can retry. If stopping the virtual drive reports a save error, resolve the storage problem and choose **Stop service** to retry. Choose **Mount folder** to use the drive again. The final save uses `save_locally`: success means the local database accepted the file update. It does not request an explicit disk flush (`fsync`) or acknowledge delivery to another device.
 
 You can get it from the [GitHub releases](https://github.com/ontola/atomic-server/releases): a `.dmg` for macOS, an `.exe` installer for Windows and an AppImage, `.deb` or `.rpm` for Linux.
 It is still a beta, so expect rough edges.

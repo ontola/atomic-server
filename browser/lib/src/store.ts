@@ -6265,8 +6265,34 @@ export class Store {
 
   /** Gets a property by URL. */
   public async getProperty(subject: string): Promise<Property> {
-    // This leads to multiple fetches!
-    const resource = await this.getResource(subject);
+    // A definition on another drive may be unreachable. Prefer a full local
+    // Property when present, then its verified sync identity, before fetching.
+    let resource = this.resources.get(this.resolveSubject(subject));
+
+    if (
+      !resource?.isReady() &&
+      isPropertySubject(subject) &&
+      this.clientDb?.cachedPropertyIdentity
+    ) {
+      const identity = await this.clientDb
+        .cachedPropertyIdentity(subject)
+        .catch(() => null);
+
+      if (identity) {
+        resource = await this.getLocalResource(subject).catch(() => undefined);
+
+        if (!resource?.isReady()) {
+          return {
+            subject,
+            datatype: datatypeFromUrl(identity.datatype),
+            shortname: identity.shortname,
+            description: '',
+          };
+        }
+      }
+    }
+
+    resource = await this.getResource(subject);
 
     if (resource === undefined) {
       throw Error(`Property ${subject} is not found`);
@@ -6679,6 +6705,10 @@ export class Store {
 
     if (connected) {
       this.collectionPagesAnsweredByServer.clear();
+
+      for (const collection of this.liveBulkRefreshables()) {
+        collection.resumeAfterConnection?.()?.catch(() => undefined);
+      }
     }
 
     if (!connected) {
@@ -9232,7 +9262,9 @@ export class Store {
     });
   }
 
-  private bulkRefreshables = new Set<WeakRef<{ refresh(): Promise<void> }>>();
+  private bulkRefreshables = new Set<
+    WeakRef<Parameters<Store['registerBulkRefreshable']>[0]>
+  >();
 
   /** Collections register here so that a bulk pull, which stores resources in
    *  the database worker without announcing each one, can tell them to ask the
@@ -9240,21 +9272,27 @@ export class Store {
    *  alive for it. */
   public registerBulkRefreshable(collection: {
     refresh(): Promise<void>;
+    resumeAfterConnection?(): Promise<void> | undefined;
   }): void {
     this.bulkRefreshables.add(new WeakRef(collection));
   }
 
-  /** Resources were stored without a notification each (see
-   *  `WSClient.applyPulledStates`): re-run the queries that are still alive. */
-  public notifyBulkApplied(): void {
+  private *liveBulkRefreshables() {
     for (const ref of this.bulkRefreshables) {
       const collection = ref.deref();
 
       if (!collection) {
         this.bulkRefreshables.delete(ref);
-        continue;
+      } else {
+        yield collection;
       }
+    }
+  }
 
+  /** Resources were stored without a notification each (see
+   *  `WSClient.applyPulledStates`): re-run the queries that are still alive. */
+  public notifyBulkApplied(): void {
+    for (const collection of this.liveBulkRefreshables()) {
       collection.refresh().catch(() => undefined);
     }
   }

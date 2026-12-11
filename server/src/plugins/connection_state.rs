@@ -240,6 +240,7 @@ mod tests {
                 loro_bytes: copies[1].build_state_doc().unwrap().export_snapshot(),
             }],
             envelopes: Vec::new(),
+            properties: Vec::new(),
         };
         atomic_lib::sync::engine::import_sync_push(
             &push,

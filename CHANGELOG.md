@@ -7,11 +7,22 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+- Apps offers experimental integration discovery even without eligible Drive apps, searches provider metadata, and links each service to its OpenAPI document.
+- Opening a drive or an ordinary table now leaves Syncables code unloaded until a Sync feature is used.
+- Restore experimental integration apps and their catalog for connected drives.
+- A fresh replica can resolve the datatype of a hashed Property used on a synced record even when the Property belongs to another drive the reader can access.
+- The desktop virtual drive preserves staged file edits after failed saves and lets Settings retry the final flush or remount. Full overwrites of uncached files no longer require reading the original blob.
+- New Article preserves failed drafts, creates valid children of identifier-based parents, and uses the corrected slug when an HTTP-parent draft is renamed before retry.
+- Added a case study on what a save acknowledgement means in the browser, desktop virtual drive and native outbox.
+- Docs: specify which Property, Class and Collection definitions a Drive needs after sync or restore.
+- A fresh replica can resolve the datatype of a hashed Property used on a synced record even when the Property belongs to another drive the reader can access. Live updates can carry the definition when an edit introduces a field.
+
 - Cloud Vault: whether a deleted resource stays deleted no longer depends on the order of the device ids. A deletion wins over edits made without knowing of it, and a resource re-created after the deletion survives. This also holds when the deletion reached the vault in a checkpoint. Packs gain optional `recreated_after` and `deleted_at` fields that older clients ignore.
 - Cloud Vault: a tab that still has a deleted resource open no longer puts the deleted content back into a resource another device re-created under the same address. The pull hands the re-created resource to the tab in place of its copy.
 - Cloud Vault says when a backup is too large to store (64 MiB per object) instead of failing silently: the drive is no longer shown as backed up and the vault panel gives the reason.
 - A manual Cloud Vault restore, also from a file, now updates the resources the tab has open, so a later save no longer writes the older copy back.
 - The Cloud Vault WASM tests (`wasm/tests/vault.rs`) run in CI.
+- Cloud Vault preserves the datatype of eligible external hash-identified Properties when restoring a drive on a new device.
 - Cloud Vault retries incomplete sync pulls and shows changes already applied when a later download fails.
 
 - Docs: the "Potential use cases" pages from the RDF era are now "What you can build", at the top of "Build with Atomic Sync". Personal data apps, education (learning trees), AI agents in your drive and websites are rewritten around what Atomic does today; e-commerce, surveys, verifiable credentials, data catalog and food labels are removed and redirect to the index, Forms or Commits.
@@ -23,6 +34,8 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 - Cloud Vault recovers listed drives whose local data is missing and preserves newer items when a snapshot restore is incomplete.
 
 - Cloud Vault now also syncs: a device that comes back online fetches only what other devices backed up since it last looked and merges it, before it backs up. A device no longer uploads again what it restored or pulled, and two tabs no longer write the same backup segment.
+- After recovering from an interrupted app-script download, the browser can recover from a later interrupted reload without getting stuck on the loading screen. Consecutive failed boots still stop after one automatic retry.
+- Local database reads no longer report an unresponsive worker while earlier queued writes are still completing; stalled reads retain their ten-second watchdog.
 - Cloud Vault takes the next checkpoint number when another device published the same one first, instead of failing the backup.
 - Automatic Cloud Vault restore no longer stops when signing in refreshes the session for the same account; it still stops when another account signs in.
 - A Cloud Vault restore no longer leaves a deletion marker on a resource it re-created, so a later checkpoint cannot delete it again.
@@ -49,6 +62,7 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 - Moving a drive to this device (turning server sync off, creating or sharing a drive) also downloads the attached files and the resource history this device lacks, instead of failing with "An attachment is missing on this device" or "A resource is missing its local history". It only fails when that download falls short, saying how many items or files it could not get.
 - Sandboxed collection views can start on the shared app host without a plugin endpoint.
 - Kanban no longer shows a "No status" column while dragging a card, which compressed the other columns. It still shows when cards have no status.
+- The experimental Apps catalog can add integrations from the configured proxy and connect them to a provider account.
 
 - Adding a select column (a table template such as Expenses, or a new column) or a choice question in the form builder no longer waits on atomicdata.dev. The browser bundles the `allowsOnly` Property; it used to fetch it from the public host first, and stalled for 30 seconds where that host was unreachable.
 
@@ -58,6 +72,8 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 - Table formulas can read a column of a linked row (`project.rate`, up to three links deep) and use another computed column of the same view, in cells, filters and totals alike. The formula dialog links to the new Formulas section of the tables docs. #1992
 - `nix run github:ontola/atomic-server` builds again: the flake no longer trips over cargo-auditable and includes the file `build.rs` embeds.
 - The Flutter / Dart packages are on pub.dev as Atomic Sync: `flutter pub add atomic_sync_flutter atomic_sync`. They were renamed (`atomic_store` is now `atomic_sync`, `atomic_store_flutter` is `atomic_sync_flutter`, and `atomic_flutter` is `atomic_sync_ui`), the published bridge takes `atomic_lib` from crates.io, and each release attaches signed precompiled native libraries for Android, iOS, macOS and Linux, so an app needs no checkout of this repository and, without rustup, no Rust. Apps that pin these packages by git ref must change their imports and dependency names; on iOS and macOS run `pod install` again. The release workflow publishes them (`tools/prepare-dart-publish.mjs`, docs: Flutter, 'Releasing the packages').
+
+- If saving a new blank table fails, the dialog keeps the draft open. Retrying reuses the table and its row class.
 
 - Sandboxed collection views can read declared relations. The Issues list shows comment counts and unread indicators through the same scoped API.
 
@@ -80,6 +96,7 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 - Leaving a conversation while its change is still being sent no longer shows a 'Save is still queued' error.
 - Search finds resources named through an ontology made from JSON Schema (`ensure_ontology`, the MCP tool): such an ontology gives `name` (and `title`, `description`) a Property of its own, which the search index did not read, so a person or project created that way had no searchable text. A server rebuilds its search index once to pick up existing ones. MCP `search` without `parents` now searches the drives shared with the connection, and names such resources in its hits; before, it ranked every drive on the server and dropped the matches it could not read afterwards, so a common word ("Finance") often returned nothing.
 - `atomic-cli search` works again: it failed on every query with "Requested subject not found in returned resources", because the Rust client compared the search endpoint's subject without its query string. It now searches the configured drive (`--drive` for another, `--parent` for a folder) and prints one line per hit like `ls` (`@id`, `name`, `class`; NDJSON in a pipe, `--as json|pretty`, `--limit`). `ls` and `search` show the name of a resource whose class comes from a JSON Schema ontology, instead of `null`.
+- Replacing or deleting a Loro property clears its obsolete datatype tag. When only the tag changes, the index removes the old typed value and adds the new one.
 
 ## [v0.41.3] - 2026-12-07
 

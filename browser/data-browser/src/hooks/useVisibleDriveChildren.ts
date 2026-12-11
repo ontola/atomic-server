@@ -19,6 +19,7 @@ import {
   isHiddenFromChildLists,
   isStandardNamedFolder,
 } from '../helpers/hiddenFromChildLists';
+import { useSyncableSetupSubjects } from '@hooks/useSyncableSetupSubjects';
 
 /**
  * The children of a drive minus its schema plumbing, shared by the sidebar and
@@ -42,10 +43,18 @@ export function useVisibleDriveChildren(
   drive: string,
   options?: { limit?: number },
 ) {
-  const { subjects: allSubjects, loading, total } = useChildren(drive, options);
+  const {
+    subjects: allSubjects,
+    loading,
+    total,
+  } = useChildren(drive, {
+    ...options,
+    drive,
+  });
   const hidden = useHiddenDriveSubjects(drive);
   const children = useResources(allSubjects);
   const emptyFolders = useEmptyFolders(
+    drive,
     allSubjects.filter(subject => {
       const child = children.get(subject);
 
@@ -78,7 +87,7 @@ export function useVisibleDriveChildren(
     [allSubjects, children, hidden, emptyFolders],
   );
 
-  return { subjects, allSubjects, loading, total };
+  return { subjects, allSubjects, loading, total, hiddenSubjects: hidden };
 }
 
 /**
@@ -87,6 +96,7 @@ export function useVisibleDriveChildren(
  * app identities folder (listed in Drive settings).
  */
 export function useHiddenDriveSubjects(drive: string): Set<string> {
+  const setupSubjects = useSyncableSetupSubjects(drive);
   const driveResource = useResource(drive);
   const [defaultOntology] = useString(
     driveResource,
@@ -114,6 +124,7 @@ export function useHiddenDriveSubjects(drive: string): Set<string> {
           inbox,
           trashFolder,
           appIdentities,
+          ...setupSubjects,
         ]
           .filter((subject): subject is string => !!subject)
           .map(canonicalizeScheme),
@@ -125,6 +136,7 @@ export function useHiddenDriveSubjects(drive: string): Set<string> {
       inbox,
       trashFolder,
       appIdentities,
+      setupSubjects,
     ],
   );
 }
@@ -134,7 +146,7 @@ export function useHiddenDriveSubjects(drive: string): Set<string> {
  * name that is not the drive's pointer), so one page-size-1 query each is
  * cheap. A folder is only in the set once its count is known to be zero.
  */
-function useEmptyFolders(folders: string[]): Set<string> {
+function useEmptyFolders(drive: string, folders: string[]): Set<string> {
   const store = useStore();
   const [empty, setEmpty] = useState<Set<string>>(new Set());
   const key = folders.join(' ');
@@ -148,6 +160,7 @@ function useEmptyFolders(folders: string[]): Set<string> {
         .filter(Boolean)
         .map(async folder => {
           const collection = await new CollectionBuilder(store)
+            .setDrive(drive)
             .setProperty(core.properties.parent)
             .setValue(folder)
             .setPageSize(1)
@@ -164,7 +177,7 @@ function useEmptyFolders(folders: string[]): Set<string> {
     return () => {
       cancelled = true;
     };
-  }, [key, store]);
+  }, [drive, key, store]);
 
   return empty;
 }

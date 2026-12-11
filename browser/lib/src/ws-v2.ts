@@ -25,6 +25,8 @@ export const Tag = {
   GET_MANY: 0x15,
   /** One complete UPDATE or ERROR frame per requested subject, in order. */
   GET_MANY_RESULT: 0x16,
+  /** WebRTC signed COMMIT with used Property definitions, capability-gated. */
+  COMMIT_PROPERTIES: 0x17,
   SUB: 0x20,
   UNSUB: 0x21,
   SYNC: 0x30,
@@ -67,6 +69,7 @@ export const Flags = {
   HAS_COMMIT_ID: 0b0010,
   /** Subscription push (not a GET response) */
   PUSH: 0b0100,
+  PROPERTIES: 0b1000,
 } as const;
 
 /** SYNC_PUSH flags. A SYNC_PUSH run is one or more chunks; only the
@@ -78,6 +81,8 @@ export const SyncPushFlags = {
    *  retained signed commits (JSON-AD) of the pushed subjects. A decoder that
    *  predates the section stops after `count` entries and never reads it. */
   ENVELOPES: 0b0010,
+  /** Property identity inputs, verified in WASM against the received rows. */
+  PROPERTIES: 0b0100,
 } as const;
 
 /** A signed envelope travelling with a SYNC_PUSH: the commit JSON-AD of
@@ -207,6 +212,7 @@ export type ServerCapability =
   /** Understands `atomic:` subjects on the wire. A peer that does not list
    *  it receives `did:ad:` subjects. */
   | 'canonical-scheme'
+  | 'update-properties'
   | 'get-many'
   /** Appends a `pace_ms` load hint to the slim COMMIT_OK of a client whose
    *  HELLO lists `commit-pace`, and may refuse commits with `BUSY`. */
@@ -218,6 +224,7 @@ export const CLIENT_CAPABILITIES: readonly string[] = [
   'commit-ok-slim',
   'canonical-scheme',
   'commit-pace',
+  'update-properties',
 ];
 
 /** What this client calls itself in its `HELLO`. Display only. */
@@ -576,6 +583,7 @@ export function encodeBlobResponse(
 // ---- Decoding ----
 
 export interface DecodedUpdate {
+  propertyIdentities?: Uint8Array;
   flags: number;
   requestId: number;
   subject: string;
@@ -629,6 +637,8 @@ export interface DecodedSyncPush {
   last: boolean;
   /** The `SyncPushFlags.ENVELOPES` section; empty when absent. */
   envelopes: SyncPushEnvelope[];
+  /** Raw JSON section, passed through to the shared Rust verifier. */
+  propertyIdentities?: Uint8Array;
 }
 
 export interface DecodedBlobResponse {
@@ -650,9 +660,23 @@ export function decodeUpdate(data: Uint8Array): DecodedUpdate | undefined {
     [commitId, off] = readStr16(data, off);
   }
 
-  const loroBytes = data.subarray(off);
+  if (flags & Flags.PROPERTIES) {
+    if (off + 4 > data.length) return undefined;
+    const [length, start] = readU32(data, off);
+    if (length < 0 || length > 1_048_576 || start + length > data.length)
+      return undefined;
 
-  return { flags, requestId, subject, commitId, loroBytes };
+    return {
+      flags,
+      requestId,
+      subject,
+      commitId,
+      propertyIdentities: data.subarray(start, start + length),
+      loroBytes: data.subarray(start + length),
+    };
+  }
+
+  return { flags, requestId, subject, commitId, loroBytes: data.subarray(off) };
 }
 
 export function decodeGet(data: Uint8Array): DecodedGet | undefined {
@@ -882,6 +906,19 @@ export function decodeSyncPush(data: Uint8Array): DecodedSyncPush | undefined {
       envelopes.push({ subject, json });
       off = jOff + jsonLen;
     }
+  }
+
+  if ((flags & SyncPushFlags.PROPERTIES) !== 0) {
+    // Match the native decoder's one MiB bound before copying to the worker.
+    if (data.length - off > 1_048_576) return undefined;
+
+    return {
+      drive,
+      entries,
+      last,
+      envelopes,
+      propertyIdentities: data.subarray(off),
+    };
   }
 
   return { drive, entries, last, envelopes };

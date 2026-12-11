@@ -49,6 +49,10 @@ pub struct PackEntry {
     /// it, and an empty list is not written.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub envelopes: Vec<String>,
+    /// Hash inputs for external Properties used by this entry. No grants,
+    /// mutable labels or history of the defining resource are copied.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub properties: Vec<crate::sync::protocol::SyncProperty>,
 }
 
 /// A batch of updates plus the deletions that happened alongside them.
@@ -184,11 +188,13 @@ mod tests {
                     subject: "did:ad:drive/resource-a".to_string(),
                     update: vec![1, 2, 3, 4],
                     envelopes: Vec::new(),
+                    properties: Vec::new(),
                 },
                 PackEntry {
                     subject: "did:ad:drive/resource-b".to_string(),
                     update: vec![5, 6],
                     envelopes: Vec::new(),
+                    properties: Vec::new(),
                 },
             ],
             vec!["did:ad:drive/deleted".to_string()],
@@ -212,6 +218,7 @@ mod tests {
                 subject: "s".into(),
                 update: update.clone(),
                 envelopes: Vec::new(),
+                properties: Vec::new(),
             }],
             vec![],
         );

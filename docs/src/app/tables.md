@@ -13,9 +13,11 @@ Every row is a resource of its own, so you can link to it, comment on it and sha
 
 Press *+* and choose *Table*.
 Give it a name, and optionally pick a template in the *Start from* list (an issue tracker, project tasks, a time tracker, expenses, a CRM and more).
-The name becomes the title of the table and the name of the class its rows belong to.
+For a blank table, give the table a title and choose a name for one row. The row name becomes the name of its class.
 A template creates views named after it, for example *Board*, *Schedule* and *All tasks* for *Project tasks*.
 You can also base the table on a class that already exists.
+
+If saving a blank table fails, keep the dialog open and choose **Create** again. The retry uses the same draft and any row class already saved by that attempt.
 
 Classes and columns created this way are added to the default ontology of the drive, so you can use them elsewhere.
 

@@ -1,4 +1,13 @@
 import { useSettings } from '@helpers/AppSettings';
+import {
+  hasSyncableSetupIndex,
+  loadSetupVisibility,
+  loadDirectoryNavigation,
+  isSyncablesDirectoryId,
+  isSyncablesPlatformRoot,
+  withoutTableViews,
+} from '@helpers/syncableNavigationHints';
+import { canonicalizeScheme } from '@tomic/lib';
 import { shortenSubject } from '@tomic/react';
 import {
   ai,
@@ -9,6 +18,8 @@ import {
   useStore,
   type Store,
 } from '@tomic/react';
+
+type DirectoryNavigation = Awaited<ReturnType<typeof loadDirectoryNavigation>>;
 
 export type TreeElement = {
   subject: string;
@@ -56,10 +67,10 @@ async function fetchChildren(store: Store, parent: string): Promise<string[]> {
  *  them (table rows, chat messages) would flood the tree. Same set the
  *  sidebar hides children for — including "class not loaded yet", so a
  *  table's rows don't flash in the tree before `isA` arrives. */
-function hideChildrenOf(classes: string[]): boolean {
+function hideChildrenOf(classes: string[], isDirectory: boolean): boolean {
   return (
     classes.length === 0 ||
-    classes.includes(dataBrowser.classes.table) ||
+    (classes.includes(dataBrowser.classes.table) && !isDirectory) ||
     classes.includes(dataBrowser.classes.chatroom) ||
     classes.includes(dataBrowser.classes.meeting) ||
     classes.includes(ai.classes.aiChat) ||
@@ -74,6 +85,8 @@ export function useGetDriveStructure() {
   const buildTree = async (
     subjects: string[],
     visited: Set<string>,
+    getDirectoryNavigation: () => Promise<DirectoryNavigation | undefined>,
+    hidden: ReadonlySet<string>,
   ): Promise<TreeNode> => {
     const node: TreeNode = {};
 
@@ -83,6 +96,8 @@ export function useGetDriveStructure() {
 
     for (const resource of resources) {
       const subject = resource.subject;
+
+      if (hidden.has(canonicalizeScheme(subject))) continue;
 
       if (visited.has(subject)) {
         continue;
@@ -94,11 +109,36 @@ export function useGetDriveStructure() {
         subject,
       };
 
-      if (!hideChildrenOf(resource.getClasses())) {
-        const children = await fetchChildren(store, subject);
+      const classes = resource.getClasses();
+      const localId = resource.get(core.properties.localId);
+      const legacyDirectory =
+        classes.includes(dataBrowser.classes.table) &&
+        isSyncablesDirectoryId(localId);
+      const navigation =
+        legacyDirectory && !isSyncablesPlatformRoot(localId)
+          ? await getDirectoryNavigation()
+          : undefined;
+      const isDirectory =
+        legacyDirectory &&
+        (!navigation?.key ||
+          navigation.isDirectory(localId, resource.get(navigation.key)));
 
-        if (children.length > 0) {
-          element.children = await buildTree(children, visited);
+      if (!hideChildrenOf(classes, isDirectory)) {
+        const children = await fetchChildren(store, subject);
+        const visibleChildren = isDirectory
+          ? withoutTableViews(
+              children,
+              resource.getSubjects(dataBrowser.properties.tableViews),
+            )
+          : children;
+
+        if (visibleChildren.length > 0) {
+          element.children = await buildTree(
+            visibleChildren,
+            visited,
+            getDirectoryNavigation,
+            hidden,
+          );
         }
       }
 
@@ -109,8 +149,35 @@ export function useGetDriveStructure() {
   };
 
   return async (): Promise<TreeNode> => {
-    const rootSubjects = await fetchChildren(store, drive);
+    let navigation: Promise<DirectoryNavigation | undefined> | undefined;
 
-    return buildTree(rootSubjects, new Set([drive]));
+    const getDirectoryNavigation = () => {
+      if (!navigation) {
+        navigation = loadDirectoryNavigation(store, drive).catch(
+          () => undefined,
+        );
+      }
+
+      return navigation;
+    };
+
+    const rootSubjects = await fetchChildren(store, drive);
+    const hidden = await store
+      .getResource(drive)
+      .then(async root => {
+        if (!hasSyncableSetupIndex({ resource: root }))
+          return new Set<string>();
+        const { readHiddenSyncableSetups } = await loadSetupVisibility();
+
+        return readHiddenSyncableSetups(store, drive);
+      })
+      .catch(() => new Set<string>());
+
+    return buildTree(
+      rootSubjects,
+      new Set([drive]),
+      getDirectoryNavigation,
+      hidden,
+    );
   };
 }

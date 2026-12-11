@@ -21,6 +21,7 @@ Drag things in the sidebar to move them, or use the move option in a resource's 
 ## Cloud Vault backup
 
 Cloud Vault backs up a drive to the cloud so you can restore it on a new device.
+The [sync and restore specification](../atomic-sync/interpretation-dependencies.md) describes which definitions the restored data needs offline.
 Your documents, tables and other resources are encrypted on your device first, so only you can read them.
 
 Files (uploads, images, attachments) are included and are encrypted on your device the same way, so only you can read them.
@@ -32,6 +33,8 @@ Files you delete from your drive stay in the Cloud Vault, and keep counting towa
 If a file is not on the device that runs the backup, it cannot be backed up from there.
 A restore, including a restore to an earlier snapshot, says how many files it could not bring back.
 A backup file downloaded from Cloud Vault contains the encrypted history only, not the files.
+
+A restored drive can resolve the datatype of a hash-identified Property defined on another drive. Checkpoints and incremental backups include its ontology identifier, shortname and datatype when the backing-up device can establish that every drive reader and writer may read the definition. A device restoring from that Vault can carry these fields into another checkpoint sealed with the same drive key and Vault pseudonym. Learning a definition through peer sync alone does not grant permission to include it in a backup. Earlier backups can resolve the Property if the device also has its definition. Class and Collection definitions remain on their owning drives.
 
 ## What is special about it
 
