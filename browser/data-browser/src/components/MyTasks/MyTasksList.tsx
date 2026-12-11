@@ -5,10 +5,12 @@ import {
   dataBrowser,
   taskSchema,
   unknownSubject,
+  useArray,
   useCanWrite,
   useResource,
   useResources,
   useStore,
+  useString,
   useTitle,
   type Resource,
 } from '@tomic/react';
@@ -135,31 +137,30 @@ function MyTaskRow({
 }): React.JSX.Element {
   const resource = useResource(subject);
   const canWrite = useCanWrite(resource);
-  const parent = resource.get(core.properties.parent);
-  const table = useResource(
-    typeof parent === 'string' ? parent : unknownSubject,
-  );
+  // Hooks, not `resource.get`: the compiler memoizes plain reads on the
+  // Resource object, which stays the same while it loads.
+  const [parent] = useString(resource, core.properties.parent);
+  const table = useResource(parent ?? unknownSubject);
   const [tableTitle] = useTitle(table);
   // Stamped on every row the drive holds; the parent chain is not loaded.
-  const driveValue = resource.get(DRIVE);
-  const driveSubject = typeof driveValue === 'string' ? driveValue : undefined;
+  const [driveSubject] = useString(resource, DRIVE);
   const drive = useResource(driveSubject ?? unknownSubject);
   const [driveTitle] = useTitle(drive);
-  const due = dueDateKey(resource.get(taskSchema.properties.dueDate));
+  const [dueValue] = useString(resource, taskSchema.properties.dueDate);
+  const due = dueDateKey(dueValue);
   // Anything can be assigned. A message has no name: show its text, and open
   // the chat or the commented resource it belongs to.
-  const isMessage = resource.getClasses().includes(dataBrowser.classes.message);
-  const about = resource.get(dataBrowser.properties.about);
-  const title =
-    resource.get(core.properties.name) === undefined
-      ? textSnippet(resource.get(core.properties.description))
-      : undefined;
-  const linkTo = isMessage
-    ? ((typeof about === 'string' ? about : undefined) ??
-      (typeof parent === 'string' ? parent : undefined))
+  const [isA] = useArray(resource, core.properties.isA);
+  const [name] = useString(resource, core.properties.name);
+  const [description] = useString(resource, core.properties.description);
+  const [about] = useString(resource, dataBrowser.properties.about);
+  const title = name === undefined ? textSnippet(description) : undefined;
+  const linkTo = isA.includes(dataBrowser.classes.message)
+    ? (about ?? parent)
     : undefined;
+  // A row straight in the drive: the drive names where it is once.
   const where = [
-    typeof parent === 'string' ? tableTitle : undefined,
+    parent && parent !== driveSubject ? tableTitle : undefined,
     driveSubject ? driveDisplayName(driveTitle, driveSubject) : undefined,
   ]
     .filter(Boolean)
