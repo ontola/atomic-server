@@ -8,6 +8,7 @@
 //! assumed.
 
 use super::dek::DriveVaultKey;
+use super::parts::{parse_part_key, ObjectSplit};
 use super::store::{MemoryVaultStore, VaultObjectStore};
 use super::sync::*;
 use crate::db::Db;
@@ -101,6 +102,18 @@ impl Device {
         vault: &dyn VaultObjectStore,
         policy: CheckpointPolicy,
     ) -> Option<BackupSummary> {
+        self.backup_split(drive, vault, policy, ObjectSplit::WHOLE)
+            .await
+    }
+
+    /// [`Self::backup_with`], storing what does not fit as `split` says.
+    async fn backup_split(
+        &self,
+        drive: &Subject,
+        vault: &dyn VaultObjectStore,
+        policy: CheckpointPolicy,
+        split: ObjectSplit,
+    ) -> Option<BackupSummary> {
         let mut observed: BTreeMap<String, u32> = BTreeMap::new();
         let mut highest_checkpoint = 0u64;
         for object_key in vault.list(&drive_prefix(PSEUDONYM)).unwrap() {
@@ -113,7 +126,7 @@ impl Device {
             }
         }
         let segment = observed.get(&self.lane).copied().unwrap_or(0) + 1;
-        let summary = export_vault_segment(
+        let summary = export_vault_segment_split(
             &self.db,
             drive,
             &key(),
@@ -125,10 +138,11 @@ impl Device {
             highest_checkpoint > 0,
             &observed,
             policy,
+            split,
         )
         .await
         .unwrap();
-        if summary.is_some() {
+        if summary.as_ref().is_some_and(|s| !s.too_large) {
             commit_lane_state(&self.db, PSEUDONYM, &self.lane, segment).unwrap();
         }
         summary
@@ -1475,4 +1489,337 @@ async fn a_recreator_that_forgot_the_deletion_would_lose_its_later_edits() {
             "lanes {lanes:?}"
         );
     }
+}
+
+// ── Objects in parts ────────────────────────────────────────────────────────
+//
+// The same flows with a tiny object ceiling, so a three-note drive is a
+// checkpoint of dozens of parts and one note's history spans several of them.
+
+/// 4 KiB per object, 2 KiB per part: a note described below is ~10 KB.
+const SMALL: ObjectSplit = ObjectSplit {
+    max_object_bytes: 4096,
+    part_bytes: 2048,
+    max_parts: 64,
+};
+
+const FULL: CheckpointPolicy = CheckpointPolicy {
+    max_segments: 0,
+    bytes_ratio: 0.0,
+    history: HistoryKeep::Full,
+};
+
+fn copy_vault(vault: &MemoryVaultStore) -> MemoryVaultStore {
+    let copy = MemoryVaultStore::new();
+    for object_key in vault.list("").unwrap() {
+        copy.put(&object_key, &vault.get(&object_key).unwrap())
+            .unwrap();
+    }
+    copy
+}
+
+/// A drive whose first backup is a checkpoint in parts, restored on B.
+async fn drive_backed_up_in_parts(
+    name: &str,
+    vault: &MemoryVaultStore,
+) -> (Device, Device, Subject, Vec<String>, BackupSummary) {
+    let a = Device::new(&format!("{name}_a"), 'a').await;
+    let (_agent, drive) = a.db.setup("alice").await.unwrap();
+    let mut notes = Vec::new();
+    for i in 0..3 {
+        let note =
+            a.db.create_resource(FOLDER, &drive, &format!("note {i}"), None)
+                .await
+                .unwrap();
+        a.describe(&note, &format!("note {i} ").repeat(1500)).await;
+        notes.push(note);
+    }
+    let drive = Subject::from_raw(&drive, None);
+    let first = a
+        .backup_split(&drive, vault, CheckpointPolicy::default(), SMALL)
+        .await
+        .unwrap();
+    assert_eq!(first.kind, SegmentKind::Checkpoint);
+    let b = Device::new(&format!("{name}_b"), 'b').await;
+    let restored = b.restore(vault).await;
+    assert_eq!(restored.objects_unreadable, 0);
+    (a, b, drive, notes, first)
+}
+
+/// A checkpoint larger than one object is stored in parts next to its head,
+/// restores whole on another device, and one note whose history is larger
+/// than a part comes back intact.
+#[tokio::test]
+async fn a_checkpoint_in_parts_restores_the_drive() {
+    let vault = MemoryVaultStore::new();
+    let (a, b, drive, notes, first) = drive_backed_up_in_parts("vault_md_parts_ckpt", &vault).await;
+
+    assert!(first.parts.len() > 8, "{} parts", first.parts.len());
+    assert!(!first.too_large);
+    for (index, part) in first.parts.iter().enumerate() {
+        assert_eq!(
+            parse_part_key(part),
+            Some((first.object_key.clone(), index as u32))
+        );
+        assert!(part.contains("/checkpoints/ckpt-000001.image/"));
+        assert!(sealed_size(&vault, part) <= SMALL.max_object_bytes);
+    }
+    assert!(
+        sealed_size(&vault, &first.object_key) < 200,
+        "the head is small"
+    );
+
+    assert_eq!(b.contents(&drive).await, a.contents(&drive).await);
+    assert_eq!(
+        b.value(&notes[1], crate::urls::DESCRIPTION).await,
+        "note 1 ".repeat(1500),
+        "one note spans many parts"
+    );
+    let state = read_lane_state(&b.db, PSEUDONYM, &b.lane);
+    assert_eq!(state.applied_checkpoint, 1);
+    // Restored: nothing to upload but the agent stub, and that stays whole.
+    let stub = b
+        .backup_split(&drive, &vault, CheckpointPolicy::default(), SMALL)
+        .await
+        .unwrap();
+    assert_eq!(stub.kind, SegmentKind::Pack);
+    assert!(stub.parts.is_empty(), "a small object stays one object");
+    assert_eq!(
+        vault.get(&stub.object_key).unwrap()[0],
+        crate::vault::envelope::ENVELOPE_VERSION,
+        "and is sealed exactly as before parts existed"
+    );
+}
+
+/// A delta larger than one object is a segment in parts; another device pulls
+/// the head and its parts, and nothing else.
+#[tokio::test]
+async fn a_segment_in_parts_is_pulled_by_another_device() {
+    let vault = MemoryVaultStore::new();
+    let (a, b, drive, notes, _) = drive_backed_up_in_parts("vault_md_parts_seg", &vault).await;
+    assert_eq!(a.pull(&vault).await, 0);
+    b.backup_split(&drive, &vault, CheckpointPolicy::default(), SMALL)
+        .await
+        .unwrap();
+    assert_eq!(a.pull(&vault).await, 0);
+
+    a.describe(&notes[0], &"a long edit ".repeat(2000)).await;
+    let delta = a
+        .backup_split(&drive, &vault, CheckpointPolicy::default(), SMALL)
+        .await
+        .unwrap();
+    assert_eq!(delta.kind, SegmentKind::Pack);
+    assert!(delta.parts.len() > 5, "{} parts", delta.parts.len());
+    assert!(delta.parts[0].ends_with("/seg-000001.part/000000"));
+
+    let seen = Metered::new(&vault);
+    assert_eq!(b.pull(&seen).await, 0);
+    let mut expected = delta.parts.clone();
+    expected.push(delta.object_key.clone());
+    expected.sort();
+    assert_eq!(seen.keys(), expected, "the segment's head and parts only");
+    assert_eq!(b.contents(&drive).await, a.contents(&drive).await);
+    assert_eq!(
+        read_lane_state(&b.db, PSEUDONYM, &b.lane)
+            .imported_lanes
+            .get(&a.lane),
+        Some(&1)
+    );
+    assert_eq!(
+        b.backup_split(&drive, &vault, CheckpointPolicy::default(), SMALL)
+            .await,
+        None
+    );
+
+    // A third device restores the checkpoint and the segment, both in parts.
+    let c = Device::new("vault_md_parts_seg_c", 'c').await;
+    assert_eq!(c.restore(&vault).await.objects_unreadable, 0);
+    assert_eq!(c.contents(&drive).await, a.contents(&drive).await);
+
+    // A new checkpoint in parts reaches B by a pull, once.
+    a.rename(&notes[2], "only in a's checkpoint").await;
+    let anchor = a.backup_split(&drive, &vault, FULL, SMALL).await.unwrap();
+    assert_eq!(anchor.kind, SegmentKind::Checkpoint);
+    assert!(!anchor.parts.is_empty());
+    assert_eq!(b.pull(&vault).await, 0);
+    assert_eq!(
+        b.value(&notes[2], crate::urls::NAME).await,
+        "only in a's checkpoint"
+    );
+    assert_eq!(
+        read_lane_state(&b.db, PSEUDONYM, &b.lane).applied_checkpoint,
+        2
+    );
+}
+
+/// A pass that crashed after some parts were stored and before its head left
+/// parts no reader takes for an object. The lane did not move, so the retry
+/// writes the same segment again and every device ends up with it.
+#[tokio::test]
+async fn parts_without_a_head_are_ignored_and_a_retry_completes() {
+    let vault = MemoryVaultStore::new();
+    let (a, b, drive, notes, _) = drive_backed_up_in_parts("vault_md_parts_crash", &vault).await;
+    b.backup_split(&drive, &vault, CheckpointPolicy::default(), SMALL)
+        .await
+        .unwrap();
+    assert_eq!(a.pull(&vault).await, 0);
+
+    a.describe(&notes[0], &"crashed edit ".repeat(2000)).await;
+    // Sealed into a staging store; only half its parts reach the vault, the
+    // head never does, and the lane state is never committed.
+    let staging = MemoryVaultStore::new();
+    let crashed = export_vault_segment_split(
+        &a.db,
+        &drive,
+        &key(),
+        &staging,
+        PSEUDONYM,
+        &a.lane,
+        1,
+        2,
+        true,
+        &BTreeMap::new(),
+        CheckpointPolicy::default(),
+        SMALL,
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    assert!(crashed.parts.len() > 4);
+    for part in &crashed.parts[..crashed.parts.len() / 2] {
+        vault.put(part, &staging.get(part).unwrap()).unwrap();
+    }
+
+    let before = b.contents(&drive).await;
+    assert_eq!(
+        b.pull(&vault).await,
+        0,
+        "nothing to apply, nothing unreadable"
+    );
+    assert_eq!(b.contents(&drive).await, before);
+    let d = Device::new("vault_md_parts_crash_d", 'd').await;
+    assert_eq!(d.restore(&vault).await.objects_unreadable, 0);
+
+    // The retry: same segment number, all parts, then the head.
+    let retry = a
+        .backup_split(&drive, &vault, CheckpointPolicy::default(), SMALL)
+        .await
+        .unwrap();
+    assert_eq!(retry.object_key, crashed.object_key);
+    assert_eq!(b.pull(&vault).await, 0);
+    assert_eq!(b.contents(&drive).await, a.contents(&drive).await);
+}
+
+/// A part that is missing or out of place fails its object: the pull says
+/// partial, records nothing for that lane, and a restore counts it unreadable.
+/// Never synced from part of an object.
+#[tokio::test]
+async fn a_missing_or_swapped_part_is_partial_never_synced() {
+    let vault = MemoryVaultStore::new();
+    let (a, b, drive, notes, _) = drive_backed_up_in_parts("vault_md_parts_broken", &vault).await;
+    b.backup_split(&drive, &vault, CheckpointPolicy::default(), SMALL)
+        .await
+        .unwrap();
+    assert_eq!(a.pull(&vault).await, 0);
+    a.describe(&notes[0], &"edit in parts ".repeat(2000)).await;
+    let delta = a
+        .backup_split(&drive, &vault, CheckpointPolicy::default(), SMALL)
+        .await
+        .unwrap();
+    assert!(delta.parts.len() > 3);
+    let before = b.contents(&drive).await;
+
+    let missing = copy_vault(&vault);
+    missing.remove(&delta.parts[1]).unwrap();
+    let swapped = copy_vault(&vault);
+    swapped
+        .put(&delta.parts[0], &vault.get(&delta.parts[2]).unwrap())
+        .unwrap();
+    swapped
+        .put(&delta.parts[2], &vault.get(&delta.parts[0]).unwrap())
+        .unwrap();
+    for (i, broken) in [&missing, &swapped].into_iter().enumerate() {
+        assert!(b.pull(broken).await > 0, "partial, not synced");
+        assert_eq!(b.contents(&drive).await, before, "nothing of it applied");
+        assert_eq!(
+            read_lane_state(&b.db, PSEUDONYM, &b.lane)
+                .imported_lanes
+                .get(&a.lane),
+            None,
+            "the segment is not on record as imported"
+        );
+        let fresh = Device::new(&format!("vault_md_parts_broken_{i}"), 'r').await;
+        assert_eq!(fresh.restore(broken).await.objects_unreadable, 1);
+        drop(fresh);
+    }
+
+    // Repaired, the same pull completes.
+    assert_eq!(b.pull(&vault).await, 0);
+    assert_eq!(b.contents(&drive).await, a.contents(&drive).await);
+}
+
+/// What the control plane prunes goes whole: a covered segment with all its
+/// parts. The restore then falls back to the checkpoint, which is in parts
+/// too. A segment whose head was pruned but whose parts linger is ignored.
+#[tokio::test]
+async fn a_pruned_segment_in_parts_leaves_a_restorable_vault() {
+    let vault = MemoryVaultStore::new();
+    let (a, b, drive, notes, _) = drive_backed_up_in_parts("vault_md_parts_prune", &vault).await;
+    a.describe(&notes[0], &"covered edit ".repeat(2000)).await;
+    let covered = a
+        .backup_split(&drive, &vault, CheckpointPolicy::default(), SMALL)
+        .await
+        .unwrap();
+    assert!(!covered.parts.is_empty());
+    let anchor = a.backup_split(&drive, &vault, FULL, SMALL).await.unwrap();
+    assert_eq!(anchor.coverage.get(&a.lane), Some(&1));
+
+    let whole = copy_vault(&vault);
+    for gone in covered.parts.iter().chain([&covered.object_key]) {
+        whole.remove(gone).unwrap();
+    }
+    let head_only = copy_vault(&vault);
+    head_only.remove(&covered.object_key).unwrap();
+    for (i, pruned) in [&whole, &head_only].into_iter().enumerate() {
+        let d = Device::new(&format!("vault_md_parts_prune_{i}"), 'd').await;
+        let restored = d.restore(pruned).await;
+        assert_eq!(restored.objects_unreadable, 0);
+        assert_eq!(d.contents(&drive).await, a.contents(&drive).await);
+        drop(d);
+    }
+    assert_eq!(b.pull(&whole).await, 0);
+    assert_eq!(b.contents(&drive).await, a.contents(&drive).await);
+}
+
+/// Beyond the parts allowed nothing is stored and the lane stays: the next
+/// pass seals the same history again, and fits once the limit allows.
+#[tokio::test]
+async fn an_object_beyond_the_parts_allowed_is_not_stored() {
+    let vault = MemoryVaultStore::new();
+    let a = Device::new("vault_md_parts_large_a", 'a').await;
+    let (_agent, drive) = a.db.setup("alice").await.unwrap();
+    let note =
+        a.db.create_resource(FOLDER, &drive, "big", None)
+            .await
+            .unwrap();
+    a.describe(&note, &"x".repeat(40_000)).await;
+    let drive = Subject::from_raw(&drive, None);
+    let tight = ObjectSplit {
+        max_parts: 4,
+        ..SMALL
+    };
+    let refused = a
+        .backup_split(&drive, &vault, CheckpointPolicy::default(), tight)
+        .await
+        .unwrap();
+    assert!(refused.too_large);
+    assert!(refused.sealed_bytes > 4 * SMALL.part_bytes);
+    assert!(vault.is_empty(), "nothing stored");
+    let stored = a
+        .backup_split(&drive, &vault, CheckpointPolicy::default(), SMALL)
+        .await
+        .unwrap();
+    assert!(!stored.too_large);
+    assert_eq!(stored.kind, SegmentKind::Checkpoint);
+    assert_eq!(stored.resources, refused.resources);
 }

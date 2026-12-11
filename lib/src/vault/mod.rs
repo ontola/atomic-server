@@ -23,6 +23,8 @@ mod multi_device_tests;
 #[cfg(feature = "db")]
 pub mod pack;
 #[cfg(feature = "db")]
+pub mod parts;
+#[cfg(feature = "db")]
 pub mod secret_envelope;
 #[cfg(feature = "db")]
 pub mod store;

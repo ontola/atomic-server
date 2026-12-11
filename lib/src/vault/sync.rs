@@ -28,6 +28,7 @@
 use super::dek::DriveVaultKey;
 use super::envelope::{self, ObjectKind};
 use super::pack::{Deletions, Pack, PackEntry};
+use super::parts::{self, ObjectSplit, Sealed};
 use super::store::VaultObjectStore;
 use crate::db::Db;
 use crate::errors::AtomicResult;
@@ -558,6 +559,13 @@ pub struct BackupSummary {
     /// Checkpoints only — the lanes this object provably subsumes, which is
     /// what the control plane prunes against. Empty for a delta pack.
     pub coverage: BTreeMap<String, u32>,
+    /// Keys of the parts the object was cut into, in order, when it did not
+    /// fit in one ([`parts`]). Empty for a whole object. The parts are stored
+    /// before the head at `object_key`.
+    pub parts: Vec<String>,
+    /// The object needs more parts than allowed. Nothing was stored and the
+    /// lane did not move; `sealed_bytes` is what it would have taken.
+    pub too_large: bool,
 }
 
 /// Outcome of one restore pass.
@@ -967,6 +975,42 @@ pub async fn export_vault_segment(
     observed_lanes: &BTreeMap<String, u32>,
     policy: CheckpointPolicy,
 ) -> AtomicResult<Option<BackupSummary>> {
+    export_vault_segment_split(
+        store,
+        drive,
+        key,
+        vault,
+        drive_pseudonym,
+        device_pubkey,
+        segment,
+        checkpoint_n,
+        drive_has_checkpoint,
+        observed_lanes,
+        policy,
+        ObjectSplit::WHOLE,
+    )
+    .await
+}
+
+/// [`export_vault_segment`], storing an object larger than
+/// `split.max_object_bytes` in parts ([`parts`]). One larger than the parts
+/// allow is not stored: the summary says `too_large` and the lane stays as it
+/// was, so the next pass tries again.
+#[allow(clippy::too_many_arguments)]
+pub async fn export_vault_segment_split(
+    store: &Db,
+    drive: &Subject,
+    key: &DriveVaultKey,
+    vault: &dyn VaultObjectStore,
+    drive_pseudonym: &str,
+    device_pubkey: &str,
+    segment: u32,
+    checkpoint_n: u64,
+    drive_has_checkpoint: bool,
+    observed_lanes: &BTreeMap<String, u32>,
+    policy: CheckpointPolicy,
+    split: ObjectSplit,
+) -> AtomicResult<Option<BackupSummary>> {
     let mut state = read_lane_state(store, drive_pseudonym, device_pubkey);
     let full = policy.wants_checkpoint(&state, drive_has_checkpoint);
 
@@ -1178,8 +1222,28 @@ pub async fn export_vault_segment(
         SegmentKind::Pack => ObjectKind::Pack,
         SegmentKind::Checkpoint => ObjectKind::Checkpoint,
     };
-    let sealed = envelope::seal(key, object_kind, &pack.encode()?)?;
-    vault.put(&object_key, &sealed)?;
+    let sealed = parts::seal_object(key, object_kind, &object_key, &pack.encode()?, split)?;
+    let sealed_bytes = sealed.total_bytes();
+    let part_keys: Vec<String> = match &sealed {
+        Sealed::Parts { parts, .. } => parts.iter().map(|(at, _)| at.clone()).collect(),
+        Sealed::Whole(_) => Vec::new(),
+        Sealed::TooLarge { .. } => {
+            // Nothing stored, nothing parked: the lane is as it was.
+            return Ok(Some(BackupSummary {
+                kind,
+                object_key,
+                resources,
+                unchanged,
+                tombstones: tombstone_count,
+                sealed_bytes: sealed_bytes as usize,
+                coverage,
+                parts: Vec::new(),
+                too_large: true,
+            }));
+        }
+    };
+    parts::put_sealed(vault, &object_key, &sealed)?;
+    drop(sealed);
 
     // Subjects this pass did not ship keep their marker.
     for (subject, at) in &state.envelope_cursors {
@@ -1196,13 +1260,12 @@ pub async fn export_vault_segment(
             state.applied_checkpoint = state.applied_checkpoint.max(checkpoint_n);
             state.segments_since_checkpoint = 0;
             state.bytes_since_checkpoint = 0;
-            state.last_checkpoint_bytes = sealed.len() as u64;
+            state.last_checkpoint_bytes = sealed_bytes;
         }
         SegmentKind::Pack => {
             state.segments_since_checkpoint = state.segments_since_checkpoint.saturating_add(1);
-            state.bytes_since_checkpoint = state
-                .bytes_since_checkpoint
-                .saturating_add(sealed.len() as u64);
+            state.bytes_since_checkpoint =
+                state.bytes_since_checkpoint.saturating_add(sealed_bytes);
         }
     }
 
@@ -1226,8 +1289,10 @@ pub async fn export_vault_segment(
         resources,
         unchanged,
         tombstones: tombstone_count,
-        sealed_bytes: sealed.len(),
+        sealed_bytes: sealed_bytes as usize,
         coverage,
+        parts: part_keys,
+        too_large: false,
     }))
 }
 
@@ -1733,15 +1798,24 @@ pub async fn import_vault_objects_into(
     // Entries whose drive is not known until their parent is read. Only
     // filled when `drive` is given.
     let mut held: BTreeMap<String, PendingEntry> = BTreeMap::new();
+    // A part is read through its head, never on its own. A part whose head is
+    // not here (an upload that never finished) is ignored, like the head.
+    let keys: Vec<String> = keys
+        .iter()
+        .filter(|key| parts::parse_part_key(key).is_none())
+        .cloned()
+        .collect();
+    let keys = keys.as_slice();
 
     // Read the anchor first — not to apply it first, but because its own
     // coverage and observed maps are what decide the order everything else is
     // applied in. It is the one object whose contents the plan depends on.
     let mut anchor = newest_checkpoint(keys).and_then(|candidate| {
         match read_history_pack(key, vault, &candidate) {
-            Ok(Some(pack)) => Some((candidate, pack)),
-            Ok(None) => None,
-            Err(err) => {
+            Ok(HistoryRead::Pack(pack)) => Some((candidate, pack)),
+            Ok(HistoryRead::Skip) => None,
+            Ok(HistoryRead::Incomplete(err))
+            | Err(crate::errors::AtomicError { message: err, .. }) => {
                 tracing::warn!(
                     "Cloud Vault restore: checkpoint {candidate} could not be read ({err}); \
                      replaying every object instead"
@@ -1776,6 +1850,8 @@ pub async fn import_vault_objects_into(
     // Where each object in `read` comes from, by the same index: the deletion
     // rule judges an entry by its own object, also when it was held.
     let mut origins: Vec<Origin> = Vec::new();
+    // Objects whose head opened and whose parts did not add up.
+    let mut incomplete = 0usize;
 
     for object_key in &plan.order {
         let applies_anchor = anchor.as_ref().is_some_and(|(key, _)| key == object_key);
@@ -1783,8 +1859,15 @@ pub async fn import_vault_objects_into(
             anchor.take().expect("restore plan anchor exists").1
         } else {
             match read_history_pack(key, vault, object_key) {
-                Ok(Some(pack)) => pack,
-                Ok(None) => continue,
+                Ok(HistoryRead::Pack(pack)) => pack,
+                Ok(HistoryRead::Skip) => continue,
+                Ok(HistoryRead::Incomplete(why)) => {
+                    // The key opened its head: this is not a wrong key.
+                    tracing::warn!("Cloud Vault restore: {why}");
+                    summary.objects_unreadable += 1;
+                    incomplete += 1;
+                    continue;
+                }
                 Err(err) => {
                     tracing::warn!("Cloud Vault restore: {object_key} could not be read ({err})");
                     summary.objects_unreadable += 1;
@@ -2080,7 +2163,7 @@ pub async fn import_vault_objects_into(
     // Nothing opened, but there was something to open: the key is wrong. Say so
     // rather than returning a summary that reads like a successful restore of a
     // drive that happens to be empty.
-    if summary.packs_read == 0 && summary.objects_unreadable > 0 {
+    if summary.packs_read == 0 && summary.objects_unreadable > incomplete {
         return Err(format!(
             "could not decrypt any of the {} vault objects for this drive — wrong drive key",
             summary.objects_unreadable
@@ -2142,6 +2225,16 @@ pub fn plan_pull(
 ) -> PullPlan {
     // Lane → segment → the key it is listed under. The listed key is what gets
     // downloaded, so a pull asks for exactly what the control plane named.
+    // Parts travel with their head: planned as the head, appended below.
+    let mut parts_of: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    let mut heads_only = Vec::with_capacity(keys.len());
+    for object_key in keys {
+        match parts::parse_part_key(object_key) {
+            Some((head, _)) => parts_of.entry(head).or_default().push(object_key.clone()),
+            None => heads_only.push(object_key.clone()),
+        }
+    }
+    let keys = heads_only.as_slice();
     let mut listed: BTreeMap<String, BTreeMap<u32, &String>> = BTreeMap::new();
     for object_key in keys {
         if let Some((lane, segment)) = parse_segment_key(object_key) {
@@ -2176,24 +2269,43 @@ pub fn plan_pull(
     plan.behind |= plan.anchor.is_some()
         || (keys.is_empty() && published_checkpoint > state.applied_checkpoint);
     plan.objects.extend(plan.anchor.clone());
+    let with_parts: Vec<String> = plan
+        .objects
+        .iter()
+        .flat_map(|head| parts_of.get(head).into_iter().flatten().cloned())
+        .collect();
+    plan.objects.extend(with_parts);
     plan.objects.sort();
     plan
+}
+
+/// What reading one history object gave.
+enum HistoryRead {
+    Pack(Pack),
+    /// Not history (an index, say).
+    Skip,
+    /// A head whose parts do not add up. Unreadable, but not a wrong key.
+    Incomplete(String),
 }
 
 fn read_history_pack(
     key: &DriveVaultKey,
     vault: &dyn VaultObjectStore,
     object_key: &str,
-) -> AtomicResult<Option<Pack>> {
+) -> AtomicResult<HistoryRead> {
     let sealed = vault.get(object_key)?;
-    let (header, plaintext) = envelope::open(key, &sealed)?;
+    // A head reads its parts from the same store; all of them or none.
+    let (header, plaintext) = match parts::open_stored(key, vault, object_key, &sealed)? {
+        parts::Opened::Object(header, plaintext) => (header, plaintext),
+        parts::Opened::Incomplete(why) => return Ok(HistoryRead::Incomplete(why)),
+    };
     if parse_checkpoint_key(object_key).is_some() && header.kind != ObjectKind::Checkpoint {
         return Err("vault checkpoint has an unexpected object kind".into());
     }
     if !matches!(header.kind, ObjectKind::Pack | ObjectKind::Checkpoint) {
-        return Ok(None);
+        return Ok(HistoryRead::Skip);
     }
-    Ok(Some(Pack::decode(&plaintext)?))
+    Ok(HistoryRead::Pack(Pack::decode(&plaintext)?))
 }
 
 // ── File contents ───────────────────────────────────────────────────────────

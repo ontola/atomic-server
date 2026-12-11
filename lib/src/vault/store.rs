@@ -43,6 +43,12 @@ impl MemoryVaultStore {
     pub fn is_empty(&self) -> bool {
         self.len() == 0
     }
+
+    /// Take an object out, so a host handing objects over one by one does
+    /// not keep a second copy of each.
+    pub fn remove(&self, key: &str) -> Option<Vec<u8>> {
+        self.objects.lock().ok()?.remove(key)
+    }
 }
 
 impl VaultObjectStore for MemoryVaultStore {
