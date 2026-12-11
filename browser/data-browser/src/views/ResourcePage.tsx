@@ -13,6 +13,7 @@ import {
   conversations,
   useArray,
   useString,
+  useValue,
 } from '@tomic/react';
 import { useNavigate } from '@tanstack/react-router';
 import { paths } from '../routes/paths';
@@ -48,7 +49,6 @@ import { useCustomViews } from '@components/CustomViewProvider';
 import { MeetingPage } from './Meeting/MeetingPage';
 import { useIsPlugin } from '@chunks/PluginRuns/PluginSection';
 import { useAppClass } from '@chunks/PluginRuns/useDriveClass';
-import { ImportResolutionNotice } from '@chunks/PluginRuns/ImportResolutionNotice';
 
 import { LazyTablePage } from './LazyTablePage';
 
@@ -70,6 +70,12 @@ const WebsitePage = lazy(() =>
 const AtomicPluginPage = lazy(() =>
   import('@chunks/PluginRuns/PluginPage').then(m => ({
     default: m.PluginPage,
+  })),
+);
+
+const ImportResolutionNotice = lazy(() =>
+  import('@chunks/PluginRuns/ImportResolutionNotice').then(m => ({
+    default: m.ImportResolutionNotice,
   })),
 );
 
@@ -120,6 +126,11 @@ type Props = {
 const ResourcePage: React.FC<Props> = ({ subject, websiteVersion }) => {
   const resource = useResource(subject);
   const [isAList] = useArray(resource, core.properties.isA);
+  const [localId] = useString(resource, core.properties.localId);
+  const [importResolution] = useValue(
+    resource,
+    core.properties.importResolution,
+  );
 
   // The body can have an inert attribute when the user navigated from an open dialog.
   // we remove it to make the page interactive again.
@@ -203,7 +214,11 @@ const ResourcePage: React.FC<Props> = ({ subject, websiteVersion }) => {
       {/* Forks use the content class's own view; proposals appear on the original. */}
       <ForkBar resource={resource} />
       <PendingForks resource={resource} />
-      <ImportResolutionNotice resource={resource} />
+      {(localId || importResolution) && (
+        <Suspense fallback={null}>
+          <ImportResolutionNotice resource={resource} />
+        </Suspense>
+      )}
       <Component resource={resource} />
     </>
   );

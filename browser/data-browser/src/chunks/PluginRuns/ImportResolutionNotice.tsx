@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   core,
   useStore,
@@ -6,13 +6,8 @@ import {
   useValue,
   type Resource,
 } from '@tomic/react';
-import { Spinner } from '../../components/Spinner';
+import { ImportReferences } from './ImportReferences';
 import { ResourceInline } from '@tomic/resource-ui/views/ResourceInline/ResourceInline';
-
-// The review tools are only needed on a canonical imported resource.
-const ImportReferences = lazy(() =>
-  import('./ImportReferences').then(m => ({ default: m.ImportReferences })),
-);
 
 export function ImportResolutionNotice({ resource }: { resource: Resource }) {
   const store = useStore();
@@ -53,12 +48,10 @@ export function ImportResolutionNotice({ resource }: { resource: Resource }) {
     return (
       <details>
         <summary>Review links to original copies</summary>
-        <Suspense fallback={<Spinner />}>
-          <ImportReferences
-            primary={resource.subject}
-            copies={Object.keys(marker.members)}
-          />
-        </Suspense>
+        <ImportReferences
+          primary={resource.subject}
+          copies={Object.keys(marker.members)}
+        />
       </details>
     );
   }

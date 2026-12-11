@@ -2,18 +2,26 @@
 import { cleanup, render, screen } from '@testing-library/react';
 import type { PropsWithChildren } from 'react';
 import { afterEach, expect, it, vi } from 'vitest';
-import { dataBrowser, server } from '@tomic/react';
+import { core, dataBrowser, server } from '@tomic/react';
 import { useAppClass } from '@chunks/PluginRuns/useDriveClass';
 import { useWebsiteClass } from '@chunks/Website/useWebsiteClass';
 import ResourcePage from './ResourcePage';
 import { LazyTablePage } from './LazyTablePage';
 
-const state = vi.hoisted(() => ({ classes: [] as string[] }));
+const state = vi.hoisted(() => ({
+  classes: [] as string[],
+  importProperty: '',
+}));
 vi.mock('@tomic/react', async importOriginal => ({
   ...(await importOriginal<typeof import('@tomic/react')>()),
   useResource: () => ({ subject: 'atomic:example', hasClasses: () => false }),
   useArray: () => [state.classes],
-  useString: () => [undefined],
+  useString: (_resource: unknown, property: string) => [
+    property === state.importProperty ? 'source-row' : undefined,
+  ],
+  useValue: (_resource: unknown, property: string) => [
+    property === state.importProperty ? { members: {} } : undefined,
+  ],
   useStore: () => ({ getDrive: () => 'atomic:drive' }),
 }));
 vi.mock('@chunks/Website/useWebsiteClass', () => ({
@@ -36,7 +44,7 @@ vi.mock('../components/Spinner', () => ({ Spinner: () => null }));
 vi.mock('../components/ForkBar', () => ({ ForkBar: () => null }));
 vi.mock('../components/PendingForks', () => ({ PendingForks: () => null }));
 vi.mock('@chunks/PluginRuns/ImportResolutionNotice', () => ({
-  ImportResolutionNotice: () => null,
+  ImportResolutionNotice: () => <p>Import notice</p>,
 }));
 vi.mock('@tomic/table-page/TablePage/index', () => ({
   TablePage: () => <h1>Test table</h1>,
@@ -48,6 +56,7 @@ vi.mock('./ResourcePageDefault', () => ({
 }));
 
 afterEach(() => {
+  state.importProperty = '';
   cleanup();
   vi.clearAllMocks();
 });
@@ -57,9 +66,21 @@ it('renders a built-in drive without suspending for optional views or reading cu
   render(<ResourcePage subject='atomic:example' />);
 
   expect(screen.getByRole('heading', { name: 'Drive' })).toBeDefined();
+  expect(screen.queryByText('Import notice')).toBeNull();
   expect(useAppClass).not.toHaveBeenCalled();
   expect(useWebsiteClass).not.toHaveBeenCalled();
 });
+
+it.each([core.properties.localId, core.properties.importResolution])(
+  'keeps the page visible while loading the notice for %s',
+  async property => {
+    state.classes = [server.classes.drive];
+    state.importProperty = property;
+    render(<ResourcePage subject='atomic:example' />);
+    expect(screen.getByRole('heading', { name: 'Drive' })).toBeDefined();
+    expect(await screen.findByText('Import notice')).toBeDefined();
+  },
+);
 
 it('resolves drive-specific views for an unrecognised class', () => {
   state.classes = ['atomic:custom'];

@@ -18,7 +18,7 @@ property names so a pre-existing missing-name fallback cannot obscure the format
 assertions. Onboarding E2E checks the four basic self-hosted steps and the exact
 Connect a device route; existing progress/panel unit tests cover AI in Next steps.
 
-Resource page startup: `browser/data-browser/src/views/ResourcePage.test.tsx` checks that a built-in drive renders immediately without looking up drive-specific class definitions. A resource with a custom class still runs view discovery. It also checks that the table component preloaded by the creation dialog renders immediately.
+`browser/data-browser/src/views/ResourcePage.test.tsx` checks that built-in drives and preloaded tables render immediately, custom classes still run view discovery, and the page remains visible while an imported resource loads its resolution notice.
 
 Shared UI extraction: `browser/data-browser/src/components/sharedUI.test.tsx`
 checks that compatibility paths and the extracted package share keyboard locks,
