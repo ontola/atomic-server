@@ -104,7 +104,21 @@ test.describe('chat log', () => {
     const link = await page.evaluate(() => navigator.clipboard.readText());
     expect(link).toMatch(new RegExp(`#${key}$`));
 
-    // Delete: gone now and after a reload.
+    // Cancel keeps the same message in both the chat and the stored log.
+    await entry(page, second).hover();
+    await Promise.all([
+      page.waitForEvent('dialog').then(dialog => dialog.dismiss()),
+      entry(page, second).getByTitle('Delete message').click(),
+    ]);
+    await expect(entry(page, second)).toHaveAttribute('data-entry-key', key!);
+    await waitForStoredChatMessages(page, entry(page, plain), [
+      edited,
+      second,
+      reply,
+      plain,
+    ]);
+
+    // Confirm removes it now and after a reload.
     page.once('dialog', dialog => dialog.accept());
     await entry(page, second).hover();
     await entry(page, second).getByTitle('Delete message').click();
