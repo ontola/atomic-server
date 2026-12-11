@@ -1,11 +1,10 @@
 // @wc-ignore-file
-import type { Resource } from '@tomic/lib';
+import { isPlainObject, type Resource } from '@tomic/lib';
 import type { BoundCollection, CollectionNavigation } from 'syncables/browser';
 import {
   origin,
   platform,
   principal,
-  record,
   text,
   type SyncableSourceKey,
 } from '@helpers/syncableMetadata/parseSourceKey';
@@ -26,7 +25,7 @@ import {
 } from './builtinSyncIdentity.js';
 
 const stringMap = (value: unknown): value is Record<string, string> =>
-  record(value) &&
+  isPlainObject(value) &&
   Object.values(value).every(entry => typeof entry === 'string');
 
 export interface SyncableSourceConfigV2 {
@@ -69,7 +68,7 @@ export type SyncableSourceConfig =
 
 function bound(value: unknown): BoundCollection {
   if (
-    !record(value) ||
+    !isPlainObject(value) ||
     !text(value.collection) ||
     !text(value.resource) ||
     !text(value.path) ||
@@ -77,7 +76,7 @@ function bound(value: unknown): BoundCollection {
     !['GET', 'POST'].includes(String(value.method)) ||
     !stringMap(value.pathParams) ||
     !stringMap(value.query) ||
-    !record(value.body)
+    !isPlainObject(value.body)
   )
     throw new Error('Invalid saved collection binding');
 
@@ -86,7 +85,7 @@ function bound(value: unknown): BoundCollection {
 
 function navigation(value: unknown): CollectionNavigation {
   if (
-    !record(value) ||
+    !isPlainObject(value) ||
     !text(value.collection) ||
     !text(value.resource) ||
     !text(value.parentResource)
@@ -105,7 +104,7 @@ function navigation(value: unknown): CollectionNavigation {
     value.kind !== 'responseLink' ||
     !text(value.reference) ||
     !text(value.link) ||
-    !record(source) ||
+    !isPlainObject(source) ||
     source.method !== 'GET' ||
     !text(source.path) ||
     !text(source.template) ||
@@ -118,7 +117,7 @@ function navigation(value: unknown): CollectionNavigation {
 }
 
 export function parseSyncableSourceConfig(raw: unknown): SyncableSourceConfig {
-  if (!record(raw) || (raw.version !== 2 && raw.version !== 3))
+  if (!isPlainObject(raw) || (raw.version !== 2 && raw.version !== 3))
     throw new Error('Invalid Sync source configuration');
   const identity = principal(raw.principal);
   if (
@@ -150,9 +149,9 @@ export function parseSyncableSourceConfig(raw: unknown): SyncableSourceConfig {
       !text(raw.resource) ||
       Object.keys(raw).some(key => !allowed.has(key)) ||
       (raw.kind === 'record' &&
-        (!record(raw.record) || !record(raw.entityIdentity))) ||
+        (!isPlainObject(raw.record) || !isPlainObject(raw.entityIdentity))) ||
       (raw.context !== undefined &&
-        (!record(raw.context) ||
+        (!isPlainObject(raw.context) ||
           !Object.values(raw.context).every(
             value =>
               typeof value === 'string' ||
@@ -185,7 +184,7 @@ export function parseSyncableSourceConfig(raw: unknown): SyncableSourceConfig {
   if (
     (raw.collection !== undefined && raw.navigation !== undefined) ||
     (raw.parentSourceKey !== undefined && !text(raw.parentSourceKey)) ||
-    (raw.record !== undefined && !record(raw.record)) ||
+    (raw.record !== undefined && !isPlainObject(raw.record)) ||
     (raw.resource !== undefined && !text(raw.resource)) ||
     (raw.context !== undefined && !stringMap(raw.context)) ||
     (raw.managedProperties !== undefined &&
@@ -228,7 +227,7 @@ export function parseSyncableEntityIdentity(
   raw: unknown,
 ): CanonicalEntityIdentity {
   if (
-    !record(raw) ||
+    !isPlainObject(raw) ||
     Object.keys(raw).some(
       key => !['resource', 'template', 'values', 'path', 'key'].includes(key),
     ) ||
