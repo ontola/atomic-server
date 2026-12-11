@@ -8,6 +8,7 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 ## UNRELEASED
 
 - Cloud Vault: whether a deleted resource stays deleted no longer depends on the order of the device ids. A deletion wins over edits made without knowing of it, and a resource re-created after the deletion survives. Packs gain an optional `recreated_after` field that older clients ignore.
+- Cloud Vault: a tab that still has a deleted resource open no longer puts the deleted content back into a resource another device re-created under the same address. The pull hands the re-created resource to the tab in place of its copy.
 - Cloud Vault says when a backup is too large to store (64 MiB per object) instead of failing silently: the drive is no longer shown as backed up and the vault panel gives the reason.
 - A manual Cloud Vault restore, also from a file, now updates the resources the tab has open, so a later save no longer writes the older copy back.
 - The Cloud Vault WASM tests (`wasm/tests/vault.rs`) run in CI.

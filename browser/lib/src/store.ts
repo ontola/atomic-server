@@ -3268,10 +3268,18 @@ export class Store {
    * by its next save and put the older document over the imported one.
    * Subjects that are not in memory are skipped; their next read takes the
    * database's copy. `removed` are subjects the import deleted.
+   *
+   * `replaced` (a subset of `subjects`) are subjects whose stored document
+   * took the place of the one that was stored: a resource re-created after
+   * the deletion of the one this store may still hold. That copy is the
+   * deleted resource, so it is dropped and the stored document read in its
+   * place (`Resource.replaceWithStoredDocument`), an unsaved edit included:
+   * a merge would bring the deleted content back, and so would the next save.
    */
   public async mergeFromLocalDatabase(
     subjects: string[],
     removed: string[] = [],
+    replaced: string[] = [],
   ): Promise<void> {
     const clientDb = this.clientDb;
 
@@ -3283,9 +3291,51 @@ export class Store {
         this.removeResource(raw);
     }
 
+    const takeStored = new Set(replaced.map(raw => this.resolveSubject(raw)));
+
+    // Re-created after this store destroyed it, and the import admitted the
+    // re-creation: the destroy no longer describes what is stored. An unsent
+    // destroy (`hasPendingDestroy`) still wins.
+    for (const subject of takeStored) {
+      if (!this.hasPendingDestroy(subject)) this.clearDestroyed(subject);
+    }
+
     for (const raw of subjects) {
       const subject = this.resolveSubject(raw);
       const resource = this.resources.get(subject);
+
+      if (resource && takeStored.has(subject)) {
+        const { jsonAd, snapshot } =
+          await clientDb.getResourceWithSnapshot(subject);
+
+        if (!snapshot?.length) {
+          // Nothing to read it from: empty the copy and load it again.
+          resource.clearUnsafe();
+          await this.reloadResource(subject);
+          continue;
+        }
+
+        const lastCommit = jsonAd
+          ? JSON.parse(jsonAd)[commits.properties.lastCommit]
+          : undefined;
+
+        if (
+          !resource.replaceWithStoredDocument(
+            snapshot,
+            typeof lastCommit === 'string' ? lastCommit : undefined,
+          ).complete
+        ) {
+          throw new Error(
+            `Could not read the stored state of ${subject} into the open copy`,
+          );
+        }
+
+        resource.error = undefined;
+        resource.loading = false;
+        this._withoutLoroHistory.delete(subject);
+        this.addResource(resource, { skipCommitCompare: true });
+        continue;
+      }
 
       if (
         !resource ||

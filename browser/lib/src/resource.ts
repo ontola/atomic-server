@@ -4541,6 +4541,35 @@ export class Resource<C extends OptionalClass = any> {
     this.resetLoroState();
   }
 
+  /**
+   * Take the local database's document in the place of this one, keeping
+   * nothing of what was here: not its Loro ops, not its cached values, not an
+   * edit that was not saved yet.
+   *
+   * For a document that is not a continuation of this one: a Cloud Vault
+   * import stored a resource re-created after this one was deleted. A merge,
+   * here or in the database on the next save, would bring the deleted
+   * content back into it, and so would `importLoroUpdate(bytes, true)`,
+   * whose heal pass copies cached values the bytes lack into the doc. The
+   * database already holds `snapshot`, so the next write descends from it
+   * and is stored the ordinary way.
+   *
+   * @internal store-level only.
+   */
+  public replaceWithStoredDocument(
+    snapshot: Uint8Array,
+    lastCommit?: string,
+  ): { complete: boolean } {
+    this.clearUnsafe();
+    this._dirty = false;
+    this._pendingLocalCommits = [];
+    this._stagedCommitToken = undefined;
+    this._loroDocSwapped = false;
+    if (lastCommit) this._lastCommit = lastCommit;
+
+    return this.importLoroUpdate(snapshot, true, true);
+  }
+
   /** Import committed Loro bytes (snapshot or update) into the doc.
    *  Returns `{ complete }` — `false` when the bytes couldn't fully
    *  apply (threw, or left pending ops awaiting base deps we don't

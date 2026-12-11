@@ -97,6 +97,118 @@ describe('Store.mergeFromLocalDatabase', () => {
     expect(store.resources.has(SUBJECT)).toBe(false);
   });
 
+  /**
+   * A deletes the note, B makes it again as a new document under the same
+   * subject, and this tab (C) still has the deleted note open when its pull
+   * stores B's document. The import reports the subject as replaced.
+   */
+  describe('a subject the import replaced', () => {
+    const DELETED = 'Only in the deleted note';
+
+    /** The open copy of the note that was deleted, and the stored re-creation. */
+    const setUp = async () => {
+      await enableLoro();
+      const store = new Store();
+      const note = new Resource(SUBJECT);
+      store.addResource(note);
+      await note.set(core.properties.name, 'Shared note', false);
+      await note.set(core.properties.description, DELETED, false);
+      const oldPeers = [
+        ...(note.getLoroDoc()?.oplogVersion().toJSON().keys() ?? []),
+      ];
+
+      const remade = new Resource(SUBJECT);
+      remade.setStore(new Store());
+      await remade.set(core.properties.name, 'Made again on b', false);
+      const row = remade.toClientDbRow();
+
+      if (row?.kind !== 'loro') throw new Error('expected a Loro row');
+
+      const key = store.normalizeSubject(SUBJECT);
+      const worker = attach(store, { [key]: row.snapshot });
+
+      return { store, note, oldPeers, stored: row.snapshot, worker };
+    };
+
+    /** What the database stores when the tab writes `snapshot` over `stored`
+     *  and has to merge (`merge_into_stored`). */
+    const mergedInDatabase = (stored: Uint8Array, snapshot: Uint8Array) => {
+      const doc = new Resource(SUBJECT);
+      doc.setStore(new Store());
+      doc.importLoroUpdate(stored, true, true);
+      doc.importLoroUpdate(snapshot);
+
+      return doc;
+    };
+
+    it('would leak the deleted content if merged', async () => {
+      const { store, stored } = await setUp();
+
+      // What a pull did before `replaced` existed.
+      await store.mergeFromLocalDatabase([SUBJECT]);
+
+      const open = store.getResourceLoading(SUBJECT);
+      expect(open.get(core.properties.description)).toBe(DELETED);
+      const row = open.toClientDbRow();
+
+      if (row?.kind !== 'loro') throw new Error('expected a Loro row');
+
+      expect(
+        mergedInDatabase(stored, row.snapshot).get(core.properties.description),
+      ).toBe(DELETED);
+    });
+
+    it('takes the stored document, and the next save adds only the new edit', async () => {
+      const { store, note, oldPeers, stored } = await setUp();
+      // An edit of the deleted note that was not saved yet goes with it.
+      await note.set(core.properties.name, 'Unsaved on c', false);
+
+      await store.mergeFromLocalDatabase([SUBJECT], [], [SUBJECT]);
+
+      const open = store.getResourceLoading(SUBJECT);
+      // The same object, so what renders it sees the change.
+      expect(open).toBe(note);
+      expect(open.get(core.properties.name)).toBe('Made again on b');
+      expect(open.get(core.properties.description)).toBeUndefined();
+
+      await open.set(core.properties.description, 'Edited on c', false);
+      const row = open.toClientDbRow();
+
+      if (row?.kind !== 'loro') throw new Error('expected a Loro row');
+
+      // It descends from the stored document, so it is written as usual.
+      expect(row.replace).toBeUndefined();
+      const peers = [
+        ...(open.getLoroDoc()?.oplogVersion().toJSON().keys() ?? []),
+      ];
+      expect(peers.filter(peer => oldPeers.includes(peer))).toEqual([]);
+
+      for (const result of [
+        mergedInDatabase(stored, row.snapshot),
+        mergedInDatabase(row.snapshot, stored),
+      ]) {
+        expect(result.get(core.properties.name)).toBe('Made again on b');
+        expect(result.get(core.properties.description)).toBe('Edited on c');
+      }
+    });
+
+    it('lets a subject this store destroyed come back', async () => {
+      const { store, stored } = await setUp();
+      const internal = store as unknown as {
+        markDestroyed(subject: string): void;
+      };
+      const key = store.normalizeSubject(SUBJECT);
+      store.removeResource(SUBJECT);
+      internal.markDestroyed(key);
+      expect(store.isDestroyed(SUBJECT)).toBe(true);
+      expect(stored.length).toBeGreaterThan(0);
+
+      await store.mergeFromLocalDatabase([SUBJECT], [], [SUBJECT]);
+
+      expect(store.isDestroyed(SUBJECT)).toBe(false);
+    });
+  });
+
   it('does nothing without a local database', async () => {
     const store = new Store();
 

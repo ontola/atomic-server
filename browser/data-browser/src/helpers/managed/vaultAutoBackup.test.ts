@@ -575,8 +575,9 @@ describe('pulling before a backup', () => {
   const pulled = (overrides = {}) => ({
     status: 'pulled' as const,
     objects: 1,
-    changedSubjects: ['did:ad:note'],
+    changedSubjects: ['did:ad:note', 'did:ad:remade'],
     removedSubjects: ['did:ad:gone'],
+    replacedSubjects: ['did:ad:remade'],
     ...overrides,
   });
 
@@ -679,7 +680,11 @@ describe('pulling before a backup', () => {
         driveKeyEpoch: 1,
       }),
     );
-    expect(merge).toHaveBeenCalledWith(['did:ad:note'], ['did:ad:gone']);
+    expect(merge).toHaveBeenCalledWith(
+      ['did:ad:note', 'did:ad:remade'],
+      ['did:ad:gone'],
+      ['did:ad:remade'],
+    );
     const order = (fn: unknown) =>
       vi.mocked(fn as () => void).mock.invocationCallOrder[0];
     expect(order(deps.pullDrive)).toBeLessThan(order(merge));
@@ -696,6 +701,7 @@ describe('pulling before a backup', () => {
           objects: 0,
           changedSubjects: [],
           removedSubjects: [],
+          replacedSubjects: [],
         }),
       ),
     });
@@ -976,8 +982,9 @@ describe('restoreFromVault', () => {
         objectsUnreadable: 0,
         resourcesRestored: 2,
         tombstonesApplied: 1,
-        changedSubjects: ['did:ad:note'],
+        changedSubjects: ['did:ad:note', 'did:ad:remade'],
         removedSubjects: ['did:ad:gone'],
+        replacedSubjects: ['did:ad:remade'],
       })),
     });
 
@@ -985,8 +992,9 @@ describe('restoreFromVault', () => {
 
     expect(outcome.status).toBe('restored');
     expect(merge).toHaveBeenCalledExactlyOnceWith(
-      ['did:ad:note'],
+      ['did:ad:note', 'did:ad:remade'],
       ['did:ad:gone'],
+      ['did:ad:remade'],
     );
   });
 

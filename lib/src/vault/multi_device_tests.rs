@@ -172,6 +172,15 @@ impl Device {
     /// plans again, until the plan stops changing. Returns the objects left
     /// unapplied.
     async fn pull(&self, vault: &dyn VaultObjectStore) -> usize {
+        self.pull_reporting(vault).await.0
+    }
+
+    /// [`Self::pull`], and the subjects its imports reported as replaced.
+    async fn pull_reporting(
+        &self,
+        vault: &dyn VaultObjectStore,
+    ) -> (usize, std::collections::BTreeSet<String>) {
+        let mut replaced = std::collections::BTreeSet::new();
         let keys: Vec<String> = vault
             .list(&drive_prefix(PSEUDONYM))
             .unwrap()
@@ -183,11 +192,11 @@ impl Device {
             let state = read_lane_state(&self.db, PSEUDONYM, &self.lane);
             let plan = plan_pull(&state, &self.lane, &BTreeMap::new(), &keys, 0);
             if plan.objects.is_empty() {
-                return 0;
+                return (0, replaced);
             }
             if previous.as_ref() == Some(&plan.objects) {
                 // The same download again would end the same way.
-                return plan.objects.len();
+                return (plan.objects.len(), replaced);
             }
             let summary = import_vault_objects(
                 &self.db,
@@ -198,8 +207,12 @@ impl Device {
             )
             .await
             .unwrap();
+            for subject in &summary.removed {
+                replaced.remove(subject);
+            }
+            replaced.extend(summary.replaced);
             if summary.objects_unreadable == 0 {
-                return 0;
+                return (0, replaced);
             }
             previous = Some(plan.objects);
         }
@@ -976,6 +989,85 @@ async fn an_edit_of_the_deleted_note_stays_out_of_its_recreation() {
                 "{name} has nothing to upload, lanes {lanes:?}"
             );
         }
+    }
+}
+
+/// A deletes a note, B pulls that and makes the note again as a new document
+/// under the same subject. C still holds the note that was deleted. What C
+/// stores after its pull is B's document alone, and the pull says so
+/// (`replaced`): a host that keeps a copy in memory (a browser tab) holds the
+/// deleted note there, and has to drop it instead of merging. The device that
+/// made the deletion had its copy removed and stored again, which is the same
+/// to a host. D never held the note, so its restore has nothing to replace.
+#[tokio::test]
+async fn a_pull_reports_the_document_a_recreation_took_the_place_of() {
+    for (run, lanes) in LANE_ORDERS.into_iter().enumerate() {
+        let vault = MemoryVaultStore::new();
+        let (a, b, c, drive, notes) =
+            three_devices_on_lanes(&format!("vault_md_replaced_{run}"), &vault, lanes).await;
+        let note = &notes[1];
+        let subject = Subject::from_raw(note, None);
+        c.describe(note, "only in the deleted note").await;
+        assert_eq!(c.backup(&drive, &vault).await.unwrap().resources, 1);
+        for device in [&a, &b] {
+            assert_eq!(device.pull(&vault).await, 0);
+        }
+
+        a.db.remove_resource(&subject).await.unwrap();
+        assert_eq!(a.backup(&drive, &vault).await.unwrap().tombstones, 1);
+        assert_eq!(b.pull(&vault).await, 0);
+        // A new document, not the old one brought back.
+        let mut again = crate::Resource::new(note.clone());
+        again
+            .set_unsafe(
+                crate::urls::PARENT.into(),
+                crate::Value::AtomicUrl(drive.to_string().into()),
+            )
+            .unwrap();
+        again
+            .set_unsafe(
+                crate::urls::IS_A.into(),
+                crate::Value::ResourceArray(vec![FOLDER.into()]),
+            )
+            .unwrap();
+        again
+            .set_unsafe(
+                crate::urls::NAME.into(),
+                crate::Value::String("made again on b".into()),
+            )
+            .unwrap();
+        b.db.add_resource_opts(&again, false, true, true)
+            .await
+            .unwrap();
+        crate::sync::tombstones::clear_tombstone(&b.db, note);
+        assert_eq!(b.backup(&drive, &vault).await.unwrap().resources, 1);
+        let expected = (true, false, b.contents(&drive).await);
+
+        for (name, device) in [("c", &c), ("a", &a)] {
+            let (left, replaced) = device.pull_reporting(&vault).await;
+            assert_eq!(left, 0, "pull on {name}, lanes {lanes:?}");
+            assert_eq!(
+                replaced.into_iter().collect::<Vec<_>>(),
+                vec![note.clone()],
+                "pull on {name}, lanes {lanes:?}"
+            );
+            assert_eq!(
+                state_of(device, &drive, note).await,
+                expected,
+                "pull on {name}, lanes {lanes:?}"
+            );
+            let stored = device.db.get_resource(&subject).await.unwrap();
+            assert!(
+                stored.get(crate::urls::DESCRIPTION).is_err(),
+                "{name} keeps nothing of the deleted note, lanes {lanes:?}"
+            );
+        }
+
+        let d = Device::new(&format!("vault_md_replaced_{run}_d"), 'd').await;
+        let restored = d.restore(&vault).await;
+        assert_eq!(restored.objects_unreadable, 0, "lanes {lanes:?}");
+        assert_eq!(state_of(&d, &drive, note).await, expected);
+        assert!(restored.changed.contains(note));
     }
 }
 

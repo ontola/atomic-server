@@ -393,6 +393,27 @@ So the outcome is a property of the objects, not of the order they are read
 in. `multi_device_tests.rs` runs each case with the lane ids in both orders
 and compares restore and pull.
 
+**A re-creation is reported apart from an edit.** An import that stores a
+re-created subject (an entry that took the place of what was stored, or one
+stored over a tombstone, including a deletion and re-creation within the same
+import) lists it in `RestoreSummary.replaced` as well as `changed`; the wasm
+`vaultImport` result carries it as `replacedSubjects`, and a pull that imports
+in batches joins them (deleted by one batch, stored again by a later one counts
+too). A tab's open copy of such a subject is the resource that was deleted, so
+`Store.mergeFromLocalDatabase` does not merge into it: it empties the copy and
+reads the stored document in its place (`Resource.replaceWithStoredDocument`),
+dropping an edit of the deleted resource that was not saved yet, as the
+deletion rule drops one that was. Merging would have kept the deleted
+resource's ops in the tab, and its next save would have merged them into the
+re-creation (`merge_if_stored_is_ahead`), and so would
+`importLoroUpdate(bytes, true)`, whose heal pass copies cached values the
+bytes lack back into the document. The tab's next write descends from the
+stored document and is stored the ordinary way. A subject the store had
+destroyed is no longer kept out (`clearDestroyed`), unless its destroy is still
+unsent. Tests: `a_pull_reports_the_document_a_recreation_took_the_place_of`
+(both lane orders), `a_pull_reports_a_recreated_subject_as_replaced`
+(`wasm/tests/vault.rs`) and `store-merge-local.test.ts`.
+
 Not done here:
 
 - A deletion that first reaches the vault inside a checkpoint has no segment
@@ -402,8 +423,11 @@ Not done here:
   and re-created is dropped by a current reader, and a re-creation they write
   after another lane's deletion loses to that deletion. Both are the same on
   every reader, whatever the lane order.
-- A tab that holds the old document in memory can merge its old ops back into
-  a re-created resource on its next save.
+- Another tab of the same device that holds the deleted resource open is not
+  told: only the tab that imported reads the re-creation in place. Its next
+  save is merged into the stored document as any write that is behind, which
+  brings its copy's content into the re-creation. The database cannot tell
+  that write from one of a tab that is merely behind.
 - `deleted_at` is never pruned, and a subject re-created and deleted again
   before any export names only the first deletion.
 
@@ -459,7 +483,8 @@ device's own checkpoint and never skips another device's.
 
 The import is the restore's own. In the browser it writes the local database
 directly, so two more things happen. The tab that pulled merges the changed
-subjects into the copies it has open (`Store.mergeFromLocalDatabase`). And
+subjects into the copies it has open (`Store.mergeFromLocalDatabase`), and
+reads a re-created one in place of its copy (see "Deletions"). And
 because any tab that still holds an older copy would write it back whole, the
 database never lets a tab's snapshot drop what is stored: when the stored
 document holds ops the incoming snapshot lacks, the two are merged

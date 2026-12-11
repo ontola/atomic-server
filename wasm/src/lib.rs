@@ -1497,6 +1497,11 @@ struct VaultImportResult {
     changed_subjects: Vec<String>,
     /// Subjects the import deleted.
     removed_subjects: Vec<String>,
+    /// The subjects among `changed_subjects` whose stored document took the
+    /// place of the one stored before (a resource re-created after a
+    /// deletion). A tab drops its copy of these and reads the stored one;
+    /// merging would bring the deleted content back.
+    replaced_subjects: Vec<String>,
 }
 
 /// What `vaultPullPlan` decided.
@@ -1893,6 +1898,7 @@ impl ClientDb {
             objects_unreadable: summary.objects_unreadable,
             changed_subjects: summary.changed.into_iter().collect(),
             removed_subjects: summary.removed.into_iter().collect(),
+            replaced_subjects: summary.replaced.into_iter().collect(),
         })
         .map_err(to_js_err)
     }

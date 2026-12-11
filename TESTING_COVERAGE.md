@@ -1805,7 +1805,7 @@ it backs up itself (`planning/encrypted-vault-format.md`, "Pull").
   no import involved, single and batched) and
   `an_explicit_replace_still_replaces`.
   In CI: the Dagger `wasmTest` step runs `wasm-pack test --node --test vault`
-  after the Rust unit tests (15 tests; about 13 s of tests, about 30 s with a
+  after the Rust unit tests (16 tests; about 13 s of tests, about 30 s with a
   warm target, about 5 minutes cold on two jobs).
   `a_current_state_checkpoint_is_smaller_and_restores` stores a real Loro
   document with 20 edits; it used to build its history with `putResource`,
@@ -1825,7 +1825,23 @@ it backs up itself (`planning/encrypted-vault-format.md`, "Pull").
   `a_reader_without_recreated_after_reads_a_pack_that_has_it` decodes a new
   pack with the old struct. Not tested: a deletion that exists only in a
   checkpoint, a writer that does not stamp (desktop node, 0.41.3) against a
-  re-creation, a tab re-merging a stale in-memory document.
+  re-creation.
+- A re-creation reaching an open tab. Rust
+  `a_pull_reports_the_document_a_recreation_took_the_place_of` (both lane
+  orders): the import lists the subject in `replaced`, on the device that
+  held the deleted note and on the one that deleted it. WASM
+  `a_pull_reports_a_recreated_subject_as_replaced`: `replacedSubjects` across
+  the boundary, and a write built on the stored document keeps the
+  re-creation and the tab's edit and nothing of the deleted note. vitest
+  `browser/lib/src/store-merge-local.test.ts` ("a subject the import
+  replaced"): with the note open, a merge would leak its deleted description
+  (pinned as the hazard), `replaced` takes the stored document into the same
+  object, drops an unsaved edit, and the next save shares no Loro peer with
+  the deleted document; a subject the store destroyed comes back.
+  `vaultPull.test.ts` joins `replacedSubjects` over batches, a deletion in one
+  and the re-creation in the next included. Not tested: a second tab of the
+  same device holding the deleted note (it is not told, and its save still
+  merges).
 - vitest, a backup too large to store: `vault.test.ts` ("an object the vault
   cannot store") checks that no upload URL is requested for an object over
   64 MiB, that the control plane's refusal maps to the same typed error, and

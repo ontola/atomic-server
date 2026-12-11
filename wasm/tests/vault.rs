@@ -758,3 +758,137 @@ async fn an_explicit_replace_still_replaces() {
     );
     assert!(!stored.contains("Fresh answer"), "got: {stored}");
 }
+
+/// A deletes a note and makes it again as a new document; C, which still holds
+/// the deleted note, pulls both. The import reports the note as replaced, so
+/// the tab drops its open copy and reads the stored document
+/// (`Store.mergeFromLocalDatabase`). The tab's next write then descends from
+/// the re-creation, and what is stored holds it and the tab's new edit, and
+/// nothing of the deleted note.
+#[wasm_bindgen_test]
+async fn a_pull_reports_a_recreated_subject_as_replaced() {
+    use atomic_lib::loro::AtomicLoroDoc;
+    use wasm_bindgen::JsCast;
+
+    const THIRD: &str = "0505050505050505050505050505050505050505050505050505050505050505";
+    let drive = "did:ad:vaultrecreatetest";
+    let note = "did:ad:vaultrecreatenote";
+    let key = vault_generate_key();
+    async fn export(
+        db: &ClientDb,
+        drive: &str,
+        key: &[u8],
+        segment: u32,
+        has_checkpoint: bool,
+    ) -> JsValue {
+        let out = db
+            .vault_export(
+                drive,
+                key,
+                1,
+                PSEUDONYM,
+                DEVICE,
+                segment,
+                1,
+                has_checkpoint,
+                JsValue::UNDEFINED,
+                None,
+            )
+            .await
+            .expect("export");
+        assert!(!out.is_null(), "segment {segment} exported nothing");
+        db.vault_commit_segment(PSEUDONYM, DEVICE, segment)
+            .expect("commit");
+        sealed_object(&out).1
+    }
+
+    let a = ClientDb::new_in_memory(None).await.expect("in-memory db");
+    a.put_resource(&format!(r#"{{"@id":"{drive}","{TAB_NAME}":"Drive"}}"#))
+        .await
+        .expect("seed the drive");
+    a.put_resource(&format!(
+        r#"{{"@id":"{note}","{parent}":"{drive}","{TAB_NAME}":"Shared note","{TAB_DESCRIPTION}":"Only in the deleted note"}}"#,
+        parent = atomic_lib::urls::PARENT,
+    ))
+    .await
+    .expect("seed the note");
+    let checkpoint = export(&a, drive, &key, 1, false).await;
+
+    let c = ClientDb::new_in_memory(None).await.expect("in-memory db");
+    c.vault_import(
+        &key,
+        1,
+        PSEUDONYM,
+        THIRD,
+        js_sys::Array::of1(&checkpoint).into(),
+    )
+    .await
+    .expect("restore");
+    assert!(stored_row(&c, note)
+        .await
+        .contains("Only in the deleted note"));
+
+    a.remove_resource(note).await.expect("delete");
+    let deletion = export(&a, drive, &key, 2, true).await;
+    let again = AtomicLoroDoc::new();
+    again
+        .set_property(
+            atomic_lib::urls::PARENT,
+            &atomic_lib::Value::AtomicUrl(drive.into()),
+        )
+        .expect("parent");
+    again
+        .set_property(TAB_NAME, &atomic_lib::Value::String("Made again".into()))
+        .expect("name");
+    again.commit();
+    a.put_loro_snapshot(note, again.export_snapshot(), None, Some(true))
+        .await
+        .expect("re-create");
+    let recreation = export(&a, drive, &key, 3, true).await;
+
+    let summary = c
+        .vault_import(
+            &key,
+            1,
+            PSEUDONYM,
+            THIRD,
+            js_sys::Array::of2(&deletion, &recreation).into(),
+        )
+        .await
+        .expect("pull");
+    // Reported in the store's own spelling, as `changedSubjects` is.
+    let replaced = strings(&summary, "replacedSubjects");
+    assert!(
+        replaced.len() == 1 && replaced[0].ends_with(":vaultrecreatenote"),
+        "got: {replaced:?}"
+    );
+    assert!(strings(&summary, "changedSubjects").contains(&replaced[0]));
+    assert!(strings(&summary, "removedSubjects").is_empty());
+
+    // What the tab holds after it read the stored document, plus its edit.
+    let open = AtomicLoroDoc::from_snapshot(
+        &c.get_loro_snapshot(note)
+            .expect("snapshot")
+            .unchecked_into::<js_sys::Uint8Array>()
+            .to_vec(),
+    )
+    .expect("doc");
+    open.set_property(
+        TAB_DESCRIPTION,
+        &atomic_lib::Value::String("Edited on c".into()),
+    )
+    .expect("describe");
+    open.commit();
+    c.put_loro_snapshot(note, open.export_snapshot(), None, None)
+        .await
+        .expect("save");
+    let stored = stored_row(&c, note).await;
+    assert!(
+        stored.contains("Made again") && stored.contains("Edited on c"),
+        "got: {stored}"
+    );
+    assert!(
+        !stored.contains("Only in the deleted note") && !stored.contains("Shared note"),
+        "the deleted note leaked into its re-creation: {stored}"
+    );
+}

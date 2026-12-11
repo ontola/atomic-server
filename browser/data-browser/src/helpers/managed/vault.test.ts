@@ -2260,6 +2260,24 @@ describe('mergeImportedIntoStore', () => {
     expect(store.mergeFromLocalDatabase).toHaveBeenCalledExactlyOnceWith(
       ['did:ad:note'],
       ['did:ad:gone'],
+      [],
+    );
+  });
+
+  /** A re-creation: merging it into the open (deleted) copy would leak. */
+  it('says which subjects the store must read again instead of merging', async () => {
+    const store = { mergeFromLocalDatabase: vi.fn(async () => undefined) };
+
+    await mergeImportedIntoStore(store, {
+      changedSubjects: ['did:ad:note', 'did:ad:remade'],
+      removedSubjects: [],
+      replacedSubjects: ['did:ad:remade'],
+    });
+
+    expect(store.mergeFromLocalDatabase).toHaveBeenCalledExactlyOnceWith(
+      ['did:ad:note', 'did:ad:remade'],
+      [],
+      ['did:ad:remade'],
     );
   });
 

@@ -243,6 +243,13 @@ export type RestoreOutcome = {
    */
   changedSubjects?: string[];
   removedSubjects?: string[];
+  /**
+   * The subjects among `changedSubjects` whose stored document took the place
+   * of the one stored before: a resource re-created after a deletion. A copy
+   * in memory is the deleted resource, so the store drops it and reads the
+   * stored document instead of merging.
+   */
+  replacedSubjects?: string[];
   /** File bytes. Absent when files were not restored (backup file, no drive). */
   blobs?: BlobRestoreOutcome;
 };
@@ -258,15 +265,21 @@ export async function mergeImportedIntoStore(
     mergeFromLocalDatabase(
       subjects: string[],
       removed?: string[],
+      replaced?: string[],
     ): Promise<void>;
   },
-  imported: { changedSubjects?: string[]; removedSubjects?: string[] },
+  imported: {
+    changedSubjects?: string[];
+    removedSubjects?: string[];
+    replacedSubjects?: string[];
+  },
 ): Promise<void> {
   const changed = imported.changedSubjects ?? [];
   const removed = imported.removedSubjects ?? [];
+  const replaced = imported.replacedSubjects ?? [];
 
   if (changed.length || removed.length) {
-    await store.mergeFromLocalDatabase(changed, removed);
+    await store.mergeFromLocalDatabase(changed, removed, replaced);
   }
 }
 
@@ -2546,6 +2559,8 @@ export type PullOutcome = {
   objects: number;
   changedSubjects: string[];
   removedSubjects: string[];
+  /** See {@link RestoreOutcome.replacedSubjects}. */
+  replacedSubjects: string[];
   /**
    * The vault state this pull read, when it downloaded nothing and so
    * returned at once. A backup that runs under the same lock hold takes it
@@ -2640,6 +2655,7 @@ async function pullDriveLocked({
     objects: 0,
     changedSubjects: [],
     removedSubjects: [],
+    replacedSubjects: [],
   };
 
   if (!db.vaultPullPlan) return outcome;
@@ -2705,6 +2721,7 @@ async function pullDriveLocked({
   const keys = listed.map(o => o.object_key);
   const changed = new Set<string>();
   const removed = new Set<string>();
+  const replaced = new Set<string>();
   let unreadable = 0;
   let previous: string | undefined;
   let interrupted = false;
@@ -2760,12 +2777,19 @@ async function pullDriveLocked({
 
     for (const subject of result.removedSubjects ?? []) {
       changed.delete(subject);
+      replaced.delete(subject);
       removed.add(subject);
     }
 
     for (const subject of result.changedSubjects ?? []) {
-      removed.delete(subject);
+      // Deleted by an earlier batch and stored again by this one: a copy in
+      // memory is the deleted resource, as for a replacement.
+      if (removed.delete(subject)) replaced.add(subject);
       changed.add(subject);
+    }
+
+    for (const subject of result.replacedSubjects ?? []) {
+      replaced.add(subject);
     }
 
     return true;
@@ -2820,6 +2844,7 @@ async function pullDriveLocked({
 
   outcome.changedSubjects = [...changed];
   outcome.removedSubjects = [...removed];
+  outcome.replacedSubjects = [...replaced];
 
   if (interrupted) {
     outcome.status = 'partial';

@@ -543,6 +543,15 @@ pub struct RestoreSummary {
     pub changed: BTreeSet<String>,
     /// Subjects an object deleted.
     pub removed: BTreeSet<String>,
+    /// The subjects among `changed` whose stored document is not a
+    /// continuation of the one this device held: an entry took the place of
+    /// what was stored ([`Admit::Fresh`]), or a deleted subject was stored
+    /// again (re-created by another device, or deleted and re-created within
+    /// this import). A host's copy in memory is then the resource that was
+    /// deleted. Merging the stored document into it, or it into the stored
+    /// document, would bring the deleted content back, so the host drops its
+    /// copy and reads the stored one.
+    pub replaced: BTreeSet<String>,
 }
 
 /// The agents named in a drive's `read` and `write` rights.
@@ -1406,6 +1415,13 @@ pub async fn import_vault_objects(
             }
             summary.removed.remove(&entry.subject);
             summary.changed.insert(entry.subject.clone());
+            // A tombstoned subject that is stored again was re-created after
+            // its deletion, by another device or earlier in this import.
+            if admitted == Admit::Fresh
+                || crate::sync::tombstones::is_tombstoned(store, &entry.subject)
+            {
+                summary.replaced.insert(entry.subject.clone());
+            }
             if admitted == Admit::Fresh {
                 progress.shipped.remove(&entry.subject);
                 progress.replaced.insert(entry.subject.clone());
@@ -1460,6 +1476,7 @@ pub async fn import_vault_objects(
             progress.shipped.remove(&subject);
             progress.deleted.insert(subject.clone());
             summary.changed.remove(&subject);
+            summary.replaced.remove(&subject);
             summary.removed.insert(subject.clone());
             progress.tombstones.insert(subject);
             summary.tombstones_applied += 1;
