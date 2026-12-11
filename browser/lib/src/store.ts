@@ -2629,6 +2629,17 @@ export class Store {
     const commitId = commitIdOf(created);
 
     if (commitId) {
+      // A key-derived agent profile is created by an ordinary commit. Unlike
+      // a signed genesis, signing this delta did not clear the draft flag.
+      // Its accepted profile must now enqueue subsequent editor changes.
+      if (
+        resource.new &&
+        boundary === 'server-accepted' &&
+        isAgentSubject(subject) &&
+        resource.hasClasses(core.classes.agent) &&
+        resource.get(core.properties.publicKey) === agentPublicKey(subject)
+      )
+        resource.new = false;
       resource.setLastCommitValue(commitId);
       resource.applyToStore('local-acked', { commitId });
     }

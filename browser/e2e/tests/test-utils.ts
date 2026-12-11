@@ -1943,28 +1943,47 @@ function ddmmyyyyToIso(value: string): string {
 export async function waitForRowsMaterialized(page: Page, timeoutMs = 15_000) {
   await page.waitForFunction(
     () => {
-      const resources = Array.from(window.store.resources?.values?.() ?? []);
-      // What creating a draft row writes; anything more is a row someone
-      // typed into.
+      const store = window.store;
+      const subject = new URL(location.href).searchParams.get('subject');
+      const current = subject
+        ? store.resources.get(store.normalizeSubject(subject))
+        : undefined;
+      const tableClass = 'https://atomicdata.dev/classes/Table';
+      const currentTable = current?.hasClasses(tableClass)
+        ? current
+        : undefined;
+      const parentProperty = 'https://atomicdata.dev/properties/parent';
+      // A fresh draft contains only these properties until a cell is edited.
       const seeded = new Set([
         'https://atomicdata.dev/properties/isA',
-        'https://atomicdata.dev/properties/parent',
+        parentProperty,
         'https://atomicdata.dev/properties/drive',
         'https://atomicdata.dev/properties/genesis',
       ]);
-      const stillVirtual = resources.some(
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        (r: any) =>
-          r.new &&
-          /^(did:ad|atomic):/.test(String(r.subject)) &&
-          (r.getEntries?.() ?? []).some(
-            ([property]: [string]) => !seeded.has(property),
-          ),
-      );
+      // A dashboard can seed tables without opening one. In that case look up
+      // each draft's parent table to identify rows across the seeded tables.
+      const stillVirtual = Array.from(store.resources.values()).some(row => {
+        if (!row.new) return false;
 
-      return (
-        !stillVirtual && window.store.getSyncStatus().pendingDirtyCount === 0
-      );
+        const parent = row.get(parentProperty);
+        if (typeof parent !== 'string') return false;
+
+        const table = store.resources.get(store.normalizeSubject(parent));
+        if (!table?.hasClasses(tableClass)) return false;
+        if (currentTable && currentTable !== table) return false;
+
+        const rowClass = table.get(
+          'https://atomicdata.dev/properties/classtype',
+        );
+
+        return (
+          typeof rowClass === 'string' &&
+          row.hasClasses(rowClass) &&
+          row.getEntries().some(([property]) => !seeded.has(property))
+        );
+      });
+
+      return !stillVirtual && store.getSyncStatus().pendingDirtyCount === 0;
     },
     undefined,
     { timeout: timeoutMs },

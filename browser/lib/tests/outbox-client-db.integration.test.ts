@@ -278,6 +278,67 @@ describe('outbox in the WASM client database', () => {
     ]);
   });
 
+  it.each([true, false])(
+    'enables automatic profile edits only after the server accepts the new agent (accepted: %s)',
+    async accepted => {
+      Object.assign(db, { supportsDurablePersistence: true });
+      const agent = await newAgent();
+      const { store, posted } = await tab(agent, true);
+      const ack = Promise.withResolvers<void>();
+      try {
+        const post = store.postCommit.bind(store);
+        vi.spyOn(store, 'postCommit').mockImplementationOnce(
+          async (...args) => {
+            await ack.promise;
+            if (!accepted) throw new Error('server busy');
+            return post(...args);
+          },
+        );
+        // The welcome flow creates the profile at its key-derived agent DID.
+        // An agent does not have a signed resource-creation envelope.
+        const profile = store.getResourceLoading(agent.subject!, {
+          newResource: true,
+        });
+        const draft = store.getResourceLoading('atomic:untouched-draft', {
+          newResource: true,
+        });
+        await profile.set(
+          core.properties.publicKey,
+          await agent.getPublicKey(),
+          false,
+        );
+        await profile.set(core.properties.isA, [core.classes.agent], false);
+        expect(
+          (await profile.saveWithReceipt({ localFirst: true })).boundary,
+        ).toBe('local-checkpoint');
+        expect(profile.new).toBe(true);
+        const syncing = store.syncDirtyResources();
+        ack.resolve();
+        await syncing;
+        expect(draft.new).toBe(true);
+        if (!accepted) {
+          expect(profile.new).toBe(true);
+          expect(posted).toHaveLength(0);
+          return;
+        }
+        expect(store.getSaveAcceptance(profile)?.boundary).toBe(
+          'server-accepted',
+        );
+        expect(posted).toHaveLength(1);
+        const doc = profile.getLoroDoc()!;
+        doc.getMap('properties').set(core.properties.name, 'Published profile');
+        doc.commit();
+        expect(store.outbox.hasPending(profile.subject)).toBe(true);
+        await store.syncDirtyResources();
+        expect(posted).toHaveLength(2);
+      } finally {
+        ack.resolve();
+        store.setServerConnected(false);
+        Reflect.deleteProperty(db, 'supportsDurablePersistence');
+      }
+    },
+  );
+
   it('delivers edits from a second tab after the first tab receives an earlier acknowledgement', async () => {
     // Exercise the browser's checkpoint path against the real shared database.
     Object.assign(db, { supportsDurablePersistence: true });
