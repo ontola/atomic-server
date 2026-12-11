@@ -20,7 +20,7 @@ vi.mock('@tomic/react', async () => {
 vi.mock('./useAppIdentitiesFolder', () => ({
   useAppIdentitiesFolder: () => 'https://drive.test/identities',
 }));
-vi.mock('@chunks/PluginRuns/useSyncableSetupSubjects', () => ({
+vi.mock('@hooks/useSyncableSetupSubjects', () => ({
   useSyncableSetupSubjects: () => setup.subjects,
 }));
 

@@ -1,7 +1,11 @@
 // @wc-ignore-file
 /** Vocabulary installed natively; discovery and reconciliation live in the app. */
 import { Datatype, type SchemaSpec } from '@tomic/lib';
-import { syncableNameProperty } from './syncablePlatform';
+import {
+  collectionViewProperty,
+  sourceConfigProperty,
+} from '../../helpers/tableExtensionProperties';
+import { syncableNameProperty } from './syncablePlatformSchema';
 
 export const syncableHierarchySchema = (): SchemaSpec => ({
   properties: [
@@ -55,13 +59,7 @@ export const syncableHierarchySchema = (): SchemaSpec => ({
         'Run generation, completeness and observed entity membership for one saved filter.',
       datatype: Datatype.JSON,
     },
-    {
-      shortname: 'syncable-collection-view',
-      name: 'Syncable collection view',
-      description:
-        'Declarative columns and navigation for saved collection rows.',
-      datatype: Datatype.JSON,
-    },
+    collectionViewProperty,
     {
       shortname: 'syncable-open-target',
       name: 'Syncable open target',
@@ -74,13 +72,7 @@ export const syncableHierarchySchema = (): SchemaSpec => ({
       description: 'Last acknowledged synchronization and pause state.',
       datatype: Datatype.JSON,
     },
-    {
-      shortname: 'syncable-source-config',
-      name: 'Syncable source configuration',
-      description:
-        'Non-secret source bindings and selected collection parameters.',
-      datatype: Datatype.JSON,
-    },
+    sourceConfigProperty,
     {
       shortname: 'syncable-resource-index',
       name: 'Syncable resource index',
