@@ -17,6 +17,7 @@ class FakeCollection {
   public constructor(
     public readonly value: string,
     private readonly children: string[],
+    public readonly drive?: string,
   ) {}
 
   public get totalMembers() {
@@ -41,13 +42,22 @@ const collections = new Map<string, FakeCollection>();
 let lagging: { for: string; showing: string } | undefined;
 
 vi.mock('./useCollection.js', () => ({
-  useCollection: ({ value }: { value: string | undefined }) => {
+  useCollection: ({
+    value,
+    drive,
+  }: {
+    value: string | undefined;
+    drive?: string;
+  }) => {
     const parent = value ?? '';
     const shown = lagging?.for === parent ? lagging.showing : parent;
 
+    const collection =
+      collections.get(shown) ?? new FakeCollection(parent, [], drive);
+
     return {
-      collection: collections.get(shown) ?? new FakeCollection(parent, []),
-      ready: shown === parent,
+      collection,
+      ready: shown === parent && collection.drive === drive,
     };
   },
 }));
@@ -132,6 +142,36 @@ describe('useChildren across parents', () => {
 
     lagging = undefined;
     rerender({ parent: B });
+    await waitFor(() => expect(result.current.subjects).toEqual(bChildren));
+  });
+
+  it('waits for the displayed drive when cached children have the same parent but a different drive', async () => {
+    const personalDrive = 'atomic:personal-drive';
+    const restoredDrive = 'atomic:restored-drive';
+    const seen: string[][] = [];
+    collections.set(A, new FakeCollection(A, aChildren, personalDrive));
+
+    const { result, rerender } = renderHook(
+      ({ drive }: { drive: string }) => {
+        const children = useChildren(A, { drive });
+
+        useEffect(() => {
+          seen.push(children.subjects);
+        });
+
+        return children;
+      },
+      { wrapper, initialProps: { drive: personalDrive } },
+    );
+    await waitFor(() => expect(result.current.subjects).toEqual(aChildren));
+
+    seen.length = 0;
+    rerender({ drive: restoredDrive });
+    expect(result.current.loading).toBe(true);
+    expect(seen).toEqual([[]]);
+
+    collections.set(A, new FakeCollection(A, bChildren, restoredDrive));
+    rerender({ drive: restoredDrive });
     await waitFor(() => expect(result.current.subjects).toEqual(bChildren));
   });
 

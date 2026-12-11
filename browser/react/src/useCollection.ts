@@ -245,17 +245,27 @@ export function useCollection(
     }
 
     let cancelled = false;
+    const target = col;
 
-    col.waitForReady().then(() => {
+    const publish = () => {
       if (cancelled) return;
 
-      rememberReady(store, queryIdentity, col!);
-      setCollection(proxyCollection(col!));
+      rememberReady(store, queryIdentity, target);
+      setCollection(proxyCollection(target));
       setReady(true);
-    });
+    };
+
+    target.waitForReady().then(publish);
+    const unsubConnection = store.on(
+      StoreEvents.ConnectionChanged,
+      connected => {
+        if (connected) return target.resumeAfterConnection()?.then(publish);
+      },
+    );
 
     return () => {
       cancelled = true;
+      unsubConnection();
     };
   }, [
     queryFilterMemo,

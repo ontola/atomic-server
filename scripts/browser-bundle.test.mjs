@@ -7,6 +7,7 @@ import {
   mkdtempSync,
   mkdirSync,
   readFileSync,
+  realpathSync,
   renameSync,
   rmSync,
   symlinkSync,
@@ -34,6 +35,12 @@ import {
 } from '../.dagger/src/browser-bundle.ts';
 import { AtomicServer } from '../.dagger/src/index.ts';
 import {
+  BROWSER_FOCUSED_LIST_CHECK_SCRIPT,
+  focusedBrowserScripts,
+  focusedBrowserSelection,
+  focusedBrowserSelections,
+} from '../.dagger/src/browser-focused.ts';
+import {
   BROWSER_RETRY_LIST_CHECK_SCRIPT,
   BROWSER_RETRY_LIST_SCRIPT,
   BROWSER_RETRY_RUN_SCRIPT,
@@ -42,6 +49,712 @@ import {
 
 const COMMIT = 'a'.repeat(40);
 const HASH = 'b'.repeat(64);
+const FOCUSED = Object.freeze({
+  project: 'chromium',
+  testFile: 'tests/syncables-apps.spec.ts',
+  testTitle:
+    'installs the authorized principal once through the sandboxed catalog chooser',
+});
+
+test('focused browser selector refuses empty or unsafe scope without widening a suite', () => {
+  assert.deepEqual(
+    focusedBrowserSelection(
+      FOCUSED.project,
+      FOCUSED.testFile,
+      FOCUSED.testTitle,
+    ),
+    FOCUSED,
+  );
+  for (const [project, file, title] of [
+    ['', FOCUSED.testFile, FOCUSED.testTitle],
+    ['chromium --all', FOCUSED.testFile, FOCUSED.testTitle],
+    ['chromium', '', FOCUSED.testTitle],
+    ['chromium', 'tests/../apps.spec.ts', FOCUSED.testTitle],
+    ['chromium', '/tmp/apps.spec.ts', FOCUSED.testTitle],
+    ['chromium', FOCUSED.testFile, ''],
+    ['chromium', FOCUSED.testFile, 'title\nmore'],
+  ])
+    assert.throws(() => focusedBrowserSelection(project, file, title));
+});
+
+test('focused browser JSON sets normalize legacy scope and reject mixed, duplicate and unbounded selections', () => {
+  assert.deepEqual(
+    focusedBrowserSelections(
+      FOCUSED.project,
+      FOCUSED.testFile,
+      FOCUSED.testTitle,
+    ),
+    [FOCUSED],
+  );
+  const normalize = value =>
+    focusedBrowserSelections('chromium', '', '', JSON.stringify(value));
+  const ordered = {
+    testTitle: FOCUSED.testTitle,
+    testFile: FOCUSED.testFile,
+    project: FOCUSED.project,
+  };
+  assert.equal(JSON.stringify(normalize([ordered])), JSON.stringify([FOCUSED]));
+  const maximum = Array.from({ length: 16 }, (_, index) => ({
+    ...FOCUSED,
+    testTitle: 'case ' + index,
+  }));
+  assert.equal(normalize(maximum).length, 16);
+  for (const value of [
+    null,
+    {},
+    [],
+    [null],
+    [FOCUSED, FOCUSED],
+    [...maximum, { ...FOCUSED, testTitle: 'case 16' }],
+    [{ ...FOCUSED, unexpected: true }],
+    [{ project: 'chromium', testFile: FOCUSED.testFile }],
+    [{ ...FOCUSED, testTitle: false }],
+  ])
+    assert.throws(() => normalize(value));
+  assert.throws(() =>
+    focusedBrowserSelections('chromium', '', '', 'invalid json'),
+  );
+  assert.throws(() =>
+    focusedBrowserSelections(
+      'chromium',
+      FOCUSED.testFile,
+      FOCUSED.testTitle,
+      JSON.stringify([FOCUSED]),
+    ),
+  );
+  assert.throws(() =>
+    focusedBrowserSelections('webkit', '', '', JSON.stringify([FOCUSED])),
+  );
+});
+
+test('focused browser accepts an exact multi-case JSON selection with canonical version-two receipt', async () => {
+  const pipeline = pipelineWithoutBuilds(4);
+  pipeline.e2eBaseContainer = () => makeChain('fresh-browser');
+  pipeline.atomicService = () => makeChain('fresh-service');
+  pipeline.browserSourceFingerprint = async () => HASH;
+  pipeline.browserArtifactHash = async () => 'c'.repeat(64);
+  const receipts = [];
+  pipeline.exportBrowserRun = (run, identity) => {
+    receipts.push(identity);
+    return run;
+  };
+  const requested = [
+    FOCUSED,
+    {
+      testTitle: 'nested group second case',
+      testFile: 'tests/second.spec.ts',
+      project: 'chromium',
+    },
+  ];
+  const selections = requested.map(({ project, testFile, testTitle }) => ({
+    project,
+    testFile,
+    testTitle,
+  }));
+  resetCalls();
+  await pipeline.browserFocused(
+    COMMIT,
+    '',
+    '',
+    'chromium',
+    2,
+    JSON.stringify(requested),
+  );
+  const receipt = receipts[0];
+  assert.equal(receipt.version, 2);
+  assert.equal(receipt.selectedCount, 2);
+  assert.equal(receipt.selectionJson, JSON.stringify(selections));
+  assert.equal(
+    receipt.selectionSha256,
+    createHash('sha256').update(receipt.selectionJson).digest('hex'),
+  );
+});
+
+test('focused browser refuses invalid budgets and commits before building', async () => {
+  const pipeline = pipelineWithoutBuilds();
+
+  for (const workers of [0, 65, 1.5, NaN])
+    await assert.rejects(() =>
+      pipeline.browserFocused(
+        COMMIT,
+        FOCUSED.testFile,
+        FOCUSED.testTitle,
+        FOCUSED.project,
+        workers,
+      ),
+    );
+  await assert.rejects(() =>
+    pipeline.browserFocused('HEAD', FOCUSED.testFile, FOCUSED.testTitle),
+  );
+});
+
+test('focused browser builds current source and exports exact zero-retry selection evidence', async () => {
+  const pipeline = new AtomicServer(makeChain('checkout'), '', 0, 0, '', 4);
+  const fresh = [];
+
+  pipeline.jsBuild = (...args) => {
+    fresh.push(['jsBuild', ...args]);
+
+    return makeChain('fresh-browser');
+  };
+
+  pipeline.rustBuild = (...args) => {
+    fresh.push(['rustBuild', ...args]);
+
+    return makeChain('fresh-server');
+  };
+
+  pipeline.browserSourceFingerprint = async () => HASH;
+  pipeline.browserArtifactHash = async () => 'c'.repeat(64);
+  const receipts = [];
+
+  pipeline.exportBrowserRun = (run, identity) => {
+    receipts.push(identity);
+
+    return run;
+  };
+
+  resetCalls();
+  await pipeline.browserFocused(
+    COMMIT,
+    FOCUSED.testFile,
+    FOCUSED.testTitle,
+    FOCUSED.project,
+    2,
+  );
+  assert.deepEqual(fresh, [
+    ['jsBuild', true],
+    ['rustBuild', false, 'x86_64-unknown-linux-musl', true],
+  ]);
+  assert.deepEqual(receipts, [
+    {
+      version: 2,
+      kind: 'browser-focused',
+      sourceCommit: COMMIT,
+      sourceFingerprint: HASH,
+      selectionJson: JSON.stringify([FOCUSED]),
+      selectionSha256: createHash('sha256')
+        .update(JSON.stringify([FOCUSED]))
+        .digest('hex'),
+      selectedCount: 1,
+      listSha256: 'c'.repeat(64),
+      shardIndex: 1,
+      shardCount: 1,
+      playwrightRetries: 0,
+      playwrightWorkers: 2,
+      httpWorkersRequested: 4,
+    },
+  ]);
+  const calls = recordedCalls();
+  const listCheck = calls.findIndex(
+    ([name, args]) =>
+      name === 'withExec' && args[2] === BROWSER_FOCUSED_LIST_CHECK_SCRIPT,
+  );
+  const service = calls.findIndex(([name]) => name === 'withServiceBinding');
+  assert.ok(listCheck >= 0 && listCheck < service);
+  assert.equal(
+    calls.filter(([name]) => name === 'withServiceBinding').length,
+    1,
+  );
+  assert.equal(calls.filter(([name]) => name === 'import_').length, 0);
+  assert.ok(
+    calls.some(
+      ([name, path]) =>
+        name === 'withFile' && path === 'selected-test-list.json',
+    ),
+  );
+  assert.ok(
+    calls.some(
+      ([name, key, value]) =>
+        name === 'withEnvVariable' &&
+        key === 'PLAYWRIGHT_RETRIES' &&
+        value === '0',
+    ),
+  );
+  assert.ok(
+    calls.some(
+      ([name, key, value]) =>
+        name === 'withEnvVariable' &&
+        key === 'PLAYWRIGHT_WORKERS' &&
+        value === '2',
+    ),
+  );
+  assert.ok(
+    calls.some(
+      ([name, key]) => name === 'withEnvVariable' && key === 'E2E_RUN_NONCE',
+    ),
+  );
+  const scripts = focusedBrowserScripts(FOCUSED);
+  assert.ok(
+    calls.some(
+      ([name, args]) => name === 'withExec' && args[2] === scripts.list,
+    ),
+  );
+  assert.ok(
+    calls.some(
+      ([name, args]) => name === 'withExec' && args[2] === scripts.run,
+    ),
+  );
+});
+
+test('focused browser selection list rejects absent, multiple, skipped or changed identities', () => {
+  const report = () => ({
+    config: {
+      projects: [{ name: 'chromium', retries: 0 }],
+      shard: { current: 1, total: 1 },
+    },
+    errors: [],
+    suites: [
+      {
+        title: 'syncables-apps.spec.ts',
+        file: FOCUSED.testFile,
+        specs: [
+          {
+            id: 'focused-case',
+            title: FOCUSED.testTitle,
+            file: FOCUSED.testFile,
+            tests: [
+              {
+                projectName: 'chromium',
+                expectedStatus: 'passed',
+                results: [],
+              },
+            ],
+          },
+        ],
+      },
+    ],
+  });
+  const temp = mkdtempSync(join(tmpdir(), 'atomic-focused-list-'));
+
+  try {
+    const list = join(temp, 'list.json');
+    const check = () =>
+      execFileSync(
+        process.execPath,
+        [
+          '-e',
+          BROWSER_FOCUSED_LIST_CHECK_SCRIPT.replaceAll(
+            '/selected-test-list.json',
+            list,
+          ),
+          JSON.stringify([FOCUSED]),
+        ],
+        { stdio: 'pipe' },
+      );
+    writeFileSync(list, JSON.stringify(report()));
+    check();
+    const absolute = report();
+    absolute.suites[0].specs[0].file = '/app/e2e/' + FOCUSED.testFile;
+    writeFileSync(list, JSON.stringify(absolute));
+    check();
+    const mutations = [
+      value => {
+        value.suites[0].specs = [];
+      },
+      value => {
+        value.suites[0].specs.push(structuredClone(value.suites[0].specs[0]));
+      },
+      value => {
+        value.suites[0].specs[0].tests[0].expectedStatus = 'skipped';
+      },
+      value => {
+        value.suites[0].specs[0].tests[0].results = [{ status: 'passed' }];
+      },
+      value => {
+        value.suites[0].specs[0].tests[0].projectName = 'other';
+      },
+      value => {
+        value.suites[0].specs[0].file = 'tests/another.spec.ts';
+      },
+      value => {
+        value.suites[0].specs[0].title += ' more';
+      },
+      value => {
+        value.config.projects[0].retries = 1;
+      },
+      value => {
+        value.config.shard = null;
+      },
+      value => {
+        value.errors = [{ message: 'global error' }];
+      },
+    ];
+
+    for (const mutate of mutations) {
+      const value = report();
+      mutate(value);
+      writeFileSync(list, JSON.stringify(value));
+      assert.throws(check);
+    }
+  } finally {
+    rmSync(temp, { recursive: true, force: true });
+  }
+});
+
+test('focused browser set proof rejects cross-pairs, duplicate native IDs and second-case skip or retry drift', () => {
+  const selections = [
+    FOCUSED,
+    { ...FOCUSED, testFile: 'tests/second.spec.ts', testTitle: 'second case' },
+  ];
+  const report = () => ({
+    config: {
+      projects: [{ name: 'chromium', retries: 0 }],
+      shard: { current: 1, total: 1 },
+    },
+    errors: [],
+    suites: selections.map((selection, index) => ({
+      title: selection.testFile,
+      file: selection.testFile,
+      specs: [
+        {
+          id: 'case-' + index,
+          file: selection.testFile,
+          title: selection.testTitle,
+          tests: [
+            { projectName: 'chromium', expectedStatus: 'passed', results: [] },
+          ],
+        },
+      ],
+    })),
+  });
+  const temp = realpathSync(mkdtempSync(join(tmpdir(), 'atomic-focused-set-')));
+  try {
+    const list = join(temp, 'list.json');
+    const check = () =>
+      execFileSync(
+        process.execPath,
+        [
+          '-e',
+          BROWSER_FOCUSED_LIST_CHECK_SCRIPT.replaceAll(
+            '/selected-test-list.json',
+            list,
+          ),
+          JSON.stringify(selections),
+        ],
+        { stdio: 'pipe' },
+      );
+    writeFileSync(list, JSON.stringify(report()));
+    check();
+    for (const mutate of [
+      value => {
+        value.suites.pop();
+      },
+      value => {
+        value.suites[1].specs[0].file = FOCUSED.testFile;
+      },
+      value => {
+        value.suites[1].specs[0].id = 'case-0';
+      },
+      value => {
+        value.suites[1].specs[0].tests[0].expectedStatus = 'skipped';
+      },
+      value => {
+        value.suites[1].specs[0].tests[0].results = [
+          { status: 'passed', retry: 1 },
+        ];
+      },
+      value => {
+        value.config.projects[0].retries = 1;
+      },
+    ]) {
+      const value = report();
+      mutate(value);
+      writeFileSync(list, JSON.stringify(value));
+      assert.throws(check);
+    }
+  } finally {
+    rmSync(temp, { recursive: true, force: true });
+  }
+});
+
+test('focused browser multi-case scripts prove exact native file/title pairs before one two-worker run', () => {
+  const require = createRequire(
+    new URL('../.dagger/package.json', import.meta.url),
+  );
+  const cli = require.resolve('@playwright/test/cli');
+  const library = require.resolve('@playwright/test');
+  const temp = realpathSync(
+    mkdtempSync(join(tmpdir(), 'atomic-focused-multi-real-')),
+  );
+  try {
+    mkdirSync(join(temp, 'tests'));
+    mkdirSync(join(temp, 'bin'));
+    const calls = join(temp, 'calls');
+    const first = "first $(touch injected) 'quoted' [one].*";
+    const group = 'nested group';
+    const second = 'second (literal) > › $value';
+    const selections = [
+      {
+        project: 'chromium',
+        testFile: 'tests/first.spec.ts',
+        testTitle: first,
+      },
+      {
+        project: 'chromium',
+        testFile: 'tests/second.spec.ts',
+        testTitle: group + ' ' + second,
+      },
+    ];
+    const scripts = focusedBrowserScripts(selections);
+    const quote = value => "'" + value.replaceAll("'", "'\\''") + "'";
+    writeFileSync(
+      join(temp, 'bin/pnpm'),
+      '#!/bin/sh\nshift 2\nexec ' +
+        quote(process.execPath) +
+        ' ' +
+        quote(cli) +
+        ' "$@"\n',
+    );
+    chmodSync(join(temp, 'bin/pnpm'), 0o755);
+    writeFileSync(
+      join(temp, 'playwright.config.ts'),
+      `module.exports = ${JSON.stringify({
+        testDir: temp,
+        outputDir: join(temp, 'artifacts'),
+        workers: 2,
+        retries: 1,
+        projects: [{ name: 'chromium' }],
+        reporter: [['json']],
+      })};\n`,
+    );
+    const header = `const {test} = require(${JSON.stringify(library)});\nconst fs = require('node:fs');\n`;
+    const body = label =>
+      `() => fs.appendFileSync(${JSON.stringify(calls)}, ${JSON.stringify(label + '\n')})`;
+    const firstSource =
+      header + `test(${JSON.stringify(first)}, ${body('A')});\n`;
+    const secondSource =
+      header +
+      `test.describe(${JSON.stringify(group)}, () => { test(${JSON.stringify(second)}, ${body('B')}); });\n`;
+    writeFileSync(join(temp, selections[0].testFile), firstSource);
+    writeFileSync(join(temp, selections[1].testFile), secondSource);
+    writeFileSync(
+      join(temp, 'tests/unselected.spec.ts'),
+      header + `test(${JSON.stringify(first)}, ${body('wrong')});\n`,
+    );
+    const list = join(temp, 'selected-test-list.json');
+    const report = join(temp, 'test-results.json');
+    const exit = join(temp, 'test-exit-code');
+    const rewrite = script =>
+      script
+        .replaceAll('/selected-test-list.json', list)
+        .replaceAll('/test-results.json', report)
+        .replaceAll('/test-output.log', join(temp, 'test-output.log'))
+        .replaceAll('/test-exit-code', exit);
+    const options = {
+      cwd: temp,
+      env: { ...process.env, PATH: join(temp, 'bin') + ':' + process.env.PATH },
+      stdio: 'pipe',
+    };
+    const listTests = () =>
+      execFileSync('/bin/bash', ['-c', rewrite(scripts.list)], options);
+    const check = () =>
+      execFileSync(
+        process.execPath,
+        [
+          '-e',
+          BROWSER_FOCUSED_LIST_CHECK_SCRIPT.replaceAll(
+            '/selected-test-list.json',
+            list,
+          ),
+          JSON.stringify(selections),
+        ],
+        options,
+      );
+    listTests();
+    check();
+    assert.equal(existsSync(calls), false);
+    execFileSync('/bin/bash', ['-c', rewrite(scripts.run)], options);
+    assert.deepEqual(readFileSync(calls, 'utf8').trim().split('\n').sort(), [
+      'A',
+      'B',
+    ]);
+    assert.equal(readFileSync(exit, 'utf8').trim(), '0');
+    assert.equal(existsSync(join(temp, 'injected')), false);
+    const actual = JSON.parse(readFileSync(report, 'utf8'));
+    assert.equal(actual.errors.length, 0);
+    assert.equal(actual.stats.expected, 2);
+    assert.equal(actual.stats.skipped, 0);
+    assert.equal(actual.stats.flaky, 0);
+    assert.equal(actual.config.projects[0].retries, 0);
+    assert.equal(actual.config.workers, 2);
+    const ids = value => {
+      const selected = [];
+      const walk = suites => {
+        for (const suite of suites) {
+          for (const spec of suite.specs ?? []) selected.push(spec.id);
+          walk(suite.suites ?? []);
+        }
+      };
+      walk(value.suites);
+      return selected.sort();
+    };
+    assert.deepEqual(ids(actual), ids(JSON.parse(readFileSync(list, 'utf8'))));
+    const completed = readFileSync(calls, 'utf8');
+    // Broad title/file unions must fail the exact-list barrier, never execute a
+    // case merely because its title belongs to a different requested file.
+    writeFileSync(
+      join(temp, selections[0].testFile),
+      firstSource +
+        `test(${JSON.stringify(selections[1].testTitle)}, ${body('cross-pair')});\n`,
+    );
+    listTests();
+    assert.throws(check);
+    assert.equal(readFileSync(calls, 'utf8'), completed);
+    writeFileSync(join(temp, selections[0].testFile), firstSource);
+    writeFileSync(
+      join(temp, selections[1].testFile),
+      secondSource.replace(
+        JSON.stringify(second),
+        JSON.stringify(second + ' missing'),
+      ),
+    );
+    listTests();
+    assert.throws(check);
+    writeFileSync(
+      join(temp, selections[1].testFile),
+      secondSource.replace('test(', 'test.skip('),
+    );
+    listTests();
+    assert.throws(check);
+    writeFileSync(join(temp, selections[1].testFile), secondSource);
+    writeFileSync(
+      join(temp, selections[0].testFile),
+      firstSource + `test(${JSON.stringify(first)}, ${body('duplicate')});\n`,
+    );
+    assert.throws(listTests);
+    assert.equal(readFileSync(calls, 'utf8'), completed);
+  } finally {
+    rmSync(temp, { recursive: true, force: true });
+  }
+});
+
+test('focused browser shell scripts run exactly one real Playwright identity without evaluating selector text', () => {
+  const require = createRequire(
+    new URL('../.dagger/package.json', import.meta.url),
+  );
+  const cli = require.resolve('@playwright/test/cli');
+  const library = require.resolve('@playwright/test');
+  const temp = realpathSync(
+    mkdtempSync(join(tmpdir(), 'atomic-focused-real-')),
+  );
+
+  try {
+    mkdirSync(join(temp, 'tests'));
+    mkdirSync(join(temp, 'bin'));
+    const calls = join(temp, 'calls');
+    const title = "literal $(touch injected) 'quote' [case].*";
+    const selection = focusedBrowserSelection(
+      'chromium',
+      'tests/focused.spec.ts',
+      title,
+    );
+    const scripts = focusedBrowserScripts(selection);
+    const quote = value => "'" + value.replaceAll("'", "'\\''") + "'";
+    writeFileSync(
+      join(temp, 'bin/pnpm'),
+      '#!/bin/sh\nshift 2\nexec ' +
+        quote(process.execPath) +
+        ' ' +
+        quote(cli) +
+        ' "$@"\n',
+    );
+    chmodSync(join(temp, 'bin/pnpm'), 0o755);
+    writeFileSync(
+      join(temp, 'playwright.config.ts'),
+      `module.exports = ${JSON.stringify({
+        testDir: temp,
+        outputDir: join(temp, 'artifacts'),
+        workers: 2,
+        retries: 0,
+        projects: [{ name: 'chromium' }],
+        reporter: [['json']],
+      })};\n`,
+    );
+    const spec =
+      `const {test} = require(${JSON.stringify(library)});\nconst fs = require('node:fs');\n` +
+      `test(${JSON.stringify(title)}, () => fs.appendFileSync(${JSON.stringify(calls)}, 'selected\\n'));\n` +
+      `test(${JSON.stringify(title + ' extra')}, () => fs.appendFileSync(${JSON.stringify(calls)}, 'other\\n'));\n`;
+    writeFileSync(join(temp, 'tests/focused.spec.ts'), spec);
+    writeFileSync(join(temp, 'tests/other.spec.ts'), spec);
+    const list = join(temp, 'selected-test-list.json');
+    const report = join(temp, 'test-results.json');
+    const output = join(temp, 'test-output.log');
+    const exit = join(temp, 'test-exit-code');
+    const rewrite = script =>
+      script
+        .replaceAll('/selected-test-list.json', list)
+        .replaceAll('/test-results.json', report)
+        .replaceAll('/test-output.log', output)
+        .replaceAll('/test-exit-code', exit);
+    const options = {
+      cwd: temp,
+      env: { ...process.env, PATH: join(temp, 'bin') + ':' + process.env.PATH },
+      stdio: 'pipe',
+    };
+    execFileSync('/bin/bash', ['-c', rewrite(scripts.list)], options);
+    assert.equal(
+      existsSync(calls),
+      false,
+      'selection listing must not run a test body',
+    );
+    execFileSync(
+      process.execPath,
+      [
+        '-e',
+        BROWSER_FOCUSED_LIST_CHECK_SCRIPT.replaceAll(
+          '/selected-test-list.json',
+          list,
+        ),
+        JSON.stringify([selection]),
+      ],
+      options,
+    );
+    execFileSync('/bin/bash', ['-c', rewrite(scripts.run)], options);
+    assert.equal(readFileSync(calls, 'utf8'), 'selected\n');
+    assert.equal(readFileSync(exit, 'utf8').trim(), '0');
+    assert.equal(existsSync(join(temp, 'injected')), false);
+    const actual = JSON.parse(readFileSync(report, 'utf8'));
+    assert.equal(actual.errors.length, 0);
+    assert.equal(actual.stats.expected, 1);
+    assert.equal(actual.stats.skipped, 0);
+    assert.equal(actual.stats.flaky, 0);
+    assert.equal(actual.config.projects[0].retries, 0);
+    assert.equal(actual.config.workers, 2);
+    assert.deepEqual(actual.config.shard, { current: 1, total: 1 });
+    const listed = JSON.parse(readFileSync(list, 'utf8'));
+    const listedSpec = listed.suites[0].specs[0];
+    const actualSpec = actual.suites[0].specs[0];
+    assert.deepEqual(
+      [actualSpec.id, actualSpec.file, actualSpec.line, actualSpec.column],
+      [listedSpec.id, listedSpec.file, listedSpec.line, listedSpec.column],
+    );
+    // The title suffix alone may match a nested name; the list proof refuses
+    // that ambiguity before a browser service or test body can be started.
+    writeFileSync(
+      join(temp, 'tests/focused.spec.ts'),
+      spec +
+        `test.describe('nested', () => { test(${JSON.stringify(title)}, () => {}); });\n`,
+    );
+    execFileSync('/bin/bash', ['-c', rewrite(scripts.list)], options);
+    assert.throws(() =>
+      execFileSync(
+        process.execPath,
+        [
+          '-e',
+          BROWSER_FOCUSED_LIST_CHECK_SCRIPT.replaceAll(
+            '/selected-test-list.json',
+            list,
+          ),
+          JSON.stringify([selection]),
+        ],
+        options,
+      ),
+    );
+  } finally {
+    rmSync(temp, { recursive: true, force: true });
+  }
+});
 const EXPECTED = Object.freeze({
   sourceCommit: COMMIT,
   sourceFingerprint: HASH,
@@ -862,8 +1575,13 @@ test('builder shares one WASM graph while exporting separate complete production
 test('verified imported workspaces execute every unit, type and TypeDoc check without rebuilding or installing', async () => {
   const expected = {
     'js-test': [
-      ['pnpm', 'run', 'test'],
-      ['node', '--test', 'data-browser/scripts/integration-mcp.test.mjs'],
+      [
+        'sh',
+        '-c',
+        'status=0; pnpm --recursive --no-bail run test || status=1; ' +
+          'node --test data-browser/scripts/integration-mcp.test.mjs || status=1; ' +
+          'exit "$status"',
+      ],
     ],
     'js-typecheck': [
       [
