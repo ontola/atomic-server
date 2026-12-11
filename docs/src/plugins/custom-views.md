@@ -238,6 +238,7 @@ schema setup. A collection renderer works through `store.collection`:
 | `sort(property)` | Cycles the host's sort for a visible property. |
 | `open(subject)` | Opens the host's resource editor for a row in this view. |
 | `navigate(subject)` | Opens that row's page in the host. |
+| `openMenu(subject, at)` | Opens the host's resource menu for a row, at a `MouseEvent` or `{ x, y }` in the frame. A right-click on an element with `data-atomic-subject` (or a Kanban card's `data-kanban-card-subject`) does this without any code; a view that handles the right-click itself calls `preventDefault()`. |
 | `setDefault(property, value)` | Sets a bound select property's default; pass `null` to clear it. |
 | `setPresence(subject, dragging)` | Announces an active row when the host supplies presence; pass `null` to clear it. |
 

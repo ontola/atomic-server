@@ -4,6 +4,9 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 ## UNRELEASED
 
+- Right-click on a Kanban card opens the resource menu again. The board on the web is now a sandboxed catalog view, which had no way to ask for the menu; collection views get `collection.openMenu(subject, at)`, and a right-click on a row marked `data-atomic-subject` opens it.
+- A table row's dialog has an Open as page button and a More menu (the resource menu, which now shows above dialogs), an editable title, and the same property list as the resource's page: labels by property name, no border, and two columns whenever the dialog has room, also on a laptop.
+- A resource's default page lists its properties like the row dialog, and shows Add icon / Add cover on hover on the class line instead of on a line of their own.
 - Anything can be assigned, not only task rows: every resource you may change has "Assign…" (the agent picker), "Assign to me" and, once it has assignees, "Mark done" / "Reopen" in its menu and Cmd+J. Done is the new `task/v1/completed-at` (a timestamp any resource can carry); setting a task's status to Done stamps it and another status clears it. My tasks lists anything assigned to you that is not done, a message by the start of its text.
 - Table filters on an Agent column (such as Assignees) can match "me", whoever is viewing, so one view shows each person their own rows. New Issue tracker and Project tasks tables get an "Assigned to me" view next to Board.
 - Property tables show a status or tag pill whole and centred on its line; it was cut off at the bottom and got a needless "Show all" chevron.
