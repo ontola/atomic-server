@@ -12,11 +12,12 @@ use atomic_lib::{
     storelike::{Query, QueryResult, Storelike},
     vault::dek::DriveVaultKey,
     vault::keys::{argon2id_derive_key, Argon2Params},
+    vault::parts::ObjectSplit,
     vault::secret_envelope::{NewWrapper, SecretEnvelope, Unlock},
     vault::store::{MemoryVaultStore, VaultObjectStore},
     vault::sync::{
         blob_chunks, blob_id_hex, commit_lane_state, drive_file_hashes, drive_prefix,
-        export_vault_segment, import_vault_batch_into, merge_into_stored, plan_pull,
+        export_vault_segment_split, import_vault_batch_into, merge_into_stored, plan_pull,
         read_lane_state, read_verified_blob, restore_blob_group, seal_blob_chunk,
         stored_holds_ops_missing_from, BlobGroupOutcome, CheckpointPolicy, HistoryKeep,
         SegmentKind, BLOB_SEAL_OVERHEAD,
@@ -66,6 +67,9 @@ pub struct ClientDb {
     /// The store hands out whole values, so one file at a time is held in
     /// memory; see `vaultBlobOpen`.
     blob_cache: std::cell::RefCell<Option<(String, std::rc::Rc<Vec<u8>>)>>,
+    /// The parts of the object the last `vaultExport` cut into parts, until
+    /// `vaultExportPart` hands each over or `vaultExportClose` drops them.
+    export_parts: std::cell::RefCell<Option<MemoryVaultStore>>,
 }
 
 impl ClientDb {
@@ -160,6 +164,7 @@ impl ClientDb {
             peer_sessions: Default::default(),
             next_peer_session: 0,
             blob_cache: Default::default(),
+            export_parts: Default::default(),
         })
     }
 
@@ -174,6 +179,7 @@ impl ClientDb {
             peer_sessions: Default::default(),
             next_peer_session: 0,
             blob_cache: Default::default(),
+            export_parts: Default::default(),
         })
     }
 
@@ -1433,6 +1439,48 @@ struct VaultExportResult {
     /// Checkpoints only: lanes this object provably subsumes. JS publishes this
     /// verbatim; the control plane prunes against it.
     coverage: std::collections::BTreeMap<String, u32>,
+    /// The parts the object was cut into, in order, when it did not fit in
+    /// one; `sealed` is then its small head. Fetch each with
+    /// `vaultExportPart`, upload every part before the head. Empty otherwise.
+    parts: Vec<VaultExportPart>,
+    /// Every sealed byte, head and parts: what the vault is charged.
+    bytes: u64,
+    /// More parts than allowed: nothing was sealed (`sealed` is empty) and the
+    /// lane did not move. `bytes` is what it would have taken.
+    too_large: bool,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct VaultExportPart {
+    object_key: String,
+    sealed_length: u64,
+}
+
+/// How `vaultExport` may store what it sealed: a number is the control
+/// plane's `max_object_parts`; an object sets the ceilings outright (tests).
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct VaultSplitInput {
+    max_object_bytes: usize,
+    part_bytes: usize,
+    max_parts: u32,
+}
+
+fn object_split(split: JsValue) -> Result<ObjectSplit, JsError> {
+    if split.is_undefined() || split.is_null() {
+        return Ok(ObjectSplit::WHOLE);
+    }
+    if let Some(n) = split.as_f64() {
+        // A float-to-int cast saturates, and NaN becomes 0 ("no parts").
+        return Ok(ObjectSplit::hosted(n as u32));
+    }
+    let input: VaultSplitInput = serde_wasm_bindgen::from_value(split).map_err(to_js_err)?;
+    Ok(ObjectSplit {
+        max_object_bytes: input.max_object_bytes,
+        part_bytes: input.part_bytes,
+        max_parts: input.max_parts,
+    })
 }
 
 /// Add `sealed` to a serialised {@link VaultExportResult} as a `Uint8Array`.
@@ -1762,6 +1810,13 @@ impl ClientDb {
     /// snapshot (current values, no edit history) and no signed envelopes.
     /// It only matters when this pass is a checkpoint. Omit for the default.
     ///
+    /// `split` says how an object larger than one may be stored: the control
+    /// plane's `max_object_parts` (from `GET /state`), or nothing for "one
+    /// object, whatever its size". A larger object comes back as a head in
+    /// `sealed` plus `parts`, which `vaultExportPart` hands over one by one,
+    /// so JS holds one part at a time. One beyond the parts allowed comes
+    /// back `tooLarge`, with nothing sealed.
+    ///
     /// The returned bytes are already encrypted: the control plane and the
     /// bucket only ever see ciphertext.
     #[wasm_bindgen(js_name = "vaultExport")]
@@ -1778,8 +1833,12 @@ impl ClientDb {
         drive_has_checkpoint: bool,
         observed_lanes: JsValue,
         current_state_only: Option<bool>,
+        split: JsValue,
     ) -> Result<JsValue, JsError> {
         let key = drive_key(key_bytes, key_epoch)?;
+        let split = object_split(split)?;
+        // A pass starts afresh: parts of an earlier one are not handed over.
+        *self.export_parts.borrow_mut() = None;
         let subject = Subject::from_raw(drive_subject, self.db().get_base_domain().as_deref());
         let staging = MemoryVaultStore::new();
 
@@ -1790,7 +1849,7 @@ impl ClientDb {
                 serde_wasm_bindgen::from_value(observed_lanes).map_err(to_js_err)?
             };
 
-        let summary = export_vault_segment(
+        let summary = export_vault_segment_split(
             self.db(),
             &subject,
             &key,
@@ -1809,6 +1868,7 @@ impl ClientDb {
                 },
                 ..CheckpointPolicy::default()
             },
+            split,
         )
         .await
         .map_err(to_js_err)?;
@@ -1817,7 +1877,26 @@ impl ClientDb {
             return Ok(JsValue::NULL);
         };
 
-        let sealed = staging.get(&summary.object_key).map_err(to_js_err)?;
+        let sealed = if summary.too_large {
+            Vec::new()
+        } else {
+            staging.remove(&summary.object_key).ok_or_else(|| {
+                JsError::new("the vault export stored no object under its own key")
+            })?
+        };
+        let parts = summary
+            .parts
+            .iter()
+            .map(|object_key| {
+                Ok(VaultExportPart {
+                    object_key: object_key.clone(),
+                    sealed_length: staging.get(object_key).map_err(to_js_err)?.len() as u64,
+                })
+            })
+            .collect::<Result<Vec<_>, JsError>>()?;
+        if !parts.is_empty() {
+            *self.export_parts.borrow_mut() = Some(staging);
+        }
         let result = serde_wasm_bindgen::to_value(&VaultExportResult {
             object_key: summary.object_key,
             kind: match summary.kind {
@@ -1828,10 +1907,35 @@ impl ClientDb {
             unchanged: summary.unchanged,
             tombstones: summary.tombstones,
             coverage: summary.coverage,
+            parts,
+            bytes: summary.sealed_bytes as u64,
+            too_large: summary.too_large,
         })
         .map_err(to_js_err)?;
 
         attach_sealed(result, &sealed)
+    }
+
+    /// One part of the object the last `vaultExport` cut into parts, sealed.
+    /// Handed over once: the db keeps no copy after this.
+    #[wasm_bindgen(js_name = "vaultExportPart")]
+    pub fn vault_export_part(&self, object_key: &str) -> Result<js_sys::Uint8Array, JsError> {
+        let parts = self.export_parts.borrow();
+        let bytes = parts
+            .as_ref()
+            .and_then(|staging| staging.remove(object_key))
+            .ok_or_else(|| {
+                JsError::new(&format!(
+                    "{object_key} is not a part of the last vault export, or was handed over already"
+                ))
+            })?;
+        Ok(js_sys::Uint8Array::from(bytes.as_slice()))
+    }
+
+    /// Drop whatever is left of the last export's parts.
+    #[wasm_bindgen(js_name = "vaultExportClose")]
+    pub fn vault_export_close(&self) {
+        *self.export_parts.borrow_mut() = None;
     }
 
     /// Record that a sealed segment is durably in the vault.

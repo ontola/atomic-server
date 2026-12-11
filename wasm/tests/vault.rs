@@ -45,6 +45,7 @@ async fn a_bad_key_length_is_an_error_not_a_panic() {
             false,
             JsValue::UNDEFINED,
             None,
+            JsValue::UNDEFINED,
         )
         .await;
     assert!(result.is_err(), "a 31-byte key must be rejected");
@@ -68,6 +69,7 @@ async fn an_empty_drive_exports_nothing() {
             false,
             JsValue::UNDEFINED,
             None,
+            JsValue::UNDEFINED,
         )
         .await
         .expect("export should succeed, not throw");
@@ -201,6 +203,7 @@ async fn a_real_export_hands_js_binary_not_a_number_array() {
             false,
             JsValue::UNDEFINED,
             None,
+            JsValue::UNDEFINED,
         )
         .await
         .expect("export should succeed");
@@ -278,6 +281,7 @@ async fn a_current_state_checkpoint_is_smaller_and_restores() {
                 false,
                 JsValue::UNDEFINED,
                 Some(current_state_only),
+                JsValue::UNDEFINED,
             )
             .await
             .expect("export");
@@ -368,6 +372,7 @@ async fn the_drive_owners_profile_is_restored_with_the_drive() {
             false,
             JsValue::UNDEFINED,
             None,
+            JsValue::UNDEFINED,
         )
         .await
         .expect("export");
@@ -463,6 +468,7 @@ async fn a_pull_names_the_new_segment_and_survives_a_stale_write() {
             false,
             JsValue::UNDEFINED,
             None,
+            JsValue::UNDEFINED,
         )
         .await
         .expect("export");
@@ -514,6 +520,7 @@ async fn a_pull_names_the_new_segment_and_survives_a_stale_write() {
             true,
             JsValue::UNDEFINED,
             None,
+            JsValue::UNDEFINED,
         )
         .await
         .expect("export");
@@ -603,6 +610,7 @@ async fn a_pull_names_the_new_segment_and_survives_a_stale_write() {
             true,
             JsValue::UNDEFINED,
             None,
+            JsValue::UNDEFINED,
         )
         .await
         .expect("export");
@@ -795,6 +803,7 @@ async fn a_pull_reports_a_recreated_subject_as_replaced() {
                 has_checkpoint,
                 JsValue::UNDEFINED,
                 None,
+                JsValue::UNDEFINED,
             )
             .await
             .expect("export");
@@ -894,5 +903,142 @@ async fn a_pull_reports_a_recreated_subject_as_replaced() {
     assert!(
         !stored.contains("Only in the deleted note") && !stored.contains("Shared note"),
         "the deleted note leaked into its re-creation: {stored}"
+    );
+}
+
+/// A checkpoint larger than one object crosses the boundary as a head plus
+/// parts that JS fetches one by one, each handed over once, and the head and
+/// parts import into a fresh store. Ceilings are tiny so a test drive splits.
+#[wasm_bindgen_test]
+async fn a_checkpoint_in_parts_crosses_the_boundary_part_by_part() {
+    use wasm_bindgen::JsCast;
+
+    let db = ClientDb::new_in_memory(None).await.expect("in-memory db");
+    let drive = "did:ad:vaultpartstest";
+    let long = "spans parts ".repeat(800);
+    db.put_resource(&format!(
+        r#"{{"@id":"{drive}","https://atomicdata.dev/properties/description":"{long}"}}"#
+    ))
+    .await
+    .expect("seed a resource larger than a part");
+
+    let get = |value: &JsValue, name: &str| {
+        js_sys::Reflect::get(value, &JsValue::from_str(name)).expect(name)
+    };
+    let split_of = |max_parts: f64| -> JsValue {
+        let split = js_sys::Object::new();
+        for (name, value) in [
+            ("maxObjectBytes", 2048.0),
+            ("partBytes", 1024.0),
+            ("maxParts", max_parts),
+        ] {
+            js_sys::Reflect::set(&split, &JsValue::from_str(name), &value.into()).unwrap();
+        }
+        split.into()
+    };
+    let split = split_of(64.0);
+    let key = vault_generate_key();
+    let out = db
+        .vault_export(
+            drive,
+            &key,
+            1,
+            PSEUDONYM,
+            DEVICE,
+            1,
+            1,
+            false,
+            JsValue::UNDEFINED,
+            None,
+            split,
+        )
+        .await
+        .expect("export");
+    assert_eq!(get(&out, "tooLarge").as_bool(), Some(false));
+    let head = get(&out, "sealed")
+        .unchecked_into::<js_sys::Uint8Array>()
+        .to_vec();
+    assert_eq!(head[0], 2, "a head is sealed under envelope version 2");
+    let parts = js_sys::Array::from(&get(&out, "parts"));
+    assert!(parts.length() > 3, "{} parts", parts.length());
+
+    let objects = js_sys::Array::new();
+    let mut total = head.len() as f64;
+    for part in parts.iter() {
+        let object_key = get(&part, "objectKey").as_string().unwrap();
+        assert!(object_key.contains("/checkpoints/ckpt-000001.image/"));
+        let sealed = db.vault_export_part(&object_key).expect("a part");
+        assert_eq!(
+            sealed.length() as f64,
+            get(&part, "sealedLength").as_f64().unwrap()
+        );
+        assert!(sealed.length() <= 2048);
+        total += sealed.length() as f64;
+        assert!(
+            db.vault_export_part(&object_key).is_err(),
+            "a part is handed over once"
+        );
+        let object = js_sys::Object::new();
+        js_sys::Reflect::set(&object, &JsValue::from_str("objectKey"), &object_key.into()).unwrap();
+        js_sys::Reflect::set(&object, &JsValue::from_str("sealed"), &sealed).unwrap();
+        objects.push(&object);
+    }
+    assert_eq!(get(&out, "bytes").as_f64(), Some(total));
+    db.vault_export_close();
+
+    let head_object = js_sys::Object::new();
+    js_sys::Reflect::set(
+        &head_object,
+        &JsValue::from_str("objectKey"),
+        &JsValue::from_str(&format!("vault/{PSEUDONYM}/checkpoints/ckpt-000001.loro")),
+    )
+    .unwrap();
+    js_sys::Reflect::set(
+        &head_object,
+        &JsValue::from_str("sealed"),
+        &js_sys::Uint8Array::from(head.as_slice()),
+    )
+    .unwrap();
+    objects.push(&head_object);
+
+    let fresh = ClientDb::new_in_memory(None).await.expect("in-memory db");
+    let summary = fresh
+        .vault_import(&key, 1, PSEUDONYM, DEVICE, objects.into())
+        .await
+        .expect("a checkpoint in parts restores");
+    assert_eq!(get(&summary, "objectsUnreadable").as_f64(), Some(0.0));
+    let restored = fresh
+        .get_resource(drive)
+        .await
+        .expect("lookup")
+        .as_string()
+        .unwrap_or_default();
+    assert!(restored.contains(&long), "the whole value comes back");
+
+    // Beyond the parts allowed: nothing sealed, nothing handed over.
+    let tight = split_of(2.0);
+    let refused = db
+        .vault_export(
+            drive,
+            &key,
+            1,
+            PSEUDONYM,
+            DEVICE,
+            1,
+            1,
+            false,
+            JsValue::UNDEFINED,
+            None,
+            tight,
+        )
+        .await
+        .expect("export");
+    assert_eq!(get(&refused, "tooLarge").as_bool(), Some(true));
+    assert!(get(&refused, "bytes").as_f64().unwrap() > 2048.0);
+    assert_eq!(
+        get(&refused, "sealed")
+            .unchecked_into::<js_sys::Uint8Array>()
+            .length(),
+        0
     );
 }
