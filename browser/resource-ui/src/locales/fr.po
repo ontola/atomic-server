@@ -14537,3 +14537,7 @@ msgstr "Ce lecteur n’est pas sauvegardé. Il lui faut {0}, et Cloud Vault stoc
 #: ../data-browser/src/components/Vault/VaultPanel.tsx
 msgid "New changes are not being backed up. They need {0}, and Cloud Vault stores at most {1} in one backup."
 msgstr "Les nouvelles modifications ne sont pas sauvegardées. Il leur faut {0}, et Cloud Vault stocke au plus {1} par sauvegarde."
+
+#: src/components/forms/ValueForm/AssignMeButton.tsx
+msgid "<0/> Assign me"
+msgstr "<0/> M'assigner"

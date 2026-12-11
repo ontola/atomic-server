@@ -36,6 +36,7 @@ import { addIf } from '../../../helpers/addIf.js';
 import { Row } from '@tomic/ui/components/Row';
 import React from 'react';
 import { externalOrigin, searchLoadedExternal } from './loadedExternal.js';
+import { useAgentOptions } from '../../../hooks/useAgentOptions.js';
 
 /**
  * Options shown at the top of the results when the `isA` prop matches a key in this object.
@@ -102,7 +103,7 @@ export function SearchBoxWindow({
   const store = useStore();
 
   const [index, setIndex] = useState<number | undefined>(undefined);
-  const [results, setResults] = useState<string[]>([]);
+  const [searchResults, setResults] = useState<string[]>([]);
   const [searchError, setSearchError] = useState<Error | undefined>();
   const [valueIsURL, setValueIsURL] = useState(false);
 
@@ -112,8 +113,24 @@ export function SearchBoxWindow({
 
   const isAboveTrigger = below < remToPixels(BOX_HEIGHT_REM);
 
+  // An Agent picker offers you and the drive's people first: their agents live
+  // outside the drive, so the drive-scoped search below never finds them. App
+  // identities, which do live in the drive, go last. A caller that passes
+  // `scopes` or `allowsOnly` asked for exactly those.
+  const results = useAgentOptions(
+    drive,
+    scopes || allowsOnly ? undefined : isA,
+    searchValue,
+    searchResults,
+  );
+
   const showCreateOption =
-    !!onCreateItem && !!searchValue && !valueIsURL && !allowsOnly;
+    !!onCreateItem &&
+    !!searchValue &&
+    !valueIsURL &&
+    !allowsOnly &&
+    // An Agent is a key pair: a name alone does not make one.
+    isA !== core.classes.agent;
 
   const standardOptions = useMemo(() => {
     if (!searchValue && isA && isA in STANDARD_OPTIONS) {
