@@ -3962,6 +3962,8 @@ existing exact-origin restrictions.
 The scoped Syncables iframe workflow runs the focused suites for catalog
 validation, the scoped iframe bridge, OAuth handoffs, and drive-local App
 registration, including known moved identities and retained Trash conflicts.
+The built-in iframe route test verifies its private port handshake, CSP network
+restriction, and first-party client and script URLs.
 `pnpm test-e2e:local tests/syncables-apps.spec.ts` runs the chooser and repeat
 installation journeys through the real server and a signed proxy fixture.
 The scoped browser job uses the normal optimized `e2e` Cargo profile, including
