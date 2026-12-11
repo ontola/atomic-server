@@ -1068,7 +1068,7 @@ impl Commit {
                 // alone leaves the one question the reader has ("which write
                 // lost, and to what?") to be guessed from the server's own
                 // logs, which whoever reads the error usually cannot see.
-                let dropped: Vec<String> = if body_changed || incoming_intent.is_empty() {
+                let dropped: Vec<(String, String)> = if body_changed || incoming_intent.is_empty() {
                     Vec::new()
                 } else {
                     incoming_intent
@@ -1081,7 +1081,10 @@ impl Commit {
                                 return None;
                             }
 
-                            Some(format!("{key}: sent {incoming_val:?}, stored {stored:?}"))
+                            Some((
+                                key.to_string(),
+                                format!("{key}: sent {incoming_val:?}, stored {stored:?}"),
+                            ))
                         })
                         .collect()
                 };
@@ -1109,6 +1112,13 @@ impl Commit {
                             *counter > 0 && stored_vv.get(peer).copied().unwrap_or(0) > 0
                         })
                     });
+
+                // The rejection goes to a caller whose rights have not been
+                // checked yet (that happens below). It may therefore name the
+                // properties the caller itself sent, never what is stored: the
+                // stored values go to the server log only.
+                let dropped_keys: Vec<&str> = dropped.iter().map(|(k, _)| k.as_str()).collect();
+                let dropped: Vec<&str> = dropped.iter().map(|(_, d)| d.as_str()).collect();
 
                 if dropped.is_empty() {
                     tracing::debug!(
@@ -1138,7 +1148,7 @@ impl Commit {
                          silently dropped by LWW against stored state. The client's Loro doc \
                          wasn't seeded from the server's current state. Refetch the resource \
                          and retry the commit. subject={} dropped={:?}",
-                        commit.subject, dropped,
+                        commit.subject, dropped_keys,
                     ))
                     .with_code(crate::sync::protocol::error_code::CAUSALITY_CONFLICT));
                 }
@@ -4092,8 +4102,10 @@ mod test {
             "the rejection says what happened: {error}"
         );
         assert!(
-            error.contains(crate::urls::NAME) && error.contains("sent") && error.contains("stored"),
-            "the rejection names the write that was dropped and both sides of it: {error}"
+            error.contains(crate::urls::NAME)
+                && !error.contains("stored Some")
+                && !error.contains("sent "),
+            "the rejection names the property that was dropped, not what is stored: {error}"
         );
     }
 
