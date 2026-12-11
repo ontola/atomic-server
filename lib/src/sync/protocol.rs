@@ -33,6 +33,8 @@ pub mod tag {
     /// ([frame_len: u32] [frame])*`, one complete `UPDATE` or `ERROR` frame
     /// per requested subject, in request order.
     pub const GET_MANY_RESULT: u8 = 0x16;
+    /// WebRTC signed COMMIT with a verified-identity side section.
+    pub const COMMIT_PROPERTIES: u8 = 0x17;
     pub const SUB: u8 = 0x20;
     pub const UNSUB: u8 = 0x21;
     pub const SYNC: u8 = 0x30;
@@ -109,6 +111,7 @@ pub const CAPABILITIES: &[&str] = &[
     "get-many",
     "canonical-scheme",
     "sparse-sync",
+    CAP_UPDATE_PROPERTIES,
     "commit-pace",
 ];
 
@@ -123,8 +126,7 @@ pub const CAP_SYNC_PROBE: &str = "sync-probe";
 pub const CAP_SPARSE_SYNC: &str = "sparse-sync";
 
 /// Capability names a *client* may list in the `HELLO` it sends a responder
-/// (WebSocket clients since 2026-09; peers always sent one). The only one a
-/// responder acts on today:
+/// (WebSocket clients since 2026-09; peers always sent one).
 ///
 /// - `commit-ok-slim`: the client decodes a `COMMIT_OK` whose payload is a
 ///   bare commit id, so the responder need not ship the full commit JSON
@@ -132,11 +134,20 @@ pub const CAP_SPARSE_SYNC: &str = "sparse-sync";
 /// - `commit-pace`: the client decodes the `pace_ms` suffix of a slim
 ///   `COMMIT_OK` (needs `commit-ok-slim` too) and understands
 ///   `error_code::BUSY`.
-pub const CLIENT_CAPABILITIES: &[&str] = &["commit-ok-slim", "canonical-scheme", "commit-pace"];
+/// - `update-properties`: the client decodes Property identities before the Loro payload.
+pub const CLIENT_CAPABILITIES: &[&str] = &[
+    "commit-ok-slim",
+    "canonical-scheme",
+    "commit-pace",
+    CAP_UPDATE_PROPERTIES,
+];
 
 /// The client capability a responder consults before appending `pace_ms` to a
 /// slim `COMMIT_OK`.
 pub const CAP_COMMIT_PACE: &str = "commit-pace";
+
+/// Can decode the length-prefixed Property identities in a live UPDATE.
+pub const CAP_UPDATE_PROPERTIES: &str = "update-properties";
 
 /// The name of the client capability a responder consults before sending a
 /// slim `COMMIT_OK`.
@@ -383,6 +394,8 @@ pub mod flags {
     pub const HAS_COMMIT_ID: u8 = 0b0010;
     /// Server→client subscription push (not a GET response)
     pub const PUSH: u8 = 0b0100;
+    /// A length-prefixed JSON Property identity list precedes the Loro bytes.
+    pub const PROPERTIES: u8 = 0b1000;
 }
 
 /// SYNC_PUSH flags (bitfield)
@@ -602,6 +615,22 @@ pub fn encode_update(
     commit_id: Option<&str>,
     loro_bytes: &[u8],
 ) -> Vec<u8> {
+    encode_update_with_properties(flag_bits, request_id, subject, commit_id, loro_bytes, &[])
+}
+
+/// Only use a nonempty identity section for a peer advertising update-properties.
+pub fn encode_update_with_properties(
+    flag_bits: u8,
+    request_id: u16,
+    subject: &str,
+    commit_id: Option<&str>,
+    loro_bytes: &[u8],
+    properties: &[SyncProperty],
+) -> Vec<u8> {
+    let identities = (!properties.is_empty())
+        .then(|| serde_json::to_vec(properties).ok())
+        .flatten()
+        .filter(|json| json.len() <= SYNC_PUSH_MAX_BYTES);
     let subject_bytes = subject.as_bytes();
     let commit_id_bytes = commit_id.map(|s| s.as_bytes());
     let commit_len = commit_id_bytes.map(|b| 2 + b.len()).unwrap_or(0);
@@ -618,7 +647,11 @@ pub fn encode_update(
         Vec::with_capacity(1 + 1 + 2 + 2 + subject_bytes.len() + commit_len + loro_bytes.len());
 
     buf.push(tag::UPDATE);
-    buf.push(flag_bits);
+    buf.push(if identities.is_some() {
+        flag_bits | flags::PROPERTIES
+    } else {
+        flag_bits & !flags::PROPERTIES
+    });
     buf.extend_from_slice(&request_id.to_be_bytes());
     buf.extend_from_slice(&(subject_bytes.len() as u16).to_be_bytes());
     buf.extend_from_slice(subject_bytes);
@@ -628,6 +661,10 @@ pub fn encode_update(
         buf.extend_from_slice(cid);
     }
 
+    if let Some(json) = identities {
+        buf.extend_from_slice(&(json.len() as u32).to_be_bytes());
+        buf.extend_from_slice(&json);
+    }
     buf.extend_from_slice(loro_bytes);
     buf
 }
@@ -674,6 +711,46 @@ pub fn encode_commit_ok(request_id: u16, commit_json: &str) -> Vec<u8> {
     buf.extend_from_slice(&request_id.to_be_bytes());
     buf.extend_from_slice(commit_json.as_bytes());
     buf
+}
+
+/// WebRTC peers advertise this in AUTH_OK before a sender wraps a signed commit.
+pub const CAP_COMMIT_PROPERTIES: &str = "commit-properties";
+pub const WEBRTC_FRAME_MAX_BYTES: usize = 16 * 1024 * 1024;
+
+/// [tag][u32 COMMIT frame length][original tagged COMMIT][identity array JSON].
+pub(crate) fn encode_commit_properties(
+    frame: &[u8],
+    identities: &[SyncProperty],
+) -> Option<Vec<u8>> {
+    if frame.first() != Some(&tag::COMMIT) || identities.is_empty() {
+        return None;
+    }
+    let json = serde_json::to_vec(identities).ok()?;
+    if json.len() > SYNC_PUSH_MAX_BYTES || 5 + frame.len() + json.len() > WEBRTC_FRAME_MAX_BYTES {
+        return None;
+    }
+    let mut bytes = Vec::with_capacity(5 + frame.len() + json.len());
+    bytes.push(tag::COMMIT_PROPERTIES);
+    bytes.extend_from_slice(&(frame.len() as u32).to_be_bytes());
+    bytes.extend_from_slice(frame);
+    bytes.extend_from_slice(&json);
+    Some(bytes)
+}
+
+pub fn decode_commit_properties(payload: &[u8]) -> Option<(DecodedCommit<'_>, Vec<SyncProperty>)> {
+    if payload.len() >= WEBRTC_FRAME_MAX_BYTES {
+        return None;
+    }
+    let (len, rest) = payload.split_at_checked(4)?;
+    let len = u32::from_be_bytes(len.try_into().ok()?) as usize;
+    let (frame, json) = rest.split_at_checked(len)?;
+    if frame.first() != Some(&tag::COMMIT) || json.len() > SYNC_PUSH_MAX_BYTES {
+        return None;
+    }
+    Some((
+        decode_commit(&frame[1..])?,
+        serde_json::from_slice(json).ok()?,
+    ))
 }
 
 /// Encode a slim COMMIT_OK: `[0x14] [request_id: u16] [commit_id_utf8]`.
@@ -922,6 +999,16 @@ pub fn encode_sync_push_with_envelopes(
     envelopes: &[(&str, &str)],
     last: bool,
 ) -> Vec<u8> {
+    encode_sync_push_chunk(drive, entries, envelopes, &Default::default(), last)
+}
+
+fn encode_sync_push_chunk(
+    drive: &str,
+    entries: &[(&str, &[u8])],
+    envelopes: &[(&str, &str)],
+    properties: &std::collections::BTreeSet<&SyncProperty>,
+    last: bool,
+) -> Vec<u8> {
     let drive_bytes = drive.as_bytes();
     let total_entry_size: usize = entries.iter().map(|(s, b)| 2 + s.len() + 4 + b.len()).sum();
     let total_envelope_size: usize = if envelopes.is_empty() {
@@ -942,6 +1029,9 @@ pub fn encode_sync_push_with_envelopes(
     let mut flags = if last { sync_push_flags::LAST } else { 0 };
     if !envelopes.is_empty() {
         flags |= sync_push_flags::ENVELOPES;
+    }
+    if !properties.is_empty() {
+        flags |= sync_push_flags::PROPERTIES;
     }
     buf.push(flags);
     buf.extend_from_slice(&(entries.len() as u16).to_be_bytes());
@@ -966,6 +1056,9 @@ pub fn encode_sync_push_with_envelopes(
         }
     }
 
+    if !properties.is_empty() {
+        serde_json::to_writer(&mut buf, properties).expect("Property contains only strings");
+    }
     buf
 }
 
@@ -1060,14 +1153,13 @@ pub(crate) fn encode_sync_push_chunks_with_properties(
                     .flat_map(move |list| list.iter().map(move |j| (*s, j.as_str())))
             })
             .collect();
-        let mut frame =
-            encode_sync_push_with_envelopes(drive, &entries[start..end], &chunk_envelopes, last);
-        if !chunk_properties.is_empty() {
-            frame[3 + drive.len()] |= sync_push_flags::PROPERTIES;
-            serde_json::to_writer(&mut frame, &chunk_properties)
-                .expect("Property contains only strings");
-        }
-        chunks.push(frame);
+        chunks.push(encode_sync_push_chunk(
+            drive,
+            &entries[start..end],
+            &chunk_envelopes,
+            &chunk_properties,
+            last,
+        ));
         start = end;
     }
     chunks
@@ -1287,6 +1379,7 @@ pub struct DecodedUpdate {
     pub subject: String,
     pub commit_id: Option<String>,
     pub loro_bytes: Vec<u8>,
+    pub properties: Vec<SyncProperty>,
 }
 
 /// Decode an UPDATE message (after the type tag).
@@ -1326,6 +1419,20 @@ pub fn decode_update(payload: &[u8]) -> Option<DecodedUpdate> {
         cursor += cid_len;
     }
 
+    let properties = if flag_bits & flags::PROPERTIES != 0 {
+        let len = u32::from_be_bytes(payload.get(cursor..cursor + 4)?.try_into().ok()?) as usize;
+        cursor += 4;
+        if len > SYNC_PUSH_MAX_BYTES {
+            return None;
+        }
+        let section = payload.get(cursor..cursor + len)?;
+        cursor += len;
+        // The section is bounded and its end is known. A malformed tuple
+        // does not prevent applying the separately framed Loro payload.
+        serde_json::from_slice(section).unwrap_or_default()
+    } else {
+        Vec::new()
+    };
     let loro_bytes = payload[cursor..].to_vec();
 
     Some(DecodedUpdate {
@@ -1334,6 +1441,7 @@ pub fn decode_update(payload: &[u8]) -> Option<DecodedUpdate> {
         subject,
         commit_id,
         loro_bytes,
+        properties,
     })
 }
 
@@ -1878,6 +1986,32 @@ mod tests {
     use super::*;
 
     #[test]
+    fn commit_properties_rejects_bad_framing_and_omits_oversized_sections() {
+        let commit = encode_commit(7, "{}");
+        let identity = SyncProperty {
+            ontology: "atomic:ontology".into(),
+            shortname: "priority".into(),
+            datatype: crate::urls::INTEGER.into(),
+        };
+        let frame = encode_commit_properties(&commit, std::slice::from_ref(&identity)).unwrap();
+        let mut bad = frame.clone();
+        bad[1..5].copy_from_slice(&u32::MAX.to_be_bytes());
+        assert!(decode_commit_properties(&bad[1..]).is_none());
+        bad = frame.clone();
+        bad[5] = tag::AUTH;
+        assert!(decode_commit_properties(&bad[1..]).is_none());
+        assert!(decode_commit_properties(&frame[1..frame.len() - 1]).is_none());
+        let oversized = SyncProperty {
+            shortname: "s".repeat(SYNC_PUSH_MAX_BYTES),
+            ..identity
+        };
+        assert!(encode_commit_properties(&commit, &[oversized]).is_none());
+        let mut oversized = frame;
+        oversized.resize(5 + commit.len() + SYNC_PUSH_MAX_BYTES + 1, b' ');
+        assert!(decode_commit_properties(&oversized[1..]).is_none());
+    }
+
+    #[test]
     fn sync_push_envelopes_round_trip_and_stay_invisible_without_the_flag() {
         let entries: [(&str, &[u8]); 2] = [("did:ad:x", &[1, 2]), ("did:ad:y", &[3])];
         let envelopes = [("did:ad:x", "{\"a\":1}"), ("did:ad:x", "{\"b\":2}")];
@@ -1923,6 +2057,33 @@ mod tests {
         assert!(second.last);
         assert_eq!(second.envelopes.len(), 1);
         assert_eq!(second.envelopes[0].subject, "did:ad:y");
+    }
+
+    #[test]
+    fn sync_push_properties_follow_their_rows_across_chunks() {
+        let big = vec![0u8; SYNC_PUSH_MAX_BYTES];
+        let entries: [(&str, &[u8]); 3] = [("x", &big), ("y", &[2]), ("z", &[3])];
+        let definition = SyncProperty {
+            ontology: "test".into(),
+            shortname: "count".into(),
+            datatype: "integer".into(),
+        };
+        let properties = [
+            ("y".into(), vec![definition.clone()]),
+            ("z".into(), vec![definition.clone()]),
+        ]
+        .into();
+        let envelopes = [("z".into(), vec!["{}".into()])].into();
+        let chunks =
+            encode_sync_push_chunks_with_properties("drive", &entries, &envelopes, &properties);
+
+        assert_eq!(chunks.len(), 2);
+        assert_eq!(chunks[0], encode_sync_push("drive", &entries[..1], false));
+        let last = decode_sync_push(&chunks[1][1..]).unwrap();
+        assert!(last.last);
+        assert_eq!(last.envelopes.len(), 1);
+        assert_eq!(last.envelopes[0].subject, "z");
+        assert_eq!(last.properties, [definition]);
     }
 
     #[test]
@@ -2337,6 +2498,21 @@ mod wire_vectors {
                 ),
             ),
             (
+                "update_used_property",
+                encode_update_with_properties(
+                    flags::HAS_COMMIT_ID | flags::PUSH,
+                    0,
+                    "did:ad:x",
+                    Some("did:ad:commit:abc"),
+                    &[1, 2, 3],
+                    &[SyncProperty {
+                        ontology: "atomic:schema".into(),
+                        shortname: "count".into(),
+                        datatype: crate::urls::INTEGER.into(),
+                    }],
+                ),
+            ),
+            (
                 "update_snapshot",
                 encode_update(flags::SNAPSHOT, 5, "did:ad:x", None, &[0xff]),
             ),
@@ -2461,6 +2637,18 @@ mod wire_vectors {
         let u = decode_update(&hex_of("update_delta_push")[1..]).unwrap();
         assert_eq!(u.commit_id.as_deref(), Some("did:ad:commit:abc"));
         assert_eq!(u.loro_bytes, &[1, 2, 3]);
+        let extended = hex_of("update_used_property");
+        let u = decode_update(&extended[1..]).unwrap();
+        assert_eq!(u.properties[0].shortname, "count");
+        assert_eq!(u.commit_id.as_deref(), Some("did:ad:commit:abc"));
+        assert_eq!(u.loro_bytes, &[1, 2, 3]);
+        assert!(decode_update(&extended[1..extended.len() - 4]).is_none());
+        let mut malformed = extended;
+        let json_end = malformed.len() - 4;
+        malformed[json_end] = b'?';
+        let update = decode_update(&malformed[1..]).unwrap();
+        assert!(update.properties.is_empty());
+        assert_eq!(update.loro_bytes, &[1, 2, 3]);
         let s = decode_sync(&hex_of("sync")[1..]).unwrap();
         assert_eq!(s.drive_hash, "abc123");
         assert_eq!(s.peers, vec!["p1", "p2"]);

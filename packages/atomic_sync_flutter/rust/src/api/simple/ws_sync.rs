@@ -518,18 +518,29 @@ async fn handle_ws_message(store: &atomic_lib::Db, msg: WsMessage) -> Result<(),
         WsMessage::Update {
             subject,
             loro_bytes,
+            properties,
             ..
         } => {
-            ws_apply::apply_state_update(store, &subject, &loro_bytes)
+            ws_apply::apply_state_update_with_properties(store, &subject, &loro_bytes, &properties)
                 .await
                 .map_err(err)?;
         }
         // The answer to `catch_up_drive`: the state of what this device
         // lacks or has an older version of.
-        WsMessage::SyncPush { entries, .. } => {
-            ws_apply::apply_state_updates(store, &entries, false)
-                .await
-                .map_err(err)?;
+        WsMessage::SyncPush {
+            drive,
+            entries,
+            properties,
+            ..
+        } => {
+            ws_apply::apply_state_updates_with_properties(
+                store,
+                &entries,
+                false,
+                Some((&drive, &properties)),
+            )
+            .await
+            .map_err(err)?;
         }
         WsMessage::Destroy { subject } => {
             ws_apply::apply_destroy(store, &subject)

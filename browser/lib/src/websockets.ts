@@ -138,6 +138,12 @@ const BLOB_FETCH_TIMEOUT = 15_000;
 /** Attachments {@link WSClient.fetchBlobs} asks for at once. */
 const BLOB_FETCH_CONCURRENCY = 8;
 
+function usedPropertyIds(resource: Resource): string[] {
+  return (resource.getLoroDoc()?.getMap('properties').keys() ?? [])
+    .filter(isPropertySubject)
+    .map(canonicalizeScheme);
+}
+
 /** The typed error a GET (or one GET_MANY entry) is refused with. Legacy GET
  *  errors carry UNKNOWN plus the typed Rust error prefix; preserving the
  *  read result lets callers tell missing data from a server failure (and
@@ -1553,7 +1559,7 @@ export class WSClient {
         // pre-import lastCommit equals the post-import (e.g. a
         // properties-only push) — applyIncoming sets it
         // unconditionally, so the gate runs once at the top.
-        this.store.applyIncoming({
+        const result = this.store.applyIncoming({
           subject: msg.subject,
           loroBytes: msg.loroBytes,
           commitId: msg.commitId,
@@ -1561,7 +1567,33 @@ export class WSClient {
         });
 
         const resource = this.hydratedResource(msg.subject);
-        if (resource) this.checkForMissingBlobs(resource);
+
+        if (resource) {
+          this.checkForMissingBlobs(resource);
+
+          // A commit echo can arrive after the row, via a peer that is
+          // allowed to send its definition. A deletion is also deduped.
+          if (
+            msg.propertyIdentities &&
+            (result === 'applied' ||
+              (result === 'deduped' &&
+                msg.commitId &&
+                !this.store.isDestroyed(msg.subject) &&
+                !this.store.hasPendingDestroy(msg.subject)))
+          ) {
+            const used = usedPropertyIds(resource);
+            if (used.length)
+              this.store
+                .getClientDb()
+                ?.cacheUsedPropertyIdentities?.(used, msg.propertyIdentities)
+                .catch(error =>
+                  console.warn(
+                    '[WS] caching live Property identities failed:',
+                    error,
+                  ),
+                );
+          }
+        }
 
         break;
       }
@@ -1748,9 +1780,12 @@ export class WSClient {
                 typeof drive === 'string' &&
                 canonicalizeScheme(drive) === canonicalizeScheme(msg.drive)
               ) {
-                (resource.getLoroDoc()?.getMap('properties').keys() ?? [])
-                  .filter(isPropertySubject)
-                  .forEach(key => usedProperties.add(canonicalizeScheme(key)));
+                for (const key of resource
+                  .getLoroDoc()
+                  ?.getMap('properties')
+                  .keys() ?? []) {
+                  usedProperties.add(key);
+                }
               }
             }
           }

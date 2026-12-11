@@ -374,6 +374,7 @@ struct LivePeer {
     /// The peer listed `canonical-scheme`: live frames carry `atomic:`
     /// subjects. A peer that predates the rename gets `did:ad:`.
     canonical_scheme: bool,
+    update_properties: bool,
     /// The identity this connection proved with AUTH; `ForAgent::Public` when
     /// it never did. Decides which subjects the live push may send to it. A
     /// late AUTH frame updates it (see the read loop).
@@ -695,104 +696,147 @@ fn own_agent_update_frame(store: &Db, wire: super::engine::WireScheme) -> Option
     Some(encode_live_update_wire_msg(&key, &snapshot, wire))
 }
 
-/// The live links `subject` may be pushed to: those whose proven agent can
-/// read it (`check_read`). A paired node is judged like any other: by the
-/// agent it proved. The resource is resolved once; each peer is
-/// judged on its own agent. Fails closed: a subject that does not resolve to a
-/// resource can't be rights-checked, so nobody gets it.
-///
-/// Snapshots the peer list first so no lock is held across an await.
-async fn readable_live_peers(
-    store: &Db,
-    subject: &str,
-) -> std::collections::HashSet<(String, u64)> {
-    let candidates: Vec<(String, u64, ForAgent)> = live_peers()
-        .iter()
-        .map(|(id, p)| (id.clone(), p.generation, p.agent.clone()))
-        .collect();
-    let mut allowed = std::collections::HashSet::new();
-    if candidates.is_empty() {
-        return allowed;
-    }
-    let subj = crate::Subject::from_raw(subject, store.get_base_domain().as_deref());
-    let Ok(resource) = store.get_resource(&subj).await else {
-        return allowed;
-    };
-    for (id, generation, agent) in candidates {
-        if crate::hierarchy::check_read(store, &resource, &agent)
-            .await
-            .is_ok()
-        {
-            allowed.insert((id, generation));
-        }
-    }
-    allowed
+/// A live connection whose agent passed the subject's read check. Keep its
+/// generation and identity so a reconnect or a late AUTH cannot inherit a
+/// decision made for the previous recipient.
+struct LiveRecipient {
+    id: String,
+    generation: u64,
+    agent: ForAgent,
+    wire: super::engine::WireScheme,
+    update_properties: bool,
 }
 
-/// Fan an UPDATE out to live peers, except `skip_peer` — the peer an imported
-/// update came from. Sending it back is what made two idle nodes trade the same
-/// snapshot indefinitely.
-///
-/// `allowed` is the set of `(node id, generation)` links that may receive this
-/// frame (see [`readable_live_peers`]). There is deliberately no "send to
-/// everyone" form: every live frame carries content of some subject.
-fn send_live_update_wire_msg_except(
-    build: &dyn Fn(super::engine::WireScheme) -> Vec<u8>,
-    skip_peer: Option<&str>,
-    allowed: &std::collections::HashSet<(String, u64)>,
-) {
-    let mut dead_peers = Vec::new();
-    let peers = live_peers();
-    // One encoding per identifier scheme, built on first use: most links
-    // speak the canonical scheme and the `did:ad:` copy is never made.
-    let mut by_scheme: [Option<Vec<u8>>; 2] = [None, None];
-    {
-        for (
-            peer_id,
-            LivePeer {
-                generation,
-                tx,
-                canonical_scheme,
-                ..
-            },
-        ) in peers.iter()
-        {
-            if !allowed.contains(&(peer_id.clone(), *generation)) {
-                continue;
+impl LiveRecipient {
+    fn send(&self, msg: Vec<u8>) {
+        let tx = {
+            let peers = live_peers();
+            let Some(peer) = peers.get(&self.id) else {
+                return;
+            };
+            if peer.generation != self.generation || peer.agent != self.agent {
+                return;
             }
-            if skip_peer.is_some_and(|skip| normalize_node_id(skip) == *peer_id) {
-                continue;
+            peer.tx.clone()
+        };
+        match tx.try_send(msg) {
+            Ok(_) => {}
+            Err(tokio::sync::mpsc::error::TrySendError::Full(msg)) => {
+                let peer = self.id.clone();
+                tokio::spawn(async move {
+                    if tx.send(msg).await.is_err() {
+                        tracing::warn!("[live_sync] retry send failed for {peer}");
+                    }
+                });
             }
-            let wire = if *canonical_scheme {
+            Err(tokio::sync::mpsc::error::TrySendError::Closed(_)) => {
+                remove_live_peer(&self.id, self.generation);
+            }
+        }
+    }
+}
+
+/// Check the resource's ACL for each connection's proven agent, without
+/// holding the registry lock across the store reads.
+async fn live_row_and_readers(
+    store: &Db,
+    subject: &str,
+) -> Option<(crate::Resource, Vec<LiveRecipient>)> {
+    let candidates: Vec<_> = live_peers()
+        .iter()
+        .map(|(id, p)| LiveRecipient {
+            id: id.clone(),
+            generation: p.generation,
+            agent: p.agent.clone(),
+            wire: if p.canonical_scheme {
                 super::engine::WireScheme::CANONICAL
             } else {
                 super::engine::WireScheme::LEGACY
-            };
-            let msg = by_scheme[usize::from(*canonical_scheme)].get_or_insert_with(|| build(wire));
-
-            match tx.try_send(msg.clone()) {
-                Ok(_) => {}
-                Err(tokio::sync::mpsc::error::TrySendError::Full(m)) => {
-                    let peer = peer_id.clone();
-                    let tx_retry = tx.clone();
-                    tokio::spawn(async move {
-                        if tx_retry.send(m).await.is_err() {
-                            tracing::warn!(
-                                "[live_sync] retry send failed for {}",
-                                &peer[..peer.len().min(12)]
-                            );
-                        }
-                    });
-                }
-                Err(tokio::sync::mpsc::error::TrySendError::Closed(_)) => {
-                    dead_peers.push((peer_id.clone(), *generation));
-                }
-            }
+            },
+            update_properties: p.update_properties,
+        })
+        .collect();
+    if candidates.is_empty() {
+        return None;
+    }
+    let subj = crate::Subject::from_raw(subject, store.get_base_domain().as_deref());
+    let resource = store.get_resource(&subj).await.ok()?;
+    let mut allowed = Vec::new();
+    for peer in candidates {
+        if crate::hierarchy::check_read(store, &resource, &peer.agent)
+            .await
+            .is_ok()
+        {
+            allowed.push(peer);
         }
     }
-    drop(peers);
-    for (peer_id, generation) in dead_peers {
-        remove_live_peer(&peer_id, generation);
+    Some((resource, allowed))
+}
+
+async fn readable_live_peers(store: &Db, subject: &str) -> Vec<LiveRecipient> {
+    live_row_and_readers(store, subject)
+        .await
+        .map(|(_, readers)| readers)
+        .unwrap_or_default()
+}
+
+/// Frames whose content is identical for all authorized readers can share
+/// the encoding for their identifier scheme.
+fn send_live_update_wire_msg_except(
+    build: &dyn Fn(super::engine::WireScheme) -> Vec<u8>,
+    skip_peer: Option<&str>,
+    allowed: &[LiveRecipient],
+) {
+    let skip = skip_peer.map(normalize_node_id);
+    let mut by_scheme: [Option<Vec<u8>>; 2] = [None, None];
+    for peer in allowed {
+        if skip.as_ref() != Some(&peer.id) {
+            let msg = by_scheme[usize::from(peer.wire.is_canonical())]
+                .get_or_insert_with(|| build(peer.wire));
+            peer.send(msg.clone());
+        }
+    }
+}
+
+async fn send_live_resource_update(
+    store: &Db,
+    subject: &str,
+    bytes: &[u8],
+    skip_peer: Option<&str>,
+) {
+    let Some((resource, recipients)) = live_row_and_readers(store, subject).await else {
+        return;
+    };
+    let fields = crate::property_identity::used_property_ids(
+        resource.get_propvals().keys().map(String::as_str),
+    )
+    .collect::<Vec<_>>();
+    let skip = skip_peer.map(normalize_node_id);
+    let mut plain_frames: [Option<Vec<u8>>; 2] = [None, None];
+    for peer in recipients {
+        if skip.as_ref() == Some(&peer.id) {
+            continue;
+        }
+        if peer.update_properties && !fields.is_empty() {
+            let properties = store
+                .readable_property_identities(fields.iter().cloned(), &peer.agent)
+                .await;
+            if !properties.is_empty() {
+                let frame = super::protocol::encode_update_with_properties(
+                    0,
+                    0,
+                    &peer.wire.subject(subject),
+                    None,
+                    bytes,
+                    &properties,
+                );
+                peer.send(frame_with_len(&frame));
+                continue;
+            }
+        }
+        let plain = plain_frames[usize::from(peer.wire.is_canonical())]
+            .get_or_insert_with(|| encode_live_update_wire_msg(subject, bytes, peer.wire));
+        peer.send(plain.clone());
     }
 }
 
@@ -869,12 +913,7 @@ pub fn broadcast_live_update(store: &Db, subject_key: &str, loro_bytes: &[u8]) {
     let subject_key = subject_key.to_string();
     let loro_bytes = loro_bytes.to_vec();
     tokio::spawn(async move {
-        let allowed = readable_live_peers(&store, &subject_key).await;
-        send_live_update_wire_msg_except(
-            &|wire| encode_live_update_wire_msg(&subject_key, &loro_bytes, wire),
-            None,
-            &allowed,
-        );
+        send_live_resource_update(&store, &subject_key, &loro_bytes, None).await;
     });
 }
 
@@ -969,13 +1008,7 @@ pub(crate) fn start_live_sync(store: Db) {
             };
 
             if let Some(bytes) = loro_bytes {
-                // Resolved once per event, judged per peer.
-                let allowed = readable_live_peers(&store, &subject_key).await;
-                send_live_update_wire_msg_except(
-                    &|wire| encode_live_update_wire_msg(&subject_key, &bytes, wire),
-                    from_peer.as_deref(),
-                    &allowed,
-                );
+                send_live_resource_update(&store, &subject_key, &bytes, from_peer.as_deref()).await;
             }
         }
     });
@@ -1177,6 +1210,9 @@ fn register_live_peer(
                 generation,
                 tx,
                 canonical_scheme: wire.is_canonical(),
+                update_properties: peer_caps
+                    .iter()
+                    .any(|c| c == super::protocol::CAP_UPDATE_PROPERTIES),
                 agent: agent.clone(),
                 _connection: connection,
             },
@@ -1600,10 +1636,11 @@ fn register_live_peer(
                                 let admitted_drive = resolved.drive_subject.clone();
                                 let persisted = super::ws_apply::import_scope(
                                     Some(read_peer_id.clone()),
-                                    super::ws_apply::persist_update(
+                                    super::ws_apply::persist_update_with_properties(
                                         &store,
                                         &decoded.subject,
                                         resolved,
+                                        &decoded.properties,
                                     ),
                                 )
                                 .await;
@@ -4297,6 +4334,46 @@ mod accept_gate_tests {
         );
     }
 
+    #[tokio::test]
+    async fn live_iroh_update_resolves_a_new_property_offline() {
+        let db = Db::init_temp("live_iroh_update_property").await.unwrap();
+        let (owner, drive) = db.setup("Owner").await.unwrap();
+        let (node_id, router) = start(db.clone()).await.unwrap();
+        let (_ep, mut send, mut recv) = raw_stream(&router, &node_id).await;
+        handshake_to_live(&mut send, &mut recv, &owner, &drive, &node_id.to_string()).await;
+
+        let identity = protocol::SyncProperty {
+            ontology: "https://example.org/issues".into(),
+            shortname: "priority".into(),
+            datatype: crate::urls::INTEGER.into(),
+        };
+        let field = identity.id().unwrap();
+        let row = db.get_resource(&drive.as_str().into()).await.unwrap();
+        let doc = row.build_state_doc().unwrap();
+        doc.use_fresh_peer().unwrap();
+        let since = doc.oplog_vv();
+        doc.set_property(&field, &crate::Value::Integer(3)).unwrap();
+        doc.commit_with_message("set priority");
+        assert!(db.cached_property_identity(&field).unwrap().is_none());
+        let delta = doc.export_updates_since(&since);
+        write_frame(
+            &mut send,
+            &protocol::encode_update_with_properties(0, 0, &drive, None, &delta, &[identity]),
+        )
+        .await;
+        tokio::time::timeout(std::time::Duration::from_secs(10), async {
+            while db.cached_property_identity(&field).unwrap().is_none() {
+                tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+            }
+        })
+        .await
+        .expect("admitted live delta stores the used Property");
+        assert_eq!(
+            db.get_property(&field).await.unwrap().data_type,
+            crate::datatype::DataType::Integer
+        );
+    }
+
     /// The same delete as a signed destroy `COMMIT` is applied: the live
     /// loop routes it through the engine's COMMIT arm, which verifies the
     /// signature and the signer's rights like any other write.
@@ -4399,6 +4476,7 @@ mod live_peer_registry_tests {
                 generation,
                 tx,
                 canonical_scheme: true,
+                update_properties: false,
                 agent: ForAgent::Public,
                 _connection: None,
             },
@@ -4533,6 +4611,7 @@ mod live_push_read_filter_tests {
                 generation,
                 tx,
                 canonical_scheme: true,
+                update_properties: false,
                 agent,
                 _connection: None,
             },
@@ -4541,8 +4620,83 @@ mod live_push_read_filter_tests {
         (generation, rx)
     }
 
-    fn allowed(set: &std::collections::HashSet<(String, u64)>, key: &str, g: u64) -> bool {
-        set.contains(&(normalize_node_id(key), g))
+    fn allowed(set: &[LiveRecipient], key: &str, g: u64) -> bool {
+        set.iter()
+            .any(|peer| peer.id == normalize_node_id(key) && peer.generation == g)
+    }
+
+    #[tokio::test]
+    async fn live_update_sends_property_identity_only_to_capable_schema_readers() {
+        use crate::schema::json_schema::{ensure_ontology, OntologyPlan, PropertyPlan};
+
+        let db = Db::init_temp("live_update_property").await.unwrap();
+        let (owner, drive) = db.setup("Owner").await.unwrap();
+        let (private, _) = private_drive_with_child(&db, &owner).await;
+        let schema = ensure_ontology(
+            &db,
+            &private.as_str().into(),
+            &OntologyPlan {
+                shortname: "issues".into(),
+                properties: vec![PropertyPlan {
+                    shortname: "priority".into(),
+                    datatype: crate::urls::INTEGER.into(),
+                    ..Default::default()
+                }],
+                ..Default::default()
+            },
+            &owner,
+        )
+        .await
+        .unwrap();
+        let field = &schema.properties["priority"];
+        let reader = db.create_agent(Some("Reader")).await.unwrap();
+        let mut row = db.get_resource(&drive.as_str().into()).await.unwrap();
+        row.set_unsafe(
+            crate::urls::READ.into(),
+            vec![reader.subject.to_string()].into(),
+        )
+        .unwrap();
+        row.set_unsafe(field.clone(), crate::Value::Integer(3))
+            .unwrap();
+        row.save(&db).await.unwrap();
+        let bytes = db.get_loro_snapshot_bytes(&drive).unwrap();
+
+        let owner_id = "live-update-property-owner";
+        let reader_id = "live-update-property-reader";
+        let legacy_id = "live-update-property-legacy";
+        let (_, mut owner_rx) = register_as(owner_id, ForAgent::from(owner.clone()));
+        let (_, mut reader_rx) = register_as(reader_id, ForAgent::from(reader));
+        let (_, mut legacy_rx) = register_as(legacy_id, ForAgent::from(owner));
+        for id in [owner_id, reader_id] {
+            live_peers().get_mut(id).unwrap().update_properties = true;
+        }
+
+        send_live_resource_update(&db, &drive, &bytes, None).await;
+        for (id, rx) in [
+            (owner_id, &mut owner_rx),
+            (reader_id, &mut reader_rx),
+            (legacy_id, &mut legacy_rx),
+        ] {
+            let update = std::iter::from_fn(|| rx.try_recv().ok())
+                .find_map(|frame| {
+                    (frame.get(4) == Some(&super::super::protocol::tag::UPDATE))
+                        .then(|| super::super::protocol::decode_update(&frame[5..]))
+                        .flatten()
+                        .filter(|update| update.subject == drive)
+                })
+                .expect("every peer can read the row");
+            assert_eq!(update.loro_bytes, bytes);
+            let identities: Vec<_> = update.properties.iter().map(|p| p.id().unwrap()).collect();
+            if id == owner_id {
+                assert!(identities.contains(field));
+            } else {
+                assert!(
+                    identities.is_empty(),
+                    "{id} got the private Property identity"
+                );
+            }
+            live_peers().remove(id);
+        }
     }
 
     /// A live peer without read rights gets nothing for a private subject,

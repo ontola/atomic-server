@@ -202,6 +202,7 @@ impl Actor for CommitMonitor {
                             ..
                         } => {
                             addr.do_send(ExternalChange {
+                                property_ids: None,
                                 subject: subject.to_string(),
                                 // Without this the removal reaches only
                                 // subscribers of the subject itself, and the
@@ -429,6 +430,7 @@ async fn external_change(
         .filter(|s| !s.is_empty());
 
     Some(ExternalChange {
+        property_ids: resource.as_ref().and_then(property_ids),
         subject: subject.to_string(),
         drive: resource.as_ref().and_then(|r| r.get_drive()),
         loro_snapshot: Some(Arc::from(snapshot.into_boxed_slice())),
@@ -464,6 +466,7 @@ impl Handler<ExternalChange> for CommitMonitor {
         let store = &self.store;
         let subject_ref = &subject;
         let frames = SchemeFrames::new(
+            msg.property_ids.clone(),
             ws_v2::encode_change_frame(store, subject_ref, change),
             move || ws_v2::encode_change_frame_for_caps(store, subject_ref, change, &[] as &[&str]),
         );
@@ -1062,6 +1065,7 @@ impl Handler<CommitMessage> for CommitMonitor {
                     if let Some(frames) = encode_commit_frames(&store, &msg) {
                         for (connection, subscriber) in &allowed {
                             connection.do_send(SendFrame {
+                                property_ids: frames.property_ids.clone(),
                                 frame: frames.for_subscriber(subscriber),
                             });
                         }
@@ -1178,14 +1182,20 @@ impl Handler<CommitMessage> for CommitMonitor {
 /// first use and cached: most fan-outs never need it, and for a snapshot it
 /// is a second full copy of the state.
 struct SchemeFrames<'a> {
+    property_ids: Option<Arc<[String]>>,
     canonical: Arc<[u8]>,
     legacy: std::cell::OnceCell<Arc<[u8]>>,
     build_legacy: Box<dyn Fn() -> Arc<[u8]> + 'a>,
 }
 
 impl<'a> SchemeFrames<'a> {
-    fn new(canonical: Arc<[u8]>, build_legacy: impl Fn() -> Arc<[u8]> + 'a) -> Self {
+    fn new(
+        property_ids: Option<Arc<[String]>>,
+        canonical: Arc<[u8]>,
+        build_legacy: impl Fn() -> Arc<[u8]> + 'a,
+    ) -> Self {
         Self {
+            property_ids,
             canonical,
             legacy: std::cell::OnceCell::new(),
             build_legacy: Box::new(build_legacy),
@@ -1214,9 +1224,18 @@ fn send_scheme_frames(
             continue;
         }
         connection.do_send(SendFrame {
+            property_ids: frames.property_ids.clone(),
             frame: frames.for_subscriber(subscriber),
         });
     }
+}
+
+fn property_ids(resource: &atomic_lib::Resource) -> Option<Arc<[String]>> {
+    let ids = atomic_lib::property_identity::used_property_ids(
+        resource.get_propvals().keys().map(String::as_str),
+    )
+    .collect::<Vec<_>>();
+    (!ids.is_empty()).then(|| Arc::from(ids))
 }
 
 /// Encode the wire frame (`UPDATE` or `DESTROY`) for a `CommitMessage`,
@@ -1246,19 +1265,26 @@ fn encode_commit_frames<'a>(store: &'a Db, msg: &'a CommitMessage) -> Option<Sch
             commit_id: &commit_id,
         };
         let canonical = ws_v2::encode_change_frame(store, &commit.subject, change);
-        Some(SchemeFrames::new(canonical, move || {
-            // Rebuilt from `msg`, which outlives the fan-out: the commit id
-            // is recomputed rather than borrowed from this call's local.
-            let change = ws_v2::Change::Delta {
-                bytes: loro_update,
-                commit_id: &commit_id,
-            };
-            ws_v2::encode_change_frame_for_caps(store, &commit.subject, change, &[] as &[&str])
-        }))
+        Some(SchemeFrames::new(
+            msg.commit_response
+                .resource_new
+                .as_ref()
+                .and_then(property_ids),
+            canonical,
+            move || {
+                // Rebuilt from `msg`, which outlives the fan-out: the commit id
+                // is recomputed rather than borrowed from this call's local.
+                let change = ws_v2::Change::Delta {
+                    bytes: loro_update,
+                    commit_id: &commit_id,
+                };
+                ws_v2::encode_change_frame_for_caps(store, &commit.subject, change, &[] as &[&str])
+            },
+        ))
     } else if commit.destroy.unwrap_or(false) {
         let change = ws_v2::Change::Destroyed;
         let canonical = ws_v2::encode_change_frame(store, &commit.subject, change);
-        Some(SchemeFrames::new(canonical, move || {
+        Some(SchemeFrames::new(None, canonical, move || {
             ws_v2::encode_change_frame_for_caps(
                 store,
                 &commit.subject,

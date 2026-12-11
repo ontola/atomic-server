@@ -81,6 +81,7 @@ async fn ws_get_carries_commit_id() -> AtomicResult<()> {
                 commit_id,
                 is_snapshot,
                 is_push,
+                ..
             } = msg
             {
                 if s == subject {

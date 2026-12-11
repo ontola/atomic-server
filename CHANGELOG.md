@@ -7,7 +7,7 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
-- A fresh replica can resolve the datatype of a hashed Property used on a synced record even when the Property belongs to another drive the reader can access.
+- A fresh replica can resolve the datatype of a hashed Property used on a synced record even when the Property belongs to another drive the reader can access. Live updates can carry the definition when an edit introduces a field.
 
 - Cloud Vault: whether a deleted resource stays deleted no longer depends on the order of the device ids. A deletion wins over edits made without knowing of it, and a resource re-created after the deletion survives. This also holds when the deletion reached the vault in a checkpoint. Packs gain optional `recreated_after` and `deleted_at` fields that older clients ignore.
 - Cloud Vault: a tab that still has a deleted resource open no longer puts the deleted content back into a resource another device re-created under the same address. The pull hands the re-created resource to the tab in place of its copy.
