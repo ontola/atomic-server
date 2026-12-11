@@ -522,7 +522,7 @@ Everything else is open to an anonymous socket and gated per subject by
 | `4` | `MISSING_CLASS` | The commit names a class this node does not hold, so validation cannot run. Blocking, not terminal: the class may still arrive. |
 | `5` | `AUTH_REQUIRED` | The frame needs an authenticated session. `request_id = 0`. |
 | `6` | `SYNC_REJECTED` | A commit was refused by node enrollment/quota policy ("not enrolled" is told apart from quota by its message), or a `SYNC_PUSH` was refused as a whole. Keep local edits; stop unbounded retries. Commits carry their request ID; `SYNC_PUSH` uses `request_id = 0` and message `SYNC_PUSH rejected for drive <drive>: <reason>`. |
-| `7` | `UNAUTHORIZED_READ` | A subscription or a read-side reconcile frame was refused. `request_id = 0`. Message: `<FRAME> refused for <subject>: <reason>`. |
+| `7` | `UNAUTHORIZED_READ` | A subscription or a read-side reconcile frame was refused, including a `SYNC` for a drive the node does not hold (reason `drive not held here`). `request_id = 0`. Message: `<FRAME> refused for <subject>: <reason>`. |
 | `8` | `AUTH_FAILED` | An `AUTH` frame was refused. `request_id = 0`. |
 | `9` | `INVALID_SIGNATURE` | A `COMMIT` whose signature does not verify against its signer's key, or that has none. Terminal for that envelope: sign again. |
 | `10` | `IMMUTABLE_COMMIT` | The commit's subject is itself a Commit, which can never be edited. Terminal: drop the entry; nothing is lost. |
@@ -779,7 +779,9 @@ the hash:
 The server recomputes the hash over the subjects this session's agent may
 read and answers `SYNC_OK (0x31)` (in sync, nothing more is exchanged) or
 `SYNC_RESEND (0x38)`. A drive the agent cannot read answers `ERROR`
-`UNAUTHORIZED_READ`.
+`UNAUTHORIZED_READ`. A drive the node does not hold is answered with
+`SYNC_RESEND` when a first upload of it would be admitted (the probe enrolls
+nothing), else with that same `ERROR`.
 
 **2. Full state.** On `SYNC_RESEND` the client sends the version vectors of
 every subject it holds in the drive, computed for the probe:
@@ -789,6 +791,14 @@ every subject it holds in the drive, computed for the probe:
 ```
 
 The server walks the drive once, compares, and answers with the diff.
+
+When the server does not hold the drive and the client sent no entries for it
+either, the two empty states would hash and diff equal. The server then
+answers `ERROR` `UNAUTHORIZED_READ` with message
+`SYNC refused for <drive>: drive not held here`, never `SYNC_OK` or an empty
+`SYNC_DIFF`: a device that only knows the drive's id must not be told it is in
+sync with a node that has none of it. A client that holds entries of the drive
+gets the ordinary diff, so a first upload still works.
 
 A `SYNC` may also carry `"subjects": [...]`, which limits the reconcile to
 that set: the server builds version vectors for just those subjects and
