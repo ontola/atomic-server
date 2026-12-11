@@ -1773,7 +1773,12 @@ pub fn open_mount() -> Result<(), String> {
 pub struct VfsController {
   // Serialize mount/unmount while keeping the status read responsive.
   lifecycle: Mutex<()>,
-  running: Mutex<Option<(tokio::sync::mpsc::UnboundedSender<StopReply>, Arc<MountAccess>)>>,
+  running: Mutex<
+    Option<(
+      tokio::sync::mpsc::UnboundedSender<StopReply>,
+      Arc<MountAccess>,
+    )>,
+  >,
   mount_path: Mutex<Option<String>>,
 }
 
@@ -2170,6 +2175,15 @@ mod tests {
       ));
       subject
     };
+    // A periodic durable flush can briefly hold the last redb handle after the
+    // foreground store is dropped. Wait for that handle to release this path.
+    tokio::time::timeout(std::time::Duration::from_secs(5), async {
+      while atomic_lib::db::recovery::OpenFileGuard::acquire(&dir.join("atomic.redb")).is_err() {
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+      }
+    })
+    .await
+    .expect("the original database handle should close");
     let reopened = Db::init_redb_file(&dir, None, &dir.join("uploads"))
       .await
       .unwrap();
@@ -2231,8 +2245,8 @@ mod tests {
     assert_eq!(read_blob(&store, &resource).unwrap(), b"orXginal");
   }
 
-  async fn file_without_cached_bytes() -> (Db, AtomicNfsFs, fileid3, String) {
-    let store = Db::init_temp("vfs_replace_uncached").await.unwrap();
+  async fn file_without_cached_bytes(db_name: &str) -> (Db, AtomicNfsFs, fileid3, String) {
+    let store = Db::init_temp(db_name).await.unwrap();
     let drive = store.create_drive("Drive").await.unwrap();
     let fs = AtomicNfsFs::new(store.clone());
     let drive_id = fs.ids.get_or_alloc(&drive);
@@ -2255,12 +2269,12 @@ mod tests {
 
   #[tokio::test]
   async fn complete_overwrites_do_not_require_the_original_file_bytes() {
-    for replacement in [
-      b"original".as_slice(),
-      b"replaced".as_slice(),
-      b"a longer replacement".as_slice(),
+    for (db_name, replacement) in [
+      ("vfs_overwrite_identical", b"original".as_slice()),
+      ("vfs_overwrite_same_length", b"replaced".as_slice()),
+      ("vfs_overwrite_longer", b"a longer replacement".as_slice()),
     ] {
-      let (store, fs, id, subject) = file_without_cached_bytes().await;
+      let (store, fs, id, subject) = file_without_cached_bytes(db_name).await;
       fs.write(id, 0, replacement).await.unwrap();
       flush_ready(&store, &fs.staging, false).await.unwrap();
       let resource = store.get_resource(&Subject::from(subject)).await.unwrap();
@@ -2270,7 +2284,7 @@ mod tests {
 
   #[tokio::test]
   async fn truncating_to_zero_does_not_require_the_original_file_bytes() {
-    let (store, fs, id, subject) = file_without_cached_bytes().await;
+    let (store, fs, id, subject) = file_without_cached_bytes("vfs_truncate_uncached").await;
     let mut resize = no_op_sattr();
     resize.size = set_size3::size(0);
     fs.setattr(id, resize).await.unwrap();
