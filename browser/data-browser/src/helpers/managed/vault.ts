@@ -1980,8 +1980,9 @@ export async function downloadVaultObjects<T>(
                 return onMissing(object);
               }
 
-              throw new Error(
+              throw new VaultRequestError(
                 `Vault download failed for ${object.object_key} (${response.status})`,
+                response.status,
               );
             },
           );
@@ -2556,16 +2557,29 @@ export type PullOutcome = {
 /** Objects per `vaultImport` call, so a long catch-up is not held in memory whole. */
 const PULL_IMPORT_BATCH = 16;
 
+const PULL_RETRY_MIN_MS = 60_000;
+const PULL_RETRY_MAX_MS = 5 * PULL_RETRY_MIN_MS;
+
+type PullBackoff = { state: string; delay: number; retryAt: number };
+
 /**
- * Pulls that ended with history still missing, by the vault state they saw.
- * The same state would end the same way, so it is not downloaded again every
- * minute. In memory: a reload tries once more.
+ * Pace retries for history that could not be applied. Storage repairs and
+ * new local dependencies can make that same history usable without changing
+ * the server's lane heads. Backoff belongs to one database and device lane.
  */
-const stuckPulls = new Map<string, string>();
+let stuckPulls = new WeakMap<VaultCapableDb, Map<string, PullBackoff>>();
 
 /** Only in tests. */
 export function forgetStuckPulls(): void {
-  stuckPulls.clear();
+  stuckPulls = new WeakMap();
+}
+
+function isRetryablePullDownload(error: unknown): boolean {
+  if (error instanceof VaultTimeoutError || error instanceof TypeError)
+    return true;
+  if (!(error instanceof VaultRequestError)) return false;
+
+  return [404, 408, 410, 429].includes(error.status) || error.status >= 500;
 }
 
 /**
@@ -2643,21 +2657,29 @@ async function pullDriveLocked({
     published,
   );
 
+  const pullId = JSON.stringify([drivePseudonym, devicePubkey]);
+  const backoffs = stuckPulls.get(db);
+
   if (!idle.behind) {
-    stuckPulls.delete(drivePseudonym);
+    backoffs?.delete(pullId);
 
     return { ...outcome, state };
   }
 
-  const seen = JSON.stringify([Object.entries(state.lanes).sort(), published]);
+  // As in a backup pass, the key must belong to the epoch read from the vault.
+  const currentEpoch = state.enrollment.key_epoch ?? 1;
+  const seen = JSON.stringify([
+    Object.entries(state.lanes).sort(),
+    published,
+    currentEpoch,
+    driveKeyEpoch,
+  ]);
+  const backoff = backoffs?.get(pullId);
 
-  if (stuckPulls.get(drivePseudonym) === seen) {
+  if (backoff?.state === seen && Date.now() < backoff.retryAt) {
     return { ...outcome, status: 'partial', state };
   }
 
-  // As in a backup pass: the epoch comes from the state just read, and the
-  // key has to match it or nothing in the vault opens.
-  const currentEpoch = state.enrollment.key_epoch ?? 1;
   let keyEpoch = driveKeyEpoch;
 
   if (keyEpoch !== currentEpoch) {
@@ -2668,6 +2690,12 @@ async function pullDriveLocked({
     }
 
     ({ driveKey, keyEpoch } = await refreshDriveKey());
+
+    if (keyEpoch !== currentEpoch) {
+      throw new Error(
+        /* @wc-ignore */ `The stored key envelope wraps epoch ${keyEpoch} but the drive is at epoch ${currentEpoch}; download cannot continue safely.`,
+      );
+    }
   }
 
   const listed = (await listVaultObjects(drivePseudonym, signal)).filter(
@@ -2679,19 +2707,42 @@ async function pullDriveLocked({
   const removed = new Set<string>();
   let unreadable = 0;
   let previous: string | undefined;
+  let interrupted = false;
 
   const importObjects = async (objects: VaultObject[]) => {
     signal?.throwIfAborted();
-    const bodies = await downloadVaultObjects(
-      drivePseudonym,
-      objects,
-      async response => new Uint8Array(await response.arrayBuffer()),
-      undefined,
-      undefined,
-      signal,
-    );
+    let bodies: Uint8Array[];
+
+    try {
+      bodies = await downloadVaultObjects(
+        drivePseudonym,
+        objects,
+        async response => new Uint8Array(await response.arrayBuffer()),
+        undefined,
+        undefined,
+        signal,
+      );
+    } catch (error) {
+      // A later transport failure cannot roll back a completed batch. Report
+      // its changes so the caller can refresh the live rows before the next
+      // pull, whose cursor will already be past that batch.
+      if (
+        signal?.aborted ||
+        outcome.objects === 0 ||
+        !isRetryablePullDownload(error)
+      ) {
+        throw error;
+      }
+
+      await beforeImport?.();
+      signal?.throwIfAborted();
+
+      return false;
+    }
+
     signal?.throwIfAborted();
     await beforeImport?.();
+    signal?.throwIfAborted();
     const result = await db.vaultImport(
       driveKey,
       keyEpoch,
@@ -2702,6 +2753,7 @@ async function pullDriveLocked({
         sealed: bodies[i],
       })),
     );
+    signal?.throwIfAborted();
 
     outcome.objects += objects.length;
     unreadable += result.objectsUnreadable;
@@ -2715,13 +2767,15 @@ async function pullDriveLocked({
       removed.delete(subject);
       changed.add(subject);
     }
+
+    return true;
   };
 
   // Each round either imports something new or is the last. A round that
   // left updates waiting is planned again: what they waited on may have come
   // in with a later object. Only when the plan stops changing is the pull
   // called partial.
-  for (let round = 0; round < 8; round++) {
+  rounds: for (let round = 0; round < 8; round++) {
     const plan = await db.vaultPullPlan(
       drivePseudonym,
       devicePubkey,
@@ -2751,13 +2805,13 @@ async function pullDriveLocked({
       return object;
     });
 
-    if (plan.anchor) {
-      // The checkpoint decides the order everything else is applied in, so
-      // this one import takes the whole plan, like a restore.
-      await importObjects(objects);
-    } else {
-      for (let i = 0; i < objects.length; i += PULL_IMPORT_BATCH) {
-        await importObjects(objects.slice(i, i + PULL_IMPORT_BATCH));
+    // A checkpoint determines the replay order for everything in its plan.
+    const batchSize = plan.anchor ? objects.length : PULL_IMPORT_BATCH;
+
+    for (let i = 0; i < objects.length; i += batchSize) {
+      if (!(await importObjects(objects.slice(i, i + batchSize)))) {
+        interrupted = true;
+        break rounds;
       }
     }
 
@@ -2767,11 +2821,19 @@ async function pullDriveLocked({
   outcome.changedSubjects = [...changed];
   outcome.removedSubjects = [...removed];
 
-  if (unreadable > 0) {
-    stuckPulls.set(drivePseudonym, seen);
+  if (interrupted) {
+    outcome.status = 'partial';
+  } else if (unreadable > 0) {
+    const delay =
+      backoff?.state === seen
+        ? Math.min(backoff.delay * 2, PULL_RETRY_MAX_MS)
+        : PULL_RETRY_MIN_MS;
+    const attempts = backoffs ?? new Map<string, PullBackoff>();
+    attempts.set(pullId, { state: seen, delay, retryAt: Date.now() + delay });
+    if (!backoffs) stuckPulls.set(db, attempts);
     outcome.status = 'partial';
   } else {
-    stuckPulls.delete(drivePseudonym);
+    backoffs?.delete(pullId);
     outcome.status = 'pulled';
   }
 

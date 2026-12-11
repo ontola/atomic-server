@@ -18,28 +18,6 @@ import {
 
 const DRIVE = 'did:ad:drive';
 const ONTOLOGY = 'did:ad:ontology';
-const websiteFixture = vi.hoisted(() => ({
-  cases: new Map<string, (fixtures: { page: unknown }) => Promise<void>>(),
-  before: vi.fn(),
-  connected: vi.fn(),
-  synced: vi.fn(),
-}));
-
-// Playwright is owned by E2E's workspace; mock the entry its spec imports.
-vi.mock('../../../../e2e/node_modules/@playwright/test/index.mjs', () => ({
-  test: (
-    title: string,
-    run: (fixtures: { page: unknown }) => Promise<void>,
-  ) => {
-    websiteFixture.cases.set(title, run);
-  },
-  expect: vi.fn(),
-}));
-vi.mock('../../../../e2e/tests/test-utils', () => ({
-  before: websiteFixture.before,
-  waitForServerConnected: websiteFixture.connected,
-  waitForSynced: websiteFixture.synced,
-}));
 const legacy = {
   project: 'did:ad:legacy-project',
   export: 'did:ad:legacy-export',
@@ -278,85 +256,6 @@ describe('migrate on write', () => {
 });
 
 describe('createWebsite', () => {
-  it('the unreadable-content browser fixture waits for connection and initial writes before authoring', async () => {
-    // Execute the real spec without merging E2E's separate Window declarations
-    // into the app TypeScript project; E2E has its own typecheck.
-    await vi.importActual('../../../../e2e/tests/website-errors.spec.ts');
-    const run = websiteFixture.cases.get(
-      'unreadable website content reports an error, stops loading and recovers',
-    )!;
-
-    const gate = () => {
-      let release!: () => void;
-      const pending = new Promise<void>(resolve => {
-        release = resolve;
-      });
-
-      return { pending, release: () => release() };
-    };
-
-    const connectionEntered = gate();
-    const connected = gate();
-    const syncEntered = gate();
-    const synced = gate();
-    let serverConnected = false;
-    let initialWritesSettled = false;
-    const site = fakeResource('did:ad:site');
-    site.save.mockImplementation(async () =>
-      serverConnected && initialWritesSettled ? 'saved' : 'queued',
-    );
-    const store = fakeStore({
-      getDrive: () => DRIVE,
-      getServerUrl: () => 'http://localhost:9883',
-      newResource: vi.fn(async () => site),
-    });
-    vi.stubGlobal('window', {
-      store,
-      atomicE2E: { websiteModel: { createWebsite, starterWebsite } },
-    });
-    websiteFixture.before.mockResolvedValue(undefined);
-    websiteFixture.connected.mockImplementation(async () => {
-      connectionEntered.release();
-      await connected.pending;
-      serverConnected = true;
-    });
-    websiteFixture.synced.mockImplementation(async () => {
-      expect(serverConnected).toBe(true);
-      syncEntered.release();
-      await synced.pending;
-      initialWritesSettled = true;
-    });
-    // Stop after actual authoring succeeds; the remaining UI journey belongs
-    // to Playwright, not this controlled setup/readiness regression.
-    const navigationReached = new Error('website fixture ready for navigation');
-    const page = {
-      on: vi.fn(),
-      evaluate: async (callback: () => unknown) => callback(),
-      url: () => 'http://localhost:9883/app/show',
-      goto: vi.fn(async () => {
-        throw navigationReached;
-      }),
-    };
-
-    try {
-      const fixture = run({ page });
-      // Before the fix, the real createWebsite rejects its queued save here.
-      await Promise.race([connectionEntered.pending, fixture]);
-      expect(store.newResource).not.toHaveBeenCalled();
-      connected.release();
-      await Promise.race([syncEntered.pending, fixture]);
-      expect(store.newResource).not.toHaveBeenCalled();
-      synced.release();
-      await expect(fixture).rejects.toBe(navigationReached);
-      expect(site.save).toHaveBeenCalledTimes(1);
-      expect(page.goto).toHaveBeenCalledOnce();
-    } finally {
-      connected.release();
-      synced.release();
-      vi.unstubAllGlobals();
-    }
-  });
-
   it('creates the fixed class and property without creating a schema', async () => {
     const store = fakeStore();
     const site = await createWebsite(asStore(store), DRIVE, config);

@@ -6,6 +6,7 @@ import {
   useRef,
   useState,
   type JSX,
+  type CSSProperties,
   type RefObject,
 } from 'react';
 import { styled } from 'styled-components';
@@ -16,6 +17,7 @@ import {
   FaComment,
   FaGear,
   FaInfo,
+  FaListCheck,
   FaPlug,
   FaTrash,
   FaUser,
@@ -257,12 +259,13 @@ function AccountMenuRow({
           items={items}
           searchable={false}
         />
-        {/* Also in the menu; these are checked often enough for their own
-         * button. All muted like the menu's items. */}
+        {/* Checked often enough for their own button. All muted like the
+         * menu's items, and a little tighter so the name keeps its room. */}
         {agent && (
           <BellWrap>
             <IconButton
               color='textLight'
+              style={compactIcon}
               title={unreadLabel ?? 'Notifications'}
               aria-label={unreadLabel ?? 'Notifications'}
               data-testid='sidebar-notifications-button'
@@ -273,8 +276,21 @@ function AccountMenuRow({
             {unread > 0 && <BellDot aria-hidden />}
           </BellWrap>
         )}
+        {agent && (
+          <IconButton
+            color='textLight'
+            style={compactIcon}
+            title='My tasks'
+            aria-label='My tasks'
+            data-testid='sidebar-my-tasks-button'
+            onClick={goTo(paths.myTasks)}
+          >
+            <FaListCheck />
+          </IconButton>
+        )}
         <IconButton
           color='textLight'
+          style={compactIcon}
           title={`Sync: ${getSyncLabel(syncStatus)}`}
           aria-label='Sync'
           data-testid='sidebar-sync-button'
@@ -284,6 +300,7 @@ function AccountMenuRow({
         </IconButton>
         <IconButton
           color='textLight'
+          style={compactIcon}
           title='Settings'
           aria-label='Settings'
           data-testid='sidebar-settings-button'
@@ -398,6 +415,10 @@ function useInstallPrompt(): [install: () => void, available: boolean] {
 
   return [install, available];
 }
+
+/** Four icon buttons share the row with the name: less padding than an
+ * IconButton's default keeps the name from truncating to its first letter. */
+const compactIcon = { '--button-padding': '0.3em' } as CSSProperties;
 
 const Row = styled.div`
   display: flex;

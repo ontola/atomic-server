@@ -1,8 +1,7 @@
-import { describe, it, vi } from 'vitest';
+import { describe, it } from 'vitest';
 import { Collection } from './collection.js';
 import type { ClientDbQueryResult, ClientDbWorker } from './client-db.js';
 import { core } from './index.js';
-import { collections } from './ontologies/collections.js';
 import { Store } from './store.js';
 
 /**
@@ -119,7 +118,6 @@ describe('a query that outruns the WebSocket handshake', () => {
         count: 0,
         aggregates: [],
       }),
-      putResourceWithSnapshot: async () => undefined,
     }) as unknown as ClientDbWorker;
 
   it('waits for the connection instead of resolving an empty page', async ({
@@ -151,78 +149,5 @@ describe('a query that outruns the WebSocket handshake', () => {
     await ready;
 
     expect(resolved).toBe(true);
-  });
-
-  it('fills an unanswered table after a late authenticated connection', async ({
-    expect,
-  }) => {
-    const server = 'https://example.com';
-    const drive = 'did:ad:resource:drive-a';
-    const table = 'did:ad:resource:table';
-    const rowClass = 'did:ad:resource:row-class';
-    const rows = ['did:ad:row-a', 'did:ad:row-b', 'did:ad:row-c'];
-    const filters = [{ property: core.properties.isA, value: rowClass }];
-    const store = new Store({ serverUrl: server, connect: false });
-    store.setDrive(drive);
-    store.setClientDb(unpopulatedClientDb());
-    const requests: URL[] = [];
-    store.injectFetch(async input => {
-      const url = new URL(String(input));
-      requests.push(url);
-
-      return new Response(
-        JSON.stringify({
-          '@id': url.href,
-          [collections.properties.members]: rows,
-          [collections.properties.totalMembers]: rows.length,
-        }),
-        { status: 200 },
-      );
-    });
-
-    vi.useFakeTimers();
-
-    try {
-      const collection = new Collection(store, server, {
-        page_size: '30',
-        include_nested: false,
-        drive,
-        property: core.properties.parent,
-        value: table,
-        filters,
-      });
-      const firstLoad = collection.waitForReady();
-      await vi.advanceTimersByTimeAsync(3_001);
-      await firstLoad;
-      expect(requests).toHaveLength(0);
-      expect(collection.totalMembers).toBe(0);
-
-      // In a signed-in session the WebSocket reports connected after AUTH_OK.
-      store.setServerConnected(true);
-      await vi.advanceTimersByTimeAsync(0);
-      await collection.waitForReady();
-      expect(collection.totalMembers).toBe(rows.length);
-      expect(
-        await Promise.all(rows.map((_, i) => collection.getMemberWithIndex(i))),
-      ).toEqual(rows);
-      expect(requests).toHaveLength(1);
-      expect(requests[0]?.pathname).toBe('/query');
-      expect(requests[0]?.searchParams.get('drive')).toBe(drive);
-      expect(requests[0]?.searchParams.get('property')).toBe(
-        core.properties.parent,
-      );
-      expect(requests[0]?.searchParams.get('value')).toBe(table);
-      expect(requests[0]?.searchParams.get('filters')).toBe(
-        JSON.stringify(filters),
-      );
-
-      // A later reconnect should leave an already-answered query alone.
-      store.setServerConnected(false);
-      store.setServerConnected(true);
-      await vi.advanceTimersByTimeAsync(3_001);
-      expect(requests).toHaveLength(1);
-    } finally {
-      vi.useRealTimers();
-    }
   });
 });

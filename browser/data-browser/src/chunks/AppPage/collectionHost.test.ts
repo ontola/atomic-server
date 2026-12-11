@@ -1,5 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
-import { commits, core, type Resource, type Store } from '@tomic/lib';
+import {
+  commits,
+  core,
+  Datatype,
+  type Property,
+  type Resource,
+  type Store,
+} from '@tomic/lib';
 import type { CollectionViewHost } from '@tomic/resource-ui/collectionView';
 
 import { collectionRequest } from './collectionHost';
@@ -67,7 +74,7 @@ function fixture() {
     createRow: vi.fn(async () => mine as unknown as Resource),
   } as unknown as CollectionViewHost;
 
-  return { store, context, mine, readonly, filtered, other };
+  return { store, context, resources, mine, readonly, filtered, other };
 }
 
 describe('scoped collection view host', () => {
@@ -98,6 +105,55 @@ describe('scoped collection view host', () => {
       'props',
       'urn:private-field',
     ]);
+  });
+
+  it('names the resources a shown reference column points at', async () => {
+    const { store, context, resources, mine } = fixture();
+    const assignees = 'urn:assignees';
+    const agent = 'atomic:agent:abc';
+    const gone = 'atomic:agent:gone';
+    const property: Property = {
+      subject: assignees,
+      shortname: 'assignees',
+      datatype: Datatype.RESOURCEARRAY,
+      description: '',
+    };
+    context.properties = [property];
+    context.columns = [property];
+    (mine.getPropVals() as Record<string, unknown>)[assignees] = [agent, gone];
+    resources.set(assignees, {
+      subject: assignees,
+      title: 'Assignees',
+      get: (prop: string) =>
+        prop === core.properties.name ? 'Assignees' : undefined,
+    } as never);
+    resources.set(agent, {
+      subject: agent,
+      title: 'Dev User',
+      get: () => undefined,
+    } as never);
+    resources.set(gone, {
+      subject: gone,
+      error: new Error('Not found'),
+      get: () => undefined,
+    } as never);
+
+    const snapshot = await collectionRequest(
+      store,
+      context,
+      { action: 'snapshot' },
+      active,
+    );
+
+    // Views label values from `options` and otherwise print the subject.
+    expect(snapshot).toMatchObject({
+      properties: [{ subject: assignees, title: 'Assignees' }],
+      options: { [assignees]: [{ subject: agent, title: 'Dev User' }] },
+      rows: [{ props: { [assignees]: [agent, gone] } }, {}],
+    });
+    expect(
+      (snapshot as { options: Record<string, unknown[]> }).options[assignees],
+    ).toHaveLength(1);
   });
 
   it('rejects filtered, foreign and read-only writes', async () => {

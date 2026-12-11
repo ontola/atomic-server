@@ -1490,6 +1490,11 @@ describe('restoreListedDrives', () => {
       'did:ad:already-here',
     ]);
     store.registerUnhostedDrive('did:ad:already-here');
+    vi.spyOn(store, 'getLocalResource').mockImplementation(async subject => {
+      if (subject !== 'did:ad:already-here') throw new Error('Missing locally');
+
+      return new Resource(subject);
+    });
     const deps = fakeDeps({
       listVaultDrives: vi.fn(async () => [
         enrollment,
@@ -1507,6 +1512,20 @@ describe('restoreListedDrives', () => {
         .mock.calls.map(([args]) => args.driveSubject),
     ).toEqual([DRIVE]);
     expect(isBackedUpInVault(DRIVE)).toBe(true);
+  });
+
+  it('restores a listed drive whose unhosted marker outlived its data', async () => {
+    const store = await homeListing(['did:ad:home', DRIVE]);
+    store.registerUnhostedDrive(DRIVE);
+    vi.spyOn(store, 'getLocalResource').mockRejectedValue(
+      new Error('Missing locally'),
+    );
+    const deps = fakeDeps();
+
+    const outcomes = await restoreListedDrives(store, 'did:ad:home', deps);
+
+    expect(outcomes.map(outcome => outcome.status)).toEqual(['restored']);
+    expect(deps.restoreDrive).toHaveBeenCalledOnce();
   });
 
   it('asks nothing when the home lists no other drive, or there is no account', async () => {

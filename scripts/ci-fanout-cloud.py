@@ -86,10 +86,9 @@ def validate_config(config):
     if Path(config['root']).is_relative_to(mount) or Path(config['credentials']).is_relative_to(mount) or Path(config['repo']).is_relative_to(mount):
         raise ValueError('credentials, runtime and source must stay on the boot disk')
     accounts = fanout.get('accounts')
-    minimum_nodes = 1 if fanout.get('check_only') in ('flutter-test', 'browser-focused') else 2
     if (not isinstance(accounts, list) or len(accounts) != 1 or not isinstance(accounts[0], dict)
-            or type(accounts[0].get('nodes')) is not int or not minimum_nodes <= accounts[0]['nodes'] <= 35):
-        raise ValueError('fanout requires one account and between ' + str(minimum_nodes) + ' and 35 test machines')
+            or type(accounts[0].get('nodes')) is not int or not 2 <= accounts[0]['nodes'] <= 35):
+        raise ValueError('fanout requires one account and between two and 35 test machines')
     total = accounts[0]['nodes']
     expected = dict(account, nodes=total)
     if accounts != [expected] or fanout.get('batch_key') != config['batch_key'] or fanout.get('source_commit') != config['source_commit']:
@@ -707,13 +706,9 @@ def _persist_evidence_locked(config, final=False, retrying=False, completed_stat
     if 'worker_budget' in state.get('plan', {}):
         summary['worker_budget'] = state['plan']['worker_budget']
     if config['fanout_config'].get('check_only'):
-        focused = config['fanout_config']['check_only'] == 'browser-focused'
-        summary.update(validation_scope='selected-browser' if focused else 'selected-check', selected_check=config['fanout_config']['check_only'],
+        summary.update(validation_scope='selected-check', selected_check=config['fanout_config']['check_only'],
                        selected_check_receipt=state.get('selected_check_receipt'),
                        validation_completed_at=state.get('validation_completed_at'))
-        if focused:
-            summary.update(focused_browser=config['fanout_config']['focused_browser'],
-                           selected_browser_receipt=state.get('selected_browser_receipt'))
     if config['fanout_config'].get('cold_scratch_gib'):
         summary.update(storage_mode='cold-scratch', scratch_storage_hourly_usd_estimate=config['expected_scratch_volume_hourly_rate'],
                        scratch_cleanup=read_json(runtime / 'scratch-cleanup.json'))
@@ -1195,12 +1190,8 @@ def status_snapshot(config):
     nodes = state.get('nodes', {})
     checks = sorted({name[6:] for node in nodes.values() for name, result in node.get('phase_results', {}).items()
                      if name.startswith('check-') and result.get('status') in ('passed', 'failed')})
-    scope = ({'validation_scope': 'selected-browser' if config['fanout_config']['check_only'] == 'browser-focused' else 'selected-check',
-              'selected_check': config['fanout_config']['check_only']}
+    scope = ({'validation_scope': 'selected-check', 'selected_check': config['fanout_config']['check_only']}
              if config['fanout_config'].get('check_only') else {})
-    if config['fanout_config'].get('check_only') == 'browser-focused':
-        scope.update(focused_browser=config['fanout_config']['focused_browser'],
-                     selected_browser_receipt=state.get('selected_browser_receipt'))
     if 'worker_budget' in state.get('plan', {}):
         scope['worker_budget'] = state['plan']['worker_budget']
     return {**scope, 'source_commit': state.get('source_commit', config['source_commit']), 'status': state.get('status', 'not-started'),

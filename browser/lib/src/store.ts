@@ -6580,10 +6580,6 @@ export class Store {
 
     if (connected) {
       this.collectionPagesAnsweredByServer.clear();
-
-      for (const collection of this.liveBulkRefreshables()) {
-        collection.resumeAfterConnection?.()?.catch(() => undefined);
-      }
     }
 
     if (!connected) {
@@ -9137,9 +9133,7 @@ export class Store {
     });
   }
 
-  private bulkRefreshables = new Set<
-    WeakRef<Parameters<Store['registerBulkRefreshable']>[0]>
-  >();
+  private bulkRefreshables = new Set<WeakRef<{ refresh(): Promise<void> }>>();
 
   /** Collections register here so that a bulk pull, which stores resources in
    *  the database worker without announcing each one, can tell them to ask the
@@ -9147,27 +9141,21 @@ export class Store {
    *  alive for it. */
   public registerBulkRefreshable(collection: {
     refresh(): Promise<void>;
-    resumeAfterConnection?(): Promise<void> | undefined;
   }): void {
     this.bulkRefreshables.add(new WeakRef(collection));
-  }
-
-  private *liveBulkRefreshables() {
-    for (const ref of this.bulkRefreshables) {
-      const collection = ref.deref();
-
-      if (!collection) {
-        this.bulkRefreshables.delete(ref);
-      } else {
-        yield collection;
-      }
-    }
   }
 
   /** Resources were stored without a notification each (see
    *  `WSClient.applyPulledStates`): re-run the queries that are still alive. */
   public notifyBulkApplied(): void {
-    for (const collection of this.liveBulkRefreshables()) {
+    for (const ref of this.bulkRefreshables) {
+      const collection = ref.deref();
+
+      if (!collection) {
+        this.bulkRefreshables.delete(ref);
+        continue;
+      }
+
       collection.refresh().catch(() => undefined);
     }
   }

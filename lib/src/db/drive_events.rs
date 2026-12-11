@@ -45,6 +45,43 @@ pub struct DriveEvent {
     /// Triggers read their enter and leave edges from here.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub edges: Vec<(String, bool)>,
+    /// Who signed the commit. None when the change arrived as a replica
+    /// (peer sync), which carries no signer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub signer: Option<String>,
+    /// The resource's Loro version vectors right before and right after the
+    /// commit (base64 of `VersionVector::encode`), so a consumer can read
+    /// both states from the resource's history ([`DriveEvent::states`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub versions: Option<(String, String)>,
+}
+
+impl DriveEvent {
+    /// The resource as it was right before and right after this event's
+    /// commit, read from its stored Loro history. None when the event carries
+    /// no versions (a replica, a destroy) or the history no longer reaches
+    /// back (a shallow snapshot).
+    pub fn states(&self, store: &Db) -> Option<(Resource, Resource)> {
+        use base64::Engine;
+        let (before, after) = self.versions.as_ref()?;
+        let subject = Subject::from(self.subject.clone());
+        let doc =
+            crate::loro::AtomicLoroDoc::from_snapshot(&store.get_loro_snapshot(&subject)?).ok()?;
+        let at = |encoded: &str| -> Option<Resource> {
+            let bytes = base64::engine::general_purpose::STANDARD
+                .decode(encoded)
+                .ok()?;
+            let vv = loro::VersionVector::decode(&bytes).ok()?;
+            let frontiers = doc.doc().vv_to_frontiers(&vv);
+            let past = doc
+                .fork_at(&crate::loro::VersionID::from_frontiers(&frontiers))
+                .ok()?;
+            let mut out = Resource::new(self.subject.clone());
+            out.apply_state_doc(past).ok()?;
+            Some(out)
+        };
+        Some((at(before)?, at(after)?))
+    }
 }
 
 /// Which events a consumer wants. Every field that is set must match.
@@ -167,6 +204,8 @@ impl PendingEvent {
                 props,
                 at_ms: crate::utils::now(),
                 edges: Vec::new(),
+                signer: None,
+                versions: None,
             },
         })
     }
@@ -174,6 +213,24 @@ impl PendingEvent {
     /// The subject the event is about, as [`pure`] names it.
     pub(crate) fn subject_id(&self) -> String {
         pure(&self.event.subject)
+    }
+
+    /// What only a commit knows: its signer, and the versions before and
+    /// after it.
+    pub(crate) fn with_commit(mut self, response: &crate::commit::CommitResponse) -> Self {
+        use base64::Engine;
+        let b64 = |vv: &loro::VersionVector| {
+            base64::engine::general_purpose::STANDARD.encode(vv.encode())
+        };
+        self.event.signer = Some(response.commit.signer.to_string());
+        let after = response
+            .resource_new
+            .as_ref()
+            .and_then(|r| r.loaded_oplog_vv());
+        if let (Some(before), Some(after)) = (&response.vv_before, after) {
+            self.event.versions = Some((b64(before), b64(&after)));
+        }
+        self
     }
 
     pub(crate) fn with_edges(mut self, edges: Vec<(String, bool)>) -> Self {
