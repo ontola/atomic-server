@@ -10,6 +10,7 @@ import App from './App';
 import { captureSecretFragment } from './helpers/secretFragment';
 import { initSentry } from './helpers/sentry';
 import { reloadOnStaleChunk } from './helpers/staleChunkReload';
+import { markBootEntryLoaded } from './helpers/bootRecovery';
 import {
   afterNextPaint,
   hideBootSplashWhenSettled,
@@ -22,6 +23,9 @@ import './helpers/wheelSession';
 // Side-effect import: queues atomic:// deep links forwarded by the Tauri
 // shell so a link that launched the app isn't lost before React mounts.
 import './helpers/deepLinkQueue';
+
+// Every static import succeeded; a later failed load gets its own bounded retry.
+markBootEntryLoaded();
 
 /**
  * Polyfill for crypto.subtle.digest in non-secure contexts (e.g., local IPs).

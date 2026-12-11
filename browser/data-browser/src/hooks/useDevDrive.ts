@@ -54,7 +54,8 @@ export function useDevDrive() {
     setLoading(true);
 
     try {
-      setServer(resolveDevServer());
+      const server = new URL(resolveDevServer()).origin;
+      setServer(server);
 
       const agentKeys = await Agent.generateKeyPair();
       const agentDID = agentSubject(agentKeys.publicKey);
@@ -63,6 +64,21 @@ export function useDevDrive() {
 
       store.setAgent(newAgent);
       await store.waitForClientDb(10_000);
+
+      // A disabled Local DB resolves the attach wait immediately. Dev drives
+      // are server-backed, so do not enter offline persistence before AUTH_OK.
+      const connection = store.getDefaultWebSocket();
+      if (!connection)
+        throw new Error('dev-drive server connection is unavailable');
+      await connection.authenticate();
+      if (!(await store.waitForServerConnected(10_000)))
+        throw new Error('dev-drive server is not connected');
+      if (
+        store.getAgent() !== newAgent ||
+        store.getServerUrl() !== server ||
+        store.getDefaultWebSocket() !== connection
+      )
+        throw new Error('dev-drive server or identity changed during setup');
 
       // `agentName` pipes `DEV_DRIVE_AGENT_NAME` into the same
       // agent-resource save that `createDrive` already does (to wire up

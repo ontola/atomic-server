@@ -317,7 +317,9 @@ to the custom OCI probe module. Standalone Dagger calls use constructor
 
 An optional `"worker_profile": "64-core"` chooses 32 HTTP workers and 24
 Playwright workers per host; `"32-core"` chooses 16 and 12, and `"4-core"`
-chooses 4 HTTP workers and 2 Playwright workers. These are opt-in
+chooses 4 HTTP workers and 1 Playwright worker. Heavy IAP installation journeys
+can saturate four cores with two browser workers and exhaust their total test
+budgets; larger profiles retain their existing concurrency. These are opt-in
 measurement profiles, not demonstrated fastest settings. Explicit `workers` or
 `server_workers` values override their respective profile defaults, including
 `workers: 1` and `server_workers: 0`. Without a profile the existing defaults

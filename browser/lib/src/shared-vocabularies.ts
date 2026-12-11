@@ -79,6 +79,79 @@ export const websiteSchema = {
   },
 } as const;
 
+/** Shared integration metadata; legacy drive-local bindings remain readable. */
+export const syncablesSchema = {
+  properties: {
+    'builtin-app': 'https://atomicdata.dev/syncables/v1/properties/builtin-app',
+    'syncable-legacy-accounts':
+      'https://atomicdata.dev/syncables/v1/properties/syncable-legacy-accounts',
+    'syncable-api-document':
+      'https://atomicdata.dev/syncables/v1/properties/syncable-api-document',
+    'syncable-api-selection':
+      'https://atomicdata.dev/syncables/v1/properties/syncable-api-selection',
+    'syncable-platform-setup':
+      'https://atomicdata.dev/syncables/v1/properties/syncable-platform-setup',
+    'syncable-principal-app-index':
+      'https://atomicdata.dev/syncables/v1/properties/syncable-principal-app-index',
+    'syncable-principal-app-key':
+      'https://atomicdata.dev/syncables/v1/properties/syncable-principal-app-key',
+    'syncable-principal-app-ready':
+      'https://atomicdata.dev/syncables/v1/properties/syncable-principal-app-ready',
+    'syncable-principal-app-target':
+      'https://atomicdata.dev/syncables/v1/properties/syncable-principal-app-target',
+    'syncable-platform-index':
+      'https://atomicdata.dev/syncables/v1/properties/syncable-platform-index',
+    'syncable-platform-id':
+      'https://atomicdata.dev/syncables/v1/properties/syncable-platform-id',
+    'syncable-proxy-origin':
+      'https://atomicdata.dev/syncables/v1/properties/syncable-proxy-origin',
+    'syncable-reference-diagnostics':
+      'https://atomicdata.dev/syncables/v1/properties/syncable-reference-diagnostics',
+    'syncable-reference-evidence':
+      'https://atomicdata.dev/syncables/v1/properties/syncable-reference-evidence',
+    'syncable-entity-table':
+      'https://atomicdata.dev/syncables/v1/properties/syncable-entity-table',
+    'syncable-rule-memberships':
+      'https://atomicdata.dev/syncables/v1/properties/syncable-rule-memberships',
+    'syncable-navigation-intents':
+      'https://atomicdata.dev/syncables/v1/properties/syncable-navigation-intents',
+    'syncable-observation':
+      'https://atomicdata.dev/syncables/v1/properties/syncable-observation',
+    'syncable-sync-run':
+      'https://atomicdata.dev/syncables/v1/properties/syncable-sync-run',
+    'syncable-collection-view':
+      'https://atomicdata.dev/syncables/v1/properties/syncable-collection-view',
+    'syncable-open-target':
+      'https://atomicdata.dev/syncables/v1/properties/syncable-open-target',
+    'syncable-mirror-status':
+      'https://atomicdata.dev/syncables/v1/properties/syncable-mirror-status',
+    'syncable-source-config':
+      'https://atomicdata.dev/syncables/v1/properties/syncable-source-config',
+    'syncable-resource-index':
+      'https://atomicdata.dev/syncables/v1/properties/syncable-resource-index',
+    'syncable-source-key':
+      'https://atomicdata.dev/syncables/v1/properties/syncable-source-key',
+    'syncable-node-kind':
+      'https://atomicdata.dev/syncables/v1/properties/syncable-node-kind',
+  },
+  classes: {
+    'syncable-principal-app-registration':
+      'https://atomicdata.dev/syncables/v1/classes/syncable-principal-app-registration',
+    'syncable-account':
+      'https://atomicdata.dev/syncables/v1/classes/syncable-account',
+    'syncable-reference':
+      'https://atomicdata.dev/syncables/v1/classes/syncable-reference',
+    'syncable-observation':
+      'https://atomicdata.dev/syncables/v1/classes/syncable-observation',
+    'syncable-sync-run':
+      'https://atomicdata.dev/syncables/v1/classes/syncable-sync-run',
+    'syncable-principal':
+      'https://atomicdata.dev/syncables/v1/classes/syncable-principal',
+    'syncable-record':
+      'https://atomicdata.dev/syncables/v1/classes/syncable-record',
+  },
+} as const;
+
 /** Ontology subjects of the shared vocabularies. */
 export const sharedVocabularyOntologies = [
   'https://atomicdata.dev/work/v1',
@@ -87,6 +160,7 @@ export const sharedVocabularyOntologies = [
   'https://atomicdata.dev/money/v1',
   'https://atomicdata.dev/preferences/v1',
   'https://atomicdata.dev/website/v1',
+  'https://atomicdata.dev/syncables/v1',
 ] as const;
 
 /** Every property of the shared vocabularies. */
@@ -97,9 +171,11 @@ export const sharedVocabularyProperties: readonly string[] = [
   ...Object.values(moneySchema.properties),
   ...Object.values(preferencesSchema.properties),
   ...Object.values(websiteSchema.properties),
+  ...Object.values(syncablesSchema.properties),
 ];
 
 /** Every class of the shared vocabularies. */
 export const sharedVocabularyClasses: readonly string[] = [
   ...Object.values(websiteSchema.classes),
+  ...Object.values(syncablesSchema.classes),
 ];

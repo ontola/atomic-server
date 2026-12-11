@@ -30,6 +30,12 @@ import {
   BROWSER_RUN_RECEIPT_SCRIPT,
   validateBrowserRetryInput,
 } from './browser-retry';
+import {
+  BROWSER_FOCUSED_LIST_CHECK_SCRIPT,
+  focusedBrowserScripts,
+  focusedBrowserSelections,
+} from './browser-focused';
+import { createHash } from 'node:crypto';
 
 /**
  * Bumps the mtime of every mounted workspace source before cargo runs.
@@ -908,21 +914,22 @@ export class AtomicServer {
     // appFrameDocument.test.ts checks the desktop CSP in `desktop/tauri.conf.json`
     // with a plain `readFileSync`, which resolves to `/desktop/` from
     // `/app/data-browser`; mount that one file so the test runs here too.
-    const unitTests = this.testExec(
+    // Finish independent workspace and MCP checks before reporting failure.
+    return this.testExec(
       prepared
         .withFile(
           '/desktop/tauri.conf.json',
           this.source.file('desktop/tauri.conf.json'),
         )
         .withWorkdir('/app'),
-      ['pnpm', 'run', 'test'],
-    );
-
-    return this.testExec(unitTests, [
-      'node',
-      '--test',
-      'data-browser/scripts/integration-mcp.test.mjs',
-    ]).stdout();
+      [
+        'sh',
+        '-c',
+        'status=0; pnpm --recursive --no-bail run test || status=1; ' +
+          'node --test data-browser/scripts/integration-mcp.test.mjs || status=1; ' +
+          'exit "$status"',
+      ],
+    ).stdout();
   }
 
   /**
@@ -2670,6 +2677,13 @@ export class AtomicServer {
           '/app/data-browser/src/chunks/AppPage/viewClient.js',
           this.source.file('browser/data-browser/src/chunks/AppPage/viewClient.js'),
         )
+        // Playwright reads the composed catalog, selection, and logo fixtures.
+        .withDirectory(
+          '/app/data-browser/src/chunks/PluginRuns/fixtures',
+          this.source.directory(
+            'browser/data-browser/src/chunks/PluginRuns/fixtures',
+          ),
+        )
         .withWorkdir('/app/e2e')
         .withMountedCache('/app/.pnpm-store', dag.cacheVolume('pnpm-store'))
         .withExec(['pnpm', 'config', 'set', 'store-dir', '/app/.pnpm-store'])
@@ -2983,6 +2997,73 @@ export class AtomicServer {
           true,
         );
     }
+  }
+
+  /** One exact browser case set built from this source, with no immediate retries. */
+  @func()
+  async browserFocused(
+    @argument() expectedCommit: string,
+    @argument() testFile: string = '',
+    @argument() testTitle: string = '',
+    @argument() playwrightProject: string = 'chromium',
+    @argument() playwrightWorkers: number = 2,
+    /** Optional exact case array; never combined with legacy file/title flags. */
+    @argument() testSelectionsJson: string = '',
+  ): Promise<Directory> {
+    validateBundleCommit(expectedCommit);
+    validateBrowserShard(1, 1, playwrightWorkers, 0);
+    if (playwrightWorkers > 64)
+      throw new Error('Focused browser workers must be between 1 and 64');
+    const selections = focusedBrowserSelections(
+      playwrightProject,
+      testFile,
+      testTitle,
+      testSelectionsJson,
+    );
+    const selectionJson = JSON.stringify(selections);
+    const selectionSha256 = createHash('sha256')
+      .update(selectionJson, 'utf8')
+      .digest('hex');
+    const scripts = focusedBrowserScripts(selections);
+    const sourceFingerprint = await this.browserSourceFingerprint();
+    this.e2eRun = {
+      shardCount: 1,
+      workers: String(playwrightWorkers),
+      retries: '0',
+      grep: '',
+    };
+    this.e2eCloneSessions = false;
+    const selected = this.e2eBaseContainer()
+      .withExec(['/bin/bash', '-c', scripts.list])
+      .withExec([
+        'node',
+        '-e',
+        BROWSER_FOCUSED_LIST_CHECK_SCRIPT,
+        selectionJson,
+      ]);
+    const listSha256 = await this.browserArtifactHash(
+      selected.file('/selected-test-list.json'),
+    );
+    const run = this.e2eShardContainer(selected, 1, 1, undefined, scripts.run);
+
+    return this.exportBrowserRun(run, {
+      version: 2,
+      kind: 'browser-focused',
+      sourceCommit: expectedCommit,
+      sourceFingerprint,
+      selectionJson,
+      selectionSha256,
+      selectedCount: selections.length,
+      listSha256,
+      shardIndex: 1,
+      shardCount: 1,
+      playwrightRetries: 0,
+      playwrightWorkers,
+      httpWorkersRequested: this.httpWorkers,
+    }).withFile(
+      'selected-test-list.json',
+      selected.file('/selected-test-list.json'),
+    );
   }
 
   /**

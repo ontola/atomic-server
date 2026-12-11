@@ -1,10 +1,73 @@
 import { describe, expect, it } from 'vitest';
-import { createApp, describeApp, updateApp } from './plugin-app.js';
+import { createApp, describeApp, updateApp, promoteApp } from './plugin-app.js';
 import { core, dataBrowser, server } from './index.js';
 import { ensureSchema } from './plugin-schema.js';
 import { fakeSchemaStore as fakeStore } from './test-schema-store.js';
 
 const SOURCE = 'export function view({ root }) { root.textContent = "hi"; }';
+
+it('promotes the existing resource without extra identities, views or data tables', async () => {
+  const { store, resources } = fakeStore();
+  resources.set('existing', {
+    [core.properties.parent]: 'drive',
+    [core.properties.isA]: ['custom:record'],
+    [core.properties.write]: ['owner'],
+    [core.properties.name]: 'Retain me',
+  });
+  const row = await store.getResource('existing');
+  const schema = await promoteApp(store, 'drive', row, { data: row.subject });
+  expect(row.subject).toBe('existing');
+  expect(row.get(core.properties.isA)).toEqual([
+    'custom:record',
+    schema.classes.app,
+  ]);
+  expect(row.get(schema.properties['app-data'])).toBe(row.subject);
+  expect(row.get(core.properties.parent)).toBe('drive');
+  expect(row.get(core.properties.write)).toEqual(['owner']);
+  for (const [subject, values] of resources)
+    if (!['drive', 'drive-ontology', 'existing'].includes(subject))
+      expect(values[core.properties.isA]).toEqual(
+        expect.arrayContaining([
+          expect.stringMatching(/classes\/(Property|Class)$/),
+        ]),
+      );
+  const before = JSON.stringify([...resources]);
+  await promoteApp(store, 'drive', row, { data: row.subject });
+  expect(JSON.stringify([...resources])).toBe(before);
+});
+
+it('stops schema initialization before a revoked source can save the next term', async () => {
+  const { store, resources } = fakeStore();
+  resources.set('existing', {
+    [core.properties.parent]: 'drive',
+    [core.properties.isA]: [],
+  });
+  let active = true;
+  let saved = 0;
+  const original = store.newResource.bind(store);
+
+  store.newResource = async options => {
+    const resource = await original(options);
+    active = false;
+
+    return {
+      ...resource,
+      save: async () => {
+        saved++;
+      },
+    };
+  };
+
+  await expect(
+    promoteApp(store, 'drive', await store.getResource('existing'), {
+      assertCurrent: () => {
+        if (!active) throw new Error('Source revoked');
+      },
+    }),
+  ).rejects.toThrow('Source revoked');
+  expect(saved).toBe(0);
+  expect(resources.get('existing')![core.properties.isA]).toEqual([]);
+});
 
 describe('createApp', () => {
   it('binds shared vocabulary without rewriting its constraints', async () => {
