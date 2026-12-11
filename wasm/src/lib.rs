@@ -239,6 +239,19 @@ impl ClientDb {
         }
     }
 
+    #[wasm_bindgen(js_name = "commitWithProperties")]
+    pub async fn commit_with_properties(
+        &self,
+        session_id: u32,
+        subject: &str,
+        frame: Vec<u8>,
+    ) -> Option<Vec<u8>> {
+        let session = self.peer_sessions.get(&session_id)?;
+        session
+            .commit_with_properties(self.db(), subject, &frame)
+            .await
+    }
+
     #[wasm_bindgen(js_name = "closePeerSession")]
     pub fn close_peer_session(&mut self, session_id: u32) {
         self.peer_sessions.remove(&session_id);

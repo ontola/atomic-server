@@ -223,6 +223,10 @@ export interface ClientDbRpc {
     { frames: number[][]; changed: string[]; ephemeral?: number[] },
   ];
   canSendPeerFrame: [{ session: number; subject: string }, boolean];
+  commitWithProperties: [
+    { session: number; subject: string; frame: Uint8Array },
+    Uint8Array | undefined,
+  ];
   closePeerSession: [{ session: number }, void];
   // Cloud Vault. These live in the worker because it holds the only Db handle;
   // the network half stays on the main thread, where the control-plane session
@@ -346,6 +350,8 @@ const handlers: Handlers = {
     return initPromise;
   },
   canSendPeerFrame: m => db!.canSendPeerFrame(m.session, m.subject),
+  commitWithProperties: m =>
+    db!.commitWithProperties?.(m.session, m.subject, m.frame),
   createPeerSession: m =>
     db!.createPeerSession(m.drive, m.expectedPeer, m.challenge),
   handlePeerFrame: m => db!.handlePeerFrame(m.session, m.frame),

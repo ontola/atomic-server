@@ -1,3 +1,4 @@
+import { propertyId } from './property-identity.js';
 import { Resource } from './resource.js';
 import { AtomicError, ErrorType } from './error.js';
 import { describe, it, vi, afterEach, expect as assert } from 'vitest';
@@ -130,6 +131,69 @@ describe('WSClient handshake', () => {
     globalThis.WebSocket = original;
     vi.restoreAllMocks();
     vi.useRealTimers();
+  });
+
+  it('caches live identities only for hashed fields present in the applied row', async ({
+    expect,
+  }) => {
+    const { client, socket, store } = await connectedClient();
+    const cache = vi.fn().mockResolvedValue(undefined);
+    vi.spyOn(store, 'getClientDb').mockReturnValue({
+      cacheUsedPropertyIdentities: cache,
+    } as unknown as ClientDbWorker);
+    await LoroLoader.initializeLoro();
+    const doc = new LoroLoader.Loro.LoroDoc();
+    const identity = {
+      ontology: 'atomic:schema',
+      shortname: 'priority',
+      datatype: 'https://atomicdata.dev/datatypes/integer',
+    };
+    const key = propertyId(
+      identity.ontology,
+      identity.shortname,
+      identity.datatype,
+    );
+    doc.getMap('properties').set(key, 3);
+    doc
+      .getMap('properties')
+      .set('https://atomicdata.dev/properties/name', 'Issue');
+    doc.commit();
+    const data = doc.export({ mode: 'snapshot' });
+    const text = new TextEncoder();
+    const subject = text.encode('atomic:issue');
+    const ids = text.encode(JSON.stringify([identity]));
+    const commit = text.encode('atomic:commit:edit');
+    const header = 8 + subject.length + commit.length;
+    const frame = new Uint8Array(header + 4 + ids.length + data.length);
+    const view = new DataView(frame.buffer);
+    frame.set([
+      Tag.UPDATE,
+      Flags.PUSH | Flags.SNAPSHOT | Flags.HAS_COMMIT_ID | Flags.PROPERTIES,
+    ]);
+    view.setUint16(4, subject.length);
+    frame.set(subject, 6);
+    view.setUint16(6 + subject.length, commit.length);
+    frame.set(commit, 8 + subject.length);
+    view.setUint32(header, ids.length);
+    frame.set(ids, header + 4);
+    frame.set(data, header + 4 + ids.length);
+    // First delivery without the optional section, followed by the same
+    // commit from a connection that can supply the definition.
+    const plain = new Uint8Array(header + data.length);
+    plain.set(frame.subarray(0, header));
+    plain[1] &= ~Flags.PROPERTIES;
+    plain.set(data, header);
+    const apply = vi.spyOn(store, 'applyIncoming');
+    socket.receive(plain);
+    await vi.waitFor(() => expect(apply).toHaveLastReturnedWith('applied'));
+    socket.receive(frame);
+    await vi.waitFor(() => expect(cache).toHaveBeenCalledWith([key], ids));
+    expect(apply).toHaveLastReturnedWith('deduped');
+    vi.spyOn(store, 'hasPendingDestroy').mockReturnValue(true);
+    socket.receive(frame);
+    await vi.waitFor(() => expect(apply).toHaveBeenCalledTimes(3));
+    expect(cache).toHaveBeenCalledTimes(1);
+    client.close();
   });
 
   it.each([

@@ -232,6 +232,21 @@ async fn browser_bulk_import_keeps_identities_only_for_successfully_applied_rows
         .cached_property_identity(&fixture.priority)
         .unwrap()
         .is_none());
+    // The local row may already use the field. Malformed incoming Loro bytes
+    // must not make its old materialization count as an applied transfer.
+    apply_state_updates_with_properties(&replica, &rows, true, None)
+        .await
+        .unwrap();
+    assert_eq!(
+        apply_state_updates_with_properties(&replica, &bad, true, section)
+            .await
+            .unwrap(),
+        0
+    );
+    assert!(replica
+        .cached_property_identity(&fixture.priority)
+        .unwrap()
+        .is_none());
     assert_eq!(
         apply_state_updates_with_properties(&replica, &rows, true, section)
             .await
@@ -240,4 +255,136 @@ async fn browser_bulk_import_keeps_identities_only_for_successfully_applied_rows
     );
     let definition = replica.get_property(&fixture.priority).await.unwrap();
     assert_eq!(definition.data_type, DataType::Integer);
+}
+
+#[tokio::test]
+async fn webrtc_pull_and_live_edit_carry_the_used_property() {
+    use atomic_lib::sync::{browser_peer::BrowserPeerSession, webrtc_link::WebRtcPeerLink};
+
+    let f = fixture("used_property_webrtc").await;
+    let agent = f.source.get_default_agent().unwrap();
+    async fn authenticated(
+        db: &Db,
+        drive: &str,
+        agent: &atomic_lib::agents::Agent,
+    ) -> BrowserPeerSession {
+        let challenge = "a".repeat(64);
+        let auth = protocol::encode_auth(agent, &format!("{drive}#{challenge}")).unwrap();
+        let mut session = BrowserPeerSession::new(drive.into(), None, challenge).unwrap();
+        let welcome = session.handle(db, &auth).await.unwrap();
+        assert!(protocol::decode_auth_ok(&welcome.frames[0][1..])
+            .iter()
+            .any(|c| c == protocol::CAP_COMMIT_PROPERTIES));
+        session
+    }
+    let mut session = authenticated(&f.source, &f.data_drive, &agent).await;
+    let pull = protocol::encode_sync_diff(
+        &f.data_drive,
+        std::slice::from_ref(&f.data_drive),
+        &[],
+        &[],
+        &Default::default(),
+        &Default::default(),
+    );
+    let reply = session.handle(&f.source, &pull).await.unwrap();
+    let assert_identity = |frame: &[u8]| {
+        let push = protocol::decode_sync_push(&frame[1..]).unwrap();
+        assert!(push
+            .properties
+            .iter()
+            .any(|p| p.id().unwrap() == f.priority));
+    };
+    assert_identity(&reply.frames[0]);
+    let replica = Db::init_temp("used_property_webrtc_receiver")
+        .await
+        .unwrap();
+    for mut push in pushes(&f, &f.owner).await {
+        push.properties.clear();
+        engine::import_sync_push(&push, &replica, &ForAgent::Sudo, false)
+            .await
+            .unwrap();
+    }
+    assert!(replica.get_property(&f.priority).await.is_err());
+    let binding = "ba".repeat(32);
+    let (link, challenge) =
+        WebRtcPeerLink::new(f.source.clone(), &f.data_drive, &binding, None).unwrap();
+    let auth = protocol::encode_auth(
+        &agent,
+        &format!(
+            "{}#{}",
+            f.data_drive,
+            protocol::decode_challenge(&challenge[1..]).unwrap()
+        ),
+    )
+    .unwrap();
+    link.handle(&protocol::encode_challenge(&format!(
+        "{binding}:{}",
+        "ee".repeat(32)
+    )))
+    .await
+    .unwrap();
+    link.handle(&auth).await.unwrap();
+    assert!(
+        link.handle(&protocol::encode_auth_ok())
+            .await
+            .unwrap()
+            .ready
+    );
+    let mut root = f
+        .source
+        .get_resource(&f.data_drive.as_str().into())
+        .await
+        .unwrap();
+    root.set_unsafe(f.priority.clone(), Value::Integer(3))
+        .unwrap();
+    let saved = root.save(&f.source).await.unwrap();
+    let frames = tokio::time::timeout(std::time::Duration::from_secs(5), link.next_live_frames())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_identity(&frames[0]);
+
+    let json = atomic_lib::client::commit_to_wire_json(&saved.commit, &f.source)
+        .await
+        .unwrap();
+    let commit = protocol::encode_commit(11, &json);
+    let wrapped = session
+        .commit_with_properties(&f.source, &f.data_drive, &commit)
+        .await
+        .unwrap();
+    let (inner, definitions) = protocol::decode_commit_properties(&wrapped[1..]).unwrap();
+    assert_eq!(inner.request_id, 11);
+    assert_eq!(inner.commit_json, json);
+    assert!(definitions.iter().any(|p| p.id().unwrap() == f.priority));
+
+    let mut forged: serde_json::Value = serde_json::from_str(&json).unwrap();
+    forged[urls::SIGNATURE] = "invalid-signature".into();
+    let bad = session
+        .commit_with_properties(
+            &f.source,
+            &f.data_drive,
+            &protocol::encode_commit(11, &forged.to_string()),
+        )
+        .await
+        .unwrap();
+    let mut invalid_receiver = authenticated(&replica, &f.data_drive, &agent).await;
+    assert!(invalid_receiver.handle(&replica, &bad).await.is_err());
+    assert!(replica.get_property(&f.priority).await.is_err());
+
+    let mut receiver = authenticated(&replica, &f.data_drive, &agent).await;
+    let reply = receiver.handle(&replica, &wrapped).await.unwrap();
+    assert_eq!(reply.frames[0], protocol::encode_commit_ok(11, &json));
+    assert_eq!(
+        replica.get_property(&f.priority).await.unwrap().data_type,
+        DataType::Integer
+    );
+    assert!(matches!(
+        replica
+            .get_resource(&f.data_drive.as_str().into())
+            .await
+            .unwrap()
+            .get(&f.priority)
+            .unwrap(),
+        Value::Integer(3)
+    ));
 }

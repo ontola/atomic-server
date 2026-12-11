@@ -5,7 +5,13 @@ import type { Store } from './store.js';
 import { createAuthentication } from './authentication.js';
 import { isLoopbackHost } from './urls.js';
 import { WebRtcPeer } from './webrtc-peer.js';
-import { Tag, decodeCommit, encodeAuth, encodeSync } from './ws-v2.js';
+import {
+  Tag,
+  decodeAuthOk,
+  decodeCommit,
+  encodeAuth,
+  encodeSync,
+} from './ws-v2.js';
 import type { WebRtcTransport } from './webrtc-transport.js';
 
 export interface BrowserPeerOptions {
@@ -447,6 +453,7 @@ class BrowserPeerConnection {
     let challenged = false;
     let authenticated = false;
     let accepted = false;
+    let acceptsCommitProperties = false;
     let started = false;
     let pendingAuth: Record<string, unknown> | undefined;
     const timeout = setTimeout(() => {
@@ -484,6 +491,9 @@ class BrowserPeerConnection {
         } else if (frame[0] === Tag.AUTH_OK) {
           if (!challenged || accepted)
             throw new Error('Unexpected authentication acknowledgement');
+          acceptsCommitProperties = decodeAuthOk(frame.subarray(1)).includes(
+            'commit-properties',
+          );
           accepted = true;
         } else {
           if (frame[0] === Tag.AUTH && !authenticated) {
@@ -582,39 +592,49 @@ class BrowserPeerConnection {
                 'https://atomicdata.dev/properties/drive',
               );
               if (
-                subject === this.options.drive ||
-                drive === this.options.drive
+                subject !== this.options.drive &&
+                drive !== this.options.drive
               )
-                void this.db
-                  .canSendPeerFrame(session, subject)
-                  .then(allowed => {
-                    if (!allowed) {
-                      // A signed deletion has removed its subject; authorization
-                      // for that last frame is the drive's remaining read grant.
-                      if (bytes[0] === Tag.COMMIT) {
-                        const commit = decodeCommit(bytes.subarray(1));
-                        if (
-                          commit &&
-                          JSON.parse(commit.commitJson)[
-                            'https://atomicdata.dev/properties/destroy'
-                          ] === true
-                        )
-                          return this.db.canSendPeerFrame(
-                            session,
-                            this.options.drive,
-                          );
-                      }
+                return;
 
-                      return false;
+              void this.db
+                .canSendPeerFrame(session, subject)
+                .then(async allowed => {
+                  const wrapCommit =
+                    allowed &&
+                    acceptsCommitProperties &&
+                    bytes[0] === Tag.COMMIT;
+
+                  // A signed deletion has removed its subject; authorization
+                  // for that last frame is the drive's remaining read grant.
+                  if (!allowed && bytes[0] === Tag.COMMIT) {
+                    const commit = decodeCommit(bytes.subarray(1));
+
+                    if (
+                      commit &&
+                      JSON.parse(commit.commitJson)[
+                        'https://atomicdata.dev/properties/destroy'
+                      ] === true
+                    ) {
+                      allowed = await this.db.canSendPeerFrame(
+                        session,
+                        this.options.drive,
+                      );
                     }
+                  }
 
-                    return true;
-                  })
-                  .then(allowed => {
-                    if (!allowed) throw new Error('Peer access removed');
-                    if (current()) return pipe.send(bytes);
-                  })
-                  .catch(error => this.fail(error));
+                  if (!allowed) throw new Error('Peer access removed');
+                  if (!current()) return;
+                  const wrapped = wrapCommit
+                    ? await this.db.commitWithProperties(
+                        session,
+                        subject,
+                        bytes,
+                      )
+                    : undefined;
+                  if (current()) await pipe.send(wrapped ?? bytes);
+                })
+                .catch(error => this.fail(error));
             },
           );
           this.reconcileTimer = setInterval(() => {

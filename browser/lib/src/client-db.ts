@@ -1253,6 +1253,14 @@ export class ClientDbWorker {
     return this.call('canSendPeerFrame', { session, subject });
   }
 
+  commitWithProperties(
+    session: number,
+    subject: string,
+    frame: Uint8Array,
+  ): Promise<Uint8Array | undefined> {
+    return this.call('commitWithProperties', { session, subject, frame });
+  }
+
   closePeerSession(session: number): Promise<void> {
     return this.call('closePeerSession', { session });
   }

@@ -2112,22 +2112,19 @@ pub async fn handle_sync_vv_reconcile(
 /// envelopes ride in its chunk so the receiver can attribute what it imports
 /// (`envelopes::import_envelope`); the envelope JSON is signed and travels
 /// as stored, only the key it is filed under follows the scheme.
-pub fn sync_push_chunks_for_wire(
+pub(crate) async fn sync_push_chunks_for_agent(
     store: &Db,
     drive: &str,
     entries: &[(String, Vec<u8>)],
     wire: WireScheme,
+    agent: &crate::agents::ForAgent,
 ) -> Vec<Vec<u8>> {
-    encode_push_chunks(store, drive, entries, wire, &Default::default())
-}
-
-fn encode_push_chunks(
-    store: &Db,
-    drive: &str,
-    entries: &[(String, Vec<u8>)],
-    wire: WireScheme,
-    properties: &std::collections::HashMap<String, Vec<protocol::SyncProperty>>,
-) -> Vec<Vec<u8>> {
+    let subjects: Vec<_> = entries.iter().map(|(s, _)| s.as_str()).collect();
+    let properties = used_properties_for_agent(store, &subjects, agent).await;
+    let properties_wire = properties
+        .into_iter()
+        .map(|(s, list)| (wire.subject(&s), list))
+        .collect();
     let envelopes = crate::envelopes::for_subjects(store, entries.iter().map(|(s, _)| s.as_str()));
     let envelopes_wire: std::collections::HashMap<String, Vec<String>> = envelopes
         .into_iter()
@@ -2142,58 +2139,39 @@ fn encode_push_chunks(
         &wire.subject(drive),
         &refs,
         &envelopes_wire,
-        properties,
+        &properties_wire,
     )
 }
 
 /// Include the hash inputs of used Properties that the recipient may read.
-pub(crate) async fn sync_push_chunks_for_agent(
+/// Pass only rows already authorized for transfer. Result keys retain the
+/// input subject spelling so the transport can rewrite them for its peer.
+pub async fn used_properties_for_agent(
     store: &Db,
-    drive: &str,
-    entries: &[(String, Vec<u8>)],
-    wire: WireScheme,
+    subjects: &[&str],
     agent: &crate::agents::ForAgent,
-) -> Vec<Vec<u8>> {
-    // Only the records selected for this transfer contribute keys. In
-    // particular, an unreadable drive member cannot disclose which external
-    // Properties it uses. Test the Property's own ACL independently.
+) -> std::collections::HashMap<String, Vec<protocol::SyncProperty>> {
+    let members: std::collections::HashSet<_> = subjects
+        .iter()
+        .map(|s| crate::identifiers::canonicalize_scheme(s))
+        .collect();
     let mut definitions = std::collections::HashMap::new();
     let mut properties = std::collections::HashMap::new();
-    let members = entries
-        .iter()
-        .map(|(s, _)| crate::identifiers::canonicalize_scheme(s))
-        .collect();
-    for (subject, _) in entries {
-        let Ok(props) = store.get_propvals(subject) else {
+    for &subject in subjects {
+        let Ok(props) = store.get_propvals(&crate::identifiers::canonicalize_scheme(subject))
+        else {
             continue;
         };
         let fields =
             crate::property_identity::used_property_ids(props.keys().map(String::as_str)).collect();
-        let used = protocol::SyncProperty::used_property_identities(
-            fields,
-            &members,
-            &mut definitions,
-            |field| async move {
-                let resource = match store.get_resource_shallow(&field.as_str().into()) {
-                    Ok(resource) => resource,
-                    Err(_) => return Ok(None),
-                };
-                if crate::hierarchy::check_read(store, &resource, agent)
-                    .await
-                    .is_err()
-                {
-                    return Ok(None);
-                }
-                Ok(protocol::SyncProperty::from_definition(&resource).ok())
-            },
-        )
-        .await;
-        let Ok(used) = used else { continue };
+        let used = store
+            .readable_property_identities_cached(fields, &members, agent, &mut definitions)
+            .await;
         if !used.is_empty() {
-            properties.insert(wire.subject(subject), used);
+            properties.insert(subject.to_owned(), used);
         }
     }
-    encode_push_chunks(store, drive, entries, wire, &properties)
+    properties
 }
 
 /// Whether an incoming write to `drive_resource` should be accepted.

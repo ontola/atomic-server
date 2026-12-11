@@ -76,6 +76,46 @@ impl SyncProperty {
 }
 
 impl Db {
+    /// Resolve hash inputs against the authoritative Property and its current ACL.
+    /// Obtain the fields from the row selected for that recipient.
+    pub async fn readable_property_identities(
+        &self,
+        fields: impl IntoIterator<Item = String>,
+        agent: &crate::agents::ForAgent,
+    ) -> Vec<SyncProperty> {
+        self.readable_property_identities_cached(
+            fields.into_iter().collect(),
+            &HashSet::new(),
+            agent,
+            &mut HashMap::new(),
+        )
+        .await
+    }
+
+    /// The batch encoder reuses one lookup cache per recipient and transfer.
+    pub(crate) async fn readable_property_identities_cached(
+        &self,
+        fields: BTreeSet<String>,
+        members: &HashSet<String>,
+        agent: &crate::agents::ForAgent,
+        definitions: &mut HashMap<String, Option<SyncProperty>>,
+    ) -> Vec<SyncProperty> {
+        SyncProperty::used_property_identities(fields, members, definitions, |field| async move {
+            let Ok(resource) = self.get_resource_shallow(&field.as_str().into()) else {
+                return Ok(None);
+            };
+            if crate::hierarchy::check_read(self, &resource, agent)
+                .await
+                .is_err()
+            {
+                return Ok(None);
+            }
+            Ok(SyncProperty::from_definition(&resource).ok())
+        })
+        .await
+        .unwrap_or_default()
+    }
+
     /// Hash inputs only. The caller collects `used` from the property keys of
     /// accepted rows after drive admission; subjects supplied by the peer
     /// are never sufficient evidence that the definition is needed.

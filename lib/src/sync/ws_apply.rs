@@ -123,9 +123,21 @@ pub(crate) fn import_with_parked(
 /// established (i.e. Iroh's live loop) must use [`resolve_update`] +
 /// [`persist_update`] instead, so a check can run before anything is written.
 pub async fn apply_state_update(store: &Db, subject: &str, state_bytes: &[u8]) -> AtomicResult<()> {
+    apply_state_update_with_properties(store, subject, state_bytes, &[]).await
+}
+
+/// Apply a trusted UPDATE and remember the verified identities its row uses.
+pub async fn apply_state_update_with_properties(
+    store: &Db,
+    subject: &str,
+    state_bytes: &[u8],
+    properties: &[crate::sync::protocol::SyncProperty],
+) -> AtomicResult<()> {
     import_scope(None, async {
         match resolve(store, subject, state_bytes).await {
-            Resolution::Update(resolved) => persist_update(store, subject, *resolved).await?,
+            Resolution::Update(resolved) => {
+                persist_update_with_properties(store, subject, *resolved, properties).await?
+            }
             Resolution::Parked(key) => park_update(store, &key, state_bytes)?,
             Resolution::Nothing => {}
         }
@@ -154,6 +166,7 @@ pub async fn apply_state_updates_with_properties(
     defer_search: bool,
     schema: Option<(&str, &[crate::sync::protocol::SyncProperty])>,
 ) -> AtomicResult<usize> {
+    let schema = schema.filter(|(_, properties)| !properties.is_empty());
     import_scope(None, async {
         let mut entries = Vec::with_capacity(items.len());
 
@@ -301,10 +314,10 @@ async fn resolve(store: &Db, subject: &str, state_bytes: &[u8]) -> Resolution {
                         pending = Some((snapshot_key.clone(), state_bytes.to_vec()));
                     }
                     Ok(_) => {}
-                    Err(e) => tracing::warn!(
-                        "[ws_apply] import_update failed for {}: {e}",
-                        &subject[..subject.len().min(20)]
-                    ),
+                    Err(e) => {
+                        tracing::warn!("[ws_apply] import_update failed for {subject}: {e}");
+                        return Resolution::Nothing;
+                    }
                 }
                 d
             }
@@ -399,6 +412,16 @@ pub async fn persist_update(
     subject: &str,
     resolved: ResolvedUpdate,
 ) -> AtomicResult<()> {
+    persist_update_with_properties(store, subject, resolved, &[]).await
+}
+
+/// The same admitted write, with the identities supplied alongside it.
+pub(crate) async fn persist_update_with_properties(
+    store: &Db,
+    subject: &str,
+    resolved: ResolvedUpdate,
+    properties: &[crate::sync::protocol::SyncProperty],
+) -> AtomicResult<()> {
     let snapshot_key =
         crate::Subject::from_raw(subject, store.get_base_domain().as_deref()).pure_id();
 
@@ -428,7 +451,11 @@ pub async fn persist_update(
     resource.apply_state_doc(doc)?;
     // Projection, indexes and snapshot must commit together. Do not acknowledge
     // a snapshot whose searchable resource failed to persist.
-    store.persist_replicated_resource(&resource).await
+    store.persist_replicated_resource(&resource).await?;
+    if !properties.is_empty() {
+        store.cache_stored_sync_properties(&resolved.drive_subject, &[snapshot_key], properties)?;
+    }
+    Ok(())
 }
 
 /// Remove a resource from the local store (a `DESTROY` frame or a

@@ -378,6 +378,19 @@ describe('wire vectors shared with lib/src/sync/protocol.rs', () => {
     expect(update?.commitId).toBe('did:ad:commit:abc');
     expect([...(update?.loroBytes ?? [])]).toEqual([1, 2, 3]);
 
+    const extended = payload('update_used_property');
+    const withProperty = decodeUpdate(extended)!;
+    expect(withProperty.flags).toBe(
+      Flags.HAS_COMMIT_ID | Flags.PUSH | Flags.PROPERTIES,
+    );
+    expect(withProperty.commitId).toBe('did:ad:commit:abc');
+    expect(
+      JSON.parse(new TextDecoder().decode(withProperty.propertyIdentities))[0]
+        .shortname,
+    ).toBe('count');
+    expect([...withProperty.loroBytes]).toEqual([1, 2, 3]);
+    expect(decodeUpdate(extended.subarray(0, -4))).toBeUndefined();
+
     const snapshot = decodeUpdate(payload('update_snapshot'));
     expect(snapshot?.flags).toBe(Flags.SNAPSHOT);
     expect(snapshot?.requestId).toBe(5);
