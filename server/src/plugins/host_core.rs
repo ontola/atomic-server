@@ -120,6 +120,13 @@ pub struct Limits {
 
 const MIB: usize = 1024 * 1024;
 
+/// How much fuel a JS run burns between two yields to the executor. A run is
+/// an interpreter loop that can go on for its whole budget; yielding lets the
+/// worker serve other requests meanwhile, and gives a deadline a point at
+/// which it can stop the run. Coarser than a class extender's interval, as
+/// the budget is two hundred times larger.
+pub const JS_YIELD_INTERVAL: u64 = 10_000_000;
+
 /// The fuel and memory policy, keyed by runtime and capability.
 ///
 /// Class extenders: 100M instructions and 50 MiB, or 1G and 2000 MiB with the
@@ -152,7 +159,7 @@ pub fn limits(runtime: Runtime, grants: ResourceGrants) -> Limits {
             } else {
                 256 * MIB
             },
-            yield_interval: None,
+            yield_interval: Some(JS_YIELD_INTERVAL),
         },
         Runtime::App => Limits {
             fuel: if grants.extended_fuel {
@@ -721,6 +728,10 @@ impl HostCore {
             return Err(refusal);
         }
 
+        if let Some(refusal) = egress::refuse_transport_headers(&request.headers) {
+            return Err(refusal);
+        }
+
         let url = url::Url::parse(&request.url).map_err(|e| format!("not a URL: {e}"))?;
         let origin = egress::origin_of(&url)?;
 
@@ -932,7 +943,13 @@ mod tests {
         let js = limits(Runtime::Js, ResourceGrants::default());
         assert_eq!(js.fuel, 20_000_000_000);
         assert_eq!(js.memory_bytes, 256 * MIB);
-        assert_eq!(js.yield_interval, None);
+        // Every runtime yields, so no run holds a worker for its whole budget.
+        assert_eq!(js.yield_interval, Some(JS_YIELD_INTERVAL));
+        for runtime in [Runtime::ClassExtender, Runtime::Js, Runtime::App] {
+            assert!(limits(runtime, ResourceGrants::default())
+                .yield_interval
+                .is_some());
+        }
     }
 
     #[actix_rt::test]

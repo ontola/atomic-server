@@ -29,7 +29,11 @@ use crate::{
 /// A [`Db`] that never leaves the machine: a subject it does not hold is not
 /// found, where the `Db` itself would fetch it. Reads only; writes go through
 /// [`Backend::post_commit`].
-pub struct LocalStore<'a>(pub &'a Db);
+///
+/// It reads for one agent (the second field). Classes and properties, which
+/// the verbs look up by subject to name things, are only given when that
+/// agent may read them: a term in a drive the agent cannot see is not found.
+pub struct LocalStore<'a>(pub &'a Db, pub ForAgent);
 
 impl LocalStore<'_> {
     fn held(&self, subject: &Subject) -> AtomicResult<()> {
@@ -37,6 +41,13 @@ impl LocalStore<'_> {
             return Ok(());
         }
         Err(AtomicError::not_found(format!("{subject} was not found")))
+    }
+
+    /// A class or property, read as the agent.
+    async fn term(&self, subject: &str) -> AtomicResult<Resource> {
+        let resource = self.get_resource(&subject.into()).await?;
+        crate::hierarchy::check_read(self.0, &resource, &self.1).await?;
+        Ok(resource)
     }
 }
 
@@ -95,6 +106,22 @@ impl Storelike for LocalStore<'_> {
         self.0.get_resource(subject).await
     }
 
+    async fn get_class(&self, subject: &str) -> AtomicResult<crate::schema::Class> {
+        let resource = self.term(subject).await.map_err(|e| {
+            AtomicError::from(format!("Failed getting class {subject}. {e}"))
+                .with_code(crate::sync::protocol::error_code::MISSING_CLASS)
+        })?;
+        crate::schema::Class::from_resource(resource)
+    }
+
+    async fn get_property(&self, subject: &str) -> AtomicResult<crate::schema::Property> {
+        let resource = self
+            .term(subject)
+            .await
+            .map_err(|e| format!("Failed getting property {subject}. {e}"))?;
+        crate::schema::Property::from_resource(resource)
+    }
+
     async fn get_resource_shallow(&self, subject: &Subject) -> AtomicResult<Resource> {
         self.0.get_resource_shallow(subject)
     }
@@ -143,9 +170,10 @@ pub trait Exports {
 
 /// What a host does around every commit a [`DbBackend`] saves, such as a
 /// rate limit.
+#[async_trait(?Send)]
 pub trait CommitGate {
     /// Before the commit is applied; an error stops it.
-    fn before(&self) -> AtomicResult<()>;
+    async fn before(&self, commit: &Commit) -> AtomicResult<()>;
 
     /// After it was applied.
     fn applied(&self) {}
@@ -169,9 +197,10 @@ pub struct DbBackend<'a> {
 impl<'a> DbBackend<'a> {
     /// A read-only backend for `agent_subject`.
     pub fn new(db: &'a Db, agent_subject: &str, origin: &str) -> Self {
+        let for_agent = ForAgent::AgentSubject(Subject::from_raw(agent_subject, None));
         Self {
-            store: LocalStore(db),
-            for_agent: ForAgent::AgentSubject(Subject::from_raw(agent_subject, None)),
+            store: LocalStore(db, for_agent.clone()),
+            for_agent,
             agent_subject: agent_subject.to_string(),
             signer: None,
             drive: None,
@@ -319,7 +348,7 @@ impl<'a> Backend for DbBackend<'a> {
 
     async fn post_commit(&self, commit: &Commit, what: &str) -> AtomicResult<()> {
         if let Some(gate) = self.gate {
-            gate.before()?;
+            gate.before(commit).await?;
         }
         let json = commit
             .clone()

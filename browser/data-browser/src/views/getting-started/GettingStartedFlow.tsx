@@ -88,6 +88,7 @@ import { FaArrowLeft, FaXmark } from 'react-icons/fa6';
 import { Logo } from '../../components/Logo';
 import { ConnectDeviceStep } from './ConnectDeviceStep';
 import { canHoldProviderCookie } from '../../helpers/managed/deviceLink';
+import { takeSecretFragment } from '../../helpers/secretFragment';
 import {
   Shell,
   CardTitle,
@@ -240,7 +241,7 @@ export function GettingStartedFlow({
   // identity, handed over in the fragment (which no server sees), is the one
   // to open, not a new one. Read once and taken out of the address bar.
   const [presetKeys] = useState(() =>
-    fromManaged ? takeSecretFragment() : undefined,
+    fromManaged ? takePresetKeys() : undefined,
   );
   // A sign-in guard (clicking a drive you're not signed in for) sends the user
   // here with `next` carrying that drive's subject, so we open straight to the
@@ -1862,22 +1863,14 @@ const StepDotsSlot = styled.div`
   }
 `;
 
-/** The `#secret=` the portal hands over after a secret sign-up, removed from
- * the URL as it is read. */
-function takeSecretFragment():
+/** The `#secret=` the portal hands over after a secret sign-up. The app entry
+ * already took it out of the URL (before error reporting started). */
+function takePresetKeys():
   | { privateKey: string; agentSubject: string }
   | undefined {
-  const secret = new URLSearchParams(window.location.hash.slice(1)).get(
-    'secret',
-  );
+  const secret = takeSecretFragment();
 
   if (!secret) return undefined;
-
-  window.history.replaceState(
-    window.history.state,
-    '',
-    window.location.pathname + window.location.search,
-  );
 
   try {
     const { privateKey, subject } = decodeSecret(secret);

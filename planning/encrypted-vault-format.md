@@ -109,6 +109,12 @@ struct Pack {
     tombstones: Vec<String>,  // deleted subjects, pure_id() form
     coverage: BTreeMap<String, u32>, // checkpoints only; format 2
     observed: BTreeMap<String, u32>, // checkpoints only; format 2
+    // Optional, omitted when empty. subject -> lane -> segment: the deletions
+    // of that subject this pack's entry was written after. See "Deletions".
+    recreated_after: BTreeMap<String, BTreeMap<String, u32>>,
+    // Optional, omitted when empty; checkpoints only. subject -> lane ->
+    // segment: where each of `tombstones` is stored. See "Deletions".
+    deleted_at: BTreeMap<String, BTreeMap<String, u32>>,
 }
 
 struct PackEntry {
@@ -147,6 +153,17 @@ Two invariants carry the design:
    *delete real data* on restore. A restorer applying a tombstone must remove
    the resource and its children, not merely record a marker — the marker alone
    leaves an earlier segment's oplog free to bring it back.
+
+**`recreated_after` is an additive field, not a format bump.** A pack is a
+MessagePack map with named keys, and readers ignore keys they do not know, so
+a 0.41.3 client reads a pack that has the field exactly as before
+(`a_reader_without_recreated_after_reads_a_pack_that_has_it`). A pack without
+it, from an older writer or because nothing in it was re-created, reads as
+"written without having seen any deletion in another lane". `format` stays 2.
+`deleted_at` is added the same way
+(`a_reader_without_deleted_at_reads_a_checkpoint_that_has_it` decodes it with
+the struct that has only `recreated_after`); a checkpoint without it reads as
+before: its deletions have no name.
 
 MessagePack rather than JSON because these are byte payloads, and base64ing
 every CRDT update into JSON would inflate the one thing the format exists to
@@ -280,7 +297,10 @@ edit history. `Full` (the default, used by the automatic cadence and by
 `CurrentStateOnly` ("Discard history") ships a Loro **shallow snapshot** at the
 resource's current frontiers instead, and **no envelopes**: they attribute ops
 the pack no longer holds. The vault then holds current values only; delta packs
-written after it carry just the new ops, as always. Measured on one note
+written after it carry just the new ops, as always. It saves space only where
+there is history to drop: for a resource stored without any (one written
+through `putResource`, which re-seeds its document from the values), a shallow
+snapshot is larger than its updates. Measured on one note
 (`vault_checkpoint_history_cost`): 10 edits 11.2 KB vs 4.5 KB, 100 edits 47.8 KB
 vs 11.8 KB, 400 edits 171 KB vs 34.6 KB. What remains grows with the number of
 distinct Loro peers (the browser edits under a fresh peer id per session).
@@ -341,6 +361,114 @@ document is stored, so entries that waited are applied again after the rest of
 the batch, until a round brings nothing new. Only what still waits then counts
 as unreadable.
 
+### Deletions
+
+Lanes are read in key order, which is the order of the device ids and says
+nothing about time. Tombstones are applied by this code, not by Loro, so
+until this rule existed the result of "A edits, B deletes" depended on which
+of the two device ids sorted first: one order left the note deleted, the
+other brought it back, and a third device could end up with either.
+
+The rule is the one two peers follow in the sync engine. There a replica that
+deleted a subject refuses every update for it (`import_sync_push` skips a
+tombstoned subject), a re-creation lifts the tombstone, and a deletion that
+was applied before the subject was re-created is refused as a replay
+(`Db::apply_commit`). For the vault:
+
+**A deletion wins over every entry, except an entry whose writer had applied
+that deletion.**
+
+- A deletion in a lane segment is named by where it is stored: `(lane,
+  segment)`. Each device keeps, locally and per subject, the deletions it has
+  applied (`LaneState.deleted_at`), its own included.
+- A writer that exports an entry for a subject it holds such a record for
+  stamps the record into the pack (`recreated_after`). A later segment of the
+  deleting lane itself counts as having seen the deletion without a stamp.
+- An importer drops an entry that does not account for every deletion it has
+  applied for that subject, merges one that does, and when an entry names a
+  deletion the importer has not applied yet, puts the entry in the place of
+  what is stored (the stored document is the resource from before the
+  deletion). A tombstone from a segment is skipped when the stored subject was
+  re-created after that very deletion.
+- A deletion made here and not uploaded yet beats incoming entries, so a pull
+  cannot undo it before it is backed up.
+- A checkpoint keeps the place the plan gives it: its entries apply over
+  deletions from before it and lose to a deletion stored above its `observed`
+  mark.
+- A checkpoint names where each of its deletions is stored (`deleted_at`). A
+  deletion made since the writer's last pass is in no segment, so it is named
+  by the checkpoint itself: lane `checkpoint:<device>`, the checkpoint's
+  number. One that came from a segment keeps that segment's name, which also
+  keeps it once the control plane prunes the segment. An importer treats such
+  a tombstone as one from a segment: it records the names, and skips the
+  tombstone when the subject was re-created after every deletion it names.
+  So an edit made without knowing of a deletion that is only in a checkpoint
+  loses to it on every reader. Before, the device that made the edit applied
+  the checkpoint's tombstone and kept the note deleted, while every other
+  device and a fresh restore kept the edit
+  (`a_deletion_only_in_a_checkpoint_wins_over_an_edit_made_without_it`, red
+  before; `a_recreation_after_a_deletion_only_in_a_checkpoint_survives`). A
+  deletion named by an older checkpoint does not decide over a newer
+  checkpoint's entries: only the newest checkpoint is read, so that stays the
+  plan's.
+
+So the outcome is a property of the objects, not of the order they are read
+in. `multi_device_tests.rs` runs each case with the lane ids in both orders
+and compares restore and pull.
+
+**A re-creation is reported apart from an edit.** An import that stores a
+re-created subject (an entry that took the place of what was stored, or one
+stored over a tombstone, including a deletion and re-creation within the same
+import) lists it in `RestoreSummary.replaced` as well as `changed`; the wasm
+`vaultImport` result carries it as `replacedSubjects`, and a pull that imports
+in batches joins them (deleted by one batch, stored again by a later one counts
+too). A tab's open copy of such a subject is the resource that was deleted, so
+`Store.mergeFromLocalDatabase` does not merge into it: it empties the copy and
+reads the stored document in its place (`Resource.replaceWithStoredDocument`),
+dropping an edit of the deleted resource that was not saved yet, as the
+deletion rule drops one that was. Merging would have kept the deleted
+resource's ops in the tab, and its next save would have merged them into the
+re-creation (`merge_if_stored_is_ahead`), and so would
+`importLoroUpdate(bytes, true)`, whose heal pass copies cached values the
+bytes lack back into the document. The tab's next write descends from the
+stored document and is stored the ordinary way. A subject the store had
+destroyed is no longer kept out (`clearDestroyed`), unless its destroy is still
+unsent. Tests: `a_pull_reports_the_document_a_recreation_took_the_place_of`
+(both lane orders), `a_pull_reports_a_recreated_subject_as_replaced`
+(`wasm/tests/vault.rs`) and `store-merge-local.test.ts`.
+
+Not done here:
+
+- A checkpoint written before `deleted_at` names none of its deletions; for
+  those the plan order still decides, as before.
+- A writer that keeps no record does not stamp: the desktop node (it never
+  pulls) and 0.41.3 clients. Their edit of a subject another device deleted
+  and re-created is dropped by a current reader, and a re-creation they write
+  after another lane's deletion loses to that deletion. Both are the same on
+  every reader, whatever the lane order.
+- Another tab of the same device that holds the deleted resource open is not
+  told: only the tab that imported reads the re-creation in place. Its next
+  save is merged into the stored document as any write that is behind, which
+  brings its copy's content into the re-creation. The database cannot tell
+  that write from one of a tab that is merely behind.
+- A subject re-created and deleted again before any export names only the
+  first deletion.
+- `deleted_at` is never pruned, on purpose. A record is shared knowledge: the
+  re-creating device stamps with it, and every device that applied the
+  deletion requires the stamp. When one device drops its record, its next
+  edit of a re-created subject carries no stamp and a device that kept the
+  record drops that edit
+  (`a_recreator_that_forgot_the_deletion_would_lose_its_later_edits` pins
+  this). For a subject that is still deleted, the record is what drops an
+  edit from a writer that has not pulled the deletion yet, and no local
+  state (coverage, the applied anchor) bounds when the last such writer
+  backs up: a lane's later segments are not proof its writer saw the
+  deletion. Pruning needs something every device agrees on, for example a
+  checkpoint that declares the deletions before it settled and that every
+  lane acknowledges, which is not built. The cost: one entry per deleted
+  subject (a lane id and a number per deleting device) in the lane state,
+  the same growth as `checkpoint_tombstones` and the tombstone tree.
+
 Restore imports with validation disabled. It replays history that was already
 valid when written, and re-imposing today's required-property rules on old data
 would make a schema change retroactively unrestorable — precisely when a backup
@@ -393,7 +521,8 @@ device's own checkpoint and never skips another device's.
 
 The import is the restore's own. In the browser it writes the local database
 directly, so two more things happen. The tab that pulled merges the changed
-subjects into the copies it has open (`Store.mergeFromLocalDatabase`). And
+subjects into the copies it has open (`Store.mergeFromLocalDatabase`), and
+reads a re-created one in place of its copy (see "Deletions"). And
 because any tab that still holds an older copy would write it back whole, the
 database never lets a tab's snapshot drop what is stored: when the stored
 document holds ops the incoming snapshot lacks, the two are merged
@@ -449,6 +578,15 @@ checkpoint.
   proves the object was sealed by someone holding the drive key. Signing
   objects with the agent key is a planned addition for provenance across
   multi-agent drives.
+- **Objects over 64 MiB.** The control plane refuses a larger object, and a
+  checkpoint is one object, so a drive whose history seals to more than that
+  cannot publish a checkpoint (and a first backup, or one after a lane break,
+  is a checkpoint). The client checks the sealed size before it asks for an
+  upload URL and reports `VaultObjectTooLargeError`; the drive is shown as not
+  backed up when nothing of it is stored, and as "new changes are not being
+  backed up" otherwise. The object format is unchanged: splitting a checkpoint
+  over several objects is not done. The automatic pass still seals the object
+  again on each attempt.
 - **A sticky "history discarded" preference.** After "Discard history" the
   automatic cadence still takes `Full` checkpoints, which re-ship the history a
   device holds locally. The lane does not remember the choice.

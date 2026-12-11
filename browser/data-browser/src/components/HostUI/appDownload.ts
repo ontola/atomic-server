@@ -1,4 +1,5 @@
 // @wc-ignore-file
+import { saveBlob } from '@tomic/resource-ui/helpers/saveBlob';
 
 export function parseAppDownload(data: { blob?: unknown; name?: unknown }) {
   const { blob, name } = data;
@@ -27,12 +28,5 @@ export function parseAppDownload(data: { blob?: unknown; name?: unknown }) {
 }
 
 export function saveAppDownload(blob: Blob, name: string) {
-  const url = URL.createObjectURL(
-    blob.slice(0, blob.size, 'application/octet-stream'),
-  );
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = name;
-  link.click();
-  setTimeout(() => URL.revokeObjectURL(url), 10_000);
+  saveBlob(blob, name);
 }

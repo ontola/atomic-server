@@ -183,6 +183,7 @@ function pullingDb(imported: Record<string, number>) {
         _pseudonym: string,
         _device: string,
         objects: { objectKey: string; sealed: Uint8Array }[],
+        _driveSubject?: string,
       ): Promise<RestoreOutcome> => {
         imports.push(objects.map(o => o.objectKey));
 
@@ -209,7 +210,10 @@ function pullingDb(imported: Record<string, number>) {
   return { db, imports };
 }
 
+const DRIVE = 'did:ad:pulleddrive';
+
 const pullArgs = {
+  driveSubject: DRIVE,
   drivePseudonym: PSEUDONYM,
   devicePubkey: ME,
   driveKey: new Uint8Array(32).fill(7),
@@ -248,6 +252,7 @@ describe('pullDrive', () => {
       objects: 0,
       changedSubjects: [],
       removedSubjects: [],
+      replacedSubjects: [],
       // The answer to that one request, for the backup that follows.
       state: expect.objectContaining({ lanes: { [ME]: 2, [OTHER]: 1 } }),
     });
@@ -273,6 +278,15 @@ describe('pullDrive', () => {
     );
 
     expect(imports).toEqual([[segmentKey(OTHER, 2), segmentKey(OTHER, 3)]]);
+    // Held to the drive it pulls, like a restore: entries outside it are left out.
+    expect(db.vaultImport).toHaveBeenCalledWith(
+      pullArgs.driveKey,
+      1,
+      PSEUDONYM,
+      ME,
+      expect.any(Array),
+      DRIVE,
+    );
     // One state read, one listing, one signing request, the two bodies.
     expect(calls.slice(0, 3)).toEqual([
       'GET state',
@@ -451,6 +465,36 @@ describe('pullDrive', () => {
         expect(imports).toEqual([keys.slice(0, 16), keys.slice(16)]);
       },
     );
+  });
+
+  it('reports a subject deleted by one batch and stored again by the next as replaced', async () => {
+    const keys = Array.from({ length: 17 }, (_, i) => segmentKey(OTHER, i + 1));
+    const cursor: Record<string, number> = {};
+    const { db } = pullingDb(cursor);
+    const original = db.vaultImport.getMockImplementation()!;
+    db.vaultImport
+      .mockImplementationOnce(async (...args) => ({
+        ...(await original(...args)),
+        changedSubjects: ['did:ad:remade-in-batch', 'did:ad:other'],
+        removedSubjects: ['did:ad:remade'],
+        replacedSubjects: ['did:ad:remade-in-batch'],
+      }))
+      .mockImplementationOnce(async (...args) => ({
+        ...(await original(...args)),
+        changedSubjects: ['did:ad:remade', 'did:ad:other'],
+        removedSubjects: [],
+      }));
+    const routes = vaultRoutes(keys, { [OTHER]: 17 });
+
+    await acrossHttp(routes, async () => {
+      const outcome = await pullDrive({ ...pullArgs, db });
+      expect(outcome.status).toBe('pulled');
+      expect(outcome.removedSubjects).toEqual([]);
+      expect([...outcome.replacedSubjects].sort()).toEqual([
+        'did:ad:remade',
+        'did:ad:remade-in-batch',
+      ]);
+    });
   });
 
   it.each(['elapsed backoff', 'new key epoch'])(

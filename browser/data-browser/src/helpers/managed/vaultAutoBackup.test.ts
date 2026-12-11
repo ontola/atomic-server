@@ -27,6 +27,7 @@ import { getManagedEnrollments } from './enrollmentApi';
 import { noteManagedSessionChanged } from './session';
 import { EMPTY_NODE_INFO, fetchManagedInfo } from '../managedServer';
 import {
+  VaultObjectTooLargeError,
   VaultSessionEndedError,
   VaultTimeoutError,
   type VaultEnrollment,
@@ -299,10 +300,50 @@ describe('ensureVaultBackup', () => {
     await ensureVaultBackup(store, DRIVE, deps);
     await ensureVaultBackup(store, DRIVE, deps);
     expect(full).toHaveBeenCalledTimes(1);
-    expect(full).toHaveBeenCalledWith(DRIVE);
+    expect(full).toHaveBeenCalledWith(DRIVE, 'full');
     // A full vault is not an error report.
     expect(notify).not.toHaveBeenCalled();
     off();
+    warn.mockRestore();
+  });
+
+  /**
+   * A drive whose sealed history is over the per-object limit never gets its
+   * first backup. The pass has to say so as its own outcome: not "failed"
+   * (which is retried) and never "backed up".
+   */
+  it('reports a backup too large to store as its own outcome, once', async () => {
+    const store = await signedInStore();
+    const notify = vi.spyOn(store, 'notifyError').mockImplementation(() => {});
+    const blocked = vi.fn();
+    const off = onVaultFull(blocked);
+    const changed = vi.fn();
+    const offChanged = onVaultChanged(changed);
+    const tooLarge = new VaultObjectTooLargeError(
+      'checkpoint',
+      80 * 1024 ** 2,
+      64 * 1024 ** 2,
+    );
+    const deps = fakeDeps({
+      identityMatches: vi.fn(async () => true),
+      runVaultBackup: vi.fn(async () => {
+        throw tooLarge;
+      }),
+    });
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+    const outcome = await ensureVaultBackup(store, DRIVE, deps);
+    await ensureVaultBackup(store, DRIVE, deps);
+
+    expect(outcome).toEqual({ status: 'too-large', error: tooLarge });
+    expect(isBackedUpInVault(DRIVE)).toBe(false);
+    expect(blocked).toHaveBeenCalledTimes(1);
+    expect(blocked).toHaveBeenCalledWith(DRIVE, 'too-large');
+    // Screens showing this drive's backup re-read on every such pass.
+    expect(changed).toHaveBeenCalledWith(DRIVE);
+    expect(notify).not.toHaveBeenCalled();
+    off();
+    offChanged();
     warn.mockRestore();
   });
 
@@ -534,8 +575,9 @@ describe('pulling before a backup', () => {
   const pulled = (overrides = {}) => ({
     status: 'pulled' as const,
     objects: 1,
-    changedSubjects: ['did:ad:note'],
+    changedSubjects: ['did:ad:note', 'did:ad:remade'],
     removedSubjects: ['did:ad:gone'],
+    replacedSubjects: ['did:ad:remade'],
     ...overrides,
   });
 
@@ -632,13 +674,18 @@ describe('pulling before a backup', () => {
     expect(outcome.status).toBe('backed-up');
     expect(deps.pullDrive).toHaveBeenCalledWith(
       expect.objectContaining({
+        driveSubject: DRIVE,
         drivePseudonym: PSEUDONYM,
         devicePubkey: LANE,
         driveKey: KEY,
         driveKeyEpoch: 1,
       }),
     );
-    expect(merge).toHaveBeenCalledWith(['did:ad:note'], ['did:ad:gone']);
+    expect(merge).toHaveBeenCalledWith(
+      ['did:ad:note', 'did:ad:remade'],
+      ['did:ad:gone'],
+      ['did:ad:remade'],
+    );
     const order = (fn: unknown) =>
       vi.mocked(fn as () => void).mock.invocationCallOrder[0];
     expect(order(deps.pullDrive)).toBeLessThan(order(merge));
@@ -655,6 +702,7 @@ describe('pulling before a backup', () => {
           objects: 0,
           changedSubjects: [],
           removedSubjects: [],
+          replacedSubjects: [],
         }),
       ),
     });
@@ -920,6 +968,34 @@ describe('restoreFromVault', () => {
         driveKey: KEY,
         keyEpoch: 3,
       }),
+    );
+  });
+
+  it('merges what a restore imported into the copies the tab holds', async () => {
+    const store = await signedInStore();
+    const merge = vi
+      .spyOn(store, 'mergeFromLocalDatabase')
+      .mockResolvedValue(undefined);
+    const deps = fakeDeps({
+      restoreDrive: vi.fn(async () => ({
+        packsRead: 1,
+        objectsSkipped: 0,
+        objectsUnreadable: 0,
+        resourcesRestored: 2,
+        tombstonesApplied: 1,
+        changedSubjects: ['did:ad:note', 'did:ad:remade'],
+        removedSubjects: ['did:ad:gone'],
+        replacedSubjects: ['did:ad:remade'],
+      })),
+    });
+
+    const outcome = await restoreFromVault(store, DRIVE, deps);
+
+    expect(outcome.status).toBe('restored');
+    expect(merge).toHaveBeenCalledExactlyOnceWith(
+      ['did:ad:note', 'did:ad:remade'],
+      ['did:ad:gone'],
+      ['did:ad:remade'],
     );
   });
 

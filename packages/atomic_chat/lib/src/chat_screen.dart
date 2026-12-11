@@ -1654,8 +1654,8 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
       _openShortRef(url);
       return;
     }
-    final uri = Uri.tryParse(url);
-    if (uri == null || !uri.hasScheme) return _linkFailed(url);
+    final uri = launchableLink(url);
+    if (uri == null) return _linkFailed(url);
     launchUrl(uri, mode: LaunchMode.externalApplication).then((ok) {
       if (!ok) _linkFailed(url);
     }, onError: (Object _) => _linkFailed(url));
@@ -2860,6 +2860,18 @@ class _ReviewSheet extends StatelessWidget {
 /// more characters of its subject (see `browser/lib/src/subject-refs.ts`).
 @visibleForTesting
 bool isShortRef(String url) => RegExp(r'^#[A-Za-z0-9_-]{8,}$').hasMatch(url);
+
+/// The link of a message as something to hand to the OS, or null. Only web,
+/// mail and phone links leave the app: any other scheme (an app's own deep
+/// link, `intent:`, `file:`, a pairing code) would have another app act on a
+/// message's say-so.
+@visibleForTesting
+Uri? launchableLink(String url) {
+  final uri = Uri.tryParse(url.trim());
+  if (uri == null) return null;
+  const allowed = {'http', 'https', 'mailto', 'tel'};
+  return allowed.contains(uri.scheme.toLowerCase()) ? uri : null;
+}
 
 /// The resource a chat link points to: a subject itself, or the web app's
 /// `…?subject=` link to one. Null for anything else.

@@ -7,23 +7,28 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
 } from 'react';
 import {
   agentVaultProof,
   compactVaultBackup,
   type CompactResult,
   disableVault,
+  getVaultBackupProblem,
   getVaultDriveSummary,
   getVaultState,
   findVaultEnrollment,
+  onVaultBackupProblemChanged,
   listVaultDrives,
   recoverDriveKey,
   restoreDrive,
+  mergeImportedIntoStore,
   runVaultBackup,
   isBackedUp,
   setUpVaultForDrive,
   type DriveKeyHandle,
   type RestoreOutcome,
+  type VaultBackupProblem,
   type VaultCapableDb,
   type VaultDriveState,
   type VaultEnrollment,
@@ -67,6 +72,13 @@ export type UseVaultBackup = {
   status: VaultStatus;
   busy: boolean;
   error: string | null;
+  /**
+   * Why the last backup pass from this device stored nothing, when it is a
+   * reason that stays until the drive changes: the vault is on, and this
+   * drive is not being backed up. Null when the last pass went through, and
+   * before the first pass of this session.
+   */
+  problem: VaultBackupProblem | null;
   /** This device's public key, to mark its row in the storage dialog. */
   devicePubkey: string | null;
   enable: () => Promise<void>;
@@ -247,6 +259,11 @@ export function useVaultBackup({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [restoreProgress, setRestoreProgress] = useState<number | null>(null);
+  const problem = useSyncExternalStore(
+    onVaultBackupProblemChanged,
+    () => getVaultBackupProblem(driveSubject) ?? null,
+    () => null,
+  );
 
   // Kept in a ref rather than state: it is not rendered, and putting a key in
   // state would put it in React DevTools for anyone with the page open.
@@ -615,6 +632,11 @@ export function useVaultBackup({
               setRestoreProgress(total === 0 ? 1 : done / total),
           });
 
+          // The import wrote the local database directly. Merge it into the
+          // copies this tab has open, as the pull does, or their next save
+          // puts the older document back over what was restored.
+          if (store) await mergeImportedIntoStore(store, outcome);
+
           if (driveSubject) {
             await assertRestoredDriveReadable(
               db!,
@@ -696,7 +718,7 @@ export function useVaultBackup({
         setRestoreProgress(0);
 
         try {
-          return await restoreDriveFromFile({
+          const outcome = await restoreDriveFromFile({
             file,
             db: db!,
             drivePseudonym,
@@ -706,18 +728,23 @@ export function useVaultBackup({
             onProgress: (done, total) =>
               setRestoreProgress(total === 0 ? 1 : done / total),
           });
+
+          if (store) await mergeImportedIntoStore(store, outcome);
+
+          return outcome;
         } finally {
           setRestoreProgress(null);
         }
       });
     },
-    [run, status, ensureKey, db, devicePubkey],
+    [run, status, ensureKey, db, devicePubkey, store],
   );
 
   return {
     status,
     busy,
     error,
+    problem,
     devicePubkey,
     downloadBackup,
     restoreFromFile,

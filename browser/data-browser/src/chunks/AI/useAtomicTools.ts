@@ -32,6 +32,7 @@ import { appCheckReport } from '@chunks/AppPage/appCheckReport';
 import { CREATE_APP_DESCRIPTION } from '@chunks/AppPage/createAppDescription';
 import { handOverAppKey } from '@chunks/AppPage/appAgent';
 import { tool } from 'ai';
+import { useMemo } from 'react';
 import {
   describeForm,
   configureForm,
@@ -84,6 +85,8 @@ import { deriveActionTools } from '../../actions/deriveTools';
 import { buildActionContext } from '../../actions/useActionContext';
 import { useFavorites } from '../../hooks/useFavorites';
 import { useCurrentSubject } from '../../helpers/useCurrentSubject';
+import { useSavedDrives } from '../../hooks/useSavedDrives';
+import { guardStoreForTools } from './toolSubjectPolicy';
 
 export const TOOL_NAMES = {
   SEMANTIC_SEARCH: 'semantic_search',
@@ -466,11 +469,23 @@ export function useAtomicMCPTools({
   editModel,
   hosted = false,
 }: UseAtomicMCPToolsProps) {
-  const store = useStore();
+  const ownStore = useStore();
   const openAppSetup = useAppSetup();
   const navigate = useNavigateWithTransition();
   const addToOntology = useAddToOntology();
   const { drive } = useSettings();
+  const [savedDrives] = useSavedDrives();
+  // Every subject, class and property a tool is given comes from the model.
+  // The tools work through this store, which refuses to load anything from a
+  // host that is not the person's own (see `toolSubjectPolicy`).
+  const store = useMemo(
+    () =>
+      guardStoreForTools(ownStore, () => ({
+        serverUrl: ownStore.getServerUrl(),
+        drives: [drive, ...savedDrives],
+      })),
+    [ownStore, drive, savedDrives],
+  );
   const runDocumentEdit = useDocumentEditAgent(editModel, hosted);
   const [favorites, addFavorite, removeFavorite] = useFavorites();
   const [currentSubject] = useCurrentSubject();
@@ -1354,7 +1369,8 @@ NEVER omit spans of pre-existing text without using the \`<unchanged-text>\` ele
             let keyProblem: string | undefined;
 
             try {
-              await handOverAppKey(store, {
+              // The own store: key handover listeners are kept per store.
+              await handOverAppKey(ownStore, {
                 drive,
                 app: created.app,
                 secret: created.secret,

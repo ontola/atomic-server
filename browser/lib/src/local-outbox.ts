@@ -325,6 +325,7 @@ export function isTerminalCommitError(message: string, code?: number): boolean {
     case ErrorCode.GENESIS_COLLISION:
     case ErrorCode.MISSING_REQUIRED_PROPERTY:
     case ErrorCode.IMMUTABLE_COMMIT:
+    case ErrorCode.GENESIS_BEFORE_DESTROY:
       return true;
     default:
       return false;
@@ -334,7 +335,9 @@ export function isTerminalCommitError(message: string, code?: number): boolean {
 /**
  * Whether a terminal refusal is bookkeeping rather than a lost write, so the
  * drop is logged, not toasted: a redundant genesis (the resource exists) or a
- * write aimed at a Commit (whatever was signed, no edit could apply).
+ * write aimed at a Commit (whatever was signed, no edit could apply). A
+ * genesis refused as `GENESIS_BEFORE_DESTROY` is not one: the resource does
+ * not exist on the server afterwards, so the person is told.
  */
 export function isBenignTerminalCommitError(
   message: string,

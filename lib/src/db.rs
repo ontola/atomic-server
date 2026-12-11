@@ -5049,13 +5049,40 @@ impl Db {
         transaction: &mut Transaction,
         removed: &mut Vec<RemovedSubject>,
         inherited_drive: Option<Subject>,
+        events: Option<&mut Vec<drive_events::PendingEvent>>,
+    ) -> AtomicResult<()> {
+        let mut visited = HashSet::new();
+        self.recursive_remove_visiting(
+            subject,
+            transaction,
+            removed,
+            inherited_drive,
+            events,
+            &mut visited,
+        )
+        .await
+    }
+
+    /// [`Self::recursive_remove`] with the set of subjects this cascade has
+    /// already queued. Each subject is removed once, so the cascade ends even
+    /// when parent links form a loop.
+    async fn recursive_remove_visiting(
+        &self,
+        subject: &Subject,
+        transaction: &mut Transaction,
+        removed: &mut Vec<RemovedSubject>,
+        inherited_drive: Option<Subject>,
         mut events: Option<&mut Vec<drive_events::PendingEvent>>,
+        visited: &mut HashSet<String>,
     ) -> AtomicResult<()> {
         // Key by `pure_id()` — that is how resources and Loro snapshots are
         // stored (`add_resource_tx`, `apply_commit`). Looking up by the raw
         // `to_string()` (which may carry `?drive=` params) would miss the
         // row entirely for DID subjects with a drive hint.
         let subject_str = subject.pure_id();
+        if !visited.insert(subject_str.clone()) {
+            return Ok(());
+        }
         if let Ok((found_key, found)) = self.get_propvals_canonical(&subject_str) {
             let resource = Resource::from_propvals(found, subject.clone());
             transaction.push(Operation::remove_resource(&found_key));
@@ -5077,12 +5104,13 @@ impl Db {
             let mut children = resource.get_children(self).await?;
             for child in children.iter_mut() {
                 // Because the function is async we need to box it to use recursion.
-                Box::pin(self.recursive_remove(
+                Box::pin(self.recursive_remove_visiting(
                     child.get_subject(),
                     transaction,
                     removed,
                     drive.clone(),
                     events.as_deref_mut(),
+                    visited,
                 ))
                 .await?;
             }
@@ -5233,6 +5261,10 @@ impl Storelike for Db {
         crate::sync::tombstones::clear_tombstone(self, subject)
     }
 
+    fn destroyed_at(&self, subject: &str) -> Option<i64> {
+        crate::sync::tombstones::destroyed_at(self, subject)
+    }
+
     fn clear_default_agent(&self) {
         self.clear_default_agent()
     }
@@ -5366,6 +5398,30 @@ impl Storelike for Db {
                         commit.subject
                     ))
                     .with_code(crate::sync::protocol::error_code::DESTROY_SETTLED));
+                }
+            }
+        }
+
+        // The same holds for a genesis. If this exact commit is already
+        // stored here and its subject has since been destroyed by a signed
+        // destroy, it is the genesis of the destroyed resource and not a
+        // re-create, whatever the two timestamps say. (A re-create signed on
+        // another clock is judged by `reject_genesis_older_than_destroy`.)
+        if !commit.destroy.unwrap_or(false)
+            && commit.is_genesis != Some(false)
+            && opts.validate_rights
+        {
+            if let Some(sig) = commit.signature.as_ref() {
+                let commit_id = crate::identifiers::commit_subject(sig);
+                if store.has_resource_locally(&commit_id)
+                    && !store.has_resource_locally(&commit.subject.pure_id())
+                    && store.destroyed_at(commit.subject.as_str()).is_some()
+                {
+                    return Err(crate::AtomicError::from(format!(
+                        "Genesis commit for {} was already applied here before that subject was destroyed; refusing replay",
+                        commit.subject
+                    ))
+                    .with_code(crate::sync::protocol::error_code::GENESIS_BEFORE_DESTROY));
                 }
             }
         }

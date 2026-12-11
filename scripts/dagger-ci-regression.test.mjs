@@ -114,6 +114,7 @@ test('ci validates E2E overrides before work and forwards all budget arguments',
     'flutterTest',
     'rustClippy',
     'rustTest',
+    'wasmTest',
   ])
     pipeline[name] = async () => calls.push(name);
 
@@ -314,6 +315,7 @@ const heavyChecks = [
   'jsTest',
   'jsTestIntegration',
   'flutterTest',
+  'wasmTest',
   'rustClippy',
   'rustTest',
 ];
@@ -336,6 +338,7 @@ test('build-job limits reject invalid counts before any work', () => {
 test('warm-clone keys rerun only test execs after reusable setup', async () => {
   for (const method of [
     'rustTest',
+    'wasmTest',
     'jsTest',
     'jsTestIntegration',
     'flutterTest',
@@ -371,7 +374,7 @@ test('warm-clone keys rerun only test execs after reusable setup', async () => {
         assert.equal(next[0], 'withExec');
         assert.match(
           next[1].join(' '),
-          /cargo nextest run|pnpm run test|node --test|flutter test|cargo test/,
+          /cargo nextest run|pnpm run test|node --test|flutter test|cargo test|wasm-pack test/,
         );
       }
       if (key) {
@@ -619,6 +622,7 @@ for (const sequential of [false, true]) {
       assert.equal(peak, 1);
       assert.deepEqual(starts, [
         'rustTest',
+        'wasmTest',
         'rustClippy',
         'jsTest',
         'jsTestIntegration',
@@ -628,10 +632,15 @@ for (const sequential of [false, true]) {
         'typedocPublish',
       ]);
     } else {
-      assert.equal(peak, 7);
+      assert.equal(peak, 8);
       assert.deepEqual(starts, heavyChecks);
       assert.ok(
         events.indexOf('start rustTest') > events.indexOf('end rustClippy'),
+      );
+      // A lane of its own: a cold wasm build no longer waits for, or
+      // lengthens, the clippy-then-test lane.
+      assert.ok(
+        events.indexOf('start wasmTest') < events.indexOf('end rustClippy'),
       );
     }
   });
@@ -691,4 +700,39 @@ test('HTTP runtime width is opt-in and reaches native service and JS integration
     );
     assert.deepEqual(recordedCalls(), []);
   }
+});
+
+test('the vault wasm tests run in Node on their own target volume', async () => {
+  const pipeline = new AtomicServer(source());
+  resetCalls();
+  await pipeline.wasmTest();
+  const calls = recordedCalls();
+
+  assert.deepEqual(calls.findLast(([name]) => name === 'withExec')[1], [
+    'wasm-pack',
+    'test',
+    '--node',
+    '--test',
+    'vault',
+  ]);
+  assert.ok(
+    calls.some(
+      ([name, path]) => name === 'withFile' && path === '/usr/local/bin/node',
+    ),
+    'wasm-pack test --node needs a node binary in the Rust image',
+  );
+  // Not the volume `wasmBuild()` compiles in: two cargo runs on one target
+  // directory wait on each other's lock.
+  const volumes = calls
+    .filter(([name]) => name === 'withMountedCache')
+    .map(([, , volume]) => volume?.name);
+  assert.ok(volumes.includes('rust-wasm-test-target-v1'), volumes.join(', '));
+  assert.equal(volumes.includes('rust-wasm-target-v3'), false);
+  assert.equal(
+    calls.some(
+      ([name, args]) =>
+        name === 'withExec' && args.join(' ').includes('wasm-pack build'),
+    ),
+    false,
+  );
 });

@@ -8875,6 +8875,7 @@ msgid "Open the assistant."
 msgstr "Buka asisten."
 
 #: ../data-browser/src/actions/appMenuItems.tsx
+#: ../data-browser/src/components/CloudVaultWatcher.tsx
 msgid "Open settings"
 msgstr "Buka pengaturan"
 
@@ -13721,11 +13722,6 @@ msgstr "Masuk ke akunmu untuk melanjutkan di perangkat lainmu."
 msgid "Sign in to {0}?"
 msgstr "Masuk ke {0}?"
 
-#. 0: phase.link.deviceName; 1: code
-#: ../data-browser/src/routes/SendIdentityRoute.tsx
-msgid "{0} asks to use your account. Only continue if you started this on your own device just now and it shows code {1}."
-msgstr "{0} meminta untuk menggunakan akunmu. Lanjutkan hanya jika kamu baru saja memulai ini di perangkatmu sendiri dan perangkat itu menampilkan kode {1}."
-
 #: ../data-browser/src/components/UnlockBackupForm.tsx
 msgid "Use your passkey"
 msgstr "Gunakan passkey-mu"
@@ -14375,6 +14371,63 @@ msgstr "{0} sekarang dapat {1} data yang Anda bagikan. Untuk menghentikannya, ca
 msgid "Read a column through a link with a dot, like{0} <0/>, or use another computed column by its name. <1>How formulas work</1>"
 msgstr "Baca kolom melalui tautan dengan titik, seperti{0} <0/>, atau gunakan kolom terhitung lain dengan namanya. <1>Cara kerja rumus</1>"
 
+#. 0: phase.link.deviceName; 1: phase.link.requestedOrigin
+#: ../data-browser/src/routes/SendIdentityRoute.tsx
+msgid "{0} asks to use your account. The request comes from {1}."
+msgstr "{0} meminta untuk menggunakan akun Anda. Permintaan ini berasal dari {1}."
+
+#. 0: phase.link.deviceName
+#: ../data-browser/src/routes/SendIdentityRoute.tsx
+msgid "{0} asks to use your account. The request comes from an app that did not say where it runs."
+msgstr "{0} meminta untuk menggunakan akun Anda. Permintaan ini berasal dari aplikasi yang tidak menyebutkan di mana ia berjalan."
+
+#: ../data-browser/src/routes/SendIdentityRoute.tsx
+msgid "Continuing gives that device the secret key of this account, which is full access to the account and its data. Only continue if you started this on your own device just now."
+msgstr "Jika melanjutkan, perangkat itu menerima kunci rahasia akun ini, yaitu akses penuh ke akun dan datanya. Lanjutkan hanya jika Anda baru saja memulainya di perangkat Anda sendiri."
+
+#. 0: phase.link.deviceName
+#: ../data-browser/src/routes/SendIdentityRoute.tsx
+msgid "Type the code that {0} shows, or paste your secret."
+msgstr "Ketik kode yang ditampilkan {0}, atau tempel kunci rahasia Anda."
+
+#: ../data-browser/src/routes/SendIdentityRoute.tsx
+msgid "Code from your device"
+msgstr "Kode dari perangkat Anda"
+
+#: ../data-browser/src/components/PairingLinkHandler.tsx
+msgid "It will be remembered as one of your devices."
+msgstr "Perangkat itu akan diingat sebagai salah satu perangkatmu."
+
+#: ../data-browser/src/components/PairingLinkHandler.tsx
+msgid "Only pair with a device that is yours. Check that its node ID starts with the same characters."
+msgstr "Pasangkan hanya dengan perangkat milikmu. Periksa apakah ID node perangkat itu diawali karakter yang sama."
+
+#. 0: shortId
+#: ../data-browser/src/components/PairingLinkHandler.tsx
+msgid "Pair with {0}?"
+msgstr "Pasangkan dengan {0}?"
+
+#: ../data-browser/src/components/PairingLinkHandler.tsx
+msgid "Pair"
+msgstr "Pasangkan"
+
+#. 0: title
+#: ../data-browser/src/components/PairingLinkHandler.tsx
+msgid "It can read and change {0}."
+msgstr "Perangkat itu dapat membaca dan mengubah {0}."
+
+#: ../data-browser/src/routes/SendIdentityRoute.tsx
+msgid "You signed in to your account too long ago for this. Sign in again to continue on your other device."
+msgstr "Kamu sudah terlalu lama masuk ke akunmu untuk melakukan ini. Masuk lagi untuk melanjutkan di perangkat lainmu."
+
+#: ../data-browser/src/routes/SendIdentityRoute.tsx
+msgid "Open in your browser"
+msgstr "Buka di browsermu"
+
+#: ../data-browser/src/helpers/managed/sendIdentity.ts
+msgid "This app was signed in through another device, so it cannot do this. Open the link in a browser where you are signed in to your account."
+msgstr "Aplikasi ini masuk melalui perangkat lain, jadi tidak bisa melakukan ini. Buka tautannya di browser tempat kamu sudah masuk ke akunmu."
+
 #: ../data-browser/src/helpers/managed/vaultAutoBackup.ts
 msgid "Cloud Vault could only restore part of this workspace. Some history or files could not be opened."
 msgstr "Cloud Vault hanya dapat memulihkan sebagian ruang kerja ini. Sebagian riwayat atau file tidak dapat dibuka."
@@ -14384,224 +14437,28 @@ msgstr "Cloud Vault hanya dapat memulihkan sebagian ruang kerja ini. Sebagian ri
 msgid "Downloading to this device: {0} of {1} items…"
 msgstr "Mengunduh ke perangkat ini: {0} dari {1} item…"
 
-#~ msgid "This view cannot connect an account"
-#~ msgstr "Tampilan ini tidak dapat menghubungkan akun"
-
-#~ msgid "Return to the app"
-#~ msgstr "Kembali ke aplikasi"
-
-#~ msgid "Built-in app"
-#~ msgstr "Aplikasi bawaan"
-
-#~ msgid "A registered app delivered by this Atomic Server release."
-#~ msgstr "Aplikasi terdaftar yang disertakan dalam rilis Atomic Server ini."
-
-#~ msgid "Legacy Accounts container"
-#~ msgstr "Wadah Accounts lama"
-
-#~ msgid "Installation-owned compatibility data retained after moving source roots directly under the App."
-#~ msgstr "Data kompatibilitas milik instalasi ini dipertahankan setelah sumber dipindahkan langsung ke bawah aplikasi."
-
-#~ msgid "Integration API description"
-#~ msgstr "Deskripsi API integrasi"
-
-#~ msgid "Public composed OpenAPI metadata saved from the configured integration catalog."
-#~ msgstr "Metadata OpenAPI publik gabungan yang disimpan dari katalog integrasi yang dikonfigurasi."
-
-#~ msgid "Integration API selection"
-#~ msgstr "Pilihan API integrasi"
-
-#~ msgid "Public catalog consumer selections for the saved API description."
-#~ msgstr "Pilihan publik klien katalog untuk deskripsi API yang tersimpan."
-
-#~ msgid "Integration connection manager"
-#~ msgstr "Pengelola koneksi integrasi"
-
-#~ msgid "A native provider setup resource accessed from Apps rather than the drive tree."
-#~ msgstr "Sumber daya penyiapan penyedia bawaan yang diakses dari App, bukan dari pohon drive."
-
-#~ msgid "Principal App index"
-#~ msgstr "Indeks App identitas"
-
-#~ msgid "Native lookup hint for validated principal Apps; registrations remain authoritative."
-#~ msgstr "Petunjuk pencarian bawaan untuk App identitas yang telah divalidasi; pendaftaran tetap menjadi acuan utama."
-
-#~ msgid "Principal App registration key"
-#~ msgstr "Kunci pendaftaran App identitas"
-
-#~ msgid "Native-only typed principal installation identity; independent of physical location."
-#~ msgstr "Identitas instalasi bertipe yang hanya dikelola sistem bawaan dan tidak bergantung pada lokasi fisik."
-
-#~ msgid "Principal App registration complete"
-#~ msgstr "Pendaftaran App identitas selesai"
-
-#~ msgid "Native recovery marker written after promotion reaches its drive destination."
-#~ msgstr "Penanda pemulihan bawaan yang ditulis setelah promosi mencapai tujuan di drive."
-
-#~ msgid "Registered principal App"
-#~ msgstr "App identitas terdaftar"
-
-#~ msgid "Native-only registration target retained across same-drive moves."
-#~ msgstr "Tujuan pendaftaran yang hanya dikelola sistem bawaan dan dipertahankan saat dipindahkan dalam drive yang sama."
-
-#~ msgid "Connected platform tables"
-#~ msgstr "Tabel platform yang terhubung"
-
-#~ msgid "Drive-owned lookup of platform identity to Atomic table, independent of parent path."
-#~ msgstr "Pemetaan identitas platform ke tabel Atomic yang dikelola drive, terlepas dari jalur induknya."
-
-#~ msgid "Syncable platform ID"
-#~ msgstr "ID platform yang dapat disinkronkan"
-
-#~ msgid "Platform identifier in the selected integration proxy catalog."
-#~ msgstr "Pengenal platform dalam katalog proksi integrasi yang dipilih."
-
-#~ msgid "Integration proxy origin"
-#~ msgstr "Asal proksi integrasi"
-
-#~ msgid "The HTTPS origin of the proxy describing this platform."
-#~ msgstr "Asal HTTPS proksi yang mendeskripsikan platform ini."
-
-#~ msgid "Principal App registration"
-#~ msgstr "Pendaftaran App identitas"
-
-#~ msgid "Native uniqueness registration outside any integration iframe write root."
-#~ msgstr "Pendaftaran keunikan bawaan di luar semua akar penulisan iframe integrasi."
-
-#~ msgid "Syncable account"
-#~ msgstr "Akun yang dapat disinkronkan"
-
-#~ msgid "A connected account through which remote collection instances can be discovered."
-#~ msgstr "Akun terhubung yang dapat digunakan untuk menemukan instans koleksi jarak jauh."
-
-#~ msgid "Loading integration proxy catalog…"
-#~ msgstr "Memuat katalog proksi integrasi…"
-
-#~ msgid "Could not load apps from {0}: {1}"
-#~ msgstr "Tidak dapat memuat aplikasi dari {0}: {1}"
-
-#~ msgid "The app is ready, but its icon could not be loaded."
-#~ msgstr "Aplikasi siap, tetapi ikonnya tidak dapat dimuat."
-
-#~ msgid "Could not determine installed services: {0}"
-#~ msgstr "Tidak dapat menentukan layanan yang terpasang: {0}"
-
-#~ msgid "No matching services."
-#~ msgstr "Tidak ada layanan yang cocok."
-
-#~ msgid "Add to Drive"
-#~ msgstr "Tambahkan ke Drive"
-
-#~ msgid "Add {0} to drive"
-#~ msgstr "Tambahkan {0} ke drive"
-
-#~ msgid "Integration proxy apps"
-#~ msgstr "Aplikasi proksi integrasi"
-
-#~ msgid "GitLab"
-#~ msgstr "GitLab"
-
-#~ msgid "Todoist"
-#~ msgstr "Todoist"
-
-#~ msgid "Spotify"
-#~ msgstr "Spotify"
-
-#~ msgid "Airtable"
-#~ msgstr "Airtable"
-
-#~ msgid "Discord"
-#~ msgstr "Discord"
-
-#~ msgid "Notion"
-#~ msgstr "Notion"
-
-#~ msgid "Moneybird"
-#~ msgstr "Moneybird"
-
-#~ msgid "Clockify"
-#~ msgstr "Clockify"
-
-#~ msgid "Loading stored rows…"
-#~ msgstr "Memuat baris tersimpan…"
-
-#~ msgid "Opening Sync…"
-#~ msgstr "Membuka Sinkronisasi…"
-
-#~ msgid "No stored rows yet."
-#~ msgstr "Belum ada baris yang tersimpan."
-
-#~ msgid "Syncable Collection"
-#~ msgstr "Koleksi yang dapat disinkronkan"
-
-#~ msgid "Open integration App"
-#~ msgstr "Buka aplikasi integrasi"
-
-#~ msgid "From the configured integration proxy at <0/> . Add a service to browse its catalog collections and sync data into your drive."
-#~ msgstr "Dari proksi integrasi yang dikonfigurasi di <0/>. Tambahkan layanan untuk menjelajahi koleksi katalognya dan menyinkronkan data ke drive Anda."
-
-#~ msgid "The app did not start. Try again."
-#~ msgstr "Aplikasi tidak dimulai. Coba lagi."
-
-#~ msgid "The app could not be prepared"
-#~ msgstr "Aplikasi tidak dapat disiapkan"
-
-#~ msgid "Saved filter"
-#~ msgstr "Filter tersimpan"
-
-#~ msgid "Paused"
-#~ msgstr "Dijeda"
-
-#~ msgid "Queued"
-#~ msgstr "Dalam antrean"
-
-#~ msgid "Syncing"
-#~ msgstr "Menyinkronkan"
-
-#~ msgid "Needs attention"
-#~ msgstr "Perlu perhatian"
-
-#~ msgid "Partially synced"
-#~ msgstr "Disinkronkan sebagian"
-
-#~ msgid "Synced"
-#~ msgstr "Disinkronkan"
-
-#~ msgid "Ready to sync"
-#~ msgstr "Siap disinkronkan"
-
-#~ msgid "Rename filter"
-#~ msgstr "Ganti nama filter"
-
-#~ msgid "Filter name"
-#~ msgstr "Nama filter"
-
-#~ msgid "Save name"
-#~ msgstr "Simpan nama"
-
-#~ msgid "Sync settings"
-#~ msgstr "Pengaturan sinkronisasi"
-
-#~ msgid "Manage sync filters"
-#~ msgstr "Kelola filter sinkronisasi"
-
-#~ msgid "Saved collection filters"
-#~ msgstr "Filter koleksi tersimpan"
-
-#~ msgid "This saved filter is unavailable or no longer belongs to this collection."
-#~ msgstr "Filter tersimpan ini tidak tersedia atau bukan lagi bagian dari koleksi ini."
-
-#~ msgid "All cached rows"
-#~ msgstr "Semua baris dalam cache"
-
-#~ msgid "This filter has no completed sync yet. Choose All cached rows to browse data stored by other filters or earlier imports."
-#~ msgstr "Belum ada sinkronisasi yang selesai untuk filter ini. Pilih Semua baris tersimpan untuk melihat data dari filter lain atau impor sebelumnya."
-
-#~ msgid "Related collections"
-#~ msgstr "Koleksi terkait"
-
-#~ msgid "Syncable Collections"
-#~ msgstr "Koleksi yang dapat disinkronkan"
+#: ../data-browser/src/components/CloudVaultWatcher.tsx
+msgid "This drive is too large for Cloud Vault, so it is not being backed up."
+msgstr "Drive ini terlalu besar untuk Cloud Vault, sehingga tidak dicadangkan."
+
+#. 0: formatBytes(backupProblem.bytes); 1: formatBytes(backupProblem.limitBytes)
+#: ../data-browser/src/components/Vault/VaultPanel.tsx
+msgid "This drive is not backed up. It needs {0} in one piece, and Cloud Vault stores at most {1}."
+msgstr "Drive ini tidak dicadangkan. Drive ini memerlukan {0} dalam satu bagian, dan Cloud Vault menyimpan paling banyak {1}."
+
+#. 0: formatBytes(backupProblem.bytes); 1: formatBytes(backupProblem.limitBytes)
+#: ../data-browser/src/components/Vault/VaultPanel.tsx
+msgid "New changes are not being backed up. They need {0} in one piece, and Cloud Vault stores at most {1}."
+msgstr "Perubahan baru tidak dicadangkan. Perubahan ini memerlukan {0} dalam satu bagian, dan Cloud Vault menyimpan paling banyak {1}."
+
+#: ../data-browser/src/helpers/managed/vault.ts
+msgid "Cloud Vault did not answer in time."
+msgstr "Cloud Vault tidak menjawab tepat waktu."
+
+#. 0: formatBytes(bytes); 1: formatBytes(limitBytes)
+#: ../data-browser/src/helpers/managed/vault.ts
+msgid "This backup needs {0} in one piece and Cloud Vault stores at most {1}, so it was not backed up."
+msgstr "Cadangan ini memerlukan {0} dalam satu bagian dan Cloud Vault menyimpan paling banyak {1}, sehingga tidak dicadangkan."
 
 #: ../data-browser/src/actions/appMenuItems.tsx
 #: ../data-browser/src/actions/appMenuItems.tsx
@@ -14668,10 +14525,6 @@ msgstr "Memuat tugas"
 #: ../data-browser/src/components/Notifications/NotificationList.tsx
 msgid "{0} assigned {1} to you"
 msgstr "{0} menugaskan {1} kepada Anda"
-
-#: ../data-browser/src/helpers/managed/vault.ts
-msgid "Cloud Vault did not answer in time."
-msgstr "Cloud Vault tidak menjawab tepat waktu."
 
 #. 0: title
 #: ../table-page/src/TablePage/Issues/IssueRow.tsx

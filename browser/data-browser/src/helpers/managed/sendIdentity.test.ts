@@ -81,12 +81,45 @@ describe('describeLink and depositSealedIdentity', () => {
       deviceName: 'Pixel',
       alreadyApproved: false,
       appKey: KEY,
+      requestedOrigin: null,
     });
 
     managedFetch.mockResolvedValueOnce(
       new Response(JSON.stringify({ device_name: 'Pixel', app_key: 'short' })),
     );
     expect((await describeLink('ABCD-1234')).appKey).toBeNull();
+  });
+
+  it('carries the origin the request came from, when it is one', async () => {
+    const { describeLink } = await import('./sendIdentity');
+
+    const originOf = async (requested_origin: unknown) => {
+      managedFetch.mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({ device_name: 'Pixel', requested_origin }),
+        ),
+      );
+
+      return (await describeLink('ABCD-1234')).requestedOrigin;
+    };
+
+    expect(await originOf('https://notes.example')).toBe(
+      'https://notes.example',
+    );
+    expect(await originOf('https://notes.example/path?x#y')).toBe(
+      'https://notes.example',
+    );
+    expect(await originOf(null)).toBeNull();
+    expect(await originOf('not an origin')).toBeNull();
+    expect(await originOf('javascript:alert(1)')).toBeNull();
+  });
+
+  it('compares a typed pairing code loosely, and never matches an empty one', async () => {
+    const { isSamePairingCode } = await import('./sendIdentity');
+
+    expect(isSamePairingCode(' k3f9 2xqp ', 'K3F9-2XQP')).toBe(true);
+    expect(isSamePairingCode('K3F9-2XQQ', 'K3F9-2XQP')).toBe(false);
+    expect(isSamePairingCode('', '')).toBe(false);
   });
 
   it('posts the sealed blob and reports a second deposit', async () => {
@@ -103,6 +136,47 @@ describe('describeLink and depositSealedIdentity', () => {
     managedFetch.mockResolvedValueOnce(new Response('{}', { status: 409 }));
     await expect(depositSealedIdentity('ABCD-1234', sealed)).rejects.toThrow(
       /already used/,
+    );
+  });
+
+  it('tells a linked session to continue in a signed-in browser', async () => {
+    const {
+      depositSealedIdentity,
+      describeLink,
+      LinkedSessionError,
+      portalLinkUrl,
+    } = await import('./sendIdentity');
+    const refusal = () =>
+      new Response(
+        JSON.stringify({
+          error: 'refused',
+          error_code: 'linked_session_not_allowed',
+        }),
+        { status: 403 },
+      );
+
+    managedFetch.mockResolvedValueOnce(refusal());
+    await expect(describeLink('ABCD-1234')).rejects.toBeInstanceOf(
+      LinkedSessionError,
+    );
+
+    managedFetch.mockResolvedValueOnce(refusal());
+    await expect(
+      depositSealedIdentity('ABCD-1234', {
+        epk: 'e',
+        nonce: 'n',
+        ciphertext: 'c',
+      }),
+    ).rejects.toBeInstanceOf(LinkedSessionError);
+
+    // Any other 403 stays the general failure.
+    managedFetch.mockResolvedValueOnce(new Response('{}', { status: 403 }));
+    await expect(describeLink('ABCD-1234')).rejects.not.toBeInstanceOf(
+      LinkedSessionError,
+    );
+
+    expect(portalLinkUrl('https://account.example/', 'ABCD 1234')).toBe(
+      'https://account.example/link?code=ABCD%201234',
     );
   });
 });
@@ -138,6 +212,22 @@ describe('backup owner mismatch', () => {
       reason:
         'This backup belongs to a@example.com, but you are signed in as other@example.com.',
     });
+  });
+});
+
+describe('tryAutoUnlock without the account-alone way', () => {
+  it('leaves the assisted wrapper alone and offers what is left', async () => {
+    managedFetch.mockClear();
+
+    const outcome = await tryAutoUnlock(
+      backup(['atomic-assisted', 'recovery-code']),
+      'a@example.com',
+      { assisted: false },
+    );
+
+    expect(outcome).toMatchObject({ methods: ['code', 'secret'] });
+    // The assisted key is asked of the provider; nothing was asked.
+    expect(managedFetch).not.toHaveBeenCalled();
   });
 });
 
@@ -205,7 +295,12 @@ describe('unlockForSend and sendIdentity', () => {
     managedFetch.mockResolvedValueOnce(new Response('{}'));
     await sendIdentity(
       'ABCD-1234',
-      { deviceName: 'P', alreadyApproved: false, appKey: KEY },
+      {
+        deviceName: 'P',
+        alreadyApproved: false,
+        appKey: KEY,
+        requestedOrigin: null,
+      },
       backup(['recovery-code']),
       mine.secret,
     );

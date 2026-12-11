@@ -4,6 +4,7 @@ import {
   canonicalizeScheme,
 } from '@tomic/lib';
 import { managedFetch } from './api';
+import { formatBytes } from '../formatBytes';
 
 /**
  * Cloud Vault client: encrypted, blind backup of a drive.
@@ -236,15 +237,56 @@ export type RestoreOutcome = {
    */
   objectsUnreadable: number;
   /**
+   * Entries and deletions left out because they belong to another drive than
+   * the one restored. Only counted when the import was given the drive.
+   */
+  outOfScope?: number;
+  /**
    * Subjects the import wrote to, and those it deleted. The import writes the
    * local database directly, so a store that holds one of them in memory has
    * to merge it (`Store.mergeFromLocalDatabase`).
    */
   changedSubjects?: string[];
   removedSubjects?: string[];
+  /**
+   * The subjects among `changedSubjects` whose stored document took the place
+   * of the one stored before: a resource re-created after a deletion. A copy
+   * in memory is the deleted resource, so the store drops it and reads the
+   * stored document instead of merging.
+   */
+  replacedSubjects?: string[];
   /** File bytes. Absent when files were not restored (backup file, no drive). */
   blobs?: BlobRestoreOutcome;
 };
+
+/**
+ * Bring the copies a store holds in memory up to date after an import wrote
+ * the local database. Every import needs this, a restore as much as a pull:
+ * a copy left as it was is written back whole by its next save, over what the
+ * import brought in.
+ */
+export async function mergeImportedIntoStore(
+  store: {
+    mergeFromLocalDatabase(
+      subjects: string[],
+      removed?: string[],
+      replaced?: string[],
+    ): Promise<void>;
+  },
+  imported: {
+    changedSubjects?: string[];
+    removedSubjects?: string[];
+    replacedSubjects?: string[];
+  },
+): Promise<void> {
+  const changed = imported.changedSubjects ?? [];
+  const removed = imported.removedSubjects ?? [];
+  const replaced = imported.replacedSubjects ?? [];
+
+  if (changed.length || removed.length) {
+    await store.mergeFromLocalDatabase(changed, removed, replaced);
+  }
+}
 
 /** What restoring file bytes did. Every referenced file lands in one bucket. */
 export type BlobRestoreOutcome = {
@@ -371,6 +413,11 @@ export type VaultCapableDb = Partial<VaultBlobDb> & {
     drivePseudonym: string,
     devicePubkey: string,
     objects: { objectKey: string; sealed: Uint8Array }[],
+    /**
+     * The drive being restored. With it, entries outside that drive are left
+     * out and counted as `outOfScope`. Omit only when the drive is unknown.
+     */
+    driveSubject?: string,
   ): Promise<RestoreOutcome>;
   /**
    * What a pull has to download (`plan_pull` in `lib/src/vault/sync.rs`).
@@ -419,6 +466,96 @@ export class VaultTimeoutError extends Error {
     super(vaultTimeoutMessage());
     this.name = /* @wc-ignore */ 'VaultTimeoutError';
   }
+}
+
+/**
+ * The largest single object the control plane stores. A backup pass writes one
+ * object (a delta, or a checkpoint holding the whole drive), so this is also
+ * the largest drive history a vault can take in one pass. Mirrors the control
+ * plane's own limit; its refusal is recognised as well, in case the two differ.
+ */
+export const VAULT_MAX_OBJECT_BYTES = 64 * 1024 * 1024;
+
+/**
+ * A backup pass sealed an object the vault cannot store. Nothing was uploaded
+ * and the lane did not advance, so the next pass seals the same history again
+ * and fails the same way: the drive is not being backed up until it shrinks or
+ * the format learns to split an object.
+ */
+export class VaultObjectTooLargeError extends Error {
+  constructor(
+    /** `'checkpoint'`: the whole drive. `'pack'`: the changes since the last pass. */
+    readonly kind: SegmentKind,
+    /** Sealed size of the object. */
+    readonly bytes: number,
+    readonly limitBytes: number,
+  ) {
+    super(vaultObjectTooLargeMessage(bytes, limitBytes));
+    this.name = /* @wc-ignore */ 'VaultObjectTooLargeError';
+  }
+}
+
+function vaultObjectTooLargeMessage(bytes: number, limitBytes: number): string {
+  return `This backup needs ${formatBytes(bytes)} in one piece and Cloud Vault stores at most ${formatBytes(limitBytes)}, so it was not backed up.`;
+}
+
+/** Why a drive that has Cloud Vault on is not being backed up from here. */
+export type VaultBackupProblem = {
+  kind: 'too-large';
+  /** Sealed size of the object the last pass could not store. */
+  bytes: number;
+  limitBytes: number;
+  /**
+   * The vault held nothing of this drive when the pass ran. Then the drive is
+   * not backed up at all; otherwise the vault holds an older copy.
+   */
+  nothingStored: boolean;
+};
+
+/**
+ * What the last backup pass of each drive ran into, when it could not store
+ * what it sealed. In memory, per tab: the first pass after a reload finds it
+ * again. Kept here, at the one place every pass goes through, so the automatic
+ * path, "Back up now" and "Compress" all report the same thing.
+ */
+const backupProblems = new Map<string, VaultBackupProblem>();
+const backupProblemListeners = new Set<(driveSubject: string) => void>();
+
+export function getVaultBackupProblem(
+  driveSubject: string | null | undefined,
+): VaultBackupProblem | undefined {
+  return driveSubject ? backupProblems.get(driveSubject) : undefined;
+}
+
+/** Called with the drive whose problem appeared or went away. */
+export function onVaultBackupProblemChanged(
+  listener: (driveSubject: string) => void,
+): () => void {
+  backupProblemListeners.add(listener);
+
+  return () => {
+    backupProblemListeners.delete(listener);
+  };
+}
+
+/** Record or clear a drive's problem. Only a backup pass (and a test) says so. */
+export function setVaultBackupProblem(
+  driveSubject: string,
+  problem: VaultBackupProblem | undefined,
+): void {
+  const before = backupProblems.get(driveSubject);
+
+  if (!problem && !before) return;
+
+  if (problem) backupProblems.set(driveSubject, problem);
+  else backupProblems.delete(driveSubject);
+
+  for (const listener of [...backupProblemListeners]) listener(driveSubject);
+}
+
+/** Only in tests. */
+export function forgetVaultBackupProblems(): void {
+  backupProblems.clear();
 }
 
 /**
@@ -1094,6 +1231,17 @@ async function backupSegment({
 
   const isCheckpoint = sealedPack.kind === 'checkpoint';
 
+  // The size is known before anything is asked of the control plane, which
+  // would refuse it anyway. Stop here with a typed error, so every caller can
+  // say that this drive is not being backed up, and why.
+  if (sealedPack.sealed.length > VAULT_MAX_OBJECT_BYTES) {
+    throw new VaultObjectTooLargeError(
+      sealedPack.kind,
+      sealedPack.sealed.length,
+      VAULT_MAX_OBJECT_BYTES,
+    );
+  }
+
   await beforeNetworkWrite?.();
   signal?.throwIfAborted();
   const { uploads } = await api<{ uploads: UploadUrl[] }>(
@@ -1120,7 +1268,21 @@ async function backupSegment({
         ],
       }),
     },
-  );
+  ).catch(error => {
+    // A control plane with a lower limit than this client knows of.
+    const limit =
+      error instanceof VaultRequestError && error.status === 400
+        ? /per-object limit of (\d+)/.exec(error.message)
+        : null;
+
+    if (!limit) throw error;
+
+    throw new VaultObjectTooLargeError(
+      sealedPack.kind,
+      sealedPack.sealed.length,
+      Number(limit[1]),
+    );
+  });
 
   const upload = uploads?.[0];
 
@@ -1932,8 +2094,9 @@ export async function restoreDrive({
 }: {
   db: VaultCapableDb;
   /**
-   * The drive being restored. With it (and the cloud vault as the source) the
-   * files its File resources reference are restored after the history.
+   * The drive being restored. With it the import leaves out anything outside
+   * that drive, and (with the cloud vault as the source) the files its File
+   * resources reference are restored after the history.
    */
   driveSubject?: string;
   drivePseudonym: string;
@@ -1974,7 +2137,10 @@ export async function restoreDrive({
     drivePseudonym,
     devicePubkey,
     fetched,
+    driveSubject,
   );
+
+  warnOutOfScope(outcome, driveSubject);
 
   // Files come after the resources that name them, and only from the cloud
   // vault: a backup file or a snapshot carries sealed history only.
@@ -1990,6 +2156,24 @@ export async function restoreDrive({
   });
 
   return blobs ? { ...outcome, blobs } : outcome;
+}
+
+/**
+ * Log entries a scoped import left out. They belong to another drive, so
+ * nothing is lost by skipping them, but a vault that holds them is odd enough
+ * to want a trace.
+ */
+export function warnOutOfScope(
+  outcome: { outOfScope?: number } | undefined,
+  driveSubject: string | undefined,
+): void {
+  const outOfScope = outcome?.outOfScope ?? 0;
+
+  if (outOfScope > 0) {
+    console.warn(
+      `[vault] restore of ${driveSubject} left out ${outOfScope} entries outside that drive`,
+    );
+  }
 }
 
 /**
@@ -2407,6 +2591,8 @@ export type PullOutcome = {
   objects: number;
   changedSubjects: string[];
   removedSubjects: string[];
+  /** See {@link RestoreOutcome.replacedSubjects}. */
+  replacedSubjects: string[];
   /**
    * The vault state this pull read, when it downloaded nothing and so
    * returned at once. A backup that runs under the same lock hold takes it
@@ -2462,6 +2648,11 @@ function isRetryablePullDownload(error: unknown): boolean {
  */
 export function pullDrive(args: {
   db: VaultCapableDb;
+  /**
+   * The drive being pulled. The import leaves out entries and deletions
+   * outside it, as a restore does (`import_vault_objects_into`).
+   */
+  driveSubject: string;
   drivePseudonym: string;
   devicePubkey: string;
   driveKey: Uint8Array;
@@ -2488,6 +2679,7 @@ export function pullDrive(args: {
 
 async function pullDriveLocked({
   db,
+  driveSubject,
   drivePseudonym,
   devicePubkey,
   driveKey,
@@ -2501,6 +2693,7 @@ async function pullDriveLocked({
     objects: 0,
     changedSubjects: [],
     removedSubjects: [],
+    replacedSubjects: [],
   };
 
   if (!db.vaultPullPlan) return outcome;
@@ -2566,6 +2759,7 @@ async function pullDriveLocked({
   const keys = listed.map(o => o.object_key);
   const changed = new Set<string>();
   const removed = new Set<string>();
+  const replaced = new Set<string>();
   let unreadable = 0;
   let previous: string | undefined;
   let interrupted = false;
@@ -2613,20 +2807,29 @@ async function pullDriveLocked({
         objectKey: object.object_key,
         sealed: bodies[i],
       })),
+      driveSubject,
     );
     signal?.throwIfAborted();
 
+    warnOutOfScope(result, driveSubject);
     outcome.objects += objects.length;
     unreadable += result.objectsUnreadable;
 
     for (const subject of result.removedSubjects ?? []) {
       changed.delete(subject);
+      replaced.delete(subject);
       removed.add(subject);
     }
 
     for (const subject of result.changedSubjects ?? []) {
-      removed.delete(subject);
+      // Deleted by an earlier batch and stored again by this one: a copy in
+      // memory is the deleted resource, as for a replacement.
+      if (removed.delete(subject)) replaced.add(subject);
       changed.add(subject);
+    }
+
+    for (const subject of result.replacedSubjects ?? []) {
+      replaced.add(subject);
     }
 
     return true;
@@ -2681,6 +2884,7 @@ async function pullDriveLocked({
 
   outcome.changedSubjects = [...changed];
   outcome.removedSubjects = [...removed];
+  outcome.replacedSubjects = [...replaced];
 
   if (interrupted) {
     outcome.status = 'partial';
@@ -2718,6 +2922,9 @@ async function pullDriveLocked({
  * the vault's state only once it has it.
  */
 const inFlight = new Map<string, Promise<BackupOutcome>>();
+
+/** Per pass in flight: whether the vault held no history when it started. */
+const nothingStored = new Map<string, boolean>();
 
 export function runVaultBackup(args: {
   /** Revalidate the account after encryption or storage I/O. */
@@ -2787,6 +2994,8 @@ export function runVaultBackup(args: {
       (await getVaultState(args.drivePseudonym, args.signal));
     args.signal?.throwIfAborted();
 
+    nothingStored.set(args.drivePseudonym, state.confirmed_objects === 0);
+
     // A suspended vault refuses uploads; asking anyway would just produce an
     // error per tick and bury anything else in the log.
     if (state.enrollment.status !== 'active') {
@@ -2817,7 +3026,7 @@ export function runVaultBackup(args: {
       }
     }
 
-    return backupDrive({
+    const outcome = await backupDrive({
       ...args,
       beforeNetworkWrite,
       driveKey,
@@ -2830,6 +3039,11 @@ export function runVaultBackup(args: {
       // replayed before it.
       observedLanes: state.lanes,
     });
+
+    // The pass sealed what there was and the vault took it.
+    setVaultBackupProblem(args.driveSubject, undefined);
+
+    return outcome;
   };
 
   const pass = withVaultLock(
@@ -2837,11 +3051,26 @@ export function runVaultBackup(args: {
     args.signal,
     locked,
     args.lock,
-  ).finally(() => {
-    if (inFlight.get(args.drivePseudonym) === pass) {
-      inFlight.delete(args.drivePseudonym);
-    }
-  });
+  )
+    .catch(error => {
+      if (error instanceof VaultObjectTooLargeError) {
+        setVaultBackupProblem(args.driveSubject, {
+          kind: 'too-large',
+          bytes: error.bytes,
+          limitBytes: error.limitBytes,
+          nothingStored: nothingStored.get(args.drivePseudonym) ?? false,
+        });
+      }
+
+      throw error;
+    })
+    .finally(() => {
+      nothingStored.delete(args.drivePseudonym);
+
+      if (inFlight.get(args.drivePseudonym) === pass) {
+        inFlight.delete(args.drivePseudonym);
+      }
+    });
 
   if (!existing) inFlight.set(args.drivePseudonym, pass);
 

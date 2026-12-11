@@ -2130,15 +2130,16 @@ export class Store {
   }
 
   /**
-   * Whether signing `resource` as `agent` would put another agent's name on a
-   * parentless Agent resource. Compared by key, not spelling: the same key
-   * appears as `atomic:agent:`, `did:ad:agent:`, base64url or padded base64.
-   * An Agent resource with a parent (an access key's profile, filed under
-   * its issuer's folder) is rightly written by someone else.
+   * Whether signing `resource` as `agent` would put another agent's name on
+   * an Agent resource, which the server refuses from any key but its own.
+   * Compared by key, not spelling: the same key appears as `atomic:agent:`,
+   * `did:ad:agent:`, base64url or padded base64. An access key's profile
+   * (filed under its issuer's folder) counts too: its issuer signs it with the
+   * key itself (`signOwnResourceAs`), and an edit left after that key is
+   * released is held, never sent signed by the issuer.
    */
   private signsForeignAgentResource(resource: Resource, agent: Agent): boolean {
     if (!isAgentSubject(resource.subject) || !agent.subject) return false;
-    if (resource.get(core.properties.parent)) return false;
 
     return agentKeyOf(resource.subject) !== agentKeyOf(agent.subject);
   }
@@ -2421,7 +2422,7 @@ export class Store {
       return;
     }
 
-    const agent = this.getAgent();
+    const agent = this.signerFor(resource.subject);
     if (!agent) return;
 
     // An Agent resource is created and written by that agent alone (the
@@ -3268,10 +3269,18 @@ export class Store {
    * by its next save and put the older document over the imported one.
    * Subjects that are not in memory are skipped; their next read takes the
    * database's copy. `removed` are subjects the import deleted.
+   *
+   * `replaced` (a subset of `subjects`) are subjects whose stored document
+   * took the place of the one that was stored: a resource re-created after
+   * the deletion of the one this store may still hold. That copy is the
+   * deleted resource, so it is dropped and the stored document read in its
+   * place (`Resource.replaceWithStoredDocument`), an unsaved edit included:
+   * a merge would bring the deleted content back, and so would the next save.
    */
   public async mergeFromLocalDatabase(
     subjects: string[],
     removed: string[] = [],
+    replaced: string[] = [],
   ): Promise<void> {
     const clientDb = this.clientDb;
 
@@ -3283,9 +3292,58 @@ export class Store {
         this.removeResource(raw);
     }
 
+    const takeStored = new Set(replaced.map(raw => this.resolveSubject(raw)));
+
+    // Re-created after this store destroyed it, and the import admitted the
+    // re-creation: the destroy no longer describes what is stored. An unsent
+    // destroy (`hasPendingDestroy`) still wins.
+    //
+    // A queued write of the copy that is dropped goes with it: its delta was
+    // made on the deleted document, and draining it would export against that
+    // document's base.
+    for (const subject of takeStored) {
+      if (this.hasPendingDestroy(subject)) continue;
+
+      this.clearDestroyed(subject);
+      this.outbox.discard(subject);
+    }
+
     for (const raw of subjects) {
       const subject = this.resolveSubject(raw);
       const resource = this.resources.get(subject);
+
+      if (resource && takeStored.has(subject)) {
+        const { jsonAd, snapshot } =
+          await clientDb.getResourceWithSnapshot(subject);
+
+        if (!snapshot?.length) {
+          // Nothing to read it from: empty the copy and load it again.
+          resource.clearUnsafe();
+          await this.reloadResource(subject);
+          continue;
+        }
+
+        const lastCommit = jsonAd
+          ? JSON.parse(jsonAd)[commits.properties.lastCommit]
+          : undefined;
+
+        if (
+          !resource.replaceWithStoredDocument(
+            snapshot,
+            typeof lastCommit === 'string' ? lastCommit : undefined,
+          ).complete
+        ) {
+          throw new Error(
+            `Could not read the stored state of ${subject} into the open copy`,
+          );
+        }
+
+        resource.error = undefined;
+        resource.loading = false;
+        this._withoutLoroHistory.delete(subject);
+        this.addResource(resource, { skipCommitCompare: true });
+        continue;
+      }
 
       if (
         !resource ||
@@ -5788,6 +5846,47 @@ export class Store {
    */
   public getAgent(): Agent | undefined {
     return this.agent ?? undefined;
+  }
+
+  /** Agents whose own Agent resource this store signs with their key, by key. */
+  private ownResourceSigners = new Map<string, Agent>();
+
+  /**
+   * Sign `agent`'s own Agent resource with `agent`'s key until the returned
+   * function is called, without switching the store's current agent.
+   *
+   * The server accepts an Agent resource only from the key it names, so a
+   * person who issues a key (an app's identity) publishes its profile as that
+   * key. Only that one subject is affected; everything else, including the
+   * grants on other resources, is still signed by the current agent. Held in
+   * memory only.
+   */
+  public signOwnResourceAs(agent: Agent): () => void {
+    if (!agent.subject) throw new Error('The agent has no subject');
+
+    const key = agentKeyOf(agent.subject);
+    this.ownResourceSigners.set(key, agent);
+
+    return () => {
+      if (this.ownResourceSigners.get(key) === agent) {
+        this.ownResourceSigners.delete(key);
+      }
+    };
+  }
+
+  /**
+   * The agent that signs commits for `subject`: the agent itself for an
+   * Agent resource registered with `signOwnResourceAs`, otherwise the current
+   * agent.
+   */
+  public signerFor(subject: string): Agent | undefined {
+    if (this.ownResourceSigners.size > 0 && isAgentSubject(subject)) {
+      const own = this.ownResourceSigners.get(agentKeyOf(subject));
+
+      if (own) return own;
+    }
+
+    return this.getAgent();
   }
 
   /**

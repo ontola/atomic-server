@@ -8878,6 +8878,7 @@ msgid "Open the assistant."
 msgstr "Open the assistant."
 
 #: ../data-browser/src/actions/appMenuItems.tsx
+#: ../data-browser/src/components/CloudVaultWatcher.tsx
 msgid "Open settings"
 msgstr "Open settings"
 
@@ -13732,11 +13733,6 @@ msgstr "Sign in to your account to continue on your other device."
 msgid "Sign in to {0}?"
 msgstr "Sign in to {0}?"
 
-#. 0: phase.link.deviceName; 1: code
-#: ../data-browser/src/routes/SendIdentityRoute.tsx
-msgid "{0} asks to use your account. Only continue if you started this on your own device just now and it shows code {1}."
-msgstr "{0} asks to use your account. Only continue if you started this on your own device just now and it shows code {1}."
-
 #: ../data-browser/src/components/UnlockBackupForm.tsx
 msgid "Use your passkey"
 msgstr "Use your passkey"
@@ -14386,6 +14382,63 @@ msgstr "{0} can now {1} what you shared. To stop it, revoke it under Connected a
 msgid "Read a column through a link with a dot, like{0} <0/>, or use another computed column by its name. <1>How formulas work</1>"
 msgstr "Read a column through a link with a dot, like{0} <0/>, or use another computed column by its name. <1>How formulas work</1>"
 
+#. 0: phase.link.deviceName; 1: phase.link.requestedOrigin
+#: ../data-browser/src/routes/SendIdentityRoute.tsx
+msgid "{0} asks to use your account. The request comes from {1}."
+msgstr "{0} asks to use your account. The request comes from {1}."
+
+#. 0: phase.link.deviceName
+#: ../data-browser/src/routes/SendIdentityRoute.tsx
+msgid "{0} asks to use your account. The request comes from an app that did not say where it runs."
+msgstr "{0} asks to use your account. The request comes from an app that did not say where it runs."
+
+#: ../data-browser/src/routes/SendIdentityRoute.tsx
+msgid "Continuing gives that device the secret key of this account, which is full access to the account and its data. Only continue if you started this on your own device just now."
+msgstr "Continuing gives that device the secret key of this account, which is full access to the account and its data. Only continue if you started this on your own device just now."
+
+#. 0: phase.link.deviceName
+#: ../data-browser/src/routes/SendIdentityRoute.tsx
+msgid "Type the code that {0} shows, or paste your secret."
+msgstr "Type the code that {0} shows, or paste your secret."
+
+#: ../data-browser/src/routes/SendIdentityRoute.tsx
+msgid "Code from your device"
+msgstr "Code from your device"
+
+#: ../data-browser/src/components/PairingLinkHandler.tsx
+msgid "It will be remembered as one of your devices."
+msgstr "It will be remembered as one of your devices."
+
+#: ../data-browser/src/components/PairingLinkHandler.tsx
+msgid "Only pair with a device that is yours. Check that its node ID starts with the same characters."
+msgstr "Only pair with a device that is yours. Check that its node ID starts with the same characters."
+
+#. 0: shortId
+#: ../data-browser/src/components/PairingLinkHandler.tsx
+msgid "Pair with {0}?"
+msgstr "Pair with {0}?"
+
+#: ../data-browser/src/components/PairingLinkHandler.tsx
+msgid "Pair"
+msgstr "Pair"
+
+#. 0: title
+#: ../data-browser/src/components/PairingLinkHandler.tsx
+msgid "It can read and change {0}."
+msgstr "It can read and change {0}."
+
+#: ../data-browser/src/routes/SendIdentityRoute.tsx
+msgid "You signed in to your account too long ago for this. Sign in again to continue on your other device."
+msgstr "You signed in to your account too long ago for this. Sign in again to continue on your other device."
+
+#: ../data-browser/src/routes/SendIdentityRoute.tsx
+msgid "Open in your browser"
+msgstr "Open in your browser"
+
+#: ../data-browser/src/helpers/managed/sendIdentity.ts
+msgid "This app was signed in through another device, so it cannot do this. Open the link in a browser where you are signed in to your account."
+msgstr "This app was signed in through another device, so it cannot do this. Open the link in a browser where you are signed in to your account."
+
 #: ../data-browser/src/helpers/managed/vaultAutoBackup.ts
 msgid "Cloud Vault could only restore part of this workspace. Some history or files could not be opened."
 msgstr "Cloud Vault could only restore part of this workspace. Some history or files could not be opened."
@@ -14395,224 +14448,28 @@ msgstr "Cloud Vault could only restore part of this workspace. Some history or f
 msgid "Downloading to this device: {0} of {1} items…"
 msgstr "Downloading to this device: {0} of {1} items…"
 
-#~ msgid "This view cannot connect an account"
-#~ msgstr "This view cannot connect an account"
-
-#~ msgid "Return to the app"
-#~ msgstr "Return to the app"
-
-#~ msgid "Built-in app"
-#~ msgstr "Built-in app"
-
-#~ msgid "A registered app delivered by this Atomic Server release."
-#~ msgstr "A registered app delivered by this Atomic Server release."
-
-#~ msgid "Legacy Accounts container"
-#~ msgstr "Legacy Accounts container"
-
-#~ msgid "Installation-owned compatibility data retained after moving source roots directly under the App."
-#~ msgstr "Installation-owned compatibility data retained after moving source roots directly under the App."
-
-#~ msgid "Integration API description"
-#~ msgstr "Integration API description"
-
-#~ msgid "Public composed OpenAPI metadata saved from the configured integration catalog."
-#~ msgstr "Public composed OpenAPI metadata saved from the configured integration catalog."
-
-#~ msgid "Integration API selection"
-#~ msgstr "Integration API selection"
-
-#~ msgid "Public catalog consumer selections for the saved API description."
-#~ msgstr "Public catalog consumer selections for the saved API description."
-
-#~ msgid "Integration connection manager"
-#~ msgstr "Integration connection manager"
-
-#~ msgid "A native provider setup resource accessed from Apps rather than the drive tree."
-#~ msgstr "A native provider setup resource accessed from Apps rather than the drive tree."
-
-#~ msgid "Principal App index"
-#~ msgstr "Principal App index"
-
-#~ msgid "Native lookup hint for validated principal Apps; registrations remain authoritative."
-#~ msgstr "Native lookup hint for validated principal Apps; registrations remain authoritative."
-
-#~ msgid "Principal App registration key"
-#~ msgstr "Principal App registration key"
-
-#~ msgid "Native-only typed principal installation identity; independent of physical location."
-#~ msgstr "Native-only typed principal installation identity; independent of physical location."
-
-#~ msgid "Principal App registration complete"
-#~ msgstr "Principal App registration complete"
-
-#~ msgid "Native recovery marker written after promotion reaches its drive destination."
-#~ msgstr "Native recovery marker written after promotion reaches its drive destination."
-
-#~ msgid "Registered principal App"
-#~ msgstr "Registered principal App"
-
-#~ msgid "Native-only registration target retained across same-drive moves."
-#~ msgstr "Native-only registration target retained across same-drive moves."
-
-#~ msgid "Connected platform tables"
-#~ msgstr "Connected platform tables"
-
-#~ msgid "Drive-owned lookup of platform identity to Atomic table, independent of parent path."
-#~ msgstr "Drive-owned lookup of platform identity to Atomic table, independent of parent path."
-
-#~ msgid "Syncable platform ID"
-#~ msgstr "Syncable platform ID"
-
-#~ msgid "Platform identifier in the selected integration proxy catalog."
-#~ msgstr "Platform identifier in the selected integration proxy catalog."
-
-#~ msgid "Integration proxy origin"
-#~ msgstr "Integration proxy origin"
-
-#~ msgid "The HTTPS origin of the proxy describing this platform."
-#~ msgstr "The HTTPS origin of the proxy describing this platform."
-
-#~ msgid "Principal App registration"
-#~ msgstr "Principal App registration"
-
-#~ msgid "Native uniqueness registration outside any integration iframe write root."
-#~ msgstr "Native uniqueness registration outside any integration iframe write root."
-
-#~ msgid "Syncable account"
-#~ msgstr "Syncable account"
-
-#~ msgid "A connected account through which remote collection instances can be discovered."
-#~ msgstr "A connected account through which remote collection instances can be discovered."
-
-#~ msgid "Loading integration proxy catalog…"
-#~ msgstr "Loading integration proxy catalog…"
-
-#~ msgid "Could not load apps from {0}: {1}"
-#~ msgstr "Could not load apps from {0}: {1}"
-
-#~ msgid "The app is ready, but its icon could not be loaded."
-#~ msgstr "The app is ready, but its icon could not be loaded."
-
-#~ msgid "Could not determine installed services: {0}"
-#~ msgstr "Could not determine installed services: {0}"
-
-#~ msgid "No matching services."
-#~ msgstr "No matching services."
-
-#~ msgid "Add to Drive"
-#~ msgstr "Add to Drive"
-
-#~ msgid "Add {0} to drive"
-#~ msgstr "Add {0} to drive"
-
-#~ msgid "Integration proxy apps"
-#~ msgstr "Integration proxy apps"
-
-#~ msgid "GitLab"
-#~ msgstr "GitLab"
-
-#~ msgid "Todoist"
-#~ msgstr "Todoist"
-
-#~ msgid "Spotify"
-#~ msgstr "Spotify"
-
-#~ msgid "Airtable"
-#~ msgstr "Airtable"
-
-#~ msgid "Discord"
-#~ msgstr "Discord"
-
-#~ msgid "Notion"
-#~ msgstr "Notion"
-
-#~ msgid "Moneybird"
-#~ msgstr "Moneybird"
-
-#~ msgid "Clockify"
-#~ msgstr "Clockify"
-
-#~ msgid "Loading stored rows…"
-#~ msgstr "Loading stored rows…"
-
-#~ msgid "Opening Sync…"
-#~ msgstr "Opening Sync…"
-
-#~ msgid "No stored rows yet."
-#~ msgstr "No stored rows yet."
-
-#~ msgid "Syncable Collection"
-#~ msgstr "Syncable Collection"
-
-#~ msgid "Open integration App"
-#~ msgstr "Open integration App"
-
-#~ msgid "From the configured integration proxy at <0/> . Add a service to browse its catalog collections and sync data into your drive."
-#~ msgstr "From the configured integration proxy at <0/> . Add a service to browse its catalog collections and sync data into your drive."
-
-#~ msgid "The app did not start. Try again."
-#~ msgstr "The app did not start. Try again."
-
-#~ msgid "The app could not be prepared"
-#~ msgstr "The app could not be prepared"
-
-#~ msgid "Saved filter"
-#~ msgstr "Saved filter"
-
-#~ msgid "Paused"
-#~ msgstr "Paused"
-
-#~ msgid "Queued"
-#~ msgstr "Queued"
-
-#~ msgid "Syncing"
-#~ msgstr "Syncing"
-
-#~ msgid "Needs attention"
-#~ msgstr "Needs attention"
-
-#~ msgid "Partially synced"
-#~ msgstr "Partially synced"
-
-#~ msgid "Synced"
-#~ msgstr "Synced"
-
-#~ msgid "Ready to sync"
-#~ msgstr "Ready to sync"
-
-#~ msgid "Rename filter"
-#~ msgstr "Rename filter"
-
-#~ msgid "Filter name"
-#~ msgstr "Filter name"
-
-#~ msgid "Save name"
-#~ msgstr "Save name"
-
-#~ msgid "Sync settings"
-#~ msgstr "Sync settings"
-
-#~ msgid "Manage sync filters"
-#~ msgstr "Manage sync filters"
-
-#~ msgid "Saved collection filters"
-#~ msgstr "Saved collection filters"
-
-#~ msgid "This saved filter is unavailable or no longer belongs to this collection."
-#~ msgstr "This saved filter is unavailable or no longer belongs to this collection."
-
-#~ msgid "All cached rows"
-#~ msgstr "All cached rows"
-
-#~ msgid "This filter has no completed sync yet. Choose All cached rows to browse data stored by other filters or earlier imports."
-#~ msgstr "This filter has no completed sync yet. Choose All cached rows to browse data stored by other filters or earlier imports."
-
-#~ msgid "Related collections"
-#~ msgstr "Related collections"
-
-#~ msgid "Syncable Collections"
-#~ msgstr "Syncable Collections"
+#: ../data-browser/src/components/CloudVaultWatcher.tsx
+msgid "This drive is too large for Cloud Vault, so it is not being backed up."
+msgstr "This drive is too large for Cloud Vault, so it is not being backed up."
+
+#. 0: formatBytes(backupProblem.bytes); 1: formatBytes(backupProblem.limitBytes)
+#: ../data-browser/src/components/Vault/VaultPanel.tsx
+msgid "This drive is not backed up. It needs {0} in one piece, and Cloud Vault stores at most {1}."
+msgstr "This drive is not backed up. It needs {0} in one piece, and Cloud Vault stores at most {1}."
+
+#. 0: formatBytes(backupProblem.bytes); 1: formatBytes(backupProblem.limitBytes)
+#: ../data-browser/src/components/Vault/VaultPanel.tsx
+msgid "New changes are not being backed up. They need {0} in one piece, and Cloud Vault stores at most {1}."
+msgstr "New changes are not being backed up. They need {0} in one piece, and Cloud Vault stores at most {1}."
+
+#: ../data-browser/src/helpers/managed/vault.ts
+msgid "Cloud Vault did not answer in time."
+msgstr "Cloud Vault did not answer in time."
+
+#. 0: formatBytes(bytes); 1: formatBytes(limitBytes)
+#: ../data-browser/src/helpers/managed/vault.ts
+msgid "This backup needs {0} in one piece and Cloud Vault stores at most {1}, so it was not backed up."
+msgstr "This backup needs {0} in one piece and Cloud Vault stores at most {1}, so it was not backed up."
 
 #: ../data-browser/src/actions/appMenuItems.tsx
 #: ../data-browser/src/actions/appMenuItems.tsx
@@ -14679,10 +14536,6 @@ msgstr "Loading tasks"
 #: ../data-browser/src/components/Notifications/NotificationList.tsx
 msgid "{0} assigned {1} to you"
 msgstr "{0} assigned {1} to you"
-
-#: ../data-browser/src/helpers/managed/vault.ts
-msgid "Cloud Vault did not answer in time."
-msgstr "Cloud Vault did not answer in time."
 
 #. 0: title
 #: ../table-page/src/TablePage/Issues/IssueRow.tsx

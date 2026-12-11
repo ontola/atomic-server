@@ -1,6 +1,6 @@
 import { HostError, isViewRequest } from '@tomic/plugin';
 import { viewSession } from '@helpers/extensions/viewSession';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { styled } from 'styled-components';
 import {
   errorMessageFromResponse,
@@ -11,7 +11,10 @@ import {
   useTitle,
 } from '@tomic/react';
 import { appSourceOf, readSchema, schemaValue } from '@tomic/lib';
-import { FrameBridge } from '@helpers/extensions/FrameBridge';
+import {
+  FrameBridge,
+  type FrameSession,
+} from '@helpers/extensions/FrameBridge';
 import {
   appChanges,
   handleRequest,
@@ -45,6 +48,7 @@ import {
 import { appAgentOf } from './appAgent';
 import { subscribeAppKeyHandover } from './appKeyHandover';
 import { ConnectDialog } from './ConnectDialog';
+import { answerWithoutData } from './checkBridge';
 import { useHostUI } from '@components/HostUI/hostUI';
 import type { ViewChanges } from '@helpers/extensions/viewApply';
 import {
@@ -111,6 +115,7 @@ function AppFrameSession({
   table,
   onOutcome,
   silent,
+  withoutData,
 }: {
   app: string;
   drive: string;
@@ -132,6 +137,12 @@ function AppFrameSession({
   onOutcome?: (outcome: AppOutcome) => void;
   /** Report the outcome, but do not draw the error bar. For an unattended run. */
   silent?: boolean;
+  /**
+   * Run the app with no access to data: its requests are answered by
+   * `answerWithoutData`, never by the store. For the automatic check, which
+   * runs code nobody has read yet.
+   */
+  withoutData?: boolean;
 }): React.JSX.Element {
   const store = useStore();
   const [actor] = useCurrentAgent();
@@ -245,6 +256,9 @@ function AppFrameSession({
           plugin: entrypoint,
           token: result.token,
           format: 'html',
+          // Ask for the shell that talks over a private port. A server that
+          // predates it ignores this and serves the window shell.
+          transport: 'port',
         });
         setSrc(`${store.getServerUrl()}/plugin-ui?${query.toString()}`);
       })
@@ -257,12 +271,15 @@ function AppFrameSession({
     };
   }, [store, drive, entrypoint, app]);
 
-  useEffect(() => {
+  // A layout effect: the bridge has to listen before the frame's document can
+  // say anything, because the first ready message decides how it is heard.
+  useLayoutEffect(() => {
     const frame = frameRef.current;
     if (!frame) return;
     // Per frame: `undo` reverts what this frame applied, nothing older.
     const changes = appChanges(store, drive, app);
-    const bridge = new FrameBridge(frame, (wire, originalSession) => {
+
+    const handle = (wire: unknown, originalSession: FrameSession) => {
       const canonical = isViewRequest(wire);
       const data = canonical
         ? { ...wire.args, __atomic: true, id: wire.id, op: wire.op }
@@ -271,8 +288,6 @@ function AppFrameSession({
         ? viewSession(originalSession, wire.id)
         : originalSession;
       const message = data as Record<string, unknown>;
-
-      if (forwardKey(message)) return;
 
       if (message.type === '__atomic_plugin_error') {
         const failure: AppError = {
@@ -294,6 +309,16 @@ function AppFrameSession({
 
         return;
       }
+
+      // Before anything that reads, writes, draws host UI or forwards keys.
+      if (withoutData) {
+        if (isHostRequest(data))
+          session.post(answerWithoutData(data, { app, table }));
+
+        return;
+      }
+
+      if (forwardKey(message)) return;
 
       if (!isHostRequest(data)) return;
 
@@ -366,14 +391,34 @@ function AppFrameSession({
       }
 
       void answer(store, app, drive, table, data, session.post, changes);
-    });
+    };
+
+    // The `srcdoc` shell is this build's own, and always asks for a port.
+    const bridge = new FrameBridge(
+      frame,
+      handle,
+      '',
+      window,
+      undefined,
+      srcDoc !== undefined,
+    );
     bridgeRef.current = bridge;
 
     return () => {
       bridge.close();
       bridgeRef.current = undefined;
     };
-  }, [store, app, drive, table, src, srcDoc, handleUI, forwardKey]);
+  }, [
+    store,
+    app,
+    drive,
+    table,
+    src,
+    srcDoc,
+    handleUI,
+    forwardKey,
+    withoutData,
+  ]);
 
   useEffect(() => {
     bridgeRef.current?.setStyle(`${resetCss}\n${stylesheet}`, colorScheme);

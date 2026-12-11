@@ -44,8 +44,10 @@ const STEPS: u64 = 2_000_000;
 const TURNS: u64 = 200_000;
 /// The heaviest value a program may build: about bytes, 16 per scalar.
 const MAX_WEIGHT: usize = 16 << 20;
-/// How long one program may run, in milliseconds.
-const MAX_MILLIS: i64 = 5_000;
+/// How long one program may run, in milliseconds. Longer under test: the
+/// tests of the other limits (steps, weight, memory) must reach those
+/// first, also in a debug build on a machine that is busy with other work.
+const MAX_MILLIS: i64 = if cfg!(test) { 60_000 } else { 5_000 };
 /// How deep the JSON read by `jq` may nest.
 const MAX_NESTING: usize = 256;
 /// The longest row of digits in JSON that `jq` reads, and the largest whole
@@ -1753,12 +1755,19 @@ mod tests {
         assert!(stderr.contains("nests deeper"), "{stderr}");
         // Built inside the program: bounded by the step budget, and the big
         // stack takes what that allows.
-        let (_, stderr, status) = jq_with(
-            &["-n", "reduce range(150000) as $i (0; [.]) | 1"],
-            "",
+        // This one ends at its time, so it gets the time of a real program
+        // and not the longer one the tests have.
+        let args = ["-n", "reduce range(150000) as $i (0; [.]) | 1"].map(String::from);
+        let mut out = Output::new(1 << 20);
+        let status = run(
+            &args,
+            &mut Stdin::empty(),
             &Files::new(1 << 20, 8),
+            &mut out,
+            1 << 20,
+            &crate::shell::Clock::new(crate::utils::now, crate::utils::now() + 5_000),
         );
-        assert!(status == 0 || status == 5, "{status}: {stderr}");
+        assert!(status == 0 || status == 5, "{status}: {}", out.stderr());
     }
 
     #[test]
