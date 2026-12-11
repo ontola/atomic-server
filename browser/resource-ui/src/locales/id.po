@@ -2605,6 +2605,7 @@ msgid "Link copied to clipboard"
 msgstr "Tautan disalin ke papan klip"
 
 #: ../data-browser/src/components/ResourceContextMenu/ParentContextMenuTrigger.tsx
+#: ../table-page/src/TablePage/ExpandedRowDialog.tsx
 msgid "More"
 msgstr "Lainnya"
 
@@ -14591,3 +14592,7 @@ msgstr "Semua yang ditugaskan kepada Anda di drive ini."
 #: ../data-browser/src/components/MyTasks/MyTasksList.tsx
 msgid "Nothing assigned to you. Assign yourself to a row, a document or a message (Assign in its menu), and it shows up here."
 msgstr "Tidak ada yang ditugaskan kepada Anda. Tugaskan diri Anda ke baris, dokumen, atau pesan (Tugaskan di menunya), dan itu muncul di sini."
+
+#: ../table-page/src/TablePage/ExpandedRowDialog.tsx
+msgid "Open as page"
+msgstr "Buka sebagai halaman"

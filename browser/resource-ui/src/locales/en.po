@@ -2606,6 +2606,7 @@ msgid "Link copied to clipboard"
 msgstr "Link copied to clipboard"
 
 #: ../data-browser/src/components/ResourceContextMenu/ParentContextMenuTrigger.tsx
+#: ../table-page/src/TablePage/ExpandedRowDialog.tsx
 msgid "More"
 msgstr "More"
 
@@ -14602,3 +14603,7 @@ msgstr "Everything assigned to you in this drive."
 #: ../data-browser/src/components/MyTasks/MyTasksList.tsx
 msgid "Nothing assigned to you. Assign yourself to a row, a document or a message (Assign in its menu), and it shows up here."
 msgstr "Nothing assigned to you. Assign yourself to a row, a document or a message (Assign in its menu), and it shows up here."
+
+#: ../table-page/src/TablePage/ExpandedRowDialog.tsx
+msgid "Open as page"
+msgstr "Open as page"

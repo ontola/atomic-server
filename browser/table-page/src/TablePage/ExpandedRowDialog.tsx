@@ -1,5 +1,7 @@
-import { commits, core, useResource, dataBrowser } from '@tomic/react';
+import { useResource, type Resource } from '@tomic/react';
 import { useEffect, type JSX } from 'react';
+import { styled } from 'styled-components';
+import { FaEllipsisVertical, FaExpand } from 'react-icons/fa6';
 import {
   Dialog,
   DialogContent,
@@ -8,7 +10,14 @@ import {
 } from '@tomic/resource-ui/components/Dialog/index';
 import AllProps from '@tomic/resource-ui/components/AllProps';
 import { useTableEditorContext } from '@tomic/table';
-import { Title } from '@tomic/resource-ui/components/Title';
+import { EditableTitle } from '@tomic/resource-ui/components/EditableTitle';
+import { IconButton } from '@tomic/ui/components/IconButton/IconButton';
+import { useResourceContextMenu } from '@tomic/resource-ui/components/ResourceContextMenu/ResourceContextMenuContext';
+import {
+  useNavigateWithTransition,
+  useResourceNavigation,
+} from '@tomic/resource-ui/ResourceUIHost';
+import { SHOWN_ELSEWHERE_PROPS } from '@tomic/resource-ui/helpers/hiddenProperties';
 import {
   CalendarRowFields,
   readRowRepeat,
@@ -23,13 +32,6 @@ interface ExpandedRowDialogProps {
    * Both the calendar and the table view pass them. */
   calendar?: CalendarRowContext;
 }
-
-const EXCLUDED_PROPS = [
-  commits.properties.lastCommit,
-  core.properties.parent,
-  core.properties.isA,
-  dataBrowser.properties.subResources,
-];
 
 export function ExpandedRowDialog({
   subject,
@@ -61,20 +63,89 @@ export function ExpandedRowDialog({
   return (
     <Dialog {...dialogProps}>
       <DialogTitle>
-        <Title resource={resource} link />
+        <DialogHeader resource={resource} close={() => bindOpen(false)} />
       </DialogTitle>
       <DialogContent>
         {calendar && (
           <CalendarRowFields subject={subject} calendar={calendar} />
         )}
+        {/* The same list as the resource's own page. */}
         <AllProps
           editable
           columns
           labelByName
           resource={resource}
-          except={repeatProp ? [...EXCLUDED_PROPS, repeatProp] : EXCLUDED_PROPS}
+          except={[
+            ...SHOWN_ELSEWHERE_PROPS,
+            ...(repeatProp ? [repeatProp] : []),
+          ]}
         />
       </DialogContent>
     </Dialog>
   );
 }
+
+/** The row's title, with a way to its own page and its resource menu. */
+function DialogHeader({
+  resource,
+  close,
+}: {
+  resource: Resource;
+  close: () => void;
+}): JSX.Element {
+  const { openResourceMenu } = useResourceContextMenu();
+  const { constructOpenURL } = useResourceNavigation();
+  const navigate = useNavigateWithTransition();
+
+  return (
+    <Header>
+      <EditableTitle resource={resource} />
+      <HeaderActions>
+        <IconButton
+          title='Open as page'
+          onClick={() => {
+            close();
+            void navigate(constructOpenURL(resource.subject));
+          }}
+        >
+          <FaExpand aria-hidden />
+        </IconButton>
+        <IconButton
+          title='More'
+          aria-haspopup='menu'
+          onClick={e => {
+            // Open below the button, like a menu button, not at the cursor.
+            const rect = e.currentTarget.getBoundingClientRect();
+            openResourceMenu(resource.subject, {
+              clientX: rect.left,
+              clientY: rect.bottom,
+              preventDefault: () => undefined,
+              stopPropagation: () => undefined,
+            } as React.MouseEvent);
+          }}
+        >
+          <FaEllipsisVertical aria-hidden />
+        </IconButton>
+      </HeaderActions>
+    </Header>
+  );
+}
+
+const Header = styled.div`
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  min-width: 0;
+
+  & > h1 {
+    margin-block: 0;
+    min-width: 0;
+  }
+`;
+
+const HeaderActions = styled.div`
+  display: flex;
+  gap: 0.25rem;
+  margin-inline-start: auto;
+  flex-shrink: 0;
+`;

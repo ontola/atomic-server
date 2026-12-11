@@ -2606,6 +2606,7 @@ msgid "Link copied to clipboard"
 msgstr "Enlace copiado al portapapeles"
 
 #: ../data-browser/src/components/ResourceContextMenu/ParentContextMenuTrigger.tsx
+#: ../table-page/src/TablePage/ExpandedRowDialog.tsx
 msgid "More"
 msgstr "Más"
 
@@ -14596,3 +14597,7 @@ msgstr "Todo lo que tienes asignado en esta unidad."
 #: ../data-browser/src/components/MyTasks/MyTasksList.tsx
 msgid "Nothing assigned to you. Assign yourself to a row, a document or a message (Assign in its menu), and it shows up here."
 msgstr "No tienes nada asignado. Asígnate una fila, un documento o un mensaje (Asignar en su menú) y aparecerá aquí."
+
+#: ../table-page/src/TablePage/ExpandedRowDialog.tsx
+msgid "Open as page"
+msgstr "Abrir como página"

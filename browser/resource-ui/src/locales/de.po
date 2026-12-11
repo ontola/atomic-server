@@ -2606,6 +2606,7 @@ msgid "Link copied to clipboard"
 msgstr "Link in die Zwischenablage kopiert"
 
 #: ../data-browser/src/components/ResourceContextMenu/ParentContextMenuTrigger.tsx
+#: ../table-page/src/TablePage/ExpandedRowDialog.tsx
 msgid "More"
 msgstr "Mehr"
 
@@ -14599,3 +14600,7 @@ msgstr "Alles, was dir in diesem Drive zugewiesen ist."
 #: ../data-browser/src/components/MyTasks/MyTasksList.tsx
 msgid "Nothing assigned to you. Assign yourself to a row, a document or a message (Assign in its menu), and it shows up here."
 msgstr "Dir ist nichts zugewiesen. Weise dich einer Zeile, einem Dokument oder einer Nachricht zu (Zuweisen im Menü), dann erscheint es hier."
+
+#: ../table-page/src/TablePage/ExpandedRowDialog.tsx
+msgid "Open as page"
+msgstr "Als Seite öffnen"
