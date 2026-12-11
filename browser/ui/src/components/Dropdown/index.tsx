@@ -325,6 +325,10 @@ export function DropdownMenu({
     const menuRect = { width: menu.offsetWidth, height: menu.offsetHeight };
 
     if (anchorPoint) {
+      // In a modal dialog the menu is positioned against the dialog (its
+      // transform makes it the containing block), the point against the
+      // viewport.
+      const offset = dialog?.getBoundingClientRect() ?? { x: 0, y: 0 };
       const left =
         anchorPoint.x + menuRect.width > window.innerWidth
           ? anchorPoint.x - menuRect.width
@@ -334,8 +338,8 @@ export function DropdownMenu({
           ? anchorPoint.y - menuRect.height
           : anchorPoint.y;
 
-      menu.style.left = `${Math.max(0, left)}px`;
-      menu.style.top = `${Math.max(visibleTop + 8, Math.min(preferredTop, visibleBottom - menuRect.height - 8))}px`;
+      menu.style.left = `${Math.max(0, left) - offset.x}px`;
+      menu.style.top = `${Math.max(visibleTop + 8, Math.min(preferredTop, visibleBottom - menuRect.height - 8)) - offset.y}px`;
 
       return;
     }
