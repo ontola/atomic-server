@@ -7,8 +7,6 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
-- Local databases open faster by avoiding a scan of stored resources on the web and reusing property datatypes while importing the built-in ontologies.
-
 - New workspaces open faster when the browser has finished downloading the optional catalog of built-in resources and indexes. Table creation groups local writes, and new empty drives show their starter actions as soon as their local children have loaded.
 
 - The browser loads less JavaScript on startup, shows progress when creating a drive, and opens new tables and the first workspace sooner. Sign-in stays available while a slow server checks whether it accepts new drives.
@@ -56,6 +54,8 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 - Moving a drive to this device (turning server sync off, creating or sharing a drive) also downloads the attached files and the resource history this device lacks, instead of failing with "An attachment is missing on this device" or "A resource is missing its local history". It only fails when that download falls short, saying how many items or files it could not get.
 - Sandboxed collection views can start on the shared app host without a plugin endpoint.
 - Kanban no longer shows a "No status" column while dragging a card, which compressed the other columns. It still shows when cards have no status.
+
+- Local databases open faster by avoiding a scan of stored resources on the web and reusing property datatypes while importing the built-in ontologies.
 
 - Adding a select column (a table template such as Expenses, or a new column) or a choice question in the form builder no longer waits on atomicdata.dev. The browser bundles the `allowsOnly` Property; it used to fetch it from the public host first, and stalled for 30 seconds where that host was unreachable.
 
