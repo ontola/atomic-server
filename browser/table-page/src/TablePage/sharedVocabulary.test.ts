@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   type JSONValue,
   type Resource,
-  type Store,
+  Store,
   core,
   dataBrowser,
   isEmbeddedVocabulary,
@@ -35,7 +35,10 @@ const embedded = JSON.parse(
  * In-memory double of the store, seeded with the embedded shared vocabularies
  * and nothing else: a fresh drive. Each call is a separate "drive".
  */
-function freshDrive(onSave?: (subject: string) => Promise<void>) {
+function freshDrive(
+  onSave?: (subject: string) => Promise<void>,
+  canBatchLocalSaves = true,
+) {
   const resources = new Map<string, Record_>();
 
   function add(
@@ -91,12 +94,8 @@ function freshDrive(onSave?: (subject: string) => Promise<void>) {
   }
 
   const store = {
-    canBatchLocalSaves: true,
-    saveResources: async (group: Resource[]) => {
-      await Promise.all(
-        group.map(resource => resource.save({ localFirst: true })),
-      );
-    },
+    canBatchLocalSaves,
+    saveResources: Store.prototype.saveResources,
     getServerUrl: () => 'https://localhost',
     getResource: async (subject: string) => make(subject),
     getResourceLoading: (subject: string) => make(subject),
@@ -207,7 +206,7 @@ describe('shared template vocabularies', () => {
   });
 });
 
-it('saves sibling views and starter rows together and keeps their spec order', async () => {
+it('saves server-backed views and rows in spec order, completing one before starting the next', async () => {
   const savedViews: string[] = [];
   const savedRows: string[] = [];
   const views = Promise.withResolvers<void>();
@@ -224,7 +223,7 @@ it('saves sibling views and starter rows together and keeps their spec order', a
       savedRows.push(subject);
       await rows.promise;
     }
-  });
+  }, false);
   const drive = await store.newResource({});
   const building = buildTableFromSpec(
     store,
@@ -240,6 +239,7 @@ it('saves sibling views and starter rows together and keeps their spec order', a
     {
       parent: drive.subject,
       driveSubject: drive.subject,
+      saveOptions: { localFirst: true },
       addToOntology: async resource => {
         await resource.save();
       },
@@ -247,9 +247,11 @@ it('saves sibling views and starter rows together and keeps their spec order', a
   );
 
   try {
-    await vi.waitFor(() => expect(savedViews).toHaveLength(2));
+    await vi.waitFor(() => expect(savedViews).toHaveLength(1));
+    expect(savedRows).toHaveLength(0);
     views.resolve();
-    await vi.waitFor(() => expect(savedRows).toHaveLength(2));
+    await vi.waitFor(() => expect(savedRows).toHaveLength(1));
+    expect(savedViews).toHaveLength(2);
   } finally {
     views.resolve();
     rows.resolve();
@@ -315,7 +317,7 @@ it('checkpoints Expenses columns together and publishes its views only after eve
 
   const result = await building;
   const groupIds = groups.mock.calls.map(([resources]) =>
-    resources.map(r => r.subject),
+    resources.filter(r => typeof r !== 'function').map(r => r.subject),
   );
   expect(groupIds).toContainEqual(
     ['Date', 'Receipt', 'Notes'].map(name => result.columns[name]),
@@ -325,7 +327,8 @@ it('checkpoints Expenses columns together and publishes its views only after eve
   expect(result.rowSubjects).toEqual(savedRows);
 });
 
-it('leaves the table unlinked when a child checkpoint fails', async () => {
+it('leaves the table unlinked and reports persisted siblings when a child checkpoint fails', async () => {
+  const savedRows: string[] = [];
   const tableWrites: unknown[] = [];
   const { store } = freshDrive(async subject => {
     const resource = await store.getResource(subject);
@@ -336,6 +339,10 @@ it('leaves the table unlinked when a child checkpoint fails', async () => {
 
     if (resource.hasClasses(dataBrowser.classes.view)) {
       throw new Error('View checkpoint failed');
+    }
+
+    if (resource.get(core.properties.name) === 'Example task') {
+      savedRows.push(subject);
     }
   });
   const drive = await store.newResource({});
@@ -357,6 +364,11 @@ it('leaves the table unlinked when a child checkpoint fails', async () => {
         },
       },
     ),
-  ).rejects.toThrow('View checkpoint failed');
+  ).rejects.toMatchObject({
+    name: 'ResourceBatchSaveError',
+    message: 'View checkpoint failed',
+    savedSubjects: savedRows,
+  });
+  expect(savedRows).toHaveLength(1);
   expect(tableWrites).toEqual([undefined]);
 });

@@ -767,6 +767,18 @@ function describeError(e: unknown): string {
   }
 }
 
+/** A sibling save failed. Subjects that completed at the requested save boundary
+ * are listed in input order, including siblings that finished after the failure. */
+export class ResourceBatchSaveError extends Error {
+  constructor(
+    cause: unknown,
+    public readonly savedSubjects: readonly string[],
+  ) {
+    super(describeError(cause), { cause });
+    this.name = 'ResourceBatchSaveError';
+  }
+}
+
 /** How long a refused-drive lookup that found nothing is trusted. */
 const REFUSED_DRIVE_RETRY_MS = 30_000;
 
@@ -4214,33 +4226,50 @@ export class Store {
   }
 
   /**
-   * Save independent siblings after their parents exist. Starting their local
-   * checkpoints together lets ClientDb write them in a single worker batch.
-   * Stores using server acknowledgements keep their original submission order.
+   * Save independent siblings after their parents exist, returning their subjects
+   * in order. Factories are called in order and only for the current group.
+   * Local checkpoints can share a worker batch. A server-backed save finishes
+   * before the next sibling is created. On failure, see ResourceBatchSaveError.
    */
   public async saveResources(
-    resources: readonly Resource[],
+    resources: readonly (Resource | (() => Promise<Resource>))[],
     options?: SaveOptions,
-  ): Promise<void> {
-    if (!options?.localFirst || !this.canBatchLocalSaves) {
-      for (const resource of resources) await resource.save(options);
+  ): Promise<string[]> {
+    const saved: string[] = [];
+    const size = options?.localFirst && this.canBatchLocalSaves ? 8 : 1;
 
-      return;
-    }
+    try {
+      for (let start = 0; start < resources.length; start += size) {
+        const group: Resource[] = [];
 
-    // Large user-defined templates should yield to the UI between groups.
-    const batchSize = 8;
+        for (const item of resources.slice(start, start + size)) {
+          group.push(typeof item === 'function' ? await item() : item);
+        }
 
-    for (let start = 0; start < resources.length; start += batchSize) {
-      const group = resources.slice(start, start + batchSize);
-      const results = await Promise.allSettled(
-        group.map(resource => resource.save(options)),
-      );
+        const results = await Promise.allSettled(
+          group.map(async resource => {
+            if ((await resource.save(options)) === 'queued') {
+              throw new SaveQueuedError(
+                `Resource ${resource.subject} is waiting for its parent to be saved.`,
+              );
+            }
 
-      for (const result of results) {
-        if (result.status === 'rejected') throw result.reason;
+            return resource.subject;
+          }),
+        );
+
+        for (const result of results) {
+          if (result.status === 'fulfilled') saved.push(result.value);
+        }
+
+        const failure = results.find(result => result.status === 'rejected');
+        if (failure) throw failure.reason;
       }
+    } catch (cause) {
+      throw new ResourceBatchSaveError(cause, saved);
     }
+
+    return saved;
   }
 
   /**

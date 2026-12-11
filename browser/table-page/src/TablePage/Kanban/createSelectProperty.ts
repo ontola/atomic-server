@@ -13,7 +13,6 @@ import {
   type ConstraintPatch,
   type SaveOptions,
 } from '@tomic/react';
-import { saveTableChildren } from '../saveTableChildren.js';
 import { sortSubjectList } from '@tomic/resource-ui/views/OntologyPage/sortSubjectList';
 import { stringToSlug } from '@tomic/resource-ui/helpers/stringToSlug';
 import { randomItem } from '@tomic/resource-ui/helpers/randomItem';
@@ -516,10 +515,8 @@ export async function createOptionTags(
     !isAtomicIdentifier(parent) && isOwnServerUrl(parent, store.getServerUrl());
   // With HTTP names the previous tag must exist before testing the next URL
   // for collisions. Atomic IDs are minted locally, so sibling saves can overlap.
-  const subjects = await saveTableChildren(
-    seeds,
-    'table.tag',
-    async seed => {
+  const subjects = await store.saveResources(
+    seeds.map(seed => async () => {
       const closeSubject = perfSpan('table.tagUniqueSubject');
       const subject = needsUniqueUrl
         ? await store.buildUniqueSubjectFromParts(['tag', seed.name], parent)
@@ -541,11 +538,8 @@ export async function createOptionTags(
           ...(seed.emoji ? { [dataBrowser.properties.emoji]: seed.emoji } : {}),
         },
       });
-    },
-    {
-      sequential: needsUniqueUrl,
-      saveOptions: needsUniqueUrl ? undefined : saveOptions,
-    },
+    }),
+    needsUniqueUrl ? undefined : saveOptions,
   );
   const byName = Object.fromEntries(
     seeds.map((seed, index) => [seed.name, subjects[index]]),

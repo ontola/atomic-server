@@ -3,7 +3,7 @@ import {
   Datatype,
   type JSONValue,
   type Resource,
-  type Store,
+  Store,
   core,
   dataBrowser,
 } from '@tomic/react';
@@ -60,6 +60,8 @@ function fakeStore() {
   }
 
   const store = {
+    canBatchLocalSaves: true,
+    saveResources: Store.prototype.saveResources,
     getServerUrl: () => 'https://localhost',
     getResource: async (subject: string) => makeResource(subject),
     getResourceLoading: (subject: string) =>

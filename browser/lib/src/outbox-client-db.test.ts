@@ -6,7 +6,7 @@ import type { Commit } from './commit.js';
 import { JSCryptoProvider } from './CryptoProvider.js';
 import { core } from './ontologies/core.js';
 import { server } from './ontologies/server.js';
-import { Store } from './store.js';
+import { ResourceBatchSaveError, Store } from './store.js';
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -380,6 +380,66 @@ describe('the outbox in the client database', () => {
     }
 
     expect(separate.mock.calls.flatMap(([write]) => write.puts)).toEqual([]);
+  });
+
+  it('reports all checkpointed subjects across a partial batch and skips later factories', async () => {
+    const db = Object.assign(new FakeClientDb(), {
+      supportsDurablePersistence: true,
+    });
+    const { store } = await tab(await newAgent(), db, false);
+    const created: string[] = [];
+    const resources = Array.from({ length: 18 }, (_, index) => async () => {
+      const resource = await store.newResource({
+        noParent: true,
+        isA: server.classes.drive,
+        propVals: { [core.properties.name]: `Sibling ${index}` },
+      });
+      created.push(resource.subject);
+
+      return resource;
+    });
+
+    const full = new Error('Disk full');
+    const write = db.putLoroSnapshot.bind(db);
+    vi.spyOn(db, 'putLoroSnapshot').mockImplementation(
+      async (subject, ...args) => {
+        if (subject === created[9] || subject === created[11]) throw full;
+        await write(subject, ...args);
+      },
+    );
+
+    const rejected = await store
+      .saveResources(resources, { localFirst: true })
+      .catch(error => error);
+    expect(created).toHaveLength(16);
+    const saved = created.filter((_, index) => index !== 9 && index !== 11);
+    expect(rejected).toBeInstanceOf(ResourceBatchSaveError);
+    expect(rejected).toMatchObject({ cause: full, savedSubjects: saved });
+    expect([...db.rows.keys()].sort()).toEqual([...saved].sort());
+  });
+
+  it('excludes a child waiting for an unsaved parent from completed saves', async () => {
+    const db = Object.assign(new FakeClientDb(), {
+      supportsDurablePersistence: true,
+    });
+    const { store } = await tab(await newAgent(), db, false);
+    const parent = await store.newResource({
+      noParent: true,
+      deferGenesis: true,
+    });
+    const child = await store.newResource({
+      parent: parent.subject,
+      deferGenesis: true,
+    });
+    await child.set(core.properties.name, 'Child', false);
+    await expect(
+      store.saveResources([child], { localFirst: true }),
+    ).rejects.toMatchObject({
+      name: 'ResourceBatchSaveError',
+      cause: { name: 'SaveQueuedError' },
+      savedSubjects: [],
+    });
+    expect(db.rows.has(child.subject)).toBe(false);
   });
 
   it('lets a device save proceed while an earlier explicit save waits for the server', async () => {

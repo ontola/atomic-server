@@ -21,7 +21,6 @@ import {
   urls,
   type SaveOptions,
 } from '@tomic/react';
-import { saveTableChildren } from './saveTableChildren.js';
 import { ViewKind } from './tableViewKinds.js';
 import type { FilterOperator } from './tableFiltering.js';
 import {
@@ -1055,47 +1054,28 @@ export async function buildTableFromSpec(
     Object.values(columns),
     views,
   );
-  const createView = (view: TableViewSpec) =>
-    store.newResource({
-      parent: table.subject,
-      isA: dataBrowser.classes.view,
-      propVals: buildViewPropVals(view, columns, tags, { pathNames }),
-    });
-  const createRow = (row: Record<string, JSONValue>) =>
-    store.newResource({
-      parent: table.subject,
-      isA: rowClass.subject,
-      propVals: rowToPropVals(row, columns, tags),
-    });
-  // The parent is durable. Views and example rows can now share a batch;
-  // keep their declared mint order for the returned subjects and the UI.
-  let viewSubjects: string[];
-  let rowSubjects: string[] | undefined;
-
-  if (groupWrites && views.length && rows.length) {
-    const children = [
-      ...views.map(view => ({
-        span: 'table.view' as const,
-        create: () => createView(view),
-      })),
-      ...rows.map(row => ({
-        span: 'table.row' as const,
-        create: () => createRow(row),
-      })),
-    ];
-    const subjects = await saveTableChildren(
-      children,
-      child => child.span,
-      child => child.create(),
-      { saveOptions: opts.saveOptions },
-    );
-    viewSubjects = subjects.slice(0, views.length);
-    rowSubjects = subjects.slice(views.length);
-  } else {
-    viewSubjects = await saveTableChildren(views, 'table.view', createView, {
-      saveOptions: opts.saveOptions,
-    });
-  }
+  // The table is durable. Mint each child in spec order when its batch is ready.
+  const createViews = views.map(
+    view => () =>
+      store.newResource({
+        parent: table.subject,
+        isA: dataBrowser.classes.view,
+        propVals: buildViewPropVals(view, columns, tags, { pathNames }),
+      }),
+  );
+  const createRows = rows.map(
+    row => () =>
+      store.newResource({
+        parent: table.subject,
+        isA: rowClass.subject,
+        propVals: rowToPropVals(row, columns, tags),
+      }),
+  );
+  const subjects = await store.saveResources(
+    groupWrites ? [...createViews, ...createRows] : createViews,
+    opts.saveOptions,
+  );
+  const viewSubjects = subjects.slice(0, views.length);
 
   if (viewSubjects.length) {
     const closeLink = perfSpan('table.linkViews', { n: viewSubjects.length });
@@ -1107,9 +1087,9 @@ export async function buildTableFromSpec(
     closeLink();
   }
 
-  rowSubjects ??= await saveTableChildren(rows, 'table.row', createRow, {
-    saveOptions: opts.saveOptions,
-  });
+  const rowSubjects = groupWrites
+    ? subjects.slice(views.length)
+    : await store.saveResources(createRows, opts.saveOptions);
 
   closeBuild();
 
