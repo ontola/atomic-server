@@ -622,17 +622,33 @@ incomplete as the anchor. Quota counts every part.
 `max_object_parts` in `GET /cloud-vault/<drive>/state` (32). A control plane
 without the field takes none, so a client writes parts only when the field is
 there; otherwise it behaves as before. The client cuts into at most
-`min(max_object_parts, 32)` parts, so the largest backup is 1 GiB sealed;
-beyond that, and only then, `VaultObjectTooLargeError` reports "too large" and
-the panel shows its existing line, now worded "at most 1.0 GB in one backup".
+`min(max_object_parts, MAX_PARTS)` parts. `MAX_PARTS` is 32 natively (1 GiB)
+and 8 in a browser (wasm32, 256 MiB): see "Memory". Beyond that, and only
+then, `VaultObjectTooLargeError` reports "too large" and the panel shows its
+existing line with the limit the export applied (`maxBytes` in the
+`vaultExport` result), "at most 256 MB in one backup" in a browser.
 
-**Memory.** The browser's WASM export seals every part (plaintext and sealed
-copies of the whole object are briefly in WASM memory), then JS takes and
-uploads one part at a time (`vaultExportPart`, with its own stall deadline), so
-JS never holds more than one part. Import and restore download the head with
-its parts and reassemble them inside WASM; restore still downloads the whole
-checkpoint into JS before importing. Streaming the seal itself would need an
-incremental encoder and was not worth it at a 1 GiB cap.
+A reader reassembles at most `READ_MAX_BYTES` of plaintext from one object:
+4 GiB natively, 512 MiB in a browser. A head that says more (or more than its
+parts can hold) is refused before any part is read or any memory reserved,
+and counted as an unreadable object: the restore or pull is partial, as for a
+missing part. So a browser reads anything a browser writes, and a larger
+object written natively restores on a native client.
+
+**Memory.** The browser's WASM export encodes the pack and drops it, seals
+every part and drops the plaintext, and hands the sealed parts to the staging
+store without copying them, so about two copies of the object are in WASM
+memory at the peak (plaintext and sealed). The staging store moves into a slot
+keyed by the object's key; JS takes and uploads one part at a time
+(`vaultExportPart`, with its own stall deadline), so JS never holds more than
+one part, and closing an export drops only its own parts (two drives may back
+up at once). Import moves the downloaded objects into a read-once staging
+store; each part leaves it as it is appended to the reassembled buffer, which
+is reserved once at the head's checked length. Then the pack is decoded, so
+again about two copies at the peak. A failed allocation aborts a WASM module
+rather than returning an error, hence the lower browser limits. Restore still
+downloads the whole checkpoint into JS before importing. Streaming the seal
+itself would need an incremental encoder and was not worth it at these caps.
 
 **What a 0.41.3 client sees.** It refuses envelope version 2, so a head or a
 part is an object it cannot open: never imported, never decoded as a pack.
@@ -664,11 +680,13 @@ objects in parts through the shared import path.
   proves the object was sealed by someone holding the drive key. Signing
   objects with the agent key is a planned addition for provenance across
   multi-agent drives.
-- **Objects over 1 GiB.** An object in parts holds at most 32 parts of
-  32 MiB (see "Objects in parts"). A larger checkpoint or segment is reported
-  as `VaultObjectTooLargeError` before anything is uploaded; the automatic pass
-  still seals it again on each attempt. The desktop backup does not write parts
-  yet, so its limit is still 64 MiB.
+- **Objects over 256 MiB in a browser, 1 GiB natively.** An object in parts
+  holds at most 8 (browser) or 32 (native) parts of 32 MiB (see "Objects in
+  parts"). A larger checkpoint or segment is reported as
+  `VaultObjectTooLargeError` before anything is uploaded; the automatic pass
+  still seals it again on each attempt. A browser reads at most 512 MiB in one
+  object. The desktop backup does not write parts yet, so its limit is still
+  64 MiB.
 - **A sticky "history discarded" preference.** After "Discard history" the
   automatic cadence still takes `Full` checkpoints, which re-ship the history a
   device holds locally. The lane does not remember the choice.

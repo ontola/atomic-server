@@ -1456,16 +1456,19 @@ export class ClientDbWorker {
   }
 
   /**
-   * One part of the object the last {@link vaultExport} cut into parts,
-   * sealed. Handed over once; the database keeps no copy.
+   * One part of an object a {@link vaultExport} cut into parts, sealed.
+   * Handed over once; the database keeps no copy.
    */
   vaultExportPart(objectKey: string): Promise<Uint8Array> {
     return this.call('vaultExportPart', { objectKey });
   }
 
-  /** Drop what is left of the last export's parts. */
-  vaultExportClose(): Promise<void> {
-    return this.call('vaultExportClose');
+  /**
+   * Drop what is left of the parts of the export whose head is at
+   * `objectKey`. Exports of other drives keep theirs.
+   */
+  vaultExportClose(objectKey: string): Promise<void> {
+    return this.call('vaultExportClose', { objectKey });
   }
 
   /**

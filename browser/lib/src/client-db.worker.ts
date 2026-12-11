@@ -39,6 +39,12 @@ export interface VaultExportResult {
   bytes?: number;
   /** More parts than allowed: nothing was sealed and the lane did not move. */
   tooLarge?: boolean;
+  /**
+   * The most this export stores in parts: the lower of the control plane's
+   * parts and this client's (8 of 32 MiB in a browser). Absent when objects
+   * are not cut.
+   */
+  maxBytes?: number;
 }
 
 /** How a local file would be uploaded; see `vaultBlobOpen` in `wasm/`. */
@@ -239,7 +245,7 @@ export interface ClientDbRpc {
     VaultExportResult | null,
   ];
   vaultExportPart: [{ objectKey: string }, Uint8Array];
-  vaultExportClose: [object, void];
+  vaultExportClose: [{ objectKey: string }, void];
   vaultImport: [
     {
       key: Uint8Array;
@@ -545,7 +551,7 @@ const handlers: Handlers = {
       m.maxObjectParts,
     ),
   vaultExportPart: m => db!.vaultExportPart(m.objectKey),
-  vaultExportClose: () => db!.vaultExportClose(),
+  vaultExportClose: m => db!.vaultExportClose(m.objectKey),
   vaultImport: async m => {
     const summary = await db!.vaultImport(
       m.key,

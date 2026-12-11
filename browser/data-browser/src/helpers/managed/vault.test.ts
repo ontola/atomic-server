@@ -2514,7 +2514,8 @@ describe('an object in parts', () => {
       checkpoint_object_id: `id:${CKPT_KEY.slice(-8)}`,
     });
     expect(db.vaultCommitSegment).toHaveBeenCalledOnce();
-    expect(db.vaultExportClose).toHaveBeenCalled();
+    // Only this export's parts: another drive's export keeps its own.
+    expect(db.vaultExportClose).toHaveBeenCalledWith(CKPT_KEY);
     expect(outcome).toMatchObject({ status: 'backed-up', bytes: 8 + 3 * 5 });
   });
 
@@ -2608,7 +2609,7 @@ describe('an object in parts', () => {
       expect(error).toBeInstanceOf(VaultTimeoutError);
       expect(events).toEqual(['part 0', 'put 0', 'part 1', 'put 1']);
       expect(db.vaultCommitSegment).not.toHaveBeenCalled();
-      expect(db.vaultExportClose).toHaveBeenCalled();
+      expect(db.vaultExportClose).toHaveBeenCalledWith(CKPT_KEY);
     } finally {
       vi.useRealTimers();
     }
@@ -2682,12 +2683,36 @@ describe('an object in parts', () => {
     expect(error).toMatchObject({
       kind: 'checkpoint',
       bytes: 2 * 1024 * 1024 * 1024,
-      // The lower of the control plane's 63 parts and this client's 32.
+      // The lower of the control plane's 63 parts and a browser's 8.
       limitBytes: VAULT_MAX_OBJECT_PARTS * VAULT_PART_BYTES,
     });
-    expect(error.message).toContain('at most 1.0 GB');
+    expect(VAULT_MAX_OBJECT_PARTS * VAULT_PART_BYTES).toBe(256 * 1024 * 1024);
+    expect(error.message).toContain('at most 256 MB');
     expect(calls).toHaveLength(0);
     expect(db.vaultCommitSegment).not.toHaveBeenCalled();
+  });
+
+  it('says the limit the export applied', async () => {
+    const db = {
+      vaultExport: vi.fn(async () => ({
+        ...sealedCheckpoint(CKPT_KEY),
+        sealed: new Uint8Array(0),
+        bytes: 300 * 1024 * 1024,
+        tooLarge: true,
+        maxBytes: 4 * VAULT_PART_BYTES,
+      })),
+      vaultImport: vi.fn(),
+      vaultCommitSegment: vi.fn(),
+    } satisfies VaultCapableDb;
+    mockFetch(() => undefined);
+
+    const error = await backupDrive({ db, ...PASS, maxObjectParts: 63 }).catch(
+      e => e,
+    );
+
+    expect(error).toBeInstanceOf(VaultObjectTooLargeError);
+    expect(error).toMatchObject({ limitBytes: 4 * VAULT_PART_BYTES });
+    expect(error.message).toContain('at most 128 MB');
   });
 
   it('knows the limits with and without parts', () => {

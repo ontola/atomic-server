@@ -422,11 +422,17 @@ export type VaultCapableDb = Partial<VaultBlobDb> & {
     bytes?: number;
     /** More parts than allowed: nothing was sealed and the lane did not move. */
     tooLarge?: boolean;
+    /**
+     * The most this export stores in parts, as the database applied it (the
+     * lower of the control plane's parts and its own). Absent when objects
+     * are not cut.
+     */
+    maxBytes?: number;
   } | null>;
-  /** One part of the last export, sealed. Handed over once. */
+  /** One part of an export, sealed. Handed over once. */
   vaultExportPart?(objectKey: string): Promise<Uint8Array> | Uint8Array;
-  /** Drop what is left of the last export's parts. */
-  vaultExportClose?(): Promise<void> | void;
+  /** Drop what is left of the parts of the export whose head is `objectKey`. */
+  vaultExportClose?(objectKey: string): Promise<void> | void;
   vaultImport(
     key: Uint8Array,
     keyEpoch: number,
@@ -498,16 +504,18 @@ export const VAULT_MAX_OBJECT_BYTES = 64 * 1024 * 1024;
 
 /**
  * Plaintext per part when a checkpoint or segment is cut into parts, and the
- * most parts this client cuts one into (`PART_BYTES`, `MAX_PARTS` in
- * `lib/src/vault/parts.rs`). The control plane says how many it takes
- * (`max_object_parts`); the lower of the two applies.
+ * most parts a browser cuts one into (`PART_BYTES`, and `MAX_PARTS` for
+ * wasm32 in `lib/src/vault/parts.rs`: 8, so 256 MiB). The control plane says
+ * how many it takes (`max_object_parts`); the lower of the two applies. The
+ * export itself reports the limit it applied (`maxBytes`), which wins.
  */
 export const VAULT_PART_BYTES = 32 * 1024 * 1024;
-export const VAULT_MAX_OBJECT_PARTS = 32;
+export const VAULT_MAX_OBJECT_PARTS = 8;
 
 /**
- * The largest backup pass a control plane takes: one object, or as many
- * parts as it and this client allow.
+ * The largest backup pass a control plane takes from a browser: one object,
+ * or as many parts as it and this client allow. Used when the export does
+ * not say its own limit.
  */
 export function vaultMaxBackupBytes(
   maxObjectParts: number | undefined,
@@ -1329,7 +1337,9 @@ async function backupSegment({
     return await uploadSealed();
   } finally {
     // Whatever parts were not handed over are of no further use.
-    if (sealedPack?.parts?.length) await db.vaultExportClose?.();
+    if (sealedPack?.parts?.length) {
+      await db.vaultExportClose?.(sealedPack.objectKey);
+    }
   }
 
   async function uploadSealed(): Promise<BackupOutcome> {
@@ -1355,7 +1365,7 @@ async function backupSegment({
       throw new VaultObjectTooLargeError(
         sealedPack.kind,
         totalBytes,
-        vaultMaxBackupBytes(maxObjectParts),
+        sealedPack.maxBytes ?? vaultMaxBackupBytes(maxObjectParts),
       );
     }
 
