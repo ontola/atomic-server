@@ -15,6 +15,7 @@ import { NodeClientDb } from '../src/client-db.node.js';
 import type { Commit } from '../src/commit.js';
 import { JSCryptoProvider } from '../src/CryptoProvider.js';
 import { core } from '../src/ontologies/core.js';
+import { dataBrowser } from '../src/ontologies/dataBrowser.js';
 import { server } from '../src/ontologies/server.js';
 import { Store } from '../src/store.js';
 
@@ -174,6 +175,67 @@ describe('outbox in the WASM client database', () => {
     await second.store.outbox.flush();
     expect(await queued(agent)).toEqual([]);
     second.store.setServerConnected(false);
+  });
+
+  it('delivers cold queued creations after their parents have been accepted', async () => {
+    const agent = await newAgent();
+    const first = await tab(agent, false);
+    const drive = await first.store.newResource({
+      isA: server.classes.drive,
+      noParent: true,
+    });
+    await drive.save();
+    const folder = await first.store.newResource({
+      isA: dataBrowser.classes.folder,
+      parent: drive.subject,
+    });
+    await folder.save();
+    const child = await first.store.newResource({
+      isA: dataBrowser.classes.document,
+      parent: folder.subject,
+    });
+    await child.save();
+
+    const { store } = await tab(agent, false);
+    for (const resource of [drive, folder, child]) {
+      expect(store.resources.has(resource.subject)).toBe(false);
+      expect(
+        store.outbox.getEntry(resource.subject)?.signedGenesis,
+      ).toBeDefined();
+    }
+    const parents = new Map([
+      [folder.subject, drive.subject],
+      [child.subject, folder.subject],
+    ]);
+    const accepted = new Set<string>();
+    const premature: string[] = [];
+    const post = store.postCommit.bind(store);
+    const delivery = vi
+      .spyOn(store, 'postCommit')
+      .mockImplementation(async (commit, endpoint) => {
+        const parent = parents.get(commit.subject);
+        if (parent && !accepted.has(parent)) premature.push(commit.subject);
+        // The server can accept a child only after its parent's write finishes.
+        await new Promise(resolve => setTimeout(resolve, 25));
+        const saved = await post(commit, endpoint);
+        accepted.add(commit.subject);
+        return saved;
+      });
+
+    try {
+      store.setServerConnected(true);
+      await store.syncDirtyResources();
+      expect(premature).toEqual([]);
+      expect([...accepted]).toEqual([
+        drive.subject,
+        folder.subject,
+        child.subject,
+      ]);
+      expect(store.outbox.size).toBe(0);
+    } finally {
+      store.setServerConnected(false);
+      delivery.mockRestore();
+    }
   });
 
   it('moves a localStorage queue into the database and removes the key', async () => {

@@ -849,6 +849,8 @@ export class Store {
   /** Agent subjects already re-checked against the server this session — see
    *  the agent branch in {@link fetchResourceWithLocalFallback}. */
   private _revalidatedAgents: Set<string> = new Set();
+  /** Home linked in this store for the current identity and server. */
+  private linkedHome?: Resource;
 
   /**
    * Subjects this store has destroyed — the in-memory half of the tombstone
@@ -933,7 +935,7 @@ export class Store {
     // an existing timer: a fresh edit (due now) must not wait behind a failing
     // entry's backoff window, and a drain that skipped only-backing-off entries
     // must still re-arm so they retry when due.
-    const dueAt = this.outbox.nextDueAt();
+    const dueAt = this.outbox.nextDueAt(this.canDrainOutboxEntry);
 
     // `undefined` means nothing is drainable (e.g. every entry is blocked on an
     // unrecoverable 401). Don't arm a timer — those wait for a fresh edit.
@@ -1944,6 +1946,7 @@ export class Store {
     await this.outbox.whenHydrated();
 
     if (this.outbox.size === 0 || !this.getAgent()) return;
+    await LoroLoader.ensure();
     perfMark('store.syncDirtyResources.subjects', { count: this.outbox.size });
     this.emitSyncStatus();
 
@@ -1951,6 +1954,7 @@ export class Store {
       await this.outbox.drain({
         sort: this.sortOutboxEntries,
         tierOf: this.outboxTierOf,
+        canDrain: this.canDrainOutboxEntry,
         drainSubject: this.drainOutboxSubject,
         isTerminalError: (_entry, e) => {
           const msg = e instanceof Error ? e.message : String(e);
@@ -2094,8 +2098,8 @@ export class Store {
    * The ordering tier of an outbox subject: `[priority, depth]`. Entries in
    * one tier have no ordering dependency on each other, so the outbox drains
    * them concurrently (pipelined COMMITs) and barriers between tiers; see
-   * `OutboxDrainContext.tierOf`. Subjects whose resource is not loaded
-   * report depth 0, as the sort always did.
+   * `OutboxDrainContext.tierOf`. A cold queue gets its parent edges from its
+   * signed creations before any of the resources have loaded.
    */
   private outboxTier(subject: string): [number, number] {
     let priority = 2;
@@ -2106,9 +2110,7 @@ export class Store {
     let current = subject;
 
     while (depth < 20) {
-      const r = this.resources.get(current);
-      if (!r) break;
-      const parent = r.get(core.properties.parent) as string | undefined;
+      const parent = this.outboxParent(current);
       if (!parent || parent === current) break;
       depth++;
       current = parent;
@@ -2116,6 +2118,55 @@ export class Store {
 
     return [priority, depth];
   }
+
+  // Legacy outbox rows already hold the original signed Loro update. Decode
+  // a cold row at most once while sorting or checking the delivery barrier.
+  private coldGenesisParents = new WeakMap<Commit, string | undefined>();
+
+  private outboxParent(subject: string): string | undefined {
+    const live = this.resources.get(subject);
+
+    if (live?.isReady()) {
+      const parent = live.get(core.properties.parent);
+
+      return typeof parent === 'string'
+        ? this.normalizeSubject(parent)
+        : undefined;
+    }
+
+    const genesis = this.outbox.getEntry(subject)?.signedGenesis;
+    if (!genesis) return undefined;
+    if (this.coldGenesisParents.has(genesis))
+      return this.coldGenesisParents.get(genesis);
+
+    let parent = genesis.set?.[core.properties.parent];
+
+    if (parent === undefined && genesis.loroUpdate) {
+      // The scheduler can ask before WASM has opened. The drain itself waits
+      // for initialization, so never cache that temporary lack of an answer.
+      if (!LoroLoader.isLoaded()) return undefined;
+      const restored = new Resource(subject);
+      restored.importLoroUpdate(genesis.loroUpdate);
+      parent = restored.get(core.properties.parent);
+    }
+
+    const normalized =
+      typeof parent === 'string' ? this.normalizeSubject(parent) : undefined;
+    this.coldGenesisParents.set(genesis, normalized);
+
+    return normalized;
+  }
+
+  private canDrainOutboxEntry = (entry: OutboxEntry): boolean => {
+    if (entry.signedDestroy) return true;
+    const parent = this.outboxParent(entry.subject);
+
+    return (
+      !parent ||
+      parent === entry.subject ||
+      !this.outbox.getEntry(parent)?.signedGenesis
+    );
+  };
 
   /**
    * Whether `subject`'s parent is itself still waiting in the outbox. An
@@ -2126,7 +2177,7 @@ export class Store {
    * order below, after its parent, instead of first.
    */
   private hasQueuedParent(subject: string): boolean {
-    const parent = this.resources.get(subject)?.get(core.properties.parent);
+    const parent = this.outboxParent(subject);
 
     return (
       typeof parent === 'string' &&
@@ -3446,6 +3497,70 @@ export class Store {
     }
   }
 
+  /** A node that has never stored an agent serves its public key and class
+   * from a synthetic document with peer 0. The first accepted commit starts
+   * from an empty document on that node. Importing the synthetic ops into
+   * our saved profile would make its next edit depend on history the node
+   * discards when it accepts the profile. */
+  private isSupersededAgentLookup(change: IncomingChange): boolean {
+    const subject = change.resource?.subject ?? change.subject;
+    if (
+      !isAgentSubject(subject) ||
+      change.commitId ||
+      (change.source !== 'ws-pending-get' &&
+        change.source !== 'ws-sub-push' &&
+        change.source !== 'http-fetch')
+    )
+      return false;
+
+    const local = this.getResolved(subject);
+    const key = agentPublicKey(subject);
+    if (
+      !local?.isReady() ||
+      !local.hasClasses(core.classes.agent) ||
+      local.get(core.properties.publicKey) !== key ||
+      !(
+        local.getLastCommitForChain() || this.outbox.hasPending(local.subject)
+      ) ||
+      change.resource?.error ||
+      change.resource?.getLastCommitForChain() ||
+      !LoroLoader.isLoaded()
+    )
+      return false;
+
+    try {
+      let doc = change.resource?.getLoroDoc();
+
+      if (!doc && change.loroBytes) {
+        doc = new LoroLoader.Loro.LoroDoc();
+        if (doc.import(change.loroBytes).pending) return false;
+      }
+
+      if (!doc) return false;
+      const peers = doc.oplogVersion().toJSON();
+      if (
+        peers.size !== 1 ||
+        !peers.has('0') ||
+        doc.getChangeAt({ peer: '0', counter: 0 }).timestamp !== 0
+      )
+        return false;
+      // An imported or invited profile can also lack lastCommit. Only the
+      // node's deterministic public key, class and read grant are a fallback.
+      const props = doc.getMap('properties');
+      const keys = props.keys();
+
+      return (
+        keys.length === 3 &&
+        props.get(core.properties.publicKey) === key &&
+        keys.includes(core.properties.isA) &&
+        keys.includes(core.properties.read)
+      );
+    } catch {
+      // Let the normal import path report a malformed response.
+      return false;
+    }
+  }
+
   /**
    * Single ingress for resource state from any source: subject
    * normalisation, commit-id dedup, Loro hydration, atomic OPFS
@@ -3464,6 +3579,17 @@ export class Store {
       this.hasPendingDestroy(change.subject)
     )
       return 'deduped';
+
+    if (this.isSupersededAgentLookup(change)) {
+      if (change.resource && change.subject !== change.resource.subject) {
+        this.aliases.set(
+          this.normalizeSubject(change.subject),
+          this.normalizeSubject(change.resource.subject),
+        );
+      }
+
+      return 'deduped';
+    }
 
     // Resource-direct path: caller is the authoritative producer.
     if (change.resource) {
@@ -4168,7 +4294,8 @@ export class Store {
     // here means nothing is made and the reason is the one thing they see.
     const privateDriveResource = personal
       ? undefined
-      : await this.ensurePrivateDrive(undefined, { localFirst, freshAgent });
+      : (this.linkedPersonalDrive(agent) ??
+        (await this.ensurePrivateDrive(undefined, { localFirst, freshAgent })));
 
     const genesisCert = personal
       ? privateDriveCert(decodeB64(await agent.getPublicKey()))
@@ -4218,6 +4345,31 @@ export class Store {
     return drive;
   }
 
+  private linkedPersonalDrive(agent: Agent): Resource | undefined {
+    const home = this.linkedHome;
+    if (!home || home.subject !== agent.privateDrive || !agent.subject) return;
+    const profile = this.getResolved(agent.subject);
+    if (
+      !profile?.isReady() ||
+      !profile.hasClasses(core.classes.agent) ||
+      profile.get(core.properties.publicKey) !==
+        agentPublicKey(agent.subject) ||
+      profile.get(core.properties.personalDrive) !== home.subject ||
+      (agent.initialDrive && agent.initialDrive !== home.subject)
+    )
+      return;
+
+    if (
+      this.getResolved(home.subject) === home &&
+      home.isReady() &&
+      !home.new &&
+      home.hasClasses(server.classes.drive) &&
+      home.get(server.properties.defaultOntology) &&
+      home.getSubjects(server.properties.drives).includes(home.subject)
+    )
+      return home;
+  }
+
   /**
    * Makes `drive` the agent's personal/home drive: seeds the saved-drives
    * switcher list with itself and links it on the Agent resource (optionally
@@ -4238,6 +4390,11 @@ export class Store {
     { agentName, localFirst }: CreateDriveOpts,
     freshAgent?: Resource,
   ): Promise<string | undefined> {
+    const owner = this.getAgent();
+    const origin = this.serverUrl;
+    let verifiedProfile = !!freshAgent;
+    this.linkedHome = undefined;
+
     // The user's saved-drives switcher list lives on the personal DRIVE itself
     // (the per-user home index), not on the Agent. Seed it with this drive so
     // it shows up in the switcher. This must be a second commit: the drive's
@@ -4275,6 +4432,8 @@ export class Store {
         if (agentResource.error) {
           throw agentResource.error;
         }
+
+        verifiedProfile = true;
       } catch {
         // Offline / unhosted. An error stub is not usable — writing on
         // it would mint a partial Agent Loro doc. The derived DID is
@@ -4331,7 +4490,15 @@ export class Store {
       }
     }
 
-    await agentResource.save({ localFirst });
+    const saved = await agentResource.save({ localFirst });
+    if (
+      verifiedProfile &&
+      saved !== 'queued' &&
+      this.getAgent() === owner &&
+      this.serverUrl === origin &&
+      (!oldPointer || oldPointer === drive.subject)
+    )
+      this.linkedHome = drive;
 
     return oldPointer && oldPointer !== drive.subject ? oldPointer : undefined;
   }
@@ -7432,6 +7599,7 @@ export class Store {
    * might have security implications for your application.
    */
   public setAgent(agent: Agent | undefined): void {
+    if (agent !== this.agent) this.linkedHome = undefined;
     // The current drive is an account context, not a server preference. Clear
     // it before reauthenticating, so the next identity never subscribes or
     // reconciles the previous identity's private workspace.
@@ -7809,6 +7977,7 @@ export class Store {
     // overwriting them, which surfaces the previous server's error on the new
     // server's card.
     if (previous && previous !== url) {
+      this.linkedHome = undefined;
       const stale = this.webSockets.get(previous);
 
       if (stale) {

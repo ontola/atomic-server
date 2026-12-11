@@ -193,6 +193,8 @@ export interface OutboxDrainContext {
    *  entry is its own tier: the sequential, one-round-trip-per-subject
    *  drain. */
   tierOf?: (entry: OutboxEntry) => string;
+  /** A child cannot be delivered while its parent's creation is awaiting acknowledgement. */
+  canDrain?: (entry: OutboxEntry) => boolean;
   /** Optional: how many subjects of one tier to drain at once. Defaults to
    *  `DEFAULT_DRAIN_CONCURRENCY`; only consulted when `tierOf` is given. */
   concurrency?: number;
@@ -1106,7 +1108,7 @@ export class LocalOutbox {
    *  per-entry backoff. Returns 0 when something is due now, or undefined when
    *  the outbox is empty. `Store.scheduleOutboxDrain` uses this to wake at the
    *  right time instead of busy-retrying a failing entry. */
-  nextDueAt(): number | undefined {
+  nextDueAt(canDrain?: (entry: OutboxEntry) => boolean): number | undefined {
     let soonest: number | undefined;
 
     const now = Date.now();
@@ -1115,7 +1117,7 @@ export class LocalOutbox {
       // Blocked entries never become due on their own — they wait for a fresh
       // `markDirty`. Excluding them lets `nextDueAt` return undefined when
       // nothing is drainable, so the scheduler doesn't arm a no-op timer.
-      if (e.blocked) continue;
+      if (e.blocked || canDrain?.(e) === false) continue;
 
       const due = this.dueAtOf(e, now);
 
@@ -1291,7 +1293,7 @@ export class LocalOutbox {
 
       // Blocked: an unrecoverable failure (e.g. 401) parked this entry. It
       // waits for a fresh `markDirty` to re-arm — never retried on its own.
-      if (live.blocked) return;
+      if (live.blocked || ctx.canDrain?.(live) === false) return;
 
       // Not due yet: still inside its post-failure backoff, a BUSY wait, or
       // the commit pace since this subject's last commit. The next drain
