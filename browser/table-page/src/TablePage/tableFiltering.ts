@@ -1,4 +1,4 @@
-import { Datatype, type FilterOperator } from '@tomic/react';
+import { Datatype, taskSchema, type FilterOperator } from '@tomic/react';
 import { useCallback, useState } from 'react';
 import type { ExpressionFilter, PropVal } from '@tomic/react';
 import { localOffsetMinutes } from './formulaEngine.js';
@@ -208,9 +208,23 @@ export const NOW_VALUE = 'now';
 /**
  * The value that means "whoever is looking" in a filter on an Agent column,
  * such as a task's assignees: stored as this marker, not a subject, so each
- * viewer of the same view sees their own rows ("Assigned to me").
+ * viewer of the same view sees their own rows ("Assigned to me"). Shaped like
+ * an agent no key can produce, so a text filter on "me" stays literal.
  */
-export const ME_VALUE = 'me';
+export const ME_VALUE = 'did:ad:agent:me';
+
+/**
+ * Whether a filter value means the viewer. Views made before the marker
+ * above stored a bare `me` on `task/v1/assignees`; that still counts there,
+ * and nowhere else.
+ */
+export function isMeFilter(filter: Pick<TableFilter, 'property' | 'value'>) {
+  return (
+    filter.value === ME_VALUE ||
+    (filter.value === 'me' &&
+      filter.property === taskSchema.properties.assignees)
+  );
+}
 
 export function derivedFilterUnit(spec: DerivedColumnSpec): DerivedFilterUnit {
   return UNITS[spec.valueKind ?? 'number'];
@@ -261,7 +275,7 @@ export function splitFilters(
         propVals.push({
           property: filter.property,
           // Without a signed-in agent the marker stays, and matches no one.
-          value: filter.value === ME_VALUE ? (me ?? ME_VALUE) : filter.value,
+          value: isMeFilter(filter) ? (me ?? ME_VALUE) : filter.value,
           operator: filter.operator,
         });
       } else {

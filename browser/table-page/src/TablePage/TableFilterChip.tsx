@@ -19,7 +19,7 @@ import {
   operatorLabel,
   operatorLabelForColumn,
   operatorsForDatatype,
-  ME_VALUE,
+  isMeFilter,
   type TableFilter,
 } from './tableFiltering.js';
 import type { DerivedColumnSpec } from './derivedColumns.js';
@@ -85,7 +85,11 @@ export function TableFilterChip({
         <TableFilterValueInput property={column!} {...state} normalizeNumbers />
       )}
       renderValueSummary={(value, suffix) => (
-        <FilterValueSummary value={value} suffix={suffix} />
+        <FilterValueSummary
+          value={value}
+          suffix={suffix}
+          isMe={isMeFilter({ property: filter.property, value })}
+        />
       )}
       messages={{
         remove: 'Remove filter',
@@ -114,11 +118,13 @@ export function TableFilterChip({
 function FilterValueSummary({
   value,
   suffix,
+  isMe,
 }: {
   value: string;
   suffix?: string;
+  isMe: boolean;
 }): JSX.Element {
-  if (value === ME_VALUE) {
+  if (isMe) {
     return <span>me</span>;
   }
 

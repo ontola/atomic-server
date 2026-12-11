@@ -77,7 +77,8 @@ export function TableFilterValueInput({
     property.classType === core.classes.agent &&
     (datatype === Datatype.ATOMIC_URL || datatype === Datatype.RESOURCEARRAY)
   ) {
-    const isMe = value === ME_VALUE;
+    // A bare `me` is how views stored the marker before it had its own value.
+    const isMe = value === ME_VALUE || value === 'me';
 
     return (
       <Column gap='0.5rem'>
