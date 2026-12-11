@@ -303,6 +303,7 @@ export function CollectionAppFrame({
                   !isRelatedRead &&
                   args.action !== 'snapshot' &&
                   args.action !== 'setPresence' &&
+                  args.action !== 'menu' &&
                   !(args.action === 'dashboard' && args.command === 'slots')
                 )
                   invalidate();

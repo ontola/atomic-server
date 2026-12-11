@@ -426,12 +426,20 @@ export async function collectionRequest(
     action !== 'patch' &&
     action !== 'open' &&
     action !== 'navigate' &&
+    action !== 'menu' &&
     action !== 'setPresence'
   ) {
     throw new Error('Unknown collection operation.');
   }
 
   const subject = args.subject;
+  // Read the point now: the frame may move while the row is checked.
+  const menuPoint =
+    action === 'menu' &&
+    typeof args.x === 'number' &&
+    typeof args.y === 'number'
+      ? framePoint?.(args.x, args.y)
+      : undefined;
 
   if (
     typeof subject !== 'string' ||
@@ -447,6 +455,13 @@ export async function collectionRequest(
   }
 
   if (action === 'open') return context.openRow(subject);
+
+  if (action === 'menu') {
+    if (menuPoint) context.openMenu?.(subject, menuPoint);
+
+    return;
+  }
+
   if (action === 'navigate') return context.navigate(subject);
 
   if (action === 'setPresence') {

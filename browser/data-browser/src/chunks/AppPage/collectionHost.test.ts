@@ -217,6 +217,33 @@ describe('scoped collection view host', () => {
     expect(rowAction).toHaveBeenCalledWith('action:increment', mine);
   });
 
+  it('opens the resource menu for a row at the point in the host', async () => {
+    const { store, context, mine, filtered, other } = fixture();
+    const openMenu = vi.fn();
+    context.openMenu = openMenu;
+    const framePoint = (x: number, y: number) => ({ x: x + 100, y: y + 50 });
+    const menu = (subject: string) =>
+      collectionRequest(
+        store,
+        context,
+        { action: 'menu', subject, x: 10, y: 20 },
+        active,
+        undefined,
+        framePoint,
+      );
+
+    await expect(menu(filtered.subject)).rejects.toThrow(
+      'outside the active collection',
+    );
+    await expect(menu(other.subject)).rejects.toThrow(
+      'outside the active table',
+    );
+    expect(openMenu).not.toHaveBeenCalled();
+
+    await menu(mine.subject);
+    expect(openMenu).toHaveBeenCalledWith(mine.subject, { x: 110, y: 70 });
+  });
+
   it('cannot create rows with a frame-selected parent or write after frame disposal', async () => {
     const { store, context, mine } = fixture();
     await expect(

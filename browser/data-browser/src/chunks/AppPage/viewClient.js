@@ -177,6 +177,31 @@ window.addEventListener('keydown', event => {
   });
 });
 
+/**
+ * Right-click on a row opens the host's resource menu, as it does everywhere
+ * else in the app. A view marks its rows with `data-atomic-subject`; Kanban
+ * cards carry `data-kanban-card-subject`. Text fields keep the browser's menu
+ * (paste, spelling), and a view that handles the event itself calls
+ * `preventDefault()`.
+ */
+const ROW_SELECTOR = '[data-atomic-subject], [data-kanban-card-subject]';
+
+if (collectionPort) {
+  window.addEventListener('contextmenu', event => {
+    if (event.defaultPrevented) return;
+    const target = event.target;
+    if (typeof target?.closest !== 'function') return;
+    if (target.closest('input, textarea, [contenteditable="true"]')) return;
+    const row = target.closest(ROW_SELECTOR);
+    const subject =
+      row?.dataset?.atomicSubject ?? row?.dataset?.kanbanCardSubject;
+    if (!subject) return;
+
+    event.preventDefault();
+    store.collection.openMenu(subject, event).catch(() => undefined);
+  });
+}
+
 function send(op, payload) {
   const id = ++nextId;
 
@@ -303,6 +328,9 @@ export const store = {
       send('collection', { action: 'patch', subject, props }),
     open: subject => send('collection', { action: 'open', subject }),
     navigate: subject => send('collection', { action: 'navigate', subject }),
+    /** The host's resource menu for a row, at a MouseEvent or `{ x, y }`. */
+    openMenu: (subject, at) =>
+      send('collection', { action: 'menu', subject, ...point(at) }),
     setDefault: (property, value) =>
       send('collection', { action: 'setDefault', property, value }),
     /** Publish hover or drag on a visible row. Pass null to clear it. */

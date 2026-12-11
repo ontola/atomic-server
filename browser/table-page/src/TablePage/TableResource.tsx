@@ -1842,6 +1842,13 @@ export const TableResource: React.FC<TableResourceProps> = ({
                       setExpandedRowSubject(subject);
                       setShowExpandedRowDialog(true);
                     },
+                    openMenu: (subject, { x, y }) =>
+                      openResourceMenu(subject, {
+                        clientX: x,
+                        clientY: y,
+                        preventDefault: () => undefined,
+                        stopPropagation: () => undefined,
+                      } as React.MouseEvent),
                   }}
                   onFallback={() => setNativeFallback(collectionFrameKey)}
                   overlay={dashboardFrame.overlay}
