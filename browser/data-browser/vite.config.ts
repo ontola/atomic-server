@@ -34,28 +34,6 @@ const isTauri = process.env.TAURI === '1';
 if (isTauri) process.env.VITE_ATOMIC_HOSTED_DISTRIBUTION ??= 'true';
 const isVitest = process.env.VITEST === 'true';
 
-// Keep the PWA's first visit independent of chunk names chosen by the bundler.
-// Shared chunks containing the reader or its native host code are on demand too.
-function syncablesAssetDirectory(id: string) {
-  const modulePath = id.replaceAll('\\', '/');
-  // Indexed drives need read-only metadata validation to hide setup Apps.
-  if (
-    modulePath.includes('/helpers/syncableMetadata/') ||
-    /\/chunks\/PluginRuns\/syncable(?:Schema|PlatformSchema|Hierarchy)\.ts$/.test(
-      modulePath,
-    )
-  )
-    return 'sync-metadata';
-
-  if (
-    modulePath.includes('/node_modules/syncables/') ||
-    /\/chunks\/PluginRuns\/(?:[Bb]uiltinSync|(?:use)?[Ss]yncable|ProxyCatalogApps)/.test(
-      modulePath,
-    )
-  )
-    return 'syncables';
-}
-
 // Source maps are 28MB of the 48MB dist -- and that dist is compiled into the
 // atomic-server binary by build.rs, so every user downloads ~60% debugging
 // artifacts they will never open. `vite dev` serves maps regardless of this
@@ -413,16 +391,6 @@ export default defineConfig(({ mode }) => {
           );
 
           if (entry?.type === 'chunk') {
-            // The entry keeps its stable naming pattern. Fail the build if a
-            // static import would quietly fold a Syncables module into it.
-            const eagerSyncables = entry.moduleIds.find(
-              syncablesAssetDirectory,
-            );
-            if (eagerSyncables)
-              this.error(
-                `Syncables module in the app entry: ${eagerSyncables}`,
-              );
-
             add(entry.fileName);
             entry.imports.forEach(add);
             entry.viteMetadata?.importedCss.forEach(add);
@@ -558,13 +526,7 @@ export default defineConfig(({ mode }) => {
             // just park ~6MB per generation that nothing ever reads. The
             // runtimeCaching rule below still caches them (keyed by the full
             // versioned url), so offline use is unaffected after first load.
-            globIgnores: [
-              '**/index.html',
-              '**/wasm/**',
-              'assets/syncables/**',
-              'assets/sync-metadata/**',
-              'builtin-syncables.js',
-            ],
+            globIgnores: ['**/index.html', '**/wasm/**'],
             // Purge precache entries from prior builds on SW activation, so a
             // stale worker/wasm can never linger after the hashed names change.
             cleanupOutdatedCaches: true,
@@ -575,18 +537,6 @@ export default defineConfig(({ mode }) => {
             // Instead we cache navigation responses at runtime with NetworkFirst.
             navigateFallback: null,
             runtimeCaching: [
-              {
-                // Hashes identify the exact host module across app updates.
-                urlPattern: ({ sameOrigin, url }) =>
-                  sameOrigin &&
-                  /^\/assets\/(syncables|sync-metadata)\//.test(url.pathname),
-                handler: 'CacheFirst',
-                options: {
-                  cacheName: 'syncables-chunks',
-                  expiration: { maxEntries: 64 },
-                  cacheableResponse: { statuses: [200] },
-                },
-              },
               {
                 // Cache navigations to the app shell (`/` and `/app/…`: the
                 // same HTML for every route), and nothing else: no export or
@@ -826,15 +776,7 @@ export default defineConfig(({ mode }) => {
       rollupOptions: {
         output: {
           entryFileNames: `assets/[name]-[hash].js`,
-          chunkFileNames: chunk => {
-            const directories = chunk.moduleIds.map(syncablesAssetDirectory);
-            if (directories.includes('syncables'))
-              return 'assets/syncables/chunk_[name]-[hash].js';
-            if (directories.includes('sync-metadata'))
-              return 'assets/sync-metadata/chunk_[name]-[hash].js';
-
-            return 'assets/chunk_[name]-[hash].js';
-          },
+          chunkFileNames: `assets/chunk_[name]-[hash].js`,
           // Content-hash ALL assets — including the `?url`-imported ClientDb
           // worker and the loro-crdt `.wasm`. With stable names these were
           // precached by Workbox with `revision: null` (it assumes an unhashed

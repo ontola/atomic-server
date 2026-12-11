@@ -1,4 +1,5 @@
 // @wc-ignore-file
+import { isPlainObject } from '@tomic/lib';
 import { isHttpsOrLoopback } from '@helpers/runtimeSetting';
 import {
   principalIdentity,
@@ -6,8 +7,6 @@ import {
   type SyncablePrincipal,
 } from './sourceKey';
 
-export const record = (value: unknown): value is Record<string, unknown> =>
-  !!value && typeof value === 'object' && !Array.isArray(value);
 export const text = (value: unknown): value is string =>
   typeof value === 'string' && value.length > 0 && value.length <= 65_536;
 
@@ -64,7 +63,7 @@ export function platform(value: unknown): string {
 
 export function principal(value: unknown): SyncablePrincipal {
   if (
-    !record(value) ||
+    !isPlainObject(value) ||
     !['public', 'authenticated'].includes(String(value.kind))
   )
     throw new Error('Invalid Sync principal');
@@ -118,7 +117,7 @@ export function parseSyncableSourceKey(
     };
   }
 
-  if (record(value) && value.version === 3) {
+  if (isPlainObject(value) && value.version === 3) {
     const hash = value.entityIdentityHash;
     if (
       !['collection', 'record'].includes(String(value.kind)) ||
@@ -144,10 +143,10 @@ export function parseSyncableSourceKey(
   }
 
   if (
-    !record(value) ||
+    !isPlainObject(value) ||
     value.version !== 2 ||
     !['principal', 'collection', 'record'].includes(String(value.kind)) ||
-    (value.collection !== undefined && !record(value.collection)) ||
+    (value.collection !== undefined && !isPlainObject(value.collection)) ||
     value.parentSourceKey !== undefined ||
     (value.parentSourceKeyHash !== undefined &&
       (typeof value.parentSourceKeyHash !== 'string' ||
