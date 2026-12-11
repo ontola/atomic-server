@@ -432,9 +432,16 @@ fn a_jq_program_has_a_size_and_a_depth() {
 
 /// How far past the deadline one step may run. The longest thing that
 /// cannot be interrupted is one search of a pattern (see `pattern.rs`); an
-/// unoptimized build is several times slower than the server's.
+/// unoptimized build is several times slower than the server's, and a busy
+/// CI machine slower again: develop overshot a 3 s allowance by 1 to 2 s.
+/// The steps are built to run far longer than that without the deadline,
+/// so 10 s still tells the two apart.
 fn tolerance() -> std::time::Duration {
-    std::time::Duration::from_millis(if cfg!(debug_assertions) { 3_000 } else { 1_000 })
+    std::time::Duration::from_millis(if cfg!(debug_assertions) {
+        10_000
+    } else {
+        3_000
+    })
 }
 
 /// Scripts whose time goes into one command, or one expansion: the
