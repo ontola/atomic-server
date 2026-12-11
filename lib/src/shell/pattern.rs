@@ -334,7 +334,13 @@ mod tests {
             if took > slowest.0 {
                 slowest = (took, pattern.clone());
             }
-            let most = if cfg!(debug_assertions) { 6_000 } else { 1_500 };
+            // A busy CI machine took 7 s for one debug search; the limit only
+            // has to tell a bounded search from a runaway one.
+            let most = if cfg!(debug_assertions) {
+                20_000
+            } else {
+                5_000
+            };
             assert!(took.as_millis() < most, "{pattern}: {took:?}");
         }
         println!("SEARCH slowest {:?}: {}", slowest.0, slowest.1);
