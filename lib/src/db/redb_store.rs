@@ -367,6 +367,65 @@ impl RedbStore {
             flush_lock: std::sync::Mutex::new(()),
         })
     }
+
+    fn write_batch(&self, operations: &[Operation], durable: bool) -> AtomicResult<()> {
+        if operations.is_empty() {
+            return Ok(());
+        }
+
+        // If in batch mode, buffer the operations instead of committing
+        {
+            let mut buf = self.batch_buffer.lock().unwrap();
+            if let Some(buffer) = buf.as_mut() {
+                if durable {
+                    return Err("cannot commit a durable write during a buffered batch".into());
+                }
+                for op in operations {
+                    buffer.push(op.clone());
+                }
+                return Ok(());
+            }
+        }
+
+        let mut tx = self
+            .db
+            .begin_write()
+            .map_err(|e| format!("redb write tx: {e}"))?;
+        if durable {
+            // Immediate durability is the default. Also persist allocator
+            // state for quick recovery after the app is killed.
+            tx.set_quick_repair(true);
+        } else {
+            tx.set_durability(redb::Durability::None)
+                .map_err(|e| format!("redb set_durability: {e}"))?;
+        }
+        {
+            for op in operations {
+                let mut table = tx
+                    .open_table(table_def(op.tree))
+                    .map_err(|e| format!("redb open table: {e}"))?;
+
+                match op.method {
+                    Method::Insert => {
+                        let val = op.val.as_deref().unwrap_or(b"");
+                        table
+                            .insert(op.key.as_slice(), val)
+                            .map_err(|e| format!("redb batch insert: {e}"))?;
+                    }
+                    Method::Delete => {
+                        table
+                            .remove(op.key.as_slice())
+                            .map_err(|e| format!("redb batch remove: {e}"))?;
+                    }
+                }
+            }
+        }
+        tx.commit().map_err(|e| format!("redb commit batch: {e}"))?;
+        if !durable {
+            self.dirty.store(true, Ordering::SeqCst);
+        }
+        Ok(())
+    }
 }
 
 /// Compute the exclusive upper bound for a prefix scan.
@@ -630,53 +689,11 @@ impl KvStore for RedbStore {
     }
 
     fn apply_batch(&self, operations: &[Operation]) -> AtomicResult<()> {
-        if operations.is_empty() {
-            return Ok(());
-        }
+        self.write_batch(operations, false)
+    }
 
-        // If in batch mode, buffer the operations instead of committing
-        {
-            let mut buf = self.batch_buffer.lock().unwrap();
-            if let Some(buffer) = buf.as_mut() {
-                for op in operations {
-                    buffer.push(op.clone());
-                }
-                return Ok(());
-            }
-        }
-
-        let mut tx = self
-            .db
-            .begin_write()
-            .map_err(|e| format!("redb write tx: {e}"))?;
-        // EXPERIMENT: relax durability to avoid an fsync per commit (was
-        // set_quick_repair(true) → 2PC + Immediate fsync ≈ 23ms/commit).
-        tx.set_durability(redb::Durability::None)
-            .map_err(|e| format!("redb set_durability: {e}"))?;
-        {
-            for op in operations {
-                let mut table = tx
-                    .open_table(table_def(op.tree))
-                    .map_err(|e| format!("redb open table: {e}"))?;
-
-                match op.method {
-                    Method::Insert => {
-                        let val = op.val.as_deref().unwrap_or(b"");
-                        table
-                            .insert(op.key.as_slice(), val)
-                            .map_err(|e| format!("redb batch insert: {e}"))?;
-                    }
-                    Method::Delete => {
-                        table
-                            .remove(op.key.as_slice())
-                            .map_err(|e| format!("redb batch remove: {e}"))?;
-                    }
-                }
-            }
-        }
-        tx.commit().map_err(|e| format!("redb commit batch: {e}"))?;
-        self.dirty.store(true, Ordering::SeqCst);
-        Ok(())
+    fn apply_durable_batch(&self, operations: &[Operation]) -> AtomicResult<()> {
+        self.write_batch(operations, true)
     }
 
     fn flush(&self) -> AtomicResult<()> {

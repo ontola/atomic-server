@@ -29,6 +29,7 @@ use crate::{
     db::app_agent::AppAgentKey,
     hierarchy::check_write,
     identifiers::is_atomic_identifier,
+    resources::QueuedWrite,
     urls, Db, Resource, Storelike, Subject, Value,
 };
 use serde_json::Value as Json;
@@ -37,12 +38,12 @@ fn err(e: impl std::fmt::Display) -> String {
     e.to_string()
 }
 
-/// What an app's write did, for the caller to queue and push.
+/// What the app saved and queued, for the caller to push.
 pub struct AppWriteOutcome {
     /// The subject that exists now. Differs from what was asked for on a
     /// create, because a DID is minted from the signature.
     pub subject: String,
-    /// The app's agent, who signed `commit`. Its outbox is the one to queue in.
+    /// The app agent that signed the commit and owns its delivery row.
     pub signer: Agent,
     /// What applying the write returned. Unsigned when nothing changed.
     pub commit: CommitResponse,
@@ -181,7 +182,7 @@ impl Writer<'_> {
 
         // Signed by the app: under a DID parent the signature is the subject.
         resource
-            .save_as_genesis_signed_by(&self.app, self.store)
+            .save_and_queue(self.store, &self.app, QueuedWrite::Genesis)
             .await
             .map_err(|e| format!("could not create a resource under {parent}: {e}"))
     }
@@ -198,7 +199,7 @@ impl Writer<'_> {
         }
 
         resource
-            .save_as(&self.app, self.store)
+            .save_and_queue(self.store, &self.app, QueuedWrite::Edit)
             .await
             .map_err(|e| format!("could not write {subject}: {e}"))
     }
@@ -212,7 +213,7 @@ impl Writer<'_> {
         }
 
         resource
-            .save_as(&self.app, self.store)
+            .save_and_queue(self.store, &self.app, QueuedWrite::Edit)
             .await
             .map_err(|e| format!("could not write {subject}: {e}"))
     }
@@ -222,7 +223,7 @@ impl Writer<'_> {
         self.may_write(subject).await?;
 
         resource
-            .destroy_as(&self.app, self.store)
+            .save_and_queue(self.store, &self.app, QueuedWrite::Destroy)
             .await
             .map_err(|e| format!("could not destroy {subject}: {e}"))
     }
