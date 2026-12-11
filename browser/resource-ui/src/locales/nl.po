@@ -619,10 +619,6 @@ msgid "Thinking"
 msgstr "Nadenken"
 
 #: ../data-browser/src/chunks/AI/ModelSelect/OllamaModelSelector.tsx
-msgid "Unable to connect to Ollama server. Check if the server is running and you configured the correct url in the settings"
-msgstr "Kan geen verbinding maken met de Ollama-server. Controleer of de server actief is en of je de juiste URL in de instellingen hebt opgegeven"
-
-#: ../data-browser/src/chunks/AI/ModelSelect/OllamaModelSelector.tsx
 #: ../data-browser/src/views/File/FilePreview.tsx
 #: src/views/File/FilePreviewThumbnail.tsx
 #: src/views/ResourceRow.tsx
@@ -14543,3 +14539,13 @@ msgstr "Van deze schijf is geen back-up gemaakt. Er is {0} nodig, en Cloud Vault
 #: ../data-browser/src/components/Vault/VaultPanel.tsx
 msgid "New changes are not being backed up. They need {0}, and Cloud Vault stores at most {1} in one backup."
 msgstr "Van nieuwe wijzigingen wordt geen back-up gemaakt. Er is {0} nodig, en Cloud Vault bewaart hooguit {1} in één back-up."
+
+#. 0: ollamaEndpoint
+#: ../data-browser/src/chunks/AI/ModelSelect/OllamaModelSelector.tsx
+msgid "Could not reach Ollama at {0}. Check that it is running and accepts requests from this app. Set this in the environment of Ollama and restart it: <0/>"
+msgstr "Ollama op {0} is niet bereikbaar. Controleer of Ollama draait en verzoeken van deze app accepteert. Zet dit in de omgeving van Ollama en herstart het: <0/>"
+
+#. 0: ollamaEndpoint
+#: ../data-browser/src/chunks/AI/ModelSelect/OllamaModelSelector.tsx
+msgid "The server at {0} answered, but not with a list of Ollama models. Check the Ollama URL in the settings."
+msgstr "De server op {0} antwoordde, maar niet met een lijst Ollama-modellen. Controleer de Ollama-URL in de instellingen."

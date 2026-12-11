@@ -619,10 +619,6 @@ msgid "Thinking"
 msgstr "Berpikir"
 
 #: ../data-browser/src/chunks/AI/ModelSelect/OllamaModelSelector.tsx
-msgid "Unable to connect to Ollama server. Check if the server is running and you configured the correct url in the settings"
-msgstr "Tidak dapat terhubung ke server Ollama. Pastikan server berjalan dan URL yang Anda konfigurasi di pengaturan sudah benar"
-
-#: ../data-browser/src/chunks/AI/ModelSelect/OllamaModelSelector.tsx
 #: ../data-browser/src/views/File/FilePreview.tsx
 #: src/views/File/FilePreviewThumbnail.tsx
 #: src/views/ResourceRow.tsx
@@ -14532,3 +14528,13 @@ msgstr "Drive ini tidak dicadangkan. Drive ini memerlukan {0}, dan Cloud Vault m
 #: ../data-browser/src/components/Vault/VaultPanel.tsx
 msgid "New changes are not being backed up. They need {0}, and Cloud Vault stores at most {1} in one backup."
 msgstr "Perubahan baru tidak dicadangkan. Perubahan ini memerlukan {0}, dan Cloud Vault menyimpan paling banyak {1} dalam satu cadangan."
+
+#. 0: ollamaEndpoint
+#: ../data-browser/src/chunks/AI/ModelSelect/OllamaModelSelector.tsx
+msgid "Could not reach Ollama at {0}. Check that it is running and accepts requests from this app. Set this in the environment of Ollama and restart it: <0/>"
+msgstr "Tidak dapat menjangkau Ollama di {0}. Pastikan Ollama berjalan dan menerima permintaan dari aplikasi ini. Atur ini di lingkungan Ollama lalu mulai ulang: <0/>"
+
+#. 0: ollamaEndpoint
+#: ../data-browser/src/chunks/AI/ModelSelect/OllamaModelSelector.tsx
+msgid "The server at {0} answered, but not with a list of Ollama models. Check the Ollama URL in the settings."
+msgstr "Server di {0} menjawab, tetapi bukan dengan daftar model Ollama. Periksa URL Ollama di pengaturan."

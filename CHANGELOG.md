@@ -7,6 +7,8 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+- Ollama: an answer without a model list (an error, another server) no longer crashes the model picker with "Error loading resource". It shows what went wrong, and when Ollama cannot be reached it names the `OLLAMA_ORIGINS` value this app needs (`tauri://localhost` in the macOS desktop app). An error status from Ollama counts as an error, and a URL with a trailing slash works.
+- Feedback form: Enter in the email field and Cmd/Ctrl+Enter in the message send it, and the address of the signed-in account is filled in (still editable).
 - Tighten what a fetch from another host may store, and what a rejected commit says back.
 - Cloud Vault: whether a deleted resource stays deleted no longer depends on the order of the device ids. A deletion wins over edits made without knowing of it, and a resource re-created after the deletion survives. This also holds when the deletion reached the vault in a checkpoint. Packs gain optional `recreated_after` and `deleted_at` fields that older clients ignore.
 - Cloud Vault: a tab that still has a deleted resource open no longer puts the deleted content back into a resource another device re-created under the same address. The pull hands the re-created resource to the tab in place of its copy.
