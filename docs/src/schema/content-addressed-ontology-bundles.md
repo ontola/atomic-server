@@ -3,7 +3,7 @@
 
 _Status: proposed draft for architectural discussion. This proposal is not implemented and does not change the current requirements for Atomic Properties, Classes, constraints, or ontology bundle installation._
 
-This proposal describes immutable, verifiable ontology revisions generated from OpenAPI Documents (OADs) and enriched with OpenAPI Overlays. It proposes content-addressed Properties, Classes, and bundle manifests so independently generated schemas can share identifiers, coexist by revision, and travel with data through Atomic Sync.
+This proposal describes immutable, verifiable ontology revisions that any schema producer can publish. One producer generates these revisions from OpenAPI Documents (OADs) enriched with OpenAPI Overlays. It proposes content-addressed Properties, Classes, and bundle manifests so independently generated schemas can share identifiers, coexist by revision, and travel with data through Atomic Sync.
 
 The full design rationale, migration discussion, GitHub Issues example, and open questions are in the [planning proposal](../../../planning/content-addressed-ontology-bundles.md).
 
@@ -33,13 +33,19 @@ Resolve `#user` against the Class mapping of the explicitly selected bundle. Abs
 
 The precise policy for absolute references outside the bundle's included definitions remains an open question. Until that is settled, implementations should not fetch an unresolved term implicitly during offline installation.
 
+For historical validation, preserve the bundle pin with the data or its versioned schema context. Two apps on one drive can use the same Property ID while their pins resolve `#user` to different Class revisions. Given only that Property ID, a validator must report the missing context. When a producer gives a field an incompatible meaning, it must mint a distinct identity, for example by choosing a new shortname. A separately discoverable mapping or lens can relate the old and new IDs and record lineage between revisions.
+
 ## Proposed Property versus Class constraints
 
 Permit an intrinsic target `classtype` on an immutable Property, while retaining Class-level contextual constraints. Existing Properties retain their v1 IDs and Class constraints. The proposal suggests that intrinsic and contextual target constraints can only narrow the allowed values together, but the exact rules for incompatible or multiple Class constraints need architectural agreement. See [Class constraints, and what they mean for forms](../../../planning/class-constraints-and-forms.md) for the earlier decision that constraints live on the Class.
 
 ## Proposed generated publication and sync
 
-Generated definitions are published under `https://ontola.github.io/atomic-plugins/ontology/generated/`, with hash-addressed Property and Class entries, bundle JSON manifests, and readable source indexes. The Integration API Proxy catalog entry links its OAD, overlays, and exact bundle revision.
+A publisher can serve a manifest at `bundles/<hash>.json` on any static host. An index can advertise the current revision. Apps pin the hash and verify the fetched manifest, including when a mirror serves it. Publishers retain earlier revisions at their original paths. A replica that needs continued offline access keeps its verified copy.
+
+For example, a Ponder Source data module could emit a manifest from its JSON Schema, RDF mappings and application data contract, and export the Property and Class IDs for its adapters. A standalone app and a Drive app could pin that hash and use the same installer as the Integration API Proxy. The module needs only a static host. The logical ontology namespace stays stable when the publication URL changes.
+
+For the OAD producer, the proposed publication location is `https://ontola.github.io/atomic-plugins/ontology/generated/`, with hash-addressed Property and Class entries, bundle JSON manifests, and readable source indexes. The Integration API Proxy catalog entry links its OAD, overlays, and exact bundle revision.
 
 On installation, the app verifies the downloaded bundle and creates an Ontology resource for that revision with the drive’s default Ontology as its parent. The revision resource carries the complete manifest, including the Class mapping and term definitions. The app records the exact bundle ID it uses. Ordinary drive sync delivers the revision resource to peers, where a bundle-aware reader can verify and materialize the terms under their global IDs offline. Each drive owns its own revision resource. The logical namespace used for hashing stays independent of that resource’s subject and parent.
 
