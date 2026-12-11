@@ -5,7 +5,7 @@ _Status: proposed draft for architectural discussion. This proposal is not imple
 
 This proposal describes immutable, verifiable ontology revisions that any schema producer can publish. One producer generates these revisions from OpenAPI Documents (OADs) enriched with OpenAPI Overlays. It proposes content-addressed Properties, Classes, and bundle manifests so independently generated schemas can share identifiers, coexist by revision, and travel with data through Atomic Sync.
 
-The full design rationale, migration discussion, GitHub Issues example, and open questions are in the [planning proposal](https://github.com/ontola/atomic-server/blob/4ac0ff9b622e2047e72b3b422cbe99a47a8248b2/planning/content-addressed-ontology-bundles.md).
+The full design rationale, migration discussion, GitHub Issues example, and open questions are in the [planning proposal](https://github.com/ontola/atomic-server/blob/2a7fc8b41f6a221f3f471dd17b2f8f5fcea256ff/planning/content-addressed-ontology-bundles.md).
 
 ## Current behavior
 
@@ -25,7 +25,7 @@ Installing the same bundle on two drives gives identical term IDs but distinct i
 
 Class definitions refer to Property identifiers and include required and recommended Properties and validation-relevant class constraints. Class hashes use canonical representations and a Class-specific BLAKE3 derive-key context. Since symbolic Class references remain text in Property definitions, Classes can refer to themselves or one another without cyclic hashes.
 
-A content-addressed ontology bundle includes a stable logical ontology namespace, a local-name-to-Class-ID mapping, and the complete definitions needed to verify and resolve its Classes and Properties. Its own hash identifies one exact revision. Consumers select the bundle by exact ID; no latest-revision fallback is defined. Exact field sets, prefixes, and canonical ordering remain under discussion; see the [design proposal](https://github.com/ontola/atomic-server/blob/4ac0ff9b622e2047e72b3b422cbe99a47a8248b2/planning/content-addressed-ontology-bundles.md#proposed-model).
+A content-addressed ontology bundle includes a stable logical ontology namespace, a local-name-to-Class-ID mapping, and the complete definitions needed to verify and resolve its Classes and Properties. Its own hash identifies one exact revision. Consumers select the bundle by exact ID; no latest-revision fallback is defined. Exact field sets, prefixes, and canonical ordering remain under discussion; see the [design proposal](https://github.com/ontola/atomic-server/blob/2a7fc8b41f6a221f3f471dd17b2f8f5fcea256ff/planning/content-addressed-ontology-bundles.md#proposed-model).
 
 ## Proposed resolution and verification
 
@@ -37,7 +37,7 @@ For historical validation, preserve the bundle pin with the data or its versione
 
 ## Proposed Property versus Class constraints
 
-Permit an intrinsic target `classtype` on an immutable Property, while retaining Class-level contextual constraints. Existing Properties retain their v1 IDs and Class constraints. The proposal suggests that intrinsic and contextual target constraints can only narrow the allowed values together, but the exact rules for incompatible or multiple Class constraints need architectural agreement. See [Class constraints, and what they mean for forms](https://github.com/ontola/atomic-server/blob/4ac0ff9b622e2047e72b3b422cbe99a47a8248b2/planning/class-constraints-and-forms.md) for the earlier decision that constraints live on the Class.
+Permit an intrinsic target `classtype` on an immutable Property, while retaining Class-level contextual constraints. Existing Properties retain their v1 IDs and Class constraints. The proposal suggests that intrinsic and contextual target constraints can only narrow the allowed values together, but the exact rules for incompatible or multiple Class constraints need architectural agreement. See [Class constraints, and what they mean for forms](https://github.com/ontola/atomic-server/blob/2a7fc8b41f6a221f3f471dd17b2f8f5fcea256ff/planning/class-constraints-and-forms.md) for the earlier decision that constraints live on the Class.
 
 ## Proposed generated publication and sync
 
