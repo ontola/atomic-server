@@ -82,7 +82,7 @@ async fn importing_no_objects_is_a_no_op() {
     let key = vault_generate_key();
     let empty = serde_wasm_bindgen::to_value(&Vec::<u8>::new()).unwrap();
     let summary = db
-        .vault_import(&key, 1, PSEUDONYM, DEVICE, empty)
+        .vault_import(&key, 1, PSEUDONYM, DEVICE, empty, None)
         .await
         .expect("import of nothing should succeed");
     assert!(!summary.is_null());
@@ -313,7 +313,7 @@ async fn a_current_state_checkpoint_is_smaller_and_restores() {
     .unwrap();
     let objects = js_sys::Array::of1(&object).into();
     fresh
-        .vault_import(&key, 1, PSEUDONYM, DEVICE, objects)
+        .vault_import(&key, 1, PSEUDONYM, DEVICE, objects, None)
         .await
         .expect("a shallow checkpoint restores");
 
@@ -390,7 +390,7 @@ async fn the_drive_owners_profile_is_restored_with_the_drive() {
     js_sys::Reflect::set(&object, &JsValue::from_str("sealed"), &sealed).unwrap();
     let objects = js_sys::Array::of1(&object).into();
     fresh
-        .vault_import(&key, 1, PSEUDONYM, DEVICE, objects)
+        .vault_import(&key, 1, PSEUDONYM, DEVICE, objects, None)
         .await
         .expect("restore");
 
@@ -478,6 +478,7 @@ async fn a_pull_names_the_new_segment_and_survives_a_stale_write() {
         PSEUDONYM,
         OTHER,
         js_sys::Array::of1(&checkpoint_object).into(),
+        None,
     )
     .await
     .expect("restore");
@@ -557,6 +558,7 @@ async fn a_pull_names_the_new_segment_and_survives_a_stale_write() {
             PSEUDONYM,
             OTHER,
             js_sys::Array::of1(&segment_object).into(),
+            None,
         )
         .await
         .expect("pull");
@@ -821,6 +823,7 @@ async fn a_pull_reports_a_recreated_subject_as_replaced() {
         PSEUDONYM,
         THIRD,
         js_sys::Array::of1(&checkpoint).into(),
+        None,
     )
     .await
     .expect("restore");
@@ -853,6 +856,7 @@ async fn a_pull_reports_a_recreated_subject_as_replaced() {
             PSEUDONYM,
             THIRD,
             js_sys::Array::of2(&deletion, &recreation).into(),
+            None,
         )
         .await
         .expect("pull");
