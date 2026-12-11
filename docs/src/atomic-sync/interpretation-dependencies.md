@@ -14,4 +14,6 @@ Read permission on a Drive does not grant read permission on a definition held e
 
 For example, suppose an Issue on Drive B has a custom integer Property defined on Drive A. Sync B to an empty store, or restore B’s backup into one. With A offline, the editor should still accept an integer for that Property and reject text. An incremental transfer that introduces a new Property should also supply its definition when permitted.
 
-These are requirements for interpreting transferred data. General Class and Collection dependency transfer remains unimplemented.
+## Implementation coverage
+
+During WebSocket and Iroh reconciliation, a push can include the ontology identifier, shortname and datatype used to compute a readable `atomic:prop:` identifier. Vault checkpoints and incremental packs can carry the same fields. WebRTC pushes and live `UPDATE` frames do not yet carry these definitions. General Class and Collection dependency transfer remains unimplemented. See the [sync implementation](https://github.com/ontola/atomic-server/pull/2858) and the [Vault implementation](https://github.com/ontola/atomic-server/pull/2859).
