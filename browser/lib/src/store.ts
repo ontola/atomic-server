@@ -82,6 +82,7 @@ import {
   SaveQueuedError,
   unknownSubject,
   type ResourceReadState,
+  type SaveOptions,
 } from './resource.js';
 import {
   type SearchOpts,
@@ -4201,6 +4202,47 @@ export class Store {
     return resource;
   }
 
+  /** True when a snapshot and its delivery queue share the local database. */
+  public get canBatchLocalSaves(): boolean {
+    const db = this.getClientDb();
+
+    return (
+      !this.requireOnlineWrites &&
+      db?.supportsDurablePersistence === true &&
+      this.outbox.isStoredIn(db)
+    );
+  }
+
+  /**
+   * Save independent siblings after their parents exist. Starting their local
+   * checkpoints together lets ClientDb write them in a single worker batch.
+   * Stores using server acknowledgements keep their original submission order.
+   */
+  public async saveResources(
+    resources: readonly Resource[],
+    options?: SaveOptions,
+  ): Promise<void> {
+    if (!options?.localFirst || !this.canBatchLocalSaves) {
+      for (const resource of resources) await resource.save(options);
+
+      return;
+    }
+
+    // Large user-defined templates should yield to the UI between groups.
+    const batchSize = 8;
+
+    for (let start = 0; start < resources.length; start += batchSize) {
+      const group = resources.slice(start, start + batchSize);
+      const results = await Promise.allSettled(
+        group.map(resource => resource.save(options)),
+      );
+
+      for (const result of results) {
+        if (result.status === 'rejected') throw result.reason;
+      }
+    }
+  }
+
   /**
    * Creates a new Drive for the current Agent, saves it, links it into the
    * agent's drive list, and gives it a default Ontology. Returns the Drive's
@@ -4321,6 +4363,9 @@ export class Store {
       ? await this.resolvePrivateDriveSubject(agent)
       : undefined;
 
+    // The certificate fixes the home ID before genesis, including its self-link.
+    if (personalSubject) propVals[server.properties.drives] = [personalSubject];
+
     const drive = await this.newResource({
       isA: server.classes.drive,
       noParent: true,
@@ -4330,7 +4375,6 @@ export class Store {
     });
 
     if (opts.unhosted) this.registerUnhostedDrive(drive.subject);
-    await drive.save({ localFirst });
 
     if (personal) {
       const oldPointer = await this.linkPrivateDrive(
@@ -4347,6 +4391,7 @@ export class Store {
       // A key just minted here has never had a personal drive elsewhere.
       await this.ensureDefaultOntology(drive, localFirst, !!freshAgent);
     } else {
+      await drive.save({ localFirst });
       await this.addToSavedDrives(drive, privateDriveResource!, localFirst);
       // An additional drive has a freshly minted subject. No other device
       // could have created its ontology before this save.
@@ -4408,9 +4453,7 @@ export class Store {
 
     // The user's saved-drives switcher list lives on the personal DRIVE itself
     // (the per-user home index), not on the Agent. Seed it with this drive so
-    // it shows up in the switcher. This must be a second commit: the drive's
-    // genesis commit is signed before this value exists, so it can't be part
-    // of the creation commit.
+    // it shows up in the switcher. Older homes may still need the self-link.
     if (!drive.getSubjects(server.properties.drives).includes(drive.subject)) {
       drive.push(server.properties.drives, [drive.subject], true);
     }

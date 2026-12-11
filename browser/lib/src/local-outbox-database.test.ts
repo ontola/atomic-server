@@ -386,6 +386,75 @@ describe('LocalOutbox in the client database', () => {
     expect(outbox.getEntry('did:ad:note')?.baseVersion).toBe('AAEC');
   });
 
+  it.each([false, true])(
+    'keeps a discarded genesis out of the queue after a late checkpoint reply (switch identity: %s)',
+    async switchIdentity => {
+      const db = new FakeDatabase();
+      const outbox = await reload(db);
+      const subject = 'did:ad:discarded';
+      const stored = Promise.withResolvers<void>();
+      const reply = Promise.withResolvers<void>();
+      outbox.setGenesisCommit(subject, fakeCommit(subject));
+      const checkpoint = outbox.recordOfflineSave(
+        subject,
+        { dirty: true },
+        async write => {
+          await db.outboxWrite(write!, true);
+          stored.resolve();
+          await reply.promise;
+
+          return true;
+        },
+      );
+
+      await stored.promise;
+      outbox.discard(subject);
+      await tick();
+
+      if (switchIdentity) {
+        outbox.rebind(OTHER);
+        await outbox.attachDatabase(OTHER, new FakeDatabase());
+      }
+
+      reply.resolve();
+      await expect(checkpoint).rejects.toMatchObject({
+        name: 'RequestCancelledError',
+      });
+      await outbox.flush();
+
+      const reopened = await reload(db.reopen());
+      expect(reopened.hasPending(subject)).toBe(false);
+    },
+  );
+
+  it.each(['failure', 'pagehide'])(
+    'keeps a pending genesis across a checkpoint %s',
+    async mode => {
+      const db = new FakeDatabase();
+      const outbox = await reload(db);
+      const subject = 'did:ad:new';
+      const writing = Promise.withResolvers<boolean>();
+      outbox.setGenesisCommit(subject, fakeCommit(subject));
+      const checkpoint = outbox.recordOfflineSave(
+        subject,
+        { dirty: true },
+        () => writing.promise,
+      );
+      await tick();
+      expect(db.subjects()).toEqual([]);
+
+      if (mode === 'pagehide') {
+        await outbox.flush();
+        expect(db.reopen().subjects()).toEqual([subject]);
+      }
+
+      writing.reject(new Error('checkpoint failed'));
+      await expect(checkpoint).rejects.toThrow('checkpoint failed');
+      await tick();
+      expect(db.reopen().subjects()).toEqual([subject]);
+    },
+  );
+
   it('passes no row without a database, and queues through localStorage', async () => {
     const outbox = new LocalOutbox();
     outbox.rebind(AGENT);

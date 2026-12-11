@@ -99,7 +99,9 @@ it('stores the key as the account identity, not a disposable guest', async () =>
   expect(saved.saveAgentToIDB).toHaveBeenCalledTimes(1);
   // No `adoptOnDevice: false`: that is what marks the demo's throwaway guest.
   expect(saved.saveAgentToIDB.mock.calls[0]).toHaveLength(1);
-  expect(store.setAgent).toHaveBeenLastCalledWith(agent);
+  expect(store.setAgent).toHaveBeenCalledTimes(1);
+  expect(store.setAgent).toHaveBeenCalledWith(agent);
+  expect(agent.initialDrive).toBe('did:ad:home');
 });
 
 it('keeps a sealed copy of the secret for the account backup', async () => {

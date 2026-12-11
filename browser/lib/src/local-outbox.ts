@@ -757,12 +757,15 @@ export class LocalOutbox {
   // A delivery may be in flight while the UI checkpoints the next edit. Order
   // snapshot + outbox writes per subject, and let an acknowledgement finish
   // the current checkpoint before it removes the corresponding queue entry.
-  private checkpointWrites = new Map<string, Promise<void>>();
+  private checkpointWrites = new Map<
+    string,
+    { done: Promise<void>; entry?: OutboxEntry }
+  >();
 
   async waitForCheckpoint(subject: string): Promise<void> {
     let pending;
 
-    while ((pending = this.checkpointWrites.get(subject))) {
+    while ((pending = this.checkpointWrites.get(subject)?.done)) {
       await pending.catch(() => undefined);
     }
   }
@@ -783,17 +786,22 @@ export class LocalOutbox {
     opts: CheckpointOptions,
     persist: PersistCheckpoint,
   ): Promise<void> {
-    const previous = this.checkpointWrites.get(subject);
+    const previous = this.checkpointWrites.get(subject)?.done;
     const generation = this.bindGeneration;
     const run = () => this.writeCheckpoint(subject, opts, persist, generation);
     const write = previous ? previous.then(run, run) : run();
-    this.checkpointWrites.set(subject, write);
+    const checkpoint = { done: write, entry: this.entries.get(subject) };
+    this.checkpointWrites.set(subject, checkpoint);
 
     try {
       await write;
     } finally {
-      if (this.checkpointWrites.get(subject) === write)
+      if (this.checkpointWrites.get(subject) === checkpoint) {
         this.checkpointWrites.delete(subject);
+        // Retry any genesis write that the checkpoint did not carry, including
+        // a failed snapshot or a queue entry modified while it was written.
+        if (checkpoint.entry?.signedGenesis) this.schedulePersist();
+      }
     }
   }
 
@@ -831,14 +839,29 @@ export class LocalOutbox {
         ? { agent: this.activeAgent, puts: [{ subject, value }], deletes: [] }
         : undefined;
 
+    // The worker may already have the genesis when a discard or identity change
+    // flushes this queue. Track the possible row so that flush can delete it.
+    // An empty stamp keeps an explicit flush free to write the actual value.
+    if (write && existing?.signedGenesis && !this.written.has(subject)) {
+      this.written.set(subject, '');
+    }
+
     const wrote = await persist(write);
 
+    if (generation !== this.bindGeneration || db !== this.database) {
+      throw new RequestCancelledError('Save queue changed during persistence');
+    }
+
+    // The row is on disk even if the user discarded or replaced the entry
+    // while the worker was replying. Diff against that row on cancellation
+    // as well, so the next open cannot resurrect a discarded creation.
+    if (wrote && value !== undefined) this.written.set(subject, value);
+
     if (
-      generation !== this.bindGeneration ||
-      db !== this.database ||
       (existing && this.entries.get(subject) !== existing) ||
       this.entries.get(subject)?.signedDestroy !== staged?.signedDestroy
     ) {
+      await this.flush();
       throw new RequestCancelledError('Save queue changed during persistence');
     }
 
@@ -861,10 +884,6 @@ export class LocalOutbox {
     }
 
     if (opts.dirty) this.markDirty(subject);
-
-    if (wrote && value !== undefined && this.database === db) {
-      this.written.set(subject, value);
-    }
   }
 
   /** Mark a subject as having local Loro edits that need to drain.
@@ -1425,7 +1444,8 @@ export class LocalOutbox {
    * genesis or destroy, or an offline cursor. A plain dirty bit rides the
    * worker's periodic flush.
    */
-  private persistToDatabase(durable: boolean): Promise<void> {
+  private persistToDatabase(forceFlush: boolean): Promise<void> {
+    let durable = forceFlush;
     const db = this.database;
     if (!db) return Promise.resolve();
 
@@ -1434,6 +1454,16 @@ export class LocalOutbox {
     const deletes: string[] = [];
 
     for (const entry of this.entries.values()) {
+      // A new resource checkpoints this same signed envelope with its snapshot.
+      // Let that write finish before diffing it again. A destroy or an explicit
+      // flush (including identity changes and pagehide) still goes out now.
+      if (
+        !forceFlush &&
+        entry.signedGenesis &&
+        !entry.signedDestroy &&
+        this.checkpointWrites.get(entry.subject)?.entry === entry
+      )
+        continue;
       const value = serializeEntry(entry);
       if (this.written.get(entry.subject) === value) continue;
 

@@ -1,10 +1,12 @@
 import { perfSpan, type Resource, type SaveOptions } from '@tomic/react';
 
+type ChildSpan = 'table.row' | 'table.view' | 'table.tag';
+
 /** Mint in spec order, including for resumable installations. Once their parent
  * is durable, independent children can wait for storage and the server together. */
 export async function saveTableChildren<T>(
   inputs: readonly T[],
-  span: 'table.row' | 'table.view' | 'table.tag',
+  span: ChildSpan | ((input: T) => ChildSpan),
   create: (input: T) => Promise<Resource>,
   options: {
     sequential?: boolean;
@@ -18,7 +20,7 @@ export async function saveTableChildren<T>(
     const batch: Array<{ resource: Resource; end: () => void }> = [];
 
     for (const input of inputs.slice(offset, offset + batchSize)) {
-      const end = perfSpan(span);
+      const end = perfSpan(typeof span === 'function' ? span(input) : span);
       const resource = await create(input);
       batch.push({ resource, end });
       subjects.push(resource.subject);

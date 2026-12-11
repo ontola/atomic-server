@@ -20,6 +20,7 @@ const state = vi.hoisted(() => ({
   unavailable: false,
   fetchManagedInfo: vi.fn(),
   startLocalIdentity: vi.fn(),
+  newAgentResource: { subject: 'did:ad:agent:new', get: vi.fn() },
   preloadEditor: vi.fn(async () => {}),
   startWelcomeDrive: vi.fn(),
   nudge: vi.fn(),
@@ -243,6 +244,7 @@ beforeEach(() => {
   state.unavailable = false;
   state.startLocalIdentity.mockResolvedValue({
     agent: { subject: 'did:ad:agent:new' },
+    agentResource: state.newAgentResource,
     drive: 'did:ad:newhome',
   });
   state.startWelcomeDrive.mockResolvedValue({
@@ -336,6 +338,7 @@ it('starts with a real local identity and lands on the Start here document of th
   expect(state.startWelcomeDrive).toHaveBeenCalledWith(
     state.store,
     'did:ad:newhome',
+    state.newAgentResource,
   );
   expect(state.setDrive).toHaveBeenCalledWith('did:ad:welcome');
   expect(state.navigate).toHaveBeenCalledWith(

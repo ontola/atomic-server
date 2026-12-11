@@ -305,6 +305,7 @@ export async function createColumnOnClass(
    */
   deferAttach = false,
   saveOptions?: SaveOptions,
+  pendingProperties?: Resource[],
 ): Promise<{ subject: string; tags?: Record<string, string> }> {
   // The assistant names the target class by the short ref a tool result gave
   // it (`#3f9a…`), which is not a subject.
@@ -412,6 +413,7 @@ export async function createColumnOnClass(
 
   const subject = await createPropertyOnClass(store, tableClass, {
     deferAttach,
+    pendingProperties,
     saveOptions,
     name: column.name,
     datatype: DATATYPE_BY_TYPE[column.type],
@@ -967,6 +969,13 @@ export async function buildTableFromSpec(
   const tags: Record<string, Record<string, string>> = {};
 
   const columnSubjects: string[] = [];
+  const groupWrites =
+    !!opts.saveOptions?.localFirst &&
+    store.canBatchLocalSaves &&
+    !opts.installationKey;
+  const pendingProperties: Resource[] | undefined = groupWrites
+    ? []
+    : undefined;
 
   for (const column of spec.columns) {
     const closeColumn = perfSpan('table.column', { type: column.type });
@@ -984,6 +993,7 @@ export async function buildTableFromSpec(
       { ...column, propertySubject },
       true,
       opts.saveOptions,
+      pendingProperties,
     );
     closeColumn();
     columns[column.name] = created.subject;
@@ -994,14 +1004,22 @@ export async function buildTableFromSpec(
     }
   }
 
-  await attachPropertiesToClass(
-    store,
-    rowClass,
-    columnSubjects,
-    opts.saveOptions,
-  );
+  if (pendingProperties?.length) {
+    await store.saveResources(pendingProperties, opts.saveOptions);
+  }
+
+  if (!groupWrites) {
+    await attachPropertiesToClass(
+      store,
+      rowClass,
+      columnSubjects,
+      opts.saveOptions,
+    );
+  }
 
   const closeTable = perfSpan('table.tableResource');
+  const views = spec.views ?? [];
+  const rows = spec.rows ?? [];
   const rowDefaults = specRowDefaults(spec.columns, columns, tags);
   const table = await store.newResource({
     parent: opts.parent,
@@ -1014,56 +1032,84 @@ export async function buildTableFromSpec(
         : {}),
     },
   });
-  await table.save(opts.saveOptions);
+
+  if (groupWrites) {
+    // The row class and its properties have been created. The table and the
+    // edits listing those properties have no pending parent between them.
+    await attachPropertiesToClass(
+      store,
+      rowClass,
+      columnSubjects,
+      opts.saveOptions,
+      table,
+    );
+  } else {
+    await table.save(opts.saveOptions);
+  }
+
   closeTable();
 
-  const views = spec.views ?? [];
   const pathNames = await pathFormulaNames(
     store,
     rowClass.subject,
     Object.values(columns),
     views,
   );
-  const viewSubjects = await saveTableChildren(
-    views,
-    'table.view',
-    view =>
-      store.newResource({
-        parent: table.subject,
-        isA: dataBrowser.classes.view,
-        propVals: buildViewPropVals(view, columns, tags, { pathNames }),
-      }),
-    { saveOptions: opts.saveOptions },
-  );
-  const defaultViewSubject =
-    viewSubjects[views.findLastIndex(view => view.default)];
+  const createView = (view: TableViewSpec) =>
+    store.newResource({
+      parent: table.subject,
+      isA: dataBrowser.classes.view,
+      propVals: buildViewPropVals(view, columns, tags, { pathNames }),
+    });
+  const createRow = (row: Record<string, JSONValue>) =>
+    store.newResource({
+      parent: table.subject,
+      isA: rowClass.subject,
+      propVals: rowToPropVals(row, columns, tags),
+    });
+  // The parent is durable. Views and example rows can now share a batch;
+  // keep their declared mint order for the returned subjects and the UI.
+  let viewSubjects: string[];
+  let rowSubjects: string[] | undefined;
 
-  if (viewSubjects.length > 0) {
+  if (groupWrites && views.length && rows.length) {
+    const children = [
+      ...views.map(view => ({
+        span: 'table.view' as const,
+        create: () => createView(view),
+      })),
+      ...rows.map(row => ({
+        span: 'table.row' as const,
+        create: () => createRow(row),
+      })),
+    ];
+    const subjects = await saveTableChildren(
+      children,
+      child => child.span,
+      child => child.create(),
+      { saveOptions: opts.saveOptions },
+    );
+    viewSubjects = subjects.slice(0, views.length);
+    rowSubjects = subjects.slice(views.length);
+  } else {
+    viewSubjects = await saveTableChildren(views, 'table.view', createView, {
+      saveOptions: opts.saveOptions,
+    });
+  }
+
+  if (viewSubjects.length) {
     const closeLink = perfSpan('table.linkViews', { n: viewSubjects.length });
     await table.push(dataBrowser.properties.tableViews, viewSubjects, true);
-
-    if (defaultViewSubject) {
-      await table.set(
-        dataBrowser.properties.tableDefaultView,
-        defaultViewSubject,
-      );
-    }
-
+    const defaultView = viewSubjects[views.findLastIndex(view => view.default)];
+    if (defaultView)
+      await table.set(dataBrowser.properties.tableDefaultView, defaultView);
     await table.save(opts.saveOptions);
     closeLink();
   }
 
-  const rowSubjects = await saveTableChildren(
-    spec.rows ?? [],
-    'table.row',
-    row =>
-      store.newResource({
-        parent: table.subject,
-        isA: rowClass.subject,
-        propVals: rowToPropVals(row, columns, tags),
-      }),
-    { saveOptions: opts.saveOptions },
-  );
+  rowSubjects ??= await saveTableChildren(rows, 'table.row', createRow, {
+    saveOptions: opts.saveOptions,
+  });
 
   closeBuild();
 

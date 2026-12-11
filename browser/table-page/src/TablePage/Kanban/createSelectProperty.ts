@@ -199,8 +199,12 @@ export async function attachPropertiesToClass(
   tableClass: Resource,
   propertySubjects: string[],
   saveOptions?: SaveOptions,
+  /** New table created under an already saved parent during template setup. */
+  newTable?: Resource,
 ): Promise<void> {
   if (propertySubjects.length === 0) {
+    await newTable?.save(saveOptions);
+
     return;
   }
 
@@ -210,7 +214,10 @@ export async function attachPropertiesToClass(
   const classParentSubject = tableClass.get(core.properties.parent) as string;
   const classParent = await store.getResource(classParentSubject);
 
-  if (classParent.hasClasses(core.classes.ontology)) {
+  const groupWrites = !!saveOptions?.localFirst && store.canBatchLocalSaves;
+  const hasOntology = classParent.hasClasses(core.classes.ontology);
+
+  if (hasOntology) {
     const ontologyProps = (classParent.get(core.properties.properties) ??
       []) as string[];
     // A reused property (see `createPropertyOnClass` / `createSelectPropertyOnClass`'s
@@ -228,9 +235,7 @@ export async function attachPropertiesToClass(
     ]);
     closeSort();
     await classParent.set(core.properties.properties, sorted);
-    const closeOntologySave = perfSpan('table.ontologySave');
-    await classParent.save(saveOptions);
-    closeOntologySave();
+    if (!groupWrites) await classParent.save(saveOptions);
   }
 
   // A reused property may already be a column of this class.
@@ -244,9 +249,15 @@ export async function attachPropertiesToClass(
     await tableClass.push(core.properties.recommends, toPush, true);
   }
 
-  const closeClassSave = perfSpan('table.rowClassSave');
-  await tableClass.save(saveOptions);
-  closeClassSave();
+  if (groupWrites) {
+    const resources = hasOntology ? [classParent, tableClass] : [tableClass];
+    if (newTable) resources.push(newTable);
+    await store.saveResources(resources, saveOptions);
+  } else {
+    await tableClass.save(saveOptions);
+    await newTable?.save(saveOptions);
+  }
+
   closeAttach();
 }
 
@@ -287,6 +298,8 @@ export async function createPropertyOnClass(
      */
     deferAttach?: boolean;
     saveOptions?: SaveOptions;
+    /** Plain columns can be saved together before their class is linked. */
+    pendingProperties?: Resource[];
     /**
      * Attach an existing compatible property with the same shortname instead
      * of minting a disambiguated one (default true). The new-column dialog
@@ -347,7 +360,9 @@ export async function createPropertyOnClass(
     propVals,
     contentAddressedProperty: true,
   });
-  await property.save(opts.saveOptions);
+  if (opts.pendingProperties) opts.pendingProperties.push(property);
+  else await property.save(opts.saveOptions);
+
   await writeColumnConstraint(tableClass, property.subject, opts);
 
   if (!opts.deferAttach) {

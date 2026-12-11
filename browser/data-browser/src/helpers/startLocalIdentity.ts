@@ -1,6 +1,5 @@
 import {
   Agent,
-  JSCryptoProvider,
   agentPublicKey,
   agentSubject,
   core,
@@ -71,10 +70,10 @@ export async function startLocalIdentity(
   store: Store,
 ): Promise<{ agent: Agent; drive: string; agentResource: Resource }> {
   const keys = await Agent.generateKeyPair();
-  const did = agentSubject(
-    await new JSCryptoProvider(keys.privateKey).getPublicKey(),
-  );
-  const agent = new Agent(new JSCryptoProvider(keys.privateKey), did);
+  const did = agentSubject(keys.publicKey);
+  // Use the session signer from the start. Replacing it after creating the
+  // home would discard the home verification and repeat those checkpoints.
+  const agent = await Agent.fromSecret(Agent.buildSecret(keys.privateKey, did));
   const unhosted = newIdentityIsUnhosted(store);
 
   try {
@@ -91,6 +90,7 @@ export async function startLocalIdentity(
       localFirst: true,
       freshAgent: agentResource,
     });
+    agent.initialDrive = drive.subject;
     const secret = Agent.buildSecret(keys.privateKey, did, drive.subject);
 
     await saveAgentToIDB(secret);
@@ -98,11 +98,7 @@ export async function startLocalIdentity(
     // moment the secret exists in plaintext. Best-effort.
     await keepSecretForBackup(secret).catch(() => undefined);
 
-    const stored = await Agent.fromSecret(secret);
-
-    store.setAgent(stored);
-
-    return { agent: stored, drive: drive.subject, agentResource };
+    return { agent, drive: drive.subject, agentResource };
   } catch (error) {
     // Leave no half-made identity behind for a retry to trip over.
     store.setAgent(undefined);

@@ -353,6 +353,35 @@ describe('the outbox in the client database', () => {
     }
   });
 
+  it('checkpoints new siblings with their genesis entries before returning', async () => {
+    const agent = await newAgent();
+    const db = Object.assign(new FakeClientDb(), {
+      supportsDurablePersistence: true,
+    });
+    const { store } = await tab(agent, db, false);
+    const siblings = await Promise.all(
+      ['One', 'Two'].map(name =>
+        store.newResource({
+          noParent: true,
+          isA: server.classes.drive,
+          propVals: { [core.properties.name]: name },
+        }),
+      ),
+    );
+    const separate = vi.spyOn(db, 'outboxWrite');
+    await store.saveResources(siblings, { localFirst: true });
+
+    for (const resource of siblings) {
+      expect(
+        db.putCalls.find(call => call.subject === resource.subject)?.outbox
+          ?.puts[0].value,
+      ).toContain('signedGenesis');
+      expect(db.rows.has(resource.subject)).toBe(true);
+    }
+
+    expect(separate.mock.calls.flatMap(([write]) => write.puts)).toEqual([]);
+  });
+
   it('lets a device save proceed while an earlier explicit save waits for the server', async () => {
     const agent = await newAgent();
     const db = Object.assign(new FakeClientDb(), {

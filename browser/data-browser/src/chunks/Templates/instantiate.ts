@@ -100,6 +100,7 @@ export async function instantiateTemplate(
   await enableLoro();
   const subjects: Record<string, string> = {};
   const documents: Array<{ resource: Resource; text: string }> = [];
+  const canvases: Resource[] = [];
 
   for (const part of plan.parts) {
     if (part.kind === 'table') {
@@ -129,7 +130,7 @@ export async function instantiateTemplate(
         isA: canvas.classes.canvas,
         propVals: { [core.properties.name]: part.name },
       });
-      await resource.save({ localFirst: true });
+      canvases.push(resource);
       subjects[part.key] = resource.subject;
     } else if (part.kind === 'document') {
       const resource = await store.newResource({
@@ -147,7 +148,10 @@ export async function instantiateTemplate(
     }
   }
 
-  // Written last, so a document can link to the other parts.
+  // Every linked canvas and table must be saved before the documents.
+  const saveOptions = { localFirst: true };
+  await store.saveResources(canvases, saveOptions);
+
   for (const { resource, text } of documents) {
     if (text) {
       const { applyPatchedJsonToLoroDocCollaborative } =
@@ -161,9 +165,12 @@ export async function instantiateTemplate(
         patchedJson: { type: 'doc', content: textToBlocks(text, subjects) },
       });
     }
-
-    await resource.save({ localFirst: true });
   }
+
+  await store.saveResources(
+    documents.map(({ resource }) => resource),
+    saveOptions,
+  );
 
   return { release: plan.release, root: target.parent, subjects };
 }

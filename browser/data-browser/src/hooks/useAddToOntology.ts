@@ -80,12 +80,14 @@ export async function addToOntology(
   const ontology = await store.getResource<Core.Ontology>(targetSubject);
   if (ontology.error) throw ontology.error;
 
+  const groupWrites = !!saveOptions?.localFirst && store.canBatchLocalSaves;
+
   if (!fixedParent) {
     if (currentParent !== ontology.subject) {
       await resource.set(core.properties.parent, ontology.subject);
     }
 
-    await resource.save(saveOptions);
+    if (!groupWrites) await resource.save(saveOptions);
   }
 
   if (resource.hasClasses(core.classes.class)) {
@@ -105,10 +107,14 @@ export async function addToOntology(
       ]),
     );
   } else {
-    ontology.push(core.properties.instances, [resource.subject], true);
+    await ontology.push(core.properties.instances, [resource.subject], true);
   }
 
-  await ontology.save(saveOptions);
+  if (groupWrites && !fixedParent) {
+    await store.saveResources([resource, ontology], saveOptions);
+  } else {
+    await ontology.save(saveOptions);
+  }
 }
 
 /** The drive's default ontology, or `unknownSubject` when it has none. */

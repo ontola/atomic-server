@@ -91,6 +91,12 @@ function freshDrive(onSave?: (subject: string) => Promise<void>) {
   }
 
   const store = {
+    canBatchLocalSaves: true,
+    saveResources: async (group: Resource[]) => {
+      await Promise.all(
+        group.map(resource => resource.save({ localFirst: true })),
+      );
+    },
     getServerUrl: () => 'https://localhost',
     getResource: async (subject: string) => make(subject),
     getResourceLoading: (subject: string) => make(subject),
@@ -256,4 +262,101 @@ it('saves sibling views and starter rows together and keeps their spec order', a
     savedViews[1],
   );
   expect(result.rowSubjects).toEqual(savedRows);
+});
+
+it('checkpoints Expenses columns together and publishes its views only after every child is durable', async () => {
+  const children = Promise.withResolvers<void>();
+  const savedViews: string[] = [];
+  const savedRows: string[] = [];
+  const tableWrites: unknown[] = [];
+  const { store } = freshDrive(async subject => {
+    const resource = await store.getResource(subject);
+
+    if (resource.hasClasses(dataBrowser.classes.table)) {
+      tableWrites.push(resource.get(dataBrowser.properties.tableViews));
+    } else if (resource.hasClasses(dataBrowser.classes.view)) {
+      savedViews.push(subject);
+      await children.promise;
+    } else if (resource.get(core.properties.name) === 'Office lunch') {
+      savedRows.push(subject);
+      await children.promise;
+    }
+  });
+  const groups = vi.spyOn(store, 'saveResources');
+  const drive = await store.newResource({});
+  const template = TABLE_TEMPLATES.find(t => t.id === 'expenses')!;
+  const building = buildTableFromSpec(
+    store,
+    {
+      ...template.spec!,
+      name: 'Expenses',
+      rowName: 'Expense',
+      rows: [{ name: 'Office lunch' }],
+    },
+    {
+      parent: drive.subject,
+      driveSubject: drive.subject,
+      saveOptions: { localFirst: true },
+      addToOntology: async resource => {
+        await resource.save();
+      },
+    },
+  );
+
+  try {
+    await vi.waitFor(() => {
+      expect(savedViews).toHaveLength(template.spec!.views!.length);
+      expect(savedRows).toHaveLength(1);
+    });
+    expect(tableWrites).toEqual([undefined]);
+  } finally {
+    children.resolve();
+  }
+
+  const result = await building;
+  const groupIds = groups.mock.calls.map(([resources]) =>
+    resources.map(r => r.subject),
+  );
+  expect(groupIds).toContainEqual(
+    ['Date', 'Receipt', 'Notes'].map(name => result.columns[name]),
+  );
+  expect(groupIds).toContainEqual([result.classSubject, result.tableSubject]);
+  expect(tableWrites).toEqual([undefined, savedViews]);
+  expect(result.rowSubjects).toEqual(savedRows);
+});
+
+it('leaves the table unlinked when a child checkpoint fails', async () => {
+  const tableWrites: unknown[] = [];
+  const { store } = freshDrive(async subject => {
+    const resource = await store.getResource(subject);
+
+    if (resource.hasClasses(dataBrowser.classes.table)) {
+      tableWrites.push(resource.get(dataBrowser.properties.tableViews));
+    }
+
+    if (resource.hasClasses(dataBrowser.classes.view)) {
+      throw new Error('View checkpoint failed');
+    }
+  });
+  const drive = await store.newResource({});
+  await expect(
+    buildTableFromSpec(
+      store,
+      {
+        name: 'Tasks',
+        columns: [],
+        views: [{ name: 'Tasks list', kind: 'table' }],
+        rows: [{ name: 'Example task' }],
+      },
+      {
+        parent: drive.subject,
+        driveSubject: drive.subject,
+        saveOptions: { localFirst: true },
+        addToOntology: async resource => {
+          await resource.save();
+        },
+      },
+    ),
+  ).rejects.toThrow('View checkpoint failed');
+  expect(tableWrites).toEqual([undefined]);
 });

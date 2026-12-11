@@ -71,20 +71,57 @@ test.describe('table templates', () => {
       .getByRole('button', { name: /Project tasks/ })
       .click();
     await page.getByPlaceholder('New Table').fill('Busy check');
-    await page
-      .locator('dialog[open]')
-      .getByRole('button', { name: 'Create', exact: true })
-      .click();
+    // Hold this table's creation so the busy state is observable even when
+    // local storage finishes before Playwright's next assertion.
+    const checkpoint = await page.evaluateHandle(() => {
+      const store = window.store;
+      const create = store.newResource.bind(store);
+      const entered = Promise.withResolvers<void>();
+      const resume = Promise.withResolvers<void>();
 
-    const busy = page.getByRole('button', { name: 'Creating table…' });
-    await expect(busy).toBeVisible();
-    await expect(busy).toHaveAttribute('aria-busy', 'true');
-    await expect(busy).toBeDisabled();
+      store.newResource = async options => {
+        if (
+          options?.isA === 'https://atomicdata.dev/classes/Table' &&
+          options.propVals?.['https://atomicdata.dev/properties/name'] ===
+            'Busy check'
+        ) {
+          entered.resolve();
+          await resume.promise;
+        }
+
+        return create(options);
+      };
+
+      return {
+        entered: entered.promise,
+        release() {
+          store.newResource = create;
+          resume.resolve();
+        },
+      };
+    });
+
+    const dialog = page.locator('dialog[open]');
+    const busy = dialog.getByRole('button', { name: 'Creating table…' });
+
+    try {
+      await dialog.getByRole('button', { name: 'Create', exact: true }).click();
+      await checkpoint.evaluate(gate => gate.entered);
+      await expect(busy).toBeVisible();
+      await expect(busy).toHaveAttribute('aria-busy', 'true');
+      await expect(busy).toBeDisabled();
+    } finally {
+      await checkpoint.evaluate(gate => gate.release());
+      await checkpoint.dispose();
+    }
 
     await expect(
       page.getByRole('heading', { name: 'Busy check' }).first(),
     ).toBeVisible({ timeout: 60_000 });
-    await expect(busy).toHaveCount(0);
+    await expect(
+      page.getByRole('tab', { name: 'Board', selected: true }),
+    ).toBeVisible();
+    await expect(dialog).toHaveCount(0);
   });
 
   test('Expenses arrives with its order, its decimals and its totals', async ({
