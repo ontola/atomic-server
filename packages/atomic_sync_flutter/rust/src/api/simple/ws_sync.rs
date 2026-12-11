@@ -124,7 +124,11 @@ impl SyncSession {
         store.set_base_url(server_origin.trim_end_matches('/'));
         self.set_origin(server_origin);
 
-        let client = Arc::new(WsClient::connect(&ws_url).await.map_err(err)?);
+        // An unanswered upgrade must not hold up close or a later open forever.
+        let socket = tokio::time::timeout(super::RESUME_WS_TIMEOUT, WsClient::connect(&ws_url))
+            .await
+            .map_err(|_| "WebSocket handshake timed out")?;
+        let client = Arc::new(socket.map_err(err)?);
         let agent = store.get_default_agent().map_err(err)?;
         client.authenticate(&agent).await.map_err(err)?;
 

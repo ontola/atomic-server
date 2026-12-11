@@ -243,7 +243,7 @@ impl WsClient {
                         }
                         parse_binary_message(&bin)
                     }
-                    Message::Close(_) => break,
+                    // Keep polling after CLOSE to flush the automatic reply.
                     _ => None,
                 };
                 if let Some(parsed) = parsed {
@@ -776,10 +776,14 @@ async fn subscriptions_end_on_either_disconnect_after_buffered_frames() {
         let client = client.unwrap();
         let mut rx = client.subscribe();
         if remote_close {
+            assert!(matches!(peer.next().await, Some(Ok(Message::Binary(_))))); // HELLO
             peer.send(Message::Binary(protocol::encode_keepalive().into()))
                 .await
                 .unwrap();
             peer.close(None).await.unwrap();
+            let reply = timeout(Duration::from_secs(3), peer.next()).await.unwrap();
+            assert!(matches!(reply, Some(Ok(Message::Close(_)))));
+            drop(peer);
             timeout(Duration::from_secs(3), client.wait_closed())
                 .await
                 .unwrap();
