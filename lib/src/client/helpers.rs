@@ -383,11 +383,18 @@ async fn fetch_resource_opts(
     } else {
         fetch_body(&url, crate::parse::JSON_AD_MIME, effective_agent).await?
     };
-    let resources = Box::pin(parse_json_ad_string(&body, store, &ParseOpts::default()))
+    // Parsing must not save: the body comes from another host, and parsing
+    // with the default options writes every resource in it to the store as
+    // Sudo, whatever its `@id`. `store_fetched_response` decides what is kept.
+    let parse_opts = ParseOpts {
+        save: crate::parse::SaveOpts::DontSave,
+        ..ParseOpts::default()
+    };
+    let resources = Box::pin(parse_json_ad_string(&body, store, &parse_opts))
         .await
         .map_err(|e| format!("Error parsing body of {}. {}", subject, e))?;
 
-    if resources.len() == 1 {
+    if resources.len() == 1 && is_requested_resource(&subject_obj, subject, &resources[0]) {
         Ok(ResourceResponse::Resource(resources[0].clone()))
     } else {
         let mut main_resource: Option<Resource> = None;
