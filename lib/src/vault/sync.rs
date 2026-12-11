@@ -1866,6 +1866,10 @@ pub async fn import_vault_objects_into(
             }
             let origin = &origins[object];
             let pure = subject.pure_id();
+            // Where this deletion is stored, for telling the held entries
+            // written after it from those it removes. Empty when it names no
+            // place, as a checkpoint from before deletions were named.
+            let named: Vec<(String, u32)>;
             if let Some((lane, at)) = &origin.seat {
                 let answered = ledger
                     .deleted_at
@@ -1880,6 +1884,7 @@ pub async fn import_vault_objects_into(
                 let mut deletions = ledger.deleted_at.get(&pure).cloned().unwrap_or_default();
                 raise_deletion(&mut deletions, lane, *at);
                 ledger.set(&pure, deletions);
+                named = vec![(lane.clone(), *at)];
             } else if let Some(seats) = origin.deleted_at.get(&pure).filter(|s| !s.is_empty()) {
                 // A checkpoint that names where its deletion is stored: the
                 // same as a segment's, for each name it gives.
@@ -1898,11 +1903,48 @@ pub async fn import_vault_objects_into(
                 }
                 ledger.set(&pure, deletions);
                 ledger.in_vault.insert(pure.clone());
+                named = seats.iter().map(|(lane, at)| (lane.clone(), *at)).collect();
             } else {
                 ledger.in_vault.insert(pure.clone());
+                named = Vec::new();
             }
-            // Deleted later than it was written: it is not written at all.
-            held.remove(&pending_key(store, &subject));
+            // What waits for its parent and was written before this deletion
+            // is not written at all. What was written after it, by a device
+            // that had applied it, is a re-creation and keeps waiting: when
+            // its parent arrives it is written over the tombstone, just as
+            // when it is read after the deletion. Dropping it here would make
+            // the outcome depend on which lane sorts first.
+            let key = pending_key(store, &subject);
+            if let Some(pending) = held.remove(&key) {
+                let kept: Vec<(usize, PackEntry)> = pending
+                    .entries
+                    .into_iter()
+                    .filter(|(from, entry)| {
+                        !named.is_empty()
+                            && named
+                                .iter()
+                                .all(|(lane, at)| origins[*from].saw(&entry.subject, lane, *at))
+                    })
+                    .collect();
+                if !kept.is_empty() {
+                    // Judged from what was kept alone, as it would be had the
+                    // deletion been read first.
+                    let mut resource = Resource::new(pending.subject.clone());
+                    let doc = resource.build_state_doc()?;
+                    for (_, entry) in &kept {
+                        doc.import_update(&entry.update)?;
+                    }
+                    resource.apply_state_doc(doc)?;
+                    held.insert(
+                        key,
+                        PendingEntry {
+                            subject: pending.subject,
+                            resource,
+                            entries: kept,
+                        },
+                    );
+                }
+            }
             match store.remove_resource(&subject).await {
                 Ok(()) => {}
                 // Already absent is the normal case when restoring into an
@@ -4078,6 +4120,167 @@ mod tests {
         // is unknown. A deletion that came later is not counted.
         assert_eq!(summary.out_of_scope, 3, "{summary:?}");
         assert_eq!(summary.drive_unknown, 1, "{summary:?}");
+    }
+
+    /// A scoped restore of three lanes, for the tests of a deletion that
+    /// meets an entry still waiting for its parent. Lane `lane-b` deletes the
+    /// note in its segment 1, lane `lane-c` holds the drive, the folder the
+    /// note is in and the note itself (made before the deletion), and
+    /// `writer` holds `note_entry`, an entry for the note without the folder.
+    /// When `writer` sorts first, that entry is held until `lane-c` is read,
+    /// so it meets the deletion while it waits. Returns whether the note is
+    /// stored, whether it is tombstoned, its name, and the summary.
+    async fn restore_with_a_held_note(
+        name: &str,
+        writer: &str,
+        note_name: &str,
+        recreated: bool,
+    ) -> (bool, bool, Option<String>, RestoreSummary) {
+        use crate::Value;
+        let target = Db::init_temp(name).await.unwrap();
+        let drive = "atomic:helddrive";
+        let folder = "atomic:heldfolder";
+        let note = "atomic:heldnote";
+
+        let entry = |subject: &str, name: &str, parent: Option<&str>, is_drive: bool| {
+            let mut resource = Resource::new(subject.to_string());
+            resource
+                .set_unsafe(crate::urls::NAME.into(), Value::String(name.into()))
+                .unwrap();
+            if let Some(parent) = parent {
+                resource
+                    .set_unsafe(crate::urls::PARENT.into(), Value::AtomicUrl(parent.into()))
+                    .unwrap();
+            }
+            if is_drive {
+                resource
+                    .set_unsafe(
+                        crate::urls::IS_A.into(),
+                        Value::ResourceArray(vec![crate::urls::DRIVE.into()]),
+                    )
+                    .unwrap();
+            }
+            PackEntry {
+                subject: subject.into(),
+                update: resource.build_state_doc().unwrap().export_snapshot(),
+                envelopes: Vec::new(),
+            }
+        };
+        let vault = MemoryVaultStore::new();
+        let put = |lane: &str, segment: u32, pack: Pack| {
+            let sealed = envelope::seal(&key(), ObjectKind::Pack, &pack.encode().unwrap()).unwrap();
+            vault
+                .put(&segment_key(PSEUDONYM, lane, segment), &sealed)
+                .unwrap();
+        };
+
+        let mut written = Pack::new(vec![entry(note, note_name, Some(folder), false)], vec![]);
+        if recreated {
+            written.recreated_after = BTreeMap::from([(
+                note.to_string(),
+                Deletions::from([("lane-b".to_string(), 1)]),
+            )]);
+        }
+        put(writer, 1, written);
+        put("lane-b", 1, Pack::new(vec![], vec![note.into()]));
+        put(
+            "lane-c",
+            1,
+            Pack::new(
+                vec![
+                    entry(drive, "drive", None, true),
+                    entry(folder, "folder", Some(drive), false),
+                    entry(note, "made before the deletion", Some(folder), false),
+                ],
+                vec![],
+            ),
+        );
+
+        let summary = import_vault_batch_into(
+            &target,
+            &key(),
+            &vault,
+            &drive_prefix(PSEUDONYM),
+            None,
+            Some(&Subject::from_raw(drive, None)),
+        )
+        .await
+        .unwrap();
+        let stored = target.get_resource(&note.into()).await.ok();
+        (
+            stored.is_some(),
+            crate::sync::tombstones::is_tombstoned(&target, note),
+            stored.map(|resource| resource.get(crate::urls::NAME).unwrap().to_string()),
+            summary,
+        )
+    }
+
+    /// A re-creation that saw the deletion and waits for its parent is not
+    /// dropped by that deletion: it is a re-creation, whichever lane sorts
+    /// first. Before, a held re-creation read before the deletion was thrown
+    /// away with the deletion, and the note stayed deleted in one lane order
+    /// and came back in the other.
+    #[tokio::test]
+    async fn a_held_recreation_survives_the_deletion_it_saw_whatever_the_lane_order() {
+        let mut outcomes = Vec::new();
+        for (run, writer) in ["lane-a", "lane-z"].into_iter().enumerate() {
+            let (stored, tombstoned, name, summary) = restore_with_a_held_note(
+                &format!("vault_held_recreation_{run}"),
+                writer,
+                "back again",
+                true,
+            )
+            .await;
+            assert!(stored, "{writer}: {summary:?}");
+            assert!(!tombstoned, "{writer}: {summary:?}");
+            assert_eq!(name.as_deref(), Some("back again"), "{writer}");
+            assert!(
+                summary.replaced.contains("atomic:heldnote"),
+                "{writer}: {summary:?}"
+            );
+            assert!(
+                summary.changed.contains("atomic:heldnote"),
+                "{writer}: {summary:?}"
+            );
+            assert!(
+                !summary.removed.contains("atomic:heldnote"),
+                "{writer}: {summary:?}"
+            );
+            assert_eq!(summary.drive_unknown, 0, "{writer}: {summary:?}");
+            outcomes.push((stored, tombstoned, name));
+        }
+        assert_eq!(outcomes[0], outcomes[1]);
+    }
+
+    /// An edit made without knowing of the deletion, waiting for its parent
+    /// when the deletion is read, stays deleted once the parent arrives,
+    /// whichever lane sorts first.
+    #[tokio::test]
+    async fn a_held_edit_from_before_the_deletion_stays_deleted_whatever_the_lane_order() {
+        for (run, writer) in ["lane-a", "lane-z"].into_iter().enumerate() {
+            let (stored, tombstoned, name, summary) = restore_with_a_held_note(
+                &format!("vault_held_stale_edit_{run}"),
+                writer,
+                "edited before the deletion",
+                false,
+            )
+            .await;
+            assert!(!stored, "{writer}: {name:?} {summary:?}");
+            assert!(tombstoned, "{writer}: {summary:?}");
+            assert!(
+                summary.removed.contains("atomic:heldnote"),
+                "{writer}: {summary:?}"
+            );
+            assert!(
+                !summary.replaced.contains("atomic:heldnote"),
+                "{writer}: {summary:?}"
+            );
+            assert!(
+                !summary.changed.contains("atomic:heldnote"),
+                "{writer}: {summary:?}"
+            );
+            assert_eq!(summary.drive_unknown, 0, "{writer}: {summary:?}");
+        }
     }
 
     /// A pull imports only what [`plan_pull`] chose, through the same import
