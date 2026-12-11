@@ -1,5 +1,7 @@
 import { describe, it, vi } from 'vitest';
 import { Agent } from './agent.js';
+import { AtomicError, ErrorType } from './error.js';
+import { noteOriginReachable } from './origin-backoff.js';
 import { JSCryptoProvider } from './CryptoProvider.js';
 import { decodeB64 } from './base64.js';
 import {
@@ -136,6 +138,99 @@ describe('deterministic personal drive', () => {
     await store.ensurePrivateDrive();
     expect(put.mock.calls.some(([subject]) => subject === home.subject)).toBe(
       true,
+    );
+  });
+
+  it('can retry a fresh personal drive without fetching its locally saved agent or home', async ({
+    expect,
+  }) => {
+    const { store, agentDID } = await testStore();
+    const profile = store.getResourceLoading(agentDID, { newResource: true });
+    await profile.set(
+      core.properties.publicKey,
+      await store.getAgent()!.getPublicKey(),
+      false,
+    );
+    await profile.set(core.properties.isA, [core.classes.agent], false);
+    await profile.save();
+    const options = { localFirst: true, freshAgent: profile };
+    const home = await store.getAgent()!.privateDriveSubject();
+    const fetch = vi.spyOn(store, 'fetchResourceFromServer');
+    const createOntology = vi
+      .spyOn(store, 'createDefaultOntology')
+      .mockRejectedValueOnce(new Error('checkpoint unavailable'));
+
+    await expect(store.ensurePrivateDrive(undefined, options)).rejects.toThrow(
+      'checkpoint unavailable',
+    );
+    const retried = await store.ensurePrivateDrive(undefined, options);
+
+    expect(retried.subject).toBe(home);
+    expect(retried.get(server.properties.defaultOntology)).toBeTruthy();
+    expect(retried.getSubjects(server.properties.drives)).toEqual([home]);
+    expect(profile.get(core.properties.personalDrive)).toBe(home);
+    expect(createOntology).toHaveBeenCalledTimes(2);
+    expect(fetch.mock.calls.map(([subject]) => subject)).not.toContain(
+      agentDID,
+    );
+    expect(fetch.mock.calls.map(([subject]) => subject)).not.toContain(home);
+  });
+
+  it('retains the first home genesis across early 404s and a cold cache read', async ({
+    expect,
+  }) => {
+    const { store } = await testStore();
+    store.setServerConnected(false);
+    mockLocalPersistence(store);
+    const id = await store.getAgent()!.privateDriveSubject();
+    const placeholder = store.getResourceLoading(id, { newResource: true });
+    placeholder.setError(
+      new AtomicError('No such home yet', ErrorType.NotFound),
+    );
+    const home = await store.ensurePrivateDrive();
+    expect(home.isReady()).toBe(true);
+    const first = store.outbox.getEntry(id)!.signedGenesis!;
+    expect(first).toBeDefined();
+
+    // The setup fixture rejected the initial profile GET as unreachable.
+    noteOriginReachable(store.getServerUrl());
+    store.injectFetch(async () => new Response('Not found', { status: 404 }));
+    expect(
+      (
+        await store.fetchResourceFromServer(id, { noWebSocket: true })
+      ).isReady(),
+    ).toBe(true);
+    store.evictResource(id, false);
+    const localRead = vi
+      .spyOn(store, 'getLocalResource')
+      .mockResolvedValue(home);
+    expect(await store.ensurePrivateDrive()).toBe(home);
+    expect(localRead).toHaveBeenCalledWith(id);
+    expect(store.outbox.getEntry(id)?.signedGenesis).toBe(first);
+
+    const ingress = vi.spyOn(store, 'applyIncoming');
+    store.injectFetch(
+      async () => new Response('Access denied', { status: 401 }),
+    );
+    await store.fetchResourceFromServer(id, { noWebSocket: true });
+    expect(ingress).toHaveBeenCalledWith(
+      expect.objectContaining({
+        source: 'http-fetch',
+        resource: expect.objectContaining({
+          error: expect.objectContaining({ type: ErrorType.Unauthorized }),
+        }),
+      }),
+    );
+    store.outbox.clearGenesis(id);
+    store.injectFetch(async () => new Response('Not found', { status: 404 }));
+    await store.fetchResourceFromServer(id, { noWebSocket: true });
+    expect(ingress).toHaveBeenCalledWith(
+      expect.objectContaining({
+        source: 'http-fetch',
+        resource: expect.objectContaining({
+          error: expect.objectContaining({ type: ErrorType.NotFound }),
+        }),
+      }),
     );
   });
 

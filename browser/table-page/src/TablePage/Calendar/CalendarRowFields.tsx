@@ -196,7 +196,7 @@ async function saveTimes(
     }
 
     if (allDayProp) await resource.set(allDayProp.subject, true);
-    await resource.save();
+    await resource.save({ localFirst: true });
 
     return;
   }
@@ -225,7 +225,7 @@ async function saveTimes(
   }
 
   if (allDayProp) await resource.set(allDayProp.subject, false);
-  await resource.save();
+  await resource.save({ localFirst: true });
 }
 
 async function saveRepeat(
@@ -242,7 +242,7 @@ async function saveRepeat(
     await resource.set(property, value as JSONValue);
   }
 
-  await resource.save();
+  await resource.save({ localFirst: true });
 }
 
 /** The value to store for a new Repeat setting. A native series is written

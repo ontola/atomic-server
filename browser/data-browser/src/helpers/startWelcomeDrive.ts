@@ -1,4 +1,4 @@
-import { type Store } from '@tomic/react';
+import { type Store, type Resource } from '@tomic/react';
 import { preferencesSchema } from '@tomic/lib';
 import { TEMPLATE_CATALOG } from '../chunks/Templates/catalog';
 import { planTemplate } from '../chunks/Templates/model';
@@ -16,6 +16,7 @@ import { onboardingKeys } from '../hooks/useOnboardingProgress';
 export async function startWelcomeDrive(
   store: Store,
   personalDrive: string,
+  freshAgent?: Resource,
 ): Promise<{ drive: string; landing: string }> {
   const { instantiateTemplate } =
     await import('../chunks/Templates/instantiate');
@@ -23,6 +24,8 @@ export async function startWelcomeDrive(
   const plan = planTemplate(welcomeTemplate(), TEMPLATE_CATALOG, true);
   const drive = await store.createDrive(plan.title, {
     personal: false,
+    localFirst: true,
+    freshAgent,
     unhosted: store.isUnhostedDrive(personalDrive),
   });
   const { subjects } = await instantiateTemplate(store, plan, {
@@ -43,7 +46,7 @@ export async function startWelcomeDrive(
     const home = await store.getResource(personalDrive);
 
     await home.set(preferencesSchema.properties.welcomeDrive, drive.subject);
-    await home.save();
+    await home.save({ localFirst: true });
   } catch {
     /* The local copy below is then moved onto the drive by the next load. */
   }

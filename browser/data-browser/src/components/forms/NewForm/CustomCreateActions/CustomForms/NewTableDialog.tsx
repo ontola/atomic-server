@@ -139,7 +139,7 @@ export const NewTableDialog: FC<NewTableDialogProps> = ({
         rowName,
       });
 
-      await addToOntology(instanceResource);
+      await addToOntology(instanceResource, { localFirst: true });
       classSubject = instanceResource.subject;
     } else {
       if (existingClass === undefined) {
@@ -159,6 +159,7 @@ export const NewTableDialog: FC<NewTableDialogProps> = ({
         parent,
         skipNavigation,
         onCreated,
+        saveOptions: { localFirst: true },
       },
     );
   }, [

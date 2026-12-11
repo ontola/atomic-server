@@ -67,7 +67,7 @@ PR #1585 upgrade regressions: library tests pin the pre-rename AI Chats singleto
 
 Collection alias indexing: `sorted_parent_query_deduplicates_legacy_and_canonical_subjects` reproduces an old `did:ad:` query-member key beside its `atomic:` key, then verifies one member, a count of one, canonical output in both sort directions, correct pagination, and stale-key removal on update. It also checks a Table View's class-filtered query without an explicit sort. `basic_parent_query_deduplicates_legacy_and_canonical_subjects` covers the separate property/value and value-only index paths, including both primary index trees and offset pagination. The production drive's duplicate labels were observed on two devices, but their individual resource IDs have not been inspected; these tests prove the alias failure paths rather than the identity of each live row.
 
-New-drive sync: WebSocket unit coverage verifies SUB and SYNC wait for a pending genesis acknowledgement, then resume on ResourceSaved. The Local DB-off rendering E2E exercises this ordering with real server persistence.
+New-drive sync: WebSocket unit coverage verifies that SUB and SYNC wait for the local outbox to load on cold start. A hosted resource can subscribe immediately afterwards. A new drive waits for its genesis acknowledgement and resumes on ResourceSaved. The Local DB-off rendering E2E exercises this ordering with real server persistence.
 
 Document images: `document-image.spec.ts` uploads a freshly generated PNG through the editor's image picker in a browser-only drive, whose bytes never reach a server, and verifies the image renders from the local blob store before and after a reload instead of showing "Failed to load image". `subject.test.ts` covers mapping a content-addressed `/download/files/<hash>` URL back to its blob. An image in a server-synced drive on a device that has not got the bytes still loads from the server URL; that path is not separately covered.
 
@@ -414,7 +414,7 @@ caught it, and if the answer is "none", that is the row to add.
 
 ## WASM database opening
 
-`populate::tests::defaults_avoid_repeated_property_reads_within_each_file` checks how many resource reads an add-only import makes when definitions are already present. The redb unit test `buffered_writes_preserve_final_values_per_tree` covers same-key writes across tables, deletions, reinsertion and empty values before and after the bootstrap batch commits. The Get started Playwright journey verifies the starter document body survives a reload.
+`populate::tests::defaults_avoid_repeated_property_reads_within_each_file` checks how many resource reads an add-only import makes when definitions are already present. The redb unit test `buffered_writes_preserve_final_values_per_tree` covers same-key writes across tables, deletions, reinsertion and empty values before and after the bootstrap batch commits. `projection_rewrites_only_changed_keys_and_repairs_missing_entries` checks that an unchanged projection leaves redb clean and that mixed index repairs, updates and deletions survive a flush and reopen. The Get started Playwright journey verifies the starter document body survives a reload.
 
 Main-thread embedding (2026-11-22, #2633): `lib/src/db/snapshot_backend.rs` tests the dirty flag, a redb store surviving an export/import roundtrip, and an encrypted snapshot (ciphertext on export, wrong key refused); CI type-checks `atomic_lib` for wasm32 with `--no-default-features --features db,wasm`. Not covered: `snapshot_load`/`snapshot_save`/`flush_snapshot` (async OPFS), `WebSocketTransport` and `device_key` (IndexedDB and WebCrypto) all need a browser and have no test.
 
@@ -1370,6 +1370,7 @@ No automated end-to-end coverage: uploaded-file conversion through the full UI a
 | `createDrive({ personal: true })` uses the derived DID | `browser/lib/src/store.private-drive.test.ts` |
 | Two stores with the same key mint the same subject | `store.private-drive.test.ts` |
 | Rechecking an existing home skips unchanged storage writes and persists pending edits | `store.private-drive.test.ts` |
+| Retrying fresh identity setup after an ontology write fails reuses its home and saved profile without a server lookup | `store.private-drive.test.ts` |
 | Extra drives are listed on the derived personal drive | `store.private-drive.test.ts` |
 | Extra drive created offline drains on reconnect (genesis must not set a rewind baseline) | `browser/lib/src/offline-create-drain.test.ts` |
 | Idempotent offline saves clear only after a complete local snapshot matches the synced baseline | `browser/lib/src/offline-create-drain.test.ts`, `browser/e2e/tests/offline-create-then-online.spec.ts` |

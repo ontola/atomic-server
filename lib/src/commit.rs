@@ -4410,6 +4410,9 @@ mod test {
     #[tokio::test]
     async fn agent_resource_under_a_parent_can_only_be_created_by_its_own_key() {
         let (store, _known) = store_with_known_agent().await;
+        // A miss in this in-memory store fetches and caches public resources
+        // from its base URL. Keep the fixture independent of a running server.
+        store.set_base_url("internal:");
         let victim = Agent::new(Some("victim")).unwrap();
         let stranger = Agent::new(Some("stranger")).unwrap();
         let drive = owned_drive(&store, &stranger).await;
@@ -4430,6 +4433,7 @@ mod test {
             b
         };
 
+        assert!(!store.has_stored_resource(&victim.subject));
         let by_stranger = genesis(&stranger)
             .sign(
                 &stranger,
@@ -4442,10 +4446,7 @@ mod test {
             .apply_commit(by_stranger, &rights_opts())
             .await
             .expect_err("a parent does not let anyone else create an Agent resource");
-        assert!(
-            store.get_resource(&victim.subject).await.is_err(),
-            "the refused Agent resource must not have been stored"
-        );
+        assert!(!store.has_stored_resource(&victim.subject));
 
         let by_victim = genesis(&victim)
             .sign(&victim, &store, &Resource::new(victim.subject.to_string()))
@@ -4455,6 +4456,7 @@ mod test {
             .apply_commit(by_victim, &rights_opts())
             .await
             .expect("an agent creates its own Agent resource");
+        assert!(store.has_stored_resource(&victim.subject));
     }
 
     /// A parentless DID drive whose `write` names `owner`; returns its DID.

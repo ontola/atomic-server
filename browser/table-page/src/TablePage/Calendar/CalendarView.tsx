@@ -376,7 +376,7 @@ export function CalendarView({
       // board's Todo lane rather than "No status".
       propVals: await withTableRowDefaults(store, tableSubject, propVals),
     });
-    await row.save();
+    await row.save({ localFirst: true });
     store.notifyResourceManuallyCreated(row);
   };
 

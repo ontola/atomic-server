@@ -79,5 +79,5 @@ export async function setRowDefault(
   }
 
   await table.set(dataBrowser.properties.tableRowDefaults, next);
-  await table.save();
+  await table.save({ localFirst: true });
 }

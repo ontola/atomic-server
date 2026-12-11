@@ -44,14 +44,14 @@ it('adds a row class to the loaded ontology, preserving classes omitted by the p
     hasClasses: (id: string) => id === core.classes.class,
   } as unknown as Resource;
   const { result } = renderHook(() => useAddToOntology());
-  await result.current(row);
+  await result.current(row, { localFirst: true });
 
   expect(row.set).not.toHaveBeenCalled();
-  expect(row.save).toHaveBeenCalledOnce();
+  expect(row.save).toHaveBeenCalledWith({ localFirst: true });
   expect(loaded.set).toHaveBeenCalledWith(core.properties.classes, [
     previousClass,
     newClass,
   ]);
-  expect(loaded.save).toHaveBeenCalledOnce();
+  expect(loaded.save).toHaveBeenCalledWith({ localFirst: true });
   expect(preview.set).not.toHaveBeenCalled();
 });

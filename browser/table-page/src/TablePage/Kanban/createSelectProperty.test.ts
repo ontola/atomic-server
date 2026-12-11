@@ -354,7 +354,8 @@ it('saves independent option tags together and keeps their declared order', asyn
     const tag = await create(opts);
     const save = tag.save.bind(tag);
 
-    tag.save = async () => {
+    tag.save = async options => {
+      expect(options).toEqual({ localFirst: true });
       saving.push(tag.subject);
       await gate.promise;
 
@@ -364,7 +365,13 @@ it('saves independent option tags together and keeps their declared order', asyn
     return tag;
   });
 
-  const options = createOptionTags(store, 'atomic:column', STATUS_TAGS);
+  const options = createOptionTags(
+    store,
+    'atomic:column',
+    STATUS_TAGS,
+    undefined,
+    { localFirst: true },
+  );
 
   try {
     await vi.waitFor(() => expect(saving).toHaveLength(STATUS_TAGS.length));

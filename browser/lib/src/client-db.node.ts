@@ -220,6 +220,7 @@ export class NodeClientDb {
       write.agent,
       JSON.stringify(write.puts),
       JSON.stringify(write.deletes),
+      write.confirmedVersions && JSON.stringify(write.confirmedVersions),
     );
     if (durable) db.flush();
   }

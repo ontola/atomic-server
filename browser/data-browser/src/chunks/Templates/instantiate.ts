@@ -111,12 +111,13 @@ export async function instantiateTemplate(
         {
           parent: target.parent,
           driveSubject: target.drive,
-          addToOntology: async resource =>
+          addToOntology: async (resource, saveOptions) =>
             addToOntology(
               store,
               target.drive,
               await driveOntology(store, target.drive),
               resource,
+              saveOptions,
             ),
         },
         plan.examples,
@@ -128,7 +129,7 @@ export async function instantiateTemplate(
         isA: canvas.classes.canvas,
         propVals: { [core.properties.name]: part.name },
       });
-      await resource.save();
+      await resource.save({ localFirst: true });
       subjects[part.key] = resource.subject;
     } else if (part.kind === 'document') {
       const resource = await store.newResource({
@@ -161,7 +162,7 @@ export async function instantiateTemplate(
       });
     }
 
-    await resource.save();
+    await resource.save({ localFirst: true });
   }
 
   return { release: plan.release, root: target.parent, subjects };

@@ -65,7 +65,7 @@ it.each([
 ])('keeps agent and drive unhosted on %s', async (_name, portal, noNode) => {
   env.portal = portal;
   env.noNode = noNode;
-  const { store } = fakeStore();
+  const { store, resource } = fakeStore();
   const { agent, drive } = await startLocalIdentity(store as unknown as Store);
 
   expect(drive).toBe('did:ad:home');
@@ -74,16 +74,21 @@ it.each([
   expect(calls.slice(0, 2)).toEqual(['setAgent', `unhosted:${agent.subject}`]);
   expect(store.ensurePrivateDrive).toHaveBeenCalledWith(undefined, {
     unhosted: true,
+    freshAgent: resource,
+    localFirst: true,
   });
 });
 
 it('makes the identity on the server when a node is behind the app', async () => {
-  const { store } = fakeStore();
+  const { store, resource } = fakeStore();
   await startLocalIdentity(store as unknown as Store);
 
+  expect(resource.save).toHaveBeenCalledWith({ localFirst: true });
   expect(store.registerUnhostedDrive).not.toHaveBeenCalled();
   expect(store.ensurePrivateDrive).toHaveBeenCalledWith(undefined, {
     unhosted: false,
+    freshAgent: resource,
+    localFirst: true,
   });
 });
 

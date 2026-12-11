@@ -215,4 +215,138 @@ describe('outbox in the WASM client database', () => {
       'did:ad:alices',
     ]);
   });
+
+  it('delivers edits from a second tab after the first tab receives an earlier acknowledgement', async () => {
+    // Exercise the browser's checkpoint path against the real shared database.
+    Object.assign(db, { supportsDurablePersistence: true });
+    const ack = Promise.withResolvers<void>();
+    const agent = await newAgent();
+    const first = await tab(agent, true);
+    try {
+      const drive = await first.store.newResource({
+        isA: server.classes.drive,
+        noParent: true,
+      });
+      await drive.save();
+      const second = await tab(agent, false);
+      const otherCopy = await second.store.getResource(drive.subject);
+      const sending = Promise.withResolvers<void>();
+      const post = first.store.postCommit.bind(first.store);
+      vi.spyOn(first.store, 'postCommit').mockImplementationOnce(
+        async (...args) => {
+          sending.resolve();
+          await ack.promise;
+
+          return post(...args);
+        },
+      );
+      await drive.set(core.properties.name, 'First tab', false);
+      await drive.save({ localFirst: true });
+      const syncing = first.store.syncDirtyResources();
+      await sending.promise;
+      await otherCopy.set(core.properties.description, 'Second tab', false);
+      expect(
+        (await otherCopy.saveWithReceipt({ localFirst: true })).boundary,
+      ).toBe('local-checkpoint');
+      first.store.setServerConnected(false);
+      ack.resolve();
+      await syncing;
+      await first.store.outbox.flush();
+
+      const restarted = await tab(agent, false);
+      try {
+        expect(restarted.store.outbox.hasPending(drive.subject)).toBe(true);
+        restarted.store.setServerConnected(true);
+        await restarted.store.syncDirtyResources();
+        expect(restarted.posted.map(commit => commit.subject)).toEqual([
+          drive.subject,
+        ]);
+        const restored = await restarted.store.getResource(drive.subject);
+        expect(restored.get(core.properties.description)).toBe('Second tab');
+        await restarted.store.outbox.flush();
+        expect(await queued(agent)).toEqual([]);
+      } finally {
+        restarted.store.setServerConnected(false);
+      }
+    } finally {
+      ack.resolve();
+      first.store.setServerConnected(false);
+      Reflect.deleteProperty(db, 'supportsDurablePersistence');
+    }
+  });
+
+  it.each(['edited', 'edited in another tab', 'switched servers', 'unchanged'])(
+    'applies a terminal refusal only to what was sent (%s)',
+    async change => {
+      Object.assign(db, { supportsDurablePersistence: true });
+      const agent = await newAgent();
+      const first = await tab(agent, true);
+      const answer = Promise.withResolvers<void>();
+      try {
+        const drive = await first.store.newResource({
+          isA: server.classes.drive,
+          noParent: true,
+        });
+        await drive.save();
+        const editor =
+          change === 'edited in another tab'
+            ? await (await tab(agent, false)).store.getResource(drive.subject)
+            : drive;
+        const sending = Promise.withResolvers<void>();
+        const rejected = vi
+          .spyOn(first.store, 'postCommit')
+          .mockImplementation(async () => {
+            sending.resolve();
+            await answer.promise;
+            throw new Error('Description missing. Is required in class Drive');
+          });
+        await drive.set(core.properties.name, 'Original attempt', false);
+        await drive.save({ localFirst: true });
+        const syncing = first.store.syncDirtyResources();
+        await sending.promise;
+        if (change.startsWith('edited')) {
+          await editor.set(core.properties.description, 'Correction', false);
+          expect(
+            (await editor.saveWithReceipt({ localFirst: true })).boundary,
+          ).toBe('local-checkpoint');
+        } else if (change === 'switched servers') {
+          first.store.setServerUrl('https://other.example.com', {
+            connect: false,
+          });
+        }
+        first.store.setServerConnected(false);
+        answer.resolve();
+        await syncing;
+        await first.store.outbox.flush();
+
+        const restarted = await tab(agent, false);
+        try {
+          const pending = change !== 'unchanged';
+          expect(restarted.store.outbox.hasPending(drive.subject)).toBe(
+            pending,
+          );
+          expect(rejected).toHaveBeenCalledTimes(1);
+          restarted.store.setServerConnected(true);
+          await restarted.store.syncDirtyResources();
+          expect(restarted.posted.map(commit => commit.subject)).toEqual(
+            pending ? [drive.subject] : [],
+          );
+          if (change.startsWith('edited')) {
+            const restored = await restarted.store.getResource(drive.subject);
+            expect(restored.get(core.properties.description)).toBe(
+              'Correction',
+            );
+          }
+          await restarted.store.outbox.flush();
+          expect(await queued(agent)).toEqual([]);
+        } finally {
+          restarted.store.setServerConnected(false);
+        }
+      } finally {
+        answer.resolve();
+        first.store.setServerConnected(false);
+        Reflect.deleteProperty(db, 'supportsDurablePersistence');
+      }
+    },
+  );
 });

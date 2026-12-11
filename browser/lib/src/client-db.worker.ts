@@ -292,6 +292,7 @@ function writeOutbox(write: ClientDbOutboxWrite): void {
     write.agent,
     JSON.stringify(write.puts),
     JSON.stringify(write.deletes),
+    write.confirmedVersions && JSON.stringify(write.confirmedVersions),
   );
 }
 

@@ -103,7 +103,7 @@ export function useHandlePaste(
             }
           }
 
-          await row.save();
+          await row.save({ localFirst: true });
           resourceMemos.set(cell.index[0], row);
         } catch (e) {
           console.warn('[paste] Could not paste into cell', cell.index, e);

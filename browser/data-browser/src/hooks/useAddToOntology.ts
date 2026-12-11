@@ -7,6 +7,7 @@ import {
   core,
   Core,
   type Store,
+  type SaveOptions,
 } from '@tomic/react';
 import { useSettings } from '../helpers/AppSettings';
 import { useCallback } from 'react';
@@ -24,8 +25,8 @@ export function useAddToOntology(ontologySubject?: string) {
   ).subject;
 
   return useCallback(
-    (resource: Resource) =>
-      addToOntology(store, driveSubject, targetSubject, resource),
+    (resource: Resource, saveOptions?: SaveOptions) =>
+      addToOntology(store, driveSubject, targetSubject, resource, saveOptions),
     [store, driveSubject, targetSubject],
   );
 }
@@ -41,6 +42,7 @@ export async function addToOntology(
   driveSubject: string,
   targetSubject: string,
   resource: Resource,
+  saveOptions?: SaveOptions,
 ): Promise<void> {
   const hasResolvedOntologySubject =
     targetSubject !== unknownSubject &&
@@ -68,7 +70,7 @@ export async function addToOntology(
       await resource.set(core.properties.parent, driveSubject);
     }
 
-    await resource.save();
+    await resource.save(saveOptions);
 
     return;
   }
@@ -83,7 +85,7 @@ export async function addToOntology(
       await resource.set(core.properties.parent, ontology.subject);
     }
 
-    await resource.save();
+    await resource.save(saveOptions);
   }
 
   if (resource.hasClasses(core.classes.class)) {
@@ -106,7 +108,7 @@ export async function addToOntology(
     ontology.push(core.properties.instances, [resource.subject], true);
   }
 
-  await ontology.save();
+  await ontology.save(saveOptions);
 }
 
 /** The drive's default ontology, or `unknownSubject` when it has none. */

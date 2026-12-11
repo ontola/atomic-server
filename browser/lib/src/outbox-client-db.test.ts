@@ -325,6 +325,134 @@ describe('the outbox in the client database', () => {
     expect(db.queued(agent.subject!)).toHaveLength(1);
   });
 
+  it('settles a device save if loading the durable queue stalls', async () => {
+    const agent = await newAgent();
+    vi.useFakeTimers();
+    const db = Object.assign(new FakeClientDb(), {
+      supportsDurablePersistence: true,
+    });
+    const read = Promise.withResolvers<string[]>();
+    vi.spyOn(db, 'outboxEntries').mockReturnValue(read.promise);
+    const { store, posted } = await tab(agent, db, true, false);
+
+    try {
+      const resource = await store.newResource({
+        isA: server.classes.drive,
+        noParent: true,
+      });
+      const outcome = resource
+        .saveWithReceipt({ localFirst: true })
+        .catch(e => e);
+      await vi.advanceTimersByTimeAsync(52_001);
+      expect(await outcome).toBeInstanceOf(Error);
+      expect((await outcome).message).toContain('save queue is unavailable');
+      expect(posted).toHaveLength(0);
+    } finally {
+      store.setServerConnected(false);
+      read.resolve([]);
+    }
+  });
+
+  it('lets a device save proceed while an earlier explicit save waits for the server', async () => {
+    const agent = await newAgent();
+    const db = Object.assign(new FakeClientDb(), {
+      supportsDurablePersistence: true,
+    });
+    const first = await tab(agent, db, true);
+    const name = core.properties.name;
+    const drive = await first.store.newResource({
+      isA: server.classes.drive,
+      noParent: true,
+    });
+    await drive.save();
+    const sending = Promise.withResolvers<void>();
+    const ack = Promise.withResolvers<void>();
+    const post = first.postCommitSpy.getMockImplementation()!;
+    first.postCommitSpy.mockImplementation(async (...args) => {
+      sending.resolve();
+      await ack.promise;
+
+      return post(...args);
+    });
+
+    try {
+      await drive.set(name, 'Waiting on server', false);
+      const strict = drive.saveWithReceipt();
+      await sending.promise;
+      await drive.set(name, 'Edited again', false);
+      await expect(
+        drive.saveWithReceipt({ localFirst: true }),
+      ).resolves.toEqual({
+        status: 'persisted',
+        boundary: 'local-checkpoint',
+      });
+      expect(db.rows.get(drive.subject)?.jsonAd).toContain('Edited again');
+      ack.resolve();
+      await expect(strict).resolves.toMatchObject({
+        status: 'persisted',
+        boundary: 'server-accepted',
+      });
+      await first.store.syncDirtyResources();
+      expect(first.store.outbox.hasPending(drive.subject)).toBe(false);
+    } finally {
+      ack.resolve();
+      first.store.setServerConnected(false);
+    }
+  });
+
+  it('accepts a second local edit and survives reload while server delivery is paused', async () => {
+    const agent = await newAgent();
+    const db = Object.assign(new FakeClientDb(), {
+      supportsDurablePersistence: true,
+    });
+    const first = await tab(agent, db, true);
+    const name = core.properties.name;
+    const drive = await first.store.newResource({
+      isA: server.classes.drive,
+      noParent: true,
+      propVals: { [name]: 'First' },
+    });
+    const sending = Promise.withResolvers<void>();
+    const ack = Promise.withResolvers<void>();
+    const post = first.postCommitSpy.getMockImplementation()!;
+    first.postCommitSpy.mockImplementation(async (...args) => {
+      sending.resolve();
+      await ack.promise;
+
+      return post(...args);
+    });
+
+    try {
+      const expected = { status: 'persisted', boundary: 'local-checkpoint' };
+      await expect(
+        drive.saveWithReceipt({ localFirst: true }),
+      ).resolves.toEqual(expected);
+      const sync = first.store.syncDirtyResources();
+      await sending.promise;
+      await drive.set(name, 'Second', false);
+      await expect(
+        drive.saveWithReceipt({ localFirst: true }),
+      ).resolves.toEqual(expected);
+      expect(first.posted).toHaveLength(0);
+      expect(db.queued(agent.subject!)).toHaveLength(1);
+      const reopened = await tab(agent, db, false);
+      expect((await reopened.store.getResource(drive.subject)).get(name)).toBe(
+        'Second',
+      );
+      expect(reopened.store.outbox.hasPending(drive.subject)).toBe(true);
+      ack.resolve();
+      await sync;
+      await first.store.syncDirtyResources();
+      expect(
+        first.posted.filter(commit => commit.subject === drive.subject),
+      ).toHaveLength(2);
+      expect(first.store.outbox.hasPending(drive.subject)).toBe(false);
+    } finally {
+      ack.resolve();
+      first.store.setServerConnected(false);
+    }
+  });
+
   it.each([false, true])(
     'checkpoints a save before delivery and restores it on restart (existing: %s)',
     async existing => {
@@ -603,5 +731,68 @@ describe('the outbox in the client database', () => {
     expect(localStorage.getItem(`atomic.outbox.${agent.subject}`)).toContain(
       'did:ad:x',
     );
+  });
+
+  it('recovers the later edit after reloading between acknowledgements', async () => {
+    const agent = await newAgent();
+    const db = Object.assign(new FakeClientDb(), {
+      supportsDurablePersistence: true,
+    });
+    const first = await tab(agent, db, true);
+    const name = core.properties.name;
+    const drive = await first.store.newResource({
+      isA: server.classes.drive,
+      noParent: true,
+      propVals: { [name]: 'Original' },
+    });
+    await drive.save();
+    const stale = db.rows.get(drive.subject)!;
+    const sending = Promise.withResolvers<void>();
+    const ack = Promise.withResolvers<void>();
+    const post = first.postCommitSpy.getMockImplementation()!;
+    first.postCommitSpy.mockImplementationOnce(async (...args) => {
+      sending.resolve();
+      await ack.promise;
+
+      return post(...args);
+    });
+
+    try {
+      await drive.set(name, 'First edit', false);
+      await drive.save({ localFirst: true });
+      const syncing = first.store.syncDirtyResources();
+      await sending.promise;
+      await drive.set(name, 'Second edit', false);
+      await drive.save({ localFirst: true });
+      first.store.setServerConnected(false);
+      ack.resolve();
+      await syncing;
+      await first.store.outbox.flush();
+      expect(db.queued(agent.subject!)[0]?.baseVersion).toBe(
+        drive.getEncodedSaveCursor(),
+      );
+
+      const restarted = await tab(agent, db, false);
+      // A server snapshot already materialized in memory must not hide the
+      // second edit in the durable outbox snapshot.
+      vi.spyOn(db, 'getResourceWithSnapshot').mockResolvedValueOnce(stale);
+      const restored = await restarted.store.getResource(drive.subject);
+      expect(restored.get(name)).toBe('Original');
+
+      try {
+        restarted.store.setServerConnected(true);
+        await restarted.store.syncDirtyResources();
+        expect(restarted.posted.map(commit => commit.subject)).toEqual([
+          drive.subject,
+        ]);
+        expect(restored.get(name)).toBe('Second edit');
+        expect(restarted.store.outbox.hasPending(drive.subject)).toBe(false);
+      } finally {
+        restarted.store.setServerConnected(false);
+      }
+    } finally {
+      ack.resolve();
+      first.store.setServerConnected(false);
+    }
   });
 });

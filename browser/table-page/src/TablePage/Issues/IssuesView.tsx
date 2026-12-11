@@ -172,7 +172,7 @@ export function IssuesView({
       try {
         const resource = store.getResourceLoading(subject);
         await resource.set(model.property, target);
-        await resource.save();
+        await resource.save({ localFirst: true });
       } catch (error) {
         store.notifyError(error as Error);
       }

@@ -11,6 +11,7 @@ import {
   setClassConstraint,
   getEffectiveConstraint,
   type ConstraintPatch,
+  type SaveOptions,
 } from '@tomic/react';
 import { saveTableChildren } from '../saveTableChildren.js';
 import { sortSubjectList } from '@tomic/resource-ui/views/OntologyPage/sortSubjectList';
@@ -197,6 +198,7 @@ export async function attachPropertiesToClass(
   store: Store,
   tableClass: Resource,
   propertySubjects: string[],
+  saveOptions?: SaveOptions,
 ): Promise<void> {
   if (propertySubjects.length === 0) {
     return;
@@ -227,7 +229,7 @@ export async function attachPropertiesToClass(
     closeSort();
     await classParent.set(core.properties.properties, sorted);
     const closeOntologySave = perfSpan('table.ontologySave');
-    await classParent.save();
+    await classParent.save(saveOptions);
     closeOntologySave();
   }
 
@@ -243,7 +245,7 @@ export async function attachPropertiesToClass(
   }
 
   const closeClassSave = perfSpan('table.rowClassSave');
-  await tableClass.save();
+  await tableClass.save(saveOptions);
   closeClassSave();
   closeAttach();
 }
@@ -284,6 +286,7 @@ export async function createPropertyOnClass(
      * {@link attachPropertiesToClass} for all of them together.
      */
     deferAttach?: boolean;
+    saveOptions?: SaveOptions;
     /**
      * Attach an existing compatible property with the same shortname instead
      * of minting a disambiguated one (default true). The new-column dialog
@@ -306,7 +309,12 @@ export async function createPropertyOnClass(
       await writeColumnConstraint(tableClass, existing.subject, opts);
 
       if (!opts.deferAttach) {
-        await attachPropertiesToClass(store, tableClass, [existing.subject]);
+        await attachPropertiesToClass(
+          store,
+          tableClass,
+          [existing.subject],
+          opts.saveOptions,
+        );
       }
 
       return existing.subject;
@@ -339,11 +347,16 @@ export async function createPropertyOnClass(
     propVals,
     contentAddressedProperty: true,
   });
-  await property.save();
+  await property.save(opts.saveOptions);
   await writeColumnConstraint(tableClass, property.subject, opts);
 
   if (!opts.deferAttach) {
-    await attachPropertiesToClass(store, tableClass, [property.subject]);
+    await attachPropertiesToClass(
+      store,
+      tableClass,
+      [property.subject],
+      opts.saveOptions,
+    );
   }
 
   return property.subject;
@@ -391,7 +404,11 @@ async function reuseSelectProperty(
   store: Store,
   tableClass: Resource,
   existing: Resource,
-  opts: { tags: TagSeed[]; deferAttach?: boolean },
+  opts: {
+    tags: TagSeed[];
+    deferAttach?: boolean;
+    saveOptions?: SaveOptions;
+  },
 ): Promise<CreatedSelectProperty | undefined> {
   const optionSubjects = (existing.get(core.properties.allowsOnly) ??
     []) as string[];
@@ -422,7 +439,12 @@ async function reuseSelectProperty(
   }
 
   if (!opts.deferAttach) {
-    await attachPropertiesToClass(store, tableClass, [existing.subject]);
+    await attachPropertiesToClass(
+      store,
+      tableClass,
+      [existing.subject],
+      opts.saveOptions,
+    );
   }
 
   return { subject: existing.subject, tags: tagsByName };
@@ -466,6 +488,7 @@ export async function createOptionTags(
    * to it, so they sit under this resource instead (the table's row class).
    */
   fallbackParent?: string,
+  saveOptions?: SaveOptions,
 ): Promise<{ subjects: string[]; byName: Record<string, string> }> {
   // Hosted vocabulary properties cannot have children on this server.
   const ownProperty =
@@ -504,7 +527,10 @@ export async function createOptionTags(
         },
       });
     },
-    needsUniqueUrl,
+    {
+      sequential: needsUniqueUrl,
+      saveOptions: needsUniqueUrl ? undefined : saveOptions,
+    },
   );
   const byName = Object.fromEntries(
     seeds.map((seed, index) => [seed.name, subjects[index]]),
@@ -556,6 +582,7 @@ export async function createSelectPropertyOnClass(
     max?: number;
     /** See {@link createPropertyOnClass}'s `deferAttach`. */
     deferAttach?: boolean;
+    saveOptions?: SaveOptions;
     /** See {@link createPropertyOnClass}'s `reuse`. */
     reuse?: boolean;
     /** See {@link createPropertyOnClass}'s `constraintsOn`. */
@@ -608,6 +635,7 @@ export async function createSelectPropertyOnClass(
           existing.subject,
           opts.tags,
           tableClass.subject,
+          opts.saveOptions,
         );
         await setClassConstraint(
           tableClass,
@@ -616,7 +644,12 @@ export async function createSelectPropertyOnClass(
         );
 
         if (!opts.deferAttach) {
-          await attachPropertiesToClass(store, tableClass, [existing.subject]);
+          await attachPropertiesToClass(
+            store,
+            tableClass,
+            [existing.subject],
+            opts.saveOptions,
+          );
         }
 
         return { subject: existing.subject, tags: byName };
@@ -654,7 +687,7 @@ export async function createSelectPropertyOnClass(
   // the parent lands, so a cell opened right after the column was created
   // lists options without titles.
   if (!legacy) {
-    await property.save();
+    await property.save(opts.saveOptions);
   }
 
   // Create the tags, parented to the property (same as SelectPropertyForm).
@@ -662,11 +695,13 @@ export async function createSelectPropertyOnClass(
     store,
     property.subject,
     opts.tags,
+    undefined,
+    opts.saveOptions,
   );
 
   if (legacy) {
     await property.set(core.properties.allowsOnly, tagSubjects);
-    await property.save();
+    await property.save(opts.saveOptions);
   } else {
     await setClassConstraint(
       tableClass,
@@ -676,7 +711,12 @@ export async function createSelectPropertyOnClass(
   }
 
   if (!opts.deferAttach) {
-    await attachPropertiesToClass(store, tableClass, [property.subject]);
+    await attachPropertiesToClass(
+      store,
+      tableClass,
+      [property.subject],
+      opts.saveOptions,
+    );
   }
 
   return { subject: property.subject, tags: tagsByName };

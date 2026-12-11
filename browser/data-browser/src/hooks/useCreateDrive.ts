@@ -54,6 +54,7 @@ export function useCreateDrive(): (options?: {
           ),
           {
             personal: false,
+            localFirst: true,
             unhosted,
           },
         );

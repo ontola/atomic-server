@@ -57,8 +57,8 @@ export function useAppMenuItems(): {
         drive,
         agent: me,
         name: 'New task',
-        addToOntology: resource =>
-          addToOntology(store, drive, ontology, resource),
+        addToOntology: (resource, saveOptions) =>
+          addToOntology(store, drive, ontology, resource, saveOptions),
       });
       navigate(constructOpenURL(row));
     } catch (e) {

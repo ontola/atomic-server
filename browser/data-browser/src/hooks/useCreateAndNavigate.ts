@@ -1,4 +1,10 @@
-import { JSONValue, Resource, SaveQueuedError, useStore } from '@tomic/react';
+import {
+  JSONValue,
+  Resource,
+  SaveQueuedError,
+  useStore,
+  type SaveOptions,
+} from '@tomic/react';
 import { useCallback } from 'react';
 import toast from 'react-hot-toast';
 import { constructOpenURL } from '../helpers/navigation';
@@ -19,6 +25,7 @@ export type CreateAndNavigate = (
     skipNavigation?: boolean;
     /** If true, skip notifying the store after resource creation */
     skipNotify?: boolean;
+    saveOptions?: SaveOptions;
   },
 ) => Promise<Resource>;
 
@@ -36,7 +43,15 @@ export function useCreateAndNavigate(): CreateAndNavigate {
     async (
       isA,
       propVals,
-      { parent, extraParams, onCreated, subject, noParent, skipNavigation },
+      {
+        parent,
+        extraParams,
+        onCreated,
+        subject,
+        noParent,
+        skipNavigation,
+        saveOptions,
+      },
     ): Promise<Resource> => {
       const resource = await store.newResource({
         subject,
@@ -48,7 +63,7 @@ export function useCreateAndNavigate(): CreateAndNavigate {
 
       try {
         try {
-          await resource.save();
+          await resource.save(saveOptions);
         } catch (e) {
           // The resource exists on this device; only the server has not
           // acknowledged it (offline, or a node that does not host the drive

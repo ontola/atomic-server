@@ -19,6 +19,7 @@ import {
   setClassConstraint,
   tryExpandRef,
   urls,
+  type SaveOptions,
 } from '@tomic/react';
 import { saveTableChildren } from './saveTableChildren.js';
 import { ViewKind } from './tableViewKinds.js';
@@ -303,6 +304,7 @@ export async function createColumnOnClass(
    * every column of the table in one go. See `attachPropertiesToClass`.
    */
   deferAttach = false,
+  saveOptions?: SaveOptions,
 ): Promise<{ subject: string; tags?: Record<string, string> }> {
   // The assistant names the target class by the short ref a tool result gave
   // it (`#3f9a…`), which is not a subject.
@@ -370,6 +372,7 @@ export async function createColumnOnClass(
           property.subject,
           (column.options ?? []).map(name => ({ name })),
           tableClass.subject,
+          saveOptions,
         );
         Object.assign(tags, created.byName);
         await setClassConstraint(
@@ -385,7 +388,12 @@ export async function createColumnOnClass(
     }
 
     if (!deferAttach)
-      await attachPropertiesToClass(store, tableClass, [property.subject]);
+      await attachPropertiesToClass(
+        store,
+        tableClass,
+        [property.subject],
+        saveOptions,
+      );
 
     return {
       subject: property.subject,
@@ -398,11 +406,13 @@ export async function createColumnOnClass(
       name: column.name,
       tags: (column.options ?? []).map(name => ({ name })),
       deferAttach,
+      saveOptions,
     });
   }
 
   const subject = await createPropertyOnClass(store, tableClass, {
     deferAttach,
+    saveOptions,
     name: column.name,
     datatype: DATATYPE_BY_TYPE[column.type],
     // A money or measurement column renders with two decimals rather than as a
@@ -919,7 +929,11 @@ export async function buildTableFromSpec(
   opts: {
     parent: string;
     driveSubject: string;
-    addToOntology: (resource: Resource) => Promise<void>;
+    addToOntology: (
+      resource: Resource,
+      saveOptions?: SaveOptions,
+    ) => Promise<void>;
+    saveOptions?: SaveOptions;
     /** Stable app-owned setup key. Repeating the same spec resumes its resources. */
     installationKey?: string;
   },
@@ -943,7 +957,7 @@ export async function buildTableFromSpec(
     tableName: spec.name,
     rowName: spec.rowName,
   });
-  await opts.addToOntology(rowClass);
+  await opts.addToOntology(rowClass, opts.saveOptions);
   closeClass();
 
   const reusable = spec.schema
@@ -969,6 +983,7 @@ export async function buildTableFromSpec(
       rowClass,
       { ...column, propertySubject },
       true,
+      opts.saveOptions,
     );
     closeColumn();
     columns[column.name] = created.subject;
@@ -979,7 +994,12 @@ export async function buildTableFromSpec(
     }
   }
 
-  await attachPropertiesToClass(store, rowClass, columnSubjects);
+  await attachPropertiesToClass(
+    store,
+    rowClass,
+    columnSubjects,
+    opts.saveOptions,
+  );
 
   const closeTable = perfSpan('table.tableResource');
   const rowDefaults = specRowDefaults(spec.columns, columns, tags);
@@ -994,7 +1014,7 @@ export async function buildTableFromSpec(
         : {}),
     },
   });
-  await table.save();
+  await table.save(opts.saveOptions);
   closeTable();
 
   const views = spec.views ?? [];
@@ -1004,12 +1024,16 @@ export async function buildTableFromSpec(
     Object.values(columns),
     views,
   );
-  const viewSubjects = await saveTableChildren(views, 'table.view', view =>
-    store.newResource({
-      parent: table.subject,
-      isA: dataBrowser.classes.view,
-      propVals: buildViewPropVals(view, columns, tags, { pathNames }),
-    }),
+  const viewSubjects = await saveTableChildren(
+    views,
+    'table.view',
+    view =>
+      store.newResource({
+        parent: table.subject,
+        isA: dataBrowser.classes.view,
+        propVals: buildViewPropVals(view, columns, tags, { pathNames }),
+      }),
+    { saveOptions: opts.saveOptions },
   );
   const defaultViewSubject =
     viewSubjects[views.findLastIndex(view => view.default)];
@@ -1025,7 +1049,7 @@ export async function buildTableFromSpec(
       );
     }
 
-    await table.save();
+    await table.save(opts.saveOptions);
     closeLink();
   }
 
@@ -1038,6 +1062,7 @@ export async function buildTableFromSpec(
         isA: rowClass.subject,
         propVals: rowToPropVals(row, columns, tags),
       }),
+    { saveOptions: opts.saveOptions },
   );
 
   closeBuild();

@@ -456,6 +456,16 @@ interface PersistedEntry {
   blockedNotified?: boolean;
 }
 
+interface CheckpointOptions {
+  baseVersion?: string;
+  replaceBaseVersion?: boolean;
+  dirty: boolean;
+}
+
+type PersistCheckpoint = (
+  outbox: ClientDbOutboxWrite | undefined,
+) => Promise<boolean>;
+
 export class LocalOutbox {
   private entries = new Map<string, OutboxEntry>();
   private drainInFlight: Promise<void> | undefined;
@@ -486,6 +496,7 @@ export class LocalOutbox {
   /** What the database holds per subject, as far as this tab knows: the
    *  serialized entry last written. A write sends only what differs. */
   private written = new Map<string, string>();
+  private confirmedDeletes = new Map<string, Record<string, number>>();
   /** The last database write, for {@link flush} to wait on. */
   private writeChain: Promise<void> = Promise.resolve();
   /** Whether the entries are complete: false from {@link expectDatabase}
@@ -533,6 +544,7 @@ export class LocalOutbox {
     this.flushInBackground();
     this.entries.clear();
     this.written = new Map();
+    this.confirmedDeletes.clear();
     this.database = undefined;
     this.attaching = undefined;
     this.touchedWhileAttaching = undefined;
@@ -682,6 +694,11 @@ export class LocalOutbox {
     return this._hydrated;
   }
 
+  /** Bound a save waiting for database attach (5s), init (17s) and open (30s). */
+  whenReadyToCheckpoint(): Promise<void> {
+    return this.whenHydrated(52_000);
+  }
+
   /** Resolves once {@link hydrated}. */
   whenHydrated(timeoutMs?: number): Promise<void> {
     if (this._hydrated) return Promise.resolve();
@@ -729,9 +746,23 @@ export class LocalOutbox {
 
   /** Record a mutation of `subject`'s entry: persist it and tell the store. */
   private changed(subject: string): void {
+    if (this.entries.has(subject)) this.confirmedDeletes.delete(subject);
     this.touchedWhileAttaching?.add(subject);
     this.schedulePersist();
     this.onChange();
+  }
+
+  // A delivery may be in flight while the UI checkpoints the next edit. Order
+  // snapshot + outbox writes per subject, and let an acknowledgement finish
+  // the current checkpoint before it removes the corresponding queue entry.
+  private checkpointWrites = new Map<string, Promise<void>>();
+
+  async waitForCheckpoint(subject: string): Promise<void> {
+    let pending;
+
+    while ((pending = this.checkpointWrites.get(subject))) {
+      await pending.catch(() => undefined);
+    }
   }
 
   /**
@@ -747,18 +778,32 @@ export class LocalOutbox {
    */
   async recordOfflineSave(
     subject: string,
-    opts: {
-      baseVersion?: string;
-      replaceBaseVersion?: boolean;
-      dirty: boolean;
-    },
-    persist: (outbox: ClientDbOutboxWrite | undefined) => Promise<boolean>,
+    opts: CheckpointOptions,
+    persist: PersistCheckpoint,
   ): Promise<void> {
+    const previous = this.checkpointWrites.get(subject);
     const generation = this.bindGeneration;
+    const run = () => this.writeCheckpoint(subject, opts, persist, generation);
+    const write = previous ? previous.then(run, run) : run();
+    this.checkpointWrites.set(subject, write);
+
+    try {
+      await write;
+    } finally {
+      if (this.checkpointWrites.get(subject) === write)
+        this.checkpointWrites.delete(subject);
+    }
+  }
+
+  private async writeCheckpoint(
+    subject: string,
+    opts: CheckpointOptions,
+    persist: PersistCheckpoint,
+    generation: number,
+  ): Promise<void> {
     // Capture the database and row only after binding has loaded the old
     // queue. Otherwise a slow open writes a snapshot without its outbox row.
-    // Include attach (5s), short init (17s) and write-open (30s) budgets.
-    await this.whenHydrated(52_000);
+    await this.whenReadyToCheckpoint();
 
     if (generation !== this.bindGeneration) {
       throw new RequestCancelledError('Save queue changed before persistence');
@@ -889,7 +934,10 @@ export class LocalOutbox {
    *  Loro delta has been signed + POSTed + acked. If a `signedGenesis`
    *  or `signedDestroy` is still pending, the entry stays (use
    *  `clearGenesis` / `clearDestroy` to also remove that). */
-  clearDirty(subject: string): void {
+  clearDirty(
+    subject: string,
+    confirmedThrough?: ReadonlyMap<string, number>,
+  ): void {
     const entry = this.entries.get(subject);
     if (!entry) return;
 
@@ -902,8 +950,22 @@ export class LocalOutbox {
       return;
     }
 
+    this.guardRemovalThrough(subject, confirmedThrough);
     this.entries.delete(subject);
     this.changed(subject);
+  }
+
+  /** A receipt or a terminal refusal only settles the version that was sent.
+   * Another tab may already have a newer checkpoint in the database. */
+  guardRemovalThrough(
+    subject: string,
+    version?: ReadonlyMap<string, number>,
+  ): void {
+    if (version && this.database && this.written.has(subject)) {
+      this.confirmedDeletes.set(subject, Object.fromEntries(version));
+    } else {
+      this.confirmedDeletes.delete(subject);
+    }
   }
 
   /** Stash a pre-signed genesis commit for `subject`. Marks the entry
@@ -1399,18 +1461,34 @@ export class LocalOutbox {
     for (const { subject, value } of puts) this.written.set(subject, value);
     for (const subject of deletes) this.written.delete(subject);
 
-    const write = db.outboxWrite({ agent, puts, deletes }, durable).catch(e => {
-      console.warn('[Outbox] persist failed:', e);
+    const confirmed = deletes.flatMap(subject => {
+      const version = this.confirmedDeletes.get(subject);
 
-      // Unknown what landed: forget it, so the next write repeats these
-      // rows (and the deletes) instead of assuming they are stored.
-      if (this.database === db) {
-        for (const { subject } of puts) this.written.delete(subject);
-        for (const subject of deletes) this.written.set(subject, '');
-      }
-
-      throw e;
+      return version ? [[subject, version] as const] : [];
     });
+    const mutation: ClientDbOutboxWrite = { agent, puts, deletes };
+    if (confirmed.length)
+      mutation.confirmedVersions = Object.fromEntries(confirmed);
+    const write = db
+      .outboxWrite(mutation, durable)
+      .then(() => {
+        for (const [subject, version] of confirmed) {
+          if (this.confirmedDeletes.get(subject) === version)
+            this.confirmedDeletes.delete(subject);
+        }
+      })
+      .catch(e => {
+        console.warn('[Outbox] persist failed:', e);
+
+        // Unknown what landed: forget it, so the next write repeats these
+        // rows (and the deletes) instead of assuming they are stored.
+        if (this.database === db) {
+          for (const { subject } of puts) this.written.delete(subject);
+          for (const subject of deletes) this.written.set(subject, '');
+        }
+
+        throw e;
+      });
     this.writeChain = write.catch(() => undefined);
 
     return write;

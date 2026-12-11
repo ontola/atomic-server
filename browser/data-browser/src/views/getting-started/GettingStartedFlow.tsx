@@ -1008,11 +1008,11 @@ export function GettingStartedFlow({
     setStep('opening-workspace');
 
     try {
-      const { agent, drive } = await startLocalIdentity(store);
+      const { agent, drive, agentResource } = await startLocalIdentity(store);
       let open: { drive: string; landing?: string } = { drive };
 
       try {
-        open = await startWelcomeDrive(store, drive);
+        open = await startWelcomeDrive(store, drive, agentResource);
       } catch (e) {
         // Never block starting: the personal drive is there and works.
         console.error('Could not create the welcome drive', e);

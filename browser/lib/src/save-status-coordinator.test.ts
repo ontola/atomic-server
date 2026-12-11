@@ -193,13 +193,13 @@ describe('SaveStatusCoordinator', () => {
 });
 
 describe('scheduled saves are background saves', () => {
-  it('passes background to Resource.save so the soft pace applies', async () => {
+  it('checkpoints the edit locally and keeps remote delivery paced', async () => {
     const { coordinator } = setup();
     const resource = new Resource('_new:background');
     const save = vi.spyOn(resource, 'save').mockResolvedValue('persisted');
     const scheduler = coordinator.createScheduler(resource);
     scheduler.schedule(0);
     await scheduler.flush();
-    expect(save).toHaveBeenCalledWith({ background: true });
+    expect(save).toHaveBeenCalledWith({ background: true, localFirst: true });
   });
 });

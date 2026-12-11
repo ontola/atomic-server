@@ -5,6 +5,7 @@ import {
   dataBrowser,
   taskSchema,
   type Resource,
+  type SaveOptions,
   type Store,
 } from '@tomic/react';
 import { buildTableFromSpec } from './createTableFromSpec.js';
@@ -92,7 +93,10 @@ export async function createAssignedTask(
     drive: string;
     agent: string;
     name: string;
-    addToOntology: (resource: Resource) => Promise<void>;
+    addToOntology: (
+      resource: Resource,
+      saveOptions?: SaveOptions,
+    ) => Promise<void>;
   },
 ): Promise<string> {
   let picked = pickTaskTable(await taskTableCandidates(store, opts.drive));
@@ -110,6 +114,7 @@ export async function createAssignedTask(
         parent: opts.drive,
         driveSubject: opts.drive,
         addToOntology: opts.addToOntology,
+        saveOptions: { localFirst: true },
       },
     );
     picked = {
@@ -122,9 +127,12 @@ export async function createAssignedTask(
     const [canWrite] = await cls.canWrite(opts.agent);
 
     if (canWrite) {
-      await attachPropertiesToClass(store, cls, [
-        taskSchema.properties.assignees,
-      ]);
+      await attachPropertiesToClass(
+        store,
+        cls,
+        [taskSchema.properties.assignees],
+        { localFirst: true },
+      );
     }
   }
 
@@ -137,7 +145,7 @@ export async function createAssignedTask(
       [commits.properties.createdAt]: Date.now(),
     }),
   });
-  await row.save();
+  await row.save({ localFirst: true });
 
   return row.subject;
 }

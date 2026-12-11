@@ -210,6 +210,8 @@ export interface ClientDbOutboxWrite {
   agent: string;
   puts: Array<{ subject: string; value: string }>;
   deletes: string[];
+  /** A server acknowledgement may only remove a checkpoint it covers. */
+  confirmedVersions?: Record<string, Record<string, number>>;
 }
 
 /** Options for opening a specific (per-agent) local database. */
