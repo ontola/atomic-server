@@ -16,4 +16,8 @@ For example, suppose an Issue on Drive B has a custom integer Property defined o
 
 ## Implementation coverage
 
-During WebSocket and Iroh reconciliation, a push can include the ontology identifier, shortname and datatype used to compute a readable `atomic:prop:` identifier. Vault checkpoints and incremental packs can carry the same fields. WebRTC pushes and live `UPDATE` frames do not yet carry these definitions. General Class and Collection dependency transfer remains unimplemented. See the [sync implementation](https://github.com/ontola/atomic-server/pull/2858) and the [Vault implementation](https://github.com/ontola/atomic-server/pull/2859).
+The [sync implementation](https://github.com/ontola/atomic-server/pull/2858) transfers the ontology identifier, shortname and datatype that identify a readable `atomic:prop:` field. WebSocket, Iroh and WebRTC reconciliation pushes can carry those fields with the row that uses the Property. For subsequent edits, WebSocket and Iroh peers advertising `update-properties` can receive definitions in a live `UPDATE`. A browser sending a signed edit over WebRTC can include definitions if the recipient advertises `commit-properties`.
+
+Browser-to-server WebSocket uploads still omit definitions. A reconciliation that finds no changed rows sends no definitions either. A fresh replica can resolve the datatype offline once it has accepted a row and verified the accompanying definition.
+
+The [Vault implementation](https://github.com/ontola/atomic-server/pull/2859) carries the same fields in checkpoints and incremental packs when the backup audience may read them. General Class and Collection dependency transfer remains open.

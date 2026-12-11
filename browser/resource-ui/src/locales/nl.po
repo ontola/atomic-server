@@ -14454,24 +14454,9 @@ msgstr "Downloaden naar dit apparaat: {0} van {1} items…"
 msgid "This drive is too large for Cloud Vault, so it is not being backed up."
 msgstr "Deze schijf is te groot voor Cloud Vault, dus er wordt geen back-up van gemaakt."
 
-#. 0: formatBytes(backupProblem.bytes); 1: formatBytes(backupProblem.limitBytes)
-#: ../data-browser/src/components/Vault/VaultPanel.tsx
-msgid "This drive is not backed up. It needs {0} in one piece, and Cloud Vault stores at most {1}."
-msgstr "Van deze schijf is geen back-up gemaakt. Er is {0} in één stuk nodig, en Cloud Vault bewaart hooguit {1}."
-
-#. 0: formatBytes(backupProblem.bytes); 1: formatBytes(backupProblem.limitBytes)
-#: ../data-browser/src/components/Vault/VaultPanel.tsx
-msgid "New changes are not being backed up. They need {0} in one piece, and Cloud Vault stores at most {1}."
-msgstr "Van nieuwe wijzigingen wordt geen back-up gemaakt. Er is {0} in één stuk nodig, en Cloud Vault bewaart hooguit {1}."
-
 #: ../data-browser/src/helpers/managed/vault.ts
 msgid "Cloud Vault did not answer in time."
 msgstr "Cloud Vault antwoordde niet op tijd."
-
-#. 0: formatBytes(bytes); 1: formatBytes(limitBytes)
-#: ../data-browser/src/helpers/managed/vault.ts
-msgid "This backup needs {0} in one piece and Cloud Vault stores at most {1}, so it was not backed up."
-msgstr "Deze back-up heeft {0} in één stuk nodig en Cloud Vault bewaart hooguit {1}, dus er is geen back-up gemaakt."
 
 #: ../data-browser/src/actions/appMenuItems.tsx
 #: ../data-browser/src/actions/appMenuItems.tsx
@@ -14543,3 +14528,18 @@ msgstr "{0} heeft {1} aan jou toegewezen"
 #: ../table-page/src/TablePage/Issues/IssueRow.tsx
 msgid "Close {0}"
 msgstr "{0} sluiten"
+
+#. 0: formatBytes(bytes); 1: formatBytes(limitBytes)
+#: ../data-browser/src/helpers/managed/vault.ts
+msgid "This backup needs {0} and Cloud Vault stores at most {1} in one backup, so it was not backed up."
+msgstr "Deze back-up heeft {0} nodig en Cloud Vault bewaart hooguit {1} in één back-up, dus er is geen back-up gemaakt."
+
+#. 0: formatBytes(backupProblem.bytes); 1: formatBytes(backupProblem.limitBytes)
+#: ../data-browser/src/components/Vault/VaultPanel.tsx
+msgid "This drive is not backed up. It needs {0}, and Cloud Vault stores at most {1} in one backup."
+msgstr "Van deze schijf is geen back-up gemaakt. Er is {0} nodig, en Cloud Vault bewaart hooguit {1} in één back-up."
+
+#. 0: formatBytes(backupProblem.bytes); 1: formatBytes(backupProblem.limitBytes)
+#: ../data-browser/src/components/Vault/VaultPanel.tsx
+msgid "New changes are not being backed up. They need {0}, and Cloud Vault stores at most {1} in one backup."
+msgstr "Van nieuwe wijzigingen wordt geen back-up gemaakt. Er is {0} nodig, en Cloud Vault bewaart hooguit {1} in één back-up."

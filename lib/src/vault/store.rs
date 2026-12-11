@@ -22,6 +22,21 @@ pub trait VaultObjectStore {
     /// Keys under `prefix`, sorted. Sorted because lane segments must be
     /// replayed in order: `seg-000002` builds on `seg-000001`.
     fn list(&self, prefix: &str) -> AtomicResult<Vec<String>>;
+
+    /// [`Self::put`], handing the bytes over. A store that keeps objects in
+    /// memory takes them as they are rather than keeping a second copy.
+    fn put_owned(&self, key: &str, bytes: Vec<u8>) -> AtomicResult<()> {
+        self.put(key, &bytes)
+    }
+
+    /// Read an object its reader needs once: a part of an object in parts,
+    /// which is only ever read through its head. A store built to be read
+    /// once ([`MemoryVaultStore::read_once`]) hands it over and forgets it,
+    /// so reassembling an object does not hold its parts and the whole at the
+    /// same time. Every other store reads it as [`Self::get`] does.
+    fn get_once(&self, key: &str) -> AtomicResult<Vec<u8>> {
+        self.get(key)
+    }
 }
 
 /// An in-memory vault. Useful in tests and in WASM, where there is no
@@ -29,11 +44,23 @@ pub trait VaultObjectStore {
 #[derive(Default)]
 pub struct MemoryVaultStore {
     objects: std::sync::Mutex<std::collections::BTreeMap<String, Vec<u8>>>,
+    /// [`VaultObjectStore::get_once`] takes the object out.
+    read_once: bool,
 }
 
 impl MemoryVaultStore {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// A staging store whose parts are read once: what a host builds from
+    /// downloaded objects to import them, so a part leaves the store as it
+    /// is added to its object ([`VaultObjectStore::get_once`]).
+    pub fn read_once() -> Self {
+        Self {
+            read_once: true,
+            ..Self::default()
+        }
     }
 
     pub fn len(&self) -> usize {
@@ -42,6 +69,12 @@ impl MemoryVaultStore {
 
     pub fn is_empty(&self) -> bool {
         self.len() == 0
+    }
+
+    /// Take an object out, so a host handing objects over one by one does
+    /// not keep a second copy of each.
+    pub fn remove(&self, key: &str) -> Option<Vec<u8>> {
+        self.objects.lock().ok()?.remove(key)
     }
 }
 
@@ -52,6 +85,25 @@ impl VaultObjectStore for MemoryVaultStore {
             .map_err(|_| "vault store lock poisoned")?
             .insert(key.to_string(), bytes.to_vec());
         Ok(())
+    }
+
+    fn put_owned(&self, key: &str, bytes: Vec<u8>) -> AtomicResult<()> {
+        self.objects
+            .lock()
+            .map_err(|_| "vault store lock poisoned")?
+            .insert(key.to_string(), bytes);
+        Ok(())
+    }
+
+    fn get_once(&self, key: &str) -> AtomicResult<Vec<u8>> {
+        if !self.read_once {
+            return self.get(key);
+        }
+        self.objects
+            .lock()
+            .map_err(|_| "vault store lock poisoned")?
+            .remove(key)
+            .ok_or_else(|| format!("vault object not found: {key}").into())
     }
 
     fn get(&self, key: &str) -> AtomicResult<Vec<u8>> {

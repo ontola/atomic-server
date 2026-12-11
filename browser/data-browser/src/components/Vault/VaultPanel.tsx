@@ -244,8 +244,8 @@ export function VaultPanel({
   // "Backed up …", which would be false, or true of an older copy only.
   const tooLarge = backupProblem
     ? backupProblem.nothingStored
-      ? `This drive is not backed up. It needs ${formatBytes(backupProblem.bytes)} in one piece, and Cloud Vault stores at most ${formatBytes(backupProblem.limitBytes)}.`
-      : `New changes are not being backed up. They need ${formatBytes(backupProblem.bytes)} in one piece, and Cloud Vault stores at most ${formatBytes(backupProblem.limitBytes)}.`
+      ? `This drive is not backed up. It needs ${formatBytes(backupProblem.bytes)}, and Cloud Vault stores at most ${formatBytes(backupProblem.limitBytes)} in one backup.`
+      : `New changes are not being backed up. They need ${formatBytes(backupProblem.bytes)}, and Cloud Vault stores at most ${formatBytes(backupProblem.limitBytes)} in one backup.`
     : null;
 
   const quota = enrollment.quota_bytes > 0 ? enrollment.quota_bytes : null;
