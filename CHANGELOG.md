@@ -7,6 +7,9 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+- Sync: a local edit made while a batch of remote changes was being applied (WS catch-up, Flutter, the browser database) is no longer overwritten by it.
+- Sync: a node that does not hold a drive no longer answers "in sync" for it; it says the drive is not held here. A sync probe no longer enrolls the drive.
+- Iroh sync: a connection that ends in the middle of an exchange, and a push the other device refused (quota, not enrolled) or never confirmed, are reported as failures instead of a completed sync, and the peer is not marked as synced.
 - Tighten what a fetch from another host may store, and what a rejected commit says back.
 - Cloud Vault: whether a deleted resource stays deleted no longer depends on the order of the device ids. A deletion wins over edits made without knowing of it, and a resource re-created after the deletion survives. This also holds when the deletion reached the vault in a checkpoint. Packs gain optional `recreated_after` and `deleted_at` fields that older clients ignore.
 - Cloud Vault: a tab that still has a deleted resource open no longer puts the deleted content back into a resource another device re-created under the same address. The pull hands the re-created resource to the tab in place of its copy.
