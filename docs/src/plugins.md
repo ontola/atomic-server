@@ -37,6 +37,13 @@ The browser build bundles that reader with the Atomic app into one
 an opaque iframe. No executable module is downloaded from the integration
 proxy at runtime.
 
+Opening a drive or an ordinary table defers execution of the Syncables table
+controls until a saved Sync view or a table with Syncables metadata needs them.
+A drive with an installed provider can load its metadata reader to hide the
+setup App from the drive tree. The installed web app precaches the host modules
+so they are available on a first offline visit. The embedded provider UI still
+needs the server to serve its iframe, and provider operations need connectivity.
+
 Connecting a provider creates one ordinary App resource per authenticated
 principal in the selected drive; Public has its own App. Item-type collections
 sit directly under that App, and saved filters retain the API discovery path.

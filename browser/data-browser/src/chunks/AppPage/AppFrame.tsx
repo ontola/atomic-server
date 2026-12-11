@@ -348,6 +348,7 @@ function AppFrameSession({
       : undefined;
     const changes = appChanges(store, drive, app, selected);
     const readSubscriptions = new Map<string, { active: boolean }>();
+
     const handle = (wire: unknown, originalSession: FrameSession) => {
       const canonical = isViewRequest(wire);
       const data = canonical

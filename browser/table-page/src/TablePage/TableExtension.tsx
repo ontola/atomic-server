@@ -52,6 +52,7 @@ export const TableExtensionContext = createContext<
   | ComponentType<{
       table: Resource;
       embedded: boolean;
+      viewSubject?: string;
       children: (extension: TableExtension) => ReactNode;
     }>
   | undefined
