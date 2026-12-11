@@ -73,3 +73,16 @@ it('keeps no history without an agent', () => {
   expect(hook.result.current[0]).toEqual([]);
   expect(window.localStorage.length).toBe(0);
 });
+
+it('removes a drive under both its did:ad: and atomic: spellings', () => {
+  const hook = renderHook(() => useDriveHistory(), {
+    wrapper: wrapperFor(() => A),
+  });
+
+  act(() => hook.result.current[1]('did:ad:drive'));
+  act(() => hook.result.current[1]('atomic:drive'));
+  act(() => hook.result.current[1]('atomic:other'));
+  act(() => hook.result.current[2]('did:ad:drive'));
+
+  expect(hook.result.current[0]).toEqual(['atomic:other']);
+});

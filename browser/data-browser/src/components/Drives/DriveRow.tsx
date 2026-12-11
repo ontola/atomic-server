@@ -1,6 +1,7 @@
 import { styled } from 'styled-components';
 import { useMemo, type JSX, type MouseEvent } from 'react';
 import { core, useResources, useStore } from '@tomic/react';
+import { canonicalizeScheme } from '@tomic/lib';
 import {
   FaCheck,
   FaEllipsisVertical,
@@ -66,9 +67,10 @@ export function useDriveEntries(opened = true, fetchFirst = Infinity) {
       ),
       unavailable,
       isPrivate: subject === privateDrive,
-      selected: subject === drive,
+      selected:
+        !!drive && canonicalizeScheme(subject) === canonicalizeScheme(drive),
       hosting: unavailable
-        ? { kind: 'problem' as const, label: 'Unavailable' }
+        ? { kind: 'problem' as const, label: 'Unavailable', known: false }
         : hosting.state(subject),
     };
   });

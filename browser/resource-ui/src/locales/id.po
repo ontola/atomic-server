@@ -14519,10 +14519,6 @@ msgstr "Drive itu sendiri tetap seperti adanya."
 msgid "This drive exists only on this device. Deleting it removes its data for good: there is no other copy."
 msgstr "Drive ini hanya ada di perangkat ini. Menghapusnya akan menghilangkan datanya selamanya: tidak ada salinan lain."
 
-#: ../data-browser/src/components/Drives/DriveMenu.tsx
-msgid "Deleting this drive cannot be undone."
-msgstr "Menghapus drive ini tidak dapat dibatalkan."
-
 #. 0: deleting.label
 #: ../data-browser/src/components/Drives/DriveMenu.tsx
 msgid "Delete {0}?"
@@ -14556,3 +14552,7 @@ msgstr "Kesalahan server cloud"
 #: ../data-browser/src/helpers/managed/driveHostingState.ts
 msgid "Cloud server unknown"
 msgstr "Status server cloud tidak diketahui"
+
+#: ../data-browser/src/components/Drives/DriveMenu.tsx
+msgid "Deleting this drive cannot be undone. Paired devices and its Cloud Vault backup lose it too."
+msgstr "Menghapus drive ini tidak dapat dibatalkan. Perangkat yang dipasangkan dan cadangan Cloud Vault-nya juga kehilangan drive ini."

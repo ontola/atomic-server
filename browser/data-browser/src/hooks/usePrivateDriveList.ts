@@ -1,5 +1,6 @@
 import { useArray, useResource, useStore } from '@tomic/react';
 import { useCallback } from 'react';
+import { canonicalizeScheme } from '@tomic/lib';
 import { usePrivateDrive } from './usePrivateDrive';
 
 const arrayOpts = { commit: true } as const;
@@ -62,11 +63,11 @@ export function usePrivateDriveList(
 
   const remove = useCallback(
     (subject: string) => {
-      if (!list.includes(subject)) {
-        return;
-      }
+      const next = list.filter(
+        s => canonicalizeScheme(s) !== canonicalizeScheme(subject),
+      );
 
-      persist(list.filter(s => s !== subject));
+      if (next.length !== list.length) persist(next);
     },
     [list, persist],
   );

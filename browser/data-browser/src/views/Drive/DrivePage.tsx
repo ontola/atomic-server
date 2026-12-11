@@ -59,8 +59,8 @@ function DrivePage({ resource }: ResourcePageProps<Server.Drive>): JSX.Element {
   const [, addToHistory] = useDriveHistory();
   const canSave = !!privateDrive && !isPrivateDrive;
 
-  // A drive opened by link shows up under Recently visited, where it can be
-  // starred later, unless it is already one of My drives.
+  // A drive opened by link joins the history, so it shows in the drive list
+  // and can be starred later, unless it is already one of My drives.
   useEffect(() => {
     if (canSave && !isSaved) {
       addToHistory(resource.subject);

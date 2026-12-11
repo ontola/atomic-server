@@ -92,7 +92,7 @@ export function useDriveHostingStates() {
       if (offered && !current)
         labels.push(unavailable ? 'Cloud unknown' : 'Checking cloud…');
 
-      return { kind, label: labels.join(' · ') };
+      return { kind, label: labels.join(' · '), known: !offered || !!current };
     },
   };
 }

@@ -1,5 +1,6 @@
 import { useState, type MouseEvent } from 'react';
 import { useStore } from '@tomic/react';
+import { canonicalizeScheme } from '@tomic/lib';
 import { FaTrash, FaXmark } from 'react-icons/fa6';
 import toast from 'react-hot-toast';
 // Not the routed menu: its Back entry would be popped by the drive picker
@@ -14,6 +15,8 @@ import {
   ConfirmationDialogTheme,
 } from '@tomic/resource-ui/components/ConfirmationDialog';
 import { useVaultBackedUp } from '../../helpers/managed/useVaultBackedUp';
+import { forgetPeerLink } from '../../helpers/browserPeerSync';
+import { isOriginWithoutNode } from '../../helpers/originNode';
 import { useForgetDrive } from '../../hooks/useForgetDrive';
 import { useHasPairedDevice } from '../../hooks/useHasPairedDevice';
 import type { DriveEntry } from './DriveRow';
@@ -32,10 +35,22 @@ export function useDriveMenu() {
     id: number;
   }>();
   const [deleting, setDeleting] = useState<DriveEntry>();
-  // Say the data exists only on this device exactly when that is true: no
-  // Cloud Vault backup and no paired device for it.
+  // "Only on this device" only when known: no backup, no pairing, no server
+  // copy (a drive made local keeps one on its node: needs a node-less origin).
   const backedUp = useVaultBackedUp(deleting?.subject, !!deleting);
   const paired = useHasPairedDevice(deleting?.subject);
+  const onlyHere =
+    backedUp === false &&
+    !paired &&
+    !!deleting?.hosting.known &&
+    deleting.hosting.kind === 'local' &&
+    isOriginWithoutNode(store.getServerUrl());
+  const me = store.getAgent()?.subject;
+  // The destroy reaches every linked copy, so only the creator gets Delete.
+  const owns = (entry: DriveEntry) =>
+    !!me &&
+    canonicalizeScheme(entry.resource?.getCreatedBy() ?? '') ===
+      canonicalizeScheme(me);
 
   const deleteDrive = async (entry: DriveEntry) => {
     try {
@@ -67,7 +82,9 @@ export function useDriveMenu() {
           disabled: true,
           onClick: () => undefined,
         }
-      : store.isUnhostedDrive(entry.subject) && !entry.unavailable
+      : store.isUnhostedDrive(entry.subject) &&
+          !entry.unavailable &&
+          owns(entry)
         ? {
             id: 'drive-delete',
             label: 'Delete drive',
@@ -80,7 +97,10 @@ export function useDriveMenu() {
             label: 'Remove from my list',
             helper: 'The drive itself stays as it is.',
             icon: <FaXmark />,
-            onClick: () => forget(entry.subject),
+            onClick: () => {
+              forget(entry.subject);
+              forgetPeerLink(store, entry.subject);
+            },
           };
 
   const menu = (
@@ -101,15 +121,16 @@ export function useDriveMenu() {
           title={`Delete ${deleting.label}?`}
           confirmLabel='Delete drive'
           theme={ConfirmationDialogTheme.Alert}
+          confirmDisabled={backedUp === undefined}
           onConfirm={() => void deleteDrive(deleting)}
           bindShow={show => {
             if (!show) setDeleting(undefined);
           }}
         >
           <p data-testid='delete-drive-warning'>
-            {backedUp === false && !paired
+            {onlyHere
               ? 'This drive exists only on this device. Deleting it removes its data for good: there is no other copy.'
-              : 'Deleting this drive cannot be undone.'}
+              : 'Deleting this drive cannot be undone. Paired devices and its Cloud Vault backup lose it too.'}
           </p>
         </ConfirmationDialog>
       )}

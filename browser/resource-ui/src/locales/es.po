@@ -14524,10 +14524,6 @@ msgstr "La unidad en sí no cambia."
 msgid "This drive exists only on this device. Deleting it removes its data for good: there is no other copy."
 msgstr "Esta unidad solo existe en este dispositivo. Al eliminarla, sus datos se pierden para siempre: no hay otra copia."
 
-#: ../data-browser/src/components/Drives/DriveMenu.tsx
-msgid "Deleting this drive cannot be undone."
-msgstr "Eliminar esta unidad no se puede deshacer."
-
 #. 0: deleting.label
 #: ../data-browser/src/components/Drives/DriveMenu.tsx
 msgid "Delete {0}?"
@@ -14561,3 +14557,7 @@ msgstr "Error del servidor en la nube"
 #: ../data-browser/src/helpers/managed/driveHostingState.ts
 msgid "Cloud server unknown"
 msgstr "Estado del servidor en la nube desconocido"
+
+#: ../data-browser/src/components/Drives/DriveMenu.tsx
+msgid "Deleting this drive cannot be undone. Paired devices and its Cloud Vault backup lose it too."
+msgstr "Eliminar esta unidad no se puede deshacer. Los dispositivos vinculados y su copia de seguridad en Cloud Vault también la pierden."

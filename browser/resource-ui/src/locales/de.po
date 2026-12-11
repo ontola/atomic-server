@@ -14527,10 +14527,6 @@ msgstr "Das Laufwerk selbst bleibt, wie es ist."
 msgid "This drive exists only on this device. Deleting it removes its data for good: there is no other copy."
 msgstr "Dieses Laufwerk gibt es nur auf diesem Gerät. Wenn du es löschst, sind seine Daten endgültig weg: Es gibt keine andere Kopie."
 
-#: ../data-browser/src/components/Drives/DriveMenu.tsx
-msgid "Deleting this drive cannot be undone."
-msgstr "Das Löschen dieses Laufwerks kann nicht rückgängig gemacht werden."
-
 #. 0: deleting.label
 #: ../data-browser/src/components/Drives/DriveMenu.tsx
 msgid "Delete {0}?"
@@ -14564,3 +14560,7 @@ msgstr "Cloud-Server-Fehler"
 #: ../data-browser/src/helpers/managed/driveHostingState.ts
 msgid "Cloud server unknown"
 msgstr "Cloud-Server-Status unbekannt"
+
+#: ../data-browser/src/components/Drives/DriveMenu.tsx
+msgid "Deleting this drive cannot be undone. Paired devices and its Cloud Vault backup lose it too."
+msgstr "Das Löschen dieses Laufwerks kann nicht rückgängig gemacht werden. Gekoppelte Geräte und die Cloud-Vault-Sicherung verlieren es ebenfalls."

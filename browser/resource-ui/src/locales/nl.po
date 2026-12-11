@@ -14530,10 +14530,6 @@ msgstr "De schijf zelf blijft zoals hij is."
 msgid "This drive exists only on this device. Deleting it removes its data for good: there is no other copy."
 msgstr "Deze schijf bestaat alleen op dit apparaat. Als je hem verwijdert, zijn de gegevens voorgoed weg: er is geen andere kopie."
 
-#: ../data-browser/src/components/Drives/DriveMenu.tsx
-msgid "Deleting this drive cannot be undone."
-msgstr "Het verwijderen van deze schijf kan niet ongedaan worden gemaakt."
-
 #. 0: deleting.label
 #: ../data-browser/src/components/Drives/DriveMenu.tsx
 msgid "Delete {0}?"
@@ -14567,3 +14563,7 @@ msgstr "Cloudserver-fout"
 #: ../data-browser/src/helpers/managed/driveHostingState.ts
 msgid "Cloud server unknown"
 msgstr "Cloudserverstatus onbekend"
+
+#: ../data-browser/src/components/Drives/DriveMenu.tsx
+msgid "Deleting this drive cannot be undone. Paired devices and its Cloud Vault backup lose it too."
+msgstr "Het verwijderen van deze schijf kan niet ongedaan worden gemaakt. Gekoppelde apparaten en de Cloud Vault-back-up raken hem ook kwijt."

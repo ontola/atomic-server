@@ -14524,10 +14524,6 @@ msgstr "Le lecteur lui-même reste tel quel."
 msgid "This drive exists only on this device. Deleting it removes its data for good: there is no other copy."
 msgstr "Ce lecteur n’existe que sur cet appareil. Le supprimer efface ses données définitivement : il n’en existe aucune autre copie."
 
-#: ../data-browser/src/components/Drives/DriveMenu.tsx
-msgid "Deleting this drive cannot be undone."
-msgstr "La suppression de ce lecteur est irréversible."
-
 #. 0: deleting.label
 #: ../data-browser/src/components/Drives/DriveMenu.tsx
 msgid "Delete {0}?"
@@ -14561,3 +14557,7 @@ msgstr "Erreur du serveur cloud"
 #: ../data-browser/src/helpers/managed/driveHostingState.ts
 msgid "Cloud server unknown"
 msgstr "État du serveur cloud inconnu"
+
+#: ../data-browser/src/components/Drives/DriveMenu.tsx
+msgid "Deleting this drive cannot be undone. Paired devices and its Cloud Vault backup lose it too."
+msgstr "La suppression de ce lecteur est irréversible. Les appareils associés et sa sauvegarde Cloud Vault le perdent aussi."

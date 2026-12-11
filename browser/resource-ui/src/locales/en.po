@@ -14530,10 +14530,6 @@ msgstr "The drive itself stays as it is."
 msgid "This drive exists only on this device. Deleting it removes its data for good: there is no other copy."
 msgstr "This drive exists only on this device. Deleting it removes its data for good: there is no other copy."
 
-#: ../data-browser/src/components/Drives/DriveMenu.tsx
-msgid "Deleting this drive cannot be undone."
-msgstr "Deleting this drive cannot be undone."
-
 #. 0: deleting.label
 #: ../data-browser/src/components/Drives/DriveMenu.tsx
 msgid "Delete {0}?"
@@ -14567,3 +14563,7 @@ msgstr "Cloud server error"
 #: ../data-browser/src/helpers/managed/driveHostingState.ts
 msgid "Cloud server unknown"
 msgstr "Cloud server unknown"
+
+#: ../data-browser/src/components/Drives/DriveMenu.tsx
+msgid "Deleting this drive cannot be undone. Paired devices and its Cloud Vault backup lose it too."
+msgstr "Deleting this drive cannot be undone. Paired devices and its Cloud Vault backup lose it too."

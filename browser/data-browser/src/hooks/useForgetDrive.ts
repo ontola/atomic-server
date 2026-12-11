@@ -42,18 +42,17 @@ export function useForgetDrive(): (subject: string, leave?: boolean) => void {
   const { drive, setDrive } = useSettings();
   const { privateDrive } = usePrivateDrive();
   const navigate = useNavigateWithTransition();
-  const [savedDrives, , unsaveDrive] = useSavedDrives();
-  const [history, , removeFromHistory] = useDriveHistory();
+  const [, , unsaveDrive] = useSavedDrives();
+  const [, , removeFromHistory] = useDriveHistory();
 
-  return (subject, leave = subject === drive) => {
-    // One drive can be stored as `did:ad:` or `atomic:`; match any spelling.
-    const key = canonicalizeScheme(subject);
-    const same = (d: string) => canonicalizeScheme(d) === key;
-    const saved = savedDrives.find(same);
-
-    if (saved) unsaveDrive(saved);
-
-    removeFromHistory(history.find(same) ?? subject);
+  // Both remove every spelling (`did:ad:` / `atomic:`) of the drive.
+  return (
+    subject,
+    leave = !!drive &&
+      canonicalizeScheme(subject) === canonicalizeScheme(drive),
+  ) => {
+    unsaveDrive(subject);
+    removeFromHistory(subject);
     forgetOnAccount(subject);
 
     if (!leave || !privateDrive) return;
