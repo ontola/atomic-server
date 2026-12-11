@@ -74,6 +74,8 @@ interface SearchBoxWindowProps {
   searchValue: string;
   isA?: string;
   scopes?: string[];
+  /** The drive to search in; the open drive by default. */
+  drive?: string;
   placeholder?: string;
   allowsOnly?: string[];
   triggerRef: RefObject<HTMLButtonElement | null>;
@@ -92,6 +94,7 @@ export function SearchBoxWindow({
   onChange,
   isA,
   scopes,
+  drive: driveProp,
   placeholder,
   triggerRef,
   allowsOnly,
@@ -99,7 +102,8 @@ export function SearchBoxWindow({
   onSelect,
   onCreateItem,
 }: SearchBoxWindowProps): JSX.Element {
-  const { drive } = useSettings();
+  const { drive: openDrive } = useSettings();
+  const drive = driveProp ?? openDrive;
   const store = useStore();
 
   const [index, setIndex] = useState<number | undefined>(undefined);
@@ -461,7 +465,7 @@ const ServerSearchUnit = ({
       // If a classtype is given we want to prefill the searchbox with data.
       allowEmptyQuery: !!isA,
     }),
-    [isA, scopes],
+    [isA, scopes, drive],
   );
 
   const { results, error } = useServerSearch(searchValue, searchOptions);

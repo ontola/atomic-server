@@ -10,7 +10,8 @@ import { subscribeAssignDialog } from './assignDialogState';
 
 /**
  * Shows the agent picker when something calls `openAssignDialog(subject)`.
- * The picker is the Assignees field's own (you, then the drive's people);
+ * The picker is the Assignees field's own (you, then the people of the
+ * resource's drive, which need not be the open one);
  * picking someone adds them to `task/v1/assignees` on that resource, whatever
  * its class.
  */
@@ -55,6 +56,7 @@ function AssignDialog({
     if (!open) onClosedRef.current();
   }, []);
   const [dialogProps, show, close] = useDialog({ bindShow });
+  const drive = useDriveOf(subject);
 
   useEffect(() => {
     show();
@@ -85,6 +87,7 @@ function AssignDialog({
             autoFocus
             value={undefined}
             isA={core.classes.agent}
+            drive={drive}
             placeholder='Search people'
             onChange={assign}
           />
@@ -97,6 +100,33 @@ function AssignDialog({
       </Dialog.Actions>
     </Dialog>
   );
+}
+
+/**
+ * The drive `subject` lives in: the root of its parent chain. Undefined until
+ * known (the picker then searches the open drive).
+ */
+function useDriveOf(subject: string): string | undefined {
+  const store = useStore();
+  const [drive, setDrive] = useState<string>();
+
+  useEffect(() => {
+    let live = true;
+
+    store
+      .getResource(subject)
+      .then(resource => store.getResourceAncestry(resource))
+      .then(ancestry => {
+        if (live) setDrive(ancestry.at(-1));
+      })
+      .catch(() => undefined);
+
+    return () => {
+      live = false;
+    };
+  }, [store, subject]);
+
+  return drive;
 }
 
 const Padded = styled.div`
