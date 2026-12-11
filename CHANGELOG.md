@@ -61,6 +61,8 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 - `nix run github:ontola/atomic-server` builds again: the flake no longer trips over cargo-auditable and includes the file `build.rs` embeds.
 - The Flutter / Dart packages are on pub.dev as Atomic Sync: `flutter pub add atomic_sync_flutter atomic_sync`. They were renamed (`atomic_store` is now `atomic_sync`, `atomic_store_flutter` is `atomic_sync_flutter`, and `atomic_flutter` is `atomic_sync_ui`), the published bridge takes `atomic_lib` from crates.io, and each release attaches signed precompiled native libraries for Android, iOS, macOS and Linux, so an app needs no checkout of this repository and, without rustup, no Rust. Apps that pin these packages by git ref must change their imports and dependency names; on iOS and macOS run `pod install` again. The release workflow publishes them (`tools/prepare-dart-publish.mjs`, docs: Flutter, 'Releasing the packages').
 
+- If saving a new blank table fails, the dialog keeps the draft open. Retrying reuses the table and its row class.
+
 - Sandboxed collection views can read declared relations. The Issues list shows comment counts and unread indicators through the same scoped API.
 
 - The sandboxed Timer uses the same table grid and timer controls as the built-in view, with totals aligned under their columns.
