@@ -18,15 +18,7 @@ import { sameOrigin } from '../../helpers/serverUrl';
  */
 export async function prepareTemplateDrive(store: Store): Promise<boolean> {
   const serverUrl = store.getServerUrl();
-  const deadline = AbortSignal.timeout(10_000);
-  const info = await fetchManagedInfo(serverUrl, deadline);
-  // A stalled node has not told us whether it accepts new drives. Stop before
-  // writing anything so retrying is safe.
-  if (deadline.aborted)
-    throw new Error(
-      'The server did not respond. Try creating the drive again.',
-    );
-
+  const info = await fetchManagedInfo(serverUrl);
   const stayLocal = info.managed || isOriginWithoutNode(serverUrl);
   if (!info.managed) return stayLocal;
 

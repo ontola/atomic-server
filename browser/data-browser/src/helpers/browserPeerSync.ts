@@ -338,7 +338,14 @@ export async function driveUsesCloudServer(
   let managed = managedByOrigin.get(serverUrl);
 
   if (!managed) {
-    managed = fetchManagedInfo(serverUrl).then(info => info.managed);
+    managed = fetchManagedInfo(serverUrl).then(
+      info => info.managed,
+      () => {
+        managedByOrigin.delete(serverUrl);
+
+        return false;
+      },
+    );
     managedByOrigin.set(serverUrl, managed);
   }
 

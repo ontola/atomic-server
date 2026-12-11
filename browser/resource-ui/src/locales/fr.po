@@ -14536,6 +14536,8 @@ msgstr "Ce lecteur n’est pas sauvegardé. Il lui faut {0}, et Cloud Vault stoc
 msgid "New changes are not being backed up. They need {0}, and Cloud Vault stores at most {1} in one backup."
 msgstr "Les nouvelles modifications ne sont pas sauvegardées. Il leur faut {0}, et Cloud Vault stocke au plus {1} par sauvegarde."
 
+#: ../data-browser/src/helpers/managedServer.ts
+#: ../data-browser/src/views/InvitePage.tsx
 #: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
 msgid "Server timed out. Try again"
 msgstr "Le serveur n’a pas répondu à temps. Réessayer"

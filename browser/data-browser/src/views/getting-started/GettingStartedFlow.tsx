@@ -197,33 +197,27 @@ export function GettingStartedFlow({
 
   useEffect(() => {
     const controller = new AbortController();
-    const timer = setTimeout(() => {
-      controller.abort();
-      setNodeAnswer({
-        server: baseURL,
-        attempt: nodeLookupAttempt,
-        target: null,
-      });
-    }, 10_000);
+    void fetchManagedInfo(baseURL, controller.signal).then(
+      info => {
+        if (controller.signal.aborted) return;
+        setNodeAnswer({
+          server: baseURL,
+          attempt: nodeLookupAttempt,
+          target: accountCreationTarget(info),
+        });
+        setKnownPortalUrl(getAccountServiceUrl(info));
+      },
+      () => {
+        if (!controller.signal.aborted)
+          setNodeAnswer({
+            server: baseURL,
+            attempt: nodeLookupAttempt,
+            target: null,
+          });
+      },
+    );
 
-    void fetchManagedInfo(baseURL, controller.signal).then(info => {
-      if (controller.signal.aborted) return;
-      clearTimeout(timer);
-      setNodeAnswer({
-        server: baseURL,
-        attempt: nodeLookupAttempt,
-        target: accountCreationTarget(info),
-      });
-      // The remembered provider covers the desktop and Android apps: their
-      // embedded node names no portal, and the build may not either, but a
-      // device that linked once knows exactly where its account lives.
-      setKnownPortalUrl(getAccountServiceUrl(info));
-    });
-
-    return () => {
-      clearTimeout(timer);
-      controller.abort();
-    };
+    return () => controller.abort();
   }, [baseURL, nodeLookupAttempt]);
   // A user who just verified their email via the managed portal lands at
   // /app/welcome?from_portal=true. Skip the generic Create/Sign-in choice and go

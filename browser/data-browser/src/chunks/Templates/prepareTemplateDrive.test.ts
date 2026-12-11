@@ -62,21 +62,11 @@ beforeEach(() => {
 describe('template drive preparation', () => {
   it('stops creation when the node does not answer the hosting check', async () => {
     const store = fixture();
-    const expired = AbortSignal.abort(
-      new DOMException('Timed out', 'TimeoutError'),
-    );
-    const deadline = vi.spyOn(AbortSignal, 'timeout').mockReturnValue(expired);
-
-    try {
-      await expect(prepareTemplateDrive(store)).rejects.toThrow(
-        'Try creating the drive again',
-      );
-      expect(fetchManagedInfo).toHaveBeenCalledWith(node, expired);
-      expect(getManagedEnrollments).not.toHaveBeenCalled();
-      expect(store.makeDriveLocal).not.toHaveBeenCalled();
-    } finally {
-      deadline.mockRestore();
-    }
+    const timeout = new DOMException('Timed out', 'TimeoutError');
+    vi.mocked(fetchManagedInfo).mockRejectedValueOnce(timeout);
+    await expect(prepareTemplateDrive(store)).rejects.toBe(timeout);
+    expect(getManagedEnrollments).not.toHaveBeenCalled();
+    expect(store.makeDriveLocal).not.toHaveBeenCalled();
   });
 
   it('verifies the unenrolled home before creating a browser-only drive', async () => {

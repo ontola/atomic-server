@@ -14531,6 +14531,8 @@ msgstr "Drive ini tidak dicadangkan. Drive ini memerlukan {0}, dan Cloud Vault m
 msgid "New changes are not being backed up. They need {0}, and Cloud Vault stores at most {1} in one backup."
 msgstr "Perubahan baru tidak dicadangkan. Perubahan ini memerlukan {0}, dan Cloud Vault menyimpan paling banyak {1} dalam satu cadangan."
 
+#: ../data-browser/src/helpers/managedServer.ts
+#: ../data-browser/src/views/InvitePage.tsx
 #: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
 msgid "Server timed out. Try again"
 msgstr "Server tidak merespons tepat waktu. Coba lagi"

@@ -149,17 +149,19 @@ export const AppSettingsContextProvider = (
       ? (import.meta.env.VITE_ATOMIC_SERVER_URL ?? getLocalServerOrigin())
       : getLocalServerOrigin();
 
-    fetchManagedInfo(currentOrigin).then(info => {
-      // Only the node this app is served from names its portal. See
-      // rememberManagedPortalUrl.
-      rememberManagedPortalUrl(info.portalUrl);
+    fetchManagedInfo(currentOrigin)
+      .then(info => {
+        // Only the node this app is served from names its portal. See
+        // rememberManagedPortalUrl.
+        rememberManagedPortalUrl(info.portalUrl);
 
-      if (isAtomicServer(info)) {
-        serverURLStorage.addKnownServer(currentOrigin);
-      } else {
-        serverURLStorage.removeKnownServer(currentOrigin);
-      }
-    });
+        if (isAtomicServer(info)) {
+          serverURLStorage.addKnownServer(currentOrigin);
+        } else {
+          serverURLStorage.removeKnownServer(currentOrigin);
+        }
+      })
+      .catch(() => {});
   }, []);
 
   const setServer = useCallback(

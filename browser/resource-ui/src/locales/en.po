@@ -14542,6 +14542,8 @@ msgstr "This drive is not backed up. It needs {0}, and Cloud Vault stores at mos
 msgid "New changes are not being backed up. They need {0}, and Cloud Vault stores at most {1} in one backup."
 msgstr "New changes are not being backed up. They need {0}, and Cloud Vault stores at most {1} in one backup."
 
+#: ../data-browser/src/helpers/managedServer.ts
+#: ../data-browser/src/views/InvitePage.tsx
 #: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
 msgid "Server timed out. Try again"
 msgstr "Server timed out. Try again"

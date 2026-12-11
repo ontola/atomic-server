@@ -1013,12 +1013,14 @@ export function SyncSettings({
     let cancelled = false;
 
     const poll = () =>
-      fetchManagedInfo(serverUrl).then(info => {
-        if (cancelled) return;
+      fetchManagedInfo(serverUrl)
+        .then(info => {
+          if (cancelled) return;
 
-        setManagedInfo(prev => sameInfo(prev, info));
-        setManagedInfoServer(serverUrl);
-      });
+          setManagedInfo(prev => sameInfo(prev, info));
+          setManagedInfoServer(serverUrl);
+        })
+        .catch(() => {});
 
     void poll();
 
@@ -1842,7 +1844,9 @@ export function SyncSettings({
       setPeerSyncResult('Error: could not disconnect that device');
     }
 
-    fetchManagedInfo(serverUrl).then(setManagedInfo);
+    fetchManagedInfo(serverUrl)
+      .then(setManagedInfo)
+      .catch(() => {});
   }
 
   async function syncWithPeer(input: string) {
