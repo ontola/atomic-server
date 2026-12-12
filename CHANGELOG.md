@@ -8,6 +8,9 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 ## UNRELEASED
 
 - Android: debug and local builds of the Flutter app are now `io.ontola.atomic.dev`, so they no longer block installing the Play version.
+- Sync: a local edit made while a batch of remote changes was being applied (WS catch-up, Flutter, the browser database) is no longer overwritten by it.
+- Sync: a node that does not hold a drive no longer answers "in sync" for it; it says the drive is not held here. A sync probe no longer enrolls the drive.
+- Iroh sync: a connection that ends in the middle of an exchange, and a push the other device refused (quota, not enrolled) or never confirmed, are reported as failures instead of a completed sync, and the peer is not marked as synced.
 - When the local database's WASM crashes (a Rust panic or abort in the worker), the tab starts a fresh database worker instead of leaving every later read to time out with "ClientDb worker did not answer ... within 10s". The requests the crashed worker held fail at once; after three crashes the tab stops using the local database and reads from the server.
 - When the page's Loro engine crashes (`RuntimeError: unreachable` in loro-wasm), the tab now says so once and offers to reload, instead of failing every later edit and incoming update. It stops applying incoming state and draining the outbox until the reload (queued writes stay in the local database), and reports the crash to Sentry once instead of on every later Loro call. Loro (`loro-crdt`) is upgraded from 1.12.1 to 1.18.0 in the web app, which fixes a set of panics that left the engine unusable, among them lock-order checks that ran in release builds; the Rust `loro` crate stays at 1.12 (same binary formats).
 - Tighten what a fetch from another host may store, and what a rejected commit says back.
