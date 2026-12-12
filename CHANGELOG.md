@@ -7,6 +7,7 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+- When you change local databases, the browser checks empty tables against the server until the new database has synced. A failed local write or a pending upload no longer appears as a completed drive sync.
 - When the local database's WASM crashes (a Rust panic or abort in the worker), the tab starts a fresh database worker instead of leaving every later read to time out with "ClientDb worker did not answer ... within 10s". The requests the crashed worker held fail at once; after three crashes the tab stops using the local database and reads from the server.
 - When the page's Loro engine crashes (`RuntimeError: unreachable` in loro-wasm), the tab now says so once and offers to reload, instead of failing every later edit and incoming update. It stops applying incoming state and draining the outbox until the reload (queued writes stay in the local database), and reports the crash to Sentry once instead of on every later Loro call. Loro (`loro-crdt`) is upgraded from 1.12.1 to 1.18.0 in the web app, which fixes a set of panics that left the engine unusable, among them lock-order checks that ran in release builds; the Rust `loro` crate stays at 1.12 (same binary formats).
 - Tighten what a fetch from another host may store, and what a rejected commit says back.
