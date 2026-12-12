@@ -1,23 +1,25 @@
 # Interpreting a Drive after sync or restore
 
-Drive sync and Vault backup should preserve the definitions a fresh store needs to interpret the transferred data offline. Start with the readable Drive root and its readable descendants, identified through the parent hierarchy. Then find the definitions used by those Resources, including definitions whose parent belongs to another Drive.
+A device that receives a Drive should be able to interpret its hash-identified fields offline. For example, an Issues table can use a Property defined under an Ontology on another Drive. A fresh replica should know that `priority` is an integer even if it has never connected to the Ontology's host.
 
-| When the data uses… | What the receiving store should be able to resolve |
-| --- | --- |
-| A Property as a field | The Property and its datatype, so an offline editor can validate the field. |
-| A Class in `isA` | The Class definition and the Properties it declares, so a client can interpret the schema even for fields that have no value yet. |
-| A Collection whose query is needed to interpret a field or view | The Collection definition, including the Properties and Classes used by its filters and sort order. Query results still depend on the data available to the reader. |
+## What travels
 
-Apply the same rule to the included definitions. Track visited subjects so shared definitions and cycles are processed once. A link to an ordinary Resource, or its appearance on a page of Collection results, does not by itself require copying it.
+For each distinct `atomic:prop:` used by the Drive, send the [Property identity](../schema/property-identity.md) fields under its canonical ID. These are the parent namespace, shortname and datatype. Include fields declared in `requires` or `recommends` on a readable Class even before a row uses them.
 
-Read permission on a Drive does not grant read permission on a definition held elsewhere. Send only definition data that the sync recipient or backup audience may read. Keep the definition’s identifier and parent intact. For content-addressed definitions, verify the fields covered by the identifier before using them. If a necessary definition is unavailable, the receiver should treat it as unresolved.
+The identity fields of a hash-identified Property are publicly readable. A node can supply them from a verified cache without consulting permissions on the defining resource. Drive membership and the recipient's read rights still determine which rows contribute to the inventory. Labels, descriptions, grants and history stay with the original resource.
 
-For example, suppose an Issue on Drive B has a custom integer Property defined on Drive A. Sync B to an empty store, or restore B’s backup into one. With A offline, the editor should still accept an integer for that Property and reject text. An incremental transfer that introduces a new Property should also supply its definition when permitted.
+[Classes](../schema/classes.md), Ontologies and Collections keep their current identifiers and access rules. Their definitions travel as ordinary resources when included in the Drive. A URL alone cannot authenticate a copy of an external Class or Ontology. An external definition can therefore remain unresolved offline.
 
-## Implementation coverage
+## When to send the inventory
 
-The [combined sync and Vault implementation](https://github.com/ontola/atomic-server/pull/2858) transfers the ontology identifier, shortname and datatype that identify a readable `atomic:prop:` field. WebSocket, Iroh and WebRTC reconciliation pushes can carry those fields with the row that uses the Property. For subsequent edits, WebSocket and Iroh peers advertising `update-properties` can receive definitions in a live `UPDATE`. A browser sending a signed edit over WebRTC can include definitions if the recipient advertises `commit-properties`.
+Each node proactively sends the schema its peer needs **once per Drive per connection** when the peer supports schema exchange. A matching Drive hash or an empty row diff still allows a fresh cache to be populated. Repeated probes and live edits reuse the cache. A new connection discovers fields introduced since the previous exchange. Older peers continue to exchange data with their existing frames.
 
-Browser-to-server WebSocket uploads still omit definitions. A reconciliation that finds no changed rows sends no definitions either. A fresh replica can resolve the datatype offline once it has accepted a row and verified the accompanying definition.
+For Cloud Vault, store one shared inventory inside each encrypted checkpoint or incremental pack. Restore the inventory when opening the pack. A subsequent backup can reuse cached identities even if the original Ontology is unavailable. Older packs can lack the inventory.
 
-Vault carries the same fields in checkpoints and incremental packs when the backup audience may read them. General Class and Collection dependency transfer remains open.
+## Verification
+
+Recompute each Property ID from its three identity fields. Discard mismatches and keep valid entries in a cache keyed by ID. Verify a cached entry on lookup. A cached identity supplies datatype information without creating an editable resource or granting access to the defining Drive.
+
+To check the result, sync an Issues Drive to an empty store and separately restore its checkpoint and a later incremental pack. With the schema host offline, both copies should resolve the same Property IDs and datatypes. A damaged definition must leave its field unresolved unless another valid copy exists.
+
+[Implementation and wire format in #2858](https://github.com/ontola/atomic-server/pull/2858).
