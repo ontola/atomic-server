@@ -146,8 +146,38 @@ void main() {
     }
   });
 
+  test('two confirmed records for one pack are downloaded and counted once',
+      () async {
+    final path = '$_base/lanes/${'aa' * 32}/seg-000001.pack';
+    final pack = {..._object(1), 'kind': 'pack', 'object_key': path};
+    final duplicate = {...pack, 'object_id': 'object-2'};
+    final progress = <(int, int)>[];
+    var reads = 0;
+    final client = _linked(MockClient((request) async {
+      if (request.url.path == '$_path/objects') {
+        return _json([pack, duplicate]);
+      }
+      if (request.url.path == '$_path/download-urls') {
+        expect(jsonDecode(request.body)['object_ids'], ['object-1']);
+        return _json({
+          'downloads': [
+            {..._signed(1), ...pack}
+          ]
+        });
+      }
+      reads++;
+      return http.Response.bytes([1, 2], 200);
+    }));
+    final objects = await client.vaultObjects(_pseudo);
+    expect(objects.single.key, path);
+    await client.downloadVaultObjects(_pseudo, objects, _consume,
+        onProgress: (done, total) => progress.add((done, total)));
+    expect(reads, 1);
+    expect(progress, [(1, 1)]);
+  });
+
   test(
-      'checks listing namespace, size, key format and uniqueness before saving',
+      'checks listing namespace, size, key format and ID uniqueness before saving',
       () async {
     var listing = [
       _object(1),
@@ -179,7 +209,8 @@ void main() {
     for (final invalid in [
       {'object_key': 'vault/${'ab' * 32}/checkpoints/ckpt-000002.loro'},
       {'object_key': '$_base/checkpoints/../ckpt-000002.loro'},
-      {'object_key': _object(1)['object_key']},
+      {'object_key': _object(1)['object_key'], 'size_bytes': 3},
+      {'object_key': _object(1)['object_key'], 'key_epoch': 5},
       {'object_id': 'object-1'},
       {'size_bytes': 64 * 1024 * 1024 + 1},
       {'key_epoch': 0},

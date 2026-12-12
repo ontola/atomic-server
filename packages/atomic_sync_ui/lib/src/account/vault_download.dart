@@ -48,9 +48,13 @@ final _vaultNames = {
   'dictionary': RegExp(r'^dictionaries/dict-\d{1,10}\.zstd$'),
 };
 
-void _checkObjects(String pseudonym, List<AtomicVaultObject> objects) {
+/// Older uploads could leave several confirmed records for a single
+/// storage key. Only one file exists at that path. Validate every record
+/// and stage it once, never letting concurrent writers open the same file.
+List<AtomicVaultObject> _validatedObjects(
+    String pseudonym, Iterable<AtomicVaultObject> objects) {
   final ids = <String>{};
-  final keys = <String>{};
+  final byKey = <String, AtomicVaultObject>{};
   final prefix = 'vault/$pseudonym/';
   final id = RegExp(r'^[A-Za-z0-9_-]{1,128}$');
   for (final o in objects) {
@@ -61,11 +65,17 @@ void _checkObjects(String pseudonym, List<AtomicVaultObject> objects) {
         o.sizeBytes > 64 * 1024 * 1024 ||
         o.keyEpoch < 1 ||
         o.keyEpoch > 0xffffffff ||
-        !ids.add(o.id) ||
-        !keys.add(o.key)) {
+        !ids.add(o.id)) {
       throw const FormatException('Invalid Cloud Vault object list');
     }
+    final first = byKey.putIfAbsent(o.key, () => o);
+    if (first.kind != o.kind ||
+        first.keyEpoch != o.keyEpoch ||
+        first.sizeBytes != o.sizeBytes) {
+      throw const FormatException('Conflicting Cloud Vault objects');
+    }
   }
+  return byKey.values.toList();
 }
 
 void _checkVaultListing(int status) {

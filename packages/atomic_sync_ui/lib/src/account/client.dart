@@ -667,9 +667,7 @@ class AtomicAccountClient {
 
   Future<List<AtomicVaultObject>> vaultObjects(String pseudonym) async {
     final rows = await _list(_vaultPath(pseudonym, 'objects'), 'objects');
-    final objects = rows.map(AtomicVaultObject._parse).toList();
-    _checkObjects(pseudonym, objects);
-    return objects;
+    return _validatedObjects(pseudonym, rows.map(AtomicVaultObject._parse));
   }
 
   /// Streams sealed objects to [save] with at most four writes in flight.
@@ -681,8 +679,7 @@ class AtomicAccountClient {
       Future<void> Function(AtomicVaultObject, Stream<List<int>>) save,
       {void Function(int done, int total)? onProgress}) async {
     final path = _vaultPath(pseudonym, 'download-urls');
-    final requested = List<AtomicVaultObject>.of(objects);
-    _checkObjects(pseudonym, requested);
+    final requested = _validatedObjects(pseudonym, objects);
     var done = 0;
     // The portal signs at most 64 objects per call, and URLs expire. Sign
     // each batch only after the previous one has finished downloading.
