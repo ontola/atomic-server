@@ -18,6 +18,9 @@ import {
   createPeerLink,
   parsePeerLink,
   savePeerLink,
+  savedPeerLinks,
+  forgetPeerLink,
+  resumePeerLinks,
   configuredPeerSignalingUrl,
   requirePeerSignalingUrl,
   PEER_SIGNALING_SETTING,
@@ -60,6 +63,36 @@ it('reuses the group room and lets a member issue an invitation naming themselve
   });
   savePeerLink(store, result.link);
   expect(window.dispatchEvent).toHaveBeenCalledOnce();
+});
+
+it('forgets and closes the peer link of a drive under either spelling', () => {
+  const saved = new Map<string, string>();
+  vi.stubGlobal('localStorage', {
+    getItem: (key: string) => saved.get(key) ?? null,
+    setItem: (key: string, value: string) => saved.set(key, value),
+  });
+  vi.stubGlobal('window', { dispatchEvent: vi.fn() });
+  const store = {
+    getAgent: () => ({ subject: 'did:ad:agent:me' }),
+    getClientDb: () => ({}),
+  } as unknown as Store;
+  const link = (drive: string) => ({
+    drive,
+    room: 'a'.repeat(64),
+    signalingUrl: 'wss://signal.example/webrtc-signal',
+  });
+  const close = vi.fn();
+  vi.mocked(BrowserPeerSync).mockImplementation(function () {
+    return { close } as unknown as BrowserPeerSync;
+  });
+  savePeerLink(store, link('did:ad:joined'));
+  savePeerLink(store, link('did:ad:kept'));
+  resumePeerLinks(store);
+
+  forgetPeerLink(store, 'atomic:joined');
+
+  expect(savedPeerLinks(store).map(l => l.drive)).toEqual(['did:ad:kept']);
+  expect(close).toHaveBeenCalledOnce();
 });
 
 it('contacts nobody unless a service is configured', () => {

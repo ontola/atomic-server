@@ -117,23 +117,23 @@ export const appActions: ActionDefinition[] = [
   },
   settingsAction(
     'profile',
-    () => 'Profile settings',
-    () => 'Your name, avatar and signing out.',
+    () => 'Profile & account',
+    () => 'Your name, avatar, signing in and out.',
   ),
   settingsAction(
     'account',
-    () => 'Account & security',
-    () => 'Sign in, recovery, your plan and this device.',
+    () => 'Security settings',
+    () => 'Recovery, connected apps and this device.',
   ),
   settingsAction(
     'drive',
     () => 'Drives',
-    () => 'Your drives and recently visited ones.',
+    () => 'All your drives, and removing them.',
   ),
   settingsAction(
     'sync',
     () => 'Sync & devices',
-    () => 'Where this drive syncs, and connecting a device.',
+    () => 'Cloud Vault, Cloud Server, your plan and connecting a device.',
   ),
   settingsAction(
     'appearance',

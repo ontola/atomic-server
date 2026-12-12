@@ -60,6 +60,8 @@ export type MenuItemMinimial = {
    * the filter query matches its label/keywords.
    */
   searchOnly?: boolean;
+  /** Right-click on the item, for a menu about the thing the item names. */
+  onContextMenu?: (event: React.MouseEvent) => void;
 };
 
 export type DropdownItem = typeof DIVIDER | MenuItemMinimial;
@@ -664,6 +666,7 @@ export function DropdownMenu({
                 header,
                 keepOpen,
                 danger,
+                onContextMenu,
               } = props;
 
               return (
@@ -687,6 +690,16 @@ export function DropdownMenu({
                   suffix={suffix}
                   header={header}
                   danger={danger}
+                  onContextMenu={
+                    onContextMenu &&
+                    ((event: React.MouseEvent) => {
+                      // The item's own menu takes over. Close this one without
+                      // refocusing the trigger, which would close the new one.
+                      event.preventDefault();
+                      setIsActive(false);
+                      onContextMenu(event);
+                    })
+                  }
                   // In searchable mode focus stays in the filter input;
                   // selection is shown by highlight + scrolled into view.
                   focusOnSelect={!searchable}

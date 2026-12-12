@@ -1,4 +1,4 @@
-import { isLoopbackHost } from '@tomic/lib';
+import { canonicalizeScheme, isLoopbackHost } from '@tomic/lib';
 import { paths } from '../routes/paths';
 import { fetchManagedInfo, fetchNodeDriveUsage } from './managedServer';
 import {
@@ -75,10 +75,24 @@ export function savePeerLink(store: Store, link: SavedPeerLink): void {
     existing => existing.drive !== link.drive,
   );
   localStorage.setItem(key(store), JSON.stringify([...links, link]));
-  active.get(store)?.get(link.drive)?.close();
-  active.get(store)?.delete(link.drive);
-  active.get(store)?.get(`automatic:${link.drive}`)?.close();
-  active.get(store)?.delete(`automatic:${link.drive}`);
+  closeLink(store, link.drive);
+  window.dispatchEvent(new Event(PEER_LINK_CHANGED));
+}
+
+function closeLink(store: Store, drive: string): void {
+  for (const id of [drive, `automatic:${drive}`]) {
+    active.get(store)?.get(id)?.close();
+    active.get(store)?.delete(id);
+  }
+}
+
+/** Stops and forgets the saved peer link for `drive`, under either spelling. */
+export function forgetPeerLink(store: Store, drive: string): void {
+  const wanted = canonicalizeScheme(drive);
+  const links = savedPeerLinks(store);
+  const kept = links.filter(link => canonicalizeScheme(link.drive) !== wanted);
+  localStorage.setItem(key(store), JSON.stringify(kept));
+  links.forEach(link => kept.includes(link) || closeLink(store, link.drive));
   window.dispatchEvent(new Event(PEER_LINK_CHANGED));
 }
 
