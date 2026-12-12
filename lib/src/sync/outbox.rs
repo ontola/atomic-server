@@ -88,6 +88,16 @@ pub struct OutboxEntry {
     pub blocked: bool,
 }
 
+impl OutboxEntry {
+    fn ready_at(&self) -> Option<i64> {
+        (!self.blocked).then(|| {
+            self.last_attempt_at
+                .unwrap_or(0)
+                .saturating_add(backoff_ms(self.failures))
+        })
+    }
+}
+
 /// Why a hub refused a commit, as the `ERROR` frame carries it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CommitRefused {
@@ -213,6 +223,25 @@ impl Outbox {
         Self::all_signers(db)
             .iter()
             .any(|outbox| outbox.entries().is_ok_and(|e| !e.is_empty()))
+    }
+
+    /// Wake a connected sender when the first deferred entry becomes eligible.
+    /// A parked entry needs a fresh edit, so it never starts a timer.
+    pub fn retry_delay(db: &Db) -> AtomicResult<Option<std::time::Duration>> {
+        let mut next = None;
+        for outbox in Self::all_signers(db) {
+            for entry in outbox.entries()? {
+                if let Some(at) = entry.ready_at() {
+                    next = Some(next.map_or(at, |old: i64| old.min(at)));
+                }
+            }
+        }
+        Ok(next.map(|at| {
+            let delay = at
+                .saturating_sub(crate::utils::now())
+                .clamp(BACKOFF_BASE_MS, BACKOFF_MAX_MS);
+            std::time::Duration::from_millis(delay as u64)
+        }))
     }
 
     /// Drain the default agent's outbox and then each app agent's over the
@@ -404,13 +433,8 @@ impl Outbox {
         let now = crate::utils::now();
         let mut candidates = Vec::new();
         for entry in self.entries()? {
-            if entry.blocked {
+            if entry.ready_at().is_none_or(|at| at > now) {
                 continue;
-            }
-            if let Some(last) = entry.last_attempt_at {
-                if last + backoff_ms(entry.failures) > now {
-                    continue;
-                }
             }
             let tier = self.tier(&entry.subject).await;
             candidates.push((tier, entry));
@@ -1006,6 +1030,7 @@ mod tests {
         let report = outbox.drain(&mut transport).await.unwrap();
         assert_eq!(report.deferred, 0, "{report:?}");
         assert_eq!(outbox.get(&subject).unwrap().unwrap().failures, 1);
+        assert!(Outbox::retry_delay(&device).unwrap().is_some());
 
         // Past enough failures a blocking refusal parks the entry.
         for _ in 1..BLOCK_AFTER_FAILURES {
@@ -1018,6 +1043,7 @@ mod tests {
         assert!(entry.blocked, "{entry:?}");
         assert_eq!(entry.failures, BLOCK_AFTER_FAILURES);
         assert!(outbox.has_pending(&subject), "parked entries stay visible");
+        assert_eq!(Outbox::retry_delay(&device).unwrap(), None);
 
         // A fresh local edit re-arms it.
         outbox.mark_dirty(&edit).await.unwrap();

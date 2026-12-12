@@ -275,7 +275,7 @@ impl AtomicStore {
     /// Stop signing: the agent is forgotten by this handle (the data stays in
     /// the store; keep the secret to sign in again). Closes the server session.
     pub async fn sign_out(&self) {
-        self.sync.close().await;
+        self.sync.close();
         self.db.clear_default_agent();
     }
 

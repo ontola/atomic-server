@@ -85,6 +85,7 @@ pub async fn resume_app_session(
     drive_hint: Option<String>,
 ) -> Result<String, String> {
     let store = db()?;
+    state::default_store()?.sync.before_sign_in(&secret).map_err(err)?;
     if !resume_session_on(store.as_ref(), &server_url, &secret, drive_hint).await? {
         return Ok("needs_sync".into());
     }
@@ -166,7 +167,7 @@ pub(crate) async fn drive_resource_exists(store: &atomic_lib::Db) -> bool {
         return false;
     };
     let subject = atomic_lib::Subject::from_raw(&drive, store.get_base_domain().as_deref());
-    store.get_resource(&subject).await.is_ok()
+    store.has_stored_resource(&subject)
 }
 
 /// How long a cold start or sign-in waits for the session's server.
