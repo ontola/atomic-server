@@ -48,6 +48,14 @@ msgid "This device cannot be reached by others right now. {why}"
 msgstr ""
 
 #: ../../atomic_sync_flutter/lib/src/settings_backend.dart
+msgid "Invitation accepted."
+msgstr "Invitation acceptée."
+
+#: ../../atomic_sync_flutter/lib/src/settings_backend.dart
+msgid "It is still loading from the other device."
+msgstr ""
+
+#: ../../atomic_sync_flutter/lib/src/settings_backend.dart
 msgid "the drive"
 msgstr ""
 
@@ -57,10 +65,6 @@ msgstr ""
 
 #: ../../atomic_sync_flutter/lib/src/settings_backend.dart
 msgid "You can now read {what}, and it is open."
-msgstr ""
-
-#: ../../atomic_sync_flutter/lib/src/settings_backend.dart
-msgid "It is still loading from the other device."
 msgstr ""
 
 #: ../../atomic_sync_flutter/lib/src/settings_backend.dart

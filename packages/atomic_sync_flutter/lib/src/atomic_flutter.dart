@@ -164,26 +164,25 @@ abstract final class AtomicFlutter {
         await secretStore.delete(keyName);
       }
       var secret = agentSecret;
-      var workingDrive = handle.drive();
       var needsSync = false;
-      if (secret != null && workingDrive == null) {
+      if (secret != null && handle.drive() == null) {
         // No drive given and none remembered by this file: a fresh device.
         // Take the drive the secret carries, as `loadAgent` does.
         final loaded = await handle.loadAgent(secret: secret);
         needsSync = loaded.needsSync;
-        workingDrive = handle.drive();
       }
       if (secret == null) {
         final created = await handle.setup(name: agentName);
         secret = created.agentSecret;
-        workingDrive = created.drive;
       }
       await secretStore.write(key, secret);
       final node = AtomicNode._(
         handle,
-        Store(backend: BridgeStoreBackend(handle), drive: workingDrive),
+        Store(
+            backend: BridgeStoreBackend(handle),
+            drive: handle.drive(),
+            readDrive: handle.drive),
         secret,
-        workingDrive,
         needsSync,
         secretStore,
         key,
@@ -226,7 +225,7 @@ abstract interface class AtomicParts {
 /// A node on its own is local only. Which of the parts you use is up to you;
 /// an app that never pairs devices never starts [peers].
 class AtomicNode implements AtomicParts {
-  AtomicNode._(this.handle, this.store, String agentSecret, String? drive,
+  AtomicNode._(this.handle, this.store, String agentSecret,
       bool driveNeedsSync, this._secrets, this._secretKey, this._autoPeers)
       : _agentSecret = agentSecret,
         _driveNeedsSync = driveNeedsSync {
@@ -266,6 +265,8 @@ class AtomicNode implements AtomicParts {
         acceptor: (token) async {
           try {
             final r = await handle.acceptInvite(token: token);
+            // A hosted invite can also target a resource inside a drive.
+            store.drive = handle.drive();
             return AcceptedInvite(
                 drive: r.drive,
                 write: r.write,

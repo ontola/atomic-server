@@ -294,13 +294,12 @@ class FakeDrives implements Drives {
 
   final Store _store;
   final Map<String, DriveInfo> _drives = {};
-  final _changes = StreamController<String?>.broadcast();
 
   @override
   String? get current => _store.drive;
 
   @override
-  Stream<String?> watchCurrent() => _current(() => current, _changes.stream);
+  Stream<String?> watchCurrent() => _store.watchDrive();
 
   @override
   Future<List<DriveInfo>> list() async => [
@@ -324,7 +323,6 @@ class FakeDrives implements Drives {
   @override
   Future<void> switchTo(String subject) async {
     _store.drive = subject;
-    _changes.add(subject);
   }
 }
 
@@ -442,7 +440,15 @@ class FakeNode implements AtomicParts {
         sync = FakeServerSync(),
         peers = FakePeers(),
         sharing = Sharing(store, (t, w, e, m) => 'token-$t-${w ? 'w' : 'r'}',
-            acceptor: acceptInvite);
+            acceptor: acceptInvite == null
+                ? null
+                : (token) async {
+                    final joined = await acceptInvite(token);
+                    if (drives.any((d) => d.subject == joined.drive)) {
+                      store.drive = joined.drive;
+                    }
+                    return joined;
+                  });
 
   @override
   final Store store;
