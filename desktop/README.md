@@ -100,6 +100,14 @@ If you only want to work on the _server side_ of things, you can remove `devUrl`
 
 `cargo tauri build` likewise runs `beforeBuildCommand` to produce `browser/data-browser/dist-tauri` before bundling.
 
+### Desktop search
+
+Choose **Search Atomic…** from the tray or press **Option+A** on macOS or
+**Alt+A** on Windows and Linux from any app. If another app owns the shortcut,
+the menu still opens search and omits the shortcut hint. Pick a recent item,
+search across drives or run an action in the main window. **Escape** dismisses
+the launcher. Inside the main window, **Cmd+K** or **Ctrl+K** opens search there.
+
 The web inspector (devtools) is available in `cargo tauri dev` builds. Release builds leave it out; to get one with the inspector, build with `cargo tauri build --features devtools` (the `devtools` cargo feature in `Cargo.toml`).
 
 ### Driving the app from an agent (MCP bridge)

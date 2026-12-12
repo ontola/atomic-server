@@ -1188,10 +1188,6 @@ msgstr "<0/> <1/> navegar"
 msgid "<0/> chat"
 msgstr "<0/> chatear"
 
-#: ../data-browser/src/components/OverlayContainer.tsx
-msgid "<0>esc</0> close"
-msgstr "<0>esc</0> cerrar"
-
 #: ../data-browser/src/actions/appActions.ts
 msgid "Open search"
 msgstr "Abrir búsqueda"
@@ -3140,6 +3136,7 @@ msgstr "Derechos insuficientes para ver el recurso"
 #: ../data-browser/src/components/MetaSetter.tsx
 #: ../data-browser/src/components/NavBar.tsx
 #: ../data-browser/src/components/NavBar.tsx
+#: ../data-browser/src/components/OverlayContainer.tsx
 msgid "Search"
 msgstr "Buscar"
 
@@ -3992,12 +3989,14 @@ msgstr "Abrir espacio de trabajo"
 
 #: ../data-browser/src/chunks/AI/ReportAIChatDialog.tsx
 #: ../data-browser/src/chunks/PluginRuns/RunPluginDialog.tsx
-#: ../table-page/src/TablePage/Issues/IssueRow.tsx
+#: ../data-browser/src/components/OverlayContainer.tsx
+#: ../data-browser/src/components/OverlayContainer.tsx
 #: ../data-browser/src/components/SideBar/FeedbackButton.tsx
-#: src/components/UiHint.tsx
-#: src/components/UiHint.tsx
 #: ../data-browser/src/components/Vault/VaultStorage.tsx
 #: ../data-browser/src/components/pairing/PairingFlowProvider.tsx
+#: ../table-page/src/TablePage/Issues/IssueRow.tsx
+#: src/components/UiHint.tsx
+#: src/components/UiHint.tsx
 msgid "Close"
 msgstr "Cerrar"
 
@@ -5633,6 +5632,7 @@ msgid "Lock or unlock the sidebar."
 msgstr "Bloquear o desbloquear la barra lateral."
 
 #: ../data-browser/src/chunks/PluginRuns/IntegrationActions.tsx
+#: ../data-browser/src/components/OverlayContainer.tsx
 #: ../data-browser/src/components/OverlayContainer.tsx
 msgid "Actions"
 msgstr "Acciones"
@@ -7721,6 +7721,7 @@ msgstr "Abriendo…"
 msgid "{0} dashboard"
 msgstr "Panel de {0}"
 
+#: ../data-browser/src/components/OverlayContainer.tsx
 #: ../data-browser/src/routes/NewResource/NewRoute.tsx
 msgid "No matches. Try another search."
 msgstr "No hay coincidencias. Prueba otra búsqueda."
@@ -14537,3 +14538,7 @@ msgstr "Esta unidad no tiene copia de seguridad. Necesita {0}, y Cloud Vault gua
 #: ../data-browser/src/components/Vault/VaultPanel.tsx
 msgid "New changes are not being backed up. They need {0}, and Cloud Vault stores at most {1} in one backup."
 msgstr "Los cambios nuevos no se están guardando en la copia de seguridad. Necesitan {0}, y Cloud Vault guarda como máximo {1} en una copia de seguridad."
+
+#: ../data-browser/src/components/OverlayContainer.tsx
+msgid "Search all drives and actions…"
+msgstr "Buscar en todas las unidades y acciones…"

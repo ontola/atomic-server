@@ -553,6 +553,19 @@ const NavIconButton = styled(IconButton)`
 `;
 
 const SearchButton = styled(LabelButton)<{ $iconOnly: boolean }>`
+  @media (pointer: fine) {
+    background: ${p => p.theme.colors.bg1};
+    color: ${p => p.theme.colors.text1};
+
+    &:is(:hover, :focus-visible) {
+      box-shadow: inset 0 0 0 1px ${p => p.theme.colors.main};
+    }
+
+    svg {
+      color: ${p => p.theme.colors.main};
+    }
+  }
+
   /* Narrow bars keep only the icon; the label and hint return when there is
    * room. */
   @container breadcrumb-bar (max-width: 600px) {
@@ -582,9 +595,11 @@ const SearchButton = styled(LabelButton)<{ $iconOnly: boolean }>`
 const Kbd = styled.kbd`
   font-family: inherit;
   font-size: 0.75rem;
+  text-transform: uppercase;
+  background: ${p => p.theme.colors.bg};
   color: ${p => p.theme.colors.textLight};
   border: 1px solid ${p => p.theme.colors.bg2};
-  border-radius: ${p => p.theme.radius};
+  border-radius: 0.25rem;
   padding: 0 0.3rem;
   margin-inline-start: 0.25rem;
 `;

@@ -1,7 +1,8 @@
+use crate::launcher;
 use tauri::{
-  menu::{Menu, MenuItem, PredefinedMenuItem},
+  menu::{Menu, MenuItem, PredefinedMenuItem, Submenu},
   tray::TrayIconBuilder,
-  App, Manager,
+  App,
 };
 use tauri_plugin_opener::OpenerExt;
 
@@ -12,43 +13,81 @@ use tauri_plugin_opener::OpenerExt;
 /// a second one. You get two identical icons in the tray, only this one having
 /// a menu (the config can't attach one), and both vanish together when the
 /// process dies — which reads as a rendering glitch rather than two real icons.
-pub fn setup(app: &mut App, config: &atomic_server_lib::config::Config) -> tauri::Result<()> {
-  let open = MenuItem::with_id(app, "open", "Open", true, None::<&str>)?;
-  let browser = MenuItem::with_id(app, "browser", "Open in browser", true, None::<&str>)?;
-  let config_item = MenuItem::with_id(app, "config", "Config folder", true, None::<&str>)?;
-  let docs = MenuItem::with_id(app, "docs", "Atomic Data Docs", true, None::<&str>)?;
-  let sep = PredefinedMenuItem::separator(app)?;
-  let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
+pub fn setup(
+  app: &mut App,
+  config: &atomic_server_lib::config::Config,
+  shortcut: Option<&str>,
+) -> tauri::Result<()> {
+  let item = |id, label| MenuItem::with_id(app, id, label, true, None::<&str>);
+  let server = Submenu::with_items(
+    app,
+    "Local Server",
+    true,
+    &[
+      &item("tray-browser", "Open in Browser")?,
+      &item("tray-config", "Show Configuration Folder")?,
+    ],
+  )?;
 
-  let menu = Menu::with_items(app, &[&open, &browser, &config_item, &docs, &sep, &quit])?;
+  // GTK tray menus have no accelerator group and ignore the tooltip.
+  let search = match shortcut {
+    Some(key) if cfg!(target_os = "linux") => MenuItem::with_id(
+      app,
+      "tray-search",
+      format!("Search Atomic… ({key})"),
+      true,
+      None::<&str>,
+    )?,
+    _ => MenuItem::with_id(app, "tray-search", "Search Atomic…", true, shortcut)?,
+  };
+  let menu = Menu::with_items(
+    app,
+    &[
+      &search,
+      &item("tray-open", "Open atomic.place")?,
+      &item("tray-new", "New Resource…")?,
+      &PredefinedMenuItem::separator(app)?,
+      &item("tray-settings", "Settings…")?,
+      &server,
+      &item("tray-docs", "Documentation")?,
+      &PredefinedMenuItem::separator(app)?,
+      &item("tray-quit", "Quit atomic.place")?,
+    ],
+  )?;
 
   let origin = config.get_origin();
-  let config_dir = config.config_dir.to_str().unwrap().to_string();
+  let config_dir = config.config_dir.to_string_lossy().into_owned();
+  let tooltip = match shortcut {
+    Some(_) if cfg!(target_os = "macos") => "atomic.place — Search with ⌥A",
+    Some(_) => "atomic.place — Search with Alt+A",
+    None => "atomic.place — Search Atomic",
+  };
 
   TrayIconBuilder::new()
     .icon(app.default_window_icon().unwrap().clone())
+    .tooltip(tooltip)
     .menu(&menu)
-    .on_menu_event(move |app, event| match event.id.as_ref() {
-      "quit" => std::process::exit(0),
-      "open" => {
-        if let Some(window) = app.get_webview_window("main") {
-          window.show().unwrap();
-          window.set_focus().unwrap();
+    .on_menu_event(move |app, event| {
+      let result = match event.id.as_ref() {
+        "tray-search" => return launcher::request(app, launcher::Request::Show),
+        "tray-open" => {
+          crate::show_main_window(app);
+          return;
         }
-      }
-      "browser" => {
-        app.opener().open_url(&origin, None::<&str>).unwrap();
-      }
-      "config" => {
-        app.opener().open_path(&config_dir, None::<&str>).unwrap();
-      }
-      "docs" => {
-        app
+        // Reuse the main window's app menu actions, including its active drive.
+        "tray-new" => return launcher::launcher_run(app.clone(), "app-new-resource".into()),
+        "tray-settings" => return launcher::launcher_run(app.clone(), "app-open-settings".into()),
+        "tray-browser" => app.opener().open_url(&origin, None::<&str>),
+        "tray-config" => app.opener().open_path(&config_dir, None::<&str>),
+        "tray-docs" => app
           .opener()
-          .open_url("https://docs.atomicdata.dev", None::<&str>)
-          .unwrap();
+          .open_url("https://docs.atomicdata.dev", None::<&str>),
+        "tray-quit" => return app.exit(0),
+        _ => return,
+      };
+      if let Err(error) = result {
+        eprintln!("[tray] could not open {}: {error}", event.id.as_ref());
       }
-      _ => {}
     })
     .build(app)?;
 
