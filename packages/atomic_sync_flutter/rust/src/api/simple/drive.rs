@@ -20,6 +20,45 @@ pub async fn set_active_drive(subject: String) -> Result<(), String> {
     db()?.set_active_drive(&subject).map_err(err)
 }
 
+/// Import an encrypted Cloud Vault download for this agent. Returns the
+/// number of referenced files missing from both the backup and this device.
+pub async fn restore_vault_drive(
+    agent_subject: String,
+    drive_subject: String,
+    drive_pseudonym: String,
+    envelope: String,
+    key_epoch: u32,
+    directory: String,
+) -> Result<u32, String> {
+    #[cfg(target_arch = "wasm32")]
+    {
+        Err("Open the app on your device to restore a Cloud Vault backup.".into())
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let store = db()?;
+        // Directory reads, decryption and replay can take a long time. Keep
+        // them off the runtime workers handling live sync and UI requests.
+        tokio::task::spawn_blocking(move || {
+            let _busy = busy(Kind::Drives);
+            let vault = atomic_lib::vault::store::FilesystemVaultStore::new(directory);
+            tokio::runtime::Handle::current()
+                .block_on(atomic_lib::host::vault::restore_drive(
+                    store,
+                    &agent_subject,
+                    &drive_subject,
+                    &drive_pseudonym,
+                    &envelope,
+                    key_epoch,
+                    &vault,
+                ))
+                .map_err(err)
+        })
+        .await
+        .map_err(|_| "Could not finish restoring the Cloud Vault backup.".to_string())?
+    }
+}
+
 /// List drives belonging to the current agent, with names.
 pub async fn list_drives() -> Result<Vec<String>, String> {
     Ok(drives_by_use()

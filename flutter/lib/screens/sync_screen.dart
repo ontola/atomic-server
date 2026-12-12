@@ -3,7 +3,6 @@ import 'dart:async';
 import 'package:atomic_sync_ui/atomic_sync_ui.dart' as shared;
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:url_launcher/url_launcher.dart';
 import 'package:webview_flutter/webview_flutter.dart' show WebViewCookie;
 
 import 'package:atomic_chat/atomic_chat.dart'
@@ -24,6 +23,7 @@ import 'package:atomic_chat/atomic_chat.dart'
 import '../assistant/atomic_assistant_api.dart';
 import '../atomic/account_store.dart';
 import '../atomic/background_sync.dart';
+import '../atomic/link_account.dart';
 import '../atomic/settings_backend.dart';
 import 'ai_settings_screen.dart';
 import 'edit_profile_screen.dart';
@@ -504,30 +504,13 @@ class _AccountSectionState extends State<_AccountSection> {
     ));
   }
 
-  /// In the system browser: it is where the emailed sign-in link will open,
-  /// and where a passkey lives.
-  Future<void> _openInBrowser(Uri url) async {
-    final opened = await launchUrl(url, mode: LaunchMode.externalApplication);
-    if (!opened && mounted) _fail('Could not open the browser', url.host);
-  }
-
   Future<void> _link(String portal) async {
     try {
       if (widget.linkAccount != null) {
         await widget.linkAccount!(context, portal);
       } else {
-        await showDialog<bool>(
-          context: context,
-          barrierDismissible: false,
-          builder: (_) => shared.AtomicAccountLinkDialog(
-            client: shared.AtomicAccountClient(portal),
-            deviceName: widget.info.deviceName.isEmpty
-                ? 'atomic.place'
-                : widget.info.deviceName,
-            save: AccountStore.save,
-            openInBrowser: _openInBrowser,
-          ),
-        );
+        await showAccountLink(context,
+            portal: portal, deviceName: widget.info.deviceName);
       }
       await _loadAccount();
     } catch (e) {

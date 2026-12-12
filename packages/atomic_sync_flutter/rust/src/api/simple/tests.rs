@@ -64,3 +64,76 @@ async fn the_agent_profile_is_saved_and_read_back() {
 
     assert!(set_agent_profile(" ".into(), String::new(), None).await.is_err());
 }
+
+/// Exercise the same directory layout and blocking task as a real download.
+/// The account has the key but its private drive does not list this project.
+#[tokio::test]
+async fn a_vault_only_drive_appears_in_the_local_picker_after_download() {
+    use atomic_lib::vault::{
+        dek::DriveVaultKey,
+        secret_envelope::{NewWrapper, SecretEnvelope},
+        store::FilesystemVaultStore,
+        sync::export_vault_segment,
+    };
+
+    shared_drive().await;
+    let _guard = PRIVATE_DRIVE.lock().await;
+    let account = db().unwrap().get_default_agent().unwrap();
+    let desktop = Db::init_redb(None).await.unwrap();
+    desktop
+        .load_agent_from_secret(&account.build_secret().unwrap())
+        .await
+        .unwrap();
+    let project = desktop.create_drive("Vault project").await.unwrap();
+    let directory = std::env::temp_dir().join(format!(
+        "atomic-vault-{}-{}",
+        std::process::id(),
+        super::state::now_ms()
+    ));
+    let vault = FilesystemVaultStore::new(&directory);
+    let pseudonym = "b".repeat(64);
+    let key = DriveVaultKey::generate(1);
+    let proof = atomic_lib::host::conversations::vault_proof(&account).unwrap();
+    let envelope = SecretEnvelope::create(
+        key.expose_secret(),
+        &[NewWrapper::AgentSecret {
+            agent_secret: &proof,
+        }],
+    )
+    .unwrap()
+    .to_json()
+    .unwrap();
+    export_vault_segment(
+        &desktop,
+        &project.as_str().into(),
+        &key,
+        &vault,
+        &pseudonym,
+        &"a".repeat(64),
+        1,
+        1,
+        false,
+        &Default::default(),
+        Default::default(),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    assert!(!list_drives().await.unwrap().contains(&project));
+    let missing = restore_vault_drive(
+        active_agent_subject().await.unwrap().unwrap(),
+        project.clone(),
+        pseudonym,
+        envelope,
+        1,
+        directory.to_string_lossy().into_owned(),
+    )
+    .await;
+    std::fs::remove_dir_all(directory).unwrap();
+    assert_eq!(missing.unwrap(), 0);
+    let rows = list_drives_with_names().await.unwrap();
+    let rows: Vec<serde_json::Value> = serde_json::from_str(&rows).unwrap();
+    assert!(rows
+        .iter()
+        .any(|d| d["subject"] == project && d["name"] == "Vault project"));
+}

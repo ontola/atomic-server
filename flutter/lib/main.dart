@@ -368,7 +368,7 @@ class _AtomicAppState extends State<AtomicApp> with WidgetsBindingObserver {
   /// [SyncNoticePolicy]); the details live on the Sync page.
   static const _syncToastKey = 'sync:error';
   late final _syncNotice = SyncNoticePolicy(
-    onShown: (at) => SharedPreferences.getInstance().then(
+    onShown: (at) => SharedPreferences.getInstance().then<void>(
       (p) => p.setInt(SyncNoticePolicy.prefsKey, at.millisecondsSinceEpoch),
       onError: (Object e) => debugPrint('Saving the notice time failed: $e'),
     ),

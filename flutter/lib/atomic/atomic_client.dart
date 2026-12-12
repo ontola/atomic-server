@@ -108,6 +108,7 @@ class AtomicClient {
       ffi.loadAgent(secret: secret);
 
   static Future<AgentInfo?> getActiveAgent() => ffi.getActiveAgent();
+  static Future<String?> activeAgentSubject() => ffi.activeAgentSubject();
 
   /// The active agent's profile as JSON `{subject, name, description, emoji?,
   /// imageUrl?, iconFile?}`.

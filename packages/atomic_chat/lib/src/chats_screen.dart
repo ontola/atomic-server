@@ -302,9 +302,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
     try {
       switch (id) {
         case HomeSection.drives:
-          final list = await _drives;
-          _openAll(id, list.length, (i) => _driveRow(list[i]),
-              empty: 'No drives yet');
+          _openDrives(await _drives);
         case HomeSection.notifications:
           final list = await _notifications;
           _openAll(id, list.length, (i) => _notificationRow(list[i]),
@@ -602,6 +600,33 @@ class _ChatsScreenState extends State<ChatsScreen> {
           (_) => _ListPage(
               title: id.title, count: count, item: item, empty: empty));
 
+  AccountDriveApi? get _driveAccount =>
+      widget.api is AccountDriveApi ? widget.api as AccountDriveApi : null;
+
+  /// The same searchable list as the switcher, including the current drive.
+  /// As before, visiting a drive here opens its page.
+  void _openDrives(List<DriveInfo> drives) {
+    if (!mounted) return;
+    _openPage(
+      HomeSection.drives,
+      (context) => Scaffold(
+        backgroundColor: context.appColors.bgBody,
+        appBar: AppTopBar(title: HomeSection.drives.title),
+        body: SafeArea(
+          top: false,
+          child: DriveSwitcherContent(
+            fill: true,
+            drives: drives,
+            account: _driveAccount,
+            current: _drive,
+            fullList: true,
+            onSelect: _openDrivePage,
+          ),
+        ),
+      ),
+    );
+  }
+
   /// The activity's full page.
   void _openActivityPage(HomeSection id) => _openPage(
       id,
@@ -697,18 +722,8 @@ class _ChatsScreenState extends State<ChatsScreen> {
         icon: driveIcon,
         emoji: d.emoji,
         image: ImageSource.of(d.picture),
-        title: d.name.isEmpty ? 'Untitled drive' : d.name,
-        // The drive itself, drawn by the page: everything in it, read from
-        // the store with the same query the web app uses.
-        onTap: () => _push(
-            openResourceView(
-                api: widget.api,
-                drive: d.subject,
-                subject: d.subject,
-                title: d.name),
-            subject: d.subject,
-            // The drives' order follows the visit once it is left.
-            onLeave: () => noteDriveVisited(d.subject)),
+        title: driveTitle(d),
+        onTap: () => _openDrivePage(d),
       );
 
   Widget _chatRow(ChatSummary chat) => ResourceRow(
@@ -944,8 +959,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
           future: _drives,
           empty: 'No drives yet',
           rows: (list) => [for (final d in list) _driveRow(d)],
-          onShowAll: (list) =>
-              _openAll(id, list.length, (i) => _driveRow(list[i])),
+          onShowAll: _openDrives,
         );
       case HomeSection.activity:
         return _Section<ActivityEntry>(
@@ -1154,6 +1168,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
       child: DriveSwitcherContent(
         fill: true,
         drives: _driveList,
+        account: _driveAccount,
         current: _drive,
         // On a phone only the sidebar changes: the drive page would cover
         // the drive's tree just picked. Next to a detail pane the drive

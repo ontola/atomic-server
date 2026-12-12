@@ -8,6 +8,48 @@ import 'chat_window.dart';
 import 'hosted_ai.dart';
 import 'models.dart';
 
+/// An entry in the account's catalog. A name in the catalog does not imply
+/// that the drive is on this device or that a readable backup exists.
+class AccountDrive {
+  const AccountDrive({
+    required this.subject,
+    required this.name,
+    required this.canRestore,
+    this.emoji,
+    this.bytes,
+    this.removed = false,
+  });
+
+  final String subject;
+  final String name;
+  final bool canRestore;
+  final String? emoji;
+  final int? bytes;
+
+  /// An explicit account removal. An absent catalog entry alone never
+  /// hides a drive that the device knows locally.
+  final bool removed;
+}
+
+/// The linked account belongs to an identity other than the one in use.
+class AccountDriveIdentityMismatch implements Exception {
+  const AccountDriveIdentityMismatch();
+}
+
+/// Optional account operations for the drive picker. Search, AI tools and
+/// resource pickers continue to use [AssistantApi.drives] for local drives.
+abstract interface class AccountDriveApi implements AssistantApi {
+  /// Null when the user can link their account. A failed lookup throws.
+  Future<List<AccountDrive>?> accountDrives();
+
+  Future<void> linkDriveAccount(BuildContext context);
+
+  /// Make the drive available locally without changing the active drive.
+  /// Returns the number of files missing from the backup.
+  Future<int> restoreDrive(
+      AccountDrive drive, void Function(int done, int total) onProgress);
+}
+
 /// What the AI settings show about the chat they were opened from: what it
 /// used, and Report this chat ([onReport] null: nothing to report yet).
 class AiChatSettings {

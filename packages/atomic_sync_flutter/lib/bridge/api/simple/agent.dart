@@ -21,6 +21,10 @@ Future<SetupResult> setup({required String name}) =>
 Future<String> loadAgent({required String secret}) =>
     RustLib.instance.api.crateApiSimpleAgentLoadAgent(secret: secret);
 
+/// The signed-in identity, without exporting a secret to the caller.
+Future<String?> activeAgentSubject() =>
+    RustLib.instance.api.crateApiSimpleAgentActiveAgentSubject();
+
 /// Get the currently active agent, if any.
 Future<AgentInfo?> getActiveAgent() =>
     RustLib.instance.api.crateApiSimpleAgentGetActiveAgent();

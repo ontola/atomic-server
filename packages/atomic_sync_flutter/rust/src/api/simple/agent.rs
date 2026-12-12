@@ -38,6 +38,11 @@ pub async fn load_agent(secret: String) -> Result<String, String> {
     }
 }
 
+/// The signed-in identity, without exporting a secret to the caller.
+pub async fn active_agent_subject() -> Result<Option<String>, String> {
+    Ok(db()?.get_default_agent().ok().map(|a| a.subject.to_string()))
+}
+
 /// Get the currently active agent, if any.
 pub async fn get_active_agent() -> Result<Option<AgentInfo>, String> {
     let store = db()?;
