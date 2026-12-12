@@ -350,6 +350,41 @@ describe('store read policy', () => {
     expect(socket.fetchMany).not.toHaveBeenCalled();
   });
 
+  it('only a render follows a shared read across two database changes', async ({
+    expect,
+  }) => {
+    await enableLoro();
+    const { store } = await testStore({ noServer: true });
+    store.setServerConnected(false);
+    const subject = 'atomic:changing';
+    const first = pausedDb({ [subject]: row(subject, 'First') });
+    const second = pausedDb({});
+    const third = fakeDb({ [subject]: row(subject, 'Third') });
+    store.setClientDb(first.db);
+    const socket = fakeSocket(store);
+    const pending = store.getResourceLoading(subject);
+    const list = store.getResources(['did:ad:changing']);
+    await first.atWorker;
+    store.setClientDb(second.db);
+    first.release();
+
+    await expect(list).rejects.toBeInstanceOf(RequestCancelledError);
+    await second.atWorker;
+    expect(pending.get(NAME)).toBeUndefined();
+    store.setClientDb(third.db);
+    second.reject(new Error('Worker destroyed'));
+
+    expect(await store.getResource(subject)).toBe(pending);
+    expect(pending.get(NAME)).toBe('Third');
+    expect(pending.loading).toBe(false);
+    expect(socket.fetch).not.toHaveBeenCalled();
+    expect(socket.fetchMany).not.toHaveBeenCalled();
+
+    for (const worker of [first, second, third]) {
+      expect(worker.calls).toEqual([[subject]]);
+    }
+  });
+
   it('detaches a pending batch and rejects its late answer even after reattachment', async ({
     expect,
   }) => {
