@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:atomic_app/atomic/get_started.dart';
+import 'package:atomic_app/atomic/account_store.dart';
 import 'package:atomic_app/screens/login_screen.dart';
 import 'package:atomic_app/theme.dart';
 import 'package:atomic_sync_ui/atomic_sync_ui.dart' as shared;
@@ -21,6 +22,26 @@ Widget _app({AccountSignIn? accountSignIn}) => MaterialApp(
       home: LoginScreen(onLoggedIn: () {}, accountSignIn: accountSignIn),
     );
 
+class _EmailClient extends shared.AtomicAccountClient {
+  _EmailClient() : super('https://atomic.place');
+  String? requested;
+
+  @override
+  Future<void> requestEmailSignIn(String email) async {
+    requested = email;
+  }
+
+  @override
+  Future<shared.AtomicRecoveredIdentity> recoverIdentity() async {
+    expect(jsonDecode(exportSession())['cookie'], 'confirmed');
+    return shared.AtomicRecoveredIdentity(
+        subject: 'agent',
+        secret: 'recovered',
+        address: 'a@example.test',
+        drive: 'drive');
+  }
+}
+
 void main() {
   setUp(() {
     SharedPreferences.setMockInitialValues({});
@@ -28,6 +49,40 @@ void main() {
         .setMockMethodCallHandler(
             const MethodChannel('plugins.it_nomads.com/flutter_secure_storage'),
             (call) async => null);
+  });
+
+  testWidgets(
+      'email sign-in activates the recovered drive without browser pairing',
+      (tester) async {
+    final old = AccountStore.sessionStore;
+    addTearDown(() => AccountStore.store = old);
+    AccountStore.store = shared.MemoryAccountSessionStore();
+    final key = GlobalKey<LoginScreenState>();
+    final sender = _EmailClient();
+    var loggedIn = false;
+    await tester.pumpWidget(MaterialApp(
+      theme: ThemeData(extensions: const [AppColors.light]),
+      home: LoginScreen(
+        key: key,
+        accountClient: () => sender.requested == null ? sender : _EmailClient(),
+        activate: (_, secret, drive) async =>
+            secret == 'recovered' && drive == 'drive',
+        onLoggedIn: () => loggedIn = true,
+      ),
+    ));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Sign in'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'a@example.test');
+    await tester.tap(find.text('Sign in with email'));
+    await tester.pumpAndSettle();
+    expect(sender.requested, 'a@example.test');
+    expect(loggedIn, isFalse);
+    await AccountStore.sessionStore
+        .save('{"origin":"https://atomic.place","cookie":"confirmed"}');
+    await key.currentState!.finishEmailSignIn();
+    await tester.pumpAndSettle();
+    expect(loggedIn, isTrue);
   });
 
   testWidgets('the welcome screen shows the wordmark, not the brush icon',

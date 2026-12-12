@@ -26,7 +26,6 @@ import { openSaveWorkDialog } from '../SaveWork/saveWorkDialogState';
 import { GuestSignOutConfirm } from './GuestSignOutConfirm';
 import { SettingsSection } from './SettingsSection';
 import { useSettingsSearch } from './SettingsSearch';
-import { SyncSettings } from './SyncSettings';
 import { settingsKeywords } from './settingsKeywords';
 
 const shortenSubject = (subject: string) =>
@@ -49,9 +48,10 @@ const AgentIdButton = styled.button`
   }
 `;
 
-/** Two top-level sections: Profile (name, avatar, sign out) and Account &
- *  security (recovery, connected apps, this device). One component because
- *  both share the sign-out flow. */
+/** Two top-level sections: Profile & account (name, avatar, sign out) and
+ *  Security (recovery, connected apps, this device). One component because
+ *  both share the sign-out flow. The atomic.place card (Cloud Vault, Cloud
+ *  Server, AI credits) is under Sync & devices. */
 export function AccountSettings() {
   const store = useStore();
   const { agent, drive, setAgent, setDrive } = useSettings();
@@ -162,12 +162,11 @@ export function AccountSettings() {
   if (!effectiveAgent) {
     return (
       <SettingsSection
-        label='Account & security'
-        id='account'
-        childSearchKeywords={settingsKeywords.account}
+        label='Profile & account'
+        id='profile'
+        childSearchKeywords={settingsKeywords.profile}
       >
         <SignInButton />
-        <SyncSettings part='account' />
       </SettingsSection>
     );
   }
@@ -175,7 +174,7 @@ export function AccountSettings() {
   return (
     <>
       <SettingsSection
-        label='Profile'
+        label='Profile & account'
         id='profile'
         childSearchKeywords={settingsKeywords.profile}
       >
@@ -231,12 +230,11 @@ export function AccountSettings() {
         )}
       </Dialog>
       <SettingsSection
-        label='Account & security'
+        label='Security'
         id='account'
         childSearchKeywords={settingsKeywords.account}
       >
         <Column>
-          <SyncSettings part='account' />
           <SettingsSection
             label='Account recovery'
             initialState
