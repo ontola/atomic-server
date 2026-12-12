@@ -3635,7 +3635,7 @@ msgstr "Try reloading the page. If it keeps happening, another tab of this app o
 msgid "{0}/M input tokens"
 msgstr "{0}/M input tokens"
 
-#. 0: INDEX_CELL_WIDTH; 1: effectiveSizes.join( ' ', )
+#. 0: indexWidth; 1: effectiveSizes.join( ' ', )
 #: ../table/src/chunks/TableEditor/hooks/useCellSizes.ts
 msgid "{0} {1} minmax(50px, 1fr)"
 msgstr "{0} {1} minmax(50px, 1fr)"
@@ -14998,3 +14998,16 @@ msgstr "People added by Atomic ID won't receive an email."
 #: ../data-browser/src/components/SideBar/SideBarMoreRow.tsx
 msgid "<0/> Show more"
 msgstr "<0/> Show more"
+#: ../table-page/src/TablePage/RowCommentButton.tsx
+msgid "Comment on this row"
+msgstr "Comment on this row"
+
+#. 0: count
+#: ../table-page/src/TablePage/RowCommentButton.tsx
+msgid "Row comments ({0}), unread"
+msgstr "Row comments ({0}), unread"
+
+#. 0: count
+#: ../table-page/src/TablePage/RowCommentButton.tsx
+msgid "Row comments ({0})"
+msgstr "Row comments ({0})"

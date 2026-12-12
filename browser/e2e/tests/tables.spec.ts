@@ -142,19 +142,13 @@ test.describe('tables', async () => {
       await page.keyboard.type(number);
       await tab();
 
-      if (checkbox) {
-        await page.keyboard.press('Space');
+      const valueCheckbox = page
+        .locator(`[aria-rowindex="${rowIndex}"]`)
+        .getByRole('gridcell')
+        .getByRole('checkbox');
 
-        await expect(
-          page.locator(`[aria-rowindex="${rowIndex}"]`).getByRole('checkbox'),
-          "Checkbox isn't checked",
-        ).toBeChecked();
-      } else {
-        await expect(
-          page.locator(`[aria-rowindex="${rowIndex}"]`).getByRole('checkbox'),
-          'Checkbox is checked but should not be',
-        ).not.toBeChecked();
-      }
+      if (checkbox) await page.keyboard.press('Space');
+      await expect(valueCheckbox).toBeChecked({ checked: checkbox });
 
       await tab();
       await pickTag(select);

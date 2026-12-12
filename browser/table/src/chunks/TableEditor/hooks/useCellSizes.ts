@@ -1,16 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
 
-/**
- * The row gutter. It holds the row number, the expand button that replaces it
- * when the gutter is hovered, and the row-scoped affordance slot beside them
- * (see `FancyTableProps.RowHeaderAddonComponent`). Wide enough for the widest
- * of those states — a comment bubble with a count next to the expand button —
- * so nothing in it is ever squeezed or clipped. The row-select tick box sits in
- * the same gutter, hence the extra room. The width itself is the
- * `--table-index-width` property set by the grid, which is narrower on touch.
- */
-const INDEX_CELL_WIDTH = 'var(--table-index-width)';
-
 const parseSize = (size: string) => {
   try {
     return Number.parseFloat(size.replace('px', ''));
@@ -30,6 +19,7 @@ export function useCellSizes<T>(
   externalSizes: number[] | undefined,
   columns: T[],
   onSizesChange: (sizes: number[]) => void,
+  itemCount: number,
 ) {
   // CSS values for column sizes
   const [sizes, setSizes] = useState<string[]>(
@@ -96,12 +86,14 @@ export function useCellSizes<T>(
         ? toPixels(externalSizes)
         : Array(columns.length).fill(DEFAULT_SIZE_STR);
 
-  const templateColumns = `${INDEX_CELL_WIDTH} ${effectiveSizes.join(
+  // Fit the widest number in the virtual list. Keep the extra digits in
+  // the template so the focus indicator also remeasures at 99 → 100.
+  const extraDigits = Math.max(0, String(itemCount).length - 2);
+  const indexWidth = `calc(var(--table-index-width) + ${extraDigits}ch)`;
+  const templateColumns = `${indexWidth} ${effectiveSizes.join(
     ' ',
   )} minmax(50px, 1fr)`;
-  const contentRowWidth = `calc(${INDEX_CELL_WIDTH} + ${effectiveSizes.join(
-    ' + ',
-  )})`;
+  const contentRowWidth = `calc(${indexWidth} + ${effectiveSizes.join(' + ')})`;
 
   return {
     /** CSS --table-template-columns */
