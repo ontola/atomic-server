@@ -13,7 +13,7 @@
 //!    drive never gets fan-out, and a connection that skipped
 //!    `PRESENCE_SUBSCRIBE` cannot broadcast into the drive.
 //!
-//! Run with: cargo test -p atomic-server --test drive_presence
+//! Run with: cargo test -p atomic-server --test it -- drive_presence
 
 use atomic_lib::{
     client::{
@@ -26,7 +26,7 @@ use std::time::Duration;
 use tokio::sync::broadcast::Receiver;
 
 /// Start an AtomicServer on a random port in a background thread.
-use crate::common::{start_server, wait_for_server};
+use crate::common::{start_server, start_server_with_store, wait_for_server};
 
 /// Wait up to `secs` for a `PresenceUpdate` on `drive`; `None` on timeout.
 async fn recv_presence(rx: &mut Receiver<WsMessage>, drive: &str, secs: u64) -> Option<Vec<u8>> {
@@ -47,7 +47,7 @@ async fn recv_presence(rx: &mut Receiver<WsMessage>, drive: &str, secs: u64) -> 
 
 #[tokio::test]
 async fn presence_relays_caches_and_gates() -> AtomicResult<()> {
-    let port = start_server("drive_presence");
+    let (port, store) = start_server_with_store("drive_presence", &[]);
     wait_for_server(port).await;
     let server_url = format!("http://localhost:{}", port);
     let ws_url = format!("ws://localhost:{}/ws", port);
@@ -71,34 +71,31 @@ async fn presence_relays_caches_and_gates() -> AtomicResult<()> {
     let mut rx_a = ws_a.subscribe();
     let mut rx_b = ws_b.subscribe();
 
-    // Let both subscriptions register in the broadcaster's map.
-    tokio::time::sleep(Duration::from_millis(300)).await;
-
-    // ----- Relay: Alice broadcasts, Bob receives, Alice gets no echo -----
-    // Bytes are opaque to the server; production sends
-    // `EphemeralStore.encodeAll()`, a distinctive blob suffices here.
-    // An update that overtakes the subscribe's read check is held until
-    // the check passes (pinned by `presence_sent_right_after_subscribe_is_
-    // delivered`); the retry only guards against a slow host here.
-    let alice_state: Vec<u8> = b"alice-presence-state".to_vec();
-    let mut received = None;
-    for _ in 0..10 {
-        ws_a.send_presence_update(&drive, &alice_state).await?;
-        if let Some(bytes) = recv_presence(&mut rx_b, &drive, 1).await {
-            received = Some(bytes);
-            break;
-        }
-    }
-    let received = received.expect("Bob should receive Alice's presence update");
+    // Bob gets this once, either as a live update or as a replay if his
+    // subscription finishes after Alice's.
+    let alice_state = b"alice-presence-state";
+    ws_a.send_presence_update(&drive, alice_state).await?;
     assert_eq!(
-        received, alice_state,
-        "Bob should receive the exact bytes Alice broadcast"
+        recv_presence(&mut rx_b, &drive, 10).await.as_deref(),
+        Some(alice_state.as_slice())
     );
 
-    assert!(
-        recv_presence(&mut rx_a, &drive, 1).await.is_none(),
-        "Sender should not receive its own presence update (got echo)"
-    );
+    // This must be the next update for both clients. An echo to Alice or
+    // duplicate delivery to Bob would precede it on the same socket.
+    // Peer state is live only and must not displace Alice's cached state.
+    store.publish_ephemeral(atomic_lib::db::EphemeralEvent {
+        kind: atomic_lib::sync::protocol::ephemeral_kind::PRESENCE,
+        drive: drive.clone(),
+        agent: agent_a.subject.to_string(),
+        payload: b"other-device".to_vec(),
+        from_peer: "peer".into(),
+    });
+    for rx in [&mut rx_a, &mut rx_b] {
+        assert_eq!(
+            recv_presence(rx, &drive, 5).await.as_deref(),
+            Some(&b"other-device"[..])
+        );
+    }
 
     // ----- Cache replay: a late joiner sees Alice's state immediately -----
     let client_c = Client::new(&server_url).await?;
@@ -106,15 +103,20 @@ async fn presence_relays_caches_and_gates() -> AtomicResult<()> {
     let ws_c = WsClient::connect(&ws_url).await?;
     ws_c.authenticate(&agent_c).await?;
     let mut rx_c = ws_c.subscribe();
-    ws_c.subscribe_presence(&drive).await?;
+    // The replay carries the spelling the new subscriber used for this DID.
+    let alias = format!("{drive}#carol");
+    ws_c.subscribe_presence(&alias).await?;
 
-    let replayed = recv_presence(&mut rx_c, &drive, 5)
+    let replayed = recv_presence(&mut rx_c, &alias, 5)
         .await
         .expect("Late joiner should receive Alice's cached presence state");
     assert_eq!(
-        replayed, alice_state,
+        replayed.as_slice(),
+        alice_state,
         "Replayed state should be Alice's latest broadcast"
     );
+
+    assert!(recv_presence(&mut rx_c, &alias, 1).await.is_none());
 
     // ----- Gate: broadcasting without subscribing goes nowhere -----
     let ws_d = WsClient::connect(&ws_url).await?;
