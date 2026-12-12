@@ -1669,6 +1669,10 @@ msgid "<0/> Drop files here to upload."
 msgstr "<0/> Déposez les fichiers ici pour les téléverser."
 
 #: ../data-browser/src/views/FolderPage/index.tsx
+msgid "Folder layout"
+msgstr "Affichage du dossier"
+
+#: ../data-browser/src/views/FolderPage/index.tsx
 msgid "List View"
 msgstr "Affichage en liste"
 
@@ -2298,6 +2302,26 @@ msgstr "Historique de"
 #: ../data-browser/src/routes/History/HistoryRoute.tsx
 msgid "Restore this version"
 msgstr "Restaurer cette version"
+
+#: ../data-browser/src/routes/History/VersionScroller.tsx
+msgid "Newer version"
+msgstr "Version plus récente"
+
+#: ../data-browser/src/routes/History/VersionScroller.tsx
+msgid "Older version"
+msgstr "Version plus ancienne"
+
+#: ../data-browser/src/routes/History/HistoryRoute.tsx
+msgid "Restore properties"
+msgstr "Restaurer les propriétés"
+
+#: ../data-browser/src/routes/History/HistoryRoute.tsx
+msgid "Document text stays unchanged."
+msgstr "Le texte du document reste inchangé."
+
+#: ../data-browser/src/routes/History/VersionDetails.tsx
+msgid "No changes to text or properties."
+msgstr "Aucune modification du texte ou des propriétés."
 
 #: ../data-browser/src/components/forms/UploadForm.tsx
 msgid "You can add attachments after saving the resource."
@@ -14499,27 +14523,3 @@ msgstr "Ce lecteur n’est pas sauvegardé. Il lui faut {0}, et Cloud Vault stoc
 #: ../data-browser/src/components/Vault/VaultPanel.tsx
 msgid "New changes are not being backed up. They need {0}, and Cloud Vault stores at most {1} in one backup."
 msgstr "Les nouvelles modifications ne sont pas sauvegardées. Il leur faut {0}, et Cloud Vault stocke au plus {1} par sauvegarde."
-
-#: ../data-browser/src/views/FolderPage/index.tsx
-msgid "Folder layout"
-msgstr "Affichage du dossier"
-
-#: ../data-browser/src/routes/History/VersionScroller.tsx
-msgid "Newer version"
-msgstr "Version plus récente"
-
-#: ../data-browser/src/routes/History/VersionScroller.tsx
-msgid "Older version"
-msgstr "Version plus ancienne"
-
-#: ../data-browser/src/routes/History/HistoryRoute.tsx
-msgid "Restore properties"
-msgstr "Restaurer les propriétés"
-
-#: ../data-browser/src/routes/History/HistoryRoute.tsx
-msgid "Document text stays unchanged."
-msgstr "Le texte du document reste inchangé."
-
-#: ../data-browser/src/routes/History/VersionDetails.tsx
-msgid "No changes to text or properties."
-msgstr "Aucune modification du texte ou des propriétés."

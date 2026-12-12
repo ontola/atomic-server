@@ -1669,6 +1669,10 @@ msgid "<0/> Drop files here to upload."
 msgstr "<0/> Dateien zum Hochladen hier ablegen."
 
 #: ../data-browser/src/views/FolderPage/index.tsx
+msgid "Folder layout"
+msgstr "Ordneransicht"
+
+#: ../data-browser/src/views/FolderPage/index.tsx
 msgid "List View"
 msgstr "Listenansicht"
 
@@ -2298,6 +2302,26 @@ msgstr "Verlauf von"
 #: ../data-browser/src/routes/History/HistoryRoute.tsx
 msgid "Restore this version"
 msgstr "Diese Version wiederherstellen"
+
+#: ../data-browser/src/routes/History/VersionScroller.tsx
+msgid "Newer version"
+msgstr "Neuere Version"
+
+#: ../data-browser/src/routes/History/VersionScroller.tsx
+msgid "Older version"
+msgstr "Ältere Version"
+
+#: ../data-browser/src/routes/History/HistoryRoute.tsx
+msgid "Restore properties"
+msgstr "Eigenschaften wiederherstellen"
+
+#: ../data-browser/src/routes/History/HistoryRoute.tsx
+msgid "Document text stays unchanged."
+msgstr "Der Dokumenttext bleibt unverändert."
+
+#: ../data-browser/src/routes/History/VersionDetails.tsx
+msgid "No changes to text or properties."
+msgstr "Keine Änderungen am Text oder an den Eigenschaften."
 
 #: ../data-browser/src/components/forms/UploadForm.tsx
 msgid "You can add attachments after saving the resource."
@@ -14502,27 +14526,3 @@ msgstr "Dieses Laufwerk ist nicht gesichert. Es braucht {0}, und Cloud Vault spe
 #: ../data-browser/src/components/Vault/VaultPanel.tsx
 msgid "New changes are not being backed up. They need {0}, and Cloud Vault stores at most {1} in one backup."
 msgstr "Neue Änderungen werden nicht gesichert. Sie brauchen {0}, und Cloud Vault speichert höchstens {1} in einer Sicherung."
-
-#: ../data-browser/src/views/FolderPage/index.tsx
-msgid "Folder layout"
-msgstr "Ordneransicht"
-
-#: ../data-browser/src/routes/History/VersionScroller.tsx
-msgid "Newer version"
-msgstr "Neuere Version"
-
-#: ../data-browser/src/routes/History/VersionScroller.tsx
-msgid "Older version"
-msgstr "Ältere Version"
-
-#: ../data-browser/src/routes/History/HistoryRoute.tsx
-msgid "Restore properties"
-msgstr "Eigenschaften wiederherstellen"
-
-#: ../data-browser/src/routes/History/HistoryRoute.tsx
-msgid "Document text stays unchanged."
-msgstr "Der Dokumenttext bleibt unverändert."
-
-#: ../data-browser/src/routes/History/VersionDetails.tsx
-msgid "No changes to text or properties."
-msgstr "Keine Änderungen am Text oder an den Eigenschaften."
