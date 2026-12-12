@@ -14540,12 +14540,20 @@ msgstr "Van deze schijf is geen back-up gemaakt. Er is {0} nodig, en Cloud Vault
 msgid "New changes are not being backed up. They need {0}, and Cloud Vault stores at most {1} in one backup."
 msgstr "Van nieuwe wijzigingen wordt geen back-up gemaakt. Er is {0} nodig, en Cloud Vault bewaart hooguit {1} in één back-up."
 
-#. 0: ollamaEndpoint
-#: ../data-browser/src/chunks/AI/ModelSelect/OllamaModelSelector.tsx
-msgid "Could not reach Ollama at {0}. Check that it is running and accepts requests from this app. Set this in the environment of Ollama and restart it: <0/>"
-msgstr "Ollama op {0} is niet bereikbaar. Controleer of Ollama draait en verzoeken van deze app accepteert. Zet dit in de omgeving van Ollama en herstart het: <0/>"
+#: ../data-browser/src/helpers/loroCrash.tsx
+msgid "This tab ran into an error and can no longer save changes. Reload the page to continue."
+msgstr "Dit tabblad liep tegen een fout aan en kan geen wijzigingen meer opslaan. Laad de pagina opnieuw om verder te gaan."
+
+#: ../data-browser/src/helpers/loroCrash.tsx
+msgid "Reload"
+msgstr "Opnieuw laden"
 
 #. 0: ollamaEndpoint
 #: ../data-browser/src/chunks/AI/ModelSelect/OllamaModelSelector.tsx
 msgid "The server at {0} answered, but not with a list of Ollama models. Check the Ollama URL in the settings."
 msgstr "De server op {0} antwoordde, maar niet met een lijst Ollama-modellen. Controleer de Ollama-URL in de instellingen."
+
+#. 0: ollamaEndpoint; 1: ' '
+#: ../data-browser/src/chunks/AI/ModelSelect/OllamaModelSelector.tsx
+msgid "Could not reach Ollama at {0}. Check that it is running and accepts requests from this app. Set this in the environment of Ollama and restart it:{1} <0/>"
+msgstr "Ollama op {0} is niet bereikbaar. Controleer of Ollama draait en verzoeken van deze app accepteert. Zet dit in de omgeving van Ollama en herstart het:{1} <0/>"

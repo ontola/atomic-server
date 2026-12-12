@@ -14534,12 +14534,20 @@ msgstr "Esta unidad no tiene copia de seguridad. Necesita {0}, y Cloud Vault gua
 msgid "New changes are not being backed up. They need {0}, and Cloud Vault stores at most {1} in one backup."
 msgstr "Los cambios nuevos no se están guardando en la copia de seguridad. Necesitan {0}, y Cloud Vault guarda como máximo {1} en una copia de seguridad."
 
-#. 0: ollamaEndpoint
-#: ../data-browser/src/chunks/AI/ModelSelect/OllamaModelSelector.tsx
-msgid "Could not reach Ollama at {0}. Check that it is running and accepts requests from this app. Set this in the environment of Ollama and restart it: <0/>"
-msgstr "No se pudo conectar con Ollama en {0}. Comprueba que se está ejecutando y que acepta solicitudes de esta app. Define esto en el entorno de Ollama y reinícialo: <0/>"
+#: ../data-browser/src/helpers/loroCrash.tsx
+msgid "This tab ran into an error and can no longer save changes. Reload the page to continue."
+msgstr "Esta pestaña ha tenido un error y ya no puede guardar cambios. Vuelve a cargar la página para continuar."
+
+#: ../data-browser/src/helpers/loroCrash.tsx
+msgid "Reload"
+msgstr "Volver a cargar"
 
 #. 0: ollamaEndpoint
 #: ../data-browser/src/chunks/AI/ModelSelect/OllamaModelSelector.tsx
 msgid "The server at {0} answered, but not with a list of Ollama models. Check the Ollama URL in the settings."
 msgstr "El servidor en {0} respondió, pero no con una lista de modelos de Ollama. Comprueba la URL de Ollama en los ajustes."
+
+#. 0: ollamaEndpoint; 1: ' '
+#: ../data-browser/src/chunks/AI/ModelSelect/OllamaModelSelector.tsx
+msgid "Could not reach Ollama at {0}. Check that it is running and accepts requests from this app. Set this in the environment of Ollama and restart it:{1} <0/>"
+msgstr "No se pudo conectar con Ollama en {0}. Comprueba que se está ejecutando y que acepta solicitudes de esta app. Define esto en el entorno de Ollama y reinícialo:{1} <0/>"

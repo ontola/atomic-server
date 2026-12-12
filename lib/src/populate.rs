@@ -558,6 +558,34 @@ mod tests {
         assert!(store.has_stored_resource(&urls::ENDPOINT_RESPONSE.into()));
     }
 
+    #[tokio::test]
+    async fn defaults_avoid_repeated_property_reads_within_each_file() {
+        let store = Db::init_temp("populate_property_type_reads").await.unwrap();
+        let mut max_reads = 0;
+        for file in default_files() {
+            let mut field_names = std::collections::HashSet::new();
+            let rows: Vec<serde_json::Map<String, serde_json::Value>> =
+                serde_json::from_str(file).unwrap();
+            max_reads += rows.len();
+            for row in rows {
+                field_names.extend(
+                    row.into_iter()
+                        .map(|(key, _)| key)
+                        .filter(|key| key != "@id"),
+                );
+            }
+            max_reads += field_names.len();
+        }
+
+        store.reset_fetch_counters();
+        populate_default_store(&store).await.unwrap();
+        let reads = store.get_resource_call_count();
+        assert!(
+            reads <= max_reads,
+            "expected at most one read per row and per distinct field in each file: {reads} > {max_reads}"
+        );
+    }
+
     /// A store seeded by an older build (different fingerprint) picks up a
     /// default it lacks on the next open — no `--repopulate-defaults` needed.
     #[tokio::test]
