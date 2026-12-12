@@ -412,7 +412,7 @@ Devices sync via [Iroh](https://iroh.computer) QUIC connections. The transport i
 ### Key details
 
 - The `Router` must be kept alive globally (`ROUTER` static) — dropping it stops incoming connections.
-- After sending the final SYNC_PUSH, call `send.finish()` + short delay so the server processes it before the connection drops.
+- After its final SYNC_PUSH the dialer keeps the stream for live mode and waits there for the responder's per-chunk `SYNC_OK` / `ERROR` before reporting the sync; a stream that ends before the exchange's last frame is an incomplete sync, not a success.
 - Loro snapshots are stored in `Tree::LoroSnapshots` keyed by `Subject::pure_id()` (strips query params/drive hints).
 - `collect_drive_subjects()` and `build_drive_vvs()` must use `pure_id()` consistently to match snapshot keys.
 
