@@ -47,7 +47,11 @@ describe('refusedToolOrigin', () => {
 
 describe('guardStoreForTools', () => {
   const setup = () => {
-    const store = new Store({ serverUrl: policy.serverUrl });
+    // No socket: the guard never reaches one, and a connecting store keeps
+    // dialling home.example after the file ends. Its failure logs
+    // ("[WS] Connection failed") then race the worker's teardown, which
+    // vitest reports as an unhandled EnvironmentTeardownError.
+    const store = new Store({ serverUrl: policy.serverUrl, connect: false });
     const fetchSpy = vi.fn(async () => new Response('{}', { status: 404 }));
     store.injectFetch(fetchSpy as unknown as typeof fetch);
     const globalFetch = vi
