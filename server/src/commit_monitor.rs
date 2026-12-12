@@ -4,9 +4,9 @@
 
 use crate::{
     actor_messages::{
-        CommitMessage, ExternalChange, LoroEphemeralUpdate, LoroSyncUpdate, PresenceUpdate,
-        RebindAgent, RemotePresenceUpdate, SendFrame, Subscribe, SubscribeLoroSync,
-        SubscribePresence, Unsubscribe, UnsubscribeAll, UnsubscribeLoroSync, UnsubscribePresence,
+        CommitMessage, EphemeralSource, EphemeralUpdate, ExternalChange, RebindAgent, SendFrame,
+        Subscribe, SubscribeLoroSync, SubscribePresence, Unsubscribe, UnsubscribeAll,
+        UnsubscribeLoroSync, UnsubscribePresence,
     },
     handlers::{web_sockets::WebSocketConnection, ws_v2},
     vector_search::VectorSearchState,
@@ -51,12 +51,8 @@ struct LoroSubscriber {
     drive: Option<atomic_lib::Subject>,
 }
 
-/// One connection's latest presence, as replayed to a late joiner.
-#[derive(Clone)]
-struct CachedPresence {
-    agent: String,
-    update: Vec<u8>,
-}
+type PresenceByDrive =
+    HashMap<atomic_lib::Subject, HashMap<Addr<WebSocketConnection>, Option<EphemeralUpdate>>>;
 
 /// The Commit Monitor is an Actor that manages subscriptions for subjects and sends Commits to listeners.
 /// It's also responsible for checking whether the rights are present.
@@ -95,9 +91,7 @@ pub struct CommitMonitor {
     loro_subscriptions: HashMap<atomic_lib::Subject, HashSet<LoroSubscriber>>,
     /// Drive-scoped presence: each connection's latest payload, replayed
     /// to late joiners at subscribe time.
-    #[allow(clippy::mutable_key_type)]
-    presence:
-        HashMap<atomic_lib::Subject, HashMap<Addr<WebSocketConnection>, Option<CachedPresence>>>,
+    presence: PresenceByDrive,
     /// Presence subscribes whose read check is still running, with the
     /// latest update each such connection sent meanwhile. The check awaits a
     /// store read, and the actor keeps handling messages while it does, so a
@@ -105,9 +99,7 @@ pub struct CommitMonitor {
     /// every reconnect does) routinely arrives before the connection is in
     /// `presence`. It is held here and delivered once the check passes, or
     /// dropped if it fails (#1800).
-    #[allow(clippy::mutable_key_type)]
-    pending_presence:
-        HashMap<atomic_lib::Subject, HashMap<Addr<WebSocketConnection>, Option<CachedPresence>>>,
+    pending_presence: PresenceByDrive,
     /// The identity each connection's Loro and presence registrations were
     /// admitted under, so they can be checked again when rights change or
     /// the connection authenticates as someone else.
@@ -1386,107 +1378,6 @@ impl Handler<UnsubscribeLoroSync> for CommitMonitor {
     }
 }
 
-impl Handler<LoroSyncUpdate> for CommitMonitor {
-    type Result = ();
-
-    fn handle(&mut self, msg: LoroSyncUpdate, _ctx: &mut Context<Self>) {
-        let Some(subscribers) = self.loro_subscriptions.get(&msg.subject) else {
-            return;
-        };
-
-        // No sender address means a peer relayed this in. There is no local
-        // connection to attribute it to and none to exclude from the fan-out;
-        // the sending node ran its own write check before relaying, and this
-        // one ran another when the frame arrived.
-        let Some(addr) = &msg.addr else {
-            for subscriber in subscribers {
-                subscriber.addr.do_send(msg.clone());
-            }
-
-            return;
-        };
-
-        if !subscribers.iter().any(|s| s.addr == *addr && s.can_write) {
-            tracing::warn!("not allowed to send LoroSync update to {}", msg.subject);
-            return;
-        }
-
-        // Out to peers as well as to local subscribers, so an edit in progress
-        // reaches the other device rather than waiting for a save. Only local
-        // updates get here (the branch above returns early for relayed ones),
-        // so there is no echo to guard against.
-        if let Ok(agent) = self.store.get_default_agent() {
-            atomic_lib::sync::peer::broadcast_ephemeral(
-                &self.store,
-                atomic_lib::sync::protocol::ephemeral_kind::DOC,
-                msg.subject.as_str(),
-                &agent.subject.to_string(),
-                &msg.update,
-                None,
-            );
-        }
-
-        for subscriber in subscribers {
-            if subscriber.addr == *addr {
-                continue;
-            }
-
-            subscriber.addr.do_send(msg.clone());
-        }
-    }
-}
-
-impl Handler<LoroEphemeralUpdate> for CommitMonitor {
-    type Result = ();
-
-    fn handle(&mut self, msg: LoroEphemeralUpdate, _ctx: &mut Context<Self>) {
-        let Some(subscribers) = self.loro_subscriptions.get(&msg.subject) else {
-            return;
-        };
-
-        let sender = msg.addr.as_ref();
-
-        // Only subscribers may broadcast — subscribing (`SubscribeLoroSync`)
-        // is where the read check on the resource happens, so this is the
-        // auth gate, as for `PresenceUpdate`. Without it any signed-in
-        // socket could push cursors for any subject to everyone watching it
-        // and to every peer. A frame relayed IN from a peer has no sender;
-        // the sending node ran this check itself.
-        if let Some(sender_addr) = sender {
-            if !subscribers.iter().any(|s| s.addr == *sender_addr) {
-                tracing::debug!(
-                    "dropping LoroEphemeral update from non-subscriber for {}",
-                    msg.subject
-                );
-                return;
-            }
-
-            // Relay to peers, only for updates that originated here (a frame
-            // we relayed in must not be sent back out or two nodes trade
-            // cursors forever).
-            if let Ok(agent) = self.store.get_default_agent() {
-                atomic_lib::sync::peer::broadcast_ephemeral(
-                    &self.store,
-                    atomic_lib::sync::protocol::ephemeral_kind::LORO,
-                    msg.subject.as_str(),
-                    &agent.subject.to_string(),
-                    &msg.update,
-                    None,
-                );
-            }
-        }
-
-        for subscriber in subscribers {
-            if let Some(sender_addr) = sender {
-                if subscriber.addr == *sender_addr {
-                    continue;
-                }
-            }
-            subscriber.addr.do_send(msg.clone());
-        }
-    }
-}
-
 impl Handler<SubscribePresence> for CommitMonitor {
     type Result = ResponseActFuture<Self, ()>;
 
@@ -1569,21 +1460,19 @@ impl Handler<SubscribePresence> for CommitMonitor {
                     for cached in subscribers
                         .iter()
                         .filter(|(peer, _)| **peer != addr)
-                        .filter_map(|(_, state)| state.clone())
+                        .filter_map(|(_, state)| state.as_ref())
                     {
-                        addr.do_send(PresenceUpdate {
-                            subject: drive.clone(),
-                            agent: cached.agent,
-                            update: cached.update,
-                            addr: None,
-                        });
+                        // Equal DIDs can carry different routing hints. Replay
+                        // with the drive as the newcomer subscribed to it.
+                        addr.do_send(cached.frame_for(&drive));
                     }
 
                     subscribers.entry(addr.clone()).or_insert(None);
                     tracing::debug!("Presence subscribed to {}", drive);
 
-                    if let Some(update) = held {
-                        actor.accept_presence(&drive, &addr, update);
+                    if let Some(mut update) = held {
+                        update.subject = drive;
+                        actor.route_ephemeral(update);
                     }
                 }
             }),
@@ -1607,42 +1496,11 @@ impl Handler<UnsubscribePresence> for CommitMonitor {
     }
 }
 
-impl Handler<PresenceUpdate> for CommitMonitor {
+impl Handler<EphemeralUpdate> for CommitMonitor {
     type Result = ();
 
-    fn handle(&mut self, msg: PresenceUpdate, _ctx: &mut Context<Self>) {
-        let Some(sender) = msg.addr.clone() else {
-            tracing::warn!("no addr in presence update for {}", msg.subject);
-            return;
-        };
-        let update = CachedPresence {
-            agent: msg.agent,
-            update: msg.update,
-        };
-
-        // Only subscribers may broadcast — subscribing is where the drive
-        // read-access check happens, so this is the auth gate.
-        let subscribed = self
-            .presence
-            .get(&msg.subject)
-            .is_some_and(|subscribers| subscribers.contains_key(&sender));
-        if subscribed {
-            self.accept_presence(&msg.subject, &sender, update);
-            return;
-        }
-
-        // Subscribed, but the read check has not finished: hold the latest
-        // update until it does.
-        if let Some(held) = self
-            .pending_presence
-            .get_mut(&msg.subject)
-            .and_then(|pending| pending.get_mut(&sender))
-        {
-            *held = Some(update);
-            return;
-        }
-
-        tracing::warn!("presence update from non-subscriber for {}", msg.subject);
+    fn handle(&mut self, msg: EphemeralUpdate, _ctx: &mut Context<Self>) {
+        self.route_ephemeral(msg);
     }
 }
 
@@ -1655,7 +1513,7 @@ impl CommitMonitor {
         &mut self,
         drive: &atomic_lib::Subject,
         addr: &Addr<WebSocketConnection>,
-    ) -> Option<Option<CachedPresence>> {
+    ) -> Option<Option<EphemeralUpdate>> {
         let pending = self.pending_presence.get_mut(drive)?;
         let held = pending.remove(addr);
         if pending.is_empty() {
@@ -1664,74 +1522,110 @@ impl CommitMonitor {
         held
     }
 
-    /// Cache a subscriber's presence and fan it out to the drive's other
-    /// subscribers and to peers. The caller has checked `sender` subscribes.
-    fn accept_presence(
-        &mut self,
-        drive: &atomic_lib::Subject,
-        sender: &Addr<WebSocketConnection>,
-        update: CachedPresence,
-    ) {
-        let Some(subscribers) = self.presence.get_mut(drive) else {
-            return;
-        };
-        let Some(cached) = subscribers.get_mut(sender) else {
-            return;
-        };
-        *cached = Some(update.clone());
+    fn route_ephemeral(&mut self, msg: EphemeralUpdate) {
+        use ws_v2::ephemeral_kind::{DOC, LORO, PRESENCE};
 
-        // Relay to peers. Only local presence reaches here (it always has a
-        // sender address), so there is no echo to guard against.
-        if let Ok(agent) = self.store.get_default_agent() {
-            atomic_lib::sync::peer::broadcast_ephemeral(
-                &self.store,
-                atomic_lib::sync::protocol::ephemeral_kind::PRESENCE,
-                drive.as_str(),
-                &agent.subject.to_string(),
-                &update.update,
-                None,
-            );
-        }
-
-        let msg = PresenceUpdate {
-            subject: drive.clone(),
-            agent: update.agent,
-            update: update.update,
-            addr: Some(sender.clone()),
-        };
-
-        for subscriber in subscribers.keys() {
-            if subscriber == sender {
-                continue;
+        match msg.kind {
+            DOC | LORO => {
+                let Some(subs) = self.loro_subscriptions.get(&msg.subject) else {
+                    return;
+                };
+                if let EphemeralSource::Socket(sender) = &msg.source {
+                    // Cursors require membership. Document edits also require write access.
+                    if !subs
+                        .iter()
+                        .any(|s| s.addr == *sender && (msg.kind == LORO || s.can_write))
+                    {
+                        if msg.kind == DOC {
+                            tracing::warn!(
+                                "not allowed to send LoroSync update to {}",
+                                msg.subject
+                            );
+                        } else {
+                            tracing::debug!(
+                                "dropping LoroEphemeral update from non-subscriber for {}",
+                                msg.subject
+                            );
+                        }
+                        return;
+                    }
+                }
+                msg.fan_out(&self.store, subs.iter().map(|s| &s.addr));
             }
-
-            subscriber.do_send(msg.clone());
+            PRESENCE => {
+                if let EphemeralSource::Socket(sender) = &msg.source {
+                    let subscribed = self
+                        .presence
+                        .get(&msg.subject)
+                        .is_some_and(|subs| subs.contains_key(sender));
+                    if !subscribed {
+                        // Only an in-flight subscribe can hold an update. Its
+                        // read check must pass before we relay or cache it.
+                        if let Some(held) = self
+                            .pending_presence
+                            .get_mut(&msg.subject)
+                            .and_then(|pending| pending.get_mut(sender))
+                        {
+                            *held = Some(msg);
+                        } else {
+                            tracing::warn!(
+                                "presence update from non-subscriber for {}",
+                                msg.subject
+                            );
+                        }
+                        return;
+                    }
+                }
+                if let Some(subs) = self.presence.get_mut(&msg.subject) {
+                    msg.fan_out(&self.store, subs.keys());
+                    // Only local connections have a lifetime to cache against.
+                    if let EphemeralSource::Socket(sender) = &msg.source {
+                        subs.insert(sender.clone(), Some(msg));
+                    }
+                }
+            }
+            other => tracing::debug!("Unknown EPHEMERAL kind {other}"),
         }
     }
 }
 
-impl Handler<RemotePresenceUpdate> for CommitMonitor {
-    type Result = ();
-
-    /// Fan a peer's presence out to everyone watching that drive here.
-    ///
-    /// No sender to exclude and no subscriber check: the frame came from
-    /// another node, which applied its own read gate before relaying it, and
-    /// there is no local connection it could be attributed to.
-    fn handle(&mut self, msg: RemotePresenceUpdate, _ctx: &mut Context<Self>) {
-        let Some(subscribers) = self.presence.get(&msg.subject) else {
-            return;
+impl EphemeralUpdate {
+    /// Relay local updates to peers and send a single encoded frame to all
+    /// other sockets. A peer update has no local sender to exclude.
+    fn fan_out<'a>(
+        &self,
+        store: &Db,
+        subscribers: impl Iterator<Item = &'a Addr<WebSocketConnection>>,
+    ) {
+        let sender = match &self.source {
+            EphemeralSource::Socket(addr) => {
+                if let Ok(agent) = store.get_default_agent() {
+                    atomic_lib::sync::peer::broadcast_ephemeral(
+                        store,
+                        self.kind,
+                        self.subject.as_str(),
+                        &agent.subject.to_string(),
+                        &self.update,
+                        None,
+                    );
+                }
+                Some(addr)
+            }
+            EphemeralSource::Peer => None,
         };
+        let mut frame = None;
+        for subscriber in subscribers {
+            if Some(subscriber) != sender {
+                let frame = frame.get_or_insert_with(|| self.frame_for(&self.subject));
+                subscriber.do_send(frame.clone());
+            }
+        }
+    }
 
-        let local = PresenceUpdate {
-            subject: msg.subject.clone(),
-            agent: msg.agent,
-            update: msg.update,
-            addr: None,
-        };
-
-        for subscriber in subscribers.keys() {
-            subscriber.do_send(local.clone());
+    fn frame_for(&self, subject: &atomic_lib::Subject) -> SendFrame {
+        SendFrame {
+            frame: ws_v2::encode_ephemeral(self.kind, subject.as_str(), &self.agent, &self.update)
+                .into(),
         }
     }
 }

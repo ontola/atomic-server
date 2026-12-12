@@ -124,69 +124,20 @@ pub async fn peer_announce(drive_subject: String) -> Result<(), String> {
 
 /// Sync the active drive with a specific peer by Iroh NodeID.
 /// Call `start_peer()` first.
-/// What a sync did, in both directions. A count of imports alone cannot tell
-/// "sent your workspace" or "already up to date" from "nothing happened" —
-/// and those are most of what actually occurs.
-#[derive(serde::Serialize, serde::Deserialize)]
-pub struct PeerSyncReport {
-    pub imported: i32,
-    pub pushed: i32,
-    pub in_sync: bool,
-    pub peer_name: Option<String>,
-}
-
 pub async fn peer_sync(node_id: String) -> Result<String, String> {
-    tracing::info!(
-        "[peer_sync] called with node_id={}",
-        &node_id[..node_id.len().min(16)]
-    );
     let store = db()?;
     let drive = store.get_active_drive().ok_or("No active drive")?;
-    tracing::info!(
-        "[peer_sync] active drive: {}",
-        &drive[..drive.len().min(20)]
-    );
-
-    let my_id = atomic_lib::sync::peer::get_node_id();
-    tracing::info!(
-        "[peer_sync] my NodeID: {:?}",
-        my_id.map(|s| &s[..s.len().min(16)])
-    );
-
-    if my_id.is_none() {
+    if atomic_lib::sync::peer::get_node_id().is_none() {
         return Err("Peer not started. Call start_peer() first.".into());
     }
-
-    tracing::info!("[peer_sync] calling sync_drive_with_peer...");
-    let outcome =
-        atomic_lib::sync::peer::sync_drive_with_peer_outcome(&node_id, &drive, store.as_ref())
-            .await
-            .map_err(|e: atomic_lib::AtomicError| {
-                tracing::error!("[peer_sync] failed: {e}");
-                e.to_string()
-            })?;
-    tracing::info!(
-        "[peer_sync] success: imported {}, pushed {}, in_sync {}",
-        outcome.count,
-        outcome.pushed,
-        outcome.in_sync
-    );
-
-    serde_json::to_string(&PeerSyncReport {
-        imported: outcome.count as i32,
-        pushed: outcome.pushed as i32,
-        in_sync: outcome.in_sync,
-        peer_name: outcome.peer_name,
-    })
-    .map_err(|e| e.to_string())
+    let report = sync_one(store, &drive, &node_id).await?;
+    serde_json::to_string(&report).map_err(|e| e.to_string())
 }
 
 /// Discover a peer for a drive via pkarr relay and sync. Call `start_peer()` first.
 /// Prefer [`sync_connectivity_now`] — tries known peers first, returns clearer errors.
 pub async fn peer_discover_sync(drive_subject: String) -> Result<i32, String> {
-    let report_json = sync_connectivity_now().await?;
-    let report: SyncConnectivityReport =
-        serde_json::from_str(&report_json).map_err(|e| e.to_string())?;
+    let report = sync_now_report().await?;
     if report.live_peers == 0 && report.imported == 0 && !report.message.is_empty() {
         return Err(report.message);
     }
@@ -233,9 +184,7 @@ pub async fn wait_for_peer_count_change(current: i32) -> i32 {
 
 #[frb(sync)]
 pub fn get_known_peers_json() -> String {
-    let Ok(store) = db() else { return "[]".into() };
-    let peers = atomic_lib::sync::peer::get_known_peers(store.as_ref());
-    serde_json::to_string(&peers).unwrap_or_else(|_| "[]".into())
+    get_known_peers()
 }
 
 /// Devices connected to us right now that are not paired, as JSON
