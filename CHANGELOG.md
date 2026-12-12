@@ -7,6 +7,8 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+- Ollama: an answer without a model list (an error, another server) no longer crashes the model picker with "Error loading resource". It shows what went wrong, and when Ollama cannot be reached it names the `OLLAMA_ORIGINS` value this app needs (`tauri://localhost` in the macOS desktop app). An error status from Ollama counts as an error, and a URL with a trailing slash works.
+- Feedback form: Enter in the email field and Cmd/Ctrl+Enter in the message send it, and the address of the signed-in account is filled in (still editable).
 - Drive lists: the drive picker and Settings > Drives show the same drives, in the same order (private drive first, then most recently visited), with the drive's emoji or logo and a hosting label. A drive on a Cloud Server just says "Cloud server". Right-click a drive to remove it from your list, or to delete a drive that no server hosts (asking first, and saying when it exists only on this device). Drives that fail to load show muted and can be removed. The drive page shows the same hosting tag next to its title; hover it to see what it means. The Cloud Vault and Cloud Server card moved from Account to Sync & devices; Profile is now "Profile & account" and the rest of Account is "Security".
 - Sync: a local edit made while a batch of remote changes was being applied (WS catch-up, Flutter, the browser database) is no longer overwritten by it.
 - Sync: a node that does not hold a drive no longer answers "in sync" for it; it says the drive is not held here. A sync probe no longer enrolls the drive.
