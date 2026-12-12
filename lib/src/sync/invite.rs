@@ -87,21 +87,16 @@ pub(crate) async fn serve(payload: &[u8], store: &Db, via: &ForAgent) -> Vec<Vec
     }
 
     let target = token.target.to_string();
-    let outbox = super::outbox::Outbox::new(store.clone());
+    let local = store.for_local_write(agent);
     // A write right is also a read right (the Share dialog lists writers as
     // readers), so no reader has to infer it.
     for write in [false, true] {
         if write && !token.write {
             continue;
         }
-        match grant_rights(&invitee, &target, write, store).await {
-            Ok(response) => {
-                let _ = outbox.mark_dirty(&response).await;
-            }
-            Err(e) => {
-                tracing::warn!("[invite] could not grant {invitee} on {target}: {e}");
-                return refuse("Could not share this just now. Try again.");
-            }
+        if let Err(e) = grant_rights(&invitee, &target, write, &local).await {
+            tracing::warn!("[invite] could not grant {invitee} on {target}: {e}");
+            return refuse("Could not share this just now. Try again.");
         }
     }
     tracing::info!(

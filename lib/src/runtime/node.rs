@@ -134,15 +134,13 @@ impl AtomicNode {
         Outbox::new(self.db.clone())
     }
 
-    /// Save a locally edited resource: sign with the node's agent, apply,
-    /// and queue the subject for the hub (`Resource::save_locally` then
-    /// `Outbox::mark_dirty`). The one write path a binding should use for
-    /// its own edits; a save that skips the queue is an edit that never
-    /// leaves the device.
+    fn local_db(&self) -> AtomicResult<Db> {
+        Ok(self.db.for_local_write(self.db.get_default_agent()?))
+    }
+
+    /// Sign a local edit and persist it together with its outbox entry.
     pub async fn save_locally(&self, resource: &mut Resource) -> AtomicResult<CommitResponse> {
-        let response = resource.save_locally(&self.db).await?;
-        self.outbox().mark_dirty(&response).await?;
-        Ok(response)
+        resource.save_locally(&self.local_db()?).await
     }
 
     /// Apply a commit this node signed itself (a destroy, an undo built
@@ -152,9 +150,16 @@ impl AtomicNode {
         commit: Commit,
         opts: &CommitOpts,
     ) -> AtomicResult<CommitResponse> {
-        let response = self.db.apply_commit(commit, opts).await?;
-        self.outbox().mark_dirty(&response).await?;
-        Ok(response)
+        // The caller may have signed before an account change. Never apply
+        // a local edit that the selected account cannot queue.
+        let agent = self.db.get_default_agent()?;
+        if commit.signature.is_none() || commit.signer.pure_id() != agent.subject.pure_id() {
+            return Err("Local commit must be signed by the active agent".into());
+        }
+        self.db
+            .for_local_write(agent)
+            .apply_commit(commit, opts)
+            .await
     }
 
     /// Deliver queued writes over `transport` (`Outbox::drain_all`): the node's
@@ -193,27 +198,36 @@ impl AtomicNode {
             IngestPolicy::Peer => {
                 ingest_commit(&self.db, commit_json, &CommitIngestOpts::peer()).await
             }
-            IngestPolicy::LocalCache => {
-                // `DontSave`: the default would persist the parsed Commit
-                // resource (validating required props) before `apply_commit`
-                // runs; `apply_commit` is the persistence step here.
-                let commit_resource = crate::parse::parse_json_ad_resource(
-                    commit_json,
-                    &self.db,
-                    &crate::parse::ParseOpts {
-                        save: crate::parse::SaveOpts::DontSave,
-                        ..Default::default()
-                    },
-                )
-                .await?;
-                let commit = crate::Commit::from_resource(commit_resource)?;
-                let opts = crate::commit::CommitOpts {
-                    update_index: true,
-                    ..crate::commit::CommitOpts::no_validations_no_index()
-                };
-                self.db.apply_commit(commit, &opts).await
-            }
+            IngestPolicy::LocalCache => Self::apply_trusted_json(&self.db, commit_json).await,
         }
+    }
+
+    /// The embedded renderer submits its own signed edits. Only these need
+    /// delivery, while a LocalCache mirror already got the commit from a hub.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) async fn apply_local_json(&self, json: &str) -> AtomicResult<CommitResponse> {
+        Self::apply_trusted_json(&self.local_db()?, json).await
+    }
+
+    async fn apply_trusted_json(db: &Db, commit_json: &str) -> AtomicResult<CommitResponse> {
+        // `DontSave`: the default would persist the parsed Commit
+        // resource (validating required props) before `apply_commit`
+        // runs; `apply_commit` is the persistence step here.
+        let commit_resource = crate::parse::parse_json_ad_resource(
+            commit_json,
+            db,
+            &crate::parse::ParseOpts {
+                save: crate::parse::SaveOpts::DontSave,
+                ..Default::default()
+            },
+        )
+        .await?;
+        let commit = crate::Commit::from_resource(commit_resource)?;
+        let opts = crate::commit::CommitOpts {
+            update_index: true,
+            ..crate::commit::CommitOpts::no_validations_no_index()
+        };
+        db.apply_commit(commit, &opts).await
     }
 }
 
@@ -228,11 +242,12 @@ mod tests {
     use crate::{
         agents::ForAgent, client::commit_to_wire_json, db::DbEvent, urls, Resource, Subject, Value,
     };
-    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
     struct SuppliedStore {
         inner: RedbStore,
         batches: AtomicUsize,
+        fail_next_outbox_batch: AtomicBool,
     }
 
     impl KvStore for SuppliedStore {
@@ -262,6 +277,11 @@ mod tests {
         }
         fn apply_batch(&self, operations: &[Operation]) -> AtomicResult<()> {
             self.batches.fetch_add(1, Ordering::SeqCst);
+            if operations.iter().any(|op| op.tree == Tree::Outbox)
+                && self.fail_next_outbox_batch.swap(false, Ordering::SeqCst)
+            {
+                return Err("outbox batch rejected".into());
+            }
             self.inner.apply_batch(operations)
         }
         fn flush(&self) -> AtomicResult<()> {
@@ -283,6 +303,7 @@ mod tests {
         let store = Arc::new(SuppliedStore {
             inner: RedbStore::new_memory().unwrap(),
             batches: AtomicUsize::new(0),
+            fail_next_outbox_batch: AtomicBool::new(false),
         });
         let node = AtomicNode::open_with_store(store.clone(), Some("https://localhost".into()))
             .await
@@ -307,6 +328,26 @@ mod tests {
             .set(urls::NAME.into(), Value::String(name.clone()), node.db())
             .await
             .unwrap();
+        // An outbox error previously left the resource and its snapshot
+        // persisted without a delivery record. Reject the real backend batch.
+        let key = resource.get_subject().pure_id();
+        let before = store.get(Tree::LoroSnapshots, key.as_bytes()).unwrap();
+        assert!(before.is_some());
+        store.fail_next_outbox_batch.store(true, Ordering::SeqCst);
+        let err = node.save_locally(&mut resource).await.unwrap_err();
+        assert!(err.to_string().contains("outbox batch rejected"));
+        assert_eq!(
+            store.get(Tree::LoroSnapshots, key.as_bytes()).unwrap(),
+            before
+        );
+        assert!(!node.outbox().has_pending(&subject));
+        let unchanged = node
+            .db()
+            .get_resource(resource.get_subject())
+            .await
+            .unwrap();
+        assert_eq!(unchanged.get(urls::NAME).unwrap().to_string(), "note");
+
         node.save_locally(&mut resource).await.unwrap();
         assert!(node.outbox().has_pending(&subject));
         drop(node);
@@ -380,6 +421,14 @@ mod tests {
             update_index: true,
             ..CommitOpts::no_validations_no_index()
         };
+        node.set_agent(Agent::new(Some("Bob")).unwrap());
+        assert!(node
+            .apply_local_commit(commit.clone(), &opts)
+            .await
+            .is_err());
+        assert!(node.db().get_resource(&commit.subject).await.is_ok());
+        assert!(node.outbox().entries().unwrap().is_empty());
+        node.set_agent(agent);
         node.apply_local_commit(commit, &opts).await.unwrap();
         let entry = node
             .outbox()
@@ -389,6 +438,42 @@ mod tests {
             .find(|e| e.subject == crate::Subject::from_raw(&subject, None).pure_id())
             .expect("entry");
         assert!(entry.destroy && entry.envelope_json.is_some());
+    }
+
+    #[tokio::test]
+    async fn a_follow_up_write_by_an_extender_is_not_queued() {
+        let node = open_test_node("extender").await;
+        let (_, drive) = node.db().setup("Alice").await.unwrap();
+        let subject = node
+            .db()
+            .create_resource(urls::FOLDER, &drive, "note", None)
+            .await
+            .unwrap();
+        let extender = crate::class_extender::ClassExtender::builder()
+            .class(urls::FOLDER)
+            .after_commit_fn(|ctx| {
+                Box::pin(async move {
+                    if ctx.resource.get(urls::NAME)?.to_string() == "edited" {
+                        let mut r = ctx.store.get_resource(ctx.resource.get_subject()).await?;
+                        r.set_unsafe(urls::NAME.into(), Value::String("nested".into()))?;
+                        r.save_locally(ctx.store).await?;
+                    }
+                    Ok(())
+                })
+            })
+            .build();
+        node.db().add_class_extender(extender).unwrap();
+        let mut r = node
+            .db()
+            .get_resource(&subject.as_str().into())
+            .await
+            .unwrap();
+        r.set_unsafe(urls::NAME.into(), Value::String("edited".into()))
+            .unwrap();
+        node.save_locally(&mut r).await.unwrap();
+        let stored = node.db().get_resource(r.get_subject()).await.unwrap();
+        assert_eq!(stored.get(urls::NAME).unwrap().to_string(), "nested");
+        assert_eq!(node.outbox().entries().unwrap()[0].generation, 1);
     }
 
     /// Two nodes in one process, no Actix: a genesis commit minted on one is
@@ -418,6 +503,9 @@ mod tests {
             .set_unsafe(urls::PARENT.into(), Value::AtomicUrl(drive.clone()))
             .unwrap();
         let response = draft.save_as_genesis(alice_node.db()).await.unwrap();
+        assert!(!alice_node
+            .outbox()
+            .has_pending(response.commit.subject.as_str()));
         let subject = response.commit.subject.clone();
         assert!(
             crate::identifiers::is_atomic_identifier(subject.as_str()),
@@ -447,6 +535,10 @@ mod tests {
             .await
             .expect("bob must accept alice's signed genesis commit under Peer policy");
         assert_eq!(ingested.commit.signer, alice.subject);
+        assert!(Outbox::for_signer(bob_node.db().clone(), alice)
+            .entries()
+            .unwrap()
+            .is_empty());
 
         // The store sees it (as sudo: bob has no rights on alice's doc).
         let got = bob_node
@@ -508,10 +600,12 @@ mod tests {
         let tampered = wire.to_string();
 
         let cache = open_test_node("cache").await;
+        cache.set_agent(hub.agent().unwrap());
         cache
             .apply_commit(&tampered, IngestPolicy::LocalCache)
             .await
             .expect("LocalCache applies without validating the signature");
+        assert!(cache.outbox().entries().unwrap().is_empty());
         cache
             .db()
             .get_resource_extended(&response.commit.subject, false, &ForAgent::Sudo)
