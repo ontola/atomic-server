@@ -3728,3 +3728,11 @@ existing exact-origin restrictions.
 ### Browser workspace import boundaries
 
 `browser/resource-ui/scripts/check-boundaries.mjs` follows literal production JavaScript/TypeScript imports under browser workspace package source directories, including undeclared package imports. Its fixture introduces a cycle between the UI and table packages and requires a diagnostic naming the import sites. Framework templates and computed import paths require separate checks. This source-graph check is independent of save behavior.
+
+### Independent storage and UI observers
+
+The paired Loro-only genesis regressions in `lib/src/db/test.rs` construct redb and sled explicitly, retrieve the saved resource by subject, and independently query its name index. A backend label does not prove which constructor was used. Run `cargo test --locked -p atomic_lib --features db-redb,db-sled --lib did_loro_only_commit_`; the workspace server dependency features enable both backends.
+
+The chat-log browser test dismisses a destructive confirmation and reads the original message from the server. The sign-out test checks all three guest-warning actions at 390 × 844, then cancels and verifies the user remains signed in. Existing table/form specs pair suggested names with focus checks. These are behavior and viewport checks, not a full native Flutter or cross-theme visual audit.
+
+Remaining UI checks from the save audit include aligning the two pending-change discard prompts and checking consequences, Escape cancellation and focus return. Account sign-in and completed backup are separate events: hold account linking past its timeout, retry by keyboard, and verify that success waits for the new attempt. For process and transport claims, preserve a second observer: an orderly close or mocked transport cannot substitute for an abrupt-exit/reopen test or a separate peer reading the result.
