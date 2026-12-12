@@ -2937,6 +2937,30 @@ mod peer_sync_tests {
         );
     }
 
+    #[test]
+    fn dense_sync_preserves_hash_and_wire_spelling_while_catch_up_forces_a_diff() {
+        use crate::sync::{engine, protocol};
+        use std::collections::HashMap;
+        let vvs = HashMap::from([
+            ("atomic:a".into(), HashMap::from([("p2".into(), 3)])),
+            ("atomic:b".into(), HashMap::from([("p1".into(), 2)])),
+        ]);
+        let frame = engine::encode_dense_sync("atomic:d", &vvs, Some(engine::WireScheme::LEGACY));
+        let full = protocol::decode_sync(&frame[1..]).unwrap();
+        assert_eq!(full.drive, "did:ad:d");
+        assert_eq!(full.drive_hash, engine::compute_drive_hash(&vvs));
+        assert_eq!(full.peers, ["p1", "p2"]);
+        assert_eq!(full.resources["did:ad:a"], [0, 3]);
+        assert_eq!(full.resources["did:ad:b"], [2, 0]);
+
+        let frame = engine::encode_catch_up("atomic:d", &vvs);
+        let catch_up = protocol::decode_sync(&frame[1..]).unwrap();
+        assert!(catch_up.drive_hash.is_empty());
+        assert_eq!(catch_up.peers, full.peers);
+        assert_eq!(catch_up.resources["atomic:a"], [0, 3]);
+        assert_eq!(catch_up.resources["atomic:b"], [2, 0]);
+    }
+
     /// The hash a drive with many peers is compared by must not depend on how
     /// the peers are numbered, and must match the browser's
     /// `canonicalDriveHashV2` byte for byte (its test pins the same vectors).
