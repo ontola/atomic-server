@@ -886,16 +886,16 @@ msgid "Table View (V)"
 msgstr "Vue en tableau (V)"
 
 #. 0: label
-#: ../data-browser/src/hooks/useQueryTitle.ts
+#: src/hooks/useQueryTitle.ts
 msgid "Contents of {0}"
 msgstr "Contenu de {0}"
 
 #. 0: label
-#: ../data-browser/src/hooks/useQueryTitle.ts
+#: src/hooks/useQueryTitle.ts
 msgid "Results for {0}"
 msgstr "Résultats pour {0}"
 
-#: ../data-browser/src/hooks/useQueryTitle.ts
+#: src/hooks/useQueryTitle.ts
 msgid "Query results"
 msgstr "Résultats de la requête"
 

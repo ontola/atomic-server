@@ -4,7 +4,7 @@ import { useLocation } from '@tanstack/react-router';
 
 import { useSettings } from '../helpers/AppSettings';
 import { useCurrentSubject } from '../helpers/useCurrentSubject';
-import { useQueryTitle } from '../hooks/useQueryTitle';
+import { useQueryTitle } from '@tomic/resource-ui/hooks/useQueryTitle';
 import { isHostedDistribution } from '../helpers/managedServer';
 import { pathNames } from '../routes/paths';
 

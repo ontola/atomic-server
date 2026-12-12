@@ -58,6 +58,27 @@ describe('matchOtherDrive', () => {
 });
 
 describe('mergeRecents', () => {
+  it('keeps the current drive first, then alternates the other drives', () => {
+    const merged = mergeRecents(
+      { drive: 'A', subjects: ['a1', 'a2', 'a3'] },
+      [
+        { drive: 'B', subjects: ['b1', 'b2'] },
+        { drive: 'C', subjects: ['c1'] },
+      ],
+      2,
+    );
+
+    expect(merged.map(h => h.subject)).toEqual([
+      'a1',
+      'a2',
+      'b1',
+      'c1',
+      'b2',
+      'a3',
+    ]);
+    expect(merged.find(h => h.subject === 'c1')?.drive).toBe('C');
+  });
+
   it('keeps the latest query page and its exact link, including the sort order', () => {
     const url = 'https://example.test/query?drive=abc&value=projects';
     const latest = `${url}&current_page=2&sort_by=name&sort_desc=true`;
@@ -86,26 +107,5 @@ describe('mergeRecents', () => {
     expect(
       mergeRecents({ drive: 'A', subjects }, []).map(hit => hit.subject),
     ).toEqual(subjects);
-  });
-
-  it('keeps the current drive first, then alternates the other drives', () => {
-    const merged = mergeRecents(
-      { drive: 'A', subjects: ['a1', 'a2', 'a3'] },
-      [
-        { drive: 'B', subjects: ['b1', 'b2'] },
-        { drive: 'C', subjects: ['c1'] },
-      ],
-      2,
-    );
-
-    expect(merged.map(h => h.subject)).toEqual([
-      'a1',
-      'a2',
-      'b1',
-      'c1',
-      'b2',
-      'a3',
-    ]);
-    expect(merged.find(h => h.subject === 'c1')?.drive).toBe('C');
   });
 });

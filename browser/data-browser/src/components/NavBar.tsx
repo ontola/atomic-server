@@ -15,7 +15,7 @@ import { AtomicLink } from '@tomic/resource-ui/components/AtomicLink';
 import { useBackForward } from '../hooks/useNavigateWithTransition';
 import { sameDrive } from '../helpers/driveSubjects';
 import { useIsPrivateDrive } from '../hooks/useIsPrivateDrive';
-import { useQueryTitle } from '../hooks/useQueryTitle';
+import { useQueryTitle } from '@tomic/resource-ui/hooks/useQueryTitle';
 import { useSettings } from '../helpers/AppSettings';
 import { Button } from '@tomic/ui/components/Button';
 import { BREADCRUMB_BAR_TRANSITION_TAG } from '@tomic/ui/helpers/transitionName';

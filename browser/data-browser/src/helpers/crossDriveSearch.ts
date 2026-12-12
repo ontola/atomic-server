@@ -1,5 +1,5 @@
 import { canonicalizeScheme } from '@tomic/lib';
-import { queryUrl } from './queryUrl';
+import { queryUrl } from '@tomic/resource-ui/helpers/queryUrl';
 
 /** A result and the drive it was found in. */
 export interface DriveHit {

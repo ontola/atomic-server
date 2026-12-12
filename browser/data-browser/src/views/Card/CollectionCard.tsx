@@ -8,7 +8,7 @@ import { CardViewProps } from './CardViewProps';
 import { Button } from '@tomic/ui/components/Button';
 import { ResourceCardLayout } from './ResourceCardLayout';
 import { styled } from 'styled-components';
-import { useQueryTitle } from '../../hooks/useQueryTitle';
+import { useQueryTitle } from '@tomic/resource-ui/hooks/useQueryTitle';
 
 const MAX_COUNT = 5;
 

@@ -5,7 +5,7 @@ import {
   useResource,
   useString,
 } from '@tomic/react';
-import { queryUrl } from '../helpers/queryUrl';
+import { queryUrl } from '../helpers/queryUrl.js';
 
 /** Describe the /query endpoint without putting its encoded URL in the UI.
  * Saved collections have their own editable titles, even when paginated.

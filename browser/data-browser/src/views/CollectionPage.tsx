@@ -34,7 +34,7 @@ import { useEffectOnce } from '../hooks/useEffectOnce';
 import { Row } from '@tomic/ui/components/Row';
 import { EditableTitle } from '@tomic/resource-ui/components/EditableTitle';
 import { useLocalStorage } from '../hooks/useLocalStorage';
-import { useQueryTitle } from '../hooks/useQueryTitle';
+import { useQueryTitle } from '@tomic/resource-ui/hooks/useQueryTitle';
 
 import type { JSX } from 'react';
 

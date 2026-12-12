@@ -12,7 +12,7 @@ import { Main } from '../components/Main';
 import { Spinner } from '../components/Spinner';
 import { constructOpenURL, constructURL } from '../helpers/navigation';
 import { useCurrentSubject } from '../helpers/useCurrentSubject';
-import { useQueryTitle } from '../hooks/useQueryTitle';
+import { useQueryTitle } from '@tomic/resource-ui/hooks/useQueryTitle';
 import { useNavigateWithTransition } from '../hooks/useNavigateWithTransition';
 import { paths } from './paths';
 
