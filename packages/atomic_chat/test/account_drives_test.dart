@@ -25,7 +25,8 @@ const _catalog = [
 ];
 
 class _Api extends FakeApi implements AccountDriveApi {
-  _Api() : super(driveList: [_home, _local]);
+  _Api({bool fresh = false})
+      : super(driveList: [_home, if (!fresh) _local], childrenOf: {});
 
   var linked = true;
   var links = 0;
@@ -59,6 +60,10 @@ class _Api extends FakeApi implements AccountDriveApi {
     progress(2, 5);
     await downloading?.future;
     if (downloadError != null) throw downloadError!;
+    if (drive.subject == 'atomic:home') {
+      childrenOf[_home.subject] = [_note];
+      return missing;
+    }
     driveList.add((
       subject: 'did:ad:archive',
       name: 'Notebook',
@@ -68,6 +73,19 @@ class _Api extends FakeApi implements AccountDriveApi {
     return missing;
   }
 }
+
+const DriveChild _note = (
+  subject: 'did:ad:note',
+  title: 'Field notes',
+  className: 'document-v2',
+  classUrl: '',
+  expandable: false,
+  emoji: null,
+  picture: null,
+);
+
+Widget _start(_Api api, {int request = 1}) => app(ChatsScreen(
+    api: api, drive: _home.subject, driveDiscoveryRequest: request));
 
 final _switch = find.byKey(const Key('current-drive-switch'));
 final _search = find.byKey(const Key('drive-switcher-search'));
@@ -83,6 +101,117 @@ Future<void> _open(WidgetTester tester, _Api api) async {
 }
 
 void main() {
+  testWidgets(
+      'A restored identity loads local drives before looking for backups',
+      (tester) async {
+    final local = Completer<void>();
+    final api = _Api(fresh: true)
+      ..drivesGate = local.future
+      ..loading = Completer<void>()
+      ..catalog = [_backup, _backup];
+    await tester.pumpWidget(_start(api));
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(find.text('Loading drives…'), findsOneWidget);
+    expect(find.text('Nothing here yet'), findsNothing);
+    expect(api.loads, 0);
+    local.complete();
+    await tester.pump();
+    await tester.pump();
+    expect(find.text('Loading drives…'), findsOneWidget);
+    expect(find.byKey(const Key('drive-new-row')), findsOneWidget);
+    expect(api.loads, 1);
+    api.loading!.complete();
+    await tester.pumpAndSettle();
+    expect(find.text('Loading drives…'), findsNothing);
+    expect(find.text('Notebook'), findsOneWidget);
+    expect(api.downloads, isEmpty);
+    await tester.tap(find.text('Download'));
+    await tester.pumpAndSettle();
+    expect(api.activeSet, ['did:ad:archive']);
+  });
+
+  testWidgets(
+      'A secret alone offers a link on Home and never opens a dialog automatically',
+      (tester) async {
+    final api = _Api(fresh: true)..linked = false;
+    await tester.pumpWidget(_start(api));
+    await tester.pumpAndSettle();
+    expect(api.links, 0);
+    expect(find.text('Nothing here yet'), findsNothing);
+    await tester.tap(find.text('Link your atomic.place account'));
+    await tester.pumpAndSettle();
+    expect(api.links, 1);
+    expect(find.text('Notebook'), findsOneWidget);
+    await tester.tap(find.text('View all drives'));
+    await tester.pumpAndSettle();
+    expect(_search, findsOneWidget);
+    expect(find.text('Team'), findsOneWidget);
+  });
+
+  testWidgets('Resuming is local. Confirming an email refreshes the empty home',
+      (tester) async {
+    final api = _Api(fresh: true)..catalog = [];
+    await tester.pumpWidget(_start(api, request: 0));
+    await tester.pumpAndSettle();
+    expect(api.loads, 0);
+    expect(find.text('Find your drives'), findsOneWidget);
+    await tester.pumpWidget(_start(api));
+    await tester.pumpAndSettle();
+    expect(api.loads, 1);
+    expect(find.text('No backups found in Cloud Vault'), findsOneWidget);
+    api.catalog = [_backup];
+    await tester.pumpWidget(_start(api, request: 2));
+    await tester.pumpAndSettle();
+    expect(find.text('Notebook'), findsOneWidget);
+    expect(api.loads, 2);
+  });
+
+  testWidgets('An empty personal drive can restore its own backup and reload',
+      (tester) async {
+    final api = _Api(fresh: true)
+      ..catalog = [
+        _backup,
+        _catalog[1],
+        const AccountDrive(
+            subject: 'atomic:extra', name: 'Extra', canRestore: true),
+        _catalog.first
+      ];
+    await tester.pumpWidget(_start(api));
+    await tester.pumpAndSettle();
+    expect(find.text('Download'), findsNWidgets(3));
+    await tester.tap(find.text('My old drive'));
+    await tester.pumpAndSettle();
+    expect(api.downloads, ['atomic:home']);
+    expect(api.activeSet, isEmpty);
+    expect(find.text('Field notes'), findsOneWidget);
+    expect(find.text('Download'), findsNothing);
+  });
+
+  testWidgets('Existing content does not start account discovery',
+      (tester) async {
+    final api = _Api(fresh: true)..childrenOf[_home.subject] = [_note];
+    await tester.pumpWidget(_start(api));
+    await tester.pumpAndSettle();
+    expect(api.loads, 0);
+    expect(find.text('Field notes'), findsOneWidget);
+  });
+
+  testWidgets('Home lookup errors can be retried without blocking New',
+      (tester) async {
+    final api = _Api(fresh: true)..loadError = StateError('sensitive response');
+    await tester.pumpWidget(_start(api, request: 0));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Find your drives'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('sensitive'), findsNothing);
+    expect(find.byKey(const Key('drive-new-row')), findsOneWidget);
+    api.loadError = null;
+    await tester.tap(find.text('Retry'));
+    await tester.pumpAndSettle();
+    expect(find.text('Notebook'), findsOneWidget);
+    expect(api.loads, 2);
+  });
+
   testWidgets(
       'Only an explicit removal hides a local drive. The current drive stays available.',
       (tester) async {

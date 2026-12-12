@@ -441,8 +441,10 @@ The card says "Data size unknown" instead of guessing.
 ### Flutter email sign-in
 
 On a fresh install, Sign in lets the person request an email directly from
-the portal. Android opens the HTTPS sign-in link in the app. If the browser
-gets it first, the portal offers Open Android app before using the link.
+the portal. Android opens the HTTPS sign-in link in the app when the domain
+is verified or the user has selected that app for the domain. If the browser
+opens instead, finish signing in there, then use **Sign in with atomic.place**
+and **Open in your browser** in Flutter to approve the device.
 After account confirmation Flutter recovers the identity and opens its drive.
 An account without assisted recovery still needs its secret. Browser pairing
 remains available as a separate sign-in method.
@@ -450,6 +452,13 @@ remains available as a separate sign-in method.
 
 ### Cloud Vault in the Flutter drive picker
 
+- After an explicit sign-in, Home reads the local drive list and the active
+  drive's children. When the only drive is empty, the user sees **Loading
+  drives…** during discovery, then up to three available backups or the option
+  to link their account. A personal drive's empty local copy can still be
+  restored from its own backup. Confirming an email link while Home is open
+  refreshes the list. An ordinary cold start stays local until **Find your
+  drives** is tapped. **New** remains available throughout.
 - The Flutter switcher and Manage drives share `DriveSwitcherContent`.
   Opening either shows local drives immediately. A linked account adds its
   catalog and Cloud Vault enrollments. The browser equivalents are

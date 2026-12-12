@@ -70,6 +70,10 @@ class ChatsScreen extends StatefulWidget {
   /// The drive the home opens on; the search looks in it.
   final String drive;
 
+  /// Increases on explicit sign-in or email confirmation. An ordinary
+  /// cold start stays local until a person asks to find their drives.
+  final int driveDiscoveryRequest;
+
   final VoidCallback? onSignOut;
 
   /// The user's page; the shell's [ShellController.profile] when null. It
@@ -80,6 +84,7 @@ class ChatsScreen extends StatefulWidget {
     super.key,
     required this.drive,
     required this.api,
+    this.driveDiscoveryRequest = 0,
     this.onSignOut,
     this.profile,
   });
@@ -1076,11 +1081,46 @@ class _ChatsScreenState extends State<ChatsScreen> {
     });
   }
 
+  /// A restored private drive can be an empty local placeholder. Offer
+  /// recovery there without getting in the way of existing content.
+  Widget? _emptyDrive(AsyncSnapshot<List<DriveInfo>> snapshot) {
+    final account = _driveAccount;
+    if (account == null) return null;
+    if (snapshot.hasError) {
+      return TextButton(
+          onPressed: _reload, child: const Text('Retry loading drives'));
+    }
+    if (_driveList.isEmpty) return const LoadingDrives();
+    if (_driveList.length > 1) {
+      return TextButton.icon(
+        onPressed: _toggleSwitcher,
+        icon: const Icon(Icons.swap_vert),
+        label: const Text('Choose another drive'),
+      );
+    }
+    return DriveSwitcherContent(
+      key: ValueKey((_drive, widget.driveDiscoveryRequest)),
+      account: account,
+      current: _drive,
+      drives: _driveList,
+      onBrowse: _toggleSwitcher,
+      loadOnOpen: widget.driveDiscoveryRequest > 0,
+      onSelect: (d) {
+        if (driveKey(d.subject) == driveKey(_drive)) {
+          _reload();
+        } else {
+          _selectDrive(d);
+        }
+      },
+    );
+  }
+
   /// The current drive's own list: its tree of children and "New".
-  Widget _driveTree() => DriveTree(
+  Widget _driveTree(AsyncSnapshot<List<DriveInfo>> snapshot) => DriveTree(
         key: _tree,
         api: widget.api,
         drive: _drive,
+        empty: _emptyDrive(snapshot),
         onNew: _newInDrive,
         onOpen: (child) => _visit(
             openResourceView(
@@ -1166,6 +1206,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
         if (!didPop) _switcher.value = false;
       },
       child: DriveSwitcherContent(
+        key: ValueKey(widget.driveDiscoveryRequest),
         fill: true,
         drives: _driveList,
         account: _driveAccount,
@@ -1305,7 +1346,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
                                 follow: _shell!.follow,
                                 onJoin: _joinLive),
                           // The tree takes what the panels leave; it scrolls itself.
-                          Expanded(child: _driveTree()),
+                          Expanded(child: _driveTree(snapshot)),
                           // Bottom-anchored panels, just above the bottom bar.
                           Container(
                             key: const Key('home-panels'),

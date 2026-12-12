@@ -260,6 +260,27 @@ class CurrentDriveHeader extends StatelessWidget {
   }
 }
 
+/// Visible while reading the local drive list or looking for backups.
+class LoadingDrives extends StatelessWidget {
+  const LoadingDrives({super.key});
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 18),
+        child: Semantics(
+          liveRegion: true,
+          child: Row(children: [
+            const ExcludeSemantics(child: AtomicSpinner(size: 18)),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Text('Loading drives…',
+                  style: TextStyle(color: context.appColors.textSecondary)),
+            ),
+          ]),
+        ),
+      );
+}
+
 /// The searchable list for switching drives and for the full Drives page.
 /// Local drives work immediately, even when the account cannot be reached.
 ///
@@ -281,6 +302,10 @@ class DriveSwitcherContent extends StatefulWidget {
   final VoidCallback? onManage;
   final VoidCallback? onNew;
 
+  /// On an empty home show a few backups inline, with a way to browse all.
+  final VoidCallback? onBrowse;
+  final bool loadOnOpen;
+
   /// Take all the height there is instead of only what the rows need.
   final bool fill;
 
@@ -294,6 +319,8 @@ class DriveSwitcherContent extends StatefulWidget {
     this.account,
     this.onManage,
     this.onNew,
+    this.onBrowse,
+    this.loadOnOpen = true,
   });
 
   @override
@@ -312,7 +339,7 @@ class _DriveSwitcherContentState extends State<DriveSwitcherContent> {
   @override
   void initState() {
     super.initState();
-    _refresh();
+    if (widget.loadOnOpen) _refresh();
   }
 
   @override
@@ -457,29 +484,83 @@ class _DriveSwitcherContentState extends State<DriveSwitcherContent> {
     );
   }
 
+  Widget? _accountStatus() => switch (_catalog.connectionState) {
+        ConnectionState.none => null,
+        ConnectionState.waiting => const LoadingDrives(),
+        _ when _catalog.hasError => _action(
+            Icons.refresh, 'Retry', _refresh, const Key('account-drives-retry'),
+            caption: _catalog.error is AccountDriveIdentityMismatch
+                ? 'Sign in with the identity that owns this account to see its drives.'
+                : 'Couldn’t load your account drives.'),
+        _ when _catalog.data == null => _action(
+            Icons.cloud_outlined,
+            'Link your atomic.place account',
+            () => _refresh(link: true),
+            const Key('account-drives-link'),
+            caption: 'Find drives backed up in Cloud Vault.'),
+        _ => null,
+      };
+
+  Widget _emptyHome() {
+    if (_catalog.connectionState == ConnectionState.none) {
+      return _action(
+        Icons.cloud_outlined,
+        'Find your drives',
+        () => _refresh(link: true),
+        const Key('find-drives'),
+        caption: 'Use your atomic.place account to check Cloud Vault.',
+      );
+    }
+    final status = _accountStatus();
+    if (status != null) return status;
+
+    // A personal drive created at sign-in may itself have a backup. Its
+    // empty local copy must not hide that backup as it would in the picker.
+    final catalog = _catalog.data!;
+    final seen = {
+      for (final d in _restored) driveKey(d.subject),
+      for (final d in catalog)
+        if (d.removed) driveKey(d.subject),
+    };
+    final backups = <AccountDrive>[];
+    final current = driveKey(widget.current);
+    for (final d in catalog) {
+      final key = driveKey(d.subject);
+      if (!d.canRestore || !seen.add(key)) continue;
+      // The full switcher omits the current drive. Always keep its backup
+      // within the first three rows here, even in a long catalog.
+      if (key == current) {
+        backups.insert(0, d);
+      } else {
+        backups.add(d);
+      }
+    }
+    final more = backups.length > 3 ||
+        catalog.any((d) =>
+            !d.removed && !d.canRestore && driveKey(d.subject) != current);
+    final c = context.appColors;
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      Padding(
+        padding: const EdgeInsets.fromLTRB(20, 16, 20, 8),
+        child: Text(
+          backups.isNotEmpty
+              ? 'Available to download'
+              : _restored.isNotEmpty
+                  ? 'Drive downloaded'
+                  : 'No backups found in Cloud Vault',
+          style: TextStyle(fontSize: 14, color: c.textSecondary),
+        ),
+      ),
+      for (final d in backups.take(3)) _accountRow(d),
+      if (more)
+        _action(Icons.folder_copy_outlined, 'View all drives', widget.onBrowse!,
+            const Key('browse-drives')),
+    ]);
+  }
+
   Widget _list(List<DriveInfo> local, List<AccountDrive> remote) {
     final c = context.appColors;
-    final status = switch (_catalog.connectionState) {
-      ConnectionState.none => null,
-      ConnectionState.waiting => const Padding(
-          padding: EdgeInsets.all(14),
-          child: Center(
-              child: AtomicSpinner(
-                  size: 20, semanticsLabel: 'Checking your account')),
-        ),
-      _ when _catalog.hasError => _action(
-          Icons.refresh, 'Retry', _refresh, const Key('account-drives-retry'),
-          caption: _catalog.error is AccountDriveIdentityMismatch
-              ? 'Sign in with the identity that owns this account to see its drives.'
-              : 'Couldn’t load your account drives.'),
-      _ when _catalog.data == null => _action(
-          Icons.cloud_outlined,
-          'Link your atomic.place account',
-          () => _refresh(link: true),
-          const Key('account-drives-link'),
-          caption: 'Find drives backed up in Cloud Vault.'),
-      _ => null,
-    };
+    final status = _accountStatus();
     final count = local.length + remote.length;
     if (count == 0 && status == null) {
       return Padding(
@@ -557,6 +638,7 @@ class _DriveSwitcherContentState extends State<DriveSwitcherContent> {
 
   @override
   Widget build(BuildContext context) {
+    if (widget.onBrowse != null) return _emptyHome();
     final c = context.appColors;
     final query = _query.text.trim().toLowerCase();
     bool matches(DriveInfo d) => driveTitle(d).toLowerCase().contains(query);
@@ -766,6 +848,7 @@ String driveTreeOpenKey(String drive) => 'drive_tree_open_${driveKeyOf(drive)}';
 class DriveTree extends StatefulWidget {
   final AssistantApi api;
   final String drive;
+  final Widget? empty;
 
   /// A row was tapped (not its chevron): open the resource.
   final ValueChanged<DriveChild> onOpen;
@@ -777,6 +860,7 @@ class DriveTree extends StatefulWidget {
     super.key,
     required this.api,
     required this.drive,
+    this.empty,
     required this.onOpen,
     required this.onNew,
   });
@@ -1180,15 +1264,15 @@ class DriveTreeState extends State<DriveTree> {
         ]),
       );
     }
+    if (s.depth == 0 && widget.empty != null) {
+      return LoadingDrives(key: ValueKey('drive-tree-loading-${s.parent}'));
+    }
     return Padding(
       key: ValueKey('drive-tree-loading-${s.parent}'),
       padding: pad.add(const EdgeInsets.symmetric(vertical: 12)),
       child: const Align(
         alignment: Alignment.centerLeft,
-        child: SizedBox(
-            width: 18,
-            height: 18,
-            child: AtomicSpinner()),
+        child: SizedBox(width: 18, height: 18, child: AtomicSpinner()),
       ),
     );
   }
@@ -1246,6 +1330,7 @@ class DriveTreeState extends State<DriveTree> {
             };
           }
           if (rootEmpty && i == items.length) {
+            if (widget.empty != null) return widget.empty!;
             return Padding(
               padding: const EdgeInsets.all(24),
               child: Center(
