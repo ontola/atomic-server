@@ -1,7 +1,12 @@
 import { describe, it, vi, afterEach } from 'vitest';
 import { enableLoro } from './loro-loader.js';
 import { Resource } from './resource.js';
-import { AtomicError, ErrorType, UNHOSTED_NOT_FOUND_MESSAGE } from './error.js';
+import {
+  AtomicError,
+  ErrorType,
+  RequestCancelledError,
+  UNHOSTED_NOT_FOUND_MESSAGE,
+} from './error.js';
 import { testStore } from './test-store.js';
 import { StoreEvents, type Store } from './store.js';
 
@@ -63,6 +68,25 @@ function fakeDb(
   return { db: db as unknown as Parameters<Store['setClientDb']>[0], calls };
 }
 
+function pausedDb(rows: Parameters<typeof fakeDb>[0]) {
+  const started = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  const result = fakeDb(rows, {
+    onRead: () => {
+      started.resolve();
+
+      return release.promise;
+    },
+  });
+
+  return {
+    ...result,
+    atWorker: started.promise,
+    release: release.resolve,
+    reject: release.reject,
+  };
+}
+
 function fakeSocket(store: Store) {
   const fetch = vi.fn(async (subject: string) => {
     const resource = new Resource(subject);
@@ -72,8 +96,9 @@ function fakeSocket(store: Store) {
 
     return resource;
   });
-  const fetchMany = vi.fn(async (subjects: string[]) =>
-    Promise.all(subjects.map(s => fetch(s))),
+  const fetchMany = vi.fn(
+    async (subjects: string[]): Promise<Array<Resource | Error>> =>
+      Promise.all(subjects.map(s => fetch(s))),
   );
   vi.spyOn(store, 'getWebSocketForSubject').mockReturnValue({
     readyState: WebSocket.OPEN,
@@ -248,19 +273,178 @@ describe('store read policy', () => {
     store.setClientDb(db);
     const socket = fakeSocket(store);
 
-    const [a, b, c, aAgain] = await store.getResources([
-      'atomic:a',
-      'atomic:b',
-      'atomic:c',
-      'atomic:a',
+    const [[a, b, c, aAgain], [otherC], single] = await Promise.all([
+      store.getResources(['atomic:a', 'atomic:b', 'atomic:c', 'atomic:a']),
+      store.getResources(['did:ad:c']),
+      store.getResource('did:ad:a'),
     ]);
 
     expect([a.get(NAME), b.get(NAME)]).toEqual(['A', 'B']);
     expect(aAgain).toBe(a);
     expect(c.subject).toBe('atomic:c');
-    // One bulk read for the misses in memory, then only the true miss on the wire.
+    expect(single).toBe(a);
+    expect(otherC).toBe(c);
+    // One local read and one GET_MANY even across callers and DID spellings.
     expect(calls).toEqual([['atomic:a', 'atomic:b', 'atomic:c']]);
-    expect(socket.fetchMany).toHaveBeenCalledWith(['atomic:c']);
+    expect(socket.fetchMany.mock.calls).toEqual([[['atomic:c']]]);
+  });
+
+  for (const outcome of ['late row', 'worker failure']) {
+    it(`continues a render read on the server after detaching the database (${outcome})`, async ({
+      expect,
+    }) => {
+      await enableLoro();
+      const { store } = await testStore();
+      const subject = 'atomic:signin';
+      const previous = pausedDb({
+        [subject]: row(subject, 'Previous account'),
+      });
+      store.setClientDb(previous.db);
+      const socket = fakeSocket(store);
+      store.getResourceLoading(subject);
+      await previous.atWorker;
+      store.setClientDb(undefined);
+      if (outcome === 'late row') previous.release();
+      else previous.reject(new Error('Worker destroyed'));
+
+      await vi.waitFor(() =>
+        expect(socket.fetch).toHaveBeenCalledWith(subject),
+      );
+      const loaded = store.getResourceLoading(subject);
+      expect(loaded.loading).toBe(false);
+      expect(loaded.get(NAME)).toBeUndefined();
+      expect(socket.fetch).toHaveBeenCalledTimes(1);
+    });
+  }
+
+  it('finishes a local-only render read on the replacement database', async ({
+    expect,
+  }) => {
+    await enableLoro();
+    const { store } = await testStore({ noServer: true });
+    const subject = 'atomic:offline';
+    const old = pausedDb({ [subject]: row(subject, 'Old') });
+    const next = fakeDb({ [subject]: row(subject, 'Current') });
+    store.setServerConnected(false);
+    store.setClientDb(old.db);
+    const socket = fakeSocket(store);
+    store.getResourceLoading(subject);
+    await old.atWorker;
+    store.setClientDb(next.db);
+    old.release();
+
+    await vi.waitFor(() =>
+      expect(store.getResourceLoading(subject).get(NAME)).toBe('Current'),
+    );
+    expect(store.getResourceLoading(subject).loading).toBe(false);
+    expect(socket.fetch).not.toHaveBeenCalled();
+  });
+
+  it('detaches a pending batch and rejects its late answer even after reattachment', async ({
+    expect,
+  }) => {
+    await enableLoro();
+    const { store } = await testStore();
+    const subject = 'atomic:x';
+    const a = pausedDb({ [subject]: row(subject, 'A') });
+    const b = fakeDb({ [subject]: row(subject, 'B') });
+    store.setClientDb(a.db);
+    const old = store.getResources([subject]);
+    await a.atWorker;
+    store.setClientDb(b.db);
+    const [fresh] = await store.getResources([subject]);
+    expect(fresh.get(NAME)).toBe('B');
+    store.setClientDb(a.db);
+    a.release();
+    await expect(old).rejects.toBeInstanceOf(RequestCancelledError);
+    expect(fresh.get(NAME)).toBe('B');
+  });
+
+  it('settles only pending items when a shared GET_MANY is cancelled', async ({
+    expect,
+  }) => {
+    await enableLoro();
+    const { store } = await testStore();
+    const subject = 'atomic:pending';
+    const alias = 'https://example.com/doc';
+    const reply = Promise.withResolvers<Resource[]>();
+    const socket = fakeSocket(store);
+    socket.fetchMany.mockReturnValueOnce(reply.promise);
+    const list = store.getResources([subject, alias]);
+    await vi.waitFor(() => expect(socket.fetchMany).toHaveBeenCalled());
+    const join = vi.spyOn(store, 'fetchResourceFromServer');
+    const pending = store.getResourceLoading(subject);
+    store.getResourceLoading(alias);
+    await vi.waitFor(() => expect(join).toHaveBeenCalledTimes(2));
+
+    const loaded = new Resource('atomic:loaded');
+    loaded.loading = false;
+    store.addResource(loaded, { alias });
+
+    const cancelled = new RequestCancelledError('Switched account');
+    reply.reject(cancelled);
+    await expect(list).rejects.toBe(cancelled);
+    await vi.waitFor(() => expect(pending.loading).toBe(false));
+    expect(pending.error).toBe(cancelled);
+    expect(store.getResourceLoading(alias)).toBe(loaded);
+    expect(loaded.error).toBeUndefined();
+    expect(socket.fetch).not.toHaveBeenCalled();
+  });
+
+  it('propagates a cancelled GET while the worker is still busy', async ({
+    expect,
+  }) => {
+    await enableLoro();
+    const { store } = await testStore();
+    const worker = pausedDb({});
+    store.setClientDb(worker.db);
+    const reply = Promise.withResolvers<Resource>();
+    fakeSocket(store).fetch.mockReturnValueOnce(reply.promise);
+    const single = store.fetchResourceFromServer('atomic:a');
+    const list = store.getResources(['atomic:a', 'atomic:b']);
+    await worker.atWorker;
+    const cancelled = new RequestCancelledError('Stopped');
+
+    try {
+      reply.reject(cancelled);
+      await expect(single).rejects.toBe(cancelled);
+      await expect(list).rejects.toBe(cancelled);
+    } finally {
+      worker.release();
+    }
+  });
+
+  it('settles individual errors from GET_MANY and a single GET started during hydration', async ({
+    expect,
+  }) => {
+    await enableLoro();
+    const { store } = await testStore();
+    const worker = pausedDb({});
+    store.setClientDb(worker.db);
+    const socket = fakeSocket(store);
+    const reply = Promise.withResolvers<Resource>();
+    const missing = new AtomicError('Resource not found.', ErrorType.NotFound);
+    const denied = new Error('denied');
+    const found = new Resource('atomic:a');
+    socket.fetch.mockReturnValueOnce(reply.promise);
+    socket.fetchMany.mockResolvedValueOnce([found, denied]);
+
+    const list = store.getResources(['atomic:a', 'atomic:b', 'atomic:c']);
+    await worker.atWorker;
+    const single = store.fetchResourceFromServer('atomic:b');
+    worker.release();
+    await vi.waitFor(() =>
+      expect(socket.fetchMany).toHaveBeenCalledWith(['atomic:a', 'atomic:c']),
+    );
+    reply.reject(missing);
+    await expect(single).rejects.toBe(missing);
+    const [a, b, c] = await list;
+    expect(a).toBe(found);
+    expect(b.error).toBe(missing);
+    expect(c.error).toBe(denied);
+    expect(c.loading).toBe(false);
+    await store.fetchResourceFromServer('atomic:c');
+    expect(socket.fetch).toHaveBeenCalledWith('atomic:c');
   });
 });
 
@@ -324,16 +508,9 @@ describe('local hydration batching', () => {
   }) => {
     await enableLoro();
     const { store } = await testStore();
-    let release!: () => void;
-    let reached!: () => void;
-    const busy = new Promise<void>(resolve => (release = resolve));
-    const atWorker = new Promise<void>(resolve => (reached = resolve));
-    const { db, calls } = fakeDb(rowsFor(['atomic:first', 'atomic:second']), {
-      onRead: async () => {
-        reached();
-        await busy;
-      },
-    });
+    const { db, calls, atWorker, release } = pausedDb(
+      rowsFor(['atomic:first', 'atomic:second']),
+    );
     store.setClientDb(db);
     fakeSocket(store);
 
@@ -380,6 +557,23 @@ describe('local hydration batching', () => {
     ).toHaveLength(1);
     expect(socket.fetch).toHaveBeenCalledWith('atomic:x');
     expect(socket.fetch).toHaveBeenCalledWith('atomic:y');
+  });
+
+  it('bounds local and socket batches and preserves the request order', async ({
+    expect,
+  }) => {
+    await enableLoro();
+    const { store } = await testStore();
+    const wanted = subjects(201);
+    const { db, calls } = fakeDb({});
+    store.setClientDb(db);
+    const socket = fakeSocket(store);
+
+    const result = await store.getResources(wanted);
+
+    expect(result.map(r => r.subject)).toEqual(wanted);
+    expect(calls.map(c => c.length)).toEqual([200, 1]);
+    expect(socket.fetchMany.mock.calls.map(([chunk]) => chunk)).toEqual(calls);
   });
 
   it('splits a very large batch into worker-sized chunks', async ({

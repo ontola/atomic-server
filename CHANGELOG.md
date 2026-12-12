@@ -16,6 +16,7 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 - Cloud Vault backs up a drive or a change larger than 64 MiB: it is stored in parts of 32 MiB, once the control plane says it accepts parts. The browser writes up to 256 MiB in one backup (8 parts) and reads up to 512 MiB in one object; a native client writes up to 1 GiB (32 parts). Smaller backups are stored exactly as before. Clients of 0.41.3 cannot read a backup in parts and report it as partial; they never import it. In the browser the too-large line now only appears beyond 256 MiB. The desktop app does not write parts yet.
 - A manual Cloud Vault restore, also from a file, now updates the resources the tab has open, so a later save no longer writes the older copy back.
 - The Cloud Vault WASM tests (`wasm/tests/vault.rs`) run in CI.
+- Switching accounts while a page loads no longer leaves individual items stuck loading. The browser ignores late results from the previous database.
 - Cloud Vault retries incomplete sync pulls and shows changes already applied when a later download fails.
 
 - Docs: the "Potential use cases" pages from the RDF era are now "What you can build", at the top of "Build with Atomic Sync". Personal data apps, education (learning trees), AI agents in your drive and websites are rewritten around what Atomic does today; e-commerce, surveys, verifiable credentials, data catalog and food labels are removed and redirect to the index, Forms or Commits.
