@@ -6,10 +6,10 @@
 import '../../frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `access_key`, `catch_up_drive`, `catch_up_drive`, `check`, `clear_denied`, `clear`, `client`, `close`, `denied_lock`, `deny`, `drain_outbox`, `drive_belongs_to_origin`, `ensure_drive_materialized`, `fetch_resource_state`, `follow_drive`, `follow_drive`, `handle_ws_message`, `host_of`, `is_access_denied`, `is_denied_anywhere`, `is_drive_denied`, `is_open`, `key`, `open`, `origin`, `post_commit`, `set_origin`, `spawn_presence_forwarder`, `subscribe_presence`
+// These functions are ignored because they are not marked as `pub`: `access_key`, `catch_up_drive`, `catch_up_drive`, `check`, `clear_denied`, `clear`, `close`, `connection`, `denied_lock`, `deny`, `drain_outbox`, `drive_belongs_to_origin`, `ensure_drive_materialized`, `fetch_resource_state`, `follow_drive`, `follow_drive`, `handle_ws_message`, `host_of`, `is_access_denied`, `is_denied_anywhere`, `is_drive_denied`, `is_open`, `key`, `observe`, `open`, `origin`, `pending`, `post_commit`, `request`, `set_origin`, `spawn_presence_forwarder`, `subscribe_presence`
 // These functions are ignored because they have generic arguments: `post`, `post`
-// These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `DeniedDrives`, `SinkTransport`, `SyncSession`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `post_commit`
+// These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `Connection`, `DeniedDrives`, `DriveChecks`, `SinkTransport`, `SyncSession`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `post_commit`
 // These functions are ignored (category: IgnoreBecauseExplicitAttribute): `drain_outbox`
 // These functions are ignored (category: IgnoreBecauseOwnerTyShouldIgnore): `default`, `default`
 

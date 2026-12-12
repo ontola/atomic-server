@@ -17,6 +17,7 @@ class AccountDrive {
     required this.canRestore,
     this.emoji,
     this.bytes,
+    this.lastBackup,
     this.removed = false,
   });
 
@@ -25,6 +26,7 @@ class AccountDrive {
   final bool canRestore;
   final String? emoji;
   final int? bytes;
+  final DateTime? lastBackup;
 
   /// An explicit account removal. An absent catalog entry alone never
   /// hides a drive that the device knows locally.
@@ -67,6 +69,12 @@ abstract class AssistantApi {
 
   /// The agent's drives worth showing (see [visibleDrives]).
   Future<List<DriveInfo>> drives();
+
+  /// One local read for the whole picker. A host without sync history
+  /// returns no rows. A failed read must never prevent opening a drive.
+  Future<Map<String, DriveSyncStatus>> driveSyncStatuses(
+          List<String> subjects) async =>
+      const {};
 
   /// The personal drive, always kept in the list. Hosts without drive
   /// management return null and the picker hides the removal action.

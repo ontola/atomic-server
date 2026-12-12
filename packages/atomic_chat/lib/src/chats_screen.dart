@@ -1119,15 +1119,8 @@ class _ChatsScreenState extends State<ChatsScreen> {
   /// Only look up its backups after local discovery has finished.
   Widget? _emptyDrive(AsyncSnapshot<List<DriveInfo>> snapshot) {
     if (widget.api is! AccountDriveApi) return null;
-    if (_driveList.isEmpty || snapshot.hasError) return _driveStatus(snapshot);
-    if (_driveList.length > 1) {
-      return TextButton.icon(
-        onPressed: _openDrives,
-        icon: const Icon(Icons.swap_vert),
-        label: const Text('Choose another drive'),
-      );
-    }
-    return _picker(preview: true);
+    if (_driveList.isEmpty) return _driveStatus(snapshot);
+    return _picker(preview: true, status: _driveStatus(snapshot));
   }
 
   /// The current drive's own list: its tree of children and "New".
@@ -1240,10 +1233,13 @@ class _ChatsScreenState extends State<ChatsScreen> {
   Widget _picker({Widget? status, bool preview = false}) {
     final shell = _shell;
     return DriveSwitcherContent(
-      key: ValueKey((_drive, widget.driveDiscoveryRequest)),
+      key: ValueKey((preview ? _drive : null, widget.driveDiscoveryRequest)),
       api: widget.api,
       onBrowse: preview ? _openDrives : null,
-      loadOnOpen: !preview || widget.driveDiscoveryRequest > 0,
+      loadOnOpen: !preview ||
+          (widget.driveDiscoveryRequest > 0 &&
+              _driveList.length == 1 &&
+              status == null),
       drives: _driveList,
       current: _drive,
       searchFocus: _driveSearch,

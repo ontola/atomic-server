@@ -19,6 +19,8 @@ import 'package:atomic_sync_flutter/bridge/api/assistant.dart'
     as ffi_assistant;
 import 'package:atomic_sync_flutter/bridge/api/simple/drive.dart'
     as ffi_simple;
+import 'package:atomic_sync_flutter/bridge/api/simple/sync.dart'
+    as ffi_sync;
 import 'fake_ai.dart';
 import 'sentry_feedback.dart';
 
@@ -61,6 +63,11 @@ class AtomicAssistantApi extends AssistantApi implements AccountDriveApi {
 
   @override
   Future<List<DriveInfo>> drives() => AtomicClient.listDrivesWithNames();
+  @override
+  Future<Map<String, DriveSyncStatus>> driveSyncStatuses(
+          List<String> subjects) async =>
+      AssistantJson.parseDriveSyncStatuses(
+          await ffi_sync.driveSyncStatuses(drives: subjects));
   @override
   Future<String> privateDriveSubject() => ffi_simple.privateDriveSubject();
   @override

@@ -559,12 +559,10 @@ msgid "Required field."
 msgstr "Required field."
 
 #. 0: e instanceof PairingEnvelopeError ? e.message \\: e
-#. 0: data.error
-#. 0: e
+#. 0: e instanceof Error ? e.message \\: e
 #. 0: JSON.stringify(error)
 #. 0: searchError.message
 #. 0: resource.error.message
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 #: src/components/forms/Field.tsx
@@ -3637,7 +3635,9 @@ msgstr "The generative features model uses a provider that is not available."
 msgid "{0} changes could not sync (no access)"
 msgstr "{0} changes could not sync (no access)"
 
+#. 0: pendingDirtyCount
 #. 0: status.pendingDirtyCount
+#: ../data-browser/src/components/Drives/DriveSyncDetails.tsx
 #: ../data-browser/src/components/SideBar/syncStatus.tsx
 msgid "{0} changes pending"
 msgstr "{0} changes pending"
@@ -3888,6 +3888,7 @@ msgid "{0}% used"
 msgstr "{0}% used"
 
 #: ../data-browser/src/components/Drives/DriveLoading.tsx
+#: ../data-browser/src/components/Drives/DriveSyncDetails.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
@@ -14642,3 +14643,45 @@ msgstr "Syncing drives…"
 #: ../data-browser/src/components/Drives/DriveLoading.tsx
 msgid "Loading drives…"
 msgstr "Loading drives…"
+
+#: ../data-browser/src/components/Drives/DriveSyncDetails.tsx
+msgid "Local sync failed"
+msgstr "Local sync failed"
+
+#: ../data-browser/src/components/Drives/DriveSyncDetails.tsx
+msgid "Server sync failed"
+msgstr "Server sync failed"
+
+#. 0: blockedCount
+#: ../data-browser/src/components/Drives/DriveSyncDetails.tsx
+msgid "{0} changes blocked"
+msgstr "{0} changes blocked"
+
+#. 0: when
+#: ../data-browser/src/components/Drives/DriveSyncDetails.tsx
+msgid "Last local sync {0}"
+msgstr "Last local sync {0}"
+
+#. 0: when
+#: ../data-browser/src/components/Drives/DriveSyncDetails.tsx
+msgid "Last server sync {0}"
+msgstr "Last server sync {0}"
+
+#: ../data-browser/src/components/Drives/DriveSyncDetails.tsx
+msgid "No server sync confirmed"
+msgstr "No server sync confirmed"
+
+#. 0: time(lastBackupAt)
+#: ../data-browser/src/components/Drives/DriveSyncDetails.tsx
+msgid "Last Vault backup {0}"
+msgstr "Last Vault backup {0}"
+
+#. 0: blockedCount
+#: ../data-browser/src/components/Drives/DriveSyncDetails.tsx
+msgid "{0} change blocked"
+msgstr "{0} change blocked"
+
+#. 0: pendingDirtyCount
+#: ../data-browser/src/components/Drives/DriveSyncDetails.tsx
+msgid "{0} change pending"
+msgstr "{0} change pending"

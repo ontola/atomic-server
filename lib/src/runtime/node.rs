@@ -389,6 +389,10 @@ mod tests {
             .find(|e| e.subject == crate::Subject::from_raw(&subject, None).pure_id())
             .expect("entry");
         assert!(entry.destroy && entry.envelope_json.is_some());
+        // The resource is gone, but the picker still needs to attribute
+        // the queued delete to its drive until a hub acknowledges it.
+        let id = crate::Subject::from(drive).pure_id();
+        assert_eq!(node.outbox().counts_by_drive().unwrap()[&id].pending, 1);
     }
 
     /// Two nodes in one process, no Actix: a genesis commit minted on one is

@@ -559,12 +559,10 @@ msgid "Required field."
 msgstr "Kolom wajib diisi."
 
 #. 0: e instanceof PairingEnvelopeError ? e.message \\: e
-#. 0: data.error
-#. 0: e
+#. 0: e instanceof Error ? e.message \\: e
 #. 0: JSON.stringify(error)
 #. 0: searchError.message
 #. 0: resource.error.message
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 #: src/components/forms/Field.tsx
@@ -3635,7 +3633,9 @@ msgstr "Model fitur generatif menggunakan penyedia yang tidak tersedia."
 msgid "{0} changes could not sync (no access)"
 msgstr "{0} perubahan tidak dapat disinkronkan (tidak ada akses)"
 
+#. 0: pendingDirtyCount
 #. 0: status.pendingDirtyCount
+#: ../data-browser/src/components/Drives/DriveSyncDetails.tsx
 #: ../data-browser/src/components/SideBar/syncStatus.tsx
 msgid "{0} changes pending"
 msgstr "{0} perubahan tertunda"
@@ -3886,6 +3886,7 @@ msgid "{0}% used"
 msgstr "{0}% terpakai"
 
 #: ../data-browser/src/components/Drives/DriveLoading.tsx
+#: ../data-browser/src/components/Drives/DriveSyncDetails.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
@@ -14631,3 +14632,45 @@ msgstr "Menyinkronkan drive…"
 #: ../data-browser/src/components/Drives/DriveLoading.tsx
 msgid "Loading drives…"
 msgstr "Memuat drive…"
+
+#: ../data-browser/src/components/Drives/DriveSyncDetails.tsx
+msgid "Local sync failed"
+msgstr "Sinkronisasi lokal gagal"
+
+#: ../data-browser/src/components/Drives/DriveSyncDetails.tsx
+msgid "Server sync failed"
+msgstr "Sinkronisasi dengan server gagal"
+
+#. 0: blockedCount
+#: ../data-browser/src/components/Drives/DriveSyncDetails.tsx
+msgid "{0} changes blocked"
+msgstr "{0} perubahan diblokir"
+
+#. 0: when
+#: ../data-browser/src/components/Drives/DriveSyncDetails.tsx
+msgid "Last local sync {0}"
+msgstr "Sinkronisasi lokal terakhir pada {0}"
+
+#. 0: when
+#: ../data-browser/src/components/Drives/DriveSyncDetails.tsx
+msgid "Last server sync {0}"
+msgstr "Sinkronisasi terakhir dengan server pada {0}"
+
+#: ../data-browser/src/components/Drives/DriveSyncDetails.tsx
+msgid "No server sync confirmed"
+msgstr "Belum ada sinkronisasi dengan server yang dikonfirmasi"
+
+#. 0: time(lastBackupAt)
+#: ../data-browser/src/components/Drives/DriveSyncDetails.tsx
+msgid "Last Vault backup {0}"
+msgstr "Cadangan Vault terakhir pada {0}"
+
+#. 0: blockedCount
+#: ../data-browser/src/components/Drives/DriveSyncDetails.tsx
+msgid "{0} change blocked"
+msgstr "{0} perubahan diblokir"
+
+#. 0: pendingDirtyCount
+#: ../data-browser/src/components/Drives/DriveSyncDetails.tsx
+msgid "{0} change pending"
+msgstr "{0} perubahan tertunda"

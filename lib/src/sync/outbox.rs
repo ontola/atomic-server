@@ -30,7 +30,7 @@ use crate::loro::AtomicLoroDoc;
 use crate::sync::protocol::error_code;
 use crate::{Db, Storelike};
 use serde::{Deserialize, Serialize};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 /// Consecutive failures a blocking-classified refusal must reach before the
 /// entry is parked. A `401` under sign-at-drain is often transient: a child
@@ -56,6 +56,10 @@ pub fn backoff_ms(failures: u32) -> i64 {
 pub struct OutboxEntry {
     /// The subject's pure id.
     pub subject: String,
+    /// Owning drive at the time of writing, including for a destroy, when
+    /// the resource itself will no longer be available to look this up.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub drive: Option<String>,
     /// When the subject first went dirty since its last successful drain.
     pub enqueued_at: i64,
     /// Bumped on every [`Outbox::mark_dirty`], so a drain can tell whether a
@@ -157,6 +161,15 @@ pub struct DrainReport {
     pub dropped: usize,
     /// Entries still in the outbox after the pass, blocked ones included.
     pub remaining: usize,
+}
+
+/// Distinct queued resources of one drive, each in exactly one group.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct DriveQueueCounts {
+    /// Waiting for delivery, including resources in retry backoff.
+    pub pending: usize,
+    /// Parked until a fresh local edit re-arms delivery.
+    pub blocked: usize,
 }
 
 /// Handle on the outbox of one signer: the store's default agent, or an app's
@@ -301,6 +314,35 @@ impl Outbox {
         Ok(self.entries()?.into_iter().map(|e| e.subject).collect())
     }
 
+    /// Count dirty subjects once, including blocked ones. Reporting a count
+    /// requires a complete read, so unlike the drain this cannot skip bad rows.
+    pub fn counts_by_drive(&self) -> AtomicResult<HashMap<String, DriveQueueCounts>> {
+        let mut counts = HashMap::<String, DriveQueueCounts>::new();
+        for row in self.db.kv.scan_prefix(Tree::Outbox, &self.agent_prefix()?) {
+            let (_, bytes) = row?;
+            let entry: OutboxEntry = serde_json::from_slice(&bytes)?;
+            let drive = match entry.drive {
+                Some(drive) => Some(pure(&drive)),
+                // Older rows lack the drive. A readable resource such as the
+                // agent profile can legitimately belong to no drive.
+                None => self
+                    .db
+                    .get_resource_shallow(&entry.subject.into())?
+                    .get_drive()
+                    .map(|drive| drive.pure_id()),
+            };
+            if let Some(drive) = drive {
+                let count = counts.entry(drive).or_default();
+                if entry.blocked {
+                    count.blocked += 1;
+                } else {
+                    count.pending += 1;
+                }
+            }
+        }
+        Ok(counts)
+    }
+
     pub fn has_pending(&self, subject: &str) -> bool {
         self.get(subject).ok().flatten().is_some()
     }
@@ -326,6 +368,7 @@ impl Outbox {
 
         let mut entry = self.get(&subject)?.unwrap_or_else(|| OutboxEntry {
             subject: subject.clone(),
+            drive: None,
             enqueued_at: now,
             generation: 0,
             // The hub holds everything before this commit's ops.
@@ -342,6 +385,14 @@ impl Outbox {
             blocked: false,
         });
 
+        if let Some(drive) = response
+            .resource_new
+            .as_ref()
+            .or(response.resource_old.as_ref())
+            .and_then(|resource| resource.get_drive())
+        {
+            entry.drive = Some(drive.pure_id());
+        }
         if is_genesis || is_destroy {
             let json = crate::client::commit_to_wire_json(commit, &self.db).await?;
             entry.envelope_json = Some(json);
@@ -806,6 +857,7 @@ mod tests {
 
     #[tokio::test]
     async fn entries_survive_a_reopen() {
+        use crate::host::drive_status::{drive_sync_statuses, record_sync};
         let dir = std::env::temp_dir().join(format!(
             "atomic-outbox-reopen-{}-{}",
             std::process::id(),
@@ -822,12 +874,21 @@ mod tests {
         let drive = device.create_drive("Offline").await.unwrap();
         let (subject, edit) = create_and_edit(&device, &drive).await;
         Outbox::new(device.clone()).mark_dirty(&edit).await.unwrap();
+        record_sync(&device, &agent.subject, &drive);
+        let drives = std::slice::from_ref(&drive);
+        let time = drive_sync_statuses(&device, drives).unwrap()[&drive]
+            .last_sync_ms
+            .unwrap();
         drop(device);
 
         let reopened = Db::init_redb_file(&dir, Some("https://localhost".into()), &uploads)
             .await
             .unwrap();
         reopened.set_default_agent(agent);
+        let status = drive_sync_statuses(&reopened, drives).unwrap();
+        assert_eq!(status[&drive].last_sync_ms, Some(time));
+        assert_eq!(status[&drive].pending_changes, Some(1));
+        assert_eq!(status[&drive].blocked_changes, Some(0));
         let entries = Outbox::new(reopened).entries().unwrap();
         assert_eq!(entries.len(), 1);
         assert_eq!(entries[0].subject, pure(&subject));
@@ -953,6 +1014,7 @@ mod tests {
         outbox
             .put(&OutboxEntry {
                 subject: subject.clone(),
+                drive: None,
                 enqueued_at: 0,
                 generation: 1,
                 base_version: None,
@@ -1018,12 +1080,33 @@ mod tests {
         assert!(entry.blocked, "{entry:?}");
         assert_eq!(entry.failures, BLOCK_AFTER_FAILURES);
         assert!(outbox.has_pending(&subject), "parked entries stay visible");
+        let counts = || outbox.counts_by_drive().unwrap()[&pure(&drive)];
+        let parked = DriveQueueCounts {
+            pending: 0,
+            blocked: 1,
+        };
+        assert_eq!(counts(), parked);
+        // A queue left by an earlier release has no drive field.
+        outbox
+            .put(&OutboxEntry {
+                drive: None,
+                ..entry
+            })
+            .unwrap();
+        assert_eq!(counts(), parked);
 
         // A fresh local edit re-arms it.
         outbox.mark_dirty(&edit).await.unwrap();
         let entry = outbox.get(&subject).unwrap().unwrap();
         assert!(!entry.blocked);
         assert_eq!(entry.failures, 0);
+        assert_eq!(
+            counts(),
+            DriveQueueCounts {
+                pending: 1,
+                blocked: 0
+            }
+        );
     }
 
     #[tokio::test]

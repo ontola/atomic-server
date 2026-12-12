@@ -69,7 +69,7 @@ function DriveLists(): JSX.Element {
     <SettingsSection
       label='My drives'
       initialState
-      childSearchKeywords='private drive star saved open url did recent remove delete'
+      childSearchKeywords={settingsKeywords.drive}
     >
       <Column gap='0.75rem'>
         {/* The URL field stays hidden until asked for: it is the rarer of

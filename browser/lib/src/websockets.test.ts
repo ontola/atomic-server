@@ -171,6 +171,9 @@ describe('WSClient handshake', () => {
         await vi.waitFor(() => assert(flush).toHaveBeenCalled());
         await Promise.resolve();
         assert(store.hasCompletedDriveSyncFor(drive)).toBe(success);
+        assert(!!store.getDriveSyncStatus(drive).lastSuccessfulSync).toBe(
+          success,
+        );
       } finally {
         client.close();
       }
@@ -202,6 +205,8 @@ describe('WSClient handshake', () => {
     );
     assert(store.hasCompletedDriveSyncFor(first)).toBe(false);
     assert(store.activeDriveSync(first)).toBeUndefined();
+    assert(store.getDriveSyncStatus(first).lastSuccessfulSync).toBeUndefined();
+    assert(store.getDriveSyncStatus(other).lastSuccessfulSync).toBeDefined();
     client.close();
   });
 
@@ -222,6 +227,7 @@ describe('WSClient handshake', () => {
     gate.resolve();
     await gate.promise;
     assert(store.activeDriveSync(drive)).toBe(fresh);
+    assert(store.getDriveSyncStatus(drive).lastSuccessfulSync).toBeUndefined();
     client.close();
   });
 
@@ -235,8 +241,11 @@ describe('WSClient handshake', () => {
     round.uploads = 2;
     socket.receive(ack);
     assert(store.hasCompletedDriveSyncFor(drive)).toBe(false);
+    assert(store.getDriveSyncStatus(drive).lastSuccessfulSync).toBeUndefined();
     socket.receive(ack);
     assert(store.getSyncStatus().lastDriveSync?.drive).toBe(drive);
+    const confirmed = store.getDriveSyncStatus(drive).lastSuccessfulSync;
+    assert(confirmed).toBeDefined();
     store.startDriveSync(drive).uploads = 1;
     socket.receive(
       encodeError(
@@ -248,6 +257,9 @@ describe('WSClient handshake', () => {
     socket.receive(ack);
     assert(store.hasCompletedDriveSyncFor(drive)).toBe(false);
     assert(store.getSyncStatus().lastDriveSyncError?.drive).toBe(drive);
+    assert(store.getDriveSyncStatus(drive).lastSuccessfulSync).toEqual(
+      confirmed,
+    );
     client.close();
   });
 

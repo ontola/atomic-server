@@ -20,6 +20,5 @@ const Tag = styled.span`
   display: inline-flex;
   align-items: center;
   font-size: 0.75rem;
-  color: ${p => p.theme.colors.textLight};
-  white-space: nowrap;
+  color: var(--menu-item-fg, ${p => p.theme.colors.textLight});
 `;

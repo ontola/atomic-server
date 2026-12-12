@@ -948,6 +948,9 @@ Two things worth knowing about the runners:
 | Search during an initial read, select partial results during sync, retry after a timeout and ignore stale replies | `packages/atomic_chat/test/drive_home_test.dart`, `packages/atomic_sync_ui/test/settings_test.dart` |
 | Wait for the saved list and drive names, keep partial results usable, defer empty content and settle on error or sign-out | `browser/data-browser/src/components/SideBar/DriveSwitcher.test.tsx`, `browser/data-browser/src/views/Drive/DrivePage.test.tsx` |
 | Concurrent drive syncs, cancelled and refused probes, desktop pairing cleanup | `browser/lib/src/store.test.ts`, `browser/lib/src/websockets.test.ts`, `browser/data-browser/src/helpers/pairing.test.ts` |
+| Keep the last confirmed exchange through errors and restarts, scope it by identity and server, count queued and blocked edits separately, keep historical times out of live completion checks | `browser/lib/src/drive-sync-status.test.ts`, `browser/lib/src/websockets.test.ts`, `lib/src/host/drive_status.rs`, `lib/src/sync/outbox.rs`, `lib/src/sync/peer.rs` |
+| Show the same per-drive status in both browser lists, distinguish the embedded desktop node, handle account changes, aliases, offline lookups and keyboard selection | `browser/data-browser/src/components/Settings/DriveSettings.test.tsx`, `browser/data-browser/src/components/SideBar/DriveSwitcher.test.tsx` |
+| Join local and Vault aliases, keep downloads alive during native drive discovery, ignore late replies, and separate restore from a confirmed live exchange | `flutter/test/atomic/account_drives_test.dart`, `packages/atomic_chat/test/account_drives_test.dart`, `packages/atomic_sync_flutter/rust/src/api/simple/{tests,ws_sync}.rs` |
 
 ### Protocol — well covered
 

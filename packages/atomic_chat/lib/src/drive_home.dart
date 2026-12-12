@@ -13,6 +13,7 @@ import 'package:atomic_sync_ui/atomic_sync_ui.dart'
         formatBytes,
         shortId;
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart' show mapEquals;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'app_top_bar.dart';
@@ -354,10 +355,33 @@ class _DriveSwitcherContentState extends State<DriveSwitcherContent> {
   String? _downloading;
   String? _failed;
   double? _progress;
+  Map<String, DriveSyncStatus> _statuses = const {};
+  int _read = 0;
+  Timer? _nextRead;
+
+  // Store and sync activity refresh the parent list. A final acknowledgement
+  // can arrive later without changing a resource. Recheck the local metadata
+  // while the list is visible, without polling the account or the network.
+  Future<void> _readStatuses() async {
+    _nextRead?.cancel();
+    final read = ++_read;
+    if (widget.onBrowse != null || widget.drives.isEmpty) return;
+    Map<String, DriveSyncStatus> rows;
+    try {
+      rows = await widget.api.driveSyncStatuses(
+          [for (final drive in widget.drives) drive.subject]);
+    } catch (_) {
+      rows = const {};
+    }
+    if (!mounted || read != _read) return;
+    if (!mapEquals(rows, _statuses)) setState(() => _statuses = rows);
+    _nextRead = Timer(const Duration(seconds: 15), _readStatuses);
+  }
 
   @override
   void initState() {
     super.initState();
+    _readStatuses();
     if (widget.loadOnOpen) _refresh();
   }
 
@@ -365,17 +389,24 @@ class _DriveSwitcherContentState extends State<DriveSwitcherContent> {
   void didUpdateWidget(DriveSwitcherContent oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (widget.api != oldWidget.api) {
+      _statuses = const {};
       _home = widget.api.privateDriveSubject();
       _restored.clear();
       _vaultOnly = false;
       _downloading = _failed = null;
       _catalog = const AsyncSnapshot.nothing();
-      if (widget.loadOnOpen) _refresh();
+    }
+    if (widget.loadOnOpen && _catalog.connectionState == ConnectionState.none) {
+      _refresh();
+    }
+    if (widget.api != oldWidget.api || widget.drives != oldWidget.drives) {
+      _readStatuses();
     }
   }
 
   @override
   void dispose() {
+    _nextRead?.cancel();
     _query.dispose();
     super.dispose();
   }
@@ -523,6 +554,18 @@ class _DriveSwitcherContentState extends State<DriveSwitcherContent> {
       };
 
   Widget _emptyHome() {
+    // The host's restore itself starts a drive job and can add a local row
+    // before the download returns. Keep that transfer mounted until it ends.
+    if (_downloading == null) {
+      if (widget.status != null) return widget.status!;
+      if (widget.drives.length > 1) {
+        return TextButton.icon(
+          onPressed: widget.onBrowse,
+          icon: const Icon(Icons.swap_vert),
+          label: const Text('Choose another drive'),
+        );
+      }
+    }
     if (_catalog.connectionState == ConnectionState.none) {
       return _action(
         Icons.cloud_outlined,
@@ -578,6 +621,17 @@ class _DriveSwitcherContentState extends State<DriveSwitcherContent> {
     ]);
   }
 
+  String _when(DateTime timestamp) {
+    final local = timestamp.toLocal();
+    final formats = MaterialLocalizations.of(context);
+    final time = formats.formatTimeOfDay(TimeOfDay.fromDateTime(local),
+        alwaysUse24HourFormat: MediaQuery.alwaysUse24HourFormatOf(context));
+    final date = local.year == DateTime.now().year
+        ? formats.formatShortMonthDay(local)
+        : formats.formatShortDate(local);
+    return '$date · ${time.replaceAll(' ', '\u00a0')}';
+  }
+
   Widget _accountRow(AccountDrive d) {
     final c = context.appColors;
     final busy = _downloading == d.subject;
@@ -592,6 +646,8 @@ class _DriveSwitcherContentState extends State<DriveSwitcherContent> {
       _ when busy && _progress != null =>
         'Downloading · ${(_progress! * 100).round()}%',
       _ when busy => 'Downloading…',
+      _ when d.lastBackup != null =>
+        'Cloud Vault$size\n${_when(d.lastBackup!)}',
       _ => 'Cloud Vault$size',
     };
     return _DriveSwitcherRow(
@@ -653,16 +709,35 @@ class _DriveSwitcherContentState extends State<DriveSwitcherContent> {
     }
   }
 
-  Widget _row(DriveInfo drive, String? home, {required bool duplicate}) {
+  Widget _row(DriveInfo drive, String? home,
+      {required bool duplicate, DateTime? lastBackup}) {
     final subject = drive.subject;
     final selected = driveKey(subject) == driveKey(widget.current);
     final name = driveTitle(drive);
     final id = duplicate ? shortId(subject) : null;
     final label = id == null ? name : '$name, $id';
+    final status = _statuses[subject];
+    final pending = status?.pendingChanges;
+    final blocked = status?.blockedChanges;
+    final facts = [
+      if (id != null) id,
+      if (blocked != null && blocked > 0)
+        blocked == 1 ? '1 change blocked' : '$blocked changes blocked',
+      if (pending != null && pending > 0)
+        pending == 1 ? '1 change pending' : '$pending changes pending',
+      if (status?.lastSync case final time?)
+        'Last sync ${_when(time)}'
+      else if (status != null)
+        'No sync confirmed',
+      if (lastBackup != null) 'Vault backup ${_when(lastBackup)}',
+    ];
     final canRemove =
         !selected && home != null && driveKey(subject) != driveKey(home);
     return ListTile(
       key: ValueKey('drive-switcher-row-$subject'),
+      contentPadding: const EdgeInsetsDirectional.only(start: 16, end: 4),
+      horizontalTitleGap: 12,
+      minLeadingWidth: 32,
       selected: selected,
       selectedTileColor: context.appColors.rowHighlight,
       minTileHeight: id == null ? 56 : 72,
@@ -671,9 +746,19 @@ class _DriveSwitcherContentState extends State<DriveSwitcherContent> {
           semanticsLabel: selected ? 'Current drive, $name' : 'Switch to $name',
           maxLines: 1,
           overflow: TextOverflow.ellipsis),
-      subtitle: id == null
+      subtitle: facts.isEmpty
           ? null
-          : Text(id, maxLines: 1, overflow: TextOverflow.ellipsis),
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                for (final fact in facts)
+                  Text(fact,
+                      style: TextStyle(
+                          fontSize: 13,
+                          color: context.appColors.textSecondary)),
+              ],
+            ),
       onTap: () => widget.onSelect(drive),
       trailing: Row(mainAxisSize: MainAxisSize.min, children: [
         if (selected) const Icon(Icons.check, size: 20),
@@ -728,6 +813,11 @@ class _DriveSwitcherContentState extends State<DriveSwitcherContent> {
         driveKey(d.subject).toLowerCase() == address;
     final current = driveKey(widget.current);
     final catalog = _catalog.data ?? const <AccountDrive>[];
+    final backups = {
+      for (final d in catalog)
+        if (!d.removed && d.lastBackup != null)
+          driveKey(d.subject): d.lastBackup,
+    };
     // A removal hides a local row while the account can be reached. Keep
     // the current drive available, and never remove anything from storage.
     final seen = {
@@ -843,6 +933,7 @@ class _DriveSwitcherContentState extends State<DriveSwitcherContent> {
                   itemBuilder: (context, i) => _row(
                     shown[i],
                     home.data,
+                    lastBackup: backups[driveKey(shown[i].subject)],
                     duplicate: repeated.contains(driveTitle(shown[i])),
                   ),
                 ),
@@ -1468,8 +1559,8 @@ class DriveTreeState extends State<DriveTree> {
             };
           }
           if (rootEmpty && i == items.length) {
-            if (widget.syncing) return const DriveProgress('Syncing…');
             if (widget.empty != null) return widget.empty!;
+            if (widget.syncing) return const DriveProgress('Syncing…');
             if (root!.loading) return const DriveProgress('Loading…');
             return Padding(
               padding: const EdgeInsets.all(24),

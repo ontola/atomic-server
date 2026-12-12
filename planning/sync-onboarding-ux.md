@@ -431,6 +431,38 @@ WebSocket sync per drive, desktop pairing and manual sync, and Cloud Vault
 restores. Background reconnects inside the native daemon have no webview
 event. Ordinary saves and avatar loads do not start a drive spinner.
 
+### Status per drive
+
+The Flutter picker and the shared browser used by web and Tauri show
+independent facts for each drive. A confirmed exchange can be followed by
+more edits. A Vault backup or restore does not confirm a live exchange.
+Use local time and match drives by canonical subject, including older aliases.
+
+- **Last sync** records a completed exchange on this device. Flutter stores
+  the time per agent and drive in the local database. A completed Iroh
+  exchange, successful replication or a matching sparse WebSocket hash
+  qualifies. A subscription, an individual write and an unanswered request
+  do not. A previous success remains visible after a failed attempt.
+- **Last server sync** in the browser waits for outstanding upload
+  acknowledgements and the final local database flush. The browser remembers
+  the time for the signed-in agent, server and drive when storage is available.
+  This history never satisfies a live query's sync requirement. Tauri labels
+  a check against its embedded server **Last local sync**. This tells us
+  nothing about other devices.
+- **Vault backup** uses the latest eligible backup timestamp in the linked
+  account. A missing or unreachable catalog leaves the local list usable.
+  The list does not start a backup or restore to determine this time.
+- **Pending** and **blocked** count distinct resources awaiting delivery or
+  parked after a refusal. Unknown counts and zero counts have no badge. A
+  missing badge gives no assurance that every device is up to date.
+
+Web and desktop share `useDriveEntries` and `DriveSyncDetails` between the
+switcher and Settings. Flutter asks `drive_sync_statuses` for the whole
+local list, then rechecks on list refresh and every 15 seconds while the
+picker is open to catch late acknowledgements. These reads stay local.
+The empty Home preview keeps a download mounted while the native import
+updates the drive list.
+
 ### Background sync on the phone (2026-12-03)
 
 The Flutter app registers one periodic task (`flutter/lib/atomic/background_sync.dart`,

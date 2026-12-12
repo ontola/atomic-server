@@ -12,7 +12,7 @@ export const settingsKeywords = {
   account:
     'security account recovery passkey backup agent secret connected apps mcp device lock idle forget email recovery herstel e-mail',
   drive:
-    'drive drives switch current my drives recently visited open url did new private remove delete',
+    'drive drives switch current my drives recently visited open url did new private star saved remove delete last sync status backup vault pending changes blocked laatste synchronisatie wijzigingen',
   sync: 'sync devices device backup paired pairing connect another device local database restore offline atomic.place account cloud vault cloud server hosting plan subscription abonnement credits email',
   appearance:
     'appearance theme thema dark donker light licht color colour kleur taal sidebar icons pictures avatars language locale panels messages favorites shared with me templates ontology aichats apps hide templates',

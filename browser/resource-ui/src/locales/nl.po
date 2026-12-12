@@ -559,12 +559,10 @@ msgid "Required field."
 msgstr "Verplicht veld."
 
 #. 0: e instanceof PairingEnvelopeError ? e.message \\: e
-#. 0: data.error
-#. 0: e
+#. 0: e instanceof Error ? e.message \\: e
 #. 0: JSON.stringify(error)
 #. 0: searchError.message
 #. 0: resource.error.message
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 #: src/components/forms/Field.tsx
@@ -3637,7 +3635,9 @@ msgstr "Het model voor generatieve functies gebruikt een provider die niet besch
 msgid "{0} changes could not sync (no access)"
 msgstr "{0} wijzigingen konden niet worden gesynchroniseerd (geen toegang)"
 
+#. 0: pendingDirtyCount
 #. 0: status.pendingDirtyCount
+#: ../data-browser/src/components/Drives/DriveSyncDetails.tsx
 #: ../data-browser/src/components/SideBar/syncStatus.tsx
 msgid "{0} changes pending"
 msgstr "{0} wijzigingen in wachtrij"
@@ -3888,6 +3888,7 @@ msgid "{0}% used"
 msgstr "{0}% gebruikt"
 
 #: ../data-browser/src/components/Drives/DriveLoading.tsx
+#: ../data-browser/src/components/Drives/DriveSyncDetails.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
@@ -14642,3 +14643,45 @@ msgstr "Schijven synchroniseren…"
 #: ../data-browser/src/components/Drives/DriveLoading.tsx
 msgid "Loading drives…"
 msgstr "Schijven laden…"
+
+#: ../data-browser/src/components/Drives/DriveSyncDetails.tsx
+msgid "Local sync failed"
+msgstr "Lokale synchronisatie mislukt"
+
+#: ../data-browser/src/components/Drives/DriveSyncDetails.tsx
+msgid "Server sync failed"
+msgstr "Synchronisatie met de server mislukt"
+
+#. 0: blockedCount
+#: ../data-browser/src/components/Drives/DriveSyncDetails.tsx
+msgid "{0} changes blocked"
+msgstr "{0} wijzigingen geblokkeerd"
+
+#. 0: when
+#: ../data-browser/src/components/Drives/DriveSyncDetails.tsx
+msgid "Last local sync {0}"
+msgstr "Laatste lokale synchronisatie op {0}"
+
+#. 0: when
+#: ../data-browser/src/components/Drives/DriveSyncDetails.tsx
+msgid "Last server sync {0}"
+msgstr "Laatste synchronisatie met de server op {0}"
+
+#: ../data-browser/src/components/Drives/DriveSyncDetails.tsx
+msgid "No server sync confirmed"
+msgstr "Nog geen synchronisatie met de server bevestigd"
+
+#. 0: time(lastBackupAt)
+#: ../data-browser/src/components/Drives/DriveSyncDetails.tsx
+msgid "Last Vault backup {0}"
+msgstr "Laatste Vault-back-up op {0}"
+
+#. 0: blockedCount
+#: ../data-browser/src/components/Drives/DriveSyncDetails.tsx
+msgid "{0} change blocked"
+msgstr "{0} wijziging geblokkeerd"
+
+#. 0: pendingDirtyCount
+#: ../data-browser/src/components/Drives/DriveSyncDetails.tsx
+msgid "{0} change pending"
+msgstr "{0} wijziging in wachtrij"

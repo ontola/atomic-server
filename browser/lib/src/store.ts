@@ -1,3 +1,4 @@
+import { readDriveSync, writeDriveSync } from './drive-sync-storage.js';
 import { isLoroPoisoned } from './loro-health.js';
 import {
   readStoredUnhostedDrives,
@@ -382,6 +383,20 @@ export interface StoreSyncStatus {
   };
 }
 
+/** History is for display only. Use hasCompletedDriveSyncFor to check the
+ * local index, even if a previous session successfully synced this drive. */
+export interface DriveSyncStatus {
+  lastSuccessfulSync?: StoreSyncStatus['lastDriveSync'];
+  syncing: boolean;
+  error?: StoreSyncStatus['lastDriveSyncError'];
+  /** Distinct queued or saving subjects, excluding blocked ones. Undefined
+   * while the queue or its drive ownership is unknown. */
+  pendingDirtyCount?: number;
+  blockedCount?: number;
+}
+
+type DriveCounts = { pendingDirtyCount: number; blockedCount: number };
+
 /** One reconciliation, scoped to a drive and a local database attachment. */
 export interface DriveSyncSession {
   drive: string;
@@ -398,6 +413,7 @@ export interface DriveSyncSession {
 }
 
 interface DriveSyncRecord {
+  lastSuccessfulSync?: StoreSyncStatus['lastDriveSync'];
   active?: DriveSyncSession;
   completed?: StoreSyncStatus['lastDriveSync'];
   error?: StoreSyncStatus['lastDriveSyncError'];
@@ -1327,7 +1343,9 @@ export class Store {
       if (seen.has(current)) break;
 
       seen.add(current);
-      const parent = this.resources.get(current)?.get(core.properties.parent);
+      // Older lists mix did:ad: and atomic: names at any level. Resolve
+      // each hop against the canonical cache without changing the root name.
+      const parent = this.getResolved(current)?.get(core.properties.parent);
 
       if (typeof parent !== 'string' || !parent || parent === current) {
         return current;
@@ -6846,28 +6864,64 @@ export class Store {
     return this.saveStatus.subscribe(resource, callback);
   }
 
+  /** Do not persist anonymous or intentionally ephemeral sessions. */
+  private driveSyncStorageKey(drive: string): string | undefined {
+    if (
+      !this.agent?.subject ||
+      !this.serverUrl ||
+      this.inMemory ||
+      this.noServer
+    )
+      return;
+
+    return (
+      'atomic.driveSync.' +
+      JSON.stringify([
+        this.normalizeSubject(this.serverUrl),
+        this.normalizeSubject(this.agent.subject),
+        drive,
+      ])
+    );
+  }
+
+  /** Starting, cancelling or failing a new round invalidates the current
+   * index, but does not erase the last successful reconciliation. */
+  private updateDriveSync(key: string, state?: DriveSyncRecord): void {
+    const lastSuccessfulSync =
+      state?.completed ?? this.driveSyncs.get(key)?.lastSuccessfulSync;
+
+    if (state || lastSuccessfulSync) {
+      this.driveSyncs.set(key, { ...state, lastSuccessfulSync });
+    } else {
+      this.driveSyncs.delete(key);
+    }
+  }
+
   /** @internal Drop a probe cancelled during computation. */
   public cancelDriveSync(sync: DriveSyncSession): void {
     if (this.activeDriveSync(sync.drive) !== sync) return;
-    this.driveSyncs.delete(sync.drive ? this.normalizeSubject(sync.drive) : '');
+    this.updateDriveSync(sync.drive ? this.normalizeSubject(sync.drive) : '');
     this.emitSyncStatus();
   }
 
   private resetDriveSyncs(): void {
     this.driveSyncs.clear();
+    this.driveCounts = undefined;
     this.collectionPagesAnsweredByServer.clear();
   }
 
   /** @internal Discard unfinished rounds without losing other drives' indexes. */
   public cancelDriveSyncs(signal?: AbortSignal): void {
-    const size = this.driveSyncs.size;
+    let changed = false;
 
     for (const [key, { active }] of this.driveSyncs) {
-      if (active && (!signal || active.signal === signal))
-        this.driveSyncs.delete(key);
+      if (active && (!signal || active.signal === signal)) {
+        this.updateDriveSync(key);
+        changed = true;
+      }
     }
 
-    if (this.driveSyncs.size !== size) this.emitSyncStatus();
+    if (changed) this.emitSyncStatus();
   }
 
   private get syncingDrives(): string[] {
@@ -6894,7 +6948,7 @@ export class Store {
       writes: [],
       count: 0,
     };
-    this.driveSyncs.set(drive ? this.normalizeSubject(drive) : '', {
+    this.updateDriveSync(drive ? this.normalizeSubject(drive) : '', {
       active: sync,
     });
     this.emitSyncStatus();
@@ -6930,9 +6984,9 @@ export class Store {
 
     if (drive) {
       const syncedDrive = this.normalizeSubject(drive);
-      this.driveSyncs.set(syncedDrive, {
-        completed: { drive, count, timestamp },
-      });
+      const completed = { drive: syncedDrive, count, timestamp };
+      this.updateDriveSync(syncedDrive, { completed });
+      writeDriveSync(this.driveSyncStorageKey(syncedDrive), completed);
 
       // Writes the server refused for a missing parent (a drive root it never
       // received) were parked after their retries. This resync is what offers
@@ -6953,7 +7007,7 @@ export class Store {
   /** Local persistence failures and refused uploads both leave the drive incomplete. */
   public failDriveSync(drive: string, message: string, code?: number): void {
     this.driveSyncs.delete('');
-    this.driveSyncs.set(this.normalizeSubject(drive), {
+    this.updateDriveSync(this.normalizeSubject(drive), {
       error: { drive, message, code, timestamp: Date.now() },
     });
 
@@ -7004,6 +7058,93 @@ export class Store {
     });
 
     return off;
+  }
+
+  private driveCounts?: {
+    snapshot?: StoreSyncStatus;
+    byDrive: Map<string, DriveCounts>;
+    unknown: boolean;
+  };
+
+  /** Group only when the drive list needs it, once for the whole snapshot.
+   * Reading status must not trigger fetches or put any resource in the outbox. */
+  private countDriveChanges(snapshot?: StoreSyncStatus) {
+    if (snapshot && this.driveCounts?.snapshot === snapshot)
+      return this.driveCounts;
+
+    const byDrive = new Map<string, DriveCounts>();
+    const seen = new Set<string>();
+    let unknown = false;
+
+    const count = (raw: string, blocked = false) => {
+      const subject = this.resolveSubject(raw);
+      if (seen.has(subject)) return;
+      seen.add(subject);
+
+      const resource = this.resources.get(subject);
+      const drive = resource?.get('https://atomicdata.dev/properties/drive');
+      const root = this.resolveSubject(
+        typeof drive === 'string' && drive ? drive : this.driveOf(subject),
+      );
+      // A cold queue can hold edits whose resource has not loaded yet.
+      // Never assume those belong to the selected workspace.
+      if (
+        !drive &&
+        !this.resources.has(root) &&
+        !this.driveSyncs.has(root) &&
+        (!this.drive || root !== this.resolveSubject(this.drive))
+      )
+        unknown = true;
+      const counts = byDrive.get(root) ?? {
+        pendingDirtyCount: 0,
+        blockedCount: 0,
+      };
+      if (blocked) counts.blockedCount++;
+      else counts.pendingDirtyCount++;
+      byDrive.set(root, counts);
+    };
+
+    for (const entry of this.outbox.pending())
+      count(entry.subject, entry.blocked);
+
+    if (!snapshot || snapshot.syncInProgress) {
+      let scheduled = 0;
+
+      for (const resource of this.resources.values()) {
+        const queued = this.saveStatus.scheduledCount(resource);
+        scheduled += queued;
+        if (resource.isSaving || queued) count(resource.subject);
+      }
+
+      // A scheduled tombstone or a draft outside the cache has no known owner.
+      if (scheduled < this._scheduledSaves) unknown = true;
+    }
+
+    return (this.driveCounts = { snapshot, byDrive, unknown });
+  }
+
+  /** Pass the same SyncStatusChanged snapshot for all rows in a drive list. */
+  public getDriveSyncStatus(
+    drive: string,
+    snapshot?: StoreSyncStatus,
+  ): DriveSyncStatus {
+    const key = this.normalizeSubject(drive);
+    const record = this.driveSyncs.get(key);
+    const status: DriveSyncStatus = {
+      syncing: !!record?.active,
+      error: record?.error,
+      lastSuccessfulSync:
+        record?.lastSuccessfulSync ??
+        readDriveSync(this.driveSyncStorageKey(key), key),
+    };
+    if (!this.outbox.hydrated || this.clientDb?.initError) return status;
+    const { byDrive, unknown } = this.countDriveChanges(snapshot);
+    const counts = byDrive.get(key);
+
+    if (counts) return { ...status, ...counts };
+    if (unknown) return status;
+
+    return { ...status, pendingDirtyCount: 0, blockedCount: 0 };
   }
 
   public getSyncStatus(): StoreSyncStatus {
@@ -8347,6 +8488,7 @@ export class Store {
   /** Tell subscribers the status changed, for state `getSyncStatus` derives
    *  from resources (a save finishing) that the store holds no event for. */
   public emitSyncStatus(): void {
+    this.driveCounts = undefined;
     this.eventManager.emit(StoreEvents.SyncStatusChanged, this.getSyncStatus());
   }
 

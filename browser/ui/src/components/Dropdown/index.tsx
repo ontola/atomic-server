@@ -36,6 +36,8 @@ const MENU_TRIGGER_GAP = 4;
 export type MenuItemMinimial = {
   onClick: () => unknown;
   label: string;
+  /** Optional rich label. Filtering and ranking still use the plain label. */
+  labelContent?: ReactNode;
   helper?: string;
   id: string;
   icon?: ReactNode;
@@ -660,6 +662,7 @@ export function DropdownMenu({
 
               const {
                 label,
+                labelContent,
                 onClick,
                 helper,
                 id,
@@ -688,6 +691,7 @@ export function DropdownMenu({
                   key={id}
                   helper={shortcut ? `${helper} (${shortcut})` : helper}
                   label={label}
+                  labelContent={labelContent}
                   selected={useKeys && effectiveSelectedIndex === i}
                   icon={icon}
                   shortcut={shortcut}
@@ -751,6 +755,7 @@ export function MenuItem({
   suffix,
   icon,
   label,
+  labelContent,
   header,
   focusOnSelect = true,
   keywords: _keywords,
@@ -777,7 +782,9 @@ export function MenuItem({
     return (
       <MenuItemHeader id={props.id}>
         {icon}
-        <StyledLabel>{label}</StyledLabel>
+        <StyledLabel $rich={labelContent !== undefined}>
+          {labelContent ?? label}
+        </StyledLabel>
       </MenuItemHeader>
     );
   }
@@ -800,7 +807,9 @@ export function MenuItem({
       {...props}
     >
       {icon}
-      <StyledLabel>{label}</StyledLabel>
+      <StyledLabel $rich={labelContent !== undefined}>
+        {labelContent ?? label}
+      </StyledLabel>
       {suffix}
       {shortcut && <StyledShortcut shortcut={shortcut} />}
     </MenuItemStyled>
@@ -812,8 +821,9 @@ const StyledShortcut = styled(Shortcut)`
   color: ${p => uiTheme(p.theme).colors.textLight};
 `;
 
-const StyledLabel = styled.span`
-  flex: 1;
+const StyledLabel = styled.span<{ $rich?: boolean }>`
+  flex: ${p => (p.$rich ? '1 1 auto' : '1')};
+  min-width: ${p => (p.$rich ? '0' : 'auto')};
 `;
 
 const MenuItemHeader = styled.div`

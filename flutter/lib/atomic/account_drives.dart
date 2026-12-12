@@ -27,6 +27,7 @@ class _Backup extends AccountDrive {
     required super.name,
     super.emoji,
     super.bytes,
+    required super.lastBackup,
     required this.agent,
     required this.portal,
     required this.pseudonym,
@@ -41,6 +42,14 @@ class _Backup extends AccountDrive {
 
 String? _text(Object? value) =>
     value is String && value.trim().isNotEmpty ? value.trim() : null;
+
+/// The portal has used both Unix seconds and milliseconds.
+DateTime? vaultBackupTime(Object? value) {
+  if (value is! num || !value.isFinite || value <= 0) return null;
+  final ms = value > 100000000000 ? value : value * 1000;
+  if (ms > 8640000000000000) return null;
+  return DateTime.fromMillisecondsSinceEpoch(ms.toInt());
+}
 
 // Match atomic_lib::host::profiles::agent_key, including the two base64
 // alphabets used by older and newer clients. Drive IDs are case sensitive.
@@ -136,7 +145,7 @@ class AccountDrives {
         driveKey(id): id,
     };
     final entries = <String, Map<String, dynamic>>{};
-    final backups = <String, Map<String, dynamic>>{};
+    final backups = <String, ({DateTime time, Map<String, dynamic> row})>{};
     void add(Map<String, dynamic> row, {bool fromVault = false}) {
       final id = row['drive_subject'] as String;
       final key = driveKey(id);
@@ -144,13 +153,17 @@ class AccountDrives {
       final entry = entries.putIfAbsent(key, () => {'drive_subject': id});
       entry['drive_name'] ??= _text(row['drive_name']);
       entry['drive_emoji'] ??= _text(row['drive_emoji']);
+      final time = vaultBackupTime(row['last_backup_at']);
       if (fromVault &&
           !kIsWeb &&
           mine(row['agent_subject']) &&
           (id.startsWith('atomic:') || id.startsWith('did:ad:')) &&
-          row['last_backup_at'] != null &&
+          time != null &&
           _text(row['drive_pseudonym']) != null) {
-        backups.putIfAbsent(key, () => row);
+        final previous = backups[key];
+        if (previous == null || time.isAfter(previous.time)) {
+          backups[key] = (time: time, row: row);
+        }
       }
     }
 
@@ -170,7 +183,7 @@ class AccountDrives {
     ];
     for (final entry in entries.entries) {
       final row = entry.value;
-      final backup = backups[entry.key];
+      final backup = backups[entry.key]?.row;
       final name = _text(row['drive_name']) ?? '';
       final emoji = _text(row['drive_emoji']);
       if (backup == null) {
@@ -186,6 +199,7 @@ class AccountDrives {
           name: name,
           emoji: emoji,
           bytes: backup['used_bytes'] as int?,
+          lastBackup: backups[entry.key]!.time,
           portal: api.origin,
           agent: subject,
           pseudonym: backup['drive_pseudonym'] as String,

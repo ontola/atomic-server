@@ -23,6 +23,7 @@ import 'package:atomic_chat/atomic_chat.dart'
         ToastScope;
 
 import '../assistant/atomic_assistant_api.dart';
+import '../atomic/account_drives.dart';
 import '../atomic/account_store.dart';
 import '../atomic/background_sync.dart';
 import '../atomic/link_account.dart';
@@ -612,12 +613,11 @@ class _AccountSectionState extends State<_AccountSection> {
   }
 
   String _vaultLine(Map<String, dynamic> vault) {
-    final last = vault['last_backup_at'];
+    final last = vaultBackupTime(vault['last_backup_at']);
     final used = vault['used_bytes'];
     return [
       'On',
-      if (last is num && last > 0)
-        'last backup ${timeAgo(last.toInt() > 100000000000 ? last.toInt() : last.toInt() * 1000)}',
+      if (last != null) 'last backup ${timeAgo(last.millisecondsSinceEpoch)}',
       if (used is num) shared.formatBytes(used.toInt()),
     ].join(' · ');
   }

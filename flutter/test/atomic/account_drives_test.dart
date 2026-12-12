@@ -144,6 +144,44 @@ void main() {
     expect(phone.requests, 0);
   });
 
+  test('only the newest eligible backup supplies a time across aliases',
+      () async {
+    phone.backups.first['last_backup_at'] = 1750000001000;
+    phone.backups.addAll([
+      {
+        ...phone.backups.first,
+        'drive_subject': 'did:ad:remote',
+        'last_backup_at': 1750000002
+      },
+      {
+        ...phone.backups.first,
+        'last_backup_at': 1750000003000,
+        'agent_subject': 'atomic:agent:other'
+      },
+      {
+        ...phone.backups.first,
+        'last_backup_at': 1750000004000,
+        'status': 'disabled'
+      },
+    ]);
+    final drive =
+        (await phone.service.list())!.singleWhere((d) => d.canRestore);
+    expect(drive.name, 'Project');
+    expect(drive.lastBackup!.millisecondsSinceEpoch, 1750000002000);
+    expect(drive.subject, 'did:ad:remote');
+    expect(phone.presigns, 0);
+  });
+
+  test('an enrollment without a valid backup time stays unavailable', () async {
+    for (final value in [null, 0, -1, 'yesterday', 1e20]) {
+      phone.backups.first['last_backup_at'] = value;
+      final drive =
+          (await phone.service.list())!.firstWhere((d) => d.name == 'Project');
+      expect(drive.lastBackup, isNull);
+      expect(drive.canRestore, isFalse);
+    }
+  });
+
   test('merges aliases with account labels and honors removal across spellings',
       () async {
     phone.backups.addAll([

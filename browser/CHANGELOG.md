@@ -4,6 +4,7 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 ## UNRELEASED
 
+- The drive picker and Settings → Drives now show the last confirmed sync, latest Cloud Vault backup and pending or blocked changes per drive. Desktop distinguishes its built-in local server from a remote server.
 - Ollama: an answer without a model list (an error, another server) no longer crashes the model picker with "Error loading resource". It shows what went wrong, and when Ollama cannot be reached it names the `OLLAMA_ORIGINS` value this app needs (`tauri://localhost` in the macOS desktop app). An error status from Ollama counts as an error, and a URL with a trailing slash works.
 - Feedback form: Enter in the email field and Cmd/Ctrl+Enter in the message send it, and the address of the signed-in account is filled in (still editable).
 - Web and desktop drive pickers and settings show when drives are loading or syncing. You can open drives as they arrive, and empty lists and search results wait for the sync to finish.

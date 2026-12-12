@@ -4,6 +4,14 @@ use super::*;
 use crate::api::node::{PeerSyncOutcome, PeersSyncOutcome};
 use atomic_lib::sync::peer;
 
+/// Local sync history and pending resource counts, keyed by the requested
+/// drive subjects. Each value has nullable lastSyncMs, pendingChanges and blockedChanges.
+pub async fn drive_sync_statuses(drives: Vec<String>) -> Result<String, String> {
+    let statuses =
+        atomic_lib::host::drive_status::drive_sync_statuses(db()?, &drives).map_err(err)?;
+    serde_json::to_string(&statuses).map_err(|e| e.to_string())
+}
+
 // ── 6b. WebSocket sync (server-backed, same as browser) ─────────────────────
 
 /// Open a WebSocket sync session to an Atomic Server. Authenticates, SUBs the active drive,
@@ -36,6 +44,7 @@ pub async fn sync_drive_to_server(server_url: String) -> Result<i32, String> {
     let store = db()?;
     let drive = store.get_active_drive().ok_or("No active drive")?;
     let agent = store.get_default_agent().map_err(err)?;
+    let signer = agent.subject.clone();
     let ws_url = ws_sync::server_origin_to_ws_url(&server_url)?;
 
     tracing::info!(
@@ -49,7 +58,7 @@ pub async fn sync_drive_to_server(server_url: String) -> Result<i32, String> {
         &ws_url,
         // Export as the owner: the drive's own agent, whose key this device
         // holds. Anything they can read is theirs to take with them.
-        &atomic_lib::agents::ForAgent::AgentSubject(agent.subject.clone()),
+        &atomic_lib::agents::ForAgent::AgentSubject(signer.clone()),
         ReplicateAuth::Agent(Box::new(agent)),
     )
     .await
@@ -69,6 +78,7 @@ pub async fn sync_drive_to_server(server_url: String) -> Result<i32, String> {
         );
     }
 
+    atomic_lib::host::drive_status::record_sync(store, &signer, &drive);
     tracing::info!(
         "[sync_drive_to_server] pushed {} resources, {} blobs",
         outcome.pushed,

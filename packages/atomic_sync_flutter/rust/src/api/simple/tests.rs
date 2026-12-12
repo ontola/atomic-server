@@ -136,6 +136,12 @@ async fn a_vault_only_drive_appears_in_the_local_picker_after_download() {
     .unwrap()
     .unwrap();
     assert!(!list_drives().await.unwrap().contains(&project));
+    let statuses = || drive_sync_statuses(vec![project.clone()]);
+    let before: serde_json::Value = serde_json::from_str(&statuses().await.unwrap()).unwrap();
+    assert_eq!(
+        before[&project],
+        serde_json::json!({"lastSyncMs": null, "pendingChanges": null, "blockedChanges": null})
+    );
     let missing = restore_vault_drive(
         active_agent_subject().await.unwrap().unwrap(),
         project.clone(),
@@ -152,4 +158,28 @@ async fn a_vault_only_drive_appears_in_the_local_picker_after_download() {
     assert!(rows
         .iter()
         .any(|d| d["subject"] == project && d["name"] == "Vault project"));
+    let restored: serde_json::Value = serde_json::from_str(&statuses().await.unwrap()).unwrap();
+    assert_eq!(
+        restored[&project],
+        serde_json::json!({"lastSyncMs": null, "pendingChanges": 0, "blockedChanges": 0}),
+        "restoring backup history is neither a live sync nor a local edit"
+    );
+
+    let store = db().unwrap();
+    atomic_lib::host::drive_status::record_sync(store, &account.subject, &project);
+    let mut resource = store.get_resource(&project.as_str().into()).await.unwrap();
+    resource
+        .set(
+            atomic_lib::urls::NAME.into(),
+            atomic_lib::Value::String("Edited after sync".into()),
+            store.as_ref(),
+        )
+        .await
+        .unwrap();
+    node().unwrap().save_locally(&mut resource).await.unwrap();
+    let edited: serde_json::Value = serde_json::from_str(&statuses().await.unwrap()).unwrap();
+    assert!(edited[&project]["lastSyncMs"].as_i64().unwrap() > 0);
+    assert_eq!(edited[&project]["pendingChanges"], 1);
+    assert_eq!(edited[&project]["blockedChanges"], 0);
+    node().unwrap().outbox().clear(&project).unwrap();
 }

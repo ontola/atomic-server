@@ -13,9 +13,11 @@ import { IconButton } from '@tomic/ui/components/IconButton/IconButton';
 import { useSettings } from '../../helpers/AppSettings';
 import { driveDisplayName } from '../../helpers/driveDisplayName';
 import { lazyDriveSubjects } from '../../helpers/lazyDriveSubjects';
+import { isOriginWithoutNode } from '../../helpers/originNode';
 import { useAllDrives } from '../../hooks/useAllDrives';
 import { useDriveHostingStates } from '../../hooks/useDriveHostingStates';
 import { useDriveActivity } from './DriveLoading';
+import { DriveSyncDetails } from './DriveSyncDetails';
 import { FavoriteButton } from './FavoriteButton';
 import { HostingTag } from './HostingTag';
 import { PrivateDriveBadge } from './PrivateDriveBadge';
@@ -33,8 +35,8 @@ export function useDriveEntries(opened = true, fetchFirst = Infinity) {
   const store = useStore();
   const { drive } = useSettings();
   const { drives, catalog, privateDrive, loading } = useAllDrives();
-  const { syncing } = useDriveActivity();
-  const hosting = useDriveHostingStates();
+  const { syncing, status } = useDriveActivity();
+  const hosting = useDriveHostingStates(opened);
   const firstKey = drives.slice(0, fetchFirst).join('\n');
   // Memoized: `useResources` needs a stable array.
   const fetchable = useMemo(
@@ -50,6 +52,13 @@ export function useDriveEntries(opened = true, fetchFirst = Infinity) {
 
   const entries = drives.map(subject => {
     const resource = resources.get(subject);
+    const { lastBackupAt, embedded, ...placement } = hosting.state(subject);
+    const sync =
+      opened &&
+      store.isLiveSyncedDrive(subject) &&
+      !isOriginWithoutNode(status.serverUrl)
+        ? store.getDriveSyncStatus(subject, status)
+        : undefined;
     const unavailable = !!resource?.error;
     const name = unavailable
       ? undefined
@@ -65,6 +74,9 @@ export function useDriveEntries(opened = true, fetchFirst = Infinity) {
         subject,
       ),
       unavailable,
+      sync,
+      embedded,
+      lastBackupAt,
       isPrivate: subject === privateDrive,
       selected:
         !!drive && canonicalizeScheme(subject) === canonicalizeScheme(drive),
@@ -75,7 +87,7 @@ export function useDriveEntries(opened = true, fetchFirst = Infinity) {
             hint: 'This drive could not be loaded.',
             known: false,
           }
-        : hosting.state(subject),
+        : placement,
     };
   });
 
@@ -83,7 +95,6 @@ export function useDriveEntries(opened = true, fetchFirst = Infinity) {
     entries,
     syncing,
     loading: loading || entries.some(entry => entry.resource?.loading),
-    refreshHosting: hosting.refresh,
   };
 }
 
@@ -92,21 +103,37 @@ export function useDriveEntries(opened = true, fetchFirst = Infinity) {
 export function DriveGlyph({ entry }: { entry: DriveEntry }): JSX.Element {
   const Fallback = entry.isPrivate ? FaHouse : FaHardDrive;
 
-  return entry.resource ? (
-    <ResourceGlyph resource={entry.resource} fallbackIcon={Fallback} />
-  ) : (
-    <Fallback />
+  return (
+    <Glyph>
+      {entry.resource ? (
+        <ResourceGlyph resource={entry.resource} fallbackIcon={Fallback} />
+      ) : (
+        <Fallback />
+      )}
+    </Glyph>
   );
 }
 
-/** Private badge, where the drive is hosted, and a check on the current one. */
-export function DriveSuffix({ entry }: { entry: DriveEntry }): JSX.Element {
+/** Both lists show the same status, even when the name comes from the catalog. */
+export function DriveSummary({
+  entry,
+  compact = false,
+}: {
+  entry: DriveEntry;
+  compact?: boolean;
+}): JSX.Element {
   return (
-    <Suffix>
-      {entry.isPrivate && <PrivateDriveBadge />}
-      <HostingTag hosting={entry.hosting} />
-      {entry.selected && <FaCheck aria-label='Current drive' />}
-    </Suffix>
+    <Summary $compact={compact}>
+      <Heading>
+        <Name>{entry.label}</Name>
+        <Suffix>
+          {entry.isPrivate && <PrivateDriveBadge />}
+          <HostingTag hosting={entry.hosting} />
+          {entry.selected && <FaCheck aria-label='Current drive' />}
+        </Suffix>
+      </Heading>
+      <DriveSyncDetails entry={entry} />
+    </Summary>
   );
 }
 
@@ -136,8 +163,7 @@ export function DriveRow({ entry, onClick, onMenu }: DriveRowProps) {
         onClick={() => onClick(entry.subject)}
       >
         <DriveGlyph entry={entry} />
-        <Name>{entry.label}</Name>
-        <DriveSuffix entry={entry} />
+        <DriveSummary entry={entry} />
       </Choice>
       {/* Not for the private drive: it is not in the list by choice, and a
           star that removes your home is a trap. */}
@@ -166,7 +192,8 @@ const Wrapper = styled.div<{ $muted: boolean }>`
 const Choice = styled.button`
   flex: 1;
   min-width: 0;
-  display: flex;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
   align-items: center;
   gap: 0.6rem;
   background: none;
@@ -183,6 +210,32 @@ const Choice = styled.button`
   }
 `;
 
+const Glyph = styled.span`
+  display: inline-flex;
+  flex: none;
+`;
+
+const Summary = styled.span<{ $compact: boolean }>`
+  display: grid;
+  gap: 0.25rem;
+  min-width: 0;
+  max-width: 100%;
+  width: ${p => (p.$compact ? 'min(20rem, 100vw - 5rem)' : 'auto')};
+  container-type: inline-size;
+`;
+
+const Heading = styled.span`
+  display: flex;
+  align-items: center;
+  gap: 0.25rem 0.6rem;
+  min-width: 0;
+
+  @container (max-width: 17rem) {
+    flex-direction: column;
+    align-items: stretch;
+  }
+`;
+
 const Name = styled.span`
   flex: 1;
   overflow: hidden;
@@ -194,12 +247,11 @@ const Suffix = styled.span`
   display: inline-flex;
   align-items: center;
   gap: 0.5rem;
-  margin-left: auto;
+  flex-wrap: wrap;
   font-size: 0.75rem;
-  color: ${p => p.theme.colors.textLight};
-  white-space: nowrap;
+  color: var(--menu-item-fg, ${p => p.theme.colors.textLight});
 
   svg {
-    color: ${p => p.theme.colors.main};
+    color: var(--menu-item-fg, ${p => p.theme.colors.main});
   }
 `;

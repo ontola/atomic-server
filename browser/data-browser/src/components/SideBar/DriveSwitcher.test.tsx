@@ -75,6 +75,7 @@ vi.mock('@tomic/resource-ui/components/ResourceGlyph', () => ({
 
 afterEach(() => {
   cleanup();
+  select.mockClear();
   store.setServerConnected(false);
   loading = true;
   error = undefined;
@@ -147,4 +148,26 @@ it('keeps the picker usable while drives load, sync and settle', async () => {
   fireEvent.click(screen.getByText('Notes'));
   expect(select).toHaveBeenCalledWith(drive);
   act(finish);
+});
+
+it('renders live status without changing how drive names and plain menu actions filter', async () => {
+  loading = false;
+  const status = vi.spyOn(store, 'getDriveSyncStatus');
+  vi.stubGlobal('matchMedia', () => ({ matches: false }));
+  Element.prototype.scrollIntoView = vi.fn();
+  render(picker());
+  expect(status).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByTitle('Switch Drive'));
+  const search = await screen.findByRole('textbox');
+  act(() => store.finishDriveSync(drive, 4, Date.now()));
+  expect(screen.getByRole('menuitem', { name: /Notes/ }).textContent).toContain(
+    'Last server sync',
+  );
+  fireEvent.change(search, { target: { value: 'Last server sync' } });
+  expect(screen.queryByText('Notes')).toBeNull();
+  fireEvent.change(search, { target: { value: 'View all' } });
+  expect(screen.getByRole('menuitem').textContent).toBe('View all drives');
+  fireEvent.change(search, { target: { value: 'notes' } });
+  fireEvent.keyDown(search, { key: 'Enter' });
+  expect(select).toHaveBeenCalledWith(drive);
 });

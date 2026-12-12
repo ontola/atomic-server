@@ -38,6 +38,20 @@ class _Api extends FakeApi implements AccountDriveApi {
   Object? downloadError;
   int missing = 0;
   List<AccountDrive> catalog = _catalog;
+  final statusReads = <List<String>>[];
+  Map<String, DriveSyncStatus> statuses = const {};
+  Completer<void>? reading;
+  Object? statusError;
+
+  @override
+  Future<Map<String, DriveSyncStatus>> driveSyncStatuses(
+      List<String> subjects) async {
+    statusReads.add(subjects);
+    final snapshot = statuses;
+    await reading?.future;
+    if (statusError != null) throw statusError!;
+    return snapshot;
+  }
 
   @override
   Future<List<AccountDrive>?> accountDrives() async {
@@ -100,6 +114,145 @@ Future<void> _open(WidgetTester tester, _Api api) async {
 }
 
 void main() {
+  test('native metadata keeps zero, missing and malformed counts distinct', () {
+    final rows = AssistantJson.parseDriveSyncStatuses('''{
+      "atomic:a":{"lastSyncMs":1750000000000,"pendingChanges":0,"blockedChanges":3},
+      "atomic:b":{"lastSyncMs":null,"pendingChanges":null},
+      "atomic:c":{"lastSyncMs":0,"pendingChanges":-1}
+    }''');
+    expect(rows['atomic:a']!.lastSync!.millisecondsSinceEpoch, 1750000000000);
+    expect(rows['atomic:a']!.pendingChanges, 0);
+    expect(rows['atomic:a']!.blockedChanges, 3);
+    for (final id in ['atomic:b', 'atomic:c']) {
+      expect(rows[id],
+          (lastSync: null, pendingChanges: null, blockedChanges: null));
+    }
+  });
+
+  testWidgets('one local read joins sync and backup times by drive, never name',
+      (tester) async {
+    final api = _Api()
+      ..statuses = {
+        _home.subject: (lastSync: null, pendingChanges: 0, blockedChanges: 0),
+        _local.subject: (
+          lastSync: DateTime(2026, 8, 1, 9, 15),
+          pendingChanges: 2,
+          blockedChanges: 1,
+        ),
+      }
+      ..catalog = [
+        AccountDrive(
+            subject: 'atomic:local?open',
+            name: 'Old name',
+            canRestore: true,
+            lastBackup: DateTime(2026, 8, 2, 10, 25)),
+        AccountDrive(
+            subject: 'atomic:archive',
+            name: 'Studio',
+            canRestore: true,
+            lastBackup: DateTime(2026, 8, 3, 11, 35)),
+      ];
+    await _open(tester, api);
+    await tester.pumpAndSettle();
+    expect(api.statusReads.single,
+        unorderedEquals([_home.subject, _local.subject]));
+    final local = find.byKey(ValueKey('drive-switcher-row-${_local.subject}'));
+    for (final text in [
+      'Last sync',
+      '9:15',
+      'Vault backup',
+      '10:25',
+      '2 changes pending'
+    ]) {
+      expect(find.descendant(of: local, matching: find.textContaining(text)),
+          findsOneWidget);
+    }
+    expect(find.text('No sync confirmed'), findsOneWidget);
+    expect(find.descendant(of: local, matching: find.text('1 change blocked')),
+        findsOneWidget);
+    expect(find.textContaining('11:35'), findsOneWidget);
+    expect(find.text('Download'), findsOneWidget);
+    expect(find.textContaining('0 changes'), findsNothing);
+    await tester.enterText(_search, 'studio');
+    await tester.pumpAndSettle();
+    expect(api.statusReads, hasLength(1));
+    expect(api.loads, 1);
+    expect(find.textContaining('Last sync'), findsOneWidget);
+  });
+
+  testWidgets('late acknowledgements refresh locally while the picker is open',
+      (tester) async {
+    final api = _Api()
+      ..statuses = {
+        _local.subject: (lastSync: null, pendingChanges: 1, blockedChanges: 0)
+      }
+      ..loadError = StateError('offline');
+    await _open(tester, api);
+    await tester.pumpAndSettle();
+    expect(find.text('1 change pending'), findsOneWidget);
+    expect(find.textContaining('Last sync'), findsNothing);
+    expect(find.text('Retry'), findsOneWidget);
+    api.statuses = {
+      _local.subject: (
+        lastSync: DateTime(2026, 8, 1, 9, 30),
+        pendingChanges: 0,
+        blockedChanges: 0,
+      ),
+    };
+    await tester.pump(const Duration(seconds: 16));
+    await tester.pumpAndSettle();
+    expect(find.text('1 change pending'), findsNothing);
+    expect(find.textContaining('Last sync'), findsOneWidget);
+    expect(find.textContaining('Vault backup'), findsNothing);
+    expect(api.loads, 1);
+    await tester.tap(_switch);
+    await tester.pumpAndSettle();
+    await tester.pump(const Duration(seconds: 31));
+    expect(api.statusReads, hasLength(2));
+  });
+
+  testWidgets('losing local metadata does not hide a drive or its backup',
+      (tester) async {
+    final api = _Api()..statusError = StateError('private error');
+    await _open(tester, api);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('private'), findsNothing);
+    expect(find.textContaining('pending'), findsNothing);
+    expect(find.textContaining('Last sync'), findsNothing);
+    expect(find.text('Notebook'), findsOneWidget);
+    await tester.tap(find.text('Studio'));
+    await tester.pumpAndSettle();
+    expect(api.activeSet, [_local.subject]);
+  });
+
+  testWidgets(
+      'a native restore job and a new local row keep the Home download alive',
+      (tester) async {
+    final api = _Api(fresh: true)
+      ..catalog = [_backup]
+      ..downloading = Completer<void>();
+    await tester.pumpWidget(_start(api));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Download'));
+    await tester.pump();
+    final job = BackgroundActivity.instance.begin('drives');
+    addTearDown(job.end);
+    await tester.pump();
+    await tester.pump();
+    expect(find.text('Downloading · 40%'), findsOneWidget);
+    // A store update can reach Home before restoreDrive returns.
+    api.driveList.add(_local);
+    job.end();
+    await tester.pump();
+    await tester.pump();
+    await tester.pump();
+    expect(find.text('Downloading · 40%'), findsOneWidget);
+    api.downloading!.complete();
+    await tester.pumpAndSettle();
+    expect(api.activeSet, ['did:ad:archive']);
+    expect(api.loads, 1);
+  });
+
   testWidgets(
       'A restored identity loads local drives before looking for backups',
       (tester) async {
@@ -300,7 +453,12 @@ void main() {
   testWidgets(
       'Opening a different account clears the old catalog and its download',
       (tester) async {
-    final first = _Api()..downloading = Completer<void>();
+    final first = _Api()
+      ..reading = Completer<void>()
+      ..statuses = {
+        _local.subject: (lastSync: null, pendingChanges: 7, blockedChanges: 0)
+      }
+      ..downloading = Completer<void>();
     final second = _Api()..linked = false;
     final selected = <DriveInfo>[];
     final focus = FocusNode();
@@ -321,9 +479,11 @@ void main() {
     await tester.tap(find.text('Download'));
     await tester.pump();
     await tester.pumpWidget(picker(second));
+    first.reading!.complete();
     first.downloading!.complete();
     await tester.pumpAndSettle();
     expect(selected, isEmpty);
+    expect(find.text('7 changes pending'), findsNothing);
     expect(find.text('Notebook'), findsNothing);
     expect(find.text('Link your atomic.place account'), findsOneWidget);
   });

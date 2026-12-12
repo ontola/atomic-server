@@ -330,6 +330,7 @@ async fn e2e_presence_crosses_the_link_without_being_stored() {
 /// signed commit A validates and applies.
 #[tokio::test]
 async fn e2e_outbox_drains_over_the_live_link() {
+    use crate::host::drive_status::drive_sync_statuses;
     let pair = setup_pair("e2e_outbox").await;
     let canvas = pair
         .db_a
@@ -363,6 +364,11 @@ async fn e2e_outbox_drains_over_the_live_link() {
         .unwrap();
     node_b.save_locally(&mut resource_b).await.unwrap();
     assert!(node_b.outbox().has_pending(&canvas));
+    let drives = std::slice::from_ref(&pair.drive);
+    let before = drive_sync_statuses(&pair.db_b, drives).unwrap();
+    let confirmed = before[&pair.drive].last_sync_ms.unwrap();
+    assert_eq!(before[&pair.drive].pending_changes, Some(1));
+    assert_eq!(before[&pair.drive].blocked_changes, Some(0));
 
     let report = crate::sync::peer::drain_outbox_to_live_peer(&pair.db_b, &pair.node_id_a)
         .await
@@ -370,6 +376,9 @@ async fn e2e_outbox_drains_over_the_live_link() {
     assert_eq!(report.sent, 1, "{report:?}");
     assert_eq!(report.remaining, 0, "{report:?}");
     assert!(!node_b.outbox().has_pending(&canvas));
+    let after = drive_sync_statuses(&pair.db_b, drives).unwrap();
+    assert_eq!(after[&pair.drive].pending_changes, Some(0));
+    assert_eq!(after[&pair.drive].last_sync_ms, Some(confirmed));
 
     let arrived = wait_until(std::time::Duration::from_secs(5), || async {
         pair.db_a

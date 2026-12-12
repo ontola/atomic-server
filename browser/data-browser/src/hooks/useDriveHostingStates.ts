@@ -1,95 +1,171 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useStore } from '@tomic/react';
-import { canonicalizeScheme } from '@tomic/lib';
+import { canonicalIdentifier } from '@tomic/lib';
 import { hasManagedApi, managedFetch } from '../helpers/managed/api';
 import type { ManagedEnrollmentSummary } from '../helpers/managed/enrollmentApi';
 import {
-  findVaultEnrollment,
+  canRestoreVaultEnrollment,
   listVaultDrives,
   type VaultEnrollment,
 } from '../helpers/managed/vault';
-import { getManagedAccount } from '../helpers/managed/session';
+import {
+  getManagedAccount,
+  onManagedLogout,
+  onManagedSessionChanged,
+} from '../helpers/managed/session';
 import { driveHostingState } from '../helpers/managed/driveHostingState';
+import {
+  isEmbeddedVaultDrive,
+  onVaultChanged,
+} from '../helpers/managed/vaultAutoBackup';
 
 type Services = {
   agent: string | undefined;
   servers: ManagedEnrollmentSummary[];
-  vaults: VaultEnrollment[];
+  vaults: Map<string, Pick<VaultEnrollment, 'status' | 'last_backup_at'>>;
+  unavailable?: boolean;
 };
 
+async function readServers(): Promise<ManagedEnrollmentSummary[]> {
+  // A short-lived cache can still show the empty placement from before
+  // the first upload. Opening the menu is an explicit refresh.
+  const response = await managedFetch('/sync-enrollments', {
+    cache: 'no-store',
+  });
+  if (!response.ok) throw new Error('Hosting status unavailable');
+
+  const body = await response.json();
+  const servers = Array.isArray(body) ? body : body.enrollments;
+
+  if (!Array.isArray(servers)) throw new Error('Invalid hosting status');
+
+  return servers;
+}
+
+/** The most recent valid receipt can be on an older alias. Display only:
+ * keep the enrollment selection used for restore and writes unchanged. */
+function indexVaults(rows: VaultEnrollment[]): Services['vaults'] {
+  const result: Services['vaults'] = new Map();
+
+  for (const row of rows) {
+    const key = canonicalIdentifier(row.drive_subject);
+    const previous = result.get(key);
+    const at = row.last_backup_at;
+    // The portal has reported both Unix seconds and milliseconds.
+    const ms = at && at > 100_000_000_000 ? at : Number(at) * 1000;
+    const valid =
+      canRestoreVaultEnrollment(row) &&
+      typeof at === 'number' &&
+      ms > 0 &&
+      ms <= 8_640_000_000_000_000;
+    const time = valid ? ms : null;
+
+    if (!previous || (time ?? 0) > (previous.last_backup_at ?? 0)) {
+      result.set(key, { status: row.status, last_backup_at: time });
+    }
+  }
+
+  return result;
+}
+
+async function readServices(agent: string | undefined): Promise<Services> {
+  if (!(await getManagedAccount()))
+    return { agent, servers: [], vaults: new Map() };
+
+  // Each service can be reached independently. Keep the Vault timestamp
+  // even when the hosting lookup fails, and vice versa.
+  const [servers, vaults] = await Promise.allSettled([
+    readServers(),
+    listVaultDrives(),
+  ]);
+
+  const belongs = (e: { agent_subject?: string | null }) =>
+    !e.agent_subject ||
+    (!!agent &&
+      canonicalIdentifier(e.agent_subject) === canonicalIdentifier(agent));
+
+  return {
+    agent,
+    servers:
+      servers.status === 'fulfilled' ? servers.value.filter(belongs) : [],
+    vaults: indexVaults(
+      vaults.status === 'fulfilled' ? vaults.value.filter(belongs) : [],
+    ),
+    unavailable: servers.status === 'rejected' || vaults.status === 'rejected',
+  };
+}
+
 /** Fetch once per menu opening, never once per drive. Unknown is not Off. */
-export function useDriveHostingStates() {
+export function useDriveHostingStates(open = true) {
   const store = useStore();
   const agent = store.getAgent()?.subject;
   const [services, setServices] = useState<Services | null>(null);
-  const [unavailable, setUnavailable] = useState(false);
-  const generation = useRef(0);
   const offered = hasManagedApi();
-  const refresh = useCallback(async () => {
-    if (!offered) return;
-
-    const request = ++generation.current;
-
-    try {
-      if (!(await getManagedAccount())) {
-        if (request !== generation.current) return;
-        setServices({ servers: [], vaults: [], agent });
-        setUnavailable(false);
-
-        return;
-      }
-
-      const [response, vaults] = await Promise.all([
-        // Opening the menu is an explicit refresh. A short metadata cache
-        // can still hold the empty placement from before the first upload.
-        managedFetch('/sync-enrollments', { cache: 'no-store' }),
-        listVaultDrives(),
-      ]);
-
-      if (!response.ok) throw new Error('Hosting status unavailable');
-
-      const body = await response.json();
-      const servers = Array.isArray(body) ? body : body.enrollments;
-
-      if (!Array.isArray(servers)) throw new Error('Invalid hosting status');
-      if (request !== generation.current) return;
-
-      setServices({ servers, vaults, agent });
-      setUnavailable(false);
-    } catch {
-      if (request !== generation.current) return;
-
-      setServices(null);
-      setUnavailable(true);
-    }
-  }, [offered, agent]);
 
   useEffect(() => {
+    if (!offered) return;
+    let generation = 0;
+
+    const refresh = async () => {
+      if (!open) return;
+      const request = generation + 1;
+      generation = request;
+      const next = await readServices(agent).catch(() => ({
+        agent,
+        servers: [],
+        vaults: new Map(),
+        unavailable: true,
+      }));
+
+      if (request === generation) setServices(next);
+    };
+
+    const reset = (signedOut: boolean) => {
+      // Discard both the displayed receipts and any still in flight.
+      generation += 1;
+      setServices(signedOut ? { agent, servers: [], vaults: new Map() } : null);
+    };
+
+    const offLogout = onManagedLogout(() => reset(true));
+    const offSession = onManagedSessionChanged(() => {
+      reset(false);
+      void refresh();
+    });
+    const offVault = onVaultChanged(refresh);
+
     void refresh();
     window.addEventListener('focus', refresh);
+    window.addEventListener('online', refresh);
 
     return () => {
-      generation.current++;
+      generation += 1;
+      offVault();
+      offLogout();
+      offSession();
       window.removeEventListener('focus', refresh);
+      window.removeEventListener('online', refresh);
     };
-  }, [refresh, agent]);
+  }, [offered, open, agent]);
 
   const current = services?.agent === agent ? services : null;
 
   return {
-    refresh,
     /** One drive's hosting: a dot colour, a short label and its tooltip. */
     state: (subject: string) => {
-      const canonical = canonicalizeScheme(subject);
+      const canonical = canonicalIdentifier(subject);
+      const vault = current?.vaults.get(canonical);
+      const embedded =
+        isEmbeddedVaultDrive(store) && store.isLiveSyncedDrive(subject);
       const { kind, labels, hints } = driveHostingState(
-        store.isUnhostedDrive(subject),
+        embedded || store.isUnhostedDrive(subject),
         current?.servers.find(
-          e => canonicalizeScheme(e.drive_subject) === canonical,
+          e => canonicalIdentifier(e.drive_subject) === canonical,
         ),
-        findVaultEnrollment(current?.vaults ?? [], subject),
+        vault,
       );
 
-      if (offered && !current) {
+      if (offered && (!current || current.unavailable)) {
+        const unavailable = current?.unavailable;
         labels.push(unavailable ? 'Cloud unknown' : 'Checking cloud…');
         hints.push(
           unavailable
@@ -100,9 +176,11 @@ export function useDriveHostingStates() {
 
       return {
         kind,
+        embedded,
         label: labels.join(' · '),
         hint: hints.join(' '),
-        known: !offered || !!current,
+        known: !offered || (!!current && !current.unavailable),
+        lastBackupAt: vault?.last_backup_at ?? undefined,
       };
     },
   };
