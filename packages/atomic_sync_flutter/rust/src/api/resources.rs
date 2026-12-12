@@ -4,21 +4,21 @@
 //! Unlike the older flat functions these return typed values
 //! ([`ResourceData`], [`AtomicValue`]) and fail with [`AtomicError`]. Writes
 //! take the same path as every other local write: a signed commit, queued in
-//! the outbox and pushed (`push_local_write`).
+//! the outbox and pushed (`BridgePusher`).
 //!
 //! [`AtomicStore`] is an open store with its signing agent and drive. The
 //! free functions are the same calls on the process-wide default store that
 //! `open_db` and `load_agent` set.
 
 use super::error::AtomicError;
-use super::simple::local_write::push_write;
 use super::simple::state::OpenStore;
 use super::simple::ws_sync::SyncSession;
 use atomic_lib::host::{
-    chat_rooms::ChatRooms, conversations::Conversations, profiles::AgentProfiles, recents::RecentsIndex,
+    self, chat_rooms::ChatRooms, conversations::Conversations, lists, profiles::AgentProfiles,
+    recents::RecentsIndex,
 };
 use atomic_lib::{
-    commit::CommitBuilder, host::lists, resources::PropVals, values::SubResource, Commit, Storelike, Value,
+    commit::CommitBuilder, resources::PropVals, values::SubResource, Storelike, Value,
 };
 
 /// The datatype of an [`AtomicValue`]; says which of its fields is filled.
@@ -523,10 +523,6 @@ impl AtomicStore {
         atomic_lib::runtime::AtomicNode::from_db((*self.db).clone())
     }
 
-    async fn push(&self, response: &atomic_lib::commit::CommitResponse) {
-        push_write(response, self.db.as_ref(), &self.sync).await;
-    }
-
     /// Set the `changes` properties and remove the `remove` ones of an
     /// existing resource, as one signed commit by this handle's agent.
     pub async fn save_resource_changes(
@@ -542,9 +538,9 @@ impl AtomicStore {
         for property in &remove {
             resource.remove_propval(property)?;
         }
-        let response = self.node().save_locally(&mut resource).await?;
-        self.push(&response).await;
-        Ok(())
+        host::save_and_push(&self.node(), self.pusher().as_ref(), &mut resource)
+            .await
+            .map_err(Into::into)
     }
 
     /// Create a resource with a new subject (a DID derived from the signed
@@ -562,14 +558,9 @@ impl AtomicStore {
         for p in &values {
             builder.set(p.property.clone(), atomic_to_value(&p.value)?);
         }
-        let commit = Commit::create_did(builder, &agent, self.db.as_ref()).await?;
-        let subject = commit.subject.to_string();
-        let response = self
-            .node()
-            .apply_local_commit(commit, &atomic_lib::host::own_commit_opts())
-            .await?;
-        self.push(&response).await;
-        Ok(subject)
+        host::create::create_and_push(&self.node(), self.pusher().as_ref(), &agent, builder)
+            .await
+            .map_err(Into::into)
     }
 
     /// Store an app's ontology bundle (a JSON-AD array) in this device's store
@@ -601,12 +592,9 @@ impl AtomicStore {
         let mut builder = CommitBuilder::new(subject);
         builder.destroy(true);
         let commit = builder.sign(&agent, self.db.as_ref(), &resource).await?;
-        let response = self
-            .node()
-            .apply_local_commit(commit, &atomic_lib::host::own_commit_opts())
-            .await?;
-        self.push(&response).await;
-        Ok(())
+        host::apply_and_push(&self.node(), self.pusher().as_ref(), commit)
+            .await
+            .map_err(Into::into)
     }
 
     /// Create a drive named `name`, which this handle works in from now on.
