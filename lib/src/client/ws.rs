@@ -379,10 +379,15 @@ impl WsClient {
                     // A refused AUTH is answered with request_id 0.
                     WsMessage::Error {
                         request_id: 0,
+                        code,
                         message,
-                        ..
                     } => {
-                        return Err(AtomicError::from(format!("Auth failed: {}", message)));
+                        use protocol::error_code::{AUTH_FAILED, AUTH_REQUIRED};
+                        let mut error = AtomicError::from(format!("Auth failed: {message}"));
+                        if matches!(code, AUTH_FAILED | AUTH_REQUIRED) {
+                            error.error_type = crate::AtomicErrorType::UnauthorizedError;
+                        }
+                        return Err(error);
                     }
                     _ => continue,
                 }
@@ -760,45 +765,78 @@ fn decode_update_frame(payload: &[u8]) -> Option<WsMessage> {
     })
 }
 
-#[tokio::test]
-async fn subscriptions_end_on_either_disconnect_after_buffered_frames() {
-    use tokio::sync::broadcast::error::RecvError::Closed;
+#[cfg(test)]
+mod tests {
+    use super::*;
     use tokio::time::{timeout, Duration};
 
-    for remote_close in [true, false] {
+    async fn pair() -> (
+        WsClient,
+        tokio_tungstenite::WebSocketStream<tokio::net::TcpStream>,
+    ) {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let url = format!("ws://{}/ws", listener.local_addr().unwrap());
-        let (client, mut peer) = tokio::join!(WsClient::connect(&url), async {
+        let (client, peer) = tokio::join!(WsClient::connect(&url), async {
             tokio_tungstenite::accept_async(listener.accept().await.unwrap().0)
                 .await
                 .unwrap()
         });
-        let client = client.unwrap();
-        let mut rx = client.subscribe();
-        if remote_close {
-            assert!(matches!(peer.next().await, Some(Ok(Message::Binary(_))))); // HELLO
-            peer.send(Message::Binary(protocol::encode_keepalive().into()))
-                .await
-                .unwrap();
-            peer.close(None).await.unwrap();
-            let reply = timeout(Duration::from_secs(3), peer.next()).await.unwrap();
-            assert!(matches!(reply, Some(Ok(Message::Close(_)))));
-            drop(peer);
-            timeout(Duration::from_secs(3), client.wait_closed())
-                .await
-                .unwrap();
-            assert!(client.is_closed());
-            assert!(matches!(rx.recv().await, Ok(WsMessage::Keepalive)));
+        (client.unwrap(), peer)
+    }
+
+    #[tokio::test]
+    async fn subscriptions_end_on_either_disconnect_after_buffered_frames() {
+        use tokio::sync::broadcast::error::RecvError::Closed;
+
+        for remote_close in [true, false] {
+            let (client, mut peer) = pair().await;
+            let mut rx = client.subscribe();
+            if remote_close {
+                assert!(matches!(peer.next().await, Some(Ok(Message::Binary(_))))); // HELLO
+                peer.send(Message::Binary(protocol::encode_keepalive().into()))
+                    .await
+                    .unwrap();
+                peer.close(None).await.unwrap();
+                let reply = timeout(Duration::from_secs(3), peer.next()).await.unwrap();
+                assert!(matches!(reply, Some(Ok(Message::Close(_)))));
+                drop(peer);
+                timeout(Duration::from_secs(3), client.wait_closed())
+                    .await
+                    .unwrap();
+                assert!(client.is_closed());
+                assert!(matches!(rx.recv().await, Ok(WsMessage::Keepalive)));
+                assert!(matches!(
+                    client.subscribe().try_recv(),
+                    Err(broadcast::error::TryRecvError::Closed)
+                ));
+            } else {
+                drop(client);
+            }
             assert!(matches!(
-                client.subscribe().try_recv(),
-                Err(broadcast::error::TryRecvError::Closed)
+                timeout(Duration::from_secs(3), rx.recv()).await,
+                Ok(Err(Closed))
             ));
-        } else {
-            drop(client);
         }
-        assert!(matches!(
-            timeout(Duration::from_secs(3), rx.recv()).await,
-            Ok(Err(Closed))
-        ));
+    }
+
+    #[tokio::test]
+    async fn only_explicit_auth_refusals_end_retries() {
+        use protocol::error_code::{AUTH_FAILED, AUTH_REQUIRED, BUSY, UNKNOWN};
+        for code in [AUTH_FAILED, AUTH_REQUIRED, BUSY, UNKNOWN] {
+            let (client, mut peer) = pair().await;
+            let (result, ()) = tokio::join!(
+                client.authenticate_with_frame(vec![protocol::tag::AUTH]),
+                async {
+                    peer.next().await.unwrap().unwrap(); // HELLO
+                    peer.next().await.unwrap().unwrap(); // AUTH
+                    let refusal = protocol::encode_error(0, code, "denied");
+                    peer.send(Message::Binary(refusal.into())).await.unwrap();
+                }
+            );
+            assert_eq!(
+                result.unwrap_err().error_type == crate::AtomicErrorType::UnauthorizedError,
+                matches!(code, AUTH_FAILED | AUTH_REQUIRED)
+            );
+        }
     }
 }

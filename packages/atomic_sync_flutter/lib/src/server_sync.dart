@@ -66,10 +66,12 @@ abstract interface class ServerSync {
 
   /// Opens the session at [origin] (for example `https://example.com`, no
   /// path), replacing the one that is open. Throws a `StoreException` when
-  /// the server cannot be reached or refuses the agent.
+  /// the server cannot be reached or refuses the agent. Once connected, the
+  /// node restores subscriptions and sends pending edits after a disconnect.
   Future<void> connect(String origin);
 
-  /// Stops the session. Writes wait on disk for the next [connect].
+  /// Stops the session, including any pending connect or retry. Writes wait
+  /// on disk for the next [connect].
   Future<void> disconnect();
 
   /// Connect on app start: opens the session at [origin] (when not null),
@@ -125,24 +127,14 @@ class BridgeServerSync implements ServerSync {
       connected: _handle.isSyncing(), origin: _handle.connectedServer());
 
   @override
-  Stream<SyncStatus> watchStatus() {
-    Timer? timer;
-    SyncStatus? last;
-    late final StreamController<SyncStatus> controller;
-    void tick() {
-      final now = status;
-      if (now != last) controller.add(last = now);
-    }
-
-    controller = StreamController<SyncStatus>(
-      onListen: () {
-        tick();
-        timer = Timer.periodic(const Duration(seconds: 1), (_) => tick());
-      },
-      onCancel: () => timer?.cancel(),
-    );
-    return controller.stream;
-  }
+  Stream<SyncStatus> watchStatus() => Stream<SyncStatus>.multi((events) {
+        events.add(status);
+        final timer = Timer.periodic(
+          const Duration(seconds: 1),
+          (_) => events.add(status),
+        );
+        events.onCancel = timer.cancel;
+      }).distinct();
 
   @override
   Future<void> connect(String origin) async {

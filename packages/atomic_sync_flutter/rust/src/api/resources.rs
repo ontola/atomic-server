@@ -425,6 +425,7 @@ impl AtomicStore {
     /// sign with that agent from now on, working in the new drive. Returns
     /// the agent's secret (to keep) and the drive's subject.
     pub async fn setup(&self, name: String) -> Result<StoreSetup, AtomicError> {
+        self.sync.close();
         let (agent, drive) = self.db.setup(&name).await?;
         self.pin_drive(&drive);
         // Other devices find this one in the new drive's record.
@@ -624,6 +625,7 @@ impl AtomicStore {
     /// that drive is not in the store yet: fetch it from a server
     /// ([`AtomicStore::open_ws_sync`]) or a paired device first.
     pub async fn load_agent(&self, secret: String) -> Result<StoreAgentLoad, AtomicError> {
+        self.sync.before_sign_in(&secret)?;
         let loaded = self.db.load_agent_from_secret(&secret).await?;
         if let Some(drive) = &loaded.agent.initial_drive {
             self.pin_drive(&drive.to_string());
@@ -645,6 +647,7 @@ impl AtomicStore {
     /// decides where it is archived.
     pub async fn sign_in(&self, secret: String) -> Result<StoreSignIn, AtomicError> {
         let previous = self.db.get_default_agent().ok();
+        self.sync.before_sign_in(&secret)?;
         let loaded = self.db.load_agent_from_secret(&secret).await?;
         if let Some(drive) = &loaded.agent.initial_drive {
             self.pin_drive(&drive.to_string());
@@ -699,7 +702,7 @@ impl AtomicStore {
     /// Close this handle's session. Writes wait in the outbox for the next
     /// [`AtomicStore::open_ws_sync`].
     pub async fn close_ws_sync(&self) {
-        self.sync.close().await;
+        self.sync.close();
     }
 
     /// The server this handle's session was last opened on.
