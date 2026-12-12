@@ -56,6 +56,7 @@ import {
   busyRetryAfterMs,
   decodeCommitOk,
   decodeSyncResend,
+  type DecodedUpdate,
   decodeUpdate,
   encodeSync,
   encodeEphemeral,
@@ -85,6 +86,24 @@ import {
 import { perfMark, perfSpan } from './perf-trace.js';
 import { asError } from './error.js';
 import { LoroLoader } from './loro-loader.js';
+
+type Pending<T, Context = unknown> = Context & {
+  resolve: (value: T | PromiseLike<T>) => void;
+  reject: (error: Error) => void;
+  timer: ReturnType<typeof setTimeout>;
+};
+
+function takePending<T, Context>(
+  requests: Map<number, Pending<T, Context>>,
+  id: number,
+) {
+  const pending = requests.get(id);
+  if (!pending) return undefined;
+  requests.delete(id);
+  clearTimeout(pending.timer);
+
+  return pending;
+}
 
 interface BackgroundDatabaseContext {
   db: ClientDbWorker;
@@ -338,47 +357,20 @@ export class WSClient {
     typeof localStorage !== 'undefined' &&
     localStorage.getItem('ws-debug') === '1';
 
-  /** Pending GET requests awaiting a response, keyed by request_id. */
-  private pendingGets = new Map<
+  private pendingGets = new Map<number, Pending<Resource>>();
+  private pendingGetManys = new Map<
     number,
-    {
-      subject: string;
-      resolve: (r: Resource) => void;
-      reject: (e: Error) => void;
-      timer: ReturnType<typeof setTimeout>;
-    }
+    Pending<Array<Resource | Error>, { subjects: string[] }>
   >();
+  // A slim COMMIT_OK only carries an id, so keep the signed commit.
+  private pendingCommits = new Map<
+    number,
+    Pending<Commit, { commit: Commit }>
+  >();
+  private nextRequestId = 1;
   /** Callers of {@link fetchBlobs} waiting for a hash (hex) to arrive. A
    *  `BLOB_RESPONSE` carries no request id, so they are matched by hash. */
   private blobWaiters = new Map<string, Set<() => void>>();
-  /** Pending GET_MANY batches awaiting their `GET_MANY_RESULT`, keyed by
-   *  request_id. One resolver per batch; entries come back in request order. */
-  private pendingGetManys = new Map<
-    number,
-    {
-      subjects: string[];
-      resolve: (
-        results: Array<Resource | Error> | Promise<Array<Resource | Error>>,
-      ) => void;
-      reject: (e: Error) => void;
-      timer: ReturnType<typeof setTimeout>;
-    }
-  >();
-  /** Pending COMMIT requests awaiting a `COMMIT_OK` (or `ERROR`),
-   *  keyed by request_id. */
-  private pendingCommits = new Map<
-    number,
-    {
-      /** The commit as we signed and sent it. A slim `COMMIT_OK` carries
-       *  only the server's id for it, so this is what the caller gets back
-       *  (with that id filled in). */
-      commit: Commit;
-      resolve: (c: Commit) => void;
-      reject: (e: Error) => void;
-      timer: ReturnType<typeof setTimeout>;
-    }
-  >();
-  private nextRequestId = 1;
   /** The nonce the server sent in its `CHALLENGE` (0x42) on this socket.
    *  `authenticate` signs `{origin}#{nonce}` so the proof is good here
    *  only. Reset with every new socket. */
@@ -388,30 +380,45 @@ export class WSClient {
    *  subscriptions with the connection). */
   private _subscribedDrive: string | undefined;
 
-  /** Take a pending GET out of the queue, cancel its timer. Caller
-   *  invokes resolve/reject on the returned entry. */
-  private takePending(requestId: number) {
-    const pending = this.pendingGets.get(requestId);
-    if (!pending) return undefined;
-    clearTimeout(pending.timer);
-    this.pendingGets.delete(requestId);
+  /** Register before sending so even an immediate reply finds its request. */
+  private request<T, Context>(
+    requests: Map<number, Pending<T, Context>>,
+    context: Context,
+    encode: (id: number) => Uint8Array,
+    close: ReturnType<typeof perfSpan>,
+    timeoutError: () => Error,
+  ): Promise<T> {
+    const id = this.nextRequestId++;
+    if (this.nextRequestId > 0xffff) this.nextRequestId = 1;
 
-    return pending;
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        requests.delete(id);
+        close({ err: 'timeout' });
+        reject(timeoutError());
+      }, REQUEST_TIMEOUT);
+
+      requests.set(id, {
+        ...context,
+        timer,
+        resolve(value) {
+          close('ok');
+          resolve(value);
+        },
+        reject(error) {
+          close({ err: error.message });
+          reject(error);
+        },
+      });
+
+      try {
+        this.sendBinary(encode(id));
+      } catch (error) {
+        takePending(requests, id)?.reject(asError(error));
+      }
+    });
   }
 
-  /** Take a pending COMMIT out of the queue, cancel its timer. */
-  private takePendingCommit(requestId: number) {
-    const pending = this.pendingCommits.get(requestId);
-    if (!pending) return undefined;
-    clearTimeout(pending.timer);
-    this.pendingCommits.delete(requestId);
-
-    return pending;
-  }
-
-  /** Fail every in-flight GET. Called on WS close so callers don't
-   *  hang for REQUEST_TIMEOUT (10 s) when the socket dies mid-flight
-   *  — the next reconnect will fetch fresh state anyway. */
   private rejectAllPending(reason: string, cancellation = false): void {
     const err = cancellation
       ? new RequestCancelledError(reason)
@@ -426,34 +433,17 @@ export class WSClient {
       for (const r of rejectors) r(err);
     }
 
-    if (this.pendingGets.size > 0) {
-      const entries = [...this.pendingGets.values()];
-      this.pendingGets.clear();
-
-      for (const p of entries) {
-        clearTimeout(p.timer);
-        p.reject(err);
+    for (const requests of [
+      this.pendingGets,
+      this.pendingCommits,
+      this.pendingGetManys,
+    ]) {
+      for (const pending of requests.values()) {
+        clearTimeout(pending.timer);
+        pending.reject(err);
       }
-    }
 
-    if (this.pendingCommits.size > 0) {
-      const entries = [...this.pendingCommits.values()];
-      this.pendingCommits.clear();
-
-      for (const p of entries) {
-        clearTimeout(p.timer);
-        p.reject(err);
-      }
-    }
-
-    if (this.pendingGetManys.size > 0) {
-      const entries = [...this.pendingGetManys.values()];
-      this.pendingGetManys.clear();
-
-      for (const p of entries) {
-        clearTimeout(p.timer);
-        p.reject(err);
-      }
+      requests.clear();
     }
   }
 
@@ -1013,58 +1003,29 @@ export class WSClient {
     this.sendBinary(encodeEphemeral(kind, subject, '', update));
   }
 
-  /** Sends a GET message for some resource over websockets. */
-  public async fetch(subject: string): Promise<Resource> {
-    // Ensure auth has been kicked off before sending the GET. `authPromise`
-    // starts as a resolved promise (not undefined), so `await this.authPromise`
-    // alone is a no-op when nobody has called `authenticate()` yet — that
-    // races with `handleOpen` and `setAgent`. The server then returns a
-    // PublicAgent view of permissioned resources (typically just `description`,
-    // `isA`, `lastCommit`, `loroUpdate` — `name`/`read`/`write` are filtered
-    // out), the resource gets cached as `loading=false, name=undefined`, and
-    // the UI never recovers because nothing flags it as unauthorized to
-    // refetch on the next `setAgent`. `authenticate()` is idempotent: it
-    // returns immediately if there's no agent or we've already authenticated
-    // as the current one, and reuses the in-flight promise otherwise.
-    await this.authenticate();
-
+  private requireOpen(action: string): void {
     if (this.readyState !== WebSocket.OPEN) {
       throw new AtomicError(
-        `WebSocket not open, cannot fetch ${subject}`,
+        `WebSocket not open, cannot ${action}`,
         ErrorType.Server,
       );
     }
+  }
 
-    const requestId = this.nextRequestId++;
+  /** Sends a GET message for some resource over websockets. */
+  public async fetch(subject: string): Promise<Resource> {
+    // Kick off authentication even if handleOpen hasn't yet. Just awaiting
+    // authPromise can race setAgent and cache a public, filtered response.
+    await this.authenticate();
+    this.requireOpen(`fetch ${subject}`);
 
-    if (this.nextRequestId > 0xffff) {
-      this.nextRequestId = 1;
-    }
-
-    return new Promise((resolve, reject) => {
-      const close = perfSpan('ws.GET', { subject: subject.slice(0, 200) });
-      const timer = setTimeout(() => {
-        this.pendingGets.delete(requestId);
-        close({ err: 'timeout' });
-        reject(
-          new Error(`GET "${subject}" timed out after ${REQUEST_TIMEOUT}ms.`),
-        );
-      }, REQUEST_TIMEOUT);
-
-      this.pendingGets.set(requestId, {
-        subject,
-        resolve: (r: Resource) => {
-          close('ok');
-          resolve(r);
-        },
-        reject: (e: unknown) => {
-          close({ err: e instanceof Error ? e.message : String(e) });
-          reject(e);
-        },
-        timer,
-      });
-      this.sendBinary(encodeGet(requestId, this.wireSubject(subject)));
-    });
+    return this.request(
+      this.pendingGets,
+      {},
+      id => encodeGet(id, this.wireSubject(subject)),
+      perfSpan('ws.GET', { subject: subject.slice(0, 200) }),
+      () => new Error(`GET "${subject}" timed out after ${REQUEST_TIMEOUT}ms.`),
+    );
   }
 
   /** Whether the server understands `GET_MANY` (advertised on `AUTH_OK`). */
@@ -1081,13 +1042,7 @@ export class WSClient {
   public async fetchMany(subjects: string[]): Promise<Array<Resource | Error>> {
     if (subjects.length === 0) return [];
     await this.authenticate();
-
-    if (this.readyState !== WebSocket.OPEN) {
-      throw new AtomicError(
-        `WebSocket not open, cannot fetch ${subjects.length} subjects`,
-        ErrorType.Server,
-      );
-    }
+    this.requireOpen(`fetch ${subjects.length} subjects`);
 
     if (!this.supportsGetMany) {
       return Promise.all(
@@ -1097,43 +1052,20 @@ export class WSClient {
       );
     }
 
-    const requestId = this.nextRequestId++;
-
-    if (this.nextRequestId > 0xffff) {
-      this.nextRequestId = 1;
-    }
-
-    return new Promise((resolve, reject) => {
-      const close = perfSpan('ws.GET_MANY', { count: subjects.length });
-      const timer = setTimeout(() => {
-        this.pendingGetManys.delete(requestId);
-        close({ err: 'timeout' });
-        reject(
-          new Error(
-            `GET_MANY of ${subjects.length} subjects timed out after ${REQUEST_TIMEOUT}ms.`,
-          ),
-        );
-      }, REQUEST_TIMEOUT);
-
-      this.pendingGetManys.set(requestId, {
-        subjects,
-        resolve: results => {
-          close('ok');
-          resolve(results);
-        },
-        reject: (e: Error) => {
-          close({ err: e.message });
-          reject(e);
-        },
-        timer,
-      });
-      this.sendBinary(
+    return this.request(
+      this.pendingGetManys,
+      { subjects },
+      id =>
         encodeGetMany(
-          requestId,
+          id,
           subjects.map(s => this.wireSubject(s)),
         ),
-      );
-    });
+      perfSpan('ws.GET_MANY', { count: subjects.length }),
+      () =>
+        new Error(
+          `GET_MANY of ${subjects.length} subjects timed out after ${REQUEST_TIMEOUT}ms.`,
+        ),
+    );
   }
 
   /**
@@ -1193,50 +1125,23 @@ export class WSClient {
    */
   public async postCommit(commit: Commit): Promise<Commit> {
     await this.authenticate();
-
-    if (this.readyState !== WebSocket.OPEN) {
-      throw new AtomicError(
-        'WebSocket not open, cannot post commit',
-        ErrorType.Server,
-      );
-    }
+    this.requireOpen('post commit');
 
     // `true`: keep the genesis subject in the network body so the server uses
     // the real (cert-minted) DID instead of re-deriving it from the signature.
     const serialized = serializeDeterministically({ ...commit }, true);
-    const requestId = this.nextRequestId++;
 
-    if (this.nextRequestId > 0xffff) {
-      this.nextRequestId = 1;
-    }
-
-    return new Promise((resolve, reject) => {
-      const close = perfSpan('ws.COMMIT');
-      const timer = setTimeout(() => {
-        this.pendingCommits.delete(requestId);
-        close({ err: 'timeout' });
-        reject(
-          new AtomicError(
-            `COMMIT timed out after ${REQUEST_TIMEOUT}ms.`,
-            ErrorType.Server,
-          ),
-        );
-      }, REQUEST_TIMEOUT);
-
-      this.pendingCommits.set(requestId, {
-        commit,
-        resolve: (c: Commit) => {
-          close('ok');
-          resolve(c);
-        },
-        reject: (e: Error) => {
-          close({ err: e.message });
-          reject(e);
-        },
-        timer,
-      });
-      this.sendBinary(encodeCommit(requestId, serialized));
-    });
+    return this.request(
+      this.pendingCommits,
+      { commit },
+      id => encodeCommit(id, serialized),
+      perfSpan('ws.COMMIT'),
+      () =>
+        new AtomicError(
+          `COMMIT timed out after ${REQUEST_TIMEOUT}ms.`,
+          ErrorType.Server,
+        ),
+    );
   }
 
   // ---- Loro sync (real-time collaboration) ----
@@ -1336,6 +1241,23 @@ export class WSClient {
     }
   }
 
+  private applyUpdate(
+    { subject, loroBytes, commitId, flags }: DecodedUpdate,
+    isGetResponse: boolean,
+  ): Resource | undefined {
+    const isPush = !isGetResponse && !!(flags & Flags.PUSH);
+    this.store.applyIncoming({
+      subject,
+      loroBytes,
+      commitId,
+      source: isPush ? 'ws-sub-push' : 'ws-pending-get',
+      // Only a requested snapshot can replace a partial document seeded by a SUB.
+      replaceLoroDocsFromRemote: isGetResponse && !!(flags & Flags.SNAPSHOT),
+    });
+
+    return this.hydratedResource(subject);
+  }
+
   private handleBinary(data: Uint8Array) {
     if (data.length === 0) return;
 
@@ -1379,25 +1301,22 @@ export class WSClient {
         // hang until its own 30s internal timeout instead of failing
         // immediately on the error frame that already arrived.
         if (msg.requestId !== 0) {
-          const err = new AtomicError(msg.message, ErrorType.Server, msg.code);
-          // A refusal that only says "come back later". Carried on the error
-          // so the outbox can wait instead of counting a failure.
-          err.retryAfterMs = busyRetryAfterMs(msg.message, msg.code);
-          const pendingGet = this.takePending(msg.requestId);
+          const read =
+            takePending(this.pendingGets, msg.requestId) ??
+            takePending(this.pendingGetManys, msg.requestId);
 
-          const pendingGetMany = this.pendingGetManys.get(msg.requestId);
-
-          if (pendingGet) {
-            pendingGet.reject(getError(msg));
-          } else if (pendingGetMany) {
-            // The whole batch was refused (more subjects than allowed, say):
-            // fail it now instead of waiting out the timeout. Only per-entry
-            // errors inside a GET_MANY_RESULT are refetched.
-            clearTimeout(pendingGetMany.timer);
-            this.pendingGetManys.delete(msg.requestId);
-            pendingGetMany.reject(getError(msg));
+          if (read) {
+            // Only per-entry refusals inside a GET_MANY_RESULT are retried.
+            read.reject(getError(msg));
           } else {
-            this.takePendingCommit(msg.requestId)?.reject(err);
+            const err = new AtomicError(
+              msg.message,
+              ErrorType.Server,
+              msg.code,
+            );
+            // Let the outbox wait out a temporary refusal.
+            err.retryAfterMs = busyRetryAfterMs(msg.message, msg.code);
+            takePending(this.pendingCommits, msg.requestId)?.reject(err);
           }
         } else if (msg.code === ErrorCode.DEPRECATED_CLIENT) {
           // A notice, not a failure: the server says this client predates
@@ -1447,7 +1366,8 @@ export class WSClient {
 
         if (!msg) {
           const raw = decodeCommit(payload);
-          const pending = raw && this.takePendingCommit(raw.requestId);
+          const pending =
+            raw && takePending(this.pendingCommits, raw.requestId);
           pending?.reject(
             new AtomicError('Malformed COMMIT_OK frame', ErrorType.Server),
           );
@@ -1458,7 +1378,7 @@ export class WSClient {
           this.store.reportServerPace(msg.paceMs);
         }
 
-        const pending = this.takePendingCommit(msg.requestId);
+        const pending = takePending(this.pendingCommits, msg.requestId);
         if (!pending) break;
 
         try {
@@ -1516,51 +1436,12 @@ export class WSClient {
 
         if (!msg) break;
 
-        // Pending-GET response: route through `applyIncoming` and
-        // resolve the awaiting fetch promise. The previous
-        // `getResourceLoading` + `importLoroUpdate` + `setLastCommit`
-        // + `setSource` + `setLoading` + `addResources` chain is now
-        // one call.
-        const pending = msg.requestId
-          ? this.takePending(msg.requestId)
-          : undefined;
+        const pending = takePending(this.pendingGets, msg.requestId);
+        const resource = this.applyUpdate(msg, !!pending);
+        if (!resource) break;
 
-        if (pending) {
-          this.store.applyIncoming({
-            subject: msg.subject,
-            loroBytes: msg.loroBytes,
-            commitId: msg.commitId,
-            source: 'ws-pending-get',
-            // A GET response with the SNAPSHOT flag is authoritative full
-            // state — replace any partial doc the client seeded from an
-            // earlier SUB push, rather than merging (which can keep only the
-            // seed's props and render the resource class-less).
-            replaceLoroDocsFromRemote: !!(msg.flags & Flags.SNAPSHOT),
-          });
-          // The resource we just hydrated is what the GET caller is
-          // waiting for — read it back from the store map.
-          const resource = this.hydratedResource(msg.subject);
-          if (resource) pending.resolve(resource);
-          break;
-        }
-
-        // Subscription push: same call, different `source`. The
-        // commit-id dedup inside `applyIncoming` replaces the
-        // hand-rolled `isExisting + prevCommit` echo check that
-        // used to live here. `addResource`'s `skipCommitCompare`
-        // flag is still honoured for the rare case where the
-        // pre-import lastCommit equals the post-import (e.g. a
-        // properties-only push) — applyIncoming sets it
-        // unconditionally, so the gate runs once at the top.
-        this.store.applyIncoming({
-          subject: msg.subject,
-          loroBytes: msg.loroBytes,
-          commitId: msg.commitId,
-          source: msg.flags & Flags.PUSH ? 'ws-sub-push' : 'ws-pending-get',
-        });
-
-        const resource = this.hydratedResource(msg.subject);
-        if (resource) this.checkForMissingBlobs(resource);
+        if (pending) pending.resolve(resource);
+        else this.checkForMissingBlobs(resource);
 
         break;
       }
@@ -1568,10 +1449,8 @@ export class WSClient {
       case Tag.GET_MANY_RESULT: {
         const msg = decodeGetManyResult(payload);
         if (!msg) break;
-        const pending = this.pendingGetManys.get(msg.requestId);
+        const pending = takePending(this.pendingGetManys, msg.requestId);
         if (!pending) break;
-        clearTimeout(pending.timer);
-        this.pendingGetManys.delete(msg.requestId);
 
         // Each entry is the frame a single GET would have been answered
         // with, so it takes the same path: hydrate through `applyIncoming`,
@@ -1598,17 +1477,8 @@ export class WSClient {
               );
             }
 
-            this.store.applyIncoming({
-              subject: update.subject,
-              loroBytes: update.loroBytes,
-              commitId: update.commitId,
-              source: 'ws-pending-get',
-              replaceLoroDocsFromRemote: !!(update.flags & Flags.SNAPSHOT),
-            });
-            const hydrated = this.hydratedResource(update.subject);
-
             return (
-              hydrated ??
+              this.applyUpdate(update, true) ??
               new AtomicError(`Could not store ${subject}`, ErrorType.Server)
             );
           }

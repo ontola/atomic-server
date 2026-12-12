@@ -2420,7 +2420,7 @@ Paired SaaS `portal/e2e/recovery-passkey.spec.ts` uses Chromium virtual PRF auth
 
 ## WebSocket disconnect cancellation
 
-`websockets.test.ts` covers closing during authentication and range reconciliation, and index-status subscription cancellation. `file-upload-offline.spec.ts`, `offline-chatroom.spec.ts` and `offline-create-then-online.spec.ts` verify disconnect, local writes, reload and reconnect without unexpected browser diagnostics.
+`websockets.test.ts` covers closing during authentication and range reconciliation, and index-status subscription cancellation. It also checks cleanup of concurrent GET, GET_MANY and COMMIT requests, synchronous send errors and late batch replies after a timeout. `file-upload-offline.spec.ts`, `offline-chatroom.spec.ts` and `offline-create-then-online.spec.ts` verify disconnect, local writes, reload and reconnect without unexpected browser diagnostics.
 
 `browser/data-browser/src/hooks/useFile.test.tsx` checks that the first preview
 render waits for a local blob lookup instead of issuing a premature server
