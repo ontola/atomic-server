@@ -1,49 +1,42 @@
 import type { JSONValue } from '../../../value.js';
 import type { JSX } from 'react';
+import { DatePicker } from '@tomic/ui/components/forms/DatePicker';
 import { calendarDateToLocalDate } from '@tomic/ui/helpers/dates/calendarDate';
 import {
-  dateInputPlaceholder,
   formatDateInput,
+  formatDateTimeInput,
   parseDateInput,
+  parseDateTimeInput,
 } from '@tomic/ui/helpers/dates/dateInput';
-import { InputBase } from './InputBase.js';
 import type { CellContainer, DisplayCellProps, EditCellProps } from './Type.js';
-import { UNPARSED, useCommittedText } from './useCommittedText.js';
+import { UNPARSED, useCommittedTextValue } from './useCommittedText.js';
 
-/**
- * A text input rather than `<input type="date">`. The native one needed a
- * zero-padded day ("01": after "1" it waits for a second digit) and emitted a
- * change per segment, so typing the year stored 0002-10-01, 0020-10-01 and so
- * on. This one reads `2/10/2026` (the locale's order) or `2026-10-2`, and
- * stores the date once: on Enter or Tab, or when the cell closes any other way.
- */
-function DateCellEdit({
+/** Picking and typing both update the draft so Escape can discard either. */
+export function DateCellEditor({
   value,
   onChange,
   seed,
-}: EditCellProps<JSONValue>): JSX.Element {
-  // Typing on the selected cell opens it with that character, which is not a
-  // date yet: it is only text until Enter, Tab or closing commits it.
-  const input = useCommittedText({
+  withTime = false,
+}: EditCellProps<JSONValue> & { withTime?: boolean }): JSX.Element {
+  const parse = withTime ? parseDateTimeInput : parseDateInput;
+  const input = useCommittedTextValue({
     value,
     onChange,
     seed,
-    format: formatDateInput,
-    parse: parseDate,
+    format: withTime ? formatDateTimeInput : formatDateInput,
+    parse: text => (text.trim() === '' ? undefined : (parse(text) ?? UNPARSED)),
   });
 
   return (
-    <InputBase
-      type='text'
-      inputMode='numeric'
+    <DatePicker
       autoFocus
-      placeholder={dateInputPlaceholder()}
+      inCell
+      withTime={withTime}
+      onPick={input.onTextChange}
       {...input}
     />
   );
 }
-
-const parseDate = (text: string) => parseDateInput(text) ?? UNPARSED;
 
 function DateCellDisplay({ value }: DisplayCellProps<JSONValue>): JSX.Element {
   const date = calendarDateToLocalDate(value);
@@ -52,6 +45,6 @@ function DateCellDisplay({ value }: DisplayCellProps<JSONValue>): JSX.Element {
 }
 
 export const DateCell: CellContainer<JSONValue> = {
-  Edit: DateCellEdit,
+  Edit: DateCellEditor,
   Display: DateCellDisplay,
 };

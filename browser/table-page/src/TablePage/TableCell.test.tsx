@@ -470,6 +470,23 @@ describe('typing on a selected date cell (#1822)', () => {
     expect(editedCell().textContent).toMatch(/25.*2026|2026.*25/);
   });
 
+  it('lets Escape discard a date chosen from the calendar', async () => {
+    const row = await renderDateCell();
+    const input = openCellEditor();
+    const initial = input.value;
+    fireEvent.keyDown(input, { key: 'ArrowDown', altKey: true });
+
+    const calendar = await screen.findByRole('dialog');
+    fireEvent.click(calendar.querySelector('[data-date="2026-09-26"]')!);
+    await waitFor(() => expect(document.activeElement).toBe(input));
+    expect(input.value).not.toBe(initial);
+    expect(row.get(DAY)).toBe(STORED);
+
+    await pressOnEditor('Escape', input);
+    expect(screen.queryByRole('textbox')).toBeNull();
+    expect(row.get(DAY)).toBe(STORED);
+  });
+
   it('stores the date once the typed text is committed', async () => {
     const row = await renderDateCell();
 
@@ -510,7 +527,7 @@ const atProperty: Property = {
   description: '',
 };
 
-// Local time, so the editor's `datetime-local` text is predictable.
+// The editor displays the local date and time.
 const STORED_AT = new Date(2026, 8, 25, 14, 30).getTime();
 
 async function pressOnEditor(key: string, target: Element) {
@@ -520,34 +537,50 @@ async function pressOnEditor(key: string, target: Element) {
   await settle();
 }
 
-function timestampInput(): HTMLInputElement {
-  const input = editedCell().querySelector('input[type="datetime-local"]');
-
-  if (!input) {
-    throw new Error('No timestamp editor open');
-  }
-
-  return input as HTMLInputElement;
-}
-
 describe('typing on a selected timestamp cell (#1825)', () => {
-  it('opens the editor on the stored time and stores no digit', async () => {
+  it('keeps the first digit in the draft and stores the complete time on Tab', async () => {
     const row = await renderCell(atProperty, STORED_AT);
 
-    await typeOnSelectedCell('5');
-
+    await typeOnSelectedCell('2');
+    const input = screen.getByRole('textbox') as HTMLInputElement;
+    expect(input.value).toBe('2');
     expect(row.get(AT)).toBe(STORED_AT);
-    expect(timestampInput().value).toBe('2026-09-25T14:30');
+
+    fireEvent.change(input, { target: { value: '2026-10-2 17:45' } });
+    expect(row.get(AT)).toBe(STORED_AT);
+    await pressOnEditor('Tab', input);
+    expect(row.get(AT)).toBe(new Date(2026, 9, 2, 17, 45).getTime());
+  });
+
+  it('opens on the stored time when the character cannot start a date', async () => {
+    const row = await renderCell(atProperty, STORED_AT);
+
+    await typeOnSelectedCell('x');
+    const input = screen.getByRole('textbox') as HTMLInputElement;
+    expect(input.value).toMatch(/14:30$/);
+    expect(row.get(AT)).toBe(STORED_AT);
   });
 
   it('keeps the stored time when the edit is abandoned with Escape', async () => {
     const row = await renderCell(atProperty, STORED_AT);
 
-    await typeOnSelectedCell('5');
-    await pressOnEditor('Escape', timestampInput());
+    await typeOnSelectedCell('2');
+    const input = screen.getByRole('textbox');
+    fireEvent.change(input, { target: { value: '2026-10-2 17:45' } });
+    await pressOnEditor('Escape', input);
 
-    expect(editedCell().querySelector('input')).toBeNull();
+    expect(screen.queryByRole('textbox')).toBeNull();
     expect(row.get(AT)).toBe(STORED_AT);
+  });
+
+  it('removes the timestamp when committing an empty editor', async () => {
+    const row = await renderCell(atProperty, STORED_AT);
+    const input = openCellEditor();
+
+    fireEvent.change(input, { target: { value: '' } });
+    expect(row.get(AT)).toBe(STORED_AT);
+    await pressOnEditor('Enter', input);
+    expect(row.get(AT)).toBeUndefined();
   });
 });
 
