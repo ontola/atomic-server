@@ -52,7 +52,7 @@
     "lint": "oxlint -c ../.oxlintrc.json . && oxfmt -c ../.oxfmtrc.json --check ./src",
     "format": "oxfmt -c ../.oxfmtrc.json ./src",
     "clean-translations": "wuchale --clean",
-    "test": "node scripts/check-boundaries.mjs && vitest run --maxWorkers=2"
+    "test": "node --test scripts/check-boundaries.test.mjs && node scripts/check-boundaries.mjs && vitest run --maxWorkers=2"
   },
   "name": "@tomic/resource-ui",
   "description": "Shared Atomic resource-aware UI and locale runtime",
