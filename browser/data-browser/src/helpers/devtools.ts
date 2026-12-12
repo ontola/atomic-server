@@ -10,6 +10,7 @@
  */
 import { announceVaultFull } from './managed/vaultAutoBackup';
 import type { Store, CommitLogEntry, Resource } from '@tomic/react';
+import { markLoroPoisoned } from '@tomic/react';
 import {
   ATOMIC_PREFIX,
   canonicalizeScheme,
@@ -298,6 +299,13 @@ export function attachDevtools(store: Store): void {
     /** Dev only: show the "Cloud Vault is full" notice for a drive. */
     vaultFull: (drive?: string) =>
       announceVaultFull(store, drive ?? `did:ad:devtools-${Date.now()}`),
+    /** Dev only: act as if Loro trapped, to see the reload prompt. Marks
+     *  Loro unusable for the rest of this page load. */
+    loroCrash: () =>
+      markLoroPoisoned(
+        new WebAssembly.RuntimeError('unreachable executed (simulated)'),
+        'devtools',
+      ),
     help: () => {
       console.log(
         [
@@ -307,6 +315,7 @@ export function attachDevtools(store: Store): void {
           'devtools.problems()          — resources that are loading, errored, or new',
           'devtools.forcePut(subject)   — re-put a JS-store resource to OPFS and verify',
           'devtools.vaultFull(drive?)   — show the Cloud Vault is full notice',
+          'devtools.loroCrash()         — act as if Loro trapped (reload prompt)',
         ].join('\n'),
       );
     },

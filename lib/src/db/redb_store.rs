@@ -1,6 +1,7 @@
 //! RedbStore: KvStore backed by redb — works natively and in WASM.
 //! Uses InMemoryBackend by default. Can be swapped to OPFS backend for persistence.
 
+use std::collections::{BTreeMap, HashMap};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
@@ -71,29 +72,28 @@ pub struct RedbStore {
     _open_guard: Option<super::recovery::OpenFileGuard>,
 }
 
-/// Per-tree map of pending operations. Used for fast read-your-writes lookups.
+/// Keep the final value of each key for both read-your-writes and commit.
+type PendingTree = BTreeMap<Vec<u8>, Option<Vec<u8>>>;
+
 #[derive(Default)]
 struct BatchBuffer {
-    /// Insertion-ordered list of all operations (for the final transaction).
-    ops: Vec<Operation>,
-    /// Per-tree most-recent value for each key. None means deleted.
-    /// Keyed by (tree_name, key_bytes).
-    latest: std::collections::HashMap<(String, Vec<u8>), Option<Vec<u8>>>,
+    trees: HashMap<Tree, PendingTree>,
 }
 
 impl BatchBuffer {
-    fn push(&mut self, op: Operation) {
-        let key = (op.tree.to_string(), op.key.clone());
-        let val = match op.method {
-            Method::Insert => op.val.clone(),
+    fn push(&mut self, op: &Operation) {
+        let value = match op.method {
+            Method::Insert => Some(op.val.clone().unwrap_or_default()),
             Method::Delete => None,
         };
-        self.latest.insert(key, val);
-        self.ops.push(op);
+        self.trees
+            .entry(op.tree)
+            .or_default()
+            .insert(op.key.clone(), value);
     }
 
     fn get(&self, tree: &Tree, key: &[u8]) -> Option<Option<Vec<u8>>> {
-        self.latest.get(&(tree.to_string(), key.to_vec())).cloned()
+        self.trees.get(tree)?.get(key).cloned()
     }
 }
 
@@ -639,7 +639,7 @@ impl KvStore for RedbStore {
             let mut buf = self.batch_buffer.lock().unwrap();
             if let Some(buffer) = buf.as_mut() {
                 for op in operations {
-                    buffer.push(op.clone());
+                    buffer.push(op);
                 }
                 return Ok(());
             }
@@ -723,37 +723,35 @@ impl KvStore for RedbStore {
     }
 
     fn commit_batch(&self) -> AtomicResult<()> {
-        let ops = {
+        let trees = {
             let mut buf = self.batch_buffer.lock().unwrap();
-            buf.take().map(|b| b.ops).unwrap_or_default()
+            buf.take().map(|b| b.trees).unwrap_or_default()
         };
-        if ops.is_empty() {
+        if trees.is_empty() {
             return Ok(());
         }
-        // Apply all buffered operations in a single transaction
         let mut tx = self
             .db
             .begin_write()
             .map_err(|e| format!("redb write tx: {e}"))?;
-        // EXPERIMENT: relax durability to avoid an fsync per commit.
         tx.set_durability(redb::Durability::None)
             .map_err(|e| format!("redb set_durability: {e}"))?;
-        {
-            for op in &ops {
-                let mut table = tx
-                    .open_table(table_def(op.tree))
-                    .map_err(|e| format!("redb open table: {e}"))?;
-
-                match op.method {
-                    Method::Insert => {
-                        let val = op.val.as_deref().unwrap_or(b"");
+        // Bootstrap writes thousands of index keys. Open each table once and
+        // apply its final values in key order in the same atomic transaction.
+        for (tree, entries) in trees {
+            let mut table = tx
+                .open_table(table_def(tree))
+                .map_err(|e| format!("redb open table: {e}"))?;
+            for (key, value) in entries {
+                match value {
+                    Some(value) => {
                         table
-                            .insert(op.key.as_slice(), val)
+                            .insert(key.as_slice(), value.as_slice())
                             .map_err(|e| format!("redb batch insert: {e}"))?;
                     }
-                    Method::Delete => {
+                    None => {
                         table
-                            .remove(op.key.as_slice())
+                            .remove(key.as_slice())
                             .map_err(|e| format!("redb batch remove: {e}"))?;
                     }
                 }
@@ -814,6 +812,48 @@ mod tests {
         ));
         std::fs::create_dir_all(&dir).unwrap();
         dir.join("atomic.redb")
+    }
+
+    #[test]
+    fn buffered_writes_preserve_final_values_per_tree() {
+        let store = RedbStore::new_memory().unwrap();
+        store.insert(Tree::Resources, b"gone", b"existing").unwrap();
+        store.begin_batch();
+        store
+            .insert(Tree::Resources, b"shared", b"original")
+            .unwrap();
+        store
+            .insert(Tree::PluginMeta, b"shared", b"other tree")
+            .unwrap();
+        store.remove(Tree::Resources, b"shared").unwrap();
+        store
+            .insert(Tree::Resources, b"shared", b"replacement")
+            .unwrap();
+        store.remove(Tree::Resources, b"gone").unwrap();
+        store
+            .apply_batch(&[Operation {
+                tree: Tree::PluginMeta,
+                method: Method::Insert,
+                key: b"empty".to_vec(),
+                val: None,
+            }])
+            .unwrap();
+
+        let check = || {
+            assert_eq!(
+                store.get(Tree::Resources, b"shared").unwrap(),
+                Some(b"replacement".to_vec())
+            );
+            assert_eq!(
+                store.get(Tree::PluginMeta, b"shared").unwrap(),
+                Some(b"other tree".to_vec())
+            );
+            assert_eq!(store.get(Tree::Resources, b"gone").unwrap(), None);
+            assert_eq!(store.get(Tree::PluginMeta, b"empty").unwrap(), Some(vec![]));
+        };
+        check();
+        store.commit_batch().unwrap();
+        check();
     }
 
     /// A store opened with a small read cache (the phone's) stores and

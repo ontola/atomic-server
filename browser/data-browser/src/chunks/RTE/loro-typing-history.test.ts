@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Schema } from '@tiptap/pm/model';
 import { EditorState, type Transaction } from '@tiptap/pm/state';
@@ -71,46 +73,22 @@ function hasBoldPhrase(text: LoroText) {
     );
 }
 
-async function legacyHistoryFixture() {
-  const seeded = editor();
-  const lifecycle = seeded.plugin.spec.view!(
-    seeded.view as unknown as EditorView,
+/**
+ * A paragraph with a bold phrase whose plain tail was redundantly unmarked
+ * 600 times, as the whole-run reconciliation of older builds did. Current
+ * Loro (>= 1.15) skips a mark that changes nothing, so this history can no
+ * longer be made here: the bytes were written by loro-crdt 1.12.1 through
+ * loro-prosemirror, typing one `x` and unmarking ` tail x…` per commit.
+ */
+function legacyHistoryFixture() {
+  const bytes = readFileSync(
+    fileURLToPath(new URL('./legacy-formatting-history.loro', import.meta.url)),
   );
-  await vi.runOnlyPendingTimersAsync();
-  const bold = schema.mark('bold');
-  seeded.view.dispatch(
-    seeded.view.state.tr.replaceWith(
-      0,
-      seeded.view.state.doc.content.size,
-      schema.node('paragraph', null, [
-        schema.text('before '),
-        schema.text('bold', [bold]),
-        schema.text(' tail '),
-      ]),
-    ),
-  );
-
-  const text = paragraphText(seeded.doc);
-  const beforeBold = 'before bold'.length;
-
-  for (let index = 0; index < 600; index += 1) {
-    text.applyDelta([{ retain: text.length }, { insert: 'x' }]);
-    // Historical whole-run reconciliation redundantly unmarked only the
-    // already-plain tail. It must never clear the preceding bold phrase.
-    text.applyDelta([
-      { retain: beforeBold },
-      { retain: text.length - beforeBold, attributes: { bold: null } },
-    ]);
-    seeded.doc.commit({ origin: 'legacy-history-fixture' });
-  }
-
-  expect(hasBoldPhrase(text)).toBe(true);
-  expect(markOperationCount(seeded.doc)).toBeGreaterThanOrEqual(600);
-
   const imported = new LoroDoc() as unknown as LoroDocType;
-  imported.import(seeded.doc.export({ mode: 'snapshot' }));
-  seeded.view.isDestroyed = true;
-  lifecycle.destroy?.();
+  imported.import(bytes);
+
+  expect(hasBoldPhrase(paragraphText(imported))).toBe(true);
+  expect(markOperationCount(imported)).toBeGreaterThanOrEqual(600);
 
   return imported;
 }
@@ -179,7 +157,7 @@ describe('LoroSyncPlugin typing history', () => {
 
   it('keeps imported legacy formatting history stable while typing a plain tail', async () => {
     vi.useFakeTimers();
-    const instance = await initialized(await legacyHistoryFixture());
+    const instance = await initialized(legacyHistoryFixture());
 
     try {
       const text = paragraphText(instance.doc);

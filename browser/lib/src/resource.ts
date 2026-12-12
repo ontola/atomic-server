@@ -598,7 +598,7 @@ export class Resource<C extends OptionalClass = any> {
 
     if (!this._loroDoc) {
       const { LoroDoc: LoroDocClass } = LoroLoader.Loro;
-      this._loroDoc = new LoroDocClass();
+      this._loroDoc = loroCall('new', undefined, () => new LoroDocClass());
       // Match the server (`lib/src/loro.rs`): record per-change Unix seconds on commit.
       this._loroDoc.setRecordTimestamp(true);
       // Loro stamps a change with the moment its transaction BEGAN, i.e. right
@@ -888,7 +888,8 @@ export class Resource<C extends OptionalClass = any> {
           // An import seals pending ops without a message; keep the
           // user's edit under its history token (see `stagedCommitToken`).
           this.sealPendingEdits();
-          this._loroDoc.import(bytes);
+          const doc = this._loroDoc;
+          loroCall('import', doc, () => doc.import(bytes), bytes.length);
           this.rebuildCacheFromLoro();
           this.#cacheDirty = false;
           this.initLoroSaveCursorIfFresh();
@@ -1393,9 +1394,13 @@ export class Resource<C extends OptionalClass = any> {
   public sealPendingEdits(): void {
     const doc = this._loroDoc;
 
-    if (!doc || doc.getPendingTxnLength() === 0) return;
+    if (!doc) return;
 
-    doc.commit({ timestamp: Date.now(), message: this.stagedCommitToken() });
+    loroCall('commit', doc, () => {
+      if (doc.getPendingTxnLength() === 0) return;
+
+      doc.commit({ timestamp: Date.now(), message: this.stagedCommitToken() });
+    });
   }
 
   public exportLoroDeltaForDrain(
@@ -1762,8 +1767,10 @@ export class Resource<C extends OptionalClass = any> {
     // an ack), so keep that edit under its history token.
     resource.sealPendingEdits();
 
-    return resource._loroDoc
-      ? resource._loroDoc.export({ mode: 'snapshot' })
+    const doc = resource._loroDoc;
+
+    return doc
+      ? loroCall('export', doc, () => doc.export({ mode: 'snapshot' }))
       : Resource.decodeStoredSnapshot(resource._loroSnapshotBytes);
   }
 
@@ -1775,7 +1782,11 @@ export class Resource<C extends OptionalClass = any> {
     if (!snapshot || snapshot.length === 0) return;
 
     const { LoroDoc: LoroDocClass } = LoroLoader.Loro;
-    const doc = (this._loroDoc = new LoroDocClass());
+    const doc = (this._loroDoc = loroCall(
+      'new',
+      undefined,
+      () => new LoroDocClass(),
+    ));
 
     loroCall('import', doc, () => doc.import(snapshot), snapshot.length);
     this._loroMap = this._loroDoc.getMap('properties');
