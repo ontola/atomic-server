@@ -22,27 +22,34 @@ const StyledDiv = styled.div`
   display: grid;
   grid-template-columns: var(--table-template-columns);
   height: var(--table-row-height);
+  --table-row-highlight: color-mix(
+    in srgb,
+    ${p => tableTheme(p.theme).colors.bg1} 55%,
+    ${p => tableTheme(p.theme).colors.bg}
+  );
 
-  /* Row-scoped affordances (the gutter's comment bubble) stay out of the way
-   * until the pointer or focus is somewhere in the row — anywhere, not just
-   * over the gutter itself. \`visibility\` rather than \`display\` so the gutter
-   * keeps its width and the row number never shifts. A marked element opts out
-   * with \`data-persistent\`, for when it has something to report. */
-  & [data-row-affordance] {
-    visibility: hidden;
-  }
+  /* Opacity preserves the hit targets and tab order. On touch all actions
+     stay visible, and entering any cell reveals the whole row's actions. */
+  @media (hover: hover) and (pointer: fine) {
+    &:not(:hover, :focus-within) {
+      [data-row-affordance]:not([data-persistent]),
+      [data-row-select]:not([data-active='true']) {
+        opacity: 0;
+      }
+    }
 
-  /* Nothing hovers on touch, so the comment bubble is always there. */
-  @media (hover: none) {
-    & [data-row-affordance] {
-      visibility: visible;
+    &:hover {
+      --table-row-bg: var(--table-row-highlight);
     }
   }
 
-  &:hover [data-row-affordance],
-  &:focus-within [data-row-affordance],
-  & [data-row-affordance][data-persistent] {
-    visibility: visible;
+  &:focus-within,
+  &:has([data-row-affordance][data-showing]) {
+    --table-row-bg: var(--table-row-highlight);
+  }
+
+  &:has([data-row-select][aria-checked='true']) {
+    --table-row-bg: ${p => tableTheme(p.theme).colors.bg1};
   }
 
   & > div {

@@ -9,6 +9,7 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 - Apps offers experimental integration discovery even without eligible Drive apps, searches provider metadata, and links each service to its OpenAPI document.
 - Opening a drive or an ordinary table now leaves Syncables code unloaded until a Sync feature is used.
+- Table row numbers, checkboxes and comments stay in place on hover and selection. Click a number to open its row. A small dot marks unread comments.
 - Restore experimental integration apps and their catalog for connected drives.
 - A fresh replica can resolve the datatype of a hashed Property used on a synced record even when the Property belongs to another drive the reader can access.
 - The desktop virtual drive preserves staged file edits after failed saves and lets Settings retry the final flush or remount. Full overwrites of uncached files no longer require reading the original blob.

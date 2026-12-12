@@ -2014,7 +2014,7 @@ msgstr "OK"
 msgid "Table"
 msgstr "Tabelle"
 
-#. 0: opts.tableName
+#. 0: tableName
 #: ../table-page/src/TablePage/createTableFromSpec.ts
 msgid "Represents a row in the {0} table"
 msgstr "Stellt eine Zeile in der Tabelle {0} dar"
@@ -3708,7 +3708,7 @@ msgstr "Versuche, die Seite neu zu laden. Falls das Problem bleibt, blockiert m√
 msgid "{0}/M input tokens"
 msgstr "{0}/M Eingabe-Tokens"
 
-#. 0: INDEX_CELL_WIDTH; 1: effectiveSizes.join( ' ', )
+#. 0: indexWidth; 1: effectiveSizes.join( ' ', )
 #: ../table/src/chunks/TableEditor/hooks/useCellSizes.ts
 msgid "{0} {1} minmax(50px, 1fr)"
 msgstr "{0} {1} minmax(50px, 1fr)"
@@ -14840,3 +14840,17 @@ msgstr "Dienst beenden"
 #: ../data-browser/src/components/Settings/VirtualDriveSettings.tsx
 msgid "Mount folder"
 msgstr "Ordner einh√§ngen"
+
+#: ../table-page/src/TablePage/RowCommentButton.tsx
+msgid "Comment on this row"
+msgstr "Diese Zeile kommentieren"
+
+#. 0: count
+#: ../table-page/src/TablePage/RowCommentButton.tsx
+msgid "Row comments ({0}), unread"
+msgstr "Kommentare zu dieser Zeile ({0}), ungelesen"
+
+#. 0: count
+#: ../table-page/src/TablePage/RowCommentButton.tsx
+msgid "Row comments ({0})"
+msgstr "Kommentare zu dieser Zeile ({0})"

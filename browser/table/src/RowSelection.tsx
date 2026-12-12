@@ -18,21 +18,22 @@ export function TableRowSelectCheckbox({
   onToggle,
 }: TableRowSelectCheckboxProps) {
   return (
-    <span data-row-select data-active={selectionActive}>
-      <Box
-        type='button'
-        role='checkbox'
-        aria-checked={checked}
-        aria-label={label}
-        onMouseDown={event => event.stopPropagation()}
-        onClick={event => {
-          event.stopPropagation();
-          onToggle();
-        }}
-      >
-        <FaCheck />
-      </Box>
-    </span>
+    <Box
+      data-row-select
+      data-active={selectionActive}
+      type='button'
+      tabIndex={0}
+      role='checkbox'
+      aria-checked={checked}
+      aria-label={label}
+      onMouseDown={event => event.stopPropagation()}
+      onClick={event => {
+        event.stopPropagation();
+        onToggle();
+      }}
+    >
+      <FaCheck aria-hidden />
+    </Box>
   );
 }
 export interface TableRowSelectionActionsProps {
@@ -93,25 +94,29 @@ const SelectionCount = styled.span`
 const Box = styled.button`
   display: grid;
   place-items: center;
-  flex-shrink: 0;
-  width: 1rem;
-  height: 1rem;
+  border: none;
   padding: 0;
-  border: 1px solid ${p => tableTheme(p.theme).colors.bg2};
-  border-radius: 3px;
-  background-color: ${p => tableTheme(p.theme).colors.bg};
-  color: transparent;
-  font-size: 0.6rem;
+  background: transparent;
   cursor: pointer;
 
-  &[aria-checked='true'] {
-    border-color: ${p => tableTheme(p.theme).colors.main};
-    background-color: ${p => tableTheme(p.theme).colors.main};
-    color: ${p => tableTheme(p.theme).colors.bg};
+  svg {
+    box-sizing: border-box;
+    width: 1rem;
+    height: 1rem;
+    padding: 2px;
+    border: 1px solid ${p => tableTheme(p.theme).colors.textLight};
+    border-radius: 3px;
+    color: transparent;
   }
 
-  &:hover:not([aria-checked='true']) {
-    border-color: ${p => tableTheme(p.theme).colors.main};
+  &:is(:hover, :focus-visible) svg {
+    border-color: ${p => tableTheme(p.theme).colors.text};
+  }
+
+  &[aria-checked='true'] svg {
+    border-color: transparent;
+    background: ${p => tableTheme(p.theme).colors.textLight};
+    color: ${p => tableTheme(p.theme).colors.bg};
   }
 `;
 

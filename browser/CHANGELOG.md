@@ -6,6 +6,7 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 - Apps offers experimental integration discovery even without eligible Drive apps, searches provider metadata, and links each service to its OpenAPI document.
 - Opening a drive or an ordinary table now leaves Syncables code unloaded until a Sync feature is used.
+- Table row numbers, checkboxes and comments stay in place on hover and selection. Click a number to open its row. A small dot marks unread comments.
 - Restore experimental integration apps, including provider discovery, account connections, and Syncables views. A drive opened from Cloud Vault shows its children before it is selected as the current drive.
 - A browser with local storage can use verified Property datatypes supplied with records during drive sync.
 - Replacing or deleting a property clears its obsolete Loro datatype tag. Reusing the property for plain text now preserves the new type when the resource is saved and reloaded.

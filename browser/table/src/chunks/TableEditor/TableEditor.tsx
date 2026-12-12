@@ -46,7 +46,6 @@ import { useAvailableHeight } from './hooks/useAvailableHeight.js';
  * Stable no-op defaults avoid telling every row that its callbacks changed
  * when the table only moved its cursor.
  */
-const noop = () => undefined;
 const noopResize = (_sizes: number[]) => undefined;
 
 const NAVIGATION_KEYS = new Set([
@@ -136,7 +135,7 @@ interface VirtualRowData {
   renderCells: FancyTableProps<unknown>['children'];
   itemCount: number;
   readOnly: boolean;
-  onRowExpand: (index: number) => void;
+  onRowExpand?: (index: number) => void;
   itemKey?: FancyTableProps<unknown>['itemKey'];
   RowHeaderExtra?: FancyTableProps<unknown>['RowHeaderExtra'];
   onRowContextMenu?: FancyTableProps<unknown>['onRowContextMenu'];
@@ -180,7 +179,7 @@ function VirtualTableRow({
         onExpand={onRowExpand}
         isDraftRow={!readOnly && index === itemCount - 1}
         Extra={RowHeaderExtra}
-        onContextMenu={e => onRowContextMenu?.(index, e)}
+        onContextMenu={onRowContextMenu && (e => onRowContextMenu(index, e))}
         RowHeaderAddonComponent={RowHeaderAddonComponent}
       >
         {index + 1}
@@ -228,7 +227,7 @@ function FancyTableInner<T>({
   onUndoCommand,
   onPasteCommand,
   onColumnReorder,
-  onRowExpand = noop,
+  onRowExpand,
   RowHeaderExtra,
   onRowContextMenu,
   renderCellSelectionMenu,
@@ -279,6 +278,7 @@ function FancyTableInner<T>({
     columnSizes,
     columns,
     onCellResize,
+    itemCount,
   );
 
   const handleClickOutside = useCallback(() => {
@@ -600,12 +600,16 @@ const Table = styled.div.attrs<TableProps>(p => ({
   --table-height: 80vh;
   --table-row-height: ${p => p.rowHeight}px;
   --table-inner-padding: 0.5rem;
-  --table-index-width: 6.75rem;
+  --table-select-width: 1.75rem;
+  --table-menu-width: 0rem;
+  --table-index-width: calc(
+    var(--table-select-width) + 2.5rem + var(--table-menu-width) + 2.5rem
+  );
 
-  /* No hover on touch, and a phone has no width to spare: the gutter shrinks
-     to the tick, the comment bubble and the number (see IndexCell). */
-  @media (hover: none) {
-    --table-index-width: 7rem;
+  /* Touch needs a dedicated button for the right-click menu. */
+  @media (hover: none), (pointer: coarse) {
+    --table-select-width: 2.5rem;
+    --table-menu-width: 2.5rem;
   }
   --table-content-height: ${p => p.totalContentHeight}px;
   background: ${p => tableTheme(p.theme).colors.bg};

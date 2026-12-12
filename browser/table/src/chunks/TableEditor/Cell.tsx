@@ -16,7 +16,6 @@ import {
 import { FaEllipsis, FaUpRightAndDownLeftFromCenter } from 'react-icons/fa6';
 import { ghostButtonStyles } from '@tomic/ui/components/Button';
 import { isInMultiSelection } from './helpers/selectionBounds.js';
-import { IconButton } from '@tomic/ui/components/IconButton/IconButton';
 import { KeyboardInteraction } from './helpers/keyboardHandlers.js';
 import { CSSVar } from '@tomic/ui/helpers/CSSVar';
 import { useTableHost } from '../../host.js';
@@ -48,7 +47,7 @@ export interface CellProps {
 }
 
 interface IndexCellProps extends CellProps {
-  onExpand: (rowIndex: number) => void;
+  onExpand?: (rowIndex: number) => void;
   /** The trailing draft row has no resource yet, so it has no menu to open. */
   isDraftRow?: boolean;
   /** Rendered before the expand button, e.g. a row-select tick box. */
@@ -172,7 +171,7 @@ export function Cell({
 
   const handleMouseDown = useCallback(
     (e: React.MouseEvent<HTMLDivElement>) => {
-      if ((e.target as HTMLElement).tagName === 'BUTTON') {
+      if ((e.target as Element).closest('button')) {
         return;
       }
 
@@ -351,19 +350,27 @@ export function IndexCell({
   const marking = markings.get(props.rowIndex);
 
   return (
-    <StyledIndexCell role='rowheader' {...props} hasMarking={!!marking}>
-      <AddonSlot>
-        {Extra && <Extra index={props.rowIndex} />}
-        {RowHeaderAddonComponent && (
-          <RowHeaderAddonComponent rowIndex={props.rowIndex} />
-        )}
+    <StyledIndexCell role='rowheader' {...props}>
+      <RowActions
+        // Let the buttons handle Enter and Space without also editing the
+        // active cell. Escape still belongs to the enclosing panel or editor.
+        onKeyDown={event => {
+          if (event.key !== 'Escape') event.stopPropagation();
+        }}
+        onPaste={event => event.stopPropagation()}
+      >
+        <span>{Extra && <Extra index={props.rowIndex} />}</span>
+        <span>
+          {RowHeaderAddonComponent && (
+            <RowHeaderAddonComponent rowIndex={props.rowIndex} />
+          )}
+        </span>
         {props.onContextMenu && !isDraftRow && (
           <RowMenuButton
             type='button'
+            tabIndex={0}
             title={rowMenuLabel}
             data-row-menu
-            // The header cell selects itself on mouse down; opening a menu shouldn't.
-            onMouseDown={e => e.stopPropagation()}
             onClick={e => {
               e.stopPropagation();
               props.onContextMenu?.(
@@ -374,91 +381,93 @@ export function IndexCell({
             <FaEllipsis />
           </RowMenuButton>
         )}
-      </AddonSlot>
-      <IconButton
-        title={openResourceLabel}
-        onClick={() => onExpand(props.rowIndex)}
-      >
-        <FaUpRightAndDownLeftFromCenter />
-      </IconButton>
-      {marking ? marking : <IndexNumber>{children}</IndexNumber>}
+        {marking || isDraftRow || !onExpand ? (
+          <IndexNumber>{marking ?? children}</IndexNumber>
+        ) : (
+          <OpenRow
+            type='button'
+            tabIndex={0}
+            title={openResourceLabel}
+            aria-label={`${openResourceLabel} ${props.rowIndex + 1}`}
+            onClick={() => onExpand(props.rowIndex)}
+          >
+            <FaUpRightAndDownLeftFromCenter aria-hidden />
+            {children}
+          </OpenRow>
+        )}
+      </RowActions>
     </StyledIndexCell>
   );
 }
 
-const IndexNumber = styled.span``;
+const StyledIndexCell = styled(Cell)`
+  && {
+    padding-inline: 0;
+  }
+  color: ${p => tableTheme(p.theme).colors.textLight};
+`;
 
-/* The right-click menu, for a pointer that has no right button: only shown
- * where nothing hovers. Same menu a right-click on the row opens. */
+// Each slot keeps its hit area even if its control is hidden. The buttons
+// explicitly set tabIndex so WebKit on macOS includes them in Tab navigation.
+const RowActions = styled.div`
+  display: grid;
+  grid-template-columns:
+    var(--table-select-width) 2.5rem var(--table-menu-width)
+    minmax(0, 1fr);
+  width: 100%;
+  height: 100%;
+
+  & > span {
+    display: grid;
+    min-width: 0;
+  }
+
+  & button:focus-visible {
+    outline-offset: -2px;
+  }
+`;
+
 const RowMenuButton = styled.button`
   ${ghostButtonStyles}
   display: none;
-  padding: 0.2rem;
+  padding: 0;
+  justify-content: center;
 
-  @media (hover: none) {
+  @media (hover: none), (pointer: coarse) {
     display: inline-flex;
   }
 `;
 
-/**
- * Holds the gutter affordance at the start of the row. It keeps its box even
- * when empty, so a row number never shifts sideways as the affordance appears
- * and disappears on hover.
- */
-const AddonSlot = styled.span`
-  margin-inline-end: auto;
-  display: flex;
+const IndexNumber = styled.span`
+  grid-column: -2;
   align-items: center;
-  gap: ${p => tableTheme(p.theme).size(1)};
+  justify-content: end;
+  padding-inline-end: var(--table-inner-padding);
+  font-variant-numeric: tabular-nums;
 `;
 
-/* The addon's buttons (`data-row-affordance`) are
- * row-scoped and are revealed from the row itself (see TableRow); only the
- * expand button is shown and hidden by this cell's own hover rules. */
-const StyledIndexCell = styled(Cell)<{ hasMarking: boolean }>`
-  justify-content: flex-end !important;
-  /* Tighter than a data cell: the gutter fits two controls side by side. */
-  padding-inline: 0.25rem;
-  gap: ${p => tableTheme(p.theme).size(1)};
-  color: ${p => tableTheme(p.theme).colors.textLight};
+const OpenRow = styled.button`
+  ${ghostButtonStyles}
+  grid-column: -2;
+  justify-content: flex-end;
+  gap: 0.18rem;
+  padding: 0 var(--table-inner-padding) 0 0;
+  font: inherit;
+  font-variant-numeric: tabular-nums;
 
-  /* The row-select tick box sits in the slot pinned left, so it doesn't move
-     when the number swaps for the expand button under a hovering or tapping
-     pointer. */
-  & [data-row-select] {
-    display: flex;
-    align-items: center;
+  svg {
+    font-size: 0.7rem;
+    opacity: 0;
   }
 
-  & [data-row-select]:not([data-active='true']) {
-    display: none;
-  }
+  &:hover,
+  &:focus-visible {
+    text-decoration: underline;
+    text-underline-offset: 0.15em;
 
-  /* No hover on touch: without this there'd be no way to start selecting. */
-  @media (hover: none) {
-    & [data-row-select] {
-      display: flex !important;
+    svg {
+      opacity: 1;
     }
-  }
-
-  &:hover [data-row-select],
-  &:focus-within [data-row-select] {
-    display: flex;
-  }
-
-  /* Only the expand button: the tick box and the addon's buttons live in the
-     slot and are shown by their own rules. */
-  & > button {
-    display: none;
-  }
-
-  &:hover ${IndexNumber}, &:is(:focus, :has(> button:focus)) ${IndexNumber} {
-    display: none;
-  }
-
-  &:not([data-hasmarking='true']):hover > button,
-  &:not([data-hasmarking='true']):is(:focus, :has(> button:focus)) > button {
-    display: ${p => (p.hasMarking ? 'none' : 'block')};
   }
 `;
 
@@ -477,7 +486,7 @@ export const CellWrapper = styled.div.attrs<CellWrapperProps>(p => ({
   background-color: ${p =>
     p.disabled
       ? tableTheme(p.theme).colors.bg1
-      : tableTheme(p.theme).colors.bg};
+      : `var(--table-row-bg, ${tableTheme(p.theme).colors.bg})`};
   cursor: ${p => (p.disabled ? 'not-allowed' : 'pointer')};
   display: flex;
   width: 100%;

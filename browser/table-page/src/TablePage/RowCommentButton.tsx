@@ -98,59 +98,79 @@ function RowCommentBubble({ subject }: { subject: string }): JSX.Element {
   // offers it while the row is hovered or focused (see `data-row-affordance`
   // in the grid's TableRow).
   const persistent = count > 0 || isShowing;
+  const label =
+    count === 0
+      ? 'Comment on this row'
+      : hasUnseen
+        ? `Row comments (${count}), unread`
+        : `Row comments (${count})`;
 
   return (
     <Bubble
       type='button'
+      tabIndex={0}
       data-row-affordance
       data-persistent={persistent ? '' : undefined}
       data-unseen={hasUnseen ? '' : undefined}
       data-showing={isShowing ? '' : undefined}
       data-testid='row-comment-button'
       aria-expanded={isShowing}
-      title={
-        count > 0
-          ? /* @wc-ignore */ `${count} comments on this row`
-          : /* @wc-ignore */ 'Comment on this row'
-      }
+      aria-label={label}
+      title={label}
       onClick={() => toggleCommentsFor(subject)}
     >
-      {count > 0 ? <FaMessage /> : <FaRegMessage />}
-      {count > 0 && <Count>{count}</Count>}
+      <span>
+        {count > 0 ? <FaMessage /> : <FaRegMessage />}
+        {count > 0 && (count > 99 ? '99+' : count)}
+      </span>
     </Bubble>
   );
 }
 
 const Bubble = styled.button`
-  display: inline-flex;
-  align-items: center;
-  gap: 0.3ch;
+  display: grid;
+  place-items: center;
   border: none;
   cursor: pointer;
-  padding: 0.1rem 0.35rem;
-  border-radius: 1em;
+  padding: 0;
+  border-radius: ${p => resourceTheme(p.theme).radius};
   font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
   line-height: 1;
   background: transparent;
   color: ${p => resourceTheme(p.theme).colors.textLight};
 
+  & > span {
+    display: flex;
+    align-items: center;
+    gap: 0.2rem;
+    position: relative;
+  }
+
   &:hover,
-  &:focus-visible {
+  &:focus-visible,
+  &[data-showing] {
     background: ${p => resourceTheme(p.theme).colors.bg1};
     color: ${p => resourceTheme(p.theme).colors.text};
   }
 
-  &[data-unseen],
-  &[data-showing] {
-    background: ${p => resourceTheme(p.theme).colors.main};
-    color: ${p => resourceTheme(p.theme).colors.bg};
+  &[data-unseen] > span {
+    color: ${p => resourceTheme(p.theme).colors.text};
   }
 
-  & > svg {
+  &[data-unseen] > span::before {
+    content: '';
+    position: absolute;
+    inset-block-start: -0.15rem;
+    inset-inline-start: -0.15rem;
+    width: 0.375rem;
+    height: 0.375rem;
+    border-radius: 50%;
+    background: ${p => resourceTheme(p.theme).colors.main};
+    box-shadow: 0 0 0 1.5px ${p => resourceTheme(p.theme).colors.bg};
+  }
+
+  svg {
     font-size: 0.8rem;
   }
-`;
-
-const Count = styled.span`
-  font-variant-numeric: tabular-nums;
 `;
