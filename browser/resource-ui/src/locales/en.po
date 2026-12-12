@@ -128,7 +128,6 @@ msgstr "AI Agents"
 #: ../data-browser/src/components/forms/NewForm/CustomCreateActions/CustomForms/CreateResourceDialog.tsx
 #: ../data-browser/src/components/forms/NewForm/CustomCreateActions/CustomForms/NewFormDialog.tsx
 #: ../data-browser/src/components/forms/NewForm/CustomCreateActions/CustomForms/NewTableDialog.tsx
-#: ../data-browser/src/routes/History/HistoryMobileView.tsx
 #: ../data-browser/src/views/Conversation/NewMessageDialog.tsx
 #: ../data-browser/src/views/Installation/AssignRights.tsx
 #: ../data-browser/src/views/OntologyPage/NewClassButton.tsx
@@ -745,7 +744,6 @@ msgid "v{0}"
 msgstr "v{0}"
 
 #: ../data-browser/src/routes/AboutRoute.tsx
-#: ../data-browser/src/routes/History/HistoryMobileView.tsx
 msgid "Version"
 msgstr "Version"
 
@@ -1346,6 +1344,7 @@ msgid "Language"
 msgstr "Language"
 
 #: ../data-browser/src/routes/AppSettings.tsx
+#: ../data-browser/src/routes/AppSettings.tsx
 msgid "Theme"
 msgstr "Theme"
 
@@ -1365,6 +1364,7 @@ msgstr "Dark"
 msgid "Light"
 msgstr "Light"
 
+#: ../data-browser/src/routes/AppSettings.tsx
 #: ../data-browser/src/routes/AppSettings.tsx
 msgid "NavBar position"
 msgstr "NavBar position"
@@ -1497,6 +1497,7 @@ msgid "Logging to console"
 msgstr "Logging to console"
 
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
+#: ../data-browser/src/components/Share/PublicAccess.tsx
 msgid "Off"
 msgstr "Off"
 
@@ -1552,12 +1553,14 @@ msgid "Inherited permissions:"
 msgstr "Inherited permissions:"
 
 #: ../data-browser/src/chunks/AI/AgentConfig.tsx
+#: ../data-browser/src/components/Share/RoleSelect.tsx
 #: ../data-browser/src/routes/Share/ShareRoute.tsx
 #: ../data-browser/src/views/Installation/AssignRights.tsx
 msgid "Read"
 msgstr "Read"
 
 #: ../data-browser/src/chunks/AI/AgentConfig.tsx
+#: ../data-browser/src/components/Share/RoleSelect.tsx
 #: ../data-browser/src/routes/Share/ShareRoute.tsx
 #: ../data-browser/src/views/Installation/AssignRights.tsx
 msgid "Write"
@@ -1665,38 +1668,30 @@ msgstr "Uploading..."
 msgid "<0/> Drop files here to upload."
 msgstr "<0/> Drop files here to upload."
 
-#: ../data-browser/src/views/FolderPage/DisplayStyleButton.tsx
+#: ../data-browser/src/views/FolderPage/index.tsx
 msgid "List View"
 msgstr "List View"
 
-#: ../data-browser/src/views/FolderPage/DisplayStyleButton.tsx
+#: ../data-browser/src/views/FolderPage/index.tsx
 msgid "Grid View"
 msgstr "Grid View"
 
-#: ../data-browser/src/views/FolderPage/GridView.tsx
-msgid "Create new resource"
-msgstr "Create new resource"
-
-#: ../data-browser/src/views/FolderPage/GridView.tsx
-msgid "New Resource"
-msgstr "New Resource"
-
-#: ../table-page/src/DashboardPage/BlockConfigDialog.tsx
 #: ../data-browser/src/chunks/FormBuilder/FieldOptions/InfoBoxOptions.tsx
+#: ../data-browser/src/components/forms/NewForm/CustomCreateActions/CustomForms/NewArticleDialog.tsx
+#: ../data-browser/src/views/FolderPage/FolderContents.tsx
+#: ../table-page/src/DashboardPage/BlockConfigDialog.tsx
 #: ../table-page/src/TablePage/Issues/IssuesView.tsx
 #: ../table-page/src/TablePage/Kanban/KanbanCard.tsx
-#: ../data-browser/src/components/forms/NewForm/CustomCreateActions/CustomForms/NewArticleDialog.tsx
-#: ../data-browser/src/views/FolderPage/ListView.tsx
 msgid "Title"
 msgstr "Title"
 
-#: ../data-browser/src/views/FolderPage/ListView.tsx
+#: ../data-browser/src/views/FolderPage/FolderContents.tsx
 msgid "Class"
 msgstr "Class"
 
 #: ../data-browser/src/views/AgentPage.tsx
 #: ../data-browser/src/views/AgentPage.tsx
-#: ../data-browser/src/views/FolderPage/ListView.tsx
+#: ../data-browser/src/views/FolderPage/FolderContents.tsx
 msgid "Created"
 msgstr "Created"
 
@@ -1906,8 +1901,9 @@ msgstr "<0/> Back"
 msgid "<0/> resources reference{0} {1}"
 msgstr "<0/> resources reference{0} {1}"
 
-#: src/components/ResourceUsage/UsageCard.tsx
 #: ../data-browser/src/views/Card/CollectionCard.tsx
+#: ../data-browser/src/views/FolderPage/FolderContents.tsx
+#: src/components/ResourceUsage/UsageCard.tsx
 msgid "No resources"
 msgstr "No resources"
 
@@ -2295,21 +2291,13 @@ msgid_plural "# Changes"
 msgstr[0] "1 Change"
 msgstr[1] "# Changes"
 
-#: ../data-browser/src/routes/History/HistoryDesktopView.tsx
+#: ../data-browser/src/routes/History/HistoryRoute.tsx
 msgid "History of"
 msgstr "History of"
 
-#: ../data-browser/src/routes/History/HistoryDesktopView.tsx
-#: ../data-browser/src/routes/History/HistoryMobileView.tsx
+#: ../data-browser/src/routes/History/HistoryRoute.tsx
 msgid "Restore this version"
 msgstr "Restore this version"
-
-#. 0: resource.title
-#. 0: resource.title
-#: ../data-browser/src/routes/History/HistoryDesktopView.tsx
-#: ../data-browser/src/routes/History/HistoryMobileView.tsx
-msgid "History of {0}"
-msgstr "History of {0}"
 
 #: ../data-browser/src/components/forms/UploadForm.tsx
 msgid "You can add attachments after saving the resource."
@@ -2650,14 +2638,6 @@ msgstr "Remove drive from list"
 #: ../data-browser/src/components/ParentPicker/ParentPickerDialog.tsx
 msgid "Select"
 msgstr "Select"
-
-#: ../data-browser/src/routes/History/VersionScroller.tsx
-msgid "Previous item"
-msgstr "Previous item"
-
-#: ../data-browser/src/routes/History/VersionScroller.tsx
-msgid "Next item"
-msgstr "Next item"
 
 #: src/components/forms/hooks/useSaveResource.ts
 msgid "Could not save resource"
@@ -3153,13 +3133,9 @@ msgstr "Value should be a round number."
 msgid "Min must be a less than max"
 msgstr "Min must be a less than max"
 
-#: ../data-browser/src/routes/History/VersionContent.tsx
+#: ../data-browser/src/routes/History/DocumentChanges.tsx
 msgid "Document body"
 msgstr "Document body"
-
-#: ../data-browser/src/routes/History/VersionContent.tsx
-msgid "(empty)"
-msgstr "(empty)"
 
 #: src/chunks/RTE/SlashMenu/CommandList.tsx
 msgid "Searching..."
@@ -3502,7 +3478,9 @@ msgstr "Jump to their location"
 msgid "Go to the resource they are viewing right now."
 msgstr "Go to the resource they are viewing right now."
 
+#. 0: index + 1; 1: versions.length
 #. 0: step + 1; 1: totalSteps
+#: ../data-browser/src/routes/History/VersionScroller.tsx
 #: ../data-browser/src/views/Canvas/HistoryScrubOverlay.tsx
 msgid "Version {0} / {1}"
 msgstr "Version {0} / {1}"
@@ -14527,3 +14505,27 @@ msgstr "This drive is not backed up. It needs {0}, and Cloud Vault stores at mos
 #: ../data-browser/src/components/Vault/VaultPanel.tsx
 msgid "New changes are not being backed up. They need {0}, and Cloud Vault stores at most {1} in one backup."
 msgstr "New changes are not being backed up. They need {0}, and Cloud Vault stores at most {1} in one backup."
+
+#: ../data-browser/src/views/FolderPage/index.tsx
+msgid "Folder layout"
+msgstr "Folder layout"
+
+#: ../data-browser/src/routes/History/VersionScroller.tsx
+msgid "Newer version"
+msgstr "Newer version"
+
+#: ../data-browser/src/routes/History/VersionScroller.tsx
+msgid "Older version"
+msgstr "Older version"
+
+#: ../data-browser/src/routes/History/HistoryRoute.tsx
+msgid "Restore properties"
+msgstr "Restore properties"
+
+#: ../data-browser/src/routes/History/HistoryRoute.tsx
+msgid "Document text stays unchanged."
+msgstr "Document text stays unchanged."
+
+#: ../data-browser/src/routes/History/VersionDetails.tsx
+msgid "No changes to text or properties."
+msgstr "No changes to text or properties."

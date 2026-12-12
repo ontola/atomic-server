@@ -2688,35 +2688,22 @@ export class Resource<C extends OptionalClass = any> {
     // see `commitLoroEdit`), and `c-<ulid>` written by the drain for
     // ops that were still pending at export time (property `set()`s).
     // All ops of one edit/commit share a message and form one version.
-    // Ops with no message (the genesis/base change, and body edits made
-    // outside the runtime, e.g. loro-prosemirror) bucket under '' as the
-    // base version — intentionally collapsed so document typing doesn't
-    // spam a version per keystroke batch. The latest step per bucket
-    // wins — the final saved state under that commit.
-    //
-    // (Earlier this bucketed by the `lastCommit` propval, but under
-    // sign-at-drain `lastCommit` is server-assigned and never written into
-    // the Loro doc, so every op collapsed into the '' bucket and history
-    // showed only the latest state.)
-    //
-    // `steps` is in causal order, so the last write per key is the winner.
-    // Bucket order follows first appearance, which is what orders the
-    // resulting versions.
-    const bucketOrder: string[] = [];
-    const winners = new Map<string, Step>();
+    // Untagged ops (including typing in loro-prosemirror) belong together
+    // only while consecutive. A single global bucket put the newest body
+    // before intervening title changes and lost the earlier text.
+    const lastByToken = new Map<string, Step>();
 
     for (const step of steps) {
-      const bucketKey = step.message ?? '';
-
-      if (!winners.has(bucketKey)) {
-        bucketOrder.push(bucketKey);
-      }
-
-      winners.set(bucketKey, step);
+      if (step.message) lastByToken.set(step.message, step);
     }
 
-    for (const bucketKey of bucketOrder) {
-      const step = winners.get(bucketKey)!;
+    for (const [index, step] of steps.entries()) {
+      if (step.message) {
+        if (lastByToken.get(step.message) !== step) continue;
+      } else if (index + 1 < steps.length && !steps[index + 1].message) {
+        continue;
+      }
+
       const frontiers = [
         { peer: step.peer as `${number}`, counter: step.counter },
       ];

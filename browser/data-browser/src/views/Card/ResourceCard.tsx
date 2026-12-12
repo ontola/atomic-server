@@ -1,4 +1,4 @@
-import { Suspense, useState, type JSX } from 'react';
+import { Suspense, type JSX } from 'react';
 import { useInView } from 'react-intersection-observer';
 import {
   useString,
@@ -25,15 +25,9 @@ import { CardViewProps, CardViewPropsBase } from './CardViewProps';
 import { ElementCard } from './ElementCard';
 import { ArticleCard } from '../Article';
 import { styled } from 'styled-components';
-import { ResourceCardTitle } from './ResourceCardTitle';
-import { Column, Row } from '@tomic/ui/components/Row';
-import { Tag } from '@tomic/resource-ui/components/Tag/index';
-import { ResourceContextMenu } from '../../components/ResourceContextMenu';
+import { ResourceCardLayout } from './ResourceCardLayout';
 import { AIChatContentCard } from './AIChatContentCard';
 import { DocumentV2Card } from './DocumentV2Card';
-import { MeetingCard } from './MeetingCard';
-import { HideInPrint } from '@tomic/ui/components/HideInPrint';
-import { useOnValueChange } from '@tomic/ui/helpers/useOnValueChange';
 import { FolderCard } from './FolderCard';
 import { Spinner } from '../../components/Spinner';
 
@@ -42,33 +36,22 @@ interface ResourceCardProps extends CardViewPropsBase {
   subject: string;
 }
 
-/**
- * Renders a Resource and all its Properties in a random order. Title
- * (shortname) is rendered prominently at the top.
- */
+/** Mount the preview on first sight and keep it when it scrolls off screen. */
 function ResourceCard(
   props: ResourceCardProps &
     JSX.IntrinsicElements['div'] & { className?: string },
 ): JSX.Element {
   const { initialInView, className, ...rest } = props;
 
-  // The (more expensive) ResourceCardInner is only rendered when the component has been in View
   const { ref, inView } = useInView({
-    threshold: 0,
-    initialInView,
+    triggerOnce: true,
+    skip: initialInView,
   });
-  const [isShown, setIsShown] = useState(inView);
-
-  useOnValueChange(() => {
-    if (inView && !isShown) {
-      setIsShown(true);
-    }
-  }, [inView, isShown]);
 
   return (
     <Suspense>
       <Card {...rest} ref={ref} about={props.subject} className={className}>
-        {isShown ? (
+        {initialInView || inView ? (
           <ResourceCardInner {...props} />
         ) : (
           <>
@@ -91,7 +74,7 @@ function ResourceCardInner(props: ResourceCardProps): JSX.Element {
   const { subject } = props;
   const resource = useResource(subject);
   const [title] = useTitle(resource);
-  const [klass] = useString(resource, core.properties.isA);
+  const [classes] = useArray(resource, core.properties.isA);
 
   if (resource.loading) {
     return <Spinner size='1.5rem' />;
@@ -108,7 +91,9 @@ function ResourceCardInner(props: ResourceCardProps): JSX.Element {
     );
   }
 
-  /** Check if there exists a View for this Class. These should be registered in `../views` */
+  // Keep the full property list for resources with several classes.
+  const klass = classes.length === 1 ? classes[0] : undefined;
+
   switch (klass) {
     case collections.classes.collection:
       return <CollectionCard resource={resource} {...props} />;
@@ -123,9 +108,9 @@ function ResourceCardInner(props: ResourceCardProps): JSX.Element {
     case ai.classes.textPart:
       return <AIChatContentCard resource={resource} {...props} />;
     case dataBrowser.classes.documentV2:
-      return <DocumentV2Card resource={resource} {...props} />;
+      return <DocumentV2Card resource={resource} />;
     case dataBrowser.classes.meeting:
-      return <MeetingCard resource={resource} {...props} />;
+      return <DocumentV2Card resource={resource} meeting />;
     case dataBrowser.classes.folder:
       return <FolderCard resource={resource} {...props} />;
     default:
@@ -140,6 +125,7 @@ function ResourceCardInner(props: ResourceCardProps): JSX.Element {
 const cardHiddenProps = [
   ...defaultHiddenProps,
   commits.properties.createdAt,
+  dataBrowser.properties.icon,
   dataBrowser.properties.sortOrder,
   'https://atomicdata.dev/properties/drive',
 ];
@@ -147,35 +133,35 @@ const cardHiddenProps = [
 export function ResourceCardDefault({
   resource,
   small,
-}: CardViewProps): JSX.Element {
+  readOnly,
+}: CardViewProps & { readOnly?: boolean }): JSX.Element {
   const [isA] = useArray(resource, core.properties.isA);
   const isAResource = useResource(isA[0]);
-  const [tags] = useArray(resource, dataBrowser.properties.tags);
+  // resource.title can be the description, which has its own field below.
+  const [title] = useTitle(resource);
   const [description] = useString(resource, core.properties.description);
 
   return (
-    <Column gap='0.5rem'>
-      <ResourceCardTitle resource={resource}>
-        <Row center gap='1ch'>
-          <span>{isAResource.title}</span>
-          <HideInPrint>
-            <ResourceContextMenu simple subject={resource.subject} />
-          </HideInPrint>
-        </Row>
-      </ResourceCardTitle>
-      <Row gap='1ch' style={{ fontSize: '0.8rem' }}>
-        {tags.map(tag => (
-          <Tag subject={tag} key={tag} />
-        ))}
-      </Row>
+    <ResourceCardLayout
+      resource={resource}
+      alternateTitle={title}
+      menuLabel={
+        readOnly ? undefined : <span>{isA[0] && isAResource.title}</span>
+      }
+      showTags
+    >
       {/* Without a description there is nothing to show; an empty form field
        * here reads as a stray "Empty" line above the real properties. */}
       {description && (
         <DescriptionWrapper>
-          <ValueForm
-            resource={resource}
-            propertyURL={core.properties.description}
-          />
+          {readOnly ? (
+            description
+          ) : (
+            <ValueForm
+              resource={resource}
+              propertyURL={core.properties.description}
+            />
+          )}
         </DescriptionWrapper>
       )}
       {!small && (
@@ -184,10 +170,10 @@ export function ResourceCardDefault({
           labelByName
           resource={resource}
           except={cardHiddenProps}
-          editable
+          editable={!readOnly}
         />
       )}
-    </Column>
+    </ResourceCardLayout>
   );
 }
 

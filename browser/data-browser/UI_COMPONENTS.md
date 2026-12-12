@@ -51,6 +51,7 @@ These components help with rendering resources in different contexts.
 - `src/views/ResourceInline/ResourceInline.tsx` - Compact inline link for any resource subject, with loading/error handling and class-specific inline renderers.
 - `src/views/ResourceRow.tsx` - Compact resource row with class icon, title, truncated description, loading/error states, and optional navigation.
 - `src/views/Card/ResourceCard.tsx` - Generic card renderer for any resource subject; dispatches to class-specific cards when available and falls back to `ResourceCardDefault`.
+  - `src/views/Card/ResourceCardLayout.tsx` - Shared card header, optional menu and tag links around type-specific content. Leave out the menu label for read-only previews.
   - `src/views/Card/ResourceCardTitle.tsx` - Shared card title row with class icon, resource link, title transition, and optional actions.
 - `src/views/ResourcePage.tsx` - Full-page resource view dispatcher that picks the best page component for a resource class and falls back to `ResourcePageDefault`.
 - `src/components/EditableTitle.tsx` - Displays the title of a resource as h1 heading with support for editing. Useful on resource pages.
@@ -69,6 +70,7 @@ These components help with rendering resources in different contexts.
 - `src/components/Button.tsx` - Core button with default, subtle, alert, icon, clean, gutter, and loading states.
 - `src/components/ButtonLink.tsx` - Anchor styled like the default button.
 - `src/components/ButtonGroup.tsx` - Mutually exclusive icon-and-label toggle group.
+- `src/components/SegmentedControl.tsx` - Controlled radio group for a short set of mutually exclusive choices. Pass an accessible group name, the current value and labelled options. An optional icon replaces the visible label and keeps it as the tooltip and accessible name. Arrow keys move the selection.
 - `src/components/IconButton/IconButton.tsx` - Icon button with multiple visual variants and theme color keys.
 - `src/components/SkeletonButton.tsx` - Dashed empty-state button styling, Usually used for actions that create new things.
 - `src/components/AtomicLink.tsx` - Atomic Data-aware navigation link for subjects, app paths, or external URLs.

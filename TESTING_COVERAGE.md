@@ -141,6 +141,16 @@ the button submits a trimmed name. `ontology.spec.ts` types a hyphenated
 shortname one key at a time and submits with Enter. `new-resource-catalog.spec.ts`
 creates an article from its class URL and checks for a standalone Atomic identifier.
 
+`folder-layout.spec.ts` covers the default list, keyboard switching, persistence,
+grid context menus and the parent of new items. `settings.spec.ts` covers
+filtering and saving appearance choices. The tag search in `search.spec.ts`
+checks card titles, tag links and the menu in screen and print media.
+
+The history cases in `e2e.spec.ts` verify a read-only document preview, text
+changes across a rename, the selected version and tab after narrowing the window,
+and property restore. `browser/lib/src/resource.test.ts` checks that the editor's
+untagged changes stay in order around a named commit while typing remains grouped.
+
 Creation catalog/context menus: browser checks cover the embedded sidebar filter,
 keyboard filtering, removal of plugin/website/app creation actions from menus,
 discovery of their blank starters on a fresh drive, and file/upload searches.

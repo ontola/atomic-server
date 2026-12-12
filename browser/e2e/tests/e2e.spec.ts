@@ -31,6 +31,7 @@ import {
   signIn,
   timestamp,
   waitForCommit,
+  waitForCommitOnCurrentResource,
   waitForStoredChatMessages,
   waitForSynced,
   openAgentPage,
@@ -935,6 +936,42 @@ test.describe('data-browser', async () => {
     ).toBeVisible();
   });
 
+  test('document history previews saved text without editing the live document', async ({
+    page,
+  }) => {
+    await newResource('document', page);
+    const editor = page.getByLabel('Rich Text Editor');
+
+    const setBody = async (text: string) => {
+      await waitForSynced(page);
+      const commit = waitForCommitOnCurrentResource(page);
+      await editor.fill(text);
+      await expect(editor).toContainText(text);
+      await commit;
+    };
+
+    await setBody('Draft paragraph');
+    // Consecutive typing is grouped. A saved title separates two revisions.
+    const titleCommit = waitForCommitOnCurrentResource(page);
+    await editTitle('Quarterly report', page);
+    await titleCommit;
+    await setBody('Published paragraph');
+
+    await contextMenuClick('history', page);
+    const panel = page.getByRole('tabpanel');
+    await expect(panel.locator('del')).toContainText('Draft');
+    await expect(panel.locator('ins')).toContainText('Published');
+    await page.getByRole('tab', { name: 'Resource' }).click();
+    await expect(panel).toContainText('Published paragraph');
+    await page.getByRole('button', { name: 'Older version' }).click();
+    await expect(panel).toContainText('Draft paragraph');
+    await expect(panel).not.toContainText('Published paragraph');
+    await expect(panel.getByTitle('Click to add a value')).toHaveCount(0);
+    await expect(
+      page.getByText('Document text stays unchanged.'),
+    ).toBeVisible();
+  });
+
   test('history page', smoke, async ({ page }) => {
     await newResource('document', page);
 
@@ -977,7 +1014,33 @@ test.describe('data-browser', async () => {
       { timeout: 15_000 },
     );
 
+    const newer = page.getByRole('button', { name: 'Newer version' });
+    const older = page.getByRole('button', { name: 'Older version' });
+    await expect(newer).toBeDisabled();
+    await older.click();
+    await expect(newer).toBeEnabled();
+    await newer.click();
+    await expect(newer).toBeDisabled();
     await selectHistoryVersionShowing(page, 'First Title');
+
+    // Narrowing the window should keep both the snapshot and the active tab.
+    const viewport = page.viewportSize()!;
+    await page.getByRole('button', { name: 'Show / hide sidebar' }).click();
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(page.getByRole('main')).toHaveCount(1);
+    await expect(page.locator('button[aria-current="true"]')).toHaveCount(1);
+    await expect(page.getByRole('tab', { name: 'Resource' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+    await expect(
+      page
+        .getByRole('tabpanel')
+        .getByText('First Title', { exact: true })
+        .first(),
+    ).toBeVisible();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await page.setViewportSize(viewport);
 
     await expect(
       page.getByText('First Title', { exact: true }).first(),
@@ -991,7 +1054,7 @@ test.describe('data-browser', async () => {
 
     // Enabled only once the selected version differs from the current one, so
     // wait for that rather than racing the selection above.
-    const restore = page.getByRole('button', { name: 'Restore this version' });
+    const restore = page.getByRole('button', { name: 'Restore properties' });
     await expect(restore).toBeEnabled({ timeout: 15_000 });
     await restore.click();
 

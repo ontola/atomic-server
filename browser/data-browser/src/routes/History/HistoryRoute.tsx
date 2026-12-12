@@ -1,23 +1,24 @@
-import { useMemo, useState, type JSX } from 'react';
-import { useResource, type Version } from '@tomic/react';
+import { useState, type JSX } from 'react';
+import { useCanWrite, useResource, type Version } from '@tomic/react';
 
 import { ContainerNarrow } from '../../components/Containers';
 import { useCurrentSubject } from '../../helpers/useCurrentSubject';
 import { ErrorLook } from '../../components/ErrorLook';
 import { styled } from 'styled-components';
 import { useVersions } from './useVersions';
-import { groupVersionsByMonth } from './versionHelpers';
 import { toast } from 'react-hot-toast';
 import { useNavigateWithTransition } from '../../hooks/useNavigateWithTransition';
 import { constructOpenURL } from '../../helpers/navigation';
-import { HistoryDesktopView } from './HistoryDesktopView';
-import { HistoryMobileView } from './HistoryMobileView';
-import { useMediaQuery } from '../../hooks/useMediaQuery';
+import { Title } from '@tomic/resource-ui/components/Title';
+import { MAIN_CONTAINER } from '@tomic/ui/helpers/containers';
+import { Button } from '@tomic/ui/components/Button';
+import { Column, Row } from '@tomic/ui/components/Row';
+import { VersionDetails } from './VersionDetails';
+import { VersionScroller } from './VersionScroller';
 import { Main } from '../../components/Main';
 import { pathNames } from '../paths';
 import { appRoute } from '../RootRoutes';
 import { createRoute } from '@tanstack/react-router';
-import { useOnValueChange } from '@tomic/ui/helpers/useOnValueChange';
 
 export const HistoryRoute = createRoute({
   path: pathNames.history,
@@ -28,34 +29,25 @@ export const HistoryRoute = createRoute({
 /** Shows an activity log of previous versions using Loro's OpLog */
 function History(): JSX.Element {
   const navigate = useNavigateWithTransition();
-  const isSmallScreen = useMediaQuery('(max-width: 500px)');
   const [subject] = useCurrentSubject();
   const resource = useResource(subject);
+  const canWrite = useCanWrite(resource);
   const { versions, attribution, loading, error } = useVersions(resource);
-  const [selectedVersion, setSelectedVersion] = useState<Version | undefined>();
+  const [selection, select] = useState<Version>();
+  const [restoring, setRestoring] = useState(false);
+  // A new history (e.g. another subject) starts at its latest version.
+  const selectedIndex = selection ? versions.indexOf(selection) : -1;
+  const index = selectedIndex < 0 ? versions.length - 1 : selectedIndex;
+  const selectedVersion = versions[index];
+  const latest = index === versions.length - 1;
+  const hasDocument =
+    versions.at(-1)?.containers.has('doc') ||
+    selectedVersion?.containers.has('doc');
 
-  const resolvedVersion =
-    versions.length > 0
-      ? (selectedVersion ?? versions[versions.length - 1])
-      : undefined;
+  async function restore() {
+    if (!selectedVersion || !subject || latest || restoring) return;
 
-  const findCurrentIndex = () =>
-    resolvedVersion === undefined
-      ? -1
-      : versions.findIndex(v => v === resolvedVersion);
-
-  const groupedVersions: {
-    [key: string]: Version[];
-  } = useMemo(() => groupVersionsByMonth(versions), [versions]);
-
-  useOnValueChange(() => {
-    if (versions.length > 0) {
-      setSelectedVersion(versions[versions.length - 1]);
-    }
-  }, [versions]);
-
-  const setResourceToCurrentVersion = async () => {
-    if (!selectedVersion || !subject) return;
+    setRestoring(true);
 
     try {
       await resource.setVersion(selectedVersion);
@@ -65,34 +57,9 @@ function History(): JSX.Element {
         `Could not restore version: ${e instanceof Error ? e.message : String(e)}`,
       );
     }
-  };
 
-  const nextVersion = () => {
-    const currentIndex = findCurrentIndex();
-
-    if (currentIndex === -1 || currentIndex === versions.length - 1) {
-      return;
-    }
-
-    setSelectedVersion(versions[currentIndex + 1]);
-  };
-
-  const previousVersion = () => {
-    const currentIndex = findCurrentIndex();
-
-    if (currentIndex === -1 || currentIndex === 0) {
-      return;
-    }
-
-    setSelectedVersion(versions[currentIndex - 1]);
-  };
-
-  const ViewComp = isSmallScreen ? HistoryMobileView : HistoryDesktopView;
-
-  const isCurrentVersion = resolvedVersion === versions[versions.length - 1];
-  const currentIndex = findCurrentIndex();
-  const olderVersion =
-    currentIndex > 0 ? versions[currentIndex - 1] : undefined;
+    setRestoring(false);
+  }
 
   if (loading || resource.loading) {
     return (
@@ -112,7 +79,7 @@ function History(): JSX.Element {
     );
   }
 
-  if (versions.length === 0) {
+  if (!selectedVersion) {
     return (
       <ContainerNarrow>
         <Centered>
@@ -122,39 +89,64 @@ function History(): JSX.Element {
     );
   }
 
-  const selectedForView = resolvedVersion!;
-
   return (
     <Main subject={subject}>
-      <SplitView about={subject}>
-        <ViewComp
-          resource={resource}
-          groupedVersions={groupedVersions}
-          selectedVersion={selectedForView}
-          attribution={attribution}
-          olderVersion={olderVersion}
-          isCurrentVersion={isCurrentVersion}
-          onNextVersion={nextVersion}
-          onPreviousVersion={previousVersion}
-          onSelectVersion={setSelectedVersion}
-          onVersionAccept={setResourceToCurrentVersion}
-        />
-      </SplitView>
+      <HistoryLayout>
+        <Title resource={resource} prefix='History of' link />
+        <VersionScroller versions={versions} index={index} onSelect={select} />
+        <Details>
+          <VersionDetails
+            subject={resource.subject}
+            selectedVersion={selectedVersion}
+            olderVersion={versions[index - 1]}
+            attribution={attribution}
+          />
+          {canWrite && (
+            <Row center wrapItems>
+              <Button onClick={restore} disabled={latest || restoring}>
+                {hasDocument ? 'Restore properties' : 'Restore this version'}
+              </Button>
+              {hasDocument && <small>Document text stays unchanged.</small>}
+            </Row>
+          )}
+        </Details>
+      </HistoryLayout>
     </Main>
   );
 }
 
-const SplitView = styled.main`
-  display: flex;
-  width: 100%;
+const HistoryLayout = styled.div`
+  display: grid;
+  grid-template-areas: 'title versions' 'details versions';
+  grid-template-columns: minmax(0, 1fr) clamp(16rem, 26%, 21rem);
+  grid-template-rows: auto minmax(0, 1fr);
   height: 100%;
-  height: calc(100vh - 6rem);
+  min-height: 28rem;
   padding: ${p => p.theme.size()};
   gap: ${p => p.theme.size()};
+  overflow-wrap: anywhere;
 
-  & code {
-    word-break: break-word;
+  > h1 {
+    grid-area: title;
   }
+
+  @container ${MAIN_CONTAINER} (max-width: 44rem) {
+    grid-template-areas: 'title' 'versions' 'details';
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto auto minmax(0, 1fr);
+    min-height: 36rem;
+    gap: 0.75rem;
+
+    > h1 {
+      font-size: 1.5rem;
+    }
+  }
+`;
+
+const Details = styled(Column)`
+  grid-area: details;
+  min-height: 0;
+  min-width: 0;
 `;
 
 const Centered = styled.div`

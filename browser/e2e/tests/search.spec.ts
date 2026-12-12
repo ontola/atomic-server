@@ -13,6 +13,7 @@ import {
   getCurrentSubject,
   openSubject,
   waitForSearchIndex,
+  waitForSynced,
   smoke,
   expandAdvancedMenu,
 } from './test-utils';
@@ -230,10 +231,10 @@ test.describe('search', async () => {
   });
 
   test('add tags and search for them', async ({ page }) => {
+    const driveSubject = await getCurrentSubject(page);
     const folderName = `TagTestFolder-${timestamp()}`;
     await newResource('folder', page);
     await setTitle(page, folderName);
-    const driveSubject = await page.evaluate(() => window.store.getDrive());
     const folderSubject = await getCurrentSubject(page);
 
     // Add tags via the TagBar. Tags live in More until the resource has one.
@@ -293,7 +294,7 @@ test.describe('search', async () => {
     // query instead of sleeping for an assumed index interval.
     await waitForFilteredServerSearch(
       page,
-      driveSubject ?? '',
+      driveSubject,
       tagSubjects,
       folderSubject,
     );
@@ -312,6 +313,31 @@ test.describe('search', async () => {
       page.locator('[data-index]').filter({ hasText: folderName }),
     ).toHaveCount(0);
     await page.keyboard.press('Escape');
+
+    // The preview skips the current page. Open the drive so the tagged
+    // folder's card, including its own menu and tag links, is visible.
+    await waitForSynced(page);
+    await openSubject(page, driveSubject);
+    await typeInSearch(page, `tag:${firstTagName}`);
+    const card = page.locator(`div[about="${folderSubject}"]`);
+    const title = card.getByRole('heading', { level: 2 });
+    const menu = card.getByRole('button', { name: `Open ${folderName} menu` });
+    await expect(title).toHaveText(folderName);
+    await expect(menu).toBeVisible();
+    await expect(card.getByText('No resources', { exact: true })).toBeVisible();
+    await expect(card.getByRole('table')).toHaveCount(0);
+    expect(await title.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(
+      true,
+    );
+
+    for (const name of [firstTagName, secondTagName]) {
+      await expect(card.getByRole('link', { name, exact: true })).toBeVisible();
+    }
+
+    await page.emulateMedia({ media: 'print' });
+    await expect(title).toBeVisible();
+    await expect(menu).toBeHidden();
+    await page.emulateMedia({ media: 'screen' });
   });
 
   // Offline search must resolve from the ClientDb KV index — no server
