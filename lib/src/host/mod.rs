@@ -29,6 +29,7 @@
 //! - [`peer_search`]: looking for this agent's other devices, with retries and
 //!   a status a screen can show.
 //! - [`store_stats`]: how much data this device holds (disk, per drive).
+//! - [`vault`]: restore a downloaded backup into the signed-in device.
 //! - [`recents`]: the event-driven, persisted index behind the home lists.
 //! - [`embed`]: the dispatcher the embedded web renderer's `NativeClientDb`
 //!   talks to, with its signing policy.
@@ -65,6 +66,7 @@ pub mod profiles;
 pub mod recents;
 pub mod rows;
 pub mod store_stats;
+pub mod vault;
 
 #[cfg(test)]
 pub(crate) mod test_support;

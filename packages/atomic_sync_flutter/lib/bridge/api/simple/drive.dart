@@ -28,6 +28,23 @@ Future<String> privateDriveSubject() =>
 Future<void> forgetDrive({required String subject}) =>
     RustLib.instance.api.crateApiSimpleDriveForgetDrive(subject: subject);
 
+/// Import an encrypted Cloud Vault download for this agent. Returns the
+/// number of referenced files missing from both the backup and this device.
+Future<int> restoreVaultDrive(
+        {required String agentSubject,
+        required String driveSubject,
+        required String drivePseudonym,
+        required String envelope,
+        required int keyEpoch,
+        required String directory}) =>
+    RustLib.instance.api.crateApiSimpleDriveRestoreVaultDrive(
+        agentSubject: agentSubject,
+        driveSubject: driveSubject,
+        drivePseudonym: drivePseudonym,
+        envelope: envelope,
+        keyEpoch: keyEpoch,
+        directory: directory);
+
 /// List drives belonging to the current agent, with names.
 Future<List<String>> listDrives() =>
     RustLib.instance.api.crateApiSimpleDriveListDrives();

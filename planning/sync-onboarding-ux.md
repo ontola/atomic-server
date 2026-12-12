@@ -106,6 +106,7 @@ that moves data.
 | new account on Flutter mobile | another Flutter mobile | pairing code | ✅ |
 | new account on Flutter mobile | browser later | scan the browser's code — the always-on device it reads from — or push over WS | ✅ Iroh, or `syncDriveToServer` |
 | new account anywhere | atomicserver.eu later | device pushes up, then everything reads from there | ⚠️ untested |
+| backed up in browser or desktop | Flutter on another device | Link your atomic.place account, select Cloud Vault, then Download | ✅ native restore on demand using the same identity |
 | new account in browser A | browser B, no machine in common | Cloud Vault: A backs up, B restores at sign-in | ✅ needs an account; restores the backup, not live changes |
 | new account in browser A | browser B, no machine in common | WebRTC peer link, shared by invitation | ✅ both browsers open to exchange; offline edits reconcile when they meet |
 | new account in browser A | browser B, no account, no link | **nothing crosses** | ❌ by design: no backup, no link, nothing to carry it |
@@ -289,8 +290,7 @@ Every screen that signs in to the account (the portal's sign-in page and its
 homepage panel, the app's sign-in and restore steps) renders the same
 `AccountSignIn` from `@tomic/service-ui`: Google, passkey, email link. The app
 adds only what the portal cannot do, pasting an agent secret. Native builds that
-cannot hold the account cookie link the device with a code instead. Flutter has
-no account sign-in yet.
+cannot hold the account cookie link the device with a code instead. Flutter supports email sign-in and device approval.
 
 ### Registering a Get started identity (2026-12-04)
 
@@ -350,7 +350,7 @@ Developer.
   synced elsewhere are lost, and that the workspace is not touched. Compress and
   Discard cannot free another device's history, because a snapshot only covers
   the devices its author imported; the device rows are the way to remove it.
-  The Flutter app has no storage view yet (no vault code exists there), so it
+  The Flutter app has no Vault storage management view yet, so it
   has no twin for this dialog. Cloud Server, once on, shows
   `CloudServerDetails`: the usage meter with "(see where space goes)", a line
   "N resources · Synced <ago>", and the drive's web address
@@ -470,8 +470,41 @@ The card says "Data size unknown" instead of guessing.
 ### Flutter email sign-in
 
 On a fresh install, Sign in lets the person request an email directly from
-the portal. Android opens the HTTPS sign-in link in the app. If the browser
-gets it first, the portal offers Open Android app before using the link.
+the portal. Android opens the HTTPS sign-in link in the app when the domain
+is verified or the user has selected that app for the domain. If the browser
+opens instead, finish signing in there, then use **Sign in with atomic.place**
+and **Open in your browser** in Flutter to approve the device.
 After account confirmation Flutter recovers the identity and opens its drive.
 An account without assisted recovery still needs its secret. Browser pairing
 remains available as a separate sign-in method.
+
+
+### Cloud Vault in the Flutter drive picker
+
+- After an explicit sign-in, Home reads the local drive list and the active
+  drive's children. When the only drive is empty, the user sees **Loading
+  drives…** during discovery, then up to three available backups or the option
+  to link their account. A personal drive's empty local copy can still be
+  restored from its own backup. Confirming an email link while Home is open
+  refreshes the list. An ordinary cold start stays local until **Find your
+  drives** is tapped. **New** remains available throughout.
+- The unified Flutter picker (`DriveSwitcherContent`) shows local drives
+  immediately. A linked account adds its
+  catalog and Cloud Vault enrollments. The browser equivalents are
+  `useAccountDriveCatalog` and `VaultRestoreAction`. The app reads the catalog
+  without uploading its own drive names. Local entries win over aliases.
+  Removal markers hide old pointers while keeping the active drive reachable.
+- **Link your atomic.place account** uses the current identity if the account
+  recognizes it. Otherwise the person can approve the device as in Settings.
+  The account list only helps find drives. Catalog membership grants no access.
+- **Cloud Vault** filters the list to backups available to download. **Download**
+  retrieves the selected backup, including files, through signed URLs. The
+  Flutter host (`flutter/lib/atomic/account_drives.dart`) stages ciphertext
+  in a temporary directory. `atomic_lib::host::vault` verifies the signed-in
+  identity, unwraps the key, checks the selected drive in an isolated store
+  and merges the history into the local database. A missing attachment gets
+  a warning. A failed transfer can be retried. Leaving the picker prevents
+  a late navigation when the download finishes.
+- The native app restores the backed-up state on request. Subsequent live
+  changes still depend on device or server sync. This flow never rolls the
+  shared drive back to an earlier snapshot.

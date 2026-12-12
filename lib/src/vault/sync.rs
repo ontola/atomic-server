@@ -2590,9 +2590,22 @@ pub async fn import_vault_blobs(
     drive_pseudonym: &str,
     vault: &dyn VaultObjectStore,
 ) -> AtomicResult<BlobRestoreSummary> {
+    let hashes = drive_file_hashes(store, drive).await;
+    import_referenced_blobs(store, hashes, key, drive_pseudonym, vault).await
+}
+
+/// The references can also come from a staged restore. That lets the host
+/// check and store the bytes, a file at a time, before exposing the drive.
+pub(crate) async fn import_referenced_blobs(
+    store: &Db,
+    hashes: Vec<String>,
+    key: &DriveVaultKey,
+    drive_pseudonym: &str,
+    vault: &dyn VaultObjectStore,
+) -> AtomicResult<BlobRestoreSummary> {
     let mut summary = BlobRestoreSummary::default();
     let mut wanted = HashSet::new();
-    for hash_hex in drive_file_hashes(store, drive).await {
+    for hash_hex in hashes {
         let hash = blake3::Hash::from_hex(&hash_hex).map_err(|e| e.to_string())?;
         if store.has_blob(hash.as_bytes()).await? {
             summary.blobs_present += 1;

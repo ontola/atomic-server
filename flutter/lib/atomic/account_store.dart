@@ -132,6 +132,7 @@ class AccountStore {
   /// is tried again on the next start.
   static Future<bool> signInWithAgent({String portal = defaultPortal}) async {
     try {
+      final revision = _sessionRevision;
       if (await read() != null) return true;
       final info = await AtomicClient.getActiveAgent();
       if (info == null) return false;
@@ -149,7 +150,12 @@ class AccountStore {
         // A refusal holds for a while; an unreachable portal throws below.
         _attemptedAgent = info.subject;
         _attemptedAt = DateTime.now();
-        if (!signedIn) return false;
+        if (!signedIn ||
+            await AtomicClient.activeAgentSubject() != info.subject ||
+            await read() != null ||
+            revision != _sessionRevision) {
+          return false;
+        }
         await save(client.exportSession());
         return true;
       } finally {
@@ -186,6 +192,7 @@ class AccountStore {
     } finally {
       client.close();
     }
+    if (await read() != saved) return false;
     await clear();
     _attemptedAgent = null;
     return signInWithAgent(portal: origin.toString());
@@ -312,7 +319,7 @@ class AccountStore {
       } on StateError catch (e) {
         if (renewed || e.message != expiredMessage) rethrow;
         await renewExpired();
-        return summary(drive, renewed: true);
+        return await summary(drive, renewed: true);
       }
       Future<Map<String, dynamic>?> forDrive(
           Future<List<Map<String, dynamic>>> list) async {

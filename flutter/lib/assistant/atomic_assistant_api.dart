@@ -7,10 +7,13 @@ import 'package:flutter/foundation.dart' show Listenable, debugPrint;
 import 'package:flutter/material.dart'
     show BuildContext, MaterialPageRoute, Navigator;
 
+import '../atomic/account_drives.dart';
 import '../atomic/account_store.dart';
 import '../atomic/atomic_client.dart';
+import '../atomic/link_account.dart';
 import '../atomic/own_ai.dart';
 import '../atomic/own_profile.dart';
+import '../atomic/session.dart';
 import '../screens/ai_settings_screen.dart';
 import 'package:atomic_sync_flutter/bridge/api/assistant.dart'
     as ffi_assistant;
@@ -24,8 +27,37 @@ const _sentryDsn = String.fromEnvironment('SENTRY_DSN');
 
 /// The app's [AssistantApi]: the local node through [AtomicClient] (the Rust
 /// bridge), and the linked account from [AccountStore].
-class AtomicAssistantApi extends AssistantApi {
+class AtomicAssistantApi extends AssistantApi implements AccountDriveApi {
   const AtomicAssistantApi();
+
+  static const _accountDrives = AccountDrives();
+
+  @override
+  Future<List<AccountDrive>?> accountDrives() => _accountDrives.list();
+
+  @override
+  Future<void> linkDriveAccount(BuildContext context) async {
+    // Only on explicit request. An already registered identity can link
+    // directly. Otherwise use the same approval dialog as Settings.
+    final agent = await AtomicClient.activeAgentSubject();
+    if (agent == null || await AccountStore.signInWithAgent()) return;
+    if (await AtomicClient.activeAgentSubject() != agent ||
+        await AccountStore.read() != null) {
+      return;
+    }
+    final deviceName = await AtomicClient.getDeviceName();
+    if (!context.mounted) return;
+    await showAccountLink(context,
+        portal: AccountStore.defaultPortal, deviceName: deviceName);
+  }
+
+  @override
+  Future<int> restoreDrive(
+      AccountDrive drive, void Function(int done, int total) onProgress) async {
+    final missing = await _accountDrives.restore(drive, onProgress);
+    AtomicClient.notifyStoreChanged();
+    return missing;
+  }
 
   @override
   Future<List<DriveInfo>> drives() => AtomicClient.listDrivesWithNames();
@@ -43,8 +75,11 @@ class AtomicAssistantApi extends AssistantApi {
       ffi_assistant.moveResource(
           subject: subject, newParent: newParent, index: index);
   @override
-  Future<void> setActiveDrive(String subject) =>
-      ffi_simple.setActiveDrive(subject: subject);
+  Future<void> setActiveDrive(String subject) async {
+    await AtomicClient.setActiveDrive(subject);
+    await AtomicSession.saveDrive(subject);
+  }
+
   @override
   Future<List<ChatSummary>> chats() =>
       AtomicClient.listAiChats(limit: AssistantApi.chatsPageSize);

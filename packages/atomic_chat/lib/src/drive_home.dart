@@ -10,6 +10,7 @@ import 'package:atomic_sync_ui/atomic_sync_ui.dart'
         HoldFanItem,
         HoldMenuStyle,
         SectionHeaderStyle,
+        formatBytes,
         shortId;
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -21,6 +22,7 @@ import 'app_sidebar_icons.dart';
 import 'resource_row.dart';
 import 'row_leading.dart';
 import 'sidebar_metrics.dart';
+import 'toast.dart';
 
 String driveTitle(DriveInfo d) => d.name.isEmpty ? 'Untitled drive' : d.name;
 
@@ -309,7 +311,11 @@ class DriveSwitcherContent extends StatefulWidget {
   final String current;
   final FocusNode searchFocus;
   final Widget? status;
-  final Future<String?> Function() privateDrive;
+  final AssistantApi api;
+  AccountDriveApi? get account =>
+      api is AccountDriveApi ? api as AccountDriveApi : null;
+  final VoidCallback? onBrowse;
+  final bool loadOnOpen;
   final ValueChanged<DriveInfo> onSelect;
   final ValueChanged<DriveInfo> onOpen;
   final Future<void> Function(DriveInfo) onRemove;
@@ -321,7 +327,9 @@ class DriveSwitcherContent extends StatefulWidget {
     required this.drives,
     required this.current,
     required this.searchFocus,
-    required this.privateDrive,
+    required this.api,
+    this.onBrowse,
+    this.loadOnOpen = true,
     required this.onSelect,
     required this.onOpen,
     required this.onRemove,
@@ -338,13 +346,274 @@ enum _DriveAction { open, remove }
 
 class _DriveSwitcherContentState extends State<DriveSwitcherContent> {
   final _query = TextEditingController();
-  late final _home = widget.privateDrive();
+  late Future<String?> _home = widget.api.privateDriveSubject();
   String? _removing;
+  AsyncSnapshot<List<AccountDrive>?> _catalog = const AsyncSnapshot.nothing();
+  final _restored = <DriveInfo>[];
+  bool _vaultOnly = false;
+  String? _downloading;
+  String? _failed;
+  double? _progress;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.loadOnOpen) _refresh();
+  }
+
+  @override
+  void didUpdateWidget(DriveSwitcherContent oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.api != oldWidget.api) {
+      _home = widget.api.privateDriveSubject();
+      _restored.clear();
+      _vaultOnly = false;
+      _downloading = _failed = null;
+      _catalog = const AsyncSnapshot.nothing();
+      if (widget.loadOnOpen) _refresh();
+    }
+  }
 
   @override
   void dispose() {
     _query.dispose();
     super.dispose();
+  }
+
+  Future<void> _download(AccountDrive drive) async {
+    final api = widget.account!;
+    if (_downloading != null) return;
+    FocusScope.of(context).unfocus();
+    setState(() {
+      _downloading = drive.subject;
+      _progress = null;
+      _failed = null;
+    });
+
+    // The user may close the picker or change accounts during the transfer.
+    // The host stores the result, but we must not navigate away from a new page.
+    bool active() => mounted && widget.account == api;
+    try {
+      final missing = await api.restoreDrive(drive, (done, total) {
+        if (active() && total > 0) {
+          final value = (done / total * 100).floor().clamp(0, 100) / 100;
+          if (value != _progress) setState(() => _progress = value);
+        }
+      });
+      if (!active()) return;
+      final local = await api.drives();
+      if (!mounted || widget.account != api) return;
+      final restored = local.firstWhere(
+        (d) => driveKey(d.subject) == driveKey(drive.subject),
+        orElse: () => _asRow(drive),
+      );
+      setState(() {
+        _restored.add(restored);
+        _vaultOnly = false;
+        _downloading = null;
+      });
+      if (ModalRoute.isCurrentOf(context) == false) return;
+      if (missing > 0) {
+        const message =
+            'Drive downloaded. Some files were missing from the backup.';
+        final toasts = ToastScope.maybeOf(context);
+        if (toasts != null) {
+          toasts.show('drive-files', message, severity: ToastSeverity.warning);
+        } else {
+          ScaffoldMessenger.of(context)
+              .showSnackBar(const SnackBar(content: Text(message)));
+        }
+      }
+      widget.onSelect(restored);
+    } catch (error) {
+      if (active()) {
+        setState(() {
+          if (error is AccountDriveIdentityMismatch) {
+            _catalog = AsyncSnapshot.withError(ConnectionState.done, error);
+          } else {
+            _failed = drive.subject;
+          }
+          _downloading = null;
+        });
+      }
+    }
+  }
+
+  DriveInfo _asRow(AccountDrive d) {
+    var name = d.name.trim();
+    if (name.isEmpty) {
+      final key = driveKey(d.subject);
+      final host = Uri.tryParse(d.subject)?.host ?? '';
+      name = host.isNotEmpty
+          ? host
+          : 'Drive · ${key.length > 8 ? '${key.substring(0, 8)}…' : key}';
+    }
+    return (subject: d.subject, name: name, emoji: d.emoji, picture: null);
+  }
+
+  Future<void> _refresh({bool link = false}) async {
+    final api = widget.account;
+    if (api == null) {
+      _catalog = const AsyncSnapshot.nothing();
+      return;
+    }
+    setState(() => _catalog = const AsyncSnapshot.waiting());
+    try {
+      if (link) await api.linkDriveAccount(context);
+      if (!mounted || widget.account != api) return;
+      final drives = await api.accountDrives();
+      if (!mounted || widget.account != api) return;
+      setState(() =>
+          _catalog = AsyncSnapshot.withData(ConnectionState.done, drives));
+    } catch (error) {
+      if (!mounted || widget.account != api) return;
+      setState(() =>
+          _catalog = AsyncSnapshot.withError(ConnectionState.done, error));
+    }
+  }
+
+  Widget _action(IconData icon, String label, VoidCallback onTap, Key key,
+      {String? caption}) {
+    final c = context.appColors;
+    return InkWell(
+      key: key,
+      mouseCursor: WidgetStateMouseCursor.clickable,
+      onTap: onTap,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 48),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+          child: Row(children: [
+            SizedBox(
+                width: 32, child: Icon(icon, size: 22, color: c.textSecondary)),
+            const SizedBox(width: 14),
+            Expanded(
+                child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(label,
+                    style: TextStyle(color: c.textPrimary, fontSize: 15)),
+                if (caption != null)
+                  Text(caption,
+                      style: TextStyle(color: c.textSecondary, fontSize: 13)),
+              ],
+            )),
+          ]),
+        ),
+      ),
+    );
+  }
+
+  Widget? _accountStatus() => switch (_catalog.connectionState) {
+        ConnectionState.none => null,
+        ConnectionState.waiting => const DriveProgress('Loading drives…'),
+        _ when _catalog.hasError => _action(
+            Icons.refresh, 'Retry', _refresh, const Key('account-drives-retry'),
+            caption: _catalog.error is AccountDriveIdentityMismatch
+                ? 'Sign in with the identity that owns this account to see its drives.'
+                : 'Couldn’t load your account drives.'),
+        _ when _catalog.data == null => _action(
+            Icons.cloud_outlined,
+            'Link your atomic.place account',
+            () => _refresh(link: true),
+            const Key('account-drives-link'),
+            caption: 'Find drives backed up in Cloud Vault.'),
+        _ => null,
+      };
+
+  Widget _emptyHome() {
+    if (_catalog.connectionState == ConnectionState.none) {
+      return _action(
+        Icons.cloud_outlined,
+        'Find your drives',
+        () => _refresh(link: true),
+        const Key('find-drives'),
+        caption: 'Use your atomic.place account to check Cloud Vault.',
+      );
+    }
+    final status = _accountStatus();
+    if (status != null) return status;
+
+    // A personal drive created at sign-in may itself have a backup. Its
+    // empty local copy must not hide that backup as it would in the picker.
+    final catalog = _catalog.data!;
+    final seen = {
+      for (final d in _restored) driveKey(d.subject),
+      for (final d in catalog)
+        if (d.removed) driveKey(d.subject),
+    };
+    final backups = <AccountDrive>[];
+    final current = driveKey(widget.current);
+    for (final d in catalog) {
+      final key = driveKey(d.subject);
+      if (!d.canRestore || !seen.add(key)) continue;
+      // A local placeholder would hide its backup in the full list.
+      if (key == current) {
+        backups.insert(0, d);
+      } else {
+        backups.add(d);
+      }
+    }
+    final more = backups.length > 3 ||
+        catalog.any((d) =>
+            !d.removed && !d.canRestore && driveKey(d.subject) != current);
+    final c = context.appColors;
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      Padding(
+        padding: const EdgeInsets.fromLTRB(20, 16, 20, 8),
+        child: Text(
+          backups.isNotEmpty
+              ? 'Available to download'
+              : _restored.isNotEmpty
+                  ? 'Drive downloaded'
+                  : 'No backups found in Cloud Vault',
+          style: TextStyle(fontSize: 14, color: c.textSecondary),
+        ),
+      ),
+      for (final d in backups.take(3)) _accountRow(d),
+      if (more)
+        _action(Icons.folder_copy_outlined, 'View all drives', widget.onBrowse!,
+            const Key('browse-drives')),
+    ]);
+  }
+
+  Widget _accountRow(AccountDrive d) {
+    final c = context.appColors;
+    final busy = _downloading == d.subject;
+    final failed = _failed == d.subject;
+    final bytes = d.bytes;
+    final size = bytes != null && bytes > 0 ? ' · ${formatBytes(bytes)}' : '';
+    final label = failed ? 'Retry' : 'Download';
+    final caption = switch (d.canRestore) {
+      false => 'In your account · Unavailable on this device',
+      _ when failed => 'Couldn’t download the backup',
+      _ when busy && _progress == 1 => 'Opening backup…',
+      _ when busy && _progress != null =>
+        'Downloading · ${(_progress! * 100).round()}%',
+      _ when busy => 'Downloading…',
+      _ => 'Cloud Vault$size',
+    };
+    return _DriveSwitcherRow(
+      key: ValueKey('account-drive-${d.subject}'),
+      drive: _asRow(d),
+      action: label,
+      caption: caption,
+      onTap: d.canRestore && _downloading == null ? () => _download(d) : null,
+      trailing: busy
+          ? SizedBox.square(
+              dimension: 20,
+              child: CircularProgressIndicator(
+                  color: c.main, strokeWidth: 2, value: _progress),
+            )
+          : d.canRestore
+              ? Text(label,
+                  style: TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w600,
+                      color: _downloading == null ? c.main : c.textSecondary))
+              : null,
+    );
   }
 
   Future<void> _remove(DriveInfo drive) async {
@@ -450,23 +719,47 @@ class _DriveSwitcherContentState extends State<DriveSwitcherContent> {
 
   @override
   Widget build(BuildContext context) {
+    if (widget.onBrowse != null) return _emptyHome();
     final c = context.appColors;
     final query = _query.text.trim().toLowerCase();
     final address = driveKey(query);
+    bool matches(DriveInfo d) =>
+        driveTitle(d).toLowerCase().contains(query) ||
+        driveKey(d.subject).toLowerCase() == address;
     final current = driveKey(widget.current);
+    final catalog = _catalog.data ?? const <AccountDrive>[];
+    // A removal hides a local row while the account can be reached. Keep
+    // the current drive available, and never remove anything from storage.
+    final seen = {
+      for (final d in catalog)
+        if (d.removed && driveKey(d.subject) != current) driveKey(d.subject),
+    };
+    final local = [
+      for (final d in widget.drives.followedBy(_restored))
+        if (seen.add(driveKey(d.subject)) && matches(d)) d,
+    ];
+    // Local names always win, even if a stale catalog name would have matched.
+    final remote = [
+      for (final d in catalog)
+        if (!d.removed && seen.add(driveKey(d.subject))) d,
+    ];
+    final hasVault = remote.any((d) => d.canRestore);
+    final only = hasVault && _vaultOnly;
+    final visible = remote.where((d) {
+      if (only && !d.canRestore) return false;
+      if (query.isEmpty || matches(_asRow(d))) return true;
+      return d.name.trim().isEmpty && d.subject.toLowerCase().contains(query);
+    }).toList();
+    final shown = only ? <DriveInfo>[] : local;
+    final active = shown.indexWhere((d) => driveKey(d.subject) == current);
+    if (active > 0) shown.insert(0, shown.removeAt(active));
     final names = <String>{};
     final repeated = <String>{
       for (final d in widget.drives)
         if (!names.add(driveTitle(d))) driveTitle(d),
     };
-    final shown = [
-      for (final d in widget.drives)
-        if (driveTitle(d).toLowerCase().contains(query) ||
-            driveKey(d.subject).toLowerCase() == address)
-          d,
-    ];
-    final active = shown.indexWhere((d) => driveKey(d.subject) == current);
-    if (active > 0) shown.insert(0, shown.removeAt(active));
+    final accountStatus = _accountStatus();
+    final loading = _catalog.connectionState == ConnectionState.waiting;
     return Scaffold(
       backgroundColor: c.bgBody,
       appBar: AppTopBar(
@@ -511,16 +804,23 @@ class _DriveSwitcherContentState extends State<DriveSwitcherContent> {
                     decoration: InputDecoration(
                       hintText: 'Search drives',
                       prefixIcon: const Icon(Icons.search, size: 20),
-                      suffixIcon: _query.text.isEmpty
-                          ? null
-                          : IconButton(
-                              tooltip: 'Clear search',
-                              onPressed: () {
-                                setState(_query.clear);
-                                widget.searchFocus.requestFocus();
-                              },
-                              icon: const Icon(Icons.close, size: 20),
-                            ),
+                      suffixIcon:
+                          Row(mainAxisSize: MainAxisSize.min, children: [
+                        if (_query.text.isNotEmpty)
+                          IconButton(
+                            tooltip: 'Clear search',
+                            onPressed: () {
+                              setState(_query.clear);
+                              widget.searchFocus.requestFocus();
+                            },
+                            icon: const Icon(Icons.close, size: 20),
+                          ),
+                        if (hasVault)
+                          _VaultFilter(
+                            selected: only,
+                            onTap: () => setState(() => _vaultOnly = !only),
+                          ),
+                      ]),
                       filled: true,
                       fillColor: c.bg1,
                       border: OutlineInputBorder(
@@ -532,19 +832,10 @@ class _DriveSwitcherContentState extends State<DriveSwitcherContent> {
                 ),
               ),
             ),
-            if (shown.isEmpty)
-              SliverFillRemaining(
-                hasScrollBody: false,
-                child: Center(
-                  child: widget.status ??
-                      Text(query.isEmpty ? 'No drives yet' : 'No drives match',
-                          key: const Key('drive-switcher-empty'),
-                          style: TextStyle(color: c.textSecondary)),
-                ),
-              )
-            else ...[
-              if (widget.status != null)
-                SliverToBoxAdapter(child: widget.status),
+            if (widget.status != null) SliverToBoxAdapter(child: widget.status),
+            if (accountStatus != null && !loading)
+              SliverToBoxAdapter(child: accountStatus),
+            if (shown.isNotEmpty)
               FutureBuilder(
                 future: _home,
                 builder: (context, home) => SliverList.builder(
@@ -556,8 +847,122 @@ class _DriveSwitcherContentState extends State<DriveSwitcherContent> {
                   ),
                 ),
               ),
-            ],
+            if (loading && widget.status == null)
+              SliverToBoxAdapter(child: accountStatus),
+            if (visible.isNotEmpty)
+              SliverList.builder(
+                itemCount: visible.length,
+                itemBuilder: (context, i) => _accountRow(visible[i]),
+              ),
+            if (shown.isEmpty &&
+                visible.isEmpty &&
+                widget.status == null &&
+                accountStatus == null)
+              SliverFillRemaining(
+                hasScrollBody: false,
+                child: Center(
+                  child: Text(
+                      query.isEmpty ? 'No drives yet' : 'No drives match',
+                      key: const Key('drive-switcher-empty'),
+                      style: TextStyle(color: c.textSecondary)),
+                ),
+              ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+/// One tap to see backups even when the local list is several screens long.
+class _VaultFilter extends StatelessWidget {
+  final bool selected;
+  final VoidCallback onTap;
+
+  const _VaultFilter({required this.selected, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.appColors;
+    final hint = selected ? 'Show all drives' : 'Show Cloud Vault backups';
+    const key = Key('vault-filter');
+    return IconButton(
+      key: key,
+      tooltip: hint,
+      isSelected: selected,
+      onPressed: onTap,
+      icon: Icon(selected ? Icons.cloud : Icons.cloud_outlined,
+          color: selected ? c.main : c.textSecondary, size: 20),
+    );
+  }
+}
+
+/// One drive in the switcher, edge to edge: its avatar and name. A tap
+/// switches to it and opens it.
+class _DriveSwitcherRow extends StatelessWidget {
+  final DriveInfo drive;
+  final String action;
+  final String? caption;
+  final Widget? trailing;
+  final VoidCallback? onTap;
+
+  const _DriveSwitcherRow({
+    super.key,
+    required this.drive,
+    required this.action,
+    this.caption,
+    this.trailing,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.appColors;
+    final name = driveTitle(drive);
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        border: Border(bottom: BorderSide(color: c.sectionDivider)),
+      ),
+      child: Semantics(
+        button: onTap != null,
+        label: [if (onTap != null) action, name, if (caption != null) caption]
+            .join(' '),
+        excludeSemantics: true,
+        onTap: onTap,
+        child: InkWell(
+          key: ValueKey('drive-switcher-open-${drive.subject}'),
+          mouseCursor: onTap == null
+              ? SystemMouseCursors.basic
+              : SystemMouseCursors.click,
+          hoverColor: c.rowHighlight,
+          onTap: onTap,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 56),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+              child: Row(children: [
+                DriveAvatar(drive: drive, size: 32),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(color: c.textPrimary, fontSize: 15)),
+                      if (caption != null)
+                        Text(caption!,
+                            style: TextStyle(
+                                color: c.textSecondary, fontSize: 13)),
+                    ],
+                  ),
+                ),
+                if (trailing != null) ...[const SizedBox(width: 8), trailing!],
+              ]),
+            ),
+          ),
         ),
       ),
     );
@@ -578,6 +983,7 @@ class DriveTree extends StatefulWidget {
   final AssistantApi api;
   final String drive;
   final bool syncing;
+  final Widget? empty;
 
   /// A row was tapped (not its chevron): open the resource.
   final ValueChanged<DriveChild> onOpen;
@@ -590,6 +996,7 @@ class DriveTree extends StatefulWidget {
     required this.api,
     required this.drive,
     this.syncing = false,
+    this.empty,
     required this.onOpen,
     required this.onNew,
   });
@@ -993,15 +1400,16 @@ class DriveTreeState extends State<DriveTree> {
         ]),
       );
     }
+    if (s.depth == 0 && widget.empty != null) {
+      return DriveProgress('Loading drives…',
+          key: ValueKey('drive-tree-loading-${s.parent}'));
+    }
     return Padding(
       key: ValueKey('drive-tree-loading-${s.parent}'),
       padding: pad.add(const EdgeInsets.symmetric(vertical: 12)),
       child: const Align(
         alignment: Alignment.centerLeft,
-        child: SizedBox(
-            width: 18,
-            height: 18,
-            child: AtomicSpinner()),
+        child: SizedBox(width: 18, height: 18, child: AtomicSpinner()),
       ),
     );
   }
@@ -1061,6 +1469,7 @@ class DriveTreeState extends State<DriveTree> {
           }
           if (rootEmpty && i == items.length) {
             if (widget.syncing) return const DriveProgress('Syncing…');
+            if (widget.empty != null) return widget.empty!;
             if (root!.loading) return const DriveProgress('Loading…');
             return Padding(
               padding: const EdgeInsets.all(24),

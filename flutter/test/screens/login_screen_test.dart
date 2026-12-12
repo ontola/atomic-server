@@ -60,6 +60,7 @@ void main() {
     final key = GlobalKey<LoginScreenState>();
     final sender = _EmailClient();
     var loggedIn = false;
+    var discoveryRequests = 0;
     await tester.pumpWidget(MaterialApp(
       theme: ThemeData(extensions: const [AppColors.light]),
       home: LoginScreen(
@@ -67,6 +68,7 @@ void main() {
         accountClient: () => sender.requested == null ? sender : _EmailClient(),
         activate: (_, secret, drive) async =>
             secret == 'recovered' && drive == 'drive',
+        onIdentityRestored: () => discoveryRequests++,
         onLoggedIn: () => loggedIn = true,
       ),
     ));
@@ -78,11 +80,49 @@ void main() {
     await tester.pumpAndSettle();
     expect(sender.requested, 'a@example.test');
     expect(loggedIn, isFalse);
+    expect(discoveryRequests, 0);
     await AccountStore.sessionStore
         .save('{"origin":"https://atomic.place","cookie":"confirmed"}');
     await key.currentState!.finishEmailSignIn();
     await tester.pumpAndSettle();
     expect(loggedIn, isTrue);
+    expect(discoveryRequests, 1);
+  });
+
+  testWidgets('email sign-in points to browser approval on a small phone',
+      (tester) async {
+    await tester.binding.setSurfaceSize(const Size(320, 568));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    var approvals = 0;
+    await tester.pumpWidget(MaterialApp(
+      theme: ThemeData(extensions: const [AppColors.light]),
+      home: LoginScreen(
+        accountClient: _EmailClient.new,
+        accountSignIn: (_) async {
+          approvals++;
+          return null;
+        },
+        onLoggedIn: () {},
+      ),
+    ));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Sign in'));
+    await tester.pumpAndSettle();
+    final hint = find.textContaining('Open in your browser');
+    expect(hint, findsNothing);
+    await tester.enterText(find.byType(TextField), 'a@example.test');
+    await tester.tap(find.text('Sign in with email'));
+    await tester.pumpAndSettle();
+    expect(hint, findsOneWidget);
+    expect(
+        tester.widget<Text>(hint).data, contains('Sign in with atomic.place'));
+    expect(approvals, 0);
+    await tester.tap(find.text('Sign in with atomic.place'));
+    await tester.pumpAndSettle();
+    expect(approvals, 1);
+    await tester.enterText(find.byType(TextField), 'b@example.test');
+    await tester.pumpAndSettle();
+    expect(hint, findsNothing);
   });
 
   testWidgets('the welcome screen shows the wordmark, not the brush icon',
@@ -441,10 +481,12 @@ void main() {
         WidgetTester tester) async {
       final activated = <String>[];
       final loggedIn = <int>[];
+      var discoveries = 0;
       await tester.pumpWidget(MaterialApp(
         theme: ThemeData(extensions: const [AppColors.light]),
         home: LoginScreen(
-          onLoggedIn: () => loggedIn.add(1),
+          onIdentityRestored: () => discoveries++,
+          onLoggedIn: () => loggedIn.add(discoveries),
           activate: (server, given, drive) async {
             activated.add(given);
             if (given != secret) {

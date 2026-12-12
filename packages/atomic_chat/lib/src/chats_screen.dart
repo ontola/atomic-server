@@ -71,6 +71,10 @@ class ChatsScreen extends StatefulWidget {
   /// The drive the home opens on; the search looks in it.
   final String drive;
 
+  /// Increases on explicit sign-in or email confirmation. An ordinary
+  /// cold start stays local until a person asks to find their drives.
+  final int driveDiscoveryRequest;
+
   final VoidCallback? onSignOut;
 
   /// The user's page; the shell's [ShellController.profile] when null. It
@@ -81,6 +85,7 @@ class ChatsScreen extends StatefulWidget {
     super.key,
     required this.drive,
     required this.api,
+    this.driveDiscoveryRequest = 0,
     this.onSignOut,
     this.profile,
   });
@@ -756,7 +761,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
         icon: driveIcon,
         emoji: d.emoji,
         image: ImageSource.of(d.picture),
-        title: d.name.isEmpty ? 'Untitled drive' : d.name,
+        title: driveTitle(d),
         onTap: () => _openDrivePage(d),
       );
 
@@ -1110,12 +1115,28 @@ class _ChatsScreenState extends State<ChatsScreen> {
     });
   }
 
+  /// A private drive created at sign-in may still be an empty placeholder.
+  /// Only look up its backups after local discovery has finished.
+  Widget? _emptyDrive(AsyncSnapshot<List<DriveInfo>> snapshot) {
+    if (widget.api is! AccountDriveApi) return null;
+    if (_driveList.isEmpty || snapshot.hasError) return _driveStatus(snapshot);
+    if (_driveList.length > 1) {
+      return TextButton.icon(
+        onPressed: _openDrives,
+        icon: const Icon(Icons.swap_vert),
+        label: const Text('Choose another drive'),
+      );
+    }
+    return _picker(preview: true);
+  }
+
   /// The current drive's own list: its tree of children and "New".
-  Widget _driveTree() => DriveTree(
+  Widget _driveTree(AsyncSnapshot<List<DriveInfo>> snapshot) => DriveTree(
         key: _tree,
         api: widget.api,
         drive: _drive,
         syncing: _syncingDrives,
+        empty: _emptyDrive(snapshot),
         onNew: _newInDrive,
         onOpen: (child) => _visit(
             openResourceView(
@@ -1207,38 +1228,49 @@ class _ChatsScreenState extends State<ChatsScreen> {
   }
 
   Widget _switcherBody(Widget? status) {
-    final shell = _shell;
     return PopScope(
       canPop: false,
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop) _closeDrives();
       },
-      child: DriveSwitcherContent(
-        drives: _driveList,
-        current: _drive,
-        searchFocus: _driveSearch,
-        status: status,
-        privateDrive: widget.api.privateDriveSubject,
-        onRemove: _forgetDrive,
-        onClose: _closeDrives,
-        onOpen: (d) {
-          _closeDrives();
+      child: _picker(status: status),
+    );
+  }
+
+  Widget _picker({Widget? status, bool preview = false}) {
+    final shell = _shell;
+    return DriveSwitcherContent(
+      key: ValueKey((_drive, widget.driveDiscoveryRequest)),
+      api: widget.api,
+      onBrowse: preview ? _openDrives : null,
+      loadOnOpen: !preview || widget.driveDiscoveryRequest > 0,
+      drives: _driveList,
+      current: _drive,
+      searchFocus: _driveSearch,
+      status: status,
+      onRemove: _forgetDrive,
+      onClose: _closeDrives,
+      onOpen: (d) {
+        _closeDrives();
+        _openDrivePage(d);
+      },
+      onSelect: (d) async {
+        if (preview && driveKey(d.subject) == driveKey(_drive)) {
+          _reload();
+          return;
+        }
+        _closeDrives();
+        await _selectDrive(d);
+        if (mounted && ShellScope.layoutOf(context) == ShellLayout.split) {
           _openDrivePage(d);
-        },
-        onSelect: (d) async {
-          _closeDrives();
-          await _selectDrive(d);
-          if (mounted && ShellScope.layoutOf(context) == ShellLayout.split) {
-            _openDrivePage(d);
-          }
-        },
-        onNew: shell == null
-            ? null
-            : () {
-                _closeDrives();
-                ShellActions(widget.api, shell).newDrive();
-              },
-      ),
+        }
+      },
+      onNew: shell == null
+          ? null
+          : () {
+              _closeDrives();
+              ShellActions(widget.api, shell).newDrive();
+            },
     );
   }
 
@@ -1348,7 +1380,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
                           follow: _shell!.follow,
                           onJoin: _joinLive),
                     // The tree takes what the panels leave; it scrolls itself.
-                    Expanded(child: _driveTree()),
+                    Expanded(child: _driveTree(snapshot)),
                     // Bottom-anchored panels, just above the bottom bar.
                     Container(
                       key: const Key('home-panels'),

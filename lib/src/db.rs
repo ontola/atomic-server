@@ -1776,7 +1776,7 @@ impl Db {
             .and_then(|v| String::from_utf8(v).ok())
     }
 
-    /// Every drive that has been the active one on this device, oldest first.
+    /// Drives opened or restored on this device, oldest first.
     fn opened_drives(&self) -> Vec<String> {
         self.kv
             .get(trees::Tree::PluginMeta, b"opened_drives")
@@ -1812,18 +1812,23 @@ impl Db {
     pub fn set_active_drive(&self, drive: &str) -> AtomicResult<()> {
         self.kv
             .insert(trees::Tree::PluginMeta, b"active_drive", drive.as_bytes())?;
-        // Remember every drive that was ever opened: one made by a client
-        // (the Welcome drive) is on no `drives` list, and would drop out of
-        // `list_drives` as soon as another drive became the active one.
+        self.remember_opened_drive(drive)?;
+        // Durable now: with Durability::None a freshly adopted drive is rolled
+        // back on the next app kill, and the auto-connect loop (which needs an
+        // active drive) then has nothing to reconnect to. Rare write; cheap.
+        let _ = self.flush();
+        Ok(())
+    }
+
+    /// Keep a drive in this device's list even when the agent and its home
+    /// do not list it. A backup can finish restoring after the user closed
+    /// the picker, so remembering the drive must not change the active one.
+    pub(crate) fn remember_opened_drive(&self, drive: &str) -> AtomicResult<()> {
         let mut opened = self.opened_drives();
         if !opened.iter().any(|d| d == drive) {
             opened.push(drive.to_string());
             self.save_opened_drives(&opened)?;
         }
-        // Durable now: with Durability::None a freshly adopted drive is rolled
-        // back on the next app kill, and the auto-connect loop (which needs an
-        // active drive) then has nothing to reconnect to. Rare write; cheap.
-        let _ = self.flush();
         Ok(())
     }
 
