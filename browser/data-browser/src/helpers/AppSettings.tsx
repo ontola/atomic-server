@@ -5,6 +5,7 @@ import {
   useContext,
   useMemo,
   useEffect,
+  useState,
   type JSX,
 } from 'react';
 import { DarkModeOption, useDarkMode } from './useDarkMode';
@@ -17,7 +18,8 @@ import {
   Client,
   loadLenses,
 } from '@tomic/react';
-import { SIDEBAR_TOGGLE_WIDTH } from '../components/SideBar';
+import { SIDEBAR_TOGGLE_WIDTH } from '../components/SideBar/SidebarCSSVars';
+import { useMediaQuery } from '../hooks/useMediaQuery';
 import { serverURLStorage } from './serverURLStorage';
 import { useLocalStorage } from '../hooks/useLocalStorage';
 import { errorHandler } from '../handlers/errorHandler';
@@ -69,10 +71,17 @@ export const AppSettingsContextProvider = (
     },
     [setShowSidebarIconsLocal],
   );
-  const [sideBarLocked, setSideBarLocked] = useLocalStorage(
-    'sideBarOpen',
-    window.innerWidth > SIDEBAR_TOGGLE_WIDTH,
+  const sideBarDockable = useMediaQuery(
+    `(min-width: ${SIDEBAR_TOGGLE_WIDTH}px)`,
+    true,
   );
+  const [desktopOpen, setDesktopOpen] = useLocalStorage('sideBarOpen', true);
+  const [overlayOpen, setOverlayOpen] = useState(false);
+  // Leaving the narrow layout dismisses its temporary drawer. The desktop
+  // preference survives both resizing the window and opening the drawer.
+  if (sideBarDockable && overlayOpen) setOverlayOpen(false);
+  const sideBarLocked = sideBarDockable ? desktopOpen : overlayOpen;
+  const setSideBarLocked = sideBarDockable ? setDesktopOpen : setOverlayOpen;
   // Phones and tablets default to a bottom navbar: the sidebar toggle, the
   // search button and the context menu matter more within thumb reach than a
   // navbar that sits in the same place on every device. Only the default —
@@ -266,6 +275,7 @@ export const AppSettingsContextProvider = (
       setMainColor,
       colorfulMode,
       setColorfulMode,
+      sideBarDockable,
       sideBarLocked,
       setSideBarLocked,
       agent,
@@ -296,6 +306,7 @@ export const AppSettingsContextProvider = (
       setMainColor,
       colorfulMode,
       setColorfulMode,
+      sideBarDockable,
       sideBarLocked,
       setSideBarLocked,
       agent,
@@ -343,7 +354,9 @@ export interface AppSettings {
   drive: string;
   /** Sets the current Drive (and therefore, server!) */
   setDrive: (s: string) => void;
-  /** If the Sidebar should be locked to the side */
+  /** Whether the sidebar can dock beside the page at this width. */
+  sideBarDockable: boolean;
+  /** Whether the sidebar is pinned on desktop or the narrow drawer is open. */
   sideBarLocked: boolean;
   setSideBarLocked: (s: boolean) => void;
   /** The currently signed in Agent */
@@ -390,6 +403,7 @@ const initialState: AppSettings = {
   setColorfulMode: () => undefined,
   drive: '',
   setDrive: () => undefined,
+  sideBarDockable: true,
   sideBarLocked: false,
   setSideBarLocked: () => undefined,
   agent: undefined,

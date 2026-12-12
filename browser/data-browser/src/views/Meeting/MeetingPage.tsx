@@ -1,4 +1,4 @@
-import { lazy, Suspense, useState } from 'react';
+import { useState } from 'react';
 import { styled } from 'styled-components';
 import {
   dataBrowser,
@@ -7,23 +7,13 @@ import {
   type DataBrowser,
 } from '@tomic/react';
 import type { ResourcePageProps } from '../ResourcePage';
-import { EditableTitle } from '@tomic/resource-ui/components/EditableTitle';
-import { ResourceCoverImage } from '@tomic/resource-ui/components/ResourceDecorations';
 import { Button } from '@tomic/ui/components/Button';
-import { Spinner } from '../../components/Spinner';
 import { Row, Column } from '@tomic/ui/components/Row';
 import { useFollow } from '../../components/Presence/FollowContext';
 import { useRightPanel } from '../../components/RightPanel/RightPanelContext';
-import {
-  FormattingToolbarToggle,
-  TitleRow,
-} from '../../chunks/RTE/useFormattingToolbarVisible';
+import { DocumentEditor } from '../Document/DocumentEditor';
 import { MeetingAttendees } from '../../components/Presence/MeetingAttendees';
 import { getMeetingPhase } from './meetingLifecycle';
-
-const CollaborativeEditor = lazy(
-  () => import('../../chunks/RTE/CollaborativeEditor'),
-);
 
 export function MeetingPage({
   resource,
@@ -53,63 +43,41 @@ export function MeetingPage({
     setChanging(false);
   }
 
-  const focusEditor = () => {
-    document.getElementById('meeting-editor')?.focus();
-  };
-
   return (
-    <>
-      <ResourceCoverImage resource={resource} />
-      <Page>
-        <MeetingHeader>
-          <Column gap='0.4rem'>
-            <Row gap='0.6rem' center>
-              <Phase>{phase}</Phase>
-              {phase === 'notes' && (
-                <MeetingAttendees subject={resource.subject} />
+    <DocumentEditor id='meeting-editor' resource={resource} doc={doc}>
+      {(title, editor) => (
+        <Page>
+          <MeetingHeader>
+            <Column gap='0.4rem'>
+              <Row gap='0.6rem' center>
+                <Phase>{phase}</Phase>
+                {phase === 'notes' && (
+                  <MeetingAttendees subject={resource.subject} />
+                )}
+              </Row>
+              {title}
+            </Column>
+            <MeetingActions gap='0.5rem' center>
+              <Button subtle onClick={() => openMeetingPanel(resource.subject)}>
+                Open chat
+              </Button>
+              {phase === 'agenda' && (
+                <Button onClick={handleStart} disabled={changing}>
+                  Start meeting
+                </Button>
               )}
-            </Row>
-            <TitleRow>
-              <EditableTitle
-                resource={resource}
-                onCommit={focusEditor}
-                withDecorations
-              />
-              <FormattingToolbarToggle />
-            </TitleRow>
-          </Column>
-          <MeetingActions gap='0.5rem' center>
-            <Button subtle onClick={() => openMeetingPanel(resource.subject)}>
-              Open chat
-            </Button>
-            {phase === 'agenda' && (
-              <Button onClick={handleStart} disabled={changing}>
-                Start meeting
-              </Button>
-            )}
-            {phase === 'notes' && leading && (
-              <Button alert onClick={handleEnd} disabled={changing}>
-                End meeting
-              </Button>
-            )}
-          </MeetingActions>
-        </MeetingHeader>
+              {phase === 'notes' && leading && (
+                <Button alert onClick={handleEnd} disabled={changing}>
+                  End meeting
+                </Button>
+              )}
+            </MeetingActions>
+          </MeetingHeader>
 
-        {doc ? (
-          <Suspense fallback={<Spinner centered />}>
-            <CollaborativeEditor
-              id='meeting-editor'
-              resource={resource}
-              doc={doc}
-              property={dataBrowser.properties.documentContent}
-              toolbar
-            />
-          </Suspense>
-        ) : (
-          <Spinner centered />
-        )}
-      </Page>
-    </>
+          {editor}
+        </Page>
+      )}
+    </DocumentEditor>
   );
 }
 

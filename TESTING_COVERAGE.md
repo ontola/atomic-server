@@ -151,6 +151,17 @@ changes across a rename, the selected version and tab after narrowing the window
 and property restore. `browser/lib/src/resource.test.ts` checks that the editor's
 untagged changes stay in order around a named commit while typing remains grouped.
 
+`notifications.spec.ts` checks the bell count, opening chat messages and reaching
+the same comment thread from the toast and the inbox. `notification-details.spec.ts`
+checks assignments, unknown notification kinds, missing targets and read status.
+`inbox.test.ts` covers both individual replies and chat log entries.
+
+`sidebar-layout.spec.ts` checks the desktop pin across the 600 px breakpoint,
+including the keyboard shortcut and a reload on a narrow screen. `documents.spec.ts`
+and `meetings.spec.ts` check editor focus, toolbar controls and read-only access.
+`useLoroSync.test.tsx` checks document and cursor subscriptions across sign-in
+and sign-out.
+
 Creation catalog/context menus: browser checks cover the embedded sidebar filter,
 keyboard filtering, removal of plugin/website/app creation actions from menus,
 discovery of their blank starters on a fresh drive, and file/upload searches.
@@ -3258,6 +3269,8 @@ Not covered: builder UI for adding/removing conditions (the e2e walks it once as
 | `/download/files/{hash}` answers with the File's real mimetype, not `application/octet-stream` | `server/src/tests.rs::upload_download_test` |
 | An uploaded SVG actually decodes in the preview (local `blob:` URL **and** the server `downloadURL`) | `browser/e2e/tests/filePicker.spec.ts` ("uploaded SVG renders in the preview") |
 | File picker lists files, filters by name, previews text | `browser/e2e/tests/filePicker.spec.ts` |
+| Reduced-data mode asks before loading each large file, including after switching files | `browser/e2e/tests/filePicker.spec.ts`, `FilePreview.test.tsx` |
+| Size boundaries, supported formats per view, stale responses and failed text previews | `browser/resource-ui/src/views/File/{fileTypeUtils.test.ts,TextPreview.test.tsx}` |
 | Upload while offline, then reconnect | `browser/e2e/tests/file-upload-offline.spec.ts`, `browser/lib/tests/upload-offline-reconnect.integration.test.ts` |
 
 Drive-app files: `AppPage/viewFiles.test.ts` checks local-first bytes, the exact

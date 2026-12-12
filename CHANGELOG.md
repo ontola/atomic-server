@@ -10,6 +10,8 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 - Tighten what a fetch from another host may store, and what a rejected commit says back.
 - The desktop and web apps now create articles with valid identifiers in Atomic drives. Enter respects the same validation as the submit button when creating articles, collections, dashboards and ontologies.
 - Folder lists and grids now offer the same creation shortcuts and context menus. History keeps the selected version when resizing, shows document text changes in order and explains which properties can be restored.
+- Opening a notification about a comment reply now shows its discussion. Narrowing the window keeps the page visible and preserves the desktop sidebar preference.
+- Document and meeting editors respect read-only access. File previews clear the previous content when switching files and ask again before loading another large file.
 - Cloud Vault: whether a deleted resource stays deleted no longer depends on the order of the device ids. A deletion wins over edits made without knowing of it, and a resource re-created after the deletion survives. This also holds when the deletion reached the vault in a checkpoint. Packs gain optional `recreated_after` and `deleted_at` fields that older clients ignore.
 - Cloud Vault: a tab that still has a deleted resource open no longer puts the deleted content back into a resource another device re-created under the same address. The pull hands the re-created resource to the tab in place of its copy.
 - Cloud Vault says when a backup is too large to store (64 MiB per object) instead of failing silently: the drive is no longer shown as backed up and the vault panel gives the reason.

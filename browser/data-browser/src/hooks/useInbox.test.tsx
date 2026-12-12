@@ -22,19 +22,23 @@ import { useInbox } from './useInbox';
  * The Inbox must still list what other devices recorded, and show what they
  * record while this one is open.
  */
-const fixture = vi.hoisted(() => ({ privateDrive: 'did:ad:private' }));
+const fixture = vi.hoisted(() => ({
+  privateDrive: 'did:ad:private' as string | undefined,
+  loading: false,
+}));
 vi.mock('./usePrivateDrive', () => ({
-  usePrivateDrive: () => ({
-    privateDrive: fixture.privateDrive,
-    loading: false,
-  }),
+  usePrivateDrive: () => fixture,
 }));
 
 const HOME = 'https://app.example.com';
 const PRIVATE = 'did:ad:private';
 const TEAM = 'did:ad:team';
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  fixture.privateDrive = PRIVATE;
+  fixture.loading = false;
+});
 
 // jsdom looks like a browser to the Loro loader, which then fetches the wasm
 // over HTTP. The node build is the same engine.
@@ -108,6 +112,19 @@ async function device({
 }
 
 describe('useInbox on a device whose active drive is not the private drive', () => {
+  it('stops showing placeholders once no private drive is available', async () => {
+    const { wrapper } = await device({ activeDrive: TEAM, connected: true });
+    fixture.privateDrive = undefined;
+    fixture.loading = true;
+    const { result, rerender } = renderHook(() => useInbox(), { wrapper });
+    expect(result.current.loading).toBe(true);
+
+    fixture.loading = false;
+    rerender();
+    expect(result.current.loading).toBe(false);
+    expect(result.current.items).toHaveLength(0);
+  });
+
   it('lists the notifications other devices recorded', async () => {
     const { store, wrapper } = await device({
       activeDrive: TEAM,

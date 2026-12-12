@@ -1,74 +1,86 @@
-import { lazy, Suspense, useState, type JSX } from 'react';
-import { Resource } from '@tomic/react';
-import { ImageViewer } from '../../components/ImageViewer';
-import { useFileInfo } from '@tomic/resource-ui/hooks/useFile';
+import { lazy, Suspense, useState } from 'react';
 import { styled } from 'styled-components';
+import type { useFileInfo } from '@tomic/resource-ui/hooks/useFile';
 import { TextPreview } from '@tomic/resource-ui/views/File/TextPreview';
-import { displayFileSize } from './displayFileSize';
-import { Button } from '@tomic/ui/components/Button';
-import { isTextFile } from '@tomic/resource-ui/views/File/fileTypeUtils';
+import { getFilePreviewKind } from '@tomic/resource-ui/views/File/fileTypeUtils';
 import { useFilePreviewSizeLimit } from '@tomic/resource-ui/hooks/useFilePreviewSizeLimit';
+import { Button } from '@tomic/ui/components/Button';
+import { ImageViewer } from '../../components/ImageViewer';
+import { displayFileSize } from './displayFileSize';
 
 const PDFViewer = lazy(() => import('../../chunks/PDFViewer'));
 
 interface FilePreviewProps {
-  resource: Resource;
-  hideTypes?: string[];
+  subject: string;
+  file: ReturnType<typeof useFileInfo>;
+  view?: 'page' | 'card';
 }
 
-export function FilePreview({ resource, hideTypes }: FilePreviewProps) {
-  const { downloadUrl, mimeType, bytes, loading } = useFileInfo(resource);
-  const [ignoreSizeLimit, setIgnoreSizeLimit] = useState(false);
-  const fileSizeLimit = useFilePreviewSizeLimit();
-  const shouldShowType = buildShouldShowType(mimeType ?? '', hideTypes);
+export function FilePreview(props: FilePreviewProps) {
+  // Loading a large file is a choice for this source only.
+  return (
+    <Preview key={`${props.subject}:${props.file.downloadUrl}`} {...props} />
+  );
+}
 
-  if (loading) {
+function Preview({ subject, file, view = 'page' }: FilePreviewProps) {
+  const [ignoreSizeLimit, setIgnoreSizeLimit] = useState(false);
+  const limit = useFilePreviewSizeLimit();
+
+  if (file.loading) {
     return <NoPreview>Loading...</NoPreview>;
   }
 
-  if (bytes > fileSizeLimit && !ignoreSizeLimit) {
-    return (
-      <SizeWarning bytes={bytes} onClick={() => setIgnoreSizeLimit(true)} />
-    );
-  }
+  const { downloadUrl, mimeType, bytes } = file;
+  const kind = getFilePreviewKind(
+    file,
+    view,
+    ignoreSizeLimit ? Infinity : limit,
+  );
 
-  if (shouldShowType('image/')) {
-    return <StyledImageViewer src={downloadUrl} subject={resource.subject} />;
+  switch (kind) {
+    case 'too-large':
+      return (
+        <NoPreview>
+          <p>
+            Preview hidden because the file is larger than{' '}
+            {displayFileSize(limit)}.
+          </p>
+          <Button type='button' onClick={() => setIgnoreSizeLimit(true)}>
+            Load anyway ({displayFileSize(bytes)})
+          </Button>
+        </NoPreview>
+      );
+    case 'image':
+      return <StyledImageViewer src={downloadUrl} subject={subject} />;
+    case 'video':
+      return (
+        // eslint-disable-next-line jsx-a11y/media-has-caption
+        <video controls width='100%'>
+          <source src={downloadUrl} type={mimeType} />
+          {"Sorry, your browser doesn't support embedded videos."}
+        </video>
+      );
+    case 'audio':
+      return (
+        // eslint-disable-next-line jsx-a11y/media-has-caption
+        <audio controls>
+          <source src={downloadUrl} type={mimeType} />
+        </audio>
+      );
+    case 'text':
+      return (
+        <StyledTextPreview downloadUrl={downloadUrl} mimeType={mimeType} />
+      );
+    case 'pdf':
+      return (
+        <Suspense>
+          <PDFViewer url={downloadUrl} />
+        </Suspense>
+      );
+    default:
+      return <NoPreview>No preview available</NoPreview>;
   }
-
-  if (shouldShowType('video/')) {
-    return (
-      // Don't know how to get captions here
-      // eslint-disable-next-line jsx-a11y/media-has-caption
-      <video controls width='100%'>
-        <source src={downloadUrl} type={mimeType} />
-        {"Sorry, your browser doesn't support embedded videos."}
-      </video>
-    );
-  }
-
-  if (shouldShowType('audio/')) {
-    return (
-      // eslint-disable-next-line jsx-a11y/media-has-caption
-      <audio controls>
-        <source src={downloadUrl} type={mimeType} />
-      </audio>
-    );
-  }
-
-  if (isTextFile(mimeType)) {
-    return <StyledTextPreview downloadUrl={downloadUrl} mimeType={mimeType} />;
-  }
-
-  if (shouldShowType('application/pdf')) {
-    return (
-      <Suspense>
-        <PDFViewer url={downloadUrl} />
-      </Suspense>
-    );
-  }
-
-  return <NoPreview>No preview available</NoPreview>;
 }
 
 const StyledImageViewer = styled(ImageViewer)`
@@ -78,10 +90,17 @@ const StyledImageViewer = styled(ImageViewer)`
 const NoPreview = styled.div`
   display: grid;
   place-items: center;
+  text-align: center;
   border: 1px solid ${({ theme }) => theme.colors.bg2};
   border-radius: ${({ theme }) => theme.radius};
   background-color: ${({ theme }) => theme.colors.bg1};
-  height: 8rem;
+  min-height: 8rem;
+  padding: 1rem;
+  gap: 0.5rem;
+
+  p {
+    margin: 0;
+  }
 `;
 
 const StyledTextPreview = styled(TextPreview)`
@@ -91,32 +110,3 @@ const StyledTextPreview = styled(TextPreview)`
   border-radius: ${({ theme }) => theme.radius};
   padding: ${({ theme }) => theme.margin}rem;
 `;
-
-interface SizeWarningProps {
-  bytes: number;
-  onClick: () => void;
-}
-
-function SizeWarning({ bytes, onClick }: SizeWarningProps): JSX.Element {
-  const fileSizeLimit = useFilePreviewSizeLimit();
-
-  return (
-    <NoPreview>
-      <p>
-        Preview hidden because the file is larger than{' '}
-        {displayFileSize(fileSizeLimit)}.
-      </p>
-      <p>
-        <Button onClick={onClick}>
-          Load anyway ({displayFileSize(bytes)})
-        </Button>
-      </p>
-    </NoPreview>
-  );
-}
-
-const buildShouldShowType =
-  (mimeType: string, hideTypes: string[] = []) =>
-  (testType: string) => {
-    return !hideTypes.includes(testType) && mimeType.startsWith(testType);
-  };

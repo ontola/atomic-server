@@ -11,6 +11,7 @@ type ResourceCardLayoutProps = PropsWithChildren<{
   alternateTitle?: string;
   /** Omit the label for title-only cards without a resource menu. */
   menuLabel?: JSX.Element;
+  action?: JSX.Element;
   showTags?: boolean;
 }>;
 
@@ -19,12 +20,14 @@ export function ResourceCardLayout({
   resource,
   alternateTitle,
   menuLabel,
+  action,
   showTags,
   children,
 }: ResourceCardLayoutProps) {
   return (
     <Column gap='0.5rem'>
       <ResourceCardTitle resource={resource} alternateTitle={alternateTitle}>
+        {action && <HideInPrint>{action}</HideInPrint>}
         {menuLabel && (
           <Row center gap='1ch'>
             {menuLabel}

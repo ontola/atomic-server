@@ -130,11 +130,49 @@ test('hover reveals the unlocked sidebar without moving the page', async ({
   expect(await main.boundingBox()).toEqual(initial);
 });
 
+test('resizing keeps the desktop pin separate from the temporary drawer', async ({
+  page,
+}) => {
+  const sidebar = page.getByTestId('sidebar');
+
+  const resize = async (width: number) => {
+    await page.setViewportSize({ width, height: 844 });
+    // Let the media query change reach React before sending a shortcut.
+    // A closed sidebar looks the same on both sides of the breakpoint.
+    await page.evaluate(
+      () =>
+        new Promise(resolve =>
+          requestAnimationFrame(() => requestAnimationFrame(resolve)),
+        ),
+    );
+  };
+
+  const pin = () => page.evaluate(() => localStorage.getItem('sideBarOpen'));
+  await page.mouse.move(350, 200);
+  await expect(sidebar).toHaveCSS('opacity', '1');
+  await resize(599);
+  await expect(sidebar).toHaveCSS('opacity', '0');
+  await resize(600);
+  await expect(sidebar).toHaveCSS('opacity', '1');
+
+  await page.keyboard.press('Backslash');
+  await expect(sidebar).toHaveCSS('opacity', '0');
+  await expect.poll(pin).toBe('false');
+  await resize(376);
+  await page.keyboard.press('Backslash');
+  await expect(sidebar).toHaveCSS('opacity', '1');
+  expect(await pin()).toBe('false');
+  await resize(600);
+  await expect(sidebar).toHaveCSS('opacity', '0');
+  await resize(376);
+  await expect(sidebar).toHaveCSS('opacity', '0');
+});
+
 test('mobile sidebar stays an overlay and closes from its backdrop', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.evaluate(() => localStorage.setItem('sideBarOpen', 'false'));
+  await page.evaluate(() => localStorage.setItem('sideBarOpen', 'true'));
   await page.reload();
   const sidebar = page.getByTestId('sidebar');
   await expect(sidebar).toHaveCSS('opacity', '0');
@@ -149,6 +187,9 @@ test('mobile sidebar stays an overlay and closes from its backdrop', async ({
   await page.mouse.click(370, 200);
   await expect(sidebar).toHaveCSS('opacity', '0');
   expect(await main.boundingBox()).toEqual(initial);
+  expect(await page.evaluate(() => localStorage.getItem('sideBarOpen'))).toBe(
+    'true',
+  );
 });
 
 test('mobile resource actions keep the menu on screen', async ({ page }) => {

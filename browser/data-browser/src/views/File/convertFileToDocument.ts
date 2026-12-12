@@ -7,6 +7,7 @@ import {
   type Store,
 } from '@tomic/react';
 import type { JSONContent } from '@tiptap/core';
+import { normalizedMimeType } from '@tomic/resource-ui/views/File/fileTypeUtils';
 
 export type ConvertibleTextFileKind = 'markdown' | 'plain-text';
 
@@ -35,10 +36,6 @@ export async function ensureDocumentName(resource: Resource): Promise<void> {
   }
 
   await resource.set(core.properties.name, name, false);
-}
-
-function normalizedMimeType(mimeType: string | undefined): string {
-  return mimeType?.split(';', 1)[0]?.trim().toLowerCase() ?? '';
 }
 
 /** The conversion deliberately has a narrow allow-list: code and HTML remain files. */

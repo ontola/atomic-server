@@ -621,6 +621,7 @@ msgstr "Impossible de se connecter au serveur Ollama. Vérifiez si le serveur es
 #: ../data-browser/src/chunks/AI/ModelSelect/OllamaModelSelector.tsx
 #: ../data-browser/src/views/File/FilePreview.tsx
 #: src/views/File/FilePreviewThumbnail.tsx
+#: src/views/File/TextPreview.tsx
 #: src/views/ResourceRow.tsx
 msgid "Loading..."
 msgstr "Chargement..."
@@ -1081,7 +1082,7 @@ msgstr "Début du contenu principal"
 msgid "Edit tag"
 msgstr "Modifier l'étiquette"
 
-#: ../data-browser/src/views/Document/DocumentV2FullPage.tsx
+#: ../data-browser/src/views/Document/DocumentEditor.tsx
 msgid "Couldn't open the document editor"
 msgstr "Impossible d'ouvrir l'éditeur de documents"
 
@@ -1620,9 +1621,11 @@ msgstr "Sans titre"
 msgid "Click to edit title"
 msgstr "Cliquer pour modifier le titre"
 
-#. 0: displayFileSize(fileSize ?? 0)
-#. 0: displayFileSize(fileSize ?? 0)
 #: ../data-browser/src/views/File/DownloadButton.tsx
+msgid "Download file"
+msgstr "Télécharger le fichier"
+
+#. 0: displayFileSize(bytes)
 #: ../data-browser/src/views/File/DownloadButton.tsx
 msgid "Download file ({0})"
 msgstr "Télécharger le fichier ({0})"
@@ -1631,12 +1634,20 @@ msgstr "Télécharger le fichier ({0})"
 msgid "Sorry, your browser doesn't support embedded videos."
 msgstr "Désolé, votre navigateur ne prend pas en charge les vidéos intégrées."
 
+#: src/views/File/TextPreview.tsx
+msgid "Could not display file preview."
+msgstr "Impossible d’afficher l’aperçu du fichier."
+
+#: src/views/File/FilePreviewThumbnail.tsx
+msgid "Too large for preview"
+msgstr "Fichier trop volumineux pour l’aperçu"
+
 #: ../data-browser/src/views/File/FilePreview.tsx
 #: src/views/File/FilePreviewThumbnail.tsx
 msgid "No preview available"
 msgstr "Aucun aperçu disponible"
 
-#. 0: ' '; 1: displayFileSize(fileSizeLimit)
+#. 0: ' '; 1: displayFileSize(limit)
 #: ../data-browser/src/views/File/FilePreview.tsx
 msgid "Preview hidden because the file is larger than{0} {1}."
 msgstr "Aperçu masqué car le fichier est plus grand que{0} {1}."
@@ -2575,10 +2586,6 @@ msgstr "Chat vide"
 msgid "<0/> Could not display file preview."
 msgstr "<0/> Impossible d'afficher l'aperçu du fichier."
 
-#: src/views/File/FilePreviewThumbnail.tsx
-msgid "To large for preview"
-msgstr "Trop grand pour l'aperçu"
-
 #: ../data-browser/src/views/OntologyPage/Property/PropertyFormCommon.tsx
 #: ../data-browser/src/views/OntologyPage/Property/PropertyFormCommon.tsx
 msgid "Datatype"
@@ -3124,6 +3131,7 @@ msgstr "Vue par défaut"
 msgid "Row is incomplete or has invalid data"
 msgstr "La ligne est incomplète ou contient des données invalides"
 
+#: ../data-browser/src/components/Notifications/NotificationList.tsx
 #: src/chunks/TableEditor/AtomicTable.tsx
 msgid "Open resource"
 msgstr "Ouvrir la ressource"
@@ -3676,11 +3684,11 @@ msgstr "Maintenez le bouton Annuler pour voir les versions abandonnées en dessi
 msgid "A short description given to the AI Agent, use this to tell it what this drive is about, link important resources etc."
 msgstr "Une courte description donnée à l'Agent IA, utilisez ceci pour lui dire de quoi il s'agit, lier des ressources importantes, etc."
 
-#: ../data-browser/src/views/Document/DocumentV2FullPage.tsx
+#: ../data-browser/src/views/Document/DocumentEditor.tsx
 msgid "The collaborative editing engine (Loro / WebAssembly) failed to initialize in this tab, so the document body can't be shown."
 msgstr "Le moteur d'édition collaborative (Loro / WebAssembly) n'a pas pu s'initialiser dans cet onglet, le corps du document ne peut donc pas être affiché."
 
-#: ../data-browser/src/views/Document/DocumentV2FullPage.tsx
+#: ../data-browser/src/views/Document/DocumentEditor.tsx
 msgid "Try reloading the page. If it keeps happening, another tab of this app or a browser extension may be blocking WebAssembly, or the tab ran out of memory."
 msgstr "Essayez de recharger la page. Si le problème persiste, un autre onglet de cette application ou une extension de navigateur peut bloquer WebAssembly, ou l'onglet est à court de mémoire."
 
@@ -8754,33 +8762,19 @@ msgstr "Vous recevez une notification pour les nouveaux messages de discussion, 
 msgid "Show system notifications on this device"
 msgstr "Afficher les notifications système sur cet appareil"
 
-#. 0: author
-#: ../data-browser/src/components/Notifications/MessageNotifier.tsx
-msgid "{0} replied to you"
-msgstr "{0} vous a répondu"
-
-#. 0: author; 1: on
 #. 0: who; 1: on
-#. 0: who; 1: target
-#: ../data-browser/src/components/Notifications/MessageNotifier.tsx
-#: ../data-browser/src/components/Notifications/NotificationList.tsx
-#: ../data-browser/src/views/NotificationPage.tsx
+#: ../data-browser/src/components/Notifications/notificationHeadline.ts
 msgid "{0} commented on {1}"
 msgstr "{0} a commenté {1}"
 
-#. 0: author; 1: on
 #. 0: who; 1: on
-#. 0: who; 1: target
-#: ../data-browser/src/components/Notifications/MessageNotifier.tsx
-#: ../data-browser/src/components/Notifications/NotificationList.tsx
-#: ../data-browser/src/views/NotificationPage.tsx
+#: ../data-browser/src/components/Notifications/notificationHeadline.ts
 msgid "{0} in {1}"
 msgstr "{0} dans {1}"
 
 #: ../data-browser/src/components/Notifications/MessageNotifier.tsx
 #: ../data-browser/src/components/Notifications/NotificationList.tsx
 #: ../data-browser/src/components/Notifications/NotificationList.tsx
-#: ../data-browser/src/views/NotificationPage.tsx
 msgid "Someone"
 msgstr "Quelqu’un"
 
@@ -8789,8 +8783,16 @@ msgid "Unread"
 msgstr "Non lu"
 
 #: ../data-browser/src/components/Notifications/NotificationList.tsx
-msgid "Nothing yet. New messages in your chats, comments on your things and replies to you show up here."
-msgstr "Rien pour le moment. Les nouveaux messages de vos discussions, les commentaires sur vos créations et les réponses qui vous sont adressées apparaîtront ici."
+msgid "Could not mark notifications as read."
+msgstr "Impossible de marquer les notifications comme lues."
+
+#: ../data-browser/src/components/Notifications/NotificationList.tsx
+msgid "No notifications yet. Messages, comments, replies and assignments will appear here."
+msgstr "Aucune notification pour le moment. Les messages, commentaires, réponses et tâches qui vous sont attribuées apparaîtront ici."
+
+#: ../data-browser/src/components/Notifications/NotificationList.tsx
+msgid "Notifications need a private drive."
+msgstr "Un lecteur privé est nécessaire pour recevoir les notifications."
 
 #: ../data-browser/src/components/Notifications/NotificationList.tsx
 msgid "Mark all as read"
@@ -9914,10 +9916,6 @@ msgstr "Pas maintenant"
 msgid "Show new messages as system notifications on this device?"
 msgstr "Afficher les nouveaux messages comme notifications système sur cet appareil ?"
 
-#: ../data-browser/src/components/Notifications/NotificationList.tsx
-msgid "Loading notifications"
-msgstr "Chargement des notifications"
-
 #. 0: first; 1: second
 #: ../data-browser/src/components/Notifications/NotificationList.tsx
 msgid "{0} and {1}"
@@ -9929,24 +9927,22 @@ msgid "{0} and {1} others"
 msgstr "{0} et {1} autres"
 
 #. 0: who; 1: count; 2: on
-#: ../data-browser/src/components/Notifications/NotificationList.tsx
-msgid "{0}: {1} new messages in {2}"
-msgstr "{0} : {1} nouveaux messages dans {2}"
+#: ../data-browser/src/components/Notifications/notificationHeadline.ts
+msgid "{0}: {1} messages in {2}"
+msgstr "{0} : {1} messages dans {2}"
 
 #. 0: who; 1: count; 2: on
-#: ../data-browser/src/components/Notifications/NotificationList.tsx
+#: ../data-browser/src/components/Notifications/notificationHeadline.ts
 msgid "{0}: {1} comments on {2}"
 msgstr "{0} : {1} commentaires sur {2}"
 
 #. 0: who; 1: on
-#. 0: who; 1: target
-#: ../data-browser/src/components/Notifications/NotificationList.tsx
-#: ../data-browser/src/views/NotificationPage.tsx
+#: ../data-browser/src/components/Notifications/notificationHeadline.ts
 msgid "{0} replied to you in {1}"
 msgstr "{0} vous a répondu dans {1}"
 
 #. 0: who; 1: count; 2: on
-#: ../data-browser/src/components/Notifications/NotificationList.tsx
+#: ../data-browser/src/components/Notifications/notificationHeadline.ts
 msgid "{0}: {1} replies to you in {2}"
 msgstr "{0} : {1} réponses qui vous sont adressées dans {2}"
 
@@ -12097,13 +12093,13 @@ msgstr "Supprimer définitivement cette ressource. Cette action est irréversibl
 msgid "Hide formatting toolbar"
 msgstr "Masquer la barre de mise en forme"
 
-#: ../data-browser/src/views/NotificationPage.tsx
+#: ../data-browser/src/components/Notifications/NotificationList.tsx
+msgid "<0/> All notifications"
+msgstr "<0/> Toutes les notifications"
+
+#: ../data-browser/src/components/Notifications/NotificationList.tsx
 msgid "Open conversation"
 msgstr "Ouvrir la conversation"
-
-#: ../data-browser/src/views/NotificationPage.tsx
-msgid "All notifications"
-msgstr "Toutes les notifications"
 
 #: ../data-browser/src/views/Drive/DriveHome.tsx
 msgid "Currently on this drive"
@@ -14500,7 +14496,7 @@ msgid "Loading tasks"
 msgstr "Chargement des tâches"
 
 #. 0: who; 1: on
-#: ../data-browser/src/components/Notifications/NotificationList.tsx
+#: ../data-browser/src/components/Notifications/notificationHeadline.ts
 msgid "{0} assigned {1} to you"
 msgstr "{0} vous a assigné {1}"
 

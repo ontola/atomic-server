@@ -1,6 +1,7 @@
 import { test, expect, type Page } from './fixtures';
 import {
   before,
+  editTitle,
   expandAdvancedMenu,
   getCurrentSubject,
   getDevDriveSecret,
@@ -75,7 +76,15 @@ test(
     const meeting = await getCurrentSubject(page);
     expect(meeting).toBeTruthy();
     const agendaText = 'Approve launch plan';
-    await page.getByLabel('Rich Text Editor').fill(agendaText);
+    const editor = page.getByLabel('Rich Text Editor');
+    await expect(editor).toHaveAttribute('contenteditable', 'true', {
+      timeout: 30000,
+    });
+    await editTitle('Launch meeting', page);
+    await expect(editor).toBeFocused();
+    await expect(editor).toHaveAttribute('aria-readonly', 'false');
+    await expect(page.getByTitle('Show formatting toolbar')).toBeVisible();
+    await editor.fill(agendaText);
     await expect(page.getByText(agendaText)).toBeVisible();
 
     expect(

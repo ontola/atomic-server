@@ -31,8 +31,10 @@ import { ResourcePageDefault } from './ResourcePageDefault';
 import { Spinner } from '../components/Spinner';
 import { ChatRoomPage } from './ChatRoomPage';
 import { ConversationPage } from './Conversation/ConversationPage';
-import { InboxPage } from './InboxPage';
-import { NotificationPage } from './NotificationPage';
+import {
+  NotificationList,
+  NotificationPage,
+} from '../components/Notifications/NotificationList';
 import { MessagePage } from './MessagePage';
 import { ChatLogPage } from './ChatLogPage';
 import { ImporterPage } from './ImporterPage.jsx';
@@ -388,7 +390,7 @@ function selectComponent(klass: string | undefined) {
     case forms.classes.form:
       return FormBuilderPage;
     case notifications.classes.inbox:
-      return InboxPage;
+      return NotificationList;
     case notifications.classes.notification:
       return NotificationPage;
     case server.classes.installation:

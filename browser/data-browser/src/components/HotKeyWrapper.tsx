@@ -114,7 +114,7 @@ function HotKeysWrapper({ children }: Props): JSX.Element {
       setSideBarLocked(!sideBarLocked);
     },
     {},
-    [sideBarLocked],
+    [sideBarLocked, setSideBarLocked],
   );
 
   return (
