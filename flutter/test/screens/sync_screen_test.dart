@@ -7,7 +7,11 @@ import 'package:atomic_chat/atomic_chat.dart'
     show
         BackgroundActivity,
         BackgroundState,
+        DriveAvatar,
+        DriveSyncStatus,
+        driveIcon,
         ProfileAvatar,
+        ResourcePicture,
         ResourceWebView,
         ShellController,
         ShellLayout,
@@ -431,6 +435,112 @@ void main() {
     expect(find.text('Link your account'), findsNothing);
   });
 
+  testWidgets('the active drive shows local sync separately from Cloud Vault',
+      (tester) async {
+    final now = DateTime.now();
+    final requested = <String>[];
+    await tester.pumpWidget(_app(SyncScreen(
+      backend: _Backend(),
+      loadDriveStatuses: (drives) async {
+        requested.addAll(drives);
+        return {
+          'did:ad:a': (
+            lastSync: now.subtract(const Duration(minutes: 12)),
+            pendingChanges: 3,
+            blockedChanges: 1,
+          ),
+        };
+      },
+      loadAccount: (_) async => AccountSummary(
+        address: 'user@example.org',
+        portal: Uri.parse('https://portal.example'),
+        vault: {'last_backup_at': now.millisecondsSinceEpoch},
+        serverKnown: false,
+      ),
+    )));
+    await tester.pumpAndSettle();
+    expect(requested, ['did:ad:a']);
+    final row = find.widgetWithText(shared.SyncRow, 'Private');
+    expect(
+        find.descendant(
+            of: row,
+            matching: find.text(
+                'Last sync 12 min ago\n3\u00a0pending · 1\u00a0blocked')),
+        findsOneWidget);
+    expect(find.text('On · last backup just now'), findsOneWidget);
+    expect(find.text('Status unavailable'), findsOneWidget);
+    expect(find.text('Off for Private'), findsNothing);
+  });
+
+  testWidgets('sync completion and late acknowledgements refresh only local status',
+      (tester) async {
+    var accountReads = 0;
+    var pending = 2;
+    await tester.pumpWidget(_app(SyncScreen(
+      backend: _Backend(),
+      loadDriveStatuses: (drives) async => {
+        drives.single: (
+          lastSync: null,
+          pendingChanges: pending,
+          blockedChanges: null,
+        ),
+      },
+      loadAccount: (_) async {
+        accountReads++;
+        return null;
+      },
+    )));
+    await tester.pumpAndSettle();
+    expect(find.text('No sync confirmed · 2\u00a0pending'), findsOneWidget);
+
+    final sync = BackgroundActivity.instance.begin('sync');
+    await tester.pump();
+    pending = 1;
+    sync.end();
+    await tester.pumpAndSettle();
+    expect(find.text('No sync confirmed · 1\u00a0pending'), findsOneWidget);
+
+    pending = 0;
+    await tester.pump(const Duration(seconds: 15));
+    await tester.pumpAndSettle();
+    expect(find.text('No sync confirmed'), findsOneWidget);
+    expect(accountReads, 1);
+  });
+
+  testWidgets('a late response cannot show another drive’s sync or backup',
+      (tester) async {
+    final local = Completer<Map<String, DriveSyncStatus>>();
+    final account = Completer<AccountSummary?>();
+    await tester.pumpWidget(_app(SyncScreen(
+      backend: _Backend(),
+      loadDriveStatuses: (drives) async {
+        if (drives.single == 'did:ad:a') return local.future;
+        throw StateError('History unavailable');
+      },
+      loadAccount: (drive) async => drive == 'did:ad:a' ? account.future : null,
+    )));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Private'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Team'));
+    await tester.pumpAndSettle();
+
+    local.complete({
+      'did:ad:a': (lastSync: null, pendingChanges: 8, blockedChanges: 2),
+    });
+    account.complete(AccountSummary(
+      address: 'user@example.org',
+      portal: Uri.parse('https://portal.example'),
+      vault: {'last_backup_at': DateTime.now().millisecondsSinceEpoch},
+    ));
+    await tester.pumpAndSettle();
+    expect(find.text('Team'), findsOneWidget);
+    expect(find.text('Drive'), findsOneWidget);
+    expect(find.textContaining('pending'), findsNothing);
+    expect(find.textContaining('History unavailable'), findsNothing);
+    expect(find.text('Cloud Vault'), findsNothing);
+  });
+
   testWidgets('a managed server offers to link the account', (tester) async {
     String? linked;
     await tester.pumpWidget(_app(SyncScreen(
@@ -470,7 +580,13 @@ void main() {
       (tester) async {
     final backend = _Backend();
     final shell = ShellController(drive: backend.active)
-      ..layout = ShellLayout.split;
+      ..layout = ShellLayout.split
+      ..activeDriveInfo.value = (
+        subject: 'atomic:a',
+        name: 'Private',
+        emoji: '🌿',
+        picture: null,
+      );
     addTearDown(shell.dispose);
     await tester.pumpWidget(_app(ShellScope(
       controller: shell,
@@ -478,6 +594,9 @@ void main() {
       child: SyncScreen(backend: backend, loadAccount: (_) async => null),
     )));
     await tester.pumpAndSettle();
+    final avatar = find.byType(DriveAvatar);
+    expect(find.descendant(of: avatar, matching: find.text('🌿')), findsOneWidget);
+    expect(find.byIcon(Icons.folder_outlined), findsNothing);
     await tester.tap(find.text('Private'));
     await tester.pumpAndSettle();
     expect(find.byType(BottomSheet), findsNothing);
@@ -488,6 +607,21 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Team'), findsOneWidget);
     expect(find.text('Private'), findsNothing);
+    // The old icon must disappear before the new drive's data arrives.
+    expect(find.text('🌿'), findsNothing);
+    expect(find.descendant(of: avatar, matching: find.byIcon(driveIcon)),
+        findsOneWidget);
+
+    shell.activeDriveInfo.value = (
+      subject: backend.active,
+      name: 'Team',
+      emoji: null,
+      picture: ResourcePicture(
+          url: Uri.dataFromBytes(_png, mimeType: 'image/png').toString()),
+    );
+    await tester.pumpAndSettle();
+    expect(find.descendant(of: avatar, matching: find.byType(Image)),
+        findsOneWidget);
   });
 
   testWidgets('switching workspace goes through the backend', (tester) async {

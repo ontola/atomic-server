@@ -62,6 +62,8 @@ class AtomicUserPanel extends StatefulWidget {
     required this.backend,
     this.syncingDrives = false,
     this.openDrives,
+    this.driveAvatarBuilder,
+    this.loadDriveStatus,
     this.avatarBuilder,
     this.openProfile,
     this.accountBuilder,
@@ -78,6 +80,13 @@ class AtomicUserPanel extends StatefulWidget {
 
   /// Opens the host's drive list. Standalone panels use their own picker.
   final VoidCallback? openDrives;
+
+  /// Shows the same picture or emoji as the host's drive picker.
+  final Widget Function(String drive, double size)? driveAvatarBuilder;
+
+  /// Local sync summary for the current drive, in place of its generic label.
+  /// Rechecked while the panel is open. Must not contact the server.
+  final Future<String?> Function(String drive)? loadDriveStatus;
 
   /// The circle for an identity; its picture, emoji or initial by default.
   final Widget Function(AtomicIdentity? agent, double radius)? avatarBuilder;
@@ -123,6 +132,8 @@ class _AtomicUserPanelState extends State<AtomicUserPanel> {
   Map<String, String> _drives = {};
   final _driveChanges = ValueNotifier(0);
   int _driveRead = 0;
+  String? _driveStatus;
+  Timer? _nextStatus;
   bool _readingDrives = false;
   String? _driveError;
   int _loads = 0;
@@ -165,6 +176,7 @@ class _AtomicUserPanelState extends State<AtomicUserPanel> {
 
   @override
   void dispose() {
+    _nextStatus?.cancel();
     _watch?.cancel();
     _driveChanges.dispose();
     _secretField.dispose();
@@ -177,14 +189,18 @@ class _AtomicUserPanelState extends State<AtomicUserPanel> {
       final deviceName = await _backend.getDeviceName();
       final peerId = await _backend.getPeerId();
       if (!mounted) return;
+      final drive = _backend.getActiveDrive();
       // Show the panel now; a person with many drives must not wait for
       // every drive's name before seeing their own devices.
       setState(() {
+        if (_agent?.subject != agent?.subject || _activeDrive != drive) {
+          _driveStatus = null;
+        }
         if (_agent?.subject != agent?.subject) _drives = {};
         _agent = agent;
         _deviceName = deviceName;
         _peerId = peerId;
-        _activeDrive = _backend.getActiveDrive();
+        _activeDrive = drive;
         _error = null;
         _loading = false;
         _loads++;
@@ -207,10 +223,29 @@ class _AtomicUserPanelState extends State<AtomicUserPanel> {
     }
   }
 
+  // An acknowledgement can arrive after the host's sync job ends. Keep
+  // this read independent of drive names and the linked account.
+  Future<void> _readDriveStatus(int read) async {
+    _nextStatus?.cancel();
+    final drive = _activeDrive;
+    final load = widget.loadDriveStatus;
+    if (drive == null || load == null) return;
+    String? status;
+    try {
+      status = await load(drive);
+    } catch (_) {
+      // The drive switcher remains usable without local history.
+    }
+    if (!mounted || read != _driveRead) return;
+    if (_driveStatus != status) setState(() => _driveStatus = status);
+    _nextStatus = Timer(const Duration(seconds: 15), () => _readDriveStatus(read));
+  }
+
   /// Keep the panel and an already open picker in step. A switch or sync
   /// can start another read while names from the previous one are arriving.
   Future<void> _readDrives() async {
     final read = ++_driveRead;
+    unawaited(_readDriveStatus(read));
     void update(VoidCallback change) {
       if (!mounted || read != _driveRead) return;
       setState(change);
@@ -250,7 +285,13 @@ class _AtomicUserPanelState extends State<AtomicUserPanel> {
   void _follow() {
     _watch?.cancel();
     _watch = _backend.watchActiveAgent()?.listen((agent) {
-      if (mounted) setState(() => _agent = agent);
+      if (!mounted) return;
+      final changed = _agent?.subject != agent?.subject;
+      setState(() {
+        _agent = agent;
+        if (changed) _driveStatus = null;
+      });
+      if (changed) _readDrives();
     }, onError: (Object _) {});
   }
 
@@ -750,9 +791,12 @@ class _AtomicUserPanelState extends State<AtomicUserPanel> {
       padding: const EdgeInsets.only(top: SyncGap.l),
       child: SyncCard(divided: true, children: [
         SyncRow(
+          leading: active == null || widget.driveAvatarBuilder == null
+              ? null
+              : ExcludeSemantics(child: widget.driveAvatarBuilder!(active, 24)),
           icon: Icons.folder_outlined,
           title: title,
-          subtitle: t('Drive'),
+          subtitle: _driveStatus ?? t('Drive'),
           trailing: Row(mainAxisSize: MainAxisSize.min, children: [
             if (progress != null)
               ExcludeSemantics(

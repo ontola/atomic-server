@@ -21,6 +21,7 @@ function vaultWith(usedBytes: number): UseVaultBackup {
   return {
     status: {
       state: 'on',
+      lastBackupAt: null,
       enrollment: {
         status: 'active',
         used_bytes: usedBytes,
@@ -55,6 +56,32 @@ const show = (
   );
 
 afterEach(cleanup);
+
+it('shows the confirmed Vault time in the existing Sync page summary', () => {
+  const timestamp = Date.UTC(2026, 10, 1, 10);
+  const vault = vaultWith(1000);
+  if (vault.status.state !== 'on') throw new Error('Expected enabled Vault');
+  vault.status.lastBackupAt = timestamp;
+  show(1000, false, vault);
+  const when = new Date(timestamp).toLocaleString('en', {
+    dateStyle: 'medium',
+    timeStyle: 'short',
+  });
+  expect(screen.getByTestId('vault-summary').textContent).toBe(
+    `Last Vault backup ${when}`,
+  );
+});
+
+it('does not present an empty Vault as backed up', () => {
+  const vault = vaultWith(0);
+  if (vault.status.state !== 'on') throw new Error('Expected enabled Vault');
+  vault.status.details.confirmed_objects = 0;
+  vault.status.lastBackupAt = Date.now();
+  show(0, false, vault);
+  expect(screen.getByTestId('vault-summary').textContent).toMatch(
+    /Nothing backed up/,
+  );
+});
 
 it('shows no bar or quota when included in Cloud Server', () => {
   show(545 * 1024 ** 2, true);

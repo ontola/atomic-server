@@ -221,8 +221,8 @@ The hosting action explains Local, Vault and Server before an explicit “Agree
 and enable Cloud Server” action. The paired control plane requires consent
 version 1 and persists account, agent and server timestamp on the enrollment.
 Existing records retain unknown consent; no consent is inferred from a drive
-being present. Browser switcher rows carry compact service state labels, with
-one Storage and hosting action for details. Unknown cloud status stays explicit.
+being present. Hover over a drive in the browser switcher for its hosting
+status. Open Sync & devices for details. Unknown cloud status stays explicit.
 
 ### Plan steps and automatic hosting (2026-10-05)
 
@@ -433,8 +433,18 @@ event. Ordinary saves and avatar loads do not start a drive spinner.
 
 ### Status per drive
 
-The Flutter picker and the shared browser used by web and Tauri show
-independent facts for each drive. A confirmed exchange can be followed by
+Use the drive's own picture or emoji in the header, picker and drive settings.
+Flutter reuses the active drive's avatar on Sync and in the hold menus. An
+account emoji can stand in for a drive that hasn't been loaded yet.
+
+Keep the picker compact. A clock on the drive icon indicates waiting changes.
+An exclamation mark takes precedence when a change is blocked. Hover over a
+row in the browser or hold the drive icon in Flutter for details. Keep drive
+names searchable and show download progress while a restore is running.
+
+The Sync page shows the active drive's history and counts. Use the existing
+device or server entry in web and Tauri, the current drive in Flutter, and
+the Cloud Vault row for backups. A confirmed exchange can be followed by
 more edits. A Vault backup or restore does not confirm a live exchange.
 Use local time and match drives by canonical subject, including older aliases.
 
@@ -456,10 +466,10 @@ Use local time and match drives by canonical subject, including older aliases.
   parked after a refusal. Unknown counts and zero counts have no badge. A
   missing badge gives no assurance that every device is up to date.
 
-Web and desktop share `useDriveEntries` and `DriveSyncDetails` between the
-switcher and Settings. Flutter asks `drive_sync_statuses` for the whole
-local list, then rechecks on list refresh and every 15 seconds while the
-picker is open to catch late acknowledgements. These reads stay local.
+Web and desktop share `useDriveSyncLabels` between the tooltips and Sync
+settings. Flutter asks `drive_sync_statuses` for the whole local list in
+the picker and for the active drive on the Sync page. Both views refresh
+while open to catch late acknowledgements. These reads stay local.
 The empty Home preview keeps a download mounted while the native import
 updates the drive list.
 

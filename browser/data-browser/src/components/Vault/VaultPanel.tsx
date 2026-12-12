@@ -20,7 +20,7 @@ import {
 } from '../../helpers/managed/vault';
 import type { UseVaultBackup } from '../../helpers/managed/useVaultBackup';
 import { plural } from '@tomic/resource-ui/helpers/plural';
-import { formatTimeAgo } from '@tomic/resource-ui/helpers/formatTimeAgo';
+import { useDriveSyncLabels } from '../Drives/useDriveSyncLabels';
 
 /**
  * Cloud Vault for one drive, as one {@link ServiceRow}.
@@ -52,6 +52,7 @@ export function VaultPanel({
     restoreProgress,
     problem: backupProblem,
   } = vault;
+  const { backupFact } = useDriveSyncLabels();
   const [storageOpen, setStorageOpen] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [snapshots, setSnapshots] = useState<VaultSnapshotUsage[] | null>(null);
@@ -229,12 +230,12 @@ export function VaultPanel({
 
   // The status line is the state: when it last went up. How much is stored
   // is the meter line, in the same place as Cloud Server's.
+  const lastBackup =
+    details.confirmed_objects > 0 ? backupFact(status.lastBackupAt) : undefined;
   const summary =
     details.confirmed_objects === 0
       ? `Nothing backed up to ${PRODUCT_NAME} yet`
-      : enrollment.last_backup_at
-        ? `Backed up ${formatTimeAgo(new Date(enrollment.last_backup_at * 1000)) ?? 'just now'}`
-        : `Backed up to ${PRODUCT_NAME}`;
+      : (lastBackup ?? `Backed up to ${PRODUCT_NAME}`);
   const objects = plural(details.confirmed_objects, ['# object', '# objects']);
 
   // Included in Cloud Server, the vault's allowance is part of that plan, whose
@@ -318,7 +319,12 @@ export function VaultPanel({
               usedBytes={enrollment.used_bytes}
               quotaBytes={showQuota ? quota : null}
               backedUp
-              facts={[objects]}
+              facts={[
+                objects,
+                ...((suspended || tooLarge || error) && lastBackup
+                  ? [lastBackup]
+                  : []),
+              ]}
             />
             <IncludedNote data-testid='vault-files-note'>
               Files are included. They are encrypted on this device like

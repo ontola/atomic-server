@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui' show PointerDeviceKind;
 
 import 'package:atomic_chat/atomic_chat.dart';
 import 'package:flutter/material.dart';
@@ -129,7 +130,8 @@ void main() {
     }
   });
 
-  testWidgets('one local read joins sync and backup times by drive, never name',
+  testWidgets(
+      'drive icons reveal sync and backup details on long press or hover',
       (tester) async {
     final api = _Api()
       ..statuses = {
@@ -157,27 +159,85 @@ void main() {
     expect(api.statusReads.single,
         unorderedEquals([_home.subject, _local.subject]));
     final local = find.byKey(ValueKey('drive-switcher-row-${_local.subject}'));
+    expect(tester.getSize(local).height, 56);
+    expect(find.descendant(of: local, matching: find.byIcon(Icons.error)),
+        findsOneWidget);
+    expect(find.byIcon(Icons.schedule), findsNothing);
+    expect(find.textContaining(RegExp('sync|backup|pending|blocked|11:35')),
+        findsNothing);
+    expect(find.byTooltip('No sync confirmed'), findsOneWidget);
+    final details = find.byTooltip(RegExp('2 changes pending'));
+    await tester.longPress(find.descendant(of: local, matching: details));
+    await tester.pumpAndSettle();
+    expect(api.activeSet, isEmpty);
     for (final text in [
       'Last sync',
       '9:15',
       'Vault backup',
       '10:25',
+      '1 change blocked',
       '2 changes pending'
     ]) {
-      expect(find.descendant(of: local, matching: find.textContaining(text)),
-          findsOneWidget);
+      expect(find.textContaining(text), findsOneWidget);
     }
-    expect(find.text('No sync confirmed'), findsOneWidget);
-    expect(find.descendant(of: local, matching: find.text('1 change blocked')),
-        findsOneWidget);
+    expect(find.textContaining('11:35'), findsNothing);
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pumpAndSettle();
+    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    await mouse.addPointer(location: Offset.zero);
+    addTearDown(mouse.removePointer);
+    await mouse.moveTo(tester.getCenter(find.byTooltip(RegExp('11:35'))));
+    await tester.pumpAndSettle();
     expect(find.textContaining('11:35'), findsOneWidget);
+    expect(find.textContaining('Last sync'), findsNothing);
     expect(find.text('Download'), findsOneWidget);
-    expect(find.textContaining('0 changes'), findsNothing);
+    await mouse.moveTo(Offset.zero);
     await tester.enterText(_search, 'studio');
     await tester.pumpAndSettle();
     expect(api.statusReads, hasLength(1));
     expect(api.loads, 1);
-    expect(find.textContaining('Last sync'), findsOneWidget);
+    expect(details, findsOneWidget);
+  });
+
+  testWidgets('local icons win and catalog emojis follow the drive subject',
+      (tester) async {
+    final api = _Api()
+      ..catalog = const [
+        AccountDrive(
+            subject: 'atomic:home',
+            name: 'Studio',
+            emoji: '🏠',
+            canRestore: true),
+        AccountDrive(
+            subject: 'atomic:local?open',
+            name: 'Old name',
+            emoji: '🧰',
+            canRestore: true),
+        AccountDrive(
+            subject: 'atomic:archive',
+            name: 'Studio',
+            emoji: '📒',
+            canRestore: true),
+      ];
+    api.driveList[1] = (
+      subject: _local.subject,
+      name: _local.name,
+      emoji: '🎬',
+      picture: null,
+    );
+    await _open(tester, api);
+    await tester.pumpAndSettle();
+    for (final (row, emoji) in [
+      ('drive-switcher-row-${_home.subject}', '🏠'),
+      ('drive-switcher-row-${_local.subject}', '🎬'),
+      ('account-drive-atomic:archive', '📒'),
+    ]) {
+      expect(
+          find.descendant(
+              of: find.byKey(ValueKey(row)), matching: find.text(emoji)),
+          findsOneWidget);
+    }
+    expect(find.text('🧰'), findsNothing);
   });
 
   testWidgets('late acknowledgements refresh locally while the picker is open',
@@ -189,8 +249,9 @@ void main() {
       ..loadError = StateError('offline');
     await _open(tester, api);
     await tester.pumpAndSettle();
-    expect(find.text('1 change pending'), findsOneWidget);
-    expect(find.textContaining('Last sync'), findsNothing);
+    expect(find.byIcon(Icons.schedule), findsOneWidget);
+    expect(find.byTooltip(RegExp('1 change pending')), findsOneWidget);
+    expect(find.byTooltip(RegExp('Last sync')), findsNothing);
     expect(find.text('Retry'), findsOneWidget);
     api.statuses = {
       _local.subject: (
@@ -201,9 +262,10 @@ void main() {
     };
     await tester.pump(const Duration(seconds: 16));
     await tester.pumpAndSettle();
-    expect(find.text('1 change pending'), findsNothing);
-    expect(find.textContaining('Last sync'), findsOneWidget);
-    expect(find.textContaining('Vault backup'), findsNothing);
+    expect(find.byIcon(Icons.schedule), findsNothing);
+    expect(find.byTooltip(RegExp('1 change pending')), findsNothing);
+    expect(find.byTooltip(RegExp('Last sync')), findsOneWidget);
+    expect(find.byTooltip(RegExp('Vault backup')), findsNothing);
     expect(api.loads, 1);
     await tester.tap(_switch);
     await tester.pumpAndSettle();
@@ -217,8 +279,8 @@ void main() {
     await _open(tester, api);
     await tester.pumpAndSettle();
     expect(find.textContaining('private'), findsNothing);
-    expect(find.textContaining('pending'), findsNothing);
-    expect(find.textContaining('Last sync'), findsNothing);
+    expect(find.byTooltip(RegExp('pending')), findsNothing);
+    expect(find.byTooltip(RegExp('Last sync')), findsNothing);
     expect(find.text('Notebook'), findsOneWidget);
     await tester.tap(find.text('Studio'));
     await tester.pumpAndSettle();
@@ -455,6 +517,14 @@ void main() {
       (tester) async {
     final first = _Api()
       ..reading = Completer<void>()
+      ..catalog = const [
+        AccountDrive(
+            subject: 'atomic:local',
+            name: 'Studio',
+            emoji: '🎬',
+            canRestore: true),
+        _backup,
+      ]
       ..statuses = {
         _local.subject: (lastSync: null, pendingChanges: 7, blockedChanges: 0)
       }
@@ -476,6 +546,7 @@ void main() {
         )));
     await tester.pumpWidget(picker(first));
     await tester.pumpAndSettle();
+    expect(find.text('🎬'), findsOneWidget);
     await tester.tap(find.text('Download'));
     await tester.pump();
     await tester.pumpWidget(picker(second));
@@ -483,7 +554,8 @@ void main() {
     first.downloading!.complete();
     await tester.pumpAndSettle();
     expect(selected, isEmpty);
-    expect(find.text('7 changes pending'), findsNothing);
+    expect(find.byTooltip(RegExp('7 changes pending')), findsNothing);
+    expect(find.text('🎬'), findsNothing);
     expect(find.text('Notebook'), findsNothing);
     expect(find.text('Link your atomic.place account'), findsOneWidget);
   });

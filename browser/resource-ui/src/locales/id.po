@@ -3635,7 +3635,7 @@ msgstr "{0} perubahan tidak dapat disinkronkan (tidak ada akses)"
 
 #. 0: pendingDirtyCount
 #. 0: status.pendingDirtyCount
-#: ../data-browser/src/components/Drives/DriveSyncDetails.tsx
+#: ../data-browser/src/components/Drives/useDriveSyncLabels.ts
 #: ../data-browser/src/components/SideBar/syncStatus.tsx
 msgid "{0} changes pending"
 msgstr "{0} perubahan tertunda"
@@ -3863,11 +3863,6 @@ msgstr "Lihat dan atur semua drive Anda."
 msgid "My drives"
 msgstr "Drive saya"
 
-#. 0: status.lastDriveSync.count.toLocaleString()
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "{0} resources · stored locally"
-msgstr "{0} sumber daya · disimpan secara lokal"
-
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "Embedded server · stored locally"
 msgstr "Server tersemat · disimpan secara lokal"
@@ -3886,7 +3881,7 @@ msgid "{0}% used"
 msgstr "{0}% terpakai"
 
 #: ../data-browser/src/components/Drives/DriveLoading.tsx
-#: ../data-browser/src/components/Drives/DriveSyncDetails.tsx
+#: ../data-browser/src/components/Drives/useDriveSyncLabels.ts
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
@@ -5331,18 +5326,12 @@ msgstr "{0} sumber daya"
 msgid "{0} of {1}"
 msgstr "{0} dari {1}"
 
-#. 0: syncedAgo
 #. 0: formatTimeAgo(new Date(lastSynced)) ?? 'just now'
 #. 0: formatTimeAgo(new Date(peer.lastSeen)) ?? 'just now'
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "Synced {0}"
 msgstr "Disinkronkan {0}"
-
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "Synced just now"
-msgstr "Baru saja disinkronkan"
 
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "This server"
@@ -5756,10 +5745,6 @@ msgstr "Penyiapan Vault"
 #: ../data-browser/src/helpers/managed/driveHostingState.ts
 msgid "Vault paused"
 msgstr "Vault dijeda"
-
-#: ../data-browser/src/components/SideBar/DriveSwitcher.tsx
-msgid "Storage and hosting"
-msgstr "Penyimpanan dan hosting"
 
 #: ../data-browser/src/components/SideBar/AccountMenu.tsx
 #: ../data-browser/src/components/SideBar/FeedbackButton.tsx
@@ -10773,11 +10758,6 @@ msgstr "Tidak perlu perangkat lain tetap aktif"
 msgid "Nothing backed up to {0} yet"
 msgstr "Belum ada yang dicadangkan ke {0}"
 
-#. 0: formatTimeAgo(new Date(enrollment.last_backup_at * 1000)) ?? 'just now'
-#: ../data-browser/src/components/Vault/VaultPanel.tsx
-msgid "Backed up {0}"
-msgstr "Dicadangkan {0}"
-
 #. 0: PRODUCT_NAME
 #: ../data-browser/src/components/Vault/VaultPanel.tsx
 msgid "Backed up to {0}"
@@ -13130,6 +13110,7 @@ msgid "This secret belongs to a different agent. Paste the secret you just saved
 msgstr "Secret ini milik agen lain. Tempel secret yang baru saja kamu simpan untuk akun ini."
 
 #: ../data-browser/src/actions/appActions.ts
+#: ../data-browser/src/components/SideBar/DriveSwitcher.tsx
 #: ../data-browser/src/routes/AppSettings.tsx
 msgid "Sync & devices"
 msgstr "Sinkronisasi dan perangkat"
@@ -14489,6 +14470,7 @@ msgid "Cloud Vault, Cloud Server, your plan and connecting a device."
 msgstr "Cloud Vault, Cloud Server, paket Anda, dan menghubungkan perangkat."
 
 #: ../data-browser/src/components/Drives/DriveRow.tsx
+#: ../data-browser/src/components/SideBar/DriveSwitcher.tsx
 msgid "Current drive"
 msgstr "Drive saat ini"
 
@@ -14526,10 +14508,6 @@ msgstr "Hapus {0}?"
 #: ../data-browser/src/components/Settings/AccountSettings.tsx
 msgid "Security"
 msgstr "Keamanan"
-
-#: ../data-browser/src/components/SideBar/DriveSwitcher.tsx
-msgid "Local stays on your devices. Vault is encrypted backup. Cloud server hosts a readable copy. Remote is another connected server."
-msgstr "Lokal tetap di perangkat Anda. Vault adalah cadangan terenkripsi. Server cloud menyimpan salinan yang dapat dibaca. Jarak jauh adalah server lain yang terhubung."
 
 #: ../data-browser/src/helpers/managed/driveHostingState.ts
 msgid "Cloud server"
@@ -14633,44 +14611,44 @@ msgstr "Menyinkronkan drive…"
 msgid "Loading drives…"
 msgstr "Memuat drive…"
 
-#: ../data-browser/src/components/Drives/DriveSyncDetails.tsx
+#: ../data-browser/src/components/Drives/useDriveSyncLabels.ts
 msgid "Local sync failed"
 msgstr "Sinkronisasi lokal gagal"
 
-#: ../data-browser/src/components/Drives/DriveSyncDetails.tsx
+#: ../data-browser/src/components/Drives/useDriveSyncLabels.ts
 msgid "Server sync failed"
 msgstr "Sinkronisasi dengan server gagal"
 
 #. 0: blockedCount
-#: ../data-browser/src/components/Drives/DriveSyncDetails.tsx
+#: ../data-browser/src/components/Drives/useDriveSyncLabels.ts
 msgid "{0} changes blocked"
 msgstr "{0} perubahan diblokir"
 
 #. 0: when
-#: ../data-browser/src/components/Drives/DriveSyncDetails.tsx
+#: ../data-browser/src/components/Drives/useDriveSyncLabels.ts
 msgid "Last local sync {0}"
 msgstr "Sinkronisasi lokal terakhir pada {0}"
 
 #. 0: when
-#: ../data-browser/src/components/Drives/DriveSyncDetails.tsx
+#: ../data-browser/src/components/Drives/useDriveSyncLabels.ts
 msgid "Last server sync {0}"
 msgstr "Sinkronisasi terakhir dengan server pada {0}"
 
-#: ../data-browser/src/components/Drives/DriveSyncDetails.tsx
+#: ../data-browser/src/components/Drives/useDriveSyncLabels.ts
 msgid "No server sync confirmed"
 msgstr "Belum ada sinkronisasi dengan server yang dikonfirmasi"
 
-#. 0: time(lastBackupAt)
-#: ../data-browser/src/components/Drives/DriveSyncDetails.tsx
+#. 0: time(timestamp)
+#: ../data-browser/src/components/Drives/useDriveSyncLabels.ts
 msgid "Last Vault backup {0}"
 msgstr "Cadangan Vault terakhir pada {0}"
 
 #. 0: blockedCount
-#: ../data-browser/src/components/Drives/DriveSyncDetails.tsx
+#: ../data-browser/src/components/Drives/useDriveSyncLabels.ts
 msgid "{0} change blocked"
 msgstr "{0} perubahan diblokir"
 
 #. 0: pendingDirtyCount
-#: ../data-browser/src/components/Drives/DriveSyncDetails.tsx
+#: ../data-browser/src/components/Drives/useDriveSyncLabels.ts
 msgid "{0} change pending"
 msgstr "{0} perubahan tertunda"

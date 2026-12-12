@@ -36,8 +36,8 @@ const MENU_TRIGGER_GAP = 4;
 export type MenuItemMinimial = {
   onClick: () => unknown;
   label: string;
-  /** Optional rich label. Filtering and ranking still use the plain label. */
-  labelContent?: ReactNode;
+  /** Keep long names on one line. The full label remains searchable. */
+  truncate?: boolean;
   helper?: string;
   id: string;
   icon?: ReactNode;
@@ -298,6 +298,7 @@ export function DropdownMenu({
       : selectedIndex;
   // if the keyboard is used to navigate the menu items
   const [useKeys, setUseKeys] = useState(true);
+  const activeItem = normalizedItems[effectiveSelectedIndex];
 
   const positionMenu = useCallback(() => {
     const menu = dropdownRef.current;
@@ -642,6 +643,12 @@ export function DropdownMenu({
                   type='text'
                   placeholder={searchPlaceholder ?? 'Filter actions…'}
                   aria-label={searchLabel ?? 'Filter actions'}
+                  aria-controls={menuId}
+                  aria-activedescendant={
+                    useKeys && hasSelectable && isItem(activeItem)
+                      ? activeItem.id
+                      : undefined
+                  }
                   value={query}
                   onChange={e => {
                     setQuery(e.target.value);
@@ -662,7 +669,7 @@ export function DropdownMenu({
 
               const {
                 label,
-                labelContent,
+                truncate,
                 onClick,
                 helper,
                 id,
@@ -691,7 +698,7 @@ export function DropdownMenu({
                   key={id}
                   helper={shortcut ? `${helper} (${shortcut})` : helper}
                   label={label}
-                  labelContent={labelContent}
+                  truncate={truncate}
                   selected={useKeys && effectiveSelectedIndex === i}
                   icon={icon}
                   shortcut={shortcut}
@@ -755,7 +762,7 @@ export function MenuItem({
   suffix,
   icon,
   label,
-  labelContent,
+  truncate,
   header,
   focusOnSelect = true,
   keywords: _keywords,
@@ -782,9 +789,7 @@ export function MenuItem({
     return (
       <MenuItemHeader id={props.id}>
         {icon}
-        <StyledLabel $rich={labelContent !== undefined}>
-          {labelContent ?? label}
-        </StyledLabel>
+        <StyledLabel>{label}</StyledLabel>
       </MenuItemHeader>
     );
   }
@@ -796,9 +801,7 @@ export function MenuItem({
       onClick={onClick}
       selected={selected}
       $danger={danger}
-      // The keyboard selection is visible state, but in a searchable menu
-      // focus stays in the filter input, so nothing else in the DOM says
-      // which item Enter will run. Tests and assistive tooling read this.
+      // Mirrors the filter's active descendant for styling and tests.
       data-selected={selected ? 'true' : undefined}
       title={helper}
       disabled={disabled}
@@ -807,9 +810,7 @@ export function MenuItem({
       {...props}
     >
       {icon}
-      <StyledLabel $rich={labelContent !== undefined}>
-        {labelContent ?? label}
-      </StyledLabel>
+      <StyledLabel data-truncate={truncate}>{label}</StyledLabel>
       {suffix}
       {shortcut && <StyledShortcut shortcut={shortcut} />}
     </MenuItemStyled>
@@ -821,9 +822,16 @@ const StyledShortcut = styled(Shortcut)`
   color: ${p => uiTheme(p.theme).colors.textLight};
 `;
 
-const StyledLabel = styled.span<{ $rich?: boolean }>`
-  flex: ${p => (p.$rich ? '1 1 auto' : '1')};
-  min-width: ${p => (p.$rich ? '0' : 'auto')};
+const StyledLabel = styled.span`
+  flex: 1;
+  &[data-truncate='true'] {
+    flex-basis: auto;
+    max-width: 20rem;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
 `;
 
 const MenuItemHeader = styled.div`

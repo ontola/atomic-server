@@ -27,12 +27,15 @@ import 'toast.dart';
 
 String driveTitle(DriveInfo d) => d.name.isEmpty ? 'Untitled drive' : d.name;
 
-/// A drive's avatar: its picture or emoji, else a folder.
+/// A drive's avatar: its picture or emoji, else the generic drive icon.
 class DriveAvatar extends StatelessWidget {
   final DriveInfo? drive;
   final double size;
 
-  /// Draw the folder fallback at the slot's left edge (see
+  /// Emoji from the account catalog when the local drive has none yet.
+  final String? fallbackEmoji;
+
+  /// Draw the fallback at the slot's left edge (see
   /// [RowLeading.alignGlyphStart]).
   final bool alignGlyphStart;
 
@@ -40,6 +43,7 @@ class DriveAvatar extends StatelessWidget {
       {super.key,
       required this.drive,
       this.size = 28,
+      this.fallbackEmoji,
       this.alignGlyphStart = false});
 
   @override
@@ -50,7 +54,10 @@ class DriveAvatar extends StatelessWidget {
       height: size,
       child: RowLeading(
         size: size,
-        image: d == null ? null : ImageSource.of(d.picture, emoji: d.emoji),
+        image: d == null
+            ? null
+            : ImageSource.of(d.picture,
+                emoji: d.emoji ?? d.picture?.emoji ?? fallbackEmoji),
         fallbackLabel: d == null ? '' : driveTitle(d),
         fallbackIcon: driveIcon,
         alignGlyphStart: alignGlyphStart,
@@ -129,7 +136,7 @@ class CurrentDriveHeader extends StatelessWidget {
     return [
       for (final d in others.take(count))
         HoldFanItem(driveTitle(d), () => pick(d),
-            emoji: d.emoji, icon: d.emoji == null ? driveIcon : null),
+            leading: DriveAvatar(drive: d, size: HoldMenuStyle.rowIcon)),
       ...actions,
     ];
   }
@@ -646,8 +653,6 @@ class _DriveSwitcherContentState extends State<DriveSwitcherContent> {
       _ when busy && _progress != null =>
         'Downloading · ${(_progress! * 100).round()}%',
       _ when busy => 'Downloading…',
-      _ when d.lastBackup != null =>
-        'Cloud Vault$size\n${_when(d.lastBackup!)}',
       _ => 'Cloud Vault$size',
     };
     return _DriveSwitcherRow(
@@ -655,6 +660,8 @@ class _DriveSwitcherContentState extends State<DriveSwitcherContent> {
       drive: _asRow(d),
       action: label,
       caption: caption,
+      backup:
+          d.lastBackup == null ? null : 'Vault backup ${_when(d.lastBackup!)}',
       onTap: d.canRestore && _downloading == null ? () => _download(d) : null,
       trailing: busy
           ? SizedBox.square(
@@ -710,26 +717,25 @@ class _DriveSwitcherContentState extends State<DriveSwitcherContent> {
   }
 
   Widget _row(DriveInfo drive, String? home,
-      {required bool duplicate, DateTime? lastBackup}) {
+      {required bool duplicate, AccountDrive? account}) {
     final subject = drive.subject;
     final selected = driveKey(subject) == driveKey(widget.current);
     final name = driveTitle(drive);
     final id = duplicate ? shortId(subject) : null;
     final label = id == null ? name : '$name, $id';
     final status = _statuses[subject];
-    final pending = status?.pendingChanges;
-    final blocked = status?.blockedChanges;
+    final pending = status?.pendingChanges ?? 0;
+    final blocked = status?.blockedChanges ?? 0;
     final facts = [
-      if (id != null) id,
-      if (blocked != null && blocked > 0)
+      if (blocked > 0)
         blocked == 1 ? '1 change blocked' : '$blocked changes blocked',
-      if (pending != null && pending > 0)
+      if (pending > 0)
         pending == 1 ? '1 change pending' : '$pending changes pending',
       if (status?.lastSync case final time?)
         'Last sync ${_when(time)}'
       else if (status != null)
         'No sync confirmed',
-      if (lastBackup != null) 'Vault backup ${_when(lastBackup)}',
+      if (account?.lastBackup case final time?) 'Vault backup ${_when(time)}',
     ];
     final canRemove =
         !selected && home != null && driveKey(subject) != driveKey(home);
@@ -741,24 +747,35 @@ class _DriveSwitcherContentState extends State<DriveSwitcherContent> {
       selected: selected,
       selectedTileColor: context.appColors.rowHighlight,
       minTileHeight: id == null ? 56 : 72,
-      leading: ExcludeSemantics(child: DriveAvatar(drive: drive, size: 32)),
+      leading: Tooltip(
+        message: facts.join('\n'),
+        child: ExcludeSemantics(
+          child: Stack(children: [
+            DriveAvatar(drive: drive, size: 32, fallbackEmoji: account?.emoji),
+            if (blocked > 0 || pending > 0)
+              PositionedDirectional(
+                end: 0,
+                bottom: 0,
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                      shape: BoxShape.circle, color: context.appColors.bgBody),
+                  child: Icon(blocked > 0 ? Icons.error : Icons.schedule,
+                      size: 16,
+                      color: blocked > 0
+                          ? context.appColors.alert
+                          : context.appColors.main),
+                ),
+              ),
+          ]),
+        ),
+      ),
       title: Text(name,
           semanticsLabel: selected ? 'Current drive, $name' : 'Switch to $name',
           maxLines: 1,
           overflow: TextOverflow.ellipsis),
-      subtitle: facts.isEmpty
+      subtitle: id == null
           ? null
-          : Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                for (final fact in facts)
-                  Text(fact,
-                      style: TextStyle(
-                          fontSize: 13,
-                          color: context.appColors.textSecondary)),
-              ],
-            ),
+          : Text(id, maxLines: 1, overflow: TextOverflow.ellipsis),
       onTap: () => widget.onSelect(drive),
       trailing: Row(mainAxisSize: MainAxisSize.min, children: [
         if (selected) const Icon(Icons.check, size: 20),
@@ -813,10 +830,9 @@ class _DriveSwitcherContentState extends State<DriveSwitcherContent> {
         driveKey(d.subject).toLowerCase() == address;
     final current = driveKey(widget.current);
     final catalog = _catalog.data ?? const <AccountDrive>[];
-    final backups = {
+    final accounts = {
       for (final d in catalog)
-        if (!d.removed && d.lastBackup != null)
-          driveKey(d.subject): d.lastBackup,
+        if (!d.removed) driveKey(d.subject): d,
     };
     // A removal hides a local row while the account can be reached. Keep
     // the current drive available, and never remove anything from storage.
@@ -933,7 +949,7 @@ class _DriveSwitcherContentState extends State<DriveSwitcherContent> {
                   itemBuilder: (context, i) => _row(
                     shown[i],
                     home.data,
-                    lastBackup: backups[driveKey(shown[i].subject)],
+                    account: accounts[driveKey(shown[i].subject)],
                     duplicate: repeated.contains(driveTitle(shown[i])),
                   ),
                 ),
@@ -994,6 +1010,7 @@ class _DriveSwitcherRow extends StatelessWidget {
   final DriveInfo drive;
   final String action;
   final String? caption;
+  final String? backup;
   final Widget? trailing;
   final VoidCallback? onTap;
 
@@ -1002,6 +1019,7 @@ class _DriveSwitcherRow extends StatelessWidget {
     required this.drive,
     required this.action,
     this.caption,
+    this.backup,
     this.trailing,
     required this.onTap,
   });
@@ -1016,8 +1034,12 @@ class _DriveSwitcherRow extends StatelessWidget {
       ),
       child: Semantics(
         button: onTap != null,
-        label: [if (onTap != null) action, name, if (caption != null) caption]
-            .join(' '),
+        label: [
+          if (onTap != null) action,
+          name,
+          if (caption != null) caption,
+          if (backup != null) backup,
+        ].join(' '),
         excludeSemantics: true,
         onTap: onTap,
         child: InkWell(
@@ -1032,7 +1054,10 @@ class _DriveSwitcherRow extends StatelessWidget {
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
               child: Row(children: [
-                DriveAvatar(drive: drive, size: 32),
+                Tooltip(
+                  message: backup ?? '',
+                  child: DriveAvatar(drive: drive, size: 32),
+                ),
                 const SizedBox(width: 14),
                 Expanded(
                   child: Column(

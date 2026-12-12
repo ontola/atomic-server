@@ -10,6 +10,8 @@ import 'package:path_provider/path_provider.dart';
 import 'account_store.dart';
 import 'atomic_client.dart';
 
+export 'account_store.dart' show vaultBackupTime;
+
 typedef ImportVaultDrive = Future<int> Function({
   required String agentSubject,
   required String driveSubject,
@@ -42,30 +44,6 @@ class _Backup extends AccountDrive {
 
 String? _text(Object? value) =>
     value is String && value.trim().isNotEmpty ? value.trim() : null;
-
-/// The portal has used both Unix seconds and milliseconds.
-DateTime? vaultBackupTime(Object? value) {
-  if (value is! num || !value.isFinite || value <= 0) return null;
-  final ms = value > 100000000000 ? value : value * 1000;
-  if (ms > 8640000000000000) return null;
-  return DateTime.fromMillisecondsSinceEpoch(ms.toInt());
-}
-
-// Match atomic_lib::host::profiles::agent_key, including the two base64
-// alphabets used by older and newer clients. Drive IDs are case sensitive.
-String _agentKey(String subject) {
-  final id = subject.trim().split(RegExp('[?#]')).first;
-  final key = id.replaceFirst(
-    RegExp(
-        r'^(?:(?:atomic:|did:ad:)agent:|(?:https?://[^/]+|internal:(?:[^/]+:)?)/agents/)'),
-    '',
-  );
-  if (key == id) return id;
-  return key
-      .replaceFirst(RegExp(r'=+$'), '')
-      .replaceAll('-', '+')
-      .replaceAll('_', '/');
-}
 
 /// Account membership is only a way to discover a drive. No account entry
 /// becomes a local drive until the native store has read and verified it.
@@ -129,9 +107,7 @@ class AccountDrives {
       AtomicAccountClient api, String subject) async {
     final me = await api.account();
     final linked = _text(me['linked_agent']);
-    final agentKey = _agentKey(subject);
-    bool mine(Object? owner) => owner is String && _agentKey(owner) == agentKey;
-    if (linked != null && !mine(linked)) {
+    if (linked != null && accountAgentKey(linked) != accountAgentKey(subject)) {
       throw const AccountDriveIdentityMismatch();
     }
 
@@ -139,43 +115,27 @@ class AccountDrives {
     final getVault = api.vaultDrives();
     await Future.wait<Object>([getCatalog, getVault]);
     final catalog = await getCatalog;
-    final vault = await getVault;
+    final vault = VaultEnrollments(await getVault, subject);
     final removed = {
       for (final id in (catalog['removed'] as List).cast<String>())
         driveKey(id): id,
     };
     final entries = <String, Map<String, dynamic>>{};
-    final backups = <String, ({DateTime time, Map<String, dynamic> row})>{};
-    void add(Map<String, dynamic> row, {bool fromVault = false}) {
+    void add(Map<String, dynamic> row) {
       final id = row['drive_subject'] as String;
       final key = driveKey(id);
       if (key.isEmpty || removed.containsKey(key)) return;
       final entry = entries.putIfAbsent(key, () => {'drive_subject': id});
       entry['drive_name'] ??= _text(row['drive_name']);
       entry['drive_emoji'] ??= _text(row['drive_emoji']);
-      final time = vaultBackupTime(row['last_backup_at']);
-      if (fromVault &&
-          !kIsWeb &&
-          mine(row['agent_subject']) &&
-          (id.startsWith('atomic:') || id.startsWith('did:ad:')) &&
-          time != null &&
-          _text(row['drive_pseudonym']) != null) {
-        final previous = backups[key];
-        if (previous == null || time.isAfter(previous.time)) {
-          backups[key] = (time: time, row: row);
-        }
-      }
     }
 
     for (final row
         in (catalog['drives'] as List).cast<Map<String, dynamic>>()) {
       add(row);
     }
-    for (final row in vault) {
-      final status = (row['status'] as String).toLowerCase();
-      if (status == 'active' || status == 'suspended') {
-        add(row, fromVault: true);
-      }
+    for (final row in vault.drives) {
+      add(row);
     }
     final rows = <AccountDrive>[
       for (final id in removed.values)
@@ -183,10 +143,11 @@ class AccountDrives {
     ];
     for (final entry in entries.entries) {
       final row = entry.value;
-      final backup = backups[entry.key]?.row;
+      final enrollment = kIsWeb ? null : vault.byDrive[entry.key];
+      final backup = enrollment?.row;
       final name = _text(row['drive_name']) ?? '';
       final emoji = _text(row['drive_emoji']);
-      if (backup == null) {
+      if (backup == null || enrollment?.time == null) {
         rows.add(AccountDrive(
             subject: row['drive_subject'] as String,
             name: name,
@@ -199,7 +160,7 @@ class AccountDrives {
           name: name,
           emoji: emoji,
           bytes: backup['used_bytes'] as int?,
-          lastBackup: backups[entry.key]!.time,
+          lastBackup: enrollment!.time,
           portal: api.origin,
           agent: subject,
           pseudonym: backup['drive_pseudonym'] as String,

@@ -7,7 +7,8 @@ import {
   render,
   screen,
 } from '@testing-library/react';
-import { Store } from '@tomic/lib';
+import { dataBrowser, Resource, Store } from '@tomic/lib';
+import { StoreContext } from '@tomic/react';
 import { ThemeProvider } from 'styled-components';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { buildTheme } from '../../styling';
@@ -38,7 +39,11 @@ vi.mock('../../hooks/useAllDrives', () => ({
     privateDrive: home,
     catalog: [
       { drive_subject: home, drive_name: 'Notes' },
-      { drive_subject: work, drive_name: 'Project' },
+      {
+        drive_subject: 'did:ad:work',
+        drive_name: 'Project',
+        drive_emoji: '📁',
+      },
     ],
     loading: false,
   }),
@@ -107,9 +112,11 @@ afterEach(() => {
 
 function showDrives() {
   render(
-    <ThemeProvider theme={buildTheme(false, '#1b50d8')}>
-      <DriveSettings />
-    </ThemeProvider>,
+    <StoreContext.Provider value={store}>
+      <ThemeProvider theme={buildTheme(false, '#1b50d8')}>
+        <DriveSettings />
+      </ThemeProvider>
+    </StoreContext.Provider>,
   );
 
   return {
@@ -125,21 +132,46 @@ function when(timestamp: number) {
   });
 }
 
-it('keeps confirmations and backup receipts on their own drives during a failed retry', async () => {
+function waitForBackup() {
+  return screen.findByTitle(title =>
+    title.includes(`Last Vault backup ${when(backup)}`),
+  );
+}
+
+it('uses the cached drive icon before the account emoji, even with a pending change', async () => {
+  const drive = new Resource(work);
+  await drive.set(dataBrowser.properties.emoji, '🎬', false);
+  drive.loading = false;
+  store.addResource(drive);
+  vi.spyOn(store, 'getDriveSyncStatus').mockReturnValue({
+    syncing: false,
+    pendingDirtyCount: 1,
+  });
+  const { project } = showDrives();
+  await waitForBackup();
+  expect(project.textContent).toContain('🎬');
+  expect(project.textContent).not.toContain('📁');
+  expect(project.title).toContain('1 change pending');
+});
+
+it('keeps sync and backup times in the right tooltips during a failed retry', async () => {
   const { notes, project } = showDrives();
-  await screen.findByText(`Last Vault backup ${when(backup)}`);
+  await waitForBackup();
   expect(vaults).toHaveBeenCalledTimes(1);
-  expect(notes.textContent).not.toContain('Last Vault backup');
+  expect(project.textContent).toContain('📁');
+  expect(project.textContent).not.toContain('Last Vault backup');
+  expect(notes.title).not.toContain('Last Vault backup');
   act(() => store.finishDriveSync(home, 1, synced));
-  expect(notes.textContent).toContain(`Last server sync ${when(synced)}`);
-  expect(project.textContent).not.toContain('Last server sync');
+  expect(notes.textContent).not.toContain('Last server sync');
+  expect(notes.title).toContain(`Last server sync ${when(synced)}`);
+  expect(project.title).not.toContain('Last server sync');
   act(() => store.startDriveSync(home));
-  expect(notes.textContent).toContain('Syncing…');
+  expect(notes.title).toContain('Syncing…');
   expect(screen.getByRole('status').textContent).toBe('Syncing drives…');
   act(() => store.failDriveSync(home, 'refused'));
-  expect(notes.textContent).toContain('Server sync failed');
-  expect(notes.textContent).toContain(when(synced));
-  expect(project.textContent).not.toContain('failed');
+  expect(notes.title).toContain('Server sync failed');
+  expect(notes.title).toContain(when(synced));
+  expect(project.title).not.toContain('failed');
   fireEvent.click(project);
   expect(select).toHaveBeenCalledWith(work);
 });
@@ -149,15 +181,15 @@ it('does not turn a Vault receipt into a server sync or keep it across logout', 
   vaults.mockResolvedValueOnce([]);
   const { project } = showDrives();
   await screen.findByText('Local');
-  expect(project.textContent).not.toContain('server sync');
-  expect(project.textContent).not.toContain('Last Vault backup');
+  expect(project.title).not.toContain('server sync');
+  expect(project.title).not.toContain('Last Vault backup');
   act(() => {
     backupChanged();
   });
-  await screen.findByText(`Last Vault backup ${when(backup)}`);
-  expect(project.textContent).not.toContain('server sync');
+  await waitForBackup();
+  expect(project.title).not.toContain('server sync');
   act(() => signedOut());
-  expect(project.textContent).not.toContain(when(backup));
+  expect(project.title).not.toContain(when(backup));
 });
 
 it('shows only this drive’s known counts, including blocked changes', async () => {
@@ -167,10 +199,11 @@ it('shows only this drive’s known counts, including blocked changes', async ()
       : { syncing: false },
   );
   const { notes, project } = showDrives();
-  await screen.findByText(`Last Vault backup ${when(backup)}`);
-  expect(project.textContent).toContain('2 changes pending');
-  expect(project.textContent).toContain('1 change blocked');
-  expect(notes.textContent).not.toMatch(/pending|blocked|up to date/i);
+  await waitForBackup();
+  expect(project.textContent).not.toMatch(/pending|blocked/);
+  expect(project.title).toContain('2 changes pending');
+  expect(project.title).toContain('1 change blocked');
+  expect(notes.title).not.toMatch(/pending|blocked|up to date/i);
 });
 
 it('distinguishes the Tauri embedded node from a remote server', async () => {
@@ -178,19 +211,20 @@ it('distinguishes the Tauri embedded node from a remote server', async () => {
   store.setServerUrl('http://localhost:9891', { connect: false });
   store.finishDriveSync(home, 1, synced);
   const { notes } = showDrives();
-  await screen.findByText(`Last Vault backup ${when(backup)}`);
-  expect(notes.textContent).toContain(`Last local sync ${when(synced)}`);
+  await waitForBackup();
+  expect(notes.title).toContain(`Last local sync ${when(synced)}`);
   expect(notes.textContent).not.toContain('Remote');
   act(() => store.setServerUrl('https://example.com', { connect: false }));
   act(() => store.finishDriveSync(home, 1, synced));
-  expect(notes.textContent).toContain(`Last server sync ${when(synced)}`);
+  expect(notes.textContent).not.toContain('Last server sync');
+  expect(notes.title).toContain(`Last server sync ${when(synced)}`);
   expect(notes.textContent).toContain('Remote');
 });
 
 it('keeps Vault receipts usable when Cloud Server is unavailable', async () => {
   hosting.mockRejectedValueOnce(new Error('offline'));
   const { project } = showDrives();
-  await screen.findByText(`Last Vault backup ${when(backup)}`);
+  await waitForBackup();
   expect(project.textContent).toContain('Cloud unknown');
   fireEvent.click(project);
   expect(select).toHaveBeenCalledWith(work);
@@ -211,9 +245,9 @@ it('ignores a late account reply after logout and backups from another agent', a
     { ...row, agent_subject: 'atomic:agent:own', drive_subject: home },
   ]);
   const { project, notes } = showDrives();
-  await screen.findByText(`Last Vault backup ${when(backup)}`);
-  expect(notes.textContent).toContain('Last Vault backup');
-  expect(project.textContent).not.toContain('Last Vault backup');
+  await waitForBackup();
+  expect(notes.title).toContain('Last Vault backup');
+  expect(project.title).not.toContain('Last Vault backup');
   const next = Promise.withResolvers<unknown[]>();
   vaults.mockReturnValueOnce(next.promise);
   await act(async () => {
@@ -222,8 +256,8 @@ it('ignores a late account reply after logout and backups from another agent', a
   expect(vaults).toHaveBeenCalledTimes(2);
   act(() => signedOut());
   await act(async () => next.resolve([row]));
-  expect(notes.textContent).not.toContain('Last Vault backup');
-  expect(project.textContent).not.toContain('Last Vault backup');
+  expect(notes.title).not.toContain('Last Vault backup');
+  expect(project.title).not.toContain('Last Vault backup');
 });
 
 it('shows only the latest valid, readable receipt across drive aliases', async () => {
@@ -242,8 +276,8 @@ it('shows only the latest valid, readable receipt across drive aliases', async (
     { ...row, drive_subject: home, last_backup_at: -1 },
   ]);
   const { project, notes } = showDrives();
-  await screen.findByText(`Last Vault backup ${when(backup)}`);
+  await waitForBackup();
   expect(project.textContent).toContain('Vault paused');
-  expect(notes.textContent).not.toContain('Last Vault backup');
-  expect(project.textContent).not.toContain('Invalid Date');
+  expect(notes.title).not.toContain('Last Vault backup');
+  expect(project.title).not.toContain('Invalid Date');
 });

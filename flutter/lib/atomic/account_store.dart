@@ -1,3 +1,4 @@
+import 'package:atomic_chat/atomic_chat.dart' show driveKey;
 import 'package:atomic_sync_ui/atomic_sync_ui.dart' as shared;
 import 'package:atomic_sync_flutter/atomic_sync_flutter.dart'
     show SecureAccountSessionStore;
@@ -9,6 +10,65 @@ import 'atomic_client.dart';
 import 'session.dart' show createSecureStorage;
 import 'sign_in_link.dart';
 
+/// The portal has used both Unix seconds and milliseconds.
+DateTime? vaultBackupTime(Object? value) {
+  if (value is! num || !value.isFinite || value <= 0) return null;
+  final ms = value > 100000000000 ? value : value * 1000;
+  if (ms > 8640000000000000) return null;
+  return DateTime.fromMillisecondsSinceEpoch(ms.toInt());
+}
+
+// Match atomic_lib::host::profiles::agent_key, including the two base64
+// alphabets used by older and newer clients. Drive IDs are case sensitive.
+String accountAgentKey(String subject) {
+  final id = subject.trim().split(RegExp('[?#]')).first;
+  final key = id.replaceFirst(
+    RegExp(
+        r'^(?:(?:atomic:|did:ad:)agent:|(?:https?://[^/]+|internal:(?:[^/]+:)?)/agents/)'),
+    '',
+  );
+  if (key == id) return id;
+  return key
+      .replaceFirst(RegExp(r'=+$'), '')
+      .replaceAll('-', '+')
+      .replaceAll('_', '/');
+}
+
+/// The picker lists every enrolled drive. For sync history and restore,
+/// both screens use the newest eligible backup belonging to this agent.
+class VaultEnrollments {
+  final drives = <Map<String, dynamic>>[];
+  final byDrive = <String, ({DateTime? time, Map<String, dynamic> row})>{};
+
+  VaultEnrollments(List<Map<String, dynamic>> rows, String? agent) {
+    final owner = agent == null ? null : accountAgentKey(agent);
+    for (final row in rows) {
+      final status = row['status']?.toString().toLowerCase();
+      if (status != 'active' && status != 'suspended') continue;
+      final id = row['drive_subject'];
+      if (id is! String) continue;
+      drives.add(row);
+      final subject = row['agent_subject'];
+      final pseudonym = row['drive_pseudonym'];
+      if (owner == null ||
+          subject is! String ||
+          accountAgentKey(subject) != owner ||
+          !(id.startsWith('atomic:') || id.startsWith('did:ad:')) ||
+          pseudonym is! String ||
+          pseudonym.trim().isEmpty) {
+        continue;
+      }
+      final key = driveKey(id);
+      final time = vaultBackupTime(row['last_backup_at']);
+      final previous = byDrive[key]?.time;
+      // An enrollment can be on before its first backup completes.
+      if (previous == null || (time != null && time.isAfter(previous))) {
+        byDrive[key] = (time: time, row: row);
+      }
+    }
+  }
+}
+
 /// What the person's managed account says about one workspace: the address it
 /// belongs to, and whether Cloud Vault (encrypted backup) and Cloud Server
 /// (a hosted, readable copy) are on for it.
@@ -18,16 +78,21 @@ class AccountSummary {
     required this.portal,
     this.vault,
     this.server,
+    this.vaultKnown = true,
+    this.serverKnown = true,
   });
 
   final String address;
   final Uri portal;
 
-  /// The drive's Cloud Vault enrollment as the control plane reports it, or
-  /// null when it is off (or could not be read).
+  /// An unreadable enrollment must not look like the service is off.
+  final bool vaultKnown;
+  final bool serverKnown;
+
+  /// The drive's Cloud Vault enrollment as the control plane reports it.
   final Map<String, dynamic>? vault;
 
-  /// The drive's Cloud Server enrollment, null when off.
+  /// The drive's Cloud Server enrollment.
   final Map<String, dynamic>? server;
 }
 
@@ -306,7 +371,7 @@ class AccountStore {
   /// An expired session is renewed with this device's agent once; when that
   /// fails the session is gone and the account shows as not linked.
   static Future<AccountSummary?> summary(String? drive,
-      {bool renewed = false}) async {
+      {String? agent, bool renewed = false}) async {
     final saved = await read();
     if (saved == null) return null;
     final origin = shared.AtomicAccountClient.sessionOrigin(saved);
@@ -319,26 +384,36 @@ class AccountStore {
       } on StateError catch (e) {
         if (renewed || e.message != expiredMessage) rethrow;
         await renewExpired();
-        return await summary(drive, renewed: true);
+        return await summary(drive, agent: agent, renewed: true);
       }
-      Future<Map<String, dynamic>?> forDrive(
+      final wanted = drive == null ? null : driveKey(drive);
+      final linked = me['linked_agent'];
+      final identity = agent ?? (linked is String ? linked : null);
+      Future<List<Map<String, dynamic>>?> readEnrollments(
           Future<List<Map<String, dynamic>>> list) async {
         try {
-          final all = await list;
-          return all
-              .where((e) => e['drive_subject'] == drive)
-              .where((e) => e['status'] != 'Disabled')
-              .firstOrNull;
+          return await list;
         } catch (_) {
           return null;
         }
       }
 
+      final vault = await readEnrollments(client.vaultDrives());
+      final servers = await readEnrollments(client.enrollments());
       return AccountSummary(
         address: (me['address'] ?? me['email']) as String,
         portal: origin,
-        vault: await forDrive(client.vaultDrives()),
-        server: await forDrive(client.enrollments()),
+        vaultKnown: vault != null && wanted != null && identity != null,
+        vault: vault == null
+            ? null
+            : VaultEnrollments(vault, identity).byDrive[wanted]?.row,
+        serverKnown: servers != null && wanted != null,
+        server: servers?.where((e) {
+          final id = e['drive_subject'];
+          return id is String &&
+              driveKey(id) == wanted &&
+              e['status']?.toString().toLowerCase() != 'disabled';
+        }).firstOrNull,
       );
     } finally {
       client.close();

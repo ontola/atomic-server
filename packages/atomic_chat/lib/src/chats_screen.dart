@@ -496,6 +496,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
     _shell?.sectionRequest.removeListener(_onSectionRequest);
     _shell?.homeSections.value = const [];
     _shell?.activity.value = null;
+    _shell?.activeDriveInfo.value = null;
     if (_shell?.onUser == _settings) _shell?.onUser = null;
     _feedChanged.dispose();
     _ownSwitcher.dispose();
@@ -522,6 +523,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
       if (d.name.isNotEmpty) knownDriveNames[driveKey(d.subject)] = d.name;
     }
     _driveList = sorted;
+    _shell?.activeDriveInfo.value = _currentDrive;
     _noteCount(HomeSection.drives, sorted.length);
     return sorted;
   }
@@ -1183,6 +1185,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
       _drive = d.subject;
     });
     _shell?.drive.value = d.subject;
+    _shell?.activeDriveInfo.value = d;
     noteDriveVisited(d.subject);
     _reload();
   }

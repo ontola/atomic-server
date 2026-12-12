@@ -3,7 +3,9 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:atomic_app/atomic/account_drives.dart';
+import 'package:atomic_app/atomic/account_store.dart';
 import 'package:atomic_chat/atomic_chat.dart';
+import 'package:atomic_sync_ui/atomic_sync_ui.dart' show MemoryAccountSessionStore;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -144,7 +146,7 @@ void main() {
     expect(phone.requests, 0);
   });
 
-  test('only the newest eligible backup supplies a time across aliases',
+  test('the picker and Sync page use the newest eligible backup across aliases',
       () async {
     phone.backups.first['last_backup_at'] = 1750000001000;
     phone.backups.addAll([
@@ -170,6 +172,41 @@ void main() {
     expect(drive.lastBackup!.millisecondsSinceEpoch, 1750000002000);
     expect(drive.subject, 'did:ad:remote');
     expect(phone.presigns, 0);
+
+    final previous = AccountStore.sessionStore;
+    addTearDown(() => AccountStore.store = previous);
+    AccountStore.store = MemoryAccountSessionStore();
+    await AccountStore.save(phone.session!);
+    final summary = await http.runWithClient(
+      () => AccountStore.summary(_drive, agent: 'did:ad:agent:owner'),
+      () => MockClient((request) async {
+        if (request.url.path == '/api/me') {
+          return _json({'address': 'demo@example.org'});
+        }
+        if (request.url.path == '/api/sync-enrollments') {
+          return _json([
+            {'drive_subject': _drive, 'status': 'Disabled'},
+            {'drive_subject': 'did:ad:remote', 'status': 'Active'},
+          ]);
+        }
+        return phone.serve(request);
+      }),
+    );
+    expect(summary!.vault?['last_backup_at'], 1750000002);
+    expect(summary.server?['status'], 'Active');
+    expect(phone.presigns, 0);
+
+    final partial = await http.runWithClient(
+      () => AccountStore.summary(_drive, agent: _me),
+      () => MockClient((request) async => switch (request.url.path) {
+            '/api/me' => _json({'address': 'demo@example.org'}),
+            '/api/sync-enrollments' => _json([]),
+            _ => http.Response('', 503),
+          }),
+    );
+    expect(partial!.vaultKnown, isFalse);
+    expect(partial.serverKnown, isTrue);
+    expect(partial.server, isNull);
   });
 
   test('an enrollment without a valid backup time stays unavailable', () async {

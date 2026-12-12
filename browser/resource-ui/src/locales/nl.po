@@ -3637,7 +3637,7 @@ msgstr "{0} wijzigingen konden niet worden gesynchroniseerd (geen toegang)"
 
 #. 0: pendingDirtyCount
 #. 0: status.pendingDirtyCount
-#: ../data-browser/src/components/Drives/DriveSyncDetails.tsx
+#: ../data-browser/src/components/Drives/useDriveSyncLabels.ts
 #: ../data-browser/src/components/SideBar/syncStatus.tsx
 msgid "{0} changes pending"
 msgstr "{0} wijzigingen in wachtrij"
@@ -3865,11 +3865,6 @@ msgstr "Bekijk en orden al je schijven."
 msgid "My drives"
 msgstr "Mijn schijven"
 
-#. 0: status.lastDriveSync.count.toLocaleString()
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "{0} resources · stored locally"
-msgstr "{0} resources · lokaal opgeslagen"
-
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "Embedded server · stored locally"
 msgstr "Ingebouwde server · lokaal opgeslagen"
@@ -3888,7 +3883,7 @@ msgid "{0}% used"
 msgstr "{0}% gebruikt"
 
 #: ../data-browser/src/components/Drives/DriveLoading.tsx
-#: ../data-browser/src/components/Drives/DriveSyncDetails.tsx
+#: ../data-browser/src/components/Drives/useDriveSyncLabels.ts
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
@@ -5333,18 +5328,12 @@ msgstr "{0} resources"
 msgid "{0} of {1}"
 msgstr "{0} van {1}"
 
-#. 0: syncedAgo
 #. 0: formatTimeAgo(new Date(lastSynced)) ?? 'just now'
 #. 0: formatTimeAgo(new Date(peer.lastSeen)) ?? 'just now'
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "Synced {0}"
 msgstr "Gesynchroniseerd {0}"
-
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "Synced just now"
-msgstr "Zojuist gesynchroniseerd"
 
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "This server"
@@ -5758,10 +5747,6 @@ msgstr "Vault instellen"
 #: ../data-browser/src/helpers/managed/driveHostingState.ts
 msgid "Vault paused"
 msgstr "Vault gepauzeerd"
-
-#: ../data-browser/src/components/SideBar/DriveSwitcher.tsx
-msgid "Storage and hosting"
-msgstr "Opslag en hosting"
 
 #: ../data-browser/src/components/SideBar/AccountMenu.tsx
 #: ../data-browser/src/components/SideBar/FeedbackButton.tsx
@@ -10776,11 +10761,6 @@ msgstr "Geen ander apparaat hoeft aan te staan"
 msgid "Nothing backed up to {0} yet"
 msgstr "Nog geen back-up gemaakt naar {0}"
 
-#. 0: formatTimeAgo(new Date(enrollment.last_backup_at * 1000)) ?? 'just now'
-#: ../data-browser/src/components/Vault/VaultPanel.tsx
-msgid "Backed up {0}"
-msgstr "Back-up gemaakt {0}"
-
 #. 0: PRODUCT_NAME
 #: ../data-browser/src/components/Vault/VaultPanel.tsx
 msgid "Backed up to {0}"
@@ -13141,6 +13121,7 @@ msgid "This secret belongs to a different agent. Paste the secret you just saved
 msgstr "Deze geheime sleutel hoort bij een andere agent. Plak de sleutel die je net voor dit account hebt bewaard."
 
 #: ../data-browser/src/actions/appActions.ts
+#: ../data-browser/src/components/SideBar/DriveSwitcher.tsx
 #: ../data-browser/src/routes/AppSettings.tsx
 msgid "Sync & devices"
 msgstr "Synchronisatie en apparaten"
@@ -14500,6 +14481,7 @@ msgid "Cloud Vault, Cloud Server, your plan and connecting a device."
 msgstr "Cloud Vault, Cloud Server, je abonnement en een apparaat koppelen."
 
 #: ../data-browser/src/components/Drives/DriveRow.tsx
+#: ../data-browser/src/components/SideBar/DriveSwitcher.tsx
 msgid "Current drive"
 msgstr "Huidige schijf"
 
@@ -14537,10 +14519,6 @@ msgstr "{0} verwijderen?"
 #: ../data-browser/src/components/Settings/AccountSettings.tsx
 msgid "Security"
 msgstr "Beveiliging"
-
-#: ../data-browser/src/components/SideBar/DriveSwitcher.tsx
-msgid "Local stays on your devices. Vault is encrypted backup. Cloud server hosts a readable copy. Remote is another connected server."
-msgstr "Lokaal blijft op je apparaten. Vault is een versleutelde back-up. Een cloudserver host een leesbare kopie. Extern is een andere verbonden server."
 
 #: ../data-browser/src/helpers/managed/driveHostingState.ts
 msgid "Cloud server"
@@ -14644,44 +14622,44 @@ msgstr "Schijven synchroniseren…"
 msgid "Loading drives…"
 msgstr "Schijven laden…"
 
-#: ../data-browser/src/components/Drives/DriveSyncDetails.tsx
+#: ../data-browser/src/components/Drives/useDriveSyncLabels.ts
 msgid "Local sync failed"
 msgstr "Lokale synchronisatie mislukt"
 
-#: ../data-browser/src/components/Drives/DriveSyncDetails.tsx
+#: ../data-browser/src/components/Drives/useDriveSyncLabels.ts
 msgid "Server sync failed"
 msgstr "Synchronisatie met de server mislukt"
 
 #. 0: blockedCount
-#: ../data-browser/src/components/Drives/DriveSyncDetails.tsx
+#: ../data-browser/src/components/Drives/useDriveSyncLabels.ts
 msgid "{0} changes blocked"
 msgstr "{0} wijzigingen geblokkeerd"
 
 #. 0: when
-#: ../data-browser/src/components/Drives/DriveSyncDetails.tsx
+#: ../data-browser/src/components/Drives/useDriveSyncLabels.ts
 msgid "Last local sync {0}"
 msgstr "Laatste lokale synchronisatie op {0}"
 
 #. 0: when
-#: ../data-browser/src/components/Drives/DriveSyncDetails.tsx
+#: ../data-browser/src/components/Drives/useDriveSyncLabels.ts
 msgid "Last server sync {0}"
 msgstr "Laatste synchronisatie met de server op {0}"
 
-#: ../data-browser/src/components/Drives/DriveSyncDetails.tsx
+#: ../data-browser/src/components/Drives/useDriveSyncLabels.ts
 msgid "No server sync confirmed"
 msgstr "Nog geen synchronisatie met de server bevestigd"
 
-#. 0: time(lastBackupAt)
-#: ../data-browser/src/components/Drives/DriveSyncDetails.tsx
+#. 0: time(timestamp)
+#: ../data-browser/src/components/Drives/useDriveSyncLabels.ts
 msgid "Last Vault backup {0}"
 msgstr "Laatste Vault-back-up op {0}"
 
 #. 0: blockedCount
-#: ../data-browser/src/components/Drives/DriveSyncDetails.tsx
+#: ../data-browser/src/components/Drives/useDriveSyncLabels.ts
 msgid "{0} change blocked"
 msgstr "{0} wijziging geblokkeerd"
 
 #. 0: pendingDirtyCount
-#: ../data-browser/src/components/Drives/DriveSyncDetails.tsx
+#: ../data-browser/src/components/Drives/useDriveSyncLabels.ts
 msgid "{0} change pending"
 msgstr "{0} wijziging in wachtrij"

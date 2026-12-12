@@ -568,6 +568,7 @@ class SyncRow extends StatelessWidget {
     super.key,
     required this.title,
     this.subtitle,
+    this.leading,
     this.icon,
     this.iconColor,
     this.trailing,
@@ -577,6 +578,7 @@ class SyncRow extends StatelessWidget {
 
   final String title;
   final String? subtitle;
+  final Widget? leading;
   final IconData? icon;
   final Color? iconColor;
   final Widget? trailing;
@@ -592,10 +594,11 @@ class SyncRow extends StatelessWidget {
         padding: const EdgeInsets.symmetric(
             horizontal: SyncGap.l, vertical: SyncGap.s),
         child: Row(children: [
-          if (icon != null) ...[
-            Icon(icon,
-                size: 24,
-                color: iconColor ?? (destructive ? c.textSecondary : c.main)),
+          if (leading != null || icon != null) ...[
+            leading ??
+                Icon(icon,
+                    size: 24,
+                    color: iconColor ?? (destructive ? c.textSecondary : c.main)),
             const SizedBox(width: SyncGap.m),
           ],
           Expanded(

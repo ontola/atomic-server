@@ -3,11 +3,7 @@ import { useStore } from '@tomic/react';
 import { canonicalIdentifier } from '@tomic/lib';
 import { hasManagedApi, managedFetch } from '../helpers/managed/api';
 import type { ManagedEnrollmentSummary } from '../helpers/managed/enrollmentApi';
-import {
-  canRestoreVaultEnrollment,
-  listVaultDrives,
-  type VaultEnrollment,
-} from '../helpers/managed/vault';
+import { vaultReceipts, listVaultDrives } from '../helpers/managed/vault';
 import {
   getManagedAccount,
   onManagedLogout,
@@ -22,7 +18,7 @@ import {
 type Services = {
   agent: string | undefined;
   servers: ManagedEnrollmentSummary[];
-  vaults: Map<string, Pick<VaultEnrollment, 'status' | 'last_backup_at'>>;
+  vaults: ReturnType<typeof vaultReceipts>;
   unavailable?: boolean;
 };
 
@@ -40,32 +36,6 @@ async function readServers(): Promise<ManagedEnrollmentSummary[]> {
   if (!Array.isArray(servers)) throw new Error('Invalid hosting status');
 
   return servers;
-}
-
-/** The most recent valid receipt can be on an older alias. Display only:
- * keep the enrollment selection used for restore and writes unchanged. */
-function indexVaults(rows: VaultEnrollment[]): Services['vaults'] {
-  const result: Services['vaults'] = new Map();
-
-  for (const row of rows) {
-    const key = canonicalIdentifier(row.drive_subject);
-    const previous = result.get(key);
-    const at = row.last_backup_at;
-    // The portal has reported both Unix seconds and milliseconds.
-    const ms = at && at > 100_000_000_000 ? at : Number(at) * 1000;
-    const valid =
-      canRestoreVaultEnrollment(row) &&
-      typeof at === 'number' &&
-      ms > 0 &&
-      ms <= 8_640_000_000_000_000;
-    const time = valid ? ms : null;
-
-    if (!previous || (time ?? 0) > (previous.last_backup_at ?? 0)) {
-      result.set(key, { status: row.status, last_backup_at: time });
-    }
-  }
-
-  return result;
 }
 
 async function readServices(agent: string | undefined): Promise<Services> {
@@ -88,8 +58,9 @@ async function readServices(agent: string | undefined): Promise<Services> {
     agent,
     servers:
       servers.status === 'fulfilled' ? servers.value.filter(belongs) : [],
-    vaults: indexVaults(
-      vaults.status === 'fulfilled' ? vaults.value.filter(belongs) : [],
+    vaults: vaultReceipts(
+      vaults.status === 'fulfilled' ? vaults.value : [],
+      agent,
     ),
     unavailable: servers.status === 'rejected' || vaults.status === 'rejected',
   };

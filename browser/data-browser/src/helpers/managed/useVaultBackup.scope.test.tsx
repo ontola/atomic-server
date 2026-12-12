@@ -25,6 +25,14 @@ it('refreshes rotated keys and keeps Vault actions scoped to the selected drive'
   } as never);
   vi.spyOn(vault, 'listVaultDrives').mockImplementation(async () => [
     enrollment('atomic:first', 'first', epoch),
+    // A newer receipt belongs to a legacy alias. It must not change which
+    // enrollment an action uses, or pick up the other agent's timestamp.
+    { ...enrollment('did:ad:first', 'legacy', 1), last_backup_at: 1700000000 },
+    {
+      ...enrollment('atomic:first', 'other', 1),
+      agent_subject: 'atomic:agent:other',
+      last_backup_at: 1800000000,
+    },
     enrollment('atomic:second', 'second', 1),
   ]);
   vi.spyOn(vault, 'getVaultState').mockResolvedValue({} as never);
@@ -58,6 +66,7 @@ it('refreshes rotated keys and keeps Vault actions scoped to the selected drive'
   await waitFor(() =>
     expect(hook.result.current.status).toMatchObject({
       enrollment: { drive_pseudonym: 'first' },
+      lastBackupAt: 1700000000000,
     }),
   );
   await act(async () => {
@@ -93,6 +102,7 @@ it('refreshes rotated keys and keeps Vault actions scoped to the selected drive'
   await waitFor(() =>
     expect(hook.result.current.status).toMatchObject({
       enrollment: { drive_pseudonym: 'second' },
+      lastBackupAt: 1000,
     }),
   );
   await act(async () => {

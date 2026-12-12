@@ -1,6 +1,12 @@
 import { useEffect, useState, type MouseEvent } from 'react';
 import { server } from '@tomic/react';
-import { FaCaretDown, FaGear, FaPlus, FaCloud } from 'react-icons/fa6';
+import {
+  FaCaretDown,
+  FaGear,
+  FaPlus,
+  FaArrowsRotate,
+  FaCheck,
+} from 'react-icons/fa6';
 import { useSettings } from '../../helpers/AppSettings';
 import { constructOpenURL } from '../../helpers/navigation';
 import { useDriveHistory } from '../../hooks/useDriveHistory';
@@ -15,7 +21,7 @@ import { buildDefaultTrigger } from '@tomic/resource-ui/components/Dropdown/Defa
 import type { DropdownTriggerComponent } from '@tomic/ui/components/Dropdown/DropdownTrigger';
 import { useNewResourceUI } from '../forms/NewForm/useNewResourceUI';
 import { useNavigateWithTransition } from '../../hooks/useNavigateWithTransition';
-import { DriveGlyph, DriveSummary, useDriveEntries } from '../Drives/DriveRow';
+import { DriveGlyph, useDriveEntries } from '../Drives/DriveRow';
 import { DriveLoading } from '../Drives/DriveLoading';
 import { useDriveMenu } from '../Drives/DriveMenu';
 
@@ -72,9 +78,12 @@ export function DriveSwitcher({
     ...entries.map((entry, i) => ({
       id: entry.subject,
       label: entry.label,
-      helper: `Switch to ${entry.label}`,
+      truncate: true,
+      helper: [`Switch to ${entry.label}`, entry.hint].join('\n'),
       icon: <DriveGlyph entry={entry} />,
-      labelContent: <DriveSummary entry={entry} compact />,
+      suffix: entry.selected ? (
+        <FaCheck aria-label='Current drive' />
+      ) : undefined,
       searchOnly: i >= MAX_SHOWN_DRIVES,
       onClick: (): void => switchTo(entry.subject),
       onContextMenu: (e: MouseEvent) => openMenu(entry, e),
@@ -100,10 +109,8 @@ export function DriveSwitcher({
     },
     {
       id: 'drive-hosting',
-      label: 'Storage and hosting',
-      icon: <FaCloud />,
-      helper:
-        'Local stays on your devices. Vault is encrypted backup. Cloud server hosts a readable copy. Remote is another connected server.',
+      label: 'Sync & devices',
+      icon: <FaArrowsRotate />,
       onClick: () =>
         navigate(`${paths.sync}&drive=${encodeURIComponent(drive ?? '')}`),
     },

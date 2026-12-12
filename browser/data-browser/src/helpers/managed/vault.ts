@@ -2,6 +2,7 @@ import {
   AGENT_VAULT_PROOF_MESSAGE,
   decodeB64,
   canonicalizeScheme,
+  canonicalIdentifier,
 } from '@tomic/lib';
 import { managedFetch } from './api';
 import { formatBytes } from '../formatBytes';
@@ -843,6 +844,40 @@ export function canRestoreVaultEnrollment(
   enrollment: VaultEnrollment,
 ): boolean {
   return enrollment.status === 'active' || enrollment.status === 'suspended';
+}
+
+// The portal has reported both Unix seconds and milliseconds. Only a
+// readable enrollment with a valid date is evidence of a past backup.
+function vaultBackupTime(row: VaultEnrollment): number | null {
+  const at = row.last_backup_at;
+  if (!canRestoreVaultEnrollment(row) || typeof at !== 'number') return null;
+  const ms = at > 100_000_000_000 ? at : at * 1000;
+
+  return ms > 0 && ms <= 8_640_000_000_000_000 ? ms : null;
+}
+
+/** The most recent valid receipt can be on an older alias. Display only:
+ * keep the enrollment selection used for restore and writes unchanged. */
+export function vaultReceipts(rows: VaultEnrollment[], agent?: string | null) {
+  const result = new Map<
+    string,
+    Pick<VaultEnrollment, 'status' | 'last_backup_at'>
+  >();
+  const owner = agent && canonicalIdentifier(agent);
+
+  for (const row of rows) {
+    if (row.agent_subject && canonicalIdentifier(row.agent_subject) !== owner)
+      continue;
+    const key = canonicalIdentifier(row.drive_subject);
+    const previous = result.get(key);
+    const time = vaultBackupTime(row);
+
+    if (!previous || (time ?? 0) > (previous.last_backup_at ?? 0)) {
+      result.set(key, { status: row.status, last_backup_at: time });
+    }
+  }
+
+  return result;
 }
 
 /** Match stored legacy subjects without changing the enrollment's pseudonym. */

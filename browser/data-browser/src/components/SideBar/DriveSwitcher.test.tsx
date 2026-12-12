@@ -150,7 +150,7 @@ it('keeps the picker usable while drives load, sync and settle', async () => {
   act(finish);
 });
 
-it('renders live status without changing how drive names and plain menu actions filter', async () => {
+it('keeps live status in the tooltip and filters by drive name or action', async () => {
   loading = false;
   const status = vi.spyOn(store, 'getDriveSyncStatus');
   vi.stubGlobal('matchMedia', () => ({ matches: false }));
@@ -160,11 +160,20 @@ it('renders live status without changing how drive names and plain menu actions 
   fireEvent.click(screen.getByTitle('Switch Drive'));
   const search = await screen.findByRole('textbox');
   act(() => store.finishDriveSync(drive, 4, Date.now()));
-  expect(screen.getByRole('menuitem', { name: /Notes/ }).textContent).toContain(
-    'Last server sync',
-  );
+  const item = screen.getByRole('menuitem', {
+    name: /Notes/,
+    description: /Last server sync/,
+  });
+  expect(item.textContent).toBe('Notes');
+  expect(item.title).toContain('Local');
+  expect(search.getAttribute('aria-activedescendant')).toBe(item.id);
+  expect(screen.getByRole('menuitem', { name: 'Sync & devices' })).toBeTruthy();
+  act(() => store.failDriveSync(drive, 'refused'));
+  expect(item.title).toContain('Server sync failed');
+  expect(item.textContent).toBe('Notes');
   fireEvent.change(search, { target: { value: 'Last server sync' } });
   expect(screen.queryByText('Notes')).toBeNull();
+  expect(search.hasAttribute('aria-activedescendant')).toBe(false);
   fireEvent.change(search, { target: { value: 'View all' } });
   expect(screen.getByRole('menuitem').textContent).toBe('View all drives');
   fireEvent.change(search, { target: { value: 'notes' } });

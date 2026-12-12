@@ -18,12 +18,15 @@ import 'package:atomic_chat/atomic_chat.dart'
         openResourceView,
         BackgroundActivity,
         BackgroundState,
+        DriveAvatar,
+        DriveInfo,
+        DriveSyncStatus,
+        driveKey,
         showFeedbackDialog,
         timeAgo,
         ToastScope;
 
 import '../assistant/atomic_assistant_api.dart';
-import '../atomic/account_drives.dart';
 import '../atomic/account_store.dart';
 import '../atomic/background_sync.dart';
 import '../atomic/link_account.dart';
@@ -116,6 +119,8 @@ const portalChromeCss = 'nav.topbar{display:none!important}';
 /// Pops with true when the person signed out.
 class SyncScreen extends StatefulWidget {
   final shared.AtomicSettingsBackend? backend;
+  final Future<Map<String, DriveSyncStatus>> Function(List<String> drives)?
+      loadDriveStatuses;
   final Future<AccountSummary?> Function(String? drive)? loadAccount;
   final Future<void> Function(BuildContext context, String portal)? linkAccount;
 
@@ -159,6 +164,7 @@ class SyncScreen extends StatefulWidget {
     this.onSignedInAsOther,
     this.signInPage,
     this.backend,
+    this.loadDriveStatuses,
     this.loadAccount,
     this.linkAccount,
     this.loadCredits,
@@ -191,6 +197,26 @@ class _SyncScreenState extends State<SyncScreen> {
   void _syncChanged() {
     final syncing = _activity.value.syncingDrives;
     if (syncing != _syncingDrives) setState(() => _syncingDrives = syncing);
+  }
+
+  Future<String?> _driveStatus(String drive) async {
+    final load = widget.loadDriveStatuses ??
+        const AtomicAssistantApi().driveSyncStatuses;
+    final status = (await load([drive]))[drive];
+    if (status == null) return null;
+    final pending = status.pendingChanges;
+    final blocked = status.blockedChanges;
+    final counts = [
+      if (pending != null && pending > 0) '$pending\u00a0pending',
+      if (blocked != null && blocked > 0) '$blocked\u00a0blocked',
+    ];
+    return [
+      if (status.lastSync case final last?)
+        'Last sync ${timeAgo(last.millisecondsSinceEpoch)}'
+      else
+        'No sync confirmed',
+      if (counts.isNotEmpty) counts.join(' · '),
+    ].join(counts.length > 1 ? '\n' : ' · ');
   }
 
   @override
@@ -281,6 +307,22 @@ class _SyncScreenState extends State<SyncScreen> {
   Widget build(BuildContext context) {
     final c = shared.syncColors(context);
     final shell = ShellScope.maybeOf(context);
+
+    // The home already reads these pictures. The shell can switch drives
+    // before its new picture arrives, so never reuse another drive's icon.
+    Widget driveAvatar(String subject, double size) {
+      if (shell == null) return DriveAvatar(drive: null, size: size);
+      return ValueListenableBuilder<DriveInfo?>(
+        valueListenable: shell.activeDriveInfo,
+        builder: (context, drive, _) => DriveAvatar(
+          drive: drive != null && driveKey(drive.subject) == driveKey(subject)
+              ? drive
+              : null,
+          size: size,
+        ),
+      );
+    }
+
     return Scaffold(
       backgroundColor: c.bgBody,
       // The user panel: the page is about you and your devices; the web
@@ -311,6 +353,11 @@ class _SyncScreenState extends State<SyncScreen> {
             key: ValueKey(shell?.drive.value),
             backend: _backend,
             syncingDrives: _syncingDrives,
+            driveAvatarBuilder: driveAvatar,
+            loadDriveStatus:
+                _backend is AppSettingsBackend || widget.loadDriveStatuses != null
+                    ? _driveStatus
+                    : null,
             openDrives: shell == null
                 ? null
                 : () => shell.openHomeSection(HomeSection.drives),
@@ -321,6 +368,7 @@ class _SyncScreenState extends State<SyncScreen> {
             onSignedOut: () => Navigator.of(context).pop(true),
             onCopied: _copied,
             accountBuilder: (context, info) => _AccountSection(
+              key: ValueKey((info.agent?.subject, info.activeDrive)),
               backend: _backend,
               info: info,
               loadAccount: widget.loadAccount,
@@ -394,6 +442,7 @@ class _AccountSection extends StatefulWidget {
   final Widget Function(ResourceWebView page)? portalPage;
 
   const _AccountSection({
+    super.key,
     required this.backend,
     required this.info,
     this.loadAccount,
@@ -417,6 +466,7 @@ class _AccountSectionState extends State<_AccountSection> {
   /// only place an account can be linked from.
   String? _portal;
   bool _openingPortal = false;
+  int _read = 0;
 
   @override
   void initState() {
@@ -458,17 +508,20 @@ class _AccountSectionState extends State<_AccountSection> {
   }
 
   Future<void> _loadAccount() async {
+    final read = ++_read;
     AccountSummary? account;
     String? accountError;
     String? portal;
     try {
-      account = await (widget.loadAccount ??
-          AccountStore.summary)(widget.info.activeDrive);
+      final drive = widget.info.activeDrive;
+      account = await (widget.loadAccount?.call(drive) ??
+          AccountStore.summary(drive, agent: widget.info.agent?.subject));
     } catch (e) {
       accountError = '$e';
     }
+    if (!mounted || read != _read) return;
     if (account == null) portal = await _findPortal();
-    if (!mounted) return;
+    if (!mounted || read != _read) return;
     setState(() {
       _account = account;
       _accountError = accountError;
@@ -587,14 +640,20 @@ class _AccountSectionState extends State<_AccountSection> {
       shared.SyncRow(
         icon: Icons.shield_outlined,
         title: 'Cloud Vault',
-        subtitle:
-            vault == null ? 'Off for ${_driveLabel()}' : _vaultLine(vault),
+        subtitle: !account.vaultKnown
+            ? 'Status unavailable'
+            : vault == null
+                ? 'Off for ${_driveLabel()}'
+                : _vaultLine(vault),
       ),
       shared.SyncRow(
         icon: Icons.cloud_outlined,
         title: 'Cloud Server',
-        subtitle:
-            server == null ? 'Off for ${_driveLabel()}' : _serverLine(server),
+        subtitle: !account.serverKnown
+            ? 'Status unavailable'
+            : server == null
+                ? 'Off for ${_driveLabel()}'
+                : _serverLine(server),
       ),
       _aiSettingsRow,
       shared.SyncRow(

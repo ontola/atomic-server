@@ -95,13 +95,48 @@ void main() {
 
     final shell =
         tester.widget<ShellScope>(find.byType(ShellScope).first).controller;
+    expect(shell.activeDriveInfo.value, _home);
     shell.drive.value = 'did:ad:work';
     await tester.pumpAndSettle();
 
     expect(api.activeSet, ['did:ad:work']);
     expect(_header(tester), 'Work');
+    expect(shell.activeDriveInfo.value, _work);
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(seconds: 6));
+  });
+
+  testWidgets('the hold menu, header and sync page share the drive picture',
+      (tester) async {
+    const studio = (
+      subject: 'did:ad:studio',
+      name: 'Studio',
+      emoji: '🎨',
+      picture: ResourcePicture(file: 'did:ad:studio-picture')
+    );
+    final api = FakeApi(driveList: const [_home, studio]);
+    await tester.pumpWidget(_shell(api));
+    await tester.pumpAndSettle();
+    final shell =
+        tester.widget<ShellScope>(find.byType(ShellScope).first).controller;
+    final picture = find.byWidgetPredicate(
+        (w) => w is RowLeading && w.image?.file == studio.picture.file);
+    final gesture = await _hold(tester, 'current-drive-switch');
+    expect(picture, findsOneWidget);
+    await _releaseOn(tester, gesture, 'Studio');
+    expect(shell.activeDriveInfo.value, studio);
+    expect(
+        find.descendant(
+            of: find.byKey(const Key('current-drive-header')),
+            matching: picture),
+        findsOneWidget);
+    await tester.tap(find.byKey(const Key('current-drive-switch')));
+    await tester.pumpAndSettle();
+    expect(
+        find.descendant(
+            of: find.byKey(const Key('drive-switcher-row-did:ad:studio')),
+            matching: picture),
+        findsOneWidget);
   });
 
   testWidgets('holding the drive lists the others; letting go on one switches',
@@ -208,8 +243,7 @@ void main() {
     await tester.pump(const Duration(seconds: 6));
   });
 
-  testWidgets('the switcher offers New drive above the drives',
-      (tester) async {
+  testWidgets('the switcher offers New drive above the drives', (tester) async {
     await tester.pumpWidget(_shell(_Api({})));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('current-drive-switch')));
@@ -258,7 +292,8 @@ void main() {
     expect(api.activeSet, isEmpty);
   });
 
-  testWidgets('on a phone, picking a drive in the switcher only changes the sidebar',
+  testWidgets(
+      'on a phone, picking a drive in the switcher only changes the sidebar',
       (tester) async {
     final api = _Api({});
     await tester.pumpWidget(_shell(api));

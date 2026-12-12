@@ -3637,7 +3637,7 @@ msgstr "{0} changes could not sync (no access)"
 
 #. 0: pendingDirtyCount
 #. 0: status.pendingDirtyCount
-#: ../data-browser/src/components/Drives/DriveSyncDetails.tsx
+#: ../data-browser/src/components/Drives/useDriveSyncLabels.ts
 #: ../data-browser/src/components/SideBar/syncStatus.tsx
 msgid "{0} changes pending"
 msgstr "{0} changes pending"
@@ -3865,11 +3865,6 @@ msgstr "View and organize all your drives."
 msgid "My drives"
 msgstr "My drives"
 
-#. 0: status.lastDriveSync.count.toLocaleString()
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "{0} resources · stored locally"
-msgstr "{0} resources · stored locally"
-
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "Embedded server · stored locally"
 msgstr "Embedded server · stored locally"
@@ -3888,7 +3883,7 @@ msgid "{0}% used"
 msgstr "{0}% used"
 
 #: ../data-browser/src/components/Drives/DriveLoading.tsx
-#: ../data-browser/src/components/Drives/DriveSyncDetails.tsx
+#: ../data-browser/src/components/Drives/useDriveSyncLabels.ts
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
@@ -5333,18 +5328,12 @@ msgstr "{0} resources"
 msgid "{0} of {1}"
 msgstr "{0} of {1}"
 
-#. 0: syncedAgo
 #. 0: formatTimeAgo(new Date(lastSynced)) ?? 'just now'
 #. 0: formatTimeAgo(new Date(peer.lastSeen)) ?? 'just now'
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "Synced {0}"
 msgstr "Synced {0}"
-
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "Synced just now"
-msgstr "Synced just now"
 
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "This server"
@@ -5758,10 +5747,6 @@ msgstr "Vault setup"
 #: ../data-browser/src/helpers/managed/driveHostingState.ts
 msgid "Vault paused"
 msgstr "Vault paused"
-
-#: ../data-browser/src/components/SideBar/DriveSwitcher.tsx
-msgid "Storage and hosting"
-msgstr "Storage and hosting"
 
 #: ../data-browser/src/components/SideBar/AccountMenu.tsx
 #: ../data-browser/src/components/SideBar/FeedbackButton.tsx
@@ -10776,11 +10761,6 @@ msgstr "No need for another device to be awake"
 msgid "Nothing backed up to {0} yet"
 msgstr "Nothing backed up to {0} yet"
 
-#. 0: formatTimeAgo(new Date(enrollment.last_backup_at * 1000)) ?? 'just now'
-#: ../data-browser/src/components/Vault/VaultPanel.tsx
-msgid "Backed up {0}"
-msgstr "Backed up {0}"
-
 #. 0: PRODUCT_NAME
 #: ../data-browser/src/components/Vault/VaultPanel.tsx
 msgid "Backed up to {0}"
@@ -13141,6 +13121,7 @@ msgid "This secret belongs to a different agent. Paste the secret you just saved
 msgstr "This secret belongs to a different agent. Paste the secret you just saved for this account."
 
 #: ../data-browser/src/actions/appActions.ts
+#: ../data-browser/src/components/SideBar/DriveSwitcher.tsx
 #: ../data-browser/src/routes/AppSettings.tsx
 msgid "Sync & devices"
 msgstr "Sync & devices"
@@ -14500,6 +14481,7 @@ msgid "Cloud Vault, Cloud Server, your plan and connecting a device."
 msgstr "Cloud Vault, Cloud Server, your plan and connecting a device."
 
 #: ../data-browser/src/components/Drives/DriveRow.tsx
+#: ../data-browser/src/components/SideBar/DriveSwitcher.tsx
 msgid "Current drive"
 msgstr "Current drive"
 
@@ -14537,10 +14519,6 @@ msgstr "Delete {0}?"
 #: ../data-browser/src/components/Settings/AccountSettings.tsx
 msgid "Security"
 msgstr "Security"
-
-#: ../data-browser/src/components/SideBar/DriveSwitcher.tsx
-msgid "Local stays on your devices. Vault is encrypted backup. Cloud server hosts a readable copy. Remote is another connected server."
-msgstr "Local stays on your devices. Vault is encrypted backup. Cloud server hosts a readable copy. Remote is another connected server."
 
 #: ../data-browser/src/helpers/managed/driveHostingState.ts
 msgid "Cloud server"
@@ -14644,44 +14622,44 @@ msgstr "Syncing drives…"
 msgid "Loading drives…"
 msgstr "Loading drives…"
 
-#: ../data-browser/src/components/Drives/DriveSyncDetails.tsx
+#: ../data-browser/src/components/Drives/useDriveSyncLabels.ts
 msgid "Local sync failed"
 msgstr "Local sync failed"
 
-#: ../data-browser/src/components/Drives/DriveSyncDetails.tsx
+#: ../data-browser/src/components/Drives/useDriveSyncLabels.ts
 msgid "Server sync failed"
 msgstr "Server sync failed"
 
 #. 0: blockedCount
-#: ../data-browser/src/components/Drives/DriveSyncDetails.tsx
+#: ../data-browser/src/components/Drives/useDriveSyncLabels.ts
 msgid "{0} changes blocked"
 msgstr "{0} changes blocked"
 
 #. 0: when
-#: ../data-browser/src/components/Drives/DriveSyncDetails.tsx
+#: ../data-browser/src/components/Drives/useDriveSyncLabels.ts
 msgid "Last local sync {0}"
 msgstr "Last local sync {0}"
 
 #. 0: when
-#: ../data-browser/src/components/Drives/DriveSyncDetails.tsx
+#: ../data-browser/src/components/Drives/useDriveSyncLabels.ts
 msgid "Last server sync {0}"
 msgstr "Last server sync {0}"
 
-#: ../data-browser/src/components/Drives/DriveSyncDetails.tsx
+#: ../data-browser/src/components/Drives/useDriveSyncLabels.ts
 msgid "No server sync confirmed"
 msgstr "No server sync confirmed"
 
-#. 0: time(lastBackupAt)
-#: ../data-browser/src/components/Drives/DriveSyncDetails.tsx
+#. 0: time(timestamp)
+#: ../data-browser/src/components/Drives/useDriveSyncLabels.ts
 msgid "Last Vault backup {0}"
 msgstr "Last Vault backup {0}"
 
 #. 0: blockedCount
-#: ../data-browser/src/components/Drives/DriveSyncDetails.tsx
+#: ../data-browser/src/components/Drives/useDriveSyncLabels.ts
 msgid "{0} change blocked"
 msgstr "{0} change blocked"
 
 #. 0: pendingDirtyCount
-#: ../data-browser/src/components/Drives/DriveSyncDetails.tsx
+#: ../data-browser/src/components/Drives/useDriveSyncLabels.ts
 msgid "{0} change pending"
 msgstr "{0} change pending"
