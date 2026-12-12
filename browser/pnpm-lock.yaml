@@ -335,8 +335,8 @@ importers:
         specifier: 2.22.4
         version: 2.22.4(@types/dom-mediacapture-record@1.0.22)
       loro-crdt:
-        specifier: ^1.12.1
-        version: 1.12.1
+        specifier: ~1.18.0
+        version: 1.18.0
       ollama-ai-provider-v2:
         specifier: ^3.5.1
         version: 3.5.1(ai@6.0.191(zod@4.4.3))(zod@4.4.3)
@@ -481,7 +481,7 @@ importers:
         version: 17.0.5
       loro-prosemirror:
         specifier: ^0.4.3
-        version: 0.4.3(patch_hash=cfeb56b4474c59fdd4a3feb56f010825ca89494fca7a5bb422aef1a84e626bf8)(loro-crdt@1.12.1)
+        version: 0.4.3(patch_hash=cfeb56b4474c59fdd4a3feb56f010825ca89494fca7a5bb422aef1a84e626bf8)(loro-crdt@1.18.0)
       oxc-transform-react:
         specifier: 0.145.0
         version: 0.145.0
@@ -624,8 +624,8 @@ importers:
         specifier: ^2.1.0
         version: 2.1.0
       loro-crdt:
-        specifier: ^1.12.1
-        version: 1.12.1
+        specifier: ~1.18.0
+        version: 1.18.0
       rrule:
         specifier: 2.8.1
         version: 2.8.1
@@ -704,8 +704,8 @@ importers:
         specifier: workspace:*
         version: link:../lib
       loro-crdt:
-        specifier: ^1.12.1
-        version: 1.12.1
+        specifier: ~1.18.0
+        version: 1.18.0
       react:
         specifier: ^19.2.6
         version: 19.2.6
@@ -852,11 +852,11 @@ importers:
         specifier: 4.3.3
         version: 4.3.3
       loro-crdt:
-        specifier: ^1.12.1
-        version: 1.12.1
+        specifier: ~1.18.0
+        version: 1.18.0
       loro-prosemirror:
         specifier: ^0.4.3
-        version: 0.4.3(patch_hash=cfeb56b4474c59fdd4a3feb56f010825ca89494fca7a5bb422aef1a84e626bf8)(loro-crdt@1.12.1)
+        version: 0.4.3(patch_hash=cfeb56b4474c59fdd4a3feb56f010825ca89494fca7a5bb422aef1a84e626bf8)(loro-crdt@1.18.0)
       polished:
         specifier: ^4.3.1
         version: 4.3.1
@@ -1120,8 +1120,8 @@ importers:
         specifier: ^30.1.0
         version: 30.1.0(@noble/hashes@2.2.0)
       loro-crdt:
-        specifier: ^1.12.1
-        version: 1.12.1
+        specifier: ~1.18.0
+        version: 1.18.0
       typescript:
         specifier: ^6.0.3
         version: 6.0.3
@@ -4343,6 +4343,7 @@ packages:
   '@sentry/cli@2.58.6':
     resolution: {integrity: sha512-baBcNPLLfUi9WuL+Tpri9BFaAdvugZIKelC5X0tt0Zdy+K0K+PCVSrnNmwMWU/HyaF/SEv6b6UHnXIdqanBlcg==}
     engines: {node: '>= 10'}
+    deprecated: Use the sentry package instead.
     hasBin: true
 
   '@sentry/conventions@0.16.0':
@@ -6422,6 +6423,7 @@ packages:
   dts-resolver@3.0.0:
     resolution: {integrity: sha512-1T1f+z+4tl9XD+m+0HBgWoL/nm0bOIffyWaUuUSBlFg/86IWvfx+wjNaO/ybU0AJzG9/Mi5hBUgGV6zCmWEN7Q==}
     engines: {node: ^22.18.0 || >=24.0.0}
+    deprecated: 'Deprecated: oxc-resolver now has a built-in .d.ts resolver. Use ResolverFactory#resolveDtsSync from oxc-resolver >= 11.25.0 instead. See https://github.com/sxzz/dts-resolver#migration'
     peerDependencies:
       oxc-resolver: '>=11.0.0'
     peerDependenciesMeta:
@@ -7090,6 +7092,7 @@ packages:
   glob@13.0.6:
     resolution: {integrity: sha512-Wjlyrolmm8uDpm/ogGyXZXb1Z+Ca2B8NbJwqBVg0axK9GbBeoS7yGV6vjXnYdGm6X53iehEuxxbyiKp8QmN4Vw==}
     engines: {node: 18 || 20 || >=22}
+    deprecated: Old versions of glob are not supported, and contain widely publicized security vulnerabilities, which have been fixed in the current version. Please update. Support for old versions may be purchased (at exorbitant rates) by contacting i@izs.me
 
   global-directory@4.0.1:
     resolution: {integrity: sha512-wHTUcDUoZ1H5/0iVqEudYW4/kAlN5cZ3j/bXn0Dpbizl9iaUVeWSHqiOjsgk6OW2bkLclbBjzewBz6weQ1zA2Q==}
@@ -8039,8 +8042,8 @@ packages:
     resolution: {integrity: sha512-lyuxPGr/Wfhrlem2CL/UcnUc1zcqKAImBDzukY7Y5F/yQiNdko6+fRLevlw1HgMySw7f611UIY408EtxRSoK3Q==}
     hasBin: true
 
-  loro-crdt@1.12.1:
-    resolution: {integrity: sha512-iHDGq4RaTHr6CFbXqV91ngKyVlB2NuYXz0q9t0Dedr8sQnbcPNdFs4DaqzDNP1jojuygFvYv12gt407M22OeQg==}
+  loro-crdt@1.18.0:
+    resolution: {integrity: sha512-e/96j7B6MUMVc+AilrY6c/Q4+0uNGhBIqhRosadqeEM1d9+IMpxYKy2mL22NIj6ILuZfP0fF5cYTkipxgbddHg==}
 
   loro-prosemirror@0.4.3:
     resolution: {integrity: sha512-stAWIWs54LfXx0mvCzXF02XpEv9AKgrhSBPt44eT4SsrBEWZaq0jTFuzs8EyBmipBBcuC2ooRRX4NQjwSeQl9Q==}
@@ -8106,6 +8109,7 @@ packages:
   marked-terminal@7.3.0:
     resolution: {integrity: sha512-t4rBvPsHc57uE/2nJOLmMbZCQ4tgAccAED3ngXQqW6g+TxA488JzJ+FK3lQkzBQOI1mRV/r/Kq+1ZlJ4D0owQw==}
     engines: {node: '>=16.0.0'}
+    deprecated: Contains a bug, please upgrade to 7.3.1
     peerDependencies:
       marked: '>=1 <16'
 
@@ -18318,12 +18322,12 @@ snapshots:
     dependencies:
       js-tokens: 4.0.0
 
-  loro-crdt@1.12.1: {}
+  loro-crdt@1.18.0: {}
 
-  loro-prosemirror@0.4.3(patch_hash=cfeb56b4474c59fdd4a3feb56f010825ca89494fca7a5bb422aef1a84e626bf8)(loro-crdt@1.12.1):
+  loro-prosemirror@0.4.3(patch_hash=cfeb56b4474c59fdd4a3feb56f010825ca89494fca7a5bb422aef1a84e626bf8)(loro-crdt@1.18.0):
     dependencies:
       lib0: 0.2.117
-      loro-crdt: 1.12.1
+      loro-crdt: 1.18.0
       prosemirror-model: 1.25.11
       prosemirror-state: 1.4.4
       prosemirror-view: 1.42.3

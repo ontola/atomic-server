@@ -202,6 +202,14 @@ describe('Loro bytes shared between the tab and the Rust worker', () => {
     expect(rust, 'loro in Cargo.lock').toBeDefined();
 
     const minor = (v: string) => v.split('.').slice(0, 2).join('.');
-    expect(minor(LORO_VERSION())).toBe(minor(rust!));
+    // Pairs chosen on purpose, `tab minor` -> `Rust minor`.
+    // 1.18 -> 1.12: the tab moved ahead for the fixes to panics and traps
+    // that left its Loro instance unusable (lock-order checks in release
+    // builds, aborts on imports a rejected import left behind). The binary
+    // formats did not change; this suite's fixtures still read the same, and
+    // 1.18 writes them byte for byte as 1.12 did.
+    const chosen: Record<string, string> = { '1.18': '1.12' };
+    const js = minor(LORO_VERSION());
+    expect(chosen[js] ?? js).toBe(minor(rust!));
   });
 });

@@ -862,6 +862,7 @@ setInterval(() => {
       // permanently strand un-persisted writes.
       dirty = true;
       console.error('[ClientDb] OPFS flush failed:', e);
+      reportTrap(e);
     }
   });
 }, FLUSH_INTERVAL_MS);
@@ -876,6 +877,17 @@ const MAX_COALESCED_STATES = 2000;
  *  of them touch (a parent's member list, the search index) is written once.
  *  A first pull queues dozens of batches of 100 faster than they are stored. */
 let statesBuffer: { msgs: ApplyStatesRequest[]; count: number } | null = null;
+
+/**
+ * A WASM trap (a Rust panic or abort) poisons the instance: lock and borrow
+ * state held at the trap stays held, so later calls fail or never answer.
+ * Raise it as an uncaught error so the page replaces this worker. A trap in
+ * an async WASM call already arrives that way, never settling its promise.
+ */
+function reportTrap(error: unknown): void {
+  if (error instanceof WebAssembly.RuntimeError)
+    globalThis.reportError?.(error);
+}
 
 function respond(id: number, outcome: { data: unknown } | { error: unknown }) {
   const response: WorkerResponse =
@@ -922,6 +934,7 @@ function queueApplyStates(msg: ApplyStatesRequest): void {
       buffer.msgs.forEach(m => respond(m.id, { data: m.subjects.length }));
     } catch (error) {
       buffer.msgs.forEach(m => respond(m.id, { error }));
+      reportTrap(error);
     }
   });
 }
@@ -952,6 +965,7 @@ self.onmessage = (event: MessageEvent<WorkerRequest>) => {
         message: e instanceof Error ? e.message : String(e),
       };
       self.postMessage(response);
+      reportTrap(e);
     }
   });
 };
