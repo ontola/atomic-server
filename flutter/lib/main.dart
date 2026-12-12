@@ -111,6 +111,7 @@ class AtomicApp extends StatefulWidget {
 }
 
 class _AtomicAppState extends State<AtomicApp> with WidgetsBindingObserver {
+  final _loginKey = GlobalKey<LoginScreenState>();
   bool _loggedIn = false;
 
   /// What "Get started" just made: the app opens on its Welcome document.
@@ -153,8 +154,8 @@ class _AtomicAppState extends State<AtomicApp> with WidgetsBindingObserver {
         _syncNotice.lastShown = DateTime.fromMillisecondsSinceEpoch(ms);
       }
     }, onError: (Object e) => debugPrint('Reading the notice time failed: $e'));
-    _handleInitialLink();
     _linkChannel.setMethodCallHandler(_handleLinkCall);
+    _handleInitialLink();
     _networkChannel.setMethodCallHandler((call) async {
       if (call.method == 'changed') AtomicClient.peerSearchAgain();
     });
@@ -321,6 +322,11 @@ class _AtomicAppState extends State<AtomicApp> with WidgetsBindingObserver {
     try {
       if (await AccountStore.redeemSignInLink(link,
           confirmAccount: _confirmLinkedAccount)) {
+        final login = _loginKey.currentState;
+        if (!_loggedIn && login != null) {
+          await login.finishEmailSignIn();
+          return;
+        }
         _toasts.show('sign-in-link:ok', 'Signed in', icon: Icons.check);
       }
     } on StateError catch (e) {
@@ -522,6 +528,7 @@ class _AtomicAppState extends State<AtomicApp> with WidgetsBindingObserver {
             )
           : !_loggedIn
               ? LoginScreen(
+                  key: _loginKey,
                   onLoggedIn: _onLoggedIn,
                   onStarted: (made) => _firstRun = made,
                 )

@@ -467,7 +467,7 @@ function SearchOverlay({
   // Without a scope the palette covers every drive in the switcher: the
   // current drive first, then the others, each result labelled with its drive.
   // Tags belong to one drive, so a tag filter keeps the search in this one.
-  const allDrives = useAllDrives();
+  const { drives: allDrives } = useAllDrives();
   const otherDriveList = otherDrives(
     drive,
     allDrives,

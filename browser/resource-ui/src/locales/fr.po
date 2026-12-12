@@ -1568,6 +1568,7 @@ msgstr "Lire"
 msgid "Write"
 msgstr "Écrire"
 
+#: ../data-browser/src/components/Drives/DriveRow.tsx
 #: ../data-browser/src/routes/UnavailableLazyRoute.tsx
 msgid "Unavailable"
 msgstr "Indisponible"
@@ -2034,7 +2035,6 @@ msgstr "Nommez votre collection"
 msgid "Set a value filter (optional)"
 msgstr "Définir un filtre de valeur (facultatif)"
 
-#: ../data-browser/src/components/Drives/DrivesCard.tsx
 #: ../data-browser/src/components/SideBar/DriveSwitcher.tsx
 msgid "New Drive"
 msgstr "Nouveau lecteur"
@@ -2062,9 +2062,7 @@ msgstr "Nouvelle étiquette"
 msgid "Add tag"
 msgstr "Ajouter une étiquette"
 
-#. 0: label
-#. 0: label
-#: ../data-browser/src/components/SideBar/DriveSwitcher.tsx
+#. 0: entry.label
 #: ../data-browser/src/components/SideBar/DriveSwitcher.tsx
 msgid "Switch to {0}"
 msgstr "Basculer vers {0}"
@@ -2269,10 +2267,6 @@ msgstr "Ajouter une autre propriété..."
 #: src/components/forms/ResourceForm.tsx
 msgid "In Atomic Data, any Resource could have any single Property. Use this field to add new property-value combinations to your resource."
 msgstr "Dans Atomic Data, toute ressource peut avoir une seule propriété. Utilisez ce champ pour ajouter de nouvelles combinaisons propriété-valeur à votre ressource."
-
-#: ../data-browser/src/components/Drives/DrivesCard.tsx
-msgid "Nothing to show"
-msgstr "Rien à afficher"
 
 #: ../data-browser/src/routes/Share/AgentRights.tsx
 msgid "Read access. Toggle to remove access."
@@ -2603,6 +2597,7 @@ msgstr "Ouvrir la page des tags"
 msgid "Link copied to clipboard"
 msgstr "Lien copié dans le presse-papiers"
 
+#: ../data-browser/src/components/Drives/DriveRow.tsx
 #: ../data-browser/src/components/ResourceContextMenu/ParentContextMenuTrigger.tsx
 msgid "More"
 msgstr "Plus"
@@ -2650,10 +2645,6 @@ msgstr "nouveau {0}"
 #: src/components/forms/NewForm/NewFormTitle.tsx
 msgid "Toggle show Class details"
 msgstr "Afficher/masquer les détails de la classe"
-
-#: ../data-browser/src/components/Drives/DriveRow.tsx
-msgid "Remove drive from list"
-msgstr "Supprimer le lecteur de la liste"
 
 #: ../table-page/src/TablePage/NewColumnButton.tsx
 #: ../data-browser/src/components/ParentPicker/ParentPickerDialog.tsx
@@ -3865,20 +3856,12 @@ msgid "<0/> and{0} <1/> are typing"
 msgstr "<0/> et{0} <1/> écrivent"
 
 #: ../data-browser/src/components/SideBar/DriveSwitcher.tsx
-msgid "Private drive"
-msgstr "Lecteur privé"
-
-#: ../data-browser/src/components/SideBar/DriveSwitcher.tsx
 msgid "View and organize all your drives."
 msgstr "Consulter et organiser tous vos lecteurs."
 
 #: ../data-browser/src/components/Settings/DriveSettings.tsx
 msgid "My drives"
 msgstr "Mes lecteurs"
-
-#: ../data-browser/src/components/Settings/DriveSettings.tsx
-msgid "Recently visited"
-msgstr "Consultés récemment"
 
 #. 0: status.lastDriveSync.count.toLocaleString()
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
@@ -5511,7 +5494,7 @@ msgid "Could not update your list: no private drive is set up for this account y
 msgstr "Impossible de mettre à jour votre liste : aucun lecteur privé n’est encore configuré pour ce compte."
 
 #: ../data-browser/src/actions/appActions.ts
-#: ../data-browser/src/components/Drives/DrivesCard.tsx
+#: ../data-browser/src/components/Settings/DriveSettings.tsx
 #: ../data-browser/src/components/Settings/DriveSettings.tsx
 msgid "Drives"
 msgstr "Lecteurs"
@@ -5740,10 +5723,6 @@ msgstr "Utiliser le serveur cloud"
 msgid "See plans"
 msgstr "Voir les offres"
 
-#: ../data-browser/src/components/SideBar/DriveSwitcher.tsx
-msgid "Switch to your personal drive."
-msgstr "Passer à votre lecteur personnel."
-
 #: ../data-browser/src/hooks/useDriveHostingStates.ts
 msgid "Cloud unknown"
 msgstr "État du cloud inconnu"
@@ -5752,27 +5731,9 @@ msgstr "État du cloud inconnu"
 msgid "Checking cloud…"
 msgstr "Vérification du cloud…"
 
-#: ../data-browser/src/helpers/managed/driveHostingState.ts
 #: ../data-browser/src/views/DriveUnavailable.tsx
 msgid "Server"
 msgstr "Serveur"
-
-#: ../data-browser/src/helpers/managed/driveHostingState.ts
-#: ../data-browser/src/helpers/managed/driveHostingState.ts
-msgid "Server setup"
-msgstr "Configuration du serveur"
-
-#: ../data-browser/src/helpers/managed/driveHostingState.ts
-msgid "Server paused"
-msgstr "Serveur suspendu"
-
-#: ../data-browser/src/helpers/managed/driveHostingState.ts
-msgid "Server error"
-msgstr "Erreur du serveur"
-
-#: ../data-browser/src/helpers/managed/driveHostingState.ts
-msgid "Server unknown"
-msgstr "État du serveur inconnu"
 
 #: ../data-browser/src/helpers/managed/driveHostingState.ts
 msgid "Local"
@@ -5797,10 +5758,6 @@ msgstr "Coffre suspendu"
 #: ../data-browser/src/components/SideBar/DriveSwitcher.tsx
 msgid "Storage and hosting"
 msgstr "Stockage et hébergement"
-
-#: ../data-browser/src/components/SideBar/DriveSwitcher.tsx
-msgid "Local stays on your devices. Vault is encrypted backup. Server hosts a readable copy. Remote is another connected server."
-msgstr "Local : les données restent sur vos appareils. Coffre : sauvegarde chiffrée. Serveur : héberge une copie lisible. Distant : un autre serveur connecté."
 
 #: ../data-browser/src/components/SideBar/AccountMenu.tsx
 #: ../data-browser/src/components/SideBar/FeedbackButton.tsx
@@ -9788,7 +9745,6 @@ msgstr "{0} de plus, ouvrir pour tout voir"
 msgid "Show older messages ({0})"
 msgstr "Afficher les messages plus anciens ({0})"
 
-#: ../data-browser/src/components/Settings/AccountSettings.tsx
 #: ../data-browser/src/components/SideBar/AccountMenu.tsx
 msgid "Profile"
 msgstr "Profil"
@@ -13180,35 +13136,9 @@ msgid "This secret belongs to a different agent. Paste the secret you just saved
 msgstr "Ce secret appartient à un autre agent. Collez le secret que vous venez d’enregistrer pour ce compte."
 
 #: ../data-browser/src/actions/appActions.ts
-msgid "Profile settings"
-msgstr "Paramètres du profil"
-
-#: ../data-browser/src/actions/appActions.ts
-msgid "Your name, avatar and signing out."
-msgstr "Votre nom, votre avatar et la déconnexion."
-
-#: ../data-browser/src/actions/appActions.ts
-#: ../data-browser/src/components/Settings/AccountSettings.tsx
-#: ../data-browser/src/components/Settings/AccountSettings.tsx
-msgid "Account & security"
-msgstr "Compte et sécurité"
-
-#: ../data-browser/src/actions/appActions.ts
-msgid "Sign in, recovery, your plan and this device."
-msgstr "Connexion, récupération, votre forfait et cet appareil."
-
-#: ../data-browser/src/actions/appActions.ts
-msgid "Your drives and recently visited ones."
-msgstr "Vos drives et ceux visités récemment."
-
-#: ../data-browser/src/actions/appActions.ts
 #: ../data-browser/src/routes/AppSettings.tsx
 msgid "Sync & devices"
 msgstr "Synchronisation et appareils"
-
-#: ../data-browser/src/actions/appActions.ts
-msgid "Where this drive syncs, and connecting a device."
-msgstr "Où ce drive se synchronise, et connecter un appareil."
 
 #: ../data-browser/src/actions/appActions.ts
 msgid "Appearance settings"
@@ -14538,6 +14468,150 @@ msgstr "Ce lecteur n’est pas sauvegardé. Il lui faut {0}, et Cloud Vault stoc
 msgid "New changes are not being backed up. They need {0}, and Cloud Vault stores at most {1} in one backup."
 msgstr "Les nouvelles modifications ne sont pas sauvegardées. Il leur faut {0}, et Cloud Vault stocke au plus {1} par sauvegarde."
 
+#: ../data-browser/src/actions/appActions.ts
+#: ../data-browser/src/components/Settings/AccountSettings.tsx
+#: ../data-browser/src/components/Settings/AccountSettings.tsx
+msgid "Profile & account"
+msgstr "Profil et compte"
+
+#: ../data-browser/src/actions/appActions.ts
+msgid "Your name, avatar, signing in and out."
+msgstr "Votre nom, avatar, connexion et déconnexion."
+
+#: ../data-browser/src/actions/appActions.ts
+msgid "Security settings"
+msgstr "Paramètres de sécurité"
+
+#: ../data-browser/src/actions/appActions.ts
+msgid "Recovery, connected apps and this device."
+msgstr "Récupération, applications connectées et cet appareil."
+
+#: ../data-browser/src/actions/appActions.ts
+msgid "All your drives, and removing them."
+msgstr "Tous vos lecteurs, et leur suppression."
+
+#: ../data-browser/src/actions/appActions.ts
+msgid "Cloud Vault, Cloud Server, your plan and connecting a device."
+msgstr "Cloud Vault, Cloud Server, votre abonnement et la connexion d’un appareil."
+
+#: ../data-browser/src/components/Drives/DriveRow.tsx
+msgid "Current drive"
+msgstr "Lecteur actuel"
+
+#. 0: entry.label; 1: (e as Error).message
+#: ../data-browser/src/components/Drives/DriveMenu.tsx
+msgid "Could not delete {0}: {1}"
+msgstr "Impossible de supprimer {0} : {1}"
+
+#: ../data-browser/src/components/Drives/DriveMenu.tsx
+msgid "Your private drive cannot be removed"
+msgstr "Votre lecteur privé ne peut pas être retiré"
+
+#: ../data-browser/src/components/Drives/DriveMenu.tsx
+#: ../data-browser/src/components/Drives/DriveMenu.tsx
+msgid "Delete drive"
+msgstr "Supprimer le lecteur"
+
+#: ../data-browser/src/components/Drives/DriveMenu.tsx
+msgid "Remove from my list"
+msgstr "Retirer de ma liste"
+
+#: ../data-browser/src/components/Drives/DriveMenu.tsx
+msgid "The drive itself stays as it is."
+msgstr "Le lecteur lui-même reste tel quel."
+
+#: ../data-browser/src/components/Drives/DriveMenu.tsx
+msgid "This drive exists only on this device. Deleting it removes its data for good: there is no other copy."
+msgstr "Ce lecteur n’existe que sur cet appareil. Le supprimer efface ses données définitivement : il n’en existe aucune autre copie."
+
+#. 0: deleting.label
+#: ../data-browser/src/components/Drives/DriveMenu.tsx
+msgid "Delete {0}?"
+msgstr "Supprimer {0} ?"
+
+#: ../data-browser/src/components/Settings/AccountSettings.tsx
+msgid "Security"
+msgstr "Sécurité"
+
+#: ../data-browser/src/components/SideBar/DriveSwitcher.tsx
+msgid "Local stays on your devices. Vault is encrypted backup. Cloud server hosts a readable copy. Remote is another connected server."
+msgstr "Local reste sur vos appareils. Vault est une sauvegarde chiffrée. Un serveur cloud héberge une copie lisible. Distant est un autre serveur connecté."
+
+#: ../data-browser/src/helpers/managed/driveHostingState.ts
+msgid "Cloud server"
+msgstr "Serveur cloud"
+
+#: ../data-browser/src/helpers/managed/driveHostingState.ts
+msgid "Cloud server setup"
+msgstr "Configuration du serveur cloud"
+
+#: ../data-browser/src/helpers/managed/driveHostingState.ts
+msgid "Cloud server paused"
+msgstr "Serveur cloud en pause"
+
+#: ../data-browser/src/helpers/managed/driveHostingState.ts
+msgid "Cloud server error"
+msgstr "Erreur du serveur cloud"
+
+#: ../data-browser/src/helpers/managed/driveHostingState.ts
+msgid "Cloud server unknown"
+msgstr "État du serveur cloud inconnu"
+
+#: ../data-browser/src/components/Drives/DriveMenu.tsx
+msgid "Deleting this drive cannot be undone. Paired devices and its Cloud Vault backup lose it too."
+msgstr "La suppression de ce lecteur est irréversible. Les appareils associés et sa sauvegarde Cloud Vault le perdent aussi."
+
+#: ../data-browser/src/hooks/useDriveHostingStates.ts
+msgid "Could not reach atomic.place to check for a cloud server or backup."
+msgstr "Impossible de joindre atomic.place pour vérifier la présence d'un serveur cloud ou d'une sauvegarde."
+
+#: ../data-browser/src/hooks/useDriveHostingStates.ts
+msgid "Checking atomic.place for a cloud server or backup."
+msgstr "Vérification sur atomic.place d'un serveur cloud ou d'une sauvegarde."
+
+#: ../data-browser/src/components/Drives/DriveRow.tsx
+msgid "This drive could not be loaded."
+msgstr "Ce disque n'a pas pu être chargé."
+
+#: ../data-browser/src/helpers/managed/driveHostingState.ts
+msgid "A cloud server on atomic.place is being set up for this drive. It counts as hosted once the first data has arrived."
+msgstr "Un serveur cloud est en cours de configuration sur atomic.place pour ce disque. Il compte comme hébergé dès que les premières données sont arrivées."
+
+#: ../data-browser/src/helpers/managed/driveHostingState.ts
+msgid "The cloud server for this drive on atomic.place is paused and does not take new changes."
+msgstr "Le serveur cloud de ce disque sur atomic.place est en pause et n'accepte pas de nouvelles modifications."
+
+#: ../data-browser/src/helpers/managed/driveHostingState.ts
+msgid "The cloud server for this drive on atomic.place reports an error."
+msgstr "Le serveur cloud de ce disque sur atomic.place signale une erreur."
+
+#: ../data-browser/src/helpers/managed/driveHostingState.ts
+msgid "No server hosts this drive. It stays on your devices, and syncs between the ones you pair."
+msgstr "Aucun serveur n'héberge ce disque. Il reste sur vos appareils et se synchronise entre ceux que vous associez."
+
+#: ../data-browser/src/helpers/managed/driveHostingState.ts
+msgid "Another server hosts this drive, and this app connects to it."
+msgstr "Un autre serveur héberge ce disque, et cette application s'y connecte."
+
+#: ../data-browser/src/helpers/managed/driveHostingState.ts
+msgid "Cloud Vault keeps an encrypted backup of this drive on atomic.place."
+msgstr "Cloud Vault conserve une sauvegarde chiffrée de ce disque sur atomic.place."
+
+#: ../data-browser/src/helpers/managed/driveHostingState.ts
+msgid "Cloud Vault is on for this drive, but has not made its first backup yet."
+msgstr "Cloud Vault est activé pour ce disque, mais n'a pas encore fait sa première sauvegarde."
+
+#: ../data-browser/src/helpers/managed/driveHostingState.ts
+msgid "Cloud Vault backups of this drive are paused."
+msgstr "Les sauvegardes Cloud Vault de ce disque sont en pause."
+
+#: ../data-browser/src/helpers/managed/driveHostingState.ts
+msgid "A readable copy of this drive is hosted on atomic.place, so it stays online when your devices are not. It includes an encrypted backup."
+msgstr "Une copie lisible de ce disque est hébergée sur atomic.place, il reste donc en ligne quand vos appareils ne le sont pas. Elle inclut une sauvegarde chiffrée."
+
+#: ../data-browser/src/helpers/managed/driveHostingState.ts
+msgid "The cloud server for this drive on atomic.place reports a state this app does not know."
+msgstr "Le serveur cloud de ce disque sur atomic.place signale un état que cette application ne connaît pas."
 #: ../data-browser/src/helpers/loroCrash.tsx
 msgid "This tab ran into an error and can no longer save changes. Reload the page to continue."
 msgstr "Cet onglet a rencontré une erreur et ne peut plus enregistrer les modifications. Rechargez la page pour continuer."
