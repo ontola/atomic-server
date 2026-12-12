@@ -1,4 +1,5 @@
 import { useCallback, useMemo } from 'react';
+import { canonicalizeScheme } from '@tomic/lib';
 import { useSettings } from '../helpers/AppSettings';
 import { useLocalStorage } from '@tomic/resource-ui/hooks/useLocalStorage';
 
@@ -62,7 +63,8 @@ export function useDriveHistory(
         return;
       }
 
-      setDriveHistory(prev => prev.filter(d => d !== drive));
+      const key = canonicalizeScheme(drive);
+      setDriveHistory(prev => prev.filter(d => canonicalizeScheme(d) !== key));
     },
     [setDriveHistory, agentSubject],
   );

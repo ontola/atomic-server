@@ -117,3 +117,50 @@ it.each([['did:ad:drive'], [undefined]])(
     expect(response.type).toBe('ok');
   },
 );
+
+it('answers a request whose WASM trapped, and reports the trap', async () => {
+  const worker = {
+    onmessage: null as unknown as (event: unknown) => void,
+    postMessage: vi.fn(),
+  };
+  const reportError = vi.fn();
+  vi.stubGlobal('self', worker);
+  vi.stubGlobal('reportError', reportError);
+  await import('./client-db.worker.js');
+  let id = 0;
+
+  async function send(message: object) {
+    const requestId = ++id;
+    const response = new Promise<Record<string, unknown>>(resolve => {
+      worker.postMessage.mockImplementation(value => {
+        if (value.id === requestId) resolve(value);
+      });
+    });
+    worker.onmessage({ data: { ...message, id: requestId } });
+
+    return response;
+  }
+
+  await send({
+    type: 'init',
+    wasmUrl: 'data:text/javascript,export default async function() {}',
+  });
+  const trap = new WebAssembly.RuntimeError('unreachable executed');
+  db.vaultImport.mockRejectedValue(trap);
+
+  const response = await send({
+    type: 'vaultImport',
+    key: new Uint8Array([1]),
+    keyEpoch: 1,
+    drivePseudonym: 'pseudo',
+    devicePubkey: 'device',
+    objects: [],
+  });
+
+  expect(response).toMatchObject({
+    type: 'error',
+    message: 'unreachable executed',
+  });
+  // The page replaces a worker that reports a trap.
+  expect(reportError).toHaveBeenCalledWith(trap);
+});

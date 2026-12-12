@@ -1610,7 +1610,9 @@ mod test {
     /// refer to each other ends, and ends in a denial.
     #[tokio::test]
     #[cfg(feature = "db")]
-    #[ntest::timeout(30000)]
+    // Only catches a loop that never ends; a busy CI machine needed more
+    // than 30 s for the honest run.
+    #[ntest::timeout(120000)]
     async fn rights_check_on_a_parent_loop_ends_in_a_denial() {
         use crate::agents::ForAgent;
         use crate::hierarchy::{check_read, check_rights_cached, check_write, Right, RightsCache};

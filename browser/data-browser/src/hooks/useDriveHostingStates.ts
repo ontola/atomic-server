@@ -78,9 +78,10 @@ export function useDriveHostingStates() {
 
   return {
     refresh,
-    states: (subject: string) => {
+    /** One drive's hosting: a dot colour, a short label and its tooltip. */
+    state: (subject: string) => {
       const canonical = canonicalizeScheme(subject);
-      const labels = driveHostingState(
+      const { kind, labels, hints } = driveHostingState(
         store.isUnhostedDrive(subject),
         current?.servers.find(
           e => canonicalizeScheme(e.drive_subject) === canonical,
@@ -88,10 +89,21 @@ export function useDriveHostingStates() {
         findVaultEnrollment(current?.vaults ?? [], subject),
       );
 
-      if (offered && !current)
+      if (offered && !current) {
         labels.push(unavailable ? 'Cloud unknown' : 'Checking cloud…');
+        hints.push(
+          unavailable
+            ? 'Could not reach atomic.place to check for a cloud server or backup.'
+            : 'Checking atomic.place for a cloud server or backup.',
+        );
+      }
 
-      return labels.join(' · ');
+      return {
+        kind,
+        label: labels.join(' · '),
+        hint: hints.join(' '),
+        known: !offered || !!current,
+      };
     },
   };
 }
