@@ -4,9 +4,12 @@ import {
   FRONTEND_URL,
   getCurrentSubject,
   newResource,
+  openCurrentDrive,
   openSearchOverlay,
+  searchInput,
   setTitle,
   typeInSearch,
+  waitForSearchIndex,
 } from './test-utils';
 
 test.describe('command palette actions', () => {
@@ -78,6 +81,38 @@ test.describe('command palette actions', () => {
     await expect(launcher).toHaveURL(
       url => url.searchParams.get('subject') === subject,
     );
+  });
+
+  test('keyboard selection previews resources and skips actions', async ({
+    page,
+  }) => {
+    await newResource('folder', page);
+    await setTitle(page, 'Settings notes');
+    await openCurrentDrive(page);
+    await waitForSearchIndex(page, 'Settings notes');
+
+    const isMac = await page.evaluate(() => navigator.platform.includes('Mac'));
+    await page.keyboard.press(isMac ? 'Meta+k' : 'Control+k');
+    const input = searchInput(page);
+    await expect(input).toBeFocused();
+    await input.fill('settings');
+    await expect(
+      page.getByTestId('palette-action-app-open-settings'),
+    ).toBeVisible();
+    const result = page
+      .locator('[data-index]')
+      .filter({ hasText: 'Settings notes' });
+    await expect(result).toBeVisible();
+    const preview = page.getByTestId('search-preview');
+    await expect(preview).toHaveCount(0);
+
+    const index = Number(await result.getAttribute('data-index'));
+    for (let i = 0; i < index; i++) await input.press('ArrowDown');
+    await expect(preview).toContainText('Settings notes');
+    await input.press('ArrowUp');
+    await expect(preview).toHaveCount(0);
+    await input.press('Escape');
+    await expect(input).toBeHidden();
   });
 
   test('cmd+k shows matching registry actions and runs one', async ({

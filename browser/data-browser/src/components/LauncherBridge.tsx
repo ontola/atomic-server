@@ -2,12 +2,11 @@ import { useEffect, useEffectEvent, type JSX } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { useNavigateWithTransition } from '../hooks/useNavigateWithTransition';
 import { isRunningInTauri } from '../helpers/tauri';
-import { useAppMenuItems } from '../actions/appMenuItems';
+import { usePaletteItems } from '../actions/appMenuItems';
 import { useStore } from '@tomic/react';
 import { get } from 'idb-keyval';
 import { AGENT_FALLBACK_KEY, AGENT_IDB_KEY } from '../helpers/agentStorage';
 import { serverURLStorage } from '../helpers/serverURLStorage';
-import { isItem } from '@tomic/resource-ui/components/Dropdown/index';
 import { closeOverlay } from './overlayState';
 
 // The desktop launcher (Option/Alt+A from any app, `desktop/src/launcher.rs`)
@@ -85,13 +84,11 @@ export function LauncherOpenListener(): JSX.Element | null {
 
 /** Run tray and launcher actions against the main window's current drive. */
 export function LauncherRunListener(): JSX.Element | null {
-  const { create, find } = useAppMenuItems();
+  const items = usePaletteItems();
   const run = useEffectEvent((id: string) => {
-    const item = [...create, ...find].find(
-      candidate => isItem(candidate) && candidate.id === id,
-    );
+    const item = items.find(candidate => candidate.id === id);
 
-    if (item && isItem(item) && !item.disabled && !item.header) {
+    if (item) {
       closeOverlay();
       item.onClick();
     }

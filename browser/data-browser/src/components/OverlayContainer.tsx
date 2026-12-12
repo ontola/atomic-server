@@ -1,16 +1,23 @@
-import { useEffect, useRef, useState, type JSX, useMemo } from 'react';
+import {
+  useEffect,
+  useEffectEvent,
+  useRef,
+  useState,
+  type JSX,
+  useMemo,
+  useSyncExternalStore,
+} from 'react';
 import { plural } from '@tomic/resource-ui/helpers/plural';
 import { useHotkeys } from 'react-hotkeys-hook';
 import { styled } from 'styled-components';
-import { displayShortcut, shortcuts } from '../actions/shortcuts';
+import { displayShortcut } from '../actions/shortcuts';
 import { listShortcutHelp } from '../actions/catalog';
 import {
   matchActionsForPalette,
   PALETTE_MIN_QUERY_LENGTH,
 } from '../actions/matchActions';
-import { useAppMenuItems } from '../actions/appMenuItems';
+import { usePaletteItems } from '../actions/appMenuItems';
 import {
-  isItem,
   matchesQuery,
   type MenuItemMinimial,
 } from '@tomic/resource-ui/components/Dropdown/index';
@@ -42,7 +49,6 @@ import {
   type DataBrowser,
   type Resource,
   type Server,
-  type Store,
 } from '@tomic/react';
 import { useSettings } from '../helpers/AppSettings';
 import { usePrivateDrive } from '../hooks/usePrivateDrive';
@@ -71,14 +77,10 @@ import { DEFAULT_AICHAT_NAME } from './AI/aiContstants';
 import { setPendingFirstMessage } from '@chunks/AI/pendingFirstMessage';
 import {
   closeOverlay,
-  openSearchOverlay,
-  openShortcutsOverlay,
-  setOverlay,
   subscribeOverlay,
   getOverlay,
   pendingSearchOverlayQuery,
   pendingSearchOverlayScope,
-  type OverlayType,
 } from './overlayState';
 import {
   getRecentResources,
@@ -90,24 +92,6 @@ import { useDocumentText } from '../hooks/useDocumentText';
 import { getSearchResultHint } from '../helpers/searchResultHint';
 import { LAUNCHER_SHOW_EVENT, type LauncherHandlers } from './LauncherBridge';
 import { Logo } from './Logo';
-
-export { closeOverlay, openSearchOverlay, openShortcutsOverlay };
-
-// ─── Module-level search state (shared between SearchOverlay and PreviewPane) ───
-
-let searchResults: string[] = [];
-let searchSelectedIndex = 0;
-const previewListeners = new Set<
-  (isOpen: boolean, results: string[], index: number) => void
->();
-
-export function setSearchResults(results: string[], index: number): void {
-  searchResults = results;
-  searchSelectedIndex = index;
-  previewListeners.forEach(listener =>
-    listener(searchResults.length > 0, searchResults, searchSelectedIndex),
-  );
-}
 
 // ─── Backdrop + Panel ─────────────────────────────────────────────────────────
 
@@ -218,13 +202,7 @@ const PanelContent = styled.div`
   min-height: 0;
 `;
 
-const ResultsList = styled.div`
-  display: flex;
-  flex-direction: column;
-`;
-
-const ResultsArea = styled.div`
-  flex: 1;
+const ResultsArea = styled(PanelContent)`
   padding: 0.5rem;
 `;
 
@@ -405,14 +383,15 @@ function SearchOverlay({
   const [driveTags] = useArray(driveResource, dataBrowser.properties.tagList);
   const tagResources = useResources(driveTags);
 
-  const handleStartAIChat = async (
-    q: string,
-    s: Store,
-    d: string,
-    n: (url: string) => void,
-  ): Promise<void> => {
-    const chatResource = await s.newResource<Ai.AiChat>({
-      parent: d,
+  const resultsRef = useRef<HTMLDivElement | null>(null);
+  const [query, setQuery] = useState(pendingSearchOverlayQuery);
+  const [selectedIndex, setSelected] = useState(0);
+
+  const handleStartAIChat = async () => {
+    if (!privateDrive || launcher) return;
+
+    const chatResource = await store.newResource<Ai.AiChat>({
+      parent: privateDrive,
       isA: ai.classes.aiChat,
       propVals: {
         [core.properties.name]: DEFAULT_AICHAT_NAME,
@@ -421,22 +400,13 @@ function SearchOverlay({
 
     await chatResource.save();
 
-    // The chat has no messages yet, so the query can't be attached to one
-    // until AIChatPage mounts — hand it off via the pending-first-message
-    // map instead of (incorrectly) using it as the chat's title.
-    const trimmed = q.trim();
+    // The chat page consumes the draft once it mounts in this window.
+    const trimmed = query.trim();
 
-    if (trimmed) {
-      setPendingFirstMessage(chatResource.subject, trimmed);
-    }
+    if (trimmed) setPendingFirstMessage(chatResource.subject, trimmed);
 
-    n(constructOpenURL(chatResource.subject));
+    navigate(constructOpenURL(chatResource.subject));
   };
-
-  const resultsRef = useRef<HTMLDivElement | null>(null);
-
-  const [query, setQuery] = useState(pendingSearchOverlayQuery);
-  const [selectedIndex, setSelected] = useState(0);
 
   const { searchQuery, tagSubjects } = useMemo(
     () => parseSearchTags(query, tagResources),
@@ -446,12 +416,10 @@ function SearchOverlay({
     tagSubjects.length > 0
       ? { [dataBrowser.properties.tags]: tagSubjects }
       : {};
-  const filterIsEmpty = Object.keys(filters).length === 0;
-  const tags = tagSubjects;
 
   // The launcher searches every drive: the current drive with its own search
   // (as the in-app palette does), the others in the cross-drive search below.
-  const acrossDrives = !scope && filterIsEmpty;
+  const acrossDrives = !scope && tagSubjects.length === 0;
   const allDrivesEqual = !!launcher && acrossDrives;
   const {
     results: driveResults,
@@ -463,7 +431,7 @@ function SearchOverlay({
     include: true,
     filters,
     limit: 10,
-    allowEmptyQuery: !filterIsEmpty,
+    allowEmptyQuery: tagSubjects.length > 0,
   });
 
   // Without a scope the palette covers every drive in the switcher: the
@@ -487,7 +455,7 @@ function SearchOverlay({
 
   // Nothing typed yet: offer what was opened recently, most recent first,
   // minus the page already open.
-  const showRecent = !query.trim() && filterIsEmpty && !scope;
+  const showRecent = acrossDrives && !query.trim();
   const agentSubject = store.getAgent()?.subject;
   const recents = mergeRecents(
     {
@@ -505,7 +473,7 @@ function SearchOverlay({
   }
 
   // DMs and AI chats are not in the drive, so the server cannot find them.
-  const chatMatches = useChatMatches(searchQuery, !scope && filterIsEmpty);
+  const chatMatches = useChatMatches(searchQuery, acrossDrives);
   const chatSubjects = new Set(chatMatches.map(match => match.subject));
   const candidates = showRecent
     ? recents
@@ -537,23 +505,21 @@ function SearchOverlay({
     }
   }
 
-  // `gone` is a new array every render; this key keeps the effect from
-  // re-running until the set of gone recents actually changes.
+  // Read the latest drive labels, but only clean up when the missing items change.
+  const forgetMissing = useEffectEvent(() => {
+    for (const subject of gone) {
+      removeRecentResource(
+        agentSubject,
+        driveOf.get(subject) ?? drive,
+        subject,
+      );
+    }
+  });
   const goneKey = showRecent ? gone.join('\n') : '';
 
   useEffect(() => {
-    if (goneKey) {
-      goneKey
-        .split('\n')
-        .forEach(subject =>
-          removeRecentResource(
-            store.getAgent()?.subject,
-            driveOf.get(subject) ?? drive,
-            subject,
-          ),
-        );
-    }
-  }, [store, drive, goneKey]);
+    if (goneKey) forgetMissing();
+  }, [agentSubject, drive, goneKey]);
 
   const actionHits =
     currentSubject && !launcher
@@ -561,12 +527,8 @@ function SearchOverlay({
       : [];
   // The app's own places and starts (Settings, Switch drive, New resource…),
   // the same ones the More menu lists, so Cmd+K reaches them from any page.
-  const appMenu = useAppMenuItems();
+  const places = usePaletteItems();
   const placeNeedle = query.trim().toLowerCase();
-  const places = [...appMenu.create, ...appMenu.find].filter(
-    (item): item is MenuItemMinimial =>
-      isItem(item) && !item.header && !item.disabled,
-  );
   const placeHits =
     placeNeedle.length >= PALETTE_MIN_QUERY_LENGTH
       ? places.filter(item => matchesQuery(item, placeNeedle))
@@ -593,7 +555,7 @@ function SearchOverlay({
     ...suggestions.map(item => ({ kind: 'place' as const, item })),
     ...(showAIChatRow ? [{ kind: 'aiChat' as const }] : []),
   ];
-  const totalItemCount = rows.length;
+  const selected = rows[selectedIndex];
 
   useEffect(() => {
     const timer = setTimeout(() => inputRef.current?.focus(), 50);
@@ -645,9 +607,7 @@ function SearchOverlay({
       return;
     }
 
-    if (canStartChat) {
-      await handleStartAIChat(query, store, privateDrive, navigate);
-    }
+    await handleStartAIChat();
   };
 
   const handleKeyDown = async (e: React.KeyboardEvent<HTMLInputElement>) => {
@@ -656,7 +616,7 @@ function SearchOverlay({
     switch (e.key) {
       case 'ArrowDown':
         e.preventDefault();
-        setSelected(prev => (prev >= totalItemCount - 1 ? prev : prev + 1));
+        setSelected(prev => (prev >= rows.length - 1 ? prev : prev + 1));
         break;
       case 'ArrowUp':
         e.preventDefault();
@@ -665,7 +625,7 @@ function SearchOverlay({
       case 'Enter':
         e.preventDefault();
         await activateRow(
-          e.shiftKey && canStartChat ? { kind: 'aiChat' } : rows[selectedIndex],
+          e.shiftKey && canStartChat ? { kind: 'aiChat' } : selected,
         );
         break;
       case 'Escape':
@@ -683,17 +643,6 @@ function SearchOverlay({
       el?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
     }
   }, [selectedIndex]);
-
-  // Sync results + index to module state for the preview. Actions are not
-  // previewed — an action at selectedIndex 0 must not show results[0].
-  useEffect(() => {
-    const resultIndex =
-      selectedIndex >= resultOffset &&
-      selectedIndex < resultOffset + listed.length
-        ? selectedIndex - resultOffset
-        : -1;
-    setSearchResults(listed, resultIndex);
-  }, [listed, selectedIndex, resultOffset]);
 
   const renderPlace = (item: MenuItemMinimial, index: number) => (
     <ActionRow
@@ -754,7 +703,7 @@ function SearchOverlay({
         <ErrorLook style={{ padding: '1rem' }}>{error.message}</ErrorLook>
       ) : (
         <>
-          {tags.length > 0 && (
+          {tagSubjects.length > 0 && (
             <Row
               center
               gap='1ch'
@@ -765,112 +714,108 @@ function SearchOverlay({
               }}
             >
               <TagHeading>With Tags:</TagHeading>
-              <InlineFormattedResourceList subjects={tags} />
+              <InlineFormattedResourceList subjects={tagSubjects} />
             </Row>
           )}
 
-          <PanelContent>
-            <ResultsList>
-              <ResultsArea ref={resultsRef}>
-                <Column gap='0'>
-                  {commandCount > 0 && <SectionHeading>Actions</SectionHeading>}
-                  {actionHits.map((action, index) => (
-                    <ActionRow
-                      key={action.id}
-                      data-index={index}
-                      data-testid={`palette-action-${action.id}`}
-                      $selected={index === selectedIndex}
-                      onClick={() => {
-                        setSelected(index);
-                        void activateRow({ kind: 'action', action });
-                      }}
-                    >
-                      {action.icon?.(actionCtx)}
-                      <span>{action.label(actionCtx)}</span>
-                      {action.shortcut && (
-                        <ActionShortcut>
-                          {displayShortcut(action.shortcut)}
-                        </ActionShortcut>
-                      )}
-                    </ActionRow>
-                  ))}
-                  {placeHits.map((item, index) =>
-                    renderPlace(item, actionHits.length + index),
+          <ResultsArea ref={resultsRef}>
+            <Column gap='0'>
+              {commandCount > 0 && <SectionHeading>Actions</SectionHeading>}
+              {actionHits.map((action, index) => (
+                <ActionRow
+                  key={action.id}
+                  data-index={index}
+                  data-testid={`palette-action-${action.id}`}
+                  $selected={index === selectedIndex}
+                  onClick={() => {
+                    setSelected(index);
+                    void activateRow({ kind: 'action', action });
+                  }}
+                >
+                  {action.icon?.(actionCtx)}
+                  <span>{action.label(actionCtx)}</span>
+                  {action.shortcut && (
+                    <ActionShortcut>
+                      {displayShortcut(action.shortcut)}
+                    </ActionShortcut>
                   )}
-                  {chatCount > 0 && <SectionHeading>Chats</SectionHeading>}
-                  {chatMatches.map((match, chatIndex) => {
-                    const index = commandCount + chatIndex;
+                </ActionRow>
+              ))}
+              {placeHits.map((item, index) =>
+                renderPlace(item, actionHits.length + index),
+              )}
+              {chatCount > 0 && <SectionHeading>Chats</SectionHeading>}
+              {chatMatches.map((match, chatIndex) => {
+                const index = commandCount + chatIndex;
 
-                    return (
-                      <ChatMatchRow
-                        key={match.subject}
-                        match={match}
-                        index={index}
-                        selected={index === selectedIndex}
-                        onClick={() => {
-                          setSelected(index);
-                          void activateRow({
-                            kind: 'chat',
-                            subject: match.subject,
-                          });
-                        }}
-                      />
-                    );
-                  })}
-                  {showRecent && listed.length > 0 && (
-                    <SectionHeading>Recently opened</SectionHeading>
-                  )}
-                  {!showRecent && listed.length > 0 && resultOffset > 0 && (
-                    <SectionHeading>Resources</SectionHeading>
-                  )}
-                  {listed.map((subject, resultIndex) => {
-                    const index = resultOffset + resultIndex;
+                return (
+                  <ChatMatchRow
+                    key={match.subject}
+                    match={match}
+                    index={index}
+                    selected={index === selectedIndex}
+                    onClick={() => {
+                      setSelected(index);
+                      void activateRow({
+                        kind: 'chat',
+                        subject: match.subject,
+                      });
+                    }}
+                  />
+                );
+              })}
+              {showRecent && listed.length > 0 && (
+                <SectionHeading>Recently opened</SectionHeading>
+              )}
+              {!showRecent && listed.length > 0 && resultOffset > 0 && (
+                <SectionHeading>Resources</SectionHeading>
+              )}
+              {listed.map((subject, resultIndex) => {
+                const index = resultOffset + resultIndex;
 
-                    return (
-                      <ResultCard
-                        key={subject}
-                        query={searchQuery}
-                        inLauncher={!!launcher}
-                        subject={subject}
-                        otherDrive={
-                          allDrivesEqual || driveOf.get(subject) !== drive
-                            ? driveOf.get(subject)
-                            : undefined
-                        }
-                        index={index}
-                        selected={index === selectedIndex}
-                        onSelect={() =>
-                          void activateRow({ kind: 'result', subject })
-                        }
-                      />
-                    );
-                  })}
-                  {suggestions.length > 0 && (
-                    <SectionHeading>Actions</SectionHeading>
-                  )}
-                  {suggestions.map((item, index) =>
-                    renderPlace(item, resultOffset + listed.length + index),
-                  )}
-                  {!showRecent && !loading && total === 0 && (
-                    <EmptyResults role='status'>
-                      No matches. Try another search.
-                    </EmptyResults>
-                  )}
-                  {showAIChatRow && (
-                    <ActionRow
-                      type='button'
-                      data-index={resultOffset + listed.length}
-                      $selected={selectedIndex === resultOffset + listed.length}
-                      onClick={() => void activateRow({ kind: 'aiChat' })}
-                    >
-                      <FaComments size={16} />
-                      <span>Start AI Chat with "{query}"</span>
-                    </ActionRow>
-                  )}
-                </Column>
-              </ResultsArea>
-            </ResultsList>
-          </PanelContent>
+                return (
+                  <ResultCard
+                    key={subject}
+                    query={searchQuery}
+                    inLauncher={!!launcher}
+                    subject={subject}
+                    otherDrive={
+                      allDrivesEqual || driveOf.get(subject) !== drive
+                        ? driveOf.get(subject)
+                        : undefined
+                    }
+                    index={index}
+                    selected={index === selectedIndex}
+                    onSelect={() =>
+                      void activateRow({ kind: 'result', subject })
+                    }
+                  />
+                );
+              })}
+              {suggestions.length > 0 && (
+                <SectionHeading>Actions</SectionHeading>
+              )}
+              {suggestions.map((item, index) =>
+                renderPlace(item, resultOffset + listed.length + index),
+              )}
+              {!showRecent && !loading && total === 0 && (
+                <EmptyResults role='status'>
+                  No matches. Try another search.
+                </EmptyResults>
+              )}
+              {showAIChatRow && (
+                <ActionRow
+                  type='button'
+                  data-index={resultOffset + listed.length}
+                  $selected={selectedIndex === resultOffset + listed.length}
+                  onClick={() => void activateRow({ kind: 'aiChat' })}
+                >
+                  <FaComments size={16} />
+                  <span>Start AI Chat with "{query}"</span>
+                </ActionRow>
+              )}
+            </Column>
+          </ResultsArea>
 
           <FooterRow>
             <FooterHints>
@@ -894,6 +839,14 @@ function SearchOverlay({
               launcher && <Logo link={false} style={{ width: '6rem' }} />
             )}
           </FooterRow>
+          {/* Preview only a resource, never an action or the page already open. */}
+          {!launcher &&
+            selected?.kind === 'result' &&
+            selected.subject !== currentSubject && (
+              <PreviewFloat data-testid='search-preview'>
+                <ResourceCard subject={selected.subject} />
+              </PreviewFloat>
+            )}
         </>
       )}
       <ConfirmationDialog
@@ -938,24 +891,6 @@ interface ResultCardProps {
   index: number;
   selected: boolean;
   onSelect: () => void;
-}
-
-function CardPreview({ subject }: { subject: string }): JSX.Element {
-  const [currentSubject] = useCurrentSubject();
-  // Skip rendering the preview card if it's the same resource as the current page
-  // to avoid duplicate view-transition-name conflicts.
-  const skipCard = subject === currentSubject;
-
-  return (
-    <div
-      style={{
-        position: 'sticky',
-        top: 0,
-      }}
-    >
-      {skipCard ? null : <ResourceCard subject={subject} />}
-    </div>
-  );
 }
 
 const ResultRowWrapper = styled(PaletteButton)`
@@ -1064,7 +999,7 @@ const ResultCard: React.FC<ResultCardProps> = ({
       clickable={!inLauncher}
       trailing={otherDrive && <DriveName drive={otherDrive} />}
     />
-    <SearchResultHint subject={subject} query={query} />
+    {query && <SearchResultHint subject={subject} query={query} />}
   </ResultRowWrapper>
 );
 
@@ -1144,7 +1079,7 @@ function ShortcutsOverlay(): JSX.Element {
           esc
         </ShortcutHint>
       </OverlayInputWrapper>
-      <ShortcutsList>
+      <PanelContent>
         {visibleShortcuts.map(({ id, shortcut, label }) => (
           <ShortcutRow key={id}>
             <ShortcutLabel>{label}</ShortcutLabel>
@@ -1154,17 +1089,10 @@ function ShortcutsOverlay(): JSX.Element {
         {visibleShortcuts.length === 0 && (
           <NoShortcutsFound>No matching shortcuts</NoShortcutsFound>
         )}
-      </ShortcutsList>
+      </PanelContent>
     </>
   );
 }
-
-/** Scrolls inside the fixed-height overlay panel instead of spilling out. */
-const ShortcutsList = styled.div`
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-`;
 
 const NoShortcutsFound = styled.div`
   padding: 1rem;
@@ -1214,63 +1142,14 @@ export function LauncherPalette({
 }
 
 export function OverlayContainer(): JSX.Element | null {
-  const [overlay, setOverlayState] = useState<OverlayType>(getOverlay);
-  const [, setPreviewState] = useState({
-    results: [] as string[],
-    index: 0,
-  });
+  const overlay = useSyncExternalStore(subscribeOverlay, getOverlay);
 
-  useEffect(() => subscribeOverlay(setOverlayState), []);
-
-  useEffect(() => {
-    const handler = (isOpen: boolean, results: string[], index: number) => {
-      setPreviewState({ results, index });
-    };
-
-    previewListeners.add(handler);
-
-    return () => {
-      previewListeners.delete(handler);
-    };
-  }, []);
-
-  useHotkeys(
-    shortcuts.search,
-    e => {
-      e.preventDefault();
-      setOverlay('search');
-    },
-    {},
-    [],
-  );
-
-  useHotkeys(
-    shortcuts.keyboardShortcuts,
-    e => {
-      e.preventDefault();
-      setOverlay('shortcuts');
-    },
-    {},
-    [],
-  );
-
-  useHotkeys(
-    'escape',
-    () => {
-      closeOverlay();
-    },
-    {},
-    [overlay],
-  );
+  // HotKeysWrapper owns the app-wide search and shortcuts bindings.
+  useHotkeys('escape', closeOverlay);
 
   if (overlay === null) {
     return null;
   }
-
-  const previewSubject =
-    overlay === 'search' && searchResults[searchSelectedIndex]
-      ? searchResults[searchSelectedIndex]
-      : null;
 
   return (
     <>
@@ -1278,11 +1157,6 @@ export function OverlayContainer(): JSX.Element | null {
       <OverlayPanel onClick={e => e.stopPropagation()}>
         {overlay === 'search' && <SearchOverlay />}
         {overlay === 'shortcuts' && <ShortcutsOverlay />}
-        {previewSubject && (
-          <PreviewFloat>
-            <CardPreview subject={previewSubject} />
-          </PreviewFloat>
-        )}
       </OverlayPanel>
     </>
   );
