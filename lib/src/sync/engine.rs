@@ -378,21 +378,69 @@ pub async fn handle_frame_full_for_caps(
     agent: &mut crate::agents::ForAgent,
     wire: WireScheme,
 ) -> HandleOutput {
-    if frame.is_empty() {
+    let Some((&tag, payload)) = frame.split_first() else {
         return HandleOutput::default();
+    };
+    handle_request(Request::decode(tag, payload), store, agent, wire).await
+}
+
+/// The same decoded request can be inspected by the transport before dispatch.
+/// In particular, reading a push's drive must not copy every snapshot twice.
+pub(super) enum Request<'a> {
+    Get(protocol::DecodedGet<'a>),
+    GetMany(protocol::DecodedGetMany<'a>),
+    Commit(protocol::DecodedCommit<'a>),
+    Sync(protocol::DecodedSync),
+    Push(protocol::DecodedSyncPush),
+    GetBlob([u8; 32]),
+    BlobResponse(protocol::DecodedBlobResponse),
+    Raw(u8, &'a [u8]),
+    Invalid(&'static str),
+}
+
+impl<'a> Request<'a> {
+    pub(super) fn decode(tag: u8, payload: &'a [u8]) -> Self {
+        use protocol::tag;
+        match tag {
+            tag::GET => protocol::decode_get(payload).map(Self::Get).ok_or("GET"),
+            tag::GET_MANY => protocol::decode_get_many(payload)
+                .map(Self::GetMany)
+                .ok_or("GET_MANY"),
+            tag::COMMIT => protocol::decode_commit(payload)
+                .map(Self::Commit)
+                .ok_or("COMMIT"),
+            tag::SYNC => protocol::decode_sync(payload).map(Self::Sync).ok_or("SYNC"),
+            tag::SYNC_PUSH => protocol::decode_sync_push(payload)
+                .map(Self::Push)
+                .ok_or("SYNC_PUSH"),
+            tag::BLOB_REQUEST => protocol::decode_blob_request(payload)
+                .map(Self::GetBlob)
+                .ok_or("BLOB_REQUEST"),
+            tag::BLOB_RESPONSE => protocol::decode_blob_response(payload)
+                .map(Self::BlobResponse)
+                .ok_or("BLOB_RESPONSE"),
+            _ => return Self::Raw(tag, payload),
+        }
+        .unwrap_or_else(Self::Invalid)
     }
+}
 
-    let tag = frame[0];
-    let payload = &frame[1..];
-
-    match tag {
-        protocol::tag::SUB => return handle_sub(payload, store, agent).await,
-        protocol::tag::UNSUB => return handle_unsub(payload),
-        _ => {}
-    }
-
-    let frames = match tag {
-        protocol::tag::AUTH => {
+pub(super) async fn handle_request(
+    request: Request<'_>,
+    store: &Db,
+    agent: &mut crate::agents::ForAgent,
+    wire: WireScheme,
+) -> HandleOutput {
+    use protocol::tag;
+    let frames = match request {
+        Request::Invalid(name) => vec![protocol::encode_error(
+            0,
+            protocol::error_code::UNKNOWN,
+            &format!("Invalid {name} frame"),
+        )],
+        Request::Raw(tag::SUB, payload) => return handle_sub(payload, store, agent).await,
+        Request::Raw(tag::UNSUB, payload) => return handle_unsub(payload),
+        Request::Raw(tag::AUTH, payload) => {
             handle_auth_frame(
                 payload,
                 store,
@@ -402,59 +450,44 @@ pub async fn handle_frame_full_for_caps(
             )
             .await
         }
-
-        protocol::tag::GET => {
-            if let Some(decoded) = protocol::decode_get(payload) {
-                vec![answer_get(store, agent, decoded.request_id, decoded.subject, wire).await]
-            } else {
-                vec![protocol::encode_error(
-                    0,
-                    protocol::error_code::UNKNOWN,
-                    "Invalid GET frame",
-                )]
-            }
+        Request::Raw(tag, _) => {
+            tracing::debug!("Unhandled frame tag: 0x{:02x}", tag);
+            vec![]
         }
-
-        protocol::tag::GET_MANY => {
-            if let Some(decoded) = protocol::decode_get_many(payload) {
-                if decoded.subjects.len() > protocol::MAX_GET_MANY_SUBJECTS {
-                    return HandleOutput {
-                        frames: vec![protocol::encode_error(
-                            decoded.request_id,
-                            protocol::error_code::RESULT_TOO_LARGE,
-                            &format!(
-                                "GET_MANY names {} subjects; at most {} are allowed per request",
-                                decoded.subjects.len(),
-                                protocol::MAX_GET_MANY_SUBJECTS
-                            ),
-                        )],
-                        ..Default::default()
-                    };
-                }
-                let agent: &crate::agents::ForAgent = agent;
-                let answers = answer_get_many(
-                    store,
-                    agent,
-                    decoded.request_id,
-                    &decoded.subjects,
-                    wire,
-                    protocol::GET_MANY_RESULT_BUDGET_BYTES,
-                )
-                .await;
-                vec![protocol::encode_get_many_result(
-                    decoded.request_id,
-                    &answers,
-                )]
-            } else {
-                vec![protocol::encode_error(
-                    0,
-                    protocol::error_code::UNKNOWN,
-                    "Invalid GET_MANY frame",
-                )]
-            }
+        Request::Get(decoded) => {
+            vec![answer_get(store, agent, decoded.request_id, decoded.subject, wire).await]
         }
-
-        protocol::tag::COMMIT => {
+        Request::GetMany(decoded) => {
+            if decoded.subjects.len() > protocol::MAX_GET_MANY_SUBJECTS {
+                return HandleOutput {
+                    frames: vec![protocol::encode_error(
+                        decoded.request_id,
+                        protocol::error_code::RESULT_TOO_LARGE,
+                        &format!(
+                            "GET_MANY names {} subjects; at most {} are allowed per request",
+                            decoded.subjects.len(),
+                            protocol::MAX_GET_MANY_SUBJECTS
+                        ),
+                    )],
+                    ..Default::default()
+                };
+            }
+            let agent: &crate::agents::ForAgent = agent;
+            let answers = answer_get_many(
+                store,
+                agent,
+                decoded.request_id,
+                &decoded.subjects,
+                wire,
+                protocol::GET_MANY_RESULT_BUDGET_BYTES,
+            )
+            .await;
+            vec![protocol::encode_get_many_result(
+                decoded.request_id,
+                &answers,
+            )]
+        }
+        Request::Commit(decoded) => {
             // A signed commit is the unit of authority on every transport: it
             // carries its own signature and the signer's rights are checked
             // here, so a peer relaying it can only ever apply a change its
@@ -468,274 +501,218 @@ pub async fn handle_frame_full_for_caps(
             // through the commit monitor), and `validate_loro_causality` is
             // OFF because concurrent writes between peers are expected (see the
             // field's own docs in `commit.rs`).
-            match protocol::decode_commit(payload) {
-                Some(decoded) => {
-                    let request_id = decoded.request_id;
-                    let result = apply_peer_commit(store, decoded.commit_json).await;
-                    vec![CommitAck::FULL.frame(request_id, &result, 0)]
+            let result = apply_peer_commit(store, decoded.commit_json).await;
+            vec![CommitAck::FULL.frame(decoded.request_id, &result, 0)]
+        }
+        // Hash-first probe: compare the drive hash over what this
+        // session may read, without either side exchanging the
+        // O(drive) version vector. In sync → SYNC_OK; otherwise
+        // SYNC_RESEND asks the client to reconcile. Hashed over the
+        // readable subjects both so it can match the client's and so an
+        // anonymous socket learns nothing about a drive it cannot read.
+        Request::Sync(sync) if sync.probe => {
+            // A first upload has no readable root here yet. Invite its
+            // full reconcile only when the same admission gate used by
+            // SYNC_PUSH allows bootstrapping it. Existing private drives
+            // still go through the read check below; no inventory or
+            // resource is created by this probe.
+            let drive = crate::Subject::from_raw(&sync.drive, store.get_base_domain().as_deref());
+            let started = web_time::Instant::now();
+            let probe_stats = |outcome: &str, subjects: usize, cached: bool| {
+                tracing::info!(
+                    target: "sync_stats",
+                    kind = "probe",
+                    drive = %sync.drive,
+                    outcome,
+                    cached,
+                    subjects,
+                    elapsed_ms = started.elapsed().as_millis() as u64,
+                );
+            };
+            if store.get_resource(&drive).await.is_err_and(|error| {
+                error.error_type == crate::errors::AtomicErrorType::NotFoundError
+            }) && admit_unknown_drive(store, &sync.drive, agent)
+            {
+                probe_stats("unknown_drive", 0, false);
+                return HandleOutput {
+                    frames: vec![protocol::encode_sync_resend(&wire.subject(&sync.drive))],
+                    ..Default::default()
+                };
+            }
+            match probe_drive_hash(store, &sync.drive, agent, wire, sync.hash_version).await {
+                Ok(answer) if answer.hash == sync.drive_hash => {
+                    let outcome = if answer.cached {
+                        "cache_hit"
+                    } else {
+                        "computed_match"
+                    };
+                    probe_stats(outcome, answer.subjects, answer.cached);
+                    vec![protocol::encode_sync_ok(&wire.subject(&sync.drive))]
                 }
-                None => vec![protocol::encode_error(
-                    0,
-                    protocol::error_code::UNKNOWN,
-                    "Invalid COMMIT frame",
-                )],
+                Ok(answer) => {
+                    probe_stats("mismatch", answer.subjects, answer.cached);
+                    vec![protocol::encode_sync_resend(&wire.subject(&sync.drive))]
+                }
+                Err(reason) => {
+                    probe_stats("refused", 0, false);
+                    vec![protocol::encode_error(
+                        0,
+                        protocol::error_code::UNAUTHORIZED_READ,
+                        &format!("SYNC refused for {}: {reason}", sync.drive),
+                    )]
+                }
             }
         }
+        Request::Sync(sync) => {
+            // `subjects`, when present, limits the reconcile to that set:
+            // build version vectors for just those instead of walking the
+            // drive. The bundled browser client no longer sends it (it
+            // came from the removed RBSR descent); kept for other clients.
+            let filter = sync
+                .subjects
+                .as_ref()
+                .map(|s| s.iter().cloned().collect::<std::collections::HashSet<_>>());
+            match sync.vvs.as_ref() {
+                // Sparse encoding (`sparse-sync`): the client's vectors
+                // arrive as they are, no peer table to expand.
+                Some(vvs) => {
+                    handle_sync_vv_reconcile(
+                        &sync.drive,
+                        &sync.drive_hash,
+                        sync.hash_version,
+                        || {
+                            let mut client_vvs: std::collections::HashMap<
+                                String,
+                                std::collections::HashMap<String, i32>,
+                            > = std::collections::HashMap::new();
 
-        protocol::tag::SYNC => match protocol::decode_sync(payload) {
-            // Hash-first probe: compare the drive hash over what this
-            // session may read, without either side exchanging the
-            // O(drive) version vector. In sync → SYNC_OK; otherwise
-            // SYNC_RESEND asks the client to reconcile. Hashed over the
-            // readable subjects both so it can match the client's and so an
-            // anonymous socket learns nothing about a drive it cannot read.
-            Some(sync) if sync.probe => {
-                // A first upload has no readable root here yet. Invite its
-                // full reconcile only when the same admission gate used by
-                // SYNC_PUSH allows bootstrapping it. Existing private drives
-                // still go through the read check below; no inventory or
-                // resource is created by this probe.
-                let drive =
-                    crate::Subject::from_raw(&sync.drive, store.get_base_domain().as_deref());
-                let started = web_time::Instant::now();
-                let probe_stats = |outcome: &str, subjects: usize, cached: bool| {
-                    tracing::info!(
-                        target: "sync_stats",
-                        kind = "probe",
-                        drive = %sync.drive,
-                        outcome,
-                        cached,
-                        subjects,
-                        elapsed_ms = started.elapsed().as_millis() as u64,
-                    );
-                };
-                if store.get_resource(&drive).await.is_err_and(|error| {
-                    error.error_type == crate::errors::AtomicErrorType::NotFoundError
-                }) && admit_unknown_drive(store, &sync.drive, agent)
-                {
-                    probe_stats("unknown_drive", 0, false);
-                    return HandleOutput {
-                        frames: vec![protocol::encode_sync_resend(&wire.subject(&sync.drive))],
-                        ..Default::default()
-                    };
-                }
-                match probe_drive_hash(store, &sync.drive, agent, wire, sync.hash_version).await {
-                    Ok(answer) if answer.hash == sync.drive_hash => {
-                        let outcome = if answer.cached {
-                            "cache_hit"
-                        } else {
-                            "computed_match"
-                        };
-                        probe_stats(outcome, answer.subjects, answer.cached);
-                        vec![protocol::encode_sync_ok(&wire.subject(&sync.drive))]
-                    }
-                    Ok(answer) => {
-                        probe_stats("mismatch", answer.subjects, answer.cached);
-                        vec![protocol::encode_sync_resend(&wire.subject(&sync.drive))]
-                    }
-                    Err(reason) => {
-                        probe_stats("refused", 0, false);
-                        vec![protocol::encode_error(
-                            0,
-                            protocol::error_code::UNAUTHORIZED_READ,
-                            &format!("SYNC refused for {}: {reason}", sync.drive),
-                        )]
-                    }
-                }
-            }
-            Some(sync) => {
-                // `subjects`, when present, limits the reconcile to that set:
-                // build version vectors for just those instead of walking the
-                // drive. The bundled browser client no longer sends it (it
-                // came from the removed RBSR descent); kept for other clients.
-                let filter = sync
-                    .subjects
-                    .as_ref()
-                    .map(|s| s.iter().cloned().collect::<std::collections::HashSet<_>>());
-                match sync.vvs.as_ref() {
-                    // Sparse encoding (`sparse-sync`): the client's vectors
-                    // arrive as they are, no peer table to expand.
-                    Some(vvs) => {
-                        handle_sync_vv_reconcile(
-                            &sync.drive,
-                            &sync.drive_hash,
-                            sync.hash_version,
-                            || {
-                                let mut client_vvs: std::collections::HashMap<
-                                    String,
-                                    std::collections::HashMap<String, i32>,
-                                > = std::collections::HashMap::new();
+                            for (subject, vv) in vvs {
+                                let entry = client_vvs
+                                    .entry(crate::Subject::from_raw(subject, None).pure_id())
+                                    .or_default();
 
-                                for (subject, vv) in vvs {
-                                    let entry = client_vvs
-                                        .entry(crate::Subject::from_raw(subject, None).pure_id())
-                                        .or_default();
-
-                                    for (peer, &counter) in vv {
-                                        if counter != 0 {
-                                            let current = entry.entry(peer.clone()).or_default();
-                                            *current = (*current).max(counter);
-                                        }
+                                for (peer, &counter) in vv {
+                                    if counter != 0 {
+                                        let current = entry.entry(peer.clone()).or_default();
+                                        *current = (*current).max(counter);
                                     }
                                 }
+                            }
 
-                                client_vvs
-                            },
-                            filter.as_ref(),
-                            store,
-                            agent,
-                            wire,
-                            // Dialed into us: the same gate `SYNC_PUSH` applies below.
-                            false,
-                        )
-                        .await
-                    }
-                    None => {
-                        handle_sync_vv_filtered(
-                            &sync.drive,
-                            &sync.drive_hash,
-                            &sync.peers,
-                            &sync.resources,
-                            filter.as_ref(),
-                            store,
-                            agent,
-                            wire,
-                            // Dialed into us: the same gate `SYNC_PUSH` applies below.
-                            false,
-                        )
-                        .await
-                    }
+                            client_vvs
+                        },
+                        filter.as_ref(),
+                        store,
+                        agent,
+                        wire,
+                        // Dialed into us: the same gate `SYNC_PUSH` applies below.
+                        false,
+                    )
+                    .await
+                }
+                None => {
+                    handle_sync_vv_filtered(
+                        &sync.drive,
+                        &sync.drive_hash,
+                        &sync.peers,
+                        &sync.resources,
+                        filter.as_ref(),
+                        store,
+                        agent,
+                        wire,
+                        // Dialed into us: the same gate `SYNC_PUSH` applies below.
+                        false,
+                    )
+                    .await
                 }
             }
-            None => vec![protocol::encode_error(
+        }
+        Request::Push(push) => {
+            // handle_frame serves connections dialed *into* us (accept side,
+            // WS): no owned-drive relaxation — the sender must itself hold
+            // write rights. The dial side calls import_sync_push directly
+            // with trust_owned=true.
+            match import_sync_push(&push, store, agent, false).await {
+                Ok((_count, mut blob_requests)) => {
+                    let mut responses = vec![protocol::encode_sync_ok(&wire.subject(&push.drive))];
+                    responses.append(&mut blob_requests);
+                    responses
+                }
+                // A refused import used to be answered with `SYNC_OK` all
+                // the same, so a sender could never tell "landed" from
+                // "dropped" (`replicate.rs` re-probed with a second SYNC
+                // to find out). Say no when the answer is no.
+                Err(rejected) => vec![rejected.to_error_frame()],
+            }
+        }
+        Request::GetBlob(hash) => match store.get_blob(&hash).await {
+            Ok(Some(bytes)) => vec![protocol::encode_blob_response(&hash, &bytes)],
+            _ => vec![protocol::encode_error(
                 0,
                 protocol::error_code::UNKNOWN,
-                "Invalid SYNC frame",
+                "Blob not found",
             )],
         },
-
-        protocol::tag::SYNC_PUSH => {
-            if let Some(push) = protocol::decode_sync_push(payload) {
-                // handle_frame serves connections dialed *into* us (accept side,
-                // WS): no owned-drive relaxation — the sender must itself hold
-                // write rights. The dial side calls import_sync_push directly
-                // with trust_owned=true.
-                match import_sync_push(&push, store, agent, false).await {
-                    Ok((_count, mut blob_requests)) => {
-                        let mut responses =
-                            vec![protocol::encode_sync_ok(&wire.subject(&push.drive))];
-                        responses.append(&mut blob_requests);
-                        responses
-                    }
-                    // A refused import used to be answered with `SYNC_OK` all
-                    // the same, so a sender could never tell "landed" from
-                    // "dropped" (`replicate.rs` re-probed with a second SYNC
-                    // to find out). Say no when the answer is no.
-                    Err(rejected) => vec![rejected.to_error_frame()],
+        Request::BlobResponse(resp) => {
+            // F4 (planning/unified-sync.md): a `BLOB_RESPONSE` with no
+            // matching `BLOB_REQUEST` we issued is unsolicited — reject
+            // it rather than storing arbitrary bytes with no admission
+            // check at all. A matching entry names the (already-
+            // admitted at request time) drive; re-check admission here
+            // too, since enrollment/quota state can change between the
+            // request and this response.
+            match store.take_pending_blob_request(&resp.hash) {
+                // Blobs are content-addressed: the bytes must hash to the
+                // key they are stored under, or any session that answers
+                // a pending request poisons what every later reader of
+                // that hash gets.
+                Some(_drive) if blake3::hash(&resp.bytes).as_bytes() != &resp.hash => {
+                    tracing::warn!(
+                        "BLOB_RESPONSE: bytes do not hash to {}, dropped",
+                        hex::encode(resp.hash)
+                    );
+                    vec![]
                 }
-            } else {
-                vec![protocol::encode_error(
-                    0,
-                    protocol::error_code::UNKNOWN,
-                    "Invalid SYNC_PUSH frame",
-                )]
-            }
-        }
-
-        protocol::tag::BLOB_REQUEST => {
-            if let Some(hash) = protocol::decode_blob_request(payload) {
-                match store.get_blob(&hash).await {
-                    Ok(Some(bytes)) => vec![protocol::encode_blob_response(&hash, &bytes)],
-                    _ => vec![protocol::encode_error(
-                        0,
-                        protocol::error_code::UNKNOWN,
-                        "Blob not found",
-                    )],
-                }
-            } else {
-                vec![protocol::encode_error(
-                    0,
-                    protocol::error_code::UNKNOWN,
-                    "Invalid BLOB_REQUEST frame",
-                )]
-            }
-        }
-
-        protocol::tag::BLOB_RESPONSE => {
-            if let Some(resp) = protocol::decode_blob_response(payload) {
-                // F4 (planning/unified-sync.md): a `BLOB_RESPONSE` with no
-                // matching `BLOB_REQUEST` we issued is unsolicited — reject
-                // it rather than storing arbitrary bytes with no admission
-                // check at all. A matching entry names the (already-
-                // admitted at request time) drive; re-check admission here
-                // too, since enrollment/quota state can change between the
-                // request and this response.
-                match store.take_pending_blob_request(&resp.hash) {
-                    // Blobs are content-addressed: the bytes must hash to the
-                    // key they are stored under, or any session that answers
-                    // a pending request poisons what every later reader of
-                    // that hash gets.
-                    Some(_drive) if blake3::hash(&resp.bytes).as_bytes() != &resp.hash => {
-                        tracing::warn!(
-                            "BLOB_RESPONSE: bytes do not hash to {}, dropped",
-                            hex::encode(resp.hash)
-                        );
-                        vec![]
-                    }
-                    Some(drive) if store.sync_policy().admit_drive_write(&drive) => {
-                        match store.put_blob(&resp.hash, &resp.bytes).await {
-                            Ok(()) => vec![],
-                            Err(error) => {
-                                tracing::warn!("BLOB_RESPONSE: storage failed: {error}");
-                                vec![protocol::encode_error(
-                                    0,
-                                    protocol::error_code::UNKNOWN,
-                                    "Blob storage failed",
-                                )]
-                            }
+                Some(drive) if store.sync_policy().admit_drive_write(&drive) => {
+                    match store.put_blob(&resp.hash, &resp.bytes).await {
+                        Ok(()) => vec![],
+                        Err(error) => {
+                            tracing::warn!("BLOB_RESPONSE: storage failed: {error}");
+                            vec![protocol::encode_error(
+                                0,
+                                protocol::error_code::UNKNOWN,
+                                "Blob storage failed",
+                            )]
                         }
                     }
-                    Some(drive) => {
-                        tracing::warn!(
-                            "BLOB_RESPONSE: drive {} not admitted by sync policy, dropping blob",
-                            drive
-                        );
-                        vec![protocol::encode_error(
-                            0,
-                            protocol::error_code::UNKNOWN,
-                            "Drive not admitted for sync",
-                        )]
-                    }
-                    None => {
-                        tracing::warn!(
-                            "BLOB_RESPONSE: no matching pending BLOB_REQUEST, dropping blob"
-                        );
-                        vec![protocol::encode_error(
-                            0,
-                            protocol::error_code::UNKNOWN,
-                            "Unsolicited blob response",
-                        )]
-                    }
                 }
-            } else {
-                vec![protocol::encode_error(
-                    0,
-                    protocol::error_code::UNKNOWN,
-                    "Invalid BLOB_RESPONSE frame",
-                )]
+                Some(drive) => {
+                    tracing::warn!(
+                        "BLOB_RESPONSE: drive {} not admitted by sync policy, dropping blob",
+                        drive
+                    );
+                    vec![protocol::encode_error(
+                        0,
+                        protocol::error_code::UNKNOWN,
+                        "Drive not admitted for sync",
+                    )]
+                }
+                None => {
+                    tracing::warn!(
+                        "BLOB_RESPONSE: no matching pending BLOB_REQUEST, dropping blob"
+                    );
+                    vec![protocol::encode_error(
+                        0,
+                        protocol::error_code::UNKNOWN,
+                        "Unsolicited blob response",
+                    )]
+                }
             }
         }
-
-        _ => {
-            tracing::debug!("Unhandled frame tag: 0x{:02x}", tag);
-            vec![]
-        }
     };
-
     HandleOutput {
         frames,
-        subscribe: None,
-        unsubscribe: None,
+        ..Default::default()
     }
 }
 
@@ -746,13 +723,13 @@ pub async fn handle_frame_full_for_caps(
 pub(crate) async fn missing_blob_request(
     store: &Db,
     resource: &crate::Resource,
-    admitted_drive: String,
+    admitted_drive: &str,
 ) -> Option<Vec<u8>> {
     let hash = resource.blob_hash()?;
     if store.has_blob(&hash).await.unwrap_or(false) {
         return None;
     }
-    store.note_pending_blob_request(hash, admitted_drive);
+    store.note_pending_blob_request(hash, admitted_drive.to_owned());
     Some(protocol::encode_blob_request(&hash))
 }
 
@@ -2307,14 +2284,14 @@ fn staged_parent_drive(
     store: &Db,
     parent: &crate::Subject,
     admitted_drive: &str,
-    by_subject: &std::collections::HashMap<String, usize>,
+    by_subject: &std::collections::HashMap<&str, usize>,
 ) -> Option<String> {
     let mut current = parent.clone();
     let mut last = None;
     let mut seen = std::collections::HashSet::new();
     loop {
         let key = store.normalize_subject(&current).pure_id();
-        if by_subject.contains_key(&key) {
+        if by_subject.contains_key(key.as_str()) {
             return Some(admitted_drive.to_owned());
         }
         if !seen.insert(key) {
@@ -2401,7 +2378,7 @@ pub async fn import_sync_push(
     for_agent: &crate::agents::ForAgent,
     trust_owned: bool,
 ) -> Result<(usize, Vec<Vec<u8>>), SyncPushRejected> {
-    use std::collections::{BTreeSet, HashMap, VecDeque};
+    use std::collections::{hash_map::Entry, BTreeMap, BTreeSet, HashMap, VecDeque};
     if push.entries.len() > protocol::SYNC_PUSH_MAX_ENTRIES {
         return Err(SyncPushRejected {
             drive: push.drive.clone(),
@@ -2475,27 +2452,21 @@ pub async fn import_sync_push(
     // from. Db takes import-identity locks afterwards, matching signed commit
     // ordering and avoiding lock inversion.
     let entry_keys: Vec<_> = push.entries.iter().map(|e| normalize(&e.subject)).collect();
-    let mut subject_keys = entry_keys.clone();
-    subject_keys.sort();
-    subject_keys.dedup();
-    let mut _subject_guards = Vec::with_capacity(subject_keys.len());
-    for key in &subject_keys {
+    // Each queue also supplies one lock key, in canonical order.
+    let mut groups: BTreeMap<&str, VecDeque<usize>> = BTreeMap::new();
+    for (idx, key) in entry_keys.iter().enumerate() {
+        groups.entry(key).or_default().push_back(idx);
+    }
+    let mut _subject_guards = Vec::with_capacity(groups.len());
+    for key in groups.keys() {
         _subject_guards.push(store.subject_locks.lock(key).await);
     }
 
     let mut count = 0;
     let mut blob_requests = Vec::new();
-    let mut imported: std::collections::HashSet<String> = std::collections::HashSet::new();
-    let mut existing_resources: std::collections::HashMap<String, Option<crate::Resource>> =
-        std::collections::HashMap::new();
+    let mut existing_resources = HashMap::new();
     let mut staged: Vec<(crate::Resource, Option<Vec<u8>>)> = Vec::new();
-    let mut staged_by_subject: std::collections::HashMap<String, usize> =
-        std::collections::HashMap::new();
-
-    let mut groups: HashMap<&str, VecDeque<usize>> = HashMap::new();
-    for (idx, key) in entry_keys.iter().enumerate() {
-        groups.entry(key.as_str()).or_default().push_back(idx);
-    }
+    let mut staged_by_subject: HashMap<&str, usize> = HashMap::new();
     let mut ready: BTreeSet<usize> = groups.values().map(|group| group[0]).collect();
     let mut waiting: HashMap<String, Vec<usize>> = HashMap::new();
     let mut prepared = HashMap::new();
@@ -2512,7 +2483,7 @@ pub async fn import_sync_push(
             continue;
         };
         let entry = &push.entries[idx];
-        let snapshot_key = entry_keys[idx].clone();
+        let snapshot_key = entry_keys[idx].as_str();
         'entry: {
             if super::tombstones::is_tombstoned(store, &entry.subject) {
                 break 'entry;
@@ -2523,26 +2494,22 @@ pub async fn import_sync_push(
             // resource on this node (its ACLs included) by listing it here. Its
             // stored `drive` stamp is authoritative and is read BEFORE the
             // incoming delta is merged (mirrors `ws_apply::persist_update`).
-            if !existing_resources.contains_key(&snapshot_key) {
-                let existing = store
-                    .get_resource(&crate::Subject::from_raw(
-                        &snapshot_key,
-                        base_domain.as_deref(),
-                    ))
-                    .await
-                    .ok();
-                existing_resources.insert(snapshot_key.clone(), existing);
-            }
-            let cached_resource = existing_resources
-                .get(&snapshot_key)
-                .expect("existing resource was cached");
-            // A repeated entry is a continuation of the accepted state staged by
-            // this frame. Its own drive/parent checks must use that state before
-            // falling back to the pre-import DB row.
-            let staged_resource = staged_by_subject
-                .get(&snapshot_key)
-                .map(|index| &staged[*index].0);
-            let existing_resource = staged_resource.or(cached_resource.as_ref());
+            // A repeated entry continues the state already accepted by this
+            // batch. Use the same row for the scope checks and the delta base.
+            let prior = staged_by_subject.get(snapshot_key).map(|&i| &staged[i]);
+            let existing_resource = if let Some((resource, _)) = prior {
+                Some(resource)
+            } else {
+                let cached = match existing_resources.entry(snapshot_key) {
+                    Entry::Occupied(row) => row.into_mut(),
+                    Entry::Vacant(slot) => {
+                        let subject =
+                            crate::Subject::from_raw(snapshot_key, base_domain.as_deref());
+                        slot.insert(store.get_resource(&subject).await.ok())
+                    }
+                };
+                cached.as_ref()
+            };
             if let Some(existing) = existing_resource {
                 let stored_drive = if let Ok(drive) = existing.get(crate::urls::DRIVE_PROP) {
                     drive.to_string()
@@ -2564,12 +2531,10 @@ pub async fn import_sync_push(
                 }
             }
 
-            let staged_snapshot = staged_by_subject
-                .get(&snapshot_key)
-                .and_then(|i| staged[*i].1.as_deref());
+            let staged_snapshot = prior.and_then(|(_, snapshot)| snapshot.as_deref());
             let Some((resource, snapshot)) = prepared
                 .remove(&idx)
-                .or_else(|| prepare_sync_entry(store, &snapshot_key, entry, staged_snapshot))
+                .or_else(|| prepare_sync_entry(store, snapshot_key, entry, staged_snapshot))
             else {
                 break 'entry;
             };
@@ -2645,7 +2610,7 @@ pub async fn import_sync_push(
             if new_resource || reparented {
                 if let Ok(parent_val) = resource.get(crate::urls::PARENT) {
                     let staged_parent = |key: &str| {
-                        staged_by_subject.get(&normalize(key)).map(|index| {
+                        staged_by_subject.get(normalize(key).as_str()).map(|index| {
                             staged[*index]
                                 .0
                                 .get(crate::urls::PARENT)
@@ -2667,41 +2632,32 @@ pub async fn import_sync_push(
                 }
             }
 
-            // Only persist after every scope check succeeds. In particular, a
-            // rejected new subject must not leave a snapshot that a later valid
-            // import would merge. add_resource_opts stores the validated state.
-            if let Some(index) = staged_by_subject.get(&snapshot_key).copied() {
-                staged[index] = (resource.clone(), Some(snapshot));
-            } else {
-                staged_by_subject.insert(snapshot_key.clone(), staged.len());
-                staged.push((resource.clone(), Some(snapshot)));
-            }
-            count += 1;
-            imported.insert(snapshot_key.clone());
-
-            // Check for missing blobs
-            // The drive is the (already-admitted, see the top of this fn) one.
-            if let Some(request) = missing_blob_request(store, &resource, push.drive.clone()).await
-            {
+            // All scope checks have passed. Inspect the resource before moving
+            // it into the batch: cloning it would round-trip its Loro document.
+            if let Some(request) = missing_blob_request(store, &resource, &push.drive).await {
                 blob_requests.push(request);
             }
+            let row = (resource, Some(snapshot));
+            if let Some(index) = staged_by_subject.get(snapshot_key).copied() {
+                staged[index] = row;
+            } else {
+                staged_by_subject.insert(snapshot_key, staged.len());
+                staged.push(row);
+            }
+            count += 1;
         }
 
-        let group = groups
-            .get_mut(snapshot_key.as_str())
-            .expect("scheduled subject");
+        let group = groups.get_mut(snapshot_key).expect("scheduled subject");
         group.pop_front();
         if let Some(next) = group.front() {
             ready.insert(*next);
         } else {
-            groups.remove(snapshot_key.as_str());
+            groups.remove(snapshot_key);
         }
         // Wake only entries waiting for this subject, once it is usable or
         // every candidate for it has been rejected.
-        if staged_by_subject.contains_key(&snapshot_key)
-            || !groups.contains_key(snapshot_key.as_str())
-        {
-            if let Some(children) = waiting.remove(&snapshot_key) {
+        if staged_by_subject.contains_key(snapshot_key) || !groups.contains_key(snapshot_key) {
+            if let Some(children) = waiting.remove(snapshot_key) {
                 ready.extend(children);
             }
         }
@@ -2721,7 +2677,7 @@ pub async fn import_sync_push(
     // above may receive one (same admission as its entry), and each is
     // verified before it is kept; a bad one is dropped, never the push.
     for envelope in &push.envelopes {
-        if !imported.contains(&normalize(&envelope.subject)) {
+        if !staged_by_subject.contains_key(normalize(&envelope.subject).as_str()) {
             continue;
         }
         if let Err(e) =
@@ -3668,6 +3624,28 @@ mod bootstrap_and_sub_tests {
             db.sync_policy().admit_drive_write(drive),
             "the owner's new drive must be enrolled so later writes land"
         );
+    }
+
+    #[tokio::test]
+    async fn truncated_requests_keep_their_frame_specific_errors() {
+        let db = Db::init_temp("truncated_requests").await.unwrap();
+        let mut agent = ForAgent::Public;
+        for (tag, name) in [
+            (tag::GET, "GET"),
+            (tag::GET_MANY, "GET_MANY"),
+            (tag::COMMIT, "COMMIT"),
+            (tag::SYNC, "SYNC"),
+            (tag::SYNC_PUSH, "SYNC_PUSH"),
+            (tag::BLOB_REQUEST, "BLOB_REQUEST"),
+            (tag::BLOB_RESPONSE, "BLOB_RESPONSE"),
+        ] {
+            let reply = handle_frame(&[tag], &db, &mut agent).await;
+            let message = format!("Invalid {name} frame");
+            assert_eq!(
+                reply,
+                [protocol::encode_error(0, error_code::UNKNOWN, &message)]
+            );
+        }
     }
 
     #[tokio::test]

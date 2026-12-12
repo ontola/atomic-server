@@ -16,7 +16,7 @@
 use crate::{agents::ForAgent, Db, Storelike};
 use iroh::{protocol::Router, Endpoint, NodeId};
 use std::sync::OnceLock;
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::io::AsyncReadExt;
 
 /// Map Iroh I/O errors to AtomicError.
 fn io_err(e: impl std::fmt::Display) -> crate::errors::AtomicError {
@@ -1620,7 +1620,7 @@ fn register_live_peer(
                                         if let Some(frame) = super::engine::missing_blob_request(
                                             &store,
                                             &resource,
-                                            admitted_drive,
+                                            &admitted_drive,
                                         )
                                         .await
                                         {
@@ -1683,10 +1683,7 @@ fn register_live_peer(
                 }
             }
             for response in responses {
-                let mut framed = Vec::with_capacity(4 + response.len());
-                framed.extend_from_slice(&(response.len() as u32).to_be_bytes());
-                framed.extend_from_slice(&response);
-                if tx_for_read.send(framed).await.is_err() {
+                if tx_for_read.send(frame_with_len(&response)).await.is_err() {
                     tracing::warn!(
                         "[live] response channel closed for {}, dropping responses",
                         &read_peer_id[..read_peer_id.len().min(12)]
@@ -2005,10 +2002,7 @@ pub async fn sync_drive_with_peer_using_outcome(
         &agent,
         &auth_subject_for(&crate::identifiers::to_legacy_scheme(drive), &remote_key),
     )?;
-    send.write_u32(auth_frame.len() as u32)
-        .await
-        .map_err(io_err)?;
-    send.write_all(&auth_frame).await.map_err(io_err)?;
+    write_frame(&mut send, &auth_frame).await.map_err(io_err)?;
 
     // Read AUTH_OK or ERROR
     let auth_len = match recv.read_u32().await {
@@ -2048,10 +2042,7 @@ pub async fn sync_drive_with_peer_using_outcome(
     // at any time (TCP is ordered but we don't block on it here) — the
     // read loop below captures it whenever it lands.
     let hello_frame = super::protocol::encode_hello(&effective_device_name(store));
-    send.write_u32(hello_frame.len() as u32)
-        .await
-        .map_err(io_err)?;
-    send.write_all(&hello_frame).await.map_err(io_err)?;
+    write_frame(&mut send, &hello_frame).await.map_err(io_err)?;
 
     let mut peer_display_name: Option<String> = None;
     // Best-effort mutual auth: the identity the remote proved to us, if any.
@@ -2120,10 +2111,7 @@ pub async fn sync_drive_with_peer_using_outcome(
     } else {
         build_full_sync()
     };
-    send.write_u32(first_frame.len() as u32)
-        .await
-        .map_err(io_err)?;
-    send.write_all(&first_frame).await.map_err(io_err)?;
+    write_frame(&mut send, &first_frame).await.map_err(io_err)?;
 
     // Read response frames
     let mut total_imported = 0;
@@ -2189,8 +2177,7 @@ pub async fn sync_drive_with_peer_using_outcome(
                     full_sync_sent = true;
                     tracing::info!("Peer says drive {drive} differs, sending full SYNC");
                     let frame = build_full_sync();
-                    send.write_u32(frame.len() as u32).await.map_err(io_err)?;
-                    send.write_all(&frame).await.map_err(io_err)?;
+                    write_frame(&mut send, &frame).await.map_err(io_err)?;
                 }
                 continue;
             }
@@ -2227,113 +2214,61 @@ pub async fn sync_drive_with_peer_using_outcome(
                         )
                         .await;
                     }
-                    pull_subjects = diff.pull.clone();
-
-                    // If server has nothing to push, it won't send SYNC_PUSH.
-                    // Send our data now and break.
+                    pull_subjects = diff.pull;
+                    // With no incoming chunks the peer is already waiting for our reply.
                     if diff.push.is_empty() {
-                        if !diff.pull.is_empty() {
-                            let entries = super::engine::collect_readable_snapshots(
-                                store,
-                                &remote_agent,
-                                &diff.pull,
-                            )
-                            .await;
-                            if !entries.is_empty() {
-                                for chunk in super::engine::sync_push_chunks_for_wire(
-                                    store, drive, &entries, wire,
-                                ) {
-                                    send.write_u32(chunk.len() as u32).await.map_err(io_err)?;
-                                    send.write_all(&chunk).await.map_err(io_err)?;
-                                }
-                                total_pushed += entries.len();
-                                tracing::info!("Pushed {} resources to peer", entries.len());
-                            }
-                        }
+                        total_pushed = send_requested(
+                            &mut send,
+                            store,
+                            &remote_agent,
+                            drive,
+                            &pull_subjects,
+                            wire,
+                        )
+                        .await?;
                         break;
                     }
-                    // Otherwise, continue reading — SYNC_PUSH should follow
                 }
             }
             super::protocol::tag::SYNC_PUSH => {
-                let mut last_chunk = false;
-                if let Some(push) = super::protocol::decode_sync_push(payload) {
-                    last_chunk = push.last;
-                    let trust_owned = same_drive(store, &push.drive, drive);
-                    if !trust_owned {
-                        // Owner trust is scoped to the drive we requested.
-                        tracing::warn!(
-                            "SYNC_PUSH for {} while syncing {}: applying without owner trust",
-                            push.drive,
-                            drive
-                        );
-                    }
-                    // Import with the identity the peer proved via auth-back,
-                    // NOT Sudo — dialing a peer never established the peer's
-                    // write rights. `trust_owned=true`: WE dialed this peer, so
-                    // a push to a drive we own is accepted even when the peer
-                    // relaying it is a different agent (a server holding our
-                    // drive authenticates as its own node agent, not ours).
-                    // `import_sync_push` still runs the drive-level check + the
-                    // admission gate. A drive that does not exist locally is
-                    // enrolled only when the policy allows it (OQ5); Public
-                    // never creates one.
-                    match super::engine::import_sync_push(&push, store, &remote_agent, trust_owned)
-                        .await
-                    {
-                        Ok((count, blob_requests)) => {
-                            total_imported += count;
-
-                            // Unsolicited drives keep their existing path: import
-                            // on the peer's rights, without requesting their blobs.
-                            if trust_owned {
-                                for req_frame in blob_requests {
-                                    send.write_u32(req_frame.len() as u32)
-                                        .await
-                                        .map_err(io_err)?;
-                                    send.write_all(&req_frame).await.map_err(io_err)?;
-                                }
-                            }
-                        }
-                        // We dialed this peer and asked for its state; the
-                        // rejection can be admission/rights, persistence, or
-                        // the LAST durability barrier. Propagate it instead
-                        // of reporting this sync as successful.
-                        Err(rejected) => {
-                            return Err(format!("Dropped incoming SYNC_PUSH: {rejected}").into())
-                        }
-                    }
-                    if !trust_owned {
-                        if last_chunk {
-                            break;
-                        }
-                        continue;
-                    }
-                }
-                // SYNC_PUSH is chunked: keep reading until the LAST flag fires.
-                // Only after that do we send our pushback and exit the loop.
-                if !last_chunk {
+                let Some(push) = super::protocol::decode_sync_push(payload) else {
                     continue;
+                };
+                // Owner trust and blob requests only apply to the drive we dialed for.
+                // Everything else relies on the peer's own write rights.
+                let trust_owned = same_drive(store, &push.drive, drive);
+                if !trust_owned {
+                    tracing::warn!(
+                        "SYNC_PUSH for {} while syncing {}: applying without owner trust",
+                        push.drive,
+                        drive
+                    );
                 }
-                if !pull_subjects.is_empty() {
-                    let entries = super::engine::collect_readable_snapshots(
-                        store,
-                        &remote_agent,
-                        &pull_subjects,
-                    )
-                    .await;
-                    if !entries.is_empty() {
-                        for chunk in
-                            super::engine::sync_push_chunks_for_wire(store, drive, &entries, wire)
-                        {
-                            send.write_u32(chunk.len() as u32).await.map_err(io_err)?;
-                            send.write_all(&chunk).await.map_err(io_err)?;
-                        }
-                        total_pushed += entries.len();
-                        tracing::info!("Pushed {} resources back to peer", entries.len());
+                let (count, blob_requests) =
+                    super::engine::import_sync_push(&push, store, &remote_agent, trust_owned)
+                        .await
+                        .map_err(|rejected| format!("Dropped incoming SYNC_PUSH: {rejected}"))?;
+                total_imported += count;
+                if trust_owned {
+                    for request in blob_requests {
+                        write_frame(&mut send, &request).await.map_err(io_err)?;
                     }
                 }
-                break;
+                // Wait for LAST before replying with our own snapshots.
+                if push.last {
+                    if trust_owned {
+                        total_pushed = send_requested(
+                            &mut send,
+                            store,
+                            &remote_agent,
+                            drive,
+                            &pull_subjects,
+                            wire,
+                        )
+                        .await?;
+                    }
+                    break;
+                }
             }
             super::protocol::tag::ERROR => {
                 // [request_id: u16] [code: u16] [message: utf8] (F5,
@@ -2777,11 +2712,40 @@ pub fn remove_known_peer(store: &Db, node_id: &str) {
     let _ = store.flush();
 }
 
-/// Handle a single bidirectional QUIC stream.
-/// Reads length-prefixed v2 binary frames and dispatches them via the sync engine.
-/// Returns the number of resources imported from the remote peer.
-/// After SYNC_OK or SYNC_PUSH response, transitions to live mode by
-/// registering the stream for real-time updates.
+/// Write the length and payload separately so even large pushes need no framing copy.
+pub(super) async fn write_frame(
+    send: &mut iroh::endpoint::SendStream,
+    frame: &[u8],
+) -> Result<(), String> {
+    send.write_all(&(frame.len() as u32).to_be_bytes())
+        .await
+        .map_err(|e| e.to_string())?;
+    send.write_all(frame).await.map_err(|e| e.to_string())
+}
+
+/// Serve the peer's pull list, either immediately after SYNC_DIFF or after
+/// the last chunk of its own push.
+async fn send_requested(
+    send: &mut iroh::endpoint::SendStream,
+    store: &Db,
+    agent: &ForAgent,
+    drive: &str,
+    subjects: &[String],
+    wire: super::engine::WireScheme,
+) -> crate::errors::AtomicResult<usize> {
+    if subjects.is_empty() {
+        return Ok(0);
+    }
+    let entries = super::engine::collect_readable_snapshots(store, agent, subjects).await;
+    if !entries.is_empty() {
+        for chunk in super::engine::sync_push_chunks_for_wire(store, drive, &entries, wire) {
+            write_frame(send, &chunk).await.map_err(io_err)?;
+        }
+        tracing::info!("Pushed {} resources to peer", entries.len());
+    }
+    Ok(entries.len())
+}
+
 /// The `ERROR` frame a peer gets for sending `tag` before it authenticated.
 fn auth_required_error(tag: u8) -> Vec<u8> {
     super::protocol::encode_error(
@@ -2830,21 +2794,8 @@ pub fn auth_subject_for(drive: &str, responder_node_id: &str) -> String {
     format!("{drive}#{}", normalize_node_id(responder_node_id))
 }
 
-/// The drive a handshake `SYNC` / `SYNC_PUSH` names, or `None` for any other
-/// frame (and for a frame that does not decode — the engine will answer
-/// that one with its own ERROR).
-fn handshake_frame_drive(buf: &[u8]) -> Option<String> {
-    match *buf.first()? {
-        super::protocol::tag::SYNC => super::protocol::decode_sync(&buf[1..]).map(|s| s.drive),
-        super::protocol::tag::SYNC_PUSH => {
-            super::protocol::decode_sync_push(&buf[1..]).map(|p| p.drive)
-        }
-        super::protocol::tag::CALL => super::call::frame_drive(&buf[1..]),
-        super::protocol::tag::INVITE => super::invite::frame_drive(&buf[1..]),
-        _ => None,
-    }
-}
-
+/// Accept a handshake and hand the stream to live sync when the exchange ends.
+/// The peer statistics count entries in acknowledged pushes.
 async fn handle_stream(
     mut send: iroh::endpoint::SendStream,
     mut recv: iroh::endpoint::RecvStream,
@@ -2852,6 +2803,10 @@ async fn handle_stream(
     remote_id: String,
     my_node_id: String,
 ) -> anyhow::Result<usize> {
+    use super::{
+        engine::{self, Request},
+        protocol::{self, tag},
+    };
     let remote_key = normalize_node_id(&remote_id);
     let my_node_key = normalize_node_id(&my_node_id);
     let mut agent = ForAgent::Public;
@@ -2860,10 +2815,6 @@ async fn handle_stream(
     // minted for one drive must not open a SYNC on another. Set once, when
     // the AUTH succeeds; checked against every handshake SYNC / SYNC_PUSH.
     let mut bound_drive: Option<crate::Subject> = None;
-    let mut total_imported = 0;
-    let mut sent_sync_ok = false;
-    let mut hello_sent = false;
-    let mut auth_sent = false;
     let mut peer_display_name: Option<String> = None;
     // What the dialer listed in its HELLO, which precedes its SYNC. A dialer
     // that sends none predates the rename and is answered in `did:ad:`.
@@ -2891,9 +2842,8 @@ async fn handle_stream(
 
         let mut buf = vec![0u8; len];
         recv.read_exact(&mut buf).await.map_err(io_err)?;
-        let Some(&tag) = buf.first() else {
-            continue;
-        };
+        let tag = buf[0]; // len is nonzero
+        let payload = &buf[1..];
 
         // Fail closed on identity (planning/serverless-p2p.md, principle 5;
         // planning/authorization-sync.md phase 1). Until an AUTH has
@@ -2905,20 +2855,29 @@ async fn handle_stream(
         // SYNC_PUSH could bootstrap a brand-new drive onto an open node. A
         // dialer that wants either can say who it is first; every initiator
         // in this codebase already does.
-        if matches!(agent, ForAgent::Public) && tag != super::protocol::tag::AUTH {
+        if matches!(agent, ForAgent::Public) && tag != tag::AUTH {
             tracing::warn!(
                 "[accept] closing: 0x{tag:02x} from {} before AUTH",
                 &remote_key[..remote_key.len().min(12)]
             );
             refuse_stream(&mut send, &[auth_required_error(tag)]).await;
-            return Ok(total_imported);
+            return Ok(0);
         }
 
-        // AUTH.requestedSubject ↔ SYNC.drive binding: the proof the peer gave
-        // covers one drive, so a handshake frame for a different drive is a
-        // replay of that proof against something it was never signed for.
-        if let (Some(bound), Some(named)) = (&bound_drive, handshake_frame_drive(&buf)) {
-            let named = crate::Subject::from_raw(&named, store.get_base_domain().as_deref());
+        // Inspect the same decoded request the engine will handle. Malformed
+        // frames still get the engine's normal error response.
+        let request = Request::decode(tag, payload);
+        let subject = |s: &str| crate::Subject::from_raw(s, store.get_base_domain().as_deref());
+        let named = match &request {
+            Request::Sync(sync) => Some(subject(&sync.drive)),
+            Request::Push(push) => Some(subject(&push.drive)),
+            Request::Raw(tag::CALL, data) => super::call::frame_drive(data).as_deref().map(subject),
+            Request::Raw(tag::INVITE, data) => {
+                super::invite::frame_drive(data).as_deref().map(subject)
+            }
+            _ => None,
+        };
+        if let (Some(bound), Some(named)) = (&bound_drive, named) {
             if &named != bound {
                 tracing::warn!(
                     "[accept] closing: {} authenticated for {bound} but sent 0x{tag:02x} for {named}",
@@ -2926,304 +2885,157 @@ async fn handle_stream(
                 );
                 refuse_stream(
                     &mut send,
-                    &[super::protocol::encode_error(
+                    &[protocol::encode_error(
                         0,
-                        super::protocol::error_code::AUTH_REQUIRED,
+                        protocol::error_code::AUTH_REQUIRED,
                         &format!("AUTH was for {bound}, not {named}"),
                     )],
                 )
                 .await;
-                return Ok(total_imported);
+                return Ok(0);
             }
         }
 
-        // HELLO is a peer-stream concern, not an engine concern. Browser WS
-        // sessions never see it (they don't speak peer-sync). Intercept here
-        // so the engine doesn't have to know about it.
-        if tag == super::protocol::tag::HELLO {
-            peer_caps = super::protocol::decode_hello_caps(&buf[1..]);
-            if peer_display_name.is_none() {
-                peer_display_name = super::protocol::decode_hello(&buf[1..]);
-                if let Some(name) = &peer_display_name {
-                    tracing::info!(
-                        "[accept] peer {} introduced itself as \"{}\" (capabilities: {:?})",
-                        &remote_key[..remote_key.len().min(12)],
-                        name,
-                        super::protocol::decode_hello_caps(&buf[1..])
-                    );
-                    // Display-only, and only while connected: a client of this
-                    // node is not a node itself and cannot see who we are
-                    // paired with unless we say. Not `add_known_peer` — see
-                    // below.
-                    set_live_peer_name(&remote_key, name);
-                    // F9 minimal (planning/unified-sync.md): deliberately
-                    // NOT calling `add_known_peer` here. This is the accept
-                    // side of an unsolicited inbound connection — the local
-                    // user never chose to sync with this peer. Registering
-                    // it as "known" here used to hand it a permanent
-                    // reconnect slot via the auto-connect background loop
-                    // (`start`) with zero pairing/consent. `peer_display_name`
-                    // is still tracked in-memory for this connection's own
-                    // logs/UI; it just isn't persisted into the known-peers
-                    // list from the accept path.
-                }
-            }
-            continue;
-        }
-
-        let responses = if tag == super::protocol::tag::AUTH {
-            // The proof must be minted for THIS node: the dialer signs
-            // `drive#nodeId` (see `auth_subject_for`). Without that binding a
-            // peer we dial could forward our AUTH to any other node hosting
-            // the drive and be served as us for the proof's lifetime. A proof
-            // without the node id is a pre-binding dialer; it is honoured only
-            // from a peer this node's owner paired with, and only until that
-            // peer upgrades.
-            let carries_node_id = auth_requested_subject(&buf[1..])
-                .map(|s| super::protocol::split_challenge_fragment(&s).1.is_some())
-                .unwrap_or(false);
-            if !carries_node_id && !is_paired_peer(&store, &remote_key) {
-                vec![super::protocol::encode_error(
-                    0,
-                    super::protocol::error_code::AUTH_FAILED,
-                    "Auth failed: the AUTH proof must name this node (requestedSubject `drive#nodeId`); upgrade the dialing peer",
-                )]
-            } else {
-                super::engine::handle_auth_frame(
-                    &buf[1..],
-                    &store,
-                    &mut agent,
-                    super::engine::AuthBinding::Unbound,
-                    super::engine::AuthChallenge::Issued(&my_node_key),
-                )
-                .await
-            }
-        } else if tag == super::protocol::tag::CHALLENGE {
-            super::invite::answer_challenge(&buf[1..], &my_node_key, &store)
-        } else if tag == super::protocol::tag::INVITE {
-            // Open to any authenticated agent: the token, not a pairing, is
-            // the invitee's authority.
-            super::invite::serve(&buf[1..], &store, &agent).await
-        } else if tag == super::protocol::tag::CALL {
-            super::call::serve(
-                &buf[1..],
-                &store,
-                &agent,
-                is_paired_peer(&store, &remote_key),
-            )
-            .await
-        } else {
-            super::engine::handle_frame_for_caps(
-                &buf,
-                &store,
-                &mut agent,
-                super::engine::WireScheme::from_caps(&peer_caps),
-            )
-            .await
+        let push_entries = match &request {
+            Request::Push(push) => push.entries.len(),
+            _ => 0,
         };
-
-        // Track imports from SYNC_PUSH frames. A push the engine refused
-        // (answered with ERROR instead of SYNC_OK) landed nothing.
-        if tag == super::protocol::tag::SYNC_PUSH
-            && responses
-                .iter()
-                .any(|r| r.first() == Some(&super::protocol::tag::SYNC_OK))
-        {
-            if let Some(push) = super::protocol::decode_sync_push(&buf[1..]) {
-                total_imported += push.entries.len();
-            }
-        }
-
-        // Send our HELLO once, immediately after AUTH succeeded. We tack it
-        // on to the AUTH_OK response so old peers that don't read past
-        // AUTH_OK still get something coherent (an unknown tag they'll just
-        // skip). Skipping HELLO before AUTH_OK would leak our hostname to
-        // unauthenticated peers — small thing, but no reason to.
-        let just_authed = tag == super::protocol::tag::AUTH
-            && responses
-                .iter()
-                .any(|r| !r.is_empty() && r[0] == super::protocol::tag::AUTH_OK);
-
-        if tag == super::protocol::tag::AUTH {
-            if just_authed {
-                if bound_drive.is_none() {
-                    bound_drive = auth_requested_subject(&buf[1..]).map(|s| {
-                        // `drive#nodeId`: the drive is the part before the
-                        // fragment the binding check above consumed.
-                        let (drive, _) = super::protocol::split_challenge_fragment(&s);
-                        crate::Subject::from_raw(drive, store.get_base_domain().as_deref())
-                    });
-                }
-            } else {
-                // A failed AUTH leaves `agent` as Public; the next frame would
-                // be refused anyway. Say why and close now, rather than let a
-                // peer keep guessing on an open stream.
-                tracing::warn!(
-                    "[accept] closing: AUTH from {} failed",
-                    &remote_key[..remote_key.len().min(12)]
-                );
-                refuse_stream(&mut send, &responses).await;
-                return Ok(total_imported);
-            }
-        }
-
-        // Who this agent is decides nothing here; what they may read decides
-        // everything, per subject, in `check_read` — the same answer they would
-        // get over WS, which never asked this question. This connection used to
-        // be refused unless the agent was ours, on the grounds that a stranger
-        // would be denied every subject anyway and an empty "successful" sync
-        // is a poor way to say no. But that reasoning only holds for a device
-        // holding one person's drives. A server holds many people's, and would
-        // have served each of them exactly what they own; a drive shared with
-        // someone else's device is theirs to sync, and this refused that too.
-        //
-        // Refusing here also meant a workspace could only reach a server over
-        // HTTP, which is the thing Iroh is here to avoid — a node id needs no
-        // address, no port, no certificate.
-        if just_authed {
-            tracing::info!(
-                "[accept] {} authenticated as {agent} — serving what they may read",
-                &remote_key[..remote_key.len().min(12)]
-            );
-        }
-
-        // Check if the client sent us a SYNC_PUSH (bidirectional data exchange complete)
-        let client_pushed = tag == super::protocol::tag::SYNC_PUSH;
-        // Check if we responded with SYNC_OK (fast path — already in sync)
-        let sync_ok = responses
-            .iter()
-            .any(|r| !r.is_empty() && r[0] == super::protocol::tag::SYNC_OK);
-        if sync_ok {
-            sent_sync_ok = true;
-        }
-        // If our SYNC_DIFF does not ask the initiator to push anything back, the
-        // bulk exchange is complete once our responses are written. Without this
-        // transition, the accept side stays in handshake mode and later live
-        // UPDATE frames are dispatched to the sync engine, which ignores them.
-        let sync_diff_needs_no_pushback = responses.iter().any(|r| {
-            !r.is_empty()
-                && r[0] == super::protocol::tag::SYNC_DIFF
-                && super::protocol::decode_sync_diff(&r[1..])
-                    .is_some_and(|diff| diff.pull.is_empty())
-        });
-
-        for response in responses {
-            if let Err(e) = send.write_u32(response.len() as u32).await {
-                tracing::warn!(
-                    "[accept] failed to write response header to {}: {e}",
-                    &remote_key[..remote_key.len().min(12)]
-                );
-                break;
-            }
-            if let Err(e) = send.write_all(&response).await {
-                tracing::warn!(
-                    "[accept] failed to write response body to {}: {e}",
-                    &remote_key[..remote_key.len().min(12)]
-                );
-                break;
-            }
-        }
-
-        if just_authed && !hello_sent {
-            hello_sent = true;
-            let hello = super::protocol::encode_hello(&effective_device_name(&store));
-            // Two-step write so the ? in either step doesn't have to convert
-            // between io::Error (write_u32) and WriteError (write_all).
-            let header_ok = send.write_u32(hello.len() as u32).await;
-            if let Err(e) = header_ok {
-                tracing::warn!(
-                    "[accept] failed to write HELLO header to {}: {e}",
-                    &remote_key[..remote_key.len().min(12)]
-                );
-            } else if let Err(e) = send.write_all(&hello).await {
-                tracing::warn!(
-                    "[accept] failed to write HELLO body to {}: {e}",
-                    &remote_key[..remote_key.len().min(12)]
-                );
-            }
-        }
-
-        // Best-effort mutual auth: prove our own identity back to the peer, so
-        // it can resolve real write rights for whatever we send once live,
-        // instead of falling back to Public. Optional — a peer with no local
-        // agent (a truly anonymous guest) simply doesn't send this, and stays
-        // unidentified on the remote's side, same as an unauthenticated HTTP
-        // request. Sent once, the same trigger as HELLO.
-        if just_authed && !auth_sent {
-            auth_sent = true;
-            if let Ok(our_agent) = store.get_default_agent() {
-                if let Ok(auth_frame) = super::protocol::encode_auth(&our_agent, &remote_key) {
-                    if let Err(e) = send.write_u32(auth_frame.len() as u32).await {
-                        tracing::warn!(
-                            "[accept] failed to write auth-back header to {}: {e}",
-                            &remote_key[..remote_key.len().min(12)]
+        let introduce = tag == tag::AUTH && bound_drive.is_none();
+        let responses = match request {
+            Request::Raw(tag::HELLO, payload) => {
+                peer_caps = protocol::decode_hello_caps(payload);
+                if peer_display_name.is_none() {
+                    peer_display_name = protocol::decode_hello(payload);
+                    if let Some(name) = &peer_display_name {
+                        tracing::info!(
+                            "[accept] peer {} introduced itself as \"{}\" (capabilities: {:?})",
+                            &remote_key[..remote_key.len().min(12)],
+                            name,
+                            peer_caps
                         );
-                    } else if let Err(e) = send.write_all(&auth_frame).await {
-                        tracing::warn!(
-                            "[accept] failed to write auth-back body to {}: {e}",
-                            &remote_key[..remote_key.len().min(12)]
-                        );
+                        // An incoming connection is not consent to pair. The
+                        // name only lives as long as this connection.
+                        set_live_peer_name(&remote_key, name);
                     }
                 }
+                continue;
+            }
+            Request::Raw(tag::AUTH, payload) => {
+                // Older dialers omit the node binding. Only already paired
+                // devices can use that format.
+                let requested = auth_requested_subject(payload);
+                let proof = requested.as_deref().map(protocol::split_challenge_fragment);
+                let reply = if !matches!(proof, Some((_, Some(_))))
+                    && !is_paired_peer(&store, &remote_key)
+                {
+                    vec![protocol::encode_error(
+                        0,
+                        protocol::error_code::AUTH_FAILED,
+                        "Auth failed: the AUTH proof must name this node (requestedSubject `drive#nodeId`); upgrade the dialing peer",
+                    )]
+                } else {
+                    engine::handle_auth_frame(
+                        payload,
+                        &store,
+                        &mut agent,
+                        engine::AuthBinding::Unbound,
+                        engine::AuthChallenge::Issued(&my_node_key),
+                    )
+                    .await
+                };
+                if !reply.iter().any(|r| r.first() == Some(&tag::AUTH_OK)) {
+                    tracing::warn!(
+                        "[accept] closing: AUTH from {} failed",
+                        &remote_key[..remote_key.len().min(12)]
+                    );
+                    refuse_stream(&mut send, &reply).await;
+                    return Ok(0);
+                }
+                if introduce {
+                    bound_drive = proof.map(|(drive, _)| subject(drive));
+                }
+                tracing::info!(
+                    "[accept] {} authenticated as {agent} — serving what they may read",
+                    &remote_key[..remote_key.len().min(12)]
+                );
+                reply
+            }
+            Request::Raw(tag::CHALLENGE, payload) => {
+                super::invite::answer_challenge(payload, &my_node_key, &store)
+            }
+            // The token authorizes an invite, even without pairing.
+            Request::Raw(tag::INVITE, payload) => {
+                super::invite::serve(payload, &store, &agent).await
+            }
+            Request::Raw(tag::CALL, payload) => {
+                super::call::serve(payload, &store, &agent, is_paired_peer(&store, &remote_key))
+                    .await
+            }
+            other => {
+                engine::handle_request(
+                    other,
+                    &store,
+                    &mut agent,
+                    engine::WireScheme::from_caps(&peer_caps),
+                )
+                .await
+                .frames
+            }
+        };
+
+        let sync_ok = responses.iter().any(|r| r.first() == Some(&tag::SYNC_OK));
+        let no_pushback = responses.iter().any(|r| {
+            r.first() == Some(&tag::SYNC_DIFF)
+                && protocol::decode_sync_diff(&r[1..]).is_some_and(|diff| diff.pull.is_empty())
+        });
+        for response in responses {
+            if let Err(e) = write_frame(&mut send, &response).await {
+                tracing::warn!(
+                    "[accept] failed to write response to {}: {e}",
+                    &remote_key[..remote_key.len().min(12)]
+                );
+                break;
             }
         }
 
-        // Transition to live mode after the sync exchange is fully complete:
-        // - SYNC_OK: no data to exchange, we're done
-        // - Client's SYNC_PUSH: bidirectional exchange complete
-        // Register even if the last write failed — the initiator may already have
-        // read SYNC_OK and registered, and we must not show "connected" only on one side.
-        if sync_ok || client_pushed || sync_diff_needs_no_pushback {
+        // Send our name and optional identity once, after AUTH_OK. Both are
+        // best effort: a node without a local agent stays Public at the peer.
+        if introduce {
+            let hello = protocol::encode_hello(&effective_device_name(&store));
+            if let Err(e) = write_frame(&mut send, &hello).await {
+                tracing::warn!(
+                    "[accept] failed to write HELLO to {}: {e}",
+                    &remote_key[..remote_key.len().min(12)]
+                );
+            }
+            if let Ok(auth) = store
+                .get_default_agent()
+                .and_then(|a| protocol::encode_auth(&a, &remote_key))
+            {
+                if let Err(e) = write_frame(&mut send, &auth).await {
+                    tracing::warn!(
+                        "[accept] failed to write auth-back to {}: {e}",
+                        &remote_key[..remote_key.len().min(12)]
+                    );
+                }
+            }
+        }
+
+        // Even if the last write failed the dialer may have entered live mode.
+        // Only a push acknowledged by the engine contributes to the count.
+        if sync_ok || tag == tag::SYNC_PUSH || no_pushback {
+            let imported = if sync_ok { push_entries } else { 0 };
             tracing::info!(
                 "[accept] sync complete, transitioning to live mode with {}",
                 &remote_key[..remote_key.len().min(12)]
             );
-            // Record it here too. This used to run only on the dialling side,
-            // so an always-on node — which is always the one being dialled —
-            // reported "not synced yet" about a peer it had been exchanging
-            // data with for hours. The counts are from this node's point of
-            // view: what it served, and what it took in.
-            //
-            // `mark_known_peer_synced`, not `mark_peer_synced`: this side did
-            // not choose the connection, so recording a sync must never be what
-            // introduces the peer. Updating a peer we already paired with is
-            // reporting; inserting one we have not is granting access.
-            mark_known_peer_synced(&store, &remote_key, None, Some(total_imported as u32));
-            // Accept side: the peer dialed us. No owned-drive relaxation — it
-            // must hold real write rights to touch anything here.
-            register_live_peer(
-                remote_key,
-                send,
-                recv,
-                store,
-                agent,
-                false,
-                None,
-                peer_caps.clone(),
-            );
-            return Ok(total_imported);
+            // Never introduce an unknown peer by recording an incoming sync.
+            mark_known_peer_synced(&store, &remote_key, None, Some(imported as u32));
+            register_live_peer(remote_key, send, recv, store, agent, false, None, peer_caps);
+            return Ok(imported);
         }
     }
-
-    // Initiator may stop sending after reading our SYNC_OK; we already sent it.
-    if sent_sync_ok {
-        tracing::info!(
-            "[accept] SYNC_OK sent, entering live mode with {}",
-            &remote_key[..remote_key.len().min(12)]
-        );
-        register_live_peer(
-            remote_key,
-            send,
-            recv,
-            store,
-            agent,
-            false,
-            None,
-            peer_caps.clone(),
-        );
-    }
-
-    Ok(total_imported)
+    Ok(0)
 }
 
 #[cfg(test)]
@@ -4098,25 +3910,27 @@ mod accept_gate_tests {
         let (alice, drive) = db.setup("Alice").await.unwrap();
         let (node_id, router) = start(db.clone()).await.unwrap();
 
-        let (_ep, mut send, mut recv) = raw_stream(&router, &node_id).await;
         let auth = protocol::encode_auth(
             &alice,
             &auth_subject_for("did:key:z6MkSomeOtherDrive", &node_id.to_string()),
         )
         .unwrap();
-        write_frame(&mut send, &auth).await;
-        let reply = read_frame(&mut recv).await.expect("AUTH_OK");
-        assert_eq!(reply.first(), Some(&tag::AUTH_OK), "AUTH itself is valid");
+        for frame in [
+            protocol::encode_sync(&drive, "", &[], &std::collections::HashMap::new()),
+            protocol::encode_sync_push(&drive, &[], true),
+        ] {
+            let (_ep, mut send, mut recv) = raw_stream(&router, &node_id).await;
+            write_frame(&mut send, &auth).await;
+            let reply = read_frame(&mut recv).await.expect("AUTH_OK");
+            assert_eq!(reply.first(), Some(&tag::AUTH_OK), "AUTH itself is valid");
 
-        let sync = protocol::encode_sync(&drive, "", &[], &std::collections::HashMap::new());
-        write_frame(&mut send, &sync).await;
-        let reply = read_frame(&mut recv)
-            .await
-            .expect("an ERROR frame, not a SYNC_DIFF");
-        let (_, code, message) = parse_error(&reply).expect("ERROR frame");
-        assert_eq!(code, error_code::AUTH_REQUIRED, "{message}");
-        assert!(message.contains(&drive), "{message}");
-        assert!(read_frame(&mut recv).await.is_none(), "stream closed");
+            write_frame(&mut send, &frame).await;
+            let reply = read_frame(&mut recv).await.expect("an ERROR frame");
+            let (_, code, message) = parse_error(&reply).expect("ERROR frame");
+            assert_eq!(code, error_code::AUTH_REQUIRED, "{message}");
+            assert!(message.contains(&drive), "{message}");
+            assert!(read_frame(&mut recv).await.is_none(), "stream closed");
+        }
     }
 
     /// The happy path through the same raw stream, so the two refusals

@@ -19,6 +19,7 @@ use std::{
 
 pub use iroh::Endpoint;
 
+use super::peer::write_frame;
 use super::protocol::{self, CallFailure, CallRequest, CallResponse};
 use crate::{agents::ForAgent, Db, Storelike};
 
@@ -86,13 +87,6 @@ pub(crate) fn frame_drive(payload: &[u8]) -> Option<String> {
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(20);
 /// The responder runs the whole chain, which the host bounds at 30 s.
 const RESULT_TIMEOUT: Duration = Duration::from_secs(40);
-
-async fn write_frame(send: &mut iroh::endpoint::SendStream, frame: &[u8]) -> Result<(), String> {
-    send.write_all(&(frame.len() as u32).to_be_bytes())
-        .await
-        .map_err(|e| e.to_string())?;
-    send.write_all(frame).await.map_err(|e| e.to_string())
-}
 
 /// Calls `request` on `remote_node_id`: connect, `AUTH` as this node's agent
 /// for `request.drive`, `CALL`, wait for `CALL_RESULT`. `Err` is a transport
