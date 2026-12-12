@@ -14537,3 +14537,11 @@ msgstr "Ce lecteur n’est pas sauvegardé. Il lui faut {0}, et Cloud Vault stoc
 #: ../data-browser/src/components/Vault/VaultPanel.tsx
 msgid "New changes are not being backed up. They need {0}, and Cloud Vault stores at most {1} in one backup."
 msgstr "Les nouvelles modifications ne sont pas sauvegardées. Il leur faut {0}, et Cloud Vault stocke au plus {1} par sauvegarde."
+
+#: ../data-browser/src/helpers/loroCrash.tsx
+msgid "This tab ran into an error and can no longer save changes. Reload the page to continue."
+msgstr "Cet onglet a rencontré une erreur et ne peut plus enregistrer les modifications. Rechargez la page pour continuer."
+
+#: ../data-browser/src/helpers/loroCrash.tsx
+msgid "Reload"
+msgstr "Recharger"

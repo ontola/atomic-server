@@ -1,3 +1,4 @@
+import { isLoroPoisoned } from './loro-health.js';
 import {
   readStoredUnhostedDrives,
   writeStoredUnhostedDrives,
@@ -3400,6 +3401,11 @@ export class Store {
       this.hasPendingDestroy(change.subject)
     )
       return 'deduped';
+
+    // Every path below merges through Loro, and a trapped Loro instance only
+    // traps again. The state is the server's (or another device's) and comes
+    // back when the page is reloaded, which the app asks the person to do.
+    if (isLoroPoisoned()) return 'deduped';
 
     // Resource-direct path: caller is the authoritative producer.
     if (change.resource) {
