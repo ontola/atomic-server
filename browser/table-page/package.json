@@ -33,7 +33,7 @@
     "jsdom": "^30.1.0",
     "vitest": "^4.1.7",
     "@types/node": "^25.9.1",
-    "loro-crdt": "^1.12.1",
+    "loro-crdt": "~1.18.0",
     "@wuchale/jsx": "^0.12.5"
   },
   "scripts": {
