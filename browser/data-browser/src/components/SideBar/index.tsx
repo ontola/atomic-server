@@ -22,7 +22,7 @@ import { Column } from '@tomic/ui/components/Row';
 import { AppsPanel } from './AppsPanel';
 import { OntologiesPanel } from './OntologySideBar/OntologiesPanel';
 import { SideBarPanel } from './SideBarPanel';
-import { Panel, panelTitle, usePanelList } from './usePanelList';
+import { Panel, usePanelList } from './usePanelList';
 import { SIDEBAR_WIDTH_PROP } from './SidebarCSSVars';
 import { useRef, type JSX } from 'react';
 import { CalculatedPageHeight } from '@tomic/ui/globalCssVars';
@@ -160,7 +160,6 @@ export function SideBar(): JSX.Element {
                 )}
                 {enabledPanels.has(Panel.Ontologies) && (
                   <SideBarPanel
-                    title={panelTitle(Panel.Ontologies)}
                     panel={Panel.Ontologies}
                     heightStorageKey='ontologiesPanelHeight'
                     initialHeight={160}

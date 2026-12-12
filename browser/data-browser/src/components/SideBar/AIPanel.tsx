@@ -19,7 +19,7 @@ import {
   SideBarMenuItemLink,
 } from './SideBarMenuItem';
 import { SideBarPanel } from './SideBarPanel';
-import { Panel, panelTitle } from './usePanelList';
+import { Panel } from './usePanelList';
 
 /** Discover chats throughout the private drive, including legacy duplicate folders. */
 export function AIChatsPanel(): JSX.Element | null {
@@ -30,7 +30,6 @@ export function AIChatsPanel(): JSX.Element | null {
 
   return (
     <SideBarPanel
-      title={panelTitle(Panel.AIChats)}
       panel={Panel.AIChats}
       heightStorageKey='aiChatsPanelHeight'
       data-testid='ai-chats-panel'

@@ -134,6 +134,13 @@ its context menu. The tablet composer check simulates a
 shorter visual viewport with zero keyboard inset; physical Firefox Android
 keyboard behavior still needs device verification.
 
+The panel preferences in `embed/settings.test.tsx` exercise both hiding a
+default panel and enabling an optional one. For the shared creation dialog,
+`dashboard.spec.ts` checks that Enter leaves a blank name in the form and that
+the button submits a trimmed name. `ontology.spec.ts` types a hyphenated
+shortname one key at a time and submits with Enter. `new-resource-catalog.spec.ts`
+creates an article from its class URL and checks for a standalone Atomic identifier.
+
 Creation catalog/context menus: browser checks cover the embedded sidebar filter,
 keyboard filtering, removal of plugin/website/app creation actions from menus,
 discovery of their blank starters on a fresh drive, and file/upload searches.

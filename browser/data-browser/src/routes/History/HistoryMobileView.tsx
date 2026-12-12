@@ -1,10 +1,8 @@
-import { useMemo } from 'react';
 import type { HistoryViewProps } from './HistoryViewProps';
 import { styled } from 'styled-components';
 import { Button } from '@tomic/ui/components/Button';
-import { Card } from '../../components/Card';
 import { Column } from '@tomic/ui/components/Row';
-import { VersionTitle } from './VersionTitle';
+import { VersionDetails } from './VersionDetails';
 import { VersionScroller } from './VersionScroller';
 import {
   Dialog,
@@ -14,63 +12,13 @@ import {
   useDialog,
 } from '../../components/Dialog';
 import type { Version } from '@tomic/react';
-import { useStore, Resource, type AtomicValue } from '@tomic/react';
-import {
-  ResourceDiff,
-  useResourceDiff,
-} from '@tomic/resource-ui/components/ResourceDiff/ResourceDiff';
-import { plural } from '@tomic/resource-ui/helpers/plural';
-import { Tabs } from '@components/Tabs';
-import { ResourceCardDefault } from '@views/Card/ResourceCard';
 
-export function HistoryMobileView({
-  resource,
-  groupedVersions,
-  selectedVersion,
-  olderVersion,
-  isCurrentVersion,
-  onSelectVersion,
-  onVersionAccept,
-  attribution,
-}: HistoryViewProps) {
+export function HistoryMobileView(props: HistoryViewProps) {
+  const { resource, isCurrentVersion, onVersionAccept } = props;
   const [dialogProps, showDialog, closeDialog] = useDialog();
-  const store = useStore();
-
-  const selectedVersionResource = useMemo(() => {
-    const res = new Resource(resource.subject);
-    res.setStore(store);
-    res.applyHydratedValues(
-      selectedVersion.propvals.entries() as Iterable<[string, AtomicValue]>,
-    );
-
-    return res;
-  }, [store, resource.subject, selectedVersion]);
-
-  const olderVersionResource = useMemo(() => {
-    if (!olderVersion) return undefined;
-    const res = new Resource(resource.subject);
-    res.setStore(store);
-    res.applyHydratedValues(
-      olderVersion.propvals.entries() as Iterable<[string, AtomicValue]>,
-    );
-
-    return res;
-  }, [store, resource.subject, olderVersion]);
-
-  const diff = useResourceDiff(olderVersionResource, selectedVersionResource);
-
-  const changesCountText = plural(diff.changedProps.length, [
-    '1 Change',
-    '# Changes',
-  ]);
-
-  const tabs = [
-    { label: changesCountText, value: 'changes' },
-    { label: 'Resource', value: 'resource' },
-  ];
 
   const handleVersionSelect = (version: Version) => {
-    onSelectVersion(version);
+    props.onSelectVersion(version);
     showDialog();
   };
 
@@ -78,8 +26,8 @@ export function HistoryMobileView({
     <>
       <CenteredScroller
         title={`History of ${resource.title}`}
-        groupedVersions={groupedVersions}
-        selectedVersion={selectedVersion}
+        groupedVersions={props.groupedVersions}
+        selectedVersion={props.selectedVersion}
         onSelectVersion={handleVersionSelect}
       />
       <Dialog {...dialogProps}>
@@ -88,28 +36,7 @@ export function HistoryMobileView({
         </DialogTitle>
         <DialogContent>
           <Column fullHeight>
-            {selectedVersion && (
-              <>
-                <VersionTitle
-                  version={selectedVersion}
-                  attribution={attribution}
-                />
-                <StyledCard>
-                  <Tabs tabs={tabs} label='History'>
-                    <Card.Content>
-                      <Tabs.Panel value='changes'>
-                        <ResourceDiff diff={diff} />
-                      </Tabs.Panel>
-                      <Tabs.Panel value='resource'>
-                        <ResourceCardDefault
-                          resource={selectedVersionResource}
-                        />
-                      </Tabs.Panel>
-                    </Card.Content>
-                  </Tabs>
-                </StyledCard>
-              </>
-            )}
+            <VersionDetails {...props} />
           </Column>
         </DialogContent>
         <DialogActions>
@@ -124,10 +51,6 @@ export function HistoryMobileView({
     </>
   );
 }
-
-const StyledCard = styled(Card)`
-  overflow: auto;
-`;
 
 const CenteredScroller = styled(VersionScroller)`
   margin-inline: auto;

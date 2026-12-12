@@ -125,11 +125,8 @@ msgstr "Agents IA"
 #: ../data-browser/src/components/ParentPicker/ParentPickerDialog.tsx
 #: ../data-browser/src/components/Settings/GuestSignOutConfirm.tsx
 #: ../data-browser/src/components/Share/ShareDialog.tsx
-#: ../data-browser/src/components/forms/NewForm/CustomCreateActions/CustomForms/NewArticleDialog.tsx
-#: ../data-browser/src/components/forms/NewForm/CustomCreateActions/CustomForms/NewCollectionDialog.tsx
-#: ../data-browser/src/components/forms/NewForm/CustomCreateActions/CustomForms/NewDashboardDialog.tsx
+#: ../data-browser/src/components/forms/NewForm/CustomCreateActions/CustomForms/CreateResourceDialog.tsx
 #: ../data-browser/src/components/forms/NewForm/CustomCreateActions/CustomForms/NewFormDialog.tsx
-#: ../data-browser/src/components/forms/NewForm/CustomCreateActions/CustomForms/NewOntologyDialog.tsx
 #: ../data-browser/src/components/forms/NewForm/CustomCreateActions/CustomForms/NewTableDialog.tsx
 #: ../data-browser/src/routes/History/HistoryMobileView.tsx
 #: ../data-browser/src/views/Conversation/NewMessageDialog.tsx
@@ -976,7 +973,6 @@ msgstr "Ontologie par défaut"
 msgid "Remove tag"
 msgstr "Supprimer le tag"
 
-#: ../data-browser/src/components/SideBar/MessagesPanel.tsx
 #: ../data-browser/src/views/ChatRoom/ChatRoomView.tsx
 msgid "No messages yet"
 msgstr "Aucun message pour le moment"
@@ -1539,8 +1535,7 @@ msgstr "Définir"
 
 #: ../data-browser/src/actions/resourceActions.tsx
 #: ../data-browser/src/components/MetaSetter.tsx
-#: ../data-browser/src/routes/History/HistoryDesktopView.tsx
-#: ../data-browser/src/routes/History/HistoryMobileView.tsx
+#: ../data-browser/src/routes/History/VersionDetails.tsx
 msgid "History"
 msgstr "Historique"
 
@@ -1650,10 +1645,9 @@ msgstr "Charger quand même ({0})"
 
 #: ../data-browser/src/chunks/RTE/CollaborativeEditor.tsx
 #: ../data-browser/src/components/Share/useClassLabel.ts
-#: src/components/forms/NewForm/NewFormTitle.tsx
-#: ../data-browser/src/routes/History/HistoryDesktopView.tsx
-#: ../data-browser/src/routes/History/HistoryMobileView.tsx
+#: ../data-browser/src/routes/History/VersionDetails.tsx
 #: ../data-browser/src/views/Installation/AssignRights.tsx
+#: src/components/forms/NewForm/NewFormTitle.tsx
 msgid "Resource"
 msgstr "Ressource"
 
@@ -1985,13 +1979,11 @@ msgstr "Nouvelle ontologie"
 msgid "Shortname"
 msgstr "Shortname"
 
-#: ../table-page/src/TablePage/PropertyForm/NewPropertyDialog.tsx
-#: ../data-browser/src/components/forms/NewForm/CustomCreateActions/CustomForms/NewArticleDialog.tsx
-#: ../data-browser/src/components/forms/NewForm/CustomCreateActions/CustomForms/NewDashboardDialog.tsx
+#: ../data-browser/src/components/forms/NewForm/CustomCreateActions/CustomForms/CreateResourceDialog.tsx
 #: ../data-browser/src/components/forms/NewForm/CustomCreateActions/CustomForms/NewFormDialog.tsx
-#: ../data-browser/src/components/forms/NewForm/CustomCreateActions/CustomForms/NewOntologyDialog.tsx
 #: ../data-browser/src/components/forms/NewForm/CustomCreateActions/CustomForms/NewTableDialog.tsx
 #: ../data-browser/src/views/Drive/DriveHome.tsx
+#: ../table-page/src/TablePage/PropertyForm/NewPropertyDialog.tsx
 msgid "Create"
 msgstr "Créer"
 
@@ -2297,8 +2289,7 @@ msgstr "Pas d'accès en écriture. Basculez pour donner l'accès en écriture."
 msgid "{0} at {1}"
 msgstr "{0} à {1}"
 
-#: ../data-browser/src/routes/History/HistoryDesktopView.tsx
-#: ../data-browser/src/routes/History/HistoryMobileView.tsx
+#: ../data-browser/src/routes/History/VersionDetails.tsx
 msgid "1 Change"
 msgid_plural "# Changes"
 msgstr[0] "1 Modification"
@@ -3800,8 +3791,6 @@ msgid "Leave"
 msgstr "Quitter"
 
 #. 0: participants.length
-#. 0: participants.length
-#: ../data-browser/src/components/Presence/FollowSessionPanelContainer.tsx
 #: ../data-browser/src/components/Presence/MeetingAttendees.tsx
 msgid "{0} here"
 msgstr "{0} ici"
@@ -5149,7 +5138,6 @@ msgid "That table has no row class yet"
 msgstr "Cette table n’a pas encore de classe de ligne"
 
 #: ../table-page/src/TablePage/useTableView.ts
-#: ../data-browser/src/components/forms/NewForm/CustomCreateActions/CustomForms/NewDashboardDialog.tsx
 msgid "Dashboard"
 msgstr "Tableau de bord"
 
@@ -12638,8 +12626,6 @@ msgid "Invite someone"
 msgstr "Inviter quelqu’un"
 
 #: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
-#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
-#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
 #: ../data-browser/src/components/SideBar/usePanelList.ts
 msgid "Getting started"
 msgstr "Premiers pas"
@@ -13597,8 +13583,6 @@ msgstr "Recueillez des réponses de tous avec un lien"
 msgid "Click New, then choose Form"
 msgstr "Cliquez sur Nouveau, puis choisissez Formulaire"
 
-#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
-#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
 #: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
 msgid "Next steps"
 msgstr "Étapes suivantes"

@@ -125,11 +125,8 @@ msgstr "Agen AI"
 #: ../data-browser/src/components/ParentPicker/ParentPickerDialog.tsx
 #: ../data-browser/src/components/Settings/GuestSignOutConfirm.tsx
 #: ../data-browser/src/components/Share/ShareDialog.tsx
-#: ../data-browser/src/components/forms/NewForm/CustomCreateActions/CustomForms/NewArticleDialog.tsx
-#: ../data-browser/src/components/forms/NewForm/CustomCreateActions/CustomForms/NewCollectionDialog.tsx
-#: ../data-browser/src/components/forms/NewForm/CustomCreateActions/CustomForms/NewDashboardDialog.tsx
+#: ../data-browser/src/components/forms/NewForm/CustomCreateActions/CustomForms/CreateResourceDialog.tsx
 #: ../data-browser/src/components/forms/NewForm/CustomCreateActions/CustomForms/NewFormDialog.tsx
-#: ../data-browser/src/components/forms/NewForm/CustomCreateActions/CustomForms/NewOntologyDialog.tsx
 #: ../data-browser/src/components/forms/NewForm/CustomCreateActions/CustomForms/NewTableDialog.tsx
 #: ../data-browser/src/routes/History/HistoryMobileView.tsx
 #: ../data-browser/src/views/Conversation/NewMessageDialog.tsx
@@ -976,7 +973,6 @@ msgstr "Ontologi bawaan"
 msgid "Remove tag"
 msgstr "Hapus tag"
 
-#: ../data-browser/src/components/SideBar/MessagesPanel.tsx
 #: ../data-browser/src/views/ChatRoom/ChatRoomView.tsx
 msgid "No messages yet"
 msgstr "Belum ada pesan"
@@ -1539,8 +1535,7 @@ msgstr "Atur"
 
 #: ../data-browser/src/actions/resourceActions.tsx
 #: ../data-browser/src/components/MetaSetter.tsx
-#: ../data-browser/src/routes/History/HistoryDesktopView.tsx
-#: ../data-browser/src/routes/History/HistoryMobileView.tsx
+#: ../data-browser/src/routes/History/VersionDetails.tsx
 msgid "History"
 msgstr "Riwayat"
 
@@ -1650,10 +1645,9 @@ msgstr "Tetap muat ({0})"
 
 #: ../data-browser/src/chunks/RTE/CollaborativeEditor.tsx
 #: ../data-browser/src/components/Share/useClassLabel.ts
-#: src/components/forms/NewForm/NewFormTitle.tsx
-#: ../data-browser/src/routes/History/HistoryDesktopView.tsx
-#: ../data-browser/src/routes/History/HistoryMobileView.tsx
+#: ../data-browser/src/routes/History/VersionDetails.tsx
 #: ../data-browser/src/views/Installation/AssignRights.tsx
+#: src/components/forms/NewForm/NewFormTitle.tsx
 msgid "Resource"
 msgstr "Sumber daya"
 
@@ -1985,13 +1979,11 @@ msgstr "Ontologi baru"
 msgid "Shortname"
 msgstr "Nama singkat"
 
-#: ../table-page/src/TablePage/PropertyForm/NewPropertyDialog.tsx
-#: ../data-browser/src/components/forms/NewForm/CustomCreateActions/CustomForms/NewArticleDialog.tsx
-#: ../data-browser/src/components/forms/NewForm/CustomCreateActions/CustomForms/NewDashboardDialog.tsx
+#: ../data-browser/src/components/forms/NewForm/CustomCreateActions/CustomForms/CreateResourceDialog.tsx
 #: ../data-browser/src/components/forms/NewForm/CustomCreateActions/CustomForms/NewFormDialog.tsx
-#: ../data-browser/src/components/forms/NewForm/CustomCreateActions/CustomForms/NewOntologyDialog.tsx
 #: ../data-browser/src/components/forms/NewForm/CustomCreateActions/CustomForms/NewTableDialog.tsx
 #: ../data-browser/src/views/Drive/DriveHome.tsx
+#: ../table-page/src/TablePage/PropertyForm/NewPropertyDialog.tsx
 msgid "Create"
 msgstr "Buat"
 
@@ -2297,8 +2289,7 @@ msgstr "Tidak ada akses tulis. Alihkan untuk memberikan akses tulis."
 msgid "{0} at {1}"
 msgstr "{0} pada {1}"
 
-#: ../data-browser/src/routes/History/HistoryDesktopView.tsx
-#: ../data-browser/src/routes/History/HistoryMobileView.tsx
+#: ../data-browser/src/routes/History/VersionDetails.tsx
 msgid "1 Change"
 msgid_plural "# Changes"
 msgstr[0] "# perubahan"
@@ -3804,8 +3795,6 @@ msgid "Leave"
 msgstr "Tinggalkan"
 
 #. 0: participants.length
-#. 0: participants.length
-#: ../data-browser/src/components/Presence/FollowSessionPanelContainer.tsx
 #: ../data-browser/src/components/Presence/MeetingAttendees.tsx
 msgid "{0} here"
 msgstr "{0} di sini"
@@ -5153,7 +5142,6 @@ msgid "That table has no row class yet"
 msgstr "Tabel itu belum memiliki kelas baris"
 
 #: ../table-page/src/TablePage/useTableView.ts
-#: ../data-browser/src/components/forms/NewForm/CustomCreateActions/CustomForms/NewDashboardDialog.tsx
 msgid "Dashboard"
 msgstr "Dasbor"
 
@@ -12641,8 +12629,6 @@ msgid "Invite someone"
 msgstr "Undang seseorang"
 
 #: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
-#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
-#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
 #: ../data-browser/src/components/SideBar/usePanelList.ts
 msgid "Getting started"
 msgstr "Memulai"
@@ -13592,8 +13578,6 @@ msgstr "Kumpulkan jawaban dari siapa saja lewat tautan"
 msgid "Click New, then choose Form"
 msgstr "Klik Baru, lalu pilih Formulir"
 
-#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
-#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
 #: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
 msgid "Next steps"
 msgstr "Langkah berikutnya"

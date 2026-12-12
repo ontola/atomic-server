@@ -12,7 +12,7 @@ import {
   SideBarMenuRowLabel,
 } from './SideBarMenuItem';
 import { SideBarPanel } from './SideBarPanel';
-import { Panel, panelTitle } from './usePanelList';
+import { Panel } from './usePanelList';
 
 /** The drive's apps and installed apps, with a way to find more. */
 export function AppsPanel({
@@ -31,7 +31,6 @@ export function AppsPanel({
 
   return (
     <SideBarPanel
-      title={panelTitle(Panel.Apps)}
       panel={Panel.Apps}
       heightStorageKey='appsPanelHeight'
       initialHeight={160}

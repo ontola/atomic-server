@@ -50,7 +50,7 @@ export function VersionScroller({
           ))}
         </Column>
       </Scroller>
-      {onPreviousItem && onPreviousItem && (
+      {onPreviousItem && onNextItem && (
         <ButtonWrapper>
           <IconButton
             color='main'

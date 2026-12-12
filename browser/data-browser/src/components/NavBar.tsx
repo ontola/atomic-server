@@ -165,36 +165,9 @@ function TagSelectPopoverWrapper({ resource }: { resource: Resource }) {
   );
 }
 
-/** Shows a "Set drive" button if the current drive is different from the Subject */
-function DriveMismatch({ subject }: { subject: string }) {
-  const { drive, setDrive } = useSettings();
-  const resource = useResource(subject, { allowIncomplete: true });
-  const [title] = useTitle(resource);
-  const classes = resource.getClasses();
-
-  const handleSetDrive = () => {
-    setDrive(subject);
-  };
-
-  const mismatch = subject && subject !== drive;
-
-  if (mismatch && classes[0] === server.classes.drive) {
-    return (
-      <Button
-        title={`Set ${title} as current drive`}
-        subtle
-        onClick={handleSetDrive}
-      >
-        Set Drive
-      </Button>
-    );
-  }
-
-  return null;
-}
-
 /** Direct parent breadcrumb only. Hidden if the parent is unauthorized. */
 function DirectParent({ subject }: { subject: string }): JSX.Element | null {
+  const { drive, setDrive } = useSettings();
   const resource = useResource(subject, { allowIncomplete: true });
   const [title] = useTitle(resource);
   const navigate = useNavigateWithTransition();
@@ -210,7 +183,16 @@ function DirectParent({ subject }: { subject: string }): JSX.Element | null {
 
   return (
     <>
-      <DriveMismatch subject={subject} />
+      {subject !== drive &&
+        resource.getClasses()[0] === server.classes.drive && (
+          <Button
+            title={`Set ${title} as current drive`}
+            subtle
+            onClick={() => setDrive(subject)}
+          >
+            Set Drive
+          </Button>
+        )}
       <Breadcrumb href={subject} onClick={handleClick}>
         {title}
       </Breadcrumb>

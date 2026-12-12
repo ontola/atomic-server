@@ -117,14 +117,15 @@ const AppSettings: React.FunctionComponent = () => {
   useEffect(() => setSearchQuery(q ?? ''), [q]);
 
   const { enabledPanels, enablePanel, disablePanel } = usePanelList();
-
-  const changePanelPref = (panel: Panel) => (state: boolean) => {
-    if (state) {
-      enablePanel(panel);
-    } else {
-      disablePanel(panel);
-    }
-  };
+  const panelPreferences: [Panel, string][] = [
+    [Panel.GettingStarted, 'Show Getting started panel'],
+    [Panel.Messages, 'Show Messages panel'],
+    [Panel.Favorites, 'Show Favorites panel'],
+    [Panel.SharedWithMe, 'Show Shared with me panel'],
+    [Panel.Apps, 'Show Apps panel'],
+    [Panel.Ontologies, 'Show Ontologies panel'],
+    [Panel.AIChats, 'Show AI Chats panel'],
+  ];
 
   // In the Flutter embed only part of the page applies (embed/settings.ts).
   const show = showAppearanceOption;
@@ -288,52 +289,18 @@ const AppSettings: React.FunctionComponent = () => {
                     label={show('panels') ? 'Panels & Templates' : 'Templates'}
                   >
                     <Column gap='0.5rem'>
-                      {show('panels') && (
-                        <>
+                      {show('panels') &&
+                        panelPreferences.map(([panel, label]) => (
                           <SettingCheckbox
-                            checked={enabledPanels.has(Panel.GettingStarted)}
-                            onChange={changePanelPref(Panel.GettingStarted)}
+                            key={panel}
+                            checked={enabledPanels.has(panel)}
+                            onChange={enabled =>
+                              enabled ? enablePanel(panel) : disablePanel(panel)
+                            }
                           >
-                            Show Getting started panel
+                            {label}
                           </SettingCheckbox>
-                          <SettingCheckbox
-                            checked={enabledPanels.has(Panel.Messages)}
-                            onChange={changePanelPref(Panel.Messages)}
-                          >
-                            Show Messages panel
-                          </SettingCheckbox>
-                          <SettingCheckbox
-                            checked={enabledPanels.has(Panel.Favorites)}
-                            onChange={changePanelPref(Panel.Favorites)}
-                          >
-                            Show Favorites panel
-                          </SettingCheckbox>
-                          <SettingCheckbox
-                            checked={enabledPanels.has(Panel.SharedWithMe)}
-                            onChange={changePanelPref(Panel.SharedWithMe)}
-                          >
-                            Show Shared with me panel
-                          </SettingCheckbox>
-                          <SettingCheckbox
-                            checked={enabledPanels.has(Panel.Apps)}
-                            onChange={changePanelPref(Panel.Apps)}
-                          >
-                            Show Apps panel
-                          </SettingCheckbox>
-                          <SettingCheckbox
-                            checked={enabledPanels.has(Panel.Ontologies)}
-                            onChange={changePanelPref(Panel.Ontologies)}
-                          >
-                            Show Ontologies panel
-                          </SettingCheckbox>
-                          <SettingCheckbox
-                            checked={enabledPanels.has(Panel.AIChats)}
-                            onChange={changePanelPref(Panel.AIChats)}
-                          >
-                            Show AI Chats panel
-                          </SettingCheckbox>
-                        </>
-                      )}
+                        ))}
                       {show('hideTemplates') && (
                         <SettingCheckbox
                           checked={hideTemplates}
