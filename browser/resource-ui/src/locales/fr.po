@@ -14612,3 +14612,10 @@ msgstr "Une copie lisible de ce disque est hébergée sur atomic.place, il reste
 #: ../data-browser/src/helpers/managed/driveHostingState.ts
 msgid "The cloud server for this drive on atomic.place reports a state this app does not know."
 msgstr "Le serveur cloud de ce disque sur atomic.place signale un état que cette application ne connaît pas."
+#: ../data-browser/src/helpers/loroCrash.tsx
+msgid "This tab ran into an error and can no longer save changes. Reload the page to continue."
+msgstr "Cet onglet a rencontré une erreur et ne peut plus enregistrer les modifications. Rechargez la page pour continuer."
+
+#: ../data-browser/src/helpers/loroCrash.tsx
+msgid "Reload"
+msgstr "Recharger"

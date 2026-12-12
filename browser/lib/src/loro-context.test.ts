@@ -1,6 +1,12 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { LoroDoc } from 'loro-crdt';
 import { getLoroFailure, loroCall } from './loro-context.js';
+import {
+  isLoroPoisoned,
+  LoroUnavailableError,
+  onLoroPoisoned,
+  resetLoroPoisoningForTests,
+} from './loro-health.js';
 
 const doc = (ops: number | Error) =>
   ({
@@ -77,5 +83,49 @@ describe('loroCall', () => {
       }),
     ).toThrow(frozen);
     expect(getLoroFailure(frozen)).toBeUndefined();
+  });
+});
+
+describe('loroCall after a trap', () => {
+  afterEach(() => resetLoroPoisoningForTests());
+
+  it('marks Loro unusable on a RuntimeError and stops calling into it', () => {
+    const poisoned = vi.fn();
+    onLoroPoisoned(poisoned);
+    const trap = new WebAssembly.RuntimeError('unreachable executed');
+    const opCount = vi.fn(() => 3);
+
+    expect(() =>
+      loroCall('export', { opCount } as unknown as LoroDoc, () => {
+        throw trap;
+      }),
+    ).toThrow(trap);
+
+    expect(isLoroPoisoned()).toBe(true);
+    expect(poisoned).toHaveBeenCalledOnce();
+    expect(poisoned.mock.calls[0][0]).toMatchObject({
+      error: trap,
+      op: 'export',
+    });
+    // Asking the trapped instance anything only traps again.
+    expect(opCount).not.toHaveBeenCalled();
+    expect(getLoroFailure(trap)).toEqual({ op: 'export' });
+
+    const run = vi.fn();
+
+    expect(() => loroCall('import', doc(1), run)).toThrow(LoroUnavailableError);
+    expect(run).not.toHaveBeenCalled();
+    expect(poisoned).toHaveBeenCalledOnce();
+  });
+
+  it('leaves Loro usable after an ordinary error', () => {
+    expect(() =>
+      loroCall('import', doc(1), () => {
+        throw new Error('Decode error');
+      }),
+    ).toThrow('Decode error');
+
+    expect(isLoroPoisoned()).toBe(false);
+    expect(loroCall('export', doc(1), () => 'bytes')).toBe('bytes');
   });
 });

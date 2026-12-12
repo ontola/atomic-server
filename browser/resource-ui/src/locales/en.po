@@ -14618,3 +14618,10 @@ msgstr "A readable copy of this drive is hosted on atomic.place, so it stays onl
 #: ../data-browser/src/helpers/managed/driveHostingState.ts
 msgid "The cloud server for this drive on atomic.place reports a state this app does not know."
 msgstr "The cloud server for this drive on atomic.place reports a state this app does not know."
+#: ../data-browser/src/helpers/loroCrash.tsx
+msgid "This tab ran into an error and can no longer save changes. Reload the page to continue."
+msgstr "This tab ran into an error and can no longer save changes. Reload the page to continue."
+
+#: ../data-browser/src/helpers/loroCrash.tsx
+msgid "Reload"
+msgstr "Reload"

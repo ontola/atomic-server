@@ -18,6 +18,7 @@ import {
 
 import { useEffect, type JSX } from 'react';
 import { addDiagnosticsToSentryEvents } from './helpers/feedbackDiagnostics';
+import { watchForLoroCrash } from './helpers/loroCrash';
 import {
   identifyAgentInSentry,
   reportRepeatedCommitFailures,
@@ -270,6 +271,7 @@ attachStoreToProfiler(store);
 reportRepeatedCommitFailures(store);
 identifyAgentInSentry(store);
 addDiagnosticsToSentryEvents(store);
+watchForLoroCrash();
 registerRefusedDriveHealing(store);
 
 if (isDev()) {

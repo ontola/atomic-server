@@ -268,6 +268,8 @@ const RPC_CHANNEL_PREFIX = 'atomic-db-rpc';
  * than by half a minute of nothing.
  */
 const POINT_READ_TIMEOUT_MS = 10_000;
+/** Fresh workers started after a WASM trap, before the tab gives up. */
+const MAX_WORKER_RESTARTS = 3;
 const POINT_READ_TYPES = new Set([
   'getResource',
   'getResourceWithSnapshot',
@@ -401,6 +403,9 @@ type BroadcastMessage =
 
 export class ClientDbWorker {
   private worker: Worker | null = null;
+  /** Set while a worker that trapped is being replaced; see `onWorkerTrap`. */
+  private respawning: Promise<void> | null = null;
+  private workerRestarts = 0;
   private bc: BroadcastChannel | null = null;
   private role: Role = 'initializing';
   private tabId = randomUUID();
@@ -858,6 +863,57 @@ export class ClientDbWorker {
   }
 
   /**
+   * The worker's WASM trapped (a Rust panic or abort). That instance is
+   * poisoned: a trap inside an async WASM call never settles its promise, so
+   * the worker's serialized queue waits on it forever and every later request
+   * goes unanswered, and lock or borrow state held at the trap stays held.
+   * Fail what it was answering and start a fresh worker on the same file,
+   * which keeps the leader lock. A worker that keeps trapping is given up.
+   */
+  private onWorkerTrap(reason: string, baseUrl: string | undefined): void {
+    const trapped = this.worker;
+
+    if (!trapped) return;
+
+    trapped.onmessage = null;
+    trapped.onerror = null;
+    trapped.terminate();
+    this.worker = null;
+    const error = new Error(`ClientDb worker crashed: ${reason}`);
+
+    for (const [id, pending] of this.pending) {
+      if (pending.onLeaderChanged) continue;
+      this.pending.delete(id);
+      pending.reject(error);
+    }
+
+    // Still opening: the rejected `init` takes the ordinary failure path.
+    if (this.role !== 'leader' || this.destroyed) return;
+
+    const giveUp = (e: unknown) => {
+      this.respawning = null;
+      if (this.destroyed) return;
+      this._initError = asInitError(e);
+      this.role = 'failed';
+      this.ready = false;
+      // Let another tab try to open the database.
+      this.releaseLeaderHold?.();
+      this.releaseLeaderHold = null;
+    };
+
+    if (++this.workerRestarts > MAX_WORKER_RESTARTS) {
+      giveUp(error);
+
+      return;
+    }
+
+    console.warn('[ClientDb] the local database worker crashed; restarting it');
+    this.respawning = this.becomeLeader(baseUrl).then(() => {
+      this.respawning = null;
+    }, giveUp);
+  }
+
+  /**
    * Called when our `navigator.locks.request` callback fires. Spawn the
    * worker, init WASM, take ownership of OPFS, and start serving follower
    * RPCs. Idempotent: if a previous lock callback already ran (e.g. we
@@ -893,6 +949,10 @@ export class ClientDbWorker {
 
     this.worker.onerror = (event: ErrorEvent) => {
       console.error('[ClientDb Worker Error]', event.message);
+
+      if (/RuntimeError/.test(event.message ?? '')) {
+        this.onWorkerTrap(event.message, baseUrl);
+      }
     };
 
     const endWorkerInit = perfSpan('clientdb.workerInit');
@@ -1814,6 +1874,10 @@ export class ClientDbWorker {
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   private sendToWorker(msg: Record<string, any>): Promise<unknown> {
+    if (!this.worker && this.respawning) {
+      return this.respawning.then(() => this.sendToWorker(msg));
+    }
+
     if (!this.worker) {
       return Promise.reject(new Error('ClientDb worker not initialized'));
     }

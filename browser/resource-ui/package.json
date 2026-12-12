@@ -92,7 +92,7 @@
     "diff": "^8.0.4",
     "katex": "^0.18.2",
     "linkifyjs": "4.3.3",
-    "loro-crdt": "^1.12.1",
+    "loro-crdt": "~1.18.0",
     "loro-prosemirror": "^0.4.3",
     "polished": "^4.3.1",
     "prismjs": "^1.30.0",

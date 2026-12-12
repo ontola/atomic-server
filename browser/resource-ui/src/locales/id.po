@@ -14607,3 +14607,10 @@ msgstr "Salinan drive ini yang dapat dibaca di-host di atomic.place, sehingga te
 #: ../data-browser/src/helpers/managed/driveHostingState.ts
 msgid "The cloud server for this drive on atomic.place reports a state this app does not know."
 msgstr "Server cloud untuk drive ini di atomic.place melaporkan status yang tidak dikenal aplikasi ini."
+#: ../data-browser/src/helpers/loroCrash.tsx
+msgid "This tab ran into an error and can no longer save changes. Reload the page to continue."
+msgstr "Tab ini mengalami kesalahan dan tidak dapat lagi menyimpan perubahan. Muat ulang halaman untuk melanjutkan."
+
+#: ../data-browser/src/helpers/loroCrash.tsx
+msgid "Reload"
+msgstr "Muat ulang"

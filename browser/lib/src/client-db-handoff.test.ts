@@ -29,6 +29,7 @@ class TestChannel {
 
 class TestWorker {
   onmessage?: (event: { data: Message }) => void;
+  onerror?: (event: { message: string }) => void;
   heldType?: string;
   messages: Message[] = [];
   terminated = false;
@@ -151,6 +152,34 @@ for (const replacement of ['uploading tab', 'another tab']) {
     });
   }
 }
+
+it('replaces a worker whose WASM trapped instead of waiting on it', async () => {
+  const client = await openTab();
+  // A trap inside an async WASM call never settles its promise, so the worker
+  // never answers; the browser only reports the uncaught error.
+  workers[0].heldType = 'getResourceWithSnapshot';
+  let error: unknown;
+  void client.getResourceWithSnapshot('did:ad:a').catch(value => {
+    error = value;
+  });
+  await vi.advanceTimersByTimeAsync(10);
+  workers[0].onerror?.({ message: 'RuntimeError: unreachable executed' });
+  await vi.advanceTimersByTimeAsync(0);
+
+  expect(error).toEqual(
+    expect.objectContaining({ message: expect.stringContaining('crashed') }),
+  );
+  expect(workers[0].terminated).toBe(true);
+
+  // A read made while the new worker opens waits for it.
+  const read = client.getResourceWithSnapshot('did:ad:b');
+  await vi.advanceTimersByTimeAsync(100);
+  await expect(read).resolves.toEqual({ jsonAd: null, snapshot: null });
+  expect(workers[1].messages.map(message => message.type)).toEqual([
+    'init',
+    'getResourceWithSnapshot',
+  ]);
+});
 
 it('does not duplicate a write when the same leader announces itself again', async () => {
   await openTab();
