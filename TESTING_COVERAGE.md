@@ -3510,6 +3510,8 @@ Installation scopes (2026-10-16, host ABI step 2): `server/src/plugins/host_abi/
 
 Sync probe hash cache: Rust unit tests in `lib/src/db/write_log.rs` check that an unchanged drive is served from the cache (hit counter) and equals a cold computation, and that an edit, a new child, a move out of and into the drive, a ring overflow, `clear_tree` and a committed batch each force a recompute, while a write in another drive and an uncommitted batch do not. Agents keep separate entries (Public and a stranger still get an error after the owner is cached). Not covered: a change to a `drive`-stamp resource outside the drive, and the HTTP-URL drive path (never cached).
 
+`lib/src/sync/engine.rs` tests that a missing blob is requested once even if the client is ahead. They check that the pull and removal lists match their metadata keys for both canonical and legacy identifiers.
+
 ## Batched SYNC_PUSH persistence
 
 Search body extraction: `body_text_reuses_live_state_and_preserves_snapshot_fallback`
