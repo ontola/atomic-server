@@ -143,13 +143,7 @@ export interface ClientDbRpc {
   ];
   /** Written in one transaction and made durable by one flush. */
   putResourcesWithSnapshots: [
-    {
-      items: {
-        jsonAd: string;
-        snapshot?: Uint8Array;
-        outbox?: ClientDbOutboxWrite;
-      }[];
-    },
+    { items: RpcReq<'putResourceWithSnapshot'>[] },
     void,
   ];
   /** A resource written from its Loro snapshot alone: the WASM side derives the
@@ -168,18 +162,7 @@ export interface ClientDbRpc {
     void,
   ];
   /** Written in one transaction and made durable by one flush. */
-  putLoroSnapshots: [
-    {
-      items: {
-        subject: string;
-        snapshot: Uint8Array;
-        lastCommit?: string;
-        outbox?: ClientDbOutboxWrite;
-        replace?: boolean;
-      }[];
-    },
-    void,
-  ];
+  putLoroSnapshots: [{ items: RpcReq<'putLoroSnapshot'>[] }, void];
   outboxEntries: [{ agent: string }, string[] | null];
   outboxWrite: [{ durable: boolean } & ClientDbOutboxWrite, void];
   applyCommit: [{ commitJsonAd: string }, void];
@@ -328,6 +311,17 @@ function flushNow(): void {
   dirty = false;
 }
 
+// A save is acknowledged only after the snapshot and its queued commits
+// have crossed the same durability barrier. A failed flush leaves dirty set
+// for the periodic retry and rejects the whole run.
+function flushSnapshots(items: { outbox?: ClientDbOutboxWrite }[]): void {
+  for (const item of items) {
+    if (item.outbox) writeOutbox(item.outbox);
+  }
+
+  flushNow();
+}
+
 type Handlers = {
   [K in RpcType]: (req: RpcReq<K>) => RpcRes<K> | Promise<RpcRes<K>>;
 };
@@ -384,43 +378,16 @@ const handlers: Handlers = {
     dirty = true;
   },
   putResourceWithSnapshot: async m => {
-    // One transaction: row, index entries and the Loro snapshot as the tab
-    // holds it. Snapshot omitted for resources without a Loro doc (e.g.
-    // Commit resources).
-    if (m.snapshot) {
-      await db!.putResourceWithSnapshot(m.jsonAd, m.snapshot);
-    } else {
-      await db!.putResource(m.jsonAd);
-    }
-
-    // The outbox entry that says this snapshot still has to reach the server.
-    // Both writes commit without fsync, so the one flush below persists them
-    // together: redb rolls back every commit after the last durable one, so a
-    // crash before it keeps neither, never just one.
-    if (m.outbox) writeOutbox(m.outbox);
-
-    // This op is the one `persistToClientDb` uses because its caller
-    // (`saveOffline`) needs the write durable the moment its promise resolves:
-    // an offline edit has no server copy to fall back on. Leave a periodic
-    // retry armed on failure, and reject the RPC so a caller never mistakes an
-    // in-memory write for a durable snapshot.
-    flushNow();
+    if (m.snapshot) await db!.putResourceWithSnapshot(m.jsonAd, m.snapshot);
+    else await db!.putResource(m.jsonAd);
+    flushSnapshots([m]);
   },
-  // What a burst of `putResourceWithSnapshot` calls costs one at a time: a
-  // transaction each, so a page every resource touches (the parent's member
-  // list, the name index) is written again per resource. Together they share
-  // one commit and one flush.
-  putResourcesWithSnapshots: async m => {
+  putResourcesWithSnapshots: async ({ items }) => {
     await db!.putResourcesWithSnapshots(
-      m.items.map(item => item.jsonAd),
-      m.items.map(item => item.snapshot ?? null),
+      items.map(item => item.jsonAd),
+      items.map(item => item.snapshot ?? null),
     );
-
-    for (const item of m.items) {
-      if (item.outbox) writeOutbox(item.outbox);
-    }
-
-    flushNow();
+    flushSnapshots(items);
   },
   putLoroSnapshot: async m => {
     await db!.putLoroSnapshot(
@@ -429,25 +396,16 @@ const handlers: Handlers = {
       m.lastCommit ?? null,
       m.replace ?? null,
     );
-
-    // Same durability contract as `putResourceWithSnapshot`.
-    if (m.outbox) writeOutbox(m.outbox);
-
-    flushNow();
+    flushSnapshots([m]);
   },
-  putLoroSnapshots: async m => {
+  putLoroSnapshots: async ({ items }) => {
     await db!.putLoroSnapshots(
-      m.items.map(item => item.subject),
-      m.items.map(item => item.snapshot),
-      m.items.map(item => item.lastCommit ?? null),
-      m.items.map(item => !!item.replace),
+      items.map(item => item.subject),
+      items.map(item => item.snapshot),
+      items.map(item => item.lastCommit ?? null),
+      items.map(item => !!item.replace),
     );
-
-    for (const item of m.items) {
-      if (item.outbox) writeOutbox(item.outbox);
-    }
-
-    flushNow();
+    flushSnapshots(items);
   },
   outboxEntries: m => db!.outboxEntries(m.agent) as string[],
   outboxWrite: m => {
@@ -941,17 +899,9 @@ self.onmessage = (event: MessageEvent<WorkerRequest>) => {
   if (msg.type !== 'importEnvelopes') statesBuffer = null;
   workQueue = workQueue.then(async () => {
     try {
-      const data = await handleMessage(msg);
-
-      const response: WorkerResponse = { id: msg.id, type: 'ok', data };
-      self.postMessage(response);
-    } catch (e) {
-      const response: WorkerResponse = {
-        id: msg.id,
-        type: 'error',
-        message: e instanceof Error ? e.message : String(e),
-      };
-      self.postMessage(response);
+      respond(msg.id, { data: await handleMessage(msg) });
+    } catch (error) {
+      respond(msg.id, { error });
     }
   });
 };
