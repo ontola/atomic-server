@@ -321,7 +321,15 @@ class AtomicNodeSettings extends ui.AtomicSettingsBackend {
           ? null
           : (linkOrToken) async {
               final joined = await node.sharing.acceptInvite(linkOrToken);
-              await node.drives.switchTo(joined.drive);
+              // The native acceptor selects drives. An invitation may also
+              // point to a document or to a drive that is still loading.
+              if (node.drives.current != joined.drive) {
+                return [
+                  t('Invitation accepted.'),
+                  if (joined.syncPending)
+                    t('It is still loading from the other device.'),
+                ].join(' ');
+              }
               final name = (await node.drives.list())
                   .where((d) => d.subject == joined.drive)
                   .map((d) => d.name)

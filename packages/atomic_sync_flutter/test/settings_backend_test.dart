@@ -219,6 +219,24 @@ void main() {
         findsOneWidget);
   });
 
+  testWidgets('accepting a document keeps the active drive', (tester) async {
+    final node = FakeNode(
+      Store(backend: InMemoryBackend(), drive: drive),
+      acceptInvite: (_) async =>
+          const AcceptedInvite(drive: 'did:ad:test:document', write: false),
+    );
+    await tester.runAsync(() => node.identity.create('Alice'));
+    final before = node.drives.current;
+    await openPanel(tester, node);
+    await tester.tap(find.text('Open an invite'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'atomic:invite?token=abc');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await real(tester, () async {});
+    expect(node.store.drive, before);
+    expect(find.textContaining('Invitation accepted.'), findsOneWidget);
+  });
+
   testWidgets('Open an invite says why a link does not work', (tester) async {
     final node = FakeNode(
       Store(backend: InMemoryBackend(), drive: drive),

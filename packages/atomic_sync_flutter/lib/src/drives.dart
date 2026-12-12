@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:atomic_sync/atomic_sync.dart';
 
 import '../bridge/api/error.dart' as bridge;
@@ -58,7 +56,7 @@ abstract interface class Drives {
   /// The drive the store works in now.
   String? get current;
 
-  /// [current] now and after every [create] or [switchTo].
+  /// [current] now and after each change, including a change of identity.
   Stream<String?> watchCurrent();
 
   /// The agent's drives, the current one and the recently used first.
@@ -78,7 +76,6 @@ class BridgeDrives implements Drives {
 
   final bridge.AtomicStore _handle;
   final Store _store;
-  final _changes = StreamController<String?>.broadcast();
 
   Future<T> _guard<T>(Future<T> Function() run) async {
     try {
@@ -92,18 +89,7 @@ class BridgeDrives implements Drives {
   String? get current => _store.drive;
 
   @override
-  Stream<String?> watchCurrent() {
-    StreamSubscription<String?>? sub;
-    late final StreamController<String?> controller;
-    controller = StreamController<String?>(
-      onListen: () {
-        controller.add(current);
-        sub = _changes.stream.listen(controller.add);
-      },
-      onCancel: () => sub?.cancel(),
-    );
-    return controller.stream;
-  }
+  Stream<String?> watchCurrent() => _store.watchDrive();
 
   @override
   Future<List<DriveInfo>> list() async =>
@@ -112,19 +98,14 @@ class BridgeDrives implements Drives {
   @override
   Future<DriveInfo> create(String name) async {
     final subject = await _guard(() => _handle.newDrive(name: name));
-    _follow(subject);
-    return DriveInfo(subject: subject, name: name, active: true);
+    _store.drive = _handle.drive();
+    return DriveInfo(subject: subject, name: name, active: current == subject);
   }
 
   @override
   Future<void> switchTo(String subject) async {
-    await _guard(() async => _handle.switchDrive(drive: subject));
-    _follow(subject);
-  }
-
-  void _follow(String subject) {
-    _store.drive = subject;
-    _changes.add(subject);
+    await _guard(() => _handle.switchDrive(drive: subject));
+    _store.drive = _handle.drive();
   }
 }
 
