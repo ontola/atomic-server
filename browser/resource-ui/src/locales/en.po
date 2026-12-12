@@ -1171,6 +1171,10 @@ msgid "Search for resources..."
 msgstr "Search for resources..."
 
 #: ../data-browser/src/components/OverlayContainer.tsx
+msgid "Search all drives and actions…"
+msgstr "Search all drives and actions…"
+
+#: ../data-browser/src/components/OverlayContainer.tsx
 #: ../data-browser/src/components/OverlayContainer.tsx
 msgid "esc"
 msgstr "esc"
@@ -14544,7 +14548,3 @@ msgstr "This drive is not backed up. It needs {0}, and Cloud Vault stores at mos
 #: ../data-browser/src/components/Vault/VaultPanel.tsx
 msgid "New changes are not being backed up. They need {0}, and Cloud Vault stores at most {1} in one backup."
 msgstr "New changes are not being backed up. They need {0}, and Cloud Vault stores at most {1} in one backup."
-
-#: ../data-browser/src/components/OverlayContainer.tsx
-msgid "Search all drives and actions…"
-msgstr "Search all drives and actions…"

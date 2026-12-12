@@ -1171,6 +1171,10 @@ msgid "Search for resources..."
 msgstr "Cari sumber daya..."
 
 #: ../data-browser/src/components/OverlayContainer.tsx
+msgid "Search all drives and actions…"
+msgstr "Cari di semua drive dan tindakan…"
+
+#: ../data-browser/src/components/OverlayContainer.tsx
 #: ../data-browser/src/components/OverlayContainer.tsx
 msgid "esc"
 msgstr "esc"
@@ -14533,7 +14537,3 @@ msgstr "Drive ini tidak dicadangkan. Drive ini memerlukan {0}, dan Cloud Vault m
 #: ../data-browser/src/components/Vault/VaultPanel.tsx
 msgid "New changes are not being backed up. They need {0}, and Cloud Vault stores at most {1} in one backup."
 msgstr "Perubahan baru tidak dicadangkan. Perubahan ini memerlukan {0}, dan Cloud Vault menyimpan paling banyak {1} dalam satu cadangan."
-
-#: ../data-browser/src/components/OverlayContainer.tsx
-msgid "Search all drives and actions…"
-msgstr "Cari di semua drive dan tindakan…"

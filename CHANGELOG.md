@@ -7,9 +7,9 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
-- The desktop tray now opens Search directly and shows its global shortcut when available (Option+A on macOS, Alt+A on Windows and Linux). Open the app, create a resource or go to Settings from the same menu. Browser and configuration shortcuts are under Local Server.
 - Tighten what a fetch from another host may store, and what a rejected commit says back.
 - Cloud Vault: whether a deleted resource stays deleted no longer depends on the order of the device ids. A deletion wins over edits made without knowing of it, and a resource re-created after the deletion survives. This also holds when the deletion reached the vault in a checkpoint. Packs gain optional `recreated_after` and `deleted_at` fields that older clients ignore.
+- The desktop tray now opens Search directly and shows its global shortcut when available (Option+A on macOS, Alt+A on Windows and Linux). Open the app, create a resource or go to Settings from the same menu. Browser and configuration shortcuts are under Local Server.
 - Cloud Vault: a tab that still has a deleted resource open no longer puts the deleted content back into a resource another device re-created under the same address. The pull hands the re-created resource to the tab in place of its copy.
 - Cloud Vault says when a backup is too large to store (64 MiB per object) instead of failing silently: the drive is no longer shown as backed up and the vault panel gives the reason.
 - Cloud Vault backs up a drive or a change larger than 64 MiB: it is stored in parts of 32 MiB, once the control plane says it accepts parts. The browser writes up to 256 MiB in one backup (8 parts) and reads up to 512 MiB in one object; a native client writes up to 1 GiB (32 parts). Smaller backups are stored exactly as before. Clients of 0.41.3 cannot read a backup in parts and report it as partial; they never import it. In the browser the too-large line now only appears beyond 256 MiB. The desktop app does not write parts yet.
