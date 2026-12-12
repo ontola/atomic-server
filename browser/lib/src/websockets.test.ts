@@ -1,5 +1,5 @@
 import { Resource } from './resource.js';
-import { AtomicError, ErrorType } from './error.js';
+import { AtomicError, ErrorType, RequestCancelledError } from './error.js';
 import { describe, it, vi, afterEach, expect as assert } from 'vitest';
 import { testStore } from './test-store.js';
 import { WSClient } from './websockets.js';
@@ -97,6 +97,24 @@ const socketOf = (client: WSClient): FakeWebSocket =>
 const framesWithTag = (socket: FakeWebSocket, tag: number) =>
   socket.sent.filter(f => f[0] === tag);
 
+const requestIdOf = (frame: Uint8Array) =>
+  new DataView(frame.buffer, frame.byteOffset).getUint16(1);
+
+/** A complete UPDATE frame carrying a Loro snapshot, as the server builds it. */
+const updateFrame = (requestId: number, subject: string, loro: Uint8Array) => {
+  const s = new TextEncoder().encode(subject);
+  const buf = new Uint8Array(6 + s.length + loro.length);
+  const view = new DataView(buf.buffer);
+  buf[0] = Tag.UPDATE;
+  buf[1] = Flags.SNAPSHOT;
+  view.setUint16(2, requestId);
+  view.setUint16(4, s.length);
+  buf.set(s, 6);
+  buf.set(loro, 6 + s.length);
+
+  return buf;
+};
+
 const signedCommit = (): Commit =>
   ({
     subject: 'did:ad:doc',
@@ -150,6 +168,44 @@ describe('WSClient handshake', () => {
       ),
     );
     client.close();
+  });
+
+  it('merges unsolicited snapshots as subscription pushes', async ({
+    expect,
+  }) => {
+    const { client, socket, store } = await connectedClient();
+    const apply = vi.spyOn(store, 'applyIncoming').mockReturnValue('deduped');
+    const push = updateFrame(0, 'did:ad:a', new Uint8Array());
+    push[1] |= Flags.PUSH;
+    socket.receive(push);
+    const [change] = apply.mock.calls[0];
+    expect(change.source).toBe('ws-sub-push');
+    expect(change.replaceLoroDocsFromRemote).toBeFalsy();
+    client.close();
+  });
+
+  it('cancels outstanding GET, GET_MANY and COMMIT requests on close', async ({
+    expect,
+  }) => {
+    const { client, socket } = await connectedClient();
+    vi.spyOn(client, 'authenticate').mockResolvedValue(undefined);
+    socket.receive(encodeAuthOk(['get-many']));
+    const requests = [
+      client.fetch('did:ad:a'),
+      client.fetchMany(['did:ad:b', 'did:ad:c']),
+      client.postCommit(signedCommit()),
+    ];
+    await Promise.resolve();
+
+    for (const tag of [Tag.GET, Tag.GET_MANY, Tag.COMMIT]) {
+      expect(framesWithTag(socket, tag)).toHaveLength(1);
+    }
+
+    client.close();
+
+    for (const request of requests) {
+      await expect(request).rejects.toBeInstanceOf(RequestCancelledError);
+    }
   });
 
   it('cancels authentication when closed while awaiting the server challenge', async ({
@@ -237,7 +293,7 @@ describe('WSClient handshake', () => {
       expect(framesWithTag(socket, Tag.GET)).toHaveLength(1),
     );
     const frame = framesWithTag(socket, Tag.GET)[0];
-    const requestId = new DataView(frame.buffer, frame.byteOffset).getUint16(1);
+    const requestId = requestIdOf(frame);
     socket.receive(encodeError(requestId, ErrorCode.UNKNOWN, message));
     await rejected;
     client.close();
@@ -1317,6 +1373,18 @@ describe('WSClient.postCommit', () => {
       f => decodeCommit(f.subarray(1))!.requestId,
     );
 
+  it('clears the timeout when sending throws', async ({ expect }) => {
+    const { client, socket } = await postingClient();
+    vi.useFakeTimers();
+    const failed = new Error('socket send failed');
+    vi.spyOn(socket, 'send').mockImplementationOnce(() => {
+      throw failed;
+    });
+    await expect(client.postCommit(signedCommit())).rejects.toBe(failed);
+    expect(vi.getTimerCount()).toBe(0);
+    client.close();
+  });
+
   it('resolves a slim COMMIT_OK with the local commit carrying the server id', async ({
     expect,
   }) => {
@@ -1568,28 +1636,8 @@ describe('WSClient.fetchMany', () => {
   afterEach(() => {
     globalThis.WebSocket = original;
     vi.restoreAllMocks();
+    vi.useRealTimers();
   });
-
-  const enc = new TextEncoder();
-
-  /** A complete UPDATE frame carrying a Loro snapshot, as the server builds it. */
-  const updateFrame = (
-    requestId: number,
-    subject: string,
-    loro: Uint8Array,
-  ) => {
-    const s = enc.encode(subject);
-    const buf = new Uint8Array(6 + s.length + loro.length);
-    const view = new DataView(buf.buffer);
-    buf[0] = Tag.UPDATE;
-    buf[1] = Flags.SNAPSHOT;
-    view.setUint16(2, requestId);
-    view.setUint16(4, s.length);
-    buf.set(s, 6);
-    buf.set(loro, 6 + s.length);
-
-    return buf;
-  };
 
   /** `[0x16] [request_id] [count] ([frame_len: u32] [frame])*` */
   const resultFrame = (requestId: number, frames: Uint8Array[]) => {
@@ -1610,9 +1658,6 @@ describe('WSClient.fetchMany', () => {
 
     return buf;
   };
-
-  const requestIdOf = (frame: Uint8Array) =>
-    new DataView(frame.buffer, frame.byteOffset).getUint16(1);
 
   it('sends one GET_MANY and settles every entry in order', async ({
     expect,
@@ -1676,7 +1721,8 @@ describe('WSClient.fetchMany', () => {
   it('fetches an entry refused as RESULT_TOO_LARGE again with a single GET', async ({
     expect,
   }) => {
-    const { client, socket } = await connectedClient();
+    const { client, socket, store } = await connectedClient();
+    const apply = vi.spyOn(store, 'applyIncoming');
     vi.spyOn(client, 'authenticate').mockResolvedValue(undefined);
     socket.receive(encodeAuthOk(['get-many']));
 
@@ -1715,6 +1761,32 @@ describe('WSClient.fetchMany', () => {
     expect(first).toBeInstanceOf(Resource);
     expect(second).toBeInstanceOf(Resource);
     expect((second as Resource).subject).toBe('atomic:second');
+    expect(apply.mock.calls.map(([change]) => change)).toMatchObject([
+      { source: 'ws-pending-get', replaceLoroDocsFromRemote: true },
+      { source: 'ws-pending-get', replaceLoroDocsFromRemote: true },
+    ]);
+    client.close();
+  });
+
+  it('does not retry entries from a batch that already timed out', async ({
+    expect,
+  }) => {
+    const { client, socket } = await connectedClient();
+    vi.spyOn(client, 'authenticate').mockResolvedValue(undefined);
+    const fetch = vi.spyOn(client, 'fetch');
+    socket.receive(encodeAuthOk(['get-many']));
+    vi.useFakeTimers();
+    const timedOut = expect(client.fetchMany(['did:ad:a'])).rejects.toThrow(
+      /GET_MANY .* timed out/,
+    );
+    await vi.advanceTimersByTimeAsync(10_000);
+    await timedOut;
+
+    const id = requestIdOf(framesWithTag(socket, Tag.GET_MANY)[0]);
+    socket.receive(
+      resultFrame(id, [encodeError(id, ErrorCode.RESULT_TOO_LARGE, 'limit')]),
+    );
+    expect(fetch).not.toHaveBeenCalled();
     client.close();
   });
 
@@ -1807,16 +1879,9 @@ describe('WSClient without enableLoro()', () => {
       expect(framesWithTag(socket, Tag.GET)).toHaveLength(1),
     );
     const frame = framesWithTag(socket, Tag.GET)[0];
-    const requestId = new DataView(frame.buffer, frame.byteOffset).getUint16(1);
-    const subject = new TextEncoder().encode('did:ad:first-read');
-    const update = new Uint8Array(6 + subject.length + snapshot.length);
-    update[0] = Tag.UPDATE;
-    update[1] = Flags.SNAPSHOT;
-    new DataView(update.buffer).setUint16(2, requestId);
-    new DataView(update.buffer).setUint16(4, subject.length);
-    update.set(subject, 6);
-    update.set(snapshot, 6 + subject.length);
-    socket.receive(update);
+    socket.receive(
+      updateFrame(requestIdOf(frame), 'did:ad:first-read', snapshot),
+    );
 
     const resource = await result;
     expect(resource.get('https://atomicdata.dev/properties/name')).toBe(

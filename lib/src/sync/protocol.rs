@@ -345,20 +345,30 @@ pub fn busy_message(retry_after_ms: u64) -> String {
     format!("Server busy; retry_after_ms={retry_after_ms}")
 }
 
+// The unread slice is the cursor. Lengths are big-endian byte counts, and
+// split_off returns None if the requested field runs past the end.
+fn take_u16(data: &mut &[u8]) -> Option<u16> {
+    Some(u16::from_be_bytes(data.split_off(..2)?.try_into().ok()?))
+}
+
+fn take_u16_str<'a>(data: &mut &'a [u8]) -> Option<&'a str> {
+    let len = take_u16(data)? as usize;
+    std::str::from_utf8(data.split_off(..len)?).ok()
+}
+
+fn take_u32_bytes<'a>(data: &mut &'a [u8]) -> Option<&'a [u8]> {
+    let len = u32::from_be_bytes(data.split_off(..4)?.try_into().ok()?) as usize;
+    data.split_off(..len)
+}
+
 /// Decode the payload of an `ERROR` frame (slice *after* the tag byte):
 /// `[request_id: u16] [code: u16] [message: utf8]`. One decoder for the four
 /// places that used to hand-slice the offsets.
-pub fn decode_error(data: &[u8]) -> Option<DecodedError> {
-    if data.len() < 4 {
-        return None;
-    }
-    let request_id = u16::from_be_bytes([data[0], data[1]]);
-    let code = u16::from_be_bytes([data[2], data[3]]);
-    let message = std::str::from_utf8(&data[4..]).ok()?.to_string();
+pub fn decode_error(mut data: &[u8]) -> Option<DecodedError> {
     Some(DecodedError {
-        request_id,
-        code,
-        message,
+        request_id: take_u16(&mut data)?,
+        code: take_u16(&mut data)?,
+        message: std::str::from_utf8(data).ok()?.to_string(),
     })
 }
 
@@ -498,9 +508,9 @@ pub fn encode_call_result(request_id: u16, response: &CallResponse) -> Vec<u8> {
     encode_call_frame(tag::CALL_RESULT, request_id, response)
 }
 
-fn decode_call_frame<T: serde::de::DeserializeOwned>(data: &[u8]) -> Option<(u16, T)> {
-    let id = u16::from_be_bytes([*data.first()?, *data.get(1)?]);
-    Some((id, serde_json::from_slice(&data[2..]).ok()?))
+fn decode_call_frame<T: serde::de::DeserializeOwned>(mut data: &[u8]) -> Option<(u16, T)> {
+    let id = take_u16(&mut data)?;
+    Some((id, serde_json::from_slice(data).ok()?))
 }
 
 /// Decode CALL (after the tag).
@@ -1075,17 +1085,13 @@ pub fn encode_hello_with_caps(name: &str, caps: &[&str]) -> Vec<u8> {
 /// The capability names carried after the name in a HELLO payload (slice
 /// *after* the tag byte). Empty for a malformed frame or a peer that sent
 /// none.
-pub fn decode_hello_caps(data: &[u8]) -> Vec<String> {
-    if data.len() < 2 {
+pub fn decode_hello_caps(mut data: &[u8]) -> Vec<String> {
+    let Some(len) = take_u16(&mut data) else {
         return Vec::new();
-    }
-    let len = u16::from_be_bytes([data[0], data[1]]) as usize;
-    match data.get(2 + len..) {
-        Some(rest) if !rest.is_empty() => {
-            serde_json::from_slice::<Vec<String>>(rest).unwrap_or_default()
-        }
-        _ => Vec::new(),
-    }
+    };
+    data.get(len as usize..)
+        .and_then(|caps| serde_json::from_slice(caps).ok())
+        .unwrap_or_default()
 }
 
 /// Largest ephemeral payload accepted from a peer. Presence is cursor
@@ -1153,51 +1159,19 @@ pub struct DecodedEphemeral {
 /// [`ephemeral_kind::DOC`] because a half-read op is worse than a missing one:
 /// the sender's next save pushes a full snapshot, so a dropped frame costs a
 /// moment of divergence, not the edit.
-pub fn decode_ephemeral(data: &[u8]) -> Option<DecodedEphemeral> {
-    if data.len() < 3 {
-        return None;
-    }
-
-    let kind = data[0];
-    let drive_len = u16::from_be_bytes([data[1], data[2]]) as usize;
-    let mut cursor = 3;
-
-    if data.len() < cursor + drive_len {
-        return None;
-    }
-
-    let drive = std::str::from_utf8(&data[cursor..cursor + drive_len])
-        .ok()?
-        .to_string();
-    cursor += drive_len;
-
-    if data.len() < cursor + 2 {
-        return None;
-    }
-
-    let agent_len = u16::from_be_bytes([data[cursor], data[cursor + 1]]) as usize;
-    cursor += 2;
-
-    if data.len() < cursor + agent_len {
-        return None;
-    }
-
-    let agent = std::str::from_utf8(&data[cursor..cursor + agent_len])
-        .ok()?
-        .to_string();
-    cursor += agent_len;
-
-    let payload = data[cursor..].to_vec();
-
-    if payload.len() > max_payload_for_kind(kind) {
+pub fn decode_ephemeral(mut data: &[u8]) -> Option<DecodedEphemeral> {
+    let kind = *data.split_off_first()?;
+    let drive = take_u16_str(&mut data)?;
+    let agent = take_u16_str(&mut data)?;
+    if data.len() > max_payload_for_kind(kind) {
         return None;
     }
 
     Some(DecodedEphemeral {
         kind,
-        drive,
-        agent,
-        payload,
+        drive: drive.to_string(),
+        agent: agent.to_string(),
+        payload: data.to_vec(),
     })
 }
 
@@ -1207,15 +1181,8 @@ pub fn decode_ephemeral(data: &[u8]) -> Option<DecodedEphemeral> {
 /// the decoded name exceeds [`HELLO_MAX_CHARS`] scalar values). Control
 /// characters are stripped so a hostile peer can't smuggle line breaks
 /// into log output.
-pub fn decode_hello(data: &[u8]) -> Option<String> {
-    if data.len() < 2 {
-        return None;
-    }
-    let len = u16::from_be_bytes([data[0], data[1]]) as usize;
-    if data.len() < 2 + len {
-        return None;
-    }
-    let raw = std::str::from_utf8(&data[2..2 + len]).ok()?;
+pub fn decode_hello(mut data: &[u8]) -> Option<String> {
+    let raw = take_u16_str(&mut data)?;
     // Strip control chars; we display the name in HTML/logs as-is.
     let cleaned: String = raw.chars().filter(|c| !c.is_control()).collect();
     if cleaned.chars().count() > HELLO_MAX_CHARS {
@@ -1256,48 +1223,22 @@ pub struct DecodedUpdate {
 /// Decode an UPDATE message (after the type tag).
 ///
 /// Authoritative source of truth for the wire format: [docs/src/websockets.md](file:///Users/joep/dev/atomic-server/docs/src/websockets.md)
-pub fn decode_update(payload: &[u8]) -> Option<DecodedUpdate> {
-    if payload.len() < 5 {
-        return None;
-    }
-    let flag_bits = payload[0];
-    let request_id = u16::from_be_bytes([payload[1], payload[2]]);
-    let subject_len = u16::from_be_bytes([payload[3], payload[4]]) as usize;
-    let mut cursor = 5;
-    if payload.len() < cursor + subject_len {
-        return None;
-    }
-    let subject = std::str::from_utf8(&payload[cursor..cursor + subject_len])
-        .ok()?
-        .to_string();
-    cursor += subject_len;
-
-    let mut commit_id = None;
-    if flag_bits & flags::HAS_COMMIT_ID != 0 {
-        if payload.len() < cursor + 2 {
-            return None;
-        }
-        let cid_len = u16::from_be_bytes([payload[cursor], payload[cursor + 1]]) as usize;
-        cursor += 2;
-        if payload.len() < cursor + cid_len {
-            return None;
-        }
-        commit_id = Some(
-            std::str::from_utf8(&payload[cursor..cursor + cid_len])
-                .ok()?
-                .to_string(),
-        );
-        cursor += cid_len;
-    }
-
-    let loro_bytes = payload[cursor..].to_vec();
+pub fn decode_update(mut payload: &[u8]) -> Option<DecodedUpdate> {
+    let flag_bits = *payload.split_off_first()?;
+    let request_id = take_u16(&mut payload)?;
+    let subject = take_u16_str(&mut payload)?.to_string();
+    let commit_id = if flag_bits & flags::HAS_COMMIT_ID != 0 {
+        Some(take_u16_str(&mut payload)?.to_string())
+    } else {
+        None
+    };
 
     Some(DecodedUpdate {
         flag_bits,
         request_id,
         subject,
         commit_id,
-        loro_bytes,
+        loro_bytes: payload.to_vec(),
     })
 }
 
@@ -1316,16 +1257,10 @@ pub struct DecodedCommit<'a> {
 }
 
 /// Decode a GET message (after the type tag).
-pub fn decode_get(data: &[u8]) -> Option<DecodedGet<'_>> {
-    if data.len() < 2 {
-        return None;
-    }
-
-    let request_id = u16::from_be_bytes([data[0], data[1]]);
-    let subject = std::str::from_utf8(&data[2..]).ok()?;
+pub fn decode_get(mut data: &[u8]) -> Option<DecodedGet<'_>> {
     Some(DecodedGet {
-        request_id,
-        subject,
+        request_id: take_u16(&mut data)?,
+        subject: std::str::from_utf8(data).ok()?,
     })
 }
 
@@ -1369,25 +1304,12 @@ pub struct DecodedGetMany<'a> {
 }
 
 /// Decode a GET_MANY message (after the type tag).
-pub fn decode_get_many(data: &[u8]) -> Option<DecodedGetMany<'_>> {
-    if data.len() < 4 {
-        return None;
-    }
-    let request_id = u16::from_be_bytes([data[0], data[1]]);
-    let count = u16::from_be_bytes([data[2], data[3]]) as usize;
-    let mut cursor = 4;
+pub fn decode_get_many(mut data: &[u8]) -> Option<DecodedGetMany<'_>> {
+    let request_id = take_u16(&mut data)?;
+    let count = take_u16(&mut data)? as usize;
     let mut subjects = Vec::with_capacity(count);
     for _ in 0..count {
-        if data.len() < cursor + 2 {
-            return None;
-        }
-        let len = u16::from_be_bytes([data[cursor], data[cursor + 1]]) as usize;
-        cursor += 2;
-        if data.len() < cursor + len {
-            return None;
-        }
-        subjects.push(std::str::from_utf8(&data[cursor..cursor + len]).ok()?);
-        cursor += len;
+        subjects.push(take_u16_str(&mut data)?);
     }
     Some(DecodedGetMany {
         request_id,
@@ -1421,45 +1343,21 @@ pub struct DecodedGetManyResult<'a> {
 }
 
 /// Decode a GET_MANY_RESULT message (after the type tag).
-pub fn decode_get_many_result(data: &[u8]) -> Option<DecodedGetManyResult<'_>> {
-    if data.len() < 4 {
-        return None;
-    }
-    let request_id = u16::from_be_bytes([data[0], data[1]]);
-    let count = u16::from_be_bytes([data[2], data[3]]) as usize;
-    let mut cursor = 4;
+pub fn decode_get_many_result(mut data: &[u8]) -> Option<DecodedGetManyResult<'_>> {
+    let request_id = take_u16(&mut data)?;
+    let count = take_u16(&mut data)? as usize;
     let mut frames = Vec::with_capacity(count);
     for _ in 0..count {
-        if data.len() < cursor + 4 {
-            return None;
-        }
-        let len = u32::from_be_bytes([
-            data[cursor],
-            data[cursor + 1],
-            data[cursor + 2],
-            data[cursor + 3],
-        ]) as usize;
-        cursor += 4;
-        if data.len() < cursor + len {
-            return None;
-        }
-        frames.push(&data[cursor..cursor + len]);
-        cursor += len;
+        frames.push(take_u32_bytes(&mut data)?);
     }
     Some(DecodedGetManyResult { request_id, frames })
 }
 
 /// Decode a COMMIT or COMMIT_OK message (after the type tag).
-pub fn decode_commit(data: &[u8]) -> Option<DecodedCommit<'_>> {
-    if data.len() < 2 {
-        return None;
-    }
-
-    let request_id = u16::from_be_bytes([data[0], data[1]]);
-    let commit_json = std::str::from_utf8(&data[2..]).ok()?;
+pub fn decode_commit(mut data: &[u8]) -> Option<DecodedCommit<'_>> {
     Some(DecodedCommit {
-        request_id,
-        commit_json,
+        request_id: take_u16(&mut data)?,
+        commit_json: std::str::from_utf8(data).ok()?,
     })
 }
 
@@ -1596,20 +1494,9 @@ pub struct DecodedSync {
 }
 
 /// Decode a SYNC message (after the type tag).
-pub fn decode_sync(data: &[u8]) -> Option<DecodedSync> {
-    if data.len() < 4 {
-        return None;
-    }
-    let drive_len = u16::from_be_bytes([data[0], data[1]]) as usize;
-    let drive = std::str::from_utf8(data.get(2..2 + drive_len)?).ok()?;
-    let rest = data.get(2 + drive_len..)?;
-
-    if rest.len() < 2 {
-        return None;
-    }
-    let hash_len = u16::from_be_bytes([rest[0], rest[1]]) as usize;
-    let hash = std::str::from_utf8(rest.get(2..2 + hash_len)?).ok()?;
-    let json_bytes = rest.get(2 + hash_len..)?;
+pub fn decode_sync(mut data: &[u8]) -> Option<DecodedSync> {
+    let drive = take_u16_str(&mut data)?;
+    let hash = take_u16_str(&mut data)?;
 
     #[derive(serde::Deserialize)]
     struct SyncJson {
@@ -1627,7 +1514,7 @@ pub fn decode_sync(data: &[u8]) -> Option<DecodedSync> {
         vvs: Option<std::collections::HashMap<String, std::collections::HashMap<String, i32>>>,
     }
 
-    let parsed: SyncJson = serde_json::from_slice(json_bytes).ok()?;
+    let parsed: SyncJson = serde_json::from_slice(data).ok()?;
 
     Some(DecodedSync {
         drive: drive.to_string(),
@@ -1674,13 +1561,8 @@ pub struct DecodedSyncDiff {
 }
 
 /// Decode a SYNC_DIFF message (after the type tag).
-pub fn decode_sync_diff(data: &[u8]) -> Option<DecodedSyncDiff> {
-    if data.len() < 2 {
-        return None;
-    }
-    let drive_len = u16::from_be_bytes([data[0], data[1]]) as usize;
-    let drive = std::str::from_utf8(data.get(2..2 + drive_len)?).ok()?;
-    let json_bytes = data.get(2 + drive_len..)?;
+pub fn decode_sync_diff(mut data: &[u8]) -> Option<DecodedSyncDiff> {
+    let drive = take_u16_str(&mut data)?;
 
     #[derive(serde::Deserialize)]
     struct DiffJson {
@@ -1694,7 +1576,7 @@ pub fn decode_sync_diff(data: &[u8]) -> Option<DecodedSyncDiff> {
         pull_from: std::collections::HashMap<String, std::collections::HashMap<String, i32>>,
     }
 
-    let parsed: DiffJson = serde_json::from_slice(json_bytes).ok()?;
+    let parsed: DiffJson = serde_json::from_slice(data).ok()?;
 
     Some(DecodedSyncDiff {
         drive: drive.to_string(),
@@ -1731,78 +1613,30 @@ pub struct DecodedSyncPush {
 }
 
 /// Decode a SYNC_PUSH message (after the type tag).
-pub fn decode_sync_push(data: &[u8]) -> Option<DecodedSyncPush> {
-    if data.len() < 4 {
+pub fn decode_sync_push(mut data: &[u8]) -> Option<DecodedSyncPush> {
+    let drive = take_u16_str(&mut data)?;
+    let flag_bits = *data.split_off_first()?;
+    let count = take_u16(&mut data)? as usize;
+    // Each entry needs at least a u16 subject length and a u32 payload length.
+    if count > SYNC_PUSH_MAX_ENTRIES || count > data.len() / 6 {
         return None;
     }
-    let drive_len = u16::from_be_bytes([data[0], data[1]]) as usize;
-    let drive = std::str::from_utf8(data.get(2..2 + drive_len)?).ok()?;
-    let rest = data.get(2 + drive_len..)?;
-
-    // [flags: u8] [count: u16] [entries...]
-    if rest.len() < 3 {
-        return None;
-    }
-    let flag_bits = rest[0];
-    let last = flag_bits & sync_push_flags::LAST != 0;
-    let count = u16::from_be_bytes([rest[1], rest[2]]) as usize;
-    if count > SYNC_PUSH_MAX_ENTRIES || count > (rest.len() - 3) / 6 {
-        return None;
-    }
-    let mut pos = 3;
     let mut entries = Vec::with_capacity(count);
-
     for _ in 0..count {
-        if pos + 2 > rest.len() {
-            return None;
-        }
-        let subj_len = u16::from_be_bytes([rest[pos], rest[pos + 1]]) as usize;
-        pos += 2;
-        let subject = std::str::from_utf8(rest.get(pos..pos + subj_len)?).ok()?;
-        pos += subj_len;
-
-        if pos + 4 > rest.len() {
-            return None;
-        }
-        let bytes_len =
-            u32::from_be_bytes([rest[pos], rest[pos + 1], rest[pos + 2], rest[pos + 3]]) as usize;
-        pos += 4;
-        let loro_bytes = rest.get(pos..pos.checked_add(bytes_len)?)?.to_vec();
-        pos += bytes_len;
-
         entries.push(SyncPushEntry {
-            subject: subject.to_string(),
-            loro_bytes,
+            subject: take_u16_str(&mut data)?.to_string(),
+            loro_bytes: take_u32_bytes(&mut data)?.to_vec(),
         });
     }
 
     let mut envelopes = Vec::new();
     if flag_bits & sync_push_flags::ENVELOPES != 0 {
-        if pos + 2 > rest.len() {
-            return None;
-        }
-        let env_count = u16::from_be_bytes([rest[pos], rest[pos + 1]]) as usize;
-        pos += 2;
-        for _ in 0..env_count {
-            if pos + 2 > rest.len() {
-                return None;
-            }
-            let subj_len = u16::from_be_bytes([rest[pos], rest[pos + 1]]) as usize;
-            pos += 2;
-            let subject = std::str::from_utf8(rest.get(pos..pos + subj_len)?).ok()?;
-            pos += subj_len;
-            if pos + 4 > rest.len() {
-                return None;
-            }
-            let json_len =
-                u32::from_be_bytes([rest[pos], rest[pos + 1], rest[pos + 2], rest[pos + 3]])
-                    as usize;
-            pos += 4;
-            let json = std::str::from_utf8(rest.get(pos..pos.checked_add(json_len)?)?).ok()?;
-            pos += json_len;
+        for _ in 0..take_u16(&mut data)? {
             envelopes.push(SyncPushEnvelope {
-                subject: subject.to_string(),
-                json: json.to_string(),
+                subject: take_u16_str(&mut data)?.to_string(),
+                json: std::str::from_utf8(take_u32_bytes(&mut data)?)
+                    .ok()?
+                    .to_string(),
             });
         }
     }
@@ -1810,7 +1644,7 @@ pub fn decode_sync_push(data: &[u8]) -> Option<DecodedSyncPush> {
     Some(DecodedSyncPush {
         drive: drive.to_string(),
         entries,
-        last,
+        last: flag_bits & sync_push_flags::LAST != 0,
         envelopes,
     })
 }
@@ -1835,6 +1669,9 @@ mod tests {
             .map(|e| (e.subject.as_str(), e.json.as_str()))
             .collect();
         assert_eq!(got, envelopes);
+        for end in 1..frame.len() {
+            assert!(decode_sync_push(&frame[1..end]).is_none(), "end = {end}");
+        }
 
         // No envelopes: byte-identical to the plain encoder (golden vectors).
         assert_eq!(
@@ -1944,6 +1781,12 @@ mod tests {
         let decoded = decode_get_many_result(&encoded[1..]).unwrap();
         assert_eq!(decoded.request_id, 8);
         assert_eq!(decoded.frames, vec![update.as_slice(), error.as_slice()]);
+        for end in 1..encoded.len() {
+            assert!(
+                decode_get_many_result(&encoded[1..end]).is_none(),
+                "end = {end}"
+            );
+        }
         let inner = decode_update(&decoded.frames[0][1..]).unwrap();
         assert_eq!(inner.subject, "did:ad:a");
         assert_eq!(inner.loro_bytes, vec![1, 2]);

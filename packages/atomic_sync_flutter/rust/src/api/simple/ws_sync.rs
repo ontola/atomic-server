@@ -388,37 +388,13 @@ impl SyncSession {
         store: &atomic_lib::Db,
         drive: &str,
     ) -> Result<(), String> {
-        use std::collections::HashMap;
+        use atomic_lib::sync::engine;
         let client = self.client()?;
         let subject = atomic_lib::Subject::from(drive);
-        let subjects = atomic_lib::sync::engine::collect_drive_subjects(store, &subject).await;
-        let vvs = atomic_lib::sync::engine::build_drive_vvs(store, &subjects);
-        let mut peers: Vec<String> = Vec::new();
-        for vv in vvs.values() {
-            for peer in vv.keys() {
-                if !peers.contains(peer) {
-                    peers.push(peer.clone());
-                }
-            }
-        }
-        let resources: HashMap<String, Vec<i32>> = vvs
-            .iter()
-            .map(|(subject, vv)| {
-                let counters = peers
-                    .iter()
-                    .map(|p| vv.get(p).copied().unwrap_or(0))
-                    .collect();
-                (subject.clone(), counters)
-            })
-            .collect();
-        // An empty hash never matches the server's, so it always compares.
+        let subjects = engine::collect_drive_subjects(store, &subject).await;
+        let vvs = engine::build_drive_vvs(store, &subjects);
         client
-            .send_binary(protocol::encode_sync(
-                &subject.pure_id(),
-                "",
-                &peers,
-                &resources,
-            ))
+            .send_binary(engine::encode_catch_up(&subject.pure_id(), &vvs))
             .await
             .map_err(err)
     }
