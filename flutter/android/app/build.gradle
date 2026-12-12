@@ -56,8 +56,22 @@ android {
         }
     }
 
+    // Only a build signed with the Play upload key is `io.ontola.atomic`.
+    // Every other build (debug, profile, and a local release signed with the
+    // debug key) is `io.ontola.atomic.dev`, so it installs next to the Play
+    // version instead of blocking it: Android refuses to replace an app that
+    // was signed with another key, also when it sits in another user profile.
     buildTypes {
+        debug {
+            applicationIdSuffix ".dev"
+        }
+        profile {
+            applicationIdSuffix ".dev"
+        }
         release {
+            if (!keystorePropertiesFile.exists()) {
+                applicationIdSuffix ".dev"
+            }
             // A store build must never silently use the debug certificate; a
             // local release build (deploy_release.sh to a test device) has no
             // upload key and stays debug-signed, so it still installs.

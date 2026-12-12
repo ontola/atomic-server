@@ -75,7 +75,7 @@
     "katex": "^0.18.2",
     "linkifyjs": "4.3.3",
     "livekit-client": "2.22.4",
-    "loro-crdt": "^1.12.1",
+    "loro-crdt": "~1.18.0",
     "ollama-ai-provider-v2": "^3.5.1",
     "polished": "^4.3.1",
     "prismjs": "^1.30.0",

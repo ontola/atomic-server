@@ -43,6 +43,7 @@ import {
   parseCommitJSON,
 } from './commit.js';
 import { ErrorCode } from './ws-v2.js';
+import { isLoroPoisoned } from './loro-health.js';
 import type { ClientDbOutboxWrite } from './client-db.js';
 
 /** The client database, as far as the outbox uses it. */
@@ -1167,6 +1168,12 @@ export class LocalOutbox {
    * attempted.
    */
   async drain(ctx: OutboxDrainContext): Promise<void> {
+    // Draining signs each subject's Loro delta, and a trapped Loro instance
+    // only traps again. Attempting would count failures against entries that
+    // are fine. They stay queued, in the client database with the snapshots
+    // they refer to, and drain after the reload the app asks for.
+    if (isLoroPoisoned()) return;
+
     if (this.drainInFlight) {
       if (!this.drainFollowUpQueued) {
         this.drainFollowUpQueued = true;

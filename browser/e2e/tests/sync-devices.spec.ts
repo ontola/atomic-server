@@ -28,13 +28,8 @@ async function gotoSync(page: Page) {
 }
 
 // The atomic.place provider card (account, recovery, plan, Cloud Vault, Cloud
-// Server, AI credits) is portaled into the Account & security section.
-async function gotoAccount(page: Page) {
-  await page.goto(`${FRONTEND_URL}/app/settings?section=account`);
-  await expect(
-    page.getByText('Account & security', { exact: true }),
-  ).toBeVisible();
-}
+// Server, AI credits) leads the Sync & devices section.
+const gotoAccount = gotoSync;
 
 test.describe('sync page devices', () => {
   test.beforeEach(before);
