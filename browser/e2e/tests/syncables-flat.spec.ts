@@ -288,7 +288,8 @@ test('imports a typed saved filter through the public catalog and applies sync i
     .getByRole('row')
     .filter({ hasText: 'An unrelated typed record' });
   await expect(row).toHaveCount(1);
-  await expect(row.getByRole('checkbox')).toBeChecked();
+  // The row header has its own checkbox for selection.
+  await expect(row.getByRole('gridcell').getByRole('checkbox')).toBeChecked();
 
   await selectView(page, 'Sync');
   await iframe.getByRole('button', { name: 'Pause', exact: true }).click();
