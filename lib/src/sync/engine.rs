@@ -1354,42 +1354,69 @@ pub fn compute_drive_hash_v2(
     hex::encode(hasher.finalize())
 }
 
-/// Compute SHA-256 drive hash matching the client's algorithm.
-/// Hash of sorted entries: "subject1:c0,c1|subject2:c0,c1|..."
-pub fn compute_drive_hash(
-    vvs: &std::collections::HashMap<String, std::collections::HashMap<String, i32>>,
-) -> String {
-    let mut peer_set = std::collections::BTreeSet::new();
+type DriveVectors = std::collections::HashMap<String, std::collections::HashMap<String, i32>>;
 
-    for vv in vvs.values() {
-        for peer_id in vv.keys() {
-            peer_set.insert(peer_id.clone());
-        }
-    }
+type DenseRows = Vec<(String, Vec<i32>)>;
 
-    let peers: Vec<String> = peer_set.into_iter().collect();
-    let peer_index: std::collections::HashMap<&str, usize> = peers
-        .iter()
-        .enumerate()
-        .map(|(i, p)| (p.as_str(), i))
+/// V1 indexes each row by the same sorted peer list. Build the matrix
+/// once for both the hash and the frame, even when subjects need rewriting.
+fn dense_rows(vvs: &DriveVectors) -> (Vec<String>, DenseRows) {
+    use std::collections::{BTreeSet, HashMap};
+    let peers: Vec<_> = vvs
+        .values()
+        .flat_map(|vv| vv.keys())
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .cloned()
         .collect();
-
-    let mut entries: Vec<(String, Vec<i32>)> = vvs
+    let index: HashMap<_, _> = peers.iter().enumerate().map(|(i, p)| (p, i)).collect();
+    let rows = vvs
         .iter()
         .map(|(subject, vv)| {
-            let mut counters = vec![0i32; peers.len()];
-
-            for (peer_id, &counter) in vv {
-                if let Some(&idx) = peer_index.get(peer_id.as_str()) {
-                    counters[idx] = counter;
-                }
+            let mut counters = vec![0; peers.len()];
+            for (peer, &counter) in vv {
+                counters[index[peer]] = counter;
             }
-
             (subject.clone(), counters)
         })
         .collect();
+    (peers, rows)
+}
 
-    entries.sort_by(|(a, _), (b, _)| a.cmp(b));
+/// Encode a full v1 offer. Iroh translates subjects after hashing the
+/// local rows. Other transports use the identifiers as supplied.
+pub(crate) fn encode_dense_sync(
+    drive: &str,
+    vvs: &DriveVectors,
+    wire: Option<WireScheme>,
+) -> Vec<u8> {
+    let (peers, mut rows) = dense_rows(vvs);
+    let hash = hash_rows(&mut rows);
+    let mut drive = drive.to_owned();
+    if let Some(wire) = wire {
+        drive = wire.subject(&drive);
+        for (subject, _) in &mut rows {
+            *subject = wire.subject(subject);
+        }
+    }
+    protocol::encode_sync(&drive, &hash, &peers, &rows.into_iter().collect())
+}
+
+/// Force a comparison even when hashes would match. Catch-up clients
+/// need only the version vectors, so skip constructing the hash input.
+pub fn encode_catch_up(drive: &str, vvs: &DriveVectors) -> Vec<u8> {
+    let (peers, rows) = dense_rows(vvs);
+    protocol::encode_sync(drive, "", &peers, &rows.into_iter().collect())
+}
+
+/// Compute SHA-256 drive hash matching the client's algorithm.
+pub fn compute_drive_hash(vvs: &DriveVectors) -> String {
+    let (_, mut rows) = dense_rows(vvs);
+    hash_rows(&mut rows)
+}
+
+fn hash_rows(entries: &mut [(String, Vec<i32>)]) -> String {
+    entries.sort_by(|a, b| a.0.cmp(&b.0));
 
     let hash_input: String = entries
         .iter()
