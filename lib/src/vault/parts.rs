@@ -26,6 +26,7 @@
 
 use super::dek::DriveVaultKey;
 use super::envelope::{self, EnvelopeHeader, ObjectKind, PARTS_ENVELOPE_VERSION};
+pub use super::object_key::{parse_part_key, part_key};
 use super::store::VaultObjectStore;
 use crate::errors::AtomicResult;
 use rand::RngCore;
@@ -162,38 +163,6 @@ fn part_binding(object: &[u8; 16], index: u32, total: u32) -> Vec<u8> {
     out.extend_from_slice(&index.to_be_bytes());
     out.extend_from_slice(&total.to_be_bytes());
     out
-}
-
-/// The key of part `index` of the object at `object_key`: `ckpt-<n>.image/`
-/// for a checkpoint, `seg-<n>.part/` for a segment. `None` for any other key.
-pub fn part_key(object_key: &str, index: u32) -> Option<String> {
-    if object_key.contains("/checkpoints/ckpt-") {
-        let base = object_key.strip_suffix(".loro")?;
-        return Some(format!("{base}.image/{index:06}"));
-    }
-    if object_key.contains("/lanes/") {
-        let base = object_key.strip_suffix(".pack")?;
-        return Some(format!("{base}.part/{index:06}"));
-    }
-    None
-}
-
-/// The head a part key belongs to and the part's index, if it is a part key.
-pub fn parse_part_key(object_key: &str) -> Option<(String, u32)> {
-    let (base, index) = object_key.rsplit_once('/')?;
-    if index.len() != 6 || !index.bytes().all(|b| b.is_ascii_digit()) {
-        return None;
-    }
-    let index: u32 = index.parse().ok()?;
-    if base.contains("/checkpoints/ckpt-") {
-        let head = base.strip_suffix(".image")?;
-        return Some((format!("{head}.loro"), index));
-    }
-    if base.contains("/lanes/") {
-        let head = base.strip_suffix(".part")?;
-        return Some((format!("{head}.pack"), index));
-    }
-    None
 }
 
 /// Seal `plaintext` for `object_key`: whole when it fits in one object,
@@ -413,20 +382,20 @@ mod tests {
 
     #[test]
     fn part_keys_round_trip_and_sort_next_to_their_head() {
-        assert_eq!(
-            part_key(CKPT, 2).unwrap(),
-            "vault/p/checkpoints/ckpt-000003.image/000002"
-        );
-        assert_eq!(
-            part_key(SEG, 0).unwrap(),
-            "vault/p/lanes/abc/seg-000012.part/000000"
-        );
-        for head in [CKPT, SEG] {
-            let part = part_key(head, 7).unwrap();
-            assert_eq!(parse_part_key(&part), Some((head.to_string(), 7)));
-            assert_eq!(parse_part_key(head), None);
+        // The browser uses these same vectors to batch downloads by head.
+        let cases: Vec<(&str, &str, Option<u32>)> =
+            serde_json::from_str(include_str!("../../tests/fixtures/vault-object-keys.json"))
+                .unwrap();
+        for (key, head, index) in cases {
+            assert_eq!(
+                parse_part_key(key),
+                index.map(|i| (head.to_owned(), i)),
+                "{key}"
+            );
+            if let Some(i) = index {
+                assert_eq!(part_key(head, i).as_deref(), Some(key));
+            }
         }
-        assert_eq!(parse_part_key("vault/p/blobs/aa/000000"), None);
         assert_eq!(part_key("vault/p/blobs/aa/000000", 0), None);
         // A segment's parts sort after it and before the next segment.
         let next = "vault/p/lanes/abc/seg-000013.pack";

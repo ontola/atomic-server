@@ -27,6 +27,10 @@
 
 use super::dek::DriveVaultKey;
 use super::envelope::{self, ObjectKind};
+pub use super::object_key::{
+    blob_object_key, blob_prefix, checkpoint_key, checkpoint_prefix, drive_prefix, lane_prefix,
+    parse_blob_key, parse_checkpoint_key, parse_segment_key, segment_key,
+};
 use super::pack::{Deletions, Pack, PackEntry};
 use super::parts::{self, ObjectSplit, Sealed};
 use super::store::VaultObjectStore;
@@ -409,66 +413,6 @@ fn record_restore_progress(
         &lane_state_key(drive_pseudonym, device_pubkey),
         &serde_json::to_vec(&state)?,
     )
-}
-
-/// Every object for a drive, across every device lane.
-///
-/// Restore must span lanes: each device appends only to its own, so importing
-/// one lane's prefix would silently drop every other device's history.
-pub fn drive_prefix(drive_pseudonym: &str) -> String {
-    format!("vault/{drive_pseudonym}/")
-}
-
-/// Where a device's lane objects live for a drive.
-pub fn lane_prefix(drive_pseudonym: &str, device_pubkey: &str) -> String {
-    format!("vault/{drive_pseudonym}/lanes/{device_pubkey}/")
-}
-
-/// The object key for one segment of one device's lane.
-///
-/// Zero-padded to six digits so lexical ordering matches numeric ordering —
-/// both S3 listing and the filesystem store sort lexically, and `seg-10` must
-/// not sort before `seg-2`.
-pub fn segment_key(drive_pseudonym: &str, device_pubkey: &str, segment: u32) -> String {
-    format!(
-        "{}seg-{segment:06}.pack",
-        lane_prefix(drive_pseudonym, device_pubkey)
-    )
-}
-
-/// Where a drive's checkpoints live.
-pub fn checkpoint_prefix(drive_pseudonym: &str) -> String {
-    format!("vault/{drive_pseudonym}/checkpoints/")
-}
-
-/// The object key for one checkpoint.
-///
-/// Zero-padded for the same reason segments are, and it matters more here:
-/// `checkpoints/` sorts before `lanes/`, so a listing hands a restore every
-/// checkpoint before any segment, and `ckpt-10` ahead of `ckpt-2` would make it
-/// pick the wrong anchor.
-pub fn checkpoint_key(drive_pseudonym: &str, checkpoint_n: u64) -> String {
-    format!(
-        "{}ckpt-{checkpoint_n:06}.loro",
-        checkpoint_prefix(drive_pseudonym)
-    )
-}
-
-/// The segment number in a lane object key, if it is one.
-pub fn parse_segment_key(object_key: &str) -> Option<(String, u32)> {
-    let rest = object_key.split("/lanes/").nth(1)?;
-    let (device, file) = rest.split_once('/')?;
-    let number = file.strip_prefix("seg-")?.strip_suffix(".pack")?;
-    Some((device.to_string(), number.parse().ok()?))
-}
-
-/// The checkpoint number in a checkpoint object key, if it is one.
-pub fn parse_checkpoint_key(object_key: &str) -> Option<u64> {
-    let file = object_key.split("/checkpoints/").nth(1)?;
-    file.strip_prefix("ckpt-")?
-        .strip_suffix(".loro")?
-        .parse()
-        .ok()
 }
 
 /// What kind of object a pass produced.
@@ -2343,27 +2287,6 @@ pub const BLOB_MAX_CHUNK_BYTES: usize = 63 * 1024 * 1024;
 /// the chunk is sealed. A test pins this to `envelope::seal`.
 pub const BLOB_SEAL_OVERHEAD: usize = 46;
 
-/// Where a drive's file objects live. Inside the drive prefix, so removing a
-/// drive's vault removes its files, and per vault, so nothing is shared.
-pub fn blob_prefix(drive_pseudonym: &str) -> String {
-    format!("vault/{drive_pseudonym}/blobs/")
-}
-
-/// The object key for one sealed chunk of a file, by keyed-hash id (hex).
-pub fn blob_object_key(drive_pseudonym: &str, id_hex: &str, chunk: u32) -> String {
-    format!("{}{id_hex}/{chunk:06}", blob_prefix(drive_pseudonym))
-}
-
-/// The keyed id and chunk number in a blob object key, if it is one.
-pub fn parse_blob_key(object_key: &str) -> Option<(String, u32)> {
-    let rest = object_key.split("/blobs/").nth(1)?;
-    let (id, chunk) = rest.split_once('/')?;
-    if id.len() != 64 || !id.bytes().all(|b| b.is_ascii_hexdigit()) {
-        return None;
-    }
-    Some((id.to_ascii_lowercase(), chunk.parse().ok()?))
-}
-
 /// The storage id of a file's bytes in this vault: keyed BLAKE3, lower-case hex.
 pub fn blob_id_hex(key: &DriveVaultKey, plaintext: &[u8]) -> String {
     key.blob_id(plaintext)
@@ -2681,28 +2604,14 @@ mod tests {
         );
     }
 
-    /// Golden vectors for the S3 key layout, shared with the control plane.
-    ///
-    /// The layout is implemented **twice**: here, and in atomic-saas's
-    /// `build_object_key`, which decides the key a presigned URL points at.
-    /// `planning/encrypted-vault-format.md` is the source of truth for both. A
-    /// matching test lives in that repo
-    /// (`object_keys_match_the_published_format_spec`) asserting these exact
-    /// strings.
-    ///
-    /// Nothing at compile time couples the two — that repo is closed and this
-    /// one is MIT, so no shared fixture crate is possible. If either side
-    /// drifts, a client uploads to keys the control plane never issued and
-    /// nothing notices until a restore comes up short. Changing a string here
-    /// means changing it there and in the spec, in the same change.
+    /// Pin the wire format independently of the shared key builders.
     #[test]
     fn segment_key_matches_the_published_format() {
         let device = "0303030303030303030303030303030303030303030303030303030303030303";
         let key = segment_key("testpseudonym", device, 1);
         assert_eq!(
             key,
-            "vault/testpseudonym/lanes/0303030303030303030303030303030303030303030303030303030303030303/seg-000001.pack",
-            "atomic-saas build_object_key must produce this byte-for-byte"
+            "vault/testpseudonym/lanes/0303030303030303030303030303030303030303030303030303030303030303/seg-000001.pack"
         );
 
         // Six-digit zero padding is load-bearing: both S3 listing and the

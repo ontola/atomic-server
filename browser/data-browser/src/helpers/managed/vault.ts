@@ -530,17 +530,9 @@ export function vaultMaxBackupBytes(
  * its parts are downloaded and imported together.
  */
 export function vaultObjectHead(objectKey: string): string {
-  const checkpoint = /^(.*\/checkpoints\/ckpt-\d+)\.image\/\d{6}$/.exec(
-    objectKey,
-  );
-
-  if (checkpoint) return `${checkpoint[1]}.loro`;
-
-  const segment = /^(.*\/lanes\/[^/]+\/seg-\d+)\.part\/\d{6}$/.exec(objectKey);
-
-  if (segment) return `${segment[1]}.pack`;
-
-  return objectKey;
+  return objectKey
+    .replace(/^(.*\/checkpoints\/ckpt-\d+)\.image\/\d{6}$/, '$1.loro')
+    .replace(/^(.*\/lanes\/[^/]+\/seg-\d+)\.part\/\d{6}$/, '$1.pack');
 }
 
 /**

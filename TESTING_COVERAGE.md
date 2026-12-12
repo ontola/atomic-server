@@ -1864,6 +1864,9 @@ it backs up itself (`planning/encrypted-vault-format.md`, "Pull").
   drive with nothing stored is not shown as backed up; `VaultPanel.test.tsx`
   the two status lines. Not tested against a real control plane or with a
   real object of that size.
+- Rust and the browser use `lib/tests/fixtures/vault-object-keys.json` in
+  `lib/src/vault/parts.rs` and `vault.test.ts` to check the same multipart
+  heads, including old numbers without padding and malformed keys.
 - Objects in parts (a checkpoint or segment over 64 MiB, see
   `planning/encrypted-vault-format.md`, "Objects in parts"). Rust,
   `lib/src/vault/parts.rs` (split and reassemble, a part opens only at its own
