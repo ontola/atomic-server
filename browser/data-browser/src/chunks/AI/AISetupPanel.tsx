@@ -22,6 +22,11 @@ import { ProviderStatus } from '@components/AI/ProviderStatus';
 import { Button } from '@tomic/ui/components/Button';
 import { LocalNetworkNotice } from '@components/AI/LocalNetworkNotice';
 import { effectFetch } from '@helpers/effectFetch';
+import {
+  ollamaModels,
+  ollamaTagsUrl,
+  type OllamaModel,
+} from '@components/AI/ollamaTags';
 import { DEFAULT_CHAT_MODEL } from '@components/AI/AISettingsContext';
 import type { AIModelIdentifier } from './types';
 import { useLocalStorage } from '@tomic/resource-ui/hooks/useLocalStorage';
@@ -34,9 +39,9 @@ const ModelSelect = React.lazy(
 
 type SetupStep = 'providers' | 'model';
 
-type OllamaTag = { name: string; model: string };
-
-const pickSuggestedOllamaModel = (models: OllamaTag[]): string | undefined => {
+const pickSuggestedOllamaModel = (
+  models: OllamaModel[],
+): string | undefined => {
   if (models.length === 0) {
     return undefined;
   }
@@ -142,9 +147,8 @@ const AISetupPanelSession: React.FC<{ onDismiss?: () => void }> = ({
       return;
     }
 
-    return effectFetch(`${ollamaEndpoint}/api/tags`)(data => {
-      const models = (data.models ?? []) as OllamaTag[];
-      const suggestedId = pickSuggestedOllamaModel(models);
+    return effectFetch(ollamaTagsUrl(ollamaEndpoint))(data => {
+      const suggestedId = pickSuggestedOllamaModel(ollamaModels(data) ?? []);
 
       if (!suggestedId) {
         return;

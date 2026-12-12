@@ -619,10 +619,6 @@ msgid "Thinking"
 msgstr "Berpikir"
 
 #: ../data-browser/src/chunks/AI/ModelSelect/OllamaModelSelector.tsx
-msgid "Unable to connect to Ollama server. Check if the server is running and you configured the correct url in the settings"
-msgstr "Tidak dapat terhubung ke server Ollama. Pastikan server berjalan dan URL yang Anda konfigurasi di pengaturan sudah benar"
-
-#: ../data-browser/src/chunks/AI/ModelSelect/OllamaModelSelector.tsx
 #: ../data-browser/src/views/File/FilePreview.tsx
 #: src/views/File/FilePreviewThumbnail.tsx
 #: src/views/ResourceRow.tsx
@@ -14614,3 +14610,13 @@ msgstr "Tab ini mengalami kesalahan dan tidak dapat lagi menyimpan perubahan. Mu
 #: ../data-browser/src/helpers/loroCrash.tsx
 msgid "Reload"
 msgstr "Muat ulang"
+
+#. 0: ollamaEndpoint
+#: ../data-browser/src/chunks/AI/ModelSelect/OllamaModelSelector.tsx
+msgid "The server at {0} answered, but not with a list of Ollama models. Check the Ollama URL in the settings."
+msgstr "Server di {0} menjawab, tetapi bukan dengan daftar model Ollama. Periksa URL Ollama di pengaturan."
+
+#. 0: ollamaEndpoint; 1: ' '
+#: ../data-browser/src/chunks/AI/ModelSelect/OllamaModelSelector.tsx
+msgid "Could not reach Ollama at {0}. Check that it is running and accepts requests from this app. Set this in the environment of Ollama and restart it:{1} <0/>"
+msgstr "Tidak dapat menjangkau Ollama di {0}. Pastikan Ollama berjalan dan menerima permintaan dari aplikasi ini. Atur ini di lingkungan Ollama lalu mulai ulang:{1} <0/>"

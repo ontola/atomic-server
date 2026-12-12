@@ -52,19 +52,11 @@ import { MessageContextItem } from './MessageContextItem';
 
 import { ComboBox } from '@components/ComboBox';
 import { effectFetch } from '@helpers/effectFetch';
-
-type OllamaModel = {
-  name: string;
-  model: string;
-  size: number;
-  details: {
-    format: string;
-    parent_model: string;
-    family: string;
-    parameter_size: string;
-    quantization_level: string;
-  };
-};
+import {
+  ollamaModels as parseOllamaModels,
+  ollamaTagsUrl,
+  type OllamaModel,
+} from '@components/AI/ollamaTags';
 import { useProcessMessages } from './useProcessMessages';
 import { AISetupPanel } from './AISetupPanel';
 import { useOpenRouterModels } from './useOpenRouterModels';
@@ -202,14 +194,9 @@ const RealAIChatInner: React.FC<React.PropsWithChildren<RealAIChatProps>> = ({
       return;
     }
 
-    return effectFetch(`${ollamaEndpoint}/api/tags`, {
-      method: 'GET',
-      headers: {
-        'Content-Type': 'application/json',
-      },
-    })(
+    return effectFetch(ollamaTagsUrl(ollamaEndpoint))(
       data => {
-        setOllamaModels(data.models || []);
+        setOllamaModels(parseOllamaModels(data) ?? []);
       },
       e => {
         console.error('Failed to fetch Ollama models:', e);
