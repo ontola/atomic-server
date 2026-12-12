@@ -7,7 +7,6 @@ import '../../frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 // These functions are ignored because they are not marked as `pub`: `peer_serves`, `start_peer_for`, `store_key`
-// These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `PeerSyncReport`
 
 /// Start the Iroh peer node. Returns the NodeID.
 /// Call this before any sync operations.
@@ -44,6 +43,8 @@ Future<void> peerAnnounce({required String driveSubject}) =>
     RustLib.instance.api
         .crateApiSimplePeersPeerAnnounce(driveSubject: driveSubject);
 
+/// Sync the active drive with a specific peer by Iroh NodeID.
+/// Call `start_peer()` first.
 Future<String> peerSync({required String nodeId}) =>
     RustLib.instance.api.crateApiSimplePeersPeerSync(nodeId: nodeId);
 
