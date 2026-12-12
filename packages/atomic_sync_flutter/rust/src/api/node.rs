@@ -9,7 +9,7 @@
 
 use super::error::AtomicError;
 use super::resources::AtomicStore;
-use super::simple::{peers::start_peer_for, sync::dial_all};
+use super::simple::{peers::start_peer_for, sync};
 use atomic_lib::{urls, Storelike};
 use flutter_rust_bridge::frb;
 
@@ -36,7 +36,7 @@ pub struct LivePeerInfo {
 }
 
 /// What one sync with one device did.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 pub struct PeerSyncOutcome {
     /// Resources received.
     pub imported: u32,
@@ -170,16 +170,7 @@ impl AtomicStore {
         if atomic_lib::sync::peer::get_node_id().is_none() {
             return Err(AtomicError::invalid("Peer not started. Call start_peer first."));
         }
-        let outcome =
-            atomic_lib::sync::peer::sync_drive_with_peer_outcome(&node_id, &drive, &self.db)
-                .await
-                .map_err(|e| AtomicError::network(e.to_string()))?;
-        Ok(PeerSyncOutcome {
-            imported: outcome.count as u32,
-            pushed: outcome.pushed as u32,
-            in_sync: outcome.in_sync,
-            peer_name: outcome.peer_name,
-        })
+        sync::sync_one(&self.db, &drive, &node_id).await.map_err(AtomicError::network)
     }
 
     /// Sync this handle's drive with every paired and every connected device,
@@ -188,41 +179,8 @@ impl AtomicStore {
         let drive = self.drive().ok_or_else(|| AtomicError::invalid("No drive to sync"))?;
         self.start_peer().await?;
         atomic_lib::sync::dial_gate::reset_unreachable_peers();
-        let mut ids: Vec<String> = atomic_lib::sync::peer::live_peer_ids();
-        for peer in atomic_lib::sync::peer::get_known_peers(&self.db) {
-            if !peer.node_id.is_empty() && !ids.contains(&peer.node_id) {
-                ids.push(peer.node_id);
-            }
-        }
-        let store = self.db.as_ref();
-        let drive_ref = drive.as_str();
-        let results = dial_all(
-            &ids,
-            super::simple::PEER_SYNC_ATTEMPT_TIMEOUT,
-            |node_id| async move {
-                atomic_lib::sync::peer::sync_drive_with_peer_if_needed(&node_id, drive_ref, store)
-                    .await
-                    .map_err(|e| e.to_string())
-            },
-        )
-        .await;
-        let mut outcome = PeersSyncOutcome {
-            imported: 0,
-            answered: 0,
-            failures: vec![],
-        };
-        for (node_id, result) in results {
-            match result {
-                Ok(count) => {
-                    outcome.imported += count as u32;
-                    outcome.answered += 1;
-                }
-                Err(e) => outcome
-                    .failures
-                    .push(format!("{}: {e}", super::simple::short_id(&node_id))),
-            }
-        }
-        Ok(outcome)
+        let ids = sync::live_and_paired_ids(&self.db);
+        Ok(sync::sync_peers(&self.db, &drive, &ids).await)
     }
 
     // ── Drives ──
@@ -491,6 +449,8 @@ mod tests {
         assert_eq!(a.known_peers()[0].name, "Laptop");
         assert_eq!(a.known_peers()[0].last_synced, None);
         assert!(b.known_peers().is_empty(), "another store has its own list");
+        assert!(sync::live_and_paired_ids(&a.db).contains(&id));
+        assert!(!sync::live_and_paired_ids(&b.db).contains(&id));
         a.add_known_peer(id.clone(), "Desk".into());
         assert_eq!(a.known_peers().len(), 1);
         assert_eq!(a.known_peers()[0].name, "Desk");
