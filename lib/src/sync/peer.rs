@@ -2098,35 +2098,7 @@ pub async fn sync_drive_with_peer_using_outcome(
             return super::protocol::encode_sync_sparse(&wire.subject(drive), &hash, &wire_vvs);
         }
 
-        let drive_hash = super::engine::compute_drive_hash(&vvs);
-
-        // Build compact peer/resource representation
-        let mut peer_set = std::collections::BTreeSet::new();
-        for vv in vvs.values() {
-            for peer_id in vv.keys() {
-                peer_set.insert(peer_id.clone());
-            }
-        }
-        let peers: Vec<String> = peer_set.into_iter().collect();
-        let peer_index: std::collections::HashMap<&str, usize> = peers
-            .iter()
-            .enumerate()
-            .map(|(i, p)| (p.as_str(), i))
-            .collect();
-
-        let mut resources: std::collections::HashMap<String, Vec<i32>> =
-            std::collections::HashMap::new();
-        for (subject, vv) in &vvs {
-            let mut counters = vec![0i32; peers.len()];
-            for (pid, &counter) in vv {
-                if let Some(&idx) = peer_index.get(pid.as_str()) {
-                    counters[idx] = counter;
-                }
-            }
-            resources.insert(wire.subject(subject), counters);
-        }
-
-        super::protocol::encode_sync(&wire.subject(drive), &drive_hash, &peers, &resources)
+        super::engine::encode_dense_sync(drive, &vvs, Some(wire))
     };
 
     // Hash first when the peer can answer a probe: one hash instead of the
