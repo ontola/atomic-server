@@ -123,6 +123,8 @@ msgstr "Agentes de IA"
 #: ../data-browser/src/components/HostUI/hostUIDialogs.tsx
 #: ../data-browser/src/components/MoveResourceDialog.tsx
 #: ../data-browser/src/components/ParentPicker/ParentPickerDialog.tsx
+#: ../data-browser/src/components/Settings/DriveSettings.tsx
+#: ../data-browser/src/components/Settings/DriveSettings.tsx
 #: ../data-browser/src/components/Settings/GuestSignOutConfirm.tsx
 #: ../data-browser/src/components/Share/ShareDialog.tsx
 #: ../data-browser/src/components/forms/NewForm/CustomCreateActions/CustomForms/CreateResourceDialog.tsx
@@ -623,6 +625,7 @@ msgid "Unable to connect to Ollama server. Check if the server is running and yo
 msgstr "No se puede conectar al servidor de Ollama. Comprueba si el servidor se está ejecutando y si has configurado la URL correcta en los ajustes."
 
 #: ../data-browser/src/chunks/AI/ModelSelect/OllamaModelSelector.tsx
+#: ../data-browser/src/components/Drives/DrivesCard.tsx
 #: ../data-browser/src/routes/DataRoute.tsx
 #: ../data-browser/src/views/File/FilePreview.tsx
 #: src/views/File/FilePreviewThumbnail.tsx
@@ -1442,8 +1445,12 @@ msgstr "No se ha pasado ningún asunto"
 msgid "Back to {0}"
 msgstr "Volver a {0}"
 
+#: ../data-browser/src/components/forms/OpenAddressForm.tsx
+msgid "Enter a valid URL or Atomic ID."
+msgstr "Introduce una URL o un ID de Atomic válido."
+
+#: ../data-browser/src/components/forms/OpenAddressForm.tsx
 #: ../data-browser/src/routes/DataRoute.tsx
-#: ../data-browser/src/routes/ResourceActionPage.tsx
 msgid "Resource URL or ID"
 msgstr "URL o ID del recurso"
 
@@ -1547,10 +1554,6 @@ msgstr "Listo — WASM + OPFS"
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "Enable local WASM DB"
 msgstr "Habilitar base de datos WASM local"
-
-#: ../data-browser/src/components/Settings/DriveSettings.tsx
-msgid "Enter a Drive DID or URL"
-msgstr "Introduce un DID o URL de unidad"
 
 #: src/chunks/RTE/EditLinkForm.tsx
 #: ../table-page/src/TablePage/CellSelectionMenu.tsx
@@ -1848,9 +1851,8 @@ msgstr "Elige si este recurso aparece en tus favoritos."
 #: ../data-browser/src/actions/resourceActions.tsx
 #: ../data-browser/src/chunks/PluginRuns/CatalogApps.tsx
 #: ../data-browser/src/components/Settings/DriveSettings.tsx
-#: ../data-browser/src/components/Settings/DriveSettings.tsx
+#: ../data-browser/src/components/forms/OpenAddressForm.tsx
 #: ../data-browser/src/routes/IntegrationStore.tsx
-#: ../data-browser/src/routes/ResourceActionPage.tsx
 #: ../table-page/src/DashboardPage/blocks/ViewBlock.tsx
 #: ../table-page/src/TablePage/Issues/IssueRow.tsx
 #: ../table-page/src/TablePage/Kanban/KanbanCard.tsx
@@ -2064,7 +2066,6 @@ msgstr "Nombre de su colección"
 msgid "Set a value filter (optional)"
 msgstr "Establecer un filtro de valor (opcional)"
 
-#: ../data-browser/src/components/Drives/DrivesCard.tsx
 #: ../data-browser/src/components/SideBar/DriveSwitcher.tsx
 msgid "New Drive"
 msgstr "Nueva unidad"
@@ -2102,8 +2103,8 @@ msgid "Create a new drive"
 msgstr "Crear una nueva unidad"
 
 #: ../data-browser/src/components/SideBar/useSidebarDnd.ts
-msgid "To rearange items, press space or enter to start dragging. While dragging, use the arrow keys to move the item in any given direction. Press space or enter again to drop the item in its new position, or press escape to cancel."
-msgstr "Para reordenar los elementos, presione espacio o enter para comenzar a arrastrar. Mientras arrastra, use las teclas de flecha para mover el elemento en cualquier dirección. Presione espacio o enter nuevamente para soltar el elemento en su nueva posición, o presione escape para cancelar."
+msgid "Press Space or Enter to pick up this item. Move it with the arrow keys. Press Space or Enter to drop it, or Escape to cancel."
+msgstr "Pulsa Espacio o Intro para recoger este elemento. Muévelo con las flechas. Pulsa Espacio o Intro para soltarlo o Escape para cancelar."
 
 #: ../data-browser/src/components/SideBar/useSidebarDnd.ts
 msgid "Keyboard support for drag and drop is disabled. Enable it in the settings."
@@ -2135,11 +2136,6 @@ msgstr "Expandir carpeta"
 #. 0: title
 #: ../data-browser/src/components/SideBar/ResourceSideBar/SidebarItemTitle.tsx
 msgid "Rearrange {0}"
-msgstr "Reorganizar {0}"
-
-#. 0: title
-#: ../data-browser/src/components/SideBar/ResourceSideBar/SidebarItemTitle.tsx
-msgid "Rearange {0}"
 msgstr "Reorganizar {0}"
 
 #: src/chunks/RTE/NoteExtention/NoteComponent.tsx
@@ -2687,7 +2683,7 @@ msgstr "nuevo {0}"
 msgid "Toggle show Class details"
 msgstr "Mostrar/Ocultar detalles de la clase"
 
-#: ../data-browser/src/components/Drives/DriveRow.tsx
+#: ../data-browser/src/components/Drives/DrivesCard.tsx
 msgid "Remove drive from list"
 msgstr "Eliminar unidad de la lista"
 
@@ -3897,6 +3893,10 @@ msgid "<0/> and{0} <1/> are typing"
 msgstr "<0/> y{0} <1/> están escribiendo"
 
 #: ../data-browser/src/components/SideBar/DriveSwitcher.tsx
+msgid "Switch to your private drive."
+msgstr "Cambia a tu unidad privada."
+
+#: ../data-browser/src/components/SideBar/DriveSwitcher.tsx
 msgid "Private drive"
 msgstr "Unidad privada"
 
@@ -3904,12 +3904,12 @@ msgstr "Unidad privada"
 msgid "View and organize all your drives."
 msgstr "Consulta y organiza todas tus unidades."
 
-#: ../data-browser/src/components/Drives/FavoriteButton.tsx
-#: ../data-browser/src/components/Drives/FavoriteButton.tsx
+#: ../data-browser/src/components/Drives/DrivesCard.tsx
+#: ../data-browser/src/components/Drives/DrivesCard.tsx
 msgid "Save drive"
 msgstr "Guardar unidad"
 
-#: ../data-browser/src/components/Drives/FavoriteButton.tsx
+#: ../data-browser/src/components/Drives/DrivesCard.tsx
 msgid "Unsave drive"
 msgstr "Quitar de las unidades guardadas"
 
@@ -5560,8 +5560,12 @@ msgstr "Unidades"
 msgid "Open a drive by URL"
 msgstr "Abrir una unidad por URL"
 
+#: ../data-browser/src/components/forms/OpenAddressForm.tsx
+msgid "This drive is already open."
+msgstr "Esta unidad ya está abierta."
+
 #: ../data-browser/src/components/Settings/DriveSettings.tsx
-#: ../data-browser/src/components/Settings/DriveSettings.tsx
+#: ../data-browser/src/components/forms/OpenAddressForm.tsx
 msgid "Open a drive by URL or DID"
 msgstr "Abrir una unidad por URL o DID"
 
@@ -5779,10 +5783,6 @@ msgstr "Usar servidor en la nube"
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "See plans"
 msgstr "Ver planes"
-
-#: ../data-browser/src/components/SideBar/DriveSwitcher.tsx
-msgid "Switch to your personal drive."
-msgstr "Cambiar a tu unidad personal."
 
 #: ../data-browser/src/hooks/useDriveHostingStates.ts
 msgid "Cloud unknown"
@@ -8938,7 +8938,7 @@ msgstr "Buscar solo dentro de este recurso"
 msgid "Search everywhere"
 msgstr "Buscar en todas partes"
 
-#. 0: scopeResource.title
+#. 0: queryTitle ?? resource.title
 #: ../data-browser/src/components/OverlayContainer.tsx
 msgid "Searching in {0}"
 msgstr "Buscando en {0}"
@@ -12831,7 +12831,6 @@ msgstr "No se conoce ningún servicio de cuentas aquí."
 msgid "Sign in to continue"
 msgstr "Inicia sesión para continuar"
 
-#: ../data-browser/src/components/SideBar/DriveSwitcher.tsx
 #: ../data-browser/src/components/SideBar/SideBarDrive.tsx
 msgid "Switch Drive"
 msgstr "Cambiar de unidad"

@@ -123,6 +123,8 @@ msgstr "KI-Agenten"
 #: ../data-browser/src/components/HostUI/hostUIDialogs.tsx
 #: ../data-browser/src/components/MoveResourceDialog.tsx
 #: ../data-browser/src/components/ParentPicker/ParentPickerDialog.tsx
+#: ../data-browser/src/components/Settings/DriveSettings.tsx
+#: ../data-browser/src/components/Settings/DriveSettings.tsx
 #: ../data-browser/src/components/Settings/GuestSignOutConfirm.tsx
 #: ../data-browser/src/components/Share/ShareDialog.tsx
 #: ../data-browser/src/components/forms/NewForm/CustomCreateActions/CustomForms/CreateResourceDialog.tsx
@@ -623,6 +625,7 @@ msgid "Unable to connect to Ollama server. Check if the server is running and yo
 msgstr "Verbindung zum Ollama-Server nicht möglich. Prüfe, ob der Server läuft und die richtige URL in den Einstellungen hinterlegt ist"
 
 #: ../data-browser/src/chunks/AI/ModelSelect/OllamaModelSelector.tsx
+#: ../data-browser/src/components/Drives/DrivesCard.tsx
 #: ../data-browser/src/routes/DataRoute.tsx
 #: ../data-browser/src/views/File/FilePreview.tsx
 #: src/views/File/FilePreviewThumbnail.tsx
@@ -1442,8 +1445,12 @@ msgstr "Kein Subjekt übergeben"
 msgid "Back to {0}"
 msgstr "Zurück zu {0}"
 
+#: ../data-browser/src/components/forms/OpenAddressForm.tsx
+msgid "Enter a valid URL or Atomic ID."
+msgstr "Gib eine gültige URL oder Atomic-ID ein."
+
+#: ../data-browser/src/components/forms/OpenAddressForm.tsx
 #: ../data-browser/src/routes/DataRoute.tsx
-#: ../data-browser/src/routes/ResourceActionPage.tsx
 msgid "Resource URL or ID"
 msgstr "URL oder ID der Ressource"
 
@@ -1547,10 +1554,6 @@ msgstr "Bereit – WASM + OPFS"
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "Enable local WASM DB"
 msgstr "Lokale WASM-Datenbank aktivieren"
-
-#: ../data-browser/src/components/Settings/DriveSettings.tsx
-msgid "Enter a Drive DID or URL"
-msgstr "Laufwerk-DID oder URL eingeben"
 
 #: src/chunks/RTE/EditLinkForm.tsx
 #: ../table-page/src/TablePage/CellSelectionMenu.tsx
@@ -1848,9 +1851,8 @@ msgstr "Festlegen, ob diese Ressource in deinen Favoriten erscheint."
 #: ../data-browser/src/actions/resourceActions.tsx
 #: ../data-browser/src/chunks/PluginRuns/CatalogApps.tsx
 #: ../data-browser/src/components/Settings/DriveSettings.tsx
-#: ../data-browser/src/components/Settings/DriveSettings.tsx
+#: ../data-browser/src/components/forms/OpenAddressForm.tsx
 #: ../data-browser/src/routes/IntegrationStore.tsx
-#: ../data-browser/src/routes/ResourceActionPage.tsx
 #: ../table-page/src/DashboardPage/blocks/ViewBlock.tsx
 #: ../table-page/src/TablePage/Issues/IssueRow.tsx
 #: ../table-page/src/TablePage/Kanban/KanbanCard.tsx
@@ -2064,7 +2066,6 @@ msgstr "Benenne deine Sammlung"
 msgid "Set a value filter (optional)"
 msgstr "Wertfilter festlegen (optional)"
 
-#: ../data-browser/src/components/Drives/DrivesCard.tsx
 #: ../data-browser/src/components/SideBar/DriveSwitcher.tsx
 msgid "New Drive"
 msgstr "Neues Laufwerk"
@@ -2102,8 +2103,8 @@ msgid "Create a new drive"
 msgstr "Ein neues Laufwerk erstellen"
 
 #: ../data-browser/src/components/SideBar/useSidebarDnd.ts
-msgid "To rearange items, press space or enter to start dragging. While dragging, use the arrow keys to move the item in any given direction. Press space or enter again to drop the item in its new position, or press escape to cancel."
-msgstr "Drücke die Leertaste oder Eingabetaste, um ein Element zu verschieben. Verwende dann die Pfeiltasten, um es in die gewünschte Richtung zu bewegen. Drücke erneut die Leertaste oder Eingabetaste, um es abzulegen, oder Escape zum Abbrechen."
+msgid "Press Space or Enter to pick up this item. Move it with the arrow keys. Press Space or Enter to drop it, or Escape to cancel."
+msgstr "Drücke die Leertaste oder die Eingabetaste, um dieses Element aufzunehmen. Verschiebe es mit den Pfeiltasten. Drücke die Leertaste oder die Eingabetaste zum Ablegen oder Escape zum Abbrechen."
 
 #: ../data-browser/src/components/SideBar/useSidebarDnd.ts
 msgid "Keyboard support for drag and drop is disabled. Enable it in the settings."
@@ -2135,11 +2136,6 @@ msgstr "Ordner ausklappen"
 #. 0: title
 #: ../data-browser/src/components/SideBar/ResourceSideBar/SidebarItemTitle.tsx
 msgid "Rearrange {0}"
-msgstr "{0} umordnen"
-
-#. 0: title
-#: ../data-browser/src/components/SideBar/ResourceSideBar/SidebarItemTitle.tsx
-msgid "Rearange {0}"
 msgstr "{0} umordnen"
 
 #: src/chunks/RTE/NoteExtention/NoteComponent.tsx
@@ -2687,7 +2683,7 @@ msgstr "neue Ressource vom Typ {0}"
 msgid "Toggle show Class details"
 msgstr "Klassendetails ein-/ausblenden"
 
-#: ../data-browser/src/components/Drives/DriveRow.tsx
+#: ../data-browser/src/components/Drives/DrivesCard.tsx
 msgid "Remove drive from list"
 msgstr "Laufwerk aus Liste entfernen"
 
@@ -3900,6 +3896,10 @@ msgid "<0/> and{0} <1/> are typing"
 msgstr "<0/> und{0} <1/> schreiben"
 
 #: ../data-browser/src/components/SideBar/DriveSwitcher.tsx
+msgid "Switch to your private drive."
+msgstr "Wechsle zu deinem privaten Laufwerk."
+
+#: ../data-browser/src/components/SideBar/DriveSwitcher.tsx
 msgid "Private drive"
 msgstr "Privates Laufwerk"
 
@@ -3907,12 +3907,12 @@ msgstr "Privates Laufwerk"
 msgid "View and organize all your drives."
 msgstr "Alle deine Laufwerke anzeigen und organisieren."
 
-#: ../data-browser/src/components/Drives/FavoriteButton.tsx
-#: ../data-browser/src/components/Drives/FavoriteButton.tsx
+#: ../data-browser/src/components/Drives/DrivesCard.tsx
+#: ../data-browser/src/components/Drives/DrivesCard.tsx
 msgid "Save drive"
 msgstr "Laufwerk speichern"
 
-#: ../data-browser/src/components/Drives/FavoriteButton.tsx
+#: ../data-browser/src/components/Drives/DrivesCard.tsx
 msgid "Unsave drive"
 msgstr "Aus gespeicherten Laufwerken entfernen"
 
@@ -5563,8 +5563,12 @@ msgstr "Laufwerke"
 msgid "Open a drive by URL"
 msgstr "Laufwerk per URL öffnen"
 
+#: ../data-browser/src/components/forms/OpenAddressForm.tsx
+msgid "This drive is already open."
+msgstr "Dieses Laufwerk ist bereits geöffnet."
+
 #: ../data-browser/src/components/Settings/DriveSettings.tsx
-#: ../data-browser/src/components/Settings/DriveSettings.tsx
+#: ../data-browser/src/components/forms/OpenAddressForm.tsx
 msgid "Open a drive by URL or DID"
 msgstr "Laufwerk per URL oder DID öffnen"
 
@@ -5782,10 +5786,6 @@ msgstr "Cloud Server verwenden"
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "See plans"
 msgstr "Tarife ansehen"
-
-#: ../data-browser/src/components/SideBar/DriveSwitcher.tsx
-msgid "Switch to your personal drive."
-msgstr "Zu deinem persönlichen Laufwerk wechseln."
 
 #: ../data-browser/src/hooks/useDriveHostingStates.ts
 msgid "Cloud unknown"
@@ -8941,7 +8941,7 @@ msgstr "Nur innerhalb dieser Ressource suchen"
 msgid "Search everywhere"
 msgstr "Überall suchen"
 
-#. 0: scopeResource.title
+#. 0: queryTitle ?? resource.title
 #: ../data-browser/src/components/OverlayContainer.tsx
 msgid "Searching in {0}"
 msgstr "Suche in {0}"
@@ -12834,7 +12834,6 @@ msgstr "Hier ist kein Kontodienst bekannt."
 msgid "Sign in to continue"
 msgstr "Anmelden, um fortzufahren"
 
-#: ../data-browser/src/components/SideBar/DriveSwitcher.tsx
 #: ../data-browser/src/components/SideBar/SideBarDrive.tsx
 msgid "Switch Drive"
 msgstr "Laufwerk wechseln"

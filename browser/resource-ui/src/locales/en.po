@@ -123,6 +123,8 @@ msgstr "AI Agents"
 #: ../data-browser/src/components/HostUI/hostUIDialogs.tsx
 #: ../data-browser/src/components/MoveResourceDialog.tsx
 #: ../data-browser/src/components/ParentPicker/ParentPickerDialog.tsx
+#: ../data-browser/src/components/Settings/DriveSettings.tsx
+#: ../data-browser/src/components/Settings/DriveSettings.tsx
 #: ../data-browser/src/components/Settings/GuestSignOutConfirm.tsx
 #: ../data-browser/src/components/Share/ShareDialog.tsx
 #: ../data-browser/src/components/forms/NewForm/CustomCreateActions/CustomForms/CreateResourceDialog.tsx
@@ -623,6 +625,7 @@ msgid "Unable to connect to Ollama server. Check if the server is running and yo
 msgstr "Unable to connect to Ollama server. Check if the server is running and you configured the correct url in the settings"
 
 #: ../data-browser/src/chunks/AI/ModelSelect/OllamaModelSelector.tsx
+#: ../data-browser/src/components/Drives/DrivesCard.tsx
 #: ../data-browser/src/routes/DataRoute.tsx
 #: ../data-browser/src/views/File/FilePreview.tsx
 #: src/views/File/FilePreviewThumbnail.tsx
@@ -1442,8 +1445,12 @@ msgstr "No subject passed"
 msgid "Back to {0}"
 msgstr "Back to {0}"
 
+#: ../data-browser/src/components/forms/OpenAddressForm.tsx
+msgid "Enter a valid URL or Atomic ID."
+msgstr "Enter a valid URL or Atomic ID."
+
+#: ../data-browser/src/components/forms/OpenAddressForm.tsx
 #: ../data-browser/src/routes/DataRoute.tsx
-#: ../data-browser/src/routes/ResourceActionPage.tsx
 msgid "Resource URL or ID"
 msgstr "Resource URL or ID"
 
@@ -1547,10 +1554,6 @@ msgstr "Ready — WASM + OPFS"
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "Enable local WASM DB"
 msgstr "Enable local WASM DB"
-
-#: ../data-browser/src/components/Settings/DriveSettings.tsx
-msgid "Enter a Drive DID or URL"
-msgstr "Enter a Drive DID or URL"
 
 #: src/chunks/RTE/EditLinkForm.tsx
 #: ../table-page/src/TablePage/CellSelectionMenu.tsx
@@ -1848,9 +1851,8 @@ msgstr "Toggle whether this resource appears in your Favorites."
 #: ../data-browser/src/actions/resourceActions.tsx
 #: ../data-browser/src/chunks/PluginRuns/CatalogApps.tsx
 #: ../data-browser/src/components/Settings/DriveSettings.tsx
-#: ../data-browser/src/components/Settings/DriveSettings.tsx
+#: ../data-browser/src/components/forms/OpenAddressForm.tsx
 #: ../data-browser/src/routes/IntegrationStore.tsx
-#: ../data-browser/src/routes/ResourceActionPage.tsx
 #: ../table-page/src/DashboardPage/blocks/ViewBlock.tsx
 #: ../table-page/src/TablePage/Issues/IssueRow.tsx
 #: ../table-page/src/TablePage/Kanban/KanbanCard.tsx
@@ -2064,7 +2066,6 @@ msgstr "Name your Collection"
 msgid "Set a value filter (optional)"
 msgstr "Set a value filter (optional)"
 
-#: ../data-browser/src/components/Drives/DrivesCard.tsx
 #: ../data-browser/src/components/SideBar/DriveSwitcher.tsx
 msgid "New Drive"
 msgstr "New Drive"
@@ -2102,8 +2103,8 @@ msgid "Create a new drive"
 msgstr "Create a new drive"
 
 #: ../data-browser/src/components/SideBar/useSidebarDnd.ts
-msgid "To rearange items, press space or enter to start dragging. While dragging, use the arrow keys to move the item in any given direction. Press space or enter again to drop the item in its new position, or press escape to cancel."
-msgstr "To rearange items, press space or enter to start dragging. While dragging, use the arrow keys to move the item in any given direction. Press space or enter again to drop the item in its new position, or press escape to cancel."
+msgid "Press Space or Enter to pick up this item. Move it with the arrow keys. Press Space or Enter to drop it, or Escape to cancel."
+msgstr "Press Space or Enter to pick up this item. Move it with the arrow keys. Press Space or Enter to drop it, or Escape to cancel."
 
 #: ../data-browser/src/components/SideBar/useSidebarDnd.ts
 msgid "Keyboard support for drag and drop is disabled. Enable it in the settings."
@@ -2136,11 +2137,6 @@ msgstr "Expand folder"
 #: ../data-browser/src/components/SideBar/ResourceSideBar/SidebarItemTitle.tsx
 msgid "Rearrange {0}"
 msgstr "Rearrange {0}"
-
-#. 0: title
-#: ../data-browser/src/components/SideBar/ResourceSideBar/SidebarItemTitle.tsx
-msgid "Rearange {0}"
-msgstr "Rearange {0}"
 
 #: src/chunks/RTE/NoteExtention/NoteComponent.tsx
 msgid "<0/> Note"
@@ -2687,7 +2683,7 @@ msgstr "new {0}"
 msgid "Toggle show Class details"
 msgstr "Toggle show Class details"
 
-#: ../data-browser/src/components/Drives/DriveRow.tsx
+#: ../data-browser/src/components/Drives/DrivesCard.tsx
 msgid "Remove drive from list"
 msgstr "Remove drive from list"
 
@@ -3903,6 +3899,10 @@ msgid "<0/> and{0} <1/> are typing"
 msgstr "<0/> and{0} <1/> are typing"
 
 #: ../data-browser/src/components/SideBar/DriveSwitcher.tsx
+msgid "Switch to your private drive."
+msgstr "Switch to your private drive."
+
+#: ../data-browser/src/components/SideBar/DriveSwitcher.tsx
 msgid "Private drive"
 msgstr "Private drive"
 
@@ -3910,12 +3910,12 @@ msgstr "Private drive"
 msgid "View and organize all your drives."
 msgstr "View and organize all your drives."
 
-#: ../data-browser/src/components/Drives/FavoriteButton.tsx
-#: ../data-browser/src/components/Drives/FavoriteButton.tsx
+#: ../data-browser/src/components/Drives/DrivesCard.tsx
+#: ../data-browser/src/components/Drives/DrivesCard.tsx
 msgid "Save drive"
 msgstr "Save drive"
 
-#: ../data-browser/src/components/Drives/FavoriteButton.tsx
+#: ../data-browser/src/components/Drives/DrivesCard.tsx
 msgid "Unsave drive"
 msgstr "Unsave drive"
 
@@ -5566,8 +5566,12 @@ msgstr "Drives"
 msgid "Open a drive by URL"
 msgstr "Open a drive by URL"
 
+#: ../data-browser/src/components/forms/OpenAddressForm.tsx
+msgid "This drive is already open."
+msgstr "This drive is already open."
+
 #: ../data-browser/src/components/Settings/DriveSettings.tsx
-#: ../data-browser/src/components/Settings/DriveSettings.tsx
+#: ../data-browser/src/components/forms/OpenAddressForm.tsx
 msgid "Open a drive by URL or DID"
 msgstr "Open a drive by URL or DID"
 
@@ -5785,10 +5789,6 @@ msgstr "Use Cloud Server"
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "See plans"
 msgstr "See plans"
-
-#: ../data-browser/src/components/SideBar/DriveSwitcher.tsx
-msgid "Switch to your personal drive."
-msgstr "Switch to your personal drive."
 
 #: ../data-browser/src/hooks/useDriveHostingStates.ts
 msgid "Cloud unknown"
@@ -8944,7 +8944,7 @@ msgstr "Search only inside this resource"
 msgid "Search everywhere"
 msgstr "Search everywhere"
 
-#. 0: scopeResource.title
+#. 0: queryTitle ?? resource.title
 #: ../data-browser/src/components/OverlayContainer.tsx
 msgid "Searching in {0}"
 msgstr "Searching in {0}"
@@ -12837,7 +12837,6 @@ msgstr "No account service is known here."
 msgid "Sign in to continue"
 msgstr "Sign in to continue"
 
-#: ../data-browser/src/components/SideBar/DriveSwitcher.tsx
 #: ../data-browser/src/components/SideBar/SideBarDrive.tsx
 msgid "Switch Drive"
 msgstr "Switch Drive"

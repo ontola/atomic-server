@@ -1,114 +1,200 @@
-import { NewInstanceButton } from '../../components/NewInstanceButton';
-import { Card } from '../../components/Card';
-import { server } from '@tomic/react';
+import {
+  core,
+  getMessageForErrorType,
+  useResourceSnapshot,
+  useStore,
+  useString,
+} from '@tomic/react';
 import { styled } from 'styled-components';
+import {
+  FaRegCircle,
+  FaRegCircleDot,
+  FaXmark,
+  FaRegStar,
+  FaStar,
+} from 'react-icons/fa6';
+import { type KeyboardEvent } from 'react';
+import { ResourceGlyph } from '@tomic/resource-ui/components/ResourceGlyph';
+import { Card } from '@tomic/ui/components/Card';
+import { IconButton } from '@tomic/ui/components/IconButton/IconButton';
+import { LoaderInline } from '@tomic/ui/components/Loader';
 import { useSettings } from '../../helpers/AppSettings';
 import { sameDrive } from '../../helpers/driveSubjects';
-import { DriveRow } from './DriveRow';
+import { driveDisplayName } from '../../helpers/driveDisplayName';
+import { PrivateDriveBadge } from './PrivateDriveBadge';
 
-import type { JSX } from 'react';
-
-export interface DriveCardProps {
+interface Props {
   drives: string[];
   getLabel?: (subject: string) => string | undefined;
-  /** Lets a test name this list, since two of them render on the same page. */
   testId?: string;
-  /** Which of these, if any, is the user's private drive. */
   privateDrive?: string;
-  showNewOption?: boolean;
-  hideFavorite?: boolean;
+  favorite: (
+    subject: string,
+  ) => { saved: boolean; toggle: () => void } | undefined;
   onDriveSelect: (drive: string) => void;
   onDriveRemove?: (drive: string) => void;
 }
 
-/**
- * The list of drives, one of which is the one you are on.
- *
- * Lays out its own rows rather than reaching for CardRow, which is built for
- * blocks of content and pads accordingly — two rows of one word each came out
- * taller than the heading above them. CardInsideFull then pulled the rows wider
- * than their own padding, so the dividing line stopped short at both ends.
- */
+// Arrow keys move focus between names. Switching a workspace leaves settings,
+// so wait for an explicit Enter, Space or click.
+function focusDrive(e: KeyboardEvent<HTMLDivElement>) {
+  if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+  const rows = Array.from(
+    e.currentTarget.querySelectorAll<HTMLButtonElement>('[role="radio"]'),
+  );
+  const index = rows.indexOf(e.target as HTMLButtonElement);
+  if (index < 0) return;
+  e.preventDefault();
+  const next = index + (e.key === 'ArrowDown' ? 1 : -1);
+  rows[(next + rows.length) % rows.length].focus();
+}
+
 export function DrivesCard({
   drives,
   getLabel,
   testId,
   privateDrive,
-  showNewOption,
-  hideFavorite,
+  favorite,
   onDriveSelect,
   onDriveRemove,
-}: DriveCardProps): JSX.Element {
+}: Props) {
   const { drive } = useSettings();
+  const store = useStore();
 
-  if (drives.length === 0 && !showNewOption) {
-    return <span data-testid={testId}>Nothing to show</span>;
-  }
+  if (!drives.length) return <span data-testid={testId}>Nothing to show</span>;
 
   return (
-    <ContainerCard data-testid={testId}>
-      <List role='radiogroup' aria-label='Drives'>
-        {drives.map(subject => (
-          <DriveRow
-            key={subject}
-            subject={subject}
-            label={getLabel?.(subject)}
-            selected={sameDrive(subject, drive)}
-            isPrivate={subject === privateDrive}
-            // Never unstarrable: it is not in the list by choice, and a star
-            // that removes your home is a trap.
-            hideFavorite={hideFavorite || subject === privateDrive}
-            onRemove={onDriveRemove}
-            onClick={onDriveSelect}
-          />
-        ))}
-      </List>
-      {showNewOption && (
-        <NewRow>
-          <StyledNewInstanceButton
-            klass={server.classes.drive}
-            subtle
-            icon
-            label='New Drive'
-          />
-        </NewRow>
-      )}
+    <ContainerCard
+      data-testid={testId}
+      role='radiogroup'
+      aria-label='Drives'
+      onKeyDown={focusDrive}
+    >
+      {drives.map(subject => {
+        const selected = sameDrive(subject, drive);
+        const star = favorite(subject);
+        // Keep account-only entries usable without contacting their servers.
+        const label = getLabel?.(subject);
+        const useCatalog =
+          label &&
+          !store.resources.get(store.normalizeSubject(subject))?.isReady();
+
+        return (
+          <DriveRow key={subject}>
+            <Choice
+              type='button'
+              role='radio'
+              aria-checked={selected}
+              $selected={selected}
+              onClick={() => onDriveSelect(subject)}
+            >
+              {selected ? <FaRegCircleDot /> : <FaRegCircle />}
+              <Name>
+                {useCatalog ? label : <DriveName subject={subject} />}
+              </Name>
+              {sameDrive(subject, privateDrive) && <PrivateDriveBadge />}
+            </Choice>
+            <Actions>
+              {star && (
+                <IconButton
+                  type='button'
+                  color='main'
+                  aria-label='Save drive'
+                  aria-pressed={star.saved}
+                  title={star.saved ? 'Unsave drive' : 'Save drive'}
+                  onClick={star.toggle}
+                >
+                  {star.saved ? <FaStar /> : <FaRegStar />}
+                </IconButton>
+              )}
+              {onDriveRemove && (
+                <IconButton
+                  title='Remove drive from list'
+                  onClick={() => onDriveRemove(subject)}
+                >
+                  <FaXmark />
+                </IconButton>
+              )}
+            </Actions>
+          </DriveRow>
+        );
+      })}
     </ContainerCard>
   );
 }
 
+// A drive name is already part of a button. It must not be another link.
+function DriveName({ subject }: { subject: string }) {
+  const { resource, loading, error } = useResourceSnapshot(subject, {
+    allowIncomplete: true,
+  });
+  const [name] = useString(resource, core.properties.name);
+  if (loading && !name) return <LoaderInline>Loading...</LoaderInline>;
+  if (error && !name)
+    return <span title={error.message}>{getMessageForErrorType(error)}</span>;
+  const label = driveDisplayName(name, subject);
+
+  return (
+    <span title={label}>
+      <ResourceGlyph resource={resource} requireCustom />
+      {label}
+    </span>
+  );
+}
+
 const ContainerCard = styled(Card)`
-  container-type: inline-size;
   padding: 0;
   overflow: hidden;
 `;
 
-/**
- * Rows divide themselves, so the line runs the full width of the card. Nothing
- * here sets inline padding: each row pays its own, which is what lets a row's
- * hover state reach both edges.
- */
-const List = styled.div`
+const DriveRow = styled.div`
   display: flex;
-  flex-direction: column;
+  align-items: center;
+  & + & {
+    border-top: 1px solid ${p => p.theme.colors.bg2};
+  }
+  padding-right: 0.5rem;
 
-  > * + * {
-    border-top: solid 1px ${p => p.theme.colors.bg2};
+  &:hover {
+    background-color: ${p => p.theme.colors.bg1};
   }
 `;
 
-const NewRow = styled.div`
-  border-top: solid 1px ${p => p.theme.colors.bg2};
-  padding: 0.5rem 0.75rem;
-`;
-
-const StyledNewInstanceButton = styled(NewInstanceButton)`
+const Choice = styled.button<{ $selected: boolean }>`
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  background: none;
   border: none;
-  box-shadow: none;
-  padding: 0;
+  padding: 0.5rem 0.75rem;
+  cursor: pointer;
+  color: inherit;
+  font-size: inherit;
+  text-align: left;
 
-  &&:hover,
-  &&:focus-visible {
-    box-shadow: none;
+  svg {
+    flex-shrink: 0;
+    color: ${p =>
+      p.$selected ? p.theme.colors.main : p.theme.colors.textLight};
   }
+
+  &:focus-visible {
+    outline: 2px solid ${p => p.theme.colors.main};
+    outline-offset: -2px;
+  }
+`;
+
+const Name = styled.span`
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+`;
+
+const Actions = styled.div`
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  flex-shrink: 0;
 `;

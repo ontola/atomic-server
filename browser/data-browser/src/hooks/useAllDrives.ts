@@ -1,3 +1,4 @@
+import { sameDrive } from '../helpers/driveSubjects';
 import { canonicalizeScheme } from '@tomic/lib';
 import { useAccountDriveCatalog } from './useAccountDriveCatalog';
 import { useDriveHistory } from './useDriveHistory';
@@ -9,7 +10,7 @@ import { useSavedDrives } from './useSavedDrives';
  */
 export function useDriveLists(historyLimit?: number) {
   const { privateDrive } = usePrivateDrive();
-  const [savedDrives] = useSavedDrives();
+  const [savedDrives, save, unsave] = useSavedDrives();
   const { subjects, entries, removed } = useAccountDriveCatalog(
     privateDrive ? [privateDrive, ...savedDrives] : savedDrives,
   );
@@ -28,11 +29,33 @@ export function useDriveLists(historyLimit?: number) {
     ]),
   );
 
+  const savedIds = new Set(savedDrives.map(canonicalizeScheme));
+
+  // Read the saved list once for the whole screen. Toggling a star moves
+  // the drive between saved and recent without opening it.
+  function favorite(subject: string) {
+    if (sameDrive(subject, privateDrive)) return;
+    const saved = savedIds.has(canonicalizeScheme(subject));
+
+    return {
+      saved,
+      toggle() {
+        if (saved) {
+          unsave(subject);
+          addToHistory(subject);
+        } else {
+          save(subject);
+          removeFromHistory(subject);
+        }
+      },
+    };
+  }
+
   return {
     privateDrive,
     myDrives,
     recentDrives,
-    addToHistory,
+    favorite,
     removeFromHistory,
     catalogName: (subject: string) =>
       names.get(canonicalizeScheme(subject)) ?? undefined,

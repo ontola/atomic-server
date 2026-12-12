@@ -164,11 +164,7 @@ export function SideBar(): JSX.Element {
             {createPortal(
               <DragOverlay dropAnimation={animateDrop}>
                 {draggingResource && (
-                  <SidebarItemTitle
-                    subject={draggingResource}
-                    hideActionButtons
-                    isDragging
-                  />
+                  <SidebarItemTitle subject={draggingResource} dragPreview />
                 )}
               </DragOverlay>,
               document.body,

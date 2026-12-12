@@ -168,10 +168,17 @@ preview formats during a request, breadcrumb renames and narrow standalone
 navigation. `data-save-state.spec.ts` checks saving offline and reconnecting.
 
 `collection-layout.spec.ts` covers query titles, empty results, switching layouts,
-paging by keyboard and sorting a wide table in a narrow window.
-`switch-drive.spec.ts` opens the Dutch drive switcher
-from the menu and the search palette. `saved-drives.spec.ts` and
-`useAllDrives.test.tsx` cover alternate drive addresses across lists.
+paging by keyboard and sorting a wide table in a narrow window. It checks that a
+query has one recent item, previews the last page and reopens it with Enter.
+`switch-drive.spec.ts` opens the Dutch drive switcher from the menu and search
+palette and checks that managing drives in a narrow window closes the drawer.
+`drive-navigation.spec.ts` covers pasted links, address validation, keyboard
+selection, private drive names and saving or forgetting without switching.
+`saved-drives.spec.ts` and `useAllDrives.test.tsx` cover alternate addresses.
+`folder-layout.spec.ts` and `ResourceSideBar.test.tsx` exercise separate folder
+links, expand controls and drag handles, including restoration after Escape.
+`AtomicLink.test.tsx` checks current-page activation, modified clicks, anchors,
+overlay dismissal and printing links in rich text.
 
 Creation catalog/context menus: browser checks cover the embedded sidebar filter,
 keyboard filtering, removal of plugin/website/app creation actions from menus,

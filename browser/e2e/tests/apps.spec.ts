@@ -1,7 +1,13 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { test, expect } from '@playwright/test';
-import { createFromCatalog, before, waitForSynced } from './test-utils';
+import {
+  createFromCatalog,
+  before,
+  sidebarResourceLink,
+  sidebarResourceRow,
+  waitForSynced,
+} from './test-utils';
 
 /**
  * The one thing about apps that only a browser can answer.
@@ -115,15 +121,7 @@ test.describe('apps', () => {
     // The app's rows are a table's rows. Opening that table gives the full
     // table UI — which is the point of not having the app draw a list:
     // sorting, filtering and editing come from the table, not from the app.
-    const sidebar = page.getByRole('navigation').last();
-    await sidebar
-      .locator('[data-sidebar-id]')
-      .filter({
-        has: page.getByRole('button', { name: 'New app', exact: true }),
-      })
-      .getByRole('button', { name: 'Expand folder' })
-      .click();
-    await sidebar.getByRole('button', { name: 'Items', exact: true }).click();
+    await openAppTable(page);
 
     // The table renders the row the app made, with the table's own UI around
     // it — nothing the app implemented.
@@ -138,15 +136,7 @@ test.describe('apps', () => {
     await newApp(page);
 
     // Open the app's own table and add the app as a second way to see it.
-    const sidebar = page.getByRole('navigation').last();
-    await sidebar
-      .locator('[data-sidebar-id]')
-      .filter({
-        has: page.getByRole('button', { name: 'New app', exact: true }),
-      })
-      .getByRole('button', { name: 'Expand folder' })
-      .click();
-    await sidebar.getByRole('button', { name: 'Items', exact: true }).click();
+    await openAppTable(page);
     await expect(main.getByRole('tablist')).toBeVisible();
 
     await main.getByRole('button', { name: 'Add view' }).click();
@@ -557,6 +547,13 @@ test.describe('apps', () => {
     });
   });
 });
+
+async function openAppTable(page: import('@playwright/test').Page) {
+  await sidebarResourceRow(page, 'New app')
+    .getByRole('button', { name: 'Expand folder' })
+    .click();
+  await sidebarResourceLink(page, 'Items').click();
+}
 
 /**
  * Asks for a new app and waits for its frame.

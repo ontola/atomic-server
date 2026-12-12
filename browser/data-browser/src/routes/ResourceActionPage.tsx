@@ -1,13 +1,7 @@
-import { useState, type ComponentType, type PropsWithChildren } from 'react';
-import {
-  Client,
-  type Resource,
-  useResourceSnapshot,
-  useTitle,
-} from '@tomic/react';
+import { type ComponentType, type PropsWithChildren } from 'react';
+import { type Resource, useResourceSnapshot, useTitle } from '@tomic/react';
 import { Title } from '@tomic/resource-ui/components/Title';
-import { Button } from '@tomic/ui/components/Button';
-import { Input } from '@tomic/ui/components/forms/InputStyles';
+import { OpenAddressForm } from '../components/forms/OpenAddressForm';
 import { IconButton } from '@tomic/ui/components/IconButton/IconButton';
 import { Column, Row } from '@tomic/ui/components/Row';
 import { FaArrowLeft } from 'react-icons/fa6';
@@ -18,6 +12,7 @@ import { Main } from '../components/Main';
 import { Spinner } from '../components/Spinner';
 import { constructOpenURL, constructURL } from '../helpers/navigation';
 import { useCurrentSubject } from '../helpers/useCurrentSubject';
+import { useQueryTitle } from '../hooks/useQueryTitle';
 import { useNavigateWithTransition } from '../hooks/useNavigateWithTransition';
 import { paths } from './paths';
 
@@ -41,7 +36,8 @@ export function ResourceActionPage({
   const [subject] = useCurrentSubject();
   const navigate = useNavigateWithTransition();
   const { resource, loading, error } = useResourceSnapshot(subject);
-  const [title] = useTitle(resource);
+  const [name] = useTitle(resource);
+  const title = useQueryTitle(resource) ?? name;
   const titles = {
     edit: ['Edit a resource', 'Edit'],
     data: ['View resource data', 'Data for'],
@@ -57,7 +53,14 @@ export function ResourceActionPage({
         <Narrow>
           <h1>{label}</h1>
           {error && <ErrorLook role='alert'>{error.message}</ErrorLook>}
-          <AddressForm key={subject} initial={subject} path={paths[action]} />
+          <OpenAddressForm
+            kind='resource'
+            key={subject}
+            initial={subject}
+            onOpen={address =>
+              navigate(constructURL(paths[action], { subject: address }))
+            }
+          />
         </Narrow>
       ) : loading ? (
         <Spinner centered />
@@ -72,7 +75,12 @@ export function ResourceActionPage({
             >
               <FaArrowLeft />
             </IconButton>
-            <Title resource={resource} prefix={prefix} link />
+            <Title
+              resource={resource}
+              prefix={prefix}
+              alternateTitle={title}
+              link
+            />
           </Header>
           <Content resource={resource} goBack={goBack} />
         </Layout>
@@ -86,53 +94,6 @@ function Narrow({ children }: PropsWithChildren) {
     <ContainerNarrow>
       <Column>{children}</Column>
     </ContainerNarrow>
-  );
-}
-
-function AddressForm({
-  path,
-  initial = '',
-}: {
-  path: string;
-  initial?: string;
-}) {
-  const [value, setValue] = useState(initial);
-  const navigate = useNavigateWithTransition();
-  const address = value.trim();
-  // People often paste a link copied from the address bar.
-  const url = URL.canParse(address) ? new URL(address) : undefined;
-  const subject =
-    url?.pathname === paths.show
-      ? (url.searchParams.get('subject') ?? '')
-      : address;
-  const valid = subject.length > 0 && Client.isValidSubject(subject);
-
-  return (
-    <form
-      onSubmit={event => {
-        event.preventDefault();
-        if (valid) navigate(constructURL(path, { subject }));
-      }}
-    >
-      <Column gap='0.5rem'>
-        <label htmlFor='resource-address'>Resource URL or ID</label>
-        <Row wrapItems gap='0.5rem'>
-          <Input
-            id='resource-address'
-            value={value}
-            aria-invalid={!!address && !valid}
-            $invalid={!!address && !valid}
-            autoComplete='off'
-            spellCheck={false}
-            required
-            onChange={event => setValue(event.target.value)}
-          />
-          <Button type='submit' disabled={!valid}>
-            Open
-          </Button>
-        </Row>
-      </Column>
-    </form>
   );
 }
 

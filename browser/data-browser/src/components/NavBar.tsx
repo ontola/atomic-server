@@ -13,6 +13,8 @@ import {
 } from '@tomic/react';
 import { AtomicLink } from '@tomic/resource-ui/components/AtomicLink';
 import { useBackForward } from '../hooks/useNavigateWithTransition';
+import { sameDrive } from '../helpers/driveSubjects';
+import { useIsPrivateDrive } from '../hooks/useIsPrivateDrive';
 import { useQueryTitle } from '../hooks/useQueryTitle';
 import { useSettings } from '../helpers/AppSettings';
 import { Button } from '@tomic/ui/components/Button';
@@ -175,7 +177,7 @@ function DirectParent({ subject }: { subject: string }): JSX.Element | null {
 
   return (
     <>
-      {subject !== drive &&
+      {!sameDrive(subject, drive) &&
         resource.getClasses()[0] === server.classes.drive && (
           <Button
             title={`Set ${title} as current drive`}
@@ -737,6 +739,7 @@ const BreadCrumbInput = styled.input`
 /** Keep typing local until blur or Enter, so Escape really cancels the rename. */
 function EditableBreadcrumb({ resource }: { resource: Resource }) {
   const queryTitle = useQueryTitle(resource);
+  const privateDrive = useIsPrivateDrive(resource.subject);
   const [text, setText] = useTitle(resource, Infinity, {
     commit: true,
     validate: false,
@@ -752,7 +755,7 @@ function EditableBreadcrumb({ resource }: { resource: Resource }) {
     }
   }, [original]);
 
-  if (queryTitle || !canEdit)
+  if (queryTitle || privateDrive || !canEdit)
     return <BreadCrumbCurrent>{queryTitle ?? text}</BreadCrumbCurrent>;
 
   if (original !== undefined) {

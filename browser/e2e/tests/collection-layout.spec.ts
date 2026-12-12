@@ -1,6 +1,13 @@
 import { core, dataBrowser } from '@tomic/lib';
 import { expect, test, type Page } from './fixtures';
-import { before, openSubject, waitForSynced } from './test-utils';
+import {
+  before,
+  FRONTEND_URL,
+  getCurrentSubject,
+  openSearchOverlay,
+  openSubject,
+  waitForSynced,
+} from './test-utils';
 
 test.beforeEach(before);
 
@@ -126,6 +133,56 @@ test('collection layout and paging have independent keyboard controls', async ({
     .last()
     .click();
   await expect(main.getByText('1 / 2')).toHaveCount(2);
+});
+
+test('data keeps the query title and links back to the full query', async ({
+  page,
+}) => {
+  const query = await projectQuery(page);
+  await page.goto(
+    `${FRONTEND_URL}/app/data?subject=${encodeURIComponent(query.href)}`,
+  );
+  const main = page.getByRole('main');
+  await expect(
+    main.getByRole('heading', {
+      level: 1,
+      name: 'Data for Contents of Projects',
+    }),
+  ).toBeVisible();
+  await expect(
+    main.getByRole('link', { name: 'Contents of Projects', exact: true }),
+  ).toHaveAttribute('href', query.href);
+  await main
+    .getByRole('button', { name: 'Back to Contents of Projects' })
+    .click();
+  await expect(main).toHaveAttribute('about', query.href);
+});
+
+test('recent queries show one readable result and preview and reopen the last page', async ({
+  page,
+}) => {
+  const query = await projectQuery(page);
+  await openSubject(page, query.href);
+  const main = page.getByRole('main');
+  await main
+    .getByRole('button', { name: /next page/i })
+    .first()
+    .click();
+  await expect(main.getByText('2 / 2')).toHaveCount(2);
+  const lastPage = await getCurrentSubject(page);
+  await openSubject(page, query.searchParams.get('value')!);
+  await openSearchOverlay(page);
+
+  const row = page
+    .locator('[data-index]')
+    .getByRole('link', { name: 'Contents of Projects' });
+  await expect(row).toHaveCount(1);
+  await expect(row).toHaveAttribute('href', lastPage);
+  await expect(
+    page.getByRole('heading', { level: 2, name: 'Contents of Projects' }),
+  ).toBeVisible();
+  await page.keyboard.press('Enter');
+  await expect(main.getByText('2 / 2')).toHaveCount(2);
 });
 
 test('sorting by a column resets paging and keeps the table inside a narrow window', async ({

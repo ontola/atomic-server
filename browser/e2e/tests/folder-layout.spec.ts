@@ -1,11 +1,15 @@
-import { expect, test } from './fixtures';
-import { before, openSubject, waitForSynced } from './test-utils';
+import { expect, test, type Page } from './fixtures';
+import {
+  before,
+  openSubject,
+  sidebarResourceLink,
+  sidebarResourceRow,
+  waitForSynced,
+} from './test-utils';
 
 test.beforeEach(before);
 
-test('folder layouts share children, context menus and creation in the same folder', async ({
-  page,
-}) => {
+async function createProjects(page: Page) {
   // Folders created outside the New dialog can have no saved display style.
   const folderSubject = await page.evaluate(async () => {
     const store = window.store;
@@ -27,6 +31,45 @@ test('folder layouts share children, context menus and creation in the same fold
     return projects;
   });
   await waitForSynced(page);
+
+  return folderSubject;
+}
+
+test('keyboard reordering keeps folder navigation separate and Escape restores the tree', async ({
+  page,
+}) => {
+  await createProjects(page);
+  await page.evaluate(() =>
+    localStorage.setItem('sidebarKeyboardDndEnabled', 'true'),
+  );
+  await page.reload();
+  const row = sidebarResourceRow(page, 'Projects');
+  const grip = row.getByRole('button', { name: 'Rearrange Projects' });
+  const notes = sidebarResourceLink(page, 'Project notes');
+  const zones = page.getByTestId('sidebar-drop-zones');
+  await row.getByRole('button', { name: 'Expand folder' }).press('Enter');
+  await expect(notes).toBeVisible();
+  await expect(zones).toHaveCount(0);
+  await grip.press('Space');
+  await expect(zones).toBeVisible();
+  await expect(notes).toBeHidden();
+  // The drag preview must not duplicate the original navigation target.
+  await expect(
+    page.locator('[data-sidebar-id]').filter({ hasText: 'Projects' }),
+  ).toHaveCount(1);
+  await page.keyboard.press('Escape');
+  await expect(zones).toHaveCount(0);
+  await expect(notes).toBeVisible();
+  await notes.press('Enter');
+  await expect(
+    page.getByRole('main').getByRole('heading', { name: 'Project notes' }),
+  ).toBeVisible();
+});
+
+test('folder layouts share children, context menus and creation in the same folder', async ({
+  page,
+}) => {
+  const folderSubject = await createProjects(page);
   await openSubject(page, folderSubject);
 
   const main = page.getByRole('main');

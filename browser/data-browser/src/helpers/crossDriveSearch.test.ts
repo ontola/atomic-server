@@ -58,6 +58,36 @@ describe('matchOtherDrive', () => {
 });
 
 describe('mergeRecents', () => {
+  it('keeps the latest query page and its exact link, including the sort order', () => {
+    const url = 'https://example.test/query?drive=abc&value=projects';
+    const latest = `${url}&current_page=2&sort_by=name&sort_desc=true`;
+    const reordered =
+      'https://example.test/query?value=projects&drive=abc&page_size=5';
+    const merged = mergeRecents(
+      { drive: 'A', subjects: [latest, 'ordinary', reordered, url] },
+      [],
+    );
+
+    expect(merged).toEqual([
+      { drive: 'A', subject: latest },
+      { drive: 'A', subject: 'ordinary' },
+    ]);
+  });
+
+  it('keeps distinct filters, drives and saved collection links separate', () => {
+    const subjects = [
+      'https://example.test/query?drive=abc&value=projects',
+      'https://example.test/query?drive=abc&value=archive',
+      'https://example.test/query?drive=xyz&value=projects',
+      'https://example.test/path/query?current_page=1',
+      'https://example.test/path/query?current_page=2',
+    ];
+
+    expect(
+      mergeRecents({ drive: 'A', subjects }, []).map(hit => hit.subject),
+    ).toEqual(subjects);
+  });
+
   it('keeps the current drive first, then alternates the other drives', () => {
     const merged = mergeRecents(
       { drive: 'A', subjects: ['a1', 'a2', 'a3'] },

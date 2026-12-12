@@ -4,6 +4,7 @@ import { ResourceInline } from './ResourceInline/ResourceInline.js';
 import { ErrorLook } from '../components/ErrorLook.js';
 import { styled } from 'styled-components';
 import { ResourceGlyph } from '../components/ResourceGlyph.js';
+import { AtomicLink } from '../components/AtomicLink.js';
 import { useResourceNavigation } from '../ResourceUIHost.js';
 import { useNavigateWithTransition } from '../ResourceUIHost.js';
 
@@ -11,6 +12,8 @@ import type { JSX, MouseEvent, ReactNode } from 'react';
 
 type Props = {
   subject: string;
+  /** Display a contextual label while linking to the original subject. */
+  alternateTitle?: string;
   clickable?: boolean;
   className?: string;
   selected?: boolean;
@@ -31,6 +34,7 @@ const RootDiv = styled.div<{ $clickable?: boolean }>`
 /** Renders a Resource in a single row. Each row is clickable. Used in search preview and various cards showing multiple resources. */
 function ResourceRow({
   subject,
+  alternateTitle,
   clickable,
   className,
   tabbable,
@@ -77,15 +81,19 @@ function ResourceRow({
         <ResourceGlyph resource={resource} />
       </IconWrapper>
       <Content>
-        {clickable ? (
+        {!clickable ? (
+          <b>{alternateTitle ?? title}</b>
+        ) : alternateTitle ? (
+          <AtomicLink subject={subject} untabbable={!tabbable}>
+            {alternateTitle}
+          </AtomicLink>
+        ) : (
           <ResourceInline
             untabbable={!tabbable}
             subject={subject}
             basic
             hideGlyph
           />
-        ) : (
-          <b>{title}</b>
         )}
         <ResourceRowDescription>
           {description ? ` - ${description}` : null}

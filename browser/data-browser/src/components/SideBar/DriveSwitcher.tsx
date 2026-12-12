@@ -7,13 +7,12 @@ import styled from 'styled-components';
 import { useStableSubjects } from '../../hooks/useStableSubjects';
 import { useDriveLists } from '../../hooks/useAllDrives';
 import { useDriveHostingStates } from '../../hooks/useDriveHostingStates';
-import { Resource, core, server, useResources, useStore } from '@tomic/react';
+import { core, server, useResources, useStore } from '@tomic/react';
 import {
-  FaCaretDown,
   FaGear,
   FaHouse,
   FaPlus,
-  FaSquareCheck,
+  FaRegCircleDot,
   FaRegCircle,
   FaCloud,
 } from 'react-icons/fa6';
@@ -26,24 +25,11 @@ import {
   DIVIDER,
   DropdownMenu,
 } from '@tomic/resource-ui/components/Dropdown/index';
-import { buildDefaultTrigger } from '@tomic/resource-ui/components/Dropdown/DefaultTrigger';
 import type { DropdownTriggerComponent } from '@tomic/ui/components/Dropdown/DropdownTrigger';
 import { useNewResourceUI } from '../forms/NewForm/useNewResourceUI';
 import { useNavigateWithTransition } from '../../hooks/useNavigateWithTransition';
 
 const MAX_SHOWN_DRIVES = 10;
-
-const DefaultTrigger = buildDefaultTrigger(
-  <FaCaretDown />,
-  () => 'Switch Drive',
-);
-
-function getTitle(resource: Resource): string {
-  return driveDisplayName(
-    resource.get(core.properties.name) as string | undefined,
-    resource.subject,
-  );
-}
 
 /**
  * Quick-switch between the user's drives: private drive plus the 10 most recently
@@ -51,12 +37,12 @@ function getTitle(resource: Resource): string {
  * them are listed in the Drive section of settings.
  */
 export function DriveSwitcher({
-  Trigger = DefaultTrigger,
+  Trigger,
   onSwitch,
 }: {
-  Trigger?: DropdownTriggerComponent;
-  /** Called when a drive is picked, e.g. to close the mobile sidebar. */
-  onSwitch?: () => unknown;
+  Trigger: DropdownTriggerComponent;
+  /** Close the mobile sidebar before navigating away from the menu. */
+  onSwitch: () => unknown;
 }) {
   const hosting = useDriveHostingStates();
   const badge = (subject: string) => (
@@ -64,7 +50,7 @@ export function DriveSwitcher({
   );
   const navigate = useNavigateWithTransition();
   const { drive, setDrive, agent } = useSettings();
-  const { privateDrive, myDrives, recentDrives, addToHistory, catalogName } =
+  const { privateDrive, myDrives, recentDrives, catalogName } =
     useDriveLists(5);
 
   const [driveVisits, recordVisit] = useDriveVisits();
@@ -76,7 +62,7 @@ export function DriveSwitcher({
 
   // Keep the private drive pinned above the list, regardless of visit time.
   const merged = [
-    ...myDrives.filter(subject => subject !== privateDrive),
+    ...myDrives.filter(subject => !sameDrive(subject, privateDrive)),
     ...recentDrives,
   ];
   const visitTime = (subject: string) =>
@@ -100,12 +86,14 @@ export function DriveSwitcher({
   );
   const shownDrivesMap = useResources(fetchable);
 
+  const open = (path: string) => {
+    onSwitch();
+    void navigate(path);
+  };
+
   const switchTo = (subject: string) => {
     setDrive(subject);
-    addToHistory(subject);
-    recordVisit(subject);
-    onSwitch?.();
-    navigate(constructOpenURL(subject));
+    open(constructOpenURL(subject));
   };
 
   const createNewResource = useNewResourceUI();
@@ -116,12 +104,12 @@ export function DriveSwitcher({
           {
             id: privateDrive,
             label: 'Private drive',
-            helper: 'Switch to your personal drive.',
+            helper: 'Switch to your private drive.',
             suffix: badge(privateDrive),
             disabled: false,
             onClick: (): void => switchTo(privateDrive),
             icon: sameDrive(privateDrive, drive) ? (
-              <FaSquareCheck />
+              <FaRegCircleDot />
             ) : (
               <FaHouse />
             ),
@@ -133,10 +121,8 @@ export function DriveSwitcher({
       // name for those so opening the menu doesn't fetch every drive.
       const searchOnly = index >= MAX_SHOWN_DRIVES;
       const resource = shownDrivesMap.get(subject);
-      const label =
-        !searchOnly && resource && !resource.error
-          ? getTitle(resource)
-          : driveDisplayName(catalogName(subject), subject);
+      const name = resource?.get(core.properties.name) as string | undefined;
+      const label = driveDisplayName(name || catalogName(subject), subject);
 
       return {
         id: subject,
@@ -146,7 +132,7 @@ export function DriveSwitcher({
         searchOnly,
         disabled: false,
         onClick: (): void => switchTo(subject),
-        icon: sameDrive(subject, drive) ? <FaSquareCheck /> : <FaRegCircle />,
+        icon: sameDrive(subject, drive) ? <FaRegCircleDot /> : <FaRegCircle />,
       };
     }),
     DIVIDER,
@@ -164,9 +150,7 @@ export function DriveSwitcher({
       label: 'View all drives',
       icon: <FaGear />,
       helper: 'View and organize all your drives.',
-      onClick: (): void => {
-        void navigate(paths.driveSettings);
-      },
+      onClick: () => open(paths.driveSettings),
     },
     {
       id: 'drive-hosting',
@@ -175,7 +159,7 @@ export function DriveSwitcher({
       helper:
         'Local stays on your devices. Vault is encrypted backup. Server hosts a readable copy. Remote is another connected server.',
       onClick: () =>
-        navigate(`${paths.sync}&drive=${encodeURIComponent(drive ?? '')}`),
+        open(`${paths.sync}&drive=${encodeURIComponent(drive ?? '')}`),
     },
   ];
 

@@ -5,7 +5,6 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { catalogSubjects } from '../helpers/managed/driveCatalog';
 import { driveHistoryKey } from './useDriveHistory';
 import { useAllDrives, useDriveLists } from './useAllDrives';
-import { useSavedDriveToggle } from './useSavedDriveToggle';
 
 const unsave = vi.fn();
 
@@ -66,9 +65,11 @@ it('keeps the private drive first, excludes aliases and removals, and caps only 
   ]);
 });
 
-it('unsaves the stored spelling when a link uses the other address', () => {
-  const { result } = renderHook(() => useSavedDriveToggle('atomic:project'));
-  expect(result.current[0]).toBe(true);
-  act(() => result.current[1]());
-  expect(unsave).toHaveBeenCalledWith('did:ad:project');
+it('recognizes saved drives when a link uses the other address', () => {
+  const { result } = renderHook(() => useDriveLists());
+  const project = result.current.favorite('atomic:project')!;
+  expect(project.saved).toBe(true);
+  expect(result.current.favorite('atomic:home')).toBeUndefined();
+  act(() => project.toggle());
+  expect(unsave).toHaveBeenCalledWith('atomic:project');
 });

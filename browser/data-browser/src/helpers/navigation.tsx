@@ -37,9 +37,7 @@ export function constructOpenURL(
     return constructURL(paths.show, { subject, ...extraParams });
   }
 
-  const path = url.pathname + url.search;
-
-  return path;
+  return url.pathname + url.search + url.hash;
 }
 
 /** Query parameters used by the `/new` route */

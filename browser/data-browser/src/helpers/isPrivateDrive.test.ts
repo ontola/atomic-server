@@ -12,6 +12,7 @@ const HOME = 'did:ad:home';
 describe('isPrivateDrive', () => {
   it('is true for the drive that is the agent\u2019s home', () => {
     expect(isPrivateDrive(HOME, HOME, false)).toBe(true);
+    expect(isPrivateDrive('atomic:home', HOME, false)).toBe(true);
   });
 
   it('is false for any other drive', () => {

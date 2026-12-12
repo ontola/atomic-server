@@ -123,6 +123,8 @@ msgstr "AI-agenten"
 #: ../data-browser/src/components/HostUI/hostUIDialogs.tsx
 #: ../data-browser/src/components/MoveResourceDialog.tsx
 #: ../data-browser/src/components/ParentPicker/ParentPickerDialog.tsx
+#: ../data-browser/src/components/Settings/DriveSettings.tsx
+#: ../data-browser/src/components/Settings/DriveSettings.tsx
 #: ../data-browser/src/components/Settings/GuestSignOutConfirm.tsx
 #: ../data-browser/src/components/Share/ShareDialog.tsx
 #: ../data-browser/src/components/forms/NewForm/CustomCreateActions/CustomForms/CreateResourceDialog.tsx
@@ -623,6 +625,7 @@ msgid "Unable to connect to Ollama server. Check if the server is running and yo
 msgstr "Kan geen verbinding maken met de Ollama-server. Controleer of de server actief is en of je de juiste URL in de instellingen hebt opgegeven"
 
 #: ../data-browser/src/chunks/AI/ModelSelect/OllamaModelSelector.tsx
+#: ../data-browser/src/components/Drives/DrivesCard.tsx
 #: ../data-browser/src/routes/DataRoute.tsx
 #: ../data-browser/src/views/File/FilePreview.tsx
 #: src/views/File/FilePreviewThumbnail.tsx
@@ -1442,8 +1445,12 @@ msgstr "Geen subject meegegeven"
 msgid "Back to {0}"
 msgstr "Terug naar {0}"
 
+#: ../data-browser/src/components/forms/OpenAddressForm.tsx
+msgid "Enter a valid URL or Atomic ID."
+msgstr "Voer een geldige URL of Atomic-ID in."
+
+#: ../data-browser/src/components/forms/OpenAddressForm.tsx
 #: ../data-browser/src/routes/DataRoute.tsx
-#: ../data-browser/src/routes/ResourceActionPage.tsx
 msgid "Resource URL or ID"
 msgstr "URL of ID van de resource"
 
@@ -1547,10 +1554,6 @@ msgstr "Gereed — WASM + OPFS"
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "Enable local WASM DB"
 msgstr "Lokale WASM-database inschakelen"
-
-#: ../data-browser/src/components/Settings/DriveSettings.tsx
-msgid "Enter a Drive DID or URL"
-msgstr "Voer een schijf-DID of URL in"
 
 #: src/chunks/RTE/EditLinkForm.tsx
 #: ../table-page/src/TablePage/CellSelectionMenu.tsx
@@ -1848,9 +1851,8 @@ msgstr "Bepaal of deze resource in je favorieten verschijnt."
 #: ../data-browser/src/actions/resourceActions.tsx
 #: ../data-browser/src/chunks/PluginRuns/CatalogApps.tsx
 #: ../data-browser/src/components/Settings/DriveSettings.tsx
-#: ../data-browser/src/components/Settings/DriveSettings.tsx
+#: ../data-browser/src/components/forms/OpenAddressForm.tsx
 #: ../data-browser/src/routes/IntegrationStore.tsx
-#: ../data-browser/src/routes/ResourceActionPage.tsx
 #: ../table-page/src/DashboardPage/blocks/ViewBlock.tsx
 #: ../table-page/src/TablePage/Issues/IssueRow.tsx
 #: ../table-page/src/TablePage/Kanban/KanbanCard.tsx
@@ -2064,7 +2066,6 @@ msgstr "Geef je collectie een naam"
 msgid "Set a value filter (optional)"
 msgstr "Stel een waardefilter in (optioneel)"
 
-#: ../data-browser/src/components/Drives/DrivesCard.tsx
 #: ../data-browser/src/components/SideBar/DriveSwitcher.tsx
 msgid "New Drive"
 msgstr "Nieuwe schijf"
@@ -2102,8 +2103,8 @@ msgid "Create a new drive"
 msgstr "Een nieuwe schijf maken"
 
 #: ../data-browser/src/components/SideBar/useSidebarDnd.ts
-msgid "To rearange items, press space or enter to start dragging. While dragging, use the arrow keys to move the item in any given direction. Press space or enter again to drop the item in its new position, or press escape to cancel."
-msgstr "Druk op spatie of enter om een item te verslepen. Gebruik tijdens het slepen de pijltjestoetsen om het item te verplaatsen. Druk opnieuw op spatie of enter om het item op de nieuwe positie neer te zetten, of op escape om te annuleren."
+msgid "Press Space or Enter to pick up this item. Move it with the arrow keys. Press Space or Enter to drop it, or Escape to cancel."
+msgstr "Druk op de spatiebalk of Enter om dit item op te pakken. Verplaats het met de pijltjestoetsen. Druk op de spatiebalk of Enter om het neer te zetten of op Escape om te annuleren."
 
 #: ../data-browser/src/components/SideBar/useSidebarDnd.ts
 msgid "Keyboard support for drag and drop is disabled. Enable it in the settings."
@@ -2135,11 +2136,6 @@ msgstr "Map uitklappen"
 #. 0: title
 #: ../data-browser/src/components/SideBar/ResourceSideBar/SidebarItemTitle.tsx
 msgid "Rearrange {0}"
-msgstr "{0} verplaatsen"
-
-#. 0: title
-#: ../data-browser/src/components/SideBar/ResourceSideBar/SidebarItemTitle.tsx
-msgid "Rearange {0}"
 msgstr "{0} verplaatsen"
 
 #: src/chunks/RTE/NoteExtention/NoteComponent.tsx
@@ -2687,7 +2683,7 @@ msgstr "nieuwe {0}"
 msgid "Toggle show Class details"
 msgstr "Klassedetails tonen of verbergen"
 
-#: ../data-browser/src/components/Drives/DriveRow.tsx
+#: ../data-browser/src/components/Drives/DrivesCard.tsx
 msgid "Remove drive from list"
 msgstr "Schijf uit lijst verwijderen"
 
@@ -3903,6 +3899,10 @@ msgid "<0/> and{0} <1/> are typing"
 msgstr "<0/> en{0} <1/> typen"
 
 #: ../data-browser/src/components/SideBar/DriveSwitcher.tsx
+msgid "Switch to your private drive."
+msgstr "Ga naar je privéschijf."
+
+#: ../data-browser/src/components/SideBar/DriveSwitcher.tsx
 msgid "Private drive"
 msgstr "Privéschijf"
 
@@ -3910,12 +3910,12 @@ msgstr "Privéschijf"
 msgid "View and organize all your drives."
 msgstr "Bekijk en orden al je schijven."
 
-#: ../data-browser/src/components/Drives/FavoriteButton.tsx
-#: ../data-browser/src/components/Drives/FavoriteButton.tsx
+#: ../data-browser/src/components/Drives/DrivesCard.tsx
+#: ../data-browser/src/components/Drives/DrivesCard.tsx
 msgid "Save drive"
 msgstr "Schijf opslaan"
 
-#: ../data-browser/src/components/Drives/FavoriteButton.tsx
+#: ../data-browser/src/components/Drives/DrivesCard.tsx
 msgid "Unsave drive"
 msgstr "Uit opgeslagen schijven halen"
 
@@ -5566,8 +5566,12 @@ msgstr "Schijven"
 msgid "Open a drive by URL"
 msgstr "Een schijf openen via URL"
 
+#: ../data-browser/src/components/forms/OpenAddressForm.tsx
+msgid "This drive is already open."
+msgstr "Deze schijf is al geopend."
+
 #: ../data-browser/src/components/Settings/DriveSettings.tsx
-#: ../data-browser/src/components/Settings/DriveSettings.tsx
+#: ../data-browser/src/components/forms/OpenAddressForm.tsx
 msgid "Open a drive by URL or DID"
 msgstr "Een schijf openen via URL of DID"
 
@@ -5785,10 +5789,6 @@ msgstr "Cloud Server gebruiken"
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "See plans"
 msgstr "Abonnementen bekijken"
-
-#: ../data-browser/src/components/SideBar/DriveSwitcher.tsx
-msgid "Switch to your personal drive."
-msgstr "Ga naar je persoonlijke schijf."
 
 #: ../data-browser/src/hooks/useDriveHostingStates.ts
 msgid "Cloud unknown"
@@ -8944,7 +8944,7 @@ msgstr "Alleen binnen deze resource zoeken"
 msgid "Search everywhere"
 msgstr "Overal zoeken"
 
-#. 0: scopeResource.title
+#. 0: queryTitle ?? resource.title
 #: ../data-browser/src/components/OverlayContainer.tsx
 msgid "Searching in {0}"
 msgstr "Zoeken in {0}"
@@ -12837,7 +12837,6 @@ msgstr "Hier is geen accountdienst bekend."
 msgid "Sign in to continue"
 msgstr "Log in om door te gaan"
 
-#: ../data-browser/src/components/SideBar/DriveSwitcher.tsx
 #: ../data-browser/src/components/SideBar/SideBarDrive.tsx
 msgid "Switch Drive"
 msgstr "Van schijf wisselen"

@@ -8,17 +8,19 @@ import { CardViewProps } from './CardViewProps';
 import { Button } from '@tomic/ui/components/Button';
 import { ResourceCardLayout } from './ResourceCardLayout';
 import { styled } from 'styled-components';
+import { useQueryTitle } from '../../hooks/useQueryTitle';
 
 const MAX_COUNT = 5;
 
 function CollectionCard({ resource, small }: CardViewProps): JSX.Element {
+  const queryTitle = useQueryTitle(resource);
   const [description] = useString(resource, core.properties.description);
   const [members] = useArray(resource, collections.properties.members);
   const [showAll, setShowAll] = useState(false);
   const subjects = showAll ? members : members.slice(0, MAX_COUNT);
 
   return (
-    <ResourceCardLayout resource={resource}>
+    <ResourceCardLayout resource={resource} alternateTitle={queryTitle}>
       {description && <Markdown text={description} />}
       {!small && subjects.length === 0 && <Empty>No resources</Empty>}
       {!small && subjects.length > 0 && (

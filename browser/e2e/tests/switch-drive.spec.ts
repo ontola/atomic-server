@@ -9,7 +9,6 @@ test('Switch drive opens the localized sidebar menu from More and search', async
 }) => {
   const sidebar = page.getByTestId('sidebar');
   const label = 'Van schijf wisselen';
-  // The drive page also has a switcher. Only the sidebar one should open.
   const trigger = sidebar.getByTitle(label, { exact: true });
   const menu = page.getByRole('menu');
   const filter = menu.getByRole('textbox');
@@ -46,4 +45,19 @@ test('Switch drive opens the localized sidebar menu from More and search', async
   await expectSwitcherOpen();
   await menu.getByRole('menuitem', { name: 'Alle schijven bekijken' }).click();
   await expect(page).toHaveURL(/\/app\/settings\?section=drive$/);
+});
+
+test('managing drives from a narrow window closes the sidebar over the destination', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 376, height: 770 });
+  const sidebar = page.getByTestId('sidebar');
+  await expect(sidebar).toHaveCSS('opacity', '0');
+  await page.locator('[data-test="sidebar-toggle"]').click();
+  await sidebar.getByTitle('Van schijf wisselen', { exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Alle schijven bekijken' }).click();
+  await expect(page).toHaveURL(/\/app\/settings\?section=drive$/);
+  await expect(sidebar).toHaveCSS('opacity', '0');
+  await page.locator('[data-test="open-drive-by-url"]').click();
+  await expect(page.getByTestId('drive-url-input')).toBeFocused();
 });

@@ -47,6 +47,9 @@ import {
 import { useSettings } from '../helpers/AppSettings';
 import { usePrivateDrive } from '../hooks/usePrivateDrive';
 import { useQueryScopeHandler } from '../hooks/useQueryScope';
+import { useQueryTitle } from '../hooks/useQueryTitle';
+import { useStableSubjects } from '../hooks/useStableSubjects';
+import { queryUrl } from '../helpers/queryUrl';
 import { Column, Row } from '@tomic/ui/components/Row';
 import { ErrorBoundary } from '../views/ErrorPage';
 import { ErrorLook } from './ErrorLook';
@@ -395,7 +398,6 @@ function SearchOverlay({
     () => pendingSearchOverlayScope() ?? null,
   );
   const scope = scopeOverride ?? urlScope;
-  const scopeResource = useResource(scope || undefined);
   const routerNavigate = useNavigateWithTransition();
   const navigate = launcher ? launcher.open : routerNavigate;
   const close = launcher ? launcher.close : closeOverlay;
@@ -486,36 +488,41 @@ function SearchOverlay({
   // Nothing typed yet: offer what was opened recently, most recent first,
   // minus the page already open.
   const showRecent = !query.trim() && filterIsEmpty && !scope;
-  const agentSubject = store.getAgent()?.subject;
-  const recents = mergeRecents(
-    {
-      drive,
-      subjects: allDrivesEqual ? [] : getRecentResources(agentSubject, drive),
-    },
-    getAllRecentResources(agentSubject).filter(other =>
-      otherDriveList.includes(other.drive),
-    ),
-  );
-
-  if (showRecent) {
-    recents.forEach(recent => driveOf.set(recent.subject, recent.drive));
-  }
 
   // DMs and AI chats are not in the drive, so the server cannot find them.
   const chatMatches = useChatMatches(searchQuery, !scope && filterIsEmpty);
-  const chatSubjects = new Set(chatMatches.map(match => match.subject));
-  const candidates = showRecent
-    ? recents
-        .map(recent => recent.subject)
-        .filter(subject => subject !== currentSubject)
-    : results.filter(subject => !chatSubjects.has(subject));
+  let candidates: string[];
+
+  if (showRecent) {
+    const agentSubject = store.getAgent()?.subject;
+    const recents = mergeRecents(
+      {
+        drive,
+        subjects: allDrivesEqual ? [] : getRecentResources(agentSubject, drive),
+      },
+      getAllRecentResources(agentSubject).filter(other =>
+        otherDriveList.includes(other.drive),
+      ),
+    );
+
+    for (const recent of recents) {
+      if (recent.subject !== currentSubject)
+        driveOf.set(recent.subject, recent.drive);
+    }
+
+    candidates = [...driveOf.keys()];
+  } else {
+    const chatSubjects = new Set(chatMatches.map(match => match.subject));
+    candidates = results.filter(subject => !chatSubjects.has(subject));
+  }
+
   // Deleted or trashed resources (possibly from an earlier session or another
   // device) are hidden, and forgotten when they were only a recent.
   const { available, gone } = withoutUnavailable(
     store,
     drive,
     candidates,
-    useResources(candidates),
+    useResources(useStableSubjects(candidates)),
   );
   const listed = showRecent ? available.slice(0, 8) : available;
   const driveHits = new Set(driveResults);
@@ -534,23 +541,22 @@ function SearchOverlay({
     }
   }
 
-  // `gone` is a new array every render; this key keeps the effect from
-  // re-running until the set of gone recents actually changes.
-  const goneKey = showRecent ? gone.join('\n') : '';
+  // Only forget a recent in the drive that supplied it.
+  const goneKey =
+    showRecent && gone.length
+      ? JSON.stringify(
+          gone.map(subject => [driveOf.get(subject) ?? drive, subject]),
+        )
+      : undefined;
 
   useEffect(() => {
-    if (goneKey) {
-      goneKey
-        .split('\n')
-        .forEach(subject =>
-          removeRecentResource(
-            store.getAgent()?.subject,
-            driveOf.get(subject) ?? drive,
-            subject,
-          ),
-        );
+    if (!goneKey) return;
+    const removed: [string, string][] = JSON.parse(goneKey);
+
+    for (const [owner, subject] of removed) {
+      removeRecentResource(store.getAgent()?.subject, owner, subject);
     }
-  }, [store, drive, goneKey]);
+  }, [store, goneKey]);
 
   const actionHits =
     currentSubject && !launcher
@@ -574,8 +580,7 @@ function SearchOverlay({
   // Chats sit between the commands and the drive's results.
   const chatCount = chatMatches.length;
   const resultOffset = commandCount + chatCount;
-  const total =
-    results.filter(subject => !chatSubjects.has(subject)).length + chatCount;
+  const total = (showRecent ? 0 : listed.length) + chatCount;
   const showAIChatRow = !!privateDrive && query && results.length === 0;
   const rows: PaletteRow[] = [
     ...actionHits.map(action => ({ kind: 'action' as const, action })),
@@ -723,7 +728,7 @@ function SearchOverlay({
 
       {scope && (
         <ScopeChip data-testid='search-scope'>
-          <span>Searching in {scopeResource.title}</span>
+          <SearchScope subject={scope} />
           <ScopeClear
             type='button'
             title='Search everywhere'
@@ -931,6 +936,13 @@ function SearchOverlay({
   );
 }
 
+function SearchScope({ subject }: { subject: string }) {
+  const resource = useResource(subject);
+  const queryTitle = useQueryTitle(resource);
+
+  return <span>Searching in {queryTitle ?? resource.title}</span>;
+}
+
 interface ResultCardProps {
   subject: string;
   /** Set when the result lives in another drive than the current one. */
@@ -1033,6 +1045,14 @@ function DriveName({ drive }: { drive: string }): JSX.Element {
   );
 }
 
+function QueryResultRow({ subject }: { subject: string }) {
+  const queryTitle = useQueryTitle({ subject });
+
+  return (
+    <ResourceRow subject={subject} clickable alternateTitle={queryTitle} />
+  );
+}
+
 const ResultCard: React.FC<ResultCardProps> = ({
   subject,
   otherDrive,
@@ -1042,8 +1062,14 @@ const ResultCard: React.FC<ResultCardProps> = ({
   onSelect,
 }) => (
   <ResultRowWrapper data-index={index} onClick={onSelect} $selected={selected}>
-    <ResourceRow subject={subject} clickable />
-    <SearchResultHint subject={subject} query={query} />
+    {queryUrl(subject) ? (
+      <QueryResultRow subject={subject} />
+    ) : (
+      <>
+        <ResourceRow subject={subject} clickable />
+        {query.trim() && <SearchResultHint subject={subject} query={query} />}
+      </>
+    )}
     {otherDrive && <DriveName drive={otherDrive} />}
   </ResultRowWrapper>
 );

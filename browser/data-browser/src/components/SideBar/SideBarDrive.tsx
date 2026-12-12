@@ -1,3 +1,4 @@
+import { sameDrive } from '../../helpers/driveSubjects';
 import { driveDisplayName } from '../../helpers/driveDisplayName';
 import {
   dataBrowser,
@@ -300,7 +301,7 @@ function DriveTitleLink({
   return (
     <TitleButton
       clean
-      current={drive === currentSubject}
+      current={sameDrive(drive, currentSubject)}
       title={`Open ${driveName}`}
       aria-label={`Open ${driveName}`}
       data-testid='sidebar-drive-open'

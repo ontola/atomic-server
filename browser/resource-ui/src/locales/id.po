@@ -123,6 +123,8 @@ msgstr "Agen AI"
 #: ../data-browser/src/components/HostUI/hostUIDialogs.tsx
 #: ../data-browser/src/components/MoveResourceDialog.tsx
 #: ../data-browser/src/components/ParentPicker/ParentPickerDialog.tsx
+#: ../data-browser/src/components/Settings/DriveSettings.tsx
+#: ../data-browser/src/components/Settings/DriveSettings.tsx
 #: ../data-browser/src/components/Settings/GuestSignOutConfirm.tsx
 #: ../data-browser/src/components/Share/ShareDialog.tsx
 #: ../data-browser/src/components/forms/NewForm/CustomCreateActions/CustomForms/CreateResourceDialog.tsx
@@ -623,6 +625,7 @@ msgid "Unable to connect to Ollama server. Check if the server is running and yo
 msgstr "Tidak dapat terhubung ke server Ollama. Pastikan server berjalan dan URL yang Anda konfigurasi di pengaturan sudah benar"
 
 #: ../data-browser/src/chunks/AI/ModelSelect/OllamaModelSelector.tsx
+#: ../data-browser/src/components/Drives/DrivesCard.tsx
 #: ../data-browser/src/routes/DataRoute.tsx
 #: ../data-browser/src/views/File/FilePreview.tsx
 #: src/views/File/FilePreviewThumbnail.tsx
@@ -1442,8 +1445,12 @@ msgstr "Subjek tidak diberikan"
 msgid "Back to {0}"
 msgstr "Kembali ke {0}"
 
+#: ../data-browser/src/components/forms/OpenAddressForm.tsx
+msgid "Enter a valid URL or Atomic ID."
+msgstr "Masukkan URL atau ID Atomic yang valid."
+
+#: ../data-browser/src/components/forms/OpenAddressForm.tsx
 #: ../data-browser/src/routes/DataRoute.tsx
-#: ../data-browser/src/routes/ResourceActionPage.tsx
 msgid "Resource URL or ID"
 msgstr "URL atau ID sumber daya"
 
@@ -1547,10 +1554,6 @@ msgstr "Siap — WASM + OPFS"
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "Enable local WASM DB"
 msgstr "Aktifkan DB WASM lokal"
-
-#: ../data-browser/src/components/Settings/DriveSettings.tsx
-msgid "Enter a Drive DID or URL"
-msgstr "Masukkan DID atau URL drive"
 
 #: src/chunks/RTE/EditLinkForm.tsx
 #: ../table-page/src/TablePage/CellSelectionMenu.tsx
@@ -1848,9 +1851,8 @@ msgstr "Atur apakah sumber daya ini muncul di Favorit Anda."
 #: ../data-browser/src/actions/resourceActions.tsx
 #: ../data-browser/src/chunks/PluginRuns/CatalogApps.tsx
 #: ../data-browser/src/components/Settings/DriveSettings.tsx
-#: ../data-browser/src/components/Settings/DriveSettings.tsx
+#: ../data-browser/src/components/forms/OpenAddressForm.tsx
 #: ../data-browser/src/routes/IntegrationStore.tsx
-#: ../data-browser/src/routes/ResourceActionPage.tsx
 #: ../table-page/src/DashboardPage/blocks/ViewBlock.tsx
 #: ../table-page/src/TablePage/Issues/IssueRow.tsx
 #: ../table-page/src/TablePage/Kanban/KanbanCard.tsx
@@ -2064,7 +2066,6 @@ msgstr "Beri nama koleksi Anda"
 msgid "Set a value filter (optional)"
 msgstr "Atur filter nilai (opsional)"
 
-#: ../data-browser/src/components/Drives/DrivesCard.tsx
 #: ../data-browser/src/components/SideBar/DriveSwitcher.tsx
 msgid "New Drive"
 msgstr "Drive baru"
@@ -2102,8 +2103,8 @@ msgid "Create a new drive"
 msgstr "Buat drive baru"
 
 #: ../data-browser/src/components/SideBar/useSidebarDnd.ts
-msgid "To rearange items, press space or enter to start dragging. While dragging, use the arrow keys to move the item in any given direction. Press space or enter again to drop the item in its new position, or press escape to cancel."
-msgstr "Untuk mengatur ulang item, tekan spasi atau enter untuk mulai menyeret. Saat menyeret, gunakan tombol panah untuk memindahkan item ke arah yang diinginkan. Tekan spasi atau enter lagi untuk meletakkan item di posisi baru, atau tekan escape untuk membatalkan."
+msgid "Press Space or Enter to pick up this item. Move it with the arrow keys. Press Space or Enter to drop it, or Escape to cancel."
+msgstr "Tekan Spasi atau Enter untuk mengambil item ini. Pindahkan dengan tombol panah. Tekan Spasi atau Enter untuk meletakkannya, atau Escape untuk membatalkan."
 
 #: ../data-browser/src/components/SideBar/useSidebarDnd.ts
 msgid "Keyboard support for drag and drop is disabled. Enable it in the settings."
@@ -2135,11 +2136,6 @@ msgstr "Perluas folder"
 #. 0: title
 #: ../data-browser/src/components/SideBar/ResourceSideBar/SidebarItemTitle.tsx
 msgid "Rearrange {0}"
-msgstr "Atur ulang {0}"
-
-#. 0: title
-#: ../data-browser/src/components/SideBar/ResourceSideBar/SidebarItemTitle.tsx
-msgid "Rearange {0}"
 msgstr "Atur ulang {0}"
 
 #: src/chunks/RTE/NoteExtention/NoteComponent.tsx
@@ -2686,7 +2682,7 @@ msgstr "{0} baru"
 msgid "Toggle show Class details"
 msgstr "Alihkan tampilan detail kelas"
 
-#: ../data-browser/src/components/Drives/DriveRow.tsx
+#: ../data-browser/src/components/Drives/DrivesCard.tsx
 msgid "Remove drive from list"
 msgstr "Hapus drive dari daftar"
 
@@ -3901,6 +3897,10 @@ msgid "<0/> and{0} <1/> are typing"
 msgstr "<0/> dan{0} <1/> sedang mengetik"
 
 #: ../data-browser/src/components/SideBar/DriveSwitcher.tsx
+msgid "Switch to your private drive."
+msgstr "Beralih ke drive pribadi Anda."
+
+#: ../data-browser/src/components/SideBar/DriveSwitcher.tsx
 msgid "Private drive"
 msgstr "Drive pribadi"
 
@@ -3908,12 +3908,12 @@ msgstr "Drive pribadi"
 msgid "View and organize all your drives."
 msgstr "Lihat dan atur semua drive Anda."
 
-#: ../data-browser/src/components/Drives/FavoriteButton.tsx
-#: ../data-browser/src/components/Drives/FavoriteButton.tsx
+#: ../data-browser/src/components/Drives/DrivesCard.tsx
+#: ../data-browser/src/components/Drives/DrivesCard.tsx
 msgid "Save drive"
 msgstr "Simpan drive"
 
-#: ../data-browser/src/components/Drives/FavoriteButton.tsx
+#: ../data-browser/src/components/Drives/DrivesCard.tsx
 msgid "Unsave drive"
 msgstr "Hapus dari drive tersimpan"
 
@@ -5564,8 +5564,12 @@ msgstr "Drive"
 msgid "Open a drive by URL"
 msgstr "Buka drive berdasarkan URL"
 
+#: ../data-browser/src/components/forms/OpenAddressForm.tsx
+msgid "This drive is already open."
+msgstr "Drive ini sudah terbuka."
+
 #: ../data-browser/src/components/Settings/DriveSettings.tsx
-#: ../data-browser/src/components/Settings/DriveSettings.tsx
+#: ../data-browser/src/components/forms/OpenAddressForm.tsx
 msgid "Open a drive by URL or DID"
 msgstr "Buka drive berdasarkan URL atau DID"
 
@@ -5783,10 +5787,6 @@ msgstr "Gunakan Cloud Server"
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "See plans"
 msgstr "Lihat paket"
-
-#: ../data-browser/src/components/SideBar/DriveSwitcher.tsx
-msgid "Switch to your personal drive."
-msgstr "Beralih ke drive pribadi Anda."
 
 #: ../data-browser/src/hooks/useDriveHostingStates.ts
 msgid "Cloud unknown"
@@ -8941,7 +8941,7 @@ msgstr "Cari hanya di dalam sumber daya ini"
 msgid "Search everywhere"
 msgstr "Cari di semua tempat"
 
-#. 0: scopeResource.title
+#. 0: queryTitle ?? resource.title
 #: ../data-browser/src/components/OverlayContainer.tsx
 msgid "Searching in {0}"
 msgstr "Mencari di {0}"
@@ -12834,7 +12834,6 @@ msgstr "Tidak ada layanan akun yang dikenal di sini."
 msgid "Sign in to continue"
 msgstr "Masuk untuk melanjutkan"
 
-#: ../data-browser/src/components/SideBar/DriveSwitcher.tsx
 #: ../data-browser/src/components/SideBar/SideBarDrive.tsx
 msgid "Switch Drive"
 msgstr "Ganti drive"

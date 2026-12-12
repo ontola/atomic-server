@@ -5,17 +5,15 @@ import {
   useResource,
   useString,
 } from '@tomic/react';
+import { queryUrl } from '../helpers/queryUrl';
 
 /** Describe the /query endpoint without putting its encoded URL in the UI.
  * Saved collections have their own editable titles, even when paginated.
  */
-export function useQueryTitle(resource: Resource): string | undefined {
-  const { subject } = resource;
-  const url =
-    subject.includes('/query') && URL.canParse(subject)
-      ? new URL(subject)
-      : undefined;
-  const query = url?.pathname === '/query' ? url.searchParams : undefined;
+export function useQueryTitle({
+  subject,
+}: Pick<Resource, 'subject'>): string | undefined {
+  const query = queryUrl(subject)?.searchParams;
   const property = query?.get('property');
   const value = query?.get('value');
   const byParent = property === core.properties.parent;

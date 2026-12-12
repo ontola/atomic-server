@@ -10,6 +10,7 @@ import {
   newResource,
   typeInSearch,
   searchAndOpen,
+  sidebarResourceLink,
   getCurrentSubject,
   openSubject,
   waitForSearchIndex,
@@ -273,12 +274,8 @@ test.describe('search', async () => {
       page.locator('[aria-label="navigation"]').getByText(secondTagName),
     ).toBeVisible();
     await page.keyboard.press('Escape');
-    await expect(
-      page.getByTestId('sidebar').getByRole('button', { name: firstTagName }),
-    ).toBeVisible();
-    await expect(
-      page.getByTestId('sidebar').getByRole('button', { name: secondTagName }),
-    ).toBeVisible();
+    await expect(sidebarResourceLink(page, firstTagName)).toBeVisible();
+    await expect(sidebarResourceLink(page, secondTagName)).toBeVisible();
 
     const tagSubjects = await page.evaluate(
       async ({ subject, tagsProperty }) => {
