@@ -52,6 +52,8 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 - Sandboxed collection views can start on the shared app host without a plugin endpoint.
 - Kanban no longer shows a "No status" column while dragging a card, which compressed the other columns. It still shows when cards have no status.
 
+- Local databases open faster by avoiding a scan of stored resources on the web and reusing property datatypes while importing the built-in ontologies.
+
 - Adding a select column (a table template such as Expenses, or a new column) or a choice question in the form builder no longer waits on atomicdata.dev. The browser bundles the `allowsOnly` Property; it used to fetch it from the public host first, and stalled for 30 seconds where that host was unreachable.
 
 - A shell for AI agents. The hosted MCP endpoint has a new tool, `sh`: one bash script per call against your data, with `ls`, `cat`, `query`, `search`, `create`, `set`, `remove`, `destroy`, `share`, `call`, `log` and `revert` as commands, plus `jq`, `grep`, `sed`, `sort` and the other usual text commands, pipes, loops and variables. It runs inside the server as the connection's own agent, so it can read and change exactly what the typed tools can, and nothing else: there are no files, processes or network in it, and a script that loops, prints or grows a value without end is stopped: a script has 10 seconds, a connection runs one script at a time, and one data command gives a script 2,000 rows at most. The typed tools are still there. The shell (`atomic_lib::shell`) and the commands (`atomic_lib::verbs`) are part of `atomic_lib` and build for WASM; `atomic-cli` now runs the same commands.
