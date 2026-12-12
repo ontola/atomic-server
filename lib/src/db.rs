@@ -444,6 +444,8 @@ pub struct Db {
     /// Optional remote file storage. Configure before sharing this Db.
     pub blob_backend: Option<Arc<dyn blob_backend::BlobBackend>>,
     default_agent: Arc<Mutex<Option<crate::agents::Agent>>>,
+    /// Only on a private handle for a local save. Never shared with nested writes.
+    local_signer: Option<Arc<crate::agents::Agent>>,
     /// The key this node wraps stored secrets with, set once at startup.
     ///
     /// Held here rather than passed to each call so it cannot be forgotten at
@@ -648,6 +650,7 @@ impl Db {
             write_log,
             probe_cache: Default::default(),
             default_agent: Arc::new(Mutex::new(None)),
+            local_signer: None,
             node_key: Arc::new(std::sync::OnceLock::new()),
             endpoints: vec![],
             class_extenders: Arc::new(RwLock::new(vec![])),
@@ -1819,6 +1822,21 @@ impl Db {
         let mut db = self.clone();
         db.default_agent = Arc::new(Mutex::new(agent));
         db
+    }
+
+    /// Freeze the current account for signing and delivering one local write.
+    pub(crate) fn for_local_write(&self, agent: crate::agents::Agent) -> Db {
+        self.with_own_agent(Some(agent.clone()))
+            .with_outbox_for(agent)
+    }
+
+    /// An embedded app signs explicitly. Keep the node's identity for rights
+    /// checks even when the delivery queue belongs to the app.
+    pub(crate) fn with_outbox_for(&self, agent: crate::agents::Agent) -> Db {
+        Db {
+            local_signer: Some(Arc::new(agent)),
+            ..self.clone()
+        }
     }
 
     /// Clear the default agent.
@@ -5372,7 +5390,18 @@ impl Storelike for Db {
         commit: Commit,
         opts: &CommitOpts,
     ) -> AtomicResult<CommitResponse> {
-        let store = self;
+        // A validator or extender may itself write a resource. Give it a
+        // normal store so only this explicit local commit enters the outbox.
+        let outbox = self.local_signer.as_ref().map(|agent| {
+            crate::sync::outbox::Outbox::for_signer(
+                Db {
+                    local_signer: None,
+                    ..self.clone()
+                },
+                (**agent).clone(),
+            )
+        });
+        let store = outbox.as_ref().map_or(self, |queue| &queue.db);
 
         // Persisting a commit is a read-modify-write: `validate_and_build_response`
         // reads the resource's stored Loro snapshot, applies this commit's ops to
@@ -5447,12 +5476,12 @@ impl Storelike for Db {
                 new,
             )?;
             if let Some((parent, id)) = crate::import_identity::identity(new) {
-                let guard = self
+                let guard = store
                     .subject_locks
                     .lock(&crate::import_identity::lock_key(&parent, &id))
                     .await;
                 if let Some(found) = crate::import_identity::validate_candidate(
-                    self,
+                    store,
                     commit_response.resource_old.as_ref(),
                     new,
                 )
@@ -5480,7 +5509,7 @@ impl Storelike for Db {
             .or(commit_response.resource_old.as_ref());
 
         if let Some(resource) = resource_before {
-            let extenders = self
+            let extenders = store
                 .class_extenders
                 .read()
                 .map_err(|e| format!("Failed to read class extenders: {}", e))?
@@ -5499,7 +5528,7 @@ impl Storelike for Db {
                     }
 
                     let (is_in_scope, cached_root) =
-                        extender.check_scope(resource, self, root_subject).await?;
+                        extender.check_scope(resource, store, root_subject).await?;
 
                     root_subject = cached_root;
 
@@ -5564,7 +5593,7 @@ impl Storelike for Db {
             (None, None) => {}
             (Some(old), None) => {
                 let normalized_commit_subject =
-                    self.normalize_subject(&commit_response.commit.subject);
+                    store.normalize_subject(&commit_response.commit.subject);
                 if old.get_subject().as_str() != normalized_commit_subject.as_str() {
                     return Err(format!(
                         "Commit for {} removed a different resource ({}) - refusing to apply.",
@@ -5587,14 +5616,15 @@ impl Storelike for Db {
                 // destroy — what `SYNC_DIFF.removeCommits` carries — lands
                 // with the deletion it signs, or not at all. Tombstones and
                 // the children's `Destroyed` events follow the apply below.
-                self.recursive_remove(
-                    &subject,
-                    &mut transaction,
-                    &mut removed,
-                    None,
-                    Some(&mut destroy_events),
-                )
-                .await?;
+                store
+                    .recursive_remove(
+                        &subject,
+                        &mut transaction,
+                        &mut removed,
+                        None,
+                        Some(&mut destroy_events),
+                    )
+                    .await?;
             }
             _ => {}
         };
@@ -5685,6 +5715,9 @@ impl Storelike for Db {
                 None => Vec::new(),
             }
         };
+        if let Some(outbox) = &outbox {
+            transaction.extend(outbox.dirty_operation(&commit_response).await?);
+        }
         store.apply_transaction_with_source(
             &mut transaction,
             commit_response.source_id.as_deref(),
@@ -5789,12 +5822,12 @@ impl Storelike for Db {
         if let Some(resource) = resource_after {
             // A poisoned lock still holds a usable list; a panic elsewhere is
             // no reason to skip every after-commit side effect.
-            let extenders = match self.class_extenders.read() {
+            let extenders = match store.class_extenders.read() {
                 Ok(extenders) => extenders.clone(),
                 Err(poisoned) => poisoned.into_inner().clone(),
             };
             for extender in extenders.iter() {
-                let result = self
+                let result = store
                     .run_after_commit_extender(
                         extender,
                         resource,
