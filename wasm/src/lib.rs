@@ -1036,6 +1036,37 @@ impl ClientDb {
         serde_wasm_bindgen::to_value(&result).map_err(|e| JsError::new(&e.to_string()))
     }
 
+    #[wasm_bindgen(js_name = "driveSchemaFrame")]
+    pub async fn drive_schema_frame(&self, drive: String) -> Result<Option<Vec<u8>>, JsError> {
+        let subjects = self.drive_subject_list(&drive).await;
+        let properties = self
+            .db()
+            .property_schema(subjects.iter().map(String::as_str))
+            .map_err(to_js_err)?;
+        if properties.is_empty() {
+            return Ok(None);
+        }
+        Ok(atomic_lib::sync::protocol::DriveSchema { drive, properties }.encode())
+    }
+
+    #[wasm_bindgen(js_name = "cacheDriveSchema")]
+    pub fn cache_drive_schema(&self, payload: &[u8]) -> Result<(), JsError> {
+        let schema = atomic_lib::sync::protocol::DriveSchema::decode(payload)
+            .ok_or_else(|| JsError::new("Malformed drive schema"))?;
+        self.db()
+            .cache_property_schema(&schema.properties)
+            .map_err(to_js_err)
+    }
+
+    #[wasm_bindgen(js_name = "cachedPropertyIdentity")]
+    pub fn cached_property_identity(&self, subject: &str) -> Result<JsValue, JsError> {
+        let identity = self
+            .db()
+            .cached_property_identity(subject)
+            .map_err(to_js_err)?;
+        serde_wasm_bindgen::to_value(&identity).map_err(to_js_err)
+    }
+
     /// Version vectors for just ONE drive's resources, instead of every
     /// resource in every drive (`getAllVersionVectors`). Uses the same
     /// parent-index walk (`collect_drive_subjects`) the server uses, so the

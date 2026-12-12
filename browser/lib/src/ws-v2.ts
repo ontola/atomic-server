@@ -56,6 +56,7 @@ export const Tag = {
    *  [drive_utf8]`. The drive hashes differ; send the full version-vector
    *  `SYNC`. The positive answer is `SYNC_OK`. */
   SYNC_RESEND: 0x38,
+  DRIVE_SCHEMA: 0x39,
 } as const;
 
 // ---- UPDATE flags ----
@@ -210,6 +211,7 @@ export type ServerCapability =
   | 'get-many'
   /** Appends a `pace_ms` load hint to the slim COMMIT_OK of a client whose
    *  HELLO lists `commit-pace`, and may refuse commits with `BUSY`. */
+  | 'drive-schema'
   | 'commit-pace';
 
 /** Capability names this client lists in the `HELLO` it sends on open
@@ -218,6 +220,7 @@ export const CLIENT_CAPABILITIES: readonly string[] = [
   'commit-ok-slim',
   'canonical-scheme',
   'commit-pace',
+  'drive-schema',
 ];
 
 /** What this client calls itself in its `HELLO`. Display only. */
@@ -1007,6 +1010,7 @@ const TAG_NAMES: Record<number, string> = {
   [Tag.KEEPALIVE]: 'KEEPALIVE',
   [Tag.CHALLENGE]: 'CHALLENGE',
   [Tag.SYNC_RESEND]: 'SYNC_RESEND',
+  [Tag.DRIVE_SCHEMA]: 'DRIVE_SCHEMA',
 };
 
 /**

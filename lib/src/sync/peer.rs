@@ -1250,6 +1250,8 @@ fn register_live_peer(
     // What the peer listed in its `AUTH_OK` (dial side) or `HELLO` (accept
     // side). Decides the identifier scheme on every frame this link carries.
     peer_caps: Vec<String>,
+    mut schema: super::schema::SchemaExchange,
+    schema_drive: Option<String>,
 ) {
     let key = normalize_node_id(&peer_id);
     let wire = super::engine::WireScheme::from_caps(&peer_caps);
@@ -1512,6 +1514,15 @@ fn register_live_peer(
                     .send(frame_with_len(&auth_required_error(buf[0])))
                     .await;
                 break;
+            }
+
+            if buf[0] == super::protocol::tag::DRIVE_SCHEMA {
+                if let Some(drive) = schema_drive.as_deref() {
+                    if let Err(err) = schema.receive(&store, &buf[1..], Some(drive)) {
+                        tracing::warn!("Rejected drive schema: {err}");
+                    }
+                }
+                continue;
             }
 
             // The peer answered something we sent (a SYNC_PUSH it refused, a
@@ -2182,6 +2193,7 @@ pub async fn sync_drive_with_peer_using_outcome(
     // that never does stays Public and gets Public semantics. Dialing a peer
     // must not, by itself, grant that peer Sudo over our store.
     let mut remote_agent = ForAgent::Public;
+    let mut schema = super::schema::SchemaExchange::default();
     // Same per-connection drive-verdict cache the live loop uses; cleared on
     // a late identity change, since verdicts cached under the old identity
     // are stale (see `invalidate_drive_cache_on_identity_change`).
@@ -2283,6 +2295,9 @@ pub async fn sync_drive_with_peer_using_outcome(
         let payload = &buf[1..];
 
         match tag {
+            super::protocol::tag::DRIVE_SCHEMA => {
+                schema.receive(store, payload, Some(drive))?;
+            }
             super::protocol::tag::HELLO => {
                 // First HELLO from the accept side wins; later ones are
                 // ignored. Decoder enforces 64-char cap + UTF-8 + strips
@@ -2492,6 +2507,13 @@ pub async fn sync_drive_with_peer_using_outcome(
                                         &mut drive_cache,
                                     );
                                     remote_agent = a;
+                                    if let Some(frame) =
+                                        schema.offer(store, drive, &remote_agent, &peer_caps).await
+                                    {
+                                        send.write_all(&frame_with_len(&frame))
+                                            .await
+                                            .map_err(io_err)?;
+                                    }
                                 }
                                 Err(e) => {
                                     tracing::debug!("[sync] peer's auth-back rejected: {e}");
@@ -2570,6 +2592,8 @@ pub async fn sync_drive_with_peer_using_outcome(
         true,
         Some(conn),
         peer_caps.clone(),
+        schema,
+        Some(drive.to_owned()),
     );
 
     // Written to the socket is not landed (E3): a push the peer refused
@@ -3011,6 +3035,7 @@ async fn handle_stream(
     // minted for one drive must not open a SYNC on another. Set once, when
     // the AUTH succeeds; checked against every handshake SYNC / SYNC_PUSH.
     let mut bound_drive: Option<crate::Subject> = None;
+    let mut schema = super::schema::SchemaExchange::default();
     let mut peer_display_name: Option<String> = None;
     // What the dialer listed in its HELLO, which precedes its SYNC. A dialer
     // that sends none predates the rename and is answered in `did:ad:`.
@@ -3089,6 +3114,23 @@ async fn handle_stream(
                 )
                 .await;
                 return Ok(0);
+            }
+        }
+
+        if let Some(bound) = &bound_drive {
+            if tag == super::protocol::tag::DRIVE_SCHEMA {
+                schema.receive(&store, &buf[1..], Some(&bound.to_string()))?;
+                continue;
+            }
+            if tag == super::protocol::tag::SYNC {
+                if let Some(frame) = schema
+                    .offer(&store, &bound.to_string(), &agent, &peer_caps)
+                    .await
+                {
+                    send.write_all(&frame_with_len(&frame))
+                        .await
+                        .map_err(io_err)?;
+                }
             }
         }
 
@@ -3227,7 +3269,18 @@ async fn handle_stream(
             );
             // Never introduce an unknown peer by recording an incoming sync.
             mark_known_peer_synced(&store, &remote_key, None, Some(imported as u32));
-            register_live_peer(remote_key, send, recv, store, agent, false, None, peer_caps);
+            register_live_peer(
+                remote_key,
+                send,
+                recv,
+                store,
+                agent,
+                false,
+                None,
+                peer_caps,
+                schema,
+                bound_drive.map(|drive| drive.to_string()),
+            );
             return Ok(imported);
         }
     }

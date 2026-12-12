@@ -59,6 +59,9 @@ pub struct PackEntry {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Pack {
     pub format: u8,
+    /// One verified Property inventory for this encrypted segment.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub schema: crate::sync::protocol::PropertySchema,
     pub entries: Vec<PackEntry>,
     /// Subjects deleted in this segment, as `pure_id()` strings.
     pub tombstones: Vec<String>,
@@ -116,6 +119,7 @@ pub type Deletions = BTreeMap<String, u32>;
 impl Pack {
     pub fn new(entries: Vec<PackEntry>, tombstones: Vec<String>) -> Self {
         Self {
+            schema: BTreeMap::new(),
             format: PACK_FORMAT,
             entries,
             tombstones,
@@ -135,6 +139,7 @@ impl Pack {
         observed: BTreeMap<String, u32>,
     ) -> Self {
         Self {
+            schema: BTreeMap::new(),
             format: PACK_FORMAT,
             entries,
             tombstones,

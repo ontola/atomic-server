@@ -32,6 +32,8 @@ pub mod protocol;
 #[cfg(feature = "ws")]
 pub mod replicate;
 #[cfg(feature = "db")]
+pub mod schema;
+#[cfg(feature = "db")]
 pub mod session;
 #[cfg(all(test, feature = "iroh"))]
 mod tests;

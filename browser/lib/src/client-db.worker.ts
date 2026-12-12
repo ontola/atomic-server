@@ -196,6 +196,12 @@ export interface ClientDbRpc {
   getVersionVectorsForDrive: [{ drive: string }, unknown];
   getDriveSubjects: [{ drive: string }, string[]];
   sh: [ClientDbShellRun, string];
+  driveSchemaFrame: [{ drive: string }, Uint8Array | undefined];
+  cacheDriveSchema: [{ payload: Uint8Array }, void];
+  cachedPropertyIdentity: [
+    { subject: string },
+    { ontology: string; shortname: string; datatype: string } | null,
+  ];
   applyStateUpdates: [{ subjects: string[]; states: Uint8Array[] }, number];
   getVersionVectorsForSubjects: [{ subjects: string[] }, unknown];
   indexPendingSearch: [{ limit: number }, number];
@@ -610,6 +616,12 @@ const handlers: Handlers = {
 
     return out;
   },
+  driveSchemaFrame: m => db!.driveSchemaFrame?.(m.drive),
+  cacheDriveSchema: m => {
+    db!.cacheDriveSchema?.(m.payload);
+    dirty = true;
+  },
+  cachedPropertyIdentity: m => db!.cachedPropertyIdentity?.(m.subject) ?? null,
   getVersionVectorsForSubjects: m =>
     db!.getVersionVectorsForSubjects(m.subjects),
 };

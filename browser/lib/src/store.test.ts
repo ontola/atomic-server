@@ -1,3 +1,4 @@
+import { propertyId } from './property-identity.js';
 import { rowFromLoroSnapshot } from './test-client-db-row.js';
 import { enableLoro } from './loro-loader.js';
 import { describe, it, vi, afterEach } from 'vitest';
@@ -231,6 +232,39 @@ describe('Store', () => {
     await new Promise(resolve => setTimeout(resolve, 0));
     expect(await result).toMatchObject({ datatype: Datatype.STRING });
     expect(early).toBe(0);
+  });
+
+  it('uses the synced datatype for an external Property without a network fetch', async ({
+    expect,
+  }) => {
+    const store = new Store();
+    const identity = {
+      ontology: 'https://example.com/ontology',
+      shortname: 'weight',
+      datatype: Datatype.INTEGER,
+    };
+    const subject = propertyId(
+      identity.ontology,
+      identity.shortname,
+      identity.datatype,
+    );
+    store.setClientDb({
+      cachedPropertyIdentity: async () => identity,
+    } as unknown as Parameters<Store['setClientDb']>[0]);
+    const network = vi.spyOn(store, 'getResource');
+    vi.spyOn(store, 'getLocalResource').mockRejectedValue(
+      new Error('No local resource'),
+    );
+    expect(await store.getProperty(subject)).toMatchObject({
+      shortname: 'weight',
+      datatype: Datatype.INTEGER,
+    });
+    const item = new Resource('https://example.com/item');
+    item.setStore(store);
+    await expect(item.set(subject, 'wrong datatype')).rejects.toThrow(
+      'Not a number',
+    );
+    expect(network).not.toHaveBeenCalled();
   });
 
   it('materializes a buffered property snapshot before returning its datatype', async ({

@@ -11,6 +11,7 @@ pub struct BrowserPeerSession {
     proof_subject: String,
     agent: ForAgent,
     closed: bool,
+    schema: super::schema::SchemaExchange,
     pending_blobs: std::collections::HashSet<[u8; 32]>,
 }
 
@@ -42,6 +43,7 @@ impl BrowserPeerSession {
             expected_peer,
             agent: ForAgent::Public,
             closed: false,
+            schema: Default::default(),
             pending_blobs: Default::default(),
         })
     }
@@ -158,6 +160,15 @@ impl BrowserPeerSession {
             return Err("Peer AUTH required".into());
         }
         match tag {
+            protocol::tag::HELLO => {
+                let caps = protocol::decode_hello_caps(payload);
+                if let Some(frame) = self.schema.offer(db, &self.drive, &self.agent, &caps).await {
+                    out.frames.push(frame);
+                }
+            }
+            protocol::tag::DRIVE_SCHEMA => {
+                self.schema.receive(db, payload, Some(&self.drive))?;
+            }
             protocol::tag::SYNC => {
                 let sync = protocol::decode_sync(payload).ok_or("Invalid SYNC")?;
                 if sync.drive != self.drive {

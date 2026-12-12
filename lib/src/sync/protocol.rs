@@ -69,6 +69,7 @@ pub mod tag {
     /// `[0x38] [drive_utf8]`. The drive hashes differ, so the client should
     /// send its full version-vector `SYNC`. The positive answer is `SYNC_OK`.
     pub const SYNC_RESEND: u8 = 0x38;
+    pub const DRIVE_SCHEMA: u8 = 0x39;
     /// Iroh only, dialer → responder: run an app export on the responder's
     /// node. `[0x50] [request_id: u16] [json CallRequest]`. Answered by
     /// `CALL_RESULT` (or `ERROR` when it cannot be read). See [`super::CallRequest`].
@@ -110,6 +111,7 @@ pub const CAPABILITIES: &[&str] = &[
     "canonical-scheme",
     "sparse-sync",
     "commit-pace",
+    CAP_DRIVE_SCHEMA,
 ];
 
 /// Server capability: answers a hash-first `SYNC` probe (`probe: true`) with
@@ -132,7 +134,12 @@ pub const CAP_SPARSE_SYNC: &str = "sparse-sync";
 /// - `commit-pace`: the client decodes the `pace_ms` suffix of a slim
 ///   `COMMIT_OK` (needs `commit-ok-slim` too) and understands
 ///   `error_code::BUSY`.
-pub const CLIENT_CAPABILITIES: &[&str] = &["commit-ok-slim", "canonical-scheme", "commit-pace"];
+pub const CLIENT_CAPABILITIES: &[&str] = &[
+    "commit-ok-slim",
+    "canonical-scheme",
+    "commit-pace",
+    CAP_DRIVE_SCHEMA,
+];
 
 /// The client capability a responder consults before appending `pace_ms` to a
 /// slim `COMMIT_OK`.
@@ -1599,6 +1606,43 @@ pub struct SyncPushEntry {
 pub struct SyncPushEnvelope {
     pub subject: String,
     pub json: String,
+}
+
+/// The complete v1 Property hash preimage. Never carries editable metadata
+/// or grants from the Property resource in another drive.
+#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SyncProperty {
+    pub ontology: String,
+    pub shortname: String,
+    pub datatype: String,
+}
+
+pub type PropertySchema = std::collections::BTreeMap<String, SyncProperty>;
+
+pub const CAP_DRIVE_SCHEMA: &str = "drive-schema";
+
+/// A single, bounded inventory, independent of changes to the drive's rows.
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DriveSchema {
+    pub drive: String,
+    pub properties: PropertySchema,
+}
+
+impl DriveSchema {
+    pub fn encode(&self) -> Option<Vec<u8>> {
+        let mut frame = vec![tag::DRIVE_SCHEMA];
+        serde_json::to_writer(&mut frame, self).ok()?;
+        (frame.len() <= SYNC_PUSH_MAX_BYTES).then_some(frame)
+    }
+
+    pub fn decode(payload: &[u8]) -> Option<Self> {
+        if payload.len() >= SYNC_PUSH_MAX_BYTES {
+            return None;
+        }
+        serde_json::from_slice(payload).ok()
+    }
 }
 
 /// Decoded SYNC_PUSH message.

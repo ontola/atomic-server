@@ -57,6 +57,7 @@ struct LinkState {
     session: BrowserPeerSession,
     challenged: bool,
     accepted: bool,
+    exchange_schema: bool,
     authenticated: bool,
 }
 
@@ -124,6 +125,7 @@ impl WebRtcPeerLink {
                     session,
                     challenged: false,
                     accepted: false,
+                    exchange_schema: false,
                     authenticated: false,
                 }),
                 events,
@@ -179,6 +181,9 @@ impl WebRtcPeerLink {
                     return Err("Unexpected authentication acknowledgement".into());
                 }
                 state.accepted = true;
+                state.exchange_schema = protocol::decode_auth_ok(&frame[1..])
+                    .iter()
+                    .any(|cap| cap == protocol::CAP_DRIVE_SCHEMA);
             }
             _ => {
                 let result = ws_apply::import_scope(
@@ -211,6 +216,12 @@ impl WebRtcPeerLink {
             }
         }
         out.ready = state.ready();
+        if out.ready && std::mem::take(&mut state.exchange_schema) {
+            out.frames.push(protocol::encode_hello_with_caps(
+                "",
+                &[protocol::CAP_DRIVE_SCHEMA],
+            ));
+        }
         Ok(out)
     }
 

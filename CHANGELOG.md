@@ -7,6 +7,9 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+- Devices exchange the verified definitions of hash-identified Properties once per drive connection so a fresh replica can interpret fields offline.
+- Cloud Vault includes a shared Property inventory with each checkpoint and incremental backup.
+
 ## [v0.41.5] - 2026-12-14
 
 - Property names in the row dialog and on a resource page are muted links to the property, without the extra open-in-new-tab icon after each name.

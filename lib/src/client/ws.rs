@@ -29,15 +29,25 @@ use tokio_tungstenite::tungstenite::Message;
 /// A message received from the server over WebSocket.
 #[derive(Clone, Debug)]
 pub enum WsMessage {
+    DriveSchema(protocol::DriveSchema),
     /// An edit in progress on `subject`: `EPHEMERAL (0x40)` of kind `DOC`,
     /// raw Loro update bytes.
-    LoroSyncUpdate { subject: String, update: Vec<u8> },
+    LoroSyncUpdate {
+        subject: String,
+        update: Vec<u8>,
+    },
     /// Cursors for `subject`: `EPHEMERAL` of kind `LORO`, raw
     /// `EphemeralStore` bytes.
-    LoroEphemeralUpdate { subject: String, update: Vec<u8> },
+    LoroEphemeralUpdate {
+        subject: String,
+        update: Vec<u8>,
+    },
     /// Drive-scoped presence: `EPHEMERAL` of kind `PRESENCE`, where
     /// `subject` is the drive.
-    PresenceUpdate { subject: String, update: Vec<u8> },
+    PresenceUpdate {
+        subject: String,
+        update: Vec<u8>,
+    },
     /// Server confirmed authentication. Its advertised capabilities are
     /// available via [`WsClient::server_capabilities`].
     Authenticated,
@@ -45,7 +55,10 @@ pub enum WsMessage {
     Keepalive,
     /// A `BLOB_RESPONSE` (0x35) frame: server returned the bytes for a
     /// previously-requested BLAKE3 hash.
-    BlobResponse { hash: [u8; 32], bytes: Vec<u8> },
+    BlobResponse {
+        hash: [u8; 32],
+        bytes: Vec<u8>,
+    },
     /// A binary v2 `UPDATE` (0x11) frame: a resource changed (subscription
     /// push, or response to a `GET`). Carries the Loro bytes and, when the
     /// server sets `HAS_COMMIT_ID`, the commit id that produced them.
@@ -57,7 +70,9 @@ pub enum WsMessage {
         is_push: bool,
     },
     /// A binary v2 `DESTROY` (0x12) frame: a subscribed resource was deleted.
-    Destroy { subject: String },
+    Destroy {
+        subject: String,
+    },
     /// Server confirmed a posted commit (binary COMMIT_OK). `commit_id` is
     /// the server's id for it; `commit_json` is the full commit only when
     /// the server sent the legacy full form (this client asks for the slim
@@ -73,14 +88,20 @@ pub enum WsMessage {
     /// The server's `CHALLENGE` (0x42): the nonce this connection's AUTH
     /// proof binds itself to. Recorded by the client; `authenticate` uses it
     /// automatically.
-    Challenge { nonce: String },
+    Challenge {
+        nonce: String,
+    },
     /// A `SYNC_OK` (0x31) frame: the drive matches ours, or a `SYNC_PUSH`
     /// chunk was accepted. Note the server sends this for an accepted *and* a
     /// rights-rejected import alike, so it is not proof the data landed.
-    SyncOk { drive: String },
+    SyncOk {
+        drive: String,
+    },
     /// A `SYNC_RESEND` (0x38) frame: our hash-first `SYNC` probe missed;
     /// reconcile and send the version vectors.
-    SyncResend { drive: String },
+    SyncResend {
+        drive: String,
+    },
     /// A `SYNC_DIFF` (0x32) frame: the server's verdict on our version vector.
     /// `pull` is what it wants us to send it; `push` is what it will send us.
     SyncDiff {
@@ -98,7 +119,9 @@ pub enum WsMessage {
     },
     /// A `BLOB_REQUEST` (0x34) frame: the server imported a resource that
     /// references a blob it doesn't have, and is asking us for the bytes.
-    BlobRequest { hash: [u8; 32] },
+    BlobRequest {
+        hash: [u8; 32],
+    },
     /// An `ERROR` (0x03) frame. `request_id` is the id of the `GET` /
     /// `COMMIT` it answers, or `0` for a connection-level refusal (a rejected
     /// `AUTH`, `SUB`, `SYNC_PUSH`, ...). `code` is one of
@@ -637,6 +660,7 @@ fn parse_binary_message(bin: &[u8]) -> Option<WsMessage> {
     use protocol::tag;
     let tag = *bin.first()?;
     match tag {
+        tag::DRIVE_SCHEMA => protocol::DriveSchema::decode(&bin[1..]).map(WsMessage::DriveSchema),
         tag::AUTH_OK => Some(WsMessage::Authenticated),
         tag::KEEPALIVE => Some(WsMessage::Keepalive),
         tag::ERROR => Some(match protocol::decode_error(&bin[1..]) {

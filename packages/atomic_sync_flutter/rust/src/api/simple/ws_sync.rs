@@ -491,6 +491,7 @@ fn spawn_presence_forwarder(
 
 async fn handle_ws_message(store: &atomic_lib::Db, msg: WsMessage) -> Result<(), String> {
     match msg {
+        WsMessage::DriveSchema(schema) => store.cache_property_schema(&schema.properties).map_err(err)?,
         WsMessage::Update {
             subject,
             loro_bytes,
