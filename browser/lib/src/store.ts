@@ -4905,7 +4905,7 @@ export class Store {
       () => db?.waitForInit(),
     );
 
-    return { pending, check, read };
+    return { pending, read };
   }
 
   private hydrateFromLocalDb(subject: string): Promise<boolean | undefined> {
@@ -4937,9 +4937,9 @@ export class Store {
       return subjects.map(() => false);
     }
 
-    check();
-
     return subjects.map((subject, index) => {
+      // Hydrating the previous row can itself notify a subscriber.
+      check();
       const { jsonAd, snapshot } = rows[index] ?? {};
 
       if (!jsonAd) return false;
@@ -5034,15 +5034,26 @@ export class Store {
       }
     }
 
-    // A busy worker must not block a live server. Offline the worker is
-    // the only source, so give it as much time as it needs.
-    const { check } = this.localReads;
-    const read = this.hydrateFromLocalDb(subject);
+    // A render has already installed a loading placeholder. Follow a change
+    // of account to the current database, or fall through to the server if
+    // detached. getResources and getLocalResource still cancel their original read.
+    const readLocal = async () => {
+      for (;;) {
+        const attachment = this.localReads;
+
+        try {
+          const hit = await this.hydrateFromLocalDb(subject);
+          if (attachment === this.localReads) return hit;
+        } catch (error) {
+          if (attachment === this.localReads) throw error;
+        }
+      }
+    };
+
+    // One deadline across handoffs. Offline the worker is the only source.
     let local = this._serverConnected
-      ? await withDeadline(read, this.localReadDeadlineMs(), undefined)
-      : await read;
-    // withDeadline also swallows rejections. A handoff is a cancellation.
-    check();
+      ? await withDeadline(readLocal(), this.localReadDeadlineMs(), undefined)
+      : await readLocal();
 
     // First render can predate the database attachment. Before reporting a
     // failure, retry only if we never got an answer and a DB is expected.
@@ -5051,7 +5062,7 @@ export class Store {
         local === undefined &&
         (await this.waitForClientDb(CLIENT_DB_ATTACH_GRACE))
       ) {
-        local = await this.hydrateFromLocalDb(subject);
+        local = await readLocal();
       }
 
       return local;
@@ -5065,6 +5076,8 @@ export class Store {
 
       return;
     }
+
+    const placeholder = this.resources.get(subject);
 
     try {
       // A reconnect can take a few seconds. A store with no socket (e.g.
@@ -5117,7 +5130,19 @@ export class Store {
 
       await this.fetchResourceFromServer(subject, opts);
     } catch (e) {
-      if (e instanceof RequestCancelledError) throw e;
+      if (e instanceof RequestCancelledError) {
+        // A shared GET_MANY can be cancelled without a single GET ever
+        // settling this render. Never fail a replacement or a completed read.
+        if (
+          placeholder?.loading &&
+          this.resources.get(subject) === placeholder
+        ) {
+          this.failResource(subject, e);
+        }
+
+        throw e;
+      }
+
       if (await checkLocalBeforeFailure()) return;
 
       // A local creation or restore may have raced the server failure.

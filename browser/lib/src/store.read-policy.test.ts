@@ -79,7 +79,12 @@ function pausedDb(rows: Parameters<typeof fakeDb>[0]) {
     },
   });
 
-  return { ...result, atWorker: started.promise, release: release.resolve };
+  return {
+    ...result,
+    atWorker: started.promise,
+    release: release.resolve,
+    reject: release.reject,
+  };
 }
 
 function fakeSocket(store: Store) {
@@ -284,6 +289,57 @@ describe('store read policy', () => {
     expect(socket.fetchMany.mock.calls).toEqual([[['atomic:c']]]);
   });
 
+  for (const outcome of ['late row', 'worker failure']) {
+    it(`continues a render read on the server after detaching the database (${outcome})`, async ({
+      expect,
+    }) => {
+      await enableLoro();
+      const { store } = await testStore();
+      const subject = 'atomic:signin';
+      const previous = pausedDb({
+        [subject]: row(subject, 'Previous account'),
+      });
+      store.setClientDb(previous.db);
+      const socket = fakeSocket(store);
+      store.getResourceLoading(subject);
+      await previous.atWorker;
+      store.setClientDb(undefined);
+      if (outcome === 'late row') previous.release();
+      else previous.reject(new Error('Worker destroyed'));
+
+      await vi.waitFor(() =>
+        expect(socket.fetch).toHaveBeenCalledWith(subject),
+      );
+      const loaded = store.getResourceLoading(subject);
+      expect(loaded.loading).toBe(false);
+      expect(loaded.get(NAME)).toBeUndefined();
+      expect(socket.fetch).toHaveBeenCalledTimes(1);
+    });
+  }
+
+  it('finishes a local-only render read on the replacement database', async ({
+    expect,
+  }) => {
+    await enableLoro();
+    const { store } = await testStore({ noServer: true });
+    const subject = 'atomic:offline';
+    const old = pausedDb({ [subject]: row(subject, 'Old') });
+    const next = fakeDb({ [subject]: row(subject, 'Current') });
+    store.setServerConnected(false);
+    store.setClientDb(old.db);
+    const socket = fakeSocket(store);
+    store.getResourceLoading(subject);
+    await old.atWorker;
+    store.setClientDb(next.db);
+    old.release();
+
+    await vi.waitFor(() =>
+      expect(store.getResourceLoading(subject).get(NAME)).toBe('Current'),
+    );
+    expect(store.getResourceLoading(subject).loading).toBe(false);
+    expect(socket.fetch).not.toHaveBeenCalled();
+  });
+
   it('detaches a pending batch and rejects its late answer even after reattachment', async ({
     expect,
   }) => {
@@ -302,6 +358,29 @@ describe('store read policy', () => {
     a.release();
     await expect(old).rejects.toBeInstanceOf(RequestCancelledError);
     expect(fresh.get(NAME)).toBe('B');
+  });
+
+  it('settles a loading placeholder when a shared GET_MANY is cancelled', async ({
+    expect,
+  }) => {
+    await enableLoro();
+    const { store } = await testStore();
+    const subject = 'atomic:pending';
+    const reply = Promise.withResolvers<Resource[]>();
+    const socket = fakeSocket(store);
+    socket.fetchMany.mockReturnValueOnce(reply.promise);
+    const list = store.getResources([subject]);
+    await vi.waitFor(() => expect(socket.fetchMany).toHaveBeenCalled());
+    const join = vi.spyOn(store, 'fetchResourceFromServer');
+    const pending = store.getResourceLoading(subject);
+    await vi.waitFor(() => expect(join).toHaveBeenCalled());
+
+    const cancelled = new RequestCancelledError('Switched account');
+    reply.reject(cancelled);
+    await expect(list).rejects.toBe(cancelled);
+    await vi.waitFor(() => expect(pending.loading).toBe(false));
+    expect(pending.error).toBe(cancelled);
+    expect(socket.fetch).not.toHaveBeenCalled();
   });
 
   it('propagates a cancelled GET while the worker is still busy', async ({
