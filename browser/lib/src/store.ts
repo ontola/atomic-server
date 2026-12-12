@@ -921,6 +921,9 @@ export class Store {
    */
   private scheduleOutboxDrain(): void {
     if (!this.canCommit) return;
+    // A trapped Loro instance can't sign anything until the page reloads, so
+    // the drain returns at once. Re-arming here would spin on setTimeout(0).
+    if (isLoroPoisoned()) return;
     if (this.outbox.size === 0) return;
     if (!this.getAgent()) return;
     // Wake when the soonest entry is due (0 = due now), honoring per-entry
@@ -1932,6 +1935,7 @@ export class Store {
    * which exports the subject's Loro delta, signs one commit and posts it.
    */
   public async syncDirtyResources(): Promise<void> {
+    if (isLoroPoisoned()) return;
     // Entries still in the database are invisible until it attaches. The
     // reconnect sequence refetches and reconciles after this resolves, and
     // must not do so over an offline edit the queue has not loaded yet.

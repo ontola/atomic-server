@@ -8,6 +8,7 @@ import {
   getLoroPoisoning,
   isLoroPoisoned,
   LoroUnavailableError,
+  markLoroPoisoned,
   resetLoroPoisoningForTests,
 } from './loro-health.js';
 
@@ -111,5 +112,30 @@ describe('a trapped Loro instance', () => {
     expect(drainSubject).not.toHaveBeenCalled();
     expect(outbox.getEntry(SUBJECT)).toBeDefined();
     expect(outbox.getEntry(SUBJECT)?.failures ?? 0).toBe(0);
+  });
+
+  it('does not re-arm the outbox drain while Loro is poisoned', async () => {
+    vi.useFakeTimers();
+
+    try {
+      const store = new Store({ serverUrl: 'https://example.com' });
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const s = store as any;
+      vi.spyOn(s, 'getAgent').mockReturnValue({ subject: 'did:ad:agent:x' });
+      store.outbox.markDirty(SUBJECT);
+      // Clear the timer that markDirty armed before Loro broke.
+      vi.clearAllTimers();
+      markLoroPoisoned(new WebAssembly.RuntimeError('unreachable executed'));
+
+      const drain = vi.spyOn(store.outbox, 'drain');
+      s.scheduleOutboxDrain();
+      await store.syncDirtyResources();
+
+      expect(vi.getTimerCount()).toBe(0);
+      expect(drain).not.toHaveBeenCalled();
+      expect(store.outbox.getEntry(SUBJECT)).toBeDefined();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
