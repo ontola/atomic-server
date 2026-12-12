@@ -6,6 +6,7 @@ import {
   writeKnownPeers,
   type KnownPeer,
 } from '../../helpers/knownPeers';
+import { syncPeer } from '../../helpers/pairing';
 import { resumePeerLinks } from '../../helpers/browserPeerSync';
 import { syncSummary, showSavedServer } from '../../helpers/syncPresentation';
 import {
@@ -135,7 +136,6 @@ import {
   decodePairingEnvelope,
   PairingEnvelopeError,
   PAIRING_URI_PREFIX,
-  signRequest,
   isLoopbackHost,
 } from '@tomic/lib';
 import {
@@ -1868,63 +1868,40 @@ export function SyncSettings({ requestedDrive }: { requestedDrive?: string }) {
     setPeerSyncResult(null);
 
     try {
-      const syncUrl = `${getLocalServerOrigin()}/iroh-sync`;
-      const headers = await signRequest(syncUrl, agent, {
-        'Content-Type': 'application/json',
-      });
-      const res = await fetch(syncUrl, {
-        method: 'POST',
-        headers,
-        body: JSON.stringify({ nodeId: canonicalNodeDid, drive: status.drive }),
-      });
-      // A refusal (401/403) may not carry JSON; still say what happened.
-      const data = await res
-        .json()
-        .catch(() => ({ error: `${res.status} ${res.statusText}`.trim() }));
+      const {
+        count: received,
+        pushed: sent,
+        peerName,
+      } = await syncPeer(canonicalNodeDid, status.drive, agent);
+      const didFallback = `${nodeSubject(rawNodeId).slice(0, 20)}...`;
+      // Say what moved in each direction. A pass that sends 49 and receives 1
+      // is not "1 resource synced", and reporting it that way hides whether
+      // the link works at all.
+      const withWhom = peerName ? ` with ${peerName}` : '';
+      const msg =
+        received === 0 && sent === 0
+          ? `Already up to date${withWhom}`
+          : `Synced${withWhom} — sent ${sent}, received ${received}`;
+      setPeerSyncResult(msg);
 
-      if (data.error) {
-        setPeerSyncResult(`Error: ${data.error}`);
+      const existing = knownPeers.findIndex(
+        p => nodeDidToRaw(p.nodeId) === rawNodeId,
+      );
+      const entry: KnownPeer = {
+        nodeId: canonicalNodeDid,
+        label: peerName ?? didFallback,
+        lastSync: new Date().toISOString(),
+      };
+
+      if (existing >= 0) {
+        const updated = [...knownPeers];
+        updated[existing] = entry;
+        savePeers(updated);
       } else {
-        // `peerName` is the remote's self-reported HELLO label. New servers
-        // populate it; older builds return null. Fall back to the truncated
-        // Node DID so the entry always has *something* to display.
-        const peerName: string | undefined =
-          typeof data.peerName === 'string' && data.peerName.trim()
-            ? data.peerName.trim()
-            : undefined;
-        const didFallback = `${nodeSubject(rawNodeId).slice(0, 20)}...`;
-        // Say what moved in each direction. A pass that sends 49 and receives 1
-        // is not "1 resource synced", and reporting it that way hides whether
-        // the link works at all.
-        const received: number =
-          typeof data.count === 'number' ? data.count : 0;
-        const sent: number = typeof data.pushed === 'number' ? data.pushed : 0;
-        const withWhom = peerName ? ` with ${peerName}` : '';
-        const msg =
-          received === 0 && sent === 0
-            ? `Already up to date${withWhom}`
-            : `Synced${withWhom} — sent ${sent}, received ${received}`;
-        setPeerSyncResult(msg);
-
-        const existing = knownPeers.findIndex(
-          p => nodeDidToRaw(p.nodeId) === rawNodeId,
-        );
-        const entry: KnownPeer = {
-          nodeId: canonicalNodeDid,
-          label: peerName ?? didFallback,
-          lastSync: new Date().toISOString(),
-        };
-
-        if (existing >= 0) {
-          const updated = [...knownPeers];
-          updated[existing] = entry;
-          savePeers(updated);
-        } else {
-          savePeers([...knownPeers, entry]);
-        }
+        savePeers([...knownPeers, entry]);
       }
     } catch (e) {
-      setPeerSyncResult(`Error: ${e}`);
+      setPeerSyncResult(`Error: ${e instanceof Error ? e.message : e}`);
     }
 
     setPeerSyncing(false);

@@ -20,6 +20,7 @@ import 'slide_back_route.dart';
 import 'app_bottom_bar.dart' show ShellActions, newResourcePath;
 import 'app_shell.dart';
 import 'assistant_api.dart';
+import 'background_activity.dart';
 import 'chat_screen.dart';
 import 'drive_home.dart';
 import 'resource_row.dart';
@@ -89,7 +90,15 @@ class ChatsScreen extends StatefulWidget {
 }
 
 class _ChatsScreenState extends State<ChatsScreen> {
-  late Future<List<DriveInfo>> _drives = _timed('drives', _loadDrives());
+  // The sidebar and the separate Manage drives route follow the same read.
+  late final _driveReads = ValueNotifier((
+    read: _timed('drives', _loadDrives()),
+    syncing: BackgroundActivity.instance.value.syncingDrives,
+  ));
+  Future<List<DriveInfo>> get _drives => _driveReads.value.read;
+  Timer? _driveRefresh;
+  int _readNumber = 0;
+  bool _showDriveLoading = true;
   late Future<List<ChatSummary>> _chats = _timed('chats', widget.api.chats());
   late Future<List<RecentResource>> _favorites =
       _timed('favorites', widget.api.favorites());
@@ -151,14 +160,52 @@ class _ChatsScreenState extends State<ChatsScreen> {
     });
     _loadMine();
     widget.api.storeChanges?.addListener(_storeChanged);
+    BackgroundActivity.instance.addListener(_syncChanged);
+  }
+
+  void _syncChanged() {
+    final syncing = BackgroundActivity.instance.value.syncingDrives;
+    if (_driveReads.value.syncing == syncing) return;
+    // The avatar can start polling while the shell itself is being built.
+    scheduleMicrotask(() {
+      if (!mounted) return;
+      final active = BackgroundActivity.instance.value.syncingDrives;
+      if (_driveReads.value.syncing == active) return;
+      if (active) {
+        _driveReads.value = (read: _drives, syncing: true);
+      } else {
+        // Read the final list before showing an empty state. A full reload
+        // would start another background sync of conversations.
+        _refreshDrives();
+        _tree.currentState?.reload();
+      }
+    });
+  }
+
+  void _refreshDrives({bool background = false}) {
+    _driveRefresh?.cancel();
+    _driveRefresh = null;
+    // Routine store ticks should not flash a spinner over cached rows.
+    _showDriveLoading = !background || _driveList.isEmpty;
+    final read = _loadDrives();
+    // A cached failure can arrive before FutureBuilder subscribes next frame.
+    read.ignore();
+    _driveReads.value = (
+      read: read,
+      syncing: BackgroundActivity.instance.value.syncingDrives,
+    );
   }
 
   /// The store may have new conversations, messages or favorites (another
   /// device's, synced in): read those lists again (only while the home is
   /// what is looked at).
   void _storeChanged() {
-    if (!mounted || _covered) return;
-    if (ModalRoute.of(context)?.isCurrent == false) return;
+    if (!mounted) return;
+    // Store updates may also arrive after the host finished requesting
+    // drives. Coalesce bursts while still showing partial results.
+    _driveRefresh ??= Timer(const Duration(milliseconds: 250),
+        () => _refreshDrives(background: true));
+    if (_covered || ModalRoute.of(context)?.isCurrent == false) return;
     setState(() {
       _conversations = widget.api.conversations();
       _favorites = widget.api.favorites();
@@ -302,9 +349,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
     try {
       switch (id) {
         case HomeSection.drives:
-          final list = await _drives;
-          _openAll(id, list.length, (i) => _driveRow(list[i]),
-              empty: 'No drives yet');
+          _openDrives();
         case HomeSection.notifications:
           final list = await _notifications;
           _openAll(id, list.length, (i) => _notificationRow(list[i]),
@@ -442,6 +487,9 @@ class _ChatsScreenState extends State<ChatsScreen> {
   @override
   void dispose() {
     widget.api.storeChanges?.removeListener(_storeChanged);
+    BackgroundActivity.instance.removeListener(_syncChanged);
+    _driveRefresh?.cancel();
+    _driveReads.dispose();
     _shell?.drive.removeListener(_onShellDrive);
     _shell?.removeListener(_onShellChanged);
     _shell?.sectionRequest.removeListener(_onSectionRequest);
@@ -456,22 +504,24 @@ class _ChatsScreenState extends State<ChatsScreen> {
   /// The agent's drives; when there are none (not synced yet) just the one
   /// the app opened on.
   Future<List<DriveInfo>> _loadDrives() async {
-    var drives = await widget.api.drives();
+    final read = ++_readNumber;
+    var drives = await widget.api.drives().timeout(const Duration(seconds: 30));
     if (drives.isEmpty) {
       drives = [(subject: widget.drive, name: '', emoji: null, picture: null)];
     }
+    final sorted = await sortDrivesByRecent(widget.api, drives)
+        .timeout(const Duration(seconds: 5), onTimeout: () => drives);
+    if (!mounted || read != _readNumber) return sorted;
     final want = _selected ?? widget.drive;
-    _drive = drives.any((d) => d.subject == want) ? want : drives.first.subject;
-    if (mounted) _shell?.drive.value = _drive;
-    // The most recently visited first.
+    _drive = drives.any((d) => driveKey(d.subject) == driveKey(want))
+        ? want
+        : drives.first.subject;
+    _shell?.drive.value = _drive;
     for (final d in drives) {
       if (d.name.isNotEmpty) knownDriveNames[driveKey(d.subject)] = d.name;
     }
-    final sorted = await sortDrivesByRecent(widget.api, drives);
-    if (mounted) {
-      setState(() => _driveList = sorted);
-      _noteCount(HomeSection.drives, sorted.length);
-    }
+    _driveList = sorted;
+    _noteCount(HomeSection.drives, sorted.length);
     return sorted;
   }
 
@@ -533,7 +583,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
       _reloadQueued = false;
       if (!mounted) return;
       setState(() {
-        _drives = _loadDrives();
+        _refreshDrives();
         _chats = widget.api.chats();
         _favorites = widget.api.favorites();
         _conversations = widget.api.conversations();
@@ -602,6 +652,50 @@ class _ChatsScreenState extends State<ChatsScreen> {
           (_) => _ListPage(
               title: id.title, count: count, item: item, empty: empty));
 
+  void _openDrives() => _openPage(
+      HomeSection.drives,
+      (_) => _withDrives((_, status) => _ListPage(
+            title: HomeSection.drives.title,
+            count: _driveList.length,
+            item: (i) => _driveRow(_driveList[i]),
+            empty: 'No drives yet',
+            status: status,
+          )));
+
+  Widget _withDrives(Widget Function(BuildContext, Widget? status) build) =>
+      ValueListenableBuilder(
+        valueListenable: _driveReads,
+        builder: (context, state, _) => FutureBuilder(
+          future: state.read,
+          builder: (_, snapshot) {
+            if (state.syncing) {
+              return build(context, const DriveProgress('Syncing drives…'));
+            }
+            if (snapshot.connectionState != ConnectionState.done) {
+              return build(context,
+                  _showDriveLoading ? const DriveProgress('Loading drives…') : null);
+            }
+            if (snapshot.hasError) {
+              return build(
+                context,
+                Wrap(
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  alignment: WrapAlignment.center,
+                  children: [
+                    const Text('Couldn’t load drives'),
+                    TextButton(
+                      onPressed: _refreshDrives,
+                      child: const Text('Retry'),
+                    ),
+                  ],
+                ),
+              );
+            }
+            return build(context, null);
+          },
+        ),
+      );
+
   /// The activity's full page.
   void _openActivityPage(HomeSection id) => _openPage(
       id,
@@ -658,9 +752,6 @@ class _ChatsScreenState extends State<ChatsScreen> {
     if (signedOut) {
       widget.onSignOut?.call();
     } else {
-      setState(() {
-        _drives = _loadDrives();
-      });
       _reload();
     }
   }
@@ -944,8 +1035,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
           future: _drives,
           empty: 'No drives yet',
           rows: (list) => [for (final d in list) _driveRow(d)],
-          onShowAll: (list) =>
-              _openAll(id, list.length, (i) => _driveRow(list[i])),
+          onShowAll: (_) => _openDrives(),
         );
       case HomeSection.activity:
         return _Section<ActivityEntry>(
@@ -1067,6 +1157,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
         key: _tree,
         api: widget.api,
         drive: _drive,
+        syncing: _driveReads.value.syncing,
         onNew: _newInDrive,
         onOpen: (child) => _visit(
             openResourceView(
@@ -1139,7 +1230,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
   void _toggleSwitcher() => _switcher.value = !_switcher.value;
 
   /// The drive list, filling the sidebar. Whatever it does closes it first.
-  Widget _switcherBody() {
+  Widget _switcherBody(Widget? status) {
     final shell = _shell;
     void closing(VoidCallback f) {
       _switcher.value = false;
@@ -1154,6 +1245,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
       child: DriveSwitcherContent(
         fill: true,
         drives: _driveList,
+        status: status,
         current: _drive,
         // On a phone only the sidebar changes: the drive page would cover
         // the drive's tree just picked. Next to a detail pane the drive
@@ -1181,9 +1273,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
     _enforceAccordion();
     return SidebarMetricsScope(
         child: SidebarIconsScope(
-            child: FutureBuilder<List<DriveInfo>>(
-      future: _drives,
-      builder: (context, snapshot) {
+            child: _withDrives((context, status) {
         return Scaffold(
           backgroundColor: c.bgBody,
           appBar: AppTopBar(
@@ -1217,7 +1307,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
           body: ValueListenableBuilder<bool>(
             valueListenable: _switcher,
             builder: (context, switching, _) => switching
-                ? _switcherBody()
+                ? _switcherBody(status)
                 : ScrollConfiguration(
                     behavior: ScrollConfiguration.of(context)
                         .copyWith(physics: const AppScrollPhysics()),
@@ -1307,8 +1397,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
                   ),
           ),
         );
-      },
-    )));
+      })));
   }
 }
 
@@ -1720,6 +1809,7 @@ class _ListPage extends StatelessWidget {
   final String title;
   final int count;
   final Widget Function(int index) item;
+  final Widget? status;
 
   /// What an empty list says.
   final String empty;
@@ -1728,6 +1818,7 @@ class _ListPage extends StatelessWidget {
       {required this.title,
       required this.count,
       required this.item,
+      this.status,
       this.empty = 'Nothing here yet'});
 
   @override
@@ -1740,11 +1831,17 @@ class _ListPage extends StatelessWidget {
           top: false,
           bottom: false,
           child: count == 0
-              ? Align(
-                  alignment: Alignment.topLeft,
-                  child: _Empty(empty, c, key: const Key('list-empty')))
-              : ListView.builder(
-                  itemCount: count, itemBuilder: (_, i) => item(i))),
+              ? status ??
+                  Align(
+                      alignment: Alignment.topLeft,
+                      child: _Empty(empty, c, key: const Key('list-empty')))
+              : Column(children: [
+                  if (status != null) status!,
+                  Expanded(
+                    child: ListView.builder(
+                        itemCount: count, itemBuilder: (_, i) => item(i)),
+                  ),
+                ])),
     );
   }
 }

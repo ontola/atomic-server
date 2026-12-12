@@ -1,3 +1,4 @@
+import { hasDriveTransfer } from './driveTransfers';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, it, expect, beforeEach, vi } from 'vitest';
@@ -9,7 +10,7 @@ vi.mock('./tauri', () => ({
   getLocalServerOrigin: () => 'http://localhost:9883',
 }));
 
-const { runPairing, pairAndSync } = await import('./pairing');
+const { runPairing, pairAndSync, syncPeer } = await import('./pairing');
 const { readKnownPeers } = await import('./knownPeers');
 
 const NODE = `did:ad:node:${'a'.repeat(64)}`;
@@ -81,6 +82,42 @@ describe('pairAndSync', () => {
   beforeEach(() => {
     installLocalStorage();
     vi.restoreAllMocks();
+  });
+
+  it('keeps desktop transfers visible until success or failure', async () => {
+    stubIrohSync({ count: 1 });
+    const first = pairAndSync(NODE, DRIVE, AGENT);
+    expect(hasDriveTransfer(AGENT.subject, DRIVE)).toBe(true);
+    expect(hasDriveTransfer('other', DRIVE)).toBe(false);
+    await first;
+    expect(hasDriveTransfer(AGENT.subject)).toBe(false);
+
+    stubIrohSync({ error: 'unavailable' });
+    const failed = pairAndSync(NODE, DRIVE, AGENT);
+    expect(hasDriveTransfer(AGENT.subject)).toBe(true);
+    await expect(failed).rejects.toThrow('unavailable');
+    expect(hasDriveTransfer(AGENT.subject)).toBe(false);
+  });
+
+  it('keeps overlapping manual transfers visible and reports both directions', async () => {
+    const fetchMock = stubIrohSync({ count: 2, pushed: 7 });
+    let complete!: () => void;
+    fetchMock.mockReturnValueOnce(
+      new Promise(resolve => {
+        complete = () => resolve({ json: async () => ({ count: 1 }) });
+      }),
+    );
+    const first = syncPeer(NODE, DRIVE, AGENT);
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledOnce());
+    await expect(syncPeer(NODE, DRIVE, AGENT)).resolves.toMatchObject({
+      count: 2,
+      pushed: 7,
+    });
+    expect(hasDriveTransfer(AGENT.subject, DRIVE)).toBe(true);
+    complete();
+    await first;
+    expect(hasDriveTransfer(AGENT.subject, DRIVE)).toBe(false);
+    expect(readKnownPeers()).toEqual([]);
   });
 
   it('records the peer and reports what reconciled', async () => {

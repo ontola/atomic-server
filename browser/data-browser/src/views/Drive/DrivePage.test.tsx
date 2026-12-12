@@ -11,6 +11,8 @@ import DrivePage from './DrivePage';
 const state = vi.hoisted(() => ({
   drop: undefined as ((files: File[]) => Promise<void>) | undefined,
   settings: { drive: 'did:ad:settings-drive', setDrive: vi.fn() },
+  syncingDrives: [] as string[],
+  children: [] as string[],
   store: {
     getResourceAncestry: vi.fn(),
     uploadFiles: vi.fn(),
@@ -48,10 +50,16 @@ vi.mock('@helpers/AppSettings', () => ({
 vi.mock('@tomic/resource-ui/components/EditableTitle', () => ({
   EditableTitle: () => <h1>Drive title</h1>,
 }));
+vi.mock('@components/SideBar/syncStatus', () => ({
+  useSyncStatus: () => ({
+    serverConnected: true,
+    syncingDrives: state.syncingDrives,
+  }),
+}));
 vi.mock('@hooks/useVisibleDriveChildren', () => ({
   useVisibleDriveChildren: () => ({
-    subjects: [],
-    allSubjects: [],
+    subjects: state.children,
+    allSubjects: state.children,
     loading: false,
     total: 0,
   }),
@@ -108,7 +116,7 @@ vi.mock('./DriveHome', () => ({
   ActivityFeed: () => <div />,
   DrivePeople: () => <div />,
   QuickCreateCards: () => <div />,
-  ResourceList: () => <div />,
+  ResourceList: () => <div>Visible resources</div>,
   SectionTitle: ({ children }: { children: React.ReactNode }) => (
     <h2>{children}</h2>
   ),
@@ -129,6 +137,24 @@ const theme = {
   radius: '4px',
   margin: 1,
 } as unknown as DefaultTheme;
+
+it('defers empty content only for the drive syncing and keeps loaded items visible', () => {
+  const page = () =>
+    renderToStaticMarkup(
+      <ThemeProvider theme={theme}>
+        <DrivePage resource={{ subject: 'did:ad:viewed-drive' } as never} />
+      </ThemeProvider>,
+    );
+  state.syncingDrives = ['atomic:viewed-drive'];
+  expect(page()).toContain('Syncing…');
+  expect(page()).not.toContain('Nothing here yet.');
+  state.children = ['atomic:item'];
+  expect(page()).toContain('Visible resources');
+  state.children = [];
+  state.syncingDrives = ['atomic:another-drive'];
+  expect(page()).toContain('Nothing here yet.');
+  state.syncingDrives = [];
+});
 
 describe('drive root file drops', () => {
   it.each([1, 2])(

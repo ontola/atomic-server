@@ -402,6 +402,20 @@ Flutter Sync screen (`flutter/lib/screens/sync_screen.dart`,
 - **Pairing camera** (`scanner_frame.dart`): preview at the camera's aspect
   ratio, portrait on a portrait screen.
 
+### Drive list loading
+
+The picker and drive settings show “Loading drives…” while reading the list
+and “Syncing drives…” while a sync can add entries. Keep search and any
+available rows usable. Hold back empty results and starter content until the
+relevant work settles. An offline device can still show its local drives.
+
+Flutter watches the host's `sync` and `drives` jobs and reads the list again
+when the last job finishes. A failed list read offers a retry. Web and
+desktop wait for both the private drive and its saved list. They track
+WebSocket sync per drive, desktop pairing and manual sync, and Cloud Vault
+restores. Background reconnects inside the native daemon have no webview
+event. Ordinary saves and avatar loads do not start a drive spinner.
+
 ### Background sync on the phone (2026-12-03)
 
 The Flutter app registers one periodic task (`flutter/lib/atomic/background_sync.dart`,

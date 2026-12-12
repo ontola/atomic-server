@@ -43,6 +43,13 @@ RecentResource _res(String subject, String title) => (
       picture: null,
     );
 
+class _LiveDrives extends FakeApi {
+  _LiveDrives() : super(driveList: [_alpha]);
+
+  @override
+  final ValueNotifier<int> storeChanges = ValueNotifier(0);
+}
+
 FakeApi _api({Map<String, List<DriveChild>>? children}) => FakeApi(
       driveList: const [_alpha, _beta, _gamma],
       childrenOf: children ??
@@ -161,6 +168,149 @@ void main() {
   });
 
   group('the quick drive switcher', () {
+    testWidgets('a pending read replaces the empty state, including in search',
+        (tester) async {
+      final gate = Completer<void>();
+      final api = _api()..drivesGate = gate.future;
+      await tester.pumpWidget(app(ChatsScreen(drive: 'did:ad:a', api: api)));
+      await tester.tap(find.byKey(const Key('current-drive-switch')));
+      await tester.pump();
+      expect(find.text('Loading drives…'), findsOneWidget);
+      expect(find.byKey(const Key('drive-switcher-empty')), findsNothing);
+      await tester.enterText(
+          find.byKey(const Key('drive-switcher-search')), 'beta');
+      await tester.pump();
+      expect(find.text('No drives match'), findsNothing);
+      gate.complete();
+      await tester.pumpAndSettle();
+      expect(find.text('Loading drives…'), findsNothing);
+      expect(find.text('Beta'), findsOneWidget);
+      expect(find.text('Gamma'), findsNothing);
+    });
+
+    testWidgets('sync keeps partial rows usable and refreshes the open picker',
+        (tester) async {
+      _size(tester, const Size(393, 851));
+      final api = _LiveDrives();
+      await _home(tester, api, brightness: Brightness.dark);
+      final sync = BackgroundActivity.instance.begin('sync');
+      final drives = BackgroundActivity.instance.begin('drives');
+      addTearDown(sync.end);
+      addTearDown(drives.end);
+      await tester.pump();
+      await tester.pump();
+      expect(find.text('Syncing…'), findsOneWidget);
+      expect(find.byKey(const Key('drive-tree-empty')), findsNothing);
+      expect(find.byKey(const Key('drive-new-row')), findsOneWidget);
+      await tester.tap(find.byKey(const Key('current-drive-switch')));
+      await tester.pump();
+      expect(find.text('Syncing drives…'), findsOneWidget);
+      expect(find.bySemanticsLabel('Syncing drives…'), findsOneWidget);
+      expect(find.text('No other drives'), findsNothing);
+      sync.end();
+      api.driveList.add(_beta);
+      api.storeChanges.value++;
+      api.storeChanges.value++;
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.pump();
+      expect(api.drivesCalls, 2);
+      expect(find.text('Beta'), findsOneWidget);
+      expect(find.text('Syncing drives…'), findsOneWidget);
+      await tester.enterText(
+          find.byKey(const Key('drive-switcher-search')), 'gamma');
+      await tester.pump();
+      expect(find.text('No drives match'), findsNothing);
+
+      // The final read may itself take time after the last task finishes.
+      final gate = Completer<void>();
+      api.drivesGate = gate.future;
+      drives.end();
+      await tester.pump();
+      await tester.pump();
+      expect(find.text('Loading drives…'), findsOneWidget);
+      api.driveList.add(_gamma);
+      gate.complete();
+      await tester.pumpAndSettle();
+      expect(find.text('Gamma'), findsOneWidget);
+      expect(find.text('Beta'), findsNothing);
+      expect(find.text('Syncing drives…'), findsNothing);
+      expect(find.text('Loading drives…'), findsNothing);
+      expect(api.drivesCalls, 3);
+    });
+
+    testWidgets('idle or unrelated work allows an empty result', (tester) async {
+      final api = _LiveDrives();
+      await _home(tester, api);
+      final picture = BackgroundActivity.instance.begin('pictures');
+      addTearDown(picture.end);
+      await tester.tap(find.byKey(const Key('current-drive-switch')));
+      await tester.pumpAndSettle();
+      expect(find.text('No other drives'), findsOneWidget);
+      expect(find.text('Syncing drives…'), findsNothing);
+      // A server update can arrive after discovery finishes.
+      api.driveList.add(_beta);
+      api.storeChanges.value++;
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.pumpAndSettle();
+      expect(find.text('Beta'), findsOneWidget);
+    });
+
+    testWidgets('a timed-out read can be retried and a late error stays stale',
+        (tester) async {
+      final gate = Completer<void>();
+      final api = _api()..drivesGate = gate.future;
+      await tester.pumpWidget(app(ChatsScreen(drive: 'did:ad:a', api: api)));
+      await tester.tap(find.byKey(const Key('current-drive-switch')));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 31));
+      await tester.pump();
+      expect(find.text('Retry'), findsOneWidget);
+      api.drivesGate = null;
+      await tester.tap(find.text('Retry'));
+      await tester.pumpAndSettle();
+      gate.completeError(StateError('late failure'));
+      await tester.pumpAndSettle();
+      expect(find.text('Beta'), findsOneWidget);
+      expect(find.text('Retry'), findsNothing);
+    });
+
+    testWidgets('a failed read offers retry instead of an empty list',
+        (tester) async {
+      final gate = Completer<void>();
+      final api = _api()..drivesGate = gate.future;
+      await tester.pumpWidget(app(ChatsScreen(drive: 'did:ad:a', api: api)));
+      await tester.tap(find.byKey(const Key('current-drive-switch')));
+      await tester.pump();
+      gate.completeError(StateError('read failed'));
+      await tester.pumpAndSettle();
+      expect(find.text('Couldn’t load drives'), findsOneWidget);
+      expect(find.text('No other drives'), findsNothing);
+      api.drivesGate = null;
+      await tester.tap(find.text('Retry'));
+      await tester.pumpAndSettle();
+      expect(find.text('Beta'), findsOneWidget);
+      expect(find.text('Couldn’t load drives'), findsNothing);
+    });
+
+    testWidgets('Manage drives follows the same sync through completion',
+        (tester) async {
+      final api = _LiveDrives();
+      await _home(tester, api);
+      final task = BackgroundActivity.instance.begin('drives');
+      addTearDown(task.end);
+      await tester.tap(find.byKey(const Key('current-drive-switch')));
+      await tester.pump();
+      await tester.tap(find.byKey(const Key('drive-switcher-manage')));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.text('Syncing drives…'), findsOneWidget);
+      api.driveList.add(_beta);
+      task.end();
+      await tester.pumpAndSettle();
+      expect(find.text('Syncing drives…'), findsNothing);
+      expect(find.text('Beta'), findsOneWidget);
+    });
+
     for (final size in [const Size(393, 851), const Size(1000, 800)]) {
       testWidgets(
           'replaces the sidebar in place at $size: no sheet, no popover',

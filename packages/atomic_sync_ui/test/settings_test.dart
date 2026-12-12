@@ -12,6 +12,7 @@ class TestBackend extends AtomicSettingsBackend {
   int paired = 0;
   final names = {'drive-a': 'Music', 'drive-b': 'Drawings'};
   Completer<List<String>>? pending;
+  Completer<String>? pendingName;
   bool signingIn = false;
   bool inviting = false;
   bool failInvite = false;
@@ -57,7 +58,10 @@ class TestBackend extends AtomicSettingsBackend {
   @override
   String? getActiveDrive() => active;
   @override
-  Future<String> getDriveName(String drive) async => names[drive]!;
+  Future<String> getDriveName(String drive) async {
+    if (drive == 'drive-b' && pendingName != null) return pendingName!.future;
+    return names[drive]!;
+  }
   @override
   Future<void> createDrive(String name) async {
     names['drive-${names.length}'] = name;
@@ -147,6 +151,89 @@ void main() {
     final backend = TestBackend()..names['drive-a'] = '';
     await showSettings(tester, backend);
     expect(find.text('Drive'), findsNWidgets(2));
+  });
+
+  testWidgets('an open picker updates as the list and names arrive',
+      (tester) async {
+    final backend = TestBackend()
+      ..pending = Completer<List<String>>()
+      ..pendingName = Completer<String>();
+    await tester.pumpWidget(
+        MaterialApp(home: Scaffold(body: AtomicUserPanel(backend: backend))));
+    await tester.pump();
+    await tester.tap(find.text('Drive').last);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
+    expect(find.text('Loading'), findsOneWidget);
+    expect(find.text('New drive'), findsOneWidget);
+    expect(find.text('No drive'), findsNothing);
+
+    backend.pending!.complete(['drive-a', 'drive-b']);
+    await tester.pump();
+    expect(find.text('Music'), findsNWidgets(2));
+    expect(find.text('Loading'), findsOneWidget);
+    expect(find.textContaining('not on this device yet'), findsNothing);
+
+    backend.pendingName!.complete('Drawings');
+    await tester.pumpAndSettle();
+    expect(find.text('Loading'), findsNothing);
+    await tester.tap(find.text('Drawings'));
+    await tester.pumpAndSettle();
+    expect(backend.active, 'drive-b');
+  });
+
+  testWidgets('sync keeps choices, re-reads on completion and offers a retry',
+      (tester) async {
+    final backend = TestBackend();
+    Widget panel(bool syncing) => MaterialApp(
+        home: Scaffold(
+            body: AtomicUserPanel(backend: backend, syncingDrives: syncing)));
+    await tester.pumpWidget(panel(false));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Drive'));
+    await tester.pumpAndSettle();
+    await tester.pumpWidget(panel(true));
+    await tester.pump();
+    expect(find.text('Syncing…'), findsOneWidget);
+    expect(find.text('Drawings'), findsOneWidget);
+
+    backend.failLoad = true;
+    await tester.pumpWidget(panel(false));
+    await tester.pumpAndSettle();
+    expect(find.text('Syncing…'), findsNothing);
+    expect(find.text('Could not load drives'), findsOneWidget);
+    expect(find.text('Drawings'), findsOneWidget);
+    expect(find.text('No drive'), findsNothing);
+
+    backend.failLoad = false;
+    backend.names['drive-c'] = 'Photos';
+    await tester.tap(find.text('Try again'));
+    await tester.pumpAndSettle();
+    expect(find.text('Could not load drives'), findsNothing);
+    expect(find.text('Photos'), findsOneWidget);
+  });
+
+  testWidgets('a stalled list can be retried and a late reply is ignored',
+      (tester) async {
+    final old = Completer<List<String>>();
+    final backend = TestBackend()..pending = old;
+    await tester.pumpWidget(
+        MaterialApp(home: Scaffold(body: AtomicUserPanel(backend: backend))));
+    await tester.pump();
+    await tester.tap(find.text('Drive').last);
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 31));
+    await tester.pumpAndSettle();
+    expect(find.text('Loading'), findsNothing);
+    expect(find.text('Could not load drives'), findsOneWidget);
+
+    backend.pending = null;
+    await tester.tap(find.text('Try again'));
+    await tester.pumpAndSettle();
+    old.complete([]);
+    await tester.pumpAndSettle();
+    expect(find.text('Drawings'), findsOneWidget);
+    expect(find.text('No drive'), findsNothing);
   });
 
   testWidgets('failed drive switch keeps the active one and says so',

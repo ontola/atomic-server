@@ -939,6 +939,14 @@ Two things worth knowing about the runners:
 
 ## Sync and pairing
 
+### Drive list loading
+
+| Flow | Where |
+|---|---|
+| Search during an initial read, select partial results during sync, refresh Manage drives, retry after a timeout and ignore stale replies | `packages/atomic_chat/test/drive_home_test.dart`, `packages/atomic_sync_ui/test/settings_test.dart` |
+| Wait for the saved list and drive names, keep partial results usable, defer empty content and settle on error or sign-out | `browser/data-browser/src/components/SideBar/DriveSwitcher.test.tsx`, `browser/data-browser/src/views/Drive/DrivePage.test.tsx` |
+| Concurrent drive syncs, cancelled and refused probes, desktop pairing cleanup | `browser/lib/src/store.test.ts`, `browser/lib/src/websockets.test.ts`, `browser/data-browser/src/helpers/pairing.test.ts` |
+
 ### Protocol — well covered
 
 | Flow | Where |

@@ -1,4 +1,4 @@
-import { useArray, useResource, useStore } from '@tomic/react';
+import { useArray, useResourceSnapshot, useStore } from '@tomic/react';
 import { useCallback } from 'react';
 import { canonicalizeScheme } from '@tomic/lib';
 import { usePrivateDrive } from './usePrivateDrive';
@@ -13,9 +13,9 @@ const arrayOpts = { commit: true } as const;
  * drive is the one space the user owns and syncs everywhere. The targets they
  * point at may live on any drive/server and are resolved per-pointer.
  *
- * Returns `[list, add, remove]`. When there is no personal drive (signed out /
- * not yet provisioned) the list is empty and add/remove surface an error
- * rather than failing silently.
+ * The list loads in two steps, resolving the private drive and reading its
+ * array. Without a private drive (signed out or not yet provisioned), the list
+ * is empty and add/remove surface an error.
  */
 export function usePrivateDriveList(
   property: string,
@@ -23,10 +23,15 @@ export function usePrivateDriveList(
   list: string[],
   add: (subject: string) => void,
   remove: (subject: string) => void,
+  status: { privateDrive?: string; loading: boolean },
 ] {
   const store = useStore();
-  const { privateDrive } = usePrivateDrive();
-  const driveResource = useResource(privateDrive);
+  const { privateDrive, loading: resolving } = usePrivateDrive();
+  const {
+    resource: driveResource,
+    loading,
+    error,
+  } = useResourceSnapshot(privateDrive);
   const [list, setList] = useArray(driveResource, property, arrayOpts);
 
   const persist = useCallback(
@@ -72,5 +77,13 @@ export function usePrivateDriveList(
     [list, persist],
   );
 
-  return [privateDrive ? list : [], add, remove];
+  return [
+    privateDrive ? list : [],
+    add,
+    remove,
+    {
+      privateDrive,
+      loading: resolving || (!!privateDrive && loading && !error),
+    },
+  ];
 }

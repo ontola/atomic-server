@@ -33,25 +33,8 @@ import 'login_screen.dart';
 const _storageExpandedKey = 'sync_storage_expanded';
 
 /// What the app does in the background; counts only while it is shown.
-class _BackgroundActivityRow extends StatefulWidget {
+class _BackgroundActivityRow extends StatelessWidget {
   const _BackgroundActivityRow();
-
-  @override
-  State<_BackgroundActivityRow> createState() => _BackgroundActivityRowState();
-}
-
-class _BackgroundActivityRowState extends State<_BackgroundActivityRow> {
-  @override
-  void initState() {
-    super.initState();
-    BackgroundActivity.instance.start();
-  }
-
-  @override
-  void dispose() {
-    BackgroundActivity.instance.stop();
-    super.dispose();
-  }
 
   @override
   Widget build(BuildContext context) => ValueListenableBuilder<BackgroundState>(
@@ -191,6 +174,28 @@ class SyncScreen extends StatefulWidget {
 class _SyncScreenState extends State<SyncScreen> {
   late final shared.AtomicSettingsBackend _backend =
       widget.backend ?? AppSettingsBackend();
+  final _activity = BackgroundActivity.instance;
+  late bool _syncingDrives;
+
+  @override
+  void initState() {
+    super.initState();
+    _activity.start();
+    _syncingDrives = _activity.value.syncingDrives;
+    _activity.addListener(_syncChanged);
+  }
+
+  void _syncChanged() {
+    final syncing = _activity.value.syncingDrives;
+    if (syncing != _syncingDrives) setState(() => _syncingDrives = syncing);
+  }
+
+  @override
+  void dispose() {
+    _activity.removeListener(_syncChanged);
+    _activity.stop();
+    super.dispose();
+  }
 
   /// The agent's profile: the native editor when the backend can save it,
   /// else the agent's own page in the embedded web renderer.
@@ -301,6 +306,7 @@ class _SyncScreenState extends State<SyncScreen> {
           padding: readableHorizontalPadding(box.maxWidth),
           child: shared.AtomicUserPanel(
             backend: _backend,
+            syncingDrives: _syncingDrives,
             avatarBuilder: (agent, radius) =>
                 agentAvatar(agent, radius: radius),
             openProfile: _openProfile,

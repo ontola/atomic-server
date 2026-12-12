@@ -252,6 +252,31 @@ class CurrentDriveHeader extends StatelessWidget {
   }
 }
 
+/// Shared by the switcher, Manage drives and an empty drive tree.
+class DriveProgress extends StatelessWidget {
+  final String label;
+
+  const DriveProgress(this.label, {super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final color = context.appColors.textSecondary;
+    return Semantics(
+      liveRegion: true,
+      label: label,
+      excludeSemantics: true,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+        child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+          AtomicSpinner(size: 24, color: color),
+          const SizedBox(width: 8),
+          Flexible(child: Text(label, style: TextStyle(color: color))),
+        ]),
+      ),
+    );
+  }
+}
+
 /// The drive switcher: a search field, every other drive as a full-width
 /// row (a tap makes it the current drive and opens it) and "Manage
 /// drives…" and "New drive" at the bottom. The current drive is in the
@@ -263,6 +288,9 @@ class CurrentDriveHeader extends StatelessWidget {
 class DriveSwitcherContent extends StatefulWidget {
   final List<DriveInfo> drives;
   final String current;
+
+  /// Shown in place of an empty result, or above the available rows.
+  final Widget? status;
 
   /// A drive was tapped: switch to it and open it.
   final ValueChanged<DriveInfo> onSelect;
@@ -277,6 +305,7 @@ class DriveSwitcherContent extends StatefulWidget {
     this.fill = false,
     required this.drives,
     required this.current,
+    this.status,
     required this.onSelect,
     this.onManage,
     this.onNew,
@@ -358,19 +387,21 @@ class _DriveSwitcherContentState extends State<DriveSwitcherContent> {
         if (widget.onNew != null)
           _action(Icons.add, 'New drive', widget.onNew!,
               const Key('drive-switcher-new')),
+        if (shown.isNotEmpty && widget.status != null) widget.status!,
         Flexible(
           fit: widget.fill ? FlexFit.tight : FlexFit.loose,
           child: shown.isEmpty
-              ? Padding(
-                  padding: const EdgeInsets.all(24),
-                  child: Center(
-                    child: Text(
-                        _query.text.trim().isEmpty
-                            ? 'No other drives'
-                            : 'No drives match',
-                        key: const Key('drive-switcher-empty'),
-                        style: TextStyle(color: c.textSecondary)),
-                  ),
+              ? Center(
+                  child: widget.status ??
+                      Padding(
+                        padding: const EdgeInsets.all(24),
+                        child: Text(
+                            _query.text.trim().isEmpty
+                                ? 'No other drives'
+                                : 'No drives match',
+                            key: const Key('drive-switcher-empty'),
+                            style: TextStyle(color: c.textSecondary)),
+                      ),
                 )
               : ListView.builder(
                   shrinkWrap: !widget.fill,
@@ -460,6 +491,7 @@ String driveTreeOpenKey(String drive) => 'drive_tree_open_${driveKeyOf(drive)}';
 class DriveTree extends StatefulWidget {
   final AssistantApi api;
   final String drive;
+  final bool syncing;
 
   /// A row was tapped (not its chevron): open the resource.
   final ValueChanged<DriveChild> onOpen;
@@ -471,6 +503,7 @@ class DriveTree extends StatefulWidget {
     super.key,
     required this.api,
     required this.drive,
+    this.syncing = false,
     required this.onOpen,
     required this.onNew,
   });
@@ -925,7 +958,8 @@ class DriveTreeState extends State<DriveTree> {
     final c = context.appColors;
     final root = _levels[widget.drive];
     final items = _flatten();
-    final rootEmpty = root?.data != null && root!.data!.children.isEmpty;
+    final rootEmpty =
+        root?.error == null && root?.data?.children.isEmpty == true;
     return KeyedSubtree(
       key: const Key('drive-tree'),
       child: ListView.builder(
@@ -940,6 +974,8 @@ class DriveTreeState extends State<DriveTree> {
             };
           }
           if (rootEmpty && i == items.length) {
+            if (widget.syncing) return const DriveProgress('Syncing…');
+            if (root!.loading) return const DriveProgress('Loading…');
             return Padding(
               padding: const EdgeInsets.all(24),
               child: Center(

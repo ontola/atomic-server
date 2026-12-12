@@ -4,6 +4,7 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 ## UNRELEASED
 
+- Web and desktop drive pickers and settings show when drives are loading or syncing. You can open drives as they arrive, and empty lists and search results wait for the sync to finish.
 - Drive lists: the drive picker and Settings > Drives show the same drives, in the same order (private drive first, then most recently visited), with the drive's emoji or logo and a hosting label. A drive on a Cloud Server just says "Cloud server". Right-click a drive to remove it from your list, or to delete a drive that no server hosts (asking first, and saying when it exists only on this device). Drives that fail to load show muted and can be removed. The Cloud Vault and Cloud Server card moved from Account to Sync & devices; Profile is now "Profile & account" and the rest of Account is "Security".
 - When incoming changes cannot be merged into a resource that has edits not yet sent, the local document and its edits are kept and the error is reported, instead of the document being replaced.
 - When the local database's WASM crashes (a Rust panic or abort in the worker), the tab starts a fresh database worker instead of leaving every later read to time out with "ClientDb worker did not answer ... within 10s". The requests the crashed worker held fail at once; after three crashes the tab stops using the local database and reads from the server.
