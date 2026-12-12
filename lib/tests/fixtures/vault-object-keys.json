@@ -1,0 +1,14 @@
+[
+  ["vault/p/checkpoints/ckpt-000003.image/000002", "vault/p/checkpoints/ckpt-000003.loro", 2],
+  ["vault/p/lanes/abc/seg-000012.part/000000", "vault/p/lanes/abc/seg-000012.pack", 0],
+  ["vault/p/lanes/abc/seg-9.part/000031", "vault/p/lanes/abc/seg-9.pack", 31],
+  ["vault/p/checkpoints/ckpt-1000001.image/000010", "vault/p/checkpoints/ckpt-1000001.loro", 10],
+  ["vault/p/checkpoints/ckpt-000003.loro", "vault/p/checkpoints/ckpt-000003.loro", null],
+  ["vault/p/lanes/abc/seg-000012.pack", "vault/p/lanes/abc/seg-000012.pack", null],
+  ["vault/p/blobs/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/000000", "vault/p/blobs/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/000000", null],
+  ["vault/p/lanes/abc/seg-000012.part/1", "vault/p/lanes/abc/seg-000012.part/1", null],
+  ["vault/p/checkpoints/ckpt-9.image/00000x", "vault/p/checkpoints/ckpt-9.image/00000x", null],
+  ["vault/p/lanes/abc/other-2.part/000001", "vault/p/lanes/abc/other-2.part/000001", null],
+  ["vault/p/checkpoints/ckpt-invalid.image/000002", "vault/p/checkpoints/ckpt-invalid.image/000002", null],
+  ["vault/p/lanes//seg-12.part/000014", "vault/p/lanes//seg-12.part/000014", null]
+]
