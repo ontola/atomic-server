@@ -430,18 +430,15 @@ fn a_jq_program_has_a_size_and_a_depth() {
     assert!(!result.stderr.contains("unexpectedly"), "{}", result.stderr);
 }
 
-/// How far past the deadline one step may run. The longest thing that
-/// cannot be interrupted is one search of a pattern (see `pattern.rs`); an
-/// unoptimized build is several times slower than the server's, and a busy
-/// CI machine slower again: develop overshot a 3 s allowance by 1 to 2 s.
-/// The steps are built to run far longer than that without the deadline,
-/// so 10 s still tells the two apart.
+/// How far past the deadline one step may run on a quiet machine. The
+/// longest thing that cannot be interrupted is one search of a pattern (see
+/// `pattern.rs`), and an unoptimized build is several times slower than the
+/// server's. A busy machine gets more, by as much as it is slower
+/// (`pace.rs`): develop overshot 3 s by 1 to 2 s on a runner doing other
+/// work. The steps run far longer than this without the deadline, which
+/// `the_slow_steps_are_slow_without_a_deadline` measures.
 fn tolerance() -> std::time::Duration {
-    std::time::Duration::from_millis(if cfg!(debug_assertions) {
-        10_000
-    } else {
-        3_000
-    })
+    std::time::Duration::from_millis(3_000)
 }
 
 /// Scripts whose time goes into one command, or one expansion: the
@@ -569,7 +566,7 @@ fn slow_steps() -> Vec<(&'static str, String)> {
     ] {
         steps.push((
             name,
-            format!("printf '%0500000d' 1 > f; {command} {often} >/dev/null"),
+            format!("printf '%01500000d' 1 > f; {command} {often} >/dev/null"),
         ));
     }
     // A set of class openers that never close: found by the property test.
@@ -652,9 +649,11 @@ fn one_slow_step_ends_within_the_deadline() {
     };
     let mut slowest = (std::time::Duration::ZERO, "");
     for (name, script) in slow_steps() {
+        let pace = super::pace::Pace::start();
         let started = std::time::Instant::now();
         let result = run_with(&script, limits.clone());
         let took = started.elapsed();
+        let most = std::time::Duration::from_millis(1_000) + pace.allow(tolerance());
         if took > slowest.0 {
             slowest = (took, name);
         }
@@ -669,12 +668,42 @@ fn one_slow_step_ends_within_the_deadline() {
                 .replace('\n', " ")
         );
         assert!(
-            took < std::time::Duration::from_millis(1_000) + tolerance(),
-            "{name} took {took:?}: {}",
+            took < most,
+            "{name} took {took:?}, allowed {most:?}: {}",
             result.stderr.chars().take(200).collect::<String>()
         );
     }
     println!("STEP slowest: {} at {:?}", slowest.1, slowest.0);
+}
+
+/// What gives `one_slow_step_ends_within_the_deadline` its meaning: given
+/// 20 s instead of 1 s, a step either ends at a limit of its own well within
+/// what that test allows (which is as good as the deadline), or runs at
+/// least half again as long as that test allows, so that there it was
+/// stopped and not just quick. A step in between would pass that test whether the
+/// deadline held or not. Takes minutes, so it runs by hand:
+/// `cargo test -p atomic_lib --features db-redb,shell --lib the_slow_steps -- --ignored --nocapture`
+#[test]
+#[ignore = "takes minutes; run by hand after changing slow_steps or tolerance"]
+fn the_slow_steps_are_slow_without_a_deadline() {
+    let limits = Limits {
+        max_millis: 20_000,
+        ..Limits::default()
+    };
+    let allowed = std::time::Duration::from_millis(1_000) + tolerance();
+    let mut between = Vec::new();
+    for (name, script) in slow_steps() {
+        let pace = super::pace::Pace::start();
+        let started = std::time::Instant::now();
+        run_with(&script, limits.clone());
+        let took = started.elapsed();
+        println!("STEP given 20 s, {name}: {took:?}");
+        let quick = pace.allow(std::time::Duration::from_millis(1_500));
+        if took > quick && took < allowed.mul_f64(1.5) {
+            between.push(format!("{name} ({took:?})"));
+        }
+    }
+    assert!(between.is_empty(), "neither quick nor slow: {between:?}");
 }
 
 /// `|`, `;` and `&` start no word inside `[[ ]]`: the parser used to go

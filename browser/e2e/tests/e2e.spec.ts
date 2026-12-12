@@ -588,11 +588,6 @@ test.describe('data-browser', async () => {
 
     await openConfigureDrive(page);
     await expect(page.getByText('My drives', { exact: true })).toBeVisible();
-    // Personal and saved drives don't count as "recently visited"; with no
-    // other drives opened yet the section hides entirely.
-    await expect(
-      page.getByText('Recently visited', { exact: true }),
-    ).not.toBeVisible();
 
     const { driveTitle: secondDriveTitle } = await newDrive(page);
     await expect(currentDriveTitle(page)).toHaveText(secondDriveTitle);
@@ -609,7 +604,7 @@ test.describe('data-browser', async () => {
     await expect(currentDriveTitle(page)).toHaveText(initialDriveTitle ?? '');
   });
 
-  test('visiting a public drive adds it to Recently visited', async ({
+  test('visiting a public drive adds it to My drives', async ({
     page,
     browser,
   }) => {
@@ -626,8 +621,8 @@ test.describe('data-browser', async () => {
     test.slow();
 
     // This is independent of creating/switching our own drives above. Opening a
-    // drive that is neither personal nor saved lands it in Recently visited,
-    // which makes the section appear.
+    // drive that is neither personal nor saved still lists it, through the
+    // recently visited drives.
     const otherContext = await browser.newContext();
     const otherPage = await otherContext.newPage();
     await devDrive(otherPage);
@@ -637,7 +632,7 @@ test.describe('data-browser', async () => {
     await otherContext.close();
     await openConfigureDrive(page);
     await expect(
-      page.getByText('Recently visited', { exact: true }),
+      page.getByTestId('my-drives').locator(`[data-drive="${publicDrive}"]`),
     ).toBeVisible();
   });
 

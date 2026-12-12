@@ -62,6 +62,15 @@ vi.mock('@hooks/useSavedDriveToggle', () => ({
 vi.mock('@hooks/useDriveHistory', () => ({
   useDriveHistory: () => [[], () => undefined, () => undefined],
 }));
+vi.mock('@hooks/useDriveHostingStates', () => ({
+  useDriveHostingStates: () => ({
+    state: (subject: string) => ({
+      kind: 'local',
+      label: 'Local',
+      hint: `Hint for ${subject}.`,
+    }),
+  }),
+}));
 vi.mock('@hooks/useIsPrivateDrive', () => ({ useIsPrivateDrive: () => false }));
 vi.mock('@components/Drives/PrivateDriveBadge', () => ({
   PrivateDriveBadge: () => <span />,
@@ -152,6 +161,18 @@ describe('drive root file drops', () => {
         { optimistic: undefined },
       );
     },
+  );
+});
+
+it('shows where the drive is hosted next to its title, explained on hover', () => {
+  const html = renderToStaticMarkup(
+    <ThemeProvider theme={theme}>
+      <DrivePage resource={{ subject: 'did:ad:viewed-drive' } as never} />
+    </ThemeProvider>,
+  );
+
+  expect(html).toMatch(
+    /<h1>Drive title<\/h1><span title="Hint for did:ad:viewed-drive\."[^>]*>.*Local<\/span>/,
   );
 });
 

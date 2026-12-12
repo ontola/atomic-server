@@ -11,6 +11,18 @@ import 'package:http/testing.dart';
 void main() {
   final portal = Uri.parse('https://atomic.place');
 
+  test('requests email directly without a browser or agent', () async {
+    final client =
+        AtomicAccountClient(portal.toString(), client: MockClient((r) async {
+      expect(r.method, 'POST');
+      expect(r.url.toString(), 'https://atomic.place/api/signup');
+      expect(jsonDecode(r.body), {'email': 'alice@example.test'});
+      return http.Response('{}', 200);
+    }));
+    addTearDown(client.close);
+    await client.requestEmailSignIn(' alice@example.test ');
+  });
+
   group('SignInLink.parse', () {
     test('reads the token and invite of a portal sign-in link', () {
       final link = SignInLink.parse(
@@ -77,7 +89,8 @@ void main() {
       expect(jsonDecode(seen.first.body), {'token': 'link-token'});
       final saved = await store.read();
       expect(saved, isNotNull);
-      expect(jsonDecode(saved!), {'origin': 'https://atomic.place', 'cookie': 's1'});
+      expect(jsonDecode(saved!),
+          {'origin': 'https://atomic.place', 'cookie': 's1'});
       expect(AtomicAccountClient.sessionOrigin(saved).host, 'atomic.place');
     });
 

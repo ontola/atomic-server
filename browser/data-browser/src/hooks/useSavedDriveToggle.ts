@@ -3,8 +3,8 @@ import { useDriveHistory } from './useDriveHistory';
 import { useSavedDrives } from './useSavedDrives';
 
 /**
- * Whether `subject` is one of My drives, and a toggle for it. A drive leaves
- * Recently visited when it is saved and returns there when it is removed.
+ * Whether `subject` is one of My drives, and a toggle for it. Unsaving puts
+ * the drive in the history, so it stays in the drive list.
  */
 export function useSavedDriveToggle(
   subject: string,
