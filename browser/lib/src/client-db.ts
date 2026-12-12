@@ -183,23 +183,16 @@ export type ClientDbRow =
     }
   | { kind: 'jsonAd'; jsonAd: string; snapshot?: Uint8Array };
 
-type PendingPutItem =
-  | {
-      kind: 'jsonAd';
-      jsonAd: string;
-      snapshot?: Uint8Array;
-      outbox?: ClientDbOutboxWrite;
-    }
-  | {
-      kind: 'loro';
-      subject: string;
-      snapshot: Uint8Array;
-      lastCommit?: string;
-      replace?: boolean;
-      outbox?: ClientDbOutboxWrite;
-    };
+const batchPut = {
+  putResourceWithSnapshot: 'putResourcesWithSnapshots',
+  putLoroSnapshot: 'putLoroSnapshots',
+} as const satisfies Partial<Record<RpcType, RpcType>>;
 
-type PendingPut = PendingPutItem & {
+type SnapshotPut = keyof typeof batchPut;
+
+type PendingPut = {
+  type: SnapshotPut;
+  item: RpcReq<SnapshotPut>;
   resolve: () => void;
   reject: (e: unknown) => void;
 };
@@ -1148,7 +1141,11 @@ export class ClientDbWorker {
     snapshot?: Uint8Array,
     outbox?: ClientDbOutboxWrite,
   ): Promise<void> {
-    return this.queuePut({ kind: 'jsonAd', jsonAd, snapshot, outbox });
+    return this.queuePut('putResourceWithSnapshot', {
+      jsonAd,
+      snapshot,
+      outbox,
+    });
   }
 
   /**
@@ -1166,8 +1163,7 @@ export class ClientDbWorker {
     outbox?: ClientDbOutboxWrite,
     replace?: boolean,
   ): Promise<void> {
-    return this.queuePut({
-      kind: 'loro',
+    return this.queuePut('putLoroSnapshot', {
       subject,
       snapshot,
       lastCommit,
@@ -1179,9 +1175,12 @@ export class ClientDbWorker {
   // Writes made in the same tick leave as one message: a chunk of pushed
   // resources is applied in a loop, and one transaction per resource made a
   // 1200-folder first sync keep the worker busy for minutes.
-  private queuePut(item: PendingPutItem): Promise<void> {
+  private queuePut<K extends SnapshotPut>(
+    type: K,
+    item: RpcReq<K>,
+  ): Promise<void> {
     return new Promise<void>((resolve, reject) => {
-      this.pendingPuts.push({ ...item, resolve, reject });
+      this.pendingPuts.push({ type, item, resolve, reject });
 
       if (this.pendingPuts.length === 1) {
         queueMicrotask(() => this.flushPendingPuts());
@@ -1203,74 +1202,23 @@ export class ClientDbWorker {
     this.pendingPuts = [];
 
     for (let start = 0; start < batch.length; ) {
+      const { type, item } = batch[start];
       let end = start + 1;
+      while (end < batch.length && batch[end].type === type) end++;
 
-      while (end < batch.length && batch[end].kind === batch[start].kind) {
-        end++;
-      }
-
-      this.sendPutRun(batch.slice(start, end));
+      // Only payloads cross the worker or tab boundary. Every caller in
+      // this run waits for the same flush, including when it fails.
+      const run = batch.slice(start, end);
+      const message =
+        run.length === 1
+          ? { type, ...item }
+          : { type: batchPut[type], items: run.map(put => put.item) };
+      this.send(message).then(
+        () => run.forEach(put => put.resolve()),
+        e => run.forEach(put => put.reject(e)),
+      );
       start = end;
     }
-  }
-
-  private sendPutRun(run: PendingPut[]): void {
-    const first = run[0];
-    let message: Record<string, unknown>;
-
-    if (first.kind === 'loro') {
-      const items = run.filter(
-        (item): item is PendingPut & { kind: 'loro' } => item.kind === 'loro',
-      );
-      message =
-        items.length === 1
-          ? {
-              type: 'putLoroSnapshot',
-              subject: first.subject,
-              snapshot: first.snapshot,
-              lastCommit: first.lastCommit,
-              outbox: first.outbox,
-              replace: first.replace,
-            }
-          : {
-              type: 'putLoroSnapshots',
-              items: items.map(
-                ({ subject, snapshot, lastCommit, outbox, replace }) => ({
-                  subject,
-                  snapshot,
-                  lastCommit,
-                  outbox,
-                  replace,
-                }),
-              ),
-            };
-    } else {
-      const items = run.filter(
-        (item): item is PendingPut & { kind: 'jsonAd' } =>
-          item.kind === 'jsonAd',
-      );
-      message =
-        items.length === 1
-          ? {
-              type: 'putResourceWithSnapshot',
-              jsonAd: first.jsonAd,
-              snapshot: first.snapshot,
-              outbox: first.outbox,
-            }
-          : {
-              type: 'putResourcesWithSnapshots',
-              items: items.map(({ jsonAd, snapshot, outbox }) => ({
-                jsonAd,
-                snapshot,
-                outbox,
-              })),
-            };
-    }
-
-    this.send(message, true).then(
-      () => run.forEach(item => item.resolve()),
-      e => run.forEach(item => item.reject(e)),
-    );
   }
 
   /** The outbox rows stored for `agent`: one JSON value per subject. */
@@ -1836,9 +1784,8 @@ export class ClientDbWorker {
   private async send(
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     msg: Record<string, any>,
-    isPutBatch = false,
   ): Promise<unknown> {
-    if (!isPutBatch) this.flushPendingPuts();
+    if (this.pendingPuts.length) this.flushPendingPuts();
 
     // Websocket fanout can call into the DB before init() has resolved
     // (leadership election + leader announce takes a few ticks). Wait for
