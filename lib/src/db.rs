@@ -1786,6 +1786,28 @@ impl Db {
             .unwrap_or_default()
     }
 
+    fn save_opened_drives(&self, opened: &[String]) -> AtomicResult<()> {
+        self.kv.insert(
+            trees::Tree::PluginMeta,
+            b"opened_drives",
+            &serde_json::to_vec(opened)?,
+        )?;
+        Ok(())
+    }
+
+    /// Remove entries from this device's history without touching drive data.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn retain_opened_drives(&self, keep: impl Fn(&str) -> bool) -> AtomicResult<()> {
+        let mut opened = self.opened_drives();
+        let count = opened.len();
+        opened.retain(|d| keep(d));
+        if opened.len() != count {
+            self.save_opened_drives(&opened)?;
+            self.flush()?;
+        }
+        Ok(())
+    }
+
     /// Set the active drive subject. Persisted in the database.
     pub fn set_active_drive(&self, drive: &str) -> AtomicResult<()> {
         self.kv
@@ -1796,13 +1818,7 @@ impl Db {
         let mut opened = self.opened_drives();
         if !opened.iter().any(|d| d == drive) {
             opened.push(drive.to_string());
-            self.kv.insert(
-                trees::Tree::PluginMeta,
-                b"opened_drives",
-                serde_json::to_string(&opened)
-                    .unwrap_or_default()
-                    .as_bytes(),
-            )?;
+            self.save_opened_drives(&opened)?;
         }
         // Durable now: with Durability::None a freshly adopted drive is rolled
         // back on the next app kill, and the auto-connect loop (which needs an

@@ -30,6 +30,22 @@ pub(crate) async fn shared_drive() -> &'static str {
         .as_str()
 }
 
+#[tokio::test]
+async fn forgetting_a_drive_updates_the_picker_but_keeps_its_data() {
+    let home = shared_drive().await;
+    let _guard = PRIVATE_DRIVE.lock().await;
+    assert_eq!(private_drive_subject().await.unwrap(), home);
+    let previous = get_active_drive().unwrap();
+    let drive = create_drive("Picker test".into()).await.unwrap();
+    set_active_drive(previous).await.unwrap();
+    assert!(list_drives().await.unwrap().contains(&drive));
+
+    forget_drive(drive.clone()).await.unwrap();
+    assert!(!list_drives().await.unwrap().contains(&drive));
+    assert!(db().unwrap().has_resource_locally(&drive));
+    assert!(node().unwrap().outbox().has_pending(home));
+}
+
 /// The profile editor's save, through the bridge: the agent's name is in the
 /// store, in the agent the app shows, and in what the page reads.
 #[tokio::test]
