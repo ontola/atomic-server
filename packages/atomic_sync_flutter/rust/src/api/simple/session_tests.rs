@@ -204,6 +204,8 @@ async fn handles_on_other_files_sync_independently() {
 #[tokio::test]
 async fn the_free_functions_are_the_default_handle() {
     let drive = shared_drive().await.to_string();
+    // Closing the default session would also stop the real-server test's reconnect.
+    let _guard = super::tests::PRIVATE_DRIVE.lock().await;
     let default = AtomicStore::global().unwrap();
     // A write by a free function waits in the outbox of the default store
     // while its session is closed, and `close_ws_sync` is safe without one.
