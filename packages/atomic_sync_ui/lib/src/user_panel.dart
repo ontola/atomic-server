@@ -61,6 +61,7 @@ class AtomicUserPanel extends StatefulWidget {
     super.key,
     required this.backend,
     this.syncingDrives = false,
+    this.openDrives,
     this.avatarBuilder,
     this.openProfile,
     this.accountBuilder,
@@ -74,6 +75,9 @@ class AtomicUserPanel extends StatefulWidget {
 
   /// The host is syncing. Read the local drive list again when it finishes.
   final bool syncingDrives;
+
+  /// Opens the host's drive list. Standalone panels use their own picker.
+  final VoidCallback? openDrives;
 
   /// The circle for an identity; its picture, emoji or initial by default.
   final Widget Function(AtomicIdentity? agent, double radius)? avatarBuilder;
@@ -218,8 +222,10 @@ class _AtomicUserPanelState extends State<AtomicUserPanel> {
       _driveError = null;
     });
     try {
-      final drives =
-          await _backend.listDrives().timeout(const Duration(seconds: 30));
+      // When the host owns the picker, only the current drive needs a label.
+      final drives = widget.openDrives == null
+          ? await _backend.listDrives().timeout(const Duration(seconds: 30))
+          : [if (_activeDrive case final drive?) drive];
       if (!mounted || read != _driveRead) return;
       update(() => _drives = {for (final d in drives) d: _drives[d] ?? ''});
       await Future.wait(drives.map((d) async {
@@ -732,8 +738,7 @@ class _AtomicUserPanelState extends State<AtomicUserPanel> {
           ? t('Loading')
           : null;
 
-  /// One row: the current drive. It opens a sheet to switch, so the page
-  /// is not a list of every drive.
+  /// Open the drive list from the current drive.
   Widget _workspaceSwitcher(AppColors c) {
     final active = _activeDrive;
     final progress = _driveProgress;
@@ -754,9 +759,13 @@ class _AtomicUserPanelState extends State<AtomicUserPanel> {
                 excluding: active == null,
                 child: AtomicSpinner(size: 20, semanticsLabel: progress),
               ),
-            Icon(Icons.expand_more, size: 24, color: c.textSecondary),
+            Icon(
+              widget.openDrives == null ? Icons.expand_more : Icons.chevron_right,
+              size: 24,
+              color: c.textSecondary,
+            ),
           ]),
-          onTap: _pickWorkspace,
+          onTap: widget.openDrives ?? _pickWorkspace,
         ),
         if (_backend.inviteLink != null && active != null)
           SyncRow(

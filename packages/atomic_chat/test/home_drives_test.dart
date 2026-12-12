@@ -23,8 +23,7 @@ void main() {
         .pumpWidget(app(ChatsScreen(drive: 'did:ad:current', api: api)));
     await tester.pumpAndSettle();
 
-    // The current drive is the header; the switcher lists the others as
-    // given.
+    // The current drive heads the list, followed by the others as given.
     expect(find.byKey(const Key('current-drive-name')), findsOneWidget);
     expect(find.text('Zebra'), findsOneWidget);
     await tester.tap(find.byKey(const Key('current-drive-switch')));
@@ -32,8 +31,7 @@ void main() {
     double y(String s) => tester
         .getTopLeft(find.byKey(ValueKey('drive-switcher-row-did:ad:$s')))
         .dy;
-    expect(find.byKey(const ValueKey('drive-switcher-row-did:ad:current')),
-        findsNothing);
+    expect(y('current'), lessThan(y('used')));
     expect(y('used'), lessThan(y('never-a')));
     expect(y('never-a'), lessThan(y('never-b')));
   });

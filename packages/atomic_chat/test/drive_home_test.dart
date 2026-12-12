@@ -50,6 +50,29 @@ class _LiveDrives extends FakeApi {
   final ValueNotifier<int> storeChanges = ValueNotifier(0);
 }
 
+class _ManagedDrives extends FakeApi {
+  _ManagedDrives()
+      : super(driveList: [
+          _alpha,
+          _beta,
+          _gamma,
+          (subject: 'did:ad:other', name: 'Gamma', emoji: null, picture: null),
+        ]);
+
+  final removed = <String>[];
+  bool fail = false;
+
+  @override
+  Future<String> privateDriveSubject() async => 'atomic:b';
+
+  @override
+  Future<void> forgetDrive(String subject) async {
+    if (fail) throw StateError('write failed');
+    removed.add(subject);
+    driveList.removeWhere((d) => d.subject == subject);
+  }
+}
+
 FakeApi _api({Map<String, List<DriveChild>>? children}) => FakeApi(
       driveList: const [_alpha, _beta, _gamma],
       childrenOf: children ??
@@ -206,7 +229,7 @@ void main() {
       await tester.pump();
       expect(find.text('Syncing drives…'), findsOneWidget);
       expect(find.bySemanticsLabel('Syncing drives…'), findsOneWidget);
-      expect(find.text('No other drives'), findsNothing);
+      expect(find.byKey(const Key('drive-switcher-empty')), findsNothing);
       sync.end();
       api.driveList.add(_beta);
       api.storeChanges.value++;
@@ -238,14 +261,16 @@ void main() {
       expect(api.drivesCalls, 3);
     });
 
-    testWidgets('idle or unrelated work allows an empty result', (tester) async {
+    testWidgets(
+        'idle or unrelated work shows the current drive without a spinner',
+        (tester) async {
       final api = _LiveDrives();
       await _home(tester, api);
       final picture = BackgroundActivity.instance.begin('pictures');
       addTearDown(picture.end);
       await tester.tap(find.byKey(const Key('current-drive-switch')));
       await tester.pumpAndSettle();
-      expect(find.text('No other drives'), findsOneWidget);
+      expect(find.text('Alpha'), findsOneWidget);
       expect(find.text('Syncing drives…'), findsNothing);
       // A server update can arrive after discovery finishes.
       api.driveList.add(_beta);
@@ -284,31 +309,12 @@ void main() {
       gate.completeError(StateError('read failed'));
       await tester.pumpAndSettle();
       expect(find.text('Couldn’t load drives'), findsOneWidget);
-      expect(find.text('No other drives'), findsNothing);
+      expect(find.byKey(const Key('drive-switcher-empty')), findsNothing);
       api.drivesGate = null;
       await tester.tap(find.text('Retry'));
       await tester.pumpAndSettle();
       expect(find.text('Beta'), findsOneWidget);
       expect(find.text('Couldn’t load drives'), findsNothing);
-    });
-
-    testWidgets('Manage drives follows the same sync through completion',
-        (tester) async {
-      final api = _LiveDrives();
-      await _home(tester, api);
-      final task = BackgroundActivity.instance.begin('drives');
-      addTearDown(task.end);
-      await tester.tap(find.byKey(const Key('current-drive-switch')));
-      await tester.pump();
-      await tester.tap(find.byKey(const Key('drive-switcher-manage')));
-      await tester.pump();
-      await tester.pump(const Duration(seconds: 1));
-      expect(find.text('Syncing drives…'), findsOneWidget);
-      api.driveList.add(_beta);
-      task.end();
-      await tester.pumpAndSettle();
-      expect(find.text('Syncing drives…'), findsNothing);
-      expect(find.text('Beta'), findsOneWidget);
     });
 
     for (final size in [const Size(393, 851), const Size(1000, 800)]) {
@@ -331,8 +337,7 @@ void main() {
         expect(find.byKey(const Key('drive-tree-row-did:ad:z')), findsNothing);
         // It fills the body: the sidebar's width, from under the header down.
         final box = tester.getRect(find.byKey(const Key('drive-switcher')));
-        final header =
-            tester.getRect(find.byKey(const Key('current-drive-header')));
+        final header = tester.getRect(find.text('Drives'));
         final body = tester.getRect(find.byType(Scaffold).first);
         expect(box.left, body.left);
         expect(box.right, body.right);
@@ -342,10 +347,10 @@ void main() {
           expect(find.byKey(ValueKey('drive-switcher-row-${d.subject}')),
               findsOneWidget);
         }
-        // The current drive is in the header, not in the list.
         expect(find.byKey(const ValueKey('drive-switcher-row-did:ad:a')),
-            findsNothing);
-        expect(find.byKey(const Key('drive-switcher-manage')), findsOneWidget);
+            findsOneWidget);
+        expect(find.byIcon(Icons.check), findsOneWidget);
+        expect(find.text('Manage drives…'), findsNothing);
       });
     }
 
@@ -370,10 +375,30 @@ void main() {
       expect(find.byKey(const Key('drive-tree-row-did:ad:z')), findsOneWidget);
     });
 
+    testWidgets('search fits above a landscape keyboard during sync',
+        (tester) async {
+      _size(tester, const Size(640, 320));
+      await _home(tester, _api());
+      final task = BackgroundActivity.instance.begin('drives');
+      addTearDown(task.end);
+      await tester.tap(find.byKey(const Key('current-drive-switch')));
+      await tester.pump();
+      await tester.showKeyboard(find.byKey(const Key('drive-switcher-search')));
+      tester.view.viewInsets = const FakeViewPadding(bottom: 168);
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+      expect(find.text('Syncing drives…'), findsOneWidget);
+    });
+
     testWidgets('searching filters as you type', (tester) async {
       await _home(tester, _api());
       await tester.tap(find.byKey(const Key('current-drive-switch')));
       await tester.pumpAndSettle();
+      // The shared did:ad: prefix is not a match for the letter d.
+      await tester.enterText(
+          find.byKey(const Key('drive-switcher-search')), 'd');
+      await tester.pumpAndSettle();
+      expect(find.text('No drives match'), findsOneWidget);
       await tester.enterText(
           find.byKey(const Key('drive-switcher-search')), 'gam');
       await tester.pumpAndSettle();
@@ -426,32 +451,76 @@ void main() {
           expect(row.left, box.left);
           expect(row.height, greaterThanOrEqualTo(56));
         }
-        final manage =
-            tester.getRect(find.byKey(const Key('drive-switcher-manage')));
-        expect(manage.width, box.width);
       });
     }
 
-    testWidgets('keyboard and semantics', (tester) async {
+    testWidgets(
+        'keep current and private drives and confirm the exact duplicate',
+        (tester) async {
+      final api = _ManagedDrives();
+      await _home(tester, api);
+      await tester.tap(find.byKey(const Key('current-drive-switch')));
+      await tester.pumpAndSettle();
+      for (final name in ['Alpha', 'Beta']) {
+        await tester.tap(find.byTooltip('Actions for $name'));
+        await tester.pumpAndSettle();
+        expect(find.text('Open drive'), findsOneWidget);
+        expect(find.text('Remove from list…'), findsNothing);
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+      }
+
+      final search = find.byKey(const Key('drive-switcher-search'));
+      await tester.enterText(search, 'gam');
+      await tester.pumpAndSettle();
+      expect(find.text('Gamma'), findsNWidgets(2));
+      expect(find.text('did:ad:c'), findsOneWidget);
+      expect(find.text('did:ad:other'), findsOneWidget);
+
+      Future<void> confirm(String action) async {
+        await tester.tap(find.byTooltip('Actions for Gamma, did:ad:other'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Remove from list…'));
+        await tester.pumpAndSettle();
+        expect(
+            find.textContaining('contents will stay intact'), findsOneWidget);
+        await tester.tap(find.text(action));
+        await tester.pumpAndSettle();
+      }
+
+      await confirm('Cancel');
+      expect(api.removed, isEmpty);
+      api.fail = true;
+      await confirm('Remove from list');
+      expect(find.textContaining('Couldn’t remove'), findsOneWidget);
+      expect(find.text('Gamma'), findsNWidgets(2));
+      api.fail = false;
+      await confirm('Remove from list');
+      expect(api.removed, ['did:ad:other']);
+      expect(find.text('Gamma'), findsOneWidget);
+      expect(api.activeSet, isEmpty);
+      expect(tester.widget<TextField>(search).controller!.text, 'gam');
+      await tester.tap(find.byTooltip('Clear search'));
+      await tester.pumpAndSettle();
+      expect(find.text('Alpha'), findsOneWidget);
+      expect(find.text('Beta'), findsOneWidget);
+      expect(
+          find.byKey(const Key('drive-switcher-row-did:ad:c')), findsOneWidget);
+      expect(find.byKey(const Key('drive-switcher-row-did:ad:other')),
+          findsNothing);
+    });
+
+    testWidgets('the row and its actions have separate accessible targets',
+        (tester) async {
       final handle = tester.ensureSemantics();
       await _home(tester, _api());
       await tester.tap(find.byKey(const Key('current-drive-switch')));
       await tester.pumpAndSettle();
       expect(find.bySemanticsLabel('Switch to Beta'), findsOneWidget);
-      expect(find.bySemanticsLabel('Switch to Alpha'), findsNothing);
+      expect(find.byTooltip('Actions for Beta'), findsOneWidget);
+      expect(tester.getSize(find.byTooltip('Actions for Beta')).width,
+          greaterThanOrEqualTo(48));
       handle.dispose();
-    });
-
-    testWidgets('Manage drives… lists every drive on a page of its own',
-        (tester) async {
-      await _home(tester, _api());
-      await tester.tap(find.byKey(const Key('current-drive-switch')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('drive-switcher-manage')));
-      await tester.pumpAndSettle();
-      expect(find.byKey(const Key('drive-switcher')), findsNothing);
-      expect(find.text('Gamma'), findsOneWidget);
-      expect(find.text('Drives'), findsWidgets);
     });
   });
 

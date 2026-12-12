@@ -147,6 +147,26 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('a host drive list replaces the picker and its list read',
+      (tester) async {
+    final backend = TestBackend()
+      ..failLoad = true
+      ..inviting = true
+      ..opening = true;
+    var opened = 0;
+    await tester.pumpWidget(MaterialApp(
+        home: Scaffold(
+            body: AtomicUserPanel(
+                backend: backend, openDrives: () => opened++))));
+    await tester.pumpAndSettle();
+    expect(find.text('Invite someone'), findsOneWidget);
+    expect(find.text('Open an invite'), findsOneWidget);
+    await tester.tap(find.text('Music'));
+    await tester.pumpAndSettle();
+    expect(opened, 1);
+    expect(find.byType(BottomSheet), findsNothing);
+  });
+
   testWidgets('a drive without a name is called Drive', (tester) async {
     final backend = TestBackend()..names['drive-a'] = '';
     await showSettings(tester, backend);

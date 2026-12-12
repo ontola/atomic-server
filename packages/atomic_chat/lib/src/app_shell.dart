@@ -164,6 +164,10 @@ class ShellController extends ChangeNotifier {
     } else {
       goHome();
     }
+    if (section == HomeSection.drives) {
+      driveSwitcher.value = true;
+      return;
+    }
     sectionRequest.value =
         (section: section, n: (sectionRequest.value?.n ?? 0) + 1);
   }

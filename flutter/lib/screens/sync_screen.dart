@@ -9,7 +9,9 @@ import 'package:webview_flutter/webview_flutter.dart' show WebViewCookie;
 import 'package:atomic_chat/atomic_chat.dart'
     show
         AppTopBar,
+        HomeSection,
         ProfileAvatar,
+        ShellScope,
         readableHorizontalPadding,
         openFromList,
         ResourceView,
@@ -277,6 +279,7 @@ class _SyncScreenState extends State<SyncScreen> {
   @override
   Widget build(BuildContext context) {
     final c = shared.syncColors(context);
+    final shell = ShellScope.maybeOf(context);
     return Scaffold(
       backgroundColor: c.bgBody,
       // The user panel: the page is about you and your devices; the web
@@ -302,11 +305,14 @@ class _SyncScreenState extends State<SyncScreen> {
       ),
       // A tablet's detail pane: a readable column, centred.
       body: LayoutBuilder(
-        builder: (context, box) => Padding(
-          padding: readableHorizontalPadding(box.maxWidth),
-          child: shared.AtomicUserPanel(
+        builder: (context, box) {
+          Widget panel() => shared.AtomicUserPanel(
+            key: ValueKey(shell?.drive.value),
             backend: _backend,
             syncingDrives: _syncingDrives,
+            openDrives: shell == null
+                ? null
+                : () => shell.openHomeSection(HomeSection.drives),
             avatarBuilder: (agent, radius) =>
                 agentAvatar(agent, radius: radius),
             openProfile: _openProfile,
@@ -343,8 +349,16 @@ class _SyncScreenState extends State<SyncScreen> {
               saveExpanded: (v) async => (await SharedPreferences.getInstance())
                   .setBool(_storageExpandedKey, v),
             ),
-          ),
-        ),
+          );
+          // On a tablet the sidebar can change drives while User stays open.
+          return Padding(
+            padding: readableHorizontalPadding(box.maxWidth),
+            child: shell == null
+                ? panel()
+                : ListenableBuilder(
+                    listenable: shell.drive, builder: (context, _) => panel()),
+          );
+        },
       ),
     );
   }

@@ -402,6 +402,21 @@ Flutter Sync screen (`flutter/lib/screens/sync_screen.dart`,
 - **Pairing camera** (`scanner_frame.dart`): preview at the camera's aspect
   ratio, portrait on a portrait screen.
 
+### Flutter drive picker
+
+The drive header, the Home menu, the Drives panel’s full list and the profile
+all open the same sidebar view. On a phone it fills the screen above the bar.
+Hold the drive title or selector to switch to a recent drive, list all drives,
+start typing in search, or create a drive. Standalone settings panels without
+the app shell retain their own picker.
+
+The current drive has a check mark. A row changes the current drive. Its menu
+can open the drive page or remove the drive from the list. A confirmation
+shows the exact drive address. The private drive always stays listed. Switch
+away from the active drive before removing it. The host queues signed edits
+to the private drive and legacy agent lists and clears this device’s opened
+entry. The drive, resources and backups stay intact.
+
 ### Drive list loading
 
 The picker and drive settings show “Loading drives…” while reading the list

@@ -90,12 +90,8 @@ class ChatsScreen extends StatefulWidget {
 }
 
 class _ChatsScreenState extends State<ChatsScreen> {
-  // The sidebar and the separate Manage drives route follow the same read.
-  late final _driveReads = ValueNotifier((
-    read: _timed('drives', _loadDrives()),
-    syncing: BackgroundActivity.instance.value.syncingDrives,
-  ));
-  Future<List<DriveInfo>> get _drives => _driveReads.value.read;
+  late Future<List<DriveInfo>> _drives = _timed('drives', _loadDrives());
+  bool _syncingDrives = BackgroundActivity.instance.value.syncingDrives;
   Timer? _driveRefresh;
   int _readNumber = 0;
   bool _showDriveLoading = true;
@@ -165,14 +161,14 @@ class _ChatsScreenState extends State<ChatsScreen> {
 
   void _syncChanged() {
     final syncing = BackgroundActivity.instance.value.syncingDrives;
-    if (_driveReads.value.syncing == syncing) return;
+    if (_syncingDrives == syncing) return;
     // The avatar can start polling while the shell itself is being built.
     scheduleMicrotask(() {
       if (!mounted) return;
       final active = BackgroundActivity.instance.value.syncingDrives;
-      if (_driveReads.value.syncing == active) return;
+      if (_syncingDrives == active) return;
       if (active) {
-        _driveReads.value = (read: _drives, syncing: true);
+        setState(() => _syncingDrives = true);
       } else {
         // Read the final list before showing an empty state. A full reload
         // would start another background sync of conversations.
@@ -190,10 +186,10 @@ class _ChatsScreenState extends State<ChatsScreen> {
     final read = _loadDrives();
     // A cached failure can arrive before FutureBuilder subscribes next frame.
     read.ignore();
-    _driveReads.value = (
-      read: read,
-      syncing: BackgroundActivity.instance.value.syncingDrives,
-    );
+    setState(() {
+      _drives = read;
+      _syncingDrives = BackgroundActivity.instance.value.syncingDrives;
+    });
   }
 
   /// The store may have new conversations, messages or favorites (another
@@ -489,7 +485,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
     widget.api.storeChanges?.removeListener(_storeChanged);
     BackgroundActivity.instance.removeListener(_syncChanged);
     _driveRefresh?.cancel();
-    _driveReads.dispose();
+    _driveSearch.dispose();
     _shell?.drive.removeListener(_onShellDrive);
     _shell?.removeListener(_onShellChanged);
     _shell?.sectionRequest.removeListener(_onSectionRequest);
@@ -582,8 +578,8 @@ class _ChatsScreenState extends State<ChatsScreen> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _reloadQueued = false;
       if (!mounted) return;
+      _refreshDrives();
       setState(() {
-        _refreshDrives();
         _chats = widget.api.chats();
         _favorites = widget.api.favorites();
         _conversations = widget.api.conversations();
@@ -652,49 +648,21 @@ class _ChatsScreenState extends State<ChatsScreen> {
           (_) => _ListPage(
               title: id.title, count: count, item: item, empty: empty));
 
-  void _openDrives() => _openPage(
-      HomeSection.drives,
-      (_) => _withDrives((_, status) => _ListPage(
-            title: HomeSection.drives.title,
-            count: _driveList.length,
-            item: (i) => _driveRow(_driveList[i]),
-            empty: 'No drives yet',
-            status: status,
-          )));
-
-  Widget _withDrives(Widget Function(BuildContext, Widget? status) build) =>
-      ValueListenableBuilder(
-        valueListenable: _driveReads,
-        builder: (context, state, _) => FutureBuilder(
-          future: state.read,
-          builder: (_, snapshot) {
-            if (state.syncing) {
-              return build(context, const DriveProgress('Syncing drives…'));
-            }
-            if (snapshot.connectionState != ConnectionState.done) {
-              return build(context,
-                  _showDriveLoading ? const DriveProgress('Loading drives…') : null);
-            }
-            if (snapshot.hasError) {
-              return build(
-                context,
-                Wrap(
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  alignment: WrapAlignment.center,
-                  children: [
-                    const Text('Couldn’t load drives'),
-                    TextButton(
-                      onPressed: _refreshDrives,
-                      child: const Text('Retry'),
-                    ),
-                  ],
-                ),
-              );
-            }
-            return build(context, null);
-          },
-        ),
-      );
+  Widget? _driveStatus(AsyncSnapshot<List<DriveInfo>> snapshot) {
+    if (_syncingDrives) return const DriveProgress('Syncing drives…');
+    if (snapshot.connectionState != ConnectionState.done) {
+      return _showDriveLoading ? const DriveProgress('Loading drives…') : null;
+    }
+    if (!snapshot.hasError) return null;
+    return Wrap(
+      crossAxisAlignment: WrapCrossAlignment.center,
+      alignment: WrapAlignment.center,
+      children: [
+        const Text('Couldn’t load drives'),
+        TextButton(onPressed: _refreshDrives, child: const Text('Retry')),
+      ],
+    );
+  }
 
   /// The activity's full page.
   void _openActivityPage(HomeSection id) => _openPage(
@@ -789,17 +757,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
         emoji: d.emoji,
         image: ImageSource.of(d.picture),
         title: d.name.isEmpty ? 'Untitled drive' : d.name,
-        // The drive itself, drawn by the page: everything in it, read from
-        // the store with the same query the web app uses.
-        onTap: () => _push(
-            openResourceView(
-                api: widget.api,
-                drive: d.subject,
-                subject: d.subject,
-                title: d.name),
-            subject: d.subject,
-            // The drives' order follows the visit once it is left.
-            onLeave: () => noteDriveVisited(d.subject)),
+        onTap: () => _openDrivePage(d),
       );
 
   Widget _chatRow(ChatSummary chat) => ResourceRow(
@@ -1157,7 +1115,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
         key: _tree,
         api: widget.api,
         drive: _drive,
-        syncing: _driveReads.value.syncing,
+        syncing: _syncingDrives,
         onNew: _newInDrive,
         onOpen: (child) => _visit(
             openResourceView(
@@ -1227,40 +1185,59 @@ class _ChatsScreenState extends State<ChatsScreen> {
   final ValueNotifier<bool> _ownSwitcher = ValueNotifier(false);
   ValueNotifier<bool> get _switcher => _shell?.driveSwitcher ?? _ownSwitcher;
 
-  void _toggleSwitcher() => _switcher.value = !_switcher.value;
+  final _driveSearch = FocusNode();
 
-  /// The drive list, filling the sidebar. Whatever it does closes it first.
+  void _openDrives({bool search = false}) {
+    _switcher.value = true;
+    if (search) _driveSearch.requestFocus();
+  }
+
+  void _closeDrives() => _switcher.value = false;
+
+  /// After a removal, the host's list replaces all cached spellings of the
+  /// drive. An older in-flight read must not put it back.
+  Future<void> _forgetDrive(DriveInfo drive) async {
+    await widget.api.forgetDrive(drive.subject);
+    if (!mounted) return;
+    final key = driveKey(drive.subject);
+    _driveList = _driveList.where((d) => driveKey(d.subject) != key).toList();
+    knownDriveNames.remove(key);
+    _shell?.searchCache = null;
+    _refreshDrives(background: true);
+  }
+
   Widget _switcherBody(Widget? status) {
     final shell = _shell;
-    void closing(VoidCallback f) {
-      _switcher.value = false;
-      f();
-    }
-
     return PopScope(
       canPop: false,
       onPopInvokedWithResult: (didPop, _) {
-        if (!didPop) _switcher.value = false;
+        if (!didPop) _closeDrives();
       },
       child: DriveSwitcherContent(
-        fill: true,
         drives: _driveList,
-        status: status,
         current: _drive,
-        // On a phone only the sidebar changes: the drive page would cover
-        // the drive's tree just picked. Next to a detail pane the drive
-        // also opens there.
-        onSelect: (d) => closing(() async {
+        searchFocus: _driveSearch,
+        status: status,
+        privateDrive: widget.api.privateDriveSubject,
+        onRemove: _forgetDrive,
+        onClose: _closeDrives,
+        onOpen: (d) {
+          _closeDrives();
+          _openDrivePage(d);
+        },
+        onSelect: (d) async {
+          _closeDrives();
           await _selectDrive(d);
-          if (mounted &&
-              ShellScope.layoutOf(context) == ShellLayout.split) {
+          if (mounted && ShellScope.layoutOf(context) == ShellLayout.split) {
             _openDrivePage(d);
           }
-        }),
-        onManage: () => closing(() => _openSectionPage(HomeSection.drives)),
+        },
         onNew: shell == null
             ? null
-            : () => closing(ShellActions(widget.api, shell).newDrive),
+            : () {
+                _closeDrives();
+                ShellActions(widget.api, shell).newDrive();
+              },
       ),
     );
   }
@@ -1273,135 +1250,125 @@ class _ChatsScreenState extends State<ChatsScreen> {
     _enforceAccordion();
     return SidebarMetricsScope(
         child: SidebarIconsScope(
-            child: _withDrives((context, status) {
-        return Scaffold(
-          backgroundColor: c.bgBody,
-          appBar: AppTopBar(
-            compact: SidebarMetrics.of(context).compact,
-            titleWidget: Builder(
-              builder: (headerContext) => Align(
+            child: FutureBuilder(
+      future: _drives,
+      builder: (context, snapshot) => ValueListenableBuilder<bool>(
+        valueListenable: _switcher,
+        builder: (context, switching, _) {
+          if (switching) return _switcherBody(_driveStatus(snapshot));
+          final shell = _shell;
+          final drive = _currentDrive;
+          return Scaffold(
+            backgroundColor: c.bgBody,
+            appBar: AppTopBar(
+              compact: SidebarMetrics.of(context).compact,
+              titleWidget: Align(
                 alignment: Alignment.centerLeft,
                 child: CurrentDriveHeader(
-                  drive: _currentDrive,
-                  onTap: _toggleSwitcher,
-                  onOpen: _currentDrive == null
-                      ? null
-                      : () => _openDrivePage(_currentDrive!),
+                  drive: drive,
+                  onTap: _openDrives,
+                  onOpen: drive == null ? null : () => _openDrivePage(drive),
                   onDrop: (d) => _tree.currentState?.moveToRoot(d),
                   recent: _driveList,
-                  onPick: (d) {
-                    _switcher.value = false;
-                    _selectDrive(d);
-                  },
-                  onNew: _shell == null
+                  onPick: _selectDrive,
+                  onList: _openDrives,
+                  onSearch: () => _openDrives(search: true),
+                  onNew: shell == null
                       ? null
-                      : () {
-                          _switcher.value = false;
-                          ShellActions(widget.api, _shell!).newDrive();
-                        },
+                      : ShellActions(widget.api, shell).newDrive,
                 ),
               ),
             ),
-          ),
-          // The app's overscroll stretch.
-          body: ValueListenableBuilder<bool>(
-            valueListenable: _switcher,
-            builder: (context, switching, _) => switching
-                ? _switcherBody(status)
-                : ScrollConfiguration(
-                    behavior: ScrollConfiguration.of(context)
-                        .copyWith(physics: const AppScrollPhysics()),
-                    // Sideways the camera cutout is at a side: the rows (ListTiles)
-                    // keep out of it, and so do the headings.
-                    child: SafeArea(
-                      top: false,
-                      bottom: false,
-                      child: LayoutBuilder(builder: (context, box) {
-                        final shown = _panelIds(split);
-                        final open = [
-                          for (final s in shown)
-                            if (!_layout.collapsed.contains(s)) s
-                        ];
-                        final room =
-                            box.maxHeight.isFinite ? box.maxHeight : 600.0;
-                        final m = SidebarMetrics.of(context);
-                        final scale = math.max(
-                            1.0, MediaQuery.textScalerOf(context).scale(1));
-                        // Upper bounds of what a panel needs: its heading, up to
-                        // _homeItems rows (two lines with a caption on touch) and a
-                        // "Show all" row. A panel this tall never scrolls.
-                        final headerH =
-                            (m.compact ? m.headerHeight : 48.0) * scale + 1;
-                        final rowH = (m.compact ? m.rowHeight : 72.0) * scale;
-                        final showAllH =
-                            (m.compact ? m.rowHeight : 48.0) * scale;
-                        final natural = rowH * _homeItems + showAllH;
-                        final headers =
-                            headerH * shown.where(_takesRoom).length;
-                        // The panels come first, so they never scroll on a
-                        // phone; the tree keeps one row and scrolls itself.
-                        final minTree = m.compact ? m.rowHeight : 56.0;
-                        final bottomPad = MediaQuery.paddingOf(context).bottom;
-                        final cap = math.max(0.0, room - minTree);
-                        final avail = math.max(0.0, cap - headers - bottomPad);
-                        _bodyMaxes.clear();
-                        final taking = open.where(_takesRoom).toList();
-                        for (final s in open) {
-                          _bodyMaxes[s] = natural;
+            body: ScrollConfiguration(
+              behavior: ScrollConfiguration.of(context)
+                  .copyWith(physics: const AppScrollPhysics()),
+              // Sideways the camera cutout is at a side: the rows (ListTiles)
+              // keep out of it, and so do the headings.
+              child: SafeArea(
+                top: false,
+                bottom: false,
+                child: LayoutBuilder(builder: (context, box) {
+                  final shown = _panelIds(split);
+                  final open = [
+                    for (final s in shown)
+                      if (!_layout.collapsed.contains(s)) s
+                  ];
+                  final room = box.maxHeight.isFinite ? box.maxHeight : 600.0;
+                  final m = SidebarMetrics.of(context);
+                  final scale =
+                      math.max(1.0, MediaQuery.textScalerOf(context).scale(1));
+                  // Upper bounds of what a panel needs: its heading, up to
+                  // _homeItems rows (two lines with a caption on touch) and a
+                  // "Show all" row. A panel this tall never scrolls.
+                  final headerH =
+                      (m.compact ? m.headerHeight : 48.0) * scale + 1;
+                  final rowH = (m.compact ? m.rowHeight : 72.0) * scale;
+                  final showAllH = (m.compact ? m.rowHeight : 48.0) * scale;
+                  final natural = rowH * _homeItems + showAllH;
+                  final headers = headerH * shown.where(_takesRoom).length;
+                  // The panels come first, so they never scroll on a
+                  // phone; the tree keeps one row and scrolls itself.
+                  final minTree = m.compact ? m.rowHeight : 56.0;
+                  final bottomPad = MediaQuery.paddingOf(context).bottom;
+                  final cap = math.max(0.0, room - minTree);
+                  final avail = math.max(0.0, cap - headers - bottomPad);
+                  _bodyMaxes.clear();
+                  final taking = open.where(_takesRoom).toList();
+                  for (final s in open) {
+                    _bodyMaxes[s] = natural;
+                  }
+                  if (taking.isNotEmpty) {
+                    if (natural * taking.length <= avail) {
+                      // Everything fits: each panel is as tall as its rows.
+                    } else {
+                      // Short window: the panel opened last keeps its whole
+                      // content, the others share what is left (and scroll).
+                      final last = _openOrder.lastWhere(taking.contains,
+                          orElse: () => taking.last);
+                      final others = taking.length - 1;
+                      final lastMax = others == 0
+                          ? math.min(natural, avail)
+                          : math.min(
+                              natural, math.max(0.0, avail - others * rowH));
+                      _bodyMaxes[last] = lastMax;
+                      for (final s in taking) {
+                        if (s != last) {
+                          _bodyMaxes[s] =
+                              math.max(0.0, (avail - lastMax) / others);
                         }
-                        if (taking.isNotEmpty) {
-                          if (natural * taking.length <= avail) {
-                            // Everything fits: each panel is as tall as its rows.
-                          } else {
-                            // Short window: the panel opened last keeps its whole
-                            // content, the others share what is left (and scroll).
-                            final last = _openOrder.lastWhere(taking.contains,
-                                orElse: () => taking.last);
-                            final others = taking.length - 1;
-                            final lastMax = others == 0
-                                ? math.min(natural, avail)
-                                : math.min(natural,
-                                    math.max(0.0, avail - others * rowH));
-                            _bodyMaxes[last] = lastMax;
-                            for (final s in taking) {
-                              if (s != last) {
-                                _bodyMaxes[s] =
-                                    math.max(0.0, (avail - lastMax) / others);
-                              }
-                            }
-                          }
-                        }
-                        return Column(children: [
-                          if (_shell != null && _drive.isNotEmpty)
-                            LiveMeetingBanner(
-                                api: widget.api,
-                                drive: _drive,
-                                lead: _shell!.lead,
-                                follow: _shell!.follow,
-                                onJoin: _joinLive),
-                          // The tree takes what the panels leave; it scrolls itself.
-                          Expanded(child: _driveTree()),
-                          // Bottom-anchored panels, just above the bottom bar.
-                          Container(
-                            key: const Key('home-panels'),
-                            constraints: BoxConstraints(maxHeight: cap),
-                            padding: EdgeInsets.only(
-                                bottom: MediaQuery.paddingOf(context).bottom),
-                            child: Column(
-                                mainAxisSize: MainAxisSize.min,
-                                children: _shownSections(split)),
-                          ),
-                        ]);
-                      }),
+                      }
+                    }
+                  }
+                  return Column(children: [
+                    if (_shell != null && _drive.isNotEmpty)
+                      LiveMeetingBanner(
+                          api: widget.api,
+                          drive: _drive,
+                          lead: _shell!.lead,
+                          follow: _shell!.follow,
+                          onJoin: _joinLive),
+                    // The tree takes what the panels leave; it scrolls itself.
+                    Expanded(child: _driveTree()),
+                    // Bottom-anchored panels, just above the bottom bar.
+                    Container(
+                      key: const Key('home-panels'),
+                      constraints: BoxConstraints(maxHeight: cap),
+                      padding: EdgeInsets.only(
+                          bottom: MediaQuery.paddingOf(context).bottom),
+                      child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: _shownSections(split)),
                     ),
-                  ),
-          ),
-        );
-      })));
+                  ]);
+                }),
+              ),
+            ),
+          );
+        },
+      ),
+    )));
   }
 }
-
-/// The current drive; tapping it lets you pick another.
 
 ResourceRow _resourceRow(RecentResource r,
     void Function(String drive, RecentResource) onOpen, String drive,
@@ -1809,7 +1776,6 @@ class _ListPage extends StatelessWidget {
   final String title;
   final int count;
   final Widget Function(int index) item;
-  final Widget? status;
 
   /// What an empty list says.
   final String empty;
@@ -1818,7 +1784,6 @@ class _ListPage extends StatelessWidget {
       {required this.title,
       required this.count,
       required this.item,
-      this.status,
       this.empty = 'Nothing here yet'});
 
   @override
@@ -1831,17 +1796,11 @@ class _ListPage extends StatelessWidget {
           top: false,
           bottom: false,
           child: count == 0
-              ? status ??
-                  Align(
-                      alignment: Alignment.topLeft,
-                      child: _Empty(empty, c, key: const Key('list-empty')))
-              : Column(children: [
-                  if (status != null) status!,
-                  Expanded(
-                    child: ListView.builder(
-                        itemCount: count, itemBuilder: (_, i) => item(i)),
-                  ),
-                ])),
+              ? Align(
+                  alignment: Alignment.topLeft,
+                  child: _Empty(empty, c, key: const Key('list-empty')))
+              : ListView.builder(
+                  itemCount: count, itemBuilder: (_, i) => item(i))),
     );
   }
 }
