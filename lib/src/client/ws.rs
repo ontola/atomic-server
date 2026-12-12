@@ -26,6 +26,8 @@ use tokio::sync::{broadcast, mpsc, watch};
 use tokio_tungstenite::connect_async;
 use tokio_tungstenite::tungstenite::Message;
 
+mod replica;
+
 /// A message received from the server over WebSocket.
 #[derive(Clone, Debug)]
 pub enum WsMessage {
@@ -144,6 +146,8 @@ pub struct WsClient {
     /// server binds an AUTH proof to its own origin, so a proof signed for
     /// anything else (the agent's own subject, another server) is refused.
     origin: String,
+    /// Catch-ups requested on this connection only.
+    replica: replica::ServerReplica,
     /// Capability names the server advertised in its `AUTH_OK` payload.
     /// Empty until authenticated, and for servers older than 2026-09.
     server_capabilities: std::sync::Arc<std::sync::Mutex<Vec<String>>>,
@@ -262,6 +266,7 @@ impl WsClient {
             tx,
             broadcast_tx,
             origin,
+            replica: Default::default(),
             server_capabilities,
             challenge,
             closed: closed_rx,

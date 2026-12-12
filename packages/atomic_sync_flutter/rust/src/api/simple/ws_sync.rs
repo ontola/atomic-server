@@ -185,7 +185,7 @@ impl SyncSession {
             loop {
                 match rx.recv().await {
                     Ok(msg) => {
-                        if let Err(e) = handle_ws_message(store_loop.as_ref(), msg).await {
+                        if let Err(e) = client_loop.apply_replica_message(&store_loop, msg).await {
                             tracing::warn!("[ws_sync] message error: {e}");
                         }
                     }
@@ -388,39 +388,7 @@ impl SyncSession {
         store: &atomic_lib::Db,
         drive: &str,
     ) -> Result<(), String> {
-        use std::collections::HashMap;
-        let client = self.client()?;
-        let subject = atomic_lib::Subject::from(drive);
-        let subjects = atomic_lib::sync::engine::collect_drive_subjects(store, &subject).await;
-        let vvs = atomic_lib::sync::engine::build_drive_vvs(store, &subjects);
-        let mut peers: Vec<String> = Vec::new();
-        for vv in vvs.values() {
-            for peer in vv.keys() {
-                if !peers.contains(peer) {
-                    peers.push(peer.clone());
-                }
-            }
-        }
-        let resources: HashMap<String, Vec<i32>> = vvs
-            .iter()
-            .map(|(subject, vv)| {
-                let counters = peers
-                    .iter()
-                    .map(|p| vv.get(p).copied().unwrap_or(0))
-                    .collect();
-                (subject.clone(), counters)
-            })
-            .collect();
-        // An empty hash never matches the server's, so it always compares.
-        client
-            .send_binary(protocol::encode_sync(
-                &subject.pure_id(),
-                "",
-                &peers,
-                &resources,
-            ))
-            .await
-            .map_err(err)
+        self.client()?.catch_up_drive(store, drive).await.map_err(err)
     }
 
     /// Post a commit JSON-AD over the open session.
@@ -511,52 +479,6 @@ fn spawn_presence_forwarder(
             }
         }
     })
-}
-
-async fn handle_ws_message(store: &atomic_lib::Db, msg: WsMessage) -> Result<(), String> {
-    match msg {
-        WsMessage::Update {
-            subject,
-            loro_bytes,
-            ..
-        } => {
-            ws_apply::apply_state_update(store, &subject, &loro_bytes)
-                .await
-                .map_err(err)?;
-        }
-        // The answer to `catch_up_drive`: the state of what this device
-        // lacks or has an older version of.
-        WsMessage::SyncPush { entries, .. } => {
-            ws_apply::apply_state_updates(store, &entries, false)
-                .await
-                .map_err(err)?;
-        }
-        WsMessage::Destroy { subject } => {
-            ws_apply::apply_destroy(store, &subject)
-                .await
-                .map_err(err)?;
-        }
-        // Another session's presence in a drive: onto the ephemeral channel,
-        // where the hub (and WebRTC links) pick it up.
-        WsMessage::PresenceUpdate { subject, update } => {
-            let agent = store
-                .get_default_agent()
-                .map(|a| a.subject.to_string())
-                .unwrap_or_default();
-            store.publish_ephemeral(atomic_lib::db::EphemeralEvent {
-                kind: protocol::ephemeral_kind::PRESENCE,
-                drive: subject,
-                agent,
-                payload: update,
-                from_peer: "ws".into(),
-            });
-        }
-        WsMessage::Error { code, message, .. } => {
-            tracing::warn!("[ws_sync] server error (code {code}): {message}")
-        }
-        _ => {}
-    }
-    Ok(())
 }
 
 // ── Drives a server refused ────────────────────────────────────────────────
@@ -666,35 +588,5 @@ mod denied_tests {
         m.deny("me", d, o, t0);
         m.clear();
         assert!(m.check("me", d, o, t0).is_none());
-    }
-}
-
-#[cfg(test)]
-mod presence_tests {
-    use super::*;
-
-    /// A presence frame from the server lands on the ephemeral channel, tagged
-    /// "ws" so the forwarder does not send it back and the hub applies it.
-    #[tokio::test]
-    async fn server_presence_is_published_as_ws_ephemeral() {
-        let dir = std::env::temp_dir().join(format!("atomic-bridge-presence-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let store = atomic_lib::Db::init_redb_file(&dir, None, &dir.join("uploads")).await.unwrap();
-        let mut events = store.subscribe_ephemeral();
-        handle_ws_message(
-            &store,
-            WsMessage::PresenceUpdate {
-                subject: "did:ad:drive".into(),
-                update: vec![1, 2, 3],
-            },
-        )
-        .await
-        .unwrap();
-        let event = events.recv().await.unwrap();
-        assert_eq!(event.kind, protocol::ephemeral_kind::PRESENCE);
-        assert_eq!(event.drive, "did:ad:drive");
-        assert_eq!(event.payload, vec![1, 2, 3]);
-        assert_eq!(event.from_peer, "ws");
-        let _ = std::fs::remove_dir_all(&dir);
     }
 }

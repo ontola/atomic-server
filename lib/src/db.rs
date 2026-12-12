@@ -5599,6 +5599,30 @@ impl Storelike for Db {
             _ => {}
         };
 
+        // A server catch-up can replay a signed deletion only within the
+        // drive we requested. Check the actual transaction (including any
+        // cascade), before writing its envelope, tombstones or notifications.
+        if let Some((drive, subject)) = crate::sync::ws_apply::expected_removal() {
+            if removed
+                .first()
+                .is_none_or(|r| r.subject.pure_id() != subject)
+                || removed.iter().any(|r| {
+                    r.drive
+                        .as_ref()
+                        .is_none_or(|d| self.normalize_subject(d).pure_id() != drive)
+                })
+            {
+                return Err("Catch-up destroy did not match its subject and drive".into());
+            }
+            let keys = removed
+                .iter()
+                .map(|r| r.subject.pure_id().into_bytes())
+                .collect();
+            if crate::sync::outbox::any_queued_subject(self, &keys)? {
+                return Err("Catch-up destroy would discard pending edits".into());
+            }
+        }
+
         if let Some(new) = &commit_response.resource_new {
             self.add_resource_tx(new, &mut transaction)?;
 

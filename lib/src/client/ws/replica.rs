@@ -1,0 +1,247 @@
+//! A client following a server. An export-only connection (replicate.rs)
+//! never calls this handler and a peer runs its own admission checks.
+use std::collections::HashSet;
+use std::sync::Mutex;
+
+use super::{protocol, Message, WsClient, WsMessage};
+use crate::sync::{engine, ws_apply};
+use crate::{errors::AtomicResult, Db, Storelike, Subject};
+
+#[derive(Default)]
+pub(super) struct ServerReplica {
+    pending: Mutex<HashSet<String>>,
+}
+
+impl WsClient {
+    /// Ask for missed changes. The replica's message loop applies the answer.
+    pub async fn catch_up_drive(&self, store: &Db, drive: &str) -> AtomicResult<()> {
+        let subject = Subject::from(drive);
+        let subjects = engine::collect_drive_subjects(store, &subject).await;
+        let vvs = engine::build_drive_vvs(store, &subjects);
+        let drive = subject.pure_id();
+        let peers: Vec<_> = vvs
+            .values()
+            .flat_map(|vv| vv.keys().cloned())
+            .collect::<std::collections::BTreeSet<_>>()
+            .into_iter()
+            .collect();
+        let resources = vvs
+            .into_iter()
+            .map(|(subject, vv)| {
+                let counters = peers
+                    .iter()
+                    .map(|p| vv.get(p).copied().unwrap_or(0))
+                    .collect();
+                (subject, counters)
+            })
+            .collect();
+        let frame = protocol::encode_sync(&drive, "", &peers, &resources);
+        // Reserve before registering. Even an immediate reply matches and
+        // cancelling a blocked send leaves no outstanding request.
+        let permit = self.tx.reserve().await.map_err(|_| "WebSocket closed")?;
+        self.replica.expect(store, &drive);
+        permit.send(Message::Binary(frame.into()));
+        Ok(())
+    }
+
+    /// Apply an inbound message to the local replica of this server.
+    pub async fn apply_replica_message(&self, store: &Db, msg: WsMessage) -> AtomicResult<()> {
+        self.replica.apply(store, msg).await
+    }
+}
+
+impl ServerReplica {
+    fn expect(&self, store: &Db, drive: &str) {
+        self.pending
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(Subject::from_raw(drive, store.get_base_domain().as_deref()).pure_id());
+    }
+
+    fn take(&self, store: &Db, drive: &str) -> Option<String> {
+        let key = Subject::from_raw(drive, store.get_base_domain().as_deref()).pure_id();
+        self.pending
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .take(&key)
+    }
+
+    async fn apply(&self, store: &Db, msg: WsMessage) -> AtomicResult<()> {
+        match msg {
+            WsMessage::Update {
+                subject,
+                loro_bytes,
+                ..
+            } => {
+                ws_apply::apply_state_update(store, &subject, &loro_bytes).await?;
+            }
+            WsMessage::SyncPush { entries, .. } => {
+                ws_apply::apply_state_updates(store, &entries, false).await?;
+            }
+            WsMessage::SyncDiff {
+                drive,
+                remove,
+                remove_commits,
+                ..
+            } => {
+                // A catch-up is download only. Local edits leave via the
+                // signed outbox, even if the server asks for a raw push.
+                if let Some(drive) = self.take(store, &drive) {
+                    ws_apply::apply_server_removals(store, drive, remove, &remove_commits).await;
+                }
+            }
+            WsMessage::SyncOk { drive } => {
+                self.take(store, &drive);
+            }
+            WsMessage::Destroy { subject } => {
+                ws_apply::apply_destroy(store, &subject).await?;
+            }
+            WsMessage::PresenceUpdate { subject, update } => {
+                let agent = store
+                    .get_default_agent()
+                    .map(|a| a.subject.to_string())
+                    .unwrap_or_default();
+                store.publish_ephemeral(crate::db::EphemeralEvent {
+                    kind: protocol::ephemeral_kind::PRESENCE,
+                    drive: subject,
+                    agent,
+                    payload: update,
+                    from_peer: "ws".into(),
+                });
+            }
+            WsMessage::Error { code, message, .. } => {
+                tracing::warn!("[ws_sync] server error (code {code}): {message}")
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        sync::{outbox, tombstones},
+        urls,
+    };
+    use std::collections::HashMap;
+
+    async fn destroy(db: &Db, subject: &str) -> String {
+        db.get_resource(&subject.into())
+            .await
+            .unwrap()
+            .sign_destroy_pending(&db.get_default_agent().unwrap(), db)
+            .await
+            .unwrap()
+            .into_resource(db)
+            .await
+            .unwrap()
+            .to_json_ad(None)
+            .unwrap()
+    }
+
+    fn diff(drive: &str, subject: &str, envelope: Option<&str>) -> WsMessage {
+        let envelopes = envelope
+            .into_iter()
+            .map(|e| (subject.to_owned(), e.to_owned()))
+            .collect();
+        let frame = protocol::encode_sync_diff(
+            drive,
+            &[],
+            &[],
+            &[subject.to_owned()],
+            &HashMap::new(),
+            &envelopes,
+        );
+        super::super::parse_binary_message(&frame).unwrap()
+    }
+
+    #[tokio::test]
+    async fn reconnect_applies_a_signed_removal_even_without_a_push() {
+        let db = Db::init_temp("ws_only_remove").await.unwrap();
+        let (_, drive) = db.setup("Alice").await.unwrap();
+        let child = db
+            .create_resource(urls::FOLDER, &drive, "gone", None)
+            .await
+            .unwrap();
+        let envelope = destroy(&db, &child).await;
+        let replica = ServerReplica::default();
+        let msg = diff(
+            &crate::identifiers::to_legacy_scheme(&drive),
+            &child,
+            Some(&envelope),
+        );
+        replica.apply(&db, msg.clone()).await.unwrap();
+        assert!(db.has_resource_locally(&child), "unsolicited diff");
+        replica.expect(&db, &drive);
+        replica.apply(&db, msg).await.unwrap();
+        assert!(!db.has_resource_locally(&child));
+        assert!(tombstones::destroy_envelope(&db, &child).is_some());
+        assert_eq!(replica.take(&db, &drive), None);
+    }
+
+    #[tokio::test]
+    async fn a_diff_cannot_remove_another_drive_subject_or_a_pending_child() {
+        let db = Db::init_temp("ws_scoped_remove").await.unwrap();
+        let (_, drive) = db.setup("Alice").await.unwrap();
+        let parent = db
+            .create_resource(urls::FOLDER, &drive, "parent", None)
+            .await
+            .unwrap();
+        let child = db
+            .create_resource(urls::FOLDER, &parent, "child", None)
+            .await
+            .unwrap();
+        let envelope = destroy(&db, &parent).await;
+        let replica = ServerReplica::default();
+        for (requested, msg) in [
+            (
+                "atomic:other",
+                diff("atomic:other", &parent, Some(&envelope)),
+            ),
+            (drive.as_str(), diff(&drive, &child, Some(&envelope))),
+            (drive.as_str(), diff(&drive, &parent, None)),
+            (drive.as_str(), diff(&drive, &parent, Some("bad"))),
+        ] {
+            replica.expect(&db, requested);
+            replica.apply(&db, msg).await.unwrap();
+            assert!(db.has_resource_locally(&parent));
+            assert!(db.has_resource_locally(&child));
+        }
+        let other = "atomic:other-agent";
+        outbox::raw::write(&db, other, &[(child.clone(), b"queued".to_vec())], &[]).unwrap();
+        let msg = diff(&drive, &parent, Some(&envelope));
+        replica.expect(&db, &drive);
+        replica.apply(&db, msg.clone()).await.unwrap();
+        assert!(db.has_resource_locally(&parent));
+        assert!(db.has_resource_locally(&child));
+        assert!(!tombstones::is_tombstoned(&db, &parent));
+        outbox::raw::write(&db, other, &[], std::slice::from_ref(&child)).unwrap();
+        replica.expect(&db, &drive);
+        replica.apply(&db, msg).await.unwrap();
+        assert!(tombstones::is_tombstoned(&db, &parent));
+        assert!(tombstones::is_tombstoned(&db, &child));
+    }
+
+    #[tokio::test]
+    async fn server_presence_is_published_as_ws_ephemeral() {
+        let store = Db::init_temp("ws_replica_presence").await.unwrap();
+        let mut events = store.subscribe_ephemeral();
+        ServerReplica::default()
+            .apply(
+                &store,
+                WsMessage::PresenceUpdate {
+                    subject: "did:ad:drive".into(),
+                    update: vec![1, 2, 3],
+                },
+            )
+            .await
+            .unwrap();
+        let event = events.recv().await.unwrap();
+        assert_eq!(event.kind, protocol::ephemeral_kind::PRESENCE);
+        assert_eq!(event.drive, "did:ad:drive");
+        assert_eq!(event.payload, vec![1, 2, 3]);
+        assert_eq!(event.from_peer, "ws");
+    }
+}

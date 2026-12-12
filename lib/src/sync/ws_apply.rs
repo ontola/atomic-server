@@ -12,6 +12,9 @@ use crate::{db::Db, errors::AtomicResult, Storelike};
 struct ImportScope {
     /// The peer the data arrived from, when the transport can name one.
     source: Option<String>,
+    /// Local drive and subject expected from a server catch-up. Checked
+    /// against the actual cascade in the same transaction as the destroy.
+    removal: Option<(String, String)>,
 }
 
 tokio::task_local! {
@@ -38,7 +41,50 @@ tokio::task_local! {
 /// may not be scheduled until after the import has finished. Two idle nodes
 /// then trade the same snapshot forever (see `peer.rs`'s live read loop).
 pub async fn import_scope<F: Future>(source: Option<String>, f: F) -> F::Output {
-    IMPORT_SCOPE.scope(ImportScope { source }, f).await
+    IMPORT_SCOPE
+        .scope(
+            ImportScope {
+                source,
+                removal: None,
+            },
+            f,
+        )
+        .await
+}
+
+/// A missed deletion is replayed as a signed commit. A missing envelope
+/// can be a cascaded child, which its signed parent deletes with it. Never
+/// convert a missing or rejected signature into an unconditional DESTROY.
+#[cfg(feature = "ws")]
+pub(crate) async fn apply_server_removals(
+    store: &Db,
+    drive: String,
+    remove: Vec<String>,
+    envelopes: &std::collections::HashMap<String, String>,
+) {
+    use super::engine::{ingest_commit, CommitIngestOpts};
+    let opts = CommitIngestOpts::peer();
+    let origin = store.get_base_domain();
+    for subject in remove {
+        let Some(json) = envelopes.get(&subject) else {
+            continue;
+        };
+        let key = crate::Subject::from_raw(&subject, origin.as_deref()).pure_id();
+        let scope = ImportScope {
+            source: None,
+            removal: Some((drive.clone(), key)),
+        };
+        if let Err(e) = IMPORT_SCOPE
+            .scope(scope, ingest_commit(store, json, &opts))
+            .await
+        {
+            tracing::warn!(%subject, "Skipping server removal: {e}");
+        }
+    }
+}
+
+pub(crate) fn expected_removal() -> Option<(String, String)> {
+    IMPORT_SCOPE.try_with(|s| s.removal.clone()).ok().flatten()
 }
 
 /// True while the current task is applying remote data (see [`import_scope`]).
