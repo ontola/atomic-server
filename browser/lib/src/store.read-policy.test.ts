@@ -304,8 +304,12 @@ describe('store read policy', () => {
       store.getResourceLoading(subject);
       await previous.atWorker;
       store.setClientDb(undefined);
-      if (outcome === 'late row') previous.release();
-      else previous.reject(new Error('Worker destroyed'));
+
+      if (outcome === 'late row') {
+        previous.release();
+      } else {
+        previous.reject(new RequestCancelledError('ClientDb worker destroyed'));
+      }
 
       await vi.waitFor(() =>
         expect(socket.fetch).toHaveBeenCalledWith(subject),
@@ -317,7 +321,7 @@ describe('store read policy', () => {
     });
   }
 
-  it('finishes a local-only render read on the replacement database', async ({
+  it('cancels the list but retries the shared offline render on account change', async ({
     expect,
   }) => {
     await enableLoro();
@@ -328,16 +332,22 @@ describe('store read policy', () => {
     store.setServerConnected(false);
     store.setClientDb(old.db);
     const socket = fakeSocket(store);
-    store.getResourceLoading(subject);
+    const list = store.getResources(['did:ad:offline']);
+    expect(store.getResourceLoading(subject).loading).toBe(true);
     await old.atWorker;
+    expect(old.calls).toEqual([[subject]]);
+    store.setClientDb(undefined);
     store.setClientDb(next.db);
     old.release();
 
+    await expect(list).rejects.toBeInstanceOf(RequestCancelledError);
     await vi.waitFor(() =>
       expect(store.getResourceLoading(subject).get(NAME)).toBe('Current'),
     );
     expect(store.getResourceLoading(subject).loading).toBe(false);
+    expect(next.calls).toEqual([[subject]]);
     expect(socket.fetch).not.toHaveBeenCalled();
+    expect(socket.fetchMany).not.toHaveBeenCalled();
   });
 
   it('detaches a pending batch and rejects its late answer even after reattachment', async ({
