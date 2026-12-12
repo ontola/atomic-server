@@ -20,6 +20,14 @@ String? getActiveDrive() =>
 Future<void> setActiveDrive({required String subject}) =>
     RustLib.instance.api.crateApiSimpleDriveSetActiveDrive(subject: subject);
 
+/// The current agent's private drive, derived without creating it.
+Future<String> privateDriveSubject() =>
+    RustLib.instance.api.crateApiSimpleDrivePrivateDriveSubject();
+
+/// Remove a drive from the list without deleting the drive or its contents.
+Future<void> forgetDrive({required String subject}) =>
+    RustLib.instance.api.crateApiSimpleDriveForgetDrive(subject: subject);
+
 /// List drives belonging to the current agent, with names.
 Future<List<String>> listDrives() =>
     RustLib.instance.api.crateApiSimpleDriveListDrives();

@@ -38,6 +38,11 @@ class BackgroundState {
 
   bool get busy => total > 0;
 
+  /// Device discovery and following listed drives can both add rows.
+  /// A download for an avatar, an upload or an idle socket cannot.
+  bool get syncingDrives =>
+      (byKind['sync'] ?? 0) > 0 || (byKind['drives'] ?? 0) > 0;
+
   /// A failure to show: only while nothing runs.
   bool get problem => !busy && lastError != null && lastError!.isNotEmpty;
 

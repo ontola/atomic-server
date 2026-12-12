@@ -3884,6 +3884,7 @@ msgstr "Nur auf dem Server · kein lokaler Cache"
 msgid "{0}% used"
 msgstr "{0}% belegt"
 
+#: ../data-browser/src/components/Drives/DriveLoading.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
@@ -6292,6 +6293,7 @@ msgstr "Vorlage {0} verwenden"
 #: ../data-browser/src/chunks/PluginRuns/PluginPage.tsx
 #: ../data-browser/src/chunks/PluginRuns/PluginRunHistory.tsx
 #: ../data-browser/src/components/AppSetup/AppSetupForm.tsx
+#: ../data-browser/src/components/Drives/DriveLoading.tsx
 #: ../data-browser/src/routes/NewResource/NewRoute.tsx
 #: ../data-browser/src/routes/SendIdentityRoute.tsx
 msgid "Loading…"
@@ -14611,6 +14613,7 @@ msgstr "Eine lesbare Kopie dieses Laufwerks wird auf atomic.place gehostet, dami
 #: ../data-browser/src/helpers/managed/driveHostingState.ts
 msgid "The cloud server for this drive on atomic.place reports a state this app does not know."
 msgstr "Der Cloud-Server für dieses Laufwerk auf atomic.place meldet einen Status, den diese App nicht kennt."
+
 #: ../data-browser/src/helpers/loroCrash.tsx
 msgid "This tab ran into an error and can no longer save changes. Reload the page to continue."
 msgstr "In diesem Tab ist ein Fehler aufgetreten, und Änderungen können nicht mehr gespeichert werden. Lade die Seite neu, um fortzufahren."
@@ -14628,3 +14631,11 @@ msgstr "Der Server unter {0} hat geantwortet, aber nicht mit einer Liste von Oll
 #: ../data-browser/src/chunks/AI/ModelSelect/OllamaModelSelector.tsx
 msgid "Could not reach Ollama at {0}. Check that it is running and accepts requests from this app. Set this in the environment of Ollama and restart it:{1} <0/>"
 msgstr "Ollama unter {0} ist nicht erreichbar. Prüfe, ob Ollama läuft und Anfragen von dieser App annimmt. Setze dies in der Umgebung von Ollama und starte es neu:{1} <0/>"
+
+#: ../data-browser/src/components/Drives/DriveLoading.tsx
+msgid "Syncing drives…"
+msgstr "Laufwerke werden synchronisiert …"
+
+#: ../data-browser/src/components/Drives/DriveLoading.tsx
+msgid "Loading drives…"
+msgstr "Laufwerke werden geladen …"

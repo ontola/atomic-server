@@ -9,7 +9,9 @@ import 'package:webview_flutter/webview_flutter.dart' show WebViewCookie;
 import 'package:atomic_chat/atomic_chat.dart'
     show
         AppTopBar,
+        HomeSection,
         ProfileAvatar,
+        ShellScope,
         readableHorizontalPadding,
         openFromList,
         ResourceView,
@@ -33,25 +35,8 @@ import 'login_screen.dart';
 const _storageExpandedKey = 'sync_storage_expanded';
 
 /// What the app does in the background; counts only while it is shown.
-class _BackgroundActivityRow extends StatefulWidget {
+class _BackgroundActivityRow extends StatelessWidget {
   const _BackgroundActivityRow();
-
-  @override
-  State<_BackgroundActivityRow> createState() => _BackgroundActivityRowState();
-}
-
-class _BackgroundActivityRowState extends State<_BackgroundActivityRow> {
-  @override
-  void initState() {
-    super.initState();
-    BackgroundActivity.instance.start();
-  }
-
-  @override
-  void dispose() {
-    BackgroundActivity.instance.stop();
-    super.dispose();
-  }
 
   @override
   Widget build(BuildContext context) => ValueListenableBuilder<BackgroundState>(
@@ -191,6 +176,28 @@ class SyncScreen extends StatefulWidget {
 class _SyncScreenState extends State<SyncScreen> {
   late final shared.AtomicSettingsBackend _backend =
       widget.backend ?? AppSettingsBackend();
+  final _activity = BackgroundActivity.instance;
+  late bool _syncingDrives;
+
+  @override
+  void initState() {
+    super.initState();
+    _activity.start();
+    _syncingDrives = _activity.value.syncingDrives;
+    _activity.addListener(_syncChanged);
+  }
+
+  void _syncChanged() {
+    final syncing = _activity.value.syncingDrives;
+    if (syncing != _syncingDrives) setState(() => _syncingDrives = syncing);
+  }
+
+  @override
+  void dispose() {
+    _activity.removeListener(_syncChanged);
+    _activity.stop();
+    super.dispose();
+  }
 
   /// The agent's profile: the native editor when the backend can save it,
   /// else the agent's own page in the embedded web renderer.
@@ -272,6 +279,7 @@ class _SyncScreenState extends State<SyncScreen> {
   @override
   Widget build(BuildContext context) {
     final c = shared.syncColors(context);
+    final shell = ShellScope.maybeOf(context);
     return Scaffold(
       backgroundColor: c.bgBody,
       // The user panel: the page is about you and your devices; the web
@@ -297,10 +305,14 @@ class _SyncScreenState extends State<SyncScreen> {
       ),
       // A tablet's detail pane: a readable column, centred.
       body: LayoutBuilder(
-        builder: (context, box) => Padding(
-          padding: readableHorizontalPadding(box.maxWidth),
-          child: shared.AtomicUserPanel(
+        builder: (context, box) {
+          Widget panel() => shared.AtomicUserPanel(
+            key: ValueKey(shell?.drive.value),
             backend: _backend,
+            syncingDrives: _syncingDrives,
+            openDrives: shell == null
+                ? null
+                : () => shell.openHomeSection(HomeSection.drives),
             avatarBuilder: (agent, radius) =>
                 agentAvatar(agent, radius: radius),
             openProfile: _openProfile,
@@ -337,8 +349,16 @@ class _SyncScreenState extends State<SyncScreen> {
               saveExpanded: (v) async => (await SharedPreferences.getInstance())
                   .setBool(_storageExpandedKey, v),
             ),
-          ),
-        ),
+          );
+          // On a tablet the sidebar can change drives while User stays open.
+          return Padding(
+            padding: readableHorizontalPadding(box.maxWidth),
+            child: shell == null
+                ? panel()
+                : ListenableBuilder(
+                    listenable: shell.drive, builder: (context, _) => panel()),
+          );
+        },
       ),
     );
   }

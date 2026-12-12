@@ -1429,6 +1429,9 @@ export class WSClient {
           // neither `rejectAllPending` nor a toast is right — an
           // anonymous viewer of a shared page would see one on every
           // navigation. Logged so it is diagnosable.
+          // A refused sync probe has no SYNC_OK or final chunk to end it.
+          const drive = /^SYNC refused for (\S+): /.exec(msg.message)?.[1];
+          if (drive) this.store.failDriveSync(drive, msg.message, msg.code);
           console.warn('[WS] refused:', msg.message);
         } else {
           this.rejectAllPending(msg.message);
@@ -2485,6 +2488,7 @@ export class WSClient {
     if (this.store.getClientDb()?.initError) return;
 
     const current = this.connectionGuard();
+    const cancel = this.store.startDriveSync(drive);
 
     // Reading every version vector of a large drive keeps the local database
     // worker busy for a second or more, and everything the screen is waiting
@@ -2499,7 +2503,7 @@ export class WSClient {
 
     if (delay > 0) await new Promise(resolve => setTimeout(resolve, delay));
 
-    if (!current() || this.readyState !== WebSocket.OPEN) return;
+    if (!current()) return cancel();
 
     const close = perfSpan('ws.computeDriveSyncState');
 
@@ -2544,9 +2548,7 @@ export class WSClient {
         resourceCount: Object.keys(syncState.vvs ?? syncState.resources).length,
       });
       if (!current() || (!explicit && !this.canAutomaticallySyncDrive(drive)))
-        return;
-      this.store.startDriveSync();
-      this._pendingSyncState.set(drive, { state: syncState, current });
+        return cancel();
       this.sendBinary(
         encodeSync(
           this.wireSubject(drive),
@@ -2559,8 +2561,11 @@ export class WSClient {
           }),
         ),
       );
+      // Only a probe that made it onto the socket can receive a reply.
+      this._pendingSyncState.set(drive, { state: syncState, current });
       perfMark('ws.SYNC.probe.sent');
     } catch (e) {
+      cancel();
       close({ err: String(e) });
       if (current()) console.warn('[WS] VV sync failed:', e);
     }

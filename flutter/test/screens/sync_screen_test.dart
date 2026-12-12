@@ -4,7 +4,14 @@ import 'dart:convert';
 import 'package:atomic_sync_ui/atomic_sync_ui.dart' as shared;
 import 'package:atomic_sync_ui/atomic_sync_ui.dart' show SyncCard;
 import 'package:atomic_chat/atomic_chat.dart'
-    show BackgroundActivity, BackgroundState, ProfileAvatar, ResourceWebView;
+    show
+        BackgroundActivity,
+        BackgroundState,
+        ProfileAvatar,
+        ResourceWebView,
+        ShellController,
+        ShellLayout,
+        ShellScope;
 import 'package:atomic_app/atomic/account_store.dart';
 import 'package:atomic_app/screens/sync_screen.dart';
 import 'package:atomic_app/theme.dart';
@@ -457,6 +464,30 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Link your account'), findsNothing);
     expect(find.text('Account'), findsNothing);
+  });
+
+  testWidgets('the profile opens Drives and follows a switch in the sidebar',
+      (tester) async {
+    final backend = _Backend();
+    final shell = ShellController(drive: backend.active)
+      ..layout = ShellLayout.split;
+    addTearDown(shell.dispose);
+    await tester.pumpWidget(_app(ShellScope(
+      controller: shell,
+      layout: shell.layout,
+      child: SyncScreen(backend: backend, loadAccount: (_) async => null),
+    )));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Private'));
+    await tester.pumpAndSettle();
+    expect(find.byType(BottomSheet), findsNothing);
+    expect(shell.driveSwitcher.value, isTrue);
+
+    await backend.switchDrive('did:ad:b');
+    shell.drive.value = backend.active;
+    await tester.pumpAndSettle();
+    expect(find.text('Team'), findsOneWidget);
+    expect(find.text('Private'), findsNothing);
   });
 
   testWidgets('switching workspace goes through the backend', (tester) async {

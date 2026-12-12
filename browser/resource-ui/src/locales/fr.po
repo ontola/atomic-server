@@ -3881,6 +3881,7 @@ msgstr "Serveur uniquement · aucun cache local"
 msgid "{0}% used"
 msgstr "{0} % utilisé"
 
+#: ../data-browser/src/components/Drives/DriveLoading.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
@@ -6289,6 +6290,7 @@ msgstr "Utiliser le modèle {0}"
 #: ../data-browser/src/chunks/PluginRuns/PluginPage.tsx
 #: ../data-browser/src/chunks/PluginRuns/PluginRunHistory.tsx
 #: ../data-browser/src/components/AppSetup/AppSetupForm.tsx
+#: ../data-browser/src/components/Drives/DriveLoading.tsx
 #: ../data-browser/src/routes/NewResource/NewRoute.tsx
 #: ../data-browser/src/routes/SendIdentityRoute.tsx
 msgid "Loading…"
@@ -14608,6 +14610,7 @@ msgstr "Une copie lisible de ce disque est hébergée sur atomic.place, il reste
 #: ../data-browser/src/helpers/managed/driveHostingState.ts
 msgid "The cloud server for this drive on atomic.place reports a state this app does not know."
 msgstr "Le serveur cloud de ce disque sur atomic.place signale un état que cette application ne connaît pas."
+
 #: ../data-browser/src/helpers/loroCrash.tsx
 msgid "This tab ran into an error and can no longer save changes. Reload the page to continue."
 msgstr "Cet onglet a rencontré une erreur et ne peut plus enregistrer les modifications. Rechargez la page pour continuer."
@@ -14625,3 +14628,11 @@ msgstr "Le serveur à {0} a répondu, mais pas avec une liste de modèles Ollama
 #: ../data-browser/src/chunks/AI/ModelSelect/OllamaModelSelector.tsx
 msgid "Could not reach Ollama at {0}. Check that it is running and accepts requests from this app. Set this in the environment of Ollama and restart it:{1} <0/>"
 msgstr "Impossible de joindre Ollama à {0}. Vérifiez qu'il est lancé et qu'il accepte les requêtes de cette app. Définissez ceci dans l'environnement d'Ollama et redémarrez-le :{1} <0/>"
+
+#: ../data-browser/src/components/Drives/DriveLoading.tsx
+msgid "Syncing drives…"
+msgstr "Synchronisation des lecteurs…"
+
+#: ../data-browser/src/components/Drives/DriveLoading.tsx
+msgid "Loading drives…"
+msgstr "Chargement des lecteurs…"

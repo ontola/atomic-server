@@ -137,6 +137,7 @@ msgid "Open in your browser"
 msgstr "Open in je browser"
 
 #: ../lib/src/account/link_dialog.dart
+#: ../lib/src/user_panel.dart
 msgid "Try again"
 msgstr "Opnieuw proberen"
 
@@ -147,6 +148,7 @@ msgid "Cancel"
 msgstr "Annuleren"
 
 #: ../lib/src/atomic_spinner.dart
+#: ../lib/src/user_panel.dart
 msgid "Loading"
 msgstr "Laden"
 
@@ -265,6 +267,7 @@ msgid "Drives"
 msgstr "Drives"
 
 #: ../lib/src/peer_details_sheet.dart
+#: ../lib/src/user_panel.dart
 msgid "Syncing…"
 msgstr "Synchroniseren…"
 
@@ -660,6 +663,10 @@ msgstr "Inloggen"
 #: ../lib/src/user_panel.dart
 msgid "No drive"
 msgstr "Geen drive"
+
+#: ../lib/src/user_panel.dart
+msgid "Could not load drives"
+msgstr "Kon de drives niet laden"
 
 #: ../lib/src/user_panel.dart
 msgid "Invite someone"

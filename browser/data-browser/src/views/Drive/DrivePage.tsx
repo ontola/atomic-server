@@ -6,6 +6,10 @@ import { ResourcePageProps } from '../ResourcePage';
 import { EditableTitle } from '@tomic/resource-ui/components/EditableTitle';
 import { useVisibleDriveChildren } from '@hooks/useVisibleDriveChildren';
 import { useIsPrivateDrive } from '@hooks/useIsPrivateDrive';
+import {
+  DriveLoading,
+  useDriveActivity,
+} from '@components/Drives/DriveLoading';
 import { PrivateDriveBadge } from '@components/Drives/PrivateDriveBadge';
 import { HostingTag } from '@components/Drives/HostingTag';
 import { useDriveHostingStates } from '@hooks/useDriveHostingStates';
@@ -50,11 +54,12 @@ function DrivePage({ resource }: ResourcePageProps<Server.Drive>): JSX.Element {
   const vectorIndexing = useVectorIndexStatus();
 
   const canEdit = useCanWrite(resource);
-  const empty = useSettledEmpty(!loading && subResources.length === 0);
+  const { syncing } = useDriveActivity(resource.subject);
+  const waiting = (loading || syncing) && subResources.length === 0;
+  const empty = useSettledEmpty(!waiting && subResources.length === 0);
   // A starter being added: the drive has its first resource, not all of them.
   const [filling, setFilling] = useState(false);
-  const showStart =
-    canEdit && (filling || (empty && subResources.length === 0));
+  const showStart = canEdit && (filling || empty);
   const isPrivateDrive = useIsPrivateDrive(resource.subject);
   const { privateDrive } = usePrivateDrive();
   const [isSaved] = useSavedDriveToggle(resource.subject);
@@ -128,6 +133,8 @@ function DrivePage({ resource }: ResourcePageProps<Server.Drive>): JSX.Element {
               </Actions>
             </Header>
 
+            {waiting && !filling && <DriveLoading syncing={syncing} />}
+
             {showStart && (
               <EmptyDriveStart drive={resource.subject} onActive={setFilling} />
             )}
@@ -150,19 +157,21 @@ function DrivePage({ resource }: ResourcePageProps<Server.Drive>): JSX.Element {
               drive={resource.subject}
             />
 
-            {!showStart && (subResources.length > 0 || !canEdit) && (
-              <section>
-                <SectionTitle>Resources</SectionTitle>
-                {subResources.length > 0 ? (
-                  <ResourceList
-                    key={resource.subject}
-                    subjects={subResources}
-                  />
-                ) : (
-                  <p>Nothing here yet.</p>
-                )}
-              </section>
-            )}
+            {!waiting &&
+              !showStart &&
+              (subResources.length > 0 || !canEdit) && (
+                <section>
+                  <SectionTitle>Resources</SectionTitle>
+                  {subResources.length > 0 ? (
+                    <ResourceList
+                      key={resource.subject}
+                      subjects={subResources}
+                    />
+                  ) : (
+                    <p>Nothing here yet.</p>
+                  )}
+                </section>
+              )}
 
             {canEdit && !showStart && subResources.length > 0 && (
               <QuickCreateCards parent={resource.subject} />
@@ -206,7 +215,7 @@ function useSettledEmpty(empty: boolean): boolean {
     return () => clearTimeout(timer);
   }, [empty]);
 
-  return settled;
+  return empty && settled;
 }
 
 export default DrivePage;

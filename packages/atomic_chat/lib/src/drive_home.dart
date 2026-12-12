@@ -2,10 +2,19 @@ import 'dart:math' as math;
 import 'dart:async';
 
 import 'package:atomic_sync_ui/atomic_sync_ui.dart'
-    show AppColorsExt, ErrorText, HoldFan, HoldFanItem, SectionHeaderStyle, AtomicSpinner;
+    show
+        AppColorsExt,
+        AtomicSpinner,
+        ErrorText,
+        HoldFan,
+        HoldFanItem,
+        HoldMenuStyle,
+        SectionHeaderStyle,
+        shortId;
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'app_top_bar.dart';
 import 'assistant_api.dart';
 import 'models.dart';
 import 'app_sidebar_icons.dart';
@@ -55,7 +64,7 @@ class DriveAvatar extends StatelessWidget {
 class CurrentDriveHeader extends StatelessWidget {
   final DriveInfo? drive;
 
-  /// The switch icon was tapped: toggle the drive switcher.
+  /// The switch icon was tapped to open the drive list.
   final VoidCallback onTap;
 
   /// The drive (avatar and name) was tapped: open the drive's page.
@@ -66,11 +75,15 @@ class CurrentDriveHeader extends StatelessWidget {
   final ValueChanged<DriveDrag>? onDrop;
 
   /// The drives the hold lists, the most recently visited first; the current
-  /// one is left out. Empty: no hold menu.
+  /// one is left out.
   final List<DriveInfo> recent;
 
   /// A drive was picked from the hold menu.
   final ValueChanged<DriveInfo>? onPick;
+
+  /// Open the full drive list, or open it ready for typing.
+  final VoidCallback? onList;
+  final VoidCallback? onSearch;
 
   /// New drive was picked from the hold menu. Null: the menu offers none.
   final VoidCallback? onNew;
@@ -86,27 +99,46 @@ class CurrentDriveHeader extends StatelessWidget {
       this.onDrop,
       this.recent = const [],
       this.onPick,
+      this.onList,
+      this.onSearch,
       this.onNew});
 
-  List<DriveInfo> get _holdDrives {
+  List<HoldFanItem<VoidCallback>> _holdItems(BuildContext context) {
+    final actions = <HoldFanItem<VoidCallback>>[
+      if (onList case final list?)
+        HoldFanItem('List all drives', list, icon: Icons.list),
+      if (onSearch case final search?)
+        HoldFanItem('Search drives', search, icon: Icons.search),
+      if (onNew case final create?)
+        HoldFanItem('New drive', create, icon: Icons.add),
+    ];
+    final pick = onPick;
+    if (pick == null || recent.isEmpty) return actions;
+
+    // Keep the card below the held finger in landscape. Allow a toolbar's
+    // height for the header and another for the screen insets and card edges.
+    final room = MediaQuery.sizeOf(context).height - 2 * kToolbarHeight;
+    const minRow = HoldMenuStyle.rowMinHeight;
+    final row = math.max(minRow, MediaQuery.textScalerOf(context).scale(minRow));
+    final count = (room ~/ row - actions.length).clamp(0, holdDrives);
     final current = drive == null ? null : driveKeyOf(drive!.subject);
+    final others = recent.where((d) => driveKeyOf(d.subject) != current);
     return [
-      for (final d in recent)
-        if (driveKeyOf(d.subject) != current) d
-    ].take(holdDrives).toList();
+      for (final d in others.take(count))
+        HoldFanItem(driveTitle(d), () => pick(d),
+            emoji: d.emoji, icon: d.emoji == null ? driveIcon : null),
+      ...actions,
+    ];
   }
 
   /// [child] as the target of [onTap], with the hold menu when there is one.
-  Widget _holdable(
+  Widget _holdable(List<HoldFanItem<VoidCallback>> items,
       {required Key key,
       required VoidCallback? onTap,
       required Widget child,
       double? width,
       double? height}) {
-    final pick = onPick;
-    final drives = pick == null ? const <DriveInfo>[] : _holdDrives;
-    final create = onNew;
-    if (drives.isEmpty && create == null) {
+    if (items.isEmpty) {
       return InkWell(
         key: key,
         mouseCursor: WidgetStateMouseCursor.clickable,
@@ -115,26 +147,18 @@ class CurrentDriveHeader extends StatelessWidget {
         child: SizedBox(width: width, height: height, child: child),
       );
     }
-    // Null is New drive.
-    return HoldFan<DriveInfo?>(
+    return HoldFan<VoidCallback>(
       key: key,
       onTap: onTap,
       // The bottom bar's gesture: swipe or hold, drag to a drive, let go.
       opensOnDown: true,
       defaultIndex: null,
-      menuLabel: 'Recent drives',
+      menuLabel: 'Drives',
       borderRadius: BorderRadius.circular(8),
       width: width,
       size: height ?? 40,
-      items: [
-        for (final d in drives)
-          HoldFanItem(driveTitle(d), d,
-              emoji: d.emoji,
-              icon: d.emoji == null ? driveIcon : null),
-        if (create != null)
-          const HoldFanItem('New drive', null, icon: Icons.add),
-      ],
-      onSelected: (d) => d == null ? create?.call() : pick?.call(d),
+      items: items,
+      onSelected: (action) => action(),
       child: child,
     );
   }
@@ -162,6 +186,7 @@ class CurrentDriveHeader extends StatelessWidget {
 
   Widget _header(BuildContext context) {
     final c = context.appColors;
+    final items = _holdItems(context);
     final d = drive;
     final name = d == null ? 'Drive' : driveTitle(d);
     final m = SidebarMetrics.of(context);
@@ -195,7 +220,7 @@ class CurrentDriveHeader extends StatelessWidget {
                 label: 'Open drive $name',
                 excludeSemantics: true,
                 onTap: open,
-                child: _holdable(
+                child: _holdable(items,
                   key: const Key('current-drive-open'),
                   onTap: open,
                   child: ConstrainedBox(
@@ -236,7 +261,7 @@ class CurrentDriveHeader extends StatelessWidget {
                 label: 'Switch drive',
                 excludeSemantics: true,
                 onTap: onTap,
-                child: _holdable(
+                child: _holdable(items,
                   key: const Key('current-drive-switch'),
                   onTap: onTap,
                   width: m.chevronSlot,
@@ -252,33 +277,56 @@ class CurrentDriveHeader extends StatelessWidget {
   }
 }
 
-/// The drive switcher: a search field, every other drive as a full-width
-/// row (a tap makes it the current drive and opens it) and "Manage
-/// drives…" and "New drive" at the bottom. The current drive is in the
-/// header above, so it is not listed.
-///
-/// It is a state of the sidebar, not a layer over it: with [fill] it takes
-/// all the room it is given (the list scrolls, the actions stay at the
-/// bottom).
+/// Shared by the drive list and an empty drive tree.
+class DriveProgress extends StatelessWidget {
+  final String label;
+
+  const DriveProgress(this.label, {super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final color = context.appColors.textSecondary;
+    return Semantics(
+      liveRegion: true,
+      label: label,
+      excludeSemantics: true,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+        child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+          AtomicSpinner(size: 24, color: color),
+          const SizedBox(width: 8),
+          Flexible(child: Text(label, style: TextStyle(color: color))),
+        ]),
+      ),
+    );
+  }
+}
+
+/// The one drive list for the header, Home and the profile. A row changes
+/// the current drive. Its menu can open the drive page without switching.
 class DriveSwitcherContent extends StatefulWidget {
   final List<DriveInfo> drives;
   final String current;
-
-  /// A drive was tapped: switch to it and open it.
+  final FocusNode searchFocus;
+  final Widget? status;
+  final Future<String?> Function() privateDrive;
   final ValueChanged<DriveInfo> onSelect;
-  final VoidCallback? onManage;
+  final ValueChanged<DriveInfo> onOpen;
+  final Future<void> Function(DriveInfo) onRemove;
+  final VoidCallback onClose;
   final VoidCallback? onNew;
-
-  /// Take all the height there is instead of only what the rows need.
-  final bool fill;
 
   const DriveSwitcherContent({
     super.key,
-    this.fill = false,
     required this.drives,
     required this.current,
+    required this.searchFocus,
+    required this.privateDrive,
     required this.onSelect,
-    this.onManage,
+    required this.onOpen,
+    required this.onRemove,
+    required this.onClose,
+    this.status,
     this.onNew,
   });
 
@@ -286,8 +334,12 @@ class DriveSwitcherContent extends StatefulWidget {
   State<DriveSwitcherContent> createState() => _DriveSwitcherContentState();
 }
 
+enum _DriveAction { open, remove }
+
 class _DriveSwitcherContentState extends State<DriveSwitcherContent> {
   final _query = TextEditingController();
+  late final _home = widget.privateDrive();
+  String? _removing;
 
   @override
   void dispose() {
@@ -295,151 +347,217 @@ class _DriveSwitcherContentState extends State<DriveSwitcherContent> {
     super.dispose();
   }
 
-  List<DriveInfo> get _shown {
-    final q = _query.text.trim().toLowerCase();
-    final current = driveKeyOf(widget.current);
-    return [
-      for (final d in widget.drives)
-        if (driveKeyOf(d.subject) != current &&
-            (q.isEmpty || driveTitle(d).toLowerCase().contains(q)))
-          d
-    ];
+  Future<void> _remove(DriveInfo drive) async {
+    final name = driveTitle(drive);
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        scrollable: true,
+        title: const Text('Remove from list?'),
+        content: Text('Remove “$name” from your drive list? '
+            'The drive and its contents will stay intact.\n\n${drive.subject}'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Remove from list'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || confirmed != true) return;
+    setState(() => _removing = drive.subject);
+    try {
+      await widget.onRemove(drive);
+    } catch (e) {
+      debugPrint('Could not remove drive: $e');
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Couldn’t remove “$name” from the list.')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _removing = null);
+    }
   }
 
-  Widget _action(IconData icon, String label, VoidCallback onTap, Key key) {
-    final c = context.appColors;
-    return InkWell(
-      key: key,
-      mouseCursor: WidgetStateMouseCursor.clickable,
-      onTap: onTap,
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(minHeight: 48),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16),
-          child: Row(children: [
-            Icon(icon, size: 22, color: c.textSecondary),
-            const SizedBox(width: 16),
-            Text(label, style: TextStyle(color: c.textPrimary, fontSize: 15)),
-          ]),
-        ),
-      ),
+  Widget _row(DriveInfo drive, String? home, {required bool duplicate}) {
+    final subject = drive.subject;
+    final selected = driveKey(subject) == driveKey(widget.current);
+    final name = driveTitle(drive);
+    final id = duplicate ? shortId(subject) : null;
+    final label = id == null ? name : '$name, $id';
+    final canRemove =
+        !selected && home != null && driveKey(subject) != driveKey(home);
+    return ListTile(
+      key: ValueKey('drive-switcher-row-$subject'),
+      selected: selected,
+      selectedTileColor: context.appColors.rowHighlight,
+      minTileHeight: id == null ? 56 : 72,
+      leading: ExcludeSemantics(child: DriveAvatar(drive: drive, size: 32)),
+      title: Text(name,
+          semanticsLabel: selected ? 'Current drive, $name' : 'Switch to $name',
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis),
+      subtitle: id == null
+          ? null
+          : Text(id, maxLines: 1, overflow: TextOverflow.ellipsis),
+      onTap: () => widget.onSelect(drive),
+      trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+        if (selected) const Icon(Icons.check, size: 20),
+        if (_removing == subject)
+          const SizedBox.square(
+            dimension: 48,
+            child: Center(
+                child:
+                    AtomicSpinner(size: 20, semanticsLabel: 'Removing drive')),
+          )
+        else
+          PopupMenuButton<_DriveAction>(
+            tooltip: 'Actions for $label',
+            style: IconButton.styleFrom(
+              minimumSize: const Size.square(kMinInteractiveDimension),
+              visualDensity: VisualDensity.standard,
+            ),
+            icon: const Icon(Icons.more_horiz),
+            onSelected: (action) {
+              switch (action) {
+                case _DriveAction.open:
+                  widget.onOpen(drive);
+                case _DriveAction.remove:
+                  _remove(drive);
+              }
+            },
+            itemBuilder: (_) => [
+              const PopupMenuItem(
+                value: _DriveAction.open,
+                child: Text('Open drive'),
+              ),
+              if (canRemove)
+                PopupMenuItem(
+                  enabled: _removing == null,
+                  value: _DriveAction.remove,
+                  child: const Text('Remove from list…'),
+                ),
+            ],
+          ),
+      ]),
     );
   }
 
   @override
   Widget build(BuildContext context) {
     final c = context.appColors;
-    final shown = _shown;
-    return Column(
-      key: const Key('drive-switcher'),
-      mainAxisSize: widget.fill ? MainAxisSize.max : MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
-          child: TextField(
-            key: const Key('drive-switcher-search'),
-            controller: _query,
-            onChanged: (_) => setState(() {}),
-            textInputAction: TextInputAction.search,
-            decoration: InputDecoration(
-              hintText: 'Search drives',
-              prefixIcon: const Icon(Icons.search, size: 20),
-              isDense: true,
-              filled: true,
-              fillColor: c.bg1,
-              border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(9),
-                borderSide: BorderSide.none,
+    final query = _query.text.trim().toLowerCase();
+    final address = driveKey(query);
+    final current = driveKey(widget.current);
+    final names = <String>{};
+    final repeated = <String>{
+      for (final d in widget.drives)
+        if (!names.add(driveTitle(d))) driveTitle(d),
+    };
+    final shown = [
+      for (final d in widget.drives)
+        if (driveTitle(d).toLowerCase().contains(query) ||
+            driveKey(d.subject).toLowerCase() == address)
+          d,
+    ];
+    final active = shown.indexWhere((d) => driveKey(d.subject) == current);
+    if (active > 0) shown.insert(0, shown.removeAt(active));
+    return Scaffold(
+      backgroundColor: c.bgBody,
+      appBar: AppTopBar(
+        title: 'Drives',
+        leading: BackButton(
+          key: const Key('current-drive-switch'),
+          onPressed: widget.onClose,
+        ),
+        actions: [
+          if (widget.onNew != null)
+            TextButton.icon(
+              key: const Key('drive-switcher-new'),
+              style: TextButton.styleFrom(
+                minimumSize: const Size.square(kMinInteractiveDimension),
+                visualDensity: VisualDensity.standard,
+              ),
+              onPressed: widget.onNew,
+              icon: const Icon(Icons.add),
+              label: const Text('New drive'),
+            ),
+        ],
+      ),
+      body: SafeArea(
+        top: false,
+        child: CustomScrollView(
+          key: const Key('drive-switcher'),
+          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+          slivers: [
+            // Keep search reachable. Progress and rows can scroll together
+            // even in the narrow strip above a landscape keyboard.
+            PinnedHeaderSliver(
+              child: ColoredBox(
+                color: c.bgBody,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
+                  child: TextField(
+                    key: const Key('drive-switcher-search'),
+                    focusNode: widget.searchFocus,
+                    controller: _query,
+                    onChanged: (_) => setState(() {}),
+                    textInputAction: TextInputAction.search,
+                    decoration: InputDecoration(
+                      hintText: 'Search drives',
+                      prefixIcon: const Icon(Icons.search, size: 20),
+                      suffixIcon: _query.text.isEmpty
+                          ? null
+                          : IconButton(
+                              tooltip: 'Clear search',
+                              onPressed: () {
+                                setState(_query.clear);
+                                widget.searchFocus.requestFocus();
+                              },
+                              icon: const Icon(Icons.close, size: 20),
+                            ),
+                      filled: true,
+                      fillColor: c.bg1,
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(9),
+                        borderSide: BorderSide.none,
+                      ),
+                    ),
+                  ),
+                ),
               ),
             ),
-          ),
-        ),
-        if (widget.onNew != null)
-          _action(Icons.add, 'New drive', widget.onNew!,
-              const Key('drive-switcher-new')),
-        Flexible(
-          fit: widget.fill ? FlexFit.tight : FlexFit.loose,
-          child: shown.isEmpty
-              ? Padding(
-                  padding: const EdgeInsets.all(24),
-                  child: Center(
-                    child: Text(
-                        _query.text.trim().isEmpty
-                            ? 'No other drives'
-                            : 'No drives match',
-                        key: const Key('drive-switcher-empty'),
-                        style: TextStyle(color: c.textSecondary)),
-                  ),
-                )
-              : ListView.builder(
-                  shrinkWrap: !widget.fill,
+            if (shown.isEmpty)
+              SliverFillRemaining(
+                hasScrollBody: false,
+                child: Center(
+                  child: widget.status ??
+                      Text(query.isEmpty ? 'No drives yet' : 'No drives match',
+                          key: const Key('drive-switcher-empty'),
+                          style: TextStyle(color: c.textSecondary)),
+                ),
+              )
+            else ...[
+              if (widget.status != null)
+                SliverToBoxAdapter(child: widget.status),
+              FutureBuilder(
+                future: _home,
+                builder: (context, home) => SliverList.builder(
                   itemCount: shown.length,
-                  itemBuilder: (context, i) {
-                    final d = shown[i];
-                    return _DriveSwitcherRow(
-                      key: ValueKey('drive-switcher-row-${d.subject}'),
-                      drive: d,
-                      onTap: () => widget.onSelect(d),
-                    );
-                  },
+                  itemBuilder: (context, i) => _row(
+                    shown[i],
+                    home.data,
+                    duplicate: repeated.contains(driveTitle(shown[i])),
+                  ),
                 ),
-        ),
-        Divider(height: 1, color: c.sectionDivider),
-        if (widget.onManage != null)
-          _action(Icons.folder_copy_outlined, 'Manage drives…',
-              widget.onManage!, const Key('drive-switcher-manage')),
-      ],
-    );
-  }
-}
-
-/// One drive in the switcher, edge to edge: its avatar and name. A tap
-/// switches to it and opens it.
-class _DriveSwitcherRow extends StatelessWidget {
-  final DriveInfo drive;
-  final VoidCallback onTap;
-
-  const _DriveSwitcherRow({
-    super.key,
-    required this.drive,
-    required this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final c = context.appColors;
-    final name = driveTitle(drive);
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        border: Border(bottom: BorderSide(color: c.sectionDivider)),
-      ),
-      child: Semantics(
-        button: true,
-        label: 'Switch to $name',
-        excludeSemantics: true,
-        onTap: onTap,
-        child: InkWell(
-          key: ValueKey('drive-switcher-open-${drive.subject}'),
-          mouseCursor: WidgetStateMouseCursor.clickable,
-          hoverColor: c.rowHighlight,
-          onTap: onTap,
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(minHeight: 56),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              child: Row(children: [
-                DriveAvatar(drive: drive, size: 32),
-                const SizedBox(width: 14),
-                Expanded(
-                  child: Text(name,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(color: c.textPrimary, fontSize: 15)),
-                ),
-              ]),
-            ),
-          ),
+              ),
+            ],
+          ],
         ),
       ),
     );
@@ -447,8 +565,7 @@ class _DriveSwitcherRow extends StatelessWidget {
 }
 
 /// The identifier without its scheme (`did:ad:X` and `atomic:X` are one).
-String driveKeyOf(String subject) =>
-    subject.replaceFirst(RegExp(r'^(did:ad:|atomic:)'), '').split('?').first;
+String driveKeyOf(String subject) => driveKey(subject);
 
 /// SharedPreferences key: the folders open in the tree of [drive].
 String driveTreeOpenKey(String drive) => 'drive_tree_open_${driveKeyOf(drive)}';
@@ -460,6 +577,7 @@ String driveTreeOpenKey(String drive) => 'drive_tree_open_${driveKeyOf(drive)}';
 class DriveTree extends StatefulWidget {
   final AssistantApi api;
   final String drive;
+  final bool syncing;
 
   /// A row was tapped (not its chevron): open the resource.
   final ValueChanged<DriveChild> onOpen;
@@ -471,6 +589,7 @@ class DriveTree extends StatefulWidget {
     super.key,
     required this.api,
     required this.drive,
+    this.syncing = false,
     required this.onOpen,
     required this.onNew,
   });
@@ -925,7 +1044,8 @@ class DriveTreeState extends State<DriveTree> {
     final c = context.appColors;
     final root = _levels[widget.drive];
     final items = _flatten();
-    final rootEmpty = root?.data != null && root!.data!.children.isEmpty;
+    final rootEmpty =
+        root?.error == null && root?.data?.children.isEmpty == true;
     return KeyedSubtree(
       key: const Key('drive-tree'),
       child: ListView.builder(
@@ -940,6 +1060,8 @@ class DriveTreeState extends State<DriveTree> {
             };
           }
           if (rootEmpty && i == items.length) {
+            if (widget.syncing) return const DriveProgress('Syncing…');
+            if (root!.loading) return const DriveProgress('Loading…');
             return Padding(
               padding: const EdgeInsets.all(24),
               child: Center(

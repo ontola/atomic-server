@@ -3885,6 +3885,7 @@ msgstr "Hanya server · tidak ada cache lokal"
 msgid "{0}% used"
 msgstr "{0}% terpakai"
 
+#: ../data-browser/src/components/Drives/DriveLoading.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
@@ -6293,6 +6294,7 @@ msgstr "Gunakan templat {0}"
 #: ../data-browser/src/chunks/PluginRuns/PluginPage.tsx
 #: ../data-browser/src/chunks/PluginRuns/PluginRunHistory.tsx
 #: ../data-browser/src/components/AppSetup/AppSetupForm.tsx
+#: ../data-browser/src/components/Drives/DriveLoading.tsx
 #: ../data-browser/src/routes/NewResource/NewRoute.tsx
 #: ../data-browser/src/routes/SendIdentityRoute.tsx
 msgid "Loading…"
@@ -14603,6 +14605,7 @@ msgstr "Salinan drive ini yang dapat dibaca di-host di atomic.place, sehingga te
 #: ../data-browser/src/helpers/managed/driveHostingState.ts
 msgid "The cloud server for this drive on atomic.place reports a state this app does not know."
 msgstr "Server cloud untuk drive ini di atomic.place melaporkan status yang tidak dikenal aplikasi ini."
+
 #: ../data-browser/src/helpers/loroCrash.tsx
 msgid "This tab ran into an error and can no longer save changes. Reload the page to continue."
 msgstr "Tab ini mengalami kesalahan dan tidak dapat lagi menyimpan perubahan. Muat ulang halaman untuk melanjutkan."
@@ -14620,3 +14623,11 @@ msgstr "Server di {0} menjawab, tetapi bukan dengan daftar model Ollama. Periksa
 #: ../data-browser/src/chunks/AI/ModelSelect/OllamaModelSelector.tsx
 msgid "Could not reach Ollama at {0}. Check that it is running and accepts requests from this app. Set this in the environment of Ollama and restart it:{1} <0/>"
 msgstr "Tidak dapat menjangkau Ollama di {0}. Pastikan Ollama berjalan dan menerima permintaan dari aplikasi ini. Atur ini di lingkungan Ollama lalu mulai ulang:{1} <0/>"
+
+#: ../data-browser/src/components/Drives/DriveLoading.tsx
+msgid "Syncing drives…"
+msgstr "Menyinkronkan drive…"
+
+#: ../data-browser/src/components/Drives/DriveLoading.tsx
+msgid "Loading drives…"
+msgstr "Memuat drive…"
