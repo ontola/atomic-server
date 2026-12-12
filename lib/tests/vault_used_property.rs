@@ -187,7 +187,7 @@ async fn a_peer_synced_property_identity_can_be_exported_to_vault() {
         .await
         .unwrap();
     atomic_lib::sync::schema::SchemaExchange::default()
-        .receive(&replica, &frame[1..], Some(&f.data.to_string()))
+        .receive(&replica, &frame[1..], &f.data.to_string())
         .unwrap();
     for frame in engine::handle_sync_vv(
         &f.data.to_string(),
