@@ -2148,19 +2148,39 @@ async fn query_after_json_ad_import() {
     );
 }
 
-/// Test that a Loro-only DID genesis commit (mimicking browser behavior)
-/// stores and indexes the resource correctly in a sled-backed Db.
+#[tokio::test]
+async fn did_loro_only_commit_redb() {
+    let store = Db::init_redb(Some("https://localhost".into()))
+        .await
+        .unwrap();
+    check_loro_only_commit(store).await;
+}
+
+#[cfg(feature = "db-sled")]
 #[tokio::test]
 async fn did_loro_only_commit_sled() {
+    let path = std::env::temp_dir().join(format!(
+        "atomic-loro-genesis-{}",
+        crate::utils::random_string(12)
+    ));
+    let store = Db::init(&path, Some("https://localhost".into()))
+        .await
+        .unwrap();
+    check_loro_only_commit(store).await;
+    std::fs::remove_dir_all(path).unwrap();
+}
+
+/// A browser-style genesis with only a Loro update must be retrievable both
+/// by subject and through the property/value index on either backend.
+async fn check_loro_only_commit(store: Db) {
     use crate::agents::Agent;
     use crate::commit::{Commit, CommitBuilder, CommitOpts};
-
-    let store = Db::init_temp("did_loro_commit").await.unwrap();
-    store.populate().await.unwrap();
 
     // Create an agent
     let private_key = "CapMWIhFUT+w7ANv9oCPqrHrwZpkP2JhzF9JnyT6WcI=";
     let agent = Agent::new_from_private_key(None, private_key).unwrap();
+    store.set_default_agent(agent.clone());
+    store.populate().await.unwrap();
     store
         .add_resource(&agent.to_resource().unwrap())
         .await
@@ -2202,16 +2222,24 @@ async fn did_loro_only_commit_sled() {
     let result = store.apply_commit(commit, &opts).await.unwrap();
     assert!(result.resource_new.is_some(), "should have resource_new");
 
-    // Verify the resource is retrievable from the sled-backed store
+    // Direct retrieval and index lookup exercise different storage paths.
     let stored = store
         .get_resource(&did_subject.as_str().into())
         .await
-        .expect("Loro-only DID resource should be retrievable from sled store");
+        .expect("Loro-only DID resource should be retrievable by subject");
 
     assert_eq!(
         stored.get(urls::NAME).unwrap().to_string(),
         "My Property",
-        "Name should be materialized from Loro in sled store"
+        "Name should be materialized from Loro"
+    );
+    let hits = store
+        .query(&Query::new_prop_val(urls::NAME, "My Property"))
+        .await
+        .unwrap();
+    assert!(
+        hits.subjects.contains(&did_subject),
+        "genesis missing from the name index"
     );
 }
 
