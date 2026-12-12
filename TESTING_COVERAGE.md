@@ -162,6 +162,17 @@ and `meetings.spec.ts` check editor focus, toolbar controls and read-only access
 `useLoroSync.test.tsx` checks document and cursor subscriptions across sign-in
 and sign-out.
 
+`resource-navigation.spec.ts` covers direct entry and return from Edit, Data,
+History and Permissions, keyboard access to permission checkboxes, changing
+preview formats during a request, breadcrumb renames and narrow standalone
+navigation. `data-save-state.spec.ts` checks saving offline and reconnecting.
+
+`collection-layout.spec.ts` covers query titles, empty results, switching layouts,
+paging by keyboard and sorting a wide table in a narrow window.
+`switch-drive.spec.ts` opens the Dutch drive switcher
+from the menu and the search palette. `saved-drives.spec.ts` and
+`useAllDrives.test.tsx` cover alternate drive addresses across lists.
+
 Creation catalog/context menus: browser checks cover the embedded sidebar filter,
 keyboard filtering, removal of plugin/website/app creation actions from menus,
 discovery of their blank starters on a fresh drive, and file/upload searches.

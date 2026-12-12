@@ -4,37 +4,44 @@ import { useDriveHistory } from './useDriveHistory';
 import { usePrivateDrive } from './usePrivateDrive';
 import { useSavedDrives } from './useSavedDrives';
 
-/**
- * Every drive the drive switcher can show, without its cap: the private drive,
- * the saved drives, the account catalog and the recently opened drives (which
- * covers unhosted drives that were never saved). Account-removed drives are
- * left out, and no drive appears twice under another spelling.
+/** Settings, the drive switcher and search use the same drive membership.
+ * The personal home stays pinned even if its account pointer was removed.
  */
-export function useAllDrives(): string[] {
+export function useDriveLists(historyLimit?: number) {
   const { privateDrive } = usePrivateDrive();
   const [savedDrives] = useSavedDrives();
-  const [history] = useDriveHistory(savedDrives);
-  const catalog = useAccountDriveCatalog(
+  const { subjects, entries, removed } = useAccountDriveCatalog(
     privateDrive ? [privateDrive, ...savedDrives] : savedDrives,
   );
-  const removed = new Set(catalog.removed.map(canonicalizeScheme));
-  const seen = new Set<string>();
-  const result: string[] = [];
+  const myDrives =
+    privateDrive && subjects[0] !== privateDrive
+      ? [privateDrive, ...subjects]
+      : subjects;
+  const [recentDrives, addToHistory, removeFromHistory] = useDriveHistory(
+    [...myDrives, ...removed],
+    historyLimit,
+  );
+  const names = new Map(
+    entries.map(entry => [
+      canonicalizeScheme(entry.drive_subject),
+      entry.drive_name,
+    ]),
+  );
 
-  for (const subject of [
-    ...(privateDrive ? [privateDrive] : []),
-    ...catalog.subjects,
-    ...history,
-  ]) {
-    const key = canonicalizeScheme(subject);
+  return {
+    privateDrive,
+    myDrives,
+    recentDrives,
+    addToHistory,
+    removeFromHistory,
+    catalogName: (subject: string) =>
+      names.get(canonicalizeScheme(subject)) ?? undefined,
+  };
+}
 
-    if (seen.has(key) || (removed.has(key) && subject !== privateDrive)) {
-      continue;
-    }
+/** Search includes drives beyond the switcher's visible rows. */
+export function useAllDrives(): string[] {
+  const { myDrives, recentDrives } = useDriveLists();
 
-    seen.add(key);
-    result.push(subject);
-  }
-
-  return result;
+  return [...myDrives, ...recentDrives];
 }

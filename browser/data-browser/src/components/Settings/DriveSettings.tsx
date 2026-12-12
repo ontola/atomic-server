@@ -10,10 +10,8 @@ import {
   InputWrapper,
   LabelStyled,
 } from '@components/forms/InputStyles';
-import { useAccountDriveCatalog } from '@hooks/useAccountDriveCatalog';
-import { useDriveHistory } from '@hooks/useDriveHistory';
-import { usePrivateDrive } from '@hooks/usePrivateDrive';
-import { useSavedDrives } from '@hooks/useSavedDrives';
+import { useDriveLists } from '@hooks/useAllDrives';
+import { sameDrive } from '@helpers/driveSubjects';
 import { constructOpenURL } from '@helpers/navigation';
 import { useSettings } from '@helpers/AppSettings';
 import { useNavigateWithTransition } from '@hooks/useNavigateWithTransition';
@@ -39,23 +37,14 @@ export function DriveSettings(): JSX.Element {
 function DriveLists(): JSX.Element {
   const { drive, setDrive } = useSettings();
   const navigate = useNavigateWithTransition();
-  const { privateDrive } = usePrivateDrive();
-  const [savedDrives] = useSavedDrives();
-  const [history, addToHistory, removeFromHistory] =
-    useDriveHistory(savedDrives);
-
-  // One list, with the private drive pinned to the top of it.
-  const catalog = useAccountDriveCatalog(
-    privateDrive ? [privateDrive, ...savedDrives] : savedDrives,
-  );
-  const myDrives = catalog.subjects;
-  // Still kept out of Recently visited: it is not somewhere you happened to go.
-  const recentDrives = history.filter(
-    subject =>
-      subject !== privateDrive &&
-      !catalog.removed.includes(subject) &&
-      !myDrives.includes(subject),
-  );
+  const {
+    privateDrive,
+    myDrives,
+    recentDrives,
+    addToHistory,
+    removeFromHistory,
+    catalogName,
+  } = useDriveLists();
 
   const driveUrlId = useId();
   const [driveInput, setDriveInput] = useState('');
@@ -123,7 +112,7 @@ function DriveLists(): JSX.Element {
                 </InputWrapper>
                 <Button
                   onClick={handleOpenDriveInput}
-                  disabled={!driveInput || drive === driveInput}
+                  disabled={!driveInput || sameDrive(driveInput, drive)}
                   data-test='drive-url-save'
                 >
                   Open
@@ -134,15 +123,11 @@ function DriveLists(): JSX.Element {
           )}
           <DrivesCard
             drives={myDrives}
-            labels={Object.fromEntries(
-              catalog.entries
-                .filter(
-                  e =>
-                    e.drive_name &&
-                    !store.resources.get(e.drive_subject)?.isReady(),
-                )
-                .map(e => [e.drive_subject, e.drive_name!]),
-            )}
+            getLabel={subject =>
+              store.resources.get(store.normalizeSubject(subject))?.isReady()
+                ? undefined
+                : catalogName(subject)
+            }
             testId='my-drives'
             privateDrive={privateDrive}
             onDriveSelect={handleSetDrive}

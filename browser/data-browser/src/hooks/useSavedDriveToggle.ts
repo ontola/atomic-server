@@ -1,4 +1,5 @@
 import { useCallback } from 'react';
+import { sameDrive } from '../helpers/driveSubjects';
 import { useDriveHistory } from './useDriveHistory';
 import { useSavedDrives } from './useSavedDrives';
 
@@ -11,11 +12,11 @@ export function useSavedDriveToggle(
 ): [isSaved: boolean, toggle: () => void] {
   const [savedDrives, saveDrive, unsaveDrive] = useSavedDrives();
   const [, addToHistory, removeFromHistory] = useDriveHistory();
-  const isSaved = savedDrives.includes(subject);
+  const savedSubject = savedDrives.find(drive => sameDrive(drive, subject));
 
   const toggle = useCallback(() => {
-    if (isSaved) {
-      unsaveDrive(subject);
+    if (savedSubject) {
+      unsaveDrive(savedSubject);
       addToHistory(subject);
     } else {
       saveDrive(subject);
@@ -23,12 +24,12 @@ export function useSavedDriveToggle(
     }
   }, [
     subject,
-    isSaved,
+    savedSubject,
     saveDrive,
     unsaveDrive,
     addToHistory,
     removeFromHistory,
   ]);
 
-  return [isSaved, toggle];
+  return [!!savedSubject, toggle];
 }

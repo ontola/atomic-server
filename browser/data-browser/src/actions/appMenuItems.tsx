@@ -136,13 +136,13 @@ export function useAppMenuItems(): {
       keywords: ['workspace', 'drives'],
       searchOnly: true,
       onClick: () => {
-        // The switcher lives in the sidebar header: show the sidebar, then
-        // open it there.
         setSideBarLocked(true);
+        // Let the originating menu or palette close before moving focus.
+        // The drive page also has a switcher with the same translated title.
         requestAnimationFrame(() =>
           document
-            .querySelector<HTMLElement>(
-              '[data-testid="sidebar"] [title="Switch Drive"]',
+            .querySelector<HTMLButtonElement>(
+              '[data-sidebar-drive-switcher][aria-expanded="false"]',
             )
             ?.click(),
         );

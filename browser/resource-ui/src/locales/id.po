@@ -464,12 +464,16 @@ msgstr "Header"
 msgid "Optional HTTP headers to send when connecting to this MCP server"
 msgstr "Header HTTP opsional yang dikirim saat menghubungkan ke server MCP ini"
 
+#: ../data-browser/src/routes/ResourceActionPage.tsx
+msgid "Edit a resource"
+msgstr "Edit sumber daya"
+
 #: ../data-browser/src/actions/resourceActions.tsx
 #: ../data-browser/src/chunks/AI/AgentConfigItem.tsx
+#: ../data-browser/src/components/MetaSetter.tsx
+#: ../data-browser/src/routes/ResourceActionPage.tsx
 #: ../table-page/src/TablePage/ColumnSpecHeading.tsx
 #: ../table-page/src/TablePage/TableHeadingMenu.tsx
-#: ../data-browser/src/components/MetaSetter.tsx
-#: ../data-browser/src/routes/EditRoute.tsx
 msgid "Edit"
 msgstr "Sunting"
 
@@ -619,6 +623,7 @@ msgid "Unable to connect to Ollama server. Check if the server is running and yo
 msgstr "Tidak dapat terhubung ke server Ollama. Pastikan server berjalan dan URL yang Anda konfigurasi di pengaturan sudah benar"
 
 #: ../data-browser/src/chunks/AI/ModelSelect/OllamaModelSelector.tsx
+#: ../data-browser/src/routes/DataRoute.tsx
 #: ../data-browser/src/views/File/FilePreview.tsx
 #: src/views/File/FilePreviewThumbnail.tsx
 #: src/views/File/TextPreview.tsx
@@ -866,10 +871,31 @@ msgid "Show {0} info"
 msgstr "Tampilkan info {0}"
 
 #: ../data-browser/src/views/CollectionPage.tsx
-msgid "empty"
-msgstr "kosong"
+msgid "Collection layout"
+msgstr "Tata letak koleksi"
 
-#: ../data-browser/src/components/Table.tsx
+#: ../data-browser/src/views/CollectionPage.tsx
+msgid "Card View (V)"
+msgstr "Tampilan kartu (V)"
+
+#: ../data-browser/src/views/CollectionPage.tsx
+msgid "Table View (V)"
+msgstr "Tampilan tabel (V)"
+
+#. 0: label
+#: ../data-browser/src/hooks/useQueryTitle.ts
+msgid "Contents of {0}"
+msgstr "Isi {0}"
+
+#. 0: label
+#: ../data-browser/src/hooks/useQueryTitle.ts
+msgid "Results for {0}"
+msgstr "Hasil untuk {0}"
+
+#: ../data-browser/src/hooks/useQueryTitle.ts
+msgid "Query results"
+msgstr "Hasil kueri"
+
 #: ../data-browser/src/views/CollectionPage.tsx
 msgid "This collection is empty"
 msgstr "Koleksi ini kosong"
@@ -1104,6 +1130,7 @@ msgstr "Gagal menyimpan: {0}"
 #: ../data-browser/src/chunks/PluginRuns/IntegrationConnection.tsx
 #: ../data-browser/src/components/Cloud/DriveAddress.tsx
 #: ../data-browser/src/components/ProfileForm.tsx
+#: ../data-browser/src/routes/DataRoute.tsx
 #: ../data-browser/src/views/Canvas/CanvasPage.tsx
 msgid "Saving…"
 msgstr "Menyimpan…"
@@ -1303,25 +1330,35 @@ msgstr "Tambahkan keterangan..."
 msgid "Alt text"
 msgstr "Teks alternatif"
 
-#: ../table-page/src/DashboardPage/BlockConfigDialog.tsx
-#: src/chunks/RTE/ImagePicker.tsx
-#: ../table-page/src/TablePage/BreakdownDialog.tsx
-#: ../table-page/src/TablePage/DerivedColumnDialog.tsx
-#: ../table-page/src/TablePage/PropertyForm/EditPropertyDialog.tsx
-#: ../table-page/src/TablePage/QuickAddDialog.tsx
-#: ../table-page/src/TablePage/RowActionDialog.tsx
-#: src/components/AvatarCropper.tsx
-#: src/components/EditLanguagesDialog.tsx
+#: ../data-browser/src/routes/DataRoute.tsx
+msgid "Unsaved changes"
+msgstr "Perubahan belum disimpan"
+
+#. 0: reason === 'retry' && error && <> {error}</>
+#: ../data-browser/src/routes/DataRoute.tsx
+msgid "Saved locally. Waiting to sync. {0}"
+msgstr "Disimpan secara lokal. Menunggu sinkronisasi. {0}"
+
 #: ../data-browser/src/components/Settings/IntegrationSettings.tsx
-#: src/components/forms/EditFormDialog.tsx
-#: src/components/forms/NewForm/NewFormDialog.tsx
-#: src/components/forms/ResourceForm.tsx
-#: src/components/forms/ValueForm/ValueFormEdit.tsx
+#: ../data-browser/src/routes/DataRoute.tsx
 #: ../data-browser/src/routes/Share/ShareRoute.tsx
 #: ../data-browser/src/views/Article/ArticleDescription.tsx
 #: ../data-browser/src/views/Installation/InstallationPage.tsx
 #: ../data-browser/src/views/OntologyPage/NewClassButton.tsx
 #: ../data-browser/src/views/OntologyPage/NewPropertyButton.tsx
+#: ../table-page/src/DashboardPage/BlockConfigDialog.tsx
+#: ../table-page/src/TablePage/BreakdownDialog.tsx
+#: ../table-page/src/TablePage/DerivedColumnDialog.tsx
+#: ../table-page/src/TablePage/PropertyForm/EditPropertyDialog.tsx
+#: ../table-page/src/TablePage/QuickAddDialog.tsx
+#: ../table-page/src/TablePage/RowActionDialog.tsx
+#: src/chunks/RTE/ImagePicker.tsx
+#: src/components/AvatarCropper.tsx
+#: src/components/EditLanguagesDialog.tsx
+#: src/components/forms/EditFormDialog.tsx
+#: src/components/forms/NewForm/NewFormDialog.tsx
+#: src/components/forms/ResourceForm.tsx
+#: src/components/forms/ValueForm/ValueFormEdit.tsx
 msgid "Save"
 msgstr "Simpan"
 
@@ -1396,51 +1433,36 @@ msgstr "Panel & templat"
 msgid "Accessibility"
 msgstr "Aksesibilitas"
 
-#: ../data-browser/src/routes/DataRoute.tsx
-#: ../data-browser/src/routes/Share/ShareRoute.tsx
 #: src/views/ResourceInline/ResourceInline.tsx
 msgid "No subject passed"
 msgstr "Subjek tidak diberikan"
 
-#. 0: subject
-#: ../data-browser/src/routes/DataRoute.tsx
-msgid "Loading {0}..."
-msgstr "Memuat {0}..."
-
-#: ../data-browser/src/routes/DataRoute.tsx
-msgid "Accept"
-msgstr "Terima"
-
-#. 0: resource.title
-#. 0: resource.title
-#: ../data-browser/src/routes/DataRoute.tsx
-#: ../data-browser/src/routes/EditRoute.tsx
+#. 0: title
+#: ../data-browser/src/routes/ResourceActionPage.tsx
 msgid "Back to {0}"
 msgstr "Kembali ke {0}"
 
 #: ../data-browser/src/routes/DataRoute.tsx
+#: ../data-browser/src/routes/ResourceActionPage.tsx
+msgid "Resource URL or ID"
+msgstr "URL atau ID sumber daya"
+
+#: ../data-browser/src/routes/DataRoute.tsx
+msgid "Subject"
+msgstr "Alamat"
+
+#. 0: preview.error
+#: ../data-browser/src/routes/DataRoute.tsx
+msgid "Could not load data. {0}"
+msgstr "Tidak dapat memuat data. {0}"
+
+#: ../data-browser/src/routes/ResourceActionPage.tsx
+msgid "View resource data"
+msgstr "Lihat data sumber daya"
+
+#: ../data-browser/src/routes/ResourceActionPage.tsx
 msgid "Data for"
 msgstr "Data untuk"
-
-#: ../data-browser/src/routes/DataRoute.tsx
-msgid "The URL of the resource"
-msgstr "URL sumber daya"
-
-#: ../data-browser/src/routes/DataRoute.tsx
-msgid "Creator and creation time, derived from the signed genesis commit (the resource identity). For DID resources the subject above IS the genesis signature."
-msgstr "Pembuat dan waktu pembuatan, diturunkan dari commit genesis yang ditandatangani (identitas sumber daya). Untuk sumber daya DID, subjek di atas ADALAH tanda tangan genesis."
-
-#: ../data-browser/src/routes/DataRoute.tsx
-msgid "JSON-AD"
-msgstr "JSON-AD"
-
-#: ../data-browser/src/routes/DataRoute.tsx
-msgid "JSON-LD"
-msgstr "JSON-LD"
-
-#: ../data-browser/src/routes/DataRoute.tsx
-msgid "Turtle / N-triples / N3"
-msgstr "Turtle / N-triples / N3"
 
 #: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
 msgid "Create account"
@@ -1541,9 +1563,22 @@ msgstr "Atur"
 msgid "History"
 msgstr "Riwayat"
 
-#: ../data-browser/src/routes/Share/ShareRoute.tsx
+#: ../data-browser/src/routes/ResourceActionPage.tsx
+msgid "View permissions"
+msgstr "Lihat izin"
+
+#: ../data-browser/src/routes/ResourceActionPage.tsx
 msgid "Permissions for"
 msgstr "Izin untuk"
+
+#: ../data-browser/src/routes/Share/PermissionsTable.tsx
+msgid "<0/> Public (anyone)"
+msgstr "<0/> Publik (siapa saja)"
+
+#. 0: ' '
+#: ../data-browser/src/routes/Share/PermissionsTable.tsx
+msgid "{0} (via <0/>)"
+msgstr "{0} (melalui <0/>)"
 
 #: ../data-browser/src/routes/Share/ShareRoute.tsx
 msgid "Permissions set here:"
@@ -1555,14 +1590,14 @@ msgstr "Izin yang diwarisi:"
 
 #: ../data-browser/src/chunks/AI/AgentConfig.tsx
 #: ../data-browser/src/components/Share/RoleSelect.tsx
-#: ../data-browser/src/routes/Share/ShareRoute.tsx
+#: ../data-browser/src/routes/Share/PermissionsTable.tsx
 #: ../data-browser/src/views/Installation/AssignRights.tsx
 msgid "Read"
 msgstr "Baca"
 
 #: ../data-browser/src/chunks/AI/AgentConfig.tsx
 #: ../data-browser/src/components/Share/RoleSelect.tsx
-#: ../data-browser/src/routes/Share/ShareRoute.tsx
+#: ../data-browser/src/routes/Share/PermissionsTable.tsx
 #: ../data-browser/src/views/Installation/AssignRights.tsx
 msgid "Write"
 msgstr "Tulis"
@@ -1588,14 +1623,6 @@ msgstr "Memuat riwayat {0}..."
 #: ../data-browser/src/routes/History/HistoryRoute.tsx
 msgid "No history available for this resource."
 msgstr "Tidak ada riwayat untuk sumber daya ini."
-
-#: ../data-browser/src/routes/EditRoute.tsx
-msgid "edit a resource"
-msgstr "sunting sumber daya"
-
-#: ../data-browser/src/routes/EditRoute.tsx
-msgid "Enter a Resource URL..."
-msgstr "Masukkan URL sumber daya..."
 
 #: ../data-browser/src/routes/LinkOpenRouter.tsx
 msgid "Linking OpenRouter"
@@ -1659,6 +1686,7 @@ msgstr "Tetap muat ({0})"
 
 #: ../data-browser/src/chunks/RTE/CollaborativeEditor.tsx
 #: ../data-browser/src/components/Share/useClassLabel.ts
+#: ../data-browser/src/components/Table.tsx
 #: ../data-browser/src/routes/History/VersionDetails.tsx
 #: ../data-browser/src/views/Installation/AssignRights.tsx
 #: src/components/forms/NewForm/NewFormTitle.tsx
@@ -1704,6 +1732,11 @@ msgstr "Judul"
 msgid "Class"
 msgstr "Kelas"
 
+#: ../data-browser/src/routes/DataRoute.tsx
+msgid "Creator and time of the first commit"
+msgstr "Pembuat dan waktu perubahan pertama"
+
+#: ../data-browser/src/routes/DataRoute.tsx
 #: ../data-browser/src/views/AgentPage.tsx
 #: ../data-browser/src/views/AgentPage.tsx
 #: ../data-browser/src/views/FolderPage/FolderContents.tsx
@@ -1799,13 +1832,11 @@ msgid "View the resource and its properties in the Data View."
 msgstr "Lihat sumber daya dan propertinya di tampilan data."
 
 #: ../data-browser/src/actions/resourceActions.tsx
-#: ../data-browser/src/components/Drives/FavoriteButton.tsx
 #: ../data-browser/src/components/Presence/PresenceAvatarMenu.tsx
 msgid "Remove from favorites"
 msgstr "Hapus dari favorit"
 
 #: ../data-browser/src/actions/resourceActions.tsx
-#: ../data-browser/src/components/Drives/FavoriteButton.tsx
 #: ../data-browser/src/components/Presence/PresenceAvatarMenu.tsx
 msgid "Add to favorites"
 msgstr "Tambahkan ke favorit"
@@ -1819,6 +1850,7 @@ msgstr "Atur apakah sumber daya ini muncul di Favorit Anda."
 #: ../data-browser/src/components/Settings/DriveSettings.tsx
 #: ../data-browser/src/components/Settings/DriveSettings.tsx
 #: ../data-browser/src/routes/IntegrationStore.tsx
+#: ../data-browser/src/routes/ResourceActionPage.tsx
 #: ../table-page/src/DashboardPage/blocks/ViewBlock.tsx
 #: ../table-page/src/TablePage/Issues/IssueRow.tsx
 #: ../table-page/src/TablePage/Kanban/KanbanCard.tsx
@@ -1870,11 +1902,6 @@ msgstr "Hapus sumber daya"
 #: src/views/ResourceInline/ResourceInline.tsx
 msgid "{0} is not a valid subject."
 msgstr "{0} bukan subjek yang valid."
-
-#: ../data-browser/src/components/Table.tsx
-#: ../data-browser/src/routes/DataRoute.tsx
-msgid "subject"
-msgstr "subjek"
 
 #: src/components/forms/ValueForm/ValueForm.tsx
 msgid "Edit value"
@@ -2066,8 +2093,6 @@ msgid "Add tag"
 msgstr "Tambahkan tag"
 
 #. 0: label
-#. 0: label
-#: ../data-browser/src/components/SideBar/DriveSwitcher.tsx
 #: ../data-browser/src/components/SideBar/DriveSwitcher.tsx
 msgid "Switch to {0}"
 msgstr "Beralih ke {0}"
@@ -2192,6 +2217,11 @@ msgstr "Bagikan"
 msgid "Breadcrumbs"
 msgstr "Jejak navigasi"
 
+#. 0: text
+#: ../data-browser/src/components/NavBar.tsx
+msgid "Rename {0}"
+msgstr "Ganti nama {0}"
+
 #: ../data-browser/src/components/NavBar.tsx
 msgid "Click to rename"
 msgstr "Klik untuk mengganti nama"
@@ -2277,22 +2307,6 @@ msgstr "Dalam Atomic Data, sumber daya apa pun dapat memiliki properti apa pun. 
 msgid "Nothing to show"
 msgstr "Tidak ada yang ditampilkan"
 
-#: ../data-browser/src/routes/Share/AgentRights.tsx
-msgid "Read access. Toggle to remove access."
-msgstr "Akses baca. Alihkan untuk mencabut akses."
-
-#: ../data-browser/src/routes/Share/AgentRights.tsx
-msgid "No read access. Toggle to give read access."
-msgstr "Tidak ada akses baca. Alihkan untuk memberikan akses baca."
-
-#: ../data-browser/src/routes/Share/AgentRights.tsx
-msgid "Write access. Toggle to remove access."
-msgstr "Akses tulis. Alihkan untuk mencabut akses."
-
-#: ../data-browser/src/routes/Share/AgentRights.tsx
-msgid "No write access. Toggle to give write access."
-msgstr "Tidak ada akses tulis. Alihkan untuk memberikan akses tulis."
-
 #. 0: date.toLocaleDateString(); 1: date.toLocaleTimeString()
 #. 0: datePart; 1: timeFormatter.format(date)
 #: src/components/datatypes/DateTime.tsx
@@ -2305,7 +2319,11 @@ msgid "1 Change"
 msgid_plural "# Changes"
 msgstr[0] "# perubahan"
 
-#: ../data-browser/src/routes/History/HistoryRoute.tsx
+#: ../data-browser/src/routes/ResourceActionPage.tsx
+msgid "View history"
+msgstr "Lihat riwayat"
+
+#: ../data-browser/src/routes/ResourceActionPage.tsx
 msgid "History of"
 msgstr "Riwayat"
 
@@ -2543,9 +2561,17 @@ msgstr "Tempel kunci rahasia Anda di sini"
 msgid "Enter your Agent Secret"
 msgstr "Masukkan kunci rahasia agen Anda"
 
+#: ../data-browser/src/views/CollectionPage.tsx
+msgid "Previous page (left arrow)"
+msgstr "Halaman sebelumnya (panah kiri)"
+
 #: src/components/ResourceUsage/UsageCard.tsx
 msgid "Previous page"
 msgstr "Halaman sebelumnya"
+
+#: ../data-browser/src/views/CollectionPage.tsx
+msgid "Next page (right arrow)"
+msgstr "Halaman berikutnya (panah kanan)"
 
 #: src/components/ResourceUsage/UsageCard.tsx
 msgid "Next page"
@@ -3360,7 +3386,13 @@ msgstr "Memulihkan…"
 msgid "Enter your agent secret to unlock this drive on this device."
 msgstr "Masukkan kunci rahasia agen Anda untuk membuka drive ini di perangkat ini."
 
+#: ../data-browser/src/views/CollectionPage.tsx
+msgid "Sort by"
+msgstr "Urutkan berdasarkan"
+
+#. 0: property.shortname
 #. 0: text
+#: ../data-browser/src/components/Table.tsx
 #: ../table-page/src/TablePage/TableHeading.tsx
 msgid "Sort by {0}"
 msgstr "Urutkan menurut {0}"
@@ -3385,6 +3417,7 @@ msgstr "Mulai dari"
 msgid "Click to add a value"
 msgstr "Klik untuk menambahkan nilai"
 
+#: ../data-browser/src/components/NavBar.tsx
 #: ../table-page/src/TablePage/TableViewTabs.tsx
 msgid "Rename"
 msgstr "Ganti nama"
@@ -3874,6 +3907,15 @@ msgstr "Drive pribadi"
 #: ../data-browser/src/components/SideBar/DriveSwitcher.tsx
 msgid "View and organize all your drives."
 msgstr "Lihat dan atur semua drive Anda."
+
+#: ../data-browser/src/components/Drives/FavoriteButton.tsx
+#: ../data-browser/src/components/Drives/FavoriteButton.tsx
+msgid "Save drive"
+msgstr "Simpan drive"
+
+#: ../data-browser/src/components/Drives/FavoriteButton.tsx
+msgid "Unsave drive"
+msgstr "Hapus dari drive tersimpan"
 
 #: ../data-browser/src/components/Settings/DriveSettings.tsx
 msgid "My drives"
@@ -10915,18 +10957,6 @@ msgid "<0/> Add cover"
 msgstr "<0/> Tambahkan sampul"
 
 #: ../data-browser/src/routes/DataRoute.tsx
-msgid "⚠️ contains uncommitted changes"
-msgstr "⚠️ berisi perubahan yang belum di-commit"
-
-#: ../data-browser/src/routes/DataRoute.tsx
-msgid "This means that (some) of your local changes are not yet saved."
-msgstr "Ini berarti (sebagian) perubahan lokal Anda belum disimpan."
-
-#: ../data-browser/src/routes/DataRoute.tsx
-msgid "save"
-msgstr "simpan"
-
-#: ../data-browser/src/routes/DataRoute.tsx
 msgid "Usage"
 msgstr "Penggunaan"
 
@@ -11140,11 +11170,6 @@ msgstr "{0}{1} {2} untuk{3} <0/>"
 #: ../data-browser/src/routes/Search/SearchRoute.tsx
 msgid "Search matches on the names and descriptions of resources. Additionally you can search for resources with specific tags by adding <0/> to your search."
 msgstr "Pencarian mencocokkan nama dan deskripsi sumber daya. Anda juga dapat mencari sumber daya dengan tag tertentu dengan menambahkan <0/> ke pencarian Anda."
-
-#. 0: ' '
-#: ../data-browser/src/routes/Share/AgentRights.tsx
-msgid "<0/> Public (anyone){0}"
-msgstr "<0/> Publik (siapa pun){0}"
 
 #: ../data-browser/src/views/Installation/ConfigReference.tsx
 msgid "Config Reference"
@@ -13783,10 +13808,6 @@ msgstr "Pembaruan tersedia"
 #: ../data-browser/src/components/Notifications/DesktopUpdateNotice.tsx
 msgid "Restart to use version {0}"
 msgstr "Mulai ulang untuk memakai versi {0}"
-
-#: ../data-browser/src/routes/DataRoute.tsx
-msgid "genesis"
-msgstr "genesis"
 
 #: ../data-browser/src/views/ImporterPage.tsx
 msgid "Import source"

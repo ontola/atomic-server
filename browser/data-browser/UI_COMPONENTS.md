@@ -54,6 +54,7 @@ These components help with rendering resources in different contexts.
   - `src/views/Card/ResourceCardLayout.tsx` - Shared card header, optional menu and tag links around type-specific content. Leave out the menu label for read-only previews.
   - `src/views/Card/ResourceCardTitle.tsx` - Shared card title row with class icon, resource link, title transition, and optional actions.
 - `src/views/ResourcePage.tsx` - Full-page resource view dispatcher that picks the best page component for a resource class and falls back to `ResourcePageDefault`.
+- `src/routes/ResourceActionPage.tsx` - Shared entry form, loading and error states, linked title and return action for resource-specific routes. Pass a custom layout for a wider page.
 - `src/components/EditableTitle.tsx` - Displays the title of a resource as h1 heading with support for editing. Useful on resource pages.
 - `src/views/ResourcePageDefault.tsx` exports `EditResourceButton`, the "Edit" button that opens a resource's edit form (renders nothing without write rights).
 

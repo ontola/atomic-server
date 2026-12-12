@@ -1,34 +1,21 @@
 import { FaRegStar, FaStar } from 'react-icons/fa6';
-import { styled } from 'styled-components';
+import { IconButton } from '@tomic/ui/components/IconButton/IconButton';
 import { useSavedDriveToggle } from '../../hooks/useSavedDriveToggle';
 
-interface FavoriteButtonProps {
-  subject: string;
-  className?: string;
-}
-
-export function FavoriteButton({ subject, className }: FavoriteButtonProps) {
-  const [isFavorite, handleClick] = useSavedDriveToggle(subject);
-  const Icon = isFavorite ? FaStar : FaRegStar;
+export function FavoriteButton({ subject }: { subject: string }) {
+  const [isSaved, toggle] = useSavedDriveToggle(subject);
+  const Icon = isSaved ? FaStar : FaRegStar;
 
   return (
-    <StyledButton
-      className={className}
-      onClick={handleClick}
-      title={isFavorite ? 'Remove from favorites' : 'Add to favorites'}
+    <IconButton
+      type='button'
+      color='main'
+      aria-label='Save drive'
+      aria-pressed={isSaved}
+      title={isSaved ? 'Unsave drive' : 'Save drive'}
+      onClick={toggle}
     >
       <Icon />
-    </StyledButton>
+    </IconButton>
   );
 }
-
-const StyledButton = styled.button`
-  background: none;
-  border: none;
-  cursor: pointer;
-  color: ${p => p.theme.colors.main};
-  width: 1.3rem;
-  display: flex;
-  align-items: center;
-  padding: 0;
-`;

@@ -48,8 +48,19 @@ test.describe('saved drives', () => {
     expect(await page.evaluate(() => window.store.getDrive())).toBe(original);
   });
 
-  test('a drive you create is listed among your drives', async ({ page }) => {
-    const { driveTitle } = await newDrive(page);
+  test('a drive you create is listed among your drives, even with both addresses in history', async ({
+    page,
+  }) => {
+    const { driveTitle, driveURL } = await newDrive(page);
+
+    // Older visits may spell the same drive differently from the saved list.
+    await page.evaluate(subject => {
+      const id = subject.replace(/^(atomic|did:ad):/, '');
+      localStorage.setItem(
+        `driveHistory:${window.store.getAgent()!.subject}`,
+        JSON.stringify([`atomic:${id}`, `did:ad:${id}`]),
+      );
+    }, driveURL);
 
     await openConfigureDrive(page);
 
@@ -59,6 +70,15 @@ test.describe('saved drives', () => {
     await expect(page.getByText('My drives', { exact: true })).toBeVisible();
     await expect(
       page.getByTestId('my-drives').getByText(driveTitle),
+    ).toBeVisible();
+    await expect(
+      page.getByText('Recently visited', { exact: true }),
+    ).toHaveCount(0);
+    await expect(
+      page.getByTestId('my-drives').getByRole('button', {
+        name: 'Save drive',
+        pressed: true,
+      }),
     ).toBeVisible();
   });
 

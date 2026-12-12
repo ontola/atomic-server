@@ -3,13 +3,14 @@ import { Card } from '../../components/Card';
 import { server } from '@tomic/react';
 import { styled } from 'styled-components';
 import { useSettings } from '../../helpers/AppSettings';
+import { sameDrive } from '../../helpers/driveSubjects';
 import { DriveRow } from './DriveRow';
 
 import type { JSX } from 'react';
 
 export interface DriveCardProps {
   drives: string[];
-  labels?: Record<string, string>;
+  getLabel?: (subject: string) => string | undefined;
   /** Lets a test name this list, since two of them render on the same page. */
   testId?: string;
   /** Which of these, if any, is the user's private drive. */
@@ -30,7 +31,7 @@ export interface DriveCardProps {
  */
 export function DrivesCard({
   drives,
-  labels,
+  getLabel,
   testId,
   privateDrive,
   showNewOption,
@@ -51,8 +52,8 @@ export function DrivesCard({
           <DriveRow
             key={subject}
             subject={subject}
-            label={labels?.[subject]}
-            selected={subject === drive}
+            label={getLabel?.(subject)}
+            selected={sameDrive(subject, drive)}
             isPrivate={subject === privateDrive}
             // Never unstarrable: it is not in the list by choice, and a star
             // that removes your home is a trap.

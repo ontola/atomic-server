@@ -1,9 +1,11 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { lazyDriveSubjects } from '../../helpers/lazyDriveSubjects';
 import { driveDisplayName } from '../../helpers/driveDisplayName';
+import { sameDrive } from '../../helpers/driveSubjects';
 import { canonicalizeScheme } from '@tomic/lib';
 import styled from 'styled-components';
-import { useAccountDriveCatalog } from '../../hooks/useAccountDriveCatalog';
+import { useStableSubjects } from '../../hooks/useStableSubjects';
+import { useDriveLists } from '../../hooks/useAllDrives';
 import { useDriveHostingStates } from '../../hooks/useDriveHostingStates';
 import { Resource, core, server, useResources, useStore } from '@tomic/react';
 import {
@@ -17,10 +19,7 @@ import {
 } from 'react-icons/fa6';
 import { useSettings } from '../../helpers/AppSettings';
 import { constructOpenURL } from '../../helpers/navigation';
-import { useDriveHistory } from '../../hooks/useDriveHistory';
 import { useDriveVisits } from '../../hooks/useDriveVisits';
-import { useSavedDrives } from '../../hooks/useSavedDrives';
-import { usePrivateDrive } from '../../hooks/usePrivateDrive';
 import { paths } from '../../routes/paths';
 import {
   type DropdownItem,
@@ -65,27 +64,8 @@ export function DriveSwitcher({
   );
   const navigate = useNavigateWithTransition();
   const { drive, setDrive, agent } = useSettings();
-  const { privateDrive } = usePrivateDrive();
-  const [savedDrives] = useSavedDrives();
-  const [history, addToHistory] = useDriveHistory(savedDrives, 5);
-
-  // The private drive leads the menu; keep it out of the lists below.
-  const catalog = useAccountDriveCatalog(
-    privateDrive ? [privateDrive, ...savedDrives] : savedDrives,
-  );
-  // Canonical spelling: the private drive can be `did:ad:` in one list and
-  // `atomic:` in another, which showed it twice.
-  const same = (a: string, b: string | undefined) =>
-    !!b && canonicalizeScheme(a) === canonicalizeScheme(b);
-  const myDrives = catalog.subjects.filter(
-    subject => !same(subject, privateDrive),
-  );
-  const recentDrives = history.filter(
-    subject =>
-      !same(subject, privateDrive) &&
-      !catalog.removed.some(removed => same(subject, removed)) &&
-      !myDrives.some(mine => same(subject, mine)),
-  );
+  const { privateDrive, myDrives, recentDrives, addToHistory, catalogName } =
+    useDriveLists(5);
 
   const [driveVisits, recordVisit] = useDriveVisits();
 
@@ -94,24 +74,16 @@ export function DriveSwitcher({
     if (drive) recordVisit(drive);
   }, [drive, recordVisit]);
 
-  // One list: saved + recent drives, deduped, most recently visited first,
-  // never visited ones after in their original order.
-  const merged: string[] = [];
-
-  for (const subject of [...myDrives, ...recentDrives]) {
-    if (!merged.some(m => same(subject, m))) merged.push(subject);
-  }
-
+  // Keep the private drive pinned above the list, regardless of visit time.
+  const merged = [
+    ...myDrives.filter(subject => subject !== privateDrive),
+    ...recentDrives,
+  ];
   const visitTime = (subject: string) =>
     driveVisits[canonicalizeScheme(subject)] ?? 0;
   // Array.prototype.sort is stable, so ties keep their original order.
   const sortedDrives = merged.sort((a, b) => visitTime(b) - visitTime(a));
   const shownDrives = sortedDrives.slice(0, MAX_SHOWN_DRIVES);
-  // The rest only show up while typing in the filter, so a drive outside the
-  // top 10 (a new device, a fresh origin) is still findable. Their names come
-  // from the catalog: loading every drive just to label it would defeat lazy
-  // loading of other drives.
-  const searchOnlyDrives = sortedDrives.slice(MAX_SHOWN_DRIVES);
 
   // The switcher is always mounted, so fetching here would hit every legacy
   // drive on every render. Only fetch once the menu has been opened; labels
@@ -119,16 +91,12 @@ export function DriveSwitcher({
   // needs a stable array.
   const store = useStore();
   const [opened, setOpened] = useState(false);
-  const shownKey = shownDrives.join('\n');
-  const fetchable = useMemo(
-    () =>
-      lazyDriveSubjects(shownDrives, {
-        opened,
-        isLocal: s => store.isUnhostedDrive(s),
-        isLoaded: s => store.resources.has(store.normalizeSubject(s)),
-      }),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [shownKey, opened, store],
+  const fetchable = useStableSubjects(
+    lazyDriveSubjects(shownDrives, {
+      opened,
+      isLocal: s => store.isUnhostedDrive(s),
+      isLoaded: s => store.resources.has(store.normalizeSubject(s)),
+    }),
   );
   const shownDrivesMap = useResources(fetchable);
 
@@ -143,8 +111,7 @@ export function DriveSwitcher({
   const createNewResource = useNewResourceUI();
 
   const items: DropdownItem[] = [
-    ...(privateDrive &&
-    !catalog.removed.some(removed => same(privateDrive, removed))
+    ...(privateDrive
       ? [
           {
             id: privateDrive,
@@ -153,42 +120,33 @@ export function DriveSwitcher({
             suffix: badge(privateDrive),
             disabled: false,
             onClick: (): void => switchTo(privateDrive),
-            icon: privateDrive === drive ? <FaSquareCheck /> : <FaHouse />,
+            icon: sameDrive(privateDrive, drive) ? (
+              <FaSquareCheck />
+            ) : (
+              <FaHouse />
+            ),
           },
         ]
       : []),
-    ...shownDrives.map(subject => {
+    ...sortedDrives.map((subject, index) => {
+      // Drives beyond the first ten are found by typing. Use the catalog
+      // name for those so opening the menu doesn't fetch every drive.
+      const searchOnly = index >= MAX_SHOWN_DRIVES;
       const resource = shownDrivesMap.get(subject);
-      // Not fetched while closed: an unloaded entry is not an error.
       const label =
-        resource && !resource.error
+        !searchOnly && resource && !resource.error
           ? getTitle(resource)
-          : catalog.entries.find(e => e.drive_subject === subject)
-              ?.drive_name || driveDisplayName(undefined, subject);
+          : driveDisplayName(catalogName(subject), subject);
 
       return {
         id: subject,
-        suffix: badge(subject),
+        suffix: searchOnly ? undefined : badge(subject),
         label,
         helper: `Switch to ${label}`,
+        searchOnly,
         disabled: false,
         onClick: (): void => switchTo(subject),
-        icon: subject === drive ? <FaSquareCheck /> : <FaRegCircle />,
-      };
-    }),
-    ...searchOnlyDrives.map(subject => {
-      const label =
-        catalog.entries.find(e => e.drive_subject === subject)?.drive_name ||
-        driveDisplayName(undefined, subject);
-
-      return {
-        id: subject,
-        label,
-        helper: `Switch to ${label}`,
-        searchOnly: true,
-        disabled: false,
-        onClick: (): void => switchTo(subject),
-        icon: subject === drive ? <FaSquareCheck /> : <FaRegCircle />,
+        icon: sameDrive(subject, drive) ? <FaSquareCheck /> : <FaRegCircle />,
       };
     }),
     DIVIDER,

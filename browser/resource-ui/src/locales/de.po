@@ -464,12 +464,16 @@ msgstr "Header"
 msgid "Optional HTTP headers to send when connecting to this MCP server"
 msgstr "Optionale HTTP-Header, die beim Verbinden mit diesem MCP-Server gesendet werden"
 
+#: ../data-browser/src/routes/ResourceActionPage.tsx
+msgid "Edit a resource"
+msgstr "Ressource bearbeiten"
+
 #: ../data-browser/src/actions/resourceActions.tsx
 #: ../data-browser/src/chunks/AI/AgentConfigItem.tsx
+#: ../data-browser/src/components/MetaSetter.tsx
+#: ../data-browser/src/routes/ResourceActionPage.tsx
 #: ../table-page/src/TablePage/ColumnSpecHeading.tsx
 #: ../table-page/src/TablePage/TableHeadingMenu.tsx
-#: ../data-browser/src/components/MetaSetter.tsx
-#: ../data-browser/src/routes/EditRoute.tsx
 msgid "Edit"
 msgstr "Bearbeiten"
 
@@ -619,6 +623,7 @@ msgid "Unable to connect to Ollama server. Check if the server is running and yo
 msgstr "Verbindung zum Ollama-Server nicht möglich. Prüfe, ob der Server läuft und die richtige URL in den Einstellungen hinterlegt ist"
 
 #: ../data-browser/src/chunks/AI/ModelSelect/OllamaModelSelector.tsx
+#: ../data-browser/src/routes/DataRoute.tsx
 #: ../data-browser/src/views/File/FilePreview.tsx
 #: src/views/File/FilePreviewThumbnail.tsx
 #: src/views/File/TextPreview.tsx
@@ -866,10 +871,31 @@ msgid "Show {0} info"
 msgstr "Informationen zu {0} anzeigen"
 
 #: ../data-browser/src/views/CollectionPage.tsx
-msgid "empty"
-msgstr "leer"
+msgid "Collection layout"
+msgstr "Sammlungsansicht"
 
-#: ../data-browser/src/components/Table.tsx
+#: ../data-browser/src/views/CollectionPage.tsx
+msgid "Card View (V)"
+msgstr "Kartenansicht (V)"
+
+#: ../data-browser/src/views/CollectionPage.tsx
+msgid "Table View (V)"
+msgstr "Tabellenansicht (V)"
+
+#. 0: label
+#: ../data-browser/src/hooks/useQueryTitle.ts
+msgid "Contents of {0}"
+msgstr "Inhalt von {0}"
+
+#. 0: label
+#: ../data-browser/src/hooks/useQueryTitle.ts
+msgid "Results for {0}"
+msgstr "Ergebnisse für {0}"
+
+#: ../data-browser/src/hooks/useQueryTitle.ts
+msgid "Query results"
+msgstr "Abfrageergebnisse"
+
 #: ../data-browser/src/views/CollectionPage.tsx
 msgid "This collection is empty"
 msgstr "Diese Sammlung ist leer"
@@ -1104,6 +1130,7 @@ msgstr "Speichern fehlgeschlagen: {0}"
 #: ../data-browser/src/chunks/PluginRuns/IntegrationConnection.tsx
 #: ../data-browser/src/components/Cloud/DriveAddress.tsx
 #: ../data-browser/src/components/ProfileForm.tsx
+#: ../data-browser/src/routes/DataRoute.tsx
 #: ../data-browser/src/views/Canvas/CanvasPage.tsx
 msgid "Saving…"
 msgstr "Wird gespeichert …"
@@ -1303,25 +1330,35 @@ msgstr "Bildunterschrift hinzufügen …"
 msgid "Alt text"
 msgstr "Alternativtext"
 
-#: ../table-page/src/DashboardPage/BlockConfigDialog.tsx
-#: src/chunks/RTE/ImagePicker.tsx
-#: ../table-page/src/TablePage/BreakdownDialog.tsx
-#: ../table-page/src/TablePage/DerivedColumnDialog.tsx
-#: ../table-page/src/TablePage/PropertyForm/EditPropertyDialog.tsx
-#: ../table-page/src/TablePage/QuickAddDialog.tsx
-#: ../table-page/src/TablePage/RowActionDialog.tsx
-#: src/components/AvatarCropper.tsx
-#: src/components/EditLanguagesDialog.tsx
+#: ../data-browser/src/routes/DataRoute.tsx
+msgid "Unsaved changes"
+msgstr "Ungespeicherte Änderungen"
+
+#. 0: reason === 'retry' && error && <> {error}</>
+#: ../data-browser/src/routes/DataRoute.tsx
+msgid "Saved locally. Waiting to sync. {0}"
+msgstr "Lokal gespeichert. Synchronisierung steht aus. {0}"
+
 #: ../data-browser/src/components/Settings/IntegrationSettings.tsx
-#: src/components/forms/EditFormDialog.tsx
-#: src/components/forms/NewForm/NewFormDialog.tsx
-#: src/components/forms/ResourceForm.tsx
-#: src/components/forms/ValueForm/ValueFormEdit.tsx
+#: ../data-browser/src/routes/DataRoute.tsx
 #: ../data-browser/src/routes/Share/ShareRoute.tsx
 #: ../data-browser/src/views/Article/ArticleDescription.tsx
 #: ../data-browser/src/views/Installation/InstallationPage.tsx
 #: ../data-browser/src/views/OntologyPage/NewClassButton.tsx
 #: ../data-browser/src/views/OntologyPage/NewPropertyButton.tsx
+#: ../table-page/src/DashboardPage/BlockConfigDialog.tsx
+#: ../table-page/src/TablePage/BreakdownDialog.tsx
+#: ../table-page/src/TablePage/DerivedColumnDialog.tsx
+#: ../table-page/src/TablePage/PropertyForm/EditPropertyDialog.tsx
+#: ../table-page/src/TablePage/QuickAddDialog.tsx
+#: ../table-page/src/TablePage/RowActionDialog.tsx
+#: src/chunks/RTE/ImagePicker.tsx
+#: src/components/AvatarCropper.tsx
+#: src/components/EditLanguagesDialog.tsx
+#: src/components/forms/EditFormDialog.tsx
+#: src/components/forms/NewForm/NewFormDialog.tsx
+#: src/components/forms/ResourceForm.tsx
+#: src/components/forms/ValueForm/ValueFormEdit.tsx
 msgid "Save"
 msgstr "Speichern"
 
@@ -1396,51 +1433,36 @@ msgstr "Bereiche und Vorlagen"
 msgid "Accessibility"
 msgstr "Barrierefreiheit"
 
-#: ../data-browser/src/routes/DataRoute.tsx
-#: ../data-browser/src/routes/Share/ShareRoute.tsx
 #: src/views/ResourceInline/ResourceInline.tsx
 msgid "No subject passed"
 msgstr "Kein Subjekt übergeben"
 
-#. 0: subject
-#: ../data-browser/src/routes/DataRoute.tsx
-msgid "Loading {0}..."
-msgstr "{0} wird geladen …"
-
-#: ../data-browser/src/routes/DataRoute.tsx
-msgid "Accept"
-msgstr "Annehmen"
-
-#. 0: resource.title
-#. 0: resource.title
-#: ../data-browser/src/routes/DataRoute.tsx
-#: ../data-browser/src/routes/EditRoute.tsx
+#. 0: title
+#: ../data-browser/src/routes/ResourceActionPage.tsx
 msgid "Back to {0}"
 msgstr "Zurück zu {0}"
 
 #: ../data-browser/src/routes/DataRoute.tsx
+#: ../data-browser/src/routes/ResourceActionPage.tsx
+msgid "Resource URL or ID"
+msgstr "URL oder ID der Ressource"
+
+#: ../data-browser/src/routes/DataRoute.tsx
+msgid "Subject"
+msgstr "Adresse"
+
+#. 0: preview.error
+#: ../data-browser/src/routes/DataRoute.tsx
+msgid "Could not load data. {0}"
+msgstr "Daten konnten nicht geladen werden. {0}"
+
+#: ../data-browser/src/routes/ResourceActionPage.tsx
+msgid "View resource data"
+msgstr "Ressourcendaten anzeigen"
+
+#: ../data-browser/src/routes/ResourceActionPage.tsx
 msgid "Data for"
 msgstr "Daten für"
-
-#: ../data-browser/src/routes/DataRoute.tsx
-msgid "The URL of the resource"
-msgstr "Die URL der Ressource"
-
-#: ../data-browser/src/routes/DataRoute.tsx
-msgid "Creator and creation time, derived from the signed genesis commit (the resource identity). For DID resources the subject above IS the genesis signature."
-msgstr "Ersteller und Erstellungszeitpunkt, abgeleitet aus dem signierten Genesis-Commit (der Ressourcenidentität). Bei DID-Ressourcen IST das obige Subjekt die Genesis-Signatur."
-
-#: ../data-browser/src/routes/DataRoute.tsx
-msgid "JSON-AD"
-msgstr "JSON-AD"
-
-#: ../data-browser/src/routes/DataRoute.tsx
-msgid "JSON-LD"
-msgstr "JSON-LD"
-
-#: ../data-browser/src/routes/DataRoute.tsx
-msgid "Turtle / N-triples / N3"
-msgstr "Turtle / N-triples / N3"
 
 #: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
 msgid "Create account"
@@ -1541,9 +1563,22 @@ msgstr "Festlegen"
 msgid "History"
 msgstr "Verlauf"
 
-#: ../data-browser/src/routes/Share/ShareRoute.tsx
+#: ../data-browser/src/routes/ResourceActionPage.tsx
+msgid "View permissions"
+msgstr "Berechtigungen anzeigen"
+
+#: ../data-browser/src/routes/ResourceActionPage.tsx
 msgid "Permissions for"
 msgstr "Berechtigungen für"
+
+#: ../data-browser/src/routes/Share/PermissionsTable.tsx
+msgid "<0/> Public (anyone)"
+msgstr "<0/> Öffentlich (alle)"
+
+#. 0: ' '
+#: ../data-browser/src/routes/Share/PermissionsTable.tsx
+msgid "{0} (via <0/>)"
+msgstr "{0} (über <0/>)"
 
 #: ../data-browser/src/routes/Share/ShareRoute.tsx
 msgid "Permissions set here:"
@@ -1555,14 +1590,14 @@ msgstr "Geerbte Berechtigungen:"
 
 #: ../data-browser/src/chunks/AI/AgentConfig.tsx
 #: ../data-browser/src/components/Share/RoleSelect.tsx
-#: ../data-browser/src/routes/Share/ShareRoute.tsx
+#: ../data-browser/src/routes/Share/PermissionsTable.tsx
 #: ../data-browser/src/views/Installation/AssignRights.tsx
 msgid "Read"
 msgstr "Lesen"
 
 #: ../data-browser/src/chunks/AI/AgentConfig.tsx
 #: ../data-browser/src/components/Share/RoleSelect.tsx
-#: ../data-browser/src/routes/Share/ShareRoute.tsx
+#: ../data-browser/src/routes/Share/PermissionsTable.tsx
 #: ../data-browser/src/views/Installation/AssignRights.tsx
 msgid "Write"
 msgstr "Schreiben"
@@ -1588,14 +1623,6 @@ msgstr "Verlauf von {0} wird geladen …"
 #: ../data-browser/src/routes/History/HistoryRoute.tsx
 msgid "No history available for this resource."
 msgstr "Für diese Ressource ist kein Verlauf verfügbar."
-
-#: ../data-browser/src/routes/EditRoute.tsx
-msgid "edit a resource"
-msgstr "eine Ressource bearbeiten"
-
-#: ../data-browser/src/routes/EditRoute.tsx
-msgid "Enter a Resource URL..."
-msgstr "Ressourcen-URL eingeben …"
 
 #: ../data-browser/src/routes/LinkOpenRouter.tsx
 msgid "Linking OpenRouter"
@@ -1659,6 +1686,7 @@ msgstr "Trotzdem laden ({0})"
 
 #: ../data-browser/src/chunks/RTE/CollaborativeEditor.tsx
 #: ../data-browser/src/components/Share/useClassLabel.ts
+#: ../data-browser/src/components/Table.tsx
 #: ../data-browser/src/routes/History/VersionDetails.tsx
 #: ../data-browser/src/views/Installation/AssignRights.tsx
 #: src/components/forms/NewForm/NewFormTitle.tsx
@@ -1704,6 +1732,11 @@ msgstr "Titel"
 msgid "Class"
 msgstr "Klasse"
 
+#: ../data-browser/src/routes/DataRoute.tsx
+msgid "Creator and time of the first commit"
+msgstr "Autor und Zeitpunkt des ersten Commits"
+
+#: ../data-browser/src/routes/DataRoute.tsx
 #: ../data-browser/src/views/AgentPage.tsx
 #: ../data-browser/src/views/AgentPage.tsx
 #: ../data-browser/src/views/FolderPage/FolderContents.tsx
@@ -1799,13 +1832,11 @@ msgid "View the resource and its properties in the Data View."
 msgstr "Die Ressource und ihre Eigenschaften in der Datenansicht anzeigen."
 
 #: ../data-browser/src/actions/resourceActions.tsx
-#: ../data-browser/src/components/Drives/FavoriteButton.tsx
 #: ../data-browser/src/components/Presence/PresenceAvatarMenu.tsx
 msgid "Remove from favorites"
 msgstr "Aus Favoriten entfernen"
 
 #: ../data-browser/src/actions/resourceActions.tsx
-#: ../data-browser/src/components/Drives/FavoriteButton.tsx
 #: ../data-browser/src/components/Presence/PresenceAvatarMenu.tsx
 msgid "Add to favorites"
 msgstr "Zu Favoriten hinzufügen"
@@ -1819,6 +1850,7 @@ msgstr "Festlegen, ob diese Ressource in deinen Favoriten erscheint."
 #: ../data-browser/src/components/Settings/DriveSettings.tsx
 #: ../data-browser/src/components/Settings/DriveSettings.tsx
 #: ../data-browser/src/routes/IntegrationStore.tsx
+#: ../data-browser/src/routes/ResourceActionPage.tsx
 #: ../table-page/src/DashboardPage/blocks/ViewBlock.tsx
 #: ../table-page/src/TablePage/Issues/IssueRow.tsx
 #: ../table-page/src/TablePage/Kanban/KanbanCard.tsx
@@ -1870,11 +1902,6 @@ msgstr "Ressource löschen"
 #: src/views/ResourceInline/ResourceInline.tsx
 msgid "{0} is not a valid subject."
 msgstr "{0} ist kein gültiges Subjekt."
-
-#: ../data-browser/src/components/Table.tsx
-#: ../data-browser/src/routes/DataRoute.tsx
-msgid "subject"
-msgstr "Subjekt"
 
 #: src/components/forms/ValueForm/ValueForm.tsx
 msgid "Edit value"
@@ -2066,8 +2093,6 @@ msgid "Add tag"
 msgstr "Tag hinzufügen"
 
 #. 0: label
-#. 0: label
-#: ../data-browser/src/components/SideBar/DriveSwitcher.tsx
 #: ../data-browser/src/components/SideBar/DriveSwitcher.tsx
 msgid "Switch to {0}"
 msgstr "Zu {0} wechseln"
@@ -2192,6 +2217,11 @@ msgstr "Teilen"
 msgid "Breadcrumbs"
 msgstr "Navigationspfad"
 
+#. 0: text
+#: ../data-browser/src/components/NavBar.tsx
+msgid "Rename {0}"
+msgstr "{0} umbenennen"
+
 #: ../data-browser/src/components/NavBar.tsx
 msgid "Click to rename"
 msgstr "Zum Umbenennen klicken"
@@ -2277,22 +2307,6 @@ msgstr "In Atomic Data kann jede Ressource jede Eigenschaft haben. Mit diesem Fe
 msgid "Nothing to show"
 msgstr "Nichts anzuzeigen"
 
-#: ../data-browser/src/routes/Share/AgentRights.tsx
-msgid "Read access. Toggle to remove access."
-msgstr "Lesezugriff. Umschalten, um den Zugriff zu entfernen."
-
-#: ../data-browser/src/routes/Share/AgentRights.tsx
-msgid "No read access. Toggle to give read access."
-msgstr "Kein Lesezugriff. Umschalten, um Lesezugriff zu gewähren."
-
-#: ../data-browser/src/routes/Share/AgentRights.tsx
-msgid "Write access. Toggle to remove access."
-msgstr "Schreibzugriff. Umschalten, um den Zugriff zu entfernen."
-
-#: ../data-browser/src/routes/Share/AgentRights.tsx
-msgid "No write access. Toggle to give write access."
-msgstr "Kein Schreibzugriff. Umschalten, um Schreibzugriff zu gewähren."
-
 #. 0: date.toLocaleDateString(); 1: date.toLocaleTimeString()
 #. 0: datePart; 1: timeFormatter.format(date)
 #: src/components/datatypes/DateTime.tsx
@@ -2306,7 +2320,11 @@ msgid_plural "# Changes"
 msgstr[0] "1 Änderung"
 msgstr[1] "# Änderungen"
 
-#: ../data-browser/src/routes/History/HistoryRoute.tsx
+#: ../data-browser/src/routes/ResourceActionPage.tsx
+msgid "View history"
+msgstr "Verlauf anzeigen"
+
+#: ../data-browser/src/routes/ResourceActionPage.tsx
 msgid "History of"
 msgstr "Verlauf von"
 
@@ -2544,9 +2562,17 @@ msgstr "Geheimnis hier einfügen"
 msgid "Enter your Agent Secret"
 msgstr "Gib dein Agentengeheimnis ein"
 
+#: ../data-browser/src/views/CollectionPage.tsx
+msgid "Previous page (left arrow)"
+msgstr "Vorherige Seite (Pfeil nach links)"
+
 #: src/components/ResourceUsage/UsageCard.tsx
 msgid "Previous page"
 msgstr "Vorherige Seite"
+
+#: ../data-browser/src/views/CollectionPage.tsx
+msgid "Next page (right arrow)"
+msgstr "Nächste Seite (Pfeil nach rechts)"
 
 #: src/components/ResourceUsage/UsageCard.tsx
 msgid "Next page"
@@ -3362,7 +3388,13 @@ msgstr "Wird wiederhergestellt …"
 msgid "Enter your agent secret to unlock this drive on this device."
 msgstr "Gib dein Agentengeheimnis ein, um dieses Laufwerk auf diesem Gerät zu entsperren."
 
+#: ../data-browser/src/views/CollectionPage.tsx
+msgid "Sort by"
+msgstr "Sortieren nach"
+
+#. 0: property.shortname
 #. 0: text
+#: ../data-browser/src/components/Table.tsx
 #: ../table-page/src/TablePage/TableHeading.tsx
 msgid "Sort by {0}"
 msgstr "Nach {0} sortieren"
@@ -3387,6 +3419,7 @@ msgstr "Beginnen mit"
 msgid "Click to add a value"
 msgstr "Klicken, um einen Wert hinzuzufügen"
 
+#: ../data-browser/src/components/NavBar.tsx
 #: ../table-page/src/TablePage/TableViewTabs.tsx
 msgid "Rename"
 msgstr "Umbenennen"
@@ -3873,6 +3906,15 @@ msgstr "Privates Laufwerk"
 #: ../data-browser/src/components/SideBar/DriveSwitcher.tsx
 msgid "View and organize all your drives."
 msgstr "Alle deine Laufwerke anzeigen und organisieren."
+
+#: ../data-browser/src/components/Drives/FavoriteButton.tsx
+#: ../data-browser/src/components/Drives/FavoriteButton.tsx
+msgid "Save drive"
+msgstr "Laufwerk speichern"
+
+#: ../data-browser/src/components/Drives/FavoriteButton.tsx
+msgid "Unsave drive"
+msgstr "Aus gespeicherten Laufwerken entfernen"
 
 #: ../data-browser/src/components/Settings/DriveSettings.tsx
 msgid "My drives"
@@ -10915,18 +10957,6 @@ msgid "<0/> Add cover"
 msgstr "<0/> Titelbild hinzufügen"
 
 #: ../data-browser/src/routes/DataRoute.tsx
-msgid "⚠️ contains uncommitted changes"
-msgstr "⚠️ enthält nicht gespeicherte Änderungen"
-
-#: ../data-browser/src/routes/DataRoute.tsx
-msgid "This means that (some) of your local changes are not yet saved."
-msgstr "Das bedeutet, dass einige deiner lokalen Änderungen noch nicht gespeichert sind."
-
-#: ../data-browser/src/routes/DataRoute.tsx
-msgid "save"
-msgstr "speichern"
-
-#: ../data-browser/src/routes/DataRoute.tsx
 msgid "Usage"
 msgstr "Nutzung"
 
@@ -11140,11 +11170,6 @@ msgstr "{0}{1} {2} für{3} <0/>"
 #: ../data-browser/src/routes/Search/SearchRoute.tsx
 msgid "Search matches on the names and descriptions of resources. Additionally you can search for resources with specific tags by adding <0/> to your search."
 msgstr "Die Suche durchsucht Namen und Beschreibungen von Ressourcen. Außerdem kannst du nach Ressourcen mit bestimmten Tags suchen, indem du <0/> zu deiner Suche hinzufügst."
-
-#. 0: ' '
-#: ../data-browser/src/routes/Share/AgentRights.tsx
-msgid "<0/> Public (anyone){0}"
-msgstr "<0/> Öffentlich (jeder){0}"
 
 #: ../data-browser/src/views/Installation/ConfigReference.tsx
 msgid "Config Reference"
@@ -13791,10 +13816,6 @@ msgstr "Update verfügbar"
 #: ../data-browser/src/components/Notifications/DesktopUpdateNotice.tsx
 msgid "Restart to use version {0}"
 msgstr "Neu starten, um Version {0} zu verwenden"
-
-#: ../data-browser/src/routes/DataRoute.tsx
-msgid "genesis"
-msgstr "genesis"
 
 #: ../data-browser/src/views/ImporterPage.tsx
 msgid "Import source"

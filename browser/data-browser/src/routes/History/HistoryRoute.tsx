@@ -1,36 +1,37 @@
 import { useState, type JSX } from 'react';
-import { useCanWrite, useResource, type Version } from '@tomic/react';
+import { useCanWrite, type Version } from '@tomic/react';
 
-import { ContainerNarrow } from '../../components/Containers';
-import { useCurrentSubject } from '../../helpers/useCurrentSubject';
 import { ErrorLook } from '../../components/ErrorLook';
 import { styled } from 'styled-components';
 import { useVersions } from './useVersions';
 import { toast } from 'react-hot-toast';
-import { useNavigateWithTransition } from '../../hooks/useNavigateWithTransition';
-import { constructOpenURL } from '../../helpers/navigation';
-import { Title } from '@tomic/resource-ui/components/Title';
 import { MAIN_CONTAINER } from '@tomic/ui/helpers/containers';
 import { Button } from '@tomic/ui/components/Button';
 import { Column, Row } from '@tomic/ui/components/Row';
 import { VersionDetails } from './VersionDetails';
 import { VersionScroller } from './VersionScroller';
-import { Main } from '../../components/Main';
 import { pathNames } from '../paths';
 import { appRoute } from '../RootRoutes';
+import {
+  ResourceActionPage,
+  type ResourceActionProps,
+} from '../ResourceActionPage';
 import { createRoute } from '@tanstack/react-router';
 
 export const HistoryRoute = createRoute({
   path: pathNames.history,
-  component: () => <History />,
+  component: () => (
+    <ResourceActionPage
+      action='history'
+      Content={History}
+      Layout={HistoryLayout}
+    />
+  ),
   getParentRoute: () => appRoute,
 });
 
 /** Shows an activity log of previous versions using Loro's OpLog */
-function History(): JSX.Element {
-  const navigate = useNavigateWithTransition();
-  const [subject] = useCurrentSubject();
-  const resource = useResource(subject);
+function History({ resource, goBack }: ResourceActionProps): JSX.Element {
   const canWrite = useCanWrite(resource);
   const { versions, attribution, loading, error } = useVersions(resource);
   const [selection, select] = useState<Version>();
@@ -45,13 +46,13 @@ function History(): JSX.Element {
     selectedVersion?.containers.has('doc');
 
   async function restore() {
-    if (!selectedVersion || !subject || latest || restoring) return;
+    if (!selectedVersion || latest || restoring) return;
 
     setRestoring(true);
 
     try {
       await resource.setVersion(selectedVersion);
-      navigate(constructOpenURL(subject));
+      goBack();
     } catch (e) {
       toast.error(
         `Could not restore version: ${e instanceof Error ? e.message : String(e)}`,
@@ -61,57 +62,44 @@ function History(): JSX.Element {
     setRestoring(false);
   }
 
-  if (loading || resource.loading) {
+  if (loading) {
     return (
-      <ContainerNarrow>
-        <Centered>
-          <span>Loading history of {resource.title}...</span>
-        </Centered>
-      </ContainerNarrow>
+      <Centered role='status'>Loading history of {resource.title}...</Centered>
     );
   }
 
   if (error) {
     return (
-      <ContainerNarrow>
-        <ErrorLook>{error.message}</ErrorLook>
-      </ContainerNarrow>
+      <Centered>
+        <ErrorLook role='alert'>{error.message}</ErrorLook>
+      </Centered>
     );
   }
 
   if (!selectedVersion) {
-    return (
-      <ContainerNarrow>
-        <Centered>
-          <span>No history available for this resource.</span>
-        </Centered>
-      </ContainerNarrow>
-    );
+    return <Centered>No history available for this resource.</Centered>;
   }
 
   return (
-    <Main subject={subject}>
-      <HistoryLayout>
-        <Title resource={resource} prefix='History of' link />
-        <VersionScroller versions={versions} index={index} onSelect={select} />
-        <Details>
-          <VersionDetails
-            subject={resource.subject}
-            selectedVersion={selectedVersion}
-            olderVersion={versions[index - 1]}
-            attribution={attribution}
-          />
-          {canWrite && (
-            <Row center wrapItems>
-              <Button onClick={restore} disabled={latest || restoring}>
-                {hasDocument ? 'Restore properties' : 'Restore this version'}
-              </Button>
-              {hasDocument && <small>Document text stays unchanged.</small>}
-            </Row>
-          )}
-        </Details>
-      </HistoryLayout>
-    </Main>
+    <>
+      <VersionScroller versions={versions} index={index} onSelect={select} />
+      <Details>
+        <VersionDetails
+          subject={resource.subject}
+          selectedVersion={selectedVersion}
+          olderVersion={versions[index - 1]}
+          attribution={attribution}
+        />
+        {canWrite && (
+          <Row center wrapItems>
+            <Button onClick={restore} disabled={latest || restoring}>
+              {hasDocument ? 'Restore properties' : 'Restore this version'}
+            </Button>
+            {hasDocument && <small>Document text stays unchanged.</small>}
+          </Row>
+        )}
+      </Details>
+    </>
   );
 }
 
@@ -126,7 +114,7 @@ const HistoryLayout = styled.div`
   gap: ${p => p.theme.size()};
   overflow-wrap: anywhere;
 
-  > h1 {
+  > :first-child {
     grid-area: title;
   }
 
@@ -137,7 +125,7 @@ const HistoryLayout = styled.div`
     min-height: 36rem;
     gap: 0.75rem;
 
-    > h1 {
+    h1 {
       font-size: 1.5rem;
     }
   }
@@ -152,6 +140,6 @@ const Details = styled(Column)`
 const Centered = styled.div`
   display: grid;
   place-items: center;
-  height: 100dvh;
-  min-width: 100%;
+  grid-column: 1 / -1;
+  grid-row: 2 / -1;
 `;

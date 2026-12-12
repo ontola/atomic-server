@@ -2,7 +2,7 @@ import { paths } from '../routes/paths';
 import { unknownSubject } from '@tomic/react';
 
 /** Constructs a URL string with a route, a query Parameter and a value */
-function constructURL(
+export function constructURL(
   /** The base path, e.g. '/new' */
   path: string,
   queryParams: Record<string, string> | string[][],
