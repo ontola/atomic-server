@@ -525,49 +525,41 @@ pub(crate) fn peer_ids_to_try(skip: &std::collections::HashSet<String>) -> Vec<S
     ids
 }
 
-pub(crate) static OTHER_DRIVES_RUNNING: std::sync::atomic::AtomicBool =
-    std::sync::atomic::AtomicBool::new(false);
+/// Keep the first spelling, with the home drive first. A locator and
+/// either scheme may refer to the same drive.
+fn unique_drives(home: &str, listed: impl Iterator<Item = String>) -> Vec<String> {
+    let mut seen = std::collections::HashSet::new();
+    std::iter::once(home.to_owned()).chain(listed).filter(|s| {
+        let key = s.trim_start_matches("did:ad:").trim_start_matches("atomic:");
+        seen.insert(key.split('?').next().unwrap_or_default().to_owned())
+    }).collect()
+}
 
-/// The drives the personal drive lists that this device does not hold yet:
-/// fetched from the server the session is on, or else from a live paired
-/// device. Each drive is tried once per run and a drive nobody here has is
-/// skipped, not an error. One run at a time, in the background.
+async fn listed_drives(store: &Db, home: &str) -> Result<Vec<String>, String> {
+    let drives = store.list_drives().await.map_err(err)?;
+    Ok(unique_drives(home, drives.into_iter().map(|d| d.subject)))
+}
+
+/// Fetch missing roots in small batches, then request the history of
+/// every locally held drive. Dropping the task also releases the guard.
 pub(crate) async fn follow_listed_drives(home: String) {
-    use std::sync::atomic::Ordering;
-    if OTHER_DRIVES_RUNNING.swap(true, Ordering::SeqCst) {
-        return;
-    }
+    static RUN: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    let Ok(_run) = RUN.try_lock() else { return };
     let _busy = busy(Kind::Drives);
-    let Ok(store) = db() else {
-        OTHER_DRIVES_RUNNING.store(false, Ordering::SeqCst);
-        return;
-    };
-    let drives = match store.list_drives().await {
-        Ok(drives) => drives,
+    let Ok(handle) = state::default_store() else { return };
+    let store = &handle.db;
+    let subjects = match listed_drives(store, &home).await {
+        Ok(subjects) => subjects,
         Err(e) => {
             tracing::warn!("[home] cannot list drives: {e}");
-            OTHER_DRIVES_RUNNING.store(false, Ordering::SeqCst);
             return;
         }
     };
-    let key = |s: &str| {
-        s.trim_start_matches("did:ad:")
-            .trim_start_matches("atomic:")
-            .split('?')
-            .next()
-            .unwrap_or("")
-            .to_string()
-    };
-    let mut seen = std::collections::HashSet::new();
-    seen.insert(key(&home));
-    let wanted: Vec<String> = drives
-        .into_iter()
-        // A legacy `https://` drive lives on its own server, which neither
-        // the connected node nor a peer serves: asking each of them for every
-        // such drive was hundreds of dials at start-up, all refused.
-        .filter(|d| !d.subject.starts_with("http://") && !d.subject.starts_with("https://"))
-        .filter(|d| seen.insert(key(&d.subject)) && !store.has_resource_locally(&d.subject))
-        .map(|d| d.subject)
+    let wanted: Vec<_> = subjects.into_iter().skip(1)
+        // A legacy URL belongs to its own host. Asking each peer for
+        // every old drive caused hundreds of refused dials on startup.
+        .filter(|s| !s.starts_with("http://") && !s.starts_with("https://"))
+        .filter(|s| !store.has_resource_locally(s))
         .collect();
     tracing::info!("[home] fetching {} other drives", wanted.len());
     let dead_peers = std::sync::Arc::new(std::sync::Mutex::new(std::collections::HashSet::new()));
@@ -580,7 +572,7 @@ pub(crate) async fn follow_listed_drives(home: String) {
                 // Not a burst of relay requests: one every so often.
                 tokio::time::sleep(OTHER_DRIVES_STAGGER).await;
             }
-            tasks.spawn(fetch_other_drive(drive.clone(), dead_peers.clone()));
+            tasks.spawn(fetch_other_drive(handle, drive.clone(), dead_peers.clone()));
         }
         while let Some(done) = tasks.join_next().await {
             if matches!(done, Ok(true)) {
@@ -592,53 +584,16 @@ pub(crate) async fn follow_listed_drives(home: String) {
         "[home] other drives: {followed} followed, {} not available here",
         wanted.len() - followed
     );
-    catch_up_listed_drives(&home).await;
-    OTHER_DRIVES_RUNNING.store(false, Ordering::SeqCst);
-}
-
-/// Every drive the person lists, the one in use included: subscribed to, and
-/// asked (`SYNC`) for what this device lacks of it. A subscription only
-/// brings what happens from then on, and fetching a drive brings its root
-/// only, so without this the Activity feed (and everything else under such a
-/// drive) had nothing from before the subscription. One drive at a time; the
-/// server answers each with just the resources newer than the device's
-/// version vectors, so a drive already up to date costs one small frame.
-/// Without an open session nothing happens (the next `open_ws_sync` runs it).
-pub(crate) async fn catch_up_listed_drives(home: &str) {
-    let Ok(store) = db() else { return };
-    let Ok(drives) = store.list_drives().await else {
-        return;
-    };
-    let mut subjects: Vec<String> = vec![home.to_string()];
-    for d in drives {
-        if !subjects.iter().any(|s| same_drive(s, &d.subject)) {
-            subjects.push(d.subject);
+    // Fetching the private drive may have revealed more drives.
+    // SUB brings future changes only. Request history one drive at a time.
+    let Ok(subjects) = listed_drives(store, &home).await else { return };
+    for subject in subjects {
+        if store.has_resource_locally(&subject) {
+            if let Err(e) = handle.sync.follow_and_catch_up(store, &subject).await {
+                tracing::debug!("[home] catch-up skipped for {subject}: {e}");
+            }
         }
     }
-    let mut caught_up = 0;
-    for subject in &subjects {
-        if !store.has_resource_locally(subject) {
-            continue;
-        }
-        if ws_sync::follow_drive(subject).await.is_ok()
-            && ws_sync::catch_up_drive(subject).await.is_ok()
-        {
-            caught_up += 1;
-        }
-    }
-    tracing::info!("[home] caught up on {caught_up} of {} drives", subjects.len());
-}
-
-pub(crate) fn same_drive(a: &str, b: &str) -> bool {
-    let key = |s: &str| {
-        s.trim_start_matches("did:ad:")
-            .trim_start_matches("atomic:")
-            .split('?')
-            .next()
-            .unwrap_or("")
-            .to_string()
-    };
-    key(a) == key(b)
 }
 
 pub(crate) const OTHER_DRIVES_PARALLEL: usize = 4;
@@ -650,15 +605,15 @@ pub(crate) const OTHER_DRIVES_STAGGER: std::time::Duration = std::time::Duration
 /// likely to be: the server the session is connected to, then the paired
 /// devices, then whatever pkarr says hosts this drive (its announced Iroh
 /// nodes). Whether it arrived is whether it is stored here afterwards.
-pub(crate) async fn fetch_other_drive(
+async fn fetch_other_drive(
+    handle: &'static crate::api::resources::AtomicStore,
     drive: String,
     dead_peers: std::sync::Arc<std::sync::Mutex<std::collections::HashSet<String>>>,
 ) -> bool {
-    let Ok(store) = db() else { return false };
-    let store = store.as_ref();
+    let store = handle.db.as_ref();
 
     // 1. The connected server.
-    match ws_sync::follow_drive(&drive).await {
+    match handle.sync.follow_drive(store, &drive).await {
         Ok(()) if store.has_resource_locally(&drive) => return true,
         Ok(()) => tracing::info!("[home] {drive}: the server sent nothing"),
         Err(e) => tracing::info!("[home] {drive}: not on the connected server: {e}"),
@@ -785,5 +740,17 @@ pub async fn wait_for_sync_event() -> String {
     match result {
         Ok(event) => serde_json::to_string(&event).unwrap_or_else(|_| "null".into()),
         Err(_) => "null".into(),
+    }
+}
+
+#[cfg(test)]
+mod drive_tests {
+    #[test]
+    fn home_first_and_one_entry_per_drive_in_listing_order() {
+        let listed = ["atomic:b?at=1", "did:ad:home", "did:ad:b", "https://example.org/c"];
+        assert_eq!(
+            super::unique_drives("atomic:home", listed.into_iter().map(String::from)),
+            ["atomic:home", "atomic:b?at=1", "https://example.org/c"]
+        );
     }
 }

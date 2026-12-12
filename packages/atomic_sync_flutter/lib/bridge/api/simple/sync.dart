@@ -6,7 +6,7 @@
 import '../../frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `catch_up_listed_drives`, `db_event_to_json`, `dial_all`, `drive_resource_exists`, `failure_summary`, `fetch_other_drive`, `follow_listed_drives`, `peer_ids_to_try`, `pkarr_peers`, `resume_session_on`, `same_drive`, `short_id`, `sync_connectivity_inner`, `try_auto_peer_sync`
+// These functions are ignored because they are not marked as `pub`: `db_event_to_json`, `dial_all`, `drive_resource_exists`, `failure_summary`, `fetch_other_drive`, `follow_listed_drives`, `listed_drives`, `peer_ids_to_try`, `pkarr_peers`, `resume_session_on`, `short_id`, `sync_connectivity_inner`, `try_auto_peer_sync`, `unique_drives`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `PkarrOutcome`, `SyncConnectivityReport`
 
 /// Open a WebSocket sync session to an Atomic Server. Authenticates, SUBs the active drive,

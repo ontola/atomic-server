@@ -377,13 +377,23 @@ impl SyncSession {
         Ok(())
     }
 
+    /// Follow future changes and request the history missed while offline.
+    pub(crate) async fn follow_and_catch_up(
+        &self,
+        store: &atomic_lib::Db,
+        drive: &str,
+    ) -> Result<(), String> {
+        self.follow_drive(store, drive).await?;
+        self.catch_up_drive(store, drive).await
+    }
+
     /// Ask the server for what `store` lacks of `drive`: a `SYNC` with its
     /// version vectors, which the server answers with the state of every
     /// resource it has newer (`SYNC_PUSH`, applied by the session's message
     /// loop). A `SUB` only delivers what happens from then on, so a drive
     /// already held needs this to get what was said while closed or offline.
     /// Does not wait for the answer.
-    pub(crate) async fn catch_up_drive(
+    async fn catch_up_drive(
         &self,
         store: &atomic_lib::Db,
         drive: &str,
@@ -460,18 +470,6 @@ pub async fn drain_outbox(store: &atomic_lib::Db) -> bool {
         Ok(default) => default.sync.drain_outbox(store).await,
         Err(_) => false,
     }
-}
-
-/// [`SyncSession::follow_drive`] on the default store.
-pub(crate) async fn follow_drive(drive: &str) -> Result<(), String> {
-    let store = default_store()?;
-    store.sync.follow_drive(&store.db, drive).await
-}
-
-/// [`SyncSession::catch_up_drive`] on the default store.
-pub(crate) async fn catch_up_drive(drive: &str) -> Result<(), String> {
-    let store = default_store()?;
-    store.sync.catch_up_drive(&store.db, drive).await
 }
 
 /// Post a commit JSON-AD over the default store's session (an error if closed).
