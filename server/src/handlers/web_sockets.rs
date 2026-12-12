@@ -26,7 +26,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use crate::{
-    actor_messages::SendFrame,
+    actor_messages::{EphemeralSource, EphemeralUpdate, SendFrame},
     appstate::AppState,
     commit_monitor::CommitMonitor,
     errors::{AtomicServerError, AtomicServerResult},
@@ -685,43 +685,13 @@ impl WebSocketConnection {
                     tracing::debug!(connection = %self.connection_id, "malformed EPHEMERAL");
                     return;
                 };
-                let subject = atomic_lib::Subject::from(decoded.drive);
-                let agent = self.agent.to_string();
-                let addr = Some(ctx.address());
-                use atomic_lib::sync::protocol::ephemeral_kind;
-                match decoded.kind {
-                    ephemeral_kind::DOC => {
-                        self.commit_monitor_addr
-                            .do_send(crate::actor_messages::LoroSyncUpdate {
-                                subject,
-                                agent,
-                                update: decoded.payload,
-                                addr,
-                            });
-                    }
-                    ephemeral_kind::LORO => {
-                        self.commit_monitor_addr.do_send(
-                            crate::actor_messages::LoroEphemeralUpdate {
-                                subject,
-                                agent,
-                                update: decoded.payload,
-                                addr,
-                            },
-                        );
-                    }
-                    ephemeral_kind::PRESENCE => {
-                        self.commit_monitor_addr
-                            .do_send(crate::actor_messages::PresenceUpdate {
-                                subject,
-                                agent,
-                                update: decoded.payload,
-                                addr,
-                            });
-                    }
-                    other => {
-                        tracing::debug!("Unknown EPHEMERAL kind {other}");
-                    }
-                }
+                self.commit_monitor_addr.do_send(EphemeralUpdate {
+                    source: EphemeralSource::Socket(ctx.address()),
+                    kind: decoded.kind,
+                    subject: decoded.drive.into(),
+                    agent: self.agent.to_string(),
+                    update: decoded.payload,
+                });
             }
 
             _ => {
@@ -907,84 +877,10 @@ struct RbsrItemsRequest {
 impl Handler<SendFrame> for WebSocketConnection {
     type Result = ();
 
-    /// Receives a pre-encoded `UPDATE` / `DESTROY` wire frame from
-    /// `CommitMonitor`'s fanout and writes it to the WebSocket. The
-    /// encoding work happened once at the fanout site; here we hand
-    /// the `Arc<[u8]>` to `Bytes::from_owner` so actix shares ownership
-    /// without copying the bytes.
+    /// `CommitMonitor` encodes once per broadcast. `Bytes::from_owner`
+    /// lets Actix share the frame without copying it per connection.
     fn handle(&mut self, msg: SendFrame, ctx: &mut ws::WebsocketContext<Self>) {
         ctx.binary(actix_web::web::Bytes::from_owner(msg.frame));
-    }
-}
-
-/// The three live-collaboration fan-outs leave as one `EPHEMERAL (0x40)`
-/// frame, the kind byte telling them apart.
-fn send_ephemeral(
-    kind: u8,
-    subject: &atomic_lib::Subject,
-    agent: &str,
-    update: &[u8],
-    ctx: &mut ws::WebsocketContext<WebSocketConnection>,
-) {
-    ctx.binary(atomic_lib::sync::protocol::encode_ephemeral(
-        kind,
-        subject.as_str(),
-        agent,
-        update,
-    ));
-}
-
-impl Handler<crate::actor_messages::LoroSyncUpdate> for WebSocketConnection {
-    type Result = ();
-
-    fn handle(
-        &mut self,
-        msg: crate::actor_messages::LoroSyncUpdate,
-        ctx: &mut ws::WebsocketContext<Self>,
-    ) {
-        send_ephemeral(
-            atomic_lib::sync::protocol::ephemeral_kind::DOC,
-            &msg.subject,
-            &msg.agent,
-            &msg.update,
-            ctx,
-        );
-    }
-}
-
-impl Handler<crate::actor_messages::LoroEphemeralUpdate> for WebSocketConnection {
-    type Result = ();
-
-    fn handle(
-        &mut self,
-        msg: crate::actor_messages::LoroEphemeralUpdate,
-        ctx: &mut ws::WebsocketContext<Self>,
-    ) {
-        send_ephemeral(
-            atomic_lib::sync::protocol::ephemeral_kind::LORO,
-            &msg.subject,
-            &msg.agent,
-            &msg.update,
-            ctx,
-        );
-    }
-}
-
-impl Handler<crate::actor_messages::PresenceUpdate> for WebSocketConnection {
-    type Result = ();
-
-    fn handle(
-        &mut self,
-        msg: crate::actor_messages::PresenceUpdate,
-        ctx: &mut ws::WebsocketContext<Self>,
-    ) {
-        send_ephemeral(
-            atomic_lib::sync::protocol::ephemeral_kind::PRESENCE,
-            &msg.subject,
-            &msg.agent,
-            &msg.update,
-            ctx,
-        );
     }
 }
 

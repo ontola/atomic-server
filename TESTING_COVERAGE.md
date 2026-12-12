@@ -1149,8 +1149,12 @@ is URI-shaped reaches the flow and gets a message.
 
 ### 6. Ephemeral / presence over Iroh
 
-No producer or consumer exists (`EPHEMERAL` 0x40 is WS-only), so there is
-nothing to test yet. Listed so it is not mistaken for covered.
+`lib/src/sync/iroh_e2e.rs` checks that presence crosses the peer link without
+being persisted. On WebSocket, `server/tests/it/loro_ephemeral_sync.rs` checks
+that both readers and writers can share cursors, only writers can relay edits,
+and neither receives its own updates. `server/tests/it/drive_presence.rs`
+injects a peer event into the server store, checks delivery to both sockets
+and verifies that only local presence is replayed to a new subscriber.
 
 ### 7. Flutter integration_test is effectively dead
 

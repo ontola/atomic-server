@@ -363,11 +363,14 @@ where
     // be written, and every consumer of a DbEvent writes or indexes. Cursor
     // positions merged into the CRDT would persist and sync forever.
     //
-    // `addr: None` marks the update as relayed, which is what stops the
+    // `EphemeralSource::Peer` marks the update as relayed, which stops the
     // broadcaster sending it straight back out to peers — presence arrives at
     // cursor frequency, so an echo here would saturate the link far faster than
     // resource changes could.
     {
+        use crate::actor_messages::{EphemeralSource, EphemeralUpdate};
+        use atomic_lib::sync::protocol::ephemeral_kind::{DOC, LORO, PRESENCE};
+
         let store = appstate.store.clone();
         let broadcaster = appstate.commit_monitor.clone();
         let mut rx = store.subscribe_ephemeral();
@@ -379,37 +382,16 @@ where
                             &event.drive,
                             store.get_base_domain().as_deref(),
                         );
-                        let agent = event.agent;
-                        let update = event.payload;
-
-                        // Each channel fans out to a different subscriber set,
-                        // so a relayed frame has to re-enter through the same
-                        // one it left by.
-                        match event.kind {
-                            atomic_lib::sync::protocol::ephemeral_kind::PRESENCE => {
-                                broadcaster.do_send(crate::actor_messages::RemotePresenceUpdate {
-                                    subject,
-                                    agent,
-                                    update,
-                                });
-                            }
-                            atomic_lib::sync::protocol::ephemeral_kind::DOC => {
-                                broadcaster.do_send(crate::actor_messages::LoroSyncUpdate {
-                                    subject,
-                                    agent,
-                                    update,
-                                    addr: None,
-                                });
-                            }
-                            _ => {
-                                broadcaster.do_send(crate::actor_messages::LoroEphemeralUpdate {
-                                    subject,
-                                    agent,
-                                    update,
-                                    addr: None,
-                                });
-                            }
-                        }
+                        broadcaster.do_send(EphemeralUpdate {
+                            source: EphemeralSource::Peer,
+                            kind: match event.kind {
+                                DOC | PRESENCE => event.kind,
+                                _ => LORO,
+                            },
+                            subject,
+                            agent: event.agent,
+                            update: event.payload,
+                        });
                     }
                     // Presence is the first thing worth dropping under load, so
                     // lagging is expected and not an error: skip what was
