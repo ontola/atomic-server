@@ -115,6 +115,68 @@ async function openTab() {
   return client;
 }
 
+it('forwards only adjacent writes together, before the next read', async () => {
+  await openTab();
+  const follower = await openTab();
+  const start = workers[0].messages.length;
+  const snapshot = new Uint8Array([5, 6]);
+  const outbox = { agent: 'agent', puts: [], deletes: ['b'] };
+  const writes = Promise.all([
+    follower.putResourceWithSnapshot('a', 'a', snapshot),
+    follower.putLoroSnapshot('b', snapshot, 'c1', outbox, true),
+    follower.putLoroSnapshot('c', snapshot),
+    follower.putResourceWithSnapshot('d', 'd'),
+    follower.putResourceWithSnapshot('e', 'e', snapshot, outbox),
+    follower.putLoroSnapshot('f', snapshot),
+    follower.getResource('f'),
+  ]);
+  await vi.advanceTimersByTimeAsync(10);
+  await writes;
+
+  // TestChannel structured-clones the messages just like BroadcastChannel.
+  expect(workers[0].messages.slice(start)).toMatchObject([
+    { type: 'putResourceWithSnapshot', jsonAd: 'a', snapshot },
+    {
+      type: 'putLoroSnapshots',
+      items: [
+        { subject: 'b', snapshot, lastCommit: 'c1', outbox, replace: true },
+        { subject: 'c', snapshot },
+      ],
+    },
+    {
+      type: 'putResourcesWithSnapshots',
+      items: [
+        { jsonAd: 'd', snapshot: undefined },
+        { jsonAd: 'e', snapshot, outbox },
+      ],
+    },
+    { type: 'putLoroSnapshot', subject: 'f', snapshot },
+    { type: 'getResource', subject: 'f' },
+  ]);
+});
+
+it('rejects every queued write when the batch flush fails', async () => {
+  const tab = await openTab();
+  const worker = workers[0];
+  worker.heldType = 'putLoroSnapshots';
+  const saves = ['a', 'b'].map(subject =>
+    tab.putLoroSnapshot(subject, new Uint8Array([1])),
+  );
+  const results = Promise.allSettled(saves);
+  await vi.advanceTimersByTimeAsync(1);
+  const batch = worker.messages.find(msg => msg.type === worker.heldType);
+  worker.onmessage?.({
+    data: { id: batch!.id, type: 'error', message: 'disk unavailable' },
+  });
+
+  for (const result of await results) {
+    expect(result).toMatchObject({
+      status: 'rejected',
+      reason: new Error('disk unavailable'),
+    });
+  }
+});
+
 for (const replacement of ['uploading tab', 'another tab']) {
   for (const operation of ['blake3Hash', 'putBlob']) {
     it(`finishes an upload interrupted during ${operation} when ${replacement} takes leadership`, async () => {
