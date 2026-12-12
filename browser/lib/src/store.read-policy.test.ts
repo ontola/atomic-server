@@ -360,26 +360,34 @@ describe('store read policy', () => {
     expect(fresh.get(NAME)).toBe('B');
   });
 
-  it('settles a loading placeholder when a shared GET_MANY is cancelled', async ({
+  it('settles only pending items when a shared GET_MANY is cancelled', async ({
     expect,
   }) => {
     await enableLoro();
     const { store } = await testStore();
     const subject = 'atomic:pending';
+    const alias = 'https://example.com/doc';
     const reply = Promise.withResolvers<Resource[]>();
     const socket = fakeSocket(store);
     socket.fetchMany.mockReturnValueOnce(reply.promise);
-    const list = store.getResources([subject]);
+    const list = store.getResources([subject, alias]);
     await vi.waitFor(() => expect(socket.fetchMany).toHaveBeenCalled());
     const join = vi.spyOn(store, 'fetchResourceFromServer');
     const pending = store.getResourceLoading(subject);
-    await vi.waitFor(() => expect(join).toHaveBeenCalled());
+    store.getResourceLoading(alias);
+    await vi.waitFor(() => expect(join).toHaveBeenCalledTimes(2));
+
+    const loaded = new Resource('atomic:loaded');
+    loaded.loading = false;
+    store.addResource(loaded, { alias });
 
     const cancelled = new RequestCancelledError('Switched account');
     reply.reject(cancelled);
     await expect(list).rejects.toBe(cancelled);
     await vi.waitFor(() => expect(pending.loading).toBe(false));
     expect(pending.error).toBe(cancelled);
+    expect(store.getResourceLoading(alias)).toBe(loaded);
+    expect(loaded.error).toBeUndefined();
     expect(socket.fetch).not.toHaveBeenCalled();
   });
 

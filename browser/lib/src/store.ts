@@ -5077,7 +5077,7 @@ export class Store {
       return;
     }
 
-    const placeholder = this.resources.get(subject);
+    const placeholder = this.getResolved(subject);
 
     try {
       // A reconnect can take a few seconds. A store with no socket (e.g.
@@ -5133,10 +5133,7 @@ export class Store {
       if (e instanceof RequestCancelledError) {
         // A shared GET_MANY can be cancelled without a single GET ever
         // settling this render. Never fail a replacement or a completed read.
-        if (
-          placeholder?.loading &&
-          this.resources.get(subject) === placeholder
-        ) {
+        if (placeholder?.loading && this.getResolved(subject) === placeholder) {
           this.failResource(subject, e);
         }
 
