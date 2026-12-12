@@ -787,14 +787,18 @@ describe('WSClient drive sync probe', () => {
     },
   );
 
-  it('exchanges one schema per drive even when no rows change', async ({ expect }) => {
+  it('exchanges one schema per drive even when no rows change', async ({
+    expect,
+  }) => {
     const { client, socket, store } = await connectedClient();
     const frame = Uint8Array.of(Tag.DRIVE_SCHEMA, 1, 2);
     const db = {
       driveSchemaFrame: vi.fn(async () => frame),
       cacheDriveSchema: vi.fn(async () => {}),
     };
-    vi.spyOn(store, 'getClientDb').mockReturnValue(db as unknown as ClientDbWorker);
+    vi.spyOn(store, 'getClientDb').mockReturnValue(
+      db as unknown as ClientDbWorker,
+    );
     vi.spyOn(store, 'computeDriveSyncState').mockResolvedValue({
       drive: 'atomic:drive',
       driveHash: 'abc123',

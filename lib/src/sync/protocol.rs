@@ -1500,6 +1500,12 @@ pub struct DecodedSync {
     pub vvs: Option<std::collections::HashMap<String, std::collections::HashMap<String, i32>>>,
 }
 
+/// Read just the drive of a SYNC already processed by the engine, without
+/// deserializing all of its version vectors a second time.
+pub fn sync_drive(mut data: &[u8]) -> Option<&str> {
+    take_u16_str(&mut data)
+}
+
 /// Decode a SYNC message (after the type tag).
 pub fn decode_sync(mut data: &[u8]) -> Option<DecodedSync> {
     let drive = take_u16_str(&mut data)?;

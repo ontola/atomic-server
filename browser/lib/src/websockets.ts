@@ -1281,8 +1281,12 @@ export class WSClient {
         break;
 
       case Tag.DRIVE_SCHEMA:
-        this.store.getClientDb()?.cacheDriveSchema?.(payload)
-          .catch(error => console.warn('[WS] Could not cache drive schema', error));
+        this.store
+          .getClientDb()
+          ?.cacheDriveSchema?.(payload)
+          .catch(error =>
+            console.warn('[WS] Could not cache drive schema', error),
+          );
         break;
 
       case Tag.KEEPALIVE:
@@ -2422,15 +2426,26 @@ export class WSClient {
       });
       if (!current() || (!explicit && !this.canAutomaticallySyncDrive(drive)))
         return;
-      if (this._serverCaps.includes('drive-schema') && !this.sentSchemas.has(drive)) {
-        const frame = await this.store.getClientDb()?.driveSchemaFrame?.(drive)
-          .catch(error => console.warn('[WS] Could not load drive schema', error));
-        if (!current() || (!explicit && !this.canAutomaticallySyncDrive(drive))) return;
+
+      if (
+        this._serverCaps.includes('drive-schema') &&
+        !this.sentSchemas.has(drive)
+      ) {
+        const frame = await this.store
+          .getClientDb()
+          ?.driveSchemaFrame?.(drive)
+          .catch(error =>
+            console.warn('[WS] Could not load drive schema', error),
+          );
+        if (!current() || (!explicit && !this.canAutomaticallySyncDrive(drive)))
+          return;
+
         if (!this.sentSchemas.has(drive)) {
           if (frame) this.sendBinary(frame);
           this.sentSchemas.add(drive);
         }
       }
+
       this.store.startDriveSync();
       this._pendingSyncState.set(drive, { state: syncState, current });
       this.sendBinary(

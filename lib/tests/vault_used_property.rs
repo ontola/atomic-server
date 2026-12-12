@@ -155,10 +155,10 @@ async fn a_restored_replica_can_recheckpoint_verified_definitions() {
     backup(&f.source, &f.data, &key, &vault, VAULT, false).await;
     let replica = restore("vault_property_recheckpoint_replica", &vault, &key, VAULT).await;
     let other_key = DriveVaultKey::generate(1);
-    for (name, backup_key, pseudonym, expect_definition) in [
-        ("other_key", &other_key, VAULT, true),
-        ("other_pseudonym", &key, "other-issues", true),
-        ("same_vault", &key, VAULT, true),
+    for (name, backup_key, pseudonym) in [
+        ("other_key", &other_key, VAULT),
+        ("other_pseudonym", &key, "other-issues"),
+        ("same_vault", &key, VAULT),
     ] {
         let checkpoint = MemoryVaultStore::new();
         backup(&replica, &f.data, backup_key, &checkpoint, pseudonym, false).await;
@@ -166,8 +166,8 @@ async fn a_restored_replica_can_recheckpoint_verified_definitions() {
         let root = restored.get_resource(&f.data).await.unwrap();
         assert!(matches!(root.get(&f.priority), Ok(Value::Integer(2))));
         assert_eq!(
-            restored.get_property(&f.priority).await.is_ok(),
-            expect_definition
+            restored.get_property(&f.priority).await.unwrap().data_type,
+            DataType::Integer
         );
     }
 }

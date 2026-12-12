@@ -1518,7 +1518,7 @@ fn register_live_peer(
 
             if buf[0] == super::protocol::tag::DRIVE_SCHEMA {
                 if let Some(drive) = schema_drive.as_deref() {
-                    if let Err(err) = schema.receive(&store, &buf[1..], Some(drive)) {
+                    if let Err(err) = schema.receive(&store, &buf[1..], drive) {
                         tracing::warn!("Rejected drive schema: {err}");
                     }
                 }
@@ -2296,7 +2296,7 @@ pub async fn sync_drive_with_peer_using_outcome(
 
         match tag {
             super::protocol::tag::DRIVE_SCHEMA => {
-                schema.receive(store, payload, Some(drive))?;
+                schema.receive(store, payload, drive)?;
             }
             super::protocol::tag::HELLO => {
                 // First HELLO from the accept side wins; later ones are
@@ -3119,7 +3119,7 @@ async fn handle_stream(
 
         if let Some(bound) = &bound_drive {
             if tag == super::protocol::tag::DRIVE_SCHEMA {
-                schema.receive(&store, &buf[1..], Some(&bound.to_string()))?;
+                schema.receive(&store, &buf[1..], &bound.to_string())?;
                 continue;
             }
             if tag == super::protocol::tag::SYNC {

@@ -10,7 +10,14 @@ import {
   onLocalNetworkChange,
 } from './local-network.js';
 import { WebRtcPeer } from './webrtc-peer.js';
-import { Tag, decodeAuthOk, decodeCommit, encodeAuth, encodeHello, encodeSync } from './ws-v2.js';
+import {
+  Tag,
+  decodeAuthOk,
+  decodeCommit,
+  encodeAuth,
+  encodeHello,
+  encodeSync,
+} from './ws-v2.js';
 import type { WebRtcTransport } from './webrtc-transport.js';
 
 export interface BrowserPeerOptions {
@@ -515,7 +522,9 @@ class BrowserPeerConnection {
           if (!challenged || accepted)
             throw new Error('Unexpected authentication acknowledgement');
           accepted = true;
-          exchangeSchema = decodeAuthOk(frame.subarray(1)).includes('drive-schema');
+          exchangeSchema = decodeAuthOk(frame.subarray(1)).includes(
+            'drive-schema',
+          );
         } else {
           if (frame[0] === Tag.AUTH && !authenticated) {
             if (frame.length > 8192)
@@ -571,7 +580,8 @@ class BrowserPeerConnection {
 
         if (authenticated && accepted && !started) {
           started = true;
-          if (exchangeSchema) await pipe.send(encodeHello('', ['drive-schema']));
+          if (exchangeSchema)
+            await pipe.send(encodeHello('', ['drive-schema']));
           clearTimeout(timeout);
           const path = await peer.connectionPath();
           this.onReady(path);

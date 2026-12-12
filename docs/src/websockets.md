@@ -98,7 +98,7 @@ error. The browser stores the list per origin; the Rust client exposes it as
 too: the browser and `WsClient` send a `HELLO` on open, listing what they
 speak (`protocol::CLIENT_CAPABILITIES`, `CLIENT_CAPABILITIES` in `ws-v2.ts`).
 The server answers nothing (its own list rides on `AUTH_OK`); the list steers
-what that connection is sent from then on. The one name a responder acts on
+what that connection is sent from then on. The capabilities a responder acts on
 include `commit-ok-slim`, `commit-pace` and `drive-schema`. A server that predates client `HELLO`s drops the
 frame unread, and the client gets the pre-2026-09 behaviour.
 
@@ -278,7 +278,7 @@ after `count` entries and does not see the section. Each frame contains at most 
 
 ### DRIVE_SCHEMA (0x39)
 
-A peer advertising `drive-schema` can receive one inventory per drive on a connection, including when a sync probe finds equal data. WebSocket uploads require authentication. WebRTC peers that see the capability in `AUTH_OK` send a `HELLO` after mutual authentication to initiate the exchange.
+A peer advertising `drive-schema` can receive one inventory per drive on a connection, including when a sync probe finds equal data. WebSocket uploads require authentication and drive write access, or permission to bootstrap a new drive. WebRTC peers that see the capability in `AUTH_OK` send a `HELLO` after mutual authentication to initiate the exchange.
 
 The tag precedes a UTF-8 JSON object with a `drive` subject and a `properties` map keyed by canonical Property ID. Each value contains exactly the three [Property identity](schema/property-identity.md) fields. Receivers recompute each ID before caching the definition. A frame including its tag is bounded by the 1 MiB sync budget. An oversized inventory is omitted. The next connection takes a fresh inventory, including fields first used during the previous session.
 

@@ -541,7 +541,9 @@ impl WebSocketConnection {
                 >| async move {
                     if let Some(session) = session.as_mut() {
                         if bin_vec[0] == ws_v2::tag::DRIVE_SCHEMA {
-                            if let Err(err) = session.receive(&store, &bin_vec[1..], None) {
+                            if let Err(err) =
+                                session.receive_upload(&store, &bin_vec[1..], &agent).await
+                            {
                                 tracing::warn!("Rejected drive schema: {err}");
                             }
                             return Default::default();
@@ -551,13 +553,16 @@ impl WebSocketConnection {
                         &bin_vec, &store, &mut agent, wire,
                     )
                     .await;
-                    if bin_vec[0] == ws_v2::tag::SYNC {
-                        if let (Some(session), Some(sync)) =
-                            (session.as_mut(), ws_v2::decode_sync(&bin_vec[1..]))
+                    if bin_vec[0] == ws_v2::tag::SYNC
+                        && out
+                            .frames
+                            .first()
+                            .is_some_and(|frame| frame.first() != Some(&ws_v2::tag::ERROR))
+                    {
+                        if let (Some(session), Some(drive)) =
+                            (session.as_mut(), ws_v2::sync_drive(&bin_vec[1..]))
                         {
-                            if let Some(frame) =
-                                session.offer(&store, &sync.drive, &agent, &caps).await
-                            {
+                            if let Some(frame) = session.offer(&store, drive, &agent, &caps).await {
                                 out.frames.insert(0, frame);
                             }
                         }

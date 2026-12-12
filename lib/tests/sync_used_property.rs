@@ -5,7 +5,7 @@
 use atomic_lib::{
     agents::ForAgent,
     datatype::DataType,
-    schema::json_schema::{ensure_ontology, OntologyPlan, PropertyPlan},
+    schema::json_schema::{ensure_ontology, ClassPlan, OntologyPlan, PropertyPlan},
     sync::{engine, protocol, schema::SchemaExchange},
     urls, Db, Storelike, Value,
 };
@@ -97,10 +97,10 @@ async fn syncing_a_drive_root_includes_its_used_property_definition() {
         .is_none());
     let mut receiver = SchemaExchange::default();
     assert!(receiver
-        .receive(&replica, &frame[1..], Some("atomic:other"))
+        .receive(&replica, &frame[1..], "atomic:other")
         .is_err());
     receiver
-        .receive(&replica, &frame[1..], Some(&f.data_drive))
+        .receive(&replica, &frame[1..], &f.data_drive)
         .unwrap();
     // The definition is available before the first data frame.
     assert_eq!(
@@ -179,6 +179,15 @@ async fn a_drive_reader_receives_only_the_hash_inputs_of_a_private_property() {
         .unwrap();
     let schema = protocol::DriveSchema::decode(&frame[1..]).unwrap();
     assert_eq!(schema.properties[&f.priority].ontology, f.ontology);
+    let mut uploads = SchemaExchange::default();
+    assert!(uploads
+        .receive_upload(&f.source, &frame[1..], &reader)
+        .await
+        .is_err());
+    uploads
+        .receive_upload(&f.source, &frame[1..], &f.owner)
+        .await
+        .unwrap();
     assert!(!String::from_utf8_lossy(&frame).contains("Issue priority"));
     replica.cache_property_schema(&schema.properties).unwrap();
     assert_eq!(
@@ -204,16 +213,67 @@ async fn schema_rejects_mismatched_hashes_and_oversize_frames() {
 
 #[tokio::test]
 async fn class_declarations_supply_unused_fields_without_changing_class_identity() {
-    let f = fixture("schema_class").await;
-    let mut root = f
-        .source
-        .get_resource(&f.data_drive.as_str().into())
+    let db = Db::init_temp("schema_class").await.unwrap();
+    let (owner, drive) = db.setup("Owner").await.unwrap();
+    let plan = OntologyPlan {
+        shortname: "issues".into(),
+        classes: vec![ClassPlan {
+            shortname: "issue".into(),
+            properties: vec![PropertyPlan {
+                shortname: "priority".into(),
+                datatype: urls::INTEGER.into(),
+                ..Default::default()
+            }],
+            requires: vec!["priority".into()],
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    let schema = ensure_ontology(&db, &drive.into(), &plan, &owner)
         .await
         .unwrap();
-    root.remove_propval(&f.priority).unwrap();
-    root.set_unsafe(urls::REQUIRES.into(), vec![f.priority.clone()].into())
+    let properties = db
+        .property_schema([schema.classes["issue"].as_str()])
         .unwrap();
-    root.save(&f.source).await.unwrap();
-    let properties = f.source.property_schema([f.data_drive.as_str()]).unwrap();
-    assert_eq!(properties[&f.priority].shortname, "priority");
+    assert_eq!(
+        properties[&schema.properties["priority"]].shortname,
+        "priority"
+    );
+}
+
+#[tokio::test]
+async fn webrtc_delivers_schema_during_handshake_before_row_reconciliation() {
+    use atomic_lib::sync::webrtc_link::WebRtcPeerLink;
+    let f = fixture("schema_link").await;
+    let replica = Db::init_temp("schema_link_replica").await.unwrap();
+    let owner = f.source.get_default_agent().unwrap();
+    replica.set_default_agent(owner.clone());
+    let binding = "cd".repeat(32);
+    let (source, challenge) = WebRtcPeerLink::new(f.source, &f.data_drive, &binding, None).unwrap();
+    let (target, reply) = WebRtcPeerLink::new(
+        replica.clone(),
+        &f.data_drive,
+        &binding,
+        Some(owner.subject.to_string()),
+    )
+    .unwrap();
+    let mut pending = vec![(&target, &source, challenge), (&source, &target, reply)];
+    let mut inventories = 0;
+    for _ in 0..8 {
+        for (to, from, frame) in std::mem::take(&mut pending) {
+            if frame[0] == protocol::tag::DRIVE_SCHEMA {
+                inventories += 1;
+            }
+            for response in to.handle(&frame).await.unwrap().frames {
+                pending.push((from, to, response));
+            }
+        }
+    }
+    assert!(pending.is_empty());
+    assert_eq!(inventories, 1);
+    assert!(!replica.has_stored_resource(&f.data_drive.as_str().into()));
+    assert_eq!(
+        replica.get_property(&f.priority).await.unwrap().data_type,
+        DataType::Integer
+    );
 }

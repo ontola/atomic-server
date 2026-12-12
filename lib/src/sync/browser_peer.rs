@@ -167,7 +167,7 @@ impl BrowserPeerSession {
                 }
             }
             protocol::tag::DRIVE_SCHEMA => {
-                self.schema.receive(db, payload, Some(&self.drive))?;
+                self.schema.receive(db, payload, &self.drive)?;
             }
             protocol::tag::SYNC => {
                 let sync = protocol::decode_sync(payload).ok_or("Invalid SYNC")?;

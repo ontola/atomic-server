@@ -4,7 +4,7 @@ use super::{
     engine,
     protocol::{self, DriveSchema},
 };
-use crate::{agents::ForAgent, errors::AtomicResult, identifiers, Db};
+use crate::{agents::ForAgent, errors::AtomicResult, identifiers, Db, Storelike};
 use std::collections::HashSet;
 
 #[derive(Default)]
@@ -45,12 +45,41 @@ impl SchemaExchange {
         frame
     }
 
-    /// Drive-bound peer sessions accept only their own inventory. The cache
-    /// is global by content ID and grants no access to the defining resource.
-    pub fn receive(&mut self, store: &Db, payload: &[u8], bound: Option<&str>) -> AtomicResult<()> {
+    /// A WebSocket can carry several drives. Only accept uploads for drives
+    /// the authenticated client can write. A schema never enrolls a drive.
+    pub async fn receive_upload(
+        &mut self,
+        store: &Db,
+        payload: &[u8],
+        agent: &ForAgent,
+    ) -> AtomicResult<()> {
         let schema = DriveSchema::decode(payload).ok_or("Malformed drive schema")?;
         let drive = identifiers::canonicalize_scheme(&schema.drive);
-        if bound.is_some_and(|id| identifiers::canonicalize_scheme(id) != drive) {
+        if self.received.contains(&drive) {
+            return Ok(());
+        }
+        let subject = crate::Subject::from_raw(&drive, store.get_base_domain().as_deref());
+        let allowed = match store.get_resource(&subject).await {
+            Ok(root) => engine::may_accept_drive_write(store, &root, agent, false).await,
+            Err(e) if e.error_type == crate::errors::AtomicErrorType::NotFoundError => {
+                engine::may_admit_unknown_drive(store, &drive, agent)
+            }
+            Err(_) => false,
+        };
+        if !allowed {
+            return Err("Drive schema upload refused".into());
+        }
+        store.cache_property_schema(&schema.properties)?;
+        self.received.insert(drive);
+        Ok(())
+    }
+
+    /// Drive-bound peer sessions accept only their own inventory. The cache
+    /// is global by content ID and grants no access to the defining resource.
+    pub fn receive(&mut self, store: &Db, payload: &[u8], bound: &str) -> AtomicResult<()> {
+        let schema = DriveSchema::decode(payload).ok_or("Malformed drive schema")?;
+        let drive = identifiers::canonicalize_scheme(&schema.drive);
+        if identifiers::canonicalize_scheme(bound) != drive {
             return Err("Wrong schema drive".into());
         }
         if !self.received.contains(&drive) {

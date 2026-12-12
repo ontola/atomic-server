@@ -2263,7 +2263,7 @@ fn drive_not_held_error(drive: &str, wire: WireScheme) -> Vec<u8> {
 
 /// [`admit_unknown_drive`] without its side effect: whether a write to a drive
 /// this node has never stored would be admitted, without enrolling it.
-fn may_admit_unknown_drive(
+pub(super) fn may_admit_unknown_drive(
     store: &Db,
     drive_subject: &str,
     agent: &crate::agents::ForAgent,
