@@ -13,7 +13,7 @@
 //!    drive never gets fan-out, and a connection that skipped
 //!    `PRESENCE_SUBSCRIBE` cannot broadcast into the drive.
 //!
-//! Run with: cargo test -p atomic-server --test drive_presence
+//! Run with: cargo test -p atomic-server --test it -- drive_presence
 
 use atomic_lib::{
     client::{
@@ -71,37 +71,18 @@ async fn presence_relays_caches_and_gates() -> AtomicResult<()> {
     let mut rx_a = ws_a.subscribe();
     let mut rx_b = ws_b.subscribe();
 
-    // Let both subscriptions register in the broadcaster's map.
-    tokio::time::sleep(Duration::from_millis(300)).await;
-
-    // ----- Relay: Alice broadcasts, Bob receives, Alice gets no echo -----
-    // Bytes are opaque to the server; production sends
-    // `EphemeralStore.encodeAll()`, a distinctive blob suffices here.
-    // An update that overtakes the subscribe's read check is held until
-    // the check passes (pinned by `presence_sent_right_after_subscribe_is_
-    // delivered`); the retry only guards against a slow host here.
-    let alice_state: Vec<u8> = b"alice-presence-state".to_vec();
-    let mut received = None;
-    for _ in 0..10 {
-        ws_a.send_presence_update(&drive, &alice_state).await?;
-        if let Some(bytes) = recv_presence(&mut rx_b, &drive, 1).await {
-            received = Some(bytes);
-            break;
-        }
-    }
-    let received = received.expect("Bob should receive Alice's presence update");
+    // Bob gets this once, either as a live update or as a replay if his
+    // subscription finishes after Alice's.
+    let alice_state = b"alice-presence-state";
+    ws_a.send_presence_update(&drive, alice_state).await?;
     assert_eq!(
-        received, alice_state,
-        "Bob should receive the exact bytes Alice broadcast"
+        recv_presence(&mut rx_b, &drive, 10).await.as_deref(),
+        Some(alice_state.as_slice())
     );
 
-    assert!(
-        recv_presence(&mut rx_a, &drive, 1).await.is_none(),
-        "Sender should not receive its own presence update (got echo)"
-    );
-
-    // A peer update has no local sender. It reaches both sockets without
-    // displacing Alice's cached state or adding another entry to replay.
+    // This must be the next update for both clients. An echo to Alice or
+    // duplicate delivery to Bob would precede it on the same socket.
+    // Peer state is live only and must not displace Alice's cached state.
     store.publish_ephemeral(atomic_lib::db::EphemeralEvent {
         kind: atomic_lib::sync::protocol::ephemeral_kind::PRESENCE,
         drive: drive.clone(),
@@ -130,7 +111,8 @@ async fn presence_relays_caches_and_gates() -> AtomicResult<()> {
         .await
         .expect("Late joiner should receive Alice's cached presence state");
     assert_eq!(
-        replayed, alice_state,
+        replayed.as_slice(),
+        alice_state,
         "Replayed state should be Alice's latest broadcast"
     );
 
