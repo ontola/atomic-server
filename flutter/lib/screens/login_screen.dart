@@ -73,7 +73,7 @@ class LoginScreen extends StatefulWidget {
       this.activate});
 
   @override
-  State<LoginScreen> createState() => _LoginScreenState();
+  State<LoginScreen> createState() => LoginScreenState();
 }
 
 enum _Step {
@@ -91,8 +91,11 @@ enum _Step {
   needsSync,
 }
 
-class _LoginScreenState extends State<LoginScreen> {
+class LoginScreenState extends State<LoginScreen> {
   _Step _step = _Step.loading;
+  Future<void>? _restoring;
+  final _email = TextEditingController();
+  String? _sentTo;
   final _secretController = TextEditingController();
   final _accountNameController = TextEditingController(text: 'atomic.place');
   // A secret is hidden by default — it is a password. A reveal toggle lets
@@ -116,7 +119,7 @@ class _LoginScreenState extends State<LoginScreen> {
     if (widget.switchAccount) {
       _step = _Step.signInOptions;
     } else {
-      _tryAutoLogin();
+      _restoring = _tryAutoLogin();
     }
   }
 
@@ -138,6 +141,7 @@ class _LoginScreenState extends State<LoginScreen> {
 
   @override
   void dispose() {
+    _email.dispose();
     _secretController.dispose();
     _accountNameController.dispose();
     _serverController.dispose();
@@ -349,17 +353,68 @@ class _LoginScreenState extends State<LoginScreen> {
     await _signInWithSecret(secret);
   }
 
+  Future<void> _sendEmail() async {
+    final address = _email.text.trim();
+    if (_busy) return;
+    if (address.isEmpty) {
+      setState(() => _error = 'Enter your email address.');
+      return;
+    }
+    setState(() {
+      _busy = true;
+      _error = null;
+      _sentTo = null;
+    });
+    final client = widget.accountClient?.call() ??
+        shared.AtomicAccountClient(AccountStore.defaultPortal);
+    try {
+      await client.requestEmailSignIn(address);
+      if (mounted) setState(() => _sentTo = address);
+    } catch (e) {
+      if (mounted) {
+        setState(() => _error = e is StateError
+            ? e.message
+            : 'Could not send the email. Try again.');
+      }
+    } finally {
+      client.close();
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  /// A confirmed email link gives us a portal session. A fresh install
+  /// still needs the identity and drive before it can enter the app.
+  Future<void> finishEmailSignIn() async {
+    // A cold launch can also be restoring a local identity. Never replace
+    // a drive that is still syncing with an email link's identity.
+    await _restoring;
+    if (!mounted || _step == _Step.needsSync || _step == _Step.starting) return;
+    final client = widget.accountClient?.call() ??
+        shared.AtomicAccountClient(AccountStore.defaultPortal);
+    try {
+      final saved = await AccountStore.read();
+      if (!mounted || saved == null) return;
+      client.restoreSession(saved);
+      await _signInWithAccount(recover: client.recoverIdentity);
+    } finally {
+      client.close();
+    }
+  }
+
   /// "Sign in with atomic.place": the account sign-in (a code approved on a
   /// device or in the browser), then the identity its backup holds, which
   /// signs the app in exactly like a pasted secret.
-  Future<void> _signInWithAccount() async {
+  Future<void> _signInWithAccount(
+      {Future<shared.AtomicRecoveredIdentity> Function()? recover}) async {
     setState(() {
       _busy = true;
       _error = null;
     });
     shared.AtomicRecoveredIdentity? identity;
     try {
-      identity = await (widget.accountSignIn ?? _defaultAccountSignIn)(context);
+      identity = recover != null
+          ? await recover()
+          : await (widget.accountSignIn ?? _defaultAccountSignIn)(context);
     } catch (e) {
       if (mounted) {
         setState(() {
@@ -628,9 +683,32 @@ class _LoginScreenState extends State<LoginScreen> {
           ],
         ),
         const SizedBox(height: 24),
+        if (!widget.switchAccount) ...[
+          TextField(
+            controller: _email,
+            enabled: !_busy,
+            keyboardType: TextInputType.emailAddress,
+            autofillHints: const [AutofillHints.email],
+            decoration: const InputDecoration(labelText: 'Email address'),
+            onSubmitted: (_) => _sendEmail(),
+            onChanged: (_) {
+              if (_sentTo != null) setState(() => _sentTo = null);
+            },
+          ),
+          const SizedBox(height: 12),
+          FilledButton(
+            onPressed: _busy ? null : _sendEmail,
+            child:
+                Text(_sentTo == null ? 'Sign in with email' : 'Resend email'),
+          ),
+          if (_sentTo != null)
+            Text(
+                'Open the link sent to $_sentTo on this device. On Android, choose Open Android app if the browser opens.'),
+          const SizedBox(height: 12),
+        ],
         ElevatedButton(
           key: const ValueKey('sign-in-with-account'),
-          onPressed: _busy ? null : _signInWithAccount,
+          onPressed: _busy ? null : () => _signInWithAccount(),
           style: ElevatedButton.styleFrom(
               padding: const EdgeInsets.symmetric(vertical: 14)),
           child: const Text('Sign in with atomic.place'),
