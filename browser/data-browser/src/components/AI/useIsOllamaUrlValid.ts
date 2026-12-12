@@ -1,7 +1,6 @@
 import { effectFetch } from '@helpers/effectFetch';
 import { useDeferredValue, useEffect, useState } from 'react';
-
-const MODEL_API_ROUTE = '/api/tags';
+import { ollamaModels, ollamaTagsUrl } from './ollamaTags';
 
 type OllamaCheckResult = {
   url: string;
@@ -28,16 +27,13 @@ export const useIsOllamaUrlValid = (
       return;
     }
 
-    const modelAPIURL = `${deferredUrl}${MODEL_API_ROUTE}`;
-
-    return effectFetch(modelAPIURL, {
-      method: 'GET',
-      headers: {
-        'Content-Type': 'application/json',
-      },
-    })(
-      () => {
-        setCheckResult({ url: deferredUrl, valid: true });
+    return effectFetch(ollamaTagsUrl(deferredUrl))(
+      // Only a model list counts: any other JSON is not an Ollama server.
+      data => {
+        setCheckResult({
+          url: deferredUrl,
+          valid: ollamaModels(data) !== undefined,
+        });
       },
       () => {
         setCheckResult({ url: deferredUrl, valid: false });
