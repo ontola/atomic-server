@@ -1171,6 +1171,10 @@ msgid "Search for resources..."
 msgstr "Cari sumber daya..."
 
 #: ../data-browser/src/components/OverlayContainer.tsx
+msgid "Search all drives and actions…"
+msgstr "Cari di semua drive dan tindakan…"
+
+#: ../data-browser/src/components/OverlayContainer.tsx
 #: ../data-browser/src/components/OverlayContainer.tsx
 msgid "esc"
 msgstr "esc"
@@ -1187,10 +1191,6 @@ msgstr "<0/> <1/> navigasi"
 #: ../data-browser/src/components/OverlayContainer.tsx
 msgid "<0/> chat"
 msgstr "<0/> obrolan"
-
-#: ../data-browser/src/components/OverlayContainer.tsx
-msgid "<0>esc</0> close"
-msgstr "<0>esc</0> tutup"
 
 #: ../data-browser/src/actions/appActions.ts
 msgid "Open search"
@@ -3139,6 +3139,7 @@ msgstr "Hak akses tidak cukup untuk melihat sumber daya"
 #: ../data-browser/src/components/MetaSetter.tsx
 #: ../data-browser/src/components/NavBar.tsx
 #: ../data-browser/src/components/NavBar.tsx
+#: ../data-browser/src/components/OverlayContainer.tsx
 msgid "Search"
 msgstr "Cari"
 
@@ -3996,12 +3997,14 @@ msgstr "Buka ruang kerja"
 
 #: ../data-browser/src/chunks/AI/ReportAIChatDialog.tsx
 #: ../data-browser/src/chunks/PluginRuns/RunPluginDialog.tsx
-#: ../table-page/src/TablePage/Issues/IssueRow.tsx
+#: ../data-browser/src/components/OverlayContainer.tsx
+#: ../data-browser/src/components/OverlayContainer.tsx
 #: ../data-browser/src/components/SideBar/FeedbackButton.tsx
-#: src/components/UiHint.tsx
-#: src/components/UiHint.tsx
 #: ../data-browser/src/components/Vault/VaultStorage.tsx
 #: ../data-browser/src/components/pairing/PairingFlowProvider.tsx
+#: ../table-page/src/TablePage/Issues/IssueRow.tsx
+#: src/components/UiHint.tsx
+#: src/components/UiHint.tsx
 msgid "Close"
 msgstr "Tutup"
 
@@ -5637,6 +5640,7 @@ msgid "Lock or unlock the sidebar."
 msgstr "Kunci atau buka kunci bilah samping."
 
 #: ../data-browser/src/chunks/PluginRuns/IntegrationActions.tsx
+#: ../data-browser/src/components/OverlayContainer.tsx
 #: ../data-browser/src/components/OverlayContainer.tsx
 msgid "Actions"
 msgstr "Tindakan"
@@ -7725,6 +7729,7 @@ msgstr "Membuka…"
 msgid "{0} dashboard"
 msgstr "Dasbor {0}"
 
+#: ../data-browser/src/components/OverlayContainer.tsx
 #: ../data-browser/src/routes/NewResource/NewRoute.tsx
 msgid "No matches. Try another search."
 msgstr "Tidak ada yang cocok. Coba pencarian lain."

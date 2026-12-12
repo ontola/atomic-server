@@ -1035,6 +1035,16 @@ Both matter because `iroh_transport` holds the router and node identity in
 
 ## Local full-text search
 
+Desktop search in `browser/e2e/tests/command-palette-actions.spec.ts` covers the
+main window receiving Settings and New Resource from the tray, closing an open
+search and retaining the drive. A second page at the launcher size checks quick
+actions, empty results, clearing and refocusing on reopen, and picking a recent
+item from the current drive. The keyboard test opens search with Cmd/Ctrl+K,
+selects a resource to preview it, then moves back to an action and checks that
+the preview disappears. `crossDriveSearch.test.ts` covers alternating
+recents across drives. Native tray clicks, global shortcut registration and
+window focus across apps still need a desktop check.
+
 | Flow | Layer | Where |
 |---|---|---|
 | Exact title, prefix typeahead, 1-edit typo (`avacado`→`avocado`) | protocol | `lib/src/search/tests.rs` |

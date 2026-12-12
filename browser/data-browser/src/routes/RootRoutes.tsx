@@ -60,7 +60,7 @@ export const rootRoute = createRootRoute({
         </IdentityReconcileGate>
         {/* Consumes scanned/tapped atomic://pair deep links (QR pairing). */}
         <PairingLinkHandler />
-        {/* Desktop: where the Option/Alt+K launcher window sends what was picked. */}
+        {/* Desktop: where the tray and Option/Alt+A launcher send a selection. */}
         <LauncherOpenListener />
         {/* Keeps the device-lock heartbeat alive and enforces idle policies
             while the app is open (no-op unless a policy is set). */}

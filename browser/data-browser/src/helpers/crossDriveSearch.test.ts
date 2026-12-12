@@ -58,6 +58,23 @@ describe('matchOtherDrive', () => {
 });
 
 describe('mergeRecents', () => {
+  it('includes the active drive when the launcher gives all drives equal turns', () => {
+    const current = { drive: 'A', subjects: ['a1', 'a2'] };
+
+    expect(mergeRecents(current, [], 0).map(hit => hit.subject)).toEqual([
+      'a1',
+      'a2',
+    ]);
+    expect(
+      mergeRecents(current, [{ drive: 'B', subjects: ['b1', 'b2'] }], 0),
+    ).toEqual([
+      { drive: 'A', subject: 'a1' },
+      { drive: 'B', subject: 'b1' },
+      { drive: 'A', subject: 'a2' },
+      { drive: 'B', subject: 'b2' },
+    ]);
+  });
+
   it('keeps the current drive first, then alternates the other drives', () => {
     const merged = mergeRecents(
       { drive: 'A', subjects: ['a1', 'a2', 'a3'] },

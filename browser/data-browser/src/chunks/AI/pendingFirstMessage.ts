@@ -3,9 +3,7 @@
  * (OverlayContainer's search-to-chat action) creates the chat resource and
  * navigates to it before any message exists, so the query text can't be
  * attached to a message resource yet. Stash it here, keyed by the new
- * chat's subject, and `AIChatPage` consumes it once on mount to auto-submit
- * — same module-level-map pattern OverlayContainer already uses for its own
- * ephemeral cross-component search state.
+ * chat's subject, and `AIChatPage` consumes it once on mount to auto-submit.
  */
 const pendingFirstMessages = new Map<string, string>();
 

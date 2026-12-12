@@ -1171,6 +1171,10 @@ msgid "Search for resources..."
 msgstr "Zoek naar resources..."
 
 #: ../data-browser/src/components/OverlayContainer.tsx
+msgid "Search all drives and actions…"
+msgstr "Zoek in alle schijven en acties…"
+
+#: ../data-browser/src/components/OverlayContainer.tsx
 #: ../data-browser/src/components/OverlayContainer.tsx
 msgid "esc"
 msgstr "esc"
@@ -1187,10 +1191,6 @@ msgstr "<0/> <1/> navigeren"
 #: ../data-browser/src/components/OverlayContainer.tsx
 msgid "<0/> chat"
 msgstr "<0/> chatten"
-
-#: ../data-browser/src/components/OverlayContainer.tsx
-msgid "<0>esc</0> close"
-msgstr "<0>esc</0> sluiten"
 
 #: ../data-browser/src/actions/appActions.ts
 msgid "Open search"
@@ -3140,6 +3140,7 @@ msgstr "Onvoldoende rechten om resource te bekijken"
 #: ../data-browser/src/components/MetaSetter.tsx
 #: ../data-browser/src/components/NavBar.tsx
 #: ../data-browser/src/components/NavBar.tsx
+#: ../data-browser/src/components/OverlayContainer.tsx
 msgid "Search"
 msgstr "Zoeken"
 
@@ -3998,12 +3999,14 @@ msgstr "Werkruimte openen"
 
 #: ../data-browser/src/chunks/AI/ReportAIChatDialog.tsx
 #: ../data-browser/src/chunks/PluginRuns/RunPluginDialog.tsx
-#: ../table-page/src/TablePage/Issues/IssueRow.tsx
+#: ../data-browser/src/components/OverlayContainer.tsx
+#: ../data-browser/src/components/OverlayContainer.tsx
 #: ../data-browser/src/components/SideBar/FeedbackButton.tsx
-#: src/components/UiHint.tsx
-#: src/components/UiHint.tsx
 #: ../data-browser/src/components/Vault/VaultStorage.tsx
 #: ../data-browser/src/components/pairing/PairingFlowProvider.tsx
+#: ../table-page/src/TablePage/Issues/IssueRow.tsx
+#: src/components/UiHint.tsx
+#: src/components/UiHint.tsx
 msgid "Close"
 msgstr "Sluiten"
 
@@ -5639,6 +5642,7 @@ msgid "Lock or unlock the sidebar."
 msgstr "Vergrendel of ontgrendel de zijbalk."
 
 #: ../data-browser/src/chunks/PluginRuns/IntegrationActions.tsx
+#: ../data-browser/src/components/OverlayContainer.tsx
 #: ../data-browser/src/components/OverlayContainer.tsx
 msgid "Actions"
 msgstr "Acties"
@@ -7727,6 +7731,7 @@ msgstr "Openen…"
 msgid "{0} dashboard"
 msgstr "{0}-dashboard"
 
+#: ../data-browser/src/components/OverlayContainer.tsx
 #: ../data-browser/src/routes/NewResource/NewRoute.tsx
 msgid "No matches. Try another search."
 msgstr "Geen resultaten. Probeer een andere zoekopdracht."

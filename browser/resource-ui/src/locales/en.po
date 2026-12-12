@@ -1171,6 +1171,10 @@ msgid "Search for resources..."
 msgstr "Search for resources..."
 
 #: ../data-browser/src/components/OverlayContainer.tsx
+msgid "Search all drives and actions…"
+msgstr "Search all drives and actions…"
+
+#: ../data-browser/src/components/OverlayContainer.tsx
 #: ../data-browser/src/components/OverlayContainer.tsx
 msgid "esc"
 msgstr "esc"
@@ -1187,10 +1191,6 @@ msgstr "<0/> <1/> navigate"
 #: ../data-browser/src/components/OverlayContainer.tsx
 msgid "<0/> chat"
 msgstr "<0/> chat"
-
-#: ../data-browser/src/components/OverlayContainer.tsx
-msgid "<0>esc</0> close"
-msgstr "<0>esc</0> close"
 
 #: ../data-browser/src/actions/appActions.ts
 msgid "Open search"
@@ -3140,6 +3140,7 @@ msgstr "Insufficient rights to view resource"
 #: ../data-browser/src/components/MetaSetter.tsx
 #: ../data-browser/src/components/NavBar.tsx
 #: ../data-browser/src/components/NavBar.tsx
+#: ../data-browser/src/components/OverlayContainer.tsx
 msgid "Search"
 msgstr "Search"
 
@@ -3998,12 +3999,14 @@ msgstr "Open workspace"
 
 #: ../data-browser/src/chunks/AI/ReportAIChatDialog.tsx
 #: ../data-browser/src/chunks/PluginRuns/RunPluginDialog.tsx
-#: ../table-page/src/TablePage/Issues/IssueRow.tsx
+#: ../data-browser/src/components/OverlayContainer.tsx
+#: ../data-browser/src/components/OverlayContainer.tsx
 #: ../data-browser/src/components/SideBar/FeedbackButton.tsx
-#: src/components/UiHint.tsx
-#: src/components/UiHint.tsx
 #: ../data-browser/src/components/Vault/VaultStorage.tsx
 #: ../data-browser/src/components/pairing/PairingFlowProvider.tsx
+#: ../table-page/src/TablePage/Issues/IssueRow.tsx
+#: src/components/UiHint.tsx
+#: src/components/UiHint.tsx
 msgid "Close"
 msgstr "Close"
 
@@ -5639,6 +5642,7 @@ msgid "Lock or unlock the sidebar."
 msgstr "Lock or unlock the sidebar."
 
 #: ../data-browser/src/chunks/PluginRuns/IntegrationActions.tsx
+#: ../data-browser/src/components/OverlayContainer.tsx
 #: ../data-browser/src/components/OverlayContainer.tsx
 msgid "Actions"
 msgstr "Actions"
@@ -7727,6 +7731,7 @@ msgstr "Opening…"
 msgid "{0} dashboard"
 msgstr "{0} dashboard"
 
+#: ../data-browser/src/components/OverlayContainer.tsx
 #: ../data-browser/src/routes/NewResource/NewRoute.tsx
 msgid "No matches. Try another search."
 msgstr "No matches. Try another search."
