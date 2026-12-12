@@ -199,14 +199,7 @@ class AppServerBackend extends shared.AtomicServerBackend {
   @override
   Future<String?> activeServer() => AtomicSession.activeServer();
   @override
-  Future<shared.ServerInfo> serverInfo(String url) async {
-    final info = await fetchServerInfo(url);
-    return shared.ServerInfo(
-        nodeId: info.nodeId,
-        version: info.version,
-        managed: info.managed,
-        portalUrl: info.portalUrl);
-  }
+  Future<shared.ServerInfo> serverInfo(String url) => fetchServerInfo(url);
 
   @override
   Future<shared.DriveUsage?> driveUsage(String url) async {
@@ -214,15 +207,7 @@ class AppServerBackend extends shared.AtomicServerBackend {
     if (session == null) return null;
     final drive = AtomicClient.getActiveDrive() ?? session.drive;
     if (drive == null) return null;
-    final usage = await fetchDriveUsage(
-        url, drive, AtomicAgent.fromSecret(session.secret));
-    return usage == null
-        ? null
-        : shared.DriveUsage(
-            driveName: usage.driveName,
-            resourceCount: usage.resourceCount,
-            blobBytes: usage.blobBytes,
-            loroBytes: usage.loroBytes);
+    return fetchDriveUsage(url, drive, AtomicAgent.fromSecret(session.secret));
   }
 
   @override
