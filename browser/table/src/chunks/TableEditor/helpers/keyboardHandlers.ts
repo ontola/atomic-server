@@ -1,8 +1,5 @@
 import { CursorMode, TableEditorContext } from '../TableEditorContext.js';
 
-const triggerCharacters =
-  'abcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ!@#$%^&*()_+-=[]{};:"|,./<>?`~ø';
-
 export enum KeyboardInteraction {
   ExitEditMode,
   EditNextRow,
@@ -50,6 +47,7 @@ export type HandlerContext = {
 
 export interface KeyboardHandler {
   id: KeyboardInteraction;
+  /** Empty for handlers whose condition matches a range of keys. */
   keys: Set<string>;
   cursorMode: Set<CursorMode>;
   preventDefault?: boolean;
@@ -72,60 +70,94 @@ export function handlerMatchesModifier(
   event: { metaKey: boolean; ctrlKey: boolean },
   isMac = typeof navigator !== 'undefined' && /Mac/.test(navigator.platform),
 ): boolean {
-  return (handler.mod ?? false) === (isMac ? event.metaKey : event.ctrlKey);
+  if (!handler.mod) return !event.metaKey && !event.ctrlKey;
+
+  return isMac ? event.metaKey : event.ctrlKey;
 }
 
-const getMultiSelectStartPosition = ({
-  cursorMode,
-  multiSelectCornerRow,
-  multiSelectCornerColumn,
-  selectedRow,
-  selectedColumn,
-}: TableEditorContext) => {
-  const row =
-    (cursorMode === CursorMode.MultiSelect
-      ? multiSelectCornerRow
-      : selectedRow) ?? 0;
+/** Nested controls and portaled dialogs own their own shortcuts and paste. */
+export function isGridTarget(grid: HTMLElement, target: EventTarget) {
+  return (
+    target === grid ||
+    (target instanceof Element &&
+      target.matches('[role="gridcell"], [role="rowheader"]') &&
+      target.closest('[role="grid"]') === grid)
+  );
+}
 
-  const col =
-    (cursorMode === CursorMode.MultiSelect
-      ? multiSelectCornerColumn
-      : selectedColumn) ?? 0;
-
-  return { row, col };
-};
-
-const relativePositionToMultiSelectCorner = ({
-  multiSelectCornerColumn,
-  multiSelectCornerRow,
-  selectedColumn,
-  selectedRow,
-}: TableEditorContext) => {
-  const row = (multiSelectCornerRow ?? selectedRow ?? 0) - (selectedRow ?? 0);
-  const col =
-    (multiSelectCornerColumn ?? selectedColumn ?? 0) - (selectedColumn ?? 0);
-
-  return [row, col];
-};
-
-const createCursorHandler =
-  (rowMod: number, columnMod: number) =>
-  ({ translateCursor, tableContext }: HandlerContext) => {
-    let rowTranslation = rowMod;
-    let columnTranslation = columnMod;
-
-    if (tableContext.cursorMode === CursorMode.MultiSelect) {
-      const [relativeRow, relativeColumn] =
-        relativePositionToMultiSelectCorner(tableContext);
-      rowTranslation += relativeRow;
-      columnTranslation += relativeColumn;
-
-      tableContext.setMultiSelectCorner(undefined, undefined);
-    }
-
-    tableContext.setCursorMode(CursorMode.Visual);
-    translateCursor(rowTranslation, columnTranslation);
+function arrowHandlers(
+  key: string,
+  rowStep: number,
+  columnStep: number,
+  move: KeyboardInteraction,
+  extend: KeyboardInteraction,
+): KeyboardHandler[] {
+  const common = {
+    keys: new Set([key]),
+    cursorMode: new Set([CursorMode.Visual, CursorMode.MultiSelect]),
+    preventDefault: true,
   };
+
+  return [
+    {
+      ...common,
+      id: move,
+      shift: false,
+      handler: ({ tableContext, translateCursor }) => {
+        const {
+          selectedRow,
+          selectedColumn,
+          multiSelectCornerRow,
+          multiSelectCornerColumn,
+          cursorMode,
+        } = tableContext;
+
+        if (cursorMode === CursorMode.MultiSelect) {
+          tableContext.setMultiSelectCorner(undefined, undefined);
+          tableContext.setCursorMode(CursorMode.Visual);
+          translateCursor(
+            rowStep + (multiSelectCornerRow! - selectedRow!),
+            columnStep + (multiSelectCornerColumn! - selectedColumn!),
+          );
+        } else {
+          translateCursor(rowStep, columnStep);
+        }
+      },
+    },
+    {
+      ...common,
+      id: extend,
+      shift: true,
+      condition: ({ tableContext }) =>
+        tableContext.selectedRow !== undefined &&
+        tableContext.selectedColumn !== undefined,
+      handler: ({ tableContext, rowCount, columnCount }) => {
+        const {
+          selectedRow,
+          selectedColumn,
+          multiSelectCornerRow,
+          multiSelectCornerColumn,
+          cursorMode,
+        } = tableContext;
+        const extending = cursorMode === CursorMode.MultiSelect;
+        const row = extending ? multiSelectCornerRow! : selectedRow!;
+        const column = extending ? multiSelectCornerColumn! : selectedColumn!;
+        const nextRow = Math.min(Math.max(0, row + rowStep), rowCount - 1);
+        const nextColumn = Math.min(
+          Math.max(0, column + columnStep),
+          columnCount,
+        );
+
+        tableContext.setMultiSelectCorner(nextRow, nextColumn);
+        tableContext.setCursorMode(CursorMode.MultiSelect);
+        tableContext.listRef.current?.scrollToRow({
+          index: nextRow,
+          align: 'auto',
+        });
+      },
+    },
+  ];
+}
 
 const editNextRow: KeyboardHandler = {
   id: KeyboardInteraction.EditNextRow,
@@ -166,29 +198,35 @@ const insertRowBelow: KeyboardHandler = {
   },
 };
 
-const editNextCell: KeyboardHandler = {
-  id: KeyboardInteraction.EditNextCell,
-  keys: new Set(['Tab']),
-  shift: false,
-  cursorMode: new Set([CursorMode.Edit]),
-  disabledInReadOnly: true,
-  preventDefault: true,
-  handler: ({ translateCursor }) => {
-    translateCursor(0, 1);
-  },
-};
+function tabHandler(direction: 1 | -1): KeyboardHandler {
+  const backwards = direction === -1;
 
-const editPreviousCell: KeyboardHandler = {
-  id: KeyboardInteraction.EditPreviousCell,
-  keys: new Set(['Tab']),
-  shift: true,
-  cursorMode: new Set([CursorMode.Edit]),
-  disabledInReadOnly: true,
-  preventDefault: true,
-  handler: ({ translateCursor }) => {
-    translateCursor(0, -1);
-  },
-};
+  return {
+    id: backwards
+      ? KeyboardInteraction.EditPreviousCell
+      : KeyboardInteraction.EditNextCell,
+    keys: new Set(['Tab']),
+    shift: backwards,
+    cursorMode: new Set([CursorMode.Edit]),
+    disabledInReadOnly: true,
+    preventDefault: true,
+    handler: ({ tableContext, translateCursor, columnCount, rowCount }) => {
+      const column = tableContext.selectedColumn!;
+      const row = tableContext.selectedRow!;
+      const atEdge = column === (backwards ? 1 : columnCount);
+
+      if (!atEdge) {
+        translateCursor(0, direction);
+      } else if (row === (backwards ? 0 : rowCount - 1)) {
+        // Commit the boundary cell and return to navigation.
+        tableContext.exitEditMode();
+      } else {
+        // Wrap past the row header, which isn't an editable cell.
+        translateCursor(direction, (backwards ? columnCount : 1) - column);
+      }
+    },
+  };
+}
 
 const copyCommand: KeyboardHandler = {
   id: KeyboardInteraction.Copy,
@@ -247,46 +285,6 @@ const deleteRow: KeyboardHandler = {
   },
 };
 
-const moveCursorUp: KeyboardHandler = {
-  id: KeyboardInteraction.MoveCursorUp,
-  keys: new Set(['ArrowUp']),
-  shift: false,
-  cursorMode: new Set([CursorMode.Visual, CursorMode.MultiSelect]),
-
-  preventDefault: true,
-  handler: createCursorHandler(-1, 0),
-};
-
-const moveCursorDown: KeyboardHandler = {
-  id: KeyboardInteraction.MoveCursorDown,
-  keys: new Set(['ArrowDown']),
-  shift: false,
-  cursorMode: new Set([CursorMode.Visual, CursorMode.MultiSelect]),
-
-  preventDefault: true,
-  handler: createCursorHandler(1, 0),
-};
-
-const moveCursorLeft: KeyboardHandler = {
-  id: KeyboardInteraction.MoveCursorLeft,
-  keys: new Set(['ArrowLeft']),
-  shift: false,
-  cursorMode: new Set([CursorMode.Visual, CursorMode.MultiSelect]),
-
-  preventDefault: true,
-  handler: createCursorHandler(0, -1),
-};
-
-const moveCursorRight: KeyboardHandler = {
-  id: KeyboardInteraction.MoveCursorRight,
-  keys: new Set(['ArrowRight']),
-  shift: false,
-  cursorMode: new Set([CursorMode.Visual, CursorMode.MultiSelect]),
-
-  preventDefault: true,
-  handler: createCursorHandler(0, 1),
-};
-
 const enterEditModeWithEnter: KeyboardHandler = {
   id: KeyboardInteraction.EnterEditModeWithEnter,
   keys: new Set(['Enter']),
@@ -316,11 +314,11 @@ const expandRow: KeyboardHandler = {
 
 const enterEditModeByTyping: KeyboardHandler = {
   id: KeyboardInteraction.EnterEditModeByTyping,
-  keys: new Set(triggerCharacters.split('')),
+  keys: new Set(),
   cursorMode: new Set([CursorMode.Visual]),
   disabledInReadOnly: true,
-  mod: false,
-  condition: ({ tableContext }) =>
+  condition: ({ tableContext, event }) =>
+    /^\S$/u.test(event.key) &&
     tableContext.selectedColumn !== undefined &&
     tableContext.selectedColumn !== 0 &&
     tableContext.selectedRow !== undefined,
@@ -332,86 +330,44 @@ const enterEditModeByTyping: KeyboardHandler = {
   },
 };
 
-const moveMultiSelectCornerUp: KeyboardHandler = {
-  id: KeyboardInteraction.MoveMultiSelectCornerUp,
-  keys: new Set(['ArrowUp']),
-  cursorMode: new Set([CursorMode.Visual, CursorMode.MultiSelect]),
-  shift: true,
-
-  preventDefault: true,
-  handler: ({ tableContext }) => {
-    const { row, col } = getMultiSelectStartPosition(tableContext);
-    tableContext.setMultiSelectCorner(Math.max(0, row - 1), col);
-    tableContext.setCursorMode(CursorMode.MultiSelect);
-  },
-};
-
-const moveMultiSelectCornerDown: KeyboardHandler = {
-  id: KeyboardInteraction.MoveMultiSelectCornerDown,
-  keys: new Set(['ArrowDown']),
-  cursorMode: new Set([CursorMode.Visual, CursorMode.MultiSelect]),
-  shift: true,
-
-  preventDefault: true,
-  handler: ({ tableContext }) => {
-    const { row, col } = getMultiSelectStartPosition(tableContext);
-    tableContext.setMultiSelectCorner(Math.max(0, row + 1), col);
-    tableContext.setCursorMode(CursorMode.MultiSelect);
-  },
-};
-
-const moveMultiSelectCornerLeft: KeyboardHandler = {
-  id: KeyboardInteraction.MoveMultiSelectCornerLeft,
-  keys: new Set(['ArrowLeft']),
-  cursorMode: new Set([CursorMode.Visual, CursorMode.MultiSelect]),
-  shift: true,
-
-  preventDefault: true,
-  handler: ({ tableContext, columnCount }) => {
-    const { row, col } = getMultiSelectStartPosition(tableContext);
-    tableContext.setMultiSelectCorner(
-      row,
-      Math.min(Math.max(col - 1, 0), columnCount),
-    );
-    tableContext.setCursorMode(CursorMode.MultiSelect);
-  },
-};
-
-const moveMultiSelectCornerRight: KeyboardHandler = {
-  id: KeyboardInteraction.MoveMultiSelectCornerRight,
-  keys: new Set(['ArrowRight']),
-  cursorMode: new Set([CursorMode.Visual, CursorMode.MultiSelect]),
-  shift: true,
-
-  preventDefault: true,
-  handler: ({ tableContext, columnCount }) => {
-    const { row, col } = getMultiSelectStartPosition(tableContext);
-    tableContext.setMultiSelectCorner(
-      row,
-      Math.min(Math.max(col + 1, 0), columnCount),
-    );
-    tableContext.setCursorMode(CursorMode.MultiSelect);
-  },
-};
-
 export const tableKeyboardHandlers = [
   editNextRow,
   insertRowBelow,
-  editNextCell,
-  editPreviousCell,
+  tabHandler(1),
+  tabHandler(-1),
   expandRow,
   copyCommand,
   undoCommand,
   deleteCell,
   deleteRow,
-  moveCursorUp,
-  moveCursorDown,
-  moveCursorLeft,
-  moveCursorRight,
   enterEditModeWithEnter,
   enterEditModeByTyping,
-  moveMultiSelectCornerUp,
-  moveMultiSelectCornerDown,
-  moveMultiSelectCornerLeft,
-  moveMultiSelectCornerRight,
+  ...arrowHandlers(
+    'ArrowUp',
+    -1,
+    0,
+    KeyboardInteraction.MoveCursorUp,
+    KeyboardInteraction.MoveMultiSelectCornerUp,
+  ),
+  ...arrowHandlers(
+    'ArrowDown',
+    1,
+    0,
+    KeyboardInteraction.MoveCursorDown,
+    KeyboardInteraction.MoveMultiSelectCornerDown,
+  ),
+  ...arrowHandlers(
+    'ArrowLeft',
+    0,
+    -1,
+    KeyboardInteraction.MoveCursorLeft,
+    KeyboardInteraction.MoveMultiSelectCornerLeft,
+  ),
+  ...arrowHandlers(
+    'ArrowRight',
+    0,
+    1,
+    KeyboardInteraction.MoveCursorRight,
+    KeyboardInteraction.MoveMultiSelectCornerRight,
+  ),
 ];

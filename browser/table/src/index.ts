@@ -37,7 +37,10 @@ export { defaultTableTheme, type TableTheme } from './theme.js';
 export { StringCell } from './chunks/TablePage/EditorCells/StringCell.js';
 export { IntegerCell } from './chunks/TablePage/EditorCells/IntegerCell.js';
 export { BooleanCell } from './chunks/TablePage/EditorCells/BooleanCell.js';
-export { DateCell } from './chunks/TablePage/EditorCells/DateCell.js';
+export {
+  DateCell,
+  DateCellEditor,
+} from './chunks/TablePage/EditorCells/DateCell.js';
 export { InputBase } from './chunks/TablePage/EditorCells/InputBase.js';
 export { TruncatedText } from './chunks/TablePage/EditorCells/TruncatedText.js';
 export {

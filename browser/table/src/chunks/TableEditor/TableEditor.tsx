@@ -56,9 +56,6 @@ const NAVIGATION_KEYS = new Set([
   'ArrowRight',
 ]);
 
-const ARIA_TABLE_USAGE =
-  'Use the arrow keys to navigate the table. Press enter to edit a cell. Press escape to exit edit mode.';
-
 export interface FancyTableProps<T> {
   readOnly?: boolean;
   columns: T[];
@@ -248,6 +245,7 @@ function FancyTableInner<T>({
     listRef,
     tableRef,
     setCursorMode,
+    setMultiSelectCorner,
     exitEditMode,
     emitInteractionsFired,
     cursorMode,
@@ -323,8 +321,23 @@ function FancyTableInner<T>({
   // after the unmount, so there's no focus race to fight.
   const handleEscapeCapture = useCallback(
     (e: React.KeyboardEvent<HTMLDivElement>) => {
+      // A portal bubbles through the React tree even outside the grid DOM.
+      // Let the popup handle Escape before the surrounding editor does.
       if (
-        e.key === 'Escape' &&
+        e.key !== 'Escape' ||
+        e.defaultPrevented ||
+        e.nativeEvent.isComposing ||
+        !e.currentTarget.contains(e.target as Node)
+      ) {
+        return;
+      }
+
+      if (cursorMode === CursorMode.MultiSelect) {
+        e.preventDefault();
+        e.stopPropagation();
+        setMultiSelectCorner(undefined, undefined);
+        setCursorMode(CursorMode.Visual);
+      } else if (
         cursorMode === CursorMode.Edit &&
         // Editors that render their own surface (Markdown's Dialog, JSON's
         // inline editor) opt out via this flag and handle Escape themselves.
@@ -340,6 +353,8 @@ function FancyTableInner<T>({
     },
     [
       cursorMode,
+      setCursorMode,
+      setMultiSelectCorner,
       disabledKeyboardInteractions,
       exitEditMode,
       emitInteractionsFired,
@@ -414,7 +429,6 @@ function FancyTableInner<T>({
         return;
       }
 
-      tableRef.current?.focus({ preventScroll: true });
       handleKeyDown(e);
     };
 
@@ -423,7 +437,7 @@ function FancyTableInner<T>({
     return () => {
       document.removeEventListener('keydown', handleOrphanedKey);
     };
-  }, [cursorMode, selectedRow, selectedColumn, tableRef, handleKeyDown]);
+  }, [cursorMode, selectedRow, selectedColumn, handleKeyDown]);
 
   useClearCommands(columns, onClearRow, onClearCells);
 
@@ -492,22 +506,18 @@ function FancyTableInner<T>({
     [rowHeight, itemCount, rowProps, listRef, onScroll],
   );
 
-  useEffect(() => {
-    if (readOnly) {
-      return;
-    }
-
-    document.addEventListener('paste', triggerPasteCommand);
-
-    return () => {
-      document.removeEventListener('paste', triggerPasteCommand);
-    };
-  }, [triggerPasteCommand, readOnly]);
-
   return (
     <DndWrapper>
       <VisuallyHidden id={ariaUsageId}>
-        <p>{ARIA_TABLE_USAGE}</p>
+        <p>
+          Use arrow keys to move and Shift with arrow keys to select a range.
+        </p>
+        {!readOnly && (
+          <p>
+            Press Enter to edit. Tab and Shift+Tab move between cells. Escape
+            cancels the edit.
+          </p>
+        )}
       </VisuallyHidden>
       <Table
         aria-labelledby={labelledBy}
@@ -522,6 +532,11 @@ function FancyTableInner<T>({
         tabIndex={0}
         onKeyDownCapture={handleEscapeCapture}
         onKeyDown={handleKeyDown}
+        onPaste={
+          readOnly || cursorMode === CursorMode.Edit
+            ? undefined
+            : triggerPasteCommand
+        }
         totalContentHeight={itemCount * rowHeight!}
         columnSizes={columnSizes ?? []}
         ref={tableRef}

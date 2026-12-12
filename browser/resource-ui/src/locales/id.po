@@ -1773,9 +1773,10 @@ msgstr "Tidak ada yang dapat disalin."
 msgid "Copied error to clipboard"
 msgstr "Kesalahan disalin ke papan klip"
 
+#: ../data-browser/src/components/Toaster.tsx
 #: ../table-page/src/TablePage/EditorCells/AtomicURLCell.tsx
 #: ../table-page/src/TablePage/QuickFilterField.tsx
-#: ../data-browser/src/components/Toaster.tsx
+#: ../ui/src/components/forms/CalendarPanel.tsx
 #: src/components/forms/InputResourceArray.tsx
 msgid "Clear"
 msgstr "Hapus"
@@ -2006,6 +2007,14 @@ msgstr "Buat"
 msgid "Ok"
 msgstr "Oke"
 
+#: ../table/src/chunks/TableEditor/TableEditor.tsx
+msgid "Use arrow keys to move and Shift with arrow keys to select a range."
+msgstr "Gunakan tombol panah untuk bergerak dan Shift dengan tombol panah untuk memilih rentang."
+
+#: ../table/src/chunks/TableEditor/TableEditor.tsx
+msgid "Press Enter to edit. Tab and Shift+Tab move between cells. Escape cancels the edit."
+msgstr "Tekan Enter untuk mengedit. Tab dan Shift+Tab berpindah antar sel. Escape membatalkan pengeditan."
+
 #: ../data-browser/src/chunks/FormBuilder/FieldOptions/LinkOptionsDialog.tsx
 #: ../data-browser/src/chunks/PluginRuns/syncablesViews.ts
 #: ../data-browser/src/components/forms/NewForm/CustomCreateActions/CustomForms/NewTableDialog.tsx
@@ -2014,7 +2023,7 @@ msgstr "Oke"
 msgid "Table"
 msgstr "Tabel"
 
-#. 0: opts.tableName
+#. 0: tableName
 #: ../table-page/src/TablePage/createTableFromSpec.ts
 msgid "Represents a row in the {0} table"
 msgstr "Mewakili baris dalam tabel {0}"
@@ -3017,6 +3026,14 @@ msgstr "Teks"
 msgid "Number"
 msgstr "Angka"
 
+#: src/components/forms/InputDate.tsx
+msgid "Enter a valid date and time"
+msgstr "Masukkan tanggal dan waktu yang valid"
+
+#: src/components/forms/InputDate.tsx
+msgid "Enter a valid date"
+msgstr "Masukkan tanggal yang valid"
+
 #: ../table-page/src/TablePage/Calendar/useCalendarDateProp.ts
 #: ../table-page/src/TablePage/NewColumnButton.tsx
 msgid "Date"
@@ -3407,16 +3424,64 @@ msgstr "Hapus tampilan"
 msgid "Setting up the calendar…"
 msgstr "Menyiapkan kalender…"
 
+#: ../ui/src/components/forms/CalendarPanel.tsx
+msgid "Subtract 15 minutes"
+msgstr "Kurangi 15 menit"
+
+#: ../ui/src/components/forms/CalendarPanel.tsx
+#: ../ui/src/components/forms/CalendarPanel.tsx
+msgid "Time"
+msgstr "Waktu"
+
+#: ../ui/src/components/forms/CalendarPanel.tsx
+msgid "Add 15 minutes"
+msgstr "Tambah 15 menit"
+
+#: ../ui/src/components/forms/CalendarPanel.tsx
+msgid "Apply"
+msgstr "Terapkan"
+
+#: ../ui/src/components/forms/DatePicker.tsx
+msgid "Choose date and time"
+msgstr "Pilih tanggal dan waktu"
+
+#: ../ui/src/components/forms/DatePicker.tsx
+msgid "Choose date"
+msgstr "Pilih tanggal"
+
+#: ../ui/src/components/forms/DatePicker.tsx
+msgid "Open calendar"
+msgstr "Buka kalender"
+
+#: ../ui/src/components/forms/DatePicker.tsx
+msgid "Open calendar (Alt+↓)"
+msgstr "Buka kalender (Alt+↓)"
+
+#: ../ui/src/components/forms/CalendarPanel.tsx
+msgid "Previous year"
+msgstr "Tahun sebelumnya"
+
+#: ../ui/src/components/forms/CalendarPanel.tsx
+msgid "Next year"
+msgstr "Tahun berikutnya"
+
+#: ../ui/src/components/forms/CalendarPanel.tsx
+msgid "Enter a valid local time (hh:mm)"
+msgstr "Masukkan waktu lokal yang valid (jj:mm)"
+
 #: ../table-page/src/TablePage/Calendar/CalendarView.tsx
+#: ../ui/src/components/forms/CalendarPanel.tsx
 msgid "Previous month"
 msgstr "Bulan sebelumnya"
 
 #: ../data-browser/src/components/MyTasks/MyTasksList.tsx
 #: ../table-page/src/TablePage/Calendar/CalendarView.tsx
+#: ../ui/src/components/forms/CalendarPanel.tsx
 msgid "Today"
 msgstr "Hari ini"
 
 #: ../table-page/src/TablePage/Calendar/CalendarView.tsx
+#: ../ui/src/components/forms/CalendarPanel.tsx
 msgid "Next month"
 msgstr "Bulan berikutnya"
 

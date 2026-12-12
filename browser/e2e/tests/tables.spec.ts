@@ -66,7 +66,7 @@ test.describe('tables', async () => {
 
     const newColumn = async (type: string) => {
       await page.getByRole('button', { name: 'Add column' }).click();
-      await page.click(`text=${type}`);
+      await page.getByTestId(`menu-item-${type.toLowerCase()}`).click();
     };
 
     const tab = async () => {

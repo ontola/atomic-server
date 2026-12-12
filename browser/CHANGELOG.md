@@ -4,6 +4,8 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 ## UNRELEASED
 
+- Table editors skip row headers on Tab and Shift+Tab. Open the calendar with Alt+Down in date and time fields, or type a local date and time directly in tables and forms.
+
 - Apps offers experimental integration discovery even without eligible Drive apps, searches provider metadata, and links each service to its OpenAPI document.
 - Opening a drive or an ordinary table now leaves Syncables code unloaded until a Sync feature is used.
 - Restore experimental integration apps, including provider discovery, account connections, and Syncables views. A drive opened from Cloud Vault shows its children before it is selected as the current drive.

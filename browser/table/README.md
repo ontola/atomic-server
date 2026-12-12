@@ -28,6 +28,19 @@ augment the consumer's global DefaultTheme.
 Atomic-specific number/date formatting stays in Data Browser display adapters. React, React DOM, Styled Components and `@tomic/ui`
 are peers; React 19.2 supplies `useEffectEvent`.
 
+## Keyboard editing
+
+Use the arrow keys to move and Shift with the arrows to extend a selection.
+Enter edits the selected cell. Tab and Shift+Tab move between editors and
+skip row headers. At the first or last cell they return to navigation.
+
+In a date editor, type a local date or use Alt+Down to open the calendar.
+The arrows move by day or week, Home and End go to the ends of the week,
+and Page Up and Page Down move by month. Add Shift to move by year.
+Enter chooses the day. For timestamps, enter a local 24-hour time and
+confirm with Enter. Escape dismisses the picker. A second Escape discards
+the cell draft.
+
 ## Package CI
 
 The dedicated `Table package` workflow runs on package/config changes in pull

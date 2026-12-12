@@ -140,6 +140,9 @@ export function Cell({
     // keyboard handler — Enter, character-typing, arrows — fires.
     if (
       mouseDown &&
+      !disabled &&
+      selectedRow !== undefined &&
+      selectedColumn !== undefined &&
       (rowIndex !== selectedRow || columnIndex !== selectedColumn)
     ) {
       setMultiSelectCorner(rowIndex, columnIndex);
@@ -147,6 +150,7 @@ export function Cell({
     }
   }, [
     mouseDown,
+    disabled,
     rowIndex,
     columnIndex,
     selectedRow,
@@ -172,7 +176,7 @@ export function Cell({
 
   const handleMouseDown = useCallback(
     (e: React.MouseEvent<HTMLDivElement>) => {
-      if ((e.target as HTMLElement).tagName === 'BUTTON') {
+      if ((e.target as Element).closest('button')) {
         return;
       }
 
@@ -198,18 +202,22 @@ export function Cell({
         e.preventDefault();
       }
 
-      // When Shift is pressed, enter multi-select mode
-      if (e.shiftKey) {
-        e.stopPropagation();
-        setCursorMode(CursorMode.MultiSelect);
-        setMultiSelectCorner(rowIndex, columnIndex);
+      // A filler cell has Infinity coordinates and can't belong to a range.
+      if (columnIndex === Infinity || rowIndex === Infinity) {
+        setActiveCell(undefined, undefined);
+        setCursorMode(CursorMode.Visual);
 
         return;
       }
 
-      // When the user clicks on the 'add' row
-      if (columnIndex === Infinity || rowIndex === Infinity) {
-        setActiveCell(undefined, undefined);
+      if (
+        e.shiftKey &&
+        selectedRow !== undefined &&
+        selectedColumn !== undefined
+      ) {
+        e.stopPropagation();
+        setCursorMode(CursorMode.MultiSelect);
+        setMultiSelectCorner(rowIndex, columnIndex);
 
         return;
       }
@@ -230,6 +238,8 @@ export function Cell({
     [
       readOnly,
       setActiveCell,
+      selectedRow,
+      selectedColumn,
       columnIndex,
       shouldEnterEditMode,
       cursorMode,
@@ -279,7 +289,13 @@ export function Cell({
     }
 
     if (isActive) {
-      if (!ref.current.contains(document.activeElement)) {
+      // Editors can own focus in a portal. A computed cell has no editor,
+      // so tabbing there can leave focus on the document body.
+      if (
+        (cursorMode !== CursorMode.Edit ||
+          document.activeElement === document.body) &&
+        !ref.current.contains(document.activeElement)
+      ) {
         ref.current.focus({ preventScroll: true });
       }
 
@@ -308,6 +324,7 @@ export function Cell({
     }
   }, [
     isActive,
+    cursorMode,
     onEnterEditModeWithCharacter,
     onEditNextRow,
     updateActiveCellRef,
