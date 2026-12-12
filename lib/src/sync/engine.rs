@@ -1322,35 +1322,34 @@ fn parent_index_spellings(subject: &str, origin: Option<&str>) -> Vec<crate::Sub
 pub fn compute_drive_hash_v2(
     vvs: &std::collections::HashMap<String, std::collections::HashMap<String, i32>>,
 ) -> String {
-    let mut subjects: Vec<&String> = vvs.keys().collect();
-    subjects.sort();
+    hash_sparse_rows(vvs.iter())
+}
 
-    let mut hash_input = String::new();
-
-    for (i, subject) in subjects.into_iter().enumerate() {
-        if i > 0 {
-            hash_input.push('|');
-        }
-        hash_input.push_str(subject);
-        hash_input.push(':');
-
-        let mut peers: Vec<(&String, &i32)> =
-            vvs[subject].iter().filter(|(_, c)| **c != 0).collect();
-        peers.sort_by(|a, b| a.0.cmp(b.0));
-
-        for (j, (peer, counter)) in peers.into_iter().enumerate() {
-            if j > 0 {
-                hash_input.push(',');
-            }
-            hash_input.push_str(peer);
-            hash_input.push('=');
-            hash_input.push_str(&counter.to_string());
-        }
-    }
-
+/// Borrow counters from the inventory. Feed the canonical fields straight
+/// into SHA-256 without materializing another drive-sized string.
+fn hash_sparse_rows<'a, S: Ord + AsRef<str>>(
+    rows: impl Iterator<Item = (S, &'a std::collections::HashMap<String, i32>)>,
+) -> String {
     use sha2::{Digest, Sha256};
     let mut hasher = Sha256::new();
-    hasher.update(hash_input.as_bytes());
+    let sorted: std::collections::BTreeMap<_, _> = rows.collect();
+    for (i, (subject, vv)) in sorted.into_iter().enumerate() {
+        if i > 0 {
+            hasher.update(b"|");
+        }
+        hasher.update(subject.as_ref());
+        hasher.update(b":");
+        let mut peers: Vec<_> = vv.iter().filter(|(_, c)| **c != 0).collect();
+        peers.sort_unstable_by_key(|(peer, _)| *peer);
+        for (j, (peer, counter)) in peers.into_iter().enumerate() {
+            if j > 0 {
+                hasher.update(b",");
+            }
+            hasher.update(peer);
+            hasher.update(b"=");
+            hasher.update(counter.to_string());
+        }
+    }
     hex::encode(hasher.finalize())
 }
 
@@ -1423,15 +1422,18 @@ pub fn build_drive_vvs(
     store: &Db,
     drive_subjects: &std::collections::HashSet<String>,
 ) -> std::collections::HashMap<String, std::collections::HashMap<String, i32>> {
-    let mut vvs = std::collections::HashMap::new();
+    drive_vectors(store, drive_subjects).collect()
+}
 
-    for subject_str in drive_subjects {
-        if let Some(vv) = crate::db::version_vectors::read(&*store.kv, subject_str.as_bytes()) {
-            vvs.insert(subject_str.clone(), vv);
-        }
-    }
-
-    vvs
+// The sender needs a map. The receiver can build its sorted walk directly.
+fn drive_vectors<'a>(
+    store: &'a Db,
+    subjects: &'a std::collections::HashSet<String>,
+) -> impl Iterator<Item = (String, std::collections::HashMap<String, i32>)> + 'a {
+    subjects.iter().filter_map(move |subject| {
+        let vv = crate::db::version_vectors::read(&*store.kv, subject.as_bytes())?;
+        Some((subject.clone(), vv))
+    })
 }
 
 /// One drive inventory entry: a subject and its version vector (peer →
@@ -1456,7 +1458,13 @@ pub async fn drive_items_for(
     drive: &str,
     agent: &crate::agents::ForAgent,
 ) -> Result<Vec<DriveItem>, String> {
-    Ok(drive_items_walk(store, drive, agent).await?.0)
+    Ok(drive_items_walk(store, drive, agent)
+        .await?
+        .walked
+        .into_iter()
+        .filter(|w| w.readable)
+        .map(|w| (w.subject, w.vv.into_iter().collect()))
+        .collect())
 }
 
 /// One subject a drive walk found, with what a reconcile reads of it:
@@ -1469,7 +1477,22 @@ pub struct WalkedSubject {
     blob: Option<[u8; 32]>,
 }
 
-/// What a drive walk looked at besides the items, for [`ProbeCache`].
+// A probe fills in access and blob metadata immediately. A reconcile
+// without a probe can defer those reads until the hashes differ.
+fn drive_rows(store: &Db, subjects: &std::collections::HashSet<String>) -> Vec<WalkedSubject> {
+    let mut rows: Vec<_> = drive_vectors(store, subjects)
+        .map(|(subject, vv)| WalkedSubject {
+            subject,
+            vv,
+            readable: false,
+            blob: None,
+        })
+        .collect();
+    rows.sort_unstable_by(|a, b| a.subject.cmp(&b.subject));
+    rows
+}
+
+/// A drive inventory and what the probe cache needs to invalidate it.
 struct DriveWalk {
     /// Every subject with a snapshot, sorted, readable or not.
     walked: Vec<WalkedSubject>,
@@ -1485,7 +1508,7 @@ async fn drive_items_walk(
     store: &Db,
     drive: &str,
     agent: &crate::agents::ForAgent,
-) -> Result<(Vec<DriveItem>, DriveWalk), String> {
+) -> Result<DriveWalk, String> {
     let drive_subject = crate::Subject::from_raw(drive, store.get_base_domain().as_deref());
     let drive_resource = store
         .get_resource(&drive_subject)
@@ -1496,10 +1519,9 @@ async fn drive_items_walk(
         .map_err(|e| e.to_string())?;
 
     let drive_subjects = collect_drive_subjects(store, &drive_subject).await;
-    let vvs = build_drive_vvs(store, &drive_subjects);
 
     let mut externals = std::collections::HashSet::new();
-    let mut ancestor = drive_resource.clone();
+    let mut ancestor = drive_resource;
     for _ in 0..32 {
         let Ok(parent) = ancestor.get(crate::urls::PARENT) else {
             break;
@@ -1514,51 +1536,39 @@ async fn drive_items_walk(
         }
     }
 
-    let mut walked: Vec<WalkedSubject> = Vec::with_capacity(vvs.len());
-    for (subject, vv) in vvs {
-        let (readable, blob) = match store
-            .get_resource(&crate::Subject::from_raw(
-                &subject,
-                store.get_base_domain().as_deref(),
-            ))
-            .await
-        {
-            Ok(r) => {
-                if let Ok(stamp) = r.get(crate::urls::DRIVE_PROP) {
-                    externals.insert(crate::Subject::from(stamp.to_string()).pure_id());
-                }
-                (
-                    crate::hierarchy::check_read(store, &r, agent).await.is_ok(),
-                    r.blob_hash(),
-                )
+    let mut walked = drive_rows(store, &drive_subjects);
+    let origin = store.get_base_domain();
+    for row in &mut walked {
+        let subject = crate::Subject::from_raw(&row.subject, origin.as_deref());
+        if let Ok(r) = store.get_resource(&subject).await {
+            if let Ok(stamp) = r.get(crate::urls::DRIVE_PROP) {
+                externals.insert(crate::Subject::from(stamp.to_string()).pure_id());
             }
-            Err(_) => (false, None),
-        };
-        walked.push(WalkedSubject {
-            subject,
-            vv,
-            readable,
-            blob,
-        });
+            row.readable = crate::hierarchy::check_read(store, &r, agent).await.is_ok();
+            row.blob = r.blob_hash();
+        }
     }
-    walked.sort_by(|a, b| a.subject.cmp(&b.subject));
-    let items = walked
-        .iter()
-        .filter(|w| w.readable)
-        .map(|w| {
-            let vv = w.vv.iter().map(|(p, c)| (p.clone(), *c)).collect();
-            (w.subject.clone(), vv)
-        })
-        .collect();
     externals.retain(|e| !drive_subjects.contains(e));
-    Ok((
-        items,
-        DriveWalk {
-            walked,
-            subjects: drive_subjects,
-            externals,
-        },
-    ))
+    Ok(DriveWalk {
+        walked,
+        subjects: drive_subjects,
+        externals,
+    })
+}
+
+/// Hash the selected rows directly. Only inventory responses need ordered
+/// peer maps. The hash functions already sort their inputs.
+fn hash_walk<'a>(
+    rows: impl Iterator<Item = &'a WalkedSubject>,
+    wire: WireScheme,
+    version: u8,
+) -> String {
+    let rows = rows.map(|w| (wire.subject(&w.subject), &w.vv));
+    if version >= 2 {
+        hash_sparse_rows(rows)
+    } else {
+        compute_drive_hash(&rows.map(|(s, vv)| (s, vv.clone())).collect())
+    }
 }
 
 /// Sorted inventory in the peer's spelling. Convert before range filtering or
@@ -1671,19 +1681,12 @@ async fn probe_drive_hash(
         }
     }
 
-    let (mut items, walk) = drive_items_walk(store, drive, agent).await?;
-    for (subject, _) in &mut items {
-        *subject = wire.subject(subject);
-    }
-    let vvs: std::collections::HashMap<String, std::collections::HashMap<String, i32>> = items
-        .into_iter()
-        .map(|(subject, vv)| (subject, vv.into_iter().collect()))
-        .collect();
-    let hash = if hash_version >= 2 {
-        compute_drive_hash_v2(&vvs)
-    } else {
-        compute_drive_hash(&vvs)
-    };
+    let walk = drive_items_walk(store, drive, agent).await?;
+    let hash = hash_walk(
+        walk.walked.iter().filter(|w| w.readable),
+        wire,
+        hash_version,
+    );
     let subjects = walk.subjects.len();
     if let Some(key) = key {
         store.probe_cache().store(
@@ -1814,227 +1817,172 @@ pub async fn handle_sync_vv_reconcile(
     wire: WireScheme,
     trust_owned: bool,
 ) -> Vec<Vec<u8>> {
+    use std::collections::{HashMap, HashSet};
     let started = web_time::Instant::now();
-    let canonical_subjects = subjects.map(|set| {
+    let origin = store.get_base_domain();
+    let drive_subject = crate::Subject::from_raw(drive, origin.as_deref());
+    let subjects = subjects.map(|set| {
         set.iter()
             .map(|s| crate::Subject::from_raw(s, None).pure_id())
-            .collect::<std::collections::HashSet<_>>()
+            .collect::<HashSet<_>>()
     });
-    let subjects = canonical_subjects.as_ref();
     // After a probe miss the full SYNC follows within moments: when nothing in
     // the drive was written since, the probe's walk is still the answer.
-    let cached = match (subjects, probe_key(store, drive, agent, wire, hash_version)) {
+    let key = probe_key(store, drive, agent, wire, hash_version);
+    let cached = match (&subjects, key) {
         (None, Some(key)) => store
             .probe_cache()
             .walked(store.write_log(), &key, |s| parent_pure_id(store, s)),
         _ => None,
     };
-    let walked = match cached.clone() {
+    let from_cache = cached.is_some();
+    let walked = match cached {
         Some(walked) => walked,
         None => {
-            let server_vvs = match subjects {
-                // Filtered path: build VVs for only the differing subjects — no full-drive
-                // parent walk, no full-drive snapshot reads.
-                Some(set) => {
-                    let mut vvs = std::collections::HashMap::new();
-                    for subject in set {
-                        if let Some(vv) =
-                            crate::db::version_vectors::read(&*store.kv, subject.as_bytes())
-                        {
-                            vvs.insert(subject.clone(), vv);
-                        }
-                    }
-                    vvs
-                }
-                None => {
-                    let drive_subject =
-                        crate::Subject::from_raw(drive, store.get_base_domain().as_deref());
-                    let drive_subjects = collect_drive_subjects(store, &drive_subject).await;
-                    build_drive_vvs(store, &drive_subjects)
-                }
+            // A filtered reconcile skips the parent walk altogether.
+            let rows = match &subjects {
+                Some(set) => drive_rows(store, set),
+                None => drive_rows(store, &collect_drive_subjects(store, &drive_subject).await),
             };
-            // Not read yet: the loop below asks `check_read` per subject.
-            let mut walked: Vec<WalkedSubject> = server_vvs
-                .into_iter()
-                .map(|(subject, vv)| WalkedSubject {
-                    subject,
-                    vv,
-                    readable: false,
-                    blob: None,
-                })
-                .collect();
-            walked.sort_by(|a, b| a.subject.cmp(&b.subject));
-            std::sync::Arc::new(walked)
+            std::sync::Arc::new(rows)
         }
     };
 
-    // Fast path: hash match
-    if !drive_hash.is_empty() {
-        let wire_vvs = walked
-            .iter()
-            .map(|w| (wire.subject(&w.subject), w.vv.clone()))
-            .collect();
-        let server_hash = if hash_version >= 2 {
-            compute_drive_hash_v2(&wire_vvs)
-        } else {
-            compute_drive_hash(&wire_vvs)
-        };
+    if !drive_hash.is_empty() && hash_walk(walked.iter(), wire, hash_version) == drive_hash {
+        // The hashes agree, so the client holds as many entries as we do.
+        tracing::info!(
+            target: "sync_stats",
+            kind = "reconcile",
+            drive = %drive,
+            outcome = "computed_match",
+            cached = from_cache,
+            subjects = walked.len(),
+            client_entries = walked.len(),
+            push = 0,
+            pull = 0,
+            remove = 0,
+            elapsed_ms = started.elapsed().as_millis() as u64,
+        );
 
-        if server_hash == drive_hash {
-            // The hashes agree, so the client holds as many entries as we do.
-            tracing::info!(
-                target: "sync_stats",
-                kind = "reconcile",
-                drive = %drive,
-                outcome = "computed_match",
-                cached = cached.is_some(),
-                subjects = walked.len(),
-                client_entries = walked.len(),
-                push = 0,
-                pull = 0,
-                remove = 0,
-                elapsed_ms = started.elapsed().as_millis() as u64,
-            );
-
-            return vec![protocol::encode_sync_ok(&wire.subject(drive))];
-        }
+        return vec![protocol::encode_sync_ok(&wire.subject(drive))];
     }
 
-    let client_vvs = client_vvs();
-    let mut pull: Vec<String> = Vec::new();
-    let mut pull_from: std::collections::HashMap<String, std::collections::HashMap<String, i32>> =
-        std::collections::HashMap::new();
-    let mut remove: Vec<String> = Vec::new();
-    let mut remove_commits: std::collections::HashMap<String, String> =
-        std::collections::HashMap::new();
+    let mut client_vvs = client_vvs();
+    let client_entries = client_vvs.len();
+    let mut pull = Vec::new();
+    let mut pull_from = HashMap::new();
+    // List entries and the corresponding map keys must have the same spelling.
+    let mut request = |subject: &str, vv| {
+        let key = wire.subject(subject);
+        pull_from.insert(key.clone(), vv);
+        pull.push(key);
+    };
+    let mut remove = Vec::new();
+    let mut remove_commits = HashMap::new();
     // A destroyed subject has no resource left to `check_read` against, so
     // the signed destroy envelope is gated on read access to the drive being
     // synced. Computed once, lazily: most reconciles carry no tombstones.
     let mut may_read_drive: Option<bool> = None;
-    let mut push_entries: Vec<(String, Vec<u8>)> = Vec::new();
+    let mut push_entries = Vec::new();
+    let ahead = |a: &HashMap<String, i32>, b: &HashMap<String, i32>| {
+        a.iter()
+            .any(|(peer, &n)| n > b.get(peer).copied().unwrap_or(0))
+    };
 
-    for WalkedSubject {
-        subject,
-        vv: server_vv,
-        readable,
-        blob,
-    } in walked.iter()
-    {
-        // Check read permission. A cached walk has asked already.
-        let blob = if cached.is_some() {
-            if !readable {
+    for row in walked.iter() {
+        let subject = &row.subject;
+        // Consume even unreadable matches. Otherwise a private row could be
+        // mistaken for a new subject that only the client holds.
+        let client_vv = client_vvs.remove(subject);
+        let (blob, resource) = if from_cache {
+            if !row.readable {
                 continue;
             }
-            *blob
+            (row.blob, None)
         } else {
-            match store
-                .get_resource(&crate::Subject::from_raw(
-                    subject,
-                    store.get_base_domain().as_deref(),
-                ))
+            let Ok(r) = store
+                .get_resource(&crate::Subject::from_raw(subject, origin.as_deref()))
                 .await
+            else {
+                continue;
+            };
+            if crate::hierarchy::check_read(store, &r, agent)
+                .await
+                .is_err()
             {
-                Ok(r) => {
-                    if crate::hierarchy::check_read(store, &r, agent)
-                        .await
-                        .is_err()
-                    {
-                        continue;
-                    }
-                    r.blob_hash()
-                }
-                Err(_) => continue,
+                continue;
             }
+            (r.blob_hash(), Some(r))
         };
 
-        if let Some(client_vv) = client_vvs.get(subject) {
-            let server_ahead = server_vv
-                .iter()
-                .any(|(p, &sc)| client_vv.get(p).copied().unwrap_or(0) < sc);
-            let client_ahead = client_vv
-                .iter()
-                .any(|(p, &cc)| server_vv.get(p).copied().unwrap_or(0) < cc);
-
-            if server_ahead {
-                if let Ok(Some(snapshot_bytes)) =
-                    store.kv.get(Tree::LoroSnapshots, subject.as_bytes())
-                {
-                    if let Ok(doc) = AtomicLoroDoc::from_snapshot(&snapshot_bytes) {
-                        let client_loro_vv = AtomicLoroDoc::vv_from_map(client_vv);
-                        let delta = doc.export_updates_since(&client_loro_vv);
-
-                        if !delta.is_empty() {
-                            push_entries.push((subject.clone(), delta));
-                        }
-                    }
-                }
+        let Some(client_vv) = client_vv else {
+            if let Some(snapshot) = store.get_loro_snapshot_bytes(subject) {
+                push_entries.push((subject.clone(), snapshot));
             }
+            continue;
+        };
 
-            if client_ahead {
-                pull.push(subject.clone());
-                pull_from.insert(subject.clone(), server_vv.clone());
+        if ahead(&row.vv, &client_vv) {
+            // The read check already opened the stored doc on a cold walk.
+            // A cached walk keeps no documents, so open one only for a delta.
+            let base = AtomicLoroDoc::vv_from_map(&client_vv);
+            let delta = resource
+                .as_ref()
+                .and_then(|r| r.export_updates_since(&base))
+                .or_else(|| {
+                    let snapshot = store.get_loro_snapshot_bytes(subject)?;
+                    let doc = AtomicLoroDoc::from_snapshot(&snapshot).ok()?;
+                    Some(doc.export_updates_since(&base))
+                });
+            if let Some(delta) = delta.filter(|d| !d.is_empty()) {
+                push_entries.push((subject.clone(), delta));
             }
+        }
 
-            // New logic: even if VVs match (or server is ahead), if the server is missing the blob, we must pull it.
-            // This handles the case where metadata was pushed via HTTP POST /commit but the blob is still on the client.
-            if let Some(hash) = blob {
-                if !store.has_blob(&hash).await.unwrap_or(false) {
-                    // If we don't have the blob, add to pull so the server requests it
-                    if !pull.contains(subject) {
-                        pull.push(subject.clone());
-                        pull_from.insert(subject.clone(), server_vv.clone());
-                    }
-                }
+        // Metadata can arrive before the blob. Check storage only if we
+        // aren't already asking the client for this subject.
+        if ahead(&client_vv, &row.vv)
+            || match blob {
+                Some(hash) => !store.has_blob(&hash).await.unwrap_or(false),
+                None => false,
             }
-        } else {
-            if let Ok(Some(snapshot_bytes)) = store.kv.get(Tree::LoroSnapshots, subject.as_bytes())
-            {
-                push_entries.push((subject.clone(), snapshot_bytes));
-            }
+        {
+            request(subject, row.vv.clone());
         }
     }
 
-    // Client resources not on server: pull new data, or tell client to delete tombstones.
-    let mut client_subjects: Vec<&String> = client_vvs.keys().collect();
-    client_subjects.sort();
-    for subject in client_subjects {
-        // On the filtered path, only reconcile the differing set even if the client
-        // sent extra version vectors.
-        if subjects.is_some_and(|set| !set.contains(subject)) {
+    // Client-only subjects follow the shared ones in sorted order.
+    let mut remaining: Vec<_> = client_vvs.into_keys().collect();
+    remaining.sort_unstable();
+    for subject in remaining {
+        if subjects.as_ref().is_some_and(|set| !set.contains(&subject)) {
             continue;
         }
-        if walked
-            .binary_search_by(|w| w.subject.as_str().cmp(subject))
-            .is_err()
-        {
-            if super::tombstones::is_tombstoned(store, subject) {
-                remove.push(subject.clone());
-                if let Some(json) = super::tombstones::destroy_envelope(store, subject) {
-                    let allowed = match may_read_drive {
-                        Some(v) => v,
-                        None => {
-                            let v = agent_may_read_drive(store, drive, agent).await;
-                            may_read_drive = Some(v);
-                            v
-                        }
-                    };
-                    if allowed {
-                        remove_commits.insert(subject.clone(), json);
+        if super::tombstones::is_tombstoned(store, &subject) {
+            let key = wire.subject(&subject);
+            if let Some(json) = super::tombstones::destroy_envelope(store, &subject) {
+                let allowed = match may_read_drive {
+                    Some(v) => v,
+                    None => {
+                        let v = agent_may_read_drive(store, drive, agent).await;
+                        may_read_drive = Some(v);
+                        v
                     }
+                };
+                if allowed {
+                    remove_commits.insert(key.clone(), json);
                 }
-            } else if held_in_another_drive(store, subject, drive) {
-                // Held here, but stamped with another drive (an agent kept in
-                // its own drive): the import refuses it, so asking for it only
-                // makes every reconcile differ again, forever.
-                tracing::debug!(
-                    "SYNC: drive {} — not asking for {}: kept in another drive here",
-                    drive,
-                    subject
-                );
-            } else {
-                pull.push(subject.clone());
-                pull_from.entry(subject.clone()).or_default();
             }
+            remove.push(key);
+        } else if held_in_another_drive(store, &subject, drive) {
+            // The import would refuse a resource stamped with another drive.
+            tracing::debug!(
+                "SYNC: drive {} — not asking for {}: kept in another drive here",
+                drive,
+                subject
+            );
+        } else {
+            request(&subject, HashMap::new());
         }
     }
 
@@ -2044,7 +1992,6 @@ pub async fn handle_sync_vv_reconcile(
     // push is then refused as a whole. A drive we have never stored is left
     // alone: `import_sync_push` bootstraps it.
     if !pull.is_empty() {
-        let drive_subject = crate::Subject::from_raw(drive, store.get_base_domain().as_deref());
         if let Ok(drive_resource) = store.get_resource(&drive_subject).await {
             if !may_accept_drive_write(store, &drive_resource, agent, trust_owned).await {
                 tracing::debug!(
@@ -2059,43 +2006,30 @@ pub async fn handle_sync_vv_reconcile(
         }
     }
 
-    let push_subjects: Vec<String> = push_entries.iter().map(|(s, _)| s.clone()).collect();
+    let push_subjects: Vec<_> = push_entries.iter().map(|(s, _)| wire.subject(s)).collect();
 
     tracing::info!(
         target: "sync_stats",
         kind = "reconcile",
         drive = %drive,
         outcome = "mismatch",
-        cached = cached.is_some(),
+        cached = from_cache,
         subjects = walked.len(),
-        client_entries = client_vvs.len(),
+        client_entries,
         push = push_subjects.len(),
         pull = pull.len(),
         remove = remove.len(),
         elapsed_ms = started.elapsed().as_millis() as u64,
     );
 
-    // Every subject on the wire follows the peer's scheme; the map keys must
-    // match the lists they annotate, so they are rewritten together.
-    let pull_from_wire: std::collections::HashMap<String, std::collections::HashMap<String, i32>> =
-        pull_from
-            .into_iter()
-            .map(|(subject, vv)| (wire.subject(&subject), vv))
-            .collect();
-    let remove_commits_wire: std::collections::HashMap<String, String> = remove_commits
-        .into_iter()
-        .map(|(subject, json)| (wire.subject(&subject), json))
-        .collect();
-
-    let mut frames = Vec::new();
-    frames.push(protocol::encode_sync_diff(
+    let mut frames = vec![protocol::encode_sync_diff(
         &wire.subject(drive),
-        &wire.subjects(&pull),
-        &wire.subjects(&push_subjects),
-        &wire.subjects(&remove),
-        &pull_from_wire,
-        &remove_commits_wire,
-    ));
+        &pull,
+        &push_subjects,
+        &remove,
+        &pull_from,
+        &remove_commits,
+    )];
 
     if !push_entries.is_empty() {
         frames.extend(sync_push_chunks_for_wire(store, drive, &push_entries, wire));
@@ -3957,46 +3891,41 @@ mod bootstrap_and_sub_tests {
             .unwrap();
 
         let bob_agent = ForAgent::AgentSubject(bob.subject.clone());
-        let mut items = drive_items_for(&db, &drive, &bob_agent).await.unwrap();
-        assert!(
-            items.iter().any(|(s, _)| s == &file_subject.pure_id()),
-            "Bob can read the file"
+        let file = file_subject.pure_id();
+        let outside = "atomic:outside-the-drive";
+        let mut vvs: std::collections::HashMap<_, std::collections::HashMap<_, _>> =
+            drive_items_for(&db, &drive, &bob_agent)
+                .await
+                .unwrap()
+                .into_iter()
+                .map(|(s, vv)| (s, vv.into_iter().collect()))
+                .collect();
+        assert!(vvs.contains_key(&file), "Bob can read the file");
+        vvs.insert(
+            outside.into(),
+            std::collections::HashMap::from([("client-peer".into(), 3)]),
         );
-        // Something the client holds that is not in the drive tree.
-        items.push((
-            "atomic:outside-the-drive".to_string(),
-            std::collections::BTreeMap::from([("client-peer".to_string(), 3)]),
-        ));
-        let mut peers: Vec<String> = items
-            .iter()
-            .flat_map(|(_, vv)| vv.keys().cloned())
-            .collect();
-        peers.sort();
-        peers.dedup();
-        let resources: std::collections::HashMap<String, Vec<i32>> = items
-            .iter()
-            .map(|(s, vv)| {
-                let counters = peers
-                    .iter()
-                    .map(|p| vv.get(p).copied().unwrap_or(0))
-                    .collect();
-                (s.clone(), counters)
-            })
-            .collect();
 
-        let reconcile = |agent: ForAgent| {
-            let (drive, peers, resources, db) = (&drive, &peers, &resources, &db);
+        let reconcile = |agent: ForAgent, wire, ahead| {
+            let (drive, db) = (&drive, &db);
+            let mut client = vvs.clone();
+            if ahead {
+                client
+                    .get_mut(&file)
+                    .unwrap()
+                    .insert("client-peer".into(), 1);
+            }
             async move {
                 decode_diff(
-                    handle_sync_vv_filtered(
+                    handle_sync_vv_reconcile(
                         drive,
                         "",
-                        peers,
-                        resources,
+                        2,
+                        || client,
                         None,
                         db,
                         &agent,
-                        WireScheme::CANONICAL,
+                        wire,
                         false,
                     )
                     .await,
@@ -4004,24 +3933,21 @@ mod bootstrap_and_sub_tests {
             }
         };
 
-        let reader = reconcile(bob_agent.clone()).await;
+        let reader = reconcile(bob_agent, WireScheme::CANONICAL, false).await;
         assert!(
             reader.pull.is_empty() && reader.pull_from.is_empty(),
             "a read-only session must not be asked to push: {:?}",
             reader.pull
         );
 
-        let owner = reconcile(ForAgent::AgentSubject(alice.subject.clone())).await;
-        assert!(
-            owner.pull.contains(&file_subject.pure_id()),
-            "the owner is asked for the missing blob's file: {:?}",
-            owner.pull
-        );
-        assert!(
-            owner.pull.contains(&"atomic:outside-the-drive".to_string()),
-            "the owner is asked for what the server lacks: {:?}",
-            owner.pull
-        );
+        // The server requests the file once even if the client is ahead
+        // as well as holding the missing blob. Both keys use the wire scheme.
+        for (wire, ahead) in [(WireScheme::CANONICAL, false), (WireScheme::LEGACY, true)] {
+            let owner = reconcile(ForAgent::from(&alice), wire, ahead).await;
+            assert_eq!(owner.pull, [wire.subject(&file), wire.subject(outside)]);
+            assert_eq!(owner.pull_from[&wire.subject(&file)], vvs[&file]);
+            assert!(owner.pull_from[&wire.subject(outside)].is_empty());
+        }
     }
 
     /// The destroyed resource is gone, so the only thing left to check the
@@ -4037,7 +3963,7 @@ mod bootstrap_and_sub_tests {
         ingest_commit_json(&db, &json, &CommitIngestOpts::peer())
             .await
             .expect("the owner's destroy applies");
-        assert!(super::super::tombstones::destroy_envelope(&db, &child).is_some());
+        let stored = super::super::tombstones::destroy_envelope(&db, &child).unwrap();
 
         let mut client_resources = std::collections::HashMap::new();
         client_resources.insert(child.clone(), Vec::<i32>::new());
@@ -4062,24 +3988,25 @@ mod bootstrap_and_sub_tests {
             "an anonymous session must not receive the signed destroy envelope"
         );
 
-        let owner = decode_diff(
-            handle_sync_vv_filtered(
-                &drive,
-                "",
-                &[],
-                &client_resources,
-                None,
-                &db,
-                &ForAgent::AgentSubject(alice.subject.clone()),
-                WireScheme::CANONICAL,
-                false,
-            )
-            .await,
-        );
-        assert!(
-            owner.remove_commits.contains_key(&child),
-            "a drive reader receives the envelope"
-        );
+        for wire in [WireScheme::CANONICAL, WireScheme::LEGACY] {
+            let owner = decode_diff(
+                handle_sync_vv_filtered(
+                    &drive,
+                    "",
+                    &[],
+                    &client_resources,
+                    None,
+                    &db,
+                    &ForAgent::from(&alice),
+                    wire,
+                    false,
+                )
+                .await,
+            );
+            let key = wire.subject(&child);
+            assert_eq!(owner.remove_commits[&key], stored);
+            assert_eq!(owner.remove, [key]);
+        }
     }
 
     /// A destroy envelope is durable and re-sent by bulk sync, so a stale
