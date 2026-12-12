@@ -14537,3 +14537,8 @@ msgstr "Esta unidad no tiene copia de seguridad. Necesita {0}, y Cloud Vault gua
 #: ../data-browser/src/components/Vault/VaultPanel.tsx
 msgid "New changes are not being backed up. They need {0}, and Cloud Vault stores at most {1} in one backup."
 msgstr "Los cambios nuevos no se están guardando en la copia de seguridad. Necesitan {0}, y Cloud Vault guarda como máximo {1} en una copia de seguridad."
+
+#. 0: ollamaEndpoint
+#: ../data-browser/src/chunks/AI/ModelSelect/OllamaModelSelector.tsx
+msgid "No Ollama models found at {0}. Check the address and that Ollama allows requests from this app (OLLAMA_ORIGINS)."
+msgstr ""

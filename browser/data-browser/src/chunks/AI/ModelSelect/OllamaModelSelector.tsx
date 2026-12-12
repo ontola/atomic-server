@@ -10,19 +10,7 @@ import { TAB_PANEL_HAS_ERROR_CLASS } from '@components/Tabs';
 import { LoaderBlock } from '@tomic/ui/components/Loader';
 import { effectFetch } from '@helpers/effectFetch';
 import { useAISettings } from '@components/AI/AISettingsContext';
-
-type OllamaModel = {
-  name: string;
-  model: string;
-  size: number;
-  details: {
-    format: string;
-    parent_model: string;
-    family: string;
-    parameter_size: string;
-    quantization_level: string;
-  };
-};
+import { parseOllamaTags, type OllamaModel } from './parseOllamaTags';
 
 interface OllamaModelSelectorProps {
   onSelect: (model: AIModelIdentifier) => void;
@@ -59,10 +47,21 @@ export const OllamaModelSelector: React.FC<OllamaModelSelectorProps> = ({
       },
     })(
       data => {
+        const parsed = parseOllamaTags(data);
+
+        if (!parsed) {
+          setError(
+            `No Ollama models found at ${ollamaEndpoint}. Check the address and that Ollama allows requests from this app (OLLAMA_ORIGINS).`,
+          );
+          setLoading(false);
+
+          return;
+        }
+
         setError(undefined);
-        setModels(data.models);
+        setModels(parsed);
         setLoading(false);
-        modelCache = data.models;
+        modelCache = parsed;
       },
       e => {
         console.error(e);

@@ -14543,3 +14543,8 @@ msgstr "This drive is not backed up. It needs {0}, and Cloud Vault stores at mos
 #: ../data-browser/src/components/Vault/VaultPanel.tsx
 msgid "New changes are not being backed up. They need {0}, and Cloud Vault stores at most {1} in one backup."
 msgstr "New changes are not being backed up. They need {0}, and Cloud Vault stores at most {1} in one backup."
+
+#. 0: ollamaEndpoint
+#: ../data-browser/src/chunks/AI/ModelSelect/OllamaModelSelector.tsx
+msgid "No Ollama models found at {0}. Check the address and that Ollama allows requests from this app (OLLAMA_ORIGINS)."
+msgstr "No Ollama models found at {0}. Check the address and that Ollama allows requests from this app (OLLAMA_ORIGINS)."
