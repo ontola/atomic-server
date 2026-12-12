@@ -685,7 +685,7 @@ impl Db {
         #[cfg(not(target_arch = "wasm32"))]
         self.migrate_index_keys()?;
         #[cfg(target_arch = "wasm32")]
-        if self.kv.iter_tree(Tree::Resources).next().is_none() {
+        if self.kv.len(Tree::Resources)? == 0 {
             self.migrate_index_keys_step(1)?;
         }
         self.populate_watched_queries_cache()?;

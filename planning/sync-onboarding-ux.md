@@ -437,3 +437,12 @@ The card says "Data size unknown" instead of guessing.
 - A session that came from a device link may not look up or approve a code. The page then says so and links to the account service's own `/link?code=…`, to be opened in a browser that is signed in there.
 - When the account's sign-in is too old to open the backup (`fresh_sign_in_required`), the page asks for a new sign-in instead of trying the same session again. After a mailed link, `AccountSignInPanel` waits until `/api/me` reports `fresh_sign_in: true` (services that do not report it behave as before).
 - The Flutter twin of this screen does not have these changes yet.
+
+### Flutter email sign-in
+
+On a fresh install, Sign in lets the person request an email directly from
+the portal. Android opens the HTTPS sign-in link in the app. If the browser
+gets it first, the portal offers Open Android app before using the link.
+After account confirmation Flutter recovers the identity and opens its drive.
+An account without assisted recovery still needs its secret. Browser pairing
+remains available as a separate sign-in method.

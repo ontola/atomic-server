@@ -72,8 +72,8 @@ test.describe('saved drives', () => {
       page.getByTestId('my-drives').getByText(driveTitle),
     ).toBeVisible();
     await expect(
-      page.getByText('Recently visited', { exact: true }),
-    ).toHaveCount(0);
+      page.getByTestId('my-drives').getByText(driveTitle),
+    ).toHaveCount(1);
     await expect(
       page.getByTestId('my-drives').getByRole('button', {
         name: 'Save drive',

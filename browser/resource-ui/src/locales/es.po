@@ -466,10 +466,6 @@ msgstr "Encabezados"
 msgid "Optional HTTP headers to send when connecting to this MCP server"
 msgstr "Encabezados HTTP opcionales para enviar al conectarse a este servidor MCP"
 
-#: ../data-browser/src/routes/ResourceActionPage.tsx
-msgid "Edit a resource"
-msgstr "Editar un recurso"
-
 #: ../data-browser/src/actions/resourceActions.tsx
 #: ../data-browser/src/chunks/AI/AgentConfigItem.tsx
 #: ../data-browser/src/components/MetaSetter.tsx
@@ -621,11 +617,6 @@ msgid "Thinking"
 msgstr "Pensando"
 
 #: ../data-browser/src/chunks/AI/ModelSelect/OllamaModelSelector.tsx
-msgid "Unable to connect to Ollama server. Check if the server is running and you configured the correct url in the settings"
-msgstr "No se puede conectar al servidor de Ollama. Comprueba si el servidor se está ejecutando y si has configurado la URL correcta en los ajustes."
-
-#: ../data-browser/src/chunks/AI/ModelSelect/OllamaModelSelector.tsx
-#: ../data-browser/src/components/Drives/DrivesCard.tsx
 #: ../data-browser/src/routes/DataRoute.tsx
 #: ../data-browser/src/views/File/FilePreview.tsx
 #: src/views/File/FilePreviewThumbnail.tsx
@@ -872,32 +863,6 @@ msgstr "Ocultar información de {0}"
 #: ../data-browser/src/views/CollectionPage.tsx
 msgid "Show {0} info"
 msgstr "Mostrar información de {0}"
-
-#: ../data-browser/src/views/CollectionPage.tsx
-msgid "Collection layout"
-msgstr "Vista de la colección"
-
-#: ../data-browser/src/views/CollectionPage.tsx
-msgid "Card View (V)"
-msgstr "Vista de tarjetas (V)"
-
-#: ../data-browser/src/views/CollectionPage.tsx
-msgid "Table View (V)"
-msgstr "Vista de tabla (V)"
-
-#. 0: label
-#: src/hooks/useQueryTitle.ts
-msgid "Contents of {0}"
-msgstr "Contenido de {0}"
-
-#. 0: label
-#: src/hooks/useQueryTitle.ts
-msgid "Results for {0}"
-msgstr "Resultados para {0}"
-
-#: src/hooks/useQueryTitle.ts
-msgid "Query results"
-msgstr "Resultados de la consulta"
 
 #: ../data-browser/src/views/CollectionPage.tsx
 msgid "This collection is empty"
@@ -1333,15 +1298,6 @@ msgstr "Añade un pie de foto..."
 msgid "Alt text"
 msgstr "Texto alternativo"
 
-#: ../data-browser/src/routes/DataRoute.tsx
-msgid "Unsaved changes"
-msgstr "Cambios sin guardar"
-
-#. 0: reason === 'retry' && error && <> {error}</>
-#: ../data-browser/src/routes/DataRoute.tsx
-msgid "Saved locally. Waiting to sync. {0}"
-msgstr "Guardado localmente. Pendiente de sincronización. {0}"
-
 #: ../data-browser/src/components/Settings/IntegrationSettings.tsx
 #: ../data-browser/src/routes/DataRoute.tsx
 #: ../data-browser/src/routes/Share/ShareRoute.tsx
@@ -1445,28 +1401,6 @@ msgstr "No se ha pasado ningún asunto"
 msgid "Back to {0}"
 msgstr "Volver a {0}"
 
-#: ../data-browser/src/components/forms/OpenAddressForm.tsx
-msgid "Enter a valid URL or Atomic ID."
-msgstr "Introduce una URL o un ID de Atomic válido."
-
-#: ../data-browser/src/components/forms/OpenAddressForm.tsx
-#: ../data-browser/src/routes/DataRoute.tsx
-msgid "Resource URL or ID"
-msgstr "URL o ID del recurso"
-
-#: ../data-browser/src/routes/DataRoute.tsx
-msgid "Subject"
-msgstr "Dirección"
-
-#. 0: preview.error
-#: ../data-browser/src/routes/DataRoute.tsx
-msgid "Could not load data. {0}"
-msgstr "No se pudieron cargar los datos. {0}"
-
-#: ../data-browser/src/routes/ResourceActionPage.tsx
-msgid "View resource data"
-msgstr "Ver datos del recurso"
-
 #: ../data-browser/src/routes/ResourceActionPage.tsx
 msgid "Data for"
 msgstr "Datos para"
@@ -1567,21 +1501,8 @@ msgid "History"
 msgstr "Historial"
 
 #: ../data-browser/src/routes/ResourceActionPage.tsx
-msgid "View permissions"
-msgstr "Ver permisos"
-
-#: ../data-browser/src/routes/ResourceActionPage.tsx
 msgid "Permissions for"
 msgstr "Permisos para"
-
-#: ../data-browser/src/routes/Share/PermissionsTable.tsx
-msgid "<0/> Public (anyone)"
-msgstr "<0/> Público (cualquiera)"
-
-#. 0: ' '
-#: ../data-browser/src/routes/Share/PermissionsTable.tsx
-msgid "{0} (via <0/>)"
-msgstr "{0} (a través de <0/>)"
 
 #: ../data-browser/src/routes/Share/ShareRoute.tsx
 msgid "Permissions set here:"
@@ -1605,6 +1526,7 @@ msgstr "Leer"
 msgid "Write"
 msgstr "Escribir"
 
+#: ../data-browser/src/components/Drives/DriveRow.tsx
 #: ../data-browser/src/routes/UnavailableLazyRoute.tsx
 msgid "Unavailable"
 msgstr "No disponible"
@@ -1651,10 +1573,6 @@ msgstr "Sin título"
 msgid "Click to edit title"
 msgstr "Haz clic para editar el título"
 
-#: ../data-browser/src/views/File/DownloadButton.tsx
-msgid "Download file"
-msgstr "Descargar archivo"
-
 #. 0: displayFileSize(bytes)
 #: ../data-browser/src/views/File/DownloadButton.tsx
 msgid "Download file ({0})"
@@ -1663,14 +1581,6 @@ msgstr "Descargar archivo ({0})"
 #: ../data-browser/src/views/File/FilePreview.tsx
 msgid "Sorry, your browser doesn't support embedded videos."
 msgstr "Lo sentimos, tu navegador no soporta videos incrustados."
-
-#: src/views/File/TextPreview.tsx
-msgid "Could not display file preview."
-msgstr "No se pudo mostrar la vista previa del archivo."
-
-#: src/views/File/FilePreviewThumbnail.tsx
-msgid "Too large for preview"
-msgstr "Demasiado grande para la vista previa"
 
 #: ../data-browser/src/views/File/FilePreview.tsx
 #: src/views/File/FilePreviewThumbnail.tsx
@@ -1711,10 +1621,6 @@ msgid "<0/> Drop files here to upload."
 msgstr "<0/> Arrastre los archivos aquí para subirlos."
 
 #: ../data-browser/src/views/FolderPage/index.tsx
-msgid "Folder layout"
-msgstr "Vista de carpeta"
-
-#: ../data-browser/src/views/FolderPage/index.tsx
 msgid "List View"
 msgstr "Vista de lista"
 
@@ -1734,10 +1640,6 @@ msgstr "Título"
 #: ../data-browser/src/views/FolderPage/FolderContents.tsx
 msgid "Class"
 msgstr "Clase"
-
-#: ../data-browser/src/routes/DataRoute.tsx
-msgid "Creator and time of the first commit"
-msgstr "Autor y fecha del primer cambio"
 
 #: ../data-browser/src/routes/DataRoute.tsx
 #: ../data-browser/src/views/AgentPage.tsx
@@ -2093,7 +1995,7 @@ msgstr "Nueva etiqueta"
 msgid "Add tag"
 msgstr "Añadir etiqueta"
 
-#. 0: label
+#. 0: entry.label
 #: ../data-browser/src/components/SideBar/DriveSwitcher.tsx
 msgid "Switch to {0}"
 msgstr "Cambiar a {0}"
@@ -2101,10 +2003,6 @@ msgstr "Cambiar a {0}"
 #: ../data-browser/src/components/SideBar/DriveSwitcher.tsx
 msgid "Create a new drive"
 msgstr "Crear una nueva unidad"
-
-#: ../data-browser/src/components/SideBar/useSidebarDnd.ts
-msgid "Press Space or Enter to pick up this item. Move it with the arrow keys. Press Space or Enter to drop it, or Escape to cancel."
-msgstr "Pulsa Espacio o Intro para recoger este elemento. Muévelo con las flechas. Pulsa Espacio o Intro para soltarlo o Escape para cancelar."
 
 #: ../data-browser/src/components/SideBar/useSidebarDnd.ts
 msgid "Keyboard support for drag and drop is disabled. Enable it in the settings."
@@ -2213,11 +2111,6 @@ msgstr "Compartir"
 msgid "Breadcrumbs"
 msgstr "Ruta de navegación"
 
-#. 0: text
-#: ../data-browser/src/components/NavBar.tsx
-msgid "Rename {0}"
-msgstr "Cambiar el nombre de {0}"
-
 #: ../data-browser/src/components/NavBar.tsx
 msgid "Click to rename"
 msgstr "Haz clic para renombrar"
@@ -2299,10 +2192,6 @@ msgstr "Añadir otra propiedad..."
 msgid "In Atomic Data, any Resource could have any single Property. Use this field to add new property-value combinations to your resource."
 msgstr "En Atomic Data, cualquier Recurso podría tener cualquier Propiedad individual. Utiliza este campo para agregar nuevas combinaciones de propiedad-valor a tu recurso."
 
-#: ../data-browser/src/components/Drives/DrivesCard.tsx
-msgid "Nothing to show"
-msgstr "Nada que mostrar"
-
 #. 0: date.toLocaleDateString(); 1: date.toLocaleTimeString()
 #. 0: datePart; 1: timeFormatter.format(date)
 #: src/components/datatypes/DateTime.tsx
@@ -2317,36 +2206,12 @@ msgstr[0] "1 cambio"
 msgstr[1] "# cambios"
 
 #: ../data-browser/src/routes/ResourceActionPage.tsx
-msgid "View history"
-msgstr "Ver historial"
-
-#: ../data-browser/src/routes/ResourceActionPage.tsx
 msgid "History of"
 msgstr "Historial de"
 
 #: ../data-browser/src/routes/History/HistoryRoute.tsx
 msgid "Restore this version"
 msgstr "Restaurar esta versión"
-
-#: ../data-browser/src/routes/History/VersionScroller.tsx
-msgid "Newer version"
-msgstr "Versión más reciente"
-
-#: ../data-browser/src/routes/History/VersionScroller.tsx
-msgid "Older version"
-msgstr "Versión anterior"
-
-#: ../data-browser/src/routes/History/HistoryRoute.tsx
-msgid "Restore properties"
-msgstr "Restaurar propiedades"
-
-#: ../data-browser/src/routes/History/HistoryRoute.tsx
-msgid "Document text stays unchanged."
-msgstr "El texto del documento no cambiará."
-
-#: ../data-browser/src/routes/History/VersionDetails.tsx
-msgid "No changes to text or properties."
-msgstr "No hay cambios en el texto ni en las propiedades."
 
 #: ../data-browser/src/components/forms/UploadForm.tsx
 msgid "You can add attachments after saving the resource."
@@ -2558,17 +2423,9 @@ msgstr "Pega tu secreto aquí"
 msgid "Enter your Agent Secret"
 msgstr "Introduce tu Secreto de Agente"
 
-#: ../data-browser/src/views/CollectionPage.tsx
-msgid "Previous page (left arrow)"
-msgstr "Página anterior (flecha izquierda)"
-
 #: src/components/ResourceUsage/UsageCard.tsx
 msgid "Previous page"
 msgstr "Página anterior"
-
-#: ../data-browser/src/views/CollectionPage.tsx
-msgid "Next page (right arrow)"
-msgstr "Página siguiente (flecha derecha)"
 
 #: src/components/ResourceUsage/UsageCard.tsx
 msgid "Next page"
@@ -2635,6 +2492,7 @@ msgstr "Abrir página de etiquetas"
 msgid "Link copied to clipboard"
 msgstr "Enlace copiado al portapapeles"
 
+#: ../data-browser/src/components/Drives/DriveRow.tsx
 #: ../data-browser/src/components/ResourceContextMenu/ParentContextMenuTrigger.tsx
 msgid "More"
 msgstr "Más"
@@ -2682,10 +2540,6 @@ msgstr "nuevo {0}"
 #: src/components/forms/NewForm/NewFormTitle.tsx
 msgid "Toggle show Class details"
 msgstr "Mostrar/Ocultar detalles de la clase"
-
-#: ../data-browser/src/components/Drives/DrivesCard.tsx
-msgid "Remove drive from list"
-msgstr "Eliminar unidad de la lista"
 
 #: ../table-page/src/TablePage/NewColumnButton.tsx
 #: ../data-browser/src/components/ParentPicker/ParentPickerDialog.tsx
@@ -3384,10 +3238,6 @@ msgstr "Restaurando…"
 msgid "Enter your agent secret to unlock this drive on this device."
 msgstr "Introduce el secreto de tu agente para desbloquear esta unidad en este dispositivo."
 
-#: ../data-browser/src/views/CollectionPage.tsx
-msgid "Sort by"
-msgstr "Ordenar por"
-
 #. 0: property.shortname
 #. 0: text
 #: ../data-browser/src/components/Table.tsx
@@ -3893,33 +3743,12 @@ msgid "<0/> and{0} <1/> are typing"
 msgstr "<0/> y{0} <1/> están escribiendo"
 
 #: ../data-browser/src/components/SideBar/DriveSwitcher.tsx
-msgid "Switch to your private drive."
-msgstr "Cambia a tu unidad privada."
-
-#: ../data-browser/src/components/SideBar/DriveSwitcher.tsx
-msgid "Private drive"
-msgstr "Unidad privada"
-
-#: ../data-browser/src/components/SideBar/DriveSwitcher.tsx
 msgid "View and organize all your drives."
 msgstr "Consulta y organiza todas tus unidades."
-
-#: ../data-browser/src/components/Drives/DrivesCard.tsx
-#: ../data-browser/src/components/Drives/DrivesCard.tsx
-msgid "Save drive"
-msgstr "Guardar unidad"
-
-#: ../data-browser/src/components/Drives/DrivesCard.tsx
-msgid "Unsave drive"
-msgstr "Quitar de las unidades guardadas"
 
 #: ../data-browser/src/components/Settings/DriveSettings.tsx
 msgid "My drives"
 msgstr "Mis unidades"
-
-#: ../data-browser/src/components/Settings/DriveSettings.tsx
-msgid "Recently visited"
-msgstr "Visitadas recientemente"
 
 #. 0: status.lastDriveSync.count.toLocaleString()
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
@@ -5551,7 +5380,7 @@ msgid "Could not update your list: no private drive is set up for this account y
 msgstr "No se ha podido actualizar tu lista: aún no hay ninguna unidad privada configurada para esta cuenta."
 
 #: ../data-browser/src/actions/appActions.ts
-#: ../data-browser/src/components/Drives/DrivesCard.tsx
+#: ../data-browser/src/components/Settings/DriveSettings.tsx
 #: ../data-browser/src/components/Settings/DriveSettings.tsx
 msgid "Drives"
 msgstr "Unidades"
@@ -5559,10 +5388,6 @@ msgstr "Unidades"
 #: ../data-browser/src/components/Settings/DriveSettings.tsx
 msgid "Open a drive by URL"
 msgstr "Abrir una unidad por URL"
-
-#: ../data-browser/src/components/forms/OpenAddressForm.tsx
-msgid "This drive is already open."
-msgstr "Esta unidad ya está abierta."
 
 #: ../data-browser/src/components/Settings/DriveSettings.tsx
 #: ../data-browser/src/components/forms/OpenAddressForm.tsx
@@ -5792,27 +5617,9 @@ msgstr "Estado de la nube desconocido"
 msgid "Checking cloud…"
 msgstr "Comprobando la nube…"
 
-#: ../data-browser/src/helpers/managed/driveHostingState.ts
 #: ../data-browser/src/views/DriveUnavailable.tsx
 msgid "Server"
 msgstr "Servidor"
-
-#: ../data-browser/src/helpers/managed/driveHostingState.ts
-#: ../data-browser/src/helpers/managed/driveHostingState.ts
-msgid "Server setup"
-msgstr "Configuración del servidor"
-
-#: ../data-browser/src/helpers/managed/driveHostingState.ts
-msgid "Server paused"
-msgstr "Servidor en pausa"
-
-#: ../data-browser/src/helpers/managed/driveHostingState.ts
-msgid "Server error"
-msgstr "Error del servidor"
-
-#: ../data-browser/src/helpers/managed/driveHostingState.ts
-msgid "Server unknown"
-msgstr "Estado del servidor desconocido"
 
 #: ../data-browser/src/helpers/managed/driveHostingState.ts
 msgid "Local"
@@ -5837,10 +5644,6 @@ msgstr "Bóveda en pausa"
 #: ../data-browser/src/components/SideBar/DriveSwitcher.tsx
 msgid "Storage and hosting"
 msgstr "Almacenamiento y alojamiento"
-
-#: ../data-browser/src/components/SideBar/DriveSwitcher.tsx
-msgid "Local stays on your devices. Vault is encrypted backup. Server hosts a readable copy. Remote is another connected server."
-msgstr "Local se queda en tus dispositivos. Bóveda es una copia de seguridad cifrada. Servidor aloja una copia legible. Remoto es otro servidor conectado."
 
 #: ../data-browser/src/components/SideBar/AccountMenu.tsx
 #: ../data-browser/src/components/SideBar/FeedbackButton.tsx
@@ -8825,18 +8628,6 @@ msgid "Unread"
 msgstr "Sin leer"
 
 #: ../data-browser/src/components/Notifications/NotificationList.tsx
-msgid "Could not mark notifications as read."
-msgstr "No se pudieron marcar las notificaciones como leídas."
-
-#: ../data-browser/src/components/Notifications/NotificationList.tsx
-msgid "No notifications yet. Messages, comments, replies and assignments will appear here."
-msgstr "Aún no hay notificaciones. Aquí aparecerán los mensajes, comentarios, respuestas y tareas asignadas."
-
-#: ../data-browser/src/components/Notifications/NotificationList.tsx
-msgid "Notifications need a private drive."
-msgstr "Necesitas una unidad privada para recibir notificaciones."
-
-#: ../data-browser/src/components/Notifications/NotificationList.tsx
 msgid "Mark all as read"
 msgstr "Marcar todo como leído"
 
@@ -9822,7 +9613,6 @@ msgstr "{0} más, abre para ver todos"
 msgid "Show older messages ({0})"
 msgstr "Mostrar mensajes anteriores ({0})"
 
-#: ../data-browser/src/components/Settings/AccountSettings.tsx
 #: ../data-browser/src/components/SideBar/AccountMenu.tsx
 msgid "Profile"
 msgstr "Perfil"
@@ -9967,11 +9757,6 @@ msgstr "{0} y {1}"
 #: ../data-browser/src/components/Notifications/NotificationList.tsx
 msgid "{0} and {1} others"
 msgstr "{0} y otras {1} personas"
-
-#. 0: who; 1: count; 2: on
-#: ../data-browser/src/components/Notifications/notificationHeadline.ts
-msgid "{0}: {1} messages in {2}"
-msgstr "{0}: {1} mensajes en {2}"
 
 #. 0: who; 1: count; 2: on
 #: ../data-browser/src/components/Notifications/notificationHeadline.ts
@@ -12119,10 +11904,6 @@ msgid "Hide formatting toolbar"
 msgstr "Ocultar barra de formato"
 
 #: ../data-browser/src/components/Notifications/NotificationList.tsx
-msgid "<0/> All notifications"
-msgstr "<0/> Todas las notificaciones"
-
-#: ../data-browser/src/components/Notifications/NotificationList.tsx
 msgid "Open conversation"
 msgstr "Abrir conversación"
 
@@ -13188,35 +12969,9 @@ msgid "This secret belongs to a different agent. Paste the secret you just saved
 msgstr "Este secreto pertenece a otro agente. Pega el secreto que acabas de guardar para esta cuenta."
 
 #: ../data-browser/src/actions/appActions.ts
-msgid "Profile settings"
-msgstr "Ajustes del perfil"
-
-#: ../data-browser/src/actions/appActions.ts
-msgid "Your name, avatar and signing out."
-msgstr "Tu nombre, avatar y cerrar sesión."
-
-#: ../data-browser/src/actions/appActions.ts
-#: ../data-browser/src/components/Settings/AccountSettings.tsx
-#: ../data-browser/src/components/Settings/AccountSettings.tsx
-msgid "Account & security"
-msgstr "Cuenta y seguridad"
-
-#: ../data-browser/src/actions/appActions.ts
-msgid "Sign in, recovery, your plan and this device."
-msgstr "Iniciar sesión, recuperación, tu plan y este dispositivo."
-
-#: ../data-browser/src/actions/appActions.ts
-msgid "Your drives and recently visited ones."
-msgstr "Tus drives y los visitados recientemente."
-
-#: ../data-browser/src/actions/appActions.ts
 #: ../data-browser/src/routes/AppSettings.tsx
 msgid "Sync & devices"
 msgstr "Sincronización y dispositivos"
-
-#: ../data-browser/src/actions/appActions.ts
-msgid "Where this drive syncs, and connecting a device."
-msgstr "Dónde se sincroniza este drive y cómo conectar un dispositivo."
 
 #: ../data-browser/src/actions/appActions.ts
 msgid "Appearance settings"
@@ -14539,3 +14294,339 @@ msgstr "Esta unidad no tiene copia de seguridad. Necesita {0}, y Cloud Vault gua
 #: ../data-browser/src/components/Vault/VaultPanel.tsx
 msgid "New changes are not being backed up. They need {0}, and Cloud Vault stores at most {1} in one backup."
 msgstr "Los cambios nuevos no se están guardando en la copia de seguridad. Necesitan {0}, y Cloud Vault guarda como máximo {1} en una copia de seguridad."
+
+#: ../data-browser/src/actions/appActions.ts
+#: ../data-browser/src/components/Settings/AccountSettings.tsx
+#: ../data-browser/src/components/Settings/AccountSettings.tsx
+msgid "Profile & account"
+msgstr "Perfil y cuenta"
+
+#: ../data-browser/src/actions/appActions.ts
+msgid "Your name, avatar, signing in and out."
+msgstr "Tu nombre, avatar, iniciar y cerrar sesión."
+
+#: ../data-browser/src/actions/appActions.ts
+msgid "Security settings"
+msgstr "Ajustes de seguridad"
+
+#: ../data-browser/src/actions/appActions.ts
+msgid "Recovery, connected apps and this device."
+msgstr "Recuperación, apps conectadas y este dispositivo."
+
+#: ../data-browser/src/actions/appActions.ts
+msgid "All your drives, and removing them."
+msgstr "Todas tus unidades, y cómo quitarlas."
+
+#: ../data-browser/src/actions/appActions.ts
+msgid "Cloud Vault, Cloud Server, your plan and connecting a device."
+msgstr "Cloud Vault, Cloud Server, tu plan y conectar un dispositivo."
+
+#: ../data-browser/src/components/Drives/DriveRow.tsx
+msgid "Current drive"
+msgstr "Unidad actual"
+
+#. 0: entry.label; 1: (e as Error).message
+#: ../data-browser/src/components/Drives/DriveMenu.tsx
+msgid "Could not delete {0}: {1}"
+msgstr "No se pudo eliminar {0}: {1}"
+
+#: ../data-browser/src/components/Drives/DriveMenu.tsx
+msgid "Your private drive cannot be removed"
+msgstr "Tu unidad privada no se puede quitar"
+
+#: ../data-browser/src/components/Drives/DriveMenu.tsx
+#: ../data-browser/src/components/Drives/DriveMenu.tsx
+msgid "Delete drive"
+msgstr "Eliminar unidad"
+
+#: ../data-browser/src/components/Drives/DriveMenu.tsx
+msgid "Remove from my list"
+msgstr "Quitar de mi lista"
+
+#: ../data-browser/src/components/Drives/DriveMenu.tsx
+msgid "The drive itself stays as it is."
+msgstr "La unidad en sí no cambia."
+
+#: ../data-browser/src/components/Drives/DriveMenu.tsx
+msgid "This drive exists only on this device. Deleting it removes its data for good: there is no other copy."
+msgstr "Esta unidad solo existe en este dispositivo. Al eliminarla, sus datos se pierden para siempre: no hay otra copia."
+
+#. 0: deleting.label
+#: ../data-browser/src/components/Drives/DriveMenu.tsx
+msgid "Delete {0}?"
+msgstr "¿Eliminar {0}?"
+
+#: ../data-browser/src/components/Settings/AccountSettings.tsx
+msgid "Security"
+msgstr "Seguridad"
+
+#: ../data-browser/src/components/SideBar/DriveSwitcher.tsx
+msgid "Local stays on your devices. Vault is encrypted backup. Cloud server hosts a readable copy. Remote is another connected server."
+msgstr "Local se queda en tus dispositivos. Vault es una copia de seguridad cifrada. Un servidor en la nube aloja una copia legible. Remoto es otro servidor conectado."
+
+#: ../data-browser/src/helpers/managed/driveHostingState.ts
+msgid "Cloud server"
+msgstr "Servidor en la nube"
+
+#: ../data-browser/src/helpers/managed/driveHostingState.ts
+msgid "Cloud server setup"
+msgstr "Configurando servidor en la nube"
+
+#: ../data-browser/src/helpers/managed/driveHostingState.ts
+msgid "Cloud server paused"
+msgstr "Servidor en la nube en pausa"
+
+#: ../data-browser/src/helpers/managed/driveHostingState.ts
+msgid "Cloud server error"
+msgstr "Error del servidor en la nube"
+
+#: ../data-browser/src/helpers/managed/driveHostingState.ts
+msgid "Cloud server unknown"
+msgstr "Estado del servidor en la nube desconocido"
+
+#: ../data-browser/src/components/Drives/DriveMenu.tsx
+msgid "Deleting this drive cannot be undone. Paired devices and its Cloud Vault backup lose it too."
+msgstr "Eliminar esta unidad no se puede deshacer. Los dispositivos vinculados y su copia de seguridad en Cloud Vault también la pierden."
+
+#: ../data-browser/src/hooks/useDriveHostingStates.ts
+msgid "Could not reach atomic.place to check for a cloud server or backup."
+msgstr "No se pudo contactar con atomic.place para comprobar si hay un servidor en la nube o una copia de seguridad."
+
+#: ../data-browser/src/hooks/useDriveHostingStates.ts
+msgid "Checking atomic.place for a cloud server or backup."
+msgstr "Comprobando en atomic.place si hay un servidor en la nube o una copia de seguridad."
+
+#: ../data-browser/src/components/Drives/DriveRow.tsx
+msgid "This drive could not be loaded."
+msgstr "No se pudo cargar esta unidad."
+
+#: ../data-browser/src/helpers/managed/driveHostingState.ts
+msgid "A cloud server on atomic.place is being set up for this drive. It counts as hosted once the first data has arrived."
+msgstr "Se está configurando un servidor en la nube en atomic.place para esta unidad. Cuenta como alojada en cuanto lleguen los primeros datos."
+
+#: ../data-browser/src/helpers/managed/driveHostingState.ts
+msgid "The cloud server for this drive on atomic.place is paused and does not take new changes."
+msgstr "El servidor en la nube de esta unidad en atomic.place está en pausa y no acepta cambios nuevos."
+
+#: ../data-browser/src/helpers/managed/driveHostingState.ts
+msgid "The cloud server for this drive on atomic.place reports an error."
+msgstr "El servidor en la nube de esta unidad en atomic.place informa de un error."
+
+#: ../data-browser/src/helpers/managed/driveHostingState.ts
+msgid "No server hosts this drive. It stays on your devices, and syncs between the ones you pair."
+msgstr "Ningún servidor aloja esta unidad. Se queda en tus dispositivos y se sincroniza entre los que vincules."
+
+#: ../data-browser/src/helpers/managed/driveHostingState.ts
+msgid "Another server hosts this drive, and this app connects to it."
+msgstr "Otro servidor aloja esta unidad, y esta app se conecta a él."
+
+#: ../data-browser/src/helpers/managed/driveHostingState.ts
+msgid "Cloud Vault keeps an encrypted backup of this drive on atomic.place."
+msgstr "Cloud Vault guarda una copia de seguridad cifrada de esta unidad en atomic.place."
+
+#: ../data-browser/src/helpers/managed/driveHostingState.ts
+msgid "Cloud Vault is on for this drive, but has not made its first backup yet."
+msgstr "Cloud Vault está activado para esta unidad, pero aún no ha hecho su primera copia de seguridad."
+
+#: ../data-browser/src/helpers/managed/driveHostingState.ts
+msgid "Cloud Vault backups of this drive are paused."
+msgstr "Las copias de seguridad de Cloud Vault de esta unidad están en pausa."
+
+#: ../data-browser/src/helpers/managed/driveHostingState.ts
+msgid "A readable copy of this drive is hosted on atomic.place, so it stays online when your devices are not. It includes an encrypted backup."
+msgstr "Una copia legible de esta unidad está alojada en atomic.place, así que sigue en línea cuando tus dispositivos no lo están. Incluye una copia de seguridad cifrada."
+
+#: ../data-browser/src/helpers/managed/driveHostingState.ts
+msgid "The cloud server for this drive on atomic.place reports a state this app does not know."
+msgstr "El servidor en la nube de esta unidad en atomic.place informa de un estado que esta app no conoce."
+
+#: ../data-browser/src/helpers/loroCrash.tsx
+msgid "This tab ran into an error and can no longer save changes. Reload the page to continue."
+msgstr "Esta pestaña ha tenido un error y ya no puede guardar cambios. Vuelve a cargar la página para continuar."
+
+#: ../data-browser/src/helpers/loroCrash.tsx
+msgid "Reload"
+msgstr "Volver a cargar"
+
+#. 0: ollamaEndpoint
+#: ../data-browser/src/chunks/AI/ModelSelect/OllamaModelSelector.tsx
+msgid "The server at {0} answered, but not with a list of Ollama models. Check the Ollama URL in the settings."
+msgstr "El servidor en {0} respondió, pero no con una lista de modelos de Ollama. Comprueba la URL de Ollama en los ajustes."
+
+#. 0: ollamaEndpoint; 1: ' '
+#: ../data-browser/src/chunks/AI/ModelSelect/OllamaModelSelector.tsx
+msgid "Could not reach Ollama at {0}. Check that it is running and accepts requests from this app. Set this in the environment of Ollama and restart it:{1} <0/>"
+msgstr "No se pudo conectar con Ollama en {0}. Comprueba que se está ejecutando y que acepta solicitudes de esta app. Define esto en el entorno de Ollama y reinícialo:{1} <0/>"
+
+#: ../data-browser/src/routes/ResourceActionPage.tsx
+msgid "Edit a resource"
+msgstr "Editar un recurso"
+
+#: ../data-browser/src/views/CollectionPage.tsx
+msgid "Collection layout"
+msgstr "Vista de la colección"
+
+#: ../data-browser/src/views/CollectionPage.tsx
+msgid "Card View (V)"
+msgstr "Vista de tarjetas (V)"
+
+#: ../data-browser/src/views/CollectionPage.tsx
+msgid "Table View (V)"
+msgstr "Vista de tabla (V)"
+
+#. 0: label
+#: src/hooks/useQueryTitle.ts
+msgid "Contents of {0}"
+msgstr "Contenido de {0}"
+
+#. 0: label
+#: src/hooks/useQueryTitle.ts
+msgid "Results for {0}"
+msgstr "Resultados para {0}"
+
+#: src/hooks/useQueryTitle.ts
+msgid "Query results"
+msgstr "Resultados de la consulta"
+
+#: ../data-browser/src/routes/DataRoute.tsx
+msgid "Unsaved changes"
+msgstr "Cambios sin guardar"
+
+#. 0: reason === 'retry' && error && <> {error}</>
+#: ../data-browser/src/routes/DataRoute.tsx
+msgid "Saved locally. Waiting to sync. {0}"
+msgstr "Guardado localmente. Pendiente de sincronización. {0}"
+
+#: ../data-browser/src/components/forms/OpenAddressForm.tsx
+msgid "Enter a valid URL or Atomic ID."
+msgstr "Introduce una URL o un ID de Atomic válido."
+
+#: ../data-browser/src/components/forms/OpenAddressForm.tsx
+#: ../data-browser/src/routes/DataRoute.tsx
+msgid "Resource URL or ID"
+msgstr "URL o ID del recurso"
+
+#: ../data-browser/src/routes/DataRoute.tsx
+msgid "Subject"
+msgstr "Dirección"
+
+#. 0: preview.error
+#: ../data-browser/src/routes/DataRoute.tsx
+msgid "Could not load data. {0}"
+msgstr "No se pudieron cargar los datos. {0}"
+
+#: ../data-browser/src/routes/ResourceActionPage.tsx
+msgid "View resource data"
+msgstr "Ver datos del recurso"
+
+#: ../data-browser/src/routes/ResourceActionPage.tsx
+msgid "View permissions"
+msgstr "Ver permisos"
+
+#: ../data-browser/src/routes/Share/PermissionsTable.tsx
+msgid "<0/> Public (anyone)"
+msgstr "<0/> Público (cualquiera)"
+
+#. 0: ' '
+#: ../data-browser/src/routes/Share/PermissionsTable.tsx
+msgid "{0} (via <0/>)"
+msgstr "{0} (a través de <0/>)"
+
+#: ../data-browser/src/views/File/DownloadButton.tsx
+msgid "Download file"
+msgstr "Descargar archivo"
+
+#: src/views/File/TextPreview.tsx
+msgid "Could not display file preview."
+msgstr "No se pudo mostrar la vista previa del archivo."
+
+#: src/views/File/FilePreviewThumbnail.tsx
+msgid "Too large for preview"
+msgstr "Demasiado grande para la vista previa"
+
+#: ../data-browser/src/views/FolderPage/index.tsx
+msgid "Folder layout"
+msgstr "Vista de carpeta"
+
+#: ../data-browser/src/routes/DataRoute.tsx
+msgid "Creator and time of the first commit"
+msgstr "Autor y fecha del primer cambio"
+
+#: ../data-browser/src/components/SideBar/useSidebarDnd.ts
+msgid "Press Space or Enter to pick up this item. Move it with the arrow keys. Press Space or Enter to drop it, or Escape to cancel."
+msgstr "Pulsa Espacio o Intro para recoger este elemento. Muévelo con las flechas. Pulsa Espacio o Intro para soltarlo o Escape para cancelar."
+
+#. 0: text
+#: ../data-browser/src/components/NavBar.tsx
+msgid "Rename {0}"
+msgstr "Cambiar el nombre de {0}"
+
+#: ../data-browser/src/routes/ResourceActionPage.tsx
+msgid "View history"
+msgstr "Ver historial"
+
+#: ../data-browser/src/routes/History/VersionScroller.tsx
+msgid "Newer version"
+msgstr "Versión más reciente"
+
+#: ../data-browser/src/routes/History/VersionScroller.tsx
+msgid "Older version"
+msgstr "Versión anterior"
+
+#: ../data-browser/src/routes/History/HistoryRoute.tsx
+msgid "Restore properties"
+msgstr "Restaurar propiedades"
+
+#: ../data-browser/src/routes/History/HistoryRoute.tsx
+msgid "Document text stays unchanged."
+msgstr "El texto del documento no cambiará."
+
+#: ../data-browser/src/routes/History/VersionDetails.tsx
+msgid "No changes to text or properties."
+msgstr "No hay cambios en el texto ni en las propiedades."
+
+#: ../data-browser/src/views/CollectionPage.tsx
+msgid "Previous page (left arrow)"
+msgstr "Página anterior (flecha izquierda)"
+
+#: ../data-browser/src/views/CollectionPage.tsx
+msgid "Next page (right arrow)"
+msgstr "Página siguiente (flecha derecha)"
+
+#: ../data-browser/src/views/CollectionPage.tsx
+msgid "Sort by"
+msgstr "Ordenar por"
+
+#: ../data-browser/src/components/Drives/DriveRow.tsx
+#: ../data-browser/src/components/Drives/DriveRow.tsx
+msgid "Save drive"
+msgstr "Guardar unidad"
+
+#: ../data-browser/src/components/Drives/DriveRow.tsx
+msgid "Unsave drive"
+msgstr "Quitar de las unidades guardadas"
+
+#: ../data-browser/src/components/forms/OpenAddressForm.tsx
+msgid "This drive is already open."
+msgstr "Esta unidad ya está abierta."
+
+#: ../data-browser/src/components/Notifications/NotificationList.tsx
+msgid "Could not mark notifications as read."
+msgstr "No se pudieron marcar las notificaciones como leídas."
+
+#: ../data-browser/src/components/Notifications/NotificationList.tsx
+msgid "No notifications yet. Messages, comments, replies and assignments will appear here."
+msgstr "Aún no hay notificaciones. Aquí aparecerán los mensajes, comentarios, respuestas y tareas asignadas."
+
+#: ../data-browser/src/components/Notifications/NotificationList.tsx
+msgid "Notifications need a private drive."
+msgstr "Necesitas una unidad privada para recibir notificaciones."
+
+#. 0: who; 1: count; 2: on
+#: ../data-browser/src/components/Notifications/notificationHeadline.ts
+msgid "{0}: {1} messages in {2}"
+msgstr "{0}: {1} mensajes en {2}"
+
+#: ../data-browser/src/components/Notifications/NotificationList.tsx
+msgid "<0/> All notifications"
+msgstr "<0/> Todas las notificaciones"

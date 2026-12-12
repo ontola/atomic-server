@@ -8,28 +8,30 @@ import {
 import { hasManagedSession, onManagedSessionChanged } from './session';
 import { onVaultChanged } from './vaultAutoBackup';
 
+type Answer = boolean | null;
+
 /**
  * Whether this drive has an active Cloud Vault backup, for any signed-in
  * account (a member sees a backup somebody else pays for). Suspended backups
  * do not count, and neither does a vault that is switched on but holds
  * nothing because the drive is too large to store
- * ({@link getVaultBackupProblem}). No managed session, or any failure
- * (offline, no portal), reads as false, and without a session the control
- * plane is not asked.
- * Undefined while it is not known yet, so a caller can avoid flashing.
+ * ({@link getVaultBackupProblem}). No managed session reads as false, and
+ * then the control plane is not asked. A failure (offline, no portal) is null:
+ * unknown, never "no backup". Undefined while loading, so a caller can avoid
+ * flashing.
  */
 export function useVaultBackedUp(
   drive: string | undefined,
   enabled: boolean,
-): boolean | undefined {
-  const [known, setKnown] = useState<{ drive: string; backedUp: boolean }>();
+): Answer | undefined {
+  const [known, setKnown] = useState<{ drive: string; backedUp: Answer }>();
 
   useEffect(() => {
     if (!drive || !enabled) return;
 
     let cancelled = false;
 
-    const set = (backedUp: boolean) => {
+    const set = (backedUp: Answer) => {
       if (!cancelled) setKnown({ drive, backedUp });
     };
 
@@ -45,7 +47,7 @@ export function useVaultBackedUp(
           backedUp => backedUp && !getVaultBackupProblem(drive)?.nothingStored,
         )
         .then(set)
-        .catch(() => set(false));
+        .catch(() => set(null));
     };
 
     refresh();

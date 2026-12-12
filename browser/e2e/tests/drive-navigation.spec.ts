@@ -9,26 +9,20 @@ import {
 
 test.beforeEach(before);
 
-test('saving or forgetting a drive keeps settings open and the active drive unchanged', async ({
+test('starring or unstarring a drive keeps settings open and the active drive unchanged', async ({
   page,
 }) => {
   const { driveTitle, driveURL } = await newDrive(page);
   await openConfigureDrive(page);
   const list = page.getByTestId('my-drives');
   const saved = list.getByRole('button', { name: 'Save drive', pressed: true });
-  const recent = page.getByText('Recently visited', { exact: true });
   await saved.press('Space');
-  await expect(list.getByText(driveTitle)).toHaveCount(0);
-  await expect(recent).toBeVisible();
-  await page
+  await expect(list.getByText(driveTitle)).toBeVisible();
+  await list
     .getByRole('button', { name: 'Save drive', pressed: false })
     .press('Enter');
+  await expect(saved).toBeVisible();
   await expect(list.getByText(driveTitle)).toBeVisible();
-  await expect(recent).toHaveCount(0);
-  await saved.click();
-  await page.getByTitle('Remove drive from list').click();
-  await expect(recent).toHaveCount(0);
-  await expect(list.getByText(driveTitle)).toHaveCount(0);
   await expect(page).toHaveURL(/\/app\/settings\?section=drive$/);
   expect(await page.evaluate(() => window.store.getDrive())).toBe(driveURL);
 });

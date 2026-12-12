@@ -466,10 +466,6 @@ msgstr "Header"
 msgid "Optional HTTP headers to send when connecting to this MCP server"
 msgstr "Header HTTP opsional yang dikirim saat menghubungkan ke server MCP ini"
 
-#: ../data-browser/src/routes/ResourceActionPage.tsx
-msgid "Edit a resource"
-msgstr "Edit sumber daya"
-
 #: ../data-browser/src/actions/resourceActions.tsx
 #: ../data-browser/src/chunks/AI/AgentConfigItem.tsx
 #: ../data-browser/src/components/MetaSetter.tsx
@@ -621,11 +617,6 @@ msgid "Thinking"
 msgstr "Berpikir"
 
 #: ../data-browser/src/chunks/AI/ModelSelect/OllamaModelSelector.tsx
-msgid "Unable to connect to Ollama server. Check if the server is running and you configured the correct url in the settings"
-msgstr "Tidak dapat terhubung ke server Ollama. Pastikan server berjalan dan URL yang Anda konfigurasi di pengaturan sudah benar"
-
-#: ../data-browser/src/chunks/AI/ModelSelect/OllamaModelSelector.tsx
-#: ../data-browser/src/components/Drives/DrivesCard.tsx
 #: ../data-browser/src/routes/DataRoute.tsx
 #: ../data-browser/src/views/File/FilePreview.tsx
 #: src/views/File/FilePreviewThumbnail.tsx
@@ -872,32 +863,6 @@ msgstr "Sembunyikan info {0}"
 #: ../data-browser/src/views/CollectionPage.tsx
 msgid "Show {0} info"
 msgstr "Tampilkan info {0}"
-
-#: ../data-browser/src/views/CollectionPage.tsx
-msgid "Collection layout"
-msgstr "Tata letak koleksi"
-
-#: ../data-browser/src/views/CollectionPage.tsx
-msgid "Card View (V)"
-msgstr "Tampilan kartu (V)"
-
-#: ../data-browser/src/views/CollectionPage.tsx
-msgid "Table View (V)"
-msgstr "Tampilan tabel (V)"
-
-#. 0: label
-#: src/hooks/useQueryTitle.ts
-msgid "Contents of {0}"
-msgstr "Isi {0}"
-
-#. 0: label
-#: src/hooks/useQueryTitle.ts
-msgid "Results for {0}"
-msgstr "Hasil untuk {0}"
-
-#: src/hooks/useQueryTitle.ts
-msgid "Query results"
-msgstr "Hasil kueri"
 
 #: ../data-browser/src/views/CollectionPage.tsx
 msgid "This collection is empty"
@@ -1333,15 +1298,6 @@ msgstr "Tambahkan keterangan..."
 msgid "Alt text"
 msgstr "Teks alternatif"
 
-#: ../data-browser/src/routes/DataRoute.tsx
-msgid "Unsaved changes"
-msgstr "Perubahan belum disimpan"
-
-#. 0: reason === 'retry' && error && <> {error}</>
-#: ../data-browser/src/routes/DataRoute.tsx
-msgid "Saved locally. Waiting to sync. {0}"
-msgstr "Disimpan secara lokal. Menunggu sinkronisasi. {0}"
-
 #: ../data-browser/src/components/Settings/IntegrationSettings.tsx
 #: ../data-browser/src/routes/DataRoute.tsx
 #: ../data-browser/src/routes/Share/ShareRoute.tsx
@@ -1445,28 +1401,6 @@ msgstr "Subjek tidak diberikan"
 msgid "Back to {0}"
 msgstr "Kembali ke {0}"
 
-#: ../data-browser/src/components/forms/OpenAddressForm.tsx
-msgid "Enter a valid URL or Atomic ID."
-msgstr "Masukkan URL atau ID Atomic yang valid."
-
-#: ../data-browser/src/components/forms/OpenAddressForm.tsx
-#: ../data-browser/src/routes/DataRoute.tsx
-msgid "Resource URL or ID"
-msgstr "URL atau ID sumber daya"
-
-#: ../data-browser/src/routes/DataRoute.tsx
-msgid "Subject"
-msgstr "Alamat"
-
-#. 0: preview.error
-#: ../data-browser/src/routes/DataRoute.tsx
-msgid "Could not load data. {0}"
-msgstr "Tidak dapat memuat data. {0}"
-
-#: ../data-browser/src/routes/ResourceActionPage.tsx
-msgid "View resource data"
-msgstr "Lihat data sumber daya"
-
 #: ../data-browser/src/routes/ResourceActionPage.tsx
 msgid "Data for"
 msgstr "Data untuk"
@@ -1567,21 +1501,8 @@ msgid "History"
 msgstr "Riwayat"
 
 #: ../data-browser/src/routes/ResourceActionPage.tsx
-msgid "View permissions"
-msgstr "Lihat izin"
-
-#: ../data-browser/src/routes/ResourceActionPage.tsx
 msgid "Permissions for"
 msgstr "Izin untuk"
-
-#: ../data-browser/src/routes/Share/PermissionsTable.tsx
-msgid "<0/> Public (anyone)"
-msgstr "<0/> Publik (siapa saja)"
-
-#. 0: ' '
-#: ../data-browser/src/routes/Share/PermissionsTable.tsx
-msgid "{0} (via <0/>)"
-msgstr "{0} (melalui <0/>)"
 
 #: ../data-browser/src/routes/Share/ShareRoute.tsx
 msgid "Permissions set here:"
@@ -1605,6 +1526,7 @@ msgstr "Baca"
 msgid "Write"
 msgstr "Tulis"
 
+#: ../data-browser/src/components/Drives/DriveRow.tsx
 #: ../data-browser/src/routes/UnavailableLazyRoute.tsx
 msgid "Unavailable"
 msgstr "Tidak tersedia"
@@ -1651,10 +1573,6 @@ msgstr "Tanpa judul"
 msgid "Click to edit title"
 msgstr "Klik untuk menyunting judul"
 
-#: ../data-browser/src/views/File/DownloadButton.tsx
-msgid "Download file"
-msgstr "Unduh file"
-
 #. 0: displayFileSize(bytes)
 #: ../data-browser/src/views/File/DownloadButton.tsx
 msgid "Download file ({0})"
@@ -1663,14 +1581,6 @@ msgstr "Unduh file ({0})"
 #: ../data-browser/src/views/File/FilePreview.tsx
 msgid "Sorry, your browser doesn't support embedded videos."
 msgstr "Maaf, browser Anda tidak mendukung video tersemat."
-
-#: src/views/File/TextPreview.tsx
-msgid "Could not display file preview."
-msgstr "Pratinjau file tidak dapat ditampilkan."
-
-#: src/views/File/FilePreviewThumbnail.tsx
-msgid "Too large for preview"
-msgstr "Terlalu besar untuk pratinjau"
 
 #: ../data-browser/src/views/File/FilePreview.tsx
 #: src/views/File/FilePreviewThumbnail.tsx
@@ -1711,10 +1621,6 @@ msgid "<0/> Drop files here to upload."
 msgstr "<0/> Letakkan file di sini untuk mengunggah."
 
 #: ../data-browser/src/views/FolderPage/index.tsx
-msgid "Folder layout"
-msgstr "Tampilan folder"
-
-#: ../data-browser/src/views/FolderPage/index.tsx
 msgid "List View"
 msgstr "Tampilan daftar"
 
@@ -1734,10 +1640,6 @@ msgstr "Judul"
 #: ../data-browser/src/views/FolderPage/FolderContents.tsx
 msgid "Class"
 msgstr "Kelas"
-
-#: ../data-browser/src/routes/DataRoute.tsx
-msgid "Creator and time of the first commit"
-msgstr "Pembuat dan waktu perubahan pertama"
 
 #: ../data-browser/src/routes/DataRoute.tsx
 #: ../data-browser/src/views/AgentPage.tsx
@@ -2093,7 +1995,7 @@ msgstr "Tag baru"
 msgid "Add tag"
 msgstr "Tambahkan tag"
 
-#. 0: label
+#. 0: entry.label
 #: ../data-browser/src/components/SideBar/DriveSwitcher.tsx
 msgid "Switch to {0}"
 msgstr "Beralih ke {0}"
@@ -2101,10 +2003,6 @@ msgstr "Beralih ke {0}"
 #: ../data-browser/src/components/SideBar/DriveSwitcher.tsx
 msgid "Create a new drive"
 msgstr "Buat drive baru"
-
-#: ../data-browser/src/components/SideBar/useSidebarDnd.ts
-msgid "Press Space or Enter to pick up this item. Move it with the arrow keys. Press Space or Enter to drop it, or Escape to cancel."
-msgstr "Tekan Spasi atau Enter untuk mengambil item ini. Pindahkan dengan tombol panah. Tekan Spasi atau Enter untuk meletakkannya, atau Escape untuk membatalkan."
 
 #: ../data-browser/src/components/SideBar/useSidebarDnd.ts
 msgid "Keyboard support for drag and drop is disabled. Enable it in the settings."
@@ -2213,11 +2111,6 @@ msgstr "Bagikan"
 msgid "Breadcrumbs"
 msgstr "Jejak navigasi"
 
-#. 0: text
-#: ../data-browser/src/components/NavBar.tsx
-msgid "Rename {0}"
-msgstr "Ganti nama {0}"
-
 #: ../data-browser/src/components/NavBar.tsx
 msgid "Click to rename"
 msgstr "Klik untuk mengganti nama"
@@ -2299,10 +2192,6 @@ msgstr "Tambahkan properti lain..."
 msgid "In Atomic Data, any Resource could have any single Property. Use this field to add new property-value combinations to your resource."
 msgstr "Dalam Atomic Data, sumber daya apa pun dapat memiliki properti apa pun. Gunakan kolom ini untuk menambahkan kombinasi properti dan nilai baru ke sumber daya Anda."
 
-#: ../data-browser/src/components/Drives/DrivesCard.tsx
-msgid "Nothing to show"
-msgstr "Tidak ada yang ditampilkan"
-
 #. 0: date.toLocaleDateString(); 1: date.toLocaleTimeString()
 #. 0: datePart; 1: timeFormatter.format(date)
 #: src/components/datatypes/DateTime.tsx
@@ -2316,36 +2205,12 @@ msgid_plural "# Changes"
 msgstr[0] "# perubahan"
 
 #: ../data-browser/src/routes/ResourceActionPage.tsx
-msgid "View history"
-msgstr "Lihat riwayat"
-
-#: ../data-browser/src/routes/ResourceActionPage.tsx
 msgid "History of"
 msgstr "Riwayat"
 
 #: ../data-browser/src/routes/History/HistoryRoute.tsx
 msgid "Restore this version"
 msgstr "Pulihkan versi ini"
-
-#: ../data-browser/src/routes/History/VersionScroller.tsx
-msgid "Newer version"
-msgstr "Versi lebih baru"
-
-#: ../data-browser/src/routes/History/VersionScroller.tsx
-msgid "Older version"
-msgstr "Versi lebih lama"
-
-#: ../data-browser/src/routes/History/HistoryRoute.tsx
-msgid "Restore properties"
-msgstr "Pulihkan properti"
-
-#: ../data-browser/src/routes/History/HistoryRoute.tsx
-msgid "Document text stays unchanged."
-msgstr "Teks dokumen tidak berubah."
-
-#: ../data-browser/src/routes/History/VersionDetails.tsx
-msgid "No changes to text or properties."
-msgstr "Tidak ada perubahan pada teks atau properti."
 
 #: ../data-browser/src/components/forms/UploadForm.tsx
 msgid "You can add attachments after saving the resource."
@@ -2557,17 +2422,9 @@ msgstr "Tempel kunci rahasia Anda di sini"
 msgid "Enter your Agent Secret"
 msgstr "Masukkan kunci rahasia agen Anda"
 
-#: ../data-browser/src/views/CollectionPage.tsx
-msgid "Previous page (left arrow)"
-msgstr "Halaman sebelumnya (panah kiri)"
-
 #: src/components/ResourceUsage/UsageCard.tsx
 msgid "Previous page"
 msgstr "Halaman sebelumnya"
-
-#: ../data-browser/src/views/CollectionPage.tsx
-msgid "Next page (right arrow)"
-msgstr "Halaman berikutnya (panah kanan)"
 
 #: src/components/ResourceUsage/UsageCard.tsx
 msgid "Next page"
@@ -2634,6 +2491,7 @@ msgstr "Buka halaman tag"
 msgid "Link copied to clipboard"
 msgstr "Tautan disalin ke papan klip"
 
+#: ../data-browser/src/components/Drives/DriveRow.tsx
 #: ../data-browser/src/components/ResourceContextMenu/ParentContextMenuTrigger.tsx
 msgid "More"
 msgstr "Lainnya"
@@ -2681,10 +2539,6 @@ msgstr "{0} baru"
 #: src/components/forms/NewForm/NewFormTitle.tsx
 msgid "Toggle show Class details"
 msgstr "Alihkan tampilan detail kelas"
-
-#: ../data-browser/src/components/Drives/DrivesCard.tsx
-msgid "Remove drive from list"
-msgstr "Hapus drive dari daftar"
 
 #: ../table-page/src/TablePage/NewColumnButton.tsx
 #: ../data-browser/src/components/ParentPicker/ParentPickerDialog.tsx
@@ -3382,10 +3236,6 @@ msgstr "Memulihkan…"
 msgid "Enter your agent secret to unlock this drive on this device."
 msgstr "Masukkan kunci rahasia agen Anda untuk membuka drive ini di perangkat ini."
 
-#: ../data-browser/src/views/CollectionPage.tsx
-msgid "Sort by"
-msgstr "Urutkan berdasarkan"
-
 #. 0: property.shortname
 #. 0: text
 #: ../data-browser/src/components/Table.tsx
@@ -3897,33 +3747,12 @@ msgid "<0/> and{0} <1/> are typing"
 msgstr "<0/> dan{0} <1/> sedang mengetik"
 
 #: ../data-browser/src/components/SideBar/DriveSwitcher.tsx
-msgid "Switch to your private drive."
-msgstr "Beralih ke drive pribadi Anda."
-
-#: ../data-browser/src/components/SideBar/DriveSwitcher.tsx
-msgid "Private drive"
-msgstr "Drive pribadi"
-
-#: ../data-browser/src/components/SideBar/DriveSwitcher.tsx
 msgid "View and organize all your drives."
 msgstr "Lihat dan atur semua drive Anda."
-
-#: ../data-browser/src/components/Drives/DrivesCard.tsx
-#: ../data-browser/src/components/Drives/DrivesCard.tsx
-msgid "Save drive"
-msgstr "Simpan drive"
-
-#: ../data-browser/src/components/Drives/DrivesCard.tsx
-msgid "Unsave drive"
-msgstr "Hapus dari drive tersimpan"
 
 #: ../data-browser/src/components/Settings/DriveSettings.tsx
 msgid "My drives"
 msgstr "Drive saya"
-
-#: ../data-browser/src/components/Settings/DriveSettings.tsx
-msgid "Recently visited"
-msgstr "Baru dikunjungi"
 
 #. 0: status.lastDriveSync.count.toLocaleString()
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
@@ -5555,7 +5384,7 @@ msgid "Could not update your list: no private drive is set up for this account y
 msgstr "Tidak dapat memperbarui daftar Anda: drive pribadi belum disiapkan untuk akun ini."
 
 #: ../data-browser/src/actions/appActions.ts
-#: ../data-browser/src/components/Drives/DrivesCard.tsx
+#: ../data-browser/src/components/Settings/DriveSettings.tsx
 #: ../data-browser/src/components/Settings/DriveSettings.tsx
 msgid "Drives"
 msgstr "Drive"
@@ -5563,10 +5392,6 @@ msgstr "Drive"
 #: ../data-browser/src/components/Settings/DriveSettings.tsx
 msgid "Open a drive by URL"
 msgstr "Buka drive berdasarkan URL"
-
-#: ../data-browser/src/components/forms/OpenAddressForm.tsx
-msgid "This drive is already open."
-msgstr "Drive ini sudah terbuka."
 
 #: ../data-browser/src/components/Settings/DriveSettings.tsx
 #: ../data-browser/src/components/forms/OpenAddressForm.tsx
@@ -5796,27 +5621,9 @@ msgstr "Status cloud tidak diketahui"
 msgid "Checking cloud…"
 msgstr "Memeriksa cloud…"
 
-#: ../data-browser/src/helpers/managed/driveHostingState.ts
 #: ../data-browser/src/views/DriveUnavailable.tsx
 msgid "Server"
 msgstr "Server"
-
-#: ../data-browser/src/helpers/managed/driveHostingState.ts
-#: ../data-browser/src/helpers/managed/driveHostingState.ts
-msgid "Server setup"
-msgstr "Penyiapan server"
-
-#: ../data-browser/src/helpers/managed/driveHostingState.ts
-msgid "Server paused"
-msgstr "Server dijeda"
-
-#: ../data-browser/src/helpers/managed/driveHostingState.ts
-msgid "Server error"
-msgstr "Kesalahan server"
-
-#: ../data-browser/src/helpers/managed/driveHostingState.ts
-msgid "Server unknown"
-msgstr "Status server tidak diketahui"
 
 #: ../data-browser/src/helpers/managed/driveHostingState.ts
 msgid "Local"
@@ -5841,10 +5648,6 @@ msgstr "Vault dijeda"
 #: ../data-browser/src/components/SideBar/DriveSwitcher.tsx
 msgid "Storage and hosting"
 msgstr "Penyimpanan dan hosting"
-
-#: ../data-browser/src/components/SideBar/DriveSwitcher.tsx
-msgid "Local stays on your devices. Vault is encrypted backup. Server hosts a readable copy. Remote is another connected server."
-msgstr "Lokal tetap berada di perangkat Anda. Vault adalah cadangan terenkripsi. Server menghosting salinan yang dapat dibaca. Jarak jauh adalah server lain yang terhubung."
 
 #: ../data-browser/src/components/SideBar/AccountMenu.tsx
 #: ../data-browser/src/components/SideBar/FeedbackButton.tsx
@@ -8828,18 +8631,6 @@ msgid "Unread"
 msgstr "Belum dibaca"
 
 #: ../data-browser/src/components/Notifications/NotificationList.tsx
-msgid "Could not mark notifications as read."
-msgstr "Notifikasi tidak dapat ditandai sebagai sudah dibaca."
-
-#: ../data-browser/src/components/Notifications/NotificationList.tsx
-msgid "No notifications yet. Messages, comments, replies and assignments will appear here."
-msgstr "Belum ada notifikasi. Pesan, komentar, balasan, dan tugas yang diberikan kepada Anda akan muncul di sini."
-
-#: ../data-browser/src/components/Notifications/NotificationList.tsx
-msgid "Notifications need a private drive."
-msgstr "Anda memerlukan drive pribadi untuk menerima notifikasi."
-
-#: ../data-browser/src/components/Notifications/NotificationList.tsx
 msgid "Mark all as read"
 msgstr "Tandai semua sudah dibaca"
 
@@ -9825,7 +9616,6 @@ msgstr "{0} lainnya, buka untuk melihat semua"
 msgid "Show older messages ({0})"
 msgstr "Tampilkan pesan sebelumnya ({0})"
 
-#: ../data-browser/src/components/Settings/AccountSettings.tsx
 #: ../data-browser/src/components/SideBar/AccountMenu.tsx
 msgid "Profile"
 msgstr "Profil"
@@ -9970,11 +9760,6 @@ msgstr "{0} dan {1}"
 #: ../data-browser/src/components/Notifications/NotificationList.tsx
 msgid "{0} and {1} others"
 msgstr "{0} dan {1} lainnya"
-
-#. 0: who; 1: count; 2: on
-#: ../data-browser/src/components/Notifications/notificationHeadline.ts
-msgid "{0}: {1} messages in {2}"
-msgstr "{0}: {1} pesan di {2}"
 
 #. 0: who; 1: count; 2: on
 #: ../data-browser/src/components/Notifications/notificationHeadline.ts
@@ -12122,10 +11907,6 @@ msgid "Hide formatting toolbar"
 msgstr "Sembunyikan bilah alat pemformatan"
 
 #: ../data-browser/src/components/Notifications/NotificationList.tsx
-msgid "<0/> All notifications"
-msgstr "<0/> Semua notifikasi"
-
-#: ../data-browser/src/components/Notifications/NotificationList.tsx
 msgid "Open conversation"
 msgstr "Buka percakapan"
 
@@ -13183,35 +12964,9 @@ msgid "This secret belongs to a different agent. Paste the secret you just saved
 msgstr "Secret ini milik agen lain. Tempel secret yang baru saja kamu simpan untuk akun ini."
 
 #: ../data-browser/src/actions/appActions.ts
-msgid "Profile settings"
-msgstr "Pengaturan profil"
-
-#: ../data-browser/src/actions/appActions.ts
-msgid "Your name, avatar and signing out."
-msgstr "Nama, avatar, dan keluar."
-
-#: ../data-browser/src/actions/appActions.ts
-#: ../data-browser/src/components/Settings/AccountSettings.tsx
-#: ../data-browser/src/components/Settings/AccountSettings.tsx
-msgid "Account & security"
-msgstr "Akun dan keamanan"
-
-#: ../data-browser/src/actions/appActions.ts
-msgid "Sign in, recovery, your plan and this device."
-msgstr "Masuk, pemulihan, paket Anda, dan perangkat ini."
-
-#: ../data-browser/src/actions/appActions.ts
-msgid "Your drives and recently visited ones."
-msgstr "Drive Anda dan yang baru dikunjungi."
-
-#: ../data-browser/src/actions/appActions.ts
 #: ../data-browser/src/routes/AppSettings.tsx
 msgid "Sync & devices"
 msgstr "Sinkronisasi dan perangkat"
-
-#: ../data-browser/src/actions/appActions.ts
-msgid "Where this drive syncs, and connecting a device."
-msgstr "Tempat drive ini disinkronkan, dan menghubungkan perangkat."
 
 #: ../data-browser/src/actions/appActions.ts
 msgid "Appearance settings"
@@ -14534,3 +14289,339 @@ msgstr "Drive ini tidak dicadangkan. Drive ini memerlukan {0}, dan Cloud Vault m
 #: ../data-browser/src/components/Vault/VaultPanel.tsx
 msgid "New changes are not being backed up. They need {0}, and Cloud Vault stores at most {1} in one backup."
 msgstr "Perubahan baru tidak dicadangkan. Perubahan ini memerlukan {0}, dan Cloud Vault menyimpan paling banyak {1} dalam satu cadangan."
+
+#: ../data-browser/src/actions/appActions.ts
+#: ../data-browser/src/components/Settings/AccountSettings.tsx
+#: ../data-browser/src/components/Settings/AccountSettings.tsx
+msgid "Profile & account"
+msgstr "Profil dan akun"
+
+#: ../data-browser/src/actions/appActions.ts
+msgid "Your name, avatar, signing in and out."
+msgstr "Nama, avatar, masuk dan keluar."
+
+#: ../data-browser/src/actions/appActions.ts
+msgid "Security settings"
+msgstr "Pengaturan keamanan"
+
+#: ../data-browser/src/actions/appActions.ts
+msgid "Recovery, connected apps and this device."
+msgstr "Pemulihan, aplikasi terhubung, dan perangkat ini."
+
+#: ../data-browser/src/actions/appActions.ts
+msgid "All your drives, and removing them."
+msgstr "Semua drive Anda, dan menghapusnya."
+
+#: ../data-browser/src/actions/appActions.ts
+msgid "Cloud Vault, Cloud Server, your plan and connecting a device."
+msgstr "Cloud Vault, Cloud Server, paket Anda, dan menghubungkan perangkat."
+
+#: ../data-browser/src/components/Drives/DriveRow.tsx
+msgid "Current drive"
+msgstr "Drive saat ini"
+
+#. 0: entry.label; 1: (e as Error).message
+#: ../data-browser/src/components/Drives/DriveMenu.tsx
+msgid "Could not delete {0}: {1}"
+msgstr "Tidak dapat menghapus {0}: {1}"
+
+#: ../data-browser/src/components/Drives/DriveMenu.tsx
+msgid "Your private drive cannot be removed"
+msgstr "Drive pribadi Anda tidak dapat dihapus"
+
+#: ../data-browser/src/components/Drives/DriveMenu.tsx
+#: ../data-browser/src/components/Drives/DriveMenu.tsx
+msgid "Delete drive"
+msgstr "Hapus drive"
+
+#: ../data-browser/src/components/Drives/DriveMenu.tsx
+msgid "Remove from my list"
+msgstr "Hapus dari daftar saya"
+
+#: ../data-browser/src/components/Drives/DriveMenu.tsx
+msgid "The drive itself stays as it is."
+msgstr "Drive itu sendiri tetap seperti adanya."
+
+#: ../data-browser/src/components/Drives/DriveMenu.tsx
+msgid "This drive exists only on this device. Deleting it removes its data for good: there is no other copy."
+msgstr "Drive ini hanya ada di perangkat ini. Menghapusnya akan menghilangkan datanya selamanya: tidak ada salinan lain."
+
+#. 0: deleting.label
+#: ../data-browser/src/components/Drives/DriveMenu.tsx
+msgid "Delete {0}?"
+msgstr "Hapus {0}?"
+
+#: ../data-browser/src/components/Settings/AccountSettings.tsx
+msgid "Security"
+msgstr "Keamanan"
+
+#: ../data-browser/src/components/SideBar/DriveSwitcher.tsx
+msgid "Local stays on your devices. Vault is encrypted backup. Cloud server hosts a readable copy. Remote is another connected server."
+msgstr "Lokal tetap di perangkat Anda. Vault adalah cadangan terenkripsi. Server cloud menyimpan salinan yang dapat dibaca. Jarak jauh adalah server lain yang terhubung."
+
+#: ../data-browser/src/helpers/managed/driveHostingState.ts
+msgid "Cloud server"
+msgstr "Server cloud"
+
+#: ../data-browser/src/helpers/managed/driveHostingState.ts
+msgid "Cloud server setup"
+msgstr "Menyiapkan server cloud"
+
+#: ../data-browser/src/helpers/managed/driveHostingState.ts
+msgid "Cloud server paused"
+msgstr "Server cloud dijeda"
+
+#: ../data-browser/src/helpers/managed/driveHostingState.ts
+msgid "Cloud server error"
+msgstr "Kesalahan server cloud"
+
+#: ../data-browser/src/helpers/managed/driveHostingState.ts
+msgid "Cloud server unknown"
+msgstr "Status server cloud tidak diketahui"
+
+#: ../data-browser/src/components/Drives/DriveMenu.tsx
+msgid "Deleting this drive cannot be undone. Paired devices and its Cloud Vault backup lose it too."
+msgstr "Menghapus drive ini tidak dapat dibatalkan. Perangkat yang dipasangkan dan cadangan Cloud Vault-nya juga kehilangan drive ini."
+
+#: ../data-browser/src/hooks/useDriveHostingStates.ts
+msgid "Could not reach atomic.place to check for a cloud server or backup."
+msgstr "Tidak dapat menghubungi atomic.place untuk memeriksa server cloud atau cadangan."
+
+#: ../data-browser/src/hooks/useDriveHostingStates.ts
+msgid "Checking atomic.place for a cloud server or backup."
+msgstr "Memeriksa atomic.place untuk server cloud atau cadangan."
+
+#: ../data-browser/src/components/Drives/DriveRow.tsx
+msgid "This drive could not be loaded."
+msgstr "Drive ini tidak dapat dimuat."
+
+#: ../data-browser/src/helpers/managed/driveHostingState.ts
+msgid "A cloud server on atomic.place is being set up for this drive. It counts as hosted once the first data has arrived."
+msgstr "Server cloud di atomic.place sedang disiapkan untuk drive ini. Drive dianggap di-host setelah data pertama tiba."
+
+#: ../data-browser/src/helpers/managed/driveHostingState.ts
+msgid "The cloud server for this drive on atomic.place is paused and does not take new changes."
+msgstr "Server cloud untuk drive ini di atomic.place dijeda dan tidak menerima perubahan baru."
+
+#: ../data-browser/src/helpers/managed/driveHostingState.ts
+msgid "The cloud server for this drive on atomic.place reports an error."
+msgstr "Server cloud untuk drive ini di atomic.place melaporkan kesalahan."
+
+#: ../data-browser/src/helpers/managed/driveHostingState.ts
+msgid "No server hosts this drive. It stays on your devices, and syncs between the ones you pair."
+msgstr "Tidak ada server yang meng-host drive ini. Drive tetap di perangkat Anda, dan disinkronkan antar perangkat yang Anda pasangkan."
+
+#: ../data-browser/src/helpers/managed/driveHostingState.ts
+msgid "Another server hosts this drive, and this app connects to it."
+msgstr "Server lain meng-host drive ini, dan aplikasi ini terhubung ke sana."
+
+#: ../data-browser/src/helpers/managed/driveHostingState.ts
+msgid "Cloud Vault keeps an encrypted backup of this drive on atomic.place."
+msgstr "Cloud Vault menyimpan cadangan terenkripsi dari drive ini di atomic.place."
+
+#: ../data-browser/src/helpers/managed/driveHostingState.ts
+msgid "Cloud Vault is on for this drive, but has not made its first backup yet."
+msgstr "Cloud Vault aktif untuk drive ini, tetapi belum membuat cadangan pertamanya."
+
+#: ../data-browser/src/helpers/managed/driveHostingState.ts
+msgid "Cloud Vault backups of this drive are paused."
+msgstr "Cadangan Cloud Vault untuk drive ini dijeda."
+
+#: ../data-browser/src/helpers/managed/driveHostingState.ts
+msgid "A readable copy of this drive is hosted on atomic.place, so it stays online when your devices are not. It includes an encrypted backup."
+msgstr "Salinan drive ini yang dapat dibaca di-host di atomic.place, sehingga tetap online saat perangkat Anda tidak. Termasuk cadangan terenkripsi."
+
+#: ../data-browser/src/helpers/managed/driveHostingState.ts
+msgid "The cloud server for this drive on atomic.place reports a state this app does not know."
+msgstr "Server cloud untuk drive ini di atomic.place melaporkan status yang tidak dikenal aplikasi ini."
+
+#: ../data-browser/src/helpers/loroCrash.tsx
+msgid "This tab ran into an error and can no longer save changes. Reload the page to continue."
+msgstr "Tab ini mengalami kesalahan dan tidak dapat lagi menyimpan perubahan. Muat ulang halaman untuk melanjutkan."
+
+#: ../data-browser/src/helpers/loroCrash.tsx
+msgid "Reload"
+msgstr "Muat ulang"
+
+#. 0: ollamaEndpoint
+#: ../data-browser/src/chunks/AI/ModelSelect/OllamaModelSelector.tsx
+msgid "The server at {0} answered, but not with a list of Ollama models. Check the Ollama URL in the settings."
+msgstr "Server di {0} menjawab, tetapi bukan dengan daftar model Ollama. Periksa URL Ollama di pengaturan."
+
+#. 0: ollamaEndpoint; 1: ' '
+#: ../data-browser/src/chunks/AI/ModelSelect/OllamaModelSelector.tsx
+msgid "Could not reach Ollama at {0}. Check that it is running and accepts requests from this app. Set this in the environment of Ollama and restart it:{1} <0/>"
+msgstr "Tidak dapat menjangkau Ollama di {0}. Pastikan Ollama berjalan dan menerima permintaan dari aplikasi ini. Atur ini di lingkungan Ollama lalu mulai ulang:{1} <0/>"
+
+#: ../data-browser/src/routes/ResourceActionPage.tsx
+msgid "Edit a resource"
+msgstr "Edit sumber daya"
+
+#: ../data-browser/src/views/CollectionPage.tsx
+msgid "Collection layout"
+msgstr "Tata letak koleksi"
+
+#: ../data-browser/src/views/CollectionPage.tsx
+msgid "Card View (V)"
+msgstr "Tampilan kartu (V)"
+
+#: ../data-browser/src/views/CollectionPage.tsx
+msgid "Table View (V)"
+msgstr "Tampilan tabel (V)"
+
+#. 0: label
+#: src/hooks/useQueryTitle.ts
+msgid "Contents of {0}"
+msgstr "Isi {0}"
+
+#. 0: label
+#: src/hooks/useQueryTitle.ts
+msgid "Results for {0}"
+msgstr "Hasil untuk {0}"
+
+#: src/hooks/useQueryTitle.ts
+msgid "Query results"
+msgstr "Hasil kueri"
+
+#: ../data-browser/src/routes/DataRoute.tsx
+msgid "Unsaved changes"
+msgstr "Perubahan belum disimpan"
+
+#. 0: reason === 'retry' && error && <> {error}</>
+#: ../data-browser/src/routes/DataRoute.tsx
+msgid "Saved locally. Waiting to sync. {0}"
+msgstr "Disimpan secara lokal. Menunggu sinkronisasi. {0}"
+
+#: ../data-browser/src/components/forms/OpenAddressForm.tsx
+msgid "Enter a valid URL or Atomic ID."
+msgstr "Masukkan URL atau ID Atomic yang valid."
+
+#: ../data-browser/src/components/forms/OpenAddressForm.tsx
+#: ../data-browser/src/routes/DataRoute.tsx
+msgid "Resource URL or ID"
+msgstr "URL atau ID sumber daya"
+
+#: ../data-browser/src/routes/DataRoute.tsx
+msgid "Subject"
+msgstr "Alamat"
+
+#. 0: preview.error
+#: ../data-browser/src/routes/DataRoute.tsx
+msgid "Could not load data. {0}"
+msgstr "Tidak dapat memuat data. {0}"
+
+#: ../data-browser/src/routes/ResourceActionPage.tsx
+msgid "View resource data"
+msgstr "Lihat data sumber daya"
+
+#: ../data-browser/src/routes/ResourceActionPage.tsx
+msgid "View permissions"
+msgstr "Lihat izin"
+
+#: ../data-browser/src/routes/Share/PermissionsTable.tsx
+msgid "<0/> Public (anyone)"
+msgstr "<0/> Publik (siapa saja)"
+
+#. 0: ' '
+#: ../data-browser/src/routes/Share/PermissionsTable.tsx
+msgid "{0} (via <0/>)"
+msgstr "{0} (melalui <0/>)"
+
+#: ../data-browser/src/views/File/DownloadButton.tsx
+msgid "Download file"
+msgstr "Unduh file"
+
+#: src/views/File/TextPreview.tsx
+msgid "Could not display file preview."
+msgstr "Pratinjau file tidak dapat ditampilkan."
+
+#: src/views/File/FilePreviewThumbnail.tsx
+msgid "Too large for preview"
+msgstr "Terlalu besar untuk pratinjau"
+
+#: ../data-browser/src/views/FolderPage/index.tsx
+msgid "Folder layout"
+msgstr "Tampilan folder"
+
+#: ../data-browser/src/routes/DataRoute.tsx
+msgid "Creator and time of the first commit"
+msgstr "Pembuat dan waktu perubahan pertama"
+
+#: ../data-browser/src/components/SideBar/useSidebarDnd.ts
+msgid "Press Space or Enter to pick up this item. Move it with the arrow keys. Press Space or Enter to drop it, or Escape to cancel."
+msgstr "Tekan Spasi atau Enter untuk mengambil item ini. Pindahkan dengan tombol panah. Tekan Spasi atau Enter untuk meletakkannya, atau Escape untuk membatalkan."
+
+#. 0: text
+#: ../data-browser/src/components/NavBar.tsx
+msgid "Rename {0}"
+msgstr "Ganti nama {0}"
+
+#: ../data-browser/src/routes/ResourceActionPage.tsx
+msgid "View history"
+msgstr "Lihat riwayat"
+
+#: ../data-browser/src/routes/History/VersionScroller.tsx
+msgid "Newer version"
+msgstr "Versi lebih baru"
+
+#: ../data-browser/src/routes/History/VersionScroller.tsx
+msgid "Older version"
+msgstr "Versi lebih lama"
+
+#: ../data-browser/src/routes/History/HistoryRoute.tsx
+msgid "Restore properties"
+msgstr "Pulihkan properti"
+
+#: ../data-browser/src/routes/History/HistoryRoute.tsx
+msgid "Document text stays unchanged."
+msgstr "Teks dokumen tidak berubah."
+
+#: ../data-browser/src/routes/History/VersionDetails.tsx
+msgid "No changes to text or properties."
+msgstr "Tidak ada perubahan pada teks atau properti."
+
+#: ../data-browser/src/views/CollectionPage.tsx
+msgid "Previous page (left arrow)"
+msgstr "Halaman sebelumnya (panah kiri)"
+
+#: ../data-browser/src/views/CollectionPage.tsx
+msgid "Next page (right arrow)"
+msgstr "Halaman berikutnya (panah kanan)"
+
+#: ../data-browser/src/views/CollectionPage.tsx
+msgid "Sort by"
+msgstr "Urutkan berdasarkan"
+
+#: ../data-browser/src/components/Drives/DriveRow.tsx
+#: ../data-browser/src/components/Drives/DriveRow.tsx
+msgid "Save drive"
+msgstr "Simpan drive"
+
+#: ../data-browser/src/components/Drives/DriveRow.tsx
+msgid "Unsave drive"
+msgstr "Hapus dari drive tersimpan"
+
+#: ../data-browser/src/components/forms/OpenAddressForm.tsx
+msgid "This drive is already open."
+msgstr "Drive ini sudah terbuka."
+
+#: ../data-browser/src/components/Notifications/NotificationList.tsx
+msgid "Could not mark notifications as read."
+msgstr "Notifikasi tidak dapat ditandai sebagai sudah dibaca."
+
+#: ../data-browser/src/components/Notifications/NotificationList.tsx
+msgid "No notifications yet. Messages, comments, replies and assignments will appear here."
+msgstr "Belum ada notifikasi. Pesan, komentar, balasan, dan tugas yang diberikan kepada Anda akan muncul di sini."
+
+#: ../data-browser/src/components/Notifications/NotificationList.tsx
+msgid "Notifications need a private drive."
+msgstr "Anda memerlukan drive pribadi untuk menerima notifikasi."
+
+#. 0: who; 1: count; 2: on
+#: ../data-browser/src/components/Notifications/notificationHeadline.ts
+msgid "{0}: {1} messages in {2}"
+msgstr "{0}: {1} pesan di {2}"
+
+#: ../data-browser/src/components/Notifications/NotificationList.tsx
+msgid "<0/> All notifications"
+msgstr "<0/> Semua notifikasi"

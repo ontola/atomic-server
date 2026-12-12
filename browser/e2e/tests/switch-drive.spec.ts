@@ -16,7 +16,7 @@ test('Switch drive opens the localized sidebar menu from More and search', async
   const expectSwitcherOpen = async () => {
     await expect(sidebar).toHaveCSS('opacity', '1');
     await expect(trigger).toHaveAttribute('aria-expanded', 'true');
-    await expect(menu.getByText('Privéschijf', { exact: true })).toBeVisible();
+    await expect(menu.getByText('Privé', { exact: true })).toBeVisible();
     await expect(filter).toBeFocused();
   };
 

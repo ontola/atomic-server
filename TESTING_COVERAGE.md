@@ -39,7 +39,7 @@ Chat log entries (2026-10-09, `planning/chat-log.md`): `lib/tests/chat_log.rs` a
 
 When a chat reloads, `snapshot-replace.test.ts` checks that fresh HTTP and WebSocket query snapshots replace earlier member lists. The chatroom and chat-log Playwright tests read the messages with a separate authenticated client before checking the reopened thread. The table creation hook test checks that adding a class preserves existing ontology members when its first view was incomplete.
 
-Tab writes to the local database as Loro bytes only (2026-11-17): `lib/src/db/test.rs` `loro_only_put_matches_json_ad_plus_snapshot_put` checks `persist_replicated_loro_snapshot` stores the row, the snapshot and the name/parent/resource-array query results of the JSON-AD + snapshot put for strings, an integer, a resource array, nested JSON and an atomicUrl, and `loro_only_put_rejects_a_snapshot_that_does_not_import` that a bad snapshot is an error. `browser/lib/src/persist-state.test.ts`, `client-db-durable-put.test.ts` (worker `putLoroSnapshot`: outbox rows and one flush) and `client-db.native.test.ts` cover the tab side. Not covered: the WASM binding `putLoroSnapshot(s)` itself (the wasm crate is wasm32-only; no Playwright run of a reload against it yet), and rows from old builds read back after a new-path write over them.
+Tab writes to the local database as Loro bytes only (2026-11-17): `lib/src/db/test.rs` `loro_only_put_matches_json_ad_plus_snapshot_put` checks `persist_replicated_loro_snapshot` stores the row, the snapshot and the name/parent/resource-array query results of the JSON-AD + snapshot put for strings, an integer, a resource array, nested JSON and an atomicUrl, and `loro_only_put_rejects_a_snapshot_that_does_not_import` that a bad snapshot is an error. `browser/lib/src/persist-state.test.ts`, `client-db-durable-put.test.ts` (worker `putLoroSnapshot` and `putLoroSnapshots`, outbox rows and one flush) and `client-db.native.test.ts` cover the tab side. Not covered: the WASM binding `putLoroSnapshot(s)` itself (the wasm crate is wasm32-only; no Playwright run of a reload against it yet), and rows from old builds read back after a new-path write over them.
 
 AI chat in the log (`planning/chat-log.md`, "Step 3: AI chat"): `lib/src/db/ai_chat_migration_test.rs` checks the order coming from the `messages` list and not `createdAt`, parts (reasoning, text, tool calls with input and output) inlined, authors, the old messages and every part resource gone and `messages` cleared, a re-run being a no-op, a run that stopped before the removal resuming without duplicates, a cache of a hosted drive writing nothing, and the bytes before and after for a 20-message chat with tool calls. `client-db.worker.migration.test.ts` covers the AI step after the message step. `chunks/AI/aiChatLog.test.ts` covers message <-> entry (parts, tool calls, context, errors, summary), a re-save keeping key and time, draft chats not saving, the page rollover at 256, removing one and all-following, entries sorted by `c`, and old messages merged in front and hidden once their entry exists. Playwright: `ai-chat-log-migration.spec.ts` (old chat shows once with and without entries; a new chat stores one page and no message resources) next to `ai.spec.ts`, `ai-chat-discovery.spec.ts`, `ai-sidebar-navigation.spec.ts` and `ai-mobile.spec.ts`. Not covered: the browser worker migrating an unhosted AI chat end to end, tool outputs large enough to matter for a page's size, and a chat past 256 messages in the browser.
 
@@ -457,6 +457,8 @@ caught it, and if the answer is "none", that is the row to add.
 ---
 
 ## WASM database opening
+
+`populate::tests::defaults_avoid_repeated_property_reads_within_each_file` checks how many resource reads an add-only import makes when definitions are already present. The redb unit test `buffered_writes_preserve_final_values_per_tree` covers same-key writes across tables, deletions, reinsertion and empty values before and after the bootstrap batch commits.
 
 Main-thread embedding (2026-11-22, #2633): `lib/src/db/snapshot_backend.rs` tests the dirty flag, a redb store surviving an export/import roundtrip, and an encrypted snapshot (ciphertext on export, wrong key refused); CI type-checks `atomic_lib` for wasm32 with `--no-default-features --features db,wasm`. Not covered: `snapshot_load`/`snapshot_save`/`flush_snapshot` (async OPFS), `WebSocketTransport` and `device_key` (IndexedDB and WebCrypto) all need a browser and have no test.
 
@@ -1014,6 +1016,10 @@ Two things worth knowing about the runners:
 | An `UPDATE` that arrives before its base is parked and lands once the base arrives; on Iroh's live link an all-pending one is parked only after `admitted_for_drive` on the stored resource's drive, and dropped with no stored resource | `lib/src/sync/ws_apply.rs` (`pending_deps_tests`), `peer.rs` (`parked_live_update_is_admitted_before_it_is_kept`). Not covered: the same over two real Iroh nodes |
 | `DbEvent::Destroyed` for a removed resource and its cascade-deleted children arrives only after the removal is applied (the store no longer holds them when a listener hears), each subject announced exactly once | `lib/src/db/test.rs` (`destroyed_events_follow_the_applied_removal`) |
 | Pairing envelope encode/decode | `browser/lib/src/pairing.test.ts` |
+| A batch state apply (`ws_apply::apply_state_updates`, WS catch-up, wasm, Flutter) racing local commits on the same subject keeps both (E1) | `lib/tests/concurrent_commit_and_peer_apply.rs` (`a_local_edit_racing_a_batch_state_apply_keeps_both`) |
+| A node that does not hold a drive answers a full `SYNC` with no entries `ERROR UNAUTHORIZED_READ` ("drive not held here"), never `SYNC_OK`, and the probe enrolls nothing; a held drive with matching state still gets `SYNC_OK` (E4) | `lib/src/sync/engine.rs` (`a_drive_not_held_here_is_never_answered_in_sync`, `a_held_drive_with_matching_state_is_in_sync`) |
+| Iroh dialer against a scripted accept side: a stream ending mid-push is an error, a refused push (`SYNC_REJECTED` after the link went live) fails the sync and stamps nothing, an unanswered push is reported not confirmed (E2/E3) | `lib/src/sync/peer.rs` (`dialer_verdict_tests`) |
+| A Loro import failure in `Resource.merge` keeps a document with unsent edits; a clean document is still replaced (F2) | `browser/lib/src/resource.test.ts` (`keeps unsent local edits when the incoming state fails to import`) |
 
 ### Migrated pre-local-first (0.40) stores
 
@@ -1195,8 +1201,12 @@ is URI-shaped reaches the flow and gets a message.
 
 ### 6. Ephemeral / presence over Iroh
 
-No producer or consumer exists (`EPHEMERAL` 0x40 is WS-only), so there is
-nothing to test yet. Listed so it is not mistaken for covered.
+`lib/src/sync/iroh_e2e.rs` checks that presence crosses the peer link without
+being persisted. On WebSocket, `server/tests/it/loro_ephemeral_sync.rs` checks
+that both readers and writers can share cursors, only writers can relay edits,
+and neither receives its own updates. `server/tests/it/drive_presence.rs`
+injects a peer event into the server store, checks delivery to both sockets
+and verifies that only local presence is replayed to a new subscriber.
 
 ### 7. Flutter integration_test is effectively dead
 
@@ -2466,7 +2476,7 @@ Paired SaaS `portal/e2e/recovery-passkey.spec.ts` uses Chromium virtual PRF auth
 
 ## WebSocket disconnect cancellation
 
-`websockets.test.ts` covers closing during authentication and range reconciliation, and index-status subscription cancellation. `file-upload-offline.spec.ts`, `offline-chatroom.spec.ts` and `offline-create-then-online.spec.ts` verify disconnect, local writes, reload and reconnect without unexpected browser diagnostics.
+`websockets.test.ts` covers closing during authentication and range reconciliation, and index-status subscription cancellation. It also checks cleanup of concurrent GET, GET_MANY and COMMIT requests, synchronous send errors and late batch replies after a timeout. `file-upload-offline.spec.ts`, `offline-chatroom.spec.ts` and `offline-create-then-online.spec.ts` verify disconnect, local writes, reload and reconnect without unexpected browser diagnostics.
 
 `browser/data-browser/src/hooks/useFile.test.tsx` checks that the first preview
 render waits for a local blob lookup instead of issuing a premature server
@@ -2644,6 +2654,9 @@ co-location and removal of another owner's references do not change attribution.
 The durable snapshot worker regression (`client-db-durable-put.test.ts`) checks
 that JSON and Loro writes finish before the flush acknowledgement, flush errors
 reject, failed flushes retry, and successful writes avoid a redundant flush.
+Both batch formats write the outbox before the single flush. The tab handoff
+tests check mixed write order, a subsequent read and rejection of the whole
+batch when the worker fails.
 `store.test.ts` holds that acknowledgement pending to verify an online save
 cannot resolve early and needs no second RPC during identity handoff.
 
@@ -3626,7 +3639,7 @@ checks for code moves, not new schema-validation or persistence semantics.
 
 Rust and browser tests cover issuer-signed invitation origins (including `atomic.localhost`), peer refusal for limited tokens, and the server's acceptance ledger. The Iroh invite integration test completes a device challenge before a peer receives the invitation.
 
-Rust and TypeScript protocol tests cover the 100-entry SYNC_PUSH boundary and incomplete frames. Sync engine tests cover reversed parent chains and repeated subject deltas. Plugin archive tests check expanded sizes and ordinary package reads. Flutter sign-in link tests cover accepting the verified account, declining it, and a concurrent local account change.
+Rust and TypeScript protocol tests cover the 100-entry SYNC_PUSH boundary and incomplete frames. Rust tests reject every truncated prefix of an enveloped SYNC_PUSH and a GET_MANY_RESULT. Sync engine tests cover reversed parent chains and repeated subject deltas. Plugin archive tests check expanded sizes and ordinary package reads. Flutter sign-in link tests cover accepting the verified account, declining it, and a concurrent local account change.
 
 Notification tests in `lib/src/notify/tests.rs` cover direct and inherited grants, changes after queueing, independently shared unread items, and the delivery channels. The native client helper tests cover the exact private push origin, including port matching. Server-side push requests use the filtered DNS resolver and disable redirects and proxies.
 

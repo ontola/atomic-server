@@ -1,11 +1,13 @@
 import { server } from '@tomic/react';
-import { useRef, useState, type JSX } from 'react';
+import { useRef, useState, type JSX, type KeyboardEvent } from 'react';
+import { styled } from 'styled-components';
 import { Button } from '@components/Button';
+import { Card } from '@components/Card';
+import { DriveRow, useDriveEntries } from '@components/Drives/DriveRow';
+import { useDriveMenu } from '@components/Drives/DriveMenu';
 import { OpenAddressForm } from '@components/forms/OpenAddressForm';
 import { Column, Row } from '@components/Row';
-import { DrivesCard } from '@components/Drives/DrivesCard';
 import { NewInstanceButton } from '@components/NewInstanceButton';
-import { useDriveLists } from '@hooks/useAllDrives';
 import { constructOpenURL } from '@helpers/navigation';
 import { useSettings } from '@helpers/AppSettings';
 import { useNavigateWithTransition } from '@hooks/useNavigateWithTransition';
@@ -31,17 +33,12 @@ export function DriveSettings(): JSX.Element {
 function DriveLists(): JSX.Element {
   const { drive, setDrive } = useSettings();
   const navigate = useNavigateWithTransition();
-  const {
-    privateDrive,
-    myDrives,
-    recentDrives,
-    favorite,
-    removeFromHistory,
-    catalogName,
-  } = useDriveLists();
-
   const openButton = useRef<HTMLButtonElement>(null);
   const [showDriveUrl, setShowDriveUrl] = useState(false);
+  // Every drive, in the drive picker's order and with its labels: the picker
+  // shows the first ten of this same list.
+  const { entries, favorite } = useDriveEntries();
+  const { openMenu, menu } = useDriveMenu();
 
   function handleSetDrive(url: string) {
     setDrive(url);
@@ -49,69 +46,90 @@ function DriveLists(): JSX.Element {
   }
 
   return (
-    <>
-      <SettingsSection
-        label='My drives'
-        initialState
-        childSearchKeywords='private drive star saved open url did'
-      >
-        <Column gap='0.75rem'>
-          {/* The URL field stays hidden until asked for: it is the rarer of
+    <SettingsSection
+      label='My drives'
+      initialState
+      childSearchKeywords='private drive star saved open url did recent remove delete'
+    >
+      <Column gap='0.75rem'>
+        {/* The URL field stays hidden until asked for: it is the rarer of
               the two actions by a wide margin. */}
-          <Row gap='0.5rem'>
-            <NewInstanceButton
-              klass={server.classes.drive}
-              subtle
-              icon
-              label='New'
-            />
-            <Button
-              subtle
-              ref={openButton}
-              aria-label={showDriveUrl ? 'Cancel' : 'Open a drive by URL'}
-              title={showDriveUrl ? undefined : 'Open a drive by URL or DID'}
-              onClick={() => setShowDriveUrl(open => !open)}
-              aria-expanded={showDriveUrl}
-              data-test='open-drive-by-url'
-            >
-              {showDriveUrl ? 'Cancel' : 'Open'}
-            </Button>
-          </Row>
-          {showDriveUrl && (
-            <OpenAddressForm
-              kind='drive'
-              current={drive}
-              onOpen={handleSetDrive}
-              onDismiss={() => {
-                setShowDriveUrl(false);
-                openButton.current?.focus();
-              }}
-            />
-          )}
-          <DrivesCard
-            drives={myDrives}
-            getLabel={catalogName}
-            favorite={favorite}
-            testId='my-drives'
-            privateDrive={privateDrive}
-            onDriveSelect={handleSetDrive}
+        <Row gap='0.5rem'>
+          <NewInstanceButton
+            klass={server.classes.drive}
+            subtle
+            icon
+            label='New'
           />
-        </Column>
-      </SettingsSection>
-      {recentDrives.length > 0 && (
-        <SettingsSection
-          label='Recently visited'
-          initialState
-          childSearchKeywords='history recent star only stored on this device'
-        >
-          <DrivesCard
-            drives={recentDrives}
-            favorite={favorite}
-            onDriveSelect={handleSetDrive}
-            onDriveRemove={removeFromHistory}
+          <Button
+            subtle
+            ref={openButton}
+            aria-label={showDriveUrl ? 'Cancel' : 'Open a drive by URL'}
+            title={showDriveUrl ? undefined : 'Open a drive by URL or DID'}
+            onClick={() => setShowDriveUrl(open => !open)}
+            aria-expanded={showDriveUrl}
+            data-test='open-drive-by-url'
+          >
+            {showDriveUrl ? 'Cancel' : 'Open'}
+          </Button>
+        </Row>
+        {showDriveUrl && (
+          <OpenAddressForm
+            kind='drive'
+            current={drive}
+            onOpen={handleSetDrive}
+            onDismiss={() => {
+              setShowDriveUrl(false);
+              openButton.current?.focus();
+            }}
           />
-        </SettingsSection>
-      )}
-    </>
+        )}
+        <ContainerCard data-testid='my-drives'>
+          <List role='radiogroup' aria-label='Drives' onKeyDown={focusDrive}>
+            {entries.map(entry => (
+              <DriveRow
+                key={entry.subject}
+                entry={entry}
+                star={favorite(entry.subject)}
+                onClick={handleSetDrive}
+                onMenu={openMenu}
+              />
+            ))}
+          </List>
+          {menu}
+        </ContainerCard>
+      </Column>
+    </SettingsSection>
   );
 }
+
+// Arrow keys move focus between names. Switching a workspace leaves settings,
+// so wait for an explicit Enter, Space or click.
+function focusDrive(e: KeyboardEvent<HTMLDivElement>) {
+  if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+  const rows = Array.from(
+    e.currentTarget.querySelectorAll<HTMLButtonElement>('[role="radio"]'),
+  );
+  const index = rows.indexOf(e.target as HTMLButtonElement);
+  if (index < 0) return;
+  e.preventDefault();
+  const next = index + (e.key === 'ArrowDown' ? 1 : -1);
+  rows[(next + rows.length) % rows.length].focus();
+}
+
+/** Rows lay themselves out rather than using CardRow, which pads for blocks of
+ *  content, and divide themselves so the line runs the card's full width. */
+const ContainerCard = styled(Card)`
+  container-type: inline-size;
+  padding: 0;
+  overflow: hidden;
+`;
+
+const List = styled.div`
+  display: flex;
+  flex-direction: column;
+
+  > * + * {
+    border-top: solid 1px ${p => p.theme.colors.bg2};
+  }
+`;

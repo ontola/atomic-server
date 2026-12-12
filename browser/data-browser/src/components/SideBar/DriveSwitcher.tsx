@@ -1,21 +1,6 @@
-import { useEffect, useState } from 'react';
-import { lazyDriveSubjects } from '../../helpers/lazyDriveSubjects';
-import { driveDisplayName } from '../../helpers/driveDisplayName';
-import { sameDrive } from '../../helpers/driveSubjects';
-import { canonicalizeScheme } from '@tomic/lib';
-import styled from 'styled-components';
-import { useStableSubjects } from '../../hooks/useStableSubjects';
-import { useDriveLists } from '../../hooks/useAllDrives';
-import { useDriveHostingStates } from '../../hooks/useDriveHostingStates';
-import { core, server, useResources, useStore } from '@tomic/react';
-import {
-  FaGear,
-  FaHouse,
-  FaPlus,
-  FaRegCircleDot,
-  FaRegCircle,
-  FaCloud,
-} from 'react-icons/fa6';
+import { useEffect, useState, type MouseEvent } from 'react';
+import { server } from '@tomic/react';
+import { FaGear, FaPlus, FaCloud } from 'react-icons/fa6';
 import { useSettings } from '../../helpers/AppSettings';
 import { constructOpenURL } from '../../helpers/navigation';
 import { useDriveVisits } from '../../hooks/useDriveVisits';
@@ -28,13 +13,15 @@ import {
 import type { DropdownTriggerComponent } from '@tomic/ui/components/Dropdown/DropdownTrigger';
 import { useNewResourceUI } from '../forms/NewForm/useNewResourceUI';
 import { useNavigateWithTransition } from '../../hooks/useNavigateWithTransition';
+import { DriveGlyph, DriveSuffix, useDriveEntries } from '../Drives/DriveRow';
+import { useDriveMenu } from '../Drives/DriveMenu';
 
 const MAX_SHOWN_DRIVES = 10;
 
 /**
- * Quick-switch between the user's drives: private drive plus the 10 most recently
- * visited drives. The others are found by typing in the filter, and all of
- * them are listed in the Drive section of settings.
+ * Quick-switch between the user's drives: the first 10 of the list the Drives
+ * settings show (private drive, then most recently visited). The others are
+ * found by typing in the filter. Right-click a drive to remove it.
  */
 export function DriveSwitcher({
   Trigger,
@@ -44,47 +31,20 @@ export function DriveSwitcher({
   /** Close the mobile sidebar before navigating away from the menu. */
   onSwitch: () => unknown;
 }) {
-  const hosting = useDriveHostingStates();
-  const badge = (subject: string) => (
-    <HostingState>{hosting.states(subject)}</HostingState>
-  );
   const navigate = useNavigateWithTransition();
   const { drive, setDrive, agent } = useSettings();
-  const { privateDrive, myDrives, recentDrives, catalogName } =
-    useDriveLists(5);
-
-  const [driveVisits, recordVisit] = useDriveVisits();
+  const [, recordVisit] = useDriveVisits();
 
   // Record a visit whenever the active drive changes (also via links).
   useEffect(() => {
     if (drive) recordVisit(drive);
   }, [drive, recordVisit]);
 
-  // Keep the private drive pinned above the list, regardless of visit time.
-  const merged = [
-    ...myDrives.filter(subject => !sameDrive(subject, privateDrive)),
-    ...recentDrives,
-  ];
-  const visitTime = (subject: string) =>
-    driveVisits[canonicalizeScheme(subject)] ?? 0;
-  // Array.prototype.sort is stable, so ties keep their original order.
-  const sortedDrives = merged.sort((a, b) => visitTime(b) - visitTime(a));
-  const shownDrives = sortedDrives.slice(0, MAX_SHOWN_DRIVES);
-
-  // The switcher is always mounted, so fetching here would hit every legacy
-  // drive on every render. Only fetch once the menu has been opened; labels
-  // fall back to the account catalog until then. Memoized: `useResources`
-  // needs a stable array.
-  const store = useStore();
+  // The switcher is always mounted: fetch its drives only once it has been
+  // opened, and never the ones past the top 10 (shown only when filtering).
   const [opened, setOpened] = useState(false);
-  const fetchable = useStableSubjects(
-    lazyDriveSubjects(shownDrives, {
-      opened,
-      isLocal: s => store.isUnhostedDrive(s),
-      isLoaded: s => store.resources.has(store.normalizeSubject(s)),
-    }),
-  );
-  const shownDrivesMap = useResources(fetchable);
+  const { entries, refreshHosting } = useDriveEntries(opened, MAX_SHOWN_DRIVES);
+  const { openMenu, menu } = useDriveMenu();
 
   const open = (path: string) => {
     onSwitch();
@@ -99,42 +59,16 @@ export function DriveSwitcher({
   const createNewResource = useNewResourceUI();
 
   const items: DropdownItem[] = [
-    ...(privateDrive
-      ? [
-          {
-            id: privateDrive,
-            label: 'Private drive',
-            helper: 'Switch to your private drive.',
-            suffix: badge(privateDrive),
-            disabled: false,
-            onClick: (): void => switchTo(privateDrive),
-            icon: sameDrive(privateDrive, drive) ? (
-              <FaRegCircleDot />
-            ) : (
-              <FaHouse />
-            ),
-          },
-        ]
-      : []),
-    ...sortedDrives.map((subject, index) => {
-      // Drives beyond the first ten are found by typing. Use the catalog
-      // name for those so opening the menu doesn't fetch every drive.
-      const searchOnly = index >= MAX_SHOWN_DRIVES;
-      const resource = shownDrivesMap.get(subject);
-      const name = resource?.get(core.properties.name) as string | undefined;
-      const label = driveDisplayName(name || catalogName(subject), subject);
-
-      return {
-        id: subject,
-        suffix: searchOnly ? undefined : badge(subject),
-        label,
-        helper: `Switch to ${label}`,
-        searchOnly,
-        disabled: false,
-        onClick: (): void => switchTo(subject),
-        icon: sameDrive(subject, drive) ? <FaRegCircleDot /> : <FaRegCircle />,
-      };
-    }),
+    ...entries.map((entry, i) => ({
+      id: entry.subject,
+      label: entry.label,
+      helper: `Switch to ${entry.label}`,
+      icon: <DriveGlyph entry={entry} />,
+      suffix: <DriveSuffix entry={entry} />,
+      searchOnly: i >= MAX_SHOWN_DRIVES,
+      onClick: (): void => switchTo(entry.subject),
+      onContextMenu: (e: MouseEvent) => openMenu(entry, e),
+    })),
     DIVIDER,
     {
       id: 'new-drive',
@@ -157,29 +91,25 @@ export function DriveSwitcher({
       label: 'Storage and hosting',
       icon: <FaCloud />,
       helper:
-        'Local stays on your devices. Vault is encrypted backup. Server hosts a readable copy. Remote is another connected server.',
+        'Local stays on your devices. Vault is encrypted backup. Cloud server hosts a readable copy. Remote is another connected server.',
       onClick: () =>
         open(`${paths.sync}&drive=${encodeURIComponent(drive ?? '')}`),
     },
   ];
 
   return (
-    <DropdownMenu
-      Trigger={Trigger}
-      items={items}
-      bindActive={active => {
-        if (active) {
-          setOpened(true);
-          void hosting.refresh();
-        }
-      }}
-    />
+    <>
+      <DropdownMenu
+        Trigger={Trigger}
+        items={items}
+        bindActive={active => {
+          if (active) {
+            setOpened(true);
+            void refreshHosting();
+          }
+        }}
+      />
+      {menu}
+    </>
   );
 }
-
-const HostingState = styled.span`
-  margin-left: auto;
-  font-size: 0.75rem;
-  color: ${p => p.theme.colors.textLight};
-  white-space: nowrap;
-`;
