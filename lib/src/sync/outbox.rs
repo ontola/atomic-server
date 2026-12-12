@@ -583,6 +583,22 @@ fn agent_prefix(agent: &str) -> Vec<u8> {
     key
 }
 
+/// A queued edit can belong to another account or an app agent. Inspect
+/// the shared key format, including blocked entries and opaque values.
+pub(crate) fn any_queued_subject(db: &Db, subjects: &HashSet<Vec<u8>>) -> AtomicResult<bool> {
+    for row in db.kv.scan_prefix(Tree::Outbox, &[]) {
+        let (key, _) = row?;
+        if key
+            .split(|&byte| byte == 0)
+            .nth(1)
+            .is_some_and(|s| subjects.contains(s))
+        {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
 /// Rows another client keeps in [`Tree::Outbox`] under its own value format.
 ///
 /// The browser tab runs its own drain (`browser/lib/src/local-outbox.ts`) and
