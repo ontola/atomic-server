@@ -1,36 +1,22 @@
-import { useEffect, useState, type JSX } from 'react';
+import { useState, type JSX } from 'react';
+import { useCanWrite, useSaveState } from '@tomic/react';
 import {
-  core,
-  ResourceEvents,
-  useCanWrite,
-  useResourceSnapshot,
-} from '@tomic/react';
-import { ContainerNarrow } from '../../components/Containers';
-import { Card, CardInsideFull } from '../../components/Card';
+  ResourceActionPage,
+  type ResourceActionProps,
+} from '../ResourceActionPage';
 import { Button } from '@tomic/ui/components/Button';
 import toast from 'react-hot-toast';
-import { Title } from '@tomic/resource-ui/components/Title';
-import { constructOpenURL } from '../../helpers/navigation';
 import { ErrorLook } from '../../components/ErrorLook';
-import { Column } from '@tomic/ui/components/Row';
-import { Main } from '../../components/Main';
 import { useRights } from './useRights';
-import { AgentRights } from './AgentRights';
+import { PermissionsTable } from './PermissionsTable';
 import { useInheritedRights } from './useInheritedRights';
-import { PermissionRow } from './PermissionRow';
-import styled from 'styled-components';
-import { useNavigateWithTransition } from '../../hooks/useNavigateWithTransition';
 import { appRoute } from '../RootRoutes';
 import { pathNames } from '../paths';
 import { createRoute } from '@tanstack/react-router';
 
-export interface ShareRouteSearchParams {
-  subject: string;
-}
-
 export const ShareRoute = createRoute({
   path: pathNames.share,
-  component: () => <SharePage />,
+  component: () => <ResourceActionPage action='share' Content={SharePage} />,
   getParentRoute: () => appRoute,
   validateSearch: search => ({
     subject: search.subject as string,
@@ -38,124 +24,60 @@ export const ShareRoute = createRoute({
 });
 
 /** Form for managing and viewing rights for this resource */
-function SharePage(): JSX.Element {
-  const { subject } = ShareRoute.useSearch();
-  const { resource, ready } = useResourceSnapshot(subject);
+function SharePage({ resource, goBack }: ResourceActionProps): JSX.Element {
+  const saveState = useSaveState(resource);
   const canWrite = useCanWrite(resource);
   const [err, setErr] = useState<Error | undefined>(undefined);
-  const navigate = useNavigateWithTransition();
   const inheritedRights = useInheritedRights(resource);
 
   const [resourceRights, updateResourceRights] = useRights(resource, setErr);
 
-  // `useRights` mutates the resource locally with `commit: false`, so the Save
-  // button's `resource.hasUnsavedChanges()` read would never re-evaluate
-  // without a re-render trigger. Track the dirty state explicitly via the
-  // LocalChange event for read/write.
-  const [hasLocalChanges, setHasLocalChanges] = useState(false);
-
-  useEffect(() => {
-    setHasLocalChanges(resource.hasUnsavedChanges());
-    const stable = resource.stable;
-
-    return stable.on(ResourceEvents.LocalChange, prop => {
-      if (prop === core.properties.read || prop === core.properties.write) {
-        setHasLocalChanges(stable.hasUnsavedChanges());
-      }
-    });
-  }, [resource.stable]);
-
-  if (!subject) {
-    return <>No subject passed</>;
-  }
-
   async function handleSave() {
     try {
       await resource.save();
-      setHasLocalChanges(false);
-      navigate(constructOpenURL(subject!));
+      goBack();
     } catch (e) {
       toast.error(e.message);
     }
   }
 
   return (
-    <Main subject={subject}>
-      <ContainerNarrow>
-        <Column>
-          <Title resource={resource} prefix='Permissions for' link />
-          <Card>
-            <Column>
-              <RightsHeader>Permissions set here:</RightsHeader>
-              <CardInsideFull>
-                {/* This key might be a bit too much, but the component wasn't properly re-rendering before */}
-                {resourceRights.map(right => (
-                  <AgentRights
-                    hideInherit
-                    key={JSON.stringify(right)}
-                    {...right}
-                    handleSetRight={
-                      canWrite && ready ? updateResourceRights : undefined
-                    }
-                  />
-                ))}
-              </CardInsideFull>
-            </Column>
-          </Card>
-          {canWrite && (
-            <span>
-              <Button disabled={!hasLocalChanges} onClick={handleSave}>
-                Save
-              </Button>
-            </span>
-          )}
-          {err && <ErrorLook>{err.message}</ErrorLook>}
-          {inheritedRights.length > 0 && (
-            <Card>
-              <Column>
-                <RightsHeader>Inherited permissions:</RightsHeader>
-                <CardInsideFull>
-                  {inheritedRights.map(right => (
-                    <AgentRights
-                      setIn={right.setIn}
-                      key={right.agentSubject + right.setIn}
-                      read={right.read}
-                      write={right.write}
-                      agentSubject={right.agentSubject}
-                    />
-                  ))}
-                </CardInsideFull>
-              </Column>
-            </Card>
-          )}
-          <p>
-            <span>Read more about permissions in the</span>{' '}
-            <a
-              target='_blank'
-              href='https://docs.atomicdata.dev/hierarchy'
-              rel='noreferrer'
-            >
-              Atomic Data Docs
-            </a>
-          </p>
-        </Column>
-      </ContainerNarrow>
-    </Main>
+    <>
+      <PermissionsTable
+        title='Permissions set here:'
+        rights={resourceRights}
+        onChange={canWrite ? updateResourceRights : undefined}
+      />
+      {canWrite && (
+        <span>
+          <Button
+            disabled={
+              saveState.kind === 'saving' || !resource.hasUnsavedChanges()
+            }
+            onClick={handleSave}
+          >
+            Save
+          </Button>
+        </span>
+      )}
+      {err && <ErrorLook>{err.message}</ErrorLook>}
+      {inheritedRights.length > 0 && (
+        <PermissionsTable
+          title='Inherited permissions:'
+          rights={inheritedRights}
+          inherited
+        />
+      )}
+      <p>
+        <span>Read more about permissions in the</span>{' '}
+        <a
+          target='_blank'
+          href='https://docs.atomicdata.dev/hierarchy'
+          rel='noreferrer'
+        >
+          Atomic Data Docs
+        </a>
+      </p>
+    </>
   );
 }
-
-function RightsHeader({ children }: React.PropsWithChildren): JSX.Element {
-  return (
-    <PermissionRow>
-      <PermissionRowTitleHeader>{children}</PermissionRowTitleHeader>
-      <PermissionRow.ControlsColumn>
-        <span>Read</span>
-        <span>Write</span>
-      </PermissionRow.ControlsColumn>
-    </PermissionRow>
-  );
-}
-
-const PermissionRowTitleHeader = styled(PermissionRow.TitleColumn)`
-  font-weight: bold;
-`;

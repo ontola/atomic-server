@@ -1,9 +1,10 @@
 import * as React from 'react';
-import { lazy, Suspense, useState, useMemo, useEffect } from 'react';
+import { lazy, Suspense, useState, useMemo } from 'react';
+import { useOnValueChange } from '@tomic/ui/helpers/useOnValueChange';
 import { createRoute } from '@tanstack/react-router';
 import { HexColorPicker } from 'react-colorful';
 import { ContainerNarrow } from '../components/Containers';
-import { Button } from '@tomic/ui/components/Button';
+import { SegmentedControl } from '../components/SegmentedControl';
 import { useSettings } from '../helpers/AppSettings';
 import { DarkModeOption } from '../helpers/useDarkMode';
 import { Column, Row } from '@tomic/ui/components/Row';
@@ -114,24 +115,25 @@ const AppSettings: React.FunctionComponent = () => {
   const { locale, setLocale } = useLocale();
   const { q, section, drive } = AppSettingsRoute.useSearch();
   const [searchQuery, setSearchQuery] = useState(q ?? '');
-  useEffect(() => setSearchQuery(q ?? ''), [q]);
+  useOnValueChange(() => setSearchQuery(q ?? ''), [q]);
 
   const { enabledPanels, enablePanel, disablePanel } = usePanelList();
-
-  const changePanelPref = (panel: Panel) => (state: boolean) => {
-    if (state) {
-      enablePanel(panel);
-    } else {
-      disablePanel(panel);
-    }
-  };
+  const panelPreferences: [Panel, string][] = [
+    [Panel.GettingStarted, 'Show Getting started panel'],
+    [Panel.Messages, 'Show Messages panel'],
+    [Panel.Favorites, 'Show Favorites panel'],
+    [Panel.SharedWithMe, 'Show Shared with me panel'],
+    [Panel.Apps, 'Show Apps panel'],
+    [Panel.Ontologies, 'Show Ontologies panel'],
+    [Panel.AIChats, 'Show AI Chats panel'],
+  ];
 
   // In the Flutter embed only part of the page applies (embed/settings.ts).
   const show = showAppearanceOption;
 
   // One section open at a time; `?section=` picks the first.
   const [openSection, setOpenSection] = useState<string | undefined>(section);
-  useEffect(() => setOpenSection(section), [section]);
+  useOnValueChange(() => setOpenSection(section), [section]);
 
   const searchContext = useMemo(
     () => ({
@@ -206,45 +208,39 @@ const AppSettings: React.FunctionComponent = () => {
                 <Column gap='1rem'>
                   {show('theme') && (
                     <SettingField label='Theme'>
-                      <Row>
-                        <Button
-                          subtle={!(darkModeSetting === DarkModeOption.auto)}
-                          onClick={() => setDarkMode(undefined)}
-                          title="Use the browser's / OS dark mode settings"
-                        >
-                          Auto
-                        </Button>
-                        <Button
-                          subtle={!(darkModeSetting === DarkModeOption.always)}
-                          onClick={() => setDarkMode(true)}
-                        >
-                          Dark
-                        </Button>
-                        <Button
-                          subtle={!(darkModeSetting === DarkModeOption.never)}
-                          onClick={() => setDarkMode(false)}
-                        >
-                          Light
-                        </Button>
-                      </Row>
+                      <SegmentedControl
+                        aria-label='Theme'
+                        value={darkModeSetting}
+                        options={[
+                          {
+                            value: DarkModeOption.auto,
+                            label: 'Auto',
+                            title: "Use the browser's / OS dark mode settings",
+                          },
+                          { value: DarkModeOption.always, label: 'Dark' },
+                          { value: DarkModeOption.never, label: 'Light' },
+                        ]}
+                        onChange={mode =>
+                          setDarkMode(
+                            mode === DarkModeOption.auto
+                              ? undefined
+                              : mode === DarkModeOption.always,
+                          )
+                        }
+                      />
                     </SettingField>
                   )}
                   {show('navbarPosition') && (
                     <SettingField label='NavBar position'>
-                      <Row>
-                        <Button
-                          subtle={!navbarTop}
-                          onClick={() => setNavbarTop(true)}
-                        >
-                          Top
-                        </Button>
-                        <Button
-                          subtle={navbarTop}
-                          onClick={() => setNavbarTop(false)}
-                        >
-                          Bottom
-                        </Button>
-                      </Row>
+                      <SegmentedControl
+                        aria-label='NavBar position'
+                        value={navbarTop ? 'top' : 'bottom'}
+                        options={[
+                          { value: 'top', label: 'Top' },
+                          { value: 'bottom', label: 'Bottom' },
+                        ]}
+                        onChange={position => setNavbarTop(position === 'top')}
+                      />
                     </SettingField>
                   )}
                   {show('mainColor') && (
@@ -288,52 +284,18 @@ const AppSettings: React.FunctionComponent = () => {
                     label={show('panels') ? 'Panels & Templates' : 'Templates'}
                   >
                     <Column gap='0.5rem'>
-                      {show('panels') && (
-                        <>
+                      {show('panels') &&
+                        panelPreferences.map(([panel, label]) => (
                           <SettingCheckbox
-                            checked={enabledPanels.has(Panel.GettingStarted)}
-                            onChange={changePanelPref(Panel.GettingStarted)}
+                            key={panel}
+                            checked={enabledPanels.has(panel)}
+                            onChange={enabled =>
+                              enabled ? enablePanel(panel) : disablePanel(panel)
+                            }
                           >
-                            Show Getting started panel
+                            {label}
                           </SettingCheckbox>
-                          <SettingCheckbox
-                            checked={enabledPanels.has(Panel.Messages)}
-                            onChange={changePanelPref(Panel.Messages)}
-                          >
-                            Show Messages panel
-                          </SettingCheckbox>
-                          <SettingCheckbox
-                            checked={enabledPanels.has(Panel.Favorites)}
-                            onChange={changePanelPref(Panel.Favorites)}
-                          >
-                            Show Favorites panel
-                          </SettingCheckbox>
-                          <SettingCheckbox
-                            checked={enabledPanels.has(Panel.SharedWithMe)}
-                            onChange={changePanelPref(Panel.SharedWithMe)}
-                          >
-                            Show Shared with me panel
-                          </SettingCheckbox>
-                          <SettingCheckbox
-                            checked={enabledPanels.has(Panel.Apps)}
-                            onChange={changePanelPref(Panel.Apps)}
-                          >
-                            Show Apps panel
-                          </SettingCheckbox>
-                          <SettingCheckbox
-                            checked={enabledPanels.has(Panel.Ontologies)}
-                            onChange={changePanelPref(Panel.Ontologies)}
-                          >
-                            Show Ontologies panel
-                          </SettingCheckbox>
-                          <SettingCheckbox
-                            checked={enabledPanels.has(Panel.AIChats)}
-                            onChange={changePanelPref(Panel.AIChats)}
-                          >
-                            Show AI Chats panel
-                          </SettingCheckbox>
-                        </>
-                      )}
+                        ))}
                       {show('hideTemplates') && (
                         <SettingCheckbox
                           checked={hideTemplates}

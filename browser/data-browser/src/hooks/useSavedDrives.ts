@@ -1,4 +1,5 @@
 import { urls } from '@tomic/react';
+import { sameDrive } from '../helpers/driveSubjects';
 import { usePrivateDriveList } from './usePrivateDriveList';
 
 /**
@@ -11,5 +12,5 @@ export function useSavedDrives(): [
   add: (drive: string) => void,
   remove: (drive: string) => void,
 ] {
-  return usePrivateDriveList(urls.properties.drives);
+  return usePrivateDriveList(urls.properties.drives, sameDrive);
 }

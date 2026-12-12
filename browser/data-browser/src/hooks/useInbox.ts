@@ -25,7 +25,7 @@ export function useInbox(): {
   loading: boolean;
   privateDrive: string | undefined;
 } {
-  const { privateDrive } = usePrivateDrive();
+  const { privateDrive, loading: resolvingDrive } = usePrivateDrive();
   const { collection, ready, invalidateCollection } = useCollection(
     {
       property: core.properties.isA,
@@ -55,7 +55,9 @@ export function useInbox(): {
     items,
     unread: items.filter(isUnread).length,
     ready: isReady,
-    loading: !isReady || [...resources.values()].some(r => r.loading),
+    loading: privateDrive
+      ? !ready || [...resources.values()].some(r => r.loading)
+      : resolvingDrive,
     privateDrive,
   };
 }

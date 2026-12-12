@@ -13,6 +13,14 @@ export function MeetingAttendees({
 }): React.JSX.Element | null {
   const { participants } = useMeetingParticipants(subject);
 
+  return <ParticipantAvatars participants={participants} />;
+}
+
+export function ParticipantAvatars({
+  participants,
+}: {
+  participants: string[];
+}) {
   if (participants.length === 0) return null;
 
   return (

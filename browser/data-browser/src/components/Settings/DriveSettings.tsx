@@ -1,19 +1,11 @@
-import { server, useStore } from '@tomic/react';
-import { useId, useState, type JSX } from 'react';
+import { server } from '@tomic/react';
+import { useRef, useState, type JSX } from 'react';
 import { Button } from '@components/Button';
-import { ErrorLook } from '@components/ErrorLook';
+import { OpenAddressForm } from '@components/forms/OpenAddressForm';
 import { Column, Row } from '@components/Row';
 import { DrivesCard } from '@components/Drives/DrivesCard';
 import { NewInstanceButton } from '@components/NewInstanceButton';
-import {
-  InputStyled,
-  InputWrapper,
-  LabelStyled,
-} from '@components/forms/InputStyles';
-import { useAccountDriveCatalog } from '@hooks/useAccountDriveCatalog';
-import { useDriveHistory } from '@hooks/useDriveHistory';
-import { usePrivateDrive } from '@hooks/usePrivateDrive';
-import { useSavedDrives } from '@hooks/useSavedDrives';
+import { useDriveLists } from '@hooks/useAllDrives';
 import { constructOpenURL } from '@helpers/navigation';
 import { useSettings } from '@helpers/AppSettings';
 import { useNavigateWithTransition } from '@hooks/useNavigateWithTransition';
@@ -39,42 +31,21 @@ export function DriveSettings(): JSX.Element {
 function DriveLists(): JSX.Element {
   const { drive, setDrive } = useSettings();
   const navigate = useNavigateWithTransition();
-  const { privateDrive } = usePrivateDrive();
-  const [savedDrives] = useSavedDrives();
-  const [history, addToHistory, removeFromHistory] =
-    useDriveHistory(savedDrives);
+  const {
+    privateDrive,
+    myDrives,
+    recentDrives,
+    favorite,
+    removeFromHistory,
+    catalogName,
+  } = useDriveLists();
 
-  // One list, with the private drive pinned to the top of it.
-  const catalog = useAccountDriveCatalog(
-    privateDrive ? [privateDrive, ...savedDrives] : savedDrives,
-  );
-  const myDrives = catalog.subjects;
-  // Still kept out of Recently visited: it is not somewhere you happened to go.
-  const recentDrives = history.filter(
-    subject =>
-      subject !== privateDrive &&
-      !catalog.removed.includes(subject) &&
-      !myDrives.includes(subject),
-  );
-
-  const driveUrlId = useId();
-  const [driveInput, setDriveInput] = useState('');
-  const [driveErr, setDriveErr] = useState<Error | undefined>();
+  const openButton = useRef<HTMLButtonElement>(null);
   const [showDriveUrl, setShowDriveUrl] = useState(false);
-  const store = useStore();
 
   function handleSetDrive(url: string) {
     setDrive(url);
-    addToHistory(url);
     navigate(constructOpenURL(url));
-  }
-
-  function handleOpenDriveInput() {
-    try {
-      handleSetDrive(driveInput);
-    } catch (e) {
-      setDriveErr(e as Error);
-    }
   }
 
   return (
@@ -96,53 +67,31 @@ function DriveLists(): JSX.Element {
             />
             <Button
               subtle
-              aria-label='Open a drive by URL'
-              title='Open a drive by URL or DID'
+              ref={openButton}
+              aria-label={showDriveUrl ? 'Cancel' : 'Open a drive by URL'}
+              title={showDriveUrl ? undefined : 'Open a drive by URL or DID'}
               onClick={() => setShowDriveUrl(open => !open)}
               aria-expanded={showDriveUrl}
               data-test='open-drive-by-url'
             >
-              Open
+              {showDriveUrl ? 'Cancel' : 'Open'}
             </Button>
           </Row>
           {showDriveUrl && (
-            <div>
-              <LabelStyled htmlFor={driveUrlId}>
-                Open a drive by URL or DID
-              </LabelStyled>
-              <Row>
-                <InputWrapper>
-                  <InputStyled
-                    id={driveUrlId}
-                    data-testid='drive-url-input'
-                    value={driveInput}
-                    onChange={e => setDriveInput(e.target.value)}
-                    placeholder='Enter a Drive DID or URL'
-                    autoFocus
-                  />
-                </InputWrapper>
-                <Button
-                  onClick={handleOpenDriveInput}
-                  disabled={!driveInput || drive === driveInput}
-                  data-test='drive-url-save'
-                >
-                  Open
-                </Button>
-              </Row>
-              {driveErr && <ErrorLook>{driveErr.message}</ErrorLook>}
-            </div>
+            <OpenAddressForm
+              kind='drive'
+              current={drive}
+              onOpen={handleSetDrive}
+              onDismiss={() => {
+                setShowDriveUrl(false);
+                openButton.current?.focus();
+              }}
+            />
           )}
           <DrivesCard
             drives={myDrives}
-            labels={Object.fromEntries(
-              catalog.entries
-                .filter(
-                  e =>
-                    e.drive_name &&
-                    !store.resources.get(e.drive_subject)?.isReady(),
-                )
-                .map(e => [e.drive_subject, e.drive_name!]),
-            )}
+            getLabel={catalogName}
+            favorite={favorite}
             testId='my-drives'
             privateDrive={privateDrive}
             onDriveSelect={handleSetDrive}
@@ -157,6 +106,7 @@ function DriveLists(): JSX.Element {
         >
           <DrivesCard
             drives={recentDrives}
+            favorite={favorite}
             onDriveSelect={handleSetDrive}
             onDriveRemove={removeFromHistory}
           />

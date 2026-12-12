@@ -1,6 +1,7 @@
 import { Datatype, core, useCanWrite, type Server } from '@tomic/react';
 import { ContainerNarrow } from '@tomic/ui/components/Containers';
 import { Button } from '@tomic/ui/components/Button';
+import { sameDrive } from '@helpers/driveSubjects';
 import { useSettings } from '@helpers/AppSettings';
 import { ResourcePageProps } from '../ResourcePage';
 import { EditableTitle } from '@tomic/resource-ui/components/EditableTitle';
@@ -19,7 +20,7 @@ import { useDialog } from '@tomic/ui/components/Dialog/useDialog';
 import { FaGear } from 'react-icons/fa6';
 import { useEffect, useState, type JSX } from 'react';
 import { useVectorIndexStatus } from '@hooks/useVectorIndexStatus';
-import { useSavedDriveToggle } from '@hooks/useSavedDriveToggle';
+import { useSavedDrives } from '@hooks/useSavedDrives';
 import { useDriveHistory } from '@hooks/useDriveHistory';
 import { usePrivateDrive } from '@hooks/usePrivateDrive';
 import { VectorIndexingIndicator } from '@components/VectorIndexingIndicator';
@@ -38,7 +39,7 @@ import {
 
 /** A View for Drives, which function similar to a homepage or dashboard. */
 function DrivePage({ resource }: ResourcePageProps<Server.Drive>): JSX.Element {
-  const { drive: baseURL, setDrive: setBaseURL } = useSettings();
+  const { drive, setDrive } = useSettings();
   const { subjects: subResources, loading } = useVisibleDriveChildren(
     resource.subject,
   );
@@ -55,7 +56,10 @@ function DrivePage({ resource }: ResourcePageProps<Server.Drive>): JSX.Element {
     canEdit && (filling || (empty && subResources.length === 0));
   const isPrivateDrive = useIsPrivateDrive(resource.subject);
   const { privateDrive } = usePrivateDrive();
-  const [isSaved] = useSavedDriveToggle(resource.subject);
+  const [savedDrives] = useSavedDrives();
+  const isSaved = savedDrives.some(subject =>
+    sameDrive(subject, resource.subject),
+  );
   const [, addToHistory] = useDriveHistory();
   const canSave = !!privateDrive && !isPrivateDrive;
 
@@ -72,10 +76,10 @@ function DrivePage({ resource }: ResourcePageProps<Server.Drive>): JSX.Element {
   // renders. It happens when another tab clears the shared `drive` setting
   // under an open one.
   useEffect(() => {
-    if (!baseURL) {
-      setBaseURL(resource.subject);
+    if (!drive) {
+      setDrive(resource.subject);
     }
-  }, [baseURL, setBaseURL, resource.subject]);
+  }, [drive, setDrive, resource.subject]);
 
   return (
     <>
@@ -116,8 +120,8 @@ function DrivePage({ resource }: ResourcePageProps<Server.Drive>): JSX.Element {
                   <FaGear />
                 </IconButton>
                 <DrivePeople />
-                {baseURL !== resource.subject && (
-                  <Button subtle onClick={() => setBaseURL(resource.subject)}>
+                {!sameDrive(resource.subject, drive) && (
+                  <Button subtle onClick={() => setDrive(resource.subject)}>
                     Set as current drive
                   </Button>
                 )}

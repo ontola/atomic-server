@@ -3,6 +3,8 @@ import {
   before,
   contextMenu,
   expandAdvancedMenu,
+  openCurrentDrive,
+  openDriveSettings,
   newResource,
   setTitle,
 } from './test-utils';
@@ -31,7 +33,10 @@ test.describe('tags', () => {
     // Creating the tag also applies it to the resource, so it shows as a chip.
     // Close the popover and open the tag's page via that chip.
     await page.keyboard.press('Escape');
-    await page.getByRole('link', { name: tagName }).click();
+    await page
+      .getByRole('navigation', { name: 'Breadcrumbs' })
+      .getByRole('link', { name: tagName })
+      .click();
 
     // The tag page lists the resources referencing it (ReferenceUsage). On a
     // local-first drive this is only correct if the lookup hits the OPFS index
@@ -41,5 +46,13 @@ test.describe('tags', () => {
     const main = page.getByRole('main');
     await expect(main.getByText(folderTitle)).toBeVisible({ timeout: 15000 });
     await expect(main.getByText('No resources')).toHaveCount(0);
+
+    // The drive's tag list opens the same page as the breadcrumb chip.
+    const url = page.url();
+    await openCurrentDrive(page);
+    const settings = await openDriveSettings(page);
+    await settings.getByRole('link', { name: tagName }).click();
+    await expect(page).toHaveURL(url);
+    await expect(settings).toBeHidden();
   });
 });

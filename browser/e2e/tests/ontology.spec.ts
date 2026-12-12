@@ -71,15 +71,14 @@ test.describe('Ontology', async () => {
 
     // --- Test Start ---
 
-    // Create new Table
+    // Keep hyphens when entering a shortname one character at a time.
     await newResource('ontology', page);
 
-    // Name ontology
     const ontologyName = 'youtube-thumbnail-editor';
-    await inDialog(page, async (dialog, closeDialogWith) => {
-      await dialog.getByPlaceholder('my-ontology').fill(ontologyName);
-      await closeDialogWith('Create');
-    });
+    const shortname = page.getByPlaceholder('my-ontology');
+    await shortname.pressSequentially(ontologyName);
+    await expect(shortname).toHaveValue(ontologyName);
+    await shortname.press('Enter');
 
     await expect(page.locator(`h1:has-text("${ontologyName}")`)).toBeVisible();
 

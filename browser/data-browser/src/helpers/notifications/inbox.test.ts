@@ -1,6 +1,16 @@
-import { describe, expect, it } from 'vitest';
-import { dataBrowser, notifications, type Resource } from '@tomic/react';
-import { dedupeBySource, groupNotifications, isUnread } from './inbox';
+import { describe, expect, it, vi } from 'vitest';
+import {
+  dataBrowser,
+  notifications,
+  type Resource,
+  type Store,
+} from '@tomic/react';
+import {
+  dedupeBySource,
+  groupNotifications,
+  isUnread,
+  opensComments,
+} from './inbox';
 
 const fake = (
   subject: string,
@@ -26,6 +36,44 @@ const fake = (
       })[prop],
     getCreatedAt: () => undefined,
   }) as unknown as Resource;
+
+describe('opensComments', () => {
+  const reply = (source?: string) =>
+    groupNotifications([
+      fake('n', { about: 'target', kind: 'reply', source }),
+    ])[0];
+
+  it('distinguishes a reply on a chat log page from a reply in a chat', async () => {
+    const getResource = vi
+      .fn()
+      .mockResolvedValueOnce(fake('page', { about: 'target' }))
+      .mockResolvedValueOnce(fake('page', {}));
+    const store = { getResource } as unknown as Store;
+    const group = reply('page#a1b-1234abcd');
+    expect(await opensComments(store, group)).toBe(true);
+    expect(getResource).toHaveBeenCalledWith('page');
+    expect(await opensComments(store, group)).toBe(false);
+  });
+
+  it('recognizes a legacy reply only when it belongs to this thread', async () => {
+    const getResource = vi
+      .fn()
+      .mockResolvedValueOnce(fake('message', { about: 'target' }))
+      .mockResolvedValueOnce(fake('message', { about: 'elsewhere' }));
+    const store = { getResource } as unknown as Store;
+    expect(await opensComments(store, reply('message'))).toBe(true);
+    expect(getResource).toHaveBeenCalledWith('message');
+    expect(await opensComments(store, reply('message'))).toBe(false);
+  });
+
+  it('can open the target alone if the reply is unavailable', async () => {
+    const getResource = vi.fn().mockRejectedValue(new Error('Offline'));
+    const store = { getResource } as unknown as Store;
+    expect(await opensComments(store, reply())).toBe(false);
+    expect(getResource).not.toHaveBeenCalled();
+    expect(await opensComments(store, reply('message'))).toBe(false);
+  });
+});
 
 describe('dedupeBySource', () => {
   it('sorts newest first', () => {

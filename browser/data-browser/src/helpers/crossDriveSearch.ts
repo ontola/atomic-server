@@ -1,4 +1,5 @@
 import { canonicalizeScheme } from '@tomic/lib';
+import { queryUrl } from '@tomic/resource-ui/helpers/queryUrl';
 
 /** A result and the drive it was found in. */
 export interface DriveHit {
@@ -68,6 +69,22 @@ export function matchOtherDrive(
   return drives.find(drive => canonicalizeScheme(drive) === root);
 }
 
+/** Pages and sort orders of a query share a row. Keep the original URL
+ * of the first (most recently opened) hit as its navigation target. */
+function recentKey(subject: string): string {
+  const url = queryUrl(subject);
+
+  if (!url) return subject;
+
+  for (const key of ['current_page', 'page_size', 'sort_by', 'sort_desc']) {
+    url.searchParams.delete(key);
+  }
+
+  url.searchParams.sort();
+
+  return url.href;
+}
+
 /**
  * Recently opened resources of all drives. The current drive keeps its top
  * `currentFirst`, then the other drives take turns (their lists have no
@@ -93,9 +110,11 @@ export function mergeRecents(
   const seen = new Set<string>();
 
   return [...head, ...turns, ...tail].filter(({ subject }) => {
-    if (seen.has(subject)) return false;
+    const key = recentKey(subject);
 
-    seen.add(subject);
+    if (seen.has(key)) return false;
+
+    seen.add(key);
 
     return true;
   });

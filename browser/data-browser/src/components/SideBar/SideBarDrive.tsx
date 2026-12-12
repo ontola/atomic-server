@@ -1,3 +1,4 @@
+import { sameDrive } from '../../helpers/driveSubjects';
 import { driveDisplayName } from '../../helpers/driveDisplayName';
 import {
   dataBrowser,
@@ -242,7 +243,9 @@ const TitleButton = styled(Button)<{ current?: boolean }>`
   }
 `;
 
-const SwitcherButton = styled(IconButton)`
+const SwitcherButton = styled(IconButton).attrs<{
+  'data-sidebar-drive-switcher'?: string;
+}>({ 'data-sidebar-drive-switcher': '' })`
   align-self: stretch;
   height: auto;
   width: auto;
@@ -298,7 +301,7 @@ function DriveTitleLink({
   return (
     <TitleButton
       clean
-      current={drive === currentSubject}
+      current={sameDrive(drive, currentSubject)}
       title={`Open ${driveName}`}
       aria-label={`Open ${driveName}`}
       data-testid='sidebar-drive-open'

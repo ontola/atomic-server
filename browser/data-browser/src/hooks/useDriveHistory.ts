@@ -1,5 +1,6 @@
 import { useCallback, useMemo } from 'react';
 import { useSettings } from '../helpers/AppSettings';
+import { distinctDrives, sameDrive } from '../helpers/driveSubjects';
 import { useLocalStorage } from '@tomic/resource-ui/hooks/useLocalStorage';
 
 const MAX_DRIVE_HISTORY = 5;
@@ -20,7 +21,7 @@ try {
 }
 
 export function useDriveHistory(
-  filter: string[] = [],
+  filter: string[] = EMPTY,
   limit = Number.MAX_VALUE,
 ): [
   driveHistory: string[],
@@ -47,10 +48,7 @@ export function useDriveHistory(
           return prev;
         }
 
-        return [drive, ...prev.filter(d => d !== drive)].slice(
-          0,
-          MAX_DRIVE_HISTORY,
-        );
+        return distinctDrives([drive, ...prev]).slice(0, MAX_DRIVE_HISTORY);
       });
     },
     [setDriveHistory, agentSubject],
@@ -62,13 +60,13 @@ export function useDriveHistory(
         return;
       }
 
-      setDriveHistory(prev => prev.filter(d => d !== drive));
+      setDriveHistory(prev => prev.filter(d => !sameDrive(d, drive)));
     },
     [setDriveHistory, agentSubject],
   );
 
   const slicedAndFilteredHistory = useMemo(
-    () => driveHistory.slice(0, limit).filter(d => !filter.includes(d)),
+    () => distinctDrives(driveHistory.slice(0, limit), filter),
     [driveHistory, filter, limit],
   );
 

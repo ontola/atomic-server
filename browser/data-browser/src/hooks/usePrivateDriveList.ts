@@ -18,6 +18,7 @@ const arrayOpts = { commit: true } as const;
  */
 export function usePrivateDriveList(
   property: string,
+  equals: (a: string, b: string) => boolean = Object.is,
 ): [
   list: string[],
   add: (subject: string) => void,
@@ -51,24 +52,21 @@ export function usePrivateDriveList(
 
   const add = useCallback(
     (subject: string) => {
-      if (list.includes(subject)) {
+      if (list.some(item => equals(item, subject))) {
         return;
       }
 
       persist([...list, subject]);
     },
-    [list, persist],
+    [list, persist, equals],
   );
 
   const remove = useCallback(
     (subject: string) => {
-      if (!list.includes(subject)) {
-        return;
-      }
-
-      persist(list.filter(s => s !== subject));
+      const next = list.filter(item => !equals(item, subject));
+      if (next.length !== list.length) persist(next);
     },
-    [list, persist],
+    [list, persist, equals],
   );
 
   return [privateDrive ? list : [], add, remove];

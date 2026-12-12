@@ -5,7 +5,7 @@ import { useFilePreviewSizeLimit } from '../../hooks/useFilePreviewSizeLimit.js'
 import { useFileImageTransitionStyles } from './useFileImageTransitionStyles.js';
 import { useFileInfo } from '../../hooks/useFile.js';
 import { Thumbnail } from '../../components/Thumbnail.js';
-import { isImageFile, isTextFile } from './fileTypeUtils.js';
+import { getFilePreviewKind, normalizedMimeType } from './fileTypeUtils.js';
 import { styled } from 'styled-components';
 import { InnerWrapper } from '../FolderPage/GridItem/components.js';
 import { TextPreview } from './TextPreview.js';
@@ -23,8 +23,9 @@ export function FilePreviewThumbnail(
 ): JSX.Element {
   return (
     <ErrorBoundary
+      key={props.resource.subject}
       FallBackComponent={() => (
-        <TextWrapper error>
+        <TextWrapper $error>
           <Row gap='1ch' center>
             <FaTriangleExclamation />
             Could not display file preview.
@@ -40,23 +41,40 @@ export function FilePreviewThumbnail(
 function FilePreviewThumbnailInner({
   resource,
 }: FilePreviewThumbnailProps): JSX.Element {
-  const { downloadUrl, mimeType, bytes, loading } = useFileInfo(resource);
+  const file = useFileInfo(resource);
   const previewSizeLimit = useFilePreviewSizeLimit();
   const transitionStyles = useFileImageTransitionStyles(resource.subject);
 
-  if (loading) {
+  if (file.loading) {
     return <TextWrapper>Loading...</TextWrapper>;
   }
 
-  if (bytes >= previewSizeLimit) {
-    return <TextWrapper>To large for preview</TextWrapper>;
+  const { downloadUrl, mimeType } = file;
+  const kind = getFilePreviewKind(file, 'thumbnail', previewSizeLimit);
+
+  if (kind === 'too-large') {
+    return <TextWrapper>Too large for preview</TextWrapper>;
   }
 
-  if (isImageFile(mimeType)) {
+  if (kind === 'image') {
+    // The responsive image component requires an exact MIME match.
+    if (mimeType !== normalizedMimeType(mimeType)) {
+      return (
+        <InnerWrapper>
+          <ImagePreview
+            alt=''
+            loading='lazy'
+            src={downloadUrl}
+            style={transitionStyles}
+          />
+        </InnerWrapper>
+      );
+    }
+
     return <Thumbnail subject={resource.subject} style={transitionStyles} />;
   }
 
-  if (isTextFile(mimeType)) {
+  if (kind === 'text') {
     return (
       <StyledTextPreview
         nestedInLink
@@ -69,11 +87,19 @@ function FilePreviewThumbnailInner({
   return <TextWrapper>No preview available</TextWrapper>;
 }
 
-const TextWrapper = styled(InnerWrapper)<{ error?: boolean }>`
+const ImagePreview = styled.img`
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+`;
+
+const TextWrapper = styled(InnerWrapper)<{ $error?: boolean }>`
   display: grid;
   place-items: center;
+  padding: 0.5rem;
+  text-align: center;
   color: ${p =>
-    p.error
+    p.$error
       ? resourceTheme(p.theme).colors.alert
       : resourceTheme(p.theme).colors.textLight};
 `;
@@ -81,9 +107,13 @@ const TextWrapper = styled(InnerWrapper)<{ error?: boolean }>`
 const StyledTextPreview = styled(TextPreview)`
   padding: ${p => resourceTheme(p.theme).size()};
   color: ${p => resourceTheme(p.theme).colors.textLight};
+  font-size: 0.875rem;
+  line-height: 1.4;
+  margin: 0;
 
-  &:is(pre) {
-    padding: 0;
-    padding-inline: ${p => resourceTheme(p.theme).size()};
+  :is(h1, h2, h3, h4, h5, h6) {
+    font-size: 1rem;
+    line-height: 1.25;
+    margin-bottom: 0.5rem;
   }
 `;

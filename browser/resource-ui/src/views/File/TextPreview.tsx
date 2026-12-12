@@ -1,6 +1,7 @@
 import { useState, useEffect, type JSX } from 'react';
 import { styled } from 'styled-components';
 import Markdown from '../../components/datatypes/Markdown.js';
+import { normalizedMimeType } from './fileTypeUtils.js';
 
 interface TextPreviewProps {
   downloadUrl: string;
@@ -9,55 +10,68 @@ interface TextPreviewProps {
   nestedInLink?: boolean;
 }
 
-const fetchFile = async (
-  url: string,
-  signal: AbortSignal,
-  mimeType: string,
-) => {
-  const res = await fetch(url, {
-    credentials: 'include',
-    headers: {
-      Accept: mimeType,
-    },
-    signal,
-  });
+export function TextPreview(props: TextPreviewProps): JSX.Element {
+  return (
+    <TextContent key={`${props.downloadUrl}:${props.mimeType}`} {...props} />
+  );
+}
 
-  return res.text();
-};
-
-export function TextPreview({
+function TextContent({
   downloadUrl,
   mimeType,
   className,
   nestedInLink = false,
-}: TextPreviewProps): JSX.Element {
-  const [data, setData] = useState('');
+}: TextPreviewProps) {
+  const [data, setData] = useState<string | null>();
 
   useEffect(() => {
     if (!downloadUrl) return;
 
-    const abortController = new AbortController();
+    const controller = new AbortController();
+    const { signal } = controller;
 
-    fetchFile(downloadUrl, abortController.signal, mimeType)
-      .then(res => setData(res))
-      .catch(e => {
-        if (e.name !== /* @wc-ignore */ 'AbortError') throw e;
+    fetch(downloadUrl, {
+      credentials: 'include',
+      headers: { Accept: mimeType },
+      signal,
+    })
+      .then(response => (response.ok ? response.text() : null))
+      .catch(() => null)
+      .then(text => {
+        if (!signal.aborted) setData(text);
       });
 
-    return () => abortController.abort();
-  }, [downloadUrl]);
+    return () => controller.abort();
+  }, [downloadUrl, mimeType]);
 
-  if (mimeType === 'text/markdown') {
+  if (data === undefined) {
     return (
-      <div className={className}>
-        <Markdown text={data} nestedInLink={nestedInLink} />
+      <div className={className} role='status'>
+        Loading...
       </div>
     );
   }
 
-  return <Wrapper className={className}>{data}</Wrapper>;
+  if (data === null) {
+    return <div className={className}>Could not display file preview.</div>;
+  }
+
+  // A thumbnail only shows the first few lines. Never nest a Read more
+  // button inside the link or file picker button that opens the file.
+  const text = nestedInLink ? data.slice(0, 1000) : data;
+
+  if (normalizedMimeType(mimeType) === 'text/markdown') {
+    return (
+      <div className={className}>
+        <Markdown text={text} nestedInLink={nestedInLink} />
+      </div>
+    );
+  }
+
+  return <Wrapper className={className}>{text}</Wrapper>;
 }
 
 const Wrapper = styled.pre`
   white-space: pre-wrap;
+  overflow-wrap: anywhere;
 `;

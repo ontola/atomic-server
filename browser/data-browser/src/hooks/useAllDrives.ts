@@ -1,40 +1,70 @@
+import { sameDrive } from '../helpers/driveSubjects';
 import { canonicalizeScheme } from '@tomic/lib';
 import { useAccountDriveCatalog } from './useAccountDriveCatalog';
 import { useDriveHistory } from './useDriveHistory';
 import { usePrivateDrive } from './usePrivateDrive';
 import { useSavedDrives } from './useSavedDrives';
 
-/**
- * Every drive the drive switcher can show, without its cap: the private drive,
- * the saved drives, the account catalog and the recently opened drives (which
- * covers unhosted drives that were never saved). Account-removed drives are
- * left out, and no drive appears twice under another spelling.
+/** Settings, the drive switcher and search use the same drive membership.
+ * The personal home stays pinned even if its account pointer was removed.
  */
-export function useAllDrives(): string[] {
+export function useDriveLists(historyLimit?: number) {
   const { privateDrive } = usePrivateDrive();
-  const [savedDrives] = useSavedDrives();
-  const [history] = useDriveHistory(savedDrives);
-  const catalog = useAccountDriveCatalog(
+  const [savedDrives, save, unsave] = useSavedDrives();
+  const { subjects, entries, removed } = useAccountDriveCatalog(
     privateDrive ? [privateDrive, ...savedDrives] : savedDrives,
   );
-  const removed = new Set(catalog.removed.map(canonicalizeScheme));
-  const seen = new Set<string>();
-  const result: string[] = [];
+  const myDrives =
+    privateDrive && subjects[0] !== privateDrive
+      ? [privateDrive, ...subjects]
+      : subjects;
+  const [recentDrives, addToHistory, removeFromHistory] = useDriveHistory(
+    [...myDrives, ...removed],
+    historyLimit,
+  );
+  const names = new Map(
+    entries.map(entry => [
+      canonicalizeScheme(entry.drive_subject),
+      entry.drive_name,
+    ]),
+  );
 
-  for (const subject of [
-    ...(privateDrive ? [privateDrive] : []),
-    ...catalog.subjects,
-    ...history,
-  ]) {
-    const key = canonicalizeScheme(subject);
+  const savedIds = new Set(savedDrives.map(canonicalizeScheme));
 
-    if (seen.has(key) || (removed.has(key) && subject !== privateDrive)) {
-      continue;
-    }
+  // Read the saved list once for the whole screen. Toggling a star moves
+  // the drive between saved and recent without opening it.
+  function favorite(subject: string) {
+    if (sameDrive(subject, privateDrive)) return;
+    const saved = savedIds.has(canonicalizeScheme(subject));
 
-    seen.add(key);
-    result.push(subject);
+    return {
+      saved,
+      toggle() {
+        if (saved) {
+          unsave(subject);
+          addToHistory(subject);
+        } else {
+          save(subject);
+          removeFromHistory(subject);
+        }
+      },
+    };
   }
 
-  return result;
+  return {
+    privateDrive,
+    myDrives,
+    recentDrives,
+    favorite,
+    removeFromHistory,
+    catalogName: (subject: string) =>
+      names.get(canonicalizeScheme(subject)) ?? undefined,
+  };
+}
+
+/** Search includes drives beyond the switcher's visible rows. */
+export function useAllDrives(): string[] {
+  const { myDrives, recentDrives } = useDriveLists();
+
+  return [...myDrives, ...recentDrives];
 }

@@ -1,68 +1,49 @@
 import { useArray, useString, core, collections } from '@tomic/react';
-import { FC, PropsWithChildren, useState, type JSX } from 'react';
+import { useState, type JSX } from 'react';
 
 import Markdown from '../../components/datatypes/Markdown';
 import { CardInsideFull, CardRow } from '../../components/Card';
 import { ResourceInline } from '../ResourceInline';
 import { CardViewProps } from './CardViewProps';
 import { Button } from '@tomic/ui/components/Button';
-import { ResourceCardTitle } from './ResourceCardTitle';
-import { Column } from '@tomic/ui/components/Row';
+import { ResourceCardLayout } from './ResourceCardLayout';
 import { styled } from 'styled-components';
+import { useQueryTitle } from '@tomic/resource-ui/hooks/useQueryTitle';
 
 const MAX_COUNT = 5;
 
-/**
- * Renders a Resource and all its Properties in a random order. Title
- * (shortname) is rendered prominently at the top.
- */
 function CollectionCard({ resource, small }: CardViewProps): JSX.Element {
+  const queryTitle = useQueryTitle(resource);
   const [description] = useString(resource, core.properties.description);
   const [members] = useArray(resource, collections.properties.members);
-  const [showAll, setShowMore] = useState(false);
-
-  const tooMany = members.length > MAX_COUNT;
-  let subjects = members;
-
-  if (!showAll && tooMany) {
-    subjects = subjects.slice(0, MAX_COUNT);
-  }
+  const [showAll, setShowAll] = useState(false);
+  const subjects = showAll ? members : members.slice(0, MAX_COUNT);
 
   return (
-    <Column gap='0.5rem'>
-      <ResourceCardTitle resource={resource} />
+    <ResourceCardLayout resource={resource} alternateTitle={queryTitle}>
       {description && <Markdown text={description} />}
-      <Show show={!small}>
-        {subjects.length === 0 ? (
-          <Empty>No resources</Empty>
-        ) : (
-          <CardInsideFull>
-            {subjects.map(member => {
-              return (
-                <CardRow key={member}>
-                  <ResourceInline subject={member} />
-                </CardRow>
-              );
-            })}
-            {tooMany && (
-              <CardRow>
-                <Button clean onClick={() => setShowMore(!showAll)}>
-                  {showAll
-                    ? 'show less'
-                    : `show ${members.length - MAX_COUNT} more`}
-                </Button>
-              </CardRow>
-            )}
-          </CardInsideFull>
-        )}
-      </Show>
-    </Column>
+      {!small && subjects.length === 0 && <Empty>No resources</Empty>}
+      {!small && subjects.length > 0 && (
+        <CardInsideFull>
+          {subjects.map(member => (
+            <CardRow key={member}>
+              <ResourceInline subject={member} />
+            </CardRow>
+          ))}
+          {members.length > MAX_COUNT && (
+            <CardRow>
+              <Button clean onClick={() => setShowAll(!showAll)}>
+                {showAll
+                  ? 'show less'
+                  : `show ${members.length - MAX_COUNT} more`}
+              </Button>
+            </CardRow>
+          )}
+        </CardInsideFull>
+      )}
+    </ResourceCardLayout>
   );
 }
-
-const Show: FC<PropsWithChildren<{ show: boolean }>> = ({ show, children }) => {
-  return show ? children : null;
-};
 
 const Empty = styled.span`
   color: ${({ theme }) => theme.colors.textLight};

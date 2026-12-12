@@ -848,6 +848,31 @@ describe('resource.ts', () => {
     off();
   });
 
+  it('keeps document text in order across a title change without a version per keystroke', async ({
+    expect,
+  }) => {
+    const r = new Resource('https://example.com/doc-history');
+    const doc = r.getLoroDoc()!;
+    const body = doc.getMap('doc');
+    body.set('text', 'Draft');
+    doc.commit();
+    await r.set('https://atomicdata.dev/properties/name', 'Report', false);
+    doc.commit({ message: 'c-title' });
+    body.set('text', 'Revis');
+    doc.commit();
+    body.set('text', 'Revised');
+    doc.commit();
+
+    const versions = r.getLoroHistory();
+    expect(versions.map(v => v.containers.get('doc'))).toEqual([
+      { text: 'Draft' },
+      { text: 'Draft' },
+      { text: 'Revised' },
+    ]);
+    expect(versions[1].token).toBe('c-title');
+    expect(versions[2].token).toBeFalsy();
+  });
+
   /**
    * Regression: the resource history page used to read only `getMap('properties')`,
    * so a Document's body content (which loro-prosemirror writes into a separate

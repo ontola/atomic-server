@@ -1,4 +1,3 @@
-import { useEffect, useState } from 'react';
 import { useNavigateWithTransition } from '../hooks/useNavigateWithTransition';
 import { useLocation, useSearch } from '@tanstack/react-router';
 import { paths } from '../routes/paths';
@@ -58,52 +57,4 @@ export function useCurrentSubject(
   }
 
   return [subjectQ, handleSetSubject];
-}
-
-/** Hook for getting and setting a query param from the current Subject */
-export function useSubjectParam(
-  key: string,
-): [string | undefined, (subject?: string) => void] {
-  const [subject, setSubject] = useCurrentSubject();
-  const [params, setParams] = useState<URLSearchParams | undefined>(undefined);
-
-  useEffect(() => {
-    if (subject) {
-      setParams(new URL(subject).searchParams);
-    } else {
-      setParams(undefined);
-    }
-  }, [subject]);
-
-  function setVal(newVal: string | undefined) {
-    if (!params || !subject) {
-      return;
-    }
-
-    if (newVal === undefined) {
-      params.delete(key);
-    } else {
-      params.set(key, newVal);
-    }
-
-    const newUrl = new URL(subject);
-
-    if (newVal) {
-      newUrl.searchParams.set(key, newVal);
-    }
-
-    if (newVal === undefined || newVal === '' || newVal === null) {
-      newUrl.searchParams.delete(key);
-    }
-
-    setSubject(newUrl.href);
-  }
-
-  let returnVal = params?.get(key);
-
-  if (returnVal === null || returnVal === undefined) {
-    returnVal = undefined;
-  }
-
-  return [returnVal, setVal];
 }

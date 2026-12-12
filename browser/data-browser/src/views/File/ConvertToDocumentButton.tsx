@@ -72,13 +72,14 @@ export function ConvertToDocumentButton({
             : 'Could not convert the file.',
         );
       }
-    } finally {
-      setConverting(false);
     }
+
+    setConverting(false);
   };
 
   return (
     <Button
+      subtle
       disabled={converting}
       loading={converting ? 'Converting' : undefined}
       onClick={handleConvert}

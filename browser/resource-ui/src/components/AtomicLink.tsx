@@ -1,12 +1,10 @@
 import { resourceTheme } from '../theme.js';
-import { ReactNode, useCallback, useContext, useEffect, useRef } from 'react';
+import { ReactNode, useContext, useEffect, useRef } from 'react';
 import { isSafeHref } from '@tomic/react';
 import { styled } from 'styled-components';
-import { useResourceNavigation } from '../ResourceUIHost.js';
 import { FaArrowUpRightFromSquare } from 'react-icons/fa6';
 import { ErrorLook } from './ErrorLook.js';
 import { useResourceUIHost } from '../ResourceUIHost.js';
-import { useNavigateWithTransition } from '../ResourceUIHost.js';
 import clsx from 'clsx';
 import { ResourceLinkNavigationContext } from './ResourceLinkNavigationContext.js';
 import { useIsInRTE } from '../hooks/useIsInRTE.js';
@@ -45,20 +43,24 @@ export const AtomicLink: React.FC<React.PropsWithChildren<AtomicLinkProps>> = ({
   onContextMenu,
   ...props
 }) => {
-  const { constructOpenURL, pathToURL } = useResourceNavigation();
-  const { isRunningInTauri } = useResourceUIHost();
+  const {
+    links: { constructOpenURL, pathToURL },
+    isRunningInTauri,
+    navigateWithTransition: navigate,
+  } = useResourceUIHost();
   const onResourceOpen = useContext(ResourceLinkNavigationContext);
   const innerRef = useRef<HTMLAnchorElement>(null);
   const combinedRef = useCombineRefs([ref, innerRef]);
-  const navigate = useNavigateWithTransition();
   const isInRTE = useIsInRTE();
   const { openResourceMenu } = useResourceContextMenu();
 
   // An `href` is whatever a resource said it was. `javascript:` and friends
   // never reach the anchor: the link still renders, just without a target.
   const safeHref = href !== undefined && isSafeHref(href) ? href : undefined;
+  const linkHref =
+    safeHref || subject || (path !== undefined ? pathToURL(path) : undefined);
 
-  const handleContextMenu = (e: React.MouseEvent<HTMLElement>) => {
+  const handleContextMenu = (e: React.MouseEvent<HTMLAnchorElement>) => {
     // Right-clicking a resource link opens the resource context menu (the same
     // actions as the navbar "More" menu) at the cursor. Only for atomic
     // subjects — external `href` / `path` links keep the native menu.
@@ -66,57 +68,15 @@ export const AtomicLink: React.FC<React.PropsWithChildren<AtomicLinkProps>> = ({
       openResourceMenu(subject, e);
     }
 
-    onContextMenu?.(e as React.MouseEvent<HTMLAnchorElement>);
+    onContextMenu?.(e);
   };
-
-  let isOnCurrentPage: boolean;
-
-  const handleClick = async (e: React.MouseEvent<HTMLElement>) => {
-    if (href) {
-      // When there is a regular URL, let the browser handle it
-      return;
-    }
-
-    e.preventDefault();
-
-    if (path) {
-      navigate(path);
-
-      return;
-    }
-
-    if (subject) {
-      if (!isOnCurrentPage) {
-        await navigate(constructOpenURL(subject));
-      }
-
-      onResourceOpen?.();
-    }
-  };
-
-  const constructHref = useCallback(
-    () =>
-      safeHref || subject || (path !== undefined ? pathToURL(path) : undefined),
-    [safeHref, subject, path, pathToURL],
-  );
-
-  let hrefConstructed: string | undefined = constructHref();
-
-  if (isInRTE) {
-    // HACK: The Tiptap editor has an event handler that always opens links in new tabs. We can't disable it so we have to remove the href from links when inside the editor.
-    hrefConstructed = undefined;
-  }
 
   useEffect(() => {
-    if (!innerRef.current) return;
+    if (!isInRTE || !linkHref) return;
 
-    if (!isInRTE) return;
-
-    // HACK: Because we remove the href from the links in the RTE we need to restore them when printing.
+    // Hide the href from Tiptap's open-in-new-tab handler, except when printing.
     const handleBeforePrint = () => {
-      const restored = constructHref();
-
-      if (restored) innerRef.current?.setAttribute('href', restored);
+      innerRef.current?.setAttribute('href', linkHref);
     };
 
     const handleAfterPrint = () => {
@@ -130,7 +90,7 @@ export const AtomicLink: React.FC<React.PropsWithChildren<AtomicLinkProps>> = ({
       window.removeEventListener('beforeprint', handleBeforePrint);
       window.removeEventListener('afterprint', handleAfterPrint);
     };
-  }, [constructHref, isInRTE]);
+  }, [linkHref, isInRTE]);
 
   if (subject === undefined && href === undefined && path === undefined) {
     return (
@@ -140,13 +100,45 @@ export const AtomicLink: React.FC<React.PropsWithChildren<AtomicLinkProps>> = ({
     );
   }
 
-  try {
-    isOnCurrentPage = subject
-      ? window.location.toString() === constructOpenURL(subject)
-      : false;
-  } catch (e) {
-    return <span>{subject}</span>;
+  let target: string | undefined;
+  let targetHref: string | undefined;
+
+  if (subject) {
+    try {
+      target = constructOpenURL(subject);
+      targetHref = new URL(target, window.location.href).href;
+    } catch {
+      return <span>{subject}</span>;
+    }
   }
+
+  const isOnCurrentPage =
+    targetHref !== undefined && targetHref === window.location.href;
+  const inactive = isOnCurrentPage && !onResourceOpen && !props.onClick;
+
+  const handleClick = async (e: React.MouseEvent<HTMLAnchorElement>) => {
+    // Keep modified clicks native, including links inside overlays.
+    if (
+      href ||
+      e.button !== 0 ||
+      e.ctrlKey ||
+      e.metaKey ||
+      e.shiftKey ||
+      e.altKey
+    ) {
+      return;
+    }
+
+    e.preventDefault();
+
+    if (path) {
+      navigate(path);
+    } else if (target !== undefined) {
+      // A persistent sidebar link can outlive a change of location.
+      if (targetHref !== window.location.href) await navigate(target);
+      onResourceOpen?.();
+    }
+  };
 
   return (
     <LinkView
@@ -155,9 +147,9 @@ export const AtomicLink: React.FC<React.PropsWithChildren<AtomicLinkProps>> = ({
       about={subject}
       onClick={handleClick}
       onContextMenu={handleContextMenu}
-      href={hrefConstructed}
-      disabled={isOnCurrentPage && !onResourceOpen}
-      tabIndex={(isOnCurrentPage && !onResourceOpen) || untabbable ? -1 : 0}
+      href={isInRTE ? undefined : linkHref}
+      aria-current={isOnCurrentPage ? 'page' : undefined}
+      tabIndex={inactive || untabbable ? -1 : 0}
       // Tauri always opens `_blank` in new tab, and ignores preventDefault() for some reason.
       // https://github.com/tauri-apps/tauri/issues/1657
       target={isRunningInTauri() && !href ? '' : '_blank'}
@@ -178,7 +170,6 @@ export const AtomicLink: React.FC<React.PropsWithChildren<AtomicLinkProps>> = ({
 AtomicLink.displayName = 'AtomicLink';
 
 type LinkViewProps = {
-  disabled?: boolean;
   /** Minimal styling applied */
   clean?: boolean;
 };
@@ -186,12 +177,11 @@ type LinkViewProps = {
 /** Look clickable, should be used for opening things only - not interactions. */
 export const LinkView = styled.a<LinkViewProps>`
   color: ${props =>
-    props.disabled
+    props['aria-current'] === 'page'
       ? resourceTheme(props.theme).colors.text
       : resourceTheme(props.theme).colors.main};
   text-decoration: none;
   cursor: pointer;
-  pointer-events: ${props => (props.disabled ? 'none' : 'inherit')};
 
   &:hover {
     color: ${props => resourceTheme(props.theme).colors.mainLight};

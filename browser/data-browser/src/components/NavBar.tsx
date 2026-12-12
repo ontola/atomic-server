@@ -11,11 +11,11 @@ import {
   server,
   dataBrowser,
 } from '@tomic/react';
-import { constructOpenURL } from '../helpers/navigation';
-import {
-  useNavigateWithTransition,
-  useBackForward,
-} from '../hooks/useNavigateWithTransition';
+import { AtomicLink } from '@tomic/resource-ui/components/AtomicLink';
+import { useBackForward } from '../hooks/useNavigateWithTransition';
+import { sameDrive } from '../helpers/driveSubjects';
+import { useIsPrivateDrive } from '../hooks/useIsPrivateDrive';
+import { useQueryTitle } from '@tomic/resource-ui/hooks/useQueryTitle';
 import { useSettings } from '../helpers/AppSettings';
 import { Button } from '@tomic/ui/components/Button';
 import { BREADCRUMB_BAR_TRANSITION_TAG } from '@tomic/ui/helpers/transitionName';
@@ -165,53 +165,29 @@ function TagSelectPopoverWrapper({ resource }: { resource: Resource }) {
   );
 }
 
-/** Shows a "Set drive" button if the current drive is different from the Subject */
-function DriveMismatch({ subject }: { subject: string }) {
+/** Direct parent breadcrumb only. Hidden if the parent is unauthorized. */
+function DirectParent({ subject }: { subject: string }): JSX.Element | null {
   const { drive, setDrive } = useSettings();
   const resource = useResource(subject, { allowIncomplete: true });
   const [title] = useTitle(resource);
-  const classes = resource.getClasses();
-
-  const handleSetDrive = () => {
-    setDrive(subject);
-  };
-
-  const mismatch = subject && subject !== drive;
-
-  if (mismatch && classes[0] === server.classes.drive) {
-    return (
-      <Button
-        title={`Set ${title} as current drive`}
-        subtle
-        onClick={handleSetDrive}
-      >
-        Set Drive
-      </Button>
-    );
-  }
-
-  return null;
-}
-
-/** Direct parent breadcrumb only. Hidden if the parent is unauthorized. */
-function DirectParent({ subject }: { subject: string }): JSX.Element | null {
-  const resource = useResource(subject, { allowIncomplete: true });
-  const [title] = useTitle(resource);
-  const navigate = useNavigateWithTransition();
 
   if (resource.error || resource.isUnauthorized()) {
     return null;
   }
 
-  const handleClick: React.MouseEventHandler<HTMLAnchorElement> = e => {
-    e.preventDefault();
-    navigate(constructOpenURL(subject));
-  };
-
   return (
     <>
-      <DriveMismatch subject={subject} />
-      <Breadcrumb href={subject} onClick={handleClick}>
+      {!sameDrive(subject, drive) &&
+        resource.getClasses()[0] === server.classes.drive && (
+          <Button
+            title={`Set ${title} as current drive`}
+            subtle
+            onClick={() => setDrive(subject)}
+          >
+            Set Drive
+          </Button>
+        )}
+      <Breadcrumb clean subject={subject}>
         {title}
       </Breadcrumb>
       <Divider>/</Divider>
@@ -221,15 +197,8 @@ function DirectParent({ subject }: { subject: string }): JSX.Element | null {
 
 /** A tag chip that links to the tag's page */
 function TagPageLink({ subject }: { subject: string }): JSX.Element {
-  const navigate = useNavigateWithTransition();
-
-  const handleClick: React.MouseEventHandler<HTMLAnchorElement> = e => {
-    e.preventDefault();
-    navigate(constructOpenURL(subject));
-  };
-
   return (
-    <TagAnchor href={constructOpenURL(subject)} onClick={handleClick}>
+    <TagAnchor clean subject={subject}>
       <Tag subject={subject} />
     </TagAnchor>
   );
@@ -269,18 +238,18 @@ export function NavBar({ resource: resourceProp }: NavBarProps): JSX.Element {
   const { back, forward } = useBackForward();
   const [title] = useTitle(resource);
 
-  const machesStandalone = useMediaQuery(
+  const matchesStandalone = useMediaQuery(
     '(display-mode: standalone) or (display-mode: fullscreen)',
   );
 
   const isInStandaloneMode = useMemo<boolean>(
     () =>
-      machesStandalone ||
+      matchesStandalone ||
       // @ts-expect-error standalone is available on the navigator object.
       window.navigator.standalone ||
       document.referrer.includes('android-app://') ||
       isRunningInTauri(),
-    [machesStandalone],
+    [matchesStandalone],
   );
 
   // Collapse the action buttons to icons only when the bar's content no longer
@@ -362,7 +331,7 @@ export function NavBar({ resource: resourceProp }: NavBarProps): JSX.Element {
         <FaBars />
       </NavIconButton>
       {isInStandaloneMode && (
-        <WideOnly>
+        <HistoryControls>
           <NavIconButton
             color='textLight'
             type='button'
@@ -379,7 +348,7 @@ export function NavBar({ resource: resourceProp }: NavBarProps): JSX.Element {
           >
             <FaArrowRight />
           </NavIconButton>
-        </WideOnly>
+        </HistoryControls>
       )}
       {/* Labelled, with its shortcut: as a bare magnifier among the bar's
        * icons it went unnoticed in user testing (#1807). Collapses to the icon
@@ -398,8 +367,16 @@ export function NavBar({ resource: resourceProp }: NavBarProps): JSX.Element {
       </SearchButton>
       <VerticalDivider />
       <CrumbGroup $iconOnly={iconOnly}>
-        {parent && <DirectParent subject={parent} />}
-        <EditableBreadcrumb resource={resource} fallback={title} />
+        {contextResource ? (
+          <>
+            {parent && <DirectParent subject={parent} />}
+            <EditableBreadcrumb key={resource.subject} resource={resource} />
+          </>
+        ) : drive ? (
+          <Breadcrumb clean subject={drive}>
+            {title}
+          </Breadcrumb>
+        ) : null}
       </CrumbGroup>
       <Spacer />
       <ButtonArea ref={actionAreaRef} $iconOnly={iconOnly}>
@@ -621,15 +598,15 @@ const CrumbGroup = styled.div<{ $iconOnly: boolean }>`
   }
 `;
 
-/**
- * In-app back/forward only earn their space on wide bars — on mobile the OS
- * provides these as gestures.
- */
-const WideOnly = styled.span`
+/* Compact touch screens use OS gestures. A narrow desktop window still
+ * needs mouse navigation in standalone mode. */
+const HistoryControls = styled.span`
   display: contents;
 
-  @container breadcrumb-bar (max-width: 600px) {
-    display: none;
+  @media (pointer: coarse) {
+    @container breadcrumb-bar (max-width: 600px) {
+      display: none;
+    }
   }
 `;
 
@@ -697,7 +674,7 @@ const InlineTagsRow = styled.span`
   }
 `;
 
-const TagAnchor = styled.a`
+const TagAnchor = styled(AtomicLink)`
   text-decoration: none;
   display: contents;
 `;
@@ -729,19 +706,20 @@ const BreadCrumbBase = css`
   ${transition('background-color', 'color')}
 `;
 
-const BreadCrumbCurrent = styled.span<{ $editable?: boolean }>`
+const BreadCrumbCurrent = styled.span`
   ${BreadCrumbBase}
   border-radius: ${p => p.theme.radius};
-  cursor: ${p => (p.$editable ? 'text' : 'default')};
+  background: transparent;
+  border: none;
 
-  ${p =>
-    p.$editable &&
-    css`
-      &:hover {
-        background: ${p.theme.colors.bg1};
-        color: ${p.theme.colors.text};
-      }
-    `}
+  &:is(button) {
+    cursor: text;
+    &:hover,
+    &:focus-visible {
+      background: ${p => p.theme.colors.bg1};
+      color: ${p => p.theme.colors.text};
+    }
+  }
 `;
 
 const BreadCrumbInput = styled.input`
@@ -758,53 +736,49 @@ const BreadCrumbInput = styled.input`
   }
 `;
 
-/**
- * The current-page breadcrumb, rendered as a click-to-rename inline
- * editor. Mirrors {@link EditableTitle} (commit on Enter / blur, Escape
- * cancels) but stays small enough to live in the breadcrumb row. Falls
- * back to read-only display if the user lacks write permission, or if
- * the resource is unsaved.
- */
-function EditableBreadcrumb({
-  resource,
-  fallback,
-}: {
-  resource: Resource;
-  fallback: string;
-}): JSX.Element {
+/** Keep typing local until blur or Enter, so Escape really cancels the rename. */
+function EditableBreadcrumb({ resource }: { resource: Resource }) {
+  const queryTitle = useQueryTitle(resource);
+  const privateDrive = useIsPrivateDrive(resource.subject);
   const [text, setText] = useTitle(resource, Infinity, {
     commit: true,
     validate: false,
   });
   const canEdit = useCanWrite(resource);
-  const [isEditing, setIsEditing] = useState(false);
+  const [original, setOriginal] = useState<string>();
   const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    if (isEditing) {
+    if (original !== undefined) {
       inputRef.current?.focus();
       inputRef.current?.select();
     }
-  }, [isEditing]);
+  }, [original]);
 
-  const display = text || fallback;
+  if (queryTitle || privateDrive || !canEdit)
+    return <BreadCrumbCurrent>{queryTitle ?? text}</BreadCrumbCurrent>;
 
-  if (isEditing && canEdit) {
+  if (original !== undefined) {
     return (
       <BreadCrumbInput
         ref={inputRef}
         type='text'
-        value={text || ''}
+        defaultValue={original}
+        aria-label='Rename'
         placeholder='Untitled'
-        onChange={e => setText(e.target.value)}
-        onBlur={() => setIsEditing(false)}
+        onBlur={e => {
+          const value = e.currentTarget.value;
+          const name = value.trim();
+          if (value !== original && name && name !== text) setText(name);
+          setOriginal(undefined);
+        }}
         onKeyDown={e => {
-          if (e.key === 'Enter') {
-            e.preventDefault();
-            setIsEditing(false);
-          } else if (e.key === 'Escape') {
-            setIsEditing(false);
-          }
+          if (e.nativeEvent.isComposing) return;
+          if (e.key !== 'Enter' && e.key !== 'Escape') return;
+          e.preventDefault();
+          e.stopPropagation();
+          if (e.key === 'Escape') e.currentTarget.value = original;
+          e.currentTarget.blur();
         }}
       />
     );
@@ -812,18 +786,18 @@ function EditableBreadcrumb({
 
   return (
     <BreadCrumbCurrent
-      $editable={!!canEdit}
-      title={canEdit ? 'Click to rename' : undefined}
-      onClick={() => {
-        if (canEdit) setIsEditing(true);
-      }}
+      as='button'
+      type='button'
+      title='Click to rename'
+      aria-label={`Rename ${text}`}
+      onClick={() => setOriginal(text)}
     >
-      {display}
+      {text}
     </BreadCrumbCurrent>
   );
 }
 
-const Breadcrumb = styled.a`
+const Breadcrumb = styled(AtomicLink)`
   ${BreadCrumbBase}
   align-self: center;
   cursor: pointer;

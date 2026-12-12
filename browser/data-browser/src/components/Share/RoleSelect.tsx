@@ -2,7 +2,7 @@ import { styled } from 'styled-components';
 import { FaCaretDown } from 'react-icons/fa6';
 
 import type { JSX } from 'react';
-import { SegmentedControl } from './SegmentedControl';
+import { SegmentedControl } from '../SegmentedControl';
 
 export type ShareRole = 'write' | 'read';
 
@@ -46,10 +46,12 @@ export function RoleSelect({
   );
 }
 
-const ROLE_OPTIONS: { value: ShareRole; label: string }[] = [
-  { value: 'read', label: 'Read' },
-  { value: 'write', label: 'Write' },
-];
+export function shareRoleOptions(): { value: ShareRole; label: string }[] {
+  return [
+    { value: 'read', label: 'Read' },
+    { value: 'write', label: 'Write' },
+  ];
+}
 
 /**
  * Read / Write as a single-click switch, styled like the Public switch. For
@@ -68,7 +70,7 @@ export function RoleSwitch({
 }): JSX.Element {
   return (
     <SegmentedControl
-      options={ROLE_OPTIONS}
+      options={shareRoleOptions()}
       value={value}
       onChange={onChange}
       disabled={disabled}

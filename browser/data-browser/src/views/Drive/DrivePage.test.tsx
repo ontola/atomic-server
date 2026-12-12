@@ -56,8 +56,8 @@ vi.mock('@hooks/useVisibleDriveChildren', () => ({
     total: 0,
   }),
 }));
-vi.mock('@hooks/useSavedDriveToggle', () => ({
-  useSavedDriveToggle: () => [false, () => undefined],
+vi.mock('@hooks/useSavedDrives', () => ({
+  useSavedDrives: () => [[]],
 }));
 vi.mock('@hooks/useDriveHistory', () => ({
   useDriveHistory: () => [[], () => undefined, () => undefined],
@@ -180,6 +180,13 @@ describe('adopting the viewed drive', () => {
     expect(state.settings.setDrive).toHaveBeenCalledWith('did:ad:viewed-drive');
 
     await act(async () => root.unmount());
+  });
+
+  it('does not offer to switch to the current drive under its other address', () => {
+    state.settings = { drive: 'atomic:viewed-drive', setDrive: vi.fn() };
+    expect(renderToStaticMarkup(view())).not.toContain('Set as current drive');
+    state.settings.drive = 'atomic:elsewhere';
+    expect(renderToStaticMarkup(view())).toContain('Set as current drive');
   });
 
   it('leaves a drive that is already set alone', async () => {

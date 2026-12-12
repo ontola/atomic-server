@@ -1,6 +1,6 @@
 import { websiteVersionName } from '@chunks/Website/websiteVersionName';
-import { forwardRef, memo, useState } from 'react';
-import { styled, css, keyframes } from 'styled-components';
+import { forwardRef, memo, useState, type Ref } from 'react';
+import { styled, keyframes } from 'styled-components';
 import { SideBarItem } from '../SideBarItem';
 import { FloatingActions, floatingHoverStyles } from './FloatingActions';
 import { useResource, useTitle } from '@tomic/react';
@@ -22,11 +22,9 @@ interface SidebarItemTitleProps {
   active?: boolean;
   listeners?: SyntheticListenerMap;
   attributes?: DraggableAttributes;
-  hideActionButtons?: boolean;
-  isDragging?: boolean;
+  dragPreview?: boolean;
   onClick?: () => unknown;
-  /** When true, expand caret is shown in the class-icon slot (Details summary has no separate caret). */
-  expandable?: boolean;
+  dragHandleRef?: Ref<HTMLButtonElement>;
   expanded?: boolean;
   /** Toggle folder open (separate from navigation link hover). */
   onToggleExpand?: () => void;
@@ -49,24 +47,28 @@ export const SidebarItemTitle = memo(
         active,
         listeners,
         attributes,
-        hideActionButtons,
-        isDragging,
+        dragPreview,
         onClick,
-        expandable = false,
+        dragHandleRef,
         expanded = false,
         onToggleExpand,
       },
       ref,
     ): React.JSX.Element => {
       const resource = useResource(subject);
-      const { sidebarKeyboardDndEnabled, showSidebarIcons } = useSettings();
+      const { showSidebarIcons } = useSettings();
+      // The keyboard sensor is registered only when keyboard reordering is on.
+      // Keep pointer and long-press events on the whole row in either mode.
+      const { onKeyDown, ...pointerListeners } = listeners ?? {};
+      const hasDragHandle = typeof onKeyDown === 'function';
+
       // A resource's own icon image or emoji takes precedence over its
       // class icon (the precedence lives in ResourceGlyph).
       // With "Show icons in the sidebar" off there is no glyph at all: the
       // title starts at the row's own padding.
-      const glyph = (
+      const glyph = showSidebarIcons && (
         <GlyphSlot aria-hidden>
-          {showSidebarIcons && <ResourceGlyph resource={resource} />}
+          <ResourceGlyph resource={resource} />
         </GlyphSlot>
       );
       // Reactive title via `useTitle` (subscribes to `name`/`shortname`/
@@ -83,149 +85,71 @@ export const SidebarItemTitle = memo(
       const [actionsArmed, setActionsArmed] = useState(false);
       const armActions = () => setActionsArmed(true);
 
+      const label = (
+        <TextWrapper>
+          {!onToggleExpand && glyph && <LeadingSlot>{glyph}</LeadingSlot>}
+          <TreeRowTitle>{title}</TreeRowTitle>
+          {!dragPreview && <SidebarPresence subject={subject} />}
+        </TextWrapper>
+      );
+
+      // Only the original row owns the link, controls and drop animation target.
+      if (dragPreview) {
+        return <DragPreview aria-hidden>{label}</DragPreview>;
+      }
+
       const expandLabel = expanded ? 'Collapse folder' : 'Expand folder';
 
-      // An expandable row keeps its icon and wears the caret as a small
-      // badge in its corner: always visible, so the row reads as a folder
-      // without hovering it, and grown on hover.
-      // Without icons the caret stands alone, as the folder's only mark.
-      const expandControl = showSidebarIcons ? (
-        <GlyphWithCaret>
-          {glyph}
-          <CaretBadge aria-hidden>
-            <ExpandCaret $open={expanded} />
-          </CaretBadge>
-        </GlyphWithCaret>
-      ) : (
-        <GlyphWithCaret>
-          <ExpandCaret $open={expanded} aria-hidden />
-        </GlyphWithCaret>
-      );
+      const caret = <ExpandCaret $open={expanded} />;
 
       return (
         <ActionWrapper
-          isDragging={isDragging}
           onPointerEnter={armActions}
           onFocus={armActions}
           data-sidebar-id={getTransitionName(SIDEBAR_TRANSITION_TAG, subject)}
         >
-          {sidebarKeyboardDndEnabled ? (
-            expandable ? (
-              <>
-                <ExpandToggleButton
-                  type='button'
-                  aria-expanded={expanded}
-                  aria-label={expandLabel}
-                  title={`Rearrange ${title}`}
-                  onClick={e => {
-                    e.preventDefault();
-                    e.stopPropagation();
-                    onToggleExpand?.();
-                  }}
-                  {...(listeners ?? {})}
-                  {...(attributes ?? {})}
-                >
-                  {expandControl}
-                </ExpandToggleButton>
-                <RowBody>
-                  <NavResourceLink subject={subject} clean ref={ref}>
-                    <ResourceLinkSideBarItem
-                      onClick={onClick}
-                      disabled={active}
-                      resource={subject}
-                    >
-                      <TextWrapper>
-                        <TreeRowTitle>{title}</TreeRowTitle>
-                        <SidebarPresence subject={subject} />
-                      </TextWrapper>
-                    </ResourceLinkSideBarItem>
-                  </NavResourceLink>
-                </RowBody>
-              </>
-            ) : (
-              <NavResourceLink subject={subject} clean ref={ref}>
-                <ResourceTreeRow
-                  onClick={onClick}
-                  disabled={active}
-                  resource={subject}
-                >
-                  <TextWrapper>
-                    <StyledIconButton
-                      title={`Rearange ${title}`}
-                      {...(listeners ?? {})}
-                      {...(attributes ?? {})}
-                      role='link'
-                    >
-                      {glyph}
-                      <FaGripVertical />
-                    </StyledIconButton>
-                    <TreeRowTitle>{title}</TreeRowTitle>
-                    <SidebarPresence subject={subject} />
-                  </TextWrapper>
-                </ResourceTreeRow>
-              </NavResourceLink>
-            )
-          ) : expandable ? (
-            <>
-              <ExpandToggleButton
-                type='button'
-                aria-expanded={expanded}
-                aria-label={expandLabel}
-                title={expandLabel}
-                onClick={e => {
-                  e.preventDefault();
-                  e.stopPropagation();
-                  onToggleExpand?.();
-                }}
-              >
-                {expandControl}
-              </ExpandToggleButton>
-              <RowBody>
-                <NavResourceLink
-                  subject={subject}
-                  clean
-                  ref={ref}
-                  {...(listeners ?? {})}
-                  {...(attributes ?? {})}
-                >
-                  <ResourceLinkSideBarItem
-                    onClick={onClick}
-                    disabled={active}
-                    resource={subject}
-                  >
-                    <TextWrapper>
-                      <TreeRowTitle>{title}</TreeRowTitle>
-                      <SidebarPresence subject={subject} />
-                    </TextWrapper>
-                  </ResourceLinkSideBarItem>
-                </NavResourceLink>
-              </RowBody>
-            </>
-          ) : (
-            <NavResourceLink
-              subject={subject}
-              clean
-              ref={ref}
-              {...(listeners ?? {})}
-              {...(attributes ?? {})}
+          {onToggleExpand && (
+            <ExpandToggleButton
+              type='button'
+              aria-expanded={expanded}
+              aria-label={expandLabel}
+              title={expandLabel}
+              onClick={onToggleExpand}
             >
-              <ResourceTreeRow
-                onClick={onClick}
-                disabled={active}
-                resource={subject}
-              >
-                <TextWrapper>
-                  {showSidebarIcons && <LeadingSlot>{glyph}</LeadingSlot>}
-                  <TreeRowTitle>{title}</TreeRowTitle>
-                  <SidebarPresence subject={subject} />
-                </TextWrapper>
-              </ResourceTreeRow>
-            </NavResourceLink>
+              <GlyphWithCaret aria-hidden>
+                {glyph}
+                {showSidebarIcons ? <CaretBadge>{caret}</CaretBadge> : caret}
+              </GlyphWithCaret>
+            </ExpandToggleButton>
           )}
-          {!hideActionButtons && (
-            <FloatingActionsCell>
-              <FloatingActions subject={subject} armed={actionsArmed} />
-            </FloatingActionsCell>
+          <NavResourceLink
+            subject={subject}
+            clean
+            ref={ref}
+            aria-current={active ? 'page' : undefined}
+            {...pointerListeners}
+          >
+            <ResourceTreeRow
+              onClick={onClick}
+              disabled={active}
+              resource={subject}
+            >
+              {label}
+            </ResourceTreeRow>
+          </NavResourceLink>
+          <FloatingActionsCell>
+            <FloatingActions subject={subject} armed={actionsArmed} />
+          </FloatingActionsCell>
+          {hasDragHandle && (
+            <DragHandle
+              ref={dragHandleRef}
+              type='button'
+              title={`Rearrange ${title}`}
+              {...attributes}
+              {...listeners}
+            >
+              <FaGripVertical />
+            </DragHandle>
           )}
         </ActionWrapper>
       );
@@ -245,8 +169,15 @@ const lift = keyframes`
   }
 `;
 
-const StyledIconButton = styled(IconButton)`
-  --button-padding: 0;
+const DragHandle = styled(IconButton)`
+  align-self: center;
+  flex-shrink: 0;
+  cursor: grab;
+  color: ${p => p.theme.colors.textLight};
+
+  &:active {
+    cursor: grabbing;
+  }
 `;
 
 /** Wraps the resource glyph; sized to line up with the svg class icons. */
@@ -345,14 +276,6 @@ const CaretBadge = styled.span`
   }
 `;
 
-const RowBody = styled.div`
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  align-items: stretch;
-`;
-
-/** Fills {@link RowBody} so hover/background spans the sidebar (minus caret + actions). */
 const ResourceTreeRow = styled(SideBarItem)`
   flex: 1;
   min-width: 0;
@@ -361,8 +284,6 @@ const ResourceTreeRow = styled(SideBarItem)`
   align-self: stretch;
 `;
 
-const ResourceLinkSideBarItem = ResourceTreeRow;
-
 const FloatingActionsCell = styled.span`
   align-self: center;
   flex-shrink: 0;
@@ -370,11 +291,17 @@ const FloatingActionsCell = styled.span`
   align-items: center;
 `;
 
-const ActionWrapper = styled.div<{ isDragging?: boolean }>`
+const DragPreview = styled(SideBarItem)`
   --aw-box-shadow-start: 0 0 0 0px rgba(0, 0, 0, 0.1);
   --aw-box-shadow-end:
     0 0 0 1px ${p => p.theme.colors.main}, ${p => p.theme.boxShadowSoft};
+  animation: ${lift} 0.2s ease-in-out forwards;
+  background-color: ${p => p.theme.colors.bg};
+  pointer-events: none;
+  height: 100%;
+`;
 
+const ActionWrapper = styled.div`
   box-sizing: border-box;
   display: flex;
   align-items: stretch;
@@ -383,35 +310,9 @@ const ActionWrapper = styled.div<{ isDragging?: boolean }>`
   gap: 0;
   ${floatingHoverStyles}
   border-radius: ${p => p.theme.radius};
-  ${p =>
-    p.isDragging &&
-    css`
-      animation: ${lift} 0.2s ease-in-out forwards;
-      opacity: 0.9;
-    `}
-
-  ${StyledIconButton} svg:last-of-type {
-    display: none;
-    visibility: hidden;
-  }
 
   &:focus-within,
   &:hover {
-    ${StyledIconButton} svg:first-of-type {
-      display: none;
-      visibility: hidden;
-    }
-    ${StyledIconButton} svg:last-of-type {
-      display: block;
-      visibility: visible;
-      cursor: grab;
-    }
-    /* The glyph (emoji / icon image / class icon, wrapped in GlyphSlot)
-       makes way for the drag grip on hover (the svg swap rules above
-       only match direct svg children). */
-    ${StyledIconButton} ${GlyphSlot} {
-      display: none;
-    }
     ${CaretBadge} {
       transform: scale(1.35);
     }

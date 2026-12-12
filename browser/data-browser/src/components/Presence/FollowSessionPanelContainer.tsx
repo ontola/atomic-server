@@ -7,7 +7,7 @@ import { useContextualPanel } from '../RightPanel/useContextualPanel';
 import { useRightPanel } from '../RightPanel/RightPanelContext';
 import { useFollow } from './FollowContext';
 import { useMeetingParticipants } from './useMeetingParticipants';
-import { PresenceAvatarMenu } from './PresenceAvatarMenu';
+import { ParticipantAvatars } from './MeetingAttendees';
 import { ChatRoomView } from '../../views/ChatRoom/ChatRoomView';
 import { EditableTitle } from '@tomic/resource-ui/components/EditableTitle';
 import { MEETING_PANEL_TITLE_TRANSITION_TAG } from '../../helpers/transitionName';
@@ -112,20 +112,7 @@ export function FollowSessionChat({
             resource={chatroom}
             transitionTag={MEETING_PANEL_TITLE_TRANSITION_TAG}
           />
-          {participants.length > 0 && (
-            <Facepile title={`${participants.length} here`}>
-              {participants.slice(0, 5).map(subj => (
-                <PresenceAvatarMenu
-                  key={subj}
-                  agentSubject={subj}
-                  size='1.5rem'
-                />
-              ))}
-              {participants.length > 5 && (
-                <Overflow>+{participants.length - 5}</Overflow>
-              )}
-            </Facepile>
-          )}
+          <ParticipantAvatars participants={participants} />
         </TitleRow>
         {/* Compact and quiet, like the sidebar's quick-create icons: no
             borders, no gaps, a soft background on hover. Bordered buttons
@@ -240,19 +227,4 @@ const CallFallback = styled.span`
   color: ${p => p.theme.colors.textLight};
   text-align: center;
   padding-block: ${p => p.theme.size(2)};
-`;
-
-const Facepile = styled.span`
-  display: inline-flex;
-  align-items: center;
-
-  & > *:not(:first-child) {
-    margin-left: -0.4rem;
-  }
-`;
-
-const Overflow = styled.span`
-  margin-left: 0.15rem;
-  font-size: 0.8rem;
-  color: ${p => p.theme.colors.textLight};
 `;

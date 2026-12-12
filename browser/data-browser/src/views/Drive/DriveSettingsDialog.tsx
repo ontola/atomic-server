@@ -11,6 +11,7 @@ import {
 import { lazy, Suspense, type JSX } from 'react';
 import { FaXmark } from 'react-icons/fa6';
 import { styled } from 'styled-components';
+import { AtomicLink } from '@tomic/resource-ui/components/AtomicLink';
 import { Dialog } from '@tomic/resource-ui/components/Dialog/index';
 import type { InternalDialogProps } from '@tomic/resource-ui/components/Dialog/index';
 import { Column, Row } from '@tomic/ui/components/Row';
@@ -19,8 +20,6 @@ import { SettingsGroup, SettingsSection } from '@components/Settings';
 import { Tag } from '@tomic/resource-ui/components/Tag/Tag';
 import { CreateTagRow } from '@tomic/resource-ui/components/Tag/CreateTagRow';
 import { ValueFormAddButton } from '@components/forms/ValueForm/ValueFormAddButton';
-import { constructOpenURL } from '../../helpers/navigation';
-import { useNavigateWithTransition } from '../../hooks/useNavigateWithTransition';
 import { PluginList } from './PluginList';
 import { ExternalAppList } from './ExternalAppList';
 import { AppIdentityList } from './AppIdentityList';
@@ -114,7 +113,6 @@ function DriveSettingsBody({
 
 function DriveTagList({ resource }: { resource: Resource }) {
   const canEdit = useCanWrite(resource);
-  const navigate = useNavigateWithTransition();
   const [tags, setTags, pushTags] = useArray(
     resource,
     dataBrowser.properties.tagList,
@@ -132,13 +130,6 @@ function DriveTagList({ resource }: { resource: Resource }) {
     pushTags([tag.subject]);
   };
 
-  const handleTagClick =
-    (subject: string): React.MouseEventHandler<HTMLAnchorElement> =>
-    e => {
-      e.preventDefault();
-      navigate(constructOpenURL(subject));
-    };
-
   if (tags.length === 0 && !canEdit) {
     return null;
   }
@@ -148,7 +139,7 @@ function DriveTagList({ resource }: { resource: Resource }) {
       <Row gap='0.5rem' wrapItems>
         {tags.map(tag => (
           <TagItem key={tag}>
-            <TagLink href={constructOpenURL(tag)} onClick={handleTagClick(tag)}>
+            <TagLink clean subject={tag}>
               <Tag subject={tag} />
             </TagLink>
             {canEdit && (
@@ -176,7 +167,7 @@ const TagItem = styled.span`
   gap: 0.25ch;
 `;
 
-const TagLink = styled.a`
+const TagLink = styled(AtomicLink)`
   text-decoration: none;
   display: contents;
 `;

@@ -40,11 +40,14 @@ export function rebroadcastLocalCursor(
 
 /**
  * Sets up Loro document and ephemeral (cursor/presence) sync over WebSocket.
+ * The server requires a signed-in agent, including for public documents.
+ * Signed-in readers can receive updates even without write access.
  * Returns a CursorEphemeralStore for cursor sharing.
  */
 export function useLoroSync(
   resource: Resource,
   doc: LoroDoc,
+  signedIn: boolean,
 ): CursorEphemeralStore {
   const store = useStore();
   const subject = resource.subject;
@@ -69,37 +72,31 @@ export function useLoroSync(
   // cold-open path is already covered by the `SYNC_VV` handshake in
   // `WSClient.startVVSync` (full snapshot exchange on WS connect).
   useLayoutEffect(() => {
-    const unsub = doc.subscribeLocalUpdates(bytes => {
+    return doc.subscribeLocalUpdates(bytes => {
       if (isAIReviewHeld(store, subject)) return;
-      store.broadcastLoroSyncUpdate(subject, bytes);
+      if (signedIn) store.broadcastLoroSyncUpdate(subject, bytes);
       // Mark the resource as dirty so save() knows there are local changes
       resource.markDirty();
     });
-
-    return () => {
-      unsub();
-    };
-  }, [doc, subject, store, resource]);
+  }, [doc, subject, store, resource, signedIn]);
 
   // Subscribe to remote doc updates
   useLayoutEffect(() => {
-    const unsub = store.subscribeLoroSync(subject, (update: Uint8Array) => {
+    if (!signedIn) return;
+
+    return store.subscribeLoroSync(subject, (update: Uint8Array) => {
       doc.import(update);
     });
-
-    return unsub;
-  }, [doc, subject, store]);
+  }, [doc, subject, store, signedIn]);
 
   // Subscribe to local ephemeral updates and broadcast
   useEffect(() => {
-    const unsub = ephemeralStore.subscribeLocalUpdates((data: Uint8Array) => {
+    if (!signedIn) return;
+
+    return ephemeralStore.subscribeLocalUpdates((data: Uint8Array) => {
       store.broadcastLoroEphemeralUpdate(subject, data);
     });
-
-    return () => {
-      unsub();
-    };
-  }, [ephemeralStore, subject, store]);
+  }, [ephemeralStore, subject, store, signedIn]);
 
   // Keep the local cursor alive on the other tabs. A caret move emits exactly
   // one ephemeral frame, and nothing replays it: the frame is presence rather
@@ -118,6 +115,8 @@ export function useLoroSync(
   // ephemeral cursor position" failed 3 of about 52 four-worker rounds that way:
   // the typed character arrived and rendered, and only the cursor was missing.
   useEffect(() => {
+    if (!signedIn) return;
+
     const timer = setInterval(() => {
       rebroadcastLocalCursor(ephemeralStore, doc.peerIdStr, data =>
         store.broadcastLoroEphemeralUpdate(subject, data),
@@ -125,35 +124,32 @@ export function useLoroSync(
     }, CURSOR_HEARTBEAT_MS);
 
     return () => clearInterval(timer);
-  }, [ephemeralStore, doc, subject, store]);
+  }, [ephemeralStore, doc, subject, store, signedIn]);
 
   // Subscribe to remote ephemeral updates
   useEffect(() => {
-    const unsub = store.subscribeLoroEphemeral(
-      subject,
-      (update: Uint8Array) => {
-        try {
-          ephemeralStore.apply(update);
-        } catch (e) {
-          // A cursor can arrive before the content it points into. Positions
-          // reference Loro containers, and a peer editing a document this
-          // device has not caught up on yet names containers the local doc
-          // does not have — Loro throws "The container does not exist in the
-          // doc". That became routine once presence started crossing peer
-          // links: the update travels on its own channel and does not wait for
-          // document state.
-          //
-          // Dropping it is correct. Presence is a snapshot of right now, so
-          // there is nothing to replay — the next update after the document
-          // catches up applies cleanly. Throwing here only produced an uncaught
-          // error per keystroke of someone else's typing.
-          console.debug('[presence] skipped a cursor for unsynced content:', e);
-        }
-      },
-    );
+    if (!signedIn) return;
 
-    return unsub;
-  }, [ephemeralStore, subject, store]);
+    return store.subscribeLoroEphemeral(subject, (update: Uint8Array) => {
+      try {
+        ephemeralStore.apply(update);
+      } catch (e) {
+        // A cursor can arrive before the content it points into. Positions
+        // reference Loro containers, and a peer editing a document this
+        // device has not caught up on yet names containers the local doc
+        // does not have — Loro throws "The container does not exist in the
+        // doc". That became routine once presence started crossing peer
+        // links: the update travels on its own channel and does not wait for
+        // document state.
+        //
+        // Dropping it is correct. Presence is a snapshot of right now, so
+        // there is nothing to replay — the next update after the document
+        // catches up applies cleanly. Throwing here only produced an uncaught
+        // error per keystroke of someone else's typing.
+        console.debug('[presence] skipped a cursor for unsynced content:', e);
+      }
+    });
+  }, [ephemeralStore, subject, store, signedIn]);
 
   return ephemeralStore;
 }

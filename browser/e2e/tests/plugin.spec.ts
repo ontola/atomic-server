@@ -9,6 +9,7 @@ import {
   newResource,
   openDriveSettings,
   setTitle,
+  sidebarResourceLink,
   openCurrentDrive,
   testFilePath,
   waitForSynced,
@@ -315,10 +316,7 @@ test.describe('Plugins', () => {
     await expect(currentDialog(page)).toBeHidden();
 
     // Check if the custom view is gone.
-    await page
-      .getByTestId('sidebar')
-      .getByRole('button', { name: 'Duck' })
-      .click();
+    await sidebarResourceLink(page, 'Duck').click();
     await expect(page.locator('#custom-view')).toHaveCount(0);
     await expect(page.getByTestId('editable-title')).toHaveText('Duck');
   });
