@@ -456,6 +456,117 @@ type CommitWaiter =
 static COMMIT_WAITERS: LazyLock<Mutex<HashMap<(String, u16), CommitWaiter>>> =
     LazyLock::new(Default::default);
 
+/// How long the dial side waits for the far side's verdict on each chunk of
+/// its bulk-sync push before it reports the push as not confirmed. Every
+/// accept side since 0.41 answers each chunk with `SYNC_OK` or `ERROR`, so
+/// silence this long means something is wrong, not that the peer is old.
+#[cfg(not(test))]
+const PUSH_VERDICT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(60);
+#[cfg(test)]
+const PUSH_VERDICT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// How long the dial side waits for the next frame of a bulk exchange before
+/// it gives up on it as incomplete.
+const EXCHANGE_IDLE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(120);
+
+/// The far side's answer to the dial side's bulk-sync push.
+#[derive(Debug)]
+enum PushVerdict {
+    /// Every chunk was answered with `SYNC_OK`.
+    Accepted,
+    /// A chunk was refused (`ERROR` `SYNC_REJECTED`); the message says why.
+    Refused(String),
+}
+
+struct PushVerdictWaiter {
+    /// Chunks still waiting for their `SYNC_OK`.
+    remaining: usize,
+    tx: tokio::sync::oneshot::Sender<PushVerdict>,
+}
+
+/// Bulk-sync pushes written by the dial side and not yet answered, by peer.
+/// The push is the last thing the dial side writes before the link goes
+/// live, so its verdicts arrive on the live read loop, which resolves them
+/// here. One per peer: a newer dial replaces the link, and its waiter the
+/// older one (whose receiver then reports the push as not confirmed).
+static PUSH_VERDICT_WAITERS: LazyLock<Mutex<HashMap<String, PushVerdictWaiter>>> =
+    LazyLock::new(Default::default);
+
+fn expect_push_verdict(
+    peer_key: &str,
+    chunks: usize,
+) -> tokio::sync::oneshot::Receiver<PushVerdict> {
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    if let Ok(mut map) = PUSH_VERDICT_WAITERS.lock() {
+        map.insert(
+            normalize_node_id(peer_key),
+            PushVerdictWaiter {
+                remaining: chunks,
+                tx,
+            },
+        );
+    }
+    rx
+}
+
+/// Count a `SYNC_OK` (`refused == None`) or a `SYNC_REJECTED` toward the
+/// pending push of `peer_key`. Returns whether a push was waiting for it.
+fn note_push_verdict(peer_key: &str, refused: Option<String>) -> bool {
+    let Ok(mut map) = PUSH_VERDICT_WAITERS.lock() else {
+        return false;
+    };
+    let key = normalize_node_id(peer_key);
+    let Some(waiter) = map.get_mut(&key) else {
+        return false;
+    };
+    match refused {
+        Some(message) => {
+            if let Some(waiter) = map.remove(&key) {
+                let _ = waiter.tx.send(PushVerdict::Refused(message));
+            }
+        }
+        None => {
+            waiter.remaining = waiter.remaining.saturating_sub(1);
+            if waiter.remaining == 0 {
+                if let Some(waiter) = map.remove(&key) {
+                    let _ = waiter.tx.send(PushVerdict::Accepted);
+                }
+            }
+        }
+    }
+    true
+}
+
+/// Wait for the verdict on a push of `chunks` chunks: at most
+/// [`PUSH_VERDICT_TIMEOUT`] per chunk, so a large push is not cut short.
+async fn await_push_verdict(
+    peer_key: &str,
+    chunks: usize,
+    rx: tokio::sync::oneshot::Receiver<PushVerdict>,
+) -> Result<(), String> {
+    let budget = PUSH_VERDICT_TIMEOUT * u32::try_from(chunks.max(1)).unwrap_or(u32::MAX);
+    let outcome = tokio::time::timeout(budget, rx).await;
+    if let Ok(mut map) = PUSH_VERDICT_WAITERS.lock() {
+        // A timed-out waiter must not count a later verdict for another push.
+        if outcome.is_err() {
+            map.remove(&normalize_node_id(peer_key));
+        }
+    }
+    match outcome {
+        Ok(Ok(PushVerdict::Accepted)) => Ok(()),
+        Ok(Ok(PushVerdict::Refused(message))) => Err(format!("Peer refused to sync: {message}")),
+        Ok(Err(_)) => Err(
+            "the push was not confirmed: the link closed or was replaced \
+             before the other device answered"
+                .to_string(),
+        ),
+        Err(_) => Err(format!(
+            "the push was not confirmed: the other device did not answer within {}s",
+            budget.as_secs()
+        )),
+    }
+}
+
 /// Request ids for live-link commits. Per process, not per drain pass, so
 /// two drains over one link cannot collide.
 static LIVE_COMMIT_REQUEST_ID: std::sync::atomic::AtomicU16 = std::sync::atomic::AtomicU16::new(1);
@@ -1426,6 +1537,20 @@ fn register_live_peer(
                     "[live] {} answered with an error: {msg}",
                     &read_peer_id[..read_peer_id.len().min(12)]
                 );
+                // The verdict on the push the dial side wrote just before
+                // this link went live: a refusal of the whole push.
+                if super::protocol::decode_error(&buf[1..])
+                    .is_some_and(|e| e.code == super::protocol::error_code::SYNC_REJECTED)
+                {
+                    note_push_verdict(&read_peer_id, Some(msg.to_string()));
+                }
+                continue;
+            }
+
+            // An acknowledged chunk of the bulk-sync push the dial side wrote
+            // before going live. Nothing to apply.
+            if buf[0] == super::protocol::tag::SYNC_OK {
+                note_push_verdict(&read_peer_id, None);
                 continue;
             }
 
@@ -2134,20 +2259,37 @@ pub async fn sync_drive_with_peer_using_outcome(
     let mut total_pushed = 0usize;
     let mut acked_in_sync = false;
     let mut pull_subjects: Vec<String> = Vec::new();
+    // Whether the exchange reached its end: `SYNC_OK`, a `SYNC_DIFF` with
+    // nothing to push to us, or the `LAST` chunk of the peer's push. A stream
+    // that ends before that is a truncated exchange, not a sync (E2).
+    let mut exchange_complete = false;
+    // Chunks of our own push, each of which the peer answers with `SYNC_OK`
+    // or `ERROR` (E3).
+    let mut push_chunks = 0usize;
+    // Why the peer ended the exchange early, when it said.
+    let mut ended_because: Option<String> = None;
 
     // Read frames until the peer is done
-    while let Ok(n) = recv.read_u32().await {
+    loop {
+        let n = match tokio::time::timeout(EXCHANGE_IDLE_TIMEOUT, recv.read_u32()).await {
+            Ok(Ok(n)) => n,
+            Ok(Err(_)) => break,
+            Err(_) => {
+                ended_because = Some(format!(
+                    "no answer for {}s",
+                    EXCHANGE_IDLE_TIMEOUT.as_secs()
+                ));
+                break;
+            }
+        };
         let len = n as usize;
         if len == 0 || len > super::protocol::IROH_FRAME_MAX_BYTES {
+            ended_because = Some(format!("invalid frame length {len}"));
             break;
         }
 
         let mut buf = vec![0u8; len];
         recv.read_exact(&mut buf).await.map_err(io_err)?;
-
-        if buf.is_empty() {
-            break;
-        }
 
         let tag = buf[0];
         let payload = &buf[1..];
@@ -2181,6 +2323,7 @@ pub async fn sync_drive_with_peer_using_outcome(
             super::protocol::tag::SYNC_OK => {
                 tracing::info!("Peer says drive {drive} is in sync");
                 acked_in_sync = true;
+                exchange_complete = true;
                 break;
             }
             super::protocol::tag::SYNC_RESEND => {
@@ -2245,11 +2388,13 @@ pub async fn sync_drive_with_peer_using_outcome(
                                 ) {
                                     send.write_u32(chunk.len() as u32).await.map_err(io_err)?;
                                     send.write_all(&chunk).await.map_err(io_err)?;
+                                    push_chunks += 1;
                                 }
                                 total_pushed += entries.len();
                                 tracing::info!("Pushed {} resources to peer", entries.len());
                             }
                         }
+                        exchange_complete = true;
                         break;
                     }
                     // Otherwise, continue reading — SYNC_PUSH should follow
@@ -2305,6 +2450,7 @@ pub async fn sync_drive_with_peer_using_outcome(
                     }
                     if !trust_owned {
                         if last_chunk {
+                            exchange_complete = true;
                             break;
                         }
                         continue;
@@ -2328,11 +2474,13 @@ pub async fn sync_drive_with_peer_using_outcome(
                         {
                             send.write_u32(chunk.len() as u32).await.map_err(io_err)?;
                             send.write_all(&chunk).await.map_err(io_err)?;
+                            push_chunks += 1;
                         }
                         total_pushed += entries.len();
                         tracing::info!("Pushed {} resources back to peer", entries.len());
                     }
                 }
+                exchange_complete = true;
                 break;
             }
             super::protocol::tag::ERROR => {
@@ -2354,8 +2502,19 @@ pub async fn sync_drive_with_peer_using_outcome(
                     tracing::warn!("[sync] peer refused: {msg}");
                     return Err(format!("Peer refused to sync: {msg}").into());
                 }
-                tracing::warn!("Peer returned error: {msg}");
-                break;
+                // A refusal of our SYNC itself (a drive we may not read, or
+                // one the peer does not hold) ends the exchange. Any other
+                // ERROR answers a single request, such as one of the blob
+                // requests sent while importing; the exchange goes on and
+                // still has to reach its end.
+                if code == super::protocol::error_code::UNAUTHORIZED_READ
+                    || code == super::protocol::error_code::AUTH_FAILED
+                {
+                    tracing::warn!("Peer returned error: {msg}");
+                    ended_because = Some(msg.to_string());
+                    break;
+                }
+                tracing::warn!("Peer returned error, continuing: {msg}");
             }
             super::protocol::tag::AUTH => {
                 // The remote's best-effort auth-back (see handle_stream). Same
@@ -2432,12 +2591,68 @@ pub async fn sync_drive_with_peer_using_outcome(
     // up to a device that had none imports nothing and is exactly what someone
     // came here to do; being already in sync (acked) moves nothing and is the
     // happy ending. Only the all-quiet, no-ack case is a real anomaly.
+    let because = ended_because
+        .map(|reason| format!(" The device said: {reason}."))
+        .unwrap_or_default();
     if total_imported == 0 && total_pushed == 0 && !acked_in_sync {
         return Err(format!(
             "Connected to that device, but nothing synced: it shared nothing \
-             readable with you and took nothing of yours ({remote_agent})."
+             readable with you and took nothing of yours ({remote_agent}).{because}"
         )
         .into());
+    }
+    // Leaving the loop any other way (the stream ended, a refusal of our
+    // SYNC, a long silence) cuts the exchange short: whatever arrived was
+    // kept, but this is not a completed sync, and the next reconcile has to
+    // finish it.
+    if !exchange_complete {
+        return Err(format!(
+            "The sync with that device ended before it finished: received \
+             {total_imported} and sent {total_pushed} resources so far.{because}"
+        )
+        .into());
+    }
+
+    // Transition to live mode: reuse the same bi stream for real-time updates.
+    // Don't close it — the server's handle_stream will also transition after
+    // the sync exchange completes.
+    tracing::info!(
+        "[live] transitioning to live mode with {}",
+        &remote_node_id[..remote_node_id.len().min(12)]
+    );
+    // Our push, if any, is answered chunk by chunk; those answers arrive on
+    // the live read loop, so expect them before it starts reading.
+    let push_verdict = (push_chunks > 0).then(|| expect_push_verdict(&remote_key, push_chunks));
+
+    // Dial side: we initiated, so trust this peer to relay drives we own.
+    // The connection goes into the registry with the stream, so a re-dial
+    // replaces (and closes) the link it supersedes instead of leaking it.
+    register_live_peer(
+        remote_key.clone(),
+        send,
+        recv,
+        store.clone(),
+        remote_agent,
+        true,
+        Some(conn),
+        peer_caps.clone(),
+    );
+
+    // Written to the socket is not landed (E3): a push the peer refused
+    // (quota, not enrolled) used to be reported as pushed and the peer
+    // stamped as synced. Wait for its verdict. A refusal closes the link,
+    // as one during the handshake does; a push left unanswered keeps it, since
+    // the data may still land, but is reported as not confirmed.
+    if let Some(verdict) = push_verdict {
+        if let Err(reason) = await_push_verdict(&remote_key, push_chunks, verdict).await {
+            if reason.starts_with("Peer refused") {
+                tracing::warn!("[sync] {reason}");
+                remove_live_peer_any_quiet(&remote_key);
+                return Err(reason.into());
+            }
+            tracing::warn!("[sync] pushed {total_pushed} resources, but {reason}");
+            return Err(format!("Pushed {total_pushed} resources, but {reason}").into());
+        }
     }
 
     // The exchange completed and this is a real peer we hold a drive with —
@@ -2461,27 +2676,6 @@ pub async fn sync_drive_with_peer_using_outcome(
                 .collect(),
         );
     }
-
-    // Transition to live mode: reuse the same bi stream for real-time updates.
-    // Don't close it — the server's handle_stream will also transition after
-    // the sync exchange completes.
-    tracing::info!(
-        "[live] transitioning to live mode with {}",
-        &remote_node_id[..remote_node_id.len().min(12)]
-    );
-    // Dial side: we initiated, so trust this peer to relay drives we own.
-    // The connection goes into the registry with the stream, so a re-dial
-    // replaces (and closes) the link it supersedes instead of leaking it.
-    register_live_peer(
-        remote_key.clone(),
-        send,
-        recv,
-        store.clone(),
-        remote_agent,
-        true,
-        Some(conn),
-        peer_caps.clone(),
-    );
 
     // Remember which drive this node syncs, so it can rebuild this link on its
     // own after a restart. The auto-connect loop above reads `get_active_drive`
@@ -4551,5 +4745,276 @@ mod live_push_read_filter_tests {
         for k in [stranger, public, reader, paired] {
             live_peers().remove(&normalize_node_id(k));
         }
+    }
+}
+
+/// The dial side's verdicts on a bulk exchange against a scripted accept side
+/// (E2/E3, sync audit 9 Dec): a stream that ends mid-exchange is not a
+/// completed sync, and a push the far side refused is not a successful one.
+#[cfg(test)]
+mod dialer_verdict_tests {
+    use super::*;
+    use crate::sync::protocol::{self, error_code, tag};
+    use crate::Db;
+
+    struct Scripted {
+        ep: iroh::Endpoint,
+        node_id: String,
+    }
+
+    async fn scripted_acceptor() -> Scripted {
+        let ep = iroh::Endpoint::builder()
+            .alpns(vec![ATOMIC_ALPN.to_vec()])
+            .bind()
+            .await
+            .unwrap();
+        let node_id = ep.node_id().to_string();
+        Scripted { ep, node_id }
+    }
+
+    async fn dialer_for(acceptor: &Scripted) -> iroh::Endpoint {
+        let ep = iroh::Endpoint::builder().bind().await.unwrap();
+        ep.add_node_addr(acceptor.ep.node_addr().await.unwrap())
+            .unwrap();
+        ep
+    }
+
+    async fn write(send: &mut iroh::endpoint::SendStream, frame: &[u8]) {
+        send.write_all(&frame_with_len(frame)).await.unwrap();
+    }
+
+    async fn read(recv: &mut iroh::endpoint::RecvStream) -> Option<Vec<u8>> {
+        let n = tokio::time::timeout(std::time::Duration::from_secs(20), recv.read_u32())
+            .await
+            .ok()?
+            .ok()?;
+        let mut buf = vec![0u8; n as usize];
+        recv.read_exact(&mut buf).await.ok()?;
+        Some(buf)
+    }
+
+    /// Accept one stream, answer AUTH with AUTH_OK (no capabilities, so the
+    /// dialer sends the full SYNC at once) plus an auth-back as `agent`, and
+    /// read up to and including the dialer's SYNC.
+    async fn accept_until_sync(
+        acceptor: &iroh::Endpoint,
+        agent: &crate::agents::Agent,
+        dialer_id: String,
+    ) -> (
+        iroh::endpoint::Connection,
+        iroh::endpoint::SendStream,
+        iroh::endpoint::RecvStream,
+    ) {
+        let incoming = acceptor.accept().await.expect("an incoming connection");
+        let conn = incoming.await.unwrap();
+        let (mut send, mut recv) = conn.accept_bi().await.unwrap();
+        let auth = read(&mut recv).await.expect("AUTH");
+        assert_eq!(auth[0], tag::AUTH);
+        write(&mut send, &protocol::encode_auth_ok_with_caps(&[])).await;
+        write(
+            &mut send,
+            &protocol::encode_auth(agent, &dialer_id).unwrap(),
+        )
+        .await;
+        loop {
+            let frame = read(&mut recv).await.expect("the dialer's SYNC");
+            if frame[0] == tag::SYNC {
+                break;
+            }
+        }
+        (conn, send, recv)
+    }
+
+    /// E2: chunk one of a push arrives, then the stream ends. The dialer used
+    /// to treat the end of the stream as the end of the exchange and report
+    /// the partial import as a completed sync.
+    #[tokio::test]
+    async fn a_stream_that_ends_mid_push_is_not_a_completed_sync() {
+        let source = Db::init_temp("dialer_truncated_source").await.unwrap();
+        let (alice, drive) = source.setup("Alice").await.unwrap();
+        let dialer_db = Db::init_temp("dialer_truncated").await.unwrap();
+        dialer_db
+            .load_agent_from_secret(&alice.build_secret().unwrap())
+            .await
+            .unwrap();
+        let drive_bytes = source
+            .get_loro_snapshot_bytes(&crate::Subject::from(drive.clone()).pure_id())
+            .expect("the drive has a snapshot");
+
+        let acceptor = scripted_acceptor().await;
+        let dialer = dialer_for(&acceptor).await;
+        let dialer_id = dialer.node_id().to_string();
+        let script = {
+            let ep = acceptor.ep.clone();
+            let drive = drive.clone();
+            tokio::spawn(async move {
+                let (conn, mut send, _recv) = accept_until_sync(&ep, &alice, dialer_id).await;
+                write(
+                    &mut send,
+                    &protocol::encode_sync_diff(
+                        &drive,
+                        &[],
+                        &[drive.clone(), "did:ad:second-chunk-subject".to_string()],
+                        &[],
+                        &Default::default(),
+                        &Default::default(),
+                    ),
+                )
+                .await;
+                // Chunk one of two, not LAST; then the stream ends.
+                write(
+                    &mut send,
+                    &protocol::encode_sync_push(&drive, &[(drive.as_str(), &drive_bytes)], false),
+                )
+                .await;
+                send.finish().unwrap();
+                tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+                conn.close(0u32.into(), b"done");
+            })
+        };
+
+        let outcome = sync_drive_with_peer_using_outcome(
+            &dialer,
+            &acceptor.node_id,
+            &drive,
+            &dialer_db,
+            true,
+        )
+        .await;
+        script.await.unwrap();
+        let error = match outcome {
+            Ok(outcome) => panic!(
+                "a truncated exchange was reported as a sync of {} resources",
+                outcome.count
+            ),
+            Err(error) => error.to_string(),
+        };
+        assert!(error.contains("ended before"), "{error}");
+        remove_live_peer_any_quiet(&acceptor.node_id);
+    }
+
+    /// E3: the far side refuses the dialer's push (quota, not enrolled). The
+    /// dialer used to write its push, go live and report it as pushed.
+    #[tokio::test]
+    async fn a_refused_push_is_not_reported_as_pushed() {
+        let dialer_db = Db::init_temp("dialer_refused").await.unwrap();
+        let (alice, drive) = dialer_db.setup("Alice").await.unwrap();
+
+        let acceptor = scripted_acceptor().await;
+        let dialer = dialer_for(&acceptor).await;
+        let dialer_id = dialer.node_id().to_string();
+        let script = {
+            let ep = acceptor.ep.clone();
+            let drive = drive.clone();
+            tokio::spawn(async move {
+                let (_conn, mut send, mut recv) = accept_until_sync(&ep, &alice, dialer_id).await;
+                write(
+                    &mut send,
+                    &protocol::encode_sync_diff(
+                        &drive,
+                        std::slice::from_ref(&drive),
+                        &[],
+                        &[],
+                        &Default::default(),
+                        &Default::default(),
+                    ),
+                )
+                .await;
+                loop {
+                    let frame = read(&mut recv).await.expect("the dialer's push");
+                    if frame[0] == tag::SYNC_PUSH {
+                        let push = protocol::decode_sync_push(&frame[1..]).unwrap();
+                        if push.last {
+                            break;
+                        }
+                    }
+                }
+                write(
+                    &mut send,
+                    &protocol::encode_error(
+                        0,
+                        error_code::SYNC_REJECTED,
+                        &format!("SYNC_PUSH rejected for drive {drive}: over quota"),
+                    ),
+                )
+                .await;
+                // Stay open, as a live accept side does.
+                tokio::time::sleep(std::time::Duration::from_secs(3)).await;
+            })
+        };
+
+        let outcome = sync_drive_with_peer_using_outcome(
+            &dialer,
+            &acceptor.node_id,
+            &drive,
+            &dialer_db,
+            true,
+        )
+        .await;
+        let error = match outcome {
+            Ok(outcome) => panic!("a refused push was reported as {} pushed", outcome.pushed),
+            Err(error) => error.to_string(),
+        };
+        assert!(error.contains("over quota"), "{error}");
+        assert!(
+            get_known_peers(&dialer_db)
+                .iter()
+                .all(|p| p.last_synced.is_none()),
+            "a refused push must not stamp the peer as synced"
+        );
+        script.await.unwrap();
+        remove_live_peer_any_quiet(&acceptor.node_id);
+    }
+
+    /// E3: a far side that never answers the push. Bounded: reported as not
+    /// confirmed, never as pushed.
+    #[tokio::test]
+    async fn an_unanswered_push_is_reported_unconfirmed() {
+        let dialer_db = Db::init_temp("dialer_unanswered").await.unwrap();
+        let (alice, drive) = dialer_db.setup("Alice").await.unwrap();
+
+        let acceptor = scripted_acceptor().await;
+        let dialer = dialer_for(&acceptor).await;
+        let dialer_id = dialer.node_id().to_string();
+        let script = {
+            let ep = acceptor.ep.clone();
+            let drive = drive.clone();
+            tokio::spawn(async move {
+                let (_conn, mut send, mut recv) = accept_until_sync(&ep, &alice, dialer_id).await;
+                write(
+                    &mut send,
+                    &protocol::encode_sync_diff(
+                        &drive,
+                        std::slice::from_ref(&drive),
+                        &[],
+                        &[],
+                        &Default::default(),
+                        &Default::default(),
+                    ),
+                )
+                .await;
+                // Read whatever comes and never answer it.
+                while read(&mut recv).await.is_some() {}
+            })
+        };
+
+        let outcome = sync_drive_with_peer_using_outcome(
+            &dialer,
+            &acceptor.node_id,
+            &drive,
+            &dialer_db,
+            true,
+        )
+        .await;
+        let error = match outcome {
+            Ok(outcome) => panic!(
+                "an unanswered push was reported as {} pushed",
+                outcome.pushed
+            ),
+            Err(error) => error.to_string(),
+        };
+        assert!(error.contains("not confirmed"), "{error}");
+        remove_live_peer_any_quiet(&acceptor.node_id);
+        script.abort();
     }
 }

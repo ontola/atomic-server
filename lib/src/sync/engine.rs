@@ -509,9 +509,12 @@ pub async fn handle_frame_full_for_caps(
                         elapsed_ms = started.elapsed().as_millis() as u64,
                     );
                 };
+                // `may_admit_unknown_drive`, not `admit_unknown_drive`: a probe
+                // only invites the reconcile, so it must not enroll the drive
+                // (E4). The `SYNC_PUSH` that follows runs the enrolling gate.
                 if store.get_resource(&drive).await.is_err_and(|error| {
                     error.error_type == crate::errors::AtomicErrorType::NotFoundError
-                }) && admit_unknown_drive(store, &sync.drive, agent)
+                }) && may_admit_unknown_drive(store, &sync.drive, agent)
                 {
                     probe_stats("unknown_drive", 0, false);
                     return HandleOutput {
@@ -1895,6 +1898,15 @@ pub async fn handle_sync_vv_reconcile(
         }
     };
 
+    // Nothing of the drive was found here. When the peer has nothing of it
+    // either, the two empty sides hash (and diff) equal, and answering
+    // `SYNC_OK` or an empty `SYNC_DIFF` would tell a device that holds only
+    // the drive's id that this node has it and they are level (E4). Say that
+    // it is not held here instead. A peer that does hold entries of it gets
+    // the ordinary diff below, so a first upload still reconciles.
+    let not_held_here =
+        subjects.is_none() && walked.is_empty() && !drive_held_here(store, drive).await;
+
     // Fast path: hash match
     if !drive_hash.is_empty() {
         let wire_vvs = walked
@@ -1908,6 +1920,9 @@ pub async fn handle_sync_vv_reconcile(
         };
 
         if server_hash == drive_hash {
+            if not_held_here {
+                return vec![drive_not_held_error(drive, wire)];
+            }
             // The hashes agree, so the client holds as many entries as we do.
             tracing::info!(
                 target: "sync_stats",
@@ -1928,6 +1943,9 @@ pub async fn handle_sync_vv_reconcile(
     }
 
     let client_vvs = client_vvs();
+    if not_held_here && client_vvs.is_empty() {
+        return vec![drive_not_held_error(drive, wire)];
+    }
     let mut pull: Vec<String> = Vec::new();
     let mut pull_from: std::collections::HashMap<String, std::collections::HashMap<String, i32>> =
         std::collections::HashMap::new();
@@ -2241,6 +2259,44 @@ async fn agent_may_read_drive(store: &Db, drive: &str, agent: &crate::agents::Fo
             .is_ok(),
         Err(_) => false,
     }
+}
+
+/// Whether this node stores `drive`'s root resource.
+async fn drive_held_here(store: &Db, drive: &str) -> bool {
+    let drive_subject = crate::Subject::from_raw(drive, store.get_base_domain().as_deref());
+    !store
+        .get_resource(&drive_subject)
+        .await
+        .is_err_and(|error| error.error_type == crate::errors::AtomicErrorType::NotFoundError)
+}
+
+/// The answer to a full `SYNC` for a drive this node does not hold while the
+/// peer holds nothing of it either. `UNAUTHORIZED_READ`, the code a probe for
+/// a drive that is neither held nor admitted already gets ("not readable"),
+/// so clients that predate this answer treat it as the refusal they know.
+fn drive_not_held_error(drive: &str, wire: WireScheme) -> Vec<u8> {
+    protocol::encode_error(
+        0,
+        protocol::error_code::UNAUTHORIZED_READ,
+        &format!(
+            "SYNC refused for {}: drive not held here",
+            wire.subject(drive)
+        ),
+    )
+}
+
+/// [`admit_unknown_drive`] without its side effect: whether a write to a drive
+/// this node has never stored would be admitted, without enrolling it.
+fn may_admit_unknown_drive(
+    store: &Db,
+    drive_subject: &str,
+    agent: &crate::agents::ForAgent,
+) -> bool {
+    if matches!(agent, crate::agents::ForAgent::Public) {
+        return false;
+    }
+    let policy = store.sync_policy();
+    policy.admit_drive_write(drive_subject) || policy.may_enroll_drive(drive_subject, agent)
 }
 
 /// Whether a write to a drive this node has **never stored** may proceed.
@@ -2878,6 +2934,78 @@ mod bootstrap_and_sub_tests {
             db.get_resource(&missing.into()).await.is_err(),
             "a probe does not create a resource"
         );
+    }
+
+    /// E4 (sync audit, 9 Dec): a node that does not hold a drive hashed it as
+    /// empty, so a peer that sent no entries for it got `SYNC_OK` ("in sync")
+    /// and showed an empty drive as synced. The probe also enrolled the drive
+    /// on an owner node although it creates nothing.
+    #[tokio::test]
+    async fn a_drive_not_held_here_is_never_answered_in_sync() {
+        use crate::sync::policy::SyncPolicy;
+        use std::collections::HashMap;
+        let db = Db::init_temp("drive_not_held").await.unwrap();
+        let (alice, _own_drive) = db.setup("Alice").await.unwrap();
+        let policy = Arc::new(OwnerPolicy::new(alice.subject.to_string()));
+        db.set_sync_policy(policy.clone());
+        let mut owner = ForAgent::from(alice);
+        let missing = "did:ad:drive-this-node-never-held";
+        let empty: HashMap<String, HashMap<String, i32>> = HashMap::new();
+        let empty_hash_v1 = compute_drive_hash(&empty);
+        let empty_hash_v2 = compute_drive_hash_v2(&empty);
+
+        // The probe still invites the full reconcile a first upload needs...
+        let answer = handle_frame(
+            &protocol::encode_sync_probe_v2(missing, &empty_hash_v2),
+            &db,
+            &mut owner,
+        )
+        .await;
+        assert_eq!(answer[0][0], tag::SYNC_RESEND);
+        // ...but a probe enrolls nothing.
+        assert!(
+            !policy.admit_drive_write(missing),
+            "a probe must not enroll the drive"
+        );
+
+        for frame in [
+            protocol::encode_sync_sparse(missing, &empty_hash_v2, &empty),
+            protocol::encode_sync(missing, &empty_hash_v1, &[], &HashMap::new()),
+            protocol::encode_sync(missing, "", &[], &HashMap::new()),
+        ] {
+            let answer = handle_frame(&frame, &db, &mut owner).await;
+            assert_eq!(answer.len(), 1, "one answer");
+            assert_ne!(answer[0][0], tag::SYNC_OK, "not held here is not in sync");
+            assert_eq!(answer[0][0], tag::ERROR, "not held here is an error");
+            let error = protocol::decode_error(&answer[0][1..]).unwrap();
+            assert_eq!(error.code, error_code::UNAUTHORIZED_READ);
+            assert!(error.message.contains("not held"), "{}", error.message);
+        }
+        assert!(db.get_resource(&missing.into()).await.is_err());
+    }
+
+    /// The other side of E4: a drive that IS held here, even one with only
+    /// its root, still reconciles to `SYNC_OK` when both sides match.
+    #[tokio::test]
+    async fn a_held_drive_with_matching_state_is_in_sync() {
+        use std::collections::HashMap;
+        let db = Db::init_temp("drive_held_in_sync").await.unwrap();
+        let (alice, drive) = db.setup("Alice").await.unwrap();
+        let mut owner = ForAgent::from(alice);
+        let items = drive_items_for(&db, &drive, &owner).await.unwrap();
+        let vvs: HashMap<String, HashMap<String, i32>> = items
+            .into_iter()
+            .map(|(subject, vv)| (subject, vv.into_iter().collect()))
+            .collect();
+        assert!(!vvs.is_empty());
+        let hash = compute_drive_hash_v2(&vvs);
+        let answer = handle_frame(
+            &protocol::encode_sync_sparse(&drive, &hash, &vvs),
+            &db,
+            &mut owner,
+        )
+        .await;
+        assert_eq!(answer[0][0], tag::SYNC_OK);
     }
 
     fn empty_push(drive: &str) -> protocol::DecodedSyncPush {

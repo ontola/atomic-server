@@ -970,6 +970,10 @@ Two things worth knowing about the runners:
 | An `UPDATE` that arrives before its base is parked and lands once the base arrives; on Iroh's live link an all-pending one is parked only after `admitted_for_drive` on the stored resource's drive, and dropped with no stored resource | `lib/src/sync/ws_apply.rs` (`pending_deps_tests`), `peer.rs` (`parked_live_update_is_admitted_before_it_is_kept`). Not covered: the same over two real Iroh nodes |
 | `DbEvent::Destroyed` for a removed resource and its cascade-deleted children arrives only after the removal is applied (the store no longer holds them when a listener hears), each subject announced exactly once | `lib/src/db/test.rs` (`destroyed_events_follow_the_applied_removal`) |
 | Pairing envelope encode/decode | `browser/lib/src/pairing.test.ts` |
+| A batch state apply (`ws_apply::apply_state_updates`, WS catch-up, wasm, Flutter) racing local commits on the same subject keeps both (E1) | `lib/tests/concurrent_commit_and_peer_apply.rs` (`a_local_edit_racing_a_batch_state_apply_keeps_both`) |
+| A node that does not hold a drive answers a full `SYNC` with no entries `ERROR UNAUTHORIZED_READ` ("drive not held here"), never `SYNC_OK`, and the probe enrolls nothing; a held drive with matching state still gets `SYNC_OK` (E4) | `lib/src/sync/engine.rs` (`a_drive_not_held_here_is_never_answered_in_sync`, `a_held_drive_with_matching_state_is_in_sync`) |
+| Iroh dialer against a scripted accept side: a stream ending mid-push is an error, a refused push (`SYNC_REJECTED` after the link went live) fails the sync and stamps nothing, an unanswered push is reported not confirmed (E2/E3) | `lib/src/sync/peer.rs` (`dialer_verdict_tests`) |
+| A Loro import failure in `Resource.merge` keeps a document with unsent edits; a clean document is still replaced (F2) | `browser/lib/src/resource.test.ts` (`keeps unsent local edits when the incoming state fails to import`) |
 
 ### Migrated pre-local-first (0.40) stores
 
