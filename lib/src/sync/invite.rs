@@ -27,6 +27,7 @@ use std::time::Duration;
 
 pub use iroh::Endpoint;
 
+use super::peer::write_frame;
 use super::protocol::{self, InviteGranted};
 use crate::{
     agents::ForAgent,
@@ -168,13 +169,6 @@ pub(super) fn answer_challenge(nonce: &[u8], node: &str, store: &Db) -> Vec<Vec<
         Ok(proof) => vec![proof],
         Err(_) => refuse("This device cannot verify the invitation."),
     }
-}
-
-async fn write_frame(send: &mut iroh::endpoint::SendStream, frame: &[u8]) -> Result<(), String> {
-    send.write_all(&(frame.len() as u32).to_be_bytes())
-        .await
-        .map_err(|e| e.to_string())?;
-    send.write_all(frame).await.map_err(|e| e.to_string())
 }
 
 /// Redeems `token` at one device: connect, `AUTH` as this node's agent for the
