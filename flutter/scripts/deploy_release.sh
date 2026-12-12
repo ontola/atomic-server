@@ -19,7 +19,7 @@ BUILD=1
 if [ "${1:-}" = "--no-build" ]; then BUILD=0; shift; fi
 if [ $# -eq 0 ]; then sed -n 2,14p "$0"; exit 2; fi
 
-APP=io.ontola.atomic
+APP=io.ontola.atomic.dev  # debug-key builds; the Play build is io.ontola.atomic
 APK=build/app/outputs/flutter-apk/app-release.apk
 ADB=${ADB:-adb}
 

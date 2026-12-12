@@ -7,6 +7,7 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+- Android: debug and local builds of the Flutter app are now `io.ontola.atomic.dev`, so they no longer block installing the Play version.
 - Sync: a local edit made while a batch of remote changes was being applied (WS catch-up, Flutter, the browser database) is no longer overwritten by it.
 - Sync: a node that does not hold a drive no longer answers "in sync" for it; it says the drive is not held here. A sync probe no longer enrolls the drive.
 - Iroh sync: a connection that ends in the middle of an exchange, and a push the other device refused (quota, not enrolled) or never confirmed, are reported as failures instead of a completed sync, and the peer is not marked as synced.
