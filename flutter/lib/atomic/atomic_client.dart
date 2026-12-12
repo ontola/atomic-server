@@ -50,7 +50,7 @@ export 'package:atomic_sync_flutter/bridge/api/simple/types.dart' show AgentInfo
 ///   3. Drive     — createDrive(), listDrives(), getActiveDrive(), setActiveDrive()
 ///   4. Resource  — getProperty(), setProperty()
 ///   6. History   — warmResourceHistory(), getResourceHistory()
-///   7. Peer      — startPeer(), getPeerId(), peerAnnounce(), peerSync(), peerDiscoverSync()
+///   7. Peer      — startPeer(), getPeerId(), peerSync()
 ///
 /// Networking (group 7) is explicit. Nothing in groups 1-6 touches the network.
 class AtomicClient {
@@ -435,19 +435,11 @@ class AtomicClient {
   /// Get this device's NodeID, or null if peer not started.
   static Future<String?> getPeerId() async => ffi.getPeerId();
 
-  /// Announce a drive on DHT so other devices can find us.
-  static Future<void> peerAnnounce(String driveSubject) =>
-      ffi.peerAnnounce(driveSubject: driveSubject);
-
   /// Sync the active drive with a peer by NodeID.
   static Future<PeerSyncResult> peerSync(String nodeId) async =>
       PeerSyncResult.fromJson(
         jsonDecode(await ffi.peerSync(nodeId: nodeId)) as Map<String, dynamic>,
       );
-
-  /// Discover a peer via DHT and sync. Combines lookup + sync.
-  static Future<int> peerDiscoverSync(String driveSubject) =>
-      ffi.peerDiscoverSync(driveSubject: driveSubject);
 
   /// What the search for this account's other devices is doing: the bridge's
   /// `peer_search_status` JSON (state, message, detail, retry_in_secs).
@@ -758,14 +750,8 @@ class AtomicClient {
   static Future<void> setDeviceName(String name) async =>
       ffi.setDeviceName(name: name);
 
-  /// Get the number of currently connected live peers.
-  static Future<int> livePeerCount() async => ffi.livePeerCount();
-
   /// Get the node IDs of currently connected live peers.
   static Set<String> livePeerIds() => ffi.livePeerIds().toSet();
-
-  /// Fired when Iroh live-peer count changes (`connected` / `disconnected` events).
-  static final ValueNotifier<int> livePeersRevision = ValueNotifier(0);
 
   /// Bumped when data may have arrived from elsewhere (a background sync
   /// finished): lists and open conversations read the store again.
@@ -803,70 +789,6 @@ class AtomicClient {
   static void notifyResourcesChanged(List<String> subjects) {
     resourceChanges.add(subjects);
     notifyStoreChanged();
-  }
-
-  static void notifyLivePeersChanged() {
-    livePeersRevision.value++;
-  }
-
-  /// Canonical 64-char hex NodeID (matches Rust `normalize_node_id`).
-  static String normalizeNodeId(String id) {
-    var s = id.trim();
-    for (final prefix in ['atomic:node:', 'did:ad:node:']) {
-      if (s.startsWith(prefix)) {
-        s = s.substring(prefix.length);
-        if (s.length > 64 && s[64] == ':') {
-          s = s.substring(0, 64);
-        }
-        break;
-      }
-    }
-    if (s.startsWith('iroh:')) s = s.substring(5);
-    return s.toLowerCase();
-  }
-
-  static bool isLivePeer(String knownNodeId, Set<String> liveIds) {
-    final n = normalizeNodeId(knownNodeId);
-    return liveIds.any((l) => normalizeNodeId(l) == n);
-  }
-
-  /// Block until the next sync event arrives. Reactive — no polling.
-  static Future<Map<String, dynamic>?> waitForSyncEvent() async {
-    final json = await ffi.waitForSyncEvent();
-    if (json == 'null') return null;
-    try {
-      return Map<String, dynamic>.from(jsonDecode(json));
-    } catch (_) {
-      return null;
-    }
-  }
-
-  /// Block until the live peer count changes from [current]. Reactive.
-  static Future<int> waitForPeerCountChange(int current) =>
-      ffi.waitForPeerCountChange(current: current);
-
-  /// Block until a specific resource changes. Returns the subject or "timeout".
-  static Future<String> watchResource(String subject) =>
-      ffi.watchResource(subject: subject);
-
-  /// Block until a child of [parent] changes. Returns the changed subject.
-  /// Times out after 60s and returns "timeout".
-  static Future<String> watchChildren(String parent) =>
-      ffi.watchChildren(parent: parent);
-
-  // ── 9. Sync events ─────────────────────────────────────────────────────
-
-  /// Poll for incoming sync events (peer connected and synced).
-  /// Returns a list of {remoteNodeId, resourcesImported, timestamp}.
-  static Future<List<Map<String, dynamic>>> pollSyncEvents() async {
-    final json = await ffi.pollSyncEvents();
-    try {
-      return List<Map<String, dynamic>>.from(
-        (jsonDecode(json) as List).map((e) => Map<String, dynamic>.from(e)),
-      );
-    } catch (_) {
-      return [];
-    }
   }
 }
 
