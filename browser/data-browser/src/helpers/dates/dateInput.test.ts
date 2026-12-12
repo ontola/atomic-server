@@ -3,7 +3,10 @@ import {
   dateFieldOrder,
   dateInputPlaceholder,
   formatDateInput,
+  formatDateTimeInput,
   parseDateInput,
+  parseDateTimeInput,
+  stepClock,
 } from './dateInput';
 
 describe('parseDateInput', () => {
@@ -42,6 +45,40 @@ describe('parseDateInput', () => {
     expect(parseDateInput('2/10/202', 'en-GB')).toBeUndefined();
     expect(parseDateInput('next friday')).toBeUndefined();
     expect(parseDateInput('2026-10-2x')).toBeUndefined();
+  });
+});
+
+describe('local date and time input', () => {
+  it('accepts localized dates, ISO local text and a time before 10', () => {
+    const instant = new Date(2028, 1, 29, 0, 5).getTime();
+    expect(parseDateTimeInput('2028-02-29T00:05')).toBe(instant);
+    expect(parseDateTimeInput('29-2-2028 0:05', 'nl-NL')).toBe(instant);
+    expect(parseDateTimeInput('29022028 0005', 'nl-NL')).toBe(instant);
+    expect(formatDateTimeInput(instant, 'en-GB')).toBe('29/02/2028 00:05');
+
+    for (const locale of ['nl-NL', 'en-GB', 'en-US', 'de-DE', 'ar-EG']) {
+      expect(parseDateTimeInput(formatDateTimeInput(0, locale), locale)).toBe(
+        0,
+      );
+    }
+  });
+
+  it('steps a local clock across midnight without changing the selected day', () => {
+    expect(stepClock('23:50', 15)).toBe('00:05');
+    expect(stepClock('00:05', -15)).toBe('23:50');
+    expect(stepClock('00:', 15)).toBe('00:');
+  });
+
+  it('rejects invalid or incomplete dates and times', () => {
+    for (const text of [
+      '2026-02-29 12:00',
+      '2026-10-02',
+      '2026-10-02 24:00',
+      '2026-10-02 8:6',
+      '2026-10-02 10:60',
+    ]) {
+      expect(parseDateTimeInput(text)).toBeUndefined();
+    }
   });
 });
 

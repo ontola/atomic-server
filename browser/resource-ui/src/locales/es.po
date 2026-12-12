@@ -1773,9 +1773,10 @@ msgstr "Nada para copiar."
 msgid "Copied error to clipboard"
 msgstr "Error copiado al portapapeles"
 
+#: ../data-browser/src/components/Toaster.tsx
 #: ../table-page/src/TablePage/EditorCells/AtomicURLCell.tsx
 #: ../table-page/src/TablePage/QuickFilterField.tsx
-#: ../data-browser/src/components/Toaster.tsx
+#: ../ui/src/components/forms/CalendarPanel.tsx
 #: src/components/forms/InputResourceArray.tsx
 msgid "Clear"
 msgstr "Borrar"
@@ -2006,6 +2007,14 @@ msgstr "Crear"
 msgid "Ok"
 msgstr "Aceptar"
 
+#: ../table/src/chunks/TableEditor/TableEditor.tsx
+msgid "Use arrow keys to move and Shift with arrow keys to select a range."
+msgstr "Usa las flechas para desplazarte y Mayús con las flechas para seleccionar un rango."
+
+#: ../table/src/chunks/TableEditor/TableEditor.tsx
+msgid "Press Enter to edit. Tab and Shift+Tab move between cells. Escape cancels the edit."
+msgstr "Pulsa Intro para editar. Tab y Mayús+Tab cambian de celda. Esc cancela la edición."
+
 #: ../data-browser/src/chunks/FormBuilder/FieldOptions/LinkOptionsDialog.tsx
 #: ../data-browser/src/chunks/PluginRuns/syncablesViews.ts
 #: ../data-browser/src/components/forms/NewForm/CustomCreateActions/CustomForms/NewTableDialog.tsx
@@ -2014,7 +2023,7 @@ msgstr "Aceptar"
 msgid "Table"
 msgstr "Tabla"
 
-#. 0: opts.tableName
+#. 0: tableName
 #: ../table-page/src/TablePage/createTableFromSpec.ts
 msgid "Represents a row in the {0} table"
 msgstr "Representa una fila en la tabla {0}"
@@ -3018,6 +3027,14 @@ msgstr "Texto"
 msgid "Number"
 msgstr "Número"
 
+#: src/components/forms/InputDate.tsx
+msgid "Enter a valid date and time"
+msgstr "Introduce una fecha y una hora válidas"
+
+#: src/components/forms/InputDate.tsx
+msgid "Enter a valid date"
+msgstr "Introduce una fecha válida"
+
 #: ../table-page/src/TablePage/Calendar/useCalendarDateProp.ts
 #: ../table-page/src/TablePage/NewColumnButton.tsx
 msgid "Date"
@@ -3409,16 +3426,64 @@ msgstr "Eliminar vista"
 msgid "Setting up the calendar…"
 msgstr "Configurando el calendario…"
 
+#: ../ui/src/components/forms/CalendarPanel.tsx
+msgid "Subtract 15 minutes"
+msgstr "Restar 15 minutos"
+
+#: ../ui/src/components/forms/CalendarPanel.tsx
+#: ../ui/src/components/forms/CalendarPanel.tsx
+msgid "Time"
+msgstr "Hora"
+
+#: ../ui/src/components/forms/CalendarPanel.tsx
+msgid "Add 15 minutes"
+msgstr "Sumar 15 minutos"
+
+#: ../ui/src/components/forms/CalendarPanel.tsx
+msgid "Apply"
+msgstr "Aplicar"
+
+#: ../ui/src/components/forms/DatePicker.tsx
+msgid "Choose date and time"
+msgstr "Elegir fecha y hora"
+
+#: ../ui/src/components/forms/DatePicker.tsx
+msgid "Choose date"
+msgstr "Elegir fecha"
+
+#: ../ui/src/components/forms/DatePicker.tsx
+msgid "Open calendar"
+msgstr "Abrir calendario"
+
+#: ../ui/src/components/forms/DatePicker.tsx
+msgid "Open calendar (Alt+↓)"
+msgstr "Abrir calendario (Alt+↓)"
+
+#: ../ui/src/components/forms/CalendarPanel.tsx
+msgid "Previous year"
+msgstr "Año anterior"
+
+#: ../ui/src/components/forms/CalendarPanel.tsx
+msgid "Next year"
+msgstr "Año siguiente"
+
+#: ../ui/src/components/forms/CalendarPanel.tsx
+msgid "Enter a valid local time (hh:mm)"
+msgstr "Introduce una hora local válida (hh:mm)"
+
 #: ../table-page/src/TablePage/Calendar/CalendarView.tsx
+#: ../ui/src/components/forms/CalendarPanel.tsx
 msgid "Previous month"
 msgstr "Mes anterior"
 
 #: ../data-browser/src/components/MyTasks/MyTasksList.tsx
 #: ../table-page/src/TablePage/Calendar/CalendarView.tsx
+#: ../ui/src/components/forms/CalendarPanel.tsx
 msgid "Today"
 msgstr "Hoy"
 
 #: ../table-page/src/TablePage/Calendar/CalendarView.tsx
+#: ../ui/src/components/forms/CalendarPanel.tsx
 msgid "Next month"
 msgstr "Mes siguiente"
 

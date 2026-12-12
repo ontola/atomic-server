@@ -7,6 +7,8 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+- Table editors skip row headers on Tab and Shift+Tab. Date and time fields in tables and forms share a keyboard-accessible calendar that also works in Firefox.
+
 - Apps offers experimental integration discovery even without eligible Drive apps, searches provider metadata, and links each service to its OpenAPI document.
 - Opening a drive or an ordinary table now leaves Syncables code unloaded until a Sync feature is used.
 - Restore experimental integration apps and their catalog for connected drives.

@@ -7,14 +7,7 @@ import {
   useResource,
   useValue,
 } from '@tomic/react';
-import {
-  useCallback,
-  useContext,
-  useEffect,
-  useMemo,
-  useState,
-  type JSX,
-} from 'react';
+import { useCallback, useContext, useMemo, useState, type JSX } from 'react';
 import { Cell } from '@tomic/resource-ui/chunks/TableEditor/index';
 import { CellAlign } from '@tomic/table';
 import { CursorMode, useTableEditorContext } from '@tomic/table';
@@ -58,17 +51,11 @@ const SAVE_DEBOUNCE_TIME = 200;
  * and is dropped: a letter is not the start of a number.
  */
 const textSeededDatatypes = new Map<string, RegExp>([
-  [Datatype.DATE, /^.$/u],
+  [Datatype.DATE, /^\d$/],
+  [Datatype.TIMESTAMP, /^\d$/],
   [Datatype.INTEGER, integerSeed],
   [Datatype.FLOAT, floatSeed],
 ]);
-
-/**
- * Datatypes whose editor cannot start from a typed character at all, so the
- * character is dropped and the editor opens on the stored value. A timestamp
- * editor is a native date-and-time picker: a lone digit is not a time (#1825).
- */
-const unseededDatatypes = new Set<string>([Datatype.TIMESTAMP]);
 
 function useIsEditing(row: number, column: number) {
   const { cursorMode, selectedColumn, selectedRow } = useTableEditorContext();
@@ -258,10 +245,6 @@ export function TableCell({
         return;
       }
 
-      if (unseededDatatypes.has(dataType)) {
-        return;
-      }
-
       const next = appendStringToType(undefined, key, dataType);
 
       // The character is not a value of this type. Writing `undefined` would
@@ -296,16 +279,11 @@ export function TableCell({
     [onChange],
   );
 
-  // Leaving edit mode drops both seeds regardless.
-  useEffect(() => {
-    if (!isEditing && pendingValue !== undefined) {
-      setPendingValue(undefined);
-    }
-
-    if (!isEditing && seed !== undefined) {
-      setSeed(undefined);
-    }
-  }, [isEditing, pendingValue, seed]);
+  // Drop both seeds before rendering the next edit, even on a quick return.
+  if (!isEditing && (pendingValue !== undefined || seed !== undefined)) {
+    setPendingValue(undefined);
+    setSeed(undefined);
+  }
 
   const handleEditNextRow = useCallback(() => {
     // Advance to the next row. The trailing empty row to move into already

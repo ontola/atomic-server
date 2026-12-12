@@ -7,14 +7,15 @@ import { cleanup, fireEvent, render } from '@testing-library/react';
 import type { Resource } from '@tomic/react';
 import { buildTheme, ThemeProvider } from '../../../test/providers';
 import { DateCell } from './DateCell.js';
+import { DateTimeCell } from './DateTimeCell.js';
 
 afterEach(cleanup);
 
-function renderEditor(value?: string) {
+function renderEditor(value?: string | number, Cell = DateCell) {
   const onChange = vi.fn();
   const utils = render(
     <ThemeProvider theme={buildTheme(false, '#1b50d8')}>
-      <DateCell.Edit
+      <Cell.Edit
         value={value}
         onChange={onChange}
         property='https://example.com/day'
@@ -89,4 +90,63 @@ it('stores nothing when the date was left as it was', async () => {
   unmount();
   await Promise.resolve();
   expect(onChange).not.toHaveBeenCalled();
+});
+
+it.each([
+  { kind: 'date', Cell: DateCell, stored: '2026-09-25' },
+  { kind: 'timestamp', Cell: DateTimeCell, stored: 0 },
+])(
+  'clearing a $kind removes its value only on commit',
+  async ({ Cell, stored }) => {
+    const { input, onChange, unmount } = renderEditor(stored, Cell);
+    expect((input as HTMLInputElement).value).not.toBe('');
+    fireEvent.change(input, { target: { value: '' } });
+    expect(onChange).not.toHaveBeenCalled();
+    expect(input.getAttribute('aria-invalid')).toBeNull();
+
+    fireEvent.keyDown(input, { key: 'Tab' });
+    unmount();
+    await Promise.resolve();
+    expect(onChange).toHaveBeenCalledExactlyOnceWith(undefined);
+  },
+);
+
+it('does not round a stored timestamp when leaving the editor untouched', async () => {
+  const stored = new Date(2026, 8, 25, 14, 30, 11, 560).getTime();
+  const { input, onChange, unmount } = renderEditor(stored, DateTimeCell);
+
+  expect((input as HTMLInputElement).value).toMatch(/14:30$/);
+  fireEvent.keyDown(input, { key: 'Enter' });
+  unmount();
+  await Promise.resolve();
+  expect(onChange).not.toHaveBeenCalled();
+});
+
+it('keeps the stored timestamp when the date or time is invalid', async () => {
+  const { input, onChange, unmount } = renderEditor(0, DateTimeCell);
+
+  for (const value of ['2026-02-29 12:45', '2026-10-02 12:60']) {
+    fireEvent.change(input, { target: { value } });
+    expect(input.getAttribute('aria-invalid')).toBe('true');
+    fireEvent.keyDown(input, { key: 'Enter' });
+  }
+
+  unmount();
+  await Promise.resolve();
+  expect(onChange).not.toHaveBeenCalled();
+});
+
+it('ignores composition and handled keys until an unhandled Enter commits', () => {
+  const { input, onChange } = renderEditor(undefined, DateTimeCell);
+  type(input, '2026-10-02T00:45');
+
+  fireEvent.keyDown(input, { key: 'Enter', isComposing: true });
+  input.addEventListener('keydown', e => e.preventDefault(), { once: true });
+  fireEvent.keyDown(input, { key: 'Tab' });
+  expect(onChange).not.toHaveBeenCalled();
+
+  fireEvent.keyDown(input, { key: 'Enter' });
+  expect(onChange).toHaveBeenCalledExactlyOnceWith(
+    new Date(2026, 9, 2, 0, 45).getTime(),
+  );
 });

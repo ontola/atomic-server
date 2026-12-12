@@ -1,15 +1,13 @@
 import { uiTheme } from '../theme.js';
 import {
   createContext,
-  createRef,
   FC,
   PropsWithChildren,
   ReactNode,
-  RefObject,
   useCallback,
   useContext,
   useEffect,
-  useRef,
+  useState,
   type JSX,
 } from 'react';
 import * as RadixPopover from '@radix-ui/react-popover';
@@ -21,6 +19,7 @@ import { floatingSurface, floatingSurfaceAppear } from './floatingSurface.js';
 export { Trigger as PopoverTrigger } from '@radix-ui/react-popover';
 
 export interface PopoverProps {
+  'aria-label'?: string;
   Trigger: ReactNode;
   open?: boolean;
   defaultOpen?: boolean;
@@ -32,10 +31,12 @@ export interface PopoverProps {
   side?: 'top' | 'bottom' | 'left' | 'right';
   onOpenAutoFocus?: RadixPopover.PopoverContentProps['onOpenAutoFocus'];
   onCloseAutoFocus?: RadixPopover.PopoverContentProps['onCloseAutoFocus'];
+  onInteractOutside?: RadixPopover.PopoverContentProps['onInteractOutside'];
   updatePositionStrategy?: 'optimized' | 'always';
 }
 
 export function Popover({
+  'aria-label': label,
   children,
   className,
   open,
@@ -48,12 +49,11 @@ export function Popover({
   side = 'bottom',
   onOpenAutoFocus,
   onCloseAutoFocus,
+  onInteractOutside,
   updatePositionStrategy = 'optimized',
 }: PropsWithChildren<PopoverProps>): JSX.Element {
   const { setHasOpenInnerPopup } = useDialogTreeInfo();
-  const containerRef = useContext(PopoverContainerContext);
-
-  const container = containerRef.current ?? undefined;
+  const container = usePopoverContainer();
 
   useControlLock(!noLock && !!open);
 
@@ -79,6 +79,11 @@ export function Popover({
       {Trigger}
       <RadixPopover.Portal container={container}>
         <Content
+          aria-label={label}
+          onInteractOutside={onInteractOutside}
+          // Radix dismisses the top layer during capture. Keep that same
+          // Escape from reaching a parent dialog's document hotkey.
+          onEscapeKeyDown={event => event.stopPropagation()}
           onOpenAutoFocus={onOpenAutoFocus}
           onCloseAutoFocus={onCloseAutoFocus}
           collisionPadding={10}
@@ -118,19 +123,18 @@ const Arrow = styled(RadixPopover.Arrow)`
   fill: ${p => uiTheme(p.theme).colors.bg2};
 `;
 
-const PopoverContainerContext =
-  createContext<RefObject<HTMLDivElement | null>>(createRef());
+const PopoverContainerContext = createContext<HTMLDivElement | null>(null);
 
 export const usePopoverContainer = () => {
   return useContext(PopoverContainerContext);
 };
 
 export const PopoverContainer: FC<PropsWithChildren> = ({ children }) => {
-  const popoverContainerRef = useRef<HTMLDivElement>(null);
+  const [container, setContainer] = useState<HTMLDivElement | null>(null);
 
   return (
-    <ContainerDiv ref={popoverContainerRef}>
-      <PopoverContainerContext value={popoverContainerRef}>
+    <ContainerDiv ref={setContainer}>
+      <PopoverContainerContext value={container}>
         {children}
       </PopoverContainerContext>
     </ContainerDiv>

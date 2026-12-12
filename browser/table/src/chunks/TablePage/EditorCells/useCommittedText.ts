@@ -25,7 +25,7 @@ interface CommittedTextOptions {
  * stored while typing. The text is stored once, on Enter or Tab or when the
  * cell closes another way, and only if it parses. Escape stores nothing.
  */
-export function useCommittedText({
+export function useCommittedTextValue({
   value,
   onChange,
   seed,
@@ -99,13 +99,15 @@ export function useCommittedText({
     [registerEventListener],
   );
 
-  const onTextChange = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
-    setText(e.target.value);
-    latest.current = { ...latest.current, text: e.target.value };
+  const onTextChange = useCallback((next: string) => {
+    setText(next);
+    latest.current = { ...latest.current, text: next };
   }, []);
 
   const onKeyDown = useCallback(
     (e: React.KeyboardEvent<HTMLInputElement>) => {
+      if (e.nativeEvent.isComposing || e.defaultPrevented) return;
+
       // Before the table moves on, so a new row sees its value.
       if (e.key === 'Enter' || e.key === 'Tab') {
         commit();
@@ -114,9 +116,21 @@ export function useCommittedText({
     [commit],
   );
 
+  return { value: text, onTextChange, onKeyDown, invalid };
+}
+
+/** Props for editors that use a plain text input. */
+export function useCommittedText(options: CommittedTextOptions) {
+  const { value, onTextChange, onKeyDown, invalid } =
+    useCommittedTextValue(options);
+  const onChange = useCallback(
+    (e: React.ChangeEvent<HTMLInputElement>) => onTextChange(e.target.value),
+    [onTextChange],
+  );
+
   return {
-    value: text,
-    onChange: onTextChange,
+    value,
+    onChange,
     onKeyDown,
     'aria-invalid': invalid || undefined,
   };
