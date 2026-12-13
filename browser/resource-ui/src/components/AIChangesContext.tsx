@@ -4,15 +4,22 @@ import type { Resource } from '@tomic/react';
 
 export type AIChangesContextType = {
   changes: string[];
+  /** Of `changes`, the ones that are saved already and can only be undone. */
+  savedChanges: string[];
   oldResources: Record<string, Resource>;
   oldDocumentSnapshots: Record<string, JSONContent>;
-  reportAIEdit: (originalResource: Resource) => void;
+  /** With `undo`: the edit is saved already and `undo` takes it back. */
+  reportAIEdit: (
+    originalResource: Resource,
+    undo?: () => Promise<void>,
+  ) => void;
   revertResource: (subject: string) => void;
   acceptChanges: (resource: Resource) => Promise<void>;
 };
 
 export const defaultAIChangesValue: AIChangesContextType = {
   changes: [],
+  savedChanges: [],
   oldResources: {},
   oldDocumentSnapshots: {},
   reportAIEdit: () => {},

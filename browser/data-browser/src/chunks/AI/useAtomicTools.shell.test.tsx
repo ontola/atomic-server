@@ -159,6 +159,7 @@ it('describes the commands, and says what a script may not do', async () => {
 
   expect(read[TOOL_NAMES.SH].description).toContain('only read');
   expect(write[TOOL_NAMES.SH].description).toContain(
-    'cannot delete or change who has access',
+    'cannot delete, change the read, write or append grants',
   );
+  expect(write[TOOL_NAMES.SH].description).toContain('saved at once');
 });

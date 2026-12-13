@@ -15,7 +15,7 @@
 //! to write (`Gate::before`); reads are the store's, as for the app itself.
 //!
 //! A script is written by a model, so it may not delete and may not change
-//! who has access: both stay with the person, in the app.
+//! a grant (`verbs::changes_sharing`): both stay with the person, in the app.
 //!
 //! One script runs at a time, on a thread of its own, so the caller's thread
 //! (the UI's) is never held. There is no counting allocator in an app, so the
@@ -55,7 +55,8 @@ const SCRATCH_FILES: usize = 32;
 const DESTROY_REFUSED: &str =
     "A script cannot delete. Tell the person, who can delete it in the app.";
 
-const SHARING_REFUSED: &str = "A script cannot change who has access to data. \
+const SHARING_REFUSED: &str = "A script cannot change the grants of a resource \
+     (read, write, append) or move a drive. \
      Tell the person, who can change it in the app's share settings.";
 
 /// Whether a script runs now.
@@ -87,7 +88,7 @@ impl Drop for Turn {
 /// data.
 pub fn description(write: bool) -> String {
     let rights = if write {
-        "Changes are made as the person and saved at once; log and revert undo one. A script cannot delete or change who has access: tell the person, who does that in the app."
+        "Changes are made as the person and saved at once; log and revert undo one. A script cannot delete, change the read, write or append grants of a resource, or move a drive: tell the person, who does that in the app. It can move a resource to another folder, which then decides who can read it."
     } else {
         "Scripts here only read: the commands that change data are refused."
     };
@@ -141,7 +142,7 @@ impl Ran {
     }
 }
 
-/// Refuses a delete and a commit that changes who has access, and keeps what
+/// Refuses a delete and a commit that changes a grant, and keeps what
 /// applying each commit returned, for the outbox and the pusher.
 struct Gate<'a> {
     db: &'a Db,
@@ -444,7 +445,7 @@ mod tests {
         )
         .await;
         assert!(
-            shared.output.contains("cannot change who has access"),
+            shared.output.contains("cannot change the grants"),
             "{}",
             shared.output
         );

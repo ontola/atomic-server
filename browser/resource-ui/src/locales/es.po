@@ -14631,3 +14631,25 @@ msgstr "No se pudo conectar con Ollama en {0}. Comprueba que se está ejecutando
 #: ../data-browser/src/chunks/AI/AIChatMessageParts/MessageToolPart.tsx
 msgid "Running a script"
 msgstr "Ejecutando un script"
+
+#: ../data-browser/src/components/NavBar.tsx
+msgid "Changed by AI, saved"
+msgstr "Cambiado por IA, guardado"
+
+#: ../data-browser/src/components/AI/AIChanges/AIChangesRuntime.tsx
+#: ../data-browser/src/components/NavBar.tsx
+msgid "Undo"
+msgstr "Deshacer"
+
+#: ../data-browser/src/components/AI/AIChanges/AIChangesRuntime.tsx
+#: ../data-browser/src/components/NavBar.tsx
+msgid "Keep"
+msgstr "Conservar"
+
+#: ../data-browser/src/components/AI/AIChanges/AIChangesRuntime.tsx
+msgid "Failed to undo the change"
+msgstr "No se pudo deshacer el cambio"
+
+#: ../data-browser/src/components/AI/AIChanges/AIChangesRuntime.tsx
+msgid "Saved"
+msgstr "Guardado"

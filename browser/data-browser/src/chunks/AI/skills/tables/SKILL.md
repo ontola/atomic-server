@@ -169,7 +169,7 @@ EOF
   several rows, loop in one script:
   `query --class <row class> --parent <table> --where status=Lead | jq -r '.["@id"]' | while read row; do set "$row" status=Qualified; done`.
   If a column is missing, call `add_table_columns` once before the script.
-  The person is shown each edit to keep or undo.
+  Each edit is saved at once; the person is shown it and can undo it.
 
 To list rows use `query --class <row class> --parent <table>`, with
 `--where status=Done` to filter (shortnames and tag names work) and

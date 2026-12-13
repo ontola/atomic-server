@@ -243,7 +243,7 @@ async fn a_script_stays_inside_the_agents_rights() {
         ran["stderr"]
             .as_str()
             .unwrap()
-            .contains("cannot change who has access"),
+            .contains("cannot change the grants"),
         "{ran}"
     );
     assert_eq!(ran["commits"].as_array().unwrap().len(), 0);

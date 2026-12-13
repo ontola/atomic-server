@@ -491,7 +491,8 @@ test.describe('AI Tools', () => {
       page.getByText('Done! I created, edited, and read back the resource.'),
     ).toBeVisible({ timeout: 30_000 });
 
-    // The script's edit is held: onResourceEdited → reportAIEdit → floating button.
+    // The script's edit is saved, and shown for review with an undo:
+    // onResourceEdited → reportAIEdit → floating button.
     const reviewButton = page.getByRole('button', { name: /Review \d+ edit/ });
     await expect(reviewButton).toBeVisible({ timeout: 10_000 });
 
@@ -501,11 +502,25 @@ test.describe('AI Tools', () => {
       page.getByRole('heading', { name: 'Review Edits' }),
     ).toBeVisible();
 
-    // Confirm the changes — saves the resource and dismisses the dialog.
-    await page.getByTitle('Confirm Changes').click();
+    const edited = () =>
+      page.evaluate(
+        () =>
+          [...window.store.resources.values()].filter(
+            r =>
+              r.get('https://atomicdata.dev/properties/description') ===
+              'Updated by AI',
+          ).length,
+      );
+    await expect(page.getByText('Saved', { exact: true })).toBeVisible();
+    expect(await edited()).toBe(1);
+
+    // Undo takes the edit back with a new change and ends the review.
+    await page.getByTitle('Undo').click();
     await expect(
       page.getByRole('heading', { name: 'Review Edits' }),
     ).not.toBeVisible();
+    await expect.poll(edited).toBe(0);
+    await waitForSynced(page);
   });
 });
 

@@ -14637,3 +14637,25 @@ msgstr "Could not reach Ollama at {0}. Check that it is running and accepts requ
 #: ../data-browser/src/chunks/AI/AIChatMessageParts/MessageToolPart.tsx
 msgid "Running a script"
 msgstr "Running a script"
+
+#: ../data-browser/src/components/NavBar.tsx
+msgid "Changed by AI, saved"
+msgstr "Changed by AI, saved"
+
+#: ../data-browser/src/components/AI/AIChanges/AIChangesRuntime.tsx
+#: ../data-browser/src/components/NavBar.tsx
+msgid "Undo"
+msgstr "Undo"
+
+#: ../data-browser/src/components/AI/AIChanges/AIChangesRuntime.tsx
+#: ../data-browser/src/components/NavBar.tsx
+msgid "Keep"
+msgstr "Keep"
+
+#: ../data-browser/src/components/AI/AIChanges/AIChangesRuntime.tsx
+msgid "Failed to undo the change"
+msgstr "Failed to undo the change"
+
+#: ../data-browser/src/components/AI/AIChanges/AIChangesRuntime.tsx
+msgid "Saved"
+msgstr "Saved"

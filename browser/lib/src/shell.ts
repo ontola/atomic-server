@@ -5,13 +5,15 @@
  * Reads are the database's, through the rights check for the agent. A write
  * is a commit the script signs with the agent's key (handed over as a
  * WebCrypto key that can only sign) and the database checks as a server
- * would. The store then takes each commit in, so the open app shows it at
- * once, and sends it on its usual way: a new resource through the outbox as
- * its signed genesis, an edit as unsaved local ops that the next save signs.
+ * would. What a script wrote is saved there when the call returns; the
+ * store then shows it and its outbox sends it on.
  * See `planning/agent-shell.md`.
  */
+import type { Change, Frontiers, LoroDoc } from 'loro-crdt';
+import { encodeB64 } from './base64.js';
 import { commitIdOf, parseCommitJSON, type Commit } from './commit.js';
-import type { Resource } from './resource.js';
+import { LoroLoader } from './loro-loader.js';
+import { Resource } from './resource.js';
 import type { ClientDbShellRun } from './shell-signer.js';
 import type { Store } from './store.js';
 
@@ -22,12 +24,8 @@ export interface ShellResult {
   output: string;
   exitCode: number;
   truncated: boolean;
-  /** The resources the script created or changed. */
+  /** The resources the script created or changed. All of it is saved. */
   changed: string[];
-  /** Of those, the edits held for review (`holdEdit`), not saved yet. */
-  held: string[];
-  /** Changes the script made that could not be saved, one line each. */
-  unsaved: string[];
 }
 
 export interface RunShellOptions {
@@ -38,18 +36,18 @@ export interface RunShellOptions {
   /** Whether the script may write. Default: read only. */
   write?: boolean;
   /**
-   * Called with a copy of a resource as it was, before the script's edit to
-   * it is shown. When given, an edit to a resource that existed before the
-   * script is not saved: the caller decides (the assistant's edit review).
+   * Called for every resource that existed before the script and that it
+   * changed, with a copy as it was. The change is saved; `undo` takes it
+   * back with a new change (the assistant's edit review).
    */
-  holdEdit?: (original: Resource) => void;
+  onEdit?: (before: Resource, undo: () => Promise<void>) => void;
 }
 
 /**
  * The data commands, as a model reads them in the tool's description
  * (`shellToolDescription`). The Rust side has the same lines as
  * `verbs::HELP`; `destroy` and `share` are left out because a script in the
- * app may not delete or change who has access.
+ * app may not delete or change grants.
  */
 export const SHELL_COMMANDS = `  ls [SUBJECT]                            what is in the drive or a folder
   search WORDS [--parent SUBJECT]         full-text search in names, descriptions and document text
@@ -63,7 +61,7 @@ export const SHELL_COMMANDS = `  ls [SUBJECT]                            what is
 /** What a model is told about the shell tool. `write`: whether scripts may change data. */
 export function shellToolDescription(write: boolean): string {
   const rights = write
-    ? 'Changes are made as the person. An edit to an existing resource is shown to the person to keep or undo; a new resource is saved at once. A script cannot delete or change who has access: use the tools for that. A select column takes a tag by its name (status=Lead). A short ref like #QyJIHE1k works wherever a subject does.'
+    ? 'Changes are made as the person and saved at once. The person is shown each edit to an existing resource and can undo it. A script cannot delete, change the read, write or append grants of a resource, or move a drive: use the tools for that. It can move a resource to another folder, which then decides who can read it. A select column takes a tag by its name (status=Lead). A short ref like #QyJIHE1k works wherever a subject does.'
     : 'Scripts here only read: the commands that change data are refused.';
 
   return `Runs a bash script against the person's data and returns what it printed, with the exit code when it is not 0. ${rights}
@@ -84,14 +82,6 @@ export function shellResultText(ran: ShellResult): string {
   };
 
   if (ran.exitCode !== 0) line(`[exit code: ${ran.exitCode}]`);
-
-  if (ran.held.length > 0) {
-    line(
-      `[shown to the person to keep or undo, not saved yet: ${ran.held.join(' ')}]`,
-    );
-  }
-
-  for (const failure of ran.unsaved) line(`[not saved: ${failure}]`);
 
   return text || '(no output)';
 }
@@ -133,31 +123,39 @@ export async function runShell(
       drive: opts.drive,
       drives: opts.drives?.join(' '),
     }),
-  ) as Omit<ShellResult, 'changed' | 'held' | 'unsaved'> & {
-    commits: string[];
-  };
+  ) as Omit<ShellResult, 'changed'> & { commits: string[] };
 
   return {
     ...ran,
-    ...(await adopt(store, commits.map(parseCommitJSON), opts.holdEdit)),
+    changed: await adopt(store, commits.map(parseCommitJSON), opts.onEdit),
   };
 }
 
-/** Takes the commits a script made into the store and sends them on. */
+/**
+ * Takes what a script wrote into the store. The database holds it already, so
+ * nothing is applied twice: the open copies are brought up to date and the
+ * outbox sends each resource on. A new resource goes out as its signed
+ * genesis. An edit is queued like a save made offline: the outbox signs what
+ * the server does not have yet, from the open copy's last saved version, or
+ * the whole document when the app had not opened it.
+ */
 async function adopt(
   store: Store,
   commits: Commit[],
-  holdEdit: RunShellOptions['holdEdit'],
-): Promise<Pick<ShellResult, 'changed' | 'held' | 'unsaved'>> {
+  onEdit: RunShellOptions['onEdit'],
+): Promise<string[]> {
   const created = new Set<string>();
-  const toSave = new Map<string, Resource>();
-  const held = new Set<string>();
-  const unsaved: string[] = [];
+  /** Per edited resource: its first edit, and where the open copy was saved to. */
+  const edited = new Map<string, { update: Uint8Array; saved?: string }>();
 
   for (const commit of commits) {
     const subject = commit.subject;
 
     if (!commit.loroUpdate) continue;
+    // A drive no server hosts has no outbox: its peers get the commit.
+    const unhosted = store.isUnhostedSubject(subject);
+
+    if (unhosted) store.publishPeerCommit(commit);
 
     if (commit.isGenesis) {
       store.applyIncoming({
@@ -167,27 +165,43 @@ async function adopt(
         source: 'local-post',
       });
       created.add(subject);
+      if (!unhosted) store.outbox.setGenesisCommit(subject, commit);
+    } else if (!edited.has(subject)) {
+      edited.set(subject, {
+        update: commit.loroUpdate,
+        saved: store.resources.get(subject)?.getEncodedSaveCursor(),
+      });
+    }
+  }
 
-      // A drive no server hosts keeps the commit the database applied; any
-      // other new resource goes out as this signed genesis.
-      if (store.isUnhostedSubject(subject)) store.publishPeerCommit(commit);
-      else store.outbox.setGenesisCommit(subject, commit);
+  await store.mergeFromLocalDatabase([...edited.keys()]);
 
-      continue;
+  for (const [subject, { update, saved }] of edited) {
+    if (!store.isUnhostedSubject(subject)) {
+      store.outbox.markDirty(subject);
+
+      // Not queued while the app holds this resource back (an edit in review).
+      if (store.outbox.getEntry(subject)) {
+        store.outbox.setBaseVersion(
+          subject,
+          saved ?? encodeB64(new LoroLoader.Loro.VersionVector(null).encode()),
+        );
+      }
     }
 
-    const resource = await store.getResource(subject);
-    const review = !!holdEdit && !created.has(subject);
+    if (!onEdit || created.has(subject)) continue;
 
-    if (review && !held.has(subject)) {
-      holdEdit(resource.clone());
-      held.add(subject);
-    }
+    const doc = (await store.getResource(subject)).getLoroDoc();
+    const frontiers = doc && versionBefore(doc, update);
+    const before = new Resource(subject);
 
-    if (!resource.importAsLocalEdit(commit.loroUpdate)) {
-      unsaved.push(`${subject}: the change does not fit the open copy`);
-    } else if (!review) {
-      toSave.set(subject, resource);
+    if (
+      frontiers &&
+      before.importLoroUpdate(
+        doc.forkAt(frontiers).export({ mode: 'snapshot' }),
+      ).complete
+    ) {
+      onEdit(before, () => revertTo(store, subject, frontiers));
     }
   }
 
@@ -197,17 +211,47 @@ async function adopt(
     if (resource) await store.notifyResourceManuallyCreated(resource);
   }
 
-  if (created.size > 0) {
-    await store.syncDirtyResources().catch(e => unsaved.push(String(e)));
+  // What cannot be sent now stays in the outbox, which tries again.
+  if (commits.length > 0) await store.syncDirtyResources().catch(() => {});
+
+  return [...new Set([...created, ...edited.keys()])];
+}
+
+/** The version `update` was made on: what its newest change builds on. */
+function versionBefore(
+  doc: LoroDoc,
+  update: Uint8Array,
+): Frontiers | undefined {
+  const meta = LoroLoader.Loro.decodeImportBlobMeta(update, false);
+  const start = meta.partialStartVersionVector.toJSON();
+  let first: Change | undefined;
+  let newest = -1;
+
+  for (const [peer, end] of meta.partialEndVersionVector.toJSON()) {
+    const last = doc.getChangeAt({ peer, counter: end - 1 });
+
+    if (last.lamport > newest) {
+      newest = last.lamport;
+      first = doc.getChangeAt({ peer, counter: start.get(peer) ?? 0 });
+    }
   }
 
-  for (const [subject, resource] of toSave) {
-    await resource.save().catch(e => unsaved.push(`${subject}: ${e}`));
-  }
+  return first?.deps;
+}
 
-  return {
-    changed: [...new Set([...created, ...toSave.keys(), ...held])],
-    held: [...held],
-    unsaved,
-  };
+/** New changes that make a resource what it was at `frontiers`, saved like any edit. */
+async function revertTo(
+  store: Store,
+  subject: string,
+  frontiers: Frontiers,
+): Promise<void> {
+  const resource = await store.getResource(subject);
+  const doc = resource.getLoroDoc();
+
+  if (!doc) throw new Error('Loro is not available.');
+
+  resource.sealPendingEdits();
+  resource.markDirty();
+  doc.revertTo(frontiers);
+  await resource.save();
 }

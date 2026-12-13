@@ -460,7 +460,12 @@ const viewConfigShape = {
 };
 
 interface UseAtomicMCPToolsProps {
-  onResourceEdited?: (originalResource: Resource) => void;
+  /** An edit that waits for the person: `undo` is absent. An edit a script
+   *  made is saved already and comes with the `undo` that takes it back. */
+  onResourceEdited?: (
+    originalResource: Resource,
+    undo?: () => Promise<void>,
+  ) => void;
   editModel: AIModelIdentifier;
   hosted?: boolean;
 }
@@ -559,8 +564,8 @@ export function useAtomicMCPTools({
 
   // The agent shell of `atomic_lib`: the one tool that reads and changes
   // data. It runs in the local database as the signed-in agent, so it needs
-  // no guard on the subjects a model passes. An edit is held for review like
-  // the other tools' edits.
+  // no guard on the subjects a model passes. An edit is saved at once and
+  // shown in the review with an undo.
   const shellTool = (write: boolean) =>
     tool({
       description: shellToolDescription(write),
@@ -582,7 +587,7 @@ export function useAtomicMCPTools({
               drive,
               drives: [...new Set([drive, ...savedDrives])],
               write,
-              holdEdit: write ? onResourceEdited : undefined,
+              onEdit: write ? onResourceEdited : undefined,
             }),
           );
         } catch (error) {

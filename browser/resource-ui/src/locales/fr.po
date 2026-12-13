@@ -14631,3 +14631,25 @@ msgstr "Impossible de joindre Ollama à {0}. Vérifiez qu'il est lancé et qu'il
 #: ../data-browser/src/chunks/AI/AIChatMessageParts/MessageToolPart.tsx
 msgid "Running a script"
 msgstr "Exécution d'un script"
+
+#: ../data-browser/src/components/NavBar.tsx
+msgid "Changed by AI, saved"
+msgstr "Modifié par l'IA, enregistré"
+
+#: ../data-browser/src/components/AI/AIChanges/AIChangesRuntime.tsx
+#: ../data-browser/src/components/NavBar.tsx
+msgid "Undo"
+msgstr "Annuler"
+
+#: ../data-browser/src/components/AI/AIChanges/AIChangesRuntime.tsx
+#: ../data-browser/src/components/NavBar.tsx
+msgid "Keep"
+msgstr "Conserver"
+
+#: ../data-browser/src/components/AI/AIChanges/AIChangesRuntime.tsx
+msgid "Failed to undo the change"
+msgstr "Impossible d'annuler la modification"
+
+#: ../data-browser/src/components/AI/AIChanges/AIChangesRuntime.tsx
+msgid "Saved"
+msgstr "Enregistré"

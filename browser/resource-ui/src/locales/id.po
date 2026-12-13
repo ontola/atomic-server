@@ -14626,3 +14626,25 @@ msgstr "Tidak dapat menjangkau Ollama di {0}. Pastikan Ollama berjalan dan mener
 #: ../data-browser/src/chunks/AI/AIChatMessageParts/MessageToolPart.tsx
 msgid "Running a script"
 msgstr "Menjalankan skrip"
+
+#: ../data-browser/src/components/NavBar.tsx
+msgid "Changed by AI, saved"
+msgstr "Diubah oleh AI, tersimpan"
+
+#: ../data-browser/src/components/AI/AIChanges/AIChangesRuntime.tsx
+#: ../data-browser/src/components/NavBar.tsx
+msgid "Undo"
+msgstr "Urungkan"
+
+#: ../data-browser/src/components/AI/AIChanges/AIChangesRuntime.tsx
+#: ../data-browser/src/components/NavBar.tsx
+msgid "Keep"
+msgstr "Pertahankan"
+
+#: ../data-browser/src/components/AI/AIChanges/AIChangesRuntime.tsx
+msgid "Failed to undo the change"
+msgstr "Gagal mengurungkan perubahan"
+
+#: ../data-browser/src/components/AI/AIChanges/AIChangesRuntime.tsx
+msgid "Saved"
+msgstr "Tersimpan"

@@ -2,8 +2,8 @@
  * The agent shell (`runShell`) against the real WASM local database and a
  * real server: what a script writes is in this store at once, reaches the
  * server signed by the agent, and is read by a second client that holds
- * nothing but the secret. An edit to an existing resource can be held for
- * review, and a script without the right to write changes nothing.
+ * nothing but the secret. An edit to an existing resource is saved at once
+ * and can be undone, and a script without the right to write changes nothing.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import path from 'node:path';
@@ -90,7 +90,6 @@ echo "$id"`,
 
     expect(ran.stderr).toBe('');
     expect(ran.exitCode).toBe(0);
-    expect(ran.unsaved).toEqual([]);
 
     const [line, subject] = ran.stdout.trim().split('\n');
     expect(line).toBe('Plans: first quarter');
@@ -136,42 +135,188 @@ echo "$id"`,
     }
   });
 
-  it('an edit to an existing resource can be held for review', async () => {
+  /** A folder saved from the app, so the server and the database hold it. */
+  async function savedFolder(name: string, parent = drive): Promise<Resource> {
     const folder = await store.newResource({
-      parent: drive,
+      parent,
       isA: 'https://atomicdata.dev/classes/Folder',
-      propVals: { [core.properties.name]: 'Budget' },
+      propVals: { [core.properties.name]: name },
     });
     await folder.save();
-    const subject = folder.subject;
-    const originals: Resource[] = [];
 
-    const ran = await runShell(store, `set ${subject} name="Budget 2027"`, {
-      drive,
+    return folder;
+  }
+
+  /** Runs a script that edits, and gives what the review is told. */
+  async function edit(script: string, inDrive = drive) {
+    const edits: Array<{ before: Resource; undo: () => Promise<void> }> = [];
+    const ran = await runShell(store, script, {
+      drive: inDrive,
       write: true,
-      holdEdit: original => originals.push(original),
+      onEdit: (before, undo) => edits.push({ before, undo }),
+    });
+    expect(ran.stderr).toBe('');
+
+    return { ran, edits };
+  }
+
+  it('an edit by a script is saved at once and Undo takes it back, on the server too', async () => {
+    const folder = await savedFolder('Budget');
+    const subject = folder.subject;
+    const nameOnServer = async () =>
+      (await onServer(subject)).get(core.properties.name);
+    await until('the folder is on the server', async () => {
+      return (await nameOnServer()) === 'Budget';
     });
 
-    expect(ran.exitCode).toBe(0);
-    expect(ran.changed).toEqual([subject]);
-    expect(ran.held).toEqual([subject]);
-    // Shown in the app, with the state before it for the review.
-    expect(originals.map(o => o.get(core.properties.name))).toEqual(['Budget']);
-    expect(folder.get(core.properties.name)).toBe('Budget 2027');
-    expect(folder.hasUnsavedChanges()).toBe(true);
-    // Not sent until the person accepts.
-    await delay(1000);
-    expect((await onServer(subject)).get(core.properties.name)).toBe('Budget');
+    const { ran, edits } = await edit(`set ${subject} name="Budget 2027"`);
 
-    await folder.save();
-    await until('the accepted edit is on the server', async () => {
-      return (
-        (await onServer(subject)).get(core.properties.name) === 'Budget 2027'
-      );
+    expect(ran.changed).toEqual([subject]);
+    // Shown in the app, with the state before it for the review.
+    expect(edits.map(e => e.before.get(core.properties.name))).toEqual([
+      'Budget',
+    ]);
+    expect(folder.get(core.properties.name)).toBe('Budget 2027');
+    // Saved without anyone accepting it.
+    await until('the edit is on the server', async () => {
+      return (await nameOnServer()) === 'Budget 2027';
+    });
+    expect(store.outbox.getEntry(subject)).toBeUndefined();
+
+    // What a reload shows is what the server has: a store that starts from
+    // the same database reads the edit, and has nothing left to send.
+    const reloaded = new Store({
+      serverUrl: server.serverUrl,
+      agent: await Agent.fromSecret(server.agentSecret),
+    });
+    reloaded.setClientDb(store.getClientDb()!);
+    await reloaded.outbox.whenHydrated();
+    const again = await reloaded.getResource(subject);
+    expect(again.get(core.properties.name)).toBe(await nameOnServer());
+    expect(reloaded.outbox.getEntry(subject)).toBeUndefined();
+    reloaded.disconnect();
+
+    await edits[0].undo();
+    expect(folder.get(core.properties.name)).toBe('Budget');
+    await until('the undo is on the server', async () => {
+      return (await nameOnServer()) === 'Budget';
+    });
+
+    // A reconcile sends what the database holds beyond the server. It must
+    // not bring the undone edit back.
+    expect(store.getDefaultWebSocket()!.readyState).toBe(WebSocket.OPEN);
+    await store.getDefaultWebSocket()!.resyncDrive(drive);
+    await delay(1500);
+    expect(await nameOnServer()).toBe('Budget');
+    expect(
+      (await runShell(store, `cat ${subject} | jq -r .name`, { drive })).stdout,
+    ).toBe('Budget\n');
+  }, 60_000);
+
+  it('an edit that is undone before it was sent leaves the server as it was', async () => {
+    const folder = await savedFolder('Roadmap');
+    const subject = folder.subject;
+    await until('the folder is on the server', async () => {
+      return (await onServer(subject)).get(core.properties.name) === 'Roadmap';
+    });
+    const before = (await onServer(subject)).get(core.properties.description);
+
+    // The server cannot be reached while the script runs and Undo is pressed.
+    const postCommit = store.postCommit.bind(store);
+    let refused = 0;
+    store.postCommit = async () => {
+      refused++;
+      throw new TypeError('fetch failed');
+    };
+
+    const { edits } = await edit(
+      `set ${subject} name="Roadmap 2027" description="draft"`,
+    );
+    expect(folder.get(core.properties.name)).toBe('Roadmap 2027');
+    expect(refused).toBeGreaterThan(0);
+    expect(store.outbox.getEntry(subject)).toBeDefined();
+    await edits[0].undo().catch(() => {});
+    expect(folder.get(core.properties.name)).toBe('Roadmap');
+
+    store.postCommit = postCommit;
+    await until('the queue is empty', async () => {
+      await store.syncDirtyResources().catch(() => {});
+
+      return store.outbox.getEntry(subject) === undefined;
+    });
+    await store.getDefaultWebSocket()!.resyncDrive(drive);
+    await delay(1500);
+
+    const theirs = await onServer(subject);
+    expect(theirs.get(core.properties.name)).toBe('Roadmap');
+    expect(theirs.get(core.properties.description)).toBe(before);
+  }, 60_000);
+
+  it('a resource the app has not opened is edited, sent and undone the same way', async () => {
+    const subject = (await savedFolder('Archive')).subject;
+    const nameOnServer = async () =>
+      (await onServer(subject)).get(core.properties.name);
+    await until('the folder is on the server and in the database', async () => {
+      const stored = await runShell(store, `cat ${subject} | jq -r .name`, {
+        drive,
+      });
+
+      return stored.stdout === 'Archive\n' && (await nameOnServer()) === 'Archive';
+    });
+    // As after a reload that showed another page: only the database has it.
+    store.resources.delete(subject);
+
+    const { edits } = await edit(`set ${subject} name="Archive 2027"`);
+
+    expect(edits.map(e => e.before.get(core.properties.name))).toEqual([
+      'Archive',
+    ]);
+    await until('the edit is on the server', async () => {
+      return (await nameOnServer()) === 'Archive 2027';
+    });
+
+    await edits[0].undo();
+    await until('the undo is on the server', async () => {
+      return (await nameOnServer()) === 'Archive';
     });
   }, 60_000);
 
-  it('a script that may not write changes nothing, and deleting and sharing are refused', async () => {
+  it('on a drive no server hosts, a script edits and Undo takes it back', async () => {
+    const local = await store.createDrive('On this device', {
+      personal: false,
+      unhosted: true,
+    });
+    expect(store.isUnhostedSubject(local.subject)).toBe(true);
+    const folder = await savedFolder('Notes', local.subject);
+    const subject = folder.subject;
+    const stored = async () =>
+      (
+        await runShell(store, `cat ${subject} | jq -r .name`, {
+          drive: local.subject,
+        })
+      ).stdout;
+    await until('the folder is in the database', async () => {
+      return (await stored()) === 'Notes\n';
+    });
+
+    const { edits } = await edit(
+      `set ${subject} name="Notes 2027"`,
+      local.subject,
+    );
+    expect(edits).toHaveLength(1);
+    expect(folder.get(core.properties.name)).toBe('Notes 2027');
+    expect(await stored()).toBe('Notes 2027\n');
+    expect(store.outbox.getEntry(subject)).toBeUndefined();
+
+    await edits[0].undo();
+    expect(folder.get(core.properties.name)).toBe('Notes');
+    await until('the undo is in the database', async () => {
+      return (await stored()) === 'Notes\n';
+    });
+    expect((await onServer(subject)).error).toBeDefined();
+  }, 60_000);
+
+  it('a script that may not write changes nothing; deleting and granting are refused, moving is not', async () => {
     const before = await runShell(store, 'ls | jq -r .name | sort', { drive });
     expect(before.exitCode).toBe(0);
 
@@ -197,9 +342,21 @@ echo "$id"`,
       { drive, write: true },
     );
     expect(share.exitCode).not.toBe(0);
-    expect(share.stderr).toContain('cannot change who has access');
+    expect(share.stderr).toContain('cannot change the grants');
 
     const after = await runShell(store, 'ls | jq -r .name | sort', { drive });
     expect(after.stdout).toBe(before.stdout);
+
+    // Moving a resource to another folder is not a change of grants.
+    const moved = await runShell(
+      store,
+      `a=$(create --class folder name=Inbox | jq -r '.["@id"]')
+b=$(create --class folder name=Letter | jq -r '.["@id"]')
+set "$b" parent="$a" > /dev/null
+cat "$b" | jq -r --arg a "$a" '.parent == $a'`,
+      { drive, write: true },
+    );
+    expect(moved.stderr).toBe('');
+    expect(moved.stdout).toBe('true\n');
   }, 60_000);
 });

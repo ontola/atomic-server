@@ -14637,3 +14637,25 @@ msgstr "Ollama op {0} is niet bereikbaar. Controleer of Ollama draait en verzoek
 #: ../data-browser/src/chunks/AI/AIChatMessageParts/MessageToolPart.tsx
 msgid "Running a script"
 msgstr "Script wordt uitgevoerd"
+
+#: ../data-browser/src/components/NavBar.tsx
+msgid "Changed by AI, saved"
+msgstr "Gewijzigd door AI, opgeslagen"
+
+#: ../data-browser/src/components/AI/AIChanges/AIChangesRuntime.tsx
+#: ../data-browser/src/components/NavBar.tsx
+msgid "Undo"
+msgstr "Ongedaan maken"
+
+#: ../data-browser/src/components/AI/AIChanges/AIChangesRuntime.tsx
+#: ../data-browser/src/components/NavBar.tsx
+msgid "Keep"
+msgstr "Behouden"
+
+#: ../data-browser/src/components/AI/AIChanges/AIChangesRuntime.tsx
+msgid "Failed to undo the change"
+msgstr "De wijziging kon niet ongedaan worden gemaakt"
+
+#: ../data-browser/src/components/AI/AIChanges/AIChangesRuntime.tsx
+msgid "Saved"
+msgstr "Opgeslagen"

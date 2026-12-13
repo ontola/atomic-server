@@ -48,6 +48,8 @@ export const AIChangesRuntime: React.FC<{
   const [oldDocumentSnapshots, setOldDocumentSnapshots] = useState<
     Record<string, JSONContent>
   >({});
+  // Edits that are saved already (a script's), with what takes each back.
+  const [undos, setUndos] = useState<Record<string, () => Promise<void>>>({});
 
   const [dialogProps, showDialog, hideDialog, dialogVisible] = useDialog();
 
@@ -80,6 +82,7 @@ export const AIChangesRuntime: React.FC<{
 
           return next;
         });
+        setUndos(({ [subject]: _, ...rest }) => rest);
       });
 
       if (nextCount === 0) {
@@ -90,13 +93,13 @@ export const AIChangesRuntime: React.FC<{
   );
 
   const reportAIEdit = useCallback(
-    (originalResource: Resource) => {
+    (originalResource: Resource, undo?: () => Promise<void>) => {
       const subject = originalResource.subject;
-      holdAIReviewEdits(store, subject);
+      if (!undo) holdAIReviewEdits(store, subject);
 
       let documentSnapshot: JSONContent | undefined;
 
-      if (hasDocumentContent(originalResource)) {
+      if (!undo && hasDocumentContent(originalResource)) {
         const read = readDocumentV2TiptapJson(originalResource, store);
 
         if (read.ok) {
@@ -105,6 +108,11 @@ export const AIChangesRuntime: React.FC<{
       }
 
       flushSync(() => {
+        // The first undo goes back furthest. An edit that waits for the
+        // person takes the resource out of the saved ones.
+        setUndos(({ [subject]: first, ...rest }) =>
+          undo ? { ...rest, [subject]: first ?? undo } : rest,
+        );
         setOldResources(prev => {
           if (prev[subject]) return prev;
 
@@ -142,7 +150,16 @@ export const AIChangesRuntime: React.FC<{
       const currentResource = await store.getResource(subject);
       const snapshotJson = oldDocumentSnapshots[subject];
 
-      if (snapshotJson && hasDocumentContent(currentResource)) {
+      if (undos[subject]) {
+        try {
+          await undos[subject]();
+        } catch (error) {
+          console.error(error);
+          toast.error('Failed to undo the change');
+
+          return;
+        }
+      } else if (snapshotJson && hasDocumentContent(currentResource)) {
         const loroDoc = currentResource.getLoroDoc();
 
         if (loroDoc) {
@@ -159,11 +176,14 @@ export const AIChangesRuntime: React.FC<{
 
       removeTrackedChange(subject);
     },
-    [store, oldDocumentSnapshots, removeTrackedChange],
+    [store, oldDocumentSnapshots, undos, removeTrackedChange],
   );
 
   const acceptChanges = useCallback(
     async (resource: Resource) => {
+      // Saved already: keeping it only ends the review.
+      if (undos[resource.subject]) return removeTrackedChange(resource.subject);
+
       try {
         releaseAIReviewEdits(store, resource.subject);
         resource.markDirty();
@@ -173,12 +193,13 @@ export const AIChangesRuntime: React.FC<{
         toast.error('Failed to save changes');
       }
     },
-    [store],
+    [store, undos, removeTrackedChange],
   );
 
   useEffect(() => {
     setValue({
       changes,
+      savedChanges: Object.keys(undos),
       oldResources,
       oldDocumentSnapshots,
       reportAIEdit,
@@ -192,6 +213,7 @@ export const AIChangesRuntime: React.FC<{
     }
   }, [
     changes,
+    undos,
     oldResources,
     oldDocumentSnapshots,
     reportAIEdit,
@@ -201,16 +223,19 @@ export const AIChangesRuntime: React.FC<{
     onRuntimeReady,
   ]);
 
+  // The listeners below belong to an edit that still waits to be saved.
+  const held = changes.filter(subject => !undos[subject]);
+
   return (
     <>
-      {changes.map(subject => (
+      {held.map(subject => (
         <ResourceSavedListener
           key={subject}
           subject={subject}
           onRemove={removeTrackedChange}
         />
       ))}
-      {changes.map(subject => (
+      {held.map(subject => (
         <OldSnapshotScalarSyncListener
           key={`scalar-sync-${subject}`}
           subject={subject}
@@ -237,6 +262,7 @@ export const AIChangesRuntime: React.FC<{
                   <DiffItem
                     key={change}
                     originalResource={oldResources[change]}
+                    saved={!!undos[change]}
                     onRevert={() => revertResource(change)}
                     onAccept={acceptChanges}
                   />
@@ -309,12 +335,14 @@ const FloatingReviewEditsButton: React.FC<FloatingReviewEditsButtonProps> = ({
 
 interface DiffItemProps {
   originalResource: Resource;
+  saved: boolean;
   onRevert: () => void;
   onAccept: (resource: Resource) => void;
 }
 
 const DiffItem: React.FC<DiffItemProps> = ({
   originalResource,
+  saved,
   onRevert,
   onAccept,
 }) => {
@@ -327,6 +355,7 @@ const DiffItem: React.FC<DiffItemProps> = ({
         <Row center justify='space-between'>
           <h2>{currentResource.title}</h2>
           <ConfirmChangesButtons
+            saved={saved}
             onRevert={onRevert}
             onConfirm={() => onAccept(currentResource)}
           />
@@ -341,23 +370,26 @@ const DiffItem: React.FC<DiffItemProps> = ({
 };
 
 interface ConfirmChangesButtonsProps {
+  saved: boolean;
   onRevert: () => void;
   onConfirm: () => void;
 }
 
 const ConfirmChangesButtons: React.FC<ConfirmChangesButtonsProps> = ({
+  saved,
   onRevert,
   onConfirm,
 }) => {
   return (
-    <Row>
-      <IconButton title='Revert Changes' onClick={onRevert}>
+    <Row center>
+      {saved && <span>Saved</span>}
+      <IconButton title={saved ? 'Undo' : 'Revert Changes'} onClick={onRevert}>
         <FaXmark />
       </IconButton>
       <IconButton
         variant={IconButtonVariant.Colored}
         color='main'
-        title='Confirm Changes'
+        title={saved ? 'Keep' : 'Confirm Changes'}
         onClick={onConfirm}
       >
         <FaCheck />

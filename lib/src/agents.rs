@@ -69,22 +69,22 @@ thread_local! {
 }
 
 /// While this lives, [`sign_as`] signs for the agent with `public_key`
-/// through `holder` when the [`Agent`] has no private key. One at a time.
+/// through `holder` when the [`Agent`] has no private key. Dropping it puts
+/// back the holder that was there before.
 #[cfg(target_arch = "wasm32")]
-pub struct HeldKey(());
+pub struct HeldKey(Option<(String, KeyHolder)>);
 
 #[cfg(target_arch = "wasm32")]
 impl HeldKey {
     pub fn install(public_key: &str, holder: KeyHolder) -> Self {
-        KEY_HOLDER.with(|slot| *slot.borrow_mut() = Some((public_key.to_string(), holder)));
-        Self(())
+        Self(KEY_HOLDER.with(|slot| slot.replace(Some((public_key.to_string(), holder)))))
     }
 }
 
 #[cfg(target_arch = "wasm32")]
 impl Drop for HeldKey {
     fn drop(&mut self) {
-        KEY_HOLDER.with(|slot| *slot.borrow_mut() = None);
+        KEY_HOLDER.with(|slot| *slot.borrow_mut() = self.0.take());
     }
 }
 

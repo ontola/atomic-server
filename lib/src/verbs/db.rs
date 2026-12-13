@@ -180,10 +180,16 @@ pub trait CommitGate {
     fn applied(&self, _response: &CommitResponse) {}
 }
 
-/// Whether a commit changes who has access: `read`, `write` or `append` of
-/// any resource, or where a drive hangs (`parent`, `drive`). A host whose
-/// scripts are written by a model refuses those in its [`CommitGate`], so
-/// who gets in stays a decision a person makes in the app.
+/// Whether a commit changes a grant: `read`, `write` or `append` of any
+/// resource, or where a drive hangs (`parent`, `drive`). A host whose scripts
+/// are written by a model refuses those in its [`CommitGate`], so granting
+/// access stays a decision a person makes in the app.
+///
+/// Moving another resource (its `parent`) is not counted, although the
+/// folder it lands in then decides who can read it: the agent may move
+/// things in the app too, and a script that could not would be no use for
+/// tidying up. The rights check still decides whether the agent may write
+/// in both places.
 pub async fn changes_sharing(db: &Db, commit: &Commit) -> AtomicResult<bool> {
     // A destroy changes no grant; the store's rights check decides it.
     if commit.destroy == Some(true) && commit.loro_update.is_none() {

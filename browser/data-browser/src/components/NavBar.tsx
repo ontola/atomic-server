@@ -256,11 +256,14 @@ export function NavBar({ resource: resourceProp }: NavBarProps): JSX.Element {
   const resource = contextResource ?? driveResource;
 
   const [parent] = useString(resource, core.properties.parent);
-  const { changes, revertResource, acceptChanges } = useAIChanges();
+  const { changes, savedChanges, revertResource, acceptChanges } =
+    useAIChanges();
   const { enableAI } = useAISettings();
   const { isOpen: aiOpen, setIsOpen } = useAISidebar();
   const appMenu = useAppMenuItems();
   const hasAiChanges = !!contextResource && changes.includes(resource.subject);
+  // A script's edit is saved already: it can be undone, or kept as it is.
+  const aiChangeSaved = savedChanges.includes(resource.subject);
 
   const handleAcceptChanges = async () => {
     acceptChanges(resource);
@@ -413,14 +416,15 @@ export function NavBar({ resource: resourceProp }: NavBarProps): JSX.Element {
             <ResourcePresenceRow subject={contextResource.subject} />
             {hasAiChanges && (
               <Row gap='0.5rem' center>
+                {aiChangeSaved && <span>Changed by AI, saved</span>}
                 <SmallButton
                   clean
                   onClick={() => revertResource(contextResource.subject)}
                 >
-                  Revert
+                  {aiChangeSaved ? 'Undo' : 'Revert'}
                 </SmallButton>
                 <SmallButton onClick={handleAcceptChanges}>
-                  Accept Changes
+                  {aiChangeSaved ? 'Keep' : 'Accept Changes'}
                 </SmallButton>
               </Row>
             )}

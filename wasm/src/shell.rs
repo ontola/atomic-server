@@ -4,9 +4,9 @@
 //!
 //! Reads go through the rights check for that agent and never leave the
 //! database. A write is a commit signed with the agent's key and checked
-//! here as a server would check it. The tab owns syncing, so the commits a
-//! script made are handed back: the tab takes each one into its store and
-//! sends it on through its outbox, like an edit made in the app.
+//! here as a server would check it. What a script wrote is saved in this
+//! database when the call returns. The tab owns syncing, so the commits are
+//! handed back: its store shows them and its outbox sends them on.
 //!
 //! There is no counting allocator in the browser, so the shell's memory
 //! limit does not apply; its per-value limits and the deadline do.
@@ -34,7 +34,8 @@ const SCRATCH_FILES: usize = 32;
 const DESTROY_REFUSED: &str = "A script cannot delete. \
      Use delete_resource, which asks the person first.";
 
-const SHARING_REFUSED: &str = "A script cannot change who has access to data. \
+const SHARING_REFUSED: &str = "A script cannot change the grants of a resource \
+     (read, write, append) or move a drive. \
      Open the share settings for the person instead (open_share_settings).";
 
 thread_local! {
@@ -60,9 +61,9 @@ fn key_holder(sign: js_sys::Function) -> KeyHolder {
     })
 }
 
-/// Refuses a delete and a commit that changes who has access (both stay
-/// with the person, in the app), and keeps the commits that
-/// were applied, as JSON-AD, for the tab.
+/// Refuses a delete and a commit that changes a grant (both stay with the
+/// person, in the app), and keeps the commits that were applied, as JSON-AD,
+/// for the tab.
 struct Gate<'a> {
     db: &'a Db,
     origin: String,
