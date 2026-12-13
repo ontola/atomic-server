@@ -41,7 +41,7 @@ export function ExpandedRowDialog({
 }: ExpandedRowDialogProps): JSX.Element {
   const { tableRef } = useTableEditorContext();
   const resource = useResource(subject);
-  const [dialogProps, show] = useDialog({
+  const [dialogProps, show, , isOpen] = useDialog({
     bindShow: bindOpen,
     triggerRef: tableRef,
   });
@@ -60,27 +60,33 @@ export function ExpandedRowDialog({
     }
   }, [open, show]);
 
+  // A closed dialog stays mounted (for its open animation), so it renders
+  // nothing: no second editable title on the page behind it.
   return (
     <Dialog {...dialogProps}>
-      <DialogTitle>
-        <DialogHeader resource={resource} close={() => bindOpen(false)} />
-      </DialogTitle>
-      <DialogContent>
-        {calendar && (
-          <CalendarRowFields subject={subject} calendar={calendar} />
-        )}
-        {/* The same list as the resource's own page. */}
-        <AllProps
-          editable
-          columns
-          labelByName
-          resource={resource}
-          except={[
-            ...SHOWN_ELSEWHERE_PROPS,
-            ...(repeatProp ? [repeatProp] : []),
-          ]}
-        />
-      </DialogContent>
+      {isOpen && (
+        <>
+          <DialogTitle>
+            <DialogHeader resource={resource} close={() => bindOpen(false)} />
+          </DialogTitle>
+          <DialogContent>
+            {calendar && (
+              <CalendarRowFields subject={subject} calendar={calendar} />
+            )}
+            {/* The same list as the resource's own page. */}
+            <AllProps
+              editable
+              columns
+              labelByName
+              resource={resource}
+              except={[
+                ...SHOWN_ELSEWHERE_PROPS,
+                ...(repeatProp ? [repeatProp] : []),
+              ]}
+            />
+          </DialogContent>
+        </>
+      )}
     </Dialog>
   );
 }
