@@ -35,6 +35,10 @@ export function isPropEqual(
   return oldProp === newProp;
 }
 
+/** Bookkeeping of every save, never something a person changed. */
+const isBookkeeping = (key: string) =>
+  key.includes('loroUpdate') || key.includes('lastCommit');
+
 export function getChangedProps(
   oldResource: Resource | undefined,
   newResource: Resource,
@@ -45,11 +49,11 @@ export function getChangedProps(
     return newResource
       .getEntries()
       .map(([key]) => key)
-      .filter(key => !key.includes('loroUpdate'));
+      .filter(key => !isBookkeeping(key));
   }
 
   for (const [key, value] of oldResource.getEntries()) {
-    if (key.includes('loroUpdate')) continue;
+    if (isBookkeeping(key)) continue;
 
     if (!isPropEqual(value, newResource.get(key))) {
       changedProps.push(key);
@@ -57,7 +61,7 @@ export function getChangedProps(
   }
 
   for (const [key] of newResource.getEntries()) {
-    if (key.includes('loroUpdate')) continue;
+    if (isBookkeeping(key)) continue;
 
     if (oldResource.get(key) === undefined) {
       changedProps.push(key);

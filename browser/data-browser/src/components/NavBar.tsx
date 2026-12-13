@@ -416,7 +416,7 @@ export function NavBar({ resource: resourceProp }: NavBarProps): JSX.Element {
             <ResourcePresenceRow subject={contextResource.subject} />
             {hasAiChanges && (
               <Row gap='0.5rem' center>
-                {aiChangeSaved && <span>Changed by AI, saved</span>}
+                {aiChangeSaved && !iconOnly && <span>Saved</span>}
                 <SmallButton
                   clean
                   onClick={() => revertResource(contextResource.subject)}
@@ -848,6 +848,8 @@ const SmallButton = styled(Button)`
   font-size: 0.7rem;
   padding: 0.1rem 0.5rem;
   height: 1.5rem;
+  white-space: nowrap;
+  flex-shrink: 0;
 `;
 
 export default NavBar;

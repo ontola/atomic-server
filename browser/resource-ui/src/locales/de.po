@@ -3175,6 +3175,7 @@ msgid "No results found"
 msgstr "Keine Ergebnisse gefunden"
 
 #: ../data-browser/src/components/AI/AIChanges/AIChangesRuntime.tsx
+#: ../data-browser/src/components/AI/AIChanges/AIChangesRuntime.tsx
 msgid "Failed to save changes"
 msgstr "Änderungen konnten nicht gespeichert werden"
 
@@ -14635,10 +14636,6 @@ msgstr "Ollama unter {0} ist nicht erreichbar. Prüfe, ob Ollama läuft und Anfr
 msgid "Running a script"
 msgstr "Skript wird ausgeführt"
 
-#: ../data-browser/src/components/NavBar.tsx
-msgid "Changed by AI, saved"
-msgstr "Von KI geändert, gespeichert"
-
 #: ../data-browser/src/components/AI/AIChanges/AIChangesRuntime.tsx
 #: ../data-browser/src/components/NavBar.tsx
 msgid "Undo"
@@ -14650,9 +14647,6 @@ msgid "Keep"
 msgstr "Behalten"
 
 #: ../data-browser/src/components/AI/AIChanges/AIChangesRuntime.tsx
-msgid "Failed to undo the change"
-msgstr "Die Änderung konnte nicht rückgängig gemacht werden"
-
-#: ../data-browser/src/components/AI/AIChanges/AIChangesRuntime.tsx
+#: ../data-browser/src/components/NavBar.tsx
 msgid "Saved"
 msgstr "Gespeichert"

@@ -3174,6 +3174,7 @@ msgid "No results found"
 msgstr "Tidak ada hasil yang ditemukan"
 
 #: ../data-browser/src/components/AI/AIChanges/AIChangesRuntime.tsx
+#: ../data-browser/src/components/AI/AIChanges/AIChangesRuntime.tsx
 msgid "Failed to save changes"
 msgstr "Gagal menyimpan perubahan"
 
@@ -14627,10 +14628,6 @@ msgstr "Tidak dapat menjangkau Ollama di {0}. Pastikan Ollama berjalan dan mener
 msgid "Running a script"
 msgstr "Menjalankan skrip"
 
-#: ../data-browser/src/components/NavBar.tsx
-msgid "Changed by AI, saved"
-msgstr "Diubah oleh AI, tersimpan"
-
 #: ../data-browser/src/components/AI/AIChanges/AIChangesRuntime.tsx
 #: ../data-browser/src/components/NavBar.tsx
 msgid "Undo"
@@ -14642,9 +14639,6 @@ msgid "Keep"
 msgstr "Pertahankan"
 
 #: ../data-browser/src/components/AI/AIChanges/AIChangesRuntime.tsx
-msgid "Failed to undo the change"
-msgstr "Gagal mengurungkan perubahan"
-
-#: ../data-browser/src/components/AI/AIChanges/AIChangesRuntime.tsx
+#: ../data-browser/src/components/NavBar.tsx
 msgid "Saved"
 msgstr "Tersimpan"

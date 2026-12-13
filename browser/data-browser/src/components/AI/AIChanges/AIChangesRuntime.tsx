@@ -32,6 +32,7 @@ import { applyPatchedJsonToLoroDocCollaborative } from '@chunks/RTE/applyPatched
 import {
   ensureAIReviewPersistHoldInstalled,
   holdAIReviewEdits,
+  isAIReviewHeld,
   releaseAIReviewEdits,
 } from '@chunks/AI/aiReviewPersistHold';
 import type { AIChangesContextType } from '@tomic/resource-ui/components/AIChangesContext';
@@ -82,7 +83,12 @@ export const AIChangesRuntime: React.FC<{
 
           return next;
         });
-        setUndos(({ [subject]: _, ...rest }) => rest);
+        setUndos(prev => {
+          const next = { ...prev };
+          delete next[subject];
+
+          return next;
+        });
       });
 
       if (nextCount === 0) {
@@ -93,8 +99,10 @@ export const AIChangesRuntime: React.FC<{
   );
 
   const reportAIEdit = useCallback(
-    (originalResource: Resource, undo?: () => Promise<void>) => {
+    (originalResource: Resource, savedUndo?: () => Promise<void>) => {
       const subject = originalResource.subject;
+      // A resource whose earlier edit still waits for the person stays held.
+      const undo = isAIReviewHeld(store, subject) ? undefined : savedUndo;
       if (!undo) holdAIReviewEdits(store, subject);
 
       let documentSnapshot: JSONContent | undefined;
@@ -110,9 +118,14 @@ export const AIChangesRuntime: React.FC<{
       flushSync(() => {
         // The first undo goes back furthest. An edit that waits for the
         // person takes the resource out of the saved ones.
-        setUndos(({ [subject]: first, ...rest }) =>
-          undo ? { ...rest, [subject]: first ?? undo } : rest,
-        );
+        setUndos(prev => {
+          if (undo) return prev[subject] ? prev : { ...prev, [subject]: undo };
+
+          const next = { ...prev };
+          delete next[subject];
+
+          return next;
+        });
         setOldResources(prev => {
           if (prev[subject]) return prev;
 
@@ -155,7 +168,7 @@ export const AIChangesRuntime: React.FC<{
           await undos[subject]();
         } catch (error) {
           console.error(error);
-          toast.error('Failed to undo the change');
+          toast.error('Failed to save changes');
 
           return;
         }
