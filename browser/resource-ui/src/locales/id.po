@@ -8615,13 +8615,6 @@ msgstr "{0} · Dipindahkan dari {1}"
 msgid "Moved from {0}"
 msgstr "Dipindahkan dari {0}"
 
-#. 0: label
-#. 0: label
-#: src/components/PropVal.tsx
-#: src/components/PropVal.tsx
-msgid "Open {0} in a new tab"
-msgstr "Buka {0} di tab baru"
-
 #: ../data-browser/src/views/ErrorPage.tsx
 msgid "This page no longer exists"
 msgstr "Halaman ini sudah tidak ada"

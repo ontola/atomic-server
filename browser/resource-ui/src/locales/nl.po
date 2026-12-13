@@ -8618,13 +8618,6 @@ msgstr "{0} · Verplaatst van {1}"
 msgid "Moved from {0}"
 msgstr "Verplaatst van {0}"
 
-#. 0: label
-#. 0: label
-#: src/components/PropVal.tsx
-#: src/components/PropVal.tsx
-msgid "Open {0} in a new tab"
-msgstr "{0} openen in een nieuw tabblad"
-
 #: ../data-browser/src/views/ErrorPage.tsx
 msgid "This page no longer exists"
 msgstr "Deze pagina bestaat niet meer"

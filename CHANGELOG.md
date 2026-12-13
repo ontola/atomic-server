@@ -7,6 +7,7 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+- Property names in the row dialog and on a resource page are muted links to the property, without the extra open-in-new-tab icon after each name.
 - Right-click on a Kanban card opens the resource menu again. The board on the web is now a sandboxed catalog view, which had no way to ask for the menu; collection views get `collection.openMenu(subject, at)`, and a right-click on a row marked `data-atomic-subject` opens it.
 - A table row's dialog has an Open as page button and a More menu (the resource menu, which now shows above dialogs), an editable title, and the same property list as the resource's page: labels by property name, no border, and two columns whenever the dialog has room, also on a laptop.
 - A resource's default page lists its properties like the row dialog, and shows Add icon / Add cover on hover on the class line instead of on a line of their own.

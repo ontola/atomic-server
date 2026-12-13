@@ -8612,13 +8612,6 @@ msgstr "{0} · Déplacé depuis le {1}"
 msgid "Moved from {0}"
 msgstr "Déplacé depuis le {0}"
 
-#. 0: label
-#. 0: label
-#: src/components/PropVal.tsx
-#: src/components/PropVal.tsx
-msgid "Open {0} in a new tab"
-msgstr "Ouvrir {0} dans un nouvel onglet"
-
 #: ../data-browser/src/views/ErrorPage.tsx
 msgid "This page no longer exists"
 msgstr "Cette page n’existe plus"

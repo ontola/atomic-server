@@ -8,12 +8,10 @@ import {
   Resource,
 } from '@tomic/react';
 import { useId } from 'react';
-import { FaArrowUpRightFromSquare } from 'react-icons/fa6';
 
 import { styled } from 'styled-components';
 import { AtomicLink } from './AtomicLink.js';
 import { columnLabel } from '../helpers/columnLabel.js';
-import { useResourceNavigation } from '../ResourceUIHost.js';
 import { ErrorLook } from './ErrorLook.js';
 import { ValueForm } from './forms/ValueForm/index.js';
 import ValueComp from './ValueComp.js';
@@ -32,10 +30,9 @@ type Props = {
   className?: string;
   /**
    * Label the value with the property's name ("Due date") instead of its
-   * shortname (`due-date`), as a form label rather than a link. For places
-   * where leaving the page is not what a click on a label should do, like the
-   * row dialog over a table. The property opens in a new tab from a separate
-   * icon, and the shortname is in the label's tooltip.
+   * shortname (`due-date`), as in the row dialog and on the resource page.
+   * The name is a muted link to the property, and
+   * the shortname is in the label's tooltip.
    */
   labelByName?: boolean;
 };
@@ -52,7 +49,6 @@ function PropVal({
   className,
   labelByName,
 }: Props): JSX.Element {
-  const { constructOpenURL } = useResourceNavigation();
   const property = useProperty(propertyURL);
   const propertyResource = useResource(propertyURL);
   // The property's own name, not its title: see `columnLabel`.
@@ -87,28 +83,19 @@ function PropVal({
   return (
     <PropValRow columns={columns} className={className}>
       {labelByName ? (
-        <LabelRow>
-          <PropertyLabel
-            as='label'
-            htmlFor={inputId}
-            title={
-              property.description
-                ? `${shortname}: ${property.description}`
-                : shortname
-            }
-          >
+        <PropertyLabel
+          as='label'
+          htmlFor={inputId}
+          title={
+            property.description
+              ? `${shortname}: ${property.description}`
+              : shortname
+          }
+        >
+          <AtomicLink subject={propertyURL} clean>
             {label}
-          </PropertyLabel>
-          <OpenPropertyLink
-            href={constructOpenURL(propertyURL)}
-            target='_blank'
-            rel='noopener noreferrer'
-            aria-label={`Open ${label} in a new tab`}
-            title={`Open ${label} in a new tab`}
-          >
-            <FaArrowUpRightFromSquare aria-hidden />
-          </OpenPropertyLink>
-        </LabelRow>
+          </AtomicLink>
+        </PropertyLabel>
       ) : (
         <AtomicLink subject={propertyURL}>
           <PropertyLabel title={property.description}>{label}</PropertyLabel>
@@ -161,26 +148,14 @@ export const PropertyLabel = styled.span`
   overflow: hidden;
   text-overflow: ellipsis;
 
-  a:hover > & {
+  a:hover > &,
+  & > a:hover {
     color: ${p => resourceTheme(p.theme).colors.main};
   }
-`;
 
-const LabelRow = styled.span`
-  display: flex;
-  align-items: baseline;
-  gap: 0.4rem;
-  color: ${p => resourceTheme(p.theme).colors.main};
-`;
-
-const OpenPropertyLink = styled.a`
-  color: ${p => resourceTheme(p.theme).colors.textLight};
-  font-size: 0.75em;
-  line-height: 1;
-
-  &:hover,
-  &:focus-visible {
-    color: ${p => resourceTheme(p.theme).colors.main};
+  & > a {
+    color: inherit;
+    text-decoration: none;
   }
 `;
 

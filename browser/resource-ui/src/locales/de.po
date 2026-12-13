@@ -8615,13 +8615,6 @@ msgstr "{0} · Von {1} verschoben"
 msgid "Moved from {0}"
 msgstr "Von {0} verschoben"
 
-#. 0: label
-#. 0: label
-#: src/components/PropVal.tsx
-#: src/components/PropVal.tsx
-msgid "Open {0} in a new tab"
-msgstr "{0} in neuem Tab öffnen"
-
 #: ../data-browser/src/views/ErrorPage.tsx
 msgid "This page no longer exists"
 msgstr "Diese Seite existiert nicht mehr"
