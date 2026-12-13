@@ -85,6 +85,51 @@ void main() {
     expect(loggedIn, isTrue);
   });
 
+  group('signing in with the account connects where it hosts the drives', () {
+    Future<List<String>> signIn(WidgetTester tester,
+        {required String? hosted}) async {
+      final servers = <String>[];
+      await tester.pumpWidget(MaterialApp(
+        theme: ThemeData(extensions: const [AppColors.light]),
+        home: LoginScreen(
+          onLoggedIn: () {},
+          accountSignIn: (_) async => shared.AtomicRecoveredIdentity(
+              subject: 'agent',
+              secret: 'secret',
+              address: 'a@example.test',
+              drive: 'did:ad:ontola'),
+          hostedServer: (drive) async =>
+              drive == 'did:ad:ontola' ? hosted : null,
+          activate: (server, _, __) async {
+            servers.add(server);
+            return true;
+          },
+        ),
+      ));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Sign in'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Sign in with atomic.place'));
+      await tester.pumpAndSettle();
+      return servers;
+    }
+
+    testWidgets('the Cloud Server node, saved as found, not chosen',
+        (tester) async {
+      expect(await signIn(tester, hosted: 'https://node1.atomic.place'),
+          ['https://node1.atomic.place']);
+      final prefs = await SharedPreferences.getInstance();
+      expect(
+          prefs.getString('atomic_server_url'), 'https://node1.atomic.place');
+      expect(prefs.getBool('atomic_server_chosen'), isFalse);
+    });
+
+    testWidgets('no answer: signed in without a server, as before',
+        (tester) async {
+      expect(await signIn(tester, hosted: null), ['']);
+    });
+  });
+
   testWidgets('the welcome screen shows the wordmark, not the brush icon',
       (tester) async {
     await tester.pumpWidget(_app());
