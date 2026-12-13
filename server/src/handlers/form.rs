@@ -285,7 +285,7 @@ pub async fn form_page(
         }
     };
     let definition_json = json_for_script(&serde_json::to_string(&definition).unwrap_or_default());
-    let template = include_str!("../../assets_tmp/form-assets/index.html");
+    let template = include_str!(concat!(env!("ATOMIC_ASSETS_DIR"), "/form-assets/index.html"));
 
     let inject = format!(
         "<script nonce=\"{nonce}\">window.__FORM_DEFINITION__ = {definition_json};</script>"
