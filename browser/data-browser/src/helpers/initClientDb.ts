@@ -221,12 +221,10 @@ async function startForIdentity(
     discardUndecryptable,
     // Fetched and compiled once for the whole page, starting in index.html.
     wasmModule: compiledAtomicWasm(),
-    // The desktop launcher is a hidden window the OS may suspend. If it led,
-    // the main window would see a dead leader and fail to open OPFS.
-    followerOnly:
-      typeof window !== 'undefined' &&
-      window.location.pathname === paths.launcher,
-    onLeaderTimeout: e => store.notifyErrorOnce('db-leader-timeout', e),
+    ...windowClientDbOptions(
+      typeof window !== 'undefined' ? window.location.pathname : '',
+      store,
+    ),
   });
   currentWorker = clientDb;
 
@@ -587,4 +585,31 @@ async function startForIdentity(
       store.setClientDb(clientDb);
       store.notifyError(clientDb.initError ?? err);
     });
+}
+
+/**
+ * How this window's ClientDb relates to the other windows. The desktop
+ * launcher is a hidden window the OS may suspend: if it led, the main window
+ * would see a dead leader and fail to open OPFS, so it only follows. When the
+ * main window does not answer it, the launcher reads from the server; a toast
+ * there would only put a technical error over whatever app is in front.
+ */
+export function windowClientDbOptions(
+  pathname: string,
+  store: Pick<Store, 'notifyErrorOnce'>,
+): {
+  followerOnly: boolean;
+  onLeaderTimeout: (error: Error) => void;
+} {
+  if (pathname === paths.launcher) {
+    return {
+      followerOnly: true,
+      onLeaderTimeout: e => console.warn('[launcher]', e.message),
+    };
+  }
+
+  return {
+    followerOnly: false,
+    onLeaderTimeout: e => store.notifyErrorOnce('db-leader-timeout', e),
+  };
 }

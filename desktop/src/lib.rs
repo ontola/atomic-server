@@ -470,20 +470,29 @@ async fn vault_import(
 #[cfg(unix)]
 #[tauri::command]
 fn virtual_drive_start(
+  app: tauri::AppHandle,
   node: tauri::State<'_, std::sync::Arc<EmbeddedNode>>,
   vfs: tauri::State<'_, std::sync::Arc<vfs::VfsController>>,
 ) -> Result<vfs::VfsStatus, String> {
   let store = node.require_store()?;
-  vfs.start(store)?;
+  let started = vfs.start(store);
+  let status = vfs.status();
+  system_tray::set_virtual_drive_mounted(&app, status.mounted);
+  started?;
 
-  Ok(vfs.status())
+  Ok(status)
 }
 
 #[cfg(unix)]
 #[tauri::command]
-fn virtual_drive_stop(vfs: tauri::State<'_, std::sync::Arc<vfs::VfsController>>) -> vfs::VfsStatus {
+fn virtual_drive_stop(
+  app: tauri::AppHandle,
+  vfs: tauri::State<'_, std::sync::Arc<vfs::VfsController>>,
+) -> vfs::VfsStatus {
   vfs.stop();
-  vfs.status()
+  let status = vfs.status();
+  system_tray::set_virtual_drive_mounted(&app, status.mounted);
+  status
 }
 
 #[cfg(unix)]
@@ -502,14 +511,15 @@ fn virtual_drive_open() -> Result<(), String> {
 }
 
 /// Bring the main window forward, also when it was hidden or minimized.
-fn show_main_window(app: &tauri::AppHandle) {
+fn show_main_window(app: &tauri::AppHandle) -> Option<tauri::WebviewWindow> {
   use tauri::Manager;
-  let Some(main) = app.get_webview_window("main") else {
-    return;
-  };
+  let main = app.get_webview_window("main")?;
+  #[cfg(target_os = "macos")]
+  let _ = app.show();
   let _ = main.show();
   let _ = main.unminimize();
   let _ = main.set_focus();
+  Some(main)
 }
 
 pub fn run() {
@@ -724,14 +734,28 @@ pub fn run() {
       app
         .handle()
         .on_menu_event(|app, event| crate::menu::on_event(app, event.id().as_ref()));
-      system_tray::setup(app, &config)?;
-      launcher::setup(app.handle());
+      let shortcut = launcher::setup(app.handle());
+      system_tray::setup(app, &config, shortcut)?;
 
       Ok(())
     })
     .build(tauri::generate_context!())
     .expect("Tauri Error.")
-    .run(move |_app, event| {
+    .run(move |app, event| {
+      // The hidden search window must not keep an instance alive without
+      // its main window. Opening it once should not change close-to-quit.
+      if let tauri::RunEvent::WindowEvent {
+        label,
+        event: tauri::WindowEvent::Destroyed,
+        ..
+      } = &event
+      {
+        use tauri::Manager;
+        if label == "main" && app.get_webview_window(launcher::LABEL).is_some() {
+          app.exit(0);
+        }
+      }
+
       // Local MCP servers must not outlive the app.
       if let tauri::RunEvent::Exit = event {
         mcp_stdio_for_exit.kill_all();

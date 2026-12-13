@@ -427,3 +427,58 @@ it('degrades without a local database when no leader answers for followerOnly', 
   expect(request).not.toHaveBeenCalled();
   expect(workers).toHaveLength(0);
 });
+
+async function openFollowerOnly(onLeaderTimeout = vi.fn()) {
+  const follower = new ClientDbWorker('wasm-url', 'worker-url', {
+    followerOnly: true,
+    onLeaderTimeout,
+  });
+  clients.push(follower);
+  const init = follower.init('https://example.com');
+  await vi.advanceTimersByTimeAsync(100);
+  await init;
+
+  return follower;
+}
+
+it('fails fast, without a timeout report, when a followerOnly leader is suspended', async () => {
+  // The desktop launcher's leader is the main window, which WebKit suspends
+  // while it is not visible: its lock is held, its channel hears nothing.
+  await openTab();
+  const onLeaderTimeout = vi.fn();
+  const follower = await openFollowerOnly(onLeaderTimeout);
+  channels.forEach(channel => {
+    if (channel !== (follower as unknown as { bc: TestChannel }).bc)
+      channels.delete(channel);
+  });
+
+  let error: unknown;
+  void follower
+    .search('notes', { parents: ['did:ad:a', 'did:ad:b'] })
+    .catch(e => {
+      error = e;
+    });
+  await vi.advanceTimersByTimeAsync(2_500);
+
+  // Rejected within the liveness probe, so the caller asks the server instead
+  // of waiting out the 30s deadline, and nothing raised the timeout toast.
+  expect(error).toBeInstanceOf(Error);
+  expect(onLeaderTimeout).not.toHaveBeenCalled();
+});
+
+it('keeps waiting on a followerOnly leader that is busy but alive', async () => {
+  await openTab();
+  const follower = await openFollowerOnly();
+  workers[0].heldType = 'allSubjects';
+
+  let settled = false;
+  void follower.allSubjects().then(
+    () => (settled = true),
+    () => (settled = true),
+  );
+  await vi.advanceTimersByTimeAsync(5_000);
+
+  // The leader answers pings from its main thread, so a slow worker is not
+  // mistaken for a suspended window.
+  expect(settled).toBe(false);
+});

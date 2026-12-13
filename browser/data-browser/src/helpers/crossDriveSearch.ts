@@ -71,7 +71,8 @@ export function matchOtherDrive(
 /**
  * Recently opened resources of all drives. The current drive keeps its top
  * `currentFirst`, then the other drives take turns (their lists have no
- * timestamps to sort on), then the rest of the current drive.
+ * timestamps to sort on), then the rest of the current drive. With no
+ * priority slots, the current drive takes turns like every other drive.
  */
 export function mergeRecents(
   current: DriveHits,
@@ -80,12 +81,15 @@ export function mergeRecents(
 ): DriveHit[] {
   const hit = (drive: string) => (subject: string) => ({ subject, drive });
   const head = current.subjects.slice(0, currentFirst).map(hit(current.drive));
-  const tail = current.subjects.slice(currentFirst).map(hit(current.drive));
+  const tail = currentFirst
+    ? current.subjects.slice(currentFirst).map(hit(current.drive))
+    : [];
+  const drives = currentFirst ? others : [current, ...others];
   const turns: DriveHit[] = [];
-  const longest = Math.max(0, ...others.map(o => o.subjects.length));
+  const longest = Math.max(0, ...drives.map(o => o.subjects.length));
 
   for (let i = 0; i < longest; i++) {
-    for (const { drive, subjects } of others) {
+    for (const { drive, subjects } of drives) {
       if (i < subjects.length) turns.push({ subject: subjects[i], drive });
     }
   }

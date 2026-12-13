@@ -1,4 +1,5 @@
 import { styled } from 'styled-components';
+import { PaletteButton } from './PaletteButton';
 import { useResource, useTitle, dataBrowser } from '@tomic/react';
 import { AIIcon } from '../../components/AI/AIIcon';
 import { ConversationIcon } from '../../views/Conversation/ConversationIcon';
@@ -26,7 +27,7 @@ export function ChatMatchRow({
   const isDm = match.kind === 'dm';
 
   return (
-    <Row
+    <PaletteButton
       type='button'
       data-index={index}
       data-testid='search-chat-match'
@@ -50,29 +51,9 @@ export function ChatMatchRow({
         )}
       </Name>
       <Kind>{isDm ? 'Message' : 'AI chat'}</Kind>
-    </Row>
+    </PaletteButton>
   );
 }
-
-const Row = styled.button<{ $selected: boolean }>`
-  display: flex;
-  align-items: center;
-  gap: 0.75rem;
-  width: 100%;
-  padding: 0.65rem 1rem;
-  border: none;
-  border-bottom: 1px solid ${p => p.theme.colors.bg2};
-  background: ${p => (p.$selected ? p.theme.colors.bg1 : 'transparent')};
-  color: ${p => p.theme.colors.text};
-  font-size: 0.875rem;
-  text-align: left;
-  cursor: pointer;
-  transition: background 80ms;
-
-  &:hover {
-    background: ${p => p.theme.colors.bg1};
-  }
-`;
 
 const IconSlot = styled.span`
   display: flex;
