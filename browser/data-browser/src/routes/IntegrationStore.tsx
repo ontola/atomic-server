@@ -10,6 +10,10 @@ import {
   useIntegrationCatalog,
 } from '../chunks/PluginRuns/pluginCatalog';
 import { AddMarketplaceDialog } from '../chunks/PluginRuns/AddMarketplaceDialog';
+import {
+  CatalogView,
+  useCatalogViews,
+} from '../chunks/PluginRuns/CatalogViews';
 import { useMarketplaceUrls } from '@helpers/pluginCatalogUrl';
 import { useIntegrationVisibility } from '@hooks/useIntegrationVisibility';
 import { driveHasServer } from '@helpers/driveData';
@@ -317,8 +321,13 @@ function IntegrationStore(): React.JSX.Element {
     showApi: showApiPlugins,
   }).length;
   const proxyAppDrive = showExperimentalPlugins ? drive : undefined;
+  const views = useCatalogViews(query);
   const nothingToDiscover =
-    catalogReady && !visible?.length && !appsShown && !proxyAppDrive;
+    catalogReady &&
+    !visible?.length &&
+    !appsShown &&
+    !proxyAppDrive &&
+    (!drive || views?.length === 0);
 
   return (
     <Main>
@@ -384,6 +393,14 @@ function IntegrationStore(): React.JSX.Element {
                 <Suspense fallback={null}>
                   <ProxyCatalogApps drive={proxyAppDrive} query={query} />
                 </Suspense>
+              )}
+              {drive && views && views.length > 0 && (
+                <Column gap='0.75rem'>
+                  <h2>Table views</h2>
+                  {views.map(view => (
+                    <CatalogView key={drive + '/' + view.id} view={view} />
+                  ))}
+                </Column>
               )}
               {drive && (
                 <CatalogApps

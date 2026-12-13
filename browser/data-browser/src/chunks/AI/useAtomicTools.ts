@@ -48,6 +48,12 @@ import {
 } from '../FormBuilder/createFormFromSpec';
 import { z } from 'zod';
 import { useSettings } from '@helpers/AppSettings';
+import { useViewCatalogUrl } from '@helpers/viewCatalogUrl';
+import {
+  catalogViews,
+  compatibleViews,
+  viewReviewUrl,
+} from '@helpers/catalogViews';
 import { useNavigateWithTransition } from '@hooks/useNavigateWithTransition';
 import { useAddToOntology } from '@hooks/useAddToOntology';
 import { constructOpenURL } from '../../helpers/navigation';
@@ -110,6 +116,7 @@ export const TOOL_NAMES = {
   CONFIGURE_FORM_FIELD: 'configure_form_field',
   DESCRIBE_TABLE: 'describe_table',
   LIST_TABLE_TEMPLATES: 'list_table_templates',
+  LIST_CATALOG_VIEWS: 'list_catalog_views',
   CREATE_TABLE_FROM_TEMPLATE: 'create_table_from_template',
   CONFIGURE_VIEW: 'configure_view',
   ADD_TABLE_COLUMNS: 'add_table_columns',
@@ -474,6 +481,7 @@ export function useAtomicMCPTools({
   const navigate = useNavigateWithTransition();
   const addToOntology = useAddToOntology();
   const { drive } = useSettings();
+  const viewCatalogUrl = useViewCatalogUrl();
   const [savedDrives] = useSavedDrives();
   // Every subject, class and property a tool is given comes from the model.
   // The tools work through this store, which refuses to load anything from a
@@ -808,6 +816,38 @@ export function useAtomicMCPTools({
             return shortenRefsDeep(await describeDashboard(store, dashboard));
           } catch (err) {
             return `Error describing dashboard: ${err}`;
+          }
+        },
+        strict: true,
+      }),
+      [TOOL_NAMES.LIST_CATALOG_VIEWS]: tool({
+        description:
+          'Find read-only views for an existing table in the configured catalog. Pass a table to return only compatible views and a local reviewUrl for each. Offer the relevant reviewUrl as a Markdown link. The user chooses the columns and confirms on the table. No view is added by this tool.',
+        inputSchema: z.object({
+          table: z
+            .string()
+            .optional()
+            .describe(
+              'Existing table subject or #ref. Omit to discover all catalog views.',
+            ),
+        }),
+        execute: async ({ table }) => {
+          try {
+            const subject = table ? expandSubject(table) : undefined;
+            const views = await catalogViews(viewCatalogUrl);
+            const matches = subject
+              ? await compatibleViews(store, subject, views)
+              : views;
+
+            return matches.map(view => ({
+              id: view.id,
+              name: view.name,
+              description: view.description,
+              roles: Object.keys(view.bindings),
+              ...(subject ? { reviewUrl: viewReviewUrl(subject, view) } : {}),
+            }));
+          } catch (error) {
+            return { error: String(error) };
           }
         },
         strict: true,

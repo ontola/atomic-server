@@ -16,6 +16,9 @@ describe('viewTypeKey', () => {
     expect(viewTypeKey('bogus')).toBe('table');
     expect(viewTypeKey('calendar')).toBe('calendar');
     expect(viewTypeKey(APP)).toBe(APP);
+    expect(viewTypeKey('catalog/plot')).toBe('catalog/plot');
+    expect(viewTypeKey('catalog/table')).toBe('table');
+    expect(viewTypeKey('catalog/bad/path')).toBe('table');
   });
 });
 
@@ -64,6 +67,17 @@ describe('deleting a view', () => {
 
     expect(canDeleteView('t', types)).toBe(false);
     expect(canDeleteView('c', types)).toBe(true);
+  });
+
+  it('keeps the original table next to a catalog view', () => {
+    const types = new Map([
+      ['native', 'table'],
+      ['chart', 'catalog/plot'],
+    ]);
+
+    expect(canChangeViewType('native', types)).toBe(false);
+    expect(canDeleteView('native', types)).toBe(false);
+    expect(canDeleteView('chart', types)).toBe(true);
   });
 
   it('allows deleting the only view: the implicit Table tab comes back', () => {

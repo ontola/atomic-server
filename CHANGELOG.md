@@ -7,6 +7,8 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+- Find read-only table views in Apps, in the assistant or under Add view. Choose the columns to share and keep the original table alongside the saved view.
+
 - Apps offers experimental integration discovery even without eligible Drive apps, searches provider metadata, and links each service to its OpenAPI document.
 - Opening a drive or an ordinary table now leaves Syncables code unloaded until a Sync feature is used.
 - Restore experimental integration apps and their catalog for connected drives.

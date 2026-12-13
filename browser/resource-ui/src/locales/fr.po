@@ -114,6 +114,7 @@ msgstr "Agents IA"
 #: ../data-browser/src/chunks/AppPage/ConnectDialog.tsx
 #: ../data-browser/src/chunks/FormBuilder/FieldOptions/LinkOptionsDialog.tsx
 #: ../data-browser/src/chunks/PluginRuns/AddMarketplaceDialog.tsx
+#: ../data-browser/src/chunks/PluginRuns/CatalogViews.tsx
 #: ../data-browser/src/chunks/PluginRuns/RunPluginDialog.tsx
 #: ../data-browser/src/chunks/Plugins/InstallationReviewDialog.tsx
 #: ../data-browser/src/chunks/Website/WebsitePage.tsx
@@ -2007,6 +2008,7 @@ msgid "Ok"
 msgstr "Ok"
 
 #: ../data-browser/src/chunks/FormBuilder/FieldOptions/LinkOptionsDialog.tsx
+#: ../data-browser/src/chunks/PluginRuns/CatalogViews.tsx
 #: ../data-browser/src/chunks/PluginRuns/syncablesViews.ts
 #: ../data-browser/src/components/forms/NewForm/CustomCreateActions/CustomForms/NewTableDialog.tsx
 #: ../data-browser/src/views/OntologyPage/Class/NewClassInstanceButton.tsx
@@ -2014,7 +2016,7 @@ msgstr "Ok"
 msgid "Table"
 msgstr "Tableau"
 
-#. 0: opts.tableName
+#. 0: tableName
 #: ../table-page/src/TablePage/createTableFromSpec.ts
 msgid "Represents a row in the {0} table"
 msgstr "Représente une ligne dans la table {0}"
@@ -12990,6 +12992,7 @@ msgstr "Ajouter un filtre"
 msgid "Edit column"
 msgstr "Modifier la colonne"
 
+#: ../table-page/src/TablePage/CatalogViewReview.tsx
 #: ../table-page/src/TablePage/TableViewTabs.tsx
 msgid "Add view"
 msgstr "Ajouter une vue"
@@ -14328,10 +14331,6 @@ msgid "Download a file"
 msgstr "Télécharger un fichier"
 
 #. 0: VIEW_KIND_LABELS[kind]
-#. 0: VIEW_KIND_LABELS[kind]
-#. 0: VIEW_KIND_LABELS[kind]
-#: ../table-page/src/TablePage/TableViewTabs.tsx
-#: ../table-page/src/TablePage/TableViewTabs.tsx
 #: ../table-page/src/TablePage/TableViewTabs.tsx
 msgid "{0} (requires setup)"
 msgstr "{0} (configuration requise)"
@@ -14837,3 +14836,61 @@ msgstr "Arrêter le service"
 #: ../data-browser/src/components/Settings/VirtualDriveSettings.tsx
 msgid "Mount folder"
 msgstr "Monter le dossier"
+
+#: ../data-browser/src/routes/IntegrationStore.tsx
+msgid "Table views"
+msgstr ""
+
+#: ../table-page/src/TablePage/CatalogViewReview.tsx
+msgid "Choose a column"
+msgstr ""
+
+#. 0: ' '
+#: ../table-page/src/TablePage/CatalogViewReview.tsx
+msgid "Allow this view to read row titles and the selected fields in{0} <0/>. It cannot change your data."
+msgstr ""
+
+#: ../table-page/src/TablePage/TableResource.tsx
+msgid "Saved view unavailable. Showing the table instead."
+msgstr ""
+
+#. 0: name; 1: host
+#: ../table-page/src/TablePage/TableResource.tsx
+msgid "Allow {0} from {1} to read row titles and these fields on this device?"
+msgstr ""
+
+#: ../table-page/src/TablePage/TableResource.tsx
+msgid "Open view"
+msgstr ""
+
+#: ../table-page/src/TablePage/TableViewTabs.tsx
+msgid "The view catalog could not be loaded."
+msgstr ""
+
+#: ../table-page/src/TablePage/TableViewTabs.tsx
+msgid "You need permission to add a view to this table."
+msgstr ""
+
+#: ../table-page/src/TablePage/TableViewTabs.tsx
+msgid "This view is unavailable or the table has no matching columns."
+msgstr ""
+
+#: ../table-page/src/TablePage/TableViewTabs.tsx
+msgid "View unavailable"
+msgstr ""
+
+#: ../data-browser/src/chunks/PluginRuns/CatalogViews.tsx
+msgid "Choose table"
+msgstr ""
+
+#: ../data-browser/src/chunks/PluginRuns/CatalogViews.tsx
+msgid "This table has no matching columns. Choose another table."
+msgstr ""
+
+#: ../data-browser/src/chunks/PluginRuns/CatalogViews.tsx
+msgid "Review view"
+msgstr ""
+
+#: ../data-browser/src/chunks/AI/AIChatMessageParts/MessageToolPart.tsx
+msgid "Finding table views"
+msgstr ""

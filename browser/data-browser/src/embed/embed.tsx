@@ -306,8 +306,18 @@ const showRoute = createRoute({
   path: '/app/show',
   validateSearch: (
     search,
-  ): { subject: string; menu?: string; x?: number; y?: number } => ({
+  ): {
+    subject: string;
+    addView?: string;
+    menu?: string;
+    x?: number;
+    y?: number;
+  } => ({
     subject: (search.subject as string) ?? '',
+    addView:
+      typeof search.addView === 'string' && search.addView.length <= 64
+        ? search.addView
+        : undefined,
     // Only the menu of the subject over a native screen (`showMenu`).
     ...(search.menu === undefined
       ? {}

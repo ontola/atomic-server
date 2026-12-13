@@ -1,6 +1,7 @@
 import { TABLE_TEMPLATES } from './tableTemplates.js';
 import {
   appViewOf,
+  catalogViewId,
   normalizeViewKind,
   VIEW_KIND_LABELS,
   VIEW_KINDS,
@@ -22,6 +23,8 @@ import {
  * table, which is what it renders as.
  */
 export function viewTypeKey(storedKind: string | undefined): string {
+  if (storedKind && catalogViewId(storedKind)) return storedKind;
+
   return appViewOf(storedKind) ?? normalizeViewKind(storedKind);
 }
 

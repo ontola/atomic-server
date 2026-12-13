@@ -11,14 +11,7 @@ import {
   useString,
   useTitle,
 } from '@tomic/react';
-import {
-  useCallback,
-  useContext,
-  useEffect,
-  useMemo,
-  useState,
-  type JSX,
-} from 'react';
+import { useCallback, useContext, useMemo, useState, type JSX } from 'react';
 import { css, styled } from 'styled-components';
 import { ghostButtonStyles } from '@tomic/ui/components/Button';
 import {
@@ -63,7 +56,6 @@ import { InputStyled } from '@tomic/ui/components/forms/InputStyles';
 import { TablePageContext } from './tablePageContext.js';
 import {
   useResourceUIHost,
-  type DriveApp,
   type DriveApps,
 } from '@tomic/resource-ui/ResourceUIHost';
 import type { DerivedColumnSpec } from './derivedColumns.js';
@@ -87,7 +79,7 @@ import { QuickAddDialog } from './QuickAddDialog.js';
 import type { QuickAddSpec } from './quickAdd.js';
 import { QuickFilterField } from './QuickFilterField.js';
 import {
-  loadViewCatalog,
+  externalViews,
   offeredViewKinds,
   resolveView,
   setupViewBindings,
@@ -96,6 +88,8 @@ import {
   type ViewManifest,
   type ViewRendererReference,
 } from './viewCatalog.js';
+import { CatalogViewReview } from './CatalogViewReview.js';
+import { viewApprovalKey } from './viewApproval.js';
 import { resolveViewBundle } from './viewBundle.js';
 
 /** Tabs sit in a row: a dragged one must not wander off it. */
@@ -113,6 +107,10 @@ interface TableViewTabsProps {
   viewCatalogUrl?: string;
   builtinKinds?: ViewKind[];
   refreshViews?: () => void;
+  catalog?: ViewManifest[];
+  catalogFailed?: boolean;
+  requestedView?: string;
+  approveView?: (key: string) => void;
   views: string[];
   activeView: string | undefined;
   setActiveView: (subject: string) => void;
@@ -121,6 +119,7 @@ interface TableViewTabsProps {
     label?: string,
     bindings?: ViewBindingSubjects,
     renderer?: ViewRendererReference | null,
+    onSaved?: () => void,
   ) => void;
   setViewKind: (
     subject: string,
@@ -128,6 +127,7 @@ interface TableViewTabsProps {
     label?: string,
     bindings?: ViewBindingSubjects,
     renderer?: ViewRendererReference | null,
+    onSaved?: () => void,
   ) => void;
   duplicateView: (subject: string) => void;
   deleteView: (subject: string) => void;
@@ -185,6 +185,10 @@ export function TableViewTabs(props: TableViewTabsProps): JSX.Element {
 function TableViewTabsContent({
   rowClass,
   viewCatalogUrl,
+  catalog,
+  requestedView,
+  approveView,
+  catalogFailed,
   driveApps,
   builtinKinds = defaultKinds,
   refreshViews,
@@ -229,14 +233,30 @@ function TableViewTabsContent({
   const tableResource = useResource(tableSubject);
   const rowClassResource = useResource(rowClass);
   const canWriteSchema = useCanWrite(rowClassResource);
-  const [catalogState, setCatalogState] = useState<{
-    url: string;
-    value: ViewManifest[];
+  const { navigate, search } = useResourceUIHost();
+  const [choice, setChoice] = useState<{
+    id: string;
+    target?: string;
+    table: string;
   }>();
-  const catalog =
-    catalogState && catalogState.url === viewCatalogUrl
-      ? catalogState.value
-      : undefined;
+  const currentChoice = choice?.table === tableSubject ? choice : undefined;
+  const agent = store.getAgent()?.subject;
+  const reviewing = currentChoice?.id ?? requestedView;
+
+  const closeReview = () => {
+    setChoice(undefined);
+    if (requestedView)
+      void navigate({
+        to: '.',
+        replace: true,
+        search: previous =>
+          previous.subject === search.subject &&
+          previous.addView === requestedView
+            ? { ...previous, addView: undefined }
+            : previous,
+      });
+  };
+
   const activeResource = useResource(activeView ?? 'unknown-subject');
   const [savedGroupBy] = useString(
     activeResource,
@@ -246,21 +266,6 @@ function TableViewTabsContent({
     activeResource,
     dataBrowser.properties.viewEndProp,
   );
-  useEffect(() => {
-    let active = true;
-
-    if (viewCatalogUrl) {
-      void loadViewCatalog(viewCatalogUrl)
-        .then(value => {
-          if (active) setCatalogState({ url: viewCatalogUrl, value });
-        })
-        .catch(() => undefined);
-    }
-
-    return () => {
-      active = false;
-    };
-  }, [viewCatalogUrl]);
   const currentKind = activeView ? typesBySubject.get(activeView) : undefined;
   const savedBindings = useMemo((): Record<string, string> => {
     if (!activeView || !savedGroupBy) return {};
@@ -376,6 +381,49 @@ function TableViewTabsContent({
     ],
   );
 
+  const candidates = useMemo(
+    () =>
+      viewCatalogUrl && catalog
+        ? externalViews(catalog, viewCatalogUrl).filter(
+            entry => resolveView(entry, allColumns).status === 'compatible',
+          )
+        : [],
+    [viewCatalogUrl, catalog, allColumns],
+  );
+  const review = candidates.find(view => view.id === reviewing);
+
+  // The plus button and both sections of the tab menu must agree.
+  const options: ViewOption[] = [
+    ...offeredKinds.map(kind => {
+      const Icon = VIEW_KIND_ICONS[kind];
+
+      return {
+        id: kind,
+        label: setupKinds.has(kind)
+          ? `${VIEW_KIND_LABELS[kind]} (requires setup)`
+          : VIEW_KIND_LABELS[kind],
+        icon: <Icon />,
+        choose: (subject?: string) => selectViewKind(kind, subject),
+      };
+    }),
+    ...candidates.map(entry => ({
+      id: 'catalog/' + entry.id,
+      label: entry.name,
+      icon: <FaWindowMaximize />,
+      choose: (target?: string) =>
+        setChoice({ id: entry.id, target, table: tableSubject }),
+    })),
+    ...apps.map(app => ({
+      id: app.subject,
+      label: app.name,
+      icon: <FaWindowMaximize />,
+      choose: (subject?: string) =>
+        subject
+          ? setViewKind(subject, app.subject, app.name)
+          : createView(app.subject, app.name),
+    })),
+  ];
+
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
     // Touch scrolls the tab strip, so dragging a tab takes a press first.
@@ -399,6 +447,46 @@ function TableViewTabsContent({
 
   return (
     <Bar>
+      {review && canWrite && viewCatalogUrl ? (
+        <CatalogViewReview
+          key={JSON.stringify([tableSubject, review.id, viewCatalogUrl, agent])}
+          manifest={review}
+          columns={allColumns}
+          table={tableResource}
+          catalogUrl={viewCatalogUrl}
+          onClose={closeReview}
+          onConfirm={renderer => {
+            if (agent !== store.getAgent()?.subject) return;
+            const key = viewApprovalKey(store, tableResource, renderer);
+            const saved = () => approveView?.(key);
+            const kind = 'catalog/' + review.id;
+            if (currentChoice?.target)
+              setViewKind(
+                currentChoice.target,
+                kind,
+                review.name,
+                {},
+                renderer,
+                saved,
+              );
+            else createView(kind, review.name, undefined, renderer, saved);
+          }}
+        />
+      ) : reviewing && (catalog || catalogFailed) ? (
+        <ConfirmationDialog
+          show
+          title='View unavailable'
+          confirmLabel='OK'
+          onCancel={closeReview}
+          onConfirm={closeReview}
+        >
+          {catalogFailed
+            ? 'The view catalog could not be loaded.'
+            : !canWrite
+              ? 'You need permission to add a view to this table.'
+              : 'This view is unavailable or the table has no matching columns.'}
+        </ConfirmationDialog>
+      ) : null}
       <DndContext
         sensors={sensors}
         collisionDetection={closestCenter}
@@ -416,16 +504,11 @@ function TableViewTabsContent({
                 canWrite={canWrite}
                 onSelect={() => subject && setActiveView(subject)}
                 onRename={name => renameView(name, subject)}
-                createView={createView}
-                setViewKind={setViewKind}
+                options={options}
                 canChangeType={
                   !!subject && canChangeViewType(subject, typesBySubject)
                 }
                 canDelete={!subject || canDeleteView(subject, typesBySubject)}
-                apps={apps}
-                offeredKinds={offeredKinds}
-                setupKinds={setupKinds}
-                selectViewKind={selectViewKind}
                 refreshApps={refreshApps}
                 duplicateView={duplicateView}
                 deleteView={deleteView}
@@ -435,14 +518,7 @@ function TableViewTabsContent({
               />
             ))}
             {canWrite && (
-              <AddViewMenu
-                createView={createView}
-                apps={apps}
-                offeredKinds={offeredKinds}
-                setupKinds={setupKinds}
-                selectViewKind={selectViewKind}
-                refreshApps={refreshApps}
-              />
+              <AddViewMenu options={options} refreshApps={refreshApps} />
             )}
           </Tabs>
         </SortableContext>
@@ -498,48 +574,34 @@ function useViewTypes(views: string[]): Map<string, string> {
 
 const AddViewTrigger = buildDefaultTrigger(<FaPlus />, () => 'Add view');
 
-/** The `+` tab: a dropdown to add a new view of a chosen kind (Table/Kanban). */
+interface ViewOption {
+  id: string;
+  label: string;
+  icon: JSX.Element;
+  choose(subject?: string): void;
+}
+
+function viewItem(
+  option: ViewOption,
+  prefix = '',
+  subject?: string,
+): DropdownItem {
+  return {
+    id: prefix + option.id,
+    label: option.label,
+    icon: option.icon,
+    onClick: () => option.choose(subject),
+  };
+}
+
 function AddViewMenu({
-  createView,
-  apps,
+  options,
   refreshApps,
-  offeredKinds,
-  setupKinds,
-  selectViewKind,
 }: {
-  offeredKinds: ViewKind[];
-  setupKinds: ReadonlySet<ViewKind>;
-  selectViewKind: (kind: ViewKind, subject?: string) => void;
-  createView: (kind?: ViewKind | string, label?: string) => void;
-  apps: DriveApp[];
-  /** Asks the drive for its apps again; called as the menu opens. */
+  options: ViewOption[];
   refreshApps: () => void;
 }): JSX.Element {
-  const items = useMemo(
-    (): DropdownItem[] => [
-      ...offeredKinds.map(kind => {
-        const Icon = VIEW_KIND_ICONS[kind];
-
-        return {
-          id: kind,
-          label: setupKinds.has(kind)
-            ? `${VIEW_KIND_LABELS[kind]} (requires setup)`
-            : VIEW_KIND_LABELS[kind],
-          icon: <Icon />,
-          onClick: () => selectViewKind(kind),
-        };
-      }),
-      // An app is another kind of view, added the same way. It arrives as a
-      // new tab: the table's own views stay exactly as they were.
-      ...apps.map(app => ({
-        id: app.subject,
-        label: app.name,
-        icon: <FaWindowMaximize />,
-        onClick: () => createView(app.subject, app.name),
-      })),
-    ],
-    [createView, apps, offeredKinds, selectViewKind, setupKinds],
-  );
+  const items = options.map(option => viewItem(option));
 
   return (
     <DropdownMenu
@@ -643,18 +705,13 @@ function ViewTab({
   canWrite,
   onSelect,
   onRename,
-  createView,
-  setViewKind,
+  options,
   canChangeType,
   canDelete,
-  apps,
   refreshApps,
   duplicateView,
   deleteView,
   classProperties,
-  offeredKinds,
-  setupKinds,
-  selectViewKind,
   quickAdd,
   setQuickAdd,
 }: {
@@ -664,26 +721,16 @@ function ViewTab({
   canWrite: boolean;
   onSelect: () => void;
   onRename: (name: string) => void;
-  createView: (kind?: ViewKind | string, label?: string) => void;
-  setViewKind: (
-    subject: string,
-    kind: ViewKind | string,
-    label?: string,
-  ) => void;
+  options: ViewOption[];
   /** Another view of this one's type remains, so changing it hides nothing. */
   canChangeType: boolean;
   /** False for the last table view while other views exist. */
   canDelete: boolean;
-  /** Resolved once by the tab bar rather than once per tab. */
-  apps: DriveApp[];
   /** Asks the drive for its apps again; called as the menu opens. */
   refreshApps: () => void;
   duplicateView: (subject: string) => void;
   deleteView: (subject: string) => void;
   classProperties: Property[];
-  offeredKinds: ViewKind[];
-  setupKinds: ReadonlySet<ViewKind>;
-  selectViewKind: (kind: ViewKind, subject?: string) => void;
   quickAdd: QuickAddSpec | undefined;
   setQuickAdd: (spec: QuickAddSpec | undefined) => void | Promise<void>;
 }): JSX.Element {
@@ -700,7 +747,9 @@ function ViewTab({
     isDefaultSyncableCollectionName(storedName)
       ? 'Syncable Collections'
       : storedName;
-  const ViewKindIcon = VIEW_KIND_ICONS[currentKind];
+  const ViewKindIcon = ownType.startsWith('catalog/')
+    ? FaWindowMaximize
+    : VIEW_KIND_ICONS[currentKind];
 
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(name);
@@ -788,24 +837,7 @@ function ViewTab({
           header: true,
           onClick: () => undefined,
         },
-        ...offeredKinds.map(kind => {
-          const Icon = VIEW_KIND_ICONS[kind];
-
-          return {
-            id: `add-${kind}`,
-            label: setupKinds.has(kind)
-              ? `${VIEW_KIND_LABELS[kind]} (requires setup)`
-              : VIEW_KIND_LABELS[kind],
-            icon: <Icon />,
-            onClick: () => selectViewKind(kind),
-          };
-        }),
-        ...apps.map(app => ({
-          id: `add-${app.subject}`,
-          label: app.name,
-          icon: <FaWindowMaximize />,
-          onClick: () => createView(app.subject, app.name),
-        })),
+        ...options.map(option => viewItem(option, 'add-')),
         // Changing this view in place, only while another view of its type
         // remains — so the last table view can never be converted away.
         ...(canChangeType
@@ -817,28 +849,9 @@ function ViewTab({
                 header: true,
                 onClick: () => undefined,
               },
-              ...offeredKinds
-                .filter(kind => kind !== ownType)
-                .map(kind => {
-                  const Icon = VIEW_KIND_ICONS[kind];
-
-                  return {
-                    id: `kind-${kind}`,
-                    label: setupKinds.has(kind)
-                      ? `${VIEW_KIND_LABELS[kind]} (requires setup)`
-                      : VIEW_KIND_LABELS[kind],
-                    icon: <Icon />,
-                    onClick: () => selectViewKind(kind, subject),
-                  };
-                }),
-              ...apps
-                .filter(app => app.subject !== ownType)
-                .map(app => ({
-                  id: `kind-${app.subject}`,
-                  label: app.name,
-                  icon: <FaWindowMaximize />,
-                  onClick: () => setViewKind(subject, app.subject, app.name),
-                })),
+              ...options
+                .filter(option => option.id !== ownType)
+                .map(option => viewItem(option, 'kind-', subject)),
             ]
           : []),
       ]

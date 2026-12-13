@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { test, expect, before, type Page } from './session-fixtures';
 import { collectionCatalogUrl } from '../scripts/view-catalog.mjs';
 import {
@@ -211,6 +212,107 @@ test.describe('catalog collection views', () => {
       .toBe(2);
     await page.goBack();
     await expect(badge).toHaveAccessibleName('2 comments', { timeout: 30_000 });
+  });
+
+  test('an external view waits for approval and keeps its chosen date and release after reload', async ({
+    page,
+  }) => {
+    const source = `export async function view({ root, store }) {
+      const { bindings, canWrite } = await store.collection.snapshot();
+      root.textContent = (canWrite ? 'Writable' : 'Read-only') + ' ' + bindings.date;
+    }`;
+    const bundle = {
+      url: new URL('date-reader.js', catalog).href,
+      version: '1.0.0',
+      sha256: createHash('sha256').update(source).digest('hex'),
+    };
+    const headers = { 'Access-Control-Allow-Origin': '*' };
+    let updated = false;
+    let downloads = 0;
+    await page.route(catalog, async route => {
+      const fixture = await (await route.fetch()).json();
+      fixture.entries.push({
+        id: 'date-reader',
+        type: 'collection-view',
+        readOnly: true,
+        name: 'Date reader',
+        bindings: { date: { match: [{ datatype: 'timestamp' }] } },
+        bundle: updated
+          ? { ...bundle, version: '2.0.0', sha256: '0'.repeat(64) }
+          : bundle,
+        releases: updated ? [bundle] : [],
+      });
+      await route.fulfill({ json: fixture, headers });
+    });
+    await page.route(bundle.url, route => {
+      downloads++;
+
+      return route.fulfill({
+        contentType: 'text/javascript',
+        headers,
+        body: source,
+      });
+    });
+
+    await createTableFromDialog(page, {
+      template: /Time tracker/,
+      name: 'Two dates',
+    });
+    await page.getByRole('tab', { name: 'All entries' }).click();
+    await waitForSynced(page);
+
+    // Apps and the assistant hand off this URL. A cold link must wait for the
+    // schema, then leave the original tabs intact when review is cancelled.
+    const review = new URL('/app/show', FRONTEND_URL);
+    review.searchParams.set('subject', await getCurrentSubject(page));
+    review.searchParams.set('addView', 'date-reader');
+    await page.goto(review.href);
+    await inDialog(page, async (dialog, close) => {
+      await expect(dialog.getByRole('combobox')).toBeVisible();
+      await close('Cancel');
+    });
+    await expect(page).not.toHaveURL(/addView=/);
+    await expect(page.getByRole('tab', { name: 'Date reader' })).toHaveCount(0);
+    expect(downloads).toBe(0);
+    await page.getByRole('tab', { name: 'All entries' }).click();
+    await page.getByRole('button', { name: 'Add view' }).click();
+    await page.getByTestId('menu-item-catalog/date-reader').click();
+    let selected = '';
+    await inDialog(page, async (dialog, confirm) => {
+      const picker = dialog.getByRole('combobox');
+      await expect(picker.getByRole('option', { name: 'Start' })).toHaveCount(
+        1,
+      );
+      await expect(
+        dialog.getByRole('button', { name: 'Add view' }),
+      ).toBeDisabled();
+      [selected] = await picker.selectOption({ label: 'End' });
+      expect(downloads).toBe(0);
+      await confirm('Add view');
+    });
+
+    const root = page.frameLocator(frameSelector).locator('#root');
+    await expect(root).toHaveText('Read-only ' + selected, { timeout: 30_000 });
+    await waitForSynced(page);
+    updated = true;
+    await reloadReconnected(page);
+    await expect(root).toHaveText('Read-only ' + selected, { timeout: 30_000 });
+
+    // A saved View carries the pin, never permission to run on a new device.
+    await page.evaluate(() => {
+      for (const key of Object.keys(localStorage)) {
+        if (key.startsWith('collection-view:')) localStorage.removeItem(key);
+      }
+    });
+    const beforeReload = downloads;
+    await reloadReconnected(page);
+    const open = page.getByRole('button', { name: 'Open view' });
+    await expect(open).toBeVisible();
+    expect(downloads).toBe(beforeReload);
+    await open.click();
+    await expect(root).toHaveText('Read-only ' + selected, { timeout: 30_000 });
+    await page.getByRole('tab', { name: 'All entries' }).click();
+    await expect(page.getByRole('grid')).toBeVisible();
   });
 
   test('rejects a changed bundle and allows the built-in renderer', async ({

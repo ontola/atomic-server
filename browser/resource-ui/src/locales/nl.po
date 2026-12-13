@@ -114,6 +114,7 @@ msgstr "AI-agenten"
 #: ../data-browser/src/chunks/AppPage/ConnectDialog.tsx
 #: ../data-browser/src/chunks/FormBuilder/FieldOptions/LinkOptionsDialog.tsx
 #: ../data-browser/src/chunks/PluginRuns/AddMarketplaceDialog.tsx
+#: ../data-browser/src/chunks/PluginRuns/CatalogViews.tsx
 #: ../data-browser/src/chunks/PluginRuns/RunPluginDialog.tsx
 #: ../data-browser/src/chunks/Plugins/InstallationReviewDialog.tsx
 #: ../data-browser/src/chunks/Website/WebsitePage.tsx
@@ -2007,6 +2008,7 @@ msgid "Ok"
 msgstr "Oké"
 
 #: ../data-browser/src/chunks/FormBuilder/FieldOptions/LinkOptionsDialog.tsx
+#: ../data-browser/src/chunks/PluginRuns/CatalogViews.tsx
 #: ../data-browser/src/chunks/PluginRuns/syncablesViews.ts
 #: ../data-browser/src/components/forms/NewForm/CustomCreateActions/CustomForms/NewTableDialog.tsx
 #: ../data-browser/src/views/OntologyPage/Class/NewClassInstanceButton.tsx
@@ -2014,7 +2016,7 @@ msgstr "Oké"
 msgid "Table"
 msgstr "Tabel"
 
-#. 0: opts.tableName
+#. 0: tableName
 #: ../table-page/src/TablePage/createTableFromSpec.ts
 msgid "Represents a row in the {0} table"
 msgstr "Vertegenwoordigt een rij in de tabel {0}"
@@ -12996,6 +12998,7 @@ msgstr "Filter toevoegen"
 msgid "Edit column"
 msgstr "Kolom bewerken"
 
+#: ../table-page/src/TablePage/CatalogViewReview.tsx
 #: ../table-page/src/TablePage/TableViewTabs.tsx
 msgid "Add view"
 msgstr "Weergave toevoegen"
@@ -14334,10 +14337,6 @@ msgid "Download a file"
 msgstr "Bestand downloaden"
 
 #. 0: VIEW_KIND_LABELS[kind]
-#. 0: VIEW_KIND_LABELS[kind]
-#. 0: VIEW_KIND_LABELS[kind]
-#: ../table-page/src/TablePage/TableViewTabs.tsx
-#: ../table-page/src/TablePage/TableViewTabs.tsx
 #: ../table-page/src/TablePage/TableViewTabs.tsx
 msgid "{0} (requires setup)"
 msgstr "{0} (instellen vereist)"
@@ -14843,3 +14842,61 @@ msgstr "Service stoppen"
 #: ../data-browser/src/components/Settings/VirtualDriveSettings.tsx
 msgid "Mount folder"
 msgstr "Map koppelen"
+
+#: ../data-browser/src/routes/IntegrationStore.tsx
+msgid "Table views"
+msgstr "Tabelweergaven"
+
+#: ../table-page/src/TablePage/CatalogViewReview.tsx
+msgid "Choose a column"
+msgstr "Kies een kolom"
+
+#. 0: ' '
+#: ../table-page/src/TablePage/CatalogViewReview.tsx
+msgid "Allow this view to read row titles and the selected fields in{0} <0/>. It cannot change your data."
+msgstr "Geef deze weergave toegang tot de rijtitels en de gekozen velden in{0} <0/>. De weergave kan je gegevens niet wijzigen."
+
+#: ../table-page/src/TablePage/TableResource.tsx
+msgid "Saved view unavailable. Showing the table instead."
+msgstr "De opgeslagen weergave is niet beschikbaar. Je ziet nu de tabel."
+
+#. 0: name; 1: host
+#: ../table-page/src/TablePage/TableResource.tsx
+msgid "Allow {0} from {1} to read row titles and these fields on this device?"
+msgstr "Mag {0} van {1} op dit apparaat de rijtitels en deze velden lezen?"
+
+#: ../table-page/src/TablePage/TableResource.tsx
+msgid "Open view"
+msgstr "Weergave openen"
+
+#: ../table-page/src/TablePage/TableViewTabs.tsx
+msgid "The view catalog could not be loaded."
+msgstr "De catalogus met weergaven kon niet worden geladen."
+
+#: ../table-page/src/TablePage/TableViewTabs.tsx
+msgid "You need permission to add a view to this table."
+msgstr "Je hebt toestemming nodig om een weergave aan deze tabel toe te voegen."
+
+#: ../table-page/src/TablePage/TableViewTabs.tsx
+msgid "This view is unavailable or the table has no matching columns."
+msgstr "Deze weergave is niet beschikbaar of de tabel heeft geen geschikte kolommen."
+
+#: ../table-page/src/TablePage/TableViewTabs.tsx
+msgid "View unavailable"
+msgstr "Weergave niet beschikbaar"
+
+#: ../data-browser/src/chunks/PluginRuns/CatalogViews.tsx
+msgid "Choose table"
+msgstr "Tabel kiezen"
+
+#: ../data-browser/src/chunks/PluginRuns/CatalogViews.tsx
+msgid "This table has no matching columns. Choose another table."
+msgstr "Deze tabel heeft geen geschikte kolommen. Kies een andere tabel."
+
+#: ../data-browser/src/chunks/PluginRuns/CatalogViews.tsx
+msgid "Review view"
+msgstr "Weergave controleren"
+
+#: ../data-browser/src/chunks/AI/AIChatMessageParts/MessageToolPart.tsx
+msgid "Finding table views"
+msgstr "Tabelweergaven zoeken"

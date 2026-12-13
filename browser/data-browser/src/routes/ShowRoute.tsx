@@ -30,6 +30,8 @@ export type ShowRouteSearch = {
    * browser history. Absent = the table's default view.
    */
   view?: string;
+  /** A catalog id to review on this table. It never names code to load. */
+  addView?: string;
   editColumn?: string;
   /** Explicit row selected by a stored-data view for the Sync app. */
   syncRow?: string;
@@ -50,6 +52,10 @@ export const ShowRoute = createRoute({
         ? search.drive
         : undefined,
     view: (search.view as string) || undefined,
+    addView:
+      typeof search.addView === 'string' && search.addView.length <= 64
+        ? search.addView
+        : undefined,
     editColumn: (search.editColumn as string) || undefined,
     syncFilter:
       typeof search.syncFilter === 'string' &&
