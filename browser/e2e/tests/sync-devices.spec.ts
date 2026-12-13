@@ -121,7 +121,9 @@ test.describe('sync page devices', () => {
     await expect(
       dialog.getByRole('heading', { name: 'Sign in to atomic.place' }),
     ).toBeVisible();
-    await expect(dialog.locator('[data-test="secret-sign-in"]')).toBeVisible();
+    // A self-hosted browser origin cannot carry the account session from a
+    // secret, so only the apps offer it.
+    await expect(dialog.locator('[data-test="secret-sign-in"]')).toHaveCount(0);
     const browserTab = page.context().waitForEvent('page');
     await dialog.getByRole('button', { name: 'Google', exact: true }).click();
     await (await browserTab).close();

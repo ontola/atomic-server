@@ -125,7 +125,9 @@ export function SaveWorkContent({
             <AccountSignInViaBrowser
               portalUrl={portalUrl}
               onSignedIn={() => setSignedIn(true)}
-              offerSecret
+              // Only the apps can carry the account session from a secret
+              // (as a token); a self-hosted browser origin cannot.
+              offerSecret={isRunningInTauri()}
             />
             <Disclosure portalUrl={portalUrl} />
           </>
