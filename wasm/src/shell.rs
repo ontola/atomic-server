@@ -88,7 +88,7 @@ impl CommitGate for Gate<'_> {
         Ok(())
     }
 
-    fn applied(&self) {
+    fn applied(&self, _response: &atomic_lib::commit::CommitResponse) {
         if let Some(json) = self.pending.borrow_mut().take() {
             self.applied.borrow_mut().push(json);
         }

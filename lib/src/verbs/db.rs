@@ -20,9 +20,10 @@ use super::Backend;
 use crate::{
     agents::{Agent, ForAgent},
     atoms::Atom,
+    commit::CommitResponse,
     errors::{AtomicError, AtomicErrorType, AtomicResult},
     storelike::{Query, QueryResult, ResourceResponse},
-    sync::engine::{ingest_commit_json, CommitIngestOpts},
+    sync::engine::{ingest_commit, CommitIngestOpts},
     urls, Commit, Db, Resource, Storelike, Subject,
 };
 
@@ -175,8 +176,8 @@ pub trait CommitGate {
     /// Before the commit is applied; an error stops it.
     async fn before(&self, commit: &Commit) -> AtomicResult<()>;
 
-    /// After it was applied.
-    fn applied(&self) {}
+    /// After it was applied, with what applying it returned.
+    fn applied(&self, _response: &CommitResponse) {}
 }
 
 /// Whether a commit changes who has access: `read`, `write` or `append` of
@@ -416,11 +417,11 @@ impl<'a> Backend for DbBackend<'a> {
             opts.enforce_subject_ownership = false;
             opts.validate_loro_causality = false;
         }
-        ingest_commit_json(self.db(), &json, &opts)
+        let response = ingest_commit(self.db(), &json, &opts)
             .await
             .map_err(|e| self.readable(e, what, "write"))?;
         if let Some(gate) = self.gate {
-            gate.applied();
+            gate.applied(&response);
         }
         Ok(())
     }

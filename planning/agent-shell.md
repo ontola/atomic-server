@@ -48,7 +48,9 @@ fewer tokens, on two models.
       typed tools (see "The shell in the browser").
 - [ ] Remove the assistant's typed data tools. Not done with the step above:
       see "Why the typed tools are still there".
-- [ ] The shell in Flutter (bridge call).
+- [x] The shell in Flutter: `atomic_lib::host::shell`, bridge call
+      `run_shell`, and the app's assistant has `sh` instead of its two
+      Dart tools (see "The shell in Flutter").
 - [ ] Move the remaining CLI-only commands onto the verbs or drop them
       (`get`, `new`, `edit`, `schema`), and make the typed MCP tools thin
       wrappers or retire them once `sh` has won on two models.
@@ -357,6 +359,70 @@ as well with `sh` alone.
   commit for it. Not tested.
 - Follower tabs send the `CryptoKey` over the BroadcastChannel to the leader
   tab. Not tested, and neither are unhosted drives and Tauri/WKWebView.
+
+## The shell in Flutter
+
+**How the app's chat got its tools before.** `HostedAi.run`
+(`packages/atomic_chat/lib/src/hosted_ai.dart`) runs the tool loop in Dart
+and takes tools from two places:
+
+- Two tools written in Dart (`ai_tools.dart`, `assistantTools`):
+  `semantic_search` (the bridge's full-text `search` plus `resourceText` for
+  the first hits) and `get_atomic_resource` (`resourceText`). Read only.
+- The web app's tools, through `WebToolBridge` (`web_tool_bridge.dart`). On a
+  phone or tablet `ChatScreen.defaultToolBridge` makes a `WebViewToolBridge`:
+  a hidden web view of the embedded page, `embed.html?ai=1&drive=...`. That
+  page mounts `AiToolsHost` (`browser/data-browser/src/embed/`), which builds
+  the web chat's tools with `useAtomicMCPTools`, the skill tools, the agent's
+  MCP tools (web search) and `run_code`, and registers them
+  (`embed/aiTools.ts`). The app asks over `window.atomicEmbed.aiCall` for the
+  tool list (`{name, description, parameters}`), the system prompt
+  (`atomic-agent.md`, filled in) and each tool run; the page's store reads
+  and writes this device's store through `AssistantApi.embedCall`
+  (`NativeClientDb`, the bridge's `embed_call`), and signs through it. Edits
+  are held in the page for review (`embed/aiReview.ts`, the "N changes by AI"
+  bar). `EMBED_TOOL_DENYLIST` drops the tools that need the web app's own
+  screen.
+- `_mergeTools` puts the page's tools first and adds a Dart tool only when
+  the page has none of that name. So on a phone the two Dart tools were the
+  fallback for the 30 s before the page is up, and the only tools on desktop
+  and in tests. Which names the packages know: `tool_step.dart` (labels and
+  icons per tool name, for the step rows), `hosted_ai.dart`
+  (`web_search_exa`), `flutter/lib/assistant/fake_ai.dart`
+  (`semantic_search`).
+
+**Now.** The data tool is `sh`, run natively:
+
+- `atomic_lib::host::shell` (feature `shell`) runs one script on the device's
+  store as its agent, on a thread of its own with the shell's stack (the
+  caller's thread is never held), within the limits of the MCP tool (10 s, a
+  64 KiB script, 16,000 bytes of output, 512 KiB of scratch files), one
+  script at a time. The device holds the key, so there is no key holder:
+  `DbBackend::with_signer(the node's agent)`, as a replica.
+- A commit a script made is a local write like any other of the app:
+  `Outbox::mark_dirty`, then the host's `LocalWritePusher` (the WebSocket
+  session, live peers), and the store's change events, which `StoreChanges`
+  already hands to the open screens.
+- Rights. A device's store treats its own agent as root (it holds only what
+  was synced to that agent; the hub checks every commit it is sent). For a
+  script that would let an edit the hub refuses sit on the device as if it
+  were saved, so the gate checks the write against the grants in the data
+  (`check_write` on a `LocalStore`, which has no agent of its own) before the
+  commit is applied. Reads are the store's, as for the app itself.
+- `destroy` and any change to who has access are refused, as in the browser.
+- The bridge: `run_shell(script, drive, drives, write)` and
+  `shell_tool_description(write)` in `api/assistant.rs`; Dart:
+  `AssistantApi.runShell` / `shellToolDescription`, and `assistantTools` is
+  now the one tool `sh` (`ai_tools.dart`). `_mergeTools` adds it next to the
+  page's tools.
+- Not as in the web app: an edit by a script is saved at once, not held for
+  review (the review lives in the page's store). `log` and `revert` undo one.
+
+Tests: `atomic_lib::host::shell::tests` (writes as the agent, change event,
+outbox, pusher; write rights; delete, sharing and read-only refused; script
+size, output cap, one at a time), the bridge's
+`a_script_of_the_assistant_writes_as_the_agent_and_is_queued_for_sync`, and
+`packages/atomic_chat/test/tool_use_test.dart` (the tool loop with `sh`).
 
 ## History tasks
 

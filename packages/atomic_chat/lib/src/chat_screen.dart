@@ -90,8 +90,8 @@ class ChatScreen extends StatefulWidget {
   /// Gets photos and files to attach; [defaultAttachmentPicker] when null.
   final AttachmentPicker? attachmentPicker;
 
-  /// The tools the model may call; the assistant's read-only tools
-  /// ([assistantTools]) when null. Only an AI that reports tool calls gets
+  /// The tools the model may call; the assistant's own ([assistantTools],
+  /// the shell) when null. Only an AI that reports tool calls gets
   /// them.
   final List<AiTool>? tools;
 
@@ -234,20 +234,22 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     if (widget.tools != null) return null;
     if (!_bridgeMade) {
       _bridgeMade = true;
-      // The drive the person is in, when the shell knows it.
-      final shell = ShellScope.maybeOf(context);
-      _ownBridge = ChatScreen.defaultToolBridge(widget.api, () async {
-        final current = shell?.drive.value ?? '';
-        if (current.isNotEmpty) return current;
-        try {
-          final drives = visibleDrives(await widget.api.drives());
-          return drives.isEmpty ? '' : drives.first.subject;
-        } catch (_) {
-          return '';
-        }
-      });
+      _ownBridge = ChatScreen.defaultToolBridge(widget.api, _drive);
     }
     return _ownBridge;
+  }
+
+  /// The drive the person is in, when the shell knows it, else their first.
+  Future<String> _drive() async {
+    final current =
+        mounted ? ShellScope.maybeOf(context)?.drive.value ?? '' : '';
+    if (current.isNotEmpty) return current;
+    try {
+      final drives = visibleDrives(await widget.api.drives());
+      return drives.isEmpty ? '' : drives.first.subject;
+    } catch (_) {
+      return '';
+    }
   }
 
   /// The AI of the linked account, once looked up; null when there is none.
@@ -1477,7 +1479,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
       final done = _streamDone = Completer<void>();
       var first = true;
       final tools = ai.supportsTools
-          ? (widget.tools ?? assistantTools(widget.api))
+          ? (widget.tools ?? assistantTools(widget.api, drive: _drive))
           : null;
       final bridge = ai.supportsTools ? _toolBridge() : null;
       _sub = ai

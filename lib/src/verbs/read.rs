@@ -276,10 +276,10 @@ pub async fn query<B: Backend>(cx: Cx<'_, B>, opts: QueryOpts, format: Format) -
     let mut filters = Vec::new();
     for condition in &opts.conditions {
         let (property, operator, value) = parse_condition(condition)?;
-        let property = resolve_property(cx, Some(&drive), &example, &property)
-            .await?
-            .subject;
-        let mut filter = json!({"property": property, "value": value});
+        let property = resolve_property(cx, Some(&drive), &example, &property).await?;
+        // A tag by its name, as `set` takes it.
+        let value = super::write::by_name(cx, &json!(value), &property).await?;
+        let mut filter = json!({"property": property.subject, "value": value});
         if let Some(op) = operator {
             filter["operator"] = json!(op);
         }
