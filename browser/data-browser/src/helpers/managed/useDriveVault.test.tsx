@@ -31,6 +31,7 @@ const vaultInputs = vi.hoisted(() => ({
     | undefined,
   tauri: false,
   hasData: vi.fn(async () => true),
+  nodeHasDrive: vi.fn(async () => true),
 }));
 
 vi.mock('./useVaultBackup', () => ({
@@ -44,6 +45,7 @@ vi.mock('../tauri', () => ({ isRunningInTauri: () => vaultInputs.tauri }));
 vi.mock('../driveData', async importOriginal => ({
   ...(await importOriginal<typeof import('../driveData')>()),
   deviceHasDriveData: vaultInputs.hasData,
+  embeddedNodeHasDrive: vaultInputs.nodeHasDrive,
 }));
 vi.mock('./vaultKeyOps', () => ({
   loadVaultKeyOps: async () => {
@@ -110,26 +112,28 @@ describe('useDriveVault restore', () => {
 
 /**
  * The desktop and Android apps keep the drive in the node, whose db has no
- * resource reader, so the restore's "is the drive in the backup" check needs
- * the store's own answer. The browser keeps its db reader.
+ * resource reader, so the restore's "is the drive in the backup" check asks
+ * the node itself. Not the store's server: that can be a cloud node, which
+ * answered "not found" for a drive the restore had just written into this
+ * device's node. The browser keeps its db reader.
  */
 describe('useDriveVault restored-drive check', () => {
   beforeEach(() => {
     vaultInputs.hasData.mockClear();
+    vaultInputs.nodeHasDrive.mockClear();
   });
 
-  it('gives the Tauri apps a check that reloads the drive', async () => {
+  it('gives the Tauri apps a check that asks the embedded node', async () => {
     vaultInputs.tauri = true;
     renderHook(() => useDriveVault(DRIVE));
 
     const check = vaultInputs.last?.driveReadable;
 
     expect(check).toBeTypeOf('function');
-    vaultInputs.hasData.mockResolvedValueOnce(false);
+    vaultInputs.nodeHasDrive.mockResolvedValueOnce(false);
     await expect(check!(DRIVE)).resolves.toBe(false);
-    expect(vaultInputs.hasData).toHaveBeenCalledWith(store, DRIVE, {
-      refresh: true,
-    });
+    expect(vaultInputs.nodeHasDrive).toHaveBeenCalledWith(store, DRIVE);
+    expect(vaultInputs.hasData).not.toHaveBeenCalled();
   });
 
   it('gives the browser none', () => {

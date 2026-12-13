@@ -1,5 +1,6 @@
-import type { Store } from '@tomic/lib';
+import { Client, type Store } from '@tomic/lib';
 import { isOriginWithoutNode } from './originNode';
+import { getLocalServerOrigin } from './tauri';
 import { getManagedEnrollments } from './managed/enrollmentApi';
 import { fetchManagedInfo } from './managedServer';
 
@@ -121,6 +122,25 @@ export async function deviceHasDriveData(
   } catch {
     return false;
   }
+}
+
+/**
+ * Whether this device's embedded node holds the drive. Asks the node itself,
+ * not the store's server: that can be another machine, and a vault restore
+ * writes into the node.
+ */
+export async function embeddedNodeHasDrive(
+  store: Pick<Store, 'getAgent'>,
+  drive: string,
+): Promise<boolean> {
+  const serverURL = getLocalServerOrigin();
+  const agent = store.getAgent();
+  const { resource } = await new Client().fetchResourceHTTP(drive, {
+    serverURL,
+    signInfo: agent ? { agent, serverURL } : undefined,
+  });
+
+  return !resource.error;
 }
 
 /**
