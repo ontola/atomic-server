@@ -4808,6 +4808,36 @@ export class Resource<C extends OptionalClass = any> {
     }
   }
 
+  /**
+   * Take Loro ops that were made for this agent outside this document (a
+   * script in the local database, see `runShell`) as an unsaved local edit:
+   * the next save signs and sends them like anything typed here. Unlike
+   * {@link importLoroUpdate} the ops stay past the save cursor. False when
+   * they do not fit this document.
+   */
+  public importAsLocalEdit(loroUpdate: Uint8Array): boolean {
+    const doc = this.getLoroDoc();
+
+    if (!doc) return false;
+
+    this.sealPendingEdits();
+    this.initLoroSaveCursorIfFresh();
+    const status = loroCall(
+      'import',
+      doc,
+      () => doc.import(loroUpdate),
+      loroUpdate.length,
+    );
+
+    if (status.pending && status.pending.size > 0) return false;
+
+    this.rebuildCacheFromLoro();
+    this.#cacheDirty = false;
+    this.markDirty();
+
+    return true;
+  }
+
   /** Sets the error on the Resource. Does not Throw. */
   public setError(e: Error): void {
     this.error = e;

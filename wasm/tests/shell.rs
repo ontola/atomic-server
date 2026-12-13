@@ -12,6 +12,7 @@
 use atomic_lib::{agents::Agent, urls, Db, Resource, Storelike, Value};
 use atomic_wasm::ClientDb;
 use serde_json::Value as Json;
+use wasm_bindgen::{prelude::Closure, JsCast};
 use wasm_bindgen_test::*;
 
 wasm_bindgen_test_configure!(run_in_node_experimental);
@@ -53,20 +54,42 @@ async fn world() -> World {
     }
 }
 
-async fn sh(world: &World, agent: &Agent, write: bool, script: &str) -> Json {
-    let key = write.then(|| agent.private_key.clone().unwrap());
+/// The tab's side of signing: a function that holds the key.
+fn signer(agent: &Agent) -> js_sys::Function {
+    let key = agent.private_key.clone().unwrap();
+    Closure::<dyn Fn(js_sys::Uint8Array) -> js_sys::Promise<js_sys::Uint8Array>>::new(
+        move |message: js_sys::Uint8Array| {
+            let signature = atomic_lib::agents::sign_message(&message.to_vec(), &key).unwrap();
+            let bytes = atomic_lib::agents::decode_base64(&signature).unwrap();
+            js_sys::Promise::resolve(&js_sys::Uint8Array::from(bytes.as_slice()))
+        },
+    )
+    .into_js_value()
+    .unchecked_into()
+}
+
+async fn sh_signed(
+    world: &World,
+    agent: &Agent,
+    sign: Option<js_sys::Function>,
+    script: &str,
+) -> Json {
     let ran = world
         .db
         .sh(
             script,
             agent.subject.as_str(),
-            key,
+            sign,
             Some(world.drive.clone()),
             Some(world.drive.clone()),
         )
         .await
         .expect("the call itself");
     serde_json::from_str(&ran).unwrap()
+}
+
+async fn sh(world: &World, agent: &Agent, write: bool, script: &str) -> Json {
+    sh_signed(world, agent, write.then(|| signer(agent)), script).await
 }
 
 fn commits(ran: &Json) -> Vec<Json> {
@@ -183,6 +206,29 @@ async fn a_script_stays_inside_the_agents_rights() {
         );
         assert_eq!(ran["commits"].as_array().unwrap().len(), 0, "{ran}");
     }
+
+    // A signature from another key than the agent's is not used.
+    let ran = sh_signed(
+        &w,
+        &w.owner,
+        Some(signer(&stranger)),
+        &format!("set {folder} name=Forged"),
+    )
+    .await;
+    assert_ne!(ran["exitCode"], 0, "{ran}");
+    assert!(
+        ran["stderr"].as_str().unwrap().contains("another key"),
+        "{ran}"
+    );
+    assert_eq!(ran["commits"].as_array().unwrap().len(), 0);
+
+    // Deleting asks the person, so it is not a script's to do.
+    let ran = sh(&w, &w.owner, true, &format!("destroy {folder}")).await;
+    assert_ne!(ran["exitCode"], 0, "{ran}");
+    assert!(
+        ran["stderr"].as_str().unwrap().contains("cannot delete"),
+        "{ran}"
+    );
 
     // Who has access is not a script's to change.
     let ran = sh(

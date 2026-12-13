@@ -14,7 +14,7 @@
 use std::cell::RefCell;
 
 use atomic_lib::{
-    agents::Agent,
+    agents::{Agent, HeldKey, KeyHolder},
     errors::AtomicResult,
     shell::{Files, Limits, Shell},
     verbs::{changes_sharing, CommitGate, DbBackend, ShellHost},
@@ -31,6 +31,9 @@ const SCRIPT_BYTES: usize = 64 * 1024;
 const SCRATCH_BYTES: usize = 512 * 1024;
 const SCRATCH_FILES: usize = 32;
 
+const DESTROY_REFUSED: &str = "A script cannot delete. \
+     Use delete_resource, which asks the person first.";
+
 const SHARING_REFUSED: &str = "A script cannot change who has access to data. \
      Open the share settings for the person instead (open_share_settings).";
 
@@ -40,7 +43,25 @@ thread_local! {
     static SCRATCH: RefCell<Option<(String, Files)>> = const { RefCell::new(None) };
 }
 
-/// Refuses a commit that changes who has access, and keeps the commits that
+/// The tab's signing function as the holder of the agent's key.
+fn key_holder(sign: js_sys::Function) -> KeyHolder {
+    std::rc::Rc::new(move |message: Vec<u8>| {
+        let sign = sign.clone();
+        Box::pin(async move {
+            let failed = |e: JsValue| format!("Signing failed: {e:?}");
+            let message = js_sys::Uint8Array::from(message.as_slice());
+            let promise = sign.call1(&JsValue::NULL, &message).map_err(failed)?;
+            let signature =
+                wasm_bindgen_futures::JsFuture::from(js_sys::Promise::resolve(&promise))
+                    .await
+                    .map_err(failed)?;
+            Ok(js_sys::Uint8Array::new(&signature).to_vec())
+        })
+    })
+}
+
+/// Refuses a delete and a commit that changes who has access (both stay
+/// with the person, in the app), and keeps the commits that
 /// were applied, as JSON-AD, for the tab.
 struct Gate<'a> {
     db: &'a Db,
@@ -52,6 +73,9 @@ struct Gate<'a> {
 #[atomic_lib::verbs::async_trait(?Send)]
 impl CommitGate for Gate<'_> {
     async fn before(&self, commit: &Commit) -> AtomicResult<()> {
+        if commit.destroy == Some(true) {
+            return Err(DESTROY_REFUSED.into());
+        }
         if changes_sharing(self.db, commit).await? {
             return Err(SHARING_REFUSED.into());
         }
@@ -89,15 +113,18 @@ impl ClientDb {
     /// Runs `script` in the agent shell as `agent` and returns
     /// `{ stdout, stderr, output, exitCode, truncated, commits }` as JSON.
     ///
-    /// Without `private_key` the script may only read. `drive` is `$DRIVE`,
-    /// where commands work unless told otherwise; `drives` is `$DRIVES`,
-    /// separated by spaces.
+    /// `sign` is how the script signs what it writes: a function from the
+    /// message (`Uint8Array`) to a promise of the agent's raw Ed25519
+    /// signature, so the key itself stays where it is (a non-extractable
+    /// WebCrypto key). Without it the script may only read. `drive` is
+    /// `$DRIVE`, where commands work unless told otherwise; `drives` is
+    /// `$DRIVES`, separated by spaces.
     #[wasm_bindgen(js_name = "sh")]
     pub async fn sh(
         &self,
         script: &str,
         agent: &str,
-        private_key: Option<String>,
+        sign: Option<js_sys::Function>,
         drive: Option<String>,
         drives: Option<String>,
     ) -> Result<String, JsError> {
@@ -113,9 +140,15 @@ impl ClientDb {
             .as_replica()
             .with_drive(drive.clone())
             .with_commit_gate(&gate);
-        if let Some(key) = private_key {
-            backend = backend
-                .with_signer(Agent::from_private_key_and_subject(&key, agent).map_err(to_js_err)?);
+        let mut _held = None;
+        if let Some(sign) = sign {
+            let public_key = atomic_lib::identifiers::agent_public_key(agent)
+                .ok_or_else(|| JsError::new("The agent is not a did:ad:agent"))?;
+            let mut signer = Agent::new_from_public_key(public_key).map_err(to_js_err)?;
+            // Spelled as the tab spells it, so the commits name the same signer.
+            signer.subject = atomic_lib::Subject::from_raw(agent, None);
+            _held = Some(HeldKey::install(public_key, key_holder(sign)));
+            backend = backend.with_signer(signer);
         }
 
         let files = SCRATCH

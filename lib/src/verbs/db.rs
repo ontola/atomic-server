@@ -255,8 +255,14 @@ impl<'a> DbBackend<'a> {
     }
 
     /// For a store that is a copy of drives hosted elsewhere, see `replica`.
+    ///
+    /// Classes and properties are then read without the rights check: a
+    /// browser's database is one agent's own and holds only what that agent
+    /// was given, and the tab stores vocabulary without the parents that
+    /// would make it readable here. Resources are still read as the agent.
     pub fn as_replica(mut self) -> Self {
         self.replica = true;
+        self.store.1 = ForAgent::Sudo;
         self
     }
 
