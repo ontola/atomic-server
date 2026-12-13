@@ -14,7 +14,7 @@ import { encodeB64 } from './base64.js';
 import { commitIdOf, parseCommitJSON, type Commit } from './commit.js';
 import { LoroLoader } from './loro-loader.js';
 import { Resource } from './resource.js';
-import { undoSpan, type Span } from './undo-span.js';
+import { spanOfPeer, undoSpan, type Span } from './undo-span.js';
 import type { ClientDbShellRun } from './shell-signer.js';
 import type { Store } from './store.js';
 
@@ -233,8 +233,8 @@ function scriptSpan(doc: LoroDoc, updates: Uint8Array[]): Span | undefined {
   if (!first || !last) return undefined;
 
   return {
-    before: doc.getChangeAt({ peer: first.peer, counter: first.start }).deps,
-    after: [{ peer: last.peer, counter: last.end - 1 }],
+    before: spanOfPeer(doc, first.peer, first.start, first.end).before,
+    after: spanOfPeer(doc, last.peer, last.start, last.end).after,
   };
 }
 

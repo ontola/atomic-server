@@ -9,6 +9,8 @@ import type {
   LoroDoc,
   LoroList,
   LoroMap,
+  PeerID,
+  VersionVector,
 } from 'loro-crdt';
 import { LoroLoader } from './loro-loader.js';
 import type { Store } from './store.js';
@@ -34,6 +36,7 @@ export async function undoSpan(
   resource.sealPendingEdits();
   resource.markDirty();
   undoSpanIn(doc, span);
+  resource.sealPendingEdits();
   await resource.save();
 }
 
@@ -162,7 +165,48 @@ export function undoSpanIn(doc: LoroDoc, { before, after }: Span): void {
     );
   }
 
-  if (here.length > 0) doc.applyDiff(here);
+  if (here.length > 0) {
+    doc.applyDiff(here);
+    // Left for the caller to commit. An open rich-text editor takes changes
+    // made here, outside it, only from an import or under this origin.
+    doc.setNextCommitOrigin('undo');
+  }
+}
+
+/**
+ * The span of the changes a peer made to `doc` with counters `start` up to
+ * `end`: from what the first builds on to the last.
+ */
+export function spanOfPeer(
+  doc: LoroDoc,
+  peer: PeerID,
+  start: number,
+  end: number,
+): Span {
+  const first = doc.getChangeAt({ peer, counter: start });
+
+  return {
+    // Loro joins a peer's changes: the one at `start` may begin earlier.
+    before:
+      first.counter === start ? first.deps : [{ peer, counter: start - 1 }],
+    after: [{ peer, counter: end - 1 }],
+  };
+}
+
+/**
+ * The span of what was changed in `doc` itself (typed, or written by a tool
+ * of this tab) since `version`, or nothing when it was not changed. Take
+ * `doc.oplogVersion()` right before the change.
+ */
+export function spanSince(
+  doc: LoroDoc,
+  version: VersionVector,
+): Span | undefined {
+  const peer = doc.peerIdStr;
+  const start = version.get(peer) ?? 0;
+  const end = doc.oplogVersion().get(peer) ?? 0;
+
+  return end > start ? spanOfPeer(doc, peer, start, end) : undefined;
 }
 
 const PROPERTIES = 'cid:root-properties:Map' as ContainerID;
