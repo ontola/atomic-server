@@ -696,14 +696,7 @@ function sameInfo(prev: ManagedInfo, next: ManagedInfo): ManagedInfo {
 
 /** The Sync & devices section of the settings page. `requestedDrive` is the
  *  page's `?drive=`: the drive this section shows. */
-export function SyncSettings({
-  requestedDrive,
-  part = 'devices',
-}: {
-  requestedDrive?: string;
-  /** `account`: only the atomic.place card. `devices`: everything else. */
-  part?: 'account' | 'devices';
-}) {
+export function SyncSettings({ requestedDrive }: { requestedDrive?: string }) {
   const store = useStore();
   const [status, setStatus] = useState<StoreSyncStatus>(() =>
     store.getSyncStatus(),
@@ -2040,10 +2033,8 @@ export function SyncSettings({
             on this device, then Cloud Vault (encrypted backup we cannot read),
             then Cloud Server (hosting on top of that backup).
 
-            It shows under "Account & security" (`part='account'`), not in
-            this section: it is the account's, not a device's. It is built here
-            because this component owns the polling and fetches behind it;
-            closed sections unmount, so the two parts rarely both run.
+            It leads this section: where a drive is kept (this device, Cloud
+            Vault, Cloud Server) is what this page is about.
 
             Gated on a portal being known at all, so a self-hosted node with no
             control plane renders none of it. */
@@ -2182,10 +2173,9 @@ export function SyncSettings({
     </ProviderCard>
   ) : null;
 
-  if (part === 'account') return <>{providerCard}</>;
-
   return (
     <>
+      {providerCard}
       <Lead>{summaryLine()}</Lead>
       {syncProblem && (
         <SyncProblemBanner

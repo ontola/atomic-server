@@ -13,6 +13,8 @@ import {
 } from './ResourceExtension/ResourceNode.js';
 import { ExtendedImage } from './ImagePicker.js';
 import { Note } from './NoteExtention/NoteExtention.js';
+import { ListBackspace } from './listBackspace.js';
+import { PlainTextClipboard } from './plainTextClipboard.js';
 
 export type DocumentCollaborationExtensionOptions = {
   /** When set (e.g. in the live editor), image paste/drop can upload files. */
@@ -60,6 +62,8 @@ export function getDocumentCollaborationCoreExtensions(
         enableTabIndentation: true,
       },
     }),
+    ListBackspace,
+    PlainTextClipboard,
     Note,
     Typography,
     linkExtension,

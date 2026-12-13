@@ -43,9 +43,16 @@ fewer tokens, on two models.
       what it changed (see "History tasks" below).
 - [ ] Run `sh` against a real model (workflow, `variants: all`) and read the
       transcripts for commands the shell lacks.
-- [ ] The shell in the browser (WASM export, the assistant's tool) and in
-      Flutter (bridge call). The lib side builds for wasm32; nothing calls it
-      there yet.
+- [x] The shell in the browser: `ClientDb.sh` in the WASM crate, `runShell`
+      in `@tomic/lib`, and a tool `sh` for the in-app assistant (see "The
+      shell in the browser").
+- [x] Remove the assistant's typed data tools the shell covers: six in
+      TypeScript, two in Dart (see "Which typed tools went, and which stayed").
+- [ ] `browser/` plus the Dart packages are not yet smaller than before the
+      shell (see the count in that section). Next candidates are listed there.
+- [x] The shell in Flutter: `atomic_lib::host::shell`, bridge call
+      `run_shell`, and the app's assistant has `sh` instead of its two
+      Dart tools (see "The shell in Flutter").
 - [ ] Move the remaining CLI-only commands onto the verbs or drop them
       (`get`, `new`, `edit`, `schema`), and make the typed MCP tools thin
       wrappers or retire them once `sh` has won on two models.
@@ -266,6 +273,397 @@ most. One deadline of 10 s covers the whole call, jq included. Scratch
 files are kept per connection (512 KiB, 32 files, 30 minutes, 128
 connections); since only one script of a connection runs, two never write
 the same files.
+
+## The shell in the browser
+
+`ClientDb.sh(script, agent, sign, drive, drives)` (`wasm/src/shell.rs`) runs a
+script on the browser's database, in the worker that owns it, so the page
+stays responsive. Limits as the MCP tool: 10 s, a 64 KiB script, 512 KiB and
+32 scratch files (kept per agent for the life of the worker). There is no
+memory limit there (no counting allocator). `runShell(store, script, opts)`
+in `browser/lib/src/shell.ts` is the call for apps; the assistant's tool `sh`
+in `useAtomicTools.ts` uses it.
+
+**Backend: `DbBackend` on the WASM `Db`, as a replica, and the store adopts
+what it wrote.** What we found first:
+
+- The JS store is the master. It signs at drain: the outbox holds dirty
+  subjects and signs a commit when it sends it. Only a genesis and a destroy
+  are kept signed. `ClientDb` is the store's cache.
+- The web app's key is a non-extractable WebCrypto key
+  (`SubtleCryptoProvider`), so the worker cannot be given the private key.
+
+A Backend whose verbs call back into the JS store would have meant a second
+implementation of every verb's reads (queries, search, history, rights) in
+TypeScript, which is what this work is to remove. So the verbs run on the
+`Db`, with three changes:
+
+1. Signing. `agents::sign_as` signs with the private key when the agent has
+   one. On wasm32 without one it asks a `KeyHolder` installed for the length
+   of the call (`HeldKey::install`), and verifies the signature against the
+   agent's public key. The holder is a JS function; the tab passes the
+   `CryptoKey` to the worker (structured clone, still not extractable) and
+   the worker calls `crypto.subtle.sign`.
+2. Replica mode (`DbBackend::as_replica`). The browser's database holds
+   classes and properties without their parents, so the rights check on a
+   term fails there; terms are read without it. A commit is applied without
+   the hub's ownership and causality checks, as the store's own writes to
+   the cache are. Rights on the data are still checked for every read and
+   write, as the signed-in agent.
+3. The database is the truth for what a script wrote: when `sh` returns,
+   the commits are applied and flushed. They go back to the tab, and `adopt`
+   (`shell.ts`) takes them into the store in one loop:
+   - a genesis goes in through `applyIncoming` and is queued verbatim
+     (`outbox.setGenesisCommit`);
+   - for an edit nothing is applied twice: `mergeFromLocalDatabase` brings
+     the open copies up to date (as after a Cloud Vault pull), and the
+     subject is queued like a save made offline (`outbox.markDirty` with a
+     base version). The drain reads the stored snapshot and signs what the
+     server does not have: from the open copy's last saved version, or the
+     whole document when the app had not opened the resource;
+   - on a drive no server hosts, every commit goes to the peers as it is
+     (`publishPeerCommit`).
+
+   `Resource.importAsLocalEdit` and the held branch are gone.
+
+   **Signed again, not sent as it is.** The server does accept a script's
+   edit commit unchanged: posted to `/commit` by hand it was applied, also
+   when the database held an edit of the tab that was not sent yet (the
+   script's delta starts at the newest signed change and carried it along).
+   But the outbox signs at drain and keeps no signed commits except a
+   genesis and a destroy (it dropped its list of signed commits earlier),
+   so queueing edits verbatim needs a new signed-edit queue there: about 50
+   lines and their tests, against none for the offline-save path, which is
+   already durable and has the backoff and the "could not sync" state. The
+   signer is the same agent either way.
+
+Evidence: `browser/lib/tests/shell.integration.test.ts` (real WASM, real
+server): a script creates and edits a resource, the store has it at once and
+a second client reads it from the server; an edit made in the app is read by
+the next script; an edit to an existing resource reaches the server without
+anyone accepting it, a store started on the same database reads what the
+server has, Undo brings the earlier state back on the server and a reconcile
+afterwards does not bring the edit back; the same with the server
+unreachable until after Undo; for a resource the app had not opened; and on
+a drive no server hosts. `browser/e2e/tests/ai.spec.ts` shows it in the page,
+Undo included.
+
+What a script may not do in the browser, refused in the Gate with a line that
+names the tool to use: `destroy` (the assistant's `delete_resource` asks the
+person first) and any change of a grant (`read`, `write`, `append`) or of
+where a drive hangs (`open_share_settings`). `call` is not offered. With
+`write: false` every write is refused.
+
+Moving a resource to another folder is allowed, although the folder it
+lands in then decides who can read it. The agent may move things in the app,
+and a script that could not would be no use for tidying up. So the promise
+is worded as what the gate checks (grants, moving a drive), not as "who has
+access" (`verbs::changes_sharing`, the tool descriptions and the refusal).
+
+**Review is an undo after saving.** An edit of an existing resource by a
+script is saved like a create. `runShell` calls `onEdit(before, undo)` once
+per such resource: `before` is the resource as it was (a fork of the
+document at what the script's first change builds on) and `undo` takes back
+what the script changed, saved like any edit. The assistant's review takes
+both (`AIChangesRuntime`): the floating "Review N edits" button and the
+dialog are the same, the row says "Saved" and its buttons are Undo and Keep;
+on the resource's page the bar shows Saved, Undo, Keep. Keep only ends the
+review. A saved edit stays
+in the review until one of the two is pressed. A second script that edits
+the same resource adds its own undo; the button runs them newest first.
+
+**Undo takes back the script's changes only** (`undo-span.ts`, the review's
+must-fix: `revertTo` went back to the state before the script and took a
+later edit of the person or of another device with it). The script's
+commits to a resource are a span of the document's history, from what its
+first change builds on to its last change. `undoSpanIn` writes the inverse
+of that span (`diff(after, before)`), in two ways, because one way is not
+right for every kind of value:
+
+- Maps (the properties, a node's attributes): the earlier value is written
+  as a change of now. A key whose value is no longer what the script left
+  (set again later, or the list or text in it changed inside) is left out,
+  so the later value stays. A property and its datatype tag go together.
+  Written through a fork these changes would carry the script's place in
+  time and lose against any later write of the key, also one that an
+  earlier Undo made.
+- Lists and text (an array property changed in place, a document's
+  paragraphs and their text): the inverse is applied to a fork of the
+  document at the script's last change, where its positions are right, and
+  the fork's new changes are merged in like a collaborator's. Loro then
+  places them among the later ones: what the script added goes, what it
+  removed comes back where it was. An item the script added to a list stays
+  when it was changed inside later (a paragraph the assistant added and the
+  person typed in).
+
+Loro's own tools did not fit: `revertTo` is the whole-document version of
+this, `applyDiff` of the inverse on the current document uses positions
+that later typing has moved, and the `UndoManager` only undoes changes made
+through this document by this peer, while a script's arrive as an import
+from the database. The History page and the `revert` verb go to a version,
+which is what they are for.
+
+Where it is not exact, all of it on the side of keeping:
+
+- Characters typed later inside text the script added stay, without the
+  script's text around them.
+- "Changed later" compares values. A change of formatting alone does not
+  keep a text or list that the script replaced as a whole, and a property
+  set later to exactly what the script left is taken back with it.
+- A change made on another device that this tab has not received when Undo
+  is pressed merges as two concurrent changes do (for one property: one of
+  the two wins, by Loro's order).
+- Tree, counter and movable-list containers are not used by resources; the
+  inverse for them goes through the fork unfiltered.
+
+**`edit_document_resource` is saved the same way** (the recommended answer
+to the open question; in commits of its own, so it can be reverted alone).
+`runDocumentEdit` applies the edit through the editor as before, saves it,
+and reports the resource as it was with an undo for the span of what it
+wrote (`spanSince`, then the same `undoSpan`). The review is the one above:
+Saved, Undo, Keep, with the changed text marked in the open document.
+Collaborators and the person's other devices get the assistant's edit at
+once, where before they got it when the person accepted it. While an edit
+is in review the person can type on in the document and that is saved too
+(typing during a held review was not saved until the decision).
+
+What went with it: `aiReviewPersistHold.ts` (the patch on
+`outbox.markDirty`), the listeners and the accept path for a held edit in
+`AIChangesRuntime`, the check in `useLoroSync` that kept a held document's
+typing from being sent, `savedChanges` in `AIChangesContext` (every edit in
+review is saved now), `EditorEvents`' `disable`, and the strings Revert,
+Accept Changes, Revert Changes and Confirm Changes. Nothing else used the
+hold. The case the review asked a test for, a held document edit plus a
+script's edit on the same resource, no longer exists: there is one review
+model.
+
+In the Flutter app the embedded page's document edit is saved at once as
+well; its "N changes by AI" bar keeps Keep and Undo (`embed/aiReview.ts`
+forwards to the same runtime) and the question on leaving the chat now says
+the changes are saved and the undo goes with the page.
+
+The tool is always offered. On a page without a local database (the
+Developer setting "Local database" off, which is the default of a self-built
+desktop app; `isClientDbEnabled`) it waits for the database and then answers
+with the reason and where the setting is, instead of a second set of tools
+for that case. On such a page the assistant can still search
+(`semantic_search`) and use the table, form and document tools, but not read
+or change single resources.
+
+Running the script on the server there, through its MCP tool `sh`, was
+looked at and not built. `/mcp` takes only a bearer token from its own OAuth
+flow, and that token stands for an *issued agent* the person approved, with
+its own grants; the server signs writes as that agent, never as the person.
+The tab has no such token and the server holds no key of the person, so
+"as the signed-in agent, with what the tab already has" does not exist. What
+it would take: a route that takes the app's own signed request headers and runs
+`mcp::sh` as that agent,
+read-only (about 60 lines and a test in the server), a `runShell` path over
+HTTP in `@tomic/lib` (about 40), and for writes either the key-holder
+exchange over HTTP (the server sends what to sign, the tab signs) or
+unsigned changes returned for the store to apply. The cheaper fix for the
+desktop app is to turn the local database on there.
+
+A script may use the short refs the assistant is given for resources
+(`#` and the first eight or more characters of the subject). In bash that is
+a comment, so `verbs::expand_refs` writes out the refs that name a stored
+subject before the shell reads the script (browser and Flutter).
+
+### Which typed tools went, and which stayed
+
+Removed, with what a script writes instead:
+
+| tool | in a script |
+| --- | --- |
+| `query` | `query --class … --where … --sort … --limit …`, `ls`, `search` |
+| `get_atomic_resource` | `cat`, `cat --text` for a document as Markdown |
+| `get_schema` | `cat <class>`, `query --class property --where …` |
+| `edit_atomic_resource` | `set`, `remove` |
+| `create_resource` | `create --class … --parent … key=value`, `create --json -` |
+| `update_table_rows` | `create --json -` for many rows, `set` in a loop |
+| Dart `semantic_search`, `get_atomic_resource` | the native `sh` |
+| `describe_table` | `cat TABLE`, `cat` of its `table-views`, `cat` of the class's `requires` and `recommends` |
+| `describe_dashboard` | `cat DASHBOARD`, `cat` of its `dashboard-blocks` |
+| `describe_app` | `cat APP`, and `plugin-source` of its `entrypoint` |
+
+The three `describe_*` tools went later, as the recommended answer to an open
+question, in a commit of their own. The recipes are in the system prompt
+(`atomic-agent.md`, Reading), the tables skill and the descriptions of the
+tools that said "describe first" (`configure_view`, `create_dashboard`,
+`configure_block`, `update_app`). Each recipe is run in a test against real
+data. What a model loses: `describe_table` and `describe_dashboard` named
+columns and views where the stored view or block holds the property's
+subject, so the model matches ids to names itself from the column list
+(`configure_view` and `configure_block` still answer with names).
+`describeTable`, `describeDashboard` and `describeApp` stay: the first two
+are what those tools answer with, the third is used by `catalog-app.ts`.
+
+`describe_form` stays. It is not a read: it works out which question types
+fit a column, which options a type takes, the choices from the class's
+constraints, whether a question is required by the class, and the form's
+JSON Schema, and the form docs name it as the contract for that
+(`FormBuilder/AGENTS.md`, `planning/class-constraints-and-forms.md`). A
+`cat` of the form, its pages and fields gives none of these.
+
+The four reasons the tools were kept before, checked one by one:
+
+1. *Flutter runs the TypeScript tools in an embedded page.* Solved for the
+   data tools: the app runs `sh` natively and the page leaves the name to it
+   (`EMBED_TOOL_DENYLIST`). The page (`AiToolsHost`, `WebToolBridge`) stays:
+   it still gives the app the table, form, dashboard, document and web search
+   tools and the system prompt. `tool_step.dart` keeps the labels of the
+   removed tools for chats from before.
+2. *Pages without a local database.* The case is real (see above). Decided:
+   no fallback tools; `sh` says why it cannot run.
+3. *What the typed tools took that the verbs did not.*
+   - Tag names: taught to the verbs. `set`, `create --json` and
+     `query --where` take a tag's name where the property allows only
+     certain resources (`verbs/write.rs` `by_name`); an unknown name is an
+     error that lists the allowed ones. Output still shows the subject.
+   - Compact JSON-AD: not needed. The verbs read and write shortnames
+     already (`cat`, `create --json -`).
+   - `_documentContent`: `cat --text` gives a document as Markdown. The
+     context attached to a question is unchanged.
+   - `_view`: nothing taught. `cat` of the table's views and `ls` /
+     `query --parent` cover it.
+   - Semantic search: not covered. It is the server's vector index;
+     `search` is full text. `semantic_search` stays.
+   - Short refs: taught (`expand_refs`).
+4. *Delete and sharing are refused in scripts.* `delete_resource` and
+   `open_share_settings` stay; both ask the person.
+
+Kept, and why: `semantic_search` (vector index); `find_schema` and
+`ensure_ontology` (the first searches atomicdata.dev and the drive for
+classes, the second makes classes and properties from a JSON Schema); `read_file_resource` (file contents, which the verbs do not read);
+`edit_document_resource` (the rich-text editor's Loro document);
+`delete_resource`, `open_share_settings`, `favorite_resource`,
+`show_history`, `navigate_to_resource`, `change_theme` (the UI); the table
+tools (`create_table`, `add_table_columns`,
+`configure_view`, the templates, `import_csv_to_table`), the form,
+dashboard, website and app tools, plugins, integrations and skills: they
+build several resources with a layout the UI expects, or open something.
+
+The count, against `origin/develop`, for `browser packages flutter`: not a
+net removal: +3193 / -1236, of which tests, translation catalogs, the
+generated bridge code and its lock file are the larger part (without them
++1176 / -877: `browser` +948 / -757, `packages` and `flutter` +228 / -120).
+The six tools and `updateTableRows.ts` took about 600 lines out of
+`browser/`; the shell's own TypeScript (`shell.ts`, the signer, their tests,
+the review's saved state and the catalog entries) and the bridge (generated
+code and the lock file for the `jaq` crates) add more than that. Of the
+later steps, the undo of only the script's changes added about 250 lines net
+(`undo-span.ts`), saving document edits at once removed 170 net (the held
+review), and the three `describe_*` tools removed 23 net (their recipes
+take most of what the tools took).
+
+What could still go, each of which needs a decision
+because it changes what the assistant can do: `find_schema`
+(`query --class class`), `add_table_columns`, and the `@tomic/lib` helpers
+`readResourceCompact`, `queryResources`, `createResourceFromCompact` and
+`setResourceProperty` (`assistant-tools.ts`), which are public exports and
+used by `docs/skills/atomic-drive`.
+
+The TypeScript `shellToolDescription` still repeats what
+`verbs::tool_description` says in Rust (a test keeps the command lines
+equal). Reading it from the database was weighed and left: the text is
+needed when the tools are built, before the worker is up and on pages that
+have no database, so it would become asynchronous with a fallback text, and
+the WASM export, the worker call and the hook's state come to about as many
+lines as the 30 it removes.
+
+Not shown yet: that a real model does as well with `sh` as with the typed
+tools in the app. The bench (`sh` variant) is the evidence so far.
+
+### Open ends in the browser
+
+- A script reads the local database: an edit in the app that is not yet
+  written to it is not seen. The assistant's tool does not flush first.
+- The worker is busy for the length of a script (10 s at most); other reads
+  and saves wait. Known limit; `MAX_MILLIS` is not to be raised.
+- A resource the app had not opened is sent whole after a script edited it
+  (the store has no last saved version for it), not as a delta.
+- If the tab is closed between the script's flush and the outbox row, the
+  edit is in the database without a queue entry. The next drive reconcile
+  sends it (as it does for anything the database holds beyond the server).
+  Not tested.
+- The review of a saved edit lives in memory: after a reload the edit is
+  there and on the server, and the Undo button is gone (`log` and `revert`,
+  or History, still take it back).
+- Follower tabs send the `CryptoKey` over the BroadcastChannel to the leader
+  tab. Not tested, and neither is Tauri/WKWebView.
+
+Closed: a held edit that was already in the database (review is now an undo
+after saving, for document edits too); Undo taking later edits with it;
+unhosted drives (tested).
+
+## The shell in Flutter
+
+**How the app's chat got its tools before.** `HostedAi.run`
+(`packages/atomic_chat/lib/src/hosted_ai.dart`) runs the tool loop in Dart
+and takes tools from two places:
+
+- Two tools written in Dart (`ai_tools.dart`, `assistantTools`):
+  `semantic_search` (the bridge's full-text `search` plus `resourceText` for
+  the first hits) and `get_atomic_resource` (`resourceText`). Read only.
+- The web app's tools, through `WebToolBridge` (`web_tool_bridge.dart`). On a
+  phone or tablet `ChatScreen.defaultToolBridge` makes a `WebViewToolBridge`:
+  a hidden web view of the embedded page, `embed.html?ai=1&drive=...`. That
+  page mounts `AiToolsHost` (`browser/data-browser/src/embed/`), which builds
+  the web chat's tools with `useAtomicMCPTools`, the skill tools, the agent's
+  MCP tools (web search) and `run_code`, and registers them
+  (`embed/aiTools.ts`). The app asks over `window.atomicEmbed.aiCall` for the
+  tool list (`{name, description, parameters}`), the system prompt
+  (`atomic-agent.md`, filled in) and each tool run; the page's store reads
+  and writes this device's store through `AssistantApi.embedCall`
+  (`NativeClientDb`, the bridge's `embed_call`), and signs through it. Edits
+  were held in the page for review (`embed/aiReview.ts`, the "N changes by
+  AI" bar); now they are saved and the bar offers the undo. `EMBED_TOOL_DENYLIST` drops the tools that need the web app's own
+  screen.
+- `_mergeTools` puts the page's tools first and adds a Dart tool only when
+  the page has none of that name. So on a phone the two Dart tools were the
+  fallback for the 30 s before the page is up, and the only tools on desktop
+  and in tests. Which names the packages know: `tool_step.dart` (labels and
+  icons per tool name, for the step rows), `hosted_ai.dart`
+  (`web_search_exa`), `flutter/lib/assistant/fake_ai.dart`
+  (`semantic_search`).
+
+**Now.** The data tool is `sh`, run natively:
+
+- `atomic_lib::host::shell` (feature `shell`) runs one script on the device's
+  store as its agent, on a thread of its own with the shell's stack (the
+  caller's thread is never held), within the limits of the MCP tool (10 s, a
+  64 KiB script, 16,000 bytes of output, 512 KiB of scratch files), one
+  script at a time. The device holds the key, so there is no key holder:
+  `DbBackend::with_signer(the node's agent)`, as a replica.
+- A commit a script made is a local write like any other of the app:
+  `Outbox::mark_dirty`, then the host's `LocalWritePusher` (the WebSocket
+  session, live peers), and the store's change events, which `StoreChanges`
+  already hands to the open screens.
+- Rights. A device's store treats its own agent as root (it holds only what
+  was synced to that agent; the hub checks every commit it is sent). For a
+  script that would let an edit the hub refuses sit on the device as if it
+  were saved, so the gate checks the write against the grants in the data
+  (`check_write` on a `LocalStore`, which has no agent of its own) before the
+  commit is applied. Reads are the store's, as for the app itself.
+- `destroy` and any change to who has access are refused, as in the browser.
+- The bridge: `run_shell(script, drive, drives, write)` and
+  `shell_tool_description(write)` in `api/assistant.rs`; Dart:
+  `AssistantApi.runShell` / `shellToolDescription`, and `assistantTools` is
+  now the one tool `sh` (`ai_tools.dart`). `_mergeTools` adds it next to the
+  page's tools.
+- As in the web app, an edit by a script is saved at once. The app has no
+  Undo button for it yet (the review bar lists the edits the embedded page
+  made); `log` and `revert` undo one.
+- The embedded page has `sh` on its deny list, so the model gets the native
+  one. Not tested on a device: whether the page's store, which caches what it
+  read through `embedCall`, shows a script's write without a reload, and a
+  document edit of the page saved at once and undone from the app's bar.
+
+Tests: `atomic_lib::host::shell::tests` (writes as the agent, change event,
+outbox, pusher; write rights; delete, sharing and read-only refused; script
+size, output cap, one at a time), the bridge's
+`a_script_of_the_assistant_writes_as_the_agent_and_is_queued_for_sync`, and
+`packages/atomic_chat/test/tool_use_test.dart` (the tool loop with `sh`).
 
 ## History tasks
 

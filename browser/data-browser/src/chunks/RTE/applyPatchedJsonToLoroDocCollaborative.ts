@@ -60,18 +60,25 @@ function waitForEditorInitialized(editor: Editor): Promise<void> {
  * Uses the live editor when this resource is open; otherwise creates a
  * short-lived headless editor with the same collaboration extensions + schema
  * as {@link getCollaborativeEditorSchema}.
+ *
+ * `beforeWrite` runs right before the document is written, with nothing
+ * awaited between the two. A caller that wants the span of this write takes
+ * the document's version there: the headless editor takes a moment to start,
+ * and what is typed in that moment is not part of the write.
  */
 export async function applyPatchedJsonToLoroDocCollaborative(options: {
   store: Store;
   loroDoc: LoroDoc;
   subject: string;
   patchedJson: JSONContent;
+  beforeWrite?: () => void;
 }): Promise<void> {
-  const { store, loroDoc, subject, patchedJson } = options;
+  const { store, loroDoc, subject, patchedJson, beforeWrite } = options;
   const live = getRegisteredCollaborativeDocumentEditor(subject);
 
   if (live) {
     const newDoc = live.schema.nodeFromJSON(patchedJson);
+    beforeWrite?.();
     dispatchRecreateTransform(live, newDoc);
 
     return;
@@ -104,6 +111,7 @@ export async function applyPatchedJsonToLoroDocCollaborative(options: {
 
   try {
     await waitForEditorInitialized(editor);
+    beforeWrite?.();
     dispatchRecreateTransform(editor, newDoc);
   } finally {
     editor.destroy();

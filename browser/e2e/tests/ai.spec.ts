@@ -1,6 +1,13 @@
 import { isAtomicIdentifier } from '@tomic/lib';
 import { test, expect } from './fixtures';
-import { before, waitForSynced, reloadReconnected } from './test-utils';
+import {
+  before,
+  editTitle,
+  getCurrentSubject,
+  newResource,
+  waitForSynced,
+  reloadReconnected,
+} from './test-utils';
 import {
   AFTER_COMPACT_USER,
   AFTER_UNCOMPACT_USER,
@@ -11,6 +18,7 @@ import {
   setupAICompactMocks,
   setupAIRouteMocks,
   setupAIToolCallMocks,
+  setupScriptedToolCallMocks,
 } from './ai-mock';
 
 const MOCK_RESPONSE = 'This is a mock AI response.';
@@ -385,6 +393,169 @@ test.describe('AI Chat', () => {
   });
 });
 
+test.describe('AI shell tool', () => {
+  const TITLE = 'Making a folder for the plans';
+  const SCRIPT = `id=$(create --class folder name="Shell Plans" | jq -r '.["@id"]')
+set "$id" description="Made by a script" > /dev/null
+ls | jq -r .name | grep -c "Shell Plans"`;
+
+  test.beforeEach(async ({ page }) => {
+    await setupScriptedToolCallMocks(
+      page,
+      [{ tool: 'sh', args: { script: SCRIPT, description: TITLE } }],
+      'I made the folder.',
+    );
+    await enableAIForTesting(page);
+    await before({ page });
+  });
+
+  test('a script the assistant runs changes the drive, and the page and the server have it', async ({
+    page,
+  }) => {
+    await sendChatMessage(page, 'Make a folder for the plans');
+
+    const chat = page.getByTestId('ai-sidebar');
+    await expect(chat.getByText(TITLE).first()).toBeVisible({
+      timeout: 15_000,
+    });
+    await expect(chat.getByText('I made the folder.')).toBeVisible({
+      timeout: 30_000,
+    });
+
+    // The folder the script made is in the open page, without a reload.
+    await expect(
+      page.getByTestId('sidebar').getByText('Shell Plans'),
+    ).toBeVisible();
+
+    // The call shows the script and what it printed.
+    await chat.getByText(TITLE).first().click();
+    await expect(chat.getByText('create --class folder')).toBeVisible();
+    await expect(chat.locator('pre').nth(1)).toHaveText('1');
+
+    // Signed and sent like any other edit: the server has both commits.
+    await waitForSynced(page);
+    const onServer = await page.evaluate(async () => {
+      const folder = [...window.store.resources.values()].find(
+        r => r.get('https://atomicdata.dev/properties/name') === 'Shell Plans',
+      )!;
+      const fetched = await window.store.fetchResourceFromServer(
+        folder.subject,
+        { noWebSocket: true },
+      );
+
+      return {
+        error: fetched.error?.message,
+        description: fetched.get(
+          'https://atomicdata.dev/properties/description',
+        ),
+      };
+    });
+    expect(onServer).toEqual({
+      error: undefined,
+      description: 'Made by a script',
+    });
+  });
+});
+
+test.describe('AI document edit', () => {
+  const document = { subject: '' };
+
+  test.beforeEach(async ({ page }) => {
+    await setupScriptedToolCallMocks(
+      page,
+      [
+        {
+          tool: 'edit_document_resource',
+          args: () => ({
+            subject: document.subject,
+            instruction: 'I rewrite the first paragraph.',
+            edit: '<edit type="block">First paragraph, by the assistant.</edit>',
+          }),
+        },
+      ],
+      'I rewrote the first paragraph.',
+      [
+        {
+          op: 'replace',
+          path: '/content/0/content/0/text',
+          value: 'First paragraph, by the assistant.',
+        },
+      ],
+    );
+    await enableAIForTesting(page);
+    await before({ page });
+  });
+
+  test('an edit to a document is saved at once; Undo takes it back and keeps what was typed after it', async ({
+    page,
+  }) => {
+    await newResource('document', page);
+    await editTitle('Plan for the assistant', page);
+    const editor = page.getByLabel('Rich Text Editor');
+    await expect(editor.locator('p').first()).toBeVisible({ timeout: 30_000 });
+    await editor.focus();
+    await page.keyboard.type('First paragraph.');
+    await page.keyboard.press('Enter');
+    await page.keyboard.type('Second paragraph.');
+    await waitForSynced(page);
+    document.subject = await getCurrentSubject(page);
+
+    /** The document's text, in this page or as the server has it. */
+    const body = (fromServer: boolean) =>
+      page.evaluate(
+        async ([subject, remote]) => {
+          const resource = remote
+            ? await window.store.fetchResourceFromServer(subject as string, {
+                noWebSocket: true,
+              })
+            : await window.store.getResource(subject as string);
+
+          return JSON.stringify(resource.getLoroDoc()?.getMap('doc').toJSON());
+        },
+        [document.subject, fromServer] as const,
+      );
+
+    await sendChatMessage(page, 'Rewrite the first paragraph');
+    await expect(
+      page
+        .getByTestId('ai-sidebar')
+        .getByText('I rewrote the first paragraph.'),
+    ).toBeVisible({ timeout: 30_000 });
+
+    // Saved without anyone accepting it: the server has the edit.
+    await expect.poll(() => body(false)).toContain('by the assistant');
+    await waitForSynced(page);
+    expect(await body(true)).toContain('by the assistant');
+
+    // The page's bar offers to undo it or keep it.
+    const bar = page.locator('nav', {
+      has: page.getByTestId('navbar-search'),
+    });
+    await expect(bar.getByText('Saved', { exact: true })).toBeVisible();
+    await expect(bar.getByRole('button', { name: 'Keep' })).toBeVisible();
+
+    // The person types on, in another paragraph, and that is saved too.
+    await editor.locator('p').last().click();
+    await page.keyboard.press('End');
+    await page.keyboard.type(' Typed later.');
+    await expect.poll(() => body(false)).toContain('Typed later.');
+    await waitForSynced(page);
+    expect(await body(true)).toContain('Typed later.');
+
+    await bar.getByRole('button', { name: 'Undo' }).click();
+    await expect(bar.getByRole('button', { name: 'Keep' })).not.toBeVisible();
+    await expect(editor.locator('p').first()).toHaveText('First paragraph.');
+    await expect(editor.locator('p').last()).toHaveText(
+      'Second paragraph. Typed later.',
+    );
+    await waitForSynced(page);
+    const onServer = await body(true);
+    expect(onServer).not.toContain('by the assistant');
+    expect(onServer).toContain('First paragraph.');
+    expect(onServer).toContain('Typed later.');
+  });
+});
+
 test.describe('AI Tools', () => {
   // Shared across beforeEach and test body; safe because tests run serially.
   let toolState: Awaited<ReturnType<typeof setupAIToolCallMocks>>;
@@ -407,18 +578,16 @@ test.describe('AI Tools', () => {
       'Create a resource, edit it, then read it back',
     );
 
-    // Each tool call renders a message bubble in the chat as it executes.
-    // The create_resource title is parsed from the jsonAD name property.
+    // Each script renders a message bubble in the chat as it executes, titled
+    // with the model's own description of it.
     await expect(
       page.getByText('Creating AI Test Bookmark').first(),
     ).toBeVisible({ timeout: 15_000 });
 
-    // edit_atomic_resource shows the property title and resource name.
     await expect(
       page.getByText(/Editing.*AI Test Bookmark/).first(),
     ).toBeVisible({ timeout: 10_000 });
 
-    // get_atomic_resource shows "Reading <resource title>".
     await expect(
       page.getByText(/Reading.*AI Test Bookmark/).first(),
     ).toBeVisible({ timeout: 10_000 });
@@ -428,7 +597,8 @@ test.describe('AI Tools', () => {
       page.getByText('Done! I created, edited, and read back the resource.'),
     ).toBeVisible({ timeout: 30_000 });
 
-    // edit_atomic_resource calls onResourceEdited → reportAIEdit → floating button.
+    // The script's edit is saved, and shown for review with an undo:
+    // onResourceEdited → reportAIEdit → floating button.
     const reviewButton = page.getByRole('button', { name: /Review \d+ edit/ });
     await expect(reviewButton).toBeVisible({ timeout: 10_000 });
 
@@ -438,11 +608,25 @@ test.describe('AI Tools', () => {
       page.getByRole('heading', { name: 'Review Edits' }),
     ).toBeVisible();
 
-    // Confirm the changes — saves the resource and dismisses the dialog.
-    await page.getByTitle('Confirm Changes').click();
+    const edited = () =>
+      page.evaluate(
+        () =>
+          [...window.store.resources.values()].filter(
+            r =>
+              r.get('https://atomicdata.dev/properties/description') ===
+              'Updated by AI',
+          ).length,
+      );
+    await expect(page.getByText('Saved', { exact: true })).toBeVisible();
+    expect(await edited()).toBe(1);
+
+    // Undo takes the edit back with a new change and ends the review.
+    await page.getByTitle('Undo').click();
     await expect(
       page.getByRole('heading', { name: 'Review Edits' }),
     ).not.toBeVisible();
+    await expect.poll(edited).toBe(0);
+    await waitForSynced(page);
   });
 });
 

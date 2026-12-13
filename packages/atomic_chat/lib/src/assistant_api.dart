@@ -260,6 +260,17 @@ abstract class AssistantApi {
   /// Readable text of [subject] (for an AI's context), at most [maxChars].
   Future<String> resourceText(String subject, {int maxChars = 4000});
 
+  /// What a model is told about the `sh` tool ([runShell]); null when this
+  /// host cannot run scripts.
+  String? shellToolDescription() => null;
+
+  /// Runs [script] in the agent shell on this device's store, as the person:
+  /// what it printed, as the model reads it. [drive] is `$DRIVE`, [drives]
+  /// `$DRIVES`. Its writes are saved, shown and synced like any other.
+  Future<String> runShell(String script,
+          {String? drive, List<String> drives = const []}) =>
+      throw UnsupportedError('This host has no shell');
+
   /// Where the connected server's web app shows [subject]. Throws when no
   /// server is connected.
   String webUrl(String subject);

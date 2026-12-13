@@ -145,6 +145,25 @@ pub async fn apply_state_updates(
     defer_search: bool,
 ) -> AtomicResult<usize> {
     import_scope(None, async {
+        // Each entry is a read-merge-write of its stored snapshot, and the
+        // write replaces it. Hold every subject's lock from before the first
+        // read until the batch is written, as `import_sync_push` does: a local
+        // commit landing in between was otherwise overwritten by the snapshot
+        // this batch read, and its outbox entry then had nothing left to send
+        // (E1, sync audit 9 Dec). Sorted, so two batches cannot deadlock; the
+        // import-identity locks the write takes come after these, as there.
+        let base_domain = store.get_base_domain();
+        let mut subject_keys: Vec<String> = items
+            .iter()
+            .map(|(subject, _)| crate::Subject::from_raw(subject, base_domain.as_deref()).pure_id())
+            .collect();
+        subject_keys.sort();
+        subject_keys.dedup();
+        let mut subject_guards = Vec::with_capacity(subject_keys.len());
+        for key in &subject_keys {
+            subject_guards.push(store.subject_locks.lock(key).await);
+        }
+
         let mut entries = Vec::with_capacity(items.len());
 
         for (subject, state_bytes) in items {
@@ -161,9 +180,20 @@ pub async fn apply_state_updates(
         }
 
         let applied = entries.len();
-        store
-            .persist_replicated_resources_opts(entries, defer_search)
+        let has_import_identity = entries
+            .iter()
+            .any(|(resource, _)| crate::import_identity::identity(resource).is_some());
+        let written = store
+            .persist_replicated_resources_prepared(entries, defer_search, None)
             .await?;
+        // Change notifications may lead to writes of these same subjects.
+        drop(subject_guards);
+        store.finish_replicated_resources(written).await;
+        // As `persist_replicated_resources_opts`: localId receipts must
+        // survive a process kill before acknowledgement.
+        if has_import_identity {
+            store.flush()?;
+        }
 
         Ok(applied)
     })

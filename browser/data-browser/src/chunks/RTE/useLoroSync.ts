@@ -2,7 +2,6 @@ import { useEffect, useLayoutEffect, useMemo } from 'react';
 import type { LoroDoc } from 'loro-crdt';
 import { CursorEphemeralStore } from 'loro-prosemirror';
 import { type Resource, useStore } from '@tomic/react';
-import { isAIReviewHeld } from '../AI/aiReviewPersistHold';
 
 /** How long a peer's cursor survives on the other tabs without a refresh. The
  *  `CursorEphemeralStore` below is constructed with it. */
@@ -70,7 +69,6 @@ export function useLoroSync(
   // `WSClient.startVVSync` (full snapshot exchange on WS connect).
   useLayoutEffect(() => {
     const unsub = doc.subscribeLocalUpdates(bytes => {
-      if (isAIReviewHeld(store, subject)) return;
       store.broadcastLoroSyncUpdate(subject, bytes);
       // Mark the resource as dirty so save() knows there are local changes
       resource.markDirty();

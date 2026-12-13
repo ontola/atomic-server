@@ -32,6 +32,7 @@ import {
   type IndexMigrationProgress,
 } from './client-db-migration.js';
 import { asError, RequestCancelledError } from './error.js';
+import type { ClientDbShellRun } from './shell-signer.js';
 import { versionVectorRecords } from './version-vector-records.js';
 import {
   parseHistoryAttribution,
@@ -183,23 +184,16 @@ export type ClientDbRow =
     }
   | { kind: 'jsonAd'; jsonAd: string; snapshot?: Uint8Array };
 
-type PendingPutItem =
-  | {
-      kind: 'jsonAd';
-      jsonAd: string;
-      snapshot?: Uint8Array;
-      outbox?: ClientDbOutboxWrite;
-    }
-  | {
-      kind: 'loro';
-      subject: string;
-      snapshot: Uint8Array;
-      lastCommit?: string;
-      replace?: boolean;
-      outbox?: ClientDbOutboxWrite;
-    };
+const batchPut = {
+  putResourceWithSnapshot: 'putResourcesWithSnapshots',
+  putLoroSnapshot: 'putLoroSnapshots',
+} as const satisfies Partial<Record<RpcType, RpcType>>;
 
-type PendingPut = PendingPutItem & {
+type SnapshotPut = keyof typeof batchPut;
+
+type PendingPut = {
+  type: SnapshotPut;
+  item: RpcReq<SnapshotPut>;
   resolve: () => void;
   reject: (e: unknown) => void;
 };
@@ -268,6 +262,8 @@ const RPC_CHANNEL_PREFIX = 'atomic-db-rpc';
  * than by half a minute of nothing.
  */
 const POINT_READ_TIMEOUT_MS = 10_000;
+/** Fresh workers started after a WASM trap, before the tab gives up. */
+const MAX_WORKER_RESTARTS = 3;
 const POINT_READ_TYPES = new Set([
   'getResource',
   'getResourceWithSnapshot',
@@ -401,6 +397,9 @@ type BroadcastMessage =
 
 export class ClientDbWorker {
   private worker: Worker | null = null;
+  /** Set while a worker that trapped is being replaced; see `onWorkerTrap`. */
+  private respawning: Promise<void> | null = null;
+  private workerRestarts = 0;
   private bc: BroadcastChannel | null = null;
   private role: Role = 'initializing';
   private tabId = randomUUID();
@@ -858,6 +857,57 @@ export class ClientDbWorker {
   }
 
   /**
+   * The worker's WASM trapped (a Rust panic or abort). That instance is
+   * poisoned: a trap inside an async WASM call never settles its promise, so
+   * the worker's serialized queue waits on it forever and every later request
+   * goes unanswered, and lock or borrow state held at the trap stays held.
+   * Fail what it was answering and start a fresh worker on the same file,
+   * which keeps the leader lock. A worker that keeps trapping is given up.
+   */
+  private onWorkerTrap(reason: string, baseUrl: string | undefined): void {
+    const trapped = this.worker;
+
+    if (!trapped) return;
+
+    trapped.onmessage = null;
+    trapped.onerror = null;
+    trapped.terminate();
+    this.worker = null;
+    const error = new Error(`ClientDb worker crashed: ${reason}`);
+
+    for (const [id, pending] of this.pending) {
+      if (pending.onLeaderChanged) continue;
+      this.pending.delete(id);
+      pending.reject(error);
+    }
+
+    // Still opening: the rejected `init` takes the ordinary failure path.
+    if (this.role !== 'leader' || this.destroyed) return;
+
+    const giveUp = (e: unknown) => {
+      this.respawning = null;
+      if (this.destroyed) return;
+      this._initError = asInitError(e);
+      this.role = 'failed';
+      this.ready = false;
+      // Let another tab try to open the database.
+      this.releaseLeaderHold?.();
+      this.releaseLeaderHold = null;
+    };
+
+    if (++this.workerRestarts > MAX_WORKER_RESTARTS) {
+      giveUp(error);
+
+      return;
+    }
+
+    console.warn('[ClientDb] the local database worker crashed; restarting it');
+    this.respawning = this.becomeLeader(baseUrl).then(() => {
+      this.respawning = null;
+    }, giveUp);
+  }
+
+  /**
    * Called when our `navigator.locks.request` callback fires. Spawn the
    * worker, init WASM, take ownership of OPFS, and start serving follower
    * RPCs. Idempotent: if a previous lock callback already ran (e.g. we
@@ -893,6 +943,10 @@ export class ClientDbWorker {
 
     this.worker.onerror = (event: ErrorEvent) => {
       console.error('[ClientDb Worker Error]', event.message);
+
+      if (/RuntimeError/.test(event.message ?? '')) {
+        this.onWorkerTrap(event.message, baseUrl);
+      }
     };
 
     const endWorkerInit = perfSpan('clientdb.workerInit');
@@ -1088,7 +1142,11 @@ export class ClientDbWorker {
     snapshot?: Uint8Array,
     outbox?: ClientDbOutboxWrite,
   ): Promise<void> {
-    return this.queuePut({ kind: 'jsonAd', jsonAd, snapshot, outbox });
+    return this.queuePut('putResourceWithSnapshot', {
+      jsonAd,
+      snapshot,
+      outbox,
+    });
   }
 
   /**
@@ -1106,8 +1164,7 @@ export class ClientDbWorker {
     outbox?: ClientDbOutboxWrite,
     replace?: boolean,
   ): Promise<void> {
-    return this.queuePut({
-      kind: 'loro',
+    return this.queuePut('putLoroSnapshot', {
       subject,
       snapshot,
       lastCommit,
@@ -1119,9 +1176,12 @@ export class ClientDbWorker {
   // Writes made in the same tick leave as one message: a chunk of pushed
   // resources is applied in a loop, and one transaction per resource made a
   // 1200-folder first sync keep the worker busy for minutes.
-  private queuePut(item: PendingPutItem): Promise<void> {
+  private queuePut<K extends SnapshotPut>(
+    type: K,
+    item: RpcReq<K>,
+  ): Promise<void> {
     return new Promise<void>((resolve, reject) => {
-      this.pendingPuts.push({ ...item, resolve, reject });
+      this.pendingPuts.push({ type, item, resolve, reject });
 
       if (this.pendingPuts.length === 1) {
         queueMicrotask(() => this.flushPendingPuts());
@@ -1143,74 +1203,23 @@ export class ClientDbWorker {
     this.pendingPuts = [];
 
     for (let start = 0; start < batch.length; ) {
+      const { type, item } = batch[start];
       let end = start + 1;
+      while (end < batch.length && batch[end].type === type) end++;
 
-      while (end < batch.length && batch[end].kind === batch[start].kind) {
-        end++;
-      }
-
-      this.sendPutRun(batch.slice(start, end));
+      // Only payloads cross the worker or tab boundary. Every caller in
+      // this run waits for the same flush, including when it fails.
+      const run = batch.slice(start, end);
+      const message =
+        run.length === 1
+          ? { type, ...item }
+          : { type: batchPut[type], items: run.map(put => put.item) };
+      this.send(message).then(
+        () => run.forEach(put => put.resolve()),
+        e => run.forEach(put => put.reject(e)),
+      );
       start = end;
     }
-  }
-
-  private sendPutRun(run: PendingPut[]): void {
-    const first = run[0];
-    let message: Record<string, unknown>;
-
-    if (first.kind === 'loro') {
-      const items = run.filter(
-        (item): item is PendingPut & { kind: 'loro' } => item.kind === 'loro',
-      );
-      message =
-        items.length === 1
-          ? {
-              type: 'putLoroSnapshot',
-              subject: first.subject,
-              snapshot: first.snapshot,
-              lastCommit: first.lastCommit,
-              outbox: first.outbox,
-              replace: first.replace,
-            }
-          : {
-              type: 'putLoroSnapshots',
-              items: items.map(
-                ({ subject, snapshot, lastCommit, outbox, replace }) => ({
-                  subject,
-                  snapshot,
-                  lastCommit,
-                  outbox,
-                  replace,
-                }),
-              ),
-            };
-    } else {
-      const items = run.filter(
-        (item): item is PendingPut & { kind: 'jsonAd' } =>
-          item.kind === 'jsonAd',
-      );
-      message =
-        items.length === 1
-          ? {
-              type: 'putResourceWithSnapshot',
-              jsonAd: first.jsonAd,
-              snapshot: first.snapshot,
-              outbox: first.outbox,
-            }
-          : {
-              type: 'putResourcesWithSnapshots',
-              items: items.map(({ jsonAd, snapshot, outbox }) => ({
-                jsonAd,
-                snapshot,
-                outbox,
-              })),
-            };
-    }
-
-    this.send(message, true).then(
-      () => run.forEach(item => item.resolve()),
-      e => run.forEach(item => item.reject(e)),
-    );
   }
 
   /** The outbox rows stored for `agent`: one JSON value per subject. */
@@ -1397,6 +1406,11 @@ export class ClientDbWorker {
   /** The subjects of one drive, without reading any snapshot. */
   getDriveSubjects(drive: string): Promise<string[]> {
     return this.call('getDriveSubjects', { drive });
+  }
+
+  /** Runs a script in the agent shell on this database; see `runShell`. */
+  sh(run: ClientDbShellRun): Promise<string> {
+    return this.call('sh', run);
   }
 
   /** Version vectors of exactly these subjects. A big drive is read in slices
@@ -1776,9 +1790,8 @@ export class ClientDbWorker {
   private async send(
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     msg: Record<string, any>,
-    isPutBatch = false,
   ): Promise<unknown> {
-    if (!isPutBatch) this.flushPendingPuts();
+    if (this.pendingPuts.length) this.flushPendingPuts();
 
     // Websocket fanout can call into the DB before init() has resolved
     // (leadership election + leader announce takes a few ticks). Wait for
@@ -1814,6 +1827,10 @@ export class ClientDbWorker {
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   private sendToWorker(msg: Record<string, any>): Promise<unknown> {
+    if (!this.worker && this.respawning) {
+      return this.respawning.then(() => this.sendToWorker(msg));
+    }
+
     if (!this.worker) {
       return Promise.reject(new Error('ClientDb worker not initialized'));
     }

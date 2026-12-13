@@ -9,6 +9,7 @@ import {
 import type { JSONValue } from './value.js';
 import { testStore } from './test-store.js';
 import { core } from './index.js';
+import { Datatype } from './datatypes.js';
 import { LoroLoader } from './loro-loader.js';
 import { LoroList as LoroListClass, LoroMap as LoroMapClass } from 'loro-crdt';
 
@@ -91,6 +92,60 @@ describe('resource.ts', () => {
     expect(
       resource.get('https://atomicdata.dev/properties/subresources'),
     ).toStrictEqual([testsubject, testsubject2, testsubject, testsubject]);
+  });
+
+  it('removes a datatype tag with its property before signing', async ({
+    expect,
+  }) => {
+    const resource = new Resource('https://example.com/remove-tag');
+    const prop = 'https://example.com/plain';
+    await resource.set(prop, 'first', true, Datatype.MARKDOWN);
+    const tags = resource.getLoroDoc()!.getMap('datatypes');
+    expect(tags.get(prop)).toBe('markdown');
+
+    resource.remove(prop);
+    expect(tags.get(prop)).toBeUndefined();
+  });
+
+  it('reconciles stale snapshot tags when exporting an edit', async ({
+    expect,
+  }) => {
+    const { store } = await testStore();
+    const prop = 'https://example.com/plain';
+    const unknown = 'https://example.com/uncached';
+    const removed = 'https://example.com/removed';
+    const definition = new Resource(prop);
+    await definition.set(core.properties.datatype, Datatype.STRING, false);
+    store.resources.set(prop, definition);
+
+    const legacy = new Resource('https://example.com/legacy');
+    await legacy.set(prop, 'first', true, Datatype.MARKDOWN);
+    await legacy.set(unknown, 'first', true, Datatype.SLUG);
+    const doc = legacy.getLoroDoc()!;
+    doc.getMap('datatypes').set(removed, 'timestamp');
+    const resource = new Resource(legacy.subject);
+    resource.setStore(store);
+    resource.importLoroUpdate(doc.export({ mode: 'snapshot' }));
+    // Editors can also write directly to the Loro map before the drain signs.
+    resource.getLoroDoc()!.getMap('properties').set(prop, 'plain');
+
+    const exported = new Resource(legacy.subject);
+    exported.importLoroUpdate(resource.exportLoroDelta(true)!);
+    expect(exported.getLoroDoc()!.getMap('datatypes').toJSON()).toEqual({
+      [unknown]: 'slug',
+    });
+    expect(exported.get(prop)).toBe('plain');
+
+    // With cached schema an unchecked set also replaces the old tag before
+    // save, so JSON-looking text is immediately readable as text.
+    const unchecked = new Resource(legacy.subject);
+    unchecked.setStore(store);
+    unchecked.importLoroUpdate(doc.export({ mode: 'snapshot' }));
+    await unchecked.set(prop, '["literal"]', false);
+    expect(unchecked.getLoroDoc()!.getMap('datatypes').get(prop)).toBe(
+      'string',
+    );
+    expect(unchecked.get(prop)).toBe('["literal"]');
   });
 
   it('ignores an unknown datatype tag and reads the raw value', async ({
@@ -991,6 +1046,100 @@ describe('resource.ts', () => {
 });
 
 describe('Resource.merge Loro options', () => {
+  /**
+   * F2 (sync audit, 9 Dec): a failed Loro import used to fall back to
+   * replacing the local document with the incoming one, unsent local edits
+   * included. The outbox entry survived, so its next drain exported the
+   * replaced document and cleared the entry: the edit was gone.
+   */
+  it('keeps unsent local edits when the incoming state fails to import', async ({
+    expect,
+  }) => {
+    const subject = 'https://example.com/merge-import-fails';
+    const name = 'https://atomicdata.dev/properties/name';
+    const description = 'https://atomicdata.dev/properties/description';
+
+    const local = new Resource(subject);
+    await local.set(name, 'saved', false);
+    const doc = local.getLoroDoc()!;
+    doc.commit();
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    (local as any)._loroVersionAtLastSave = doc.oplogVersion();
+    local.markSynced();
+
+    // An edit that has not been drained yet.
+    await local.set(name, 'unsent edit', false);
+    doc.commit();
+    expect(local.hasOpsPastSaveCursor()).toBe(true);
+
+    // What an HTTP fetch hands to merge: stored snapshot bytes, no live doc.
+    const server = new Resource(subject);
+    await server.set(name, 'server', false);
+    await server.set(description, 'from the server', false);
+    const remote = new Resource(subject);
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    (remote as any)._loroSnapshotBytes = server
+      .getLoroDoc()!
+      .export({ mode: 'snapshot' });
+
+    const importSpy = vi.spyOn(doc, 'import').mockImplementation(() => {
+      throw new Error('incompatible snapshot');
+    });
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    try {
+      local.merge(remote);
+    } finally {
+      importSpy.mockRestore();
+      warn.mockRestore();
+      error.mockRestore();
+    }
+
+    expect(local.getLoroDoc()).toBe(doc);
+    expect(local.get(name)).toBe('unsent edit');
+    expect(local.hasOpsPastSaveCursor()).toBe(true);
+    expect(local.hasUnsavedChanges()).toBe(true);
+  });
+
+  it('still adopts the incoming state on a failed import when nothing is unsent', async ({
+    expect,
+  }) => {
+    const subject = 'https://example.com/merge-import-fails-clean';
+    const name = 'https://atomicdata.dev/properties/name';
+
+    const local = new Resource(subject);
+    await local.set(name, 'saved', false);
+    const doc = local.getLoroDoc()!;
+    doc.commit();
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    (local as any)._loroVersionAtLastSave = doc.oplogVersion();
+    local.markSynced();
+    expect(local.hasOpsPastSaveCursor()).toBe(false);
+
+    const server = new Resource(subject);
+    await server.set(name, 'server', false);
+    const remote = new Resource(subject);
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    (remote as any)._loroSnapshotBytes = server
+      .getLoroDoc()!
+      .export({ mode: 'snapshot' });
+
+    const importSpy = vi.spyOn(doc, 'import').mockImplementation(() => {
+      throw new Error('incompatible snapshot');
+    });
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+    try {
+      local.merge(remote);
+    } finally {
+      importSpy.mockRestore();
+      warn.mockRestore();
+    }
+
+    expect(local.get(name)).toBe('server');
+  });
+
   it('replaceLoroDocs makes local state match remote state (drops unhosted CRDT ops)', async ({
     expect,
   }) => {

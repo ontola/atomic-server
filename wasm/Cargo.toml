@@ -30,6 +30,7 @@ crate-type = ["cdylib", "rlib"]
 [dependencies]
 atomic_lib = { path = "../lib", features = [
   "db-redb",
+  "shell",
   "wasm",
 ], default-features = false }
 wasm-bindgen = "0.2"

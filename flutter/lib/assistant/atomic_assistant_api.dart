@@ -309,6 +309,12 @@ class AtomicAssistantApi extends AssistantApi {
   Future<String> resourceText(String subject, {int maxChars = 4000}) =>
       AtomicClient.resourceText(subject, maxChars: maxChars);
   @override
+  String? shellToolDescription() => AtomicClient.shellToolDescription();
+  @override
+  Future<String> runShell(String script,
+          {String? drive, List<String> drives = const []}) =>
+      AtomicClient.runShell(script, drive: drive, drives: drives);
+  @override
   String webUrl(String subject) => AtomicClient.resourceWebUrl(subject);
   @override
   Future<String> embedCall(String method, String argsJson) =>

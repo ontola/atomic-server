@@ -28,6 +28,8 @@
 //! - [`presence`]: who is where in a drive: announce this device, list the others.
 //! - [`peer_search`]: looking for this agent's other devices, with retries and
 //!   a status a screen can show.
+//! - `shell`: one script of the assistant in the agent shell, as this
+//!   device's agent (feature `shell`).
 //! - [`store_stats`]: how much data this device holds (disk, per drive).
 //! - [`recents`]: the event-driven, persisted index behind the home lists.
 //! - [`embed`]: the dispatcher the embedded web renderer's `NativeClientDb`
@@ -64,12 +66,19 @@ pub mod presence;
 pub mod profiles;
 pub mod recents;
 pub mod rows;
+#[cfg(feature = "shell")]
+pub mod shell;
 pub mod store_stats;
 
 #[cfg(test)]
 pub(crate) mod test_support;
 
-use crate::commit::{CommitOpts, CommitResponse};
+use crate::{
+    commit::{CommitOpts, CommitResponse},
+    errors::AtomicResult,
+    runtime::AtomicNode,
+    Commit, Resource,
+};
 use async_trait::async_trait;
 
 /// Sends a write on after it was applied locally and queued in the outbox.
@@ -77,6 +86,28 @@ use async_trait::async_trait;
 pub trait LocalWritePusher: Send + Sync {
     /// Called once per local write, with what applying it returned.
     async fn push(&self, response: &CommitResponse);
+}
+
+/// Save a local edit before asking this handle's transport to deliver it.
+pub async fn save_and_push(
+    node: &AtomicNode,
+    pusher: &dyn LocalWritePusher,
+    resource: &mut Resource,
+) -> AtomicResult<()> {
+    let response = node.save_locally(resource).await?;
+    pusher.push(&response).await;
+    Ok(())
+}
+
+/// Apply a signed local commit (including genesis and destroy) before delivery.
+pub async fn apply_and_push(
+    node: &AtomicNode,
+    pusher: &dyn LocalWritePusher,
+    commit: Commit,
+) -> AtomicResult<()> {
+    let response = node.apply_local_commit(commit, &own_commit_opts()).await?;
+    pusher.push(&response).await;
+    Ok(())
 }
 
 /// A [`LocalWritePusher`] that sends nothing: the write waits in the outbox.

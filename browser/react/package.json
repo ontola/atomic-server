@@ -1,6 +1,6 @@
 {
   "name": "@tomic/react",
-  "version": "0.41.3",
+  "version": "0.41.4",
   "author": "Joep Meindertsma",
   "description": "Atomic Sync is a local-first data layer for apps: storage, identity, permissions and sync in one library. These are the React hooks.",
   "keywords": [
@@ -24,7 +24,7 @@
   },
   "dependencies": {
     "@tomic/lib": "workspace:*",
-    "loro-crdt": "^1.12.1",
+    "loro-crdt": "~1.18.0",
     "react": "^19.2.6",
     "react-dom": "^19.2.6"
   },

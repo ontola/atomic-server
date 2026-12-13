@@ -3,6 +3,7 @@ import type {
   LoroDoc,
   LoroEventBatch,
   LoroList,
+  LoroMap,
   UndoManager as LoroUndoManager,
   VersionVector,
 } from 'loro-crdt';
@@ -39,7 +40,12 @@ import {
 } from './subject.js';
 import { checkResourceConstraints } from './class-constraints.js';
 import { perfSpan } from './perf-trace.js';
-import { validateDatatype, datatypeTag, Datatype } from './datatypes.js';
+import {
+  validateDatatype,
+  datatypeTag,
+  Datatype,
+  datatypeFromUrl,
+} from './datatypes.js';
 import { isUnauthorized, RequestCancelledError } from './error.js';
 import { commits } from './ontologies/commits.js';
 import { core } from './ontologies/core.js';
@@ -599,7 +605,7 @@ export class Resource<C extends OptionalClass = any> {
 
     if (!this._loroDoc) {
       const { LoroDoc: LoroDocClass } = LoroLoader.Loro;
-      this._loroDoc = new LoroDocClass();
+      this._loroDoc = loroCall('new', undefined, () => new LoroDocClass());
       // Match the server (`lib/src/loro.rs`): record per-change Unix seconds on commit.
       this._loroDoc.setRecordTimestamp(true);
       // Loro stamps a change with the moment its transaction BEGAN, i.e. right
@@ -889,7 +895,8 @@ export class Resource<C extends OptionalClass = any> {
           // An import seals pending ops without a message; keep the
           // user's edit under its history token (see `stagedCommitToken`).
           this.sealPendingEdits();
-          this._loroDoc.import(bytes);
+          const doc = this._loroDoc;
+          loroCall('import', doc, () => doc.import(bytes), bytes.length);
           this.rebuildCacheFromLoro();
           this.#cacheDirty = false;
           this.initLoroSaveCursorIfFresh();
@@ -1057,6 +1064,32 @@ export class Resource<C extends OptionalClass = any> {
     return datatype === undefined ? undefined : datatypeTag(datatype, value);
   }
 
+  /** Update a tag only when this client knows how to encode the Property. */
+  private syncDatatypeTag(
+    tags: LoroMap,
+    prop: string,
+    datatype: string,
+    value: unknown,
+  ): boolean {
+    if (datatypeFromUrl(datatype) === Datatype.UNKNOWN) return false;
+
+    const tag = datatypeTag(datatype, value);
+    const previous = tags.get(prop);
+
+    if (tag === previous) return false;
+
+    // Rust can explicitly tag a nested resource where JS normally relies on
+    // the untagged object heuristic. Both representations carry the same type.
+    if (!tag && datatype === Datatype.ATOMIC_URL && previous === 'resource') {
+      return false;
+    }
+
+    if (tag === undefined) tags.delete(prop);
+    else tags.set(prop, tag);
+
+    return true;
+  }
+
   /**
    * Populate the sibling `datatypes` Loro map
    * so the server recovers reference / array `Value` variants exactly instead
@@ -1068,8 +1101,7 @@ export class Resource<C extends OptionalClass = any> {
    * sign, once more up front by `signChanges` (see the commit note below).
    *
    * Cache-only — never triggers a fetch. A property whose definition is not
-   * already cached is left untagged; the server then falls back to its
-   * materialization heuristic, exactly as before this map existed. Properties
+   * already cached keeps its existing tag, if any. Properties
    * edited via `set()` with validation are always cached by the time we sign.
    */
   private writeDatatypeTags(
@@ -1088,6 +1120,14 @@ export class Resource<C extends OptionalClass = any> {
 
     let wroteAnything = false;
 
+    // Older writers could remove the value while leaving its tag behind.
+    for (const prop of datatypesMap.keys()) {
+      if (!Object.hasOwn(props, prop)) {
+        datatypesMap.delete(prop);
+        wroteAnything = true;
+      }
+    }
+
     for (const [prop, loroValue] of Object.entries(props)) {
       // Keys are canonical on write (`canonicalPropKey`); lookup also canonicalizes legacy docs.
       const datatype = this.store?.resources
@@ -1104,10 +1144,7 @@ export class Resource<C extends OptionalClass = any> {
         continue;
       }
 
-      const tag = datatypeTag(datatype, loroValue);
-
-      if (tag !== undefined && datatypesMap.get(prop) !== tag) {
-        datatypesMap.set(prop, tag);
+      if (this.syncDatatypeTag(datatypesMap, prop, datatype, loroValue)) {
         wroteAnything = true;
       }
     }
@@ -1174,7 +1211,7 @@ export class Resource<C extends OptionalClass = any> {
     }
 
     if (value === undefined || value === null) {
-      map.delete(prop);
+      this.loroDeleteProperty(prop);
 
       return;
     }
@@ -1286,6 +1323,8 @@ export class Resource<C extends OptionalClass = any> {
     }
 
     map.delete(prop);
+    const tags = this._loroDoc!.getMap('datatypes');
+    if (tags.get(prop) !== undefined) tags.delete(prop);
   }
 
   /**
@@ -1394,9 +1433,13 @@ export class Resource<C extends OptionalClass = any> {
   public sealPendingEdits(): void {
     const doc = this._loroDoc;
 
-    if (!doc || doc.getPendingTxnLength() === 0) return;
+    if (!doc) return;
 
-    doc.commit({ timestamp: Date.now(), message: this.stagedCommitToken() });
+    loroCall('commit', doc, () => {
+      if (doc.getPendingTxnLength() === 0) return;
+
+      doc.commit({ timestamp: Date.now(), message: this.stagedCommitToken() });
+    });
   }
 
   public exportLoroDeltaForDrain(
@@ -1763,8 +1806,10 @@ export class Resource<C extends OptionalClass = any> {
     // an ack), so keep that edit under its history token.
     resource.sealPendingEdits();
 
-    return resource._loroDoc
-      ? resource._loroDoc.export({ mode: 'snapshot' })
+    const doc = resource._loroDoc;
+
+    return doc
+      ? loroCall('export', doc, () => doc.export({ mode: 'snapshot' }))
       : Resource.decodeStoredSnapshot(resource._loroSnapshotBytes);
   }
 
@@ -1776,7 +1821,11 @@ export class Resource<C extends OptionalClass = any> {
     if (!snapshot || snapshot.length === 0) return;
 
     const { LoroDoc: LoroDocClass } = LoroLoader.Loro;
-    const doc = (this._loroDoc = new LoroDocClass());
+    const doc = (this._loroDoc = loroCall(
+      'new',
+      undefined,
+      () => new LoroDocClass(),
+    ));
 
     loroCall('import', doc, () => doc.import(snapshot), snapshot.length);
     this._loroMap = this._loroDoc.getMap('properties');
@@ -1919,6 +1968,10 @@ export class Resource<C extends OptionalClass = any> {
     const hadContent = this.getEntries().length > 0;
 
     const incomingSnapshot = Resource.extractLoroSnapshot(resourceB);
+    // Set when the incoming state could not be imported and the local doc
+    // was kept because it holds unsent edits: `resourceB` was then not
+    // merged, so it must not settle anything about the local state.
+    let keptLocalDoc = false;
 
     if (
       incomingSnapshot &&
@@ -1956,19 +2009,42 @@ export class Resource<C extends OptionalClass = any> {
             this.sealPendingEdits();
             localDoc.import(incomingSnapshot);
           } catch (e) {
-            // Import can fail if the snapshot is from an incompatible version.
-            // Fall back to replacing state entirely.
-            console.warn(
-              `[Resource] Loro merge failed for ${this.subject}, replacing:`,
-              e,
-            );
-            this.noteLoroDocSwap();
-            this.resetLoroState();
-            this._loroSnapshotBytes = resourceB._loroSnapshotBytes;
-            this.#cache = structuredClone(resourceB.#cache);
-            this._auxValues = new Map(
-              structuredClone(Array.from(resourceB._auxValues.entries())),
-            );
+            // Import can fail if the snapshot is from an incompatible version
+            // or the local doc is unusable. Replacing the doc then drops any
+            // edit not yet sent: the outbox entry survives, but its next
+            // drain exports the replaced doc and clears the entry. So keep
+            // the local doc whenever it holds unsent work, and report it.
+            if (this.hasLocalWorkToKeep()) {
+              const error = new Error(
+                `Could not merge incoming changes into ${this.subject}; kept the local edits that are not sent yet`,
+                { cause: e },
+              );
+              console.error(error);
+
+              try {
+                this._store?.notifyErrorOnce(
+                  `loro-merge-failed:${this.subject}`,
+                  error,
+                );
+              } catch {
+                // No error listener: already logged above.
+              }
+
+              keptLocalDoc = true;
+            } else {
+              // Nothing unsent: fall back to replacing state entirely.
+              console.warn(
+                `[Resource] Loro merge failed for ${this.subject}, replacing:`,
+                e,
+              );
+              this.noteLoroDocSwap();
+              this.resetLoroState();
+              this._loroSnapshotBytes = resourceB._loroSnapshotBytes;
+              this.#cache = structuredClone(resourceB.#cache);
+              this._auxValues = new Map(
+                structuredClone(Array.from(resourceB._auxValues.entries())),
+              );
+            }
           }
         }
 
@@ -2043,7 +2119,11 @@ export class Resource<C extends OptionalClass = any> {
       .get(properties.commit.lastCommit)
       ?.toString();
 
-    if (remoteLastCommit && remoteLastCommit !== this._lastCommit) {
+    if (
+      !keptLocalDoc &&
+      remoteLastCommit &&
+      remoteLastCommit !== this._lastCommit
+    ) {
       this.setLastCommitValue(remoteLastCommit);
     }
 
@@ -2063,6 +2143,7 @@ export class Resource<C extends OptionalClass = any> {
     // `removeUnsafe`, not `remove`: this is reconciliation, not an edit, and
     // must not leave a pending change for the drain to commit.
     if (
+      !keptLocalDoc &&
       resourceB.get(core.properties.incomplete) === undefined &&
       this.get(core.properties.incomplete) !== undefined
     ) {
@@ -2247,6 +2328,17 @@ export class Resource<C extends OptionalClass = any> {
    */
   public hasUnsavedChanges(): boolean {
     return this._dirty || this._pendingLocalCommits.length > 0;
+  }
+
+  /** Whether replacing this resource's Loro doc would discard local work the
+   *  server may not have: unsaved edits, ops past the save cursor, or a
+   *  pending outbox entry. */
+  private hasLocalWorkToKeep(): boolean {
+    return (
+      this.hasUnsavedChanges() ||
+      this.hasOpsPastSaveCursor() ||
+      this.hasPendingCommits
+    );
   }
 
   /** Clear the dirty flag after a successful drain has signed + POSTed
@@ -4498,11 +4590,14 @@ export class Resource<C extends OptionalClass = any> {
     this.loroSetProperty(prop, value as JSONValue);
     this.stampCompletedAt(prop, value);
 
-    if (tagDatatype) {
+    tagDatatype ??= this._store?.resources
+      .get(prop)
+      ?.get(core.properties.datatype)
+      ?.toString();
+
+    if (tagDatatype && value !== null) {
       const tags = this.getLoroDoc()?.getMap('datatypes');
-      const tag = datatypeTag(tagDatatype, value);
-      if (tag && tags?.get(prop) !== tag) tags?.set(prop, tag);
-      else if (!tag && tags?.get(prop) !== undefined) tags?.delete(prop);
+      if (tags) this.syncDatatypeTag(tags, prop, tagDatatype, value);
     }
 
     this.#cacheDirty = true;

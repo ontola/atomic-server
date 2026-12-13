@@ -120,6 +120,15 @@ export * from './invites.js';
 export * from './pairing.js';
 export * from './loro-loader.js';
 export { getLoroFailure, loroCall, type LoroFailure } from './loro-context.js';
+export {
+  getLoroPoisoning,
+  isLoroPoisoned,
+  isLoroTrap,
+  LoroUnavailableError,
+  markLoroPoisoned,
+  onLoroPoisoned,
+  type LoroPoisoning,
+} from './loro-health.js';
 export * from './page-request-signal.js';
 export * from './presence.js';
 export * from './json-ad-compact.js';
@@ -127,6 +136,8 @@ export * from './subject-refs.js';
 export * from './standard-class-alias.js';
 export * from './class-schema.js';
 export * from './assistant-tools.js';
+export * from './shell.js';
+export { spanSince, undoSpan, type Span } from './undo-span.js';
 export * from './CryptoProvider.js';
 export {
   ClientDbWorker,

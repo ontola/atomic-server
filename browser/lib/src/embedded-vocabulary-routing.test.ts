@@ -1,10 +1,23 @@
 import { expect, it, vi } from 'vitest';
+import type { ClientDbWorker } from './client-db.js';
 import { Store, isEmbeddedVocabulary } from './store.js';
 import { taskSchema } from './task-schema.js';
 import { server } from './ontologies/server.js';
 import { forms } from './ontologies/forms.js';
 
 const TODO = taskSchema.tags.Todo;
+
+function attachDatabase(
+  store: Store,
+  getResourcesWithSnapshots: (subjects: string[]) => Promise<unknown>,
+) {
+  store.setClientDb({
+    isInitialized: true,
+    isReady: true,
+    waitForInit: async () => true,
+    getResourcesWithSnapshots,
+  } as unknown as ClientDbWorker);
+}
 
 it('counts the task vocabulary as embedded and a drive resource as not', () => {
   expect(isEmbeddedVocabulary(TODO)).toBe(true);
@@ -31,19 +44,8 @@ it('asks the server for embedded vocabulary without waiting for the local databa
 
   // A local database that never answers — the shape of a worker starved by a
   // loaded machine.
-  let localAsked = false;
-  (store as unknown as { clientDb: unknown }).clientDb = {
-    isInitialized: true,
-    isReady: true,
-    waitForInit: async () => true,
-    getResourcesWithSnapshots: async () => {
-      localAsked = true;
-
-      return new Promise(() => {
-        /* never settles */
-      });
-    },
-  };
+  const read = vi.fn(() => new Promise<never>(() => {}));
+  attachDatabase(store, read);
 
   const fromServer = vi
     .spyOn(store, 'fetchResourceFromServer')
@@ -63,24 +65,17 @@ it('asks the server for embedded vocabulary without waiting for the local databa
   ).fetchResourceWithLocalFallback(TODO);
 
   expect(fromServer).toHaveBeenCalledWith(TODO, expect.anything());
-  expect(localAsked).toBe(false);
+  expect(read).not.toHaveBeenCalled();
 });
 
 it('still falls back to the local path when the server refuses', async () => {
   const store = new Store({ serverUrl: 'https://example.com' });
   store.setServerConnected(true);
 
-  let localAsked = false;
-  (store as unknown as { clientDb: unknown }).clientDb = {
-    isInitialized: true,
-    isReady: true,
-    waitForInit: async () => true,
-    getResourcesWithSnapshots: async (subjects: string[]) => {
-      localAsked = true;
-
-      return subjects.map(() => ({ jsonAd: null, snapshot: null }));
-    },
-  };
+  const read = vi.fn(async (subjects: string[]) =>
+    subjects.map(() => ({ jsonAd: null, snapshot: null })),
+  );
+  attachDatabase(store, read);
 
   vi.spyOn(store, 'fetchResourceFromServer').mockRejectedValue(
     new Error('offline'),
@@ -92,5 +87,5 @@ it('still falls back to the local path when the server refuses', async () => {
     }
   ).fetchResourceWithLocalFallback(TODO);
 
-  expect(localAsked).toBe(true);
+  expect(read).toHaveBeenCalledWith([TODO]);
 });

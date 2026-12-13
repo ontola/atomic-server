@@ -620,3 +620,5 @@ mod tests;
 
 #[cfg(test)]
 mod hardening;
+#[cfg(test)]
+mod pace;

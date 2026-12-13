@@ -524,10 +524,14 @@ impl AtomicLoroDoc {
         // cases (ref strings, lists, nested objects) and the cosmetic
         // string-likes (`Markdown`/`Slug`/`Uri`/`Date`/`Timestamp`) — see
         // [`datatype_tag`]. Plain `String` stays untagged as the default.
+        let datatypes = self.doc.get_map("datatypes");
         if let Some(tag) = datatype_tag(value) {
-            self.doc
-                .get_map("datatypes")
+            datatypes
                 .insert(property, tag)
+                .map_err(|e| format!("Loro datatype tag error: {e}"))?;
+        } else if datatypes.get(property).is_some() {
+            datatypes
+                .delete(property)
                 .map_err(|e| format!("Loro datatype tag error: {e}"))?;
         }
         match value {
@@ -820,6 +824,12 @@ impl AtomicLoroDoc {
         let root = self.doc.get_map("properties");
         root.delete(property)
             .map_err(|e| format!("Loro remove error: {e}"))?;
+        let datatypes = self.doc.get_map("datatypes");
+        if datatypes.get(property).is_some() {
+            datatypes
+                .delete(property)
+                .map_err(|e| format!("Loro datatype tag error: {e}"))?;
+        }
         Ok(())
     }
 
@@ -914,54 +924,32 @@ impl AtomicLoroDoc {
         let imported_pending_ops = self.import_update_status(update)?;
         let after = self.get_all_properties();
         let entry_changes = crate::chat_log::diff_entries(&entries_before, &self.entries());
-        // Tags are per-property and stable; one read after the import covers
-        // both the before and after value of every property.
-        let datatypes = self.get_all_datatypes();
-        let tag_of = |key: &str| datatypes.get(key).map(String::as_str);
-        let datatypes_changed = datatypes != datatypes_before;
-        let mut changed_property_keys: Vec<String> = after
-            .iter()
-            .filter(|(key, val)| before.get(*key) != Some(*val))
-            .map(|(key, _)| key.clone())
-            .collect();
-        changed_property_keys.extend(
-            before
-                .keys()
-                .filter(|key| !after.contains_key(*key))
-                .cloned(),
-        );
-
+        let datatypes_after = self.get_all_datatypes();
+        let datatypes_changed = datatypes_before != datatypes_after;
+        let mut changed_property_keys = Vec::new();
         let mut add_atoms = Vec::new();
         let mut remove_atoms = Vec::new();
 
-        // Check for added/changed properties
-        for (key, new_val) in &after {
-            match before.get(key) {
-                Some(old_val) if old_val != new_val => {
-                    // Changed: remove old, add new
-                    if let Some(old_v) = loro_value_to_atomic_value_tagged(old_val, tag_of(key)) {
-                        remove_atoms.push(Atom::new(subject.into(), key.clone(), old_v));
-                    }
-                    if let Some(new_v) = loro_value_to_atomic_value_tagged(new_val, tag_of(key)) {
-                        add_atoms.push(Atom::new(subject.into(), key.clone(), new_v));
-                    }
-                }
-                None => {
-                    // Added
-                    if let Some(new_v) = loro_value_to_atomic_value_tagged(new_val, tag_of(key)) {
-                        add_atoms.push(Atom::new(subject.into(), key.clone(), new_v));
-                    }
-                }
-                _ => {} // Unchanged
-            }
-        }
+        let removed_keys = before.keys().filter(|key| !after.contains_key(*key));
+        for key in after.keys().chain(removed_keys) {
+            let old = before.get(key);
+            let new = after.get(key);
+            let old_tag = datatypes_before.get(key).map(String::as_str);
+            let new_tag = datatypes_after.get(key).map(String::as_str);
 
-        // Check for removed properties
-        for (key, old_val) in &before {
-            if !after.contains_key(key) {
-                if let Some(old_v) = loro_value_to_atomic_value_tagged(old_val, tag_of(key)) {
-                    remove_atoms.push(Atom::new(subject.into(), key.clone(), old_v));
-                }
+            if old != new {
+                changed_property_keys.push(key.clone());
+            } else if old_tag == new_tag {
+                continue;
+            }
+
+            // Even an unchanged primitive can move between index entries when
+            // a datatype changes. Remove the atom as it was indexed.
+            if let Some(value) = old.and_then(|v| loro_value_to_atomic_value_tagged(v, old_tag)) {
+                remove_atoms.push(Atom::new(subject.into(), key.clone(), value));
+            }
+            if let Some(value) = new.and_then(|v| loro_value_to_atomic_value_tagged(v, new_tag)) {
+                add_atoms.push(Atom::new(subject.into(), key.clone(), value));
             }
         }
 
@@ -1828,6 +1816,52 @@ mod test {
         let read = AtomicLoroDoc::from_snapshot(&doc.export_snapshot()).unwrap();
         let props = read.get_all_properties();
         assert_eq!(loro_value_to_json(&props["urn:nested"]), json);
+    }
+
+    #[test]
+    fn datatype_tags_follow_replacement_and_removal() {
+        let doc = AtomicLoroDoc::new();
+        doc.set_property("text", &Value::Markdown("first".into()))
+            .unwrap();
+        doc.set_property("number", &Value::Timestamp(17)).unwrap();
+        let reloaded = AtomicLoroDoc::from_snapshot(&doc.export_snapshot()).unwrap();
+        reloaded.remove_property("text").unwrap();
+        assert!(!reloaded.get_all_datatypes().contains_key("text"));
+        reloaded
+            .set_property("text", &Value::String("plain".into()))
+            .unwrap();
+        reloaded
+            .set_property("number", &Value::Integer(17))
+            .unwrap();
+
+        let stored = AtomicLoroDoc::from_snapshot(&reloaded.export_snapshot()).unwrap();
+        assert!(stored.get_all_datatypes().is_empty());
+        assert!(
+            matches!(get_doc_property(&stored, "text"), Some(Value::String(s)) if s == "plain")
+        );
+        assert!(matches!(
+            get_doc_property(&stored, "number"),
+            Some(Value::Integer(17))
+        ));
+    }
+
+    #[test]
+    fn datatype_tags_in_diffs_use_each_versions_type() {
+        let writer = AtomicLoroDoc::new();
+        writer
+            .set_property("p", &Value::Markdown("same".into()))
+            .unwrap();
+        let reader = AtomicLoroDoc::from_snapshot(&writer.export_snapshot()).unwrap();
+        let base = writer.oplog_vv();
+        // An imported edit can change the tag even if the Loro primitive stays the same.
+        writer.doc().get_map("datatypes").delete("p").unwrap();
+        let diff = reader
+            .import_update_with_diff(&writer.export_updates_since(&base), "urn:r")
+            .unwrap();
+        assert_eq!(diff.remove_atoms.len(), 1);
+        assert!(matches!(&diff.remove_atoms[0].value, Value::Markdown(s) if s == "same"));
+        assert_eq!(diff.add_atoms.len(), 1);
+        assert!(matches!(&diff.add_atoms[0].value, Value::String(s) if s == "same"));
     }
 
     #[test]
