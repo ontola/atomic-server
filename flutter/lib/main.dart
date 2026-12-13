@@ -116,6 +116,7 @@ class _AtomicAppState extends State<AtomicApp> with WidgetsBindingObserver {
 
   /// What "Get started" just made: the app opens on its Welcome document.
   NewIdentity? _firstRun;
+  int _driveDiscovery = 0;
   late StoreRecoveryNotice? _storeRecovery = widget.storeRecovery;
   final _navKey = GlobalKey<NavigatorState>();
   static const _linkChannel = MethodChannel('app.atomicdata.app/deeplink');
@@ -137,7 +138,15 @@ class _AtomicAppState extends State<AtomicApp> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    BackgroundActivity.instance.hostPoller = AtomicClient.backgroundActivity;
+    BackgroundActivity.instance.hostPoller = () {
+      final state = AtomicClient.backgroundActivity();
+      // The app schedules its first sync before the native task starts.
+      // Cover that window without counting the same task twice.
+      if (_backgroundSyncRunning && (state.byKind['sync'] ?? 0) == 0) {
+        return state.plus(const {'sync': 1});
+      }
+      return state;
+    };
     // Messages other people send arrive over the sync session at any time,
     // with no screen change to read them on: the conversations list and an
     // open conversation read the store again every so often (and when a
@@ -190,6 +199,7 @@ class _AtomicAppState extends State<AtomicApp> with WidgetsBindingObserver {
 
   @override
   void dispose() {
+    BackgroundActivity.instance.hostPoller = null;
     _storeTick?.cancel();
     _storeChanges.stop();
     _syncRetry?.cancel();
@@ -300,6 +310,8 @@ class _AtomicAppState extends State<AtomicApp> with WidgetsBindingObserver {
           await login.finishEmailSignIn();
           return;
         }
+        // A link may arrive while Home is already showing the local drive.
+        if (mounted && _loggedIn) setState(() => _driveDiscovery++);
         _toasts.show('sign-in-link:ok', 'Signed in', icon: Icons.check);
       }
     } on StateError catch (e) {
@@ -341,7 +353,7 @@ class _AtomicAppState extends State<AtomicApp> with WidgetsBindingObserver {
   /// [SyncNoticePolicy]); the details live on the Sync page.
   static const _syncToastKey = 'sync:error';
   late final _syncNotice = SyncNoticePolicy(
-    onShown: (at) => SharedPreferences.getInstance().then(
+    onShown: (at) => SharedPreferences.getInstance().then<void>(
       (p) => p.setInt(SyncNoticePolicy.prefsKey, at.millisecondsSinceEpoch),
       onError: (Object e) => debugPrint('Saving the notice time failed: $e'),
     ),
@@ -386,6 +398,7 @@ class _AtomicAppState extends State<AtomicApp> with WidgetsBindingObserver {
   void _startBackgroundSync() {
     if (_backgroundSyncRunning) return;
     _backgroundSyncRunning = true;
+    BackgroundActivity.instance.poll();
     _syncRetry?.cancel();
     Future(() async {
       try {
@@ -407,6 +420,7 @@ class _AtomicAppState extends State<AtomicApp> with WidgetsBindingObserver {
         if (mounted) _syncFailed('Sync: $e');
       } finally {
         _backgroundSyncRunning = false;
+        BackgroundActivity.instance.poll();
       }
     });
   }
@@ -417,7 +431,10 @@ class _AtomicAppState extends State<AtomicApp> with WidgetsBindingObserver {
     _syncFailures = 0;
     _startBackgroundSync();
     unawaited(_restartPeerSync());
-    setState(() => _accountSwitches++);
+    setState(() {
+      _accountSwitches++;
+      _driveDiscovery++;
+    });
   }
 
   void _signedOut() {
@@ -429,6 +446,7 @@ class _AtomicAppState extends State<AtomicApp> with WidgetsBindingObserver {
     setState(() {
       _loggedIn = false;
       _firstRun = null;
+      _driveDiscovery = 0;
     });
   }
 
@@ -503,6 +521,7 @@ class _AtomicAppState extends State<AtomicApp> with WidgetsBindingObserver {
               ? LoginScreen(
                   key: _loginKey,
                   onLoggedIn: _onLoggedIn,
+                  onIdentityRestored: () => _driveDiscovery++,
                   onStarted: (made) => _firstRun = made,
                 )
               : AppShell(
@@ -519,6 +538,7 @@ class _AtomicAppState extends State<AtomicApp> with WidgetsBindingObserver {
                       SyncScreen(onSignedInAsOther: _signedInAsOther),
                   home: ChatsScreen(
                     api: const AtomicAssistantApi(),
+                    driveDiscoveryRequest: _driveDiscovery,
                     drive: AtomicClient.getActiveDrive() ?? '',
                     onSignOut: _signedOut,
                   ),

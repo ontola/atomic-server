@@ -6,6 +6,7 @@ import {
   writeKnownPeers,
   type KnownPeer,
 } from '../../helpers/knownPeers';
+import { syncPeer } from '../../helpers/pairing';
 import { resumePeerLinks } from '../../helpers/browserPeerSync';
 import { syncSummary, showSavedServer } from '../../helpers/syncPresentation';
 import {
@@ -15,7 +16,6 @@ import {
 import { reportUserFacingFailure } from '../../helpers/sentry';
 import {
   deriveNodeStatuses,
-  currentDriveSync,
   driveHostedByNode,
   currentDriveValue,
   hasHostedDriveConnection,
@@ -109,6 +109,7 @@ import {
   sameAgent,
 } from '../../helpers/managed/recovery';
 import { useHasPairedDevice } from '../../hooks/useHasPairedDevice';
+import { useDriveSyncLabels } from '../Drives/useDriveSyncLabels';
 import { useDriveVault } from '../../helpers/managed/useDriveVault';
 import { Card } from '../../components/Card';
 import {
@@ -135,7 +136,6 @@ import {
   decodePairingEnvelope,
   PairingEnvelopeError,
   PAIRING_URI_PREFIX,
-  signRequest,
   isLoopbackHost,
 } from '@tomic/lib';
 import {
@@ -320,10 +320,7 @@ export function ServerCard({
   const serverHostname = status.serverUrl
     ? new URL(status.serverUrl).hostname
     : undefined;
-  const driveSync = isActive ? currentDriveSync(status) : undefined;
-  const syncedAgo = driveSync
-    ? formatTimeAgo(new Date(driveSync.timestamp))
-    : null;
+  const { syncFacts } = useDriveSyncLabels();
   const usedBytes = nodeUsage
     ? nodeUsage.blobBytes + nodeUsage.loroBytes
     : null;
@@ -344,7 +341,13 @@ export function ServerCard({
    * dropped string is not an error, it is simply never translated — which is
    * the quiet failure, so it is worth knowing about.
    */
-  const facts: ReactNode[] = [];
+  const facts: ReactNode[] =
+    isActive &&
+    status.drive &&
+    !unhostedOnProvider &&
+    !isOriginWithoutNode(server)
+      ? syncFacts(store.getDriveSyncStatus(status.drive, status), false)
+      : [];
 
   // A Cloud Server's resource count, space and storage link live on its row in
   // the plan card, where the portal shows them too. The device card keeps what
@@ -374,13 +377,6 @@ export function ServerCard({
       ),
     );
   }
-
-  // Shown next to the "in use" line at the top of the card.
-  const syncedFact = driveSync
-    ? syncedAgo
-      ? `Synced ${syncedAgo}`
-      : 'Synced just now'
-    : null;
 
   async function toggleWorkspaceSync(next: boolean) {
     const drive = status.drive;
@@ -473,7 +469,6 @@ export function ServerCard({
             : [
                 onProvider ? serverHostname : null,
                 unhostedOnProvider ? null : 'Always-on · in use',
-                unhostedOnProvider ? null : syncedFact,
               ]
                 .filter(Boolean)
                 .join(' · ')
@@ -1239,8 +1234,13 @@ export function SyncSettings({ requestedDrive }: { requestedDrive?: string }) {
   const serverHostname = status.serverUrl
     ? new URL(status.serverUrl).hostname
     : undefined;
+  const { syncFacts } = useDriveSyncLabels();
   const embeddedActive =
     isNode && !!serverHostname && isLoopbackHost(serverHostname);
+  const localSync =
+    embeddedActive && status.drive && store.isLiveSyncedDrive(status.drive)
+      ? store.getDriveSyncStatus(status.drive, status)
+      : undefined;
   // Show a server connection card whenever the active server isn't this
   // device's own embedded one (browser: always; Tauri: only a real remote) —
   // and is a server at all. The hosted build's shared origin is not (see
@@ -1349,7 +1349,8 @@ export function SyncSettings({ requestedDrive }: { requestedDrive?: string }) {
       local: hasWorkingLocalStore,
       serverSync: showServerConn,
       hosting: cloudEnrolled,
-      managed: hostedBuild,
+      // A linked portal can coexist with a self-hosted server.
+      managed: managedInfo.managed,
       vaultOn: vault.status.state === 'on' || vault.status.state === 'other',
     });
   }
@@ -1868,63 +1869,40 @@ export function SyncSettings({ requestedDrive }: { requestedDrive?: string }) {
     setPeerSyncResult(null);
 
     try {
-      const syncUrl = `${getLocalServerOrigin()}/iroh-sync`;
-      const headers = await signRequest(syncUrl, agent, {
-        'Content-Type': 'application/json',
-      });
-      const res = await fetch(syncUrl, {
-        method: 'POST',
-        headers,
-        body: JSON.stringify({ nodeId: canonicalNodeDid, drive: status.drive }),
-      });
-      // A refusal (401/403) may not carry JSON; still say what happened.
-      const data = await res
-        .json()
-        .catch(() => ({ error: `${res.status} ${res.statusText}`.trim() }));
+      const {
+        count: received,
+        pushed: sent,
+        peerName,
+      } = await syncPeer(canonicalNodeDid, status.drive, agent);
+      const didFallback = `${nodeSubject(rawNodeId).slice(0, 20)}...`;
+      // Say what moved in each direction. A pass that sends 49 and receives 1
+      // is not "1 resource synced", and reporting it that way hides whether
+      // the link works at all.
+      const withWhom = peerName ? ` with ${peerName}` : '';
+      const msg =
+        received === 0 && sent === 0
+          ? `Already up to date${withWhom}`
+          : `Synced${withWhom} — sent ${sent}, received ${received}`;
+      setPeerSyncResult(msg);
 
-      if (data.error) {
-        setPeerSyncResult(`Error: ${data.error}`);
+      const existing = knownPeers.findIndex(
+        p => nodeDidToRaw(p.nodeId) === rawNodeId,
+      );
+      const entry: KnownPeer = {
+        nodeId: canonicalNodeDid,
+        label: peerName ?? didFallback,
+        lastSync: new Date().toISOString(),
+      };
+
+      if (existing >= 0) {
+        const updated = [...knownPeers];
+        updated[existing] = entry;
+        savePeers(updated);
       } else {
-        // `peerName` is the remote's self-reported HELLO label. New servers
-        // populate it; older builds return null. Fall back to the truncated
-        // Node DID so the entry always has *something* to display.
-        const peerName: string | undefined =
-          typeof data.peerName === 'string' && data.peerName.trim()
-            ? data.peerName.trim()
-            : undefined;
-        const didFallback = `${nodeSubject(rawNodeId).slice(0, 20)}...`;
-        // Say what moved in each direction. A pass that sends 49 and receives 1
-        // is not "1 resource synced", and reporting it that way hides whether
-        // the link works at all.
-        const received: number =
-          typeof data.count === 'number' ? data.count : 0;
-        const sent: number = typeof data.pushed === 'number' ? data.pushed : 0;
-        const withWhom = peerName ? ` with ${peerName}` : '';
-        const msg =
-          received === 0 && sent === 0
-            ? `Already up to date${withWhom}`
-            : `Synced${withWhom} — sent ${sent}, received ${received}`;
-        setPeerSyncResult(msg);
-
-        const existing = knownPeers.findIndex(
-          p => nodeDidToRaw(p.nodeId) === rawNodeId,
-        );
-        const entry: KnownPeer = {
-          nodeId: canonicalNodeDid,
-          label: peerName ?? didFallback,
-          lastSync: new Date().toISOString(),
-        };
-
-        if (existing >= 0) {
-          const updated = [...knownPeers];
-          updated[existing] = entry;
-          savePeers(updated);
-        } else {
-          savePeers([...knownPeers, entry]);
-        }
+        savePeers([...knownPeers, entry]);
       }
     } catch (e) {
-      setPeerSyncResult(`Error: ${e}`);
+      setPeerSyncResult(`Error: ${e instanceof Error ? e.message : e}`);
     }
 
     setPeerSyncing(false);
@@ -2281,14 +2259,15 @@ export function SyncSettings({ requestedDrive }: { requestedDrive?: string }) {
         <SyncCard
           icon={<FaLaptop />}
           title='This device'
+          facts={
+            localSync && !driveMissing ? syncFacts(localSync, true) : undefined
+          }
           footer={<BrowserPeerPanel drive={status.drive ?? undefined} />}
           subtitle={
             driveMissing
               ? 'Local copy unavailable'
               : isNode
-                ? status.lastDriveSync
-                  ? `${status.lastDriveSync.count.toLocaleString()} resources · stored locally`
-                  : 'Embedded server · stored locally'
+                ? 'Embedded server · stored locally'
                 : clientDbOn
                   ? 'Cached locally · works offline'
                   : 'Server-only · no local cache'

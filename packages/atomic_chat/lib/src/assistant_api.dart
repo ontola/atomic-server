@@ -8,6 +8,50 @@ import 'chat_window.dart';
 import 'hosted_ai.dart';
 import 'models.dart';
 
+/// An entry in the account's catalog. A name in the catalog does not imply
+/// that the drive is on this device or that a readable backup exists.
+class AccountDrive {
+  const AccountDrive({
+    required this.subject,
+    required this.name,
+    required this.canRestore,
+    this.emoji,
+    this.bytes,
+    this.lastBackup,
+    this.removed = false,
+  });
+
+  final String subject;
+  final String name;
+  final bool canRestore;
+  final String? emoji;
+  final int? bytes;
+  final DateTime? lastBackup;
+
+  /// An explicit account removal. An absent catalog entry alone never
+  /// hides a drive that the device knows locally.
+  final bool removed;
+}
+
+/// The linked account belongs to an identity other than the one in use.
+class AccountDriveIdentityMismatch implements Exception {
+  const AccountDriveIdentityMismatch();
+}
+
+/// Optional account operations for the drive picker. Search, AI tools and
+/// resource pickers continue to use [AssistantApi.drives] for local drives.
+abstract interface class AccountDriveApi implements AssistantApi {
+  /// Null when the user can link their account. A failed lookup throws.
+  Future<List<AccountDrive>?> accountDrives();
+
+  Future<void> linkDriveAccount(BuildContext context);
+
+  /// Make the drive available locally without changing the active drive.
+  /// Returns the number of files missing from the backup.
+  Future<int> restoreDrive(
+      AccountDrive drive, void Function(int done, int total) onProgress);
+}
+
 /// What the AI settings show about the chat they were opened from: what it
 /// used, and Report this chat ([onReport] null: nothing to report yet).
 class AiChatSettings {
@@ -25,6 +69,20 @@ abstract class AssistantApi {
 
   /// The agent's drives worth showing (see [visibleDrives]).
   Future<List<DriveInfo>> drives();
+
+  /// One local read for the whole picker. A host without sync history
+  /// returns no rows. A failed read must never prevent opening a drive.
+  Future<Map<String, DriveSyncStatus>> driveSyncStatuses(
+          List<String> subjects) async =>
+      const {};
+
+  /// The personal drive, always kept in the list. Hosts without drive
+  /// management return null and the picker hides the removal action.
+  Future<String?> privateDriveSubject() async => null;
+
+  /// Forget a saved drive without deleting any of its contents.
+  Future<void> forgetDrive(String subject) =>
+      throw UnsupportedError('AssistantApi.forgetDrive');
 
   /// How many chats [chats] returns at most, and the size of the pages the
   /// full list is read in ([chatsPage]).

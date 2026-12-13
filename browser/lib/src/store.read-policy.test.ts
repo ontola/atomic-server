@@ -385,6 +385,31 @@ describe('store read policy', () => {
     }
   });
 
+  it('keeps reads and sync completion scoped to the same database attachment', async ({
+    expect,
+  }) => {
+    const { store } = await testStore();
+    const drive = 'atomic:work';
+    const subject = 'atomic:from-new-worker';
+    const first = fakeDb({});
+    const next = fakeDb({ [subject]: row(subject, 'New') });
+    store.setClientDb(first.db);
+    store.finishDriveSync(drive, 1, Date.now());
+    const pending = store.startDriveSync('atomic:other');
+
+    // A readiness update for the same worker must not restart a sync.
+    store.setClientDb(first.db);
+    expect(store.hasCompletedDriveSyncFor(drive)).toBe(true);
+    expect(store.activeDriveSync('atomic:other')).toBe(pending);
+
+    store.setClientDb(next.db);
+    expect(store.hasCompletedDriveSyncFor(drive)).toBe(false);
+    expect(store.activeDriveSync('atomic:other')).toBeUndefined();
+    const [fresh] = await store.getResources([subject]);
+    expect(fresh.get(NAME)).toBe('New');
+    expect(next.calls).toEqual([[subject]]);
+  });
+
   it('detaches a pending batch and rejects its late answer even after reattachment', async ({
     expect,
   }) => {

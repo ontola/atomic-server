@@ -941,6 +941,20 @@ Two things worth knowing about the runners:
 
 ## Sync and pairing
 
+### Drive lists and loading
+
+| Flow | Where |
+|---|---|
+| Drag from the header to list or search, preserve recent drives in short menus, open the same list from Home and the profile, keep the current drive visible on phones and tablets | `packages/atomic_chat/test/drive_follow_test.dart`, `home_hold_menu_test.dart`, `tablet_layout_test.dart`, `flutter/test/screens/sync_screen_test.dart` |
+| Disambiguate names, cancel or retry a removal, forget only the selected drive across both saved lists and local history, protect active and private drives, preserve resources | `packages/atomic_chat/test/drive_home_test.dart`, `lib/src/host/lists.rs`, `packages/atomic_sync_flutter/rust/src/api/simple/tests.rs` |
+| Search during an initial read, select partial results during sync, retry after a timeout and ignore stale replies | `packages/atomic_chat/test/drive_home_test.dart`, `packages/atomic_sync_ui/test/settings_test.dart` |
+| Wait for the saved list and drive names, keep partial results usable, defer empty content and settle on error or sign-out | `browser/data-browser/src/components/SideBar/DriveSwitcher.test.tsx`, `browser/data-browser/src/views/Drive/DrivePage.test.tsx` |
+| Concurrent drive syncs, cancelled and refused probes, desktop pairing cleanup | `browser/lib/src/store.test.ts`, `browser/lib/src/websockets.test.ts`, `browser/data-browser/src/helpers/pairing.test.ts` |
+| Keep the last confirmed exchange through errors and restarts, scope it by identity and server, count queued and blocked edits separately, keep historical times out of live completion checks | `browser/lib/src/drive-sync-status.test.ts`, `browser/lib/src/websockets.test.ts`, `lib/src/host/drive_status.rs`, `lib/src/sync/outbox.rs`, `lib/src/sync/peer.rs` |
+| Keep drive rows compact, expose status in tooltips, distinguish the embedded desktop node and handle account changes, aliases, offline lookups and keyboard selection | `browser/data-browser/src/components/Settings/DriveSettings.test.tsx`, `browser/data-browser/src/components/SideBar/DriveSwitcher.test.tsx`, `packages/atomic_chat/test/account_drives_test.dart` |
+| Show the active drive’s confirmed exchange, pending and blocked counts, and the separate backup time on Sync | `browser/data-browser/src/components/Settings/SyncSettings.serverCard.test.tsx`, `browser/data-browser/src/components/Vault/VaultPanel.test.tsx`, `flutter/test/screens/sync_screen_test.dart` |
+| Join local and Vault aliases, keep downloads alive during native drive discovery, ignore late replies, and separate restore from a confirmed live exchange | `flutter/test/atomic/account_drives_test.dart`, `packages/atomic_chat/test/account_drives_test.dart`, `packages/atomic_sync_flutter/rust/src/api/simple/{tests,ws_sync}.rs` |
+
 ### Protocol — well covered
 
 | Flow | Where |
@@ -987,6 +1001,7 @@ the gaps a real 61k-resource migration hit.
 
 | Flow | Where |
 |---|---|
+| Browser drive sync waits for the last local flush and each upload acknowledgement. Switching local databases invalidates the old index and outstanding work. | `browser/lib/src/websockets.test.ts`, `browser/lib/src/collection-empty-synced.test.ts` |
 | Drive sync walks `parent` for an HTTP drive: both parent spellings (`internal:/…` and this server's absolute URL), grandchildren, prefix-nested subjects, a parent cycle, a neighbouring drive kept out | `lib/src/sync/tests.rs` (`collect_drive_subjects_walks_parents_of_http_drive`) |
 | Startup backfill gives snapshot-less rows the snapshot of their deterministic seed (byte-equal to what readers were served), skips commits and derived-only rows, runs once (marker), flags a search rebuild; the rows then enter the drive inventory and the server pushes them to an empty client's `SYNC` | `lib/src/sync/tests.rs` (`snapshot_backfill_puts_migrated_rows_in_the_drive_inventory`) |
 | A commit naming the migrated http URL lands on the stored `internal:` resource, on its existing Loro state; a foreign host stays refused | `lib/src/sync/tests.rs` (`commit_for_migrated_http_subject_applies_to_internal_resource`) |

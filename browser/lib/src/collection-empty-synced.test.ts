@@ -88,6 +88,24 @@ describe('an empty local result in a synced drive', () => {
     expect(requests).toEqual([]);
   });
 
+  it('asks the server after switching to a fresh local database', async () => {
+    const { store, requests } = setup([ROW]);
+    const query = vi.fn(async () => ({ subjects: [], count: 0 }));
+    store.setClientDb({
+      isReady: true,
+      waitForReady: async () => true,
+      query,
+      putLoroSnapshot: async () => undefined,
+      putResourceWithSnapshot: async () => undefined,
+    } as unknown as ClientDbWorker);
+
+    const collection = await rowsOf(store);
+
+    expect(query).toHaveBeenCalled();
+    expect(collection.totalMembers).toBe(1);
+    expect(requests.some(url => url.pathname === '/query')).toBe(true);
+  });
+
   it('trusts an empty table', async () => {
     const { store, requests } = setup();
     const collection = await rowsOf(store);

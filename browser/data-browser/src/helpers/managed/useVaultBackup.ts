@@ -1,4 +1,5 @@
 import type { Store } from '@tomic/react';
+import { canonicalIdentifier } from '@tomic/lib';
 import { getManagedAccount } from './session';
 import {
   useCallback,
@@ -18,6 +19,7 @@ import {
   getVaultDriveSummary,
   getVaultState,
   findVaultEnrollment,
+  vaultReceipts,
   onVaultBackupProblemChanged,
   listVaultDrives,
   recoverDriveKey,
@@ -66,7 +68,13 @@ export type VaultStatus =
       lastBackupAt: number | null;
       suspended: boolean;
     }
-  | { state: 'on'; enrollment: VaultEnrollment; details: VaultDriveState };
+  | {
+      state: 'on';
+      enrollment: VaultEnrollment;
+      details: VaultDriveState;
+      /** Latest confirmed backup in milliseconds, including earlier aliases. */
+      lastBackupAt: number | null;
+    };
 
 export type UseVaultBackup = {
   status: VaultStatus;
@@ -334,6 +342,10 @@ export function useVaultBackup({
       setStatus({
         state: 'on',
         enrollment,
+        lastBackupAt:
+          vaultReceipts(drives, scope.agentSubject).get(
+            canonicalIdentifier(driveSubject),
+          )?.last_backup_at ?? null,
         details: await getVaultState(enrollment.drive_pseudonym),
       });
     } catch (e) {

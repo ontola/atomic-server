@@ -291,6 +291,14 @@ class ActivityEntry {
           drivePicture == other.drivePicture;
 }
 
+/// The last confirmed exchange on this device and the number of resources
+/// still queued for the current identity. A missing count means unknown.
+typedef DriveSyncStatus = ({
+  DateTime? lastSync,
+  int? pendingChanges,
+  int? blockedChanges,
+});
+
 /// The identifier without its scheme: `did:ad:X` and `atomic:X` are one drive.
 String driveKey(String subject) =>
     subject.replaceFirst(RegExp(r'^(did:ad:|atomic:)'), '').split('?').first;
@@ -316,6 +324,21 @@ List<DriveInfo> visibleDrives(List<DriveInfo> all, {String? active}) {
 /// The JSON the host's store answers with (`atomic_lib::host`), read into the
 /// types above. A host whose store speaks this JSON can use these directly.
 abstract final class AssistantJson {
+  static Map<String, DriveSyncStatus> parseDriveSyncStatuses(String json) {
+    final rows = jsonDecode(json) as Map<String, dynamic>;
+    return rows.map((subject, row) {
+      final ms = row['lastSyncMs'];
+      int? count(Object? n) => n is int && n >= 0 ? n : null;
+      return MapEntry(subject, (
+        lastSync: ms is int && ms > 0 && ms <= 8640000000000000
+            ? DateTime.fromMillisecondsSinceEpoch(ms)
+            : null,
+        pendingChanges: count(row['pendingChanges']),
+        blockedChanges: count(row['blockedChanges']),
+      ));
+    });
+  }
+
   /// A window `{<field>: [...], older, newest, more}` from the host, its
   /// items read with [parse] (one of the list parsers below).
   static ChatPage<T> parsePage<T>(

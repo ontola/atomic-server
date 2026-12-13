@@ -5,12 +5,18 @@ import 'package:cryptography/cryptography.dart';
 import 'package:http/http.dart' as http;
 import 'identity_handback.dart';
 
+part 'vault_download.dart';
+
 /// Explicit, provider-neutral account linking. Constructing this client never
 /// makes a network request. Credentials stay bound to one HTTPS origin.
 class AtomicAccountClient {
   /// The error text of a session the portal no longer accepts; callers renew
   /// the session when they see it.
   static const sessionExpired = 'Sign in again to continue';
+
+  /// A snapshot or change was pruned between listing and downloading. A
+  /// caller can retry once with a fresh listing and restore plan.
+  static const vaultListingChanged = 'The backup changed. Try again.';
 
   AtomicAccountClient(String provider, {http.Client? client})
       : origin = providerOrigin(provider),
@@ -630,9 +636,79 @@ class AtomicAccountClient {
     }
   }
 
+  /// Account bookmarks and removal markers, without publishing local names.
+  Future<Map<String, dynamic>> driveCatalog() async =>
+      _object(await _request('GET', 'drives/catalog'));
+
   /// Cloud Vault enrollments: one blind, encrypted backup per drive.
   Future<List<Map<String, dynamic>>> vaultDrives() =>
       _list('cloud-vault/drives', 'drives');
+
+  /// The original, opaque envelope for the native importer. A restore never
+  /// creates a replacement key, even when the account has none.
+  Future<({String envelope, int keyEpoch})> vaultKey(String pseudonym) async {
+    final response = await _request('GET', _vaultPath(pseudonym, 'key'));
+    if (response.statusCode == 204) {
+      throw StateError('This backup has no recovery key.');
+    }
+    final data = _object(response);
+    final envelope = data['envelope'];
+    final epoch = data['key_epoch'] ?? 1;
+    if ((data['drive_pseudonym'] ?? pseudonym) != pseudonym ||
+        envelope is! String ||
+        envelope.trim().isEmpty ||
+        epoch is! int ||
+        epoch < 1 ||
+        epoch > 0xffffffff) {
+      throw const FormatException('Invalid Cloud Vault key');
+    }
+    return (envelope: envelope, keyEpoch: epoch);
+  }
+
+  Future<List<AtomicVaultObject>> vaultObjects(String pseudonym) async {
+    final rows = await _list(_vaultPath(pseudonym, 'objects'), 'objects');
+    return _validatedObjects(pseudonym, rows.map(AtomicVaultObject._parse));
+  }
+
+  /// Streams sealed objects to [save] with at most four writes in flight.
+  /// Each [save] must consume its stream to completion before returning.
+  /// A failed pass waits for pending writes so callers can clean up safely.
+  Future<void> downloadVaultObjects(
+      String pseudonym,
+      List<AtomicVaultObject> objects,
+      Future<void> Function(AtomicVaultObject, Stream<List<int>>) save,
+      {void Function(int done, int total)? onProgress}) async {
+    final path = _vaultPath(pseudonym, 'download-urls');
+    final requested = _validatedObjects(pseudonym, objects);
+    var done = 0;
+    // The portal signs at most 64 objects per call, and URLs expire. Sign
+    // each batch only after the previous one has finished downloading.
+    for (var start = 0; start < requested.length; start += 64) {
+      final batch = requested.skip(start).take(64).toList();
+      final answer = await _request('POST', path, body: {
+        'object_ids': [for (final object in batch) object.id]
+      });
+      _checkVaultListing(answer.statusCode);
+      final urls = _signedUrls(batch, _object(answer)['downloads']);
+      final pending = batch.iterator;
+      var failed = false;
+      Future<void> worker() async {
+        try {
+          while (!failed && pending.moveNext()) {
+            final object = pending.current;
+            await _saveSealedObject(_http, urls[object.id]!, object, save);
+            if (!failed) onProgress?.call(++done, requested.length);
+          }
+        } catch (_) {
+          failed = true;
+          rethrow;
+        }
+      }
+
+      await Future.wait([for (var i = 0; i < 4; i++) worker()]);
+    }
+  }
+
   Future<List<Map<String, dynamic>>> enrollments() =>
       _list('sync-enrollments', 'enrollments');
 

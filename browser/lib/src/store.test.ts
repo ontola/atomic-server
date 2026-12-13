@@ -1316,6 +1316,35 @@ describe('Store', () => {
     expect(store.outbox.hasPending(subject)).toBe(false);
   });
 
+  it('tracks drive transfers independently of saves and late replies', ({
+    expect,
+  }) => {
+    const store = new Store({
+      serverUrl: 'https://example.com',
+      connect: false,
+    });
+    store.setServerConnected(true);
+    store.startScheduledSave();
+    expect(store.getSyncStatus().syncingDrives).toEqual([]);
+    store.setDrive('did:ad:one');
+    store.startDriveSync();
+    expect(store.getSyncStatus().syncingDrives).toEqual(['atomic:one']);
+    store.setDrive('atomic:two');
+    expect(store.getSyncStatus().syncingDrives).toEqual([]);
+    const old = store.startDriveSync();
+    store.startDriveSync();
+    store.cancelDriveSync(old);
+    store.finishDriveSync('atomic:one', 1, Date.now());
+    expect(store.getSyncStatus().syncingDrives).toEqual(['atomic:two']);
+    store.failDriveSync('did:ad:two', 'refused');
+    expect(store.getSyncStatus().syncingDrives).toEqual([]);
+    expect(store.getSyncStatus().syncInProgress).toBe(true);
+    store.finishScheduledSave();
+    store.startDriveSync();
+    store.setServerConnected(false);
+    expect(store.getSyncStatus().syncingDrives).toEqual([]);
+  });
+
   it('counts scheduled (debounce-pending) saves in sync status', ({
     expect,
   }) => {

@@ -2592,6 +2592,7 @@ pub async fn sync_drive_with_peer_using_outcome(
     // The exchange completed and this is a real peer we hold a drive with —
     // stamp it so the UI can show when we last synced, and remember where it
     // lives now (relay + direct addrs) so the next dial skips discovery.
+    crate::host::drive_status::record_sync(store, &agent.subject, drive);
     mark_peer_synced(
         store,
         &remote_key,
@@ -4772,6 +4773,12 @@ mod dialer_verdict_tests {
             Err(error) => error.to_string(),
         };
         assert!(error.contains("over quota"), "{error}");
+        let rows = crate::host::drive_status::drive_sync_statuses(
+            &dialer_db,
+            std::slice::from_ref(&drive),
+        )
+        .unwrap();
+        assert_eq!(rows[&drive].last_sync_ms, None);
         assert!(
             get_known_peers(&dialer_db)
                 .iter()
@@ -4786,8 +4793,14 @@ mod dialer_verdict_tests {
     /// confirmed, never as pushed.
     #[tokio::test]
     async fn an_unanswered_push_is_reported_unconfirmed() {
+        use crate::host::drive_status::{drive_sync_statuses, record_sync};
         let dialer_db = Db::init_temp("dialer_unanswered").await.unwrap();
         let (alice, drive) = dialer_db.setup("Alice").await.unwrap();
+        record_sync(&dialer_db, &alice.subject, &drive);
+        let drives = std::slice::from_ref(&drive);
+        let previous = drive_sync_statuses(&dialer_db, drives).unwrap()[&drive]
+            .last_sync_ms
+            .unwrap();
 
         let acceptor = scripted_acceptor().await;
         let dialer = dialer_for(&acceptor).await;
@@ -4830,6 +4843,8 @@ mod dialer_verdict_tests {
             Err(error) => error.to_string(),
         };
         assert!(error.contains("not confirmed"), "{error}");
+        let status = drive_sync_statuses(&dialer_db, drives).unwrap();
+        assert_eq!(status[&drive].last_sync_ms, Some(previous));
         remove_live_peer_any_quiet(&acceptor.node_id);
         script.abort();
     }

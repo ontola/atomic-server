@@ -7,6 +7,13 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+- On Flutter, the Sync page shows the current drive’s last confirmed sync, Cloud Vault backup and outstanding changes. The picker, quick menus and Sync page use the drive’s picture or emoji. A small clock or warning on the icon signals pending or blocked changes. Hold the icon for details. Downloads stay visible while the drive list refreshes.
+- Flutter now has one searchable Drives view. Hold the drive name or selector and drag to “List all drives” or “Search drives”. The list shows sync progress, marks the current drive, distinguishes drives with the same name and lets you remove a drive from the list without deleting its contents.
+- The web and desktop drive pickers show where a drive is hosted on hover. Settings > Drives keeps that information visible for every drive.
+- Flutter shows available Cloud Vault backups on an empty home after sign-in. The drive picker includes your linked account's drives and lets you download an encrypted backup.
+- Flutter can restore older Cloud Vault backups that list the same file more than once.
+- When you change local databases, the browser checks empty tables against the server until the new database has synced. A failed local write or a pending upload no longer appears as a completed drive sync.
+
 ## [v0.41.4] - 2026-12-13
 
 - The web app sends only the origin in referrers, keeping page paths and query strings out of same-origin requests. App HTML also sets `X-Content-Type-Options: nosniff`.

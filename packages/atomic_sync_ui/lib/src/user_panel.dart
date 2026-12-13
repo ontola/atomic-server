@@ -60,6 +60,10 @@ class AtomicUserPanel extends StatefulWidget {
   const AtomicUserPanel({
     super.key,
     required this.backend,
+    this.syncingDrives = false,
+    this.openDrives,
+    this.driveAvatarBuilder,
+    this.loadDriveStatus,
     this.avatarBuilder,
     this.openProfile,
     this.accountBuilder,
@@ -70,6 +74,19 @@ class AtomicUserPanel extends StatefulWidget {
   });
 
   final AtomicSettingsBackend backend;
+
+  /// The host is syncing. Read the local drive list again when it finishes.
+  final bool syncingDrives;
+
+  /// Opens the host's drive list. Standalone panels use their own picker.
+  final VoidCallback? openDrives;
+
+  /// Shows the same picture or emoji as the host's drive picker.
+  final Widget Function(String drive, double size)? driveAvatarBuilder;
+
+  /// Local sync summary for the current drive, in place of its generic label.
+  /// Rechecked while the panel is open. Must not contact the server.
+  final Future<String?> Function(String drive)? loadDriveStatus;
 
   /// The circle for an identity; its picture, emoji or initial by default.
   final Widget Function(AtomicIdentity? agent, double radius)? avatarBuilder;
@@ -113,6 +130,12 @@ class _AtomicUserPanelState extends State<AtomicUserPanel> {
   String? _peerId;
   String? _activeDrive;
   Map<String, String> _drives = {};
+  final _driveChanges = ValueNotifier(0);
+  int _driveRead = 0;
+  String? _driveStatus;
+  Timer? _nextStatus;
+  bool _readingDrives = false;
+  String? _driveError;
   int _loads = 0;
   StreamSubscription<AtomicIdentity?>? _watch;
 
@@ -129,6 +152,21 @@ class _AtomicUserPanelState extends State<AtomicUserPanel> {
   }
 
   @override
+  void didUpdateWidget(AtomicUserPanel oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.syncingDrives == widget.syncingDrives) return;
+    // The picker is on a separate route. Notify it after the panel rebuilds.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _loading) return;
+      if (widget.syncingDrives) {
+        _driveChanges.value++;
+      } else {
+        _readDrives();
+      }
+    });
+  }
+
+  @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     // The notes the backend writes (after a sign-in, an invite) use the
@@ -138,25 +176,31 @@ class _AtomicUserPanelState extends State<AtomicUserPanel> {
 
   @override
   void dispose() {
+    _nextStatus?.cancel();
     _watch?.cancel();
+    _driveChanges.dispose();
     _secretField.dispose();
     super.dispose();
   }
 
   Future<void> _load() async {
-    List<String> drives = const [];
     try {
       final agent = await _backend.getActiveAgent();
       final deviceName = await _backend.getDeviceName();
       final peerId = await _backend.getPeerId();
       if (!mounted) return;
+      final drive = _backend.getActiveDrive();
       // Show the panel now; a person with many drives must not wait for
       // every drive's name before seeing their own devices.
       setState(() {
+        if (_agent?.subject != agent?.subject || _activeDrive != drive) {
+          _driveStatus = null;
+        }
+        if (_agent?.subject != agent?.subject) _drives = {};
         _agent = agent;
         _deviceName = deviceName;
         _peerId = peerId;
-        _activeDrive = _backend.getActiveDrive();
+        _activeDrive = drive;
         _error = null;
         _loading = false;
         _loads++;
@@ -167,11 +211,7 @@ class _AtomicUserPanelState extends State<AtomicUserPanel> {
           if (mounted) setState(() => _linked = a);
         }, onError: (Object _) {});
       }
-      // Listing the drives reads each one, which is slow with many: after the
-      // panel is up.
-      drives = await _backend.listDrives();
-      if (!mounted) return;
-      setState(() => _drives = {for (final d in drives) d: _drives[d] ?? ''});
+      await _readDrives();
     } catch (e) {
       if (mounted) {
         setState(() {
@@ -181,18 +221,63 @@ class _AtomicUserPanelState extends State<AtomicUserPanel> {
         });
       }
     }
-    // Names fill in as they arrive, in parallel, each with a deadline.
-    await Future.wait([
-      for (final d in drives)
-        () async {
-          try {
-            final name = await _backend
-                .getDriveName(d)
-                .timeout(const Duration(seconds: 5));
-            if (mounted) setState(() => _drives[d] = name);
-          } catch (_) {}
-        }(),
-    ]);
+  }
+
+  // An acknowledgement can arrive after the host's sync job ends. Keep
+  // this read independent of drive names and the linked account.
+  Future<void> _readDriveStatus(int read) async {
+    _nextStatus?.cancel();
+    final drive = _activeDrive;
+    final load = widget.loadDriveStatus;
+    if (drive == null || load == null) return;
+    String? status;
+    try {
+      status = await load(drive);
+    } catch (_) {
+      // The drive switcher remains usable without local history.
+    }
+    if (!mounted || read != _driveRead) return;
+    if (_driveStatus != status) setState(() => _driveStatus = status);
+    _nextStatus = Timer(const Duration(seconds: 15), () => _readDriveStatus(read));
+  }
+
+  /// Keep the panel and an already open picker in step. A switch or sync
+  /// can start another read while names from the previous one are arriving.
+  Future<void> _readDrives() async {
+    final read = ++_driveRead;
+    unawaited(_readDriveStatus(read));
+    void update(VoidCallback change) {
+      if (!mounted || read != _driveRead) return;
+      setState(change);
+      _driveChanges.value++;
+    }
+
+    update(() {
+      _readingDrives = true;
+      _driveError = null;
+    });
+    try {
+      // When the host owns the picker, only the current drive needs a label.
+      final drives = widget.openDrives == null
+          ? await _backend.listDrives().timeout(const Duration(seconds: 30))
+          : [if (_activeDrive case final drive?) drive];
+      if (!mounted || read != _driveRead) return;
+      update(() => _drives = {for (final d in drives) d: _drives[d] ?? ''});
+      await Future.wait(drives.map((d) async {
+        try {
+          final name = await _backend
+              .getDriveName(d)
+              .timeout(const Duration(seconds: 5));
+          update(() => _drives[d] = name);
+        } catch (_) {
+          // A listed drive might not be on this device yet.
+        }
+      }));
+    } catch (e) {
+      update(() => _driveError = '$e');
+    } finally {
+      update(() => _readingDrives = false);
+    }
   }
 
   /// Follows the agent, so a name changed on another device shows without a
@@ -200,7 +285,13 @@ class _AtomicUserPanelState extends State<AtomicUserPanel> {
   void _follow() {
     _watch?.cancel();
     _watch = _backend.watchActiveAgent()?.listen((agent) {
-      if (mounted) setState(() => _agent = agent);
+      if (!mounted) return;
+      final changed = _agent?.subject != agent?.subject;
+      setState(() {
+        _agent = agent;
+        if (changed) _driveStatus = null;
+      });
+      if (changed) _readDrives();
     }, onError: (Object _) {});
   }
 
@@ -479,13 +570,14 @@ class _AtomicUserPanelState extends State<AtomicUserPanel> {
     if (_loading) return const Center(child: AtomicSpinner());
     final c = syncColors(context);
     final info = _info;
+    final error = _error ?? _driveError;
     return ListView(
       padding: const EdgeInsets.fromLTRB(SyncGap.l, SyncGap.xs, SyncGap.l, 32),
       children: [
-        if (_error != null)
+        if (error != null)
           Padding(
             padding: const EdgeInsets.only(bottom: SyncGap.m),
-            child: SyncNote(_error!,
+            child: SyncNote(error,
                 tone: SyncTone.error, icon: Icons.error_outline),
           ),
         _identity(c),
@@ -681,19 +773,43 @@ class _AtomicUserPanelState extends State<AtomicUserPanel> {
         ]),
       );
 
-  /// One row: the current drive. It opens a sheet to switch, so the page
-  /// is not a list of every drive.
+  String? get _driveProgress => widget.syncingDrives
+      ? t('Syncing…')
+      : _readingDrives
+          ? t('Loading')
+          : null;
+
+  /// Open the drive list from the current drive.
   Widget _workspaceSwitcher(AppColors c) {
     final active = _activeDrive;
+    final progress = _driveProgress;
+    final title = active != null
+        ? _driveLabel(active)
+        : progress ??
+            (_driveError == null ? t('No drive') : t('Could not load drives'));
     return Padding(
       padding: const EdgeInsets.only(top: SyncGap.l),
       child: SyncCard(divided: true, children: [
         SyncRow(
+          leading: active == null || widget.driveAvatarBuilder == null
+              ? null
+              : ExcludeSemantics(child: widget.driveAvatarBuilder!(active, 24)),
           icon: Icons.folder_outlined,
-          title: active == null ? t('No drive') : _driveLabel(active),
-          subtitle: t('Drive'),
-          trailing: Icon(Icons.expand_more, size: 24, color: c.textSecondary),
-          onTap: _pickWorkspace,
+          title: title,
+          subtitle: _driveStatus ?? t('Drive'),
+          trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+            if (progress != null)
+              ExcludeSemantics(
+                excluding: active == null,
+                child: AtomicSpinner(size: 20, semanticsLabel: progress),
+              ),
+            Icon(
+              widget.openDrives == null ? Icons.expand_more : Icons.chevron_right,
+              size: 24,
+              color: c.textSecondary,
+            ),
+          ]),
+          onTap: widget.openDrives ?? _pickWorkspace,
         ),
         if (_backend.inviteLink != null && active != null)
           SyncRow(
@@ -711,11 +827,33 @@ class _AtomicUserPanelState extends State<AtomicUserPanel> {
     );
   }
 
-  /// The drives that are on this device, each once. Listed drives that
-  /// have not been received (no name yet) are one line, not forty.
   Future<void> _pickWorkspace() async {
+    final picked = await showModalBottomSheet<String>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: syncColors(context).bgBody,
+      shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(12))),
+      builder: (ctx) => SafeArea(
+        child: ListenableBuilder(
+          listenable: _driveChanges,
+          builder: (ctx, _) => _driveChoices(ctx),
+        ),
+      ),
+    );
+    if (!mounted || picked == null) return;
+    if (picked.isEmpty) {
+      await _newWorkspace();
+    } else if (picked != _activeDrive) {
+      await _switch(picked);
+    }
+  }
+
+  /// Wait for all names before counting drives still missing on this device.
+  Widget _driveChoices(BuildContext ctx) {
     String key(String drive) =>
         drive.replaceFirst(RegExp(r'^(did:ad:|atomic:)'), '').split('?').first;
+    final progress = _driveProgress;
     final seen = <String>{};
     final shown = <String>[];
     var elsewhere = 0;
@@ -728,49 +866,51 @@ class _AtomicUserPanelState extends State<AtomicUserPanel> {
         elsewhere++;
       }
     }
-    final c = syncColors(context);
-    final picked = await showModalBottomSheet<String>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: c.bgBody,
-      shape: const RoundedRectangleBorder(
-          borderRadius: BorderRadius.vertical(top: Radius.circular(12))),
-      builder: (ctx) => SafeArea(
-        child: ListView(
-          shrinkWrap: true,
-          children: [
-            for (final d in shown)
-              SyncRow(
-                icon: d == _activeDrive
-                    ? Icons.radio_button_checked
-                    : Icons.radio_button_off,
-                title: _driveLabel(d),
-                onTap: () => Navigator.pop(ctx, d),
-              ),
-            if (elsewhere > 0)
-              SyncRow(
-                icon: Icons.cloud_download_outlined,
-                iconColor: c.textSecondary,
-                title: elsewhere == 1
-                    ? t('1 more drive not on this device yet')
-                    : t('{n} more drives not on this device yet',
-                        {'n': elsewhere}),
-              ),
-            SyncRow(
-              icon: Icons.add,
-              title: t('New drive'),
-              onTap: () => Navigator.pop(ctx, ''),
+    return ListView(
+      shrinkWrap: true,
+      children: [
+        if (progress != null)
+          Semantics(
+            liveRegion: true,
+            child: SyncRow(
+              title: progress,
+              trailing: const ExcludeSemantics(child: AtomicSpinner(size: 20)),
             ),
-          ],
+          )
+        else if (_driveError != null)
+          SyncRow(
+            icon: Icons.error_outline,
+            title: t('Could not load drives'),
+            trailing: TextButton(
+              onPressed: _readDrives,
+              child: Text(t('Try again')),
+            ),
+          )
+        else if (_drives.isEmpty)
+          SyncRow(icon: Icons.folder_outlined, title: t('No drive')),
+        for (final d in shown)
+          SyncRow(
+            icon: d == _activeDrive
+                ? Icons.radio_button_checked
+                : Icons.radio_button_off,
+            title: _driveLabel(d),
+            onTap: () => Navigator.pop(ctx, d),
+          ),
+        if (elsewhere > 0 && progress == null && _driveError == null)
+          SyncRow(
+            icon: Icons.cloud_download_outlined,
+            iconColor: syncColors(ctx).textSecondary,
+            title: elsewhere == 1
+                ? t('1 more drive not on this device yet')
+                : t('{n} more drives not on this device yet', {'n': elsewhere}),
+          ),
+        SyncRow(
+          icon: Icons.add,
+          title: t('New drive'),
+          onTap: () => Navigator.pop(ctx, ''),
         ),
-      ),
+      ],
     );
-    if (!mounted || picked == null) return;
-    if (picked.isEmpty) {
-      await _newWorkspace();
-    } else if (picked != _activeDrive) {
-      await _switch(picked);
-    }
   }
 }
 

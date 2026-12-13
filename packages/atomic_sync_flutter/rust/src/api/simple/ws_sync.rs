@@ -1,6 +1,6 @@
 //! WebSocket sync session for Flutter — mirrors browser `WSClient` + drive SUB.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -55,7 +55,7 @@ impl CommitTransport for SinkTransport {
 #[derive(Default)]
 #[flutter_rust_bridge::frb(ignore)]
 pub(crate) struct SyncSession {
-    client: Mutex<Option<Arc<WsClient>>>,
+    connection: Mutex<Option<Connection>>,
     sink: Mutex<Option<Arc<dyn CommitSink>>>,
     task: Mutex<Option<tokio::task::JoinHandle<()>>>,
     /// Forwards the presence hub's updates to the server.
@@ -63,6 +63,54 @@ pub(crate) struct SyncSession {
     origin: Mutex<Option<String>>,
     /// Drives a server refused (401/403) for an agent: not asked again.
     denied: Mutex<DeniedDrives>,
+}
+
+#[derive(Clone)]
+struct Connection {
+    client: Arc<WsClient>,
+    checks: Arc<DriveChecks>,
+}
+
+/// One set per authenticated connection. The session sends local writes as
+/// COMMIT, never SYNC_PUSH, so the only SYNC_OK we expect is a hash match
+/// for a drive we explicitly checked on this socket.
+struct DriveChecks {
+    agent: atomic_lib::Subject,
+    pending: Mutex<HashSet<String>>,
+}
+
+impl DriveChecks {
+    fn pending(&self) -> std::sync::MutexGuard<'_, HashSet<String>> {
+        self.pending.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    fn request(&self, id: &str, vvs: &HashMap<String, HashMap<String, i32>>) -> Vec<u8> {
+        let hash = atomic_lib::sync::engine::compute_drive_hash_v2(vvs);
+        self.pending().insert(id.to_owned());
+        protocol::encode_sync_sparse(id, &hash, vvs)
+    }
+
+    fn observe(&self, store: &atomic_lib::Db, msg: &WsMessage) {
+        let drive = match msg {
+            WsMessage::SyncOk { drive }
+            | WsMessage::SyncResend { drive }
+            | WsMessage::SyncDiff { drive, .. }
+            | WsMessage::SyncPush { drive, .. } => {
+                atomic_lib::Subject::from(drive.as_str()).pure_id()
+            }
+            // A connection-level refusal has no drive field. Stop waiting
+            // for these replies so a later message cannot count as success.
+            WsMessage::Error { request_id: 0, .. } => {
+                self.pending().clear();
+                return;
+            }
+            _ => return,
+        };
+        let requested = self.pending().remove(&drive);
+        if requested && matches!(msg, WsMessage::SyncOk { .. }) {
+            atomic_lib::host::drive_status::record_sync(store, &self.agent, &drive);
+        }
+    }
 }
 
 /// `http://host:9883` → `ws://host:9883/ws`
@@ -102,8 +150,8 @@ impl SyncSession {
         self.sink.lock().map(|g| g.is_some()).unwrap_or(false)
     }
 
-    fn client(&self) -> Result<Arc<WsClient>, String> {
-        self.client
+    fn connection(&self) -> Result<Connection, String> {
+        self.connection
             .lock()
             .map_err(|e| e.to_string())?
             .clone()
@@ -121,7 +169,7 @@ impl SyncSession {
                 handle.abort();
             }
         }
-        if let Ok(mut guard) = self.client.lock() {
+        if let Ok(mut guard) = self.connection.lock() {
             *guard = None;
         }
         if let Ok(mut guard) = self.sink.lock() {
@@ -178,18 +226,25 @@ impl SyncSession {
         let presence_handle = spawn_presence_forwarder(client.clone(), store);
         atomic_lib::host::presence::heartbeat(store);
 
-        let client_loop = client.clone();
+        let checks = Arc::new(DriveChecks {
+            agent: agent.subject,
+            pending: Mutex::default(),
+        });
+        let checks_loop = checks.clone();
+        let mut rx = client.subscribe();
         let store_loop = store.clone();
         let handle = tokio::spawn(async move {
-            let mut rx = client_loop.subscribe();
             loop {
                 match rx.recv().await {
                     Ok(msg) => {
+                        checks_loop.observe(&store_loop, &msg);
                         if let Err(e) = handle_ws_message(store_loop.as_ref(), msg).await {
                             tracing::warn!("[ws_sync] message error: {e}");
                         }
                     }
-                    Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
+                    Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {
+                        checks_loop.pending().clear();
+                    }
                     Err(_) => {
                         tracing::info!("[ws_sync] broadcast closed, exiting loop");
                         break;
@@ -198,8 +253,11 @@ impl SyncSession {
             }
         });
 
-        if let Ok(mut guard) = self.client.lock() {
-            *guard = Some(client.clone());
+        if let Ok(mut guard) = self.connection.lock() {
+            *guard = Some(Connection {
+                client: client.clone(),
+                checks,
+            });
         }
         if let Ok(mut guard) = self.sink.lock() {
             *guard = Some(Arc::new(client));
@@ -289,7 +347,7 @@ impl SyncSession {
     }
 
     async fn fetch_resource_state(&self, subject: &str) -> Result<Vec<u8>, String> {
-        let client = self.client()?;
+        let client = self.connection()?.client;
 
         let request_id = COMMIT_REQUEST_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let frame = protocol::encode_get(request_id, subject);
@@ -361,7 +419,7 @@ impl SyncSession {
         store: &atomic_lib::Db,
         drive: &str,
     ) -> Result<(), String> {
-        let client = self.client()?;
+        let client = self.connection()?.client;
         // A drive lives on the host in its URL; this session is one server.
         if let Some(origin) = self.origin() {
             if !drive_belongs_to_origin(drive, &origin) {
@@ -389,10 +447,25 @@ impl SyncSession {
         drive: &str,
     ) -> Result<(), String> {
         use atomic_lib::sync::engine;
-        let client = self.client()?;
+        let Connection { client, checks } = self.connection()?;
         let subject = atomic_lib::Subject::from(drive);
         let subjects = engine::collect_drive_subjects(store, &subject).await;
         let vvs = engine::build_drive_vvs(store, &subjects);
+        // A v2 hash includes both peer ids and counters. Send the full
+        // vectors too so a mismatch still catches up in a single round trip.
+        if client
+            .server_capabilities()
+            .iter()
+            .any(|c| c == protocol::CAP_SPARSE_SYNC)
+        {
+            let id = subject.pure_id();
+            let frame = checks.request(&id, &vvs);
+            if let Err(e) = client.send_binary(frame).await {
+                checks.pending().remove(&id);
+                return Err(err(e));
+            }
+            return Ok(());
+        }
         client
             .send_binary(engine::encode_catch_up(&subject.pure_id(), &vvs))
             .await
@@ -402,8 +475,9 @@ impl SyncSession {
     /// Post a commit JSON-AD over the open session.
     pub(crate) async fn post_commit(&self, commit_json: &str) -> Result<String, String> {
         let client = self
-            .client()
-            .map_err(|_| "WS session not open — call open_ws_sync first".to_string())?;
+            .connection()
+            .map_err(|_| "WS session not open — call open_ws_sync first".to_string())?
+            .client;
         let request_id = COMMIT_REQUEST_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         WsClient::post_commit(&client, request_id, commit_json)
             .await
@@ -606,6 +680,78 @@ impl DeniedDrives {
 
     fn clear(&mut self) {
         self.seen.clear();
+    }
+}
+
+#[cfg(test)]
+mod drive_status_tests {
+    use super::*;
+    use atomic_lib::{agents::ForAgent, host::drive_status::drive_sync_statuses, sync::engine};
+
+    #[tokio::test]
+    async fn only_a_requested_drive_hash_match_records_a_sync() {
+        let db = atomic_lib::Db::init_redb(None).await.unwrap();
+        let (agent, drive) = db.setup("Device").await.unwrap();
+        let id = atomic_lib::Subject::from(drive.as_str()).pure_id();
+        let checks = DriveChecks {
+            agent: agent.subject.clone(),
+            pending: Mutex::default(),
+        };
+        let recorded =
+            || drive_sync_statuses(&db, std::slice::from_ref(&drive)).unwrap()[&drive].last_sync_ms;
+        let ok = WsMessage::SyncOk {
+            drive: drive.clone(),
+        };
+        checks.observe(&db, &ok);
+        assert_eq!(recorded(), None, "unsolicited ack");
+
+        checks.request(&id, &HashMap::new());
+        checks.observe(
+            &db,
+            &WsMessage::SyncPush {
+                drive: drive.clone(),
+                entries: vec![],
+                last: true,
+            },
+        );
+        checks.observe(&db, &ok);
+        assert_eq!(recorded(), None, "a push does not establish a match");
+
+        checks.request(&id, &HashMap::new());
+        checks.observe(
+            &db,
+            &WsMessage::Error {
+                request_id: 0,
+                code: protocol::error_code::SYNC_REJECTED,
+                message: "Refused".into(),
+            },
+        );
+        checks.observe(&db, &ok);
+        assert_eq!(recorded(), None, "a refused check cannot succeed later");
+
+        let subjects = engine::collect_drive_subjects(&db, &drive.as_str().into()).await;
+        let frame = checks.request(&id, &engine::build_drive_vvs(&db, &subjects));
+        checks.observe(
+            &db,
+            &WsMessage::SyncOk {
+                drive: "atomic:other".into(),
+            },
+        );
+        assert_eq!(
+            recorded(),
+            None,
+            "request sent but no answer for this drive"
+        );
+        let responses = engine::handle_frame_for_caps(
+            &frame,
+            &db,
+            &mut ForAgent::AgentSubject(agent.subject),
+            engine::WireScheme::CANONICAL,
+        )
+        .await;
+        assert_eq!(responses, vec![protocol::encode_sync_ok(&id)]);
+        checks.observe(&db, &ok);
+        assert!(recorded().is_some());
     }
 }
 

@@ -1,13 +1,5 @@
 import { driveDisplayName } from '../../helpers/driveDisplayName';
-import {
-  dataBrowser,
-  useCanWrite,
-  useResource,
-  useStore,
-  useString,
-  useSubject,
-  useTitle,
-} from '@tomic/react';
+import { useCanWrite, useResource, useStore, useTitle } from '@tomic/react';
 import { Fragment, useEffect, useMemo, useState, type JSX } from 'react';
 import { styled } from 'styled-components';
 import { useSettings } from '../../helpers/AppSettings';
@@ -17,6 +9,7 @@ import { ResourceSideBar } from './ResourceSideBar/ResourceSideBar';
 import { SidebarSelectionProvider } from './ResourceSideBar/SidebarSelection';
 import { SideBarHeader } from './SideBarHeader';
 import { SimpleErrorBlock } from '../ErrorLook';
+import { DriveLoading, useDriveActivity } from '../Drives/DriveLoading';
 import { DriveSwitcher } from './DriveSwitcher';
 import { Row } from '@tomic/ui/components/Row';
 import { IconButton } from '@tomic/ui/components/IconButton/IconButton';
@@ -29,12 +22,11 @@ import { DropEdge } from './ResourceSideBar/DropEdge';
 import { SIDEBAR_CHILD_LIMIT, SideBarMoreRow } from './SideBarMoreRow';
 import { LoaderInline } from '@tomic/ui/components/Loader';
 import { QuickCreateRow } from '../NewInstanceButton';
-import { ResourceGlyph } from '../ResourceGlyph';
+import { DriveIcon } from '../Drives/DriveIcon';
 import { UiHint } from '../UiHint';
 import { useIsPrivateDrive } from '../../hooks/useIsPrivateDrive';
 import { useVisibleDriveChildren } from '../../hooks/useVisibleDriveChildren';
 import { paths } from '../../routes/paths';
-import { useSyncStatus } from './syncStatus';
 import { useHasPairedDevice } from '../../hooks/useHasPairedDevice';
 import { useVaultBackedUp } from '../../helpers/managed/useVaultBackedUp';
 
@@ -65,7 +57,7 @@ export function SideBarDrive({ onItemClick }: SideBarDriveProps): JSX.Element {
   const driveHierarchy = useMemo(() => [drive], [drive]);
   const navigate = useNavigateWithTransition();
   // Read through the status so the label follows sync turning on or off.
-  const syncStatus = useSyncStatus();
+  const { status: syncStatus, syncing } = useDriveActivity(drive);
   const onlyOnThisDevice =
     !!syncStatus.drive && store.isUnhostedDrive(syncStatus.drive);
   // "Only on this device" is a data-loss warning, so it shows only when it is
@@ -142,6 +134,8 @@ export function SideBarDrive({ onItemClick }: SideBarDriveProps): JSX.Element {
                   </Fragment>
                 );
               })
+            ) : syncing && !driveResource.error ? (
+              <DriveLoading syncing />
             ) : childrenLoading ? (
               <SideBarLoader />
             ) : driveResource.error ? (
@@ -286,11 +280,6 @@ function DriveTitleLink({
   const isPrivateDrive = useIsPrivateDrive(drive);
   const [currentSubject] = useCurrentSubject();
   const navigate = useNavigateWithTransition();
-  // A drive with its own emoji or icon shows that; the private drive is
-  // "home" by default, any other drive falls back to the class icon.
-  const [driveEmoji] = useString(driveResource, dataBrowser.properties.emoji);
-  const [driveIcon] = useSubject(driveResource, dataBrowser.properties.icon);
-  const hasCustomGlyph = !!(driveEmoji || driveIcon);
   const driveName = driveResource.isUnauthorized()
     ? 'Unauthorized'
     : driveDisplayName(driveResource.error ? undefined : title, drive);
@@ -309,11 +298,7 @@ function DriveTitleLink({
     >
       {showSidebarIcons && (
         <DriveGlyph aria-hidden>
-          {!hasCustomGlyph && isPrivateDrive ? (
-            '🏠'
-          ) : (
-            <ResourceGlyph resource={driveResource} />
-          )}
+          <DriveIcon resource={driveResource} isPrivate={isPrivateDrive} />
         </DriveGlyph>
       )}
       <DriveTitle data-testid='current-drive-title'>{driveName}</DriveTitle>

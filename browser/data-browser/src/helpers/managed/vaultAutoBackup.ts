@@ -51,6 +51,7 @@ import {
   keepUnhostedRestoreLocal,
   reopenRestoredDrive,
 } from '../driveData';
+import { startDriveTransfer } from '../driveTransfers';
 import { fetchPrivateDriveSubject } from '../privateDrive';
 import { asError, core, server, type Agent } from '@tomic/react';
 
@@ -746,6 +747,7 @@ export async function restoreFromVault(
   // Taken before the first request, so its pagehide listener is registered
   // while this document is still the live one. The catch reads it.
   const pageSignal = pageRequestSignal();
+  let finishTransfer: (() => void) | undefined;
   let sessionEnded = false;
   // The account this restore runs for, once known. `undefined` until then.
   let account: string | null | undefined;
@@ -829,6 +831,7 @@ export async function restoreFromVault(
       };
     }
 
+    finishTransfer = startDriveTransfer(agentSubject, driveSubject);
     const db = await deps.db(store);
 
     if (!db)
@@ -922,6 +925,7 @@ export async function restoreFromVault(
       error: asError(error),
     };
   } finally {
+    finishTransfer?.();
     unsubscribe();
     unsubscribeLogout();
   }

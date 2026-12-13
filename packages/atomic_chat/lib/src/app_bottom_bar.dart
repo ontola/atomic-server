@@ -9,6 +9,7 @@ import 'assistant_api.dart';
 import 'background_activity.dart';
 import 'chat_screen.dart';
 import 'feedback_dialog.dart';
+import 'drive_home.dart' show DriveAvatar, driveTitle;
 import 'home_sections.dart';
 import 'home_sections_dialog.dart' show homeSectionIcon;
 import 'models.dart';
@@ -658,8 +659,8 @@ class _SearchButtonState extends State<_SearchButton> {
       items: [
         const HoldFanItem('All drives', _allDrives, icon: Icons.search),
         for (final d in drives.take(_listDrives))
-          HoldFanItem(d.name.isEmpty ? 'Untitled drive' : d.name, d.subject,
-              emoji: d.emoji, icon: d.emoji == null ? driveIcon : null),
+          HoldFanItem(driveTitle(d), d.subject,
+              leading: DriveAvatar(drive: d, size: HoldMenuStyle.rowIcon)),
         const HoldFanItem('AI chats', _aiChats,
             icon: Icons.chat_bubble_outline),
         const HoldFanItem('Messages', _messages, icon: Icons.forum_outlined),

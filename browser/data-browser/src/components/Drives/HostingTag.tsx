@@ -2,8 +2,8 @@ import { styled } from 'styled-components';
 import type { JSX } from 'react';
 import type { DriveHostingKind } from '../../helpers/managed/driveHostingState';
 
-/** Where a drive is hosted: a short label, explained in its tooltip. The drive
- *  picker, the Drives settings and the drive page all show this one. */
+/** Where a drive is hosted: a short label, explained in its tooltip. Shown in
+ *  Drives settings and on the drive page. */
 export function HostingTag({
   hosting,
 }: {
@@ -20,6 +20,5 @@ const Tag = styled.span`
   display: inline-flex;
   align-items: center;
   font-size: 0.75rem;
-  color: ${p => p.theme.colors.textLight};
-  white-space: nowrap;
+  color: var(--menu-item-fg, ${p => p.theme.colors.textLight});
 `;

@@ -106,6 +106,7 @@ that moves data.
 | new account on Flutter mobile | another Flutter mobile | pairing code | ✅ |
 | new account on Flutter mobile | browser later | scan the browser's code — the always-on device it reads from — or push over WS | ✅ Iroh, or `syncDriveToServer` |
 | new account anywhere | atomicserver.eu later | device pushes up, then everything reads from there | ⚠️ untested |
+| backed up in browser or desktop | Flutter on another device | Link your atomic.place account, select Cloud Vault, then Download | ✅ native restore on demand using the same identity |
 | new account in browser A | browser B, no machine in common | Cloud Vault: A backs up, B restores at sign-in | ✅ needs an account; restores the backup, not live changes |
 | new account in browser A | browser B, no machine in common | WebRTC peer link, shared by invitation | ✅ both browsers open to exchange; offline edits reconcile when they meet |
 | new account in browser A | browser B, no account, no link | **nothing crosses** | ❌ by design: no backup, no link, nothing to carry it |
@@ -220,8 +221,8 @@ The hosting action explains Local, Vault and Server before an explicit “Agree
 and enable Cloud Server” action. The paired control plane requires consent
 version 1 and persists account, agent and server timestamp on the enrollment.
 Existing records retain unknown consent; no consent is inferred from a drive
-being present. Browser switcher rows carry compact service state labels, with
-one Storage and hosting action for details. Unknown cloud status stays explicit.
+being present. Hover over a drive in the browser switcher for its hosting
+status. Open Sync & devices for details. Unknown cloud status stays explicit.
 
 ### Plan steps and automatic hosting (2026-10-05)
 
@@ -289,8 +290,7 @@ Every screen that signs in to the account (the portal's sign-in page and its
 homepage panel, the app's sign-in and restore steps) renders the same
 `AccountSignIn` from `@tomic/service-ui`: Google, passkey, email link. The app
 adds only what the portal cannot do, pasting an agent secret. Native builds that
-cannot hold the account cookie link the device with a code instead. Flutter has
-no account sign-in yet.
+cannot hold the account cookie link the device with a code instead. Flutter supports email sign-in and device approval.
 
 ### Registering a Get started identity (2026-12-04)
 
@@ -350,7 +350,7 @@ Developer.
   synced elsewhere are lost, and that the workspace is not touched. Compress and
   Discard cannot free another device's history, because a snapshot only covers
   the devices its author imported; the device rows are the way to remove it.
-  The Flutter app has no storage view yet (no vault code exists there), so it
+  The Flutter app has no Vault storage management view yet, so it
   has no twin for this dialog. Cloud Server, once on, shows
   `CloudServerDetails`: the usage meter with "(see where space goes)", a line
   "N resources · Synced <ago>", and the drive's web address
@@ -402,6 +402,77 @@ Flutter Sync screen (`flutter/lib/screens/sync_screen.dart`,
 - **Pairing camera** (`scanner_frame.dart`): preview at the camera's aspect
   ratio, portrait on a portrait screen.
 
+### Flutter drive picker
+
+The drive header, the Home menu, the Drives panel’s full list and the profile
+all open the same sidebar view. On a phone it fills the screen above the bar.
+Hold the drive title or selector to switch to a recent drive, list all drives,
+start typing in search, or create a drive. Standalone settings panels without
+the app shell retain their own picker.
+
+The current drive has a check mark. A row changes the current drive. Its menu
+can open the drive page or remove the drive from the list. A confirmation
+shows the exact drive address. The private drive always stays listed. Switch
+away from the active drive before removing it. The host queues signed edits
+to the private drive and legacy agent lists and clears this device’s opened
+entry. The drive, resources and backups stay intact.
+
+### Drive list loading
+
+The picker and drive settings show “Loading drives…” while reading the list
+and “Syncing drives…” while a sync can add entries. Keep search and any
+available rows usable. Hold back empty results and starter content until the
+relevant work settles. An offline device can still show its local drives.
+
+Flutter watches the host's `sync` and `drives` jobs and reads the list again
+when the last job finishes. A failed list read offers a retry. Web and
+desktop wait for both the private drive and its saved list. They track
+WebSocket sync per drive, desktop pairing and manual sync, and Cloud Vault
+restores. Background reconnects inside the native daemon have no webview
+event. Ordinary saves and avatar loads do not start a drive spinner.
+
+### Status per drive
+
+Use the drive's own picture or emoji in the header, picker and drive settings.
+Flutter reuses the active drive's avatar on Sync and in the hold menus. An
+account emoji can stand in for a drive that hasn't been loaded yet.
+
+Keep the picker compact. A clock on the drive icon indicates waiting changes.
+An exclamation mark takes precedence when a change is blocked. Hover over a
+row in the browser or hold the drive icon in Flutter for details. Keep drive
+names searchable and show download progress while a restore is running.
+
+The Sync page shows the active drive's history and counts. Use the existing
+device or server entry in web and Tauri, the current drive in Flutter, and
+the Cloud Vault row for backups. A confirmed exchange can be followed by
+more edits. A Vault backup or restore does not confirm a live exchange.
+Use local time and match drives by canonical subject, including older aliases.
+
+- **Last sync** records a completed exchange on this device. Flutter stores
+  the time per agent and drive in the local database. A completed Iroh
+  exchange, successful replication or a matching sparse WebSocket hash
+  qualifies. A subscription, an individual write and an unanswered request
+  do not. A previous success remains visible after a failed attempt.
+- **Last server sync** in the browser waits for outstanding upload
+  acknowledgements and the final local database flush. The browser remembers
+  the time for the signed-in agent, server and drive when storage is available.
+  This history never satisfies a live query's sync requirement. Tauri labels
+  a check against its embedded server **Last local sync**. This tells us
+  nothing about other devices.
+- **Vault backup** uses the latest eligible backup timestamp in the linked
+  account. A missing or unreachable catalog leaves the local list usable.
+  The list does not start a backup or restore to determine this time.
+- **Pending** and **blocked** count distinct resources awaiting delivery or
+  parked after a refusal. Unknown counts and zero counts have no badge. A
+  missing badge gives no assurance that every device is up to date.
+
+Web and desktop share `useDriveSyncLabels` between the tooltips and Sync
+settings. Flutter asks `drive_sync_statuses` for the whole local list in
+the picker and for the active drive on the Sync page. Both views refresh
+while open to catch late acknowledgements. These reads stay local.
+The empty Home preview keeps a download mounted while the native import
+updates the drive list.
+
 ### Background sync on the phone (2026-12-03)
 
 The Flutter app registers one periodic task (`flutter/lib/atomic/background_sync.dart`,
@@ -441,8 +512,41 @@ The card says "Data size unknown" instead of guessing.
 ### Flutter email sign-in
 
 On a fresh install, Sign in lets the person request an email directly from
-the portal. Android opens the HTTPS sign-in link in the app. If the browser
-gets it first, the portal offers Open Android app before using the link.
+the portal. Android opens the HTTPS sign-in link in the app when the domain
+is verified or the user has selected that app for the domain. If the browser
+opens instead, finish signing in there, then use **Sign in with atomic.place**
+and **Open in your browser** in Flutter to approve the device.
 After account confirmation Flutter recovers the identity and opens its drive.
 An account without assisted recovery still needs its secret. Browser pairing
 remains available as a separate sign-in method.
+
+
+### Cloud Vault in the Flutter drive picker
+
+- After an explicit sign-in, Home reads the local drive list and the active
+  drive's children. When the only drive is empty, the user sees **Loading
+  drives…** during discovery, then up to three available backups or the option
+  to link their account. A personal drive's empty local copy can still be
+  restored from its own backup. Confirming an email link while Home is open
+  refreshes the list. An ordinary cold start stays local until **Find your
+  drives** is tapped. **New** remains available throughout.
+- The unified Flutter picker (`DriveSwitcherContent`) shows local drives
+  immediately. A linked account adds its
+  catalog and Cloud Vault enrollments. The browser equivalents are
+  `useAccountDriveCatalog` and `VaultRestoreAction`. The app reads the catalog
+  without uploading its own drive names. Local entries win over aliases.
+  Removal markers hide old pointers while keeping the active drive reachable.
+- **Link your atomic.place account** uses the current identity if the account
+  recognizes it. Otherwise the person can approve the device as in Settings.
+  The account list only helps find drives. Catalog membership grants no access.
+- **Cloud Vault** filters the list to backups available to download. **Download**
+  retrieves the selected backup, including files, through signed URLs. The
+  Flutter host (`flutter/lib/atomic/account_drives.dart`) stages ciphertext
+  in a temporary directory. `atomic_lib::host::vault` verifies the signed-in
+  identity, unwraps the key, checks the selected drive in an isolated store
+  and merges the history into the local database. A missing attachment gets
+  a warning. A failed transfer can be retried. Leaving the picker prevents
+  a late navigation when the download finishes.
+- The native app restores the backed-up state on request. Subsequent live
+  changes still depend on device or server sync. This flow never rolls the
+  shared drive back to an earlier snapshot.

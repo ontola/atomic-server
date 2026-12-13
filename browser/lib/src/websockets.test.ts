@@ -13,6 +13,7 @@ import {
   EphemeralKind,
   Flags,
   encodeBlobResponse,
+  encodeSyncPush,
 } from './ws-v2.js';
 import {
   decodeHelloCaps,
@@ -150,6 +151,118 @@ describe('WSClient handshake', () => {
     vi.useRealTimers();
   });
 
+  it.each([true, false])(
+    'only trusts the local index if the last chunk was flushed (success = %s)',
+    async success => {
+      const { client, socket, store } = await connectedClient();
+      const drive = 'atomic:workspace';
+      const flush = vi.fn(async () => {
+        if (!success) throw new Error('test flush failure');
+      });
+      store.setClientDb({
+        isReady: true,
+        waitForReady: async () => true,
+        flush,
+      } as unknown as ClientDbWorker);
+
+      try {
+        store.startDriveSync(drive);
+        socket.receive(encodeSyncPush(drive, [], true));
+        await vi.waitFor(() => assert(flush).toHaveBeenCalled());
+        await Promise.resolve();
+        assert(store.hasCompletedDriveSyncFor(drive)).toBe(success);
+        assert(!!store.getDriveSyncStatus(drive).lastSuccessfulSync).toBe(
+          success,
+        );
+      } finally {
+        client.close();
+      }
+    },
+  );
+
+  it('keeps a failed local write separate from another drive’s successful flush', async () => {
+    const { client, socket, store } = await connectedClient();
+    const first = 'atomic:first';
+    const other = 'atomic:other';
+    store.setClientDb({
+      flush: async () => undefined,
+    } as unknown as ClientDbWorker);
+    store.startDriveSync(first);
+    store.startDriveSync(other);
+    vi.spyOn(store, 'applyDriveUpdate').mockRejectedValueOnce(
+      new Error('put failed'),
+    );
+    socket.receive(
+      encodeSyncPush(
+        first,
+        [{ subject: 'atomic:item', loroBytes: new Uint8Array() }],
+        true,
+      ),
+    );
+    socket.receive(encodeSyncPush(other, [], true));
+    await vi.waitFor(() =>
+      assert(store.hasCompletedDriveSyncFor(other)).toBe(true),
+    );
+    assert(store.hasCompletedDriveSyncFor(first)).toBe(false);
+    assert(store.activeDriveSync(first)).toBeUndefined();
+    assert(store.getDriveSyncStatus(first).lastSuccessfulSync).toBeUndefined();
+    assert(store.getDriveSyncStatus(other).lastSuccessfulSync).toBeDefined();
+    client.close();
+  });
+
+  it('discards the previous worker’s late flush even after reattachment', async () => {
+    const { client, socket, store } = await connectedClient();
+    const drive = 'atomic:drive';
+    const gate = Promise.withResolvers<void>();
+    const db = {
+      flush: vi.fn(() => gate.promise),
+    } as unknown as ClientDbWorker;
+    store.setClientDb(db);
+    store.startDriveSync(drive);
+    socket.receive(encodeSyncPush(drive, [], true));
+    await vi.waitFor(() => assert(db.flush).toHaveBeenCalled());
+    store.setClientDb(undefined);
+    store.setClientDb(db);
+    const fresh = store.startDriveSync(drive);
+    gate.resolve();
+    await gate.promise;
+    assert(store.activeDriveSync(drive)).toBe(fresh);
+    assert(store.getDriveSyncStatus(drive).lastSuccessfulSync).toBeUndefined();
+    client.close();
+  });
+
+  it('waits for each upload ACK and ignores an ACK after a refusal', async () => {
+    const { client, socket, store } = await connectedClient();
+    const drive = 'did:ad:drive';
+    store.setDrive(drive);
+    const bytes = new TextEncoder().encode(drive);
+    const ack = new Uint8Array([Tag.SYNC_OK, 0, bytes.length, ...bytes]);
+    const round = store.startDriveSync('atomic:drive');
+    round.uploads = 2;
+    socket.receive(ack);
+    assert(store.hasCompletedDriveSyncFor(drive)).toBe(false);
+    assert(store.getDriveSyncStatus(drive).lastSuccessfulSync).toBeUndefined();
+    socket.receive(ack);
+    assert(store.getSyncStatus().lastDriveSync?.drive).toBe(drive);
+    const confirmed = store.getDriveSyncStatus(drive).lastSuccessfulSync;
+    assert(confirmed).toBeDefined();
+    store.startDriveSync(drive).uploads = 1;
+    socket.receive(
+      encodeError(
+        0,
+        ErrorCode.SYNC_REJECTED,
+        'SYNC_PUSH rejected for drive atomic:drive: quota',
+      ),
+    );
+    socket.receive(ack);
+    assert(store.hasCompletedDriveSyncFor(drive)).toBe(false);
+    assert(store.getSyncStatus().lastDriveSyncError?.drive).toBe(drive);
+    assert(store.getDriveSyncStatus(drive).lastSuccessfulSync).toEqual(
+      confirmed,
+    );
+    client.close();
+  });
+
   it.each([
     'atomic:workspace',
     'did:ad:workspace',
@@ -157,6 +270,7 @@ describe('WSClient handshake', () => {
   ])('attributes a rejected sync to the complete subject %s', async drive => {
     const { client, socket, store } = await connectedClient();
     vi.spyOn(console, 'error').mockImplementation(() => {});
+    store.startDriveSync(drive);
     const failed = vi.spyOn(store, 'failDriveSync');
     const message = `SYNC_PUSH rejected for drive ${drive}: not enrolled`;
     socket.receive(encodeError(0, ErrorCode.SYNC_REJECTED, message));
@@ -167,6 +281,22 @@ describe('WSClient handshake', () => {
         ErrorCode.SYNC_REJECTED,
       ),
     );
+    client.close();
+  });
+
+  it('ends the matching sync on a refused probe, but not a refused subscription', async ({
+    expect,
+  }) => {
+    const { client, socket, store } = await connectedClient();
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    store.startDriveSync('atomic:drive');
+    const refuse = (message: string) =>
+      socket.receive(encodeError(0, ErrorCode.UNAUTHORIZED_READ, message));
+    refuse('SUBSCRIBE refused for did:ad:drive: denied');
+    expect(store.getSyncStatus().syncingDrives).toEqual(['atomic:drive']);
+    refuse('SYNC refused for did:ad:drive: denied');
+    expect(store.getSyncStatus().syncingDrives).toEqual([]);
+    expect(store.getSyncStatus().syncInProgress).toBe(false);
     client.close();
   });
 
@@ -703,6 +833,7 @@ describe('WSClient drive sync probe', () => {
   }) => {
     const { client, socket, store } = await connectedClient();
     vi.spyOn(store, 'computeDriveSyncState').mockImplementation(async () => {
+      expect(store.getSyncStatus().syncingDrives).toEqual(['atomic:drive']);
       socket.readyState = 3;
 
       return {
@@ -716,6 +847,7 @@ describe('WSClient drive sync probe', () => {
       client as unknown as { startVVSync: (drive: string) => Promise<void> }
     ).startVVSync('did:ad:drive');
     expect(framesWithTag(socket, Tag.SYNC)).toHaveLength(0);
+    expect(store.getSyncStatus().syncingDrives).toEqual([]);
     client.close();
   });
 
@@ -810,6 +942,7 @@ describe('WSClient drive sync probe', () => {
       client as unknown as { startVVSync: (d: string) => Promise<void> }
     ).startVVSync('did:ad:drive');
 
+    expect(store.getSyncStatus().syncingDrives).toEqual(['atomic:drive']);
     const syncs = framesWithTag(socket, Tag.SYNC);
     expect(syncs).toHaveLength(1);
     const frame = syncs[0];
@@ -840,20 +973,16 @@ describe('WSClient legacy scheme sync', () => {
   });
 
   it('uses legacy nested subjects in the full sync', async () => {
-    const { client, socket } = await connectedClient();
+    const { client, socket, store } = await connectedClient();
     const internal = client as unknown as {
-      _pendingSyncState: Map<string, unknown>;
       sendFullSyncState: (drive: string) => void;
     };
-    internal._pendingSyncState.set('atomic:drive', {
-      state: {
-        drive: 'atomic:drive',
-        driveHash: 'hash',
-        peers: ['1'],
-        resources: { 'atomic:doc': [1] },
-      },
-      current: () => true,
-    });
+    store.startDriveSync('atomic:drive').probe = {
+      drive: 'atomic:drive',
+      driveHash: 'hash',
+      peers: ['1'],
+      resources: { 'atomic:doc': [1] },
+    };
     internal.sendFullSyncState('did:ad:drive');
     const frame = framesWithTag(socket, Tag.SYNC).at(-1)!;
     const dl = (frame[1] << 8) | frame[2];
@@ -873,6 +1002,7 @@ describe('WSClient legacy scheme sync', () => {
       'https://atomicdata.dev/properties/name',
       'offline edit',
     );
+    store.startDriveSync('atomic:drive');
     await (
       client as unknown as { handleSyncDiff: (diff: unknown) => Promise<void> }
     ).handleSyncDiff({
@@ -1614,6 +1744,7 @@ describe('WSClient SYNC_DIFF and the outbox', () => {
       },
     );
 
+    store.startDriveSync('atomic:drive');
     await (
       client as unknown as {
         handleSyncDiff: (d: unknown) => Promise<void>;

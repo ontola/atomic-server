@@ -4,6 +4,7 @@ import { styled } from 'styled-components';
 import { Button } from '@components/Button';
 import { Card } from '@components/Card';
 import { DriveRow, useDriveEntries } from '@components/Drives/DriveRow';
+import { DriveLoading } from '@components/Drives/DriveLoading';
 import { useDriveMenu } from '@components/Drives/DriveMenu';
 import { ErrorLook } from '@components/ErrorLook';
 import { Column, Row } from '@components/Row';
@@ -47,7 +48,7 @@ function DriveLists(): JSX.Element {
   const [showDriveUrl, setShowDriveUrl] = useState(false);
   // Every drive, in the drive picker's order and with its labels: the picker
   // shows the first ten of this same list.
-  const { entries } = useDriveEntries();
+  const { entries, loading, syncing } = useDriveEntries();
   const { openMenu, menu } = useDriveMenu();
 
   function handleSetDrive(url: string) {
@@ -68,7 +69,7 @@ function DriveLists(): JSX.Element {
     <SettingsSection
       label='My drives'
       initialState
-      childSearchKeywords='private drive star saved open url did recent remove delete'
+      childSearchKeywords={settingsKeywords.drive}
     >
       <Column gap='0.75rem'>
         {/* The URL field stays hidden until asked for: it is the rarer of
@@ -119,7 +120,12 @@ function DriveLists(): JSX.Element {
           </div>
         )}
         <ContainerCard data-testid='my-drives'>
-          <List role='radiogroup' aria-label='Drives'>
+          {(loading || syncing) && <DriveLoading list syncing={syncing} />}
+          <List
+            role='radiogroup'
+            aria-label='Drives'
+            aria-busy={loading || syncing}
+          >
             {entries.map(entry => (
               <DriveRow
                 key={entry.subject}

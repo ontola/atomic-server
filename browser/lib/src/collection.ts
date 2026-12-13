@@ -1302,7 +1302,7 @@ export class Collection {
     // not queue a query behind the sync's writes first.
     if (
       this.store.serverConnected &&
-      this.store.isDriveSyncPulling() &&
+      this.store.isDriveSyncPulling(drive) &&
       !this.store.hasCompletedDriveSyncFor(drive)
     ) {
       return 'no-db';
@@ -1358,7 +1358,7 @@ export class Collection {
     // The sync may have started pulling while the query ran.
     if (
       this.store.serverConnected &&
-      this.store.isDriveSyncPulling() &&
+      this.store.isDriveSyncPulling(drive) &&
       !this.store.hasCompletedDriveSyncFor(drive)
     ) {
       return 'no-db';

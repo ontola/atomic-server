@@ -4,6 +4,11 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 ## UNRELEASED
 
+- Sync & devices shows the active drive’s last confirmed sync, Cloud Vault backup and pending or blocked changes. Desktop distinguishes local sync from server sync. The compact switcher uses the same drive icon as the sidebar and settings. Hover over a drive for details.
+- Web and desktop drive pickers and settings show when drives are loading or syncing. You can open drives as they arrive, and empty lists and search results wait for the sync to finish.
+- The web and desktop drive pickers show where a drive is hosted on hover. Settings > Drives keeps that information visible for every drive.
+- When you change local databases, the browser checks empty tables against the server until the new database has synced. A failed local write or a pending upload no longer appears as a completed drive sync.
+
 ## [v0.41.4] - 2026-12-13
 
 - Ollama: an answer without a model list (an error, another server) no longer crashes the model picker with "Error loading resource". It shows what went wrong, and when Ollama cannot be reached it names the `OLLAMA_ORIGINS` value this app needs (`tauri://localhost` in the macOS desktop app). An error status from Ollama counts as an error, and a URL with a trailing slash works.

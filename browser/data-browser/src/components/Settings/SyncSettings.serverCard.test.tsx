@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 // @wc-ignore-file
 import React from 'react';
+import type { DriveSyncStatus } from '@tomic/lib';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render, screen } from '@testing-library/react';
 import { ThemeProvider } from 'styled-components';
@@ -26,15 +27,20 @@ function renderCard({
   managed,
   refused,
   cloudEnrolled,
+  sync = { syncing: false },
+  server = SERVER,
 }: {
   managed: boolean;
   refused: boolean;
   cloudEnrolled: boolean | null;
+  sync?: DriveSyncStatus;
+  server?: string;
 }) {
   store = {
     isUnhostedDrive: () => false,
     isLiveSyncedDrive: () => true,
     isDriveRefusedByServer: () => refused,
+    getDriveSyncStatus: vi.fn(() => sync),
     disconnect: vi.fn(),
     reconnect: vi.fn(),
   };
@@ -42,7 +48,7 @@ function renderCard({
   return render(
     <ThemeProvider theme={buildTheme(false, '#1b50d8')}>
       <ServerCard
-        server={SERVER}
+        server={server}
         status={
           {
             serverUrl: SERVER,
@@ -69,6 +75,41 @@ const checkbox = () =>
   screen.queryByRole('checkbox', { name: 'Sync this drive with this server' });
 
 afterEach(cleanup);
+
+it('shows confirmed history and open changes together on the active server', () => {
+  const timestamp = Date.UTC(2026, 10, 5, 9);
+  const when = new Date(timestamp).toLocaleString('en', {
+    dateStyle: 'medium',
+    timeStyle: 'short',
+  });
+  const sync = {
+    syncing: false,
+    lastSuccessfulSync: { drive: DRIVE, timestamp, count: 21 },
+    pendingDirtyCount: 2,
+    blockedCount: 1,
+  };
+  const options = {
+    managed: false,
+    refused: false,
+    cloudEnrolled: false,
+    sync,
+  };
+  const active = renderCard(options);
+  expect(store.getDriveSyncStatus).toHaveBeenCalledWith(
+    DRIVE,
+    expect.objectContaining({ drive: DRIVE }),
+  );
+  expect(active.container.textContent).toContain(`Last server sync ${when}`);
+  expect(active.container.textContent).toContain('2 changes pending');
+  expect(active.container.textContent).toContain('1 change blocked');
+  active.unmount();
+
+  const other = renderCard({ ...options, server: 'https://other.example.com' });
+  expect(store.getDriveSyncStatus).not.toHaveBeenCalled();
+  expect(other.container.textContent).not.toMatch(
+    /Last server sync|pending|blocked/,
+  );
+});
 
 describe('the server card for a drive the managed node does not host', () => {
   it.each([

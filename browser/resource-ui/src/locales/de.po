@@ -559,12 +559,10 @@ msgid "Required field."
 msgstr "Pflichtfeld."
 
 #. 0: e instanceof PairingEnvelopeError ? e.message \\: e
-#. 0: data.error
-#. 0: e
+#. 0: e instanceof Error ? e.message \\: e
 #. 0: JSON.stringify(error)
 #. 0: searchError.message
 #. 0: resource.error.message
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 #: src/components/forms/Field.tsx
@@ -3634,7 +3632,9 @@ msgstr "Das Modell für generative Funktionen verwendet einen nicht verfügbaren
 msgid "{0} changes could not sync (no access)"
 msgstr "{0} Änderungen konnten nicht synchronisiert werden (kein Zugriff)"
 
+#. 0: pendingDirtyCount
 #. 0: status.pendingDirtyCount
+#: ../data-browser/src/components/Drives/useDriveSyncLabels.ts
 #: ../data-browser/src/components/SideBar/syncStatus.tsx
 msgid "{0} changes pending"
 msgstr "{0} ausstehende Änderungen"
@@ -3862,11 +3862,6 @@ msgstr "Alle deine Laufwerke anzeigen und organisieren."
 msgid "My drives"
 msgstr "Meine Laufwerke"
 
-#. 0: status.lastDriveSync.count.toLocaleString()
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "{0} resources · stored locally"
-msgstr "{0} Ressourcen · lokal gespeichert"
-
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "Embedded server · stored locally"
 msgstr "Eingebetteter Server · lokal gespeichert"
@@ -3884,6 +3879,8 @@ msgstr "Nur auf dem Server · kein lokaler Cache"
 msgid "{0}% used"
 msgstr "{0}% belegt"
 
+#: ../data-browser/src/components/Drives/DriveLoading.tsx
+#: ../data-browser/src/components/Drives/useDriveSyncLabels.ts
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
@@ -5328,18 +5325,12 @@ msgstr "{0} Ressourcen"
 msgid "{0} of {1}"
 msgstr "{0} von {1}"
 
-#. 0: syncedAgo
 #. 0: formatTimeAgo(new Date(lastSynced)) ?? 'just now'
 #. 0: formatTimeAgo(new Date(peer.lastSeen)) ?? 'just now'
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "Synced {0}"
 msgstr "Synchronisiert {0}"
-
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "Synced just now"
-msgstr "Gerade synchronisiert"
 
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "This server"
@@ -5753,10 +5744,6 @@ msgstr "Vault wird eingerichtet"
 #: ../data-browser/src/helpers/managed/driveHostingState.ts
 msgid "Vault paused"
 msgstr "Vault pausiert"
-
-#: ../data-browser/src/components/SideBar/DriveSwitcher.tsx
-msgid "Storage and hosting"
-msgstr "Speicherung und Hosting"
 
 #: ../data-browser/src/components/SideBar/AccountMenu.tsx
 #: ../data-browser/src/components/SideBar/FeedbackButton.tsx
@@ -6292,6 +6279,7 @@ msgstr "Vorlage {0} verwenden"
 #: ../data-browser/src/chunks/PluginRuns/PluginPage.tsx
 #: ../data-browser/src/chunks/PluginRuns/PluginRunHistory.tsx
 #: ../data-browser/src/components/AppSetup/AppSetupForm.tsx
+#: ../data-browser/src/components/Drives/DriveLoading.tsx
 #: ../data-browser/src/routes/NewResource/NewRoute.tsx
 #: ../data-browser/src/routes/SendIdentityRoute.tsx
 msgid "Loading…"
@@ -10770,11 +10758,6 @@ msgstr "Kein weiteres Gerät muss eingeschaltet sein"
 msgid "Nothing backed up to {0} yet"
 msgstr "Noch nichts bei {0} gesichert"
 
-#. 0: formatTimeAgo(new Date(enrollment.last_backup_at * 1000)) ?? 'just now'
-#: ../data-browser/src/components/Vault/VaultPanel.tsx
-msgid "Backed up {0}"
-msgstr "Gesichert {0}"
-
 #. 0: PRODUCT_NAME
 #: ../data-browser/src/components/Vault/VaultPanel.tsx
 msgid "Backed up to {0}"
@@ -13135,6 +13118,7 @@ msgid "This secret belongs to a different agent. Paste the secret you just saved
 msgstr "Dieses Secret gehört zu einem anderen Agenten. Füge das Secret ein, das du gerade für dieses Konto gespeichert hast."
 
 #: ../data-browser/src/actions/appActions.ts
+#: ../data-browser/src/components/SideBar/DriveSwitcher.tsx
 #: ../data-browser/src/routes/AppSettings.tsx
 msgid "Sync & devices"
 msgstr "Synchronisierung und Geräte"
@@ -14494,6 +14478,7 @@ msgid "Cloud Vault, Cloud Server, your plan and connecting a device."
 msgstr "Cloud Vault, Cloud Server, dein Tarif und ein Gerät verbinden."
 
 #: ../data-browser/src/components/Drives/DriveRow.tsx
+#: ../data-browser/src/components/SideBar/DriveSwitcher.tsx
 msgid "Current drive"
 msgstr "Aktuelles Laufwerk"
 
@@ -14531,10 +14516,6 @@ msgstr "{0} löschen?"
 #: ../data-browser/src/components/Settings/AccountSettings.tsx
 msgid "Security"
 msgstr "Sicherheit"
-
-#: ../data-browser/src/components/SideBar/DriveSwitcher.tsx
-msgid "Local stays on your devices. Vault is encrypted backup. Cloud server hosts a readable copy. Remote is another connected server."
-msgstr "Lokal bleibt auf deinen Geräten. Vault ist ein verschlüsseltes Backup. Ein Cloud-Server hostet eine lesbare Kopie. Extern ist ein anderer verbundener Server."
 
 #: ../data-browser/src/helpers/managed/driveHostingState.ts
 msgid "Cloud server"
@@ -14611,6 +14592,7 @@ msgstr "Eine lesbare Kopie dieses Laufwerks wird auf atomic.place gehostet, dami
 #: ../data-browser/src/helpers/managed/driveHostingState.ts
 msgid "The cloud server for this drive on atomic.place reports a state this app does not know."
 msgstr "Der Cloud-Server für dieses Laufwerk auf atomic.place meldet einen Status, den diese App nicht kennt."
+
 #: ../data-browser/src/helpers/loroCrash.tsx
 msgid "This tab ran into an error and can no longer save changes. Reload the page to continue."
 msgstr "In diesem Tab ist ein Fehler aufgetreten, und Änderungen können nicht mehr gespeichert werden. Lade die Seite neu, um fortzufahren."
@@ -14628,3 +14610,53 @@ msgstr "Der Server unter {0} hat geantwortet, aber nicht mit einer Liste von Oll
 #: ../data-browser/src/chunks/AI/ModelSelect/OllamaModelSelector.tsx
 msgid "Could not reach Ollama at {0}. Check that it is running and accepts requests from this app. Set this in the environment of Ollama and restart it:{1} <0/>"
 msgstr "Ollama unter {0} ist nicht erreichbar. Prüfe, ob Ollama läuft und Anfragen von dieser App annimmt. Setze dies in der Umgebung von Ollama und starte es neu:{1} <0/>"
+
+#: ../data-browser/src/components/Drives/DriveLoading.tsx
+msgid "Syncing drives…"
+msgstr "Laufwerke werden synchronisiert …"
+
+#: ../data-browser/src/components/Drives/DriveLoading.tsx
+msgid "Loading drives…"
+msgstr "Laufwerke werden geladen …"
+
+#: ../data-browser/src/components/Drives/useDriveSyncLabels.ts
+msgid "Local sync failed"
+msgstr "Lokale Synchronisierung fehlgeschlagen"
+
+#: ../data-browser/src/components/Drives/useDriveSyncLabels.ts
+msgid "Server sync failed"
+msgstr "Synchronisierung mit dem Server fehlgeschlagen"
+
+#. 0: blockedCount
+#: ../data-browser/src/components/Drives/useDriveSyncLabels.ts
+msgid "{0} changes blocked"
+msgstr "{0} Änderungen blockiert"
+
+#. 0: when
+#: ../data-browser/src/components/Drives/useDriveSyncLabels.ts
+msgid "Last local sync {0}"
+msgstr "Letzte lokale Synchronisierung am {0}"
+
+#. 0: when
+#: ../data-browser/src/components/Drives/useDriveSyncLabels.ts
+msgid "Last server sync {0}"
+msgstr "Letzte Synchronisierung mit dem Server am {0}"
+
+#: ../data-browser/src/components/Drives/useDriveSyncLabels.ts
+msgid "No server sync confirmed"
+msgstr "Noch keine Synchronisierung mit dem Server bestätigt"
+
+#. 0: time(timestamp)
+#: ../data-browser/src/components/Drives/useDriveSyncLabels.ts
+msgid "Last Vault backup {0}"
+msgstr "Letzte Vault-Sicherung am {0}"
+
+#. 0: blockedCount
+#: ../data-browser/src/components/Drives/useDriveSyncLabels.ts
+msgid "{0} change blocked"
+msgstr "{0} Änderung blockiert"
+
+#. 0: pendingDirtyCount
+#: ../data-browser/src/components/Drives/useDriveSyncLabels.ts
+msgid "{0} change pending"
+msgstr "{0} ausstehende Änderung"

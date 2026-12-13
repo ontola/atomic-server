@@ -164,6 +164,10 @@ class ShellController extends ChangeNotifier {
     } else {
       goHome();
     }
+    if (section == HomeSection.drives) {
+      driveSwitcher.value = true;
+      return;
+    }
     sectionRequest.value =
         (section: section, n: (sectionRequest.value?.n ?? 0) + 1);
   }
@@ -244,6 +248,10 @@ class ShellController extends ChangeNotifier {
 
   /// The drive search looks in; the home updates it.
   final ValueNotifier<String> drive;
+
+  /// Metadata read by Home, shared with the Sync page in this account's shell.
+  /// [drive] may change before the corresponding metadata is available.
+  final ValueNotifier<DriveInfo?> activeDriveInfo = ValueNotifier(null);
 
   /// Whom the app follows (see [FollowController]).
   final follow = FollowController();
@@ -585,6 +593,7 @@ class ShellController extends ChangeNotifier {
     _identityTimer?.cancel();
     lead.dispose();
     drive.dispose();
+    activeDriveInfo.dispose();
     identity.dispose();
     list.dispose();
     activity.dispose();

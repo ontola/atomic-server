@@ -9,6 +9,11 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 // These functions are ignored because they are not marked as `pub`: `catch_up_listed_drives`, `db_event_to_json`, `dial_all`, `drive_resource_exists`, `failure_summary`, `fetch_other_drive`, `follow_listed_drives`, `live_and_paired_ids`, `pkarr_peers`, `resume_session_on`, `same_drive`, `short_id`, `sync_connectivity_inner`, `sync_now_report`, `sync_one`, `sync_peers`, `try_auto_peer_sync`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `PkarrOutcome`, `SyncConnectivityReport`
 
+/// Local sync history and pending resource counts, keyed by the requested
+/// drive subjects. Each value has nullable lastSyncMs, pendingChanges and blockedChanges.
+Future<String> driveSyncStatuses({required List<String> drives}) =>
+    RustLib.instance.api.crateApiSimpleSyncDriveSyncStatuses(drives: drives);
+
 /// Open a WebSocket sync session to an Atomic Server. Authenticates, SUBs the active drive,
 /// and applies incoming UPDATE / QUERY_UPDATE / COMMIT frames to the local DB.
 Future<void> openWsSync({required String serverUrl}) =>

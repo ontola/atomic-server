@@ -21,6 +21,10 @@ import '../atomic/sync_failure.dart';
 class LoginScreen extends StatefulWidget {
   final VoidCallback onLoggedIn;
 
+  /// An existing identity was explicitly restored, rather than resumed at
+  /// startup. Its private drive can already exist but have no content yet.
+  final VoidCallback? onIdentityRestored;
+
   /// "Get started" made a new identity: the app opens in [NewIdentity.drive]
   /// and, when the Welcome drive was made, on its Welcome document. Called
   /// just before [onLoggedIn].
@@ -62,6 +66,7 @@ class LoginScreen extends StatefulWidget {
   const LoginScreen(
       {super.key,
       required this.onLoggedIn,
+      this.onIdentityRestored,
       this.onStarted,
       this.buildWelcome,
       this.startIdentity,
@@ -503,6 +508,7 @@ class LoginScreenState extends State<LoginScreen> {
       TextInput.finishAutofillContext();
 
       if (ready) {
+        widget.onIdentityRestored?.call();
         _done();
       } else {
         setState(() {
@@ -701,9 +707,15 @@ class LoginScreenState extends State<LoginScreen> {
             child:
                 Text(_sentTo == null ? 'Sign in with email' : 'Resend email'),
           ),
-          if (_sentTo != null)
-            Text(
-                'Open the link sent to $_sentTo on this device. On Android, choose Open Android app if the browser opens.'),
+          if (_sentTo != null) ...[
+            const SizedBox(height: 8),
+            Text('Open the link we sent to $_sentTo on this device.'),
+            const SizedBox(height: 8),
+            const Text(
+              'If it opens in your browser, sign in there. Back here, tap '
+              '“Sign in with atomic.place” and choose “Open in your browser”.',
+            ),
+          ],
           const SizedBox(height: 12),
         ],
         ElevatedButton(

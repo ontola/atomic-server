@@ -3,13 +3,14 @@ import 'dart:async';
 import 'package:atomic_sync_ui/atomic_sync_ui.dart' as shared;
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:url_launcher/url_launcher.dart';
 import 'package:webview_flutter/webview_flutter.dart' show WebViewCookie;
 
 import 'package:atomic_chat/atomic_chat.dart'
     show
         AppTopBar,
+        HomeSection,
         ProfileAvatar,
+        ShellScope,
         readableHorizontalPadding,
         openFromList,
         ResourceView,
@@ -17,6 +18,10 @@ import 'package:atomic_chat/atomic_chat.dart'
         openResourceView,
         BackgroundActivity,
         BackgroundState,
+        DriveAvatar,
+        DriveInfo,
+        DriveSyncStatus,
+        driveKey,
         showFeedbackDialog,
         timeAgo,
         ToastScope;
@@ -24,6 +29,7 @@ import 'package:atomic_chat/atomic_chat.dart'
 import '../assistant/atomic_assistant_api.dart';
 import '../atomic/account_store.dart';
 import '../atomic/background_sync.dart';
+import '../atomic/link_account.dart';
 import '../atomic/settings_backend.dart';
 import 'ai_settings_screen.dart';
 import 'edit_profile_screen.dart';
@@ -33,25 +39,8 @@ import 'login_screen.dart';
 const _storageExpandedKey = 'sync_storage_expanded';
 
 /// What the app does in the background; counts only while it is shown.
-class _BackgroundActivityRow extends StatefulWidget {
+class _BackgroundActivityRow extends StatelessWidget {
   const _BackgroundActivityRow();
-
-  @override
-  State<_BackgroundActivityRow> createState() => _BackgroundActivityRowState();
-}
-
-class _BackgroundActivityRowState extends State<_BackgroundActivityRow> {
-  @override
-  void initState() {
-    super.initState();
-    BackgroundActivity.instance.start();
-  }
-
-  @override
-  void dispose() {
-    BackgroundActivity.instance.stop();
-    super.dispose();
-  }
 
   @override
   Widget build(BuildContext context) => ValueListenableBuilder<BackgroundState>(
@@ -130,6 +119,8 @@ const portalChromeCss = 'nav.topbar{display:none!important}';
 /// Pops with true when the person signed out.
 class SyncScreen extends StatefulWidget {
   final shared.AtomicSettingsBackend? backend;
+  final Future<Map<String, DriveSyncStatus>> Function(List<String> drives)?
+      loadDriveStatuses;
   final Future<AccountSummary?> Function(String? drive)? loadAccount;
   final Future<void> Function(BuildContext context, String portal)? linkAccount;
 
@@ -173,6 +164,7 @@ class SyncScreen extends StatefulWidget {
     this.onSignedInAsOther,
     this.signInPage,
     this.backend,
+    this.loadDriveStatuses,
     this.loadAccount,
     this.linkAccount,
     this.loadCredits,
@@ -191,6 +183,48 @@ class SyncScreen extends StatefulWidget {
 class _SyncScreenState extends State<SyncScreen> {
   late final shared.AtomicSettingsBackend _backend =
       widget.backend ?? AppSettingsBackend();
+  final _activity = BackgroundActivity.instance;
+  late bool _syncingDrives;
+
+  @override
+  void initState() {
+    super.initState();
+    _activity.start();
+    _syncingDrives = _activity.value.syncingDrives;
+    _activity.addListener(_syncChanged);
+  }
+
+  void _syncChanged() {
+    final syncing = _activity.value.syncingDrives;
+    if (syncing != _syncingDrives) setState(() => _syncingDrives = syncing);
+  }
+
+  Future<String?> _driveStatus(String drive) async {
+    final load = widget.loadDriveStatuses ??
+        const AtomicAssistantApi().driveSyncStatuses;
+    final status = (await load([drive]))[drive];
+    if (status == null) return null;
+    final pending = status.pendingChanges;
+    final blocked = status.blockedChanges;
+    final counts = [
+      if (pending != null && pending > 0) '$pending\u00a0pending',
+      if (blocked != null && blocked > 0) '$blocked\u00a0blocked',
+    ];
+    return [
+      if (status.lastSync case final last?)
+        'Last sync ${timeAgo(last.millisecondsSinceEpoch)}'
+      else
+        'No sync confirmed',
+      if (counts.isNotEmpty) counts.join(' · '),
+    ].join(counts.length > 1 ? '\n' : ' · ');
+  }
+
+  @override
+  void dispose() {
+    _activity.removeListener(_syncChanged);
+    _activity.stop();
+    super.dispose();
+  }
 
   /// The agent's profile: the native editor when the backend can save it,
   /// else the agent's own page in the embedded web renderer.
@@ -272,6 +306,23 @@ class _SyncScreenState extends State<SyncScreen> {
   @override
   Widget build(BuildContext context) {
     final c = shared.syncColors(context);
+    final shell = ShellScope.maybeOf(context);
+
+    // The home already reads these pictures. The shell can switch drives
+    // before its new picture arrives, so never reuse another drive's icon.
+    Widget driveAvatar(String subject, double size) {
+      if (shell == null) return DriveAvatar(drive: null, size: size);
+      return ValueListenableBuilder<DriveInfo?>(
+        valueListenable: shell.activeDriveInfo,
+        builder: (context, drive, _) => DriveAvatar(
+          drive: drive != null && driveKey(drive.subject) == driveKey(subject)
+              ? drive
+              : null,
+          size: size,
+        ),
+      );
+    }
+
     return Scaffold(
       backgroundColor: c.bgBody,
       // The user panel: the page is about you and your devices; the web
@@ -297,10 +348,19 @@ class _SyncScreenState extends State<SyncScreen> {
       ),
       // A tablet's detail pane: a readable column, centred.
       body: LayoutBuilder(
-        builder: (context, box) => Padding(
-          padding: readableHorizontalPadding(box.maxWidth),
-          child: shared.AtomicUserPanel(
+        builder: (context, box) {
+          Widget panel() => shared.AtomicUserPanel(
+            key: ValueKey(shell?.drive.value),
             backend: _backend,
+            syncingDrives: _syncingDrives,
+            driveAvatarBuilder: driveAvatar,
+            loadDriveStatus:
+                _backend is AppSettingsBackend || widget.loadDriveStatuses != null
+                    ? _driveStatus
+                    : null,
+            openDrives: shell == null
+                ? null
+                : () => shell.openHomeSection(HomeSection.drives),
             avatarBuilder: (agent, radius) =>
                 agentAvatar(agent, radius: radius),
             openProfile: _openProfile,
@@ -308,6 +368,7 @@ class _SyncScreenState extends State<SyncScreen> {
             onSignedOut: () => Navigator.of(context).pop(true),
             onCopied: _copied,
             accountBuilder: (context, info) => _AccountSection(
+              key: ValueKey((info.agent?.subject, info.activeDrive)),
               backend: _backend,
               info: info,
               loadAccount: widget.loadAccount,
@@ -337,8 +398,16 @@ class _SyncScreenState extends State<SyncScreen> {
               saveExpanded: (v) async => (await SharedPreferences.getInstance())
                   .setBool(_storageExpandedKey, v),
             ),
-          ),
-        ),
+          );
+          // On a tablet the sidebar can change drives while User stays open.
+          return Padding(
+            padding: readableHorizontalPadding(box.maxWidth),
+            child: shell == null
+                ? panel()
+                : ListenableBuilder(
+                    listenable: shell.drive, builder: (context, _) => panel()),
+          );
+        },
       ),
     );
   }
@@ -373,6 +442,7 @@ class _AccountSection extends StatefulWidget {
   final Widget Function(ResourceWebView page)? portalPage;
 
   const _AccountSection({
+    super.key,
     required this.backend,
     required this.info,
     this.loadAccount,
@@ -396,6 +466,7 @@ class _AccountSectionState extends State<_AccountSection> {
   /// only place an account can be linked from.
   String? _portal;
   bool _openingPortal = false;
+  int _read = 0;
 
   @override
   void initState() {
@@ -437,17 +508,20 @@ class _AccountSectionState extends State<_AccountSection> {
   }
 
   Future<void> _loadAccount() async {
+    final read = ++_read;
     AccountSummary? account;
     String? accountError;
     String? portal;
     try {
-      account = await (widget.loadAccount ??
-          AccountStore.summary)(widget.info.activeDrive);
+      final drive = widget.info.activeDrive;
+      account = await (widget.loadAccount?.call(drive) ??
+          AccountStore.summary(drive, agent: widget.info.agent?.subject));
     } catch (e) {
       accountError = '$e';
     }
+    if (!mounted || read != _read) return;
     if (account == null) portal = await _findPortal();
-    if (!mounted) return;
+    if (!mounted || read != _read) return;
     setState(() {
       _account = account;
       _accountError = accountError;
@@ -504,30 +578,13 @@ class _AccountSectionState extends State<_AccountSection> {
     ));
   }
 
-  /// In the system browser: it is where the emailed sign-in link will open,
-  /// and where a passkey lives.
-  Future<void> _openInBrowser(Uri url) async {
-    final opened = await launchUrl(url, mode: LaunchMode.externalApplication);
-    if (!opened && mounted) _fail('Could not open the browser', url.host);
-  }
-
   Future<void> _link(String portal) async {
     try {
       if (widget.linkAccount != null) {
         await widget.linkAccount!(context, portal);
       } else {
-        await showDialog<bool>(
-          context: context,
-          barrierDismissible: false,
-          builder: (_) => shared.AtomicAccountLinkDialog(
-            client: shared.AtomicAccountClient(portal),
-            deviceName: widget.info.deviceName.isEmpty
-                ? 'atomic.place'
-                : widget.info.deviceName,
-            save: AccountStore.save,
-            openInBrowser: _openInBrowser,
-          ),
-        );
+        await showAccountLink(context,
+            portal: portal, deviceName: widget.info.deviceName);
       }
       await _loadAccount();
     } catch (e) {
@@ -583,14 +640,20 @@ class _AccountSectionState extends State<_AccountSection> {
       shared.SyncRow(
         icon: Icons.shield_outlined,
         title: 'Cloud Vault',
-        subtitle:
-            vault == null ? 'Off for ${_driveLabel()}' : _vaultLine(vault),
+        subtitle: !account.vaultKnown
+            ? 'Status unavailable'
+            : vault == null
+                ? 'Off for ${_driveLabel()}'
+                : _vaultLine(vault),
       ),
       shared.SyncRow(
         icon: Icons.cloud_outlined,
         title: 'Cloud Server',
-        subtitle:
-            server == null ? 'Off for ${_driveLabel()}' : _serverLine(server),
+        subtitle: !account.serverKnown
+            ? 'Status unavailable'
+            : server == null
+                ? 'Off for ${_driveLabel()}'
+                : _serverLine(server),
       ),
       _aiSettingsRow,
       shared.SyncRow(
@@ -609,12 +672,11 @@ class _AccountSectionState extends State<_AccountSection> {
   }
 
   String _vaultLine(Map<String, dynamic> vault) {
-    final last = vault['last_backup_at'];
+    final last = vaultBackupTime(vault['last_backup_at']);
     final used = vault['used_bytes'];
     return [
       'On',
-      if (last is num && last > 0)
-        'last backup ${timeAgo(last.toInt() > 100000000000 ? last.toInt() : last.toInt() * 1000)}',
+      if (last != null) 'last backup ${timeAgo(last.millisecondsSinceEpoch)}',
       if (used is num) shared.formatBytes(used.toInt()),
     ].join(' · ');
   }

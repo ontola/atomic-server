@@ -37,6 +37,28 @@ Widget _shell(FakeApi api) => app(AppShell(
 String _header(WidgetTester tester) =>
     tester.widget<Text>(find.byKey(const Key('current-drive-name'))).data!;
 
+Future<TestGesture> _hold(WidgetTester tester, String key) async {
+  final gesture =
+      await tester.startGesture(tester.getCenter(find.byKey(Key(key))));
+  await tester.pump(const Duration(milliseconds: 600));
+  await tester.pump(const Duration(milliseconds: 200));
+  return gesture;
+}
+
+Future<void> _releaseOn(
+    WidgetTester tester, TestGesture gesture, String label) async {
+  await gesture.moveTo(tester.getCenter(find.text(label)));
+  await tester.pump();
+  await gesture.up();
+  await tester.pumpAndSettle();
+}
+
+FakeApi _manyDrives() => FakeApi(driveList: [
+      _home,
+      for (var i = 1; i <= 6; i++)
+        (subject: 'did:ad:d$i', name: 'Drive $i', emoji: null, picture: null),
+    ]);
+
 void main() {
   setUp(() {
     SharedPreferences.setMockInitialValues({});
@@ -73,13 +95,48 @@ void main() {
 
     final shell =
         tester.widget<ShellScope>(find.byType(ShellScope).first).controller;
+    expect(shell.activeDriveInfo.value, _home);
     shell.drive.value = 'did:ad:work';
     await tester.pumpAndSettle();
 
     expect(api.activeSet, ['did:ad:work']);
     expect(_header(tester), 'Work');
+    expect(shell.activeDriveInfo.value, _work);
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(seconds: 6));
+  });
+
+  testWidgets('the hold menu, header and sync page share the drive picture',
+      (tester) async {
+    const studio = (
+      subject: 'did:ad:studio',
+      name: 'Studio',
+      emoji: '🎨',
+      picture: ResourcePicture(file: 'did:ad:studio-picture')
+    );
+    final api = FakeApi(driveList: const [_home, studio]);
+    await tester.pumpWidget(_shell(api));
+    await tester.pumpAndSettle();
+    final shell =
+        tester.widget<ShellScope>(find.byType(ShellScope).first).controller;
+    final picture = find.byWidgetPredicate(
+        (w) => w is RowLeading && w.image?.file == studio.picture.file);
+    final gesture = await _hold(tester, 'current-drive-switch');
+    expect(picture, findsOneWidget);
+    await _releaseOn(tester, gesture, 'Studio');
+    expect(shell.activeDriveInfo.value, studio);
+    expect(
+        find.descendant(
+            of: find.byKey(const Key('current-drive-header')),
+            matching: picture),
+        findsOneWidget);
+    await tester.tap(find.byKey(const Key('current-drive-switch')));
+    await tester.pumpAndSettle();
+    expect(
+        find.descendant(
+            of: find.byKey(const Key('drive-switcher-row-did:ad:studio')),
+            matching: picture),
+        findsOneWidget);
   });
 
   testWidgets('holding the drive lists the others; letting go on one switches',
@@ -91,22 +148,85 @@ void main() {
     final switcher = find.byKey(const Key('current-drive-switch'));
     expect(tester.widget(switcher), isA<HoldFan>());
 
-    final gesture = await tester.startGesture(tester.getCenter(switcher));
-    await tester.pump(const Duration(milliseconds: 600));
-    await tester.pump(const Duration(milliseconds: 200));
+    final gesture = await _hold(tester, 'current-drive-switch');
     // The current drive is not offered.
     expect(find.text('Work'), findsOneWidget);
     expect(find.textContaining('Club'), findsWidgets);
     expect(find.text('Home'), findsOneWidget, reason: 'only the header');
 
-    await gesture.moveTo(tester.getCenter(find.text('Work')));
-    await tester.pump();
-    await gesture.up();
-    await tester.pumpAndSettle();
+    await _releaseOn(tester, gesture, 'Work');
 
     expect(api.activeSet, ['did:ad:work']);
     expect(_header(tester), 'Work');
     expect(find.byKey(const Key('drive-switcher')), findsNothing);
+  });
+
+  testWidgets('drag from the title to list all drives beyond the five recent',
+      (tester) async {
+    final api = _manyDrives();
+    await tester.pumpWidget(_shell(api));
+    await tester.pumpAndSettle();
+    final gesture = await _hold(tester, 'current-drive-open');
+    expect(find.text('Drive 5'), findsOneWidget);
+    expect(find.text('Drive 6'), findsNothing);
+    await _releaseOn(tester, gesture, 'List all drives');
+
+    expect(find.byKey(const Key('drive-switcher')), findsOneWidget);
+    expect(find.text('Drive 6'), findsOneWidget);
+    expect(tester.testTextInput.isVisible, isFalse);
+    expect(api.activeSet, isEmpty);
+  });
+
+  testWidgets('drag from the selector to search drives with the field focused',
+      (tester) async {
+    final api = _Api({});
+    await tester.pumpWidget(_shell(api));
+    await tester.pumpAndSettle();
+    final gesture = await _hold(tester, 'current-drive-switch');
+    await _releaseOn(tester, gesture, 'Search drives');
+
+    final search = find.byKey(const Key('drive-switcher-search'));
+    expect(tester.testTextInput.isVisible, isTrue);
+    tester.testTextInput.enterText('work');
+    await tester.pumpAndSettle();
+    expect(tester.widget<TextField>(search).controller!.text, 'work');
+    expect(find.text('Work'), findsOneWidget);
+    expect(find.textContaining('Club'), findsNothing);
+    expect(api.activeSet, isEmpty);
+  });
+
+  testWidgets('the hold actions are available without other drives',
+      (tester) async {
+    final api = FakeApi(driveList: const [_home]);
+    await tester.pumpWidget(_shell(api));
+    await tester.pumpAndSettle();
+    final gesture = await _hold(tester, 'current-drive-switch');
+    expect(find.text('List all drives'), findsOneWidget);
+    expect(find.text('Search drives'), findsOneWidget);
+    await gesture.cancel();
+    await tester.pumpAndSettle();
+    expect(api.activeSet, isEmpty);
+  });
+
+  testWidgets('a short landscape hold leaves the actions clear of the finger',
+      (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(640, 320);
+    addTearDown(tester.view.reset);
+    final api = _manyDrives();
+    await tester.pumpWidget(_shell(api));
+    await tester.pumpAndSettle();
+    final gesture = await _hold(tester, 'current-drive-switch');
+    await gesture.up();
+    await tester.pumpAndSettle();
+
+    expect(find.text('List all drives'), findsOneWidget);
+    expect(find.text('Search drives'), findsOneWidget);
+    expect(find.text('New drive'), findsOneWidget);
+    expect(api.activeSet, isEmpty);
+    await tester.tap(find.text('List all drives'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('drive-switcher')), findsOneWidget);
   });
 
   testWidgets('holding the drive offers New drive, which opens the form',
@@ -114,14 +234,8 @@ void main() {
     await tester.pumpWidget(_shell(_Api({})));
     await tester.pumpAndSettle();
 
-    final switcher = find.byKey(const Key('current-drive-switch'));
-    final gesture = await tester.startGesture(tester.getCenter(switcher));
-    await tester.pump(const Duration(milliseconds: 600));
-    await tester.pump(const Duration(milliseconds: 200));
-    await gesture.moveTo(tester.getCenter(find.text('New drive')));
-    await tester.pump();
-    await gesture.up();
-    await tester.pumpAndSettle();
+    final gesture = await _hold(tester, 'current-drive-switch');
+    await _releaseOn(tester, gesture, 'New drive');
 
     final view = tester.widget<ResourceView>(find.byType(ResourceView));
     expect(view.path, '/app/new-drive');
@@ -129,8 +243,7 @@ void main() {
     await tester.pump(const Duration(seconds: 6));
   });
 
-  testWidgets('the switcher offers New drive above the drives',
-      (tester) async {
+  testWidgets('the switcher offers New drive above the drives', (tester) async {
     await tester.pumpWidget(_shell(_Api({})));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('current-drive-switch')));
@@ -179,7 +292,8 @@ void main() {
     expect(api.activeSet, isEmpty);
   });
 
-  testWidgets('on a phone, picking a drive in the switcher only changes the sidebar',
+  testWidgets(
+      'on a phone, picking a drive in the switcher only changes the sidebar',
       (tester) async {
     final api = _Api({});
     await tester.pumpWidget(_shell(api));
@@ -187,7 +301,7 @@ void main() {
     await tester.tap(find.byKey(const Key('current-drive-switch')));
     await tester.pumpAndSettle();
     await tester
-        .tap(find.byKey(const ValueKey('drive-switcher-open-did:ad:work')));
+        .tap(find.byKey(const ValueKey('drive-switcher-row-did:ad:work')));
     await tester.pumpAndSettle();
     expect(api.activeSet, ['did:ad:work']);
     expect(_header(tester), 'Work');

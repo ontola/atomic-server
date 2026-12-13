@@ -67,10 +67,14 @@ export class SaveStatusCoordinator {
     );
   }
 
+  scheduledCount(resource: Resource): number {
+    return this.scheduledByResource.get(resource.__internalObject) ?? 0;
+  }
+
   /** Read status is separate: a queued offline edit can still be fully readable. */
   getState(resource: Resource): ResourceSaveState {
     const target = resource.__internalObject;
-    const scheduledCount = this.scheduledByResource.get(target) ?? 0;
+    const scheduledCount = this.scheduledCount(target);
     const entry = this.dependencies.getOutboxEntry(target.subject);
     // A failed local write is not a safely queued edit. A deferred remote
     // drain, however, remains a normal queue state rather than an error.
