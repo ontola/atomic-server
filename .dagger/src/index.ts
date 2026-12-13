@@ -1073,8 +1073,8 @@ export class AtomicServer {
   }
 
   /**
-   * Runs the vault bindings' tests (`wasm/tests/vault.rs`) in Node, through
-   * the real wasm boundary. `atomic_lib` proves the format natively; these
+   * Runs the bindings' tests (`wasm/tests/vault.rs`, and `shell.rs` for the
+   * agent shell) in Node, through the real wasm boundary. `atomic_lib` proves the format natively; these
    * are the only tests of what a browser actually calls (`vaultExport`,
    * `vaultImport`, `vaultPullPlan`, the snapshot merge on write), and they
    * ran nowhere until 2026-12-10.
@@ -1094,7 +1094,7 @@ export class AtomicServer {
           dag.container().from(NODE_IMAGE).file('/usr/local/bin/node'),
         ),
       // The rustflags come from `wasm/.cargo/config.toml`.
-      ['wasm-pack', 'test', '--node', '--test', 'vault'],
+      ['wasm-pack', 'test', '--node', '--test', 'vault', '--test', 'shell'],
     ).stdout();
   }
 

@@ -179,6 +179,45 @@ pub trait CommitGate {
     fn applied(&self) {}
 }
 
+/// Whether a commit changes who has access: `read`, `write` or `append` of
+/// any resource, or where a drive hangs (`parent`, `drive`). A host whose
+/// scripts are written by a model refuses those in its [`CommitGate`], so
+/// who gets in stays a decision a person makes in the app.
+pub async fn changes_sharing(db: &Db, commit: &Commit) -> AtomicResult<bool> {
+    // A destroy changes no grant; the store's rights check decides it.
+    if commit.destroy == Some(true) && commit.loro_update.is_none() {
+        return Ok(false);
+    }
+    let classes = |resource: &Resource| {
+        resource
+            .get(urls::IS_A)
+            .ok()
+            .and_then(|v| v.to_subjects(None).ok())
+            .unwrap_or_default()
+    };
+    let before = match db.get_resource(&commit.subject).await {
+        Ok(resource) => resource,
+        Err(_) => Resource::new(db.normalize_subject(&commit.subject).to_string()),
+    };
+    let was_drive = classes(&before).iter().any(|c| c == urls::DRIVE);
+    let applied = commit.apply_changes(before).await?;
+    let changes = |property: &str| {
+        applied.changed_props.contains(property)
+            || applied.changed_property_keys.iter().any(|k| k == property)
+    };
+    if [urls::READ, urls::WRITE, urls::APPEND]
+        .into_iter()
+        .any(changes)
+    {
+        return Ok(true);
+    }
+    let is_drive = was_drive
+        || classes(&applied.resource_new)
+            .iter()
+            .any(|c| c == urls::DRIVE);
+    Ok(is_drive && [urls::PARENT, urls::DRIVE_PROP].into_iter().any(changes))
+}
+
 /// The verbs against a [`Db`], as one agent.
 pub struct DbBackend<'a> {
     store: LocalStore<'a>,
@@ -192,6 +231,10 @@ pub struct DbBackend<'a> {
     origin: String,
     exports: Option<&'a dyn Exports>,
     gate: Option<&'a dyn CommitGate>,
+    /// A copy of drives another node hosts (the browser's database): a commit
+    /// is checked as on the hub, except for who owns the subject and for
+    /// writes made at the same time, which a copy expects.
+    replica: bool,
 }
 
 impl<'a> DbBackend<'a> {
@@ -207,7 +250,14 @@ impl<'a> DbBackend<'a> {
             origin: origin.trim_end_matches('/').to_string(),
             exports: None,
             gate: None,
+            replica: false,
         }
+    }
+
+    /// For a store that is a copy of drives hosted elsewhere, see `replica`.
+    pub fn as_replica(mut self) -> Self {
+        self.replica = true;
+        self
     }
 
     /// Lets the backend write, signing as `agent`. Reads stay with the agent
@@ -355,13 +405,14 @@ impl<'a> Backend for DbBackend<'a> {
             .into_resource(&self.store)
             .await?
             .to_json_ad(Some(&self.origin))?;
-        ingest_commit_json(
-            self.db(),
-            &json,
-            &CommitIngestOpts::hub(None, Some(self.origin.clone())),
-        )
-        .await
-        .map_err(|e| self.readable(e, what, "write"))?;
+        let mut opts = CommitIngestOpts::hub(None, Some(self.origin.clone()));
+        if self.replica {
+            opts.enforce_subject_ownership = false;
+            opts.validate_loro_causality = false;
+        }
+        ingest_commit_json(self.db(), &json, &opts)
+            .await
+            .map_err(|e| self.readable(e, what, "write"))?;
         if let Some(gate) = self.gate {
             gate.applied();
         }
