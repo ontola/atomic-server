@@ -140,6 +140,21 @@ mod panel {
     }
   }
 
+  /// Makes this app the active one, so the main window can come to the
+  /// front. The non-activating panel never activates it. Main thread only.
+  pub fn activate_self() {
+    // A pick goes to the main window, never back to the previous app.
+    PREVIOUS_APP
+      .lock()
+      .unwrap_or_else(|e| e.into_inner())
+      .take();
+    // See `reactivate_previous` on the deprecation.
+    #[allow(deprecated)]
+    let options = NSApplicationActivationOptions::ActivateAllWindows
+      | NSApplicationActivationOptions::ActivateIgnoringOtherApps;
+    let _ = NSRunningApplication::currentApplication().activateWithOptions(options);
+  }
+
   pub fn show(app: &AppHandle) {
     remember_frontmost();
     if let Ok(panel) = app.get_webview_panel(LABEL) {
@@ -275,26 +290,52 @@ pub fn launcher_hide(app: AppHandle) {
   });
 }
 
+/// Brings the main window to the front, hides the launcher and dispatches
+/// `event` with `detail` in the main window. Runs on the main thread: commands
+/// run elsewhere, and AppKit (activation, focus) only works there.
+fn focus_main(app: AppHandle, event: &'static str, detail: String) {
+  let handle = app.clone();
+  let _ = handle.run_on_main_thread(move || {
+    let launcher = app.get_webview_window(LABEL);
+    #[cfg(not(target_os = "macos"))]
+    if let Some(window) = &launcher {
+      hide(&app, window);
+    }
+
+    let Some(main) = app.get_webview_window("main") else {
+      #[cfg(target_os = "macos")]
+      if let Some(window) = &launcher {
+        hide(&app, window);
+      }
+      return;
+    };
+
+    // set_focus is a no-op for an inactive app, so activate first.
+    #[cfg(target_os = "macos")]
+    panel::activate_self();
+    let _ = main.show();
+    let _ = main.unminimize();
+    let _ = main.set_focus();
+    // Hide the panel last: hiding it first can leave no key window, and
+    // macOS then hands activation back to the previous app.
+    #[cfg(target_os = "macos")]
+    if let Some(window) = &launcher {
+      hide(&app, window);
+    }
+
+    let js = format!(
+      "window.dispatchEvent(new CustomEvent('{event}', {{ detail: {} }}));",
+      serde_json::to_string(&detail).expect("a string always serializes")
+    );
+    let _ = main.eval(&js);
+  });
+}
+
 /// Opens an in-app path (`/app/show?...`) in the main window and hides the
 /// launcher.
 #[tauri::command]
 pub fn launcher_open(app: AppHandle, path: String) {
-  if let Some(window) = app.get_webview_window(LABEL) {
-    hide(&app, &window);
-  }
-
-  let Some(main) = app.get_webview_window("main") else {
-    return;
-  };
-
-  let _ = main.show();
-  let _ = main.unminimize();
-  let _ = main.set_focus();
-  let js = format!(
-    "window.dispatchEvent(new CustomEvent('atomic-launcher-open', {{ detail: {} }}));",
-    serde_json::to_string(&path).expect("a string always serializes")
-  );
-  let _ = main.eval(&js);
+  focus_main(app, "atomic-launcher-open", path);
 }
 
 /// Runs an app-menu item (New resource, Settings, …) by its id in the main
@@ -302,20 +343,5 @@ pub fn launcher_open(app: AppHandle, path: String) {
 /// launcher.
 #[tauri::command]
 pub fn launcher_run(app: AppHandle, item_id: String) {
-  if let Some(window) = app.get_webview_window(LABEL) {
-    hide(&app, &window);
-  }
-
-  let Some(main) = app.get_webview_window("main") else {
-    return;
-  };
-
-  let _ = main.show();
-  let _ = main.unminimize();
-  let _ = main.set_focus();
-  let js = format!(
-    "window.dispatchEvent(new CustomEvent('atomic-launcher-run', {{ detail: {} }}));",
-    serde_json::to_string(&item_id).expect("a string always serializes")
-  );
-  let _ = main.eval(&js);
+  focus_main(app, "atomic-launcher-run", item_id);
 }
