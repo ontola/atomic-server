@@ -107,6 +107,13 @@ const LOCAL_READ_DEADLINE_MS = 1_000;
  */
 const LOCAL_READ_DEADLINE_DURING_SYNC_MS = 150;
 import { BLOB, endpoints, INTERNAL_ID } from './urls.js';
+import {
+  hasLocalNetworkConsent,
+  holdLocalNetworkRequest,
+  isLocalNetworkHeldError,
+  localNetworkHeldError,
+  onLocalNetworkChange,
+} from './local-network.js';
 import { SERVER_MANAGED_PROPS } from './server-managed-props.js';
 import { initOntologies } from './ontologies/index.js';
 import { decodeB64, encodeB64, encodeB64Url } from './base64.js';
@@ -5097,6 +5104,31 @@ export class Store {
     );
   }
 
+  private unsubLocalNetwork?: () => void;
+
+  /** Once the person agrees, fetch what {@link holdLocalNetworkRequest} held. */
+  private refetchAfterLocalNetworkConsent(): void {
+    if (this.unsubLocalNetwork) return;
+
+    this.unsubLocalNetwork = onLocalNetworkChange(() => {
+      if (!hasLocalNetworkConsent()) return;
+      this.unsubLocalNetwork?.();
+      this.unsubLocalNetwork = undefined;
+
+      for (const [subject, resource] of this.resources.entries()) {
+        if (!isLocalNetworkHeldError(resource.error)) continue;
+        resource.error = undefined;
+        resource.loading = true;
+        this.notify(resource);
+        this.fetchResourceFromServer(subject).catch(e => {
+          resource.loading = false;
+          resource.setError(asError(e));
+          this.notify(resource);
+        });
+      }
+    });
+  }
+
   public async fetchResourceFromServer<C extends OptionalClass = UnknownClass>(
     /** The resource URL to be fetched */
     subject: string,
@@ -5186,6 +5218,16 @@ export class Store {
         `Not fetched: ${normalizedSubject} is on this device's loopback address, which a hosted page cannot reach.`,
         ErrorType.Transport,
       );
+    }
+
+    // A subject on the home network (a private address, a `.local` host)
+    // waits until the person agreed to the browser's local network prompt.
+    if (
+      /^https?:\/\//.test(normalizedSubject) &&
+      holdLocalNetworkRequest(normalizedSubject, this.serverUrl)
+    ) {
+      this.refetchAfterLocalNetworkConsent();
+      throw localNetworkHeldError(normalizedSubject);
     }
 
     if (opts.setLoading) {

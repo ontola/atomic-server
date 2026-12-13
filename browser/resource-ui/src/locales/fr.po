@@ -316,7 +316,7 @@ msgid "Ollama"
 msgstr "Ollama"
 
 #: ../data-browser/src/chunks/AI/AISetupPanel.tsx
-#: ../data-browser/src/components/AI/LocalNetworkNotice.tsx
+#: ../data-browser/src/components/LocalNetworkNotice.tsx
 #: ../data-browser/src/components/UnlockBackupForm.tsx
 msgid "Continue"
 msgstr "Continuer"
@@ -9852,6 +9852,7 @@ msgid "You missed {0} messages while you were away"
 msgstr "Vous avez manqué {0} messages pendant votre absence"
 
 #: ../data-browser/src/components/CloudVaultWatcher.tsx
+#: ../data-browser/src/components/LocalNetworkNotice.tsx
 #: ../data-browser/src/components/Notifications/MessageNotifier.tsx
 #: ../data-browser/src/components/SaveWork/SaveWorkDialog.tsx
 msgid "Not now"
@@ -12471,7 +12472,7 @@ msgstr "Ce lecteur est sur le serveur cloud (géré par {0}). Seul ce compte peu
 msgid "This drive is on Cloud Server (managed by another account). Only that account can change the plan or the web address."
 msgstr "Ce lecteur est sur le serveur cloud (géré par un autre compte). Seul ce compte peut modifier l’offre ou l’adresse web."
 
-#: ../data-browser/src/components/AI/LocalNetworkNotice.tsx
+#: ../data-browser/src/components/LocalNetworkNotice.tsx
 msgid "Ollama runs on your own computer. Your browser will ask whether this site may access other apps and services on this device. That is only used to talk to Ollama; nothing else on your network is scanned."
 msgstr "Ollama s’exécute sur votre propre ordinateur. Votre navigateur vous demandera si ce site peut accéder à d’autres applications et services de cet appareil. Cela sert uniquement à communiquer avec Ollama ; rien d’autre sur votre réseau n’est analysé."
 
@@ -14630,3 +14631,16 @@ msgstr "Conserver"
 #: ../data-browser/src/components/NavBar.tsx
 msgid "Saved"
 msgstr "Enregistré"
+
+#: ../data-browser/src/components/LocalNetworkNotice.tsx
+msgid "Allow access"
+msgstr "Autoriser l’accès"
+
+#: ../data-browser/src/components/LocalNetworkNotice.tsx
+msgid "Allow access to your local network?"
+msgstr "Autoriser l’accès à votre réseau local ?"
+
+#. 0: host
+#: ../data-browser/src/components/LocalNetworkNotice.tsx
+msgid "Something here lives on a server on your own computer or home network ({0}). To show it, your browser will ask whether this site may access other apps and services on this device. Only that address is contacted; nothing else on your network is scanned."
+msgstr "Un élément ici se trouve sur un serveur de votre propre ordinateur ou de votre réseau domestique ({0}). Pour l’afficher, votre navigateur demandera si ce site peut accéder à d’autres applications et services de cet appareil. Seule cette adresse est contactée ; rien d’autre sur votre réseau n’est analysé."

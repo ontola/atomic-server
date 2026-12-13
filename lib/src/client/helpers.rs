@@ -539,7 +539,54 @@ async fn fetch_body_guarded(
 
     #[cfg(target_arch = "wasm32")]
     {
+        if browser_local_network::would_prompt(url) {
+            return Err(format!(
+                "Not fetched: {url} is on the local network; the app asks before it reaches there"
+            )
+            .into());
+        }
         fetch_body(url, content_type, client_agent).await
+    }
+}
+
+/// In the browser, a request from a public page to a loopback, private or
+/// `.local` address makes Chrome ask "wants to access other apps and services
+/// on this device". The local database must never cause that on its own: a
+/// subject it does not hold (vocabulary of a drive made on a dev machine,
+/// `http://localhost:9883/…`) is left to the JavaScript store, which explains
+/// first and only fetches after the person agrees (`local-network.ts` in
+/// `@tomic/lib`), then stores the result here.
+#[cfg(target_arch = "wasm32")]
+mod browser_local_network {
+    /// `host` as `URL.hostname` gives it (IPv6 in brackets).
+    fn is_local_host(host: &str) -> bool {
+        let host = host.to_ascii_lowercase();
+        let bare = host.trim_start_matches('[').trim_end_matches(']');
+        if let Ok(v4) = bare.parse::<std::net::Ipv4Addr>() {
+            return v4.is_loopback() || v4.is_private() || v4.is_link_local();
+        }
+        if let Ok(v6) = bare.parse::<std::net::Ipv6Addr>() {
+            return v6.is_loopback();
+        }
+        host == "localhost" || host.ends_with(".localhost") || host.ends_with(".local")
+    }
+
+    fn page_hostname() -> Option<String> {
+        let location = js_sys::Reflect::get(&js_sys::global(), &"location".into()).ok()?;
+        js_sys::Reflect::get(&location, &"hostname".into())
+            .ok()?
+            .as_string()
+    }
+
+    pub fn would_prompt(url: &str) -> bool {
+        let Some(target) = url::Url::parse(url)
+            .ok()
+            .and_then(|u| u.host_str().map(str::to_string))
+        else {
+            return false;
+        };
+        // A page served from this machine or the home network is never asked.
+        is_local_host(&target) && page_hostname().is_some_and(|page| !is_local_host(&page))
     }
 }
 

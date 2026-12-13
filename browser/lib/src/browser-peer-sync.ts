@@ -4,6 +4,7 @@ import type { ClientDbWorker } from './client-db.js';
 import type { Store } from './store.js';
 import { createAuthentication } from './authentication.js';
 import { isLoopbackHost } from './urls.js';
+import { holdLocalNetworkRequest } from './local-network.js';
 import { WebRtcPeer } from './webrtc-peer.js';
 import { Tag, decodeCommit, encodeAuth, encodeSync } from './ws-v2.js';
 import type { WebRtcTransport } from './webrtc-transport.js';
@@ -162,6 +163,22 @@ export class BrowserPeerSync {
       this.store.getClientDb() !== this.db
     ) {
       this.close();
+
+      return;
+    }
+
+    // A signalling service on the home network waits for the person to agree
+    // to the browser's local network prompt. Check again in a moment.
+    if (
+      holdLocalNetworkRequest(
+        this.options.signalingUrl,
+        this.store.getServerUrl?.(),
+      )
+    ) {
+      this.options.onStatus?.(
+        'Waiting for permission to reach the local network',
+      );
+      this.reconnect = setTimeout(() => this.connect(), 3000);
 
       return;
     }

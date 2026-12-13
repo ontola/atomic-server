@@ -6,7 +6,7 @@ import {
   requiresLocalNetworkPermission,
   useLocalNetworkExplained,
 } from '@helpers/localNetworkAccess';
-import { LocalNetworkNotice } from './LocalNetworkNotice';
+import { LocalNetworkNotice } from '@components/LocalNetworkNotice';
 
 const LOCAL_OLLAMA_URL = 'http://localhost:11434';
 
