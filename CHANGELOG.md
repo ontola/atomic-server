@@ -9,6 +9,9 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 - Documents: Backspace on an empty bullet between two others removes it instead of splitting the list with a blank line, and Backspace at the start of a paragraph between two lists joins them again. Copied text has one line per list item (`- `, `1. `, `- [ ] `) and no runs of blank lines, and copied HTML no longer ends in an empty paragraph. Lists are indented less (1.25em instead of 3rem), nested lists no longer leave a gap below them, and two bullet lists right after each other read as one.
 - Android app: the navigation bar buttons are dark again on the light bar in light mode. They turned white (and unreadable) after a configuration change when the phone was in dark mode and the app in light mode, and the bar now also follows a switch between light and dark while the app is open.
+
+## [v0.41.4] - 2026-12-13
+
 - The web app sends only the origin in referrers, keeping page paths and query strings out of same-origin requests. App HTML also sets `X-Content-Type-Options: nosniff`.
 - Android: debug and local builds of the Flutter app are now `io.ontola.atomic.dev`, so they no longer block installing the Play version.
 - Ollama: an answer without a model list (an error, another server) no longer crashes the model picker with "Error loading resource". It shows what went wrong, and when Ollama cannot be reached it names the `OLLAMA_ORIGINS` value this app needs (`tauri://localhost` in the macOS desktop app). An error status from Ollama counts as an error, and a URL with a trailing slash works.
@@ -100,6 +103,42 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 - Search finds resources named through an ontology made from JSON Schema (`ensure_ontology`, the MCP tool): such an ontology gives `name` (and `title`, `description`) a Property of its own, which the search index did not read, so a person or project created that way had no searchable text. A server rebuilds its search index once to pick up existing ones. MCP `search` without `parents` now searches the drives shared with the connection, and names such resources in its hits; before, it ranked every drive on the server and dropped the matches it could not read afterwards, so a common word ("Finance") often returned nothing.
 - `atomic-cli search` works again: it failed on every query with "Requested subject not found in returned resources", because the Rust client compared the search endpoint's subject without its query string. It now searches the configured drive (`--drive` for another, `--parent` for a folder) and prints one line per hit like `ls` (`@id`, `name`, `class`; NDJSON in a pipe, `--as json|pretty`, `--limit`). `ls` and `search` show the name of a resource whose class comes from a JSON Schema ontology, instead of `null`.
 - Replacing or deleting a Loro property clears its obsolete datatype tag. When only the tag changes, the index removes the old typed value and adds the new one.
+
+Merged pull requests:
+
+- Limit app referrers to the origin and prevent MIME sniffing on HTML #2912
+- Batch: Michiel #2818, #2871, #2846, #2848 + Codex #2890, #2891, #2902, #2903 #2913
+- Stop toolSubjectPolicy test from leaking a websocket (vitest teardown flake) #2911
+- Codex simplification batch: #2880, #2881, #2883, #2886, #2887, #2888, #2889 #2909
+- Android: give debug-key Flutter builds their own app id #2895
+- Fix Ollama model selector crash, feedback form Enter and email prefill #2879
+- Drive lists: one order and row, remove by right-click; provider card under Sync #2878
+- Flutter: sign in by email and open the recovered drive #2901
+- Agent shell tests: time bounds follow how busy the machine is #2874
+- Sync: close four paths that lose an edit or report a false sync #2875
+- Recover from Loro WASM crashes: worker restart, loro-crdt 1.18, reload prompt #2867
+- Speed up buffered redb bootstrap and add-only imports #2868
+- Two wall-clock test bounds: allow a busy CI machine more time #2873
+- Tighten input checks for fetched resources and commit rejections #2866
+- Cloud Vault: back up drives larger than one object, in parts #2863
+- Shell deadline test: allow a busy CI machine more slack #2864
+- Cloud Vault: order-independent deletions, too-large backups reported, wasm tests in CI #2841
+- Batch: server hardening (#2835) and single desktop instance (#2856) #2862
+- Shell limit tests: give jq room under test so the limits, not the clock, stop it #2860
+- Vault pull resume, "What you can build" docs, Tasks phase 1, robust sh memory test #2855
+- Revert "Restore IAP Apps on current develop" #2854
+- Preserve local items when Cloud Vault recovery is incomplete #2839
+- Cloud Vault as a sync method: incremental pull, no re-upload of imported changes #2837
+- Batch: #2834, #2836 #2838
+- Cloud Vault fixes, bundled #2833
+- Agent shell: jq -n no longer eats the lines of a while-read loop #2816
+- A shell for agents in atomic_lib, with an MCP sh tool #2812
+- Batch 8 Dec: Copy link, CI flakes, drive usage, iOS export, docs sidebar, Dart packages, table formulas, nix build #2814
+- Revert #2801: develop e2e red on forms and table templates #2808
+- Fix search for ontology-named resources, MCP search scope and atomic-cli search #2801
+- Fix flaky Flutter bridge profile test: hold the shared lock #2798
+- Build all public npm packages and fix template CLI help #2774
+- Don't show 'Save is still queued' when leaving a chat #2797
 
 ## [v0.41.3] - 2026-12-07
 
