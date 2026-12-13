@@ -19,6 +19,7 @@ import {
   type Resource,
   type Store,
 } from '@tomic/react';
+import { parseEntryId } from '@tomic/resource-ui/helpers/chatLog';
 import { getOrCreateDriveLocation } from '../standardLocations';
 
 export type NotificationKind = 'chat' | 'comment' | 'reply';
@@ -48,6 +49,30 @@ export const getOrCreateInbox = (
     notifications.properties.inbox,
     { isA: notifications.classes.inbox, name: 'Inbox' },
   );
+
+/**
+ * Whether opening a Notification also opens the comments panel: a comment, or
+ * a mention (the server's `mention` kind) in a comment rather than a chat. A
+ * mention's source is `<ChatLog page>#<entry key>`; comment pages are `about`
+ * the commented resource.
+ */
+export async function opensComments(
+  store: Store,
+  notification: Resource,
+): Promise<boolean> {
+  const kind = notification.get(notifications.properties.notificationKind);
+
+  if (kind === 'comment') return true;
+  if (kind !== 'mention') return false;
+  const source = notification.get(
+    notifications.properties.notificationSource,
+  ) as string | undefined;
+  const page = source ? parseEntryId(source)?.page : undefined;
+
+  if (!page) return false;
+
+  return !!(await store.getResource(page)).get(dataBrowser.properties.about);
+}
 
 /** The Notifications recorded for a source, in this private drive. */
 export async function findNotificationsFor(

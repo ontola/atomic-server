@@ -747,11 +747,12 @@ async fn team(w: &World, members: &[&Agent]) -> String {
 }
 
 #[tokio::test]
-async fn adding_someone_to_a_row_assigned_before_watching_tells_only_them() {
+async fn adding_someone_to_an_assigned_row_tells_only_them() {
     let w = World::new().await;
     let carol = person(&w.store, "Carol").await;
     let team = team(&w, &[&w.anna, &w.bert, &carol]).await;
-    // Anna was assigned before the notifier watched this drive.
+    // Anna is assigned before the notifier's first round on this drive. The
+    // drive is logged since it was shared, so she is still told, once.
     let task = create_as(
         &w.store,
         &w.bert,
@@ -762,7 +763,9 @@ async fn adding_someone_to_a_row_assigned_before_watching_tells_only_them() {
     )
     .await;
     let n = w.notifier();
-    assert!(n.tick(crate::utils::now()).await.unwrap().is_empty());
+    let first = n.tick(crate::utils::now()).await.unwrap();
+    assert_eq!(first.len(), 1, "{first:?}");
+    assert_eq!(first[0].agent, w.anna.subject.to_string());
 
     edit_as(
         &w.store,
@@ -776,7 +779,7 @@ async fn adding_someone_to_a_row_assigned_before_watching_tells_only_them() {
     assert_eq!(d.len(), 1, "{d:?}");
     assert_eq!(d[0].agent, carol.subject.to_string());
     assert_eq!(d[0].kind, "assigned");
-    assert!(w.inbox_items().await.is_empty(), "Anna was already on it");
+    assert_eq!(w.inbox_items().await.len(), 1, "Anna was already on it");
 }
 
 #[tokio::test]
@@ -818,4 +821,269 @@ async fn an_assignee_who_edits_the_row_before_the_round_is_still_told() {
     assert_eq!(d[0].agent, w.anna.subject.to_string());
     assert_eq!(d[0].kind, "assigned");
     assert_eq!(d[0].body, "By Bert");
+}
+
+/// A comment thread on `about` in `drive`: a `ChatLog` page, and the client's
+/// copy of its Loro document (kept between calls for a stable peer).
+async fn comment_page(
+    w: &World,
+    agent: &Agent,
+    drive: &str,
+    about: &str,
+) -> (Subject, crate::loro::AtomicLoroDoc) {
+    let page = create_as(
+        &w.store,
+        agent,
+        urls::CHAT_LOG,
+        Some(drive),
+        "Comments",
+        vec![(urls::ABOUT, Value::AtomicUrl(about.into()))],
+    )
+    .await;
+    let page = Subject::from(page);
+    let doc = w
+        .store
+        .get_resource(&page)
+        .await
+        .unwrap()
+        .build_state_doc()
+        .unwrap();
+    (page, doc)
+}
+
+/// Writes entry `key` of `page` as one signed commit, like the chat composer.
+async fn put_comment(
+    w: &World,
+    agent: &Agent,
+    page: &Subject,
+    doc: &crate::loro::AtomicLoroDoc,
+    key: &str,
+    text: &str,
+) {
+    let resource = w.store.get_resource(page).await.unwrap();
+    let vv = doc.oplog_vv();
+    let entry = crate::chat_log::Entry::new(agent.subject.to_string(), text, crate::utils::now());
+    doc.put_entry(key, &entry).unwrap();
+    doc.commit();
+    let mut builder = CommitBuilder::new(page.clone());
+    builder.set_loro_update(doc.export_updates_since(&vv));
+    let commit = builder.sign(agent, &w.store, &resource).await.unwrap();
+    let opts = crate::commit::CommitOpts {
+        validate_signature: true,
+        update_index: true,
+        ..crate::commit::CommitOpts::no_validations_no_index()
+    };
+    w.store.apply_commit(commit, &opts).await.unwrap();
+}
+
+fn mention(agent: &Agent, label: &str) -> String {
+    format!("[@ id=\"{}\" label=\"{label}\"]", agent.subject)
+}
+
+#[test]
+fn mentions_are_read_from_the_composer_markup() {
+    let text = "[@ id=\"did:ad:agent:a\" label=\"Anna\"] and [@ data-id=\"x\" id=\"did:ad:agent:b\" label=\"B &quot;Bo&quot;\"], see [link](x) [@ label=\"no id\"]";
+    assert_eq!(
+        mentioned_ids(text),
+        vec!["did:ad:agent:a".to_string(), "did:ad:agent:b".to_string()]
+    );
+    assert_eq!(
+        plain_text(text),
+        "@Anna and @B \"Bo\", see [link](x) [@ label=\"no id\"]"
+    );
+}
+
+#[tokio::test]
+async fn a_mention_in_a_comment_tells_the_mentioned_agent_once() {
+    let w = World::new().await;
+    let carol = person(&w.store, "Carol").await;
+    let team = team(&w, &[&w.anna, &w.bert, &carol]).await;
+    let doc = create_as(&w.store, &w.bert, TASK, Some(&team), "Budget", vec![]).await;
+    let n = w.notifier();
+    assert!(n.tick(crate::utils::now()).await.unwrap().is_empty());
+
+    let (page, page_doc) = comment_page(&w, &w.bert, &team, &doc).await;
+    let message = format!("{} hoi", mention(&w.anna, "Anna"));
+    put_comment(&w, &w.bert, &page, &page_doc, "k1", &message).await;
+
+    let d = n.tick(crate::utils::now()).await.unwrap();
+    assert_eq!(d.len(), 1, "{d:?}");
+    assert_eq!(d[0].agent, w.anna.subject.to_string());
+    assert_eq!(d[0].kind, "mention");
+    assert_eq!(pure(&d[0].about), pure(&doc), "opens the commented item");
+    assert_eq!(d[0].title, "Mentioned in Budget");
+    assert_eq!(d[0].body, "Bert: @Anna hoi");
+    let items = w.inbox_items().await;
+    assert_eq!(items.len(), 1);
+    assert_eq!(
+        text(&items[0], NOTIFICATION_KIND).as_deref(),
+        Some("mention")
+    );
+    // The message itself, as `<page>#<entry key>`.
+    let source = text(&items[0], NOTIFICATION_SOURCE).unwrap();
+    assert!(source.ends_with("#k1"), "{source}");
+    assert_eq!(pure(&source), pure(&page.to_string()));
+
+    // Editing the message without a new mention tells nobody again; a new
+    // mention tells only the one it adds.
+    let edited = format!("{} hoi!", mention(&w.anna, "Anna"));
+    put_comment(&w, &w.bert, &page, &page_doc, "k1", &edited).await;
+    assert!(n.tick(later()).await.unwrap().is_empty());
+    let both = format!("{edited} {}", mention(&carol, "Carol"));
+    put_comment(&w, &w.bert, &page, &page_doc, "k1", &both).await;
+    let d = n.tick(later()).await.unwrap();
+    assert_eq!(d.len(), 1, "{d:?}");
+    assert_eq!(d[0].agent, carol.subject.to_string());
+    assert_eq!(w.inbox_items().await.len(), 1, "Anna heard once");
+}
+
+#[tokio::test]
+async fn own_and_muted_mentions_are_quiet() {
+    let w = World::new().await;
+    let team = team(&w, &[&w.anna, &w.bert]).await;
+    let n = w.notifier();
+    n.tick(crate::utils::now()).await.unwrap();
+    let (page, page_doc) = comment_page(&w, &w.bert, &team, &team).await;
+
+    // Bert names himself.
+    put_comment(
+        &w,
+        &w.bert,
+        &page,
+        &page_doc,
+        "k1",
+        &mention(&w.bert, "Bert"),
+    )
+    .await;
+    assert!(n.tick(later()).await.unwrap().is_empty());
+
+    // Anna does not want to hear about mentions.
+    edit_as(
+        &w.store,
+        &w.anna,
+        &w.inbox,
+        MUTED_KINDS,
+        Value::Json(serde_json::json!(["mention"])),
+    )
+    .await;
+    put_comment(
+        &w,
+        &w.bert,
+        &page,
+        &page_doc,
+        "k2",
+        &mention(&w.anna, "Anna"),
+    )
+    .await;
+    assert!(n.tick(later()).await.unwrap().is_empty());
+    assert!(w.inbox_items().await.is_empty());
+}
+
+#[tokio::test]
+async fn a_mention_of_someone_who_cannot_read_the_comment_is_quiet() {
+    let w = World::new().await;
+    let carol = person(&w.store, "Carol").await;
+    // Anna and Bert share this drive; Carol is not in it.
+    let team = team(&w, &[&w.anna, &w.bert]).await;
+    let n = w.notifier();
+    n.tick(crate::utils::now()).await.unwrap();
+    let (page, page_doc) = comment_page(&w, &w.bert, &team, &team).await;
+    put_comment(
+        &w,
+        &w.bert,
+        &page,
+        &page_doc,
+        "k1",
+        &mention(&carol, "Carol"),
+    )
+    .await;
+    assert!(n.tick(later()).await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn someone_without_an_inbox_gets_one_when_first_mentioned() {
+    let w = World::new().await;
+    // Dirk has a private drive on this server but no Inbox yet: no app of
+    // his recorded a notification so far.
+    let dirk = Agent::new(Some("Dirk")).unwrap();
+    w.store
+        .add_resource(&dirk.to_resource().unwrap())
+        .await
+        .unwrap();
+    let own = |a: &Agent| vec![(urls::WRITE, agents(&[a])), (urls::READ, agents(&[a]))];
+    let private = create_as(&w.store, &dirk, urls::DRIVE, None, "Dirk", own(&dirk)).await;
+    edit_as(
+        &w.store,
+        &dirk,
+        &dirk.subject.to_string(),
+        urls::PRIVATE_DRIVE,
+        Value::AtomicUrl(private.clone().into()),
+    )
+    .await;
+    let team = team(&w, &[&w.anna, &w.bert, &dirk]).await;
+    let n = w.notifier();
+    n.tick(crate::utils::now()).await.unwrap();
+
+    let (page, page_doc) = comment_page(&w, &w.bert, &team, &team).await;
+    put_comment(&w, &w.bert, &page, &page_doc, "k1", &mention(&dirk, "Dirk")).await;
+    let d = n.tick(later()).await.unwrap();
+    assert_eq!(d.len(), 1, "{d:?}");
+    assert_eq!(d[0].agent, dirk.subject.to_string());
+    let drive = w.store.get_resource(&Subject::from(private)).await.unwrap();
+    let inbox = subjects(&drive, INBOX);
+    assert_eq!(inbox.len(), 1, "the Inbox is linked from the drive");
+    assert_eq!(
+        text(
+            &w.store
+                .get_resource(&Subject::from(d[0].notification.clone()))
+                .await
+                .unwrap(),
+            urls::PARENT
+        )
+        .map(|p| pure(&p)),
+        Some(pure(&inbox[0]))
+    );
+}
+
+#[tokio::test]
+async fn a_mention_right_after_sharing_the_drive_is_not_lost() {
+    let w = World::new().await;
+    let solo = create_as(
+        &w.store,
+        &w.bert,
+        urls::DRIVE,
+        None,
+        "Solo",
+        vec![
+            (urls::WRITE, agents(&[&w.bert])),
+            (urls::READ, agents(&[&w.bert])),
+        ],
+    )
+    .await;
+    let n = w.notifier();
+    n.tick(crate::utils::now()).await.unwrap();
+
+    // Bert invites Anna and mentions her before the notifier's next round.
+    edit_as(
+        &w.store,
+        &w.bert,
+        &solo,
+        urls::READ,
+        agents(&[&w.anna, &w.bert]),
+    )
+    .await;
+    let (page, page_doc) = comment_page(&w, &w.bert, &solo, &solo).await;
+    put_comment(
+        &w,
+        &w.bert,
+        &page,
+        &page_doc,
+        "k1",
+        &mention(&w.anna, "Anna"),
+    )
+    .await;
+
+    let d = n.tick(later()).await.unwrap();
+    assert_eq!(d.len(), 1, "{d:?}");
+    assert_eq!(d[0].kind, "mention");
 }

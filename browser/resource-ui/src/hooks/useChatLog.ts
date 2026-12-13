@@ -33,6 +33,8 @@ export function useChatLogPages(
   ready: boolean;
   /** Reads the pages again, for example after this client created one. */
   refresh: () => void;
+  /** Lists the pages this client made (`rememberPage`) right away. */
+  addKnownPages: () => void;
 } {
   const store = useStore();
   const scope = scopeKey(property, value);
@@ -94,6 +96,12 @@ export function useChatLogPages(
     pages: current ? state.pages : [],
     ready: !enabled || (ready && current && state.loaded),
     refresh: () => setRefreshes(n => n + 1),
+    addKnownPages: () =>
+      setState(previous =>
+        previous.scope === scope
+          ? { ...previous, pages: mergePages(store, scope, previous.pages) }
+          : previous,
+      ),
   };
 }
 

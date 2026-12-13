@@ -2,7 +2,7 @@ import { resourceTheme } from '../../../theme.js';
 import { visit } from 'unist-util-visit';
 import { useMemo, FC } from 'react';
 import { AtomicLink } from '../../AtomicLink.js';
-import { useResource } from '@tomic/react';
+import { isAtomicIdentifier, useResource } from '@tomic/react';
 import { styled } from 'styled-components';
 
 interface MentionNode {
@@ -116,16 +116,19 @@ export interface MentionProps {
  */
 export const Mention: FC<MentionProps> = ({ id, label, variant }) => {
   const isSkill = variant === 'skill';
-  const isAtomic = !isSkill && /^(https?:|did:ad:)/.test(id);
+  // `atomic:` subjects (what new resources and agents get) as well as
+  // `did:ad:` and URLs: a mention of any of them links to it.
+  const isAtomic = !isSkill && (isAtomicIdentifier(id) || /^https?:/.test(id));
   const resource = useResource(isAtomic ? id : '');
 
-  const displayLabel = useMemo(() => {
-    if (isAtomic && resource.title) {
-      return resource.title;
-    }
-
-    return label;
-  }, [isAtomic, resource.title, label]);
+  // The current title once it is known; until then (or when the resource
+  // can't be read) the label the message was written with, never the subject.
+  const known =
+    isAtomic && !resource.error && resource.title !== resource.subject;
+  const displayLabel = useMemo(
+    () => (known && resource.title ? resource.title : label),
+    [known, resource.title, label],
+  );
 
   if (isSkill) {
     return <SkillMentionText>/{label}</SkillMentionText>;

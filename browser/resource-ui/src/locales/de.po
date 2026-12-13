@@ -14633,3 +14633,15 @@ msgstr "Behalten"
 #: ../data-browser/src/components/NavBar.tsx
 msgid "Saved"
 msgstr "Gespeichert"
+
+#. 0: who; 1: on
+#. 0: who; 1: target
+#: ../data-browser/src/components/Notifications/NotificationList.tsx
+#: ../data-browser/src/views/NotificationPage.tsx
+msgid "{0} mentioned you in {1}"
+msgstr "{0} hat dich in {1} erwähnt"
+
+#. 0: who; 1: count; 2: on
+#: ../data-browser/src/components/Notifications/NotificationList.tsx
+msgid "{0}: {1} mentions of you in {2}"
+msgstr "{0}: {1} Erwähnungen von dir in {2}"

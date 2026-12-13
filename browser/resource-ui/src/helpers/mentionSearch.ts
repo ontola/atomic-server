@@ -1,4 +1,4 @@
-import { core, type Resource, type Store } from '@tomic/react';
+import { core, isAgentSubject, type Resource, type Store } from '@tomic/react';
 import { getRecentResources } from './recentResources.js';
 import { isUnavailableResource } from './unavailableResources.js';
 
@@ -98,24 +98,35 @@ export const agentMatchesQuery = (
   );
 };
 
-/** Agents with direct read or write rights on the drive whose name matches
- * `query`. Agents live outside the drive, so search never finds them. */
-export const findMemberSubjects = async (
-  store: Store,
-  drive: string,
-  query: string,
-): Promise<string[]> => {
-  const needle = query.trim().toLowerCase();
+export interface RankedMention {
+  resource: Resource;
+  isPerson: boolean;
+}
 
-  if (!needle) return [];
+/** Whether a resource is someone to mention: an agent. */
+const isPerson = (r: Resource): boolean =>
+  isAgentSubject(r.subject) || r.hasClasses(core.classes.agent);
 
-  const driveResource = await store.getResource(drive);
-  const writers = (driveResource.get(core.properties.write) ?? []) as string[];
-  const readers = (driveResource.get(core.properties.read) ?? []) as string[];
-  const members = [...new Set([...writers, ...readers])];
-  const resources = await Promise.all(members.map(m => store.getResource(m)));
+/**
+ * The `@` suggestions in the order they are offered: people first (drive
+ * members, then agents a search found), then everything else, each subject
+ * once. Search hits arrive later than members; appending them never moves a
+ * person that is already listed.
+ */
+export const rankMentions = (
+  members: Resource[],
+  found: Resource[],
+): RankedMention[] => {
+  const seen = new Set<string>();
+  const people: RankedMention[] = [];
+  const rest: RankedMention[] = [];
 
-  return members
-    .filter((m, i) => agentMatchesQuery(m, resources[i], needle))
-    .slice(0, MAX_MENTION_SUGGESTIONS);
+  for (const resource of [...members, ...found]) {
+    if (seen.has(resource.subject)) continue;
+    seen.add(resource.subject);
+    const person = members.includes(resource) || isPerson(resource);
+    (person ? people : rest).push({ resource, isPerson: person });
+  }
+
+  return [...people, ...rest];
 };

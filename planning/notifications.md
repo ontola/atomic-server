@@ -25,6 +25,13 @@ on #1859 (toasts, OS notifications, Inbox in the private drive).
 - [x] Mail: no mailer in the server. An embedder installs a sink
   (`notifier::set_sink`); otherwise `--notify-webhook` receives each delivery
   as JSON. Daily digests are computed here.
+- [x] Kind `mention` (2026-12-13): a ChatLog entry (comment or chat message)
+  that gains an `[@ id="<agent>" ...]` mention tells that agent, follow or
+  not, if they can read the message and what it is about. Entries before and
+  after the commit are compared, so an edit only tells someone it newly names.
+  The Notification is `about` the commented resource (or the chat), its
+  `notificationSource` is `<page>#<entry key>`. Muted with `mention` in
+  `mutedNotificationKinds`.
 - Owner rule: the server only delivers to an Inbox in a drive that exactly one
   agent reads and writes. The destination and every parent or drive granting access must also be private to that agent. So the private drive has to live on (sync to) the
   server; that is the "only Inboxes this server hosts" decision below.
