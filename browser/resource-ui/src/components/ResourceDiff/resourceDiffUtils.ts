@@ -1,4 +1,10 @@
-import { isJSONObject, type AtomicValue, type Resource } from '@tomic/react';
+import {
+  commits,
+  isJSONObject,
+  server,
+  type AtomicValue,
+  type Resource,
+} from '@tomic/react';
 
 export interface AtomicDiff {
   oldResource?: Resource;
@@ -35,9 +41,15 @@ export function isPropEqual(
   return oldProp === newProp;
 }
 
-/** Bookkeeping of every save, never something a person changed. */
+/**
+ * Bookkeeping of every save and what the server derives (it arrives with the
+ * answer to a save), never something a person or the assistant changed.
+ */
 const isBookkeeping = (key: string) =>
-  key.includes('loroUpdate') || key.includes('lastCommit');
+  key.includes('loroUpdate') ||
+  key.includes('lastCommit') ||
+  key === commits.properties.createdAt ||
+  key === server.properties.createdBy;
 
 export function getChangedProps(
   oldResource: Resource | undefined,
