@@ -2,6 +2,7 @@
 // @wc-ignore-file
 import { afterEach, beforeAll, expect, it, vi } from 'vitest';
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -226,8 +227,7 @@ async function setup(
     </StoreContext>
   );
   const { rerender } = render(ui());
-  const loading = query.current.schemaLoading || !query.current.ready;
-  const subject = loading
+  const subject = query.current.schemaLoading
     ? undefined
     : (await screen.findByTestId('row-subject-0')).textContent!;
   const row = store.getResourceLoading(subject ?? table.subject);
@@ -348,7 +348,7 @@ it.each(['filter', 'sort'])(
   },
 );
 
-it('shows one loader until the schema and the first rows land, then keeps the grid', async () => {
+it('shows one loader while the schema loads, then the grid without waiting for rows', async () => {
   // It used to draw the grid with no columns, an empty entry row and a
   // "Loading" row, under view tabs named "...".
   const { change } = await setup(undefined, {
@@ -358,13 +358,28 @@ it('shows one loader until the schema and the first rows land, then keeps the gr
   expect(screen.queryByRole('grid')).toBeNull();
   expect(screen.getByRole('status')).toBeTruthy();
 
+  // The first rows can sit out a 3s socket grace period: the entry row to
+  // type into does not wait for them.
   change({ schemaLoading: false });
-  expect(screen.queryByRole('grid')).toBeNull();
-
-  change({ ready: true });
   expect(await screen.findByRole('grid')).toBeTruthy();
+  expect(await screen.findByTestId('row-subject-0')).toBeTruthy();
 
   // A later re-query or a new column loading keeps the grid on screen.
+  change({ ready: true });
   change({ ready: false, schemaLoading: true });
   expect(screen.getByRole('grid')).toBeTruthy();
+});
+
+it('shows the table anyway when the schema never finishes loading', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+
+  try {
+    await setup(undefined, { schemaLoading: true });
+    expect(screen.queryByRole('grid')).toBeNull();
+
+    await act(() => vi.advanceTimersByTimeAsync(3000));
+    expect(screen.getByRole('grid')).toBeTruthy();
+  } finally {
+    vi.useRealTimers();
+  }
 });

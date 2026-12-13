@@ -100,7 +100,10 @@ export function useTableData(
   const schema = useResources(schemaSubjects);
   const schemaLoading =
     columnState.columnsLoading ||
-    [...schema.values()].some(schemaResource => schemaResource.loading);
+    [...schema.values()].some(
+      // A read that failed is done: show the table rather than wait.
+      schemaResource => schemaResource.loading && !schemaResource.error,
+    );
 
   const predicates = compileViewPredicates(classSubject, filters, derivedSpecs);
   const queryValue =
