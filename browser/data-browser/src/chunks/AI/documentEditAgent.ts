@@ -358,9 +358,7 @@ export async function runDocumentEdit(
   }
 
   const before = resource.clone();
-  // What the person typed so far is theirs, not part of this edit.
-  resource.sealPendingEdits();
-  const versionBefore = loroDoc.oplogVersion();
+  let versionBefore = loroDoc.oplogVersion();
 
   try {
     const freshRead = readDocumentV2TiptapJson(resource, store);
@@ -392,6 +390,12 @@ export async function runDocumentEdit(
       loroDoc,
       subject,
       patchedJson: patchedToApply,
+      // What the person typed up to the write itself is theirs, not part of
+      // this edit.
+      beforeWrite: () => {
+        resource.sealPendingEdits();
+        versionBefore = loroDoc.oplogVersion();
+      },
     });
   } catch (e) {
     return `Error writing Tiptap content to Loro: ${e}`;

@@ -24,6 +24,20 @@ import { createEmbedStore } from '../../embed/embedStore';
 // Node's test fetch cannot load the browser WASM URL; use the Node build.
 vi.mock('loro-crdt/web', () => import('loro-crdt/nodejs'));
 
+/** Runs once, when the next write to a document starts: before the write. */
+const whileEditorStarts: { run?: () => void } = {};
+
+vi.mock('@chunks/RTE/collaborativeDocumentEditorRegistry', () => ({
+  // No document is open in an editor here, so each write starts its own.
+  getRegisteredCollaborativeDocumentEditor: () => {
+    const run = whileEditorStarts.run;
+    whileEditorStarts.run = undefined;
+    run?.();
+
+    return undefined;
+  },
+}));
+
 const AGENT = 'atomic:agent:pZyZYvKoOcwczHXJoYvYctgrHXn2pZ7qfeWMyoUfQ_8';
 const DRIVE = 'atomic:50cViRzEn58gVUYWYypS4CRIFwx4AvFVtNjxLMCc5tg4p0DLZmnD2YV';
 const driveJsonAd = JSON.stringify({
@@ -177,6 +191,40 @@ it('saves the edit, and Undo takes back that edit and keeps what was typed after
     'A new one by the person.',
   ]);
   expect(save).toHaveBeenCalledTimes(2);
+});
+
+it('keeps what the person changed while the edit was being written', async () => {
+  const { store, subject, resource, read } = await documentWith('First.');
+  const edits: Array<{ undo: () => Promise<void> }> = [];
+
+  // The edit is on its way to the document; the person renames it meanwhile.
+  whileEditorStarts.run = () => {
+    resource.set(core.properties.name, 'Renamed meanwhile');
+  };
+
+  const result = await runDocumentEdit(
+    store,
+    () =>
+      patchModel([
+        {
+          op: 'replace',
+          path: '/content/0/content/0/text',
+          value: 'First, by the assistant.',
+        },
+      ]),
+    { id: 'x', provider: 'x' } as never,
+    subject,
+    'I rewrite the paragraph.',
+    '<edit>First, by the assistant.</edit>',
+    (_before, undo) => edits.push({ undo }),
+  );
+
+  expect(result).toContain('successful');
+  expect(whileEditorStarts.run).toBeUndefined();
+  await edits[0].undo();
+
+  expect(read()).toEqual(['First.']);
+  expect(resource.get(core.properties.name)).toBe('Renamed meanwhile');
 });
 
 it('reports nothing when the edit changes nothing', async () => {
