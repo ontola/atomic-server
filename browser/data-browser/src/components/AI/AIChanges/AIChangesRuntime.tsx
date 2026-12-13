@@ -116,10 +116,18 @@ export const AIChangesRuntime: React.FC<{
       }
 
       flushSync(() => {
-        // The first undo goes back furthest. An edit that waits for the
-        // person takes the resource out of the saved ones.
+        // Each undo takes back its own edit, so the newest goes first. An
+        // edit that waits for the person takes the resource out of the saved
+        // ones.
         setUndos(prev => {
-          if (undo) return prev[subject] ? prev : { ...prev, [subject]: undo };
+          const earlier = prev[subject];
+
+          if (undo) {
+            return {
+              ...prev,
+              [subject]: earlier ? () => undo().then(earlier) : undo,
+            };
+          }
 
           const next = { ...prev };
           delete next[subject];

@@ -9,11 +9,12 @@
  * store then shows it and its outbox sends it on.
  * See `planning/agent-shell.md`.
  */
-import type { Change, Frontiers, LoroDoc } from 'loro-crdt';
+import type { LoroDoc, PeerID } from 'loro-crdt';
 import { encodeB64 } from './base64.js';
 import { commitIdOf, parseCommitJSON, type Commit } from './commit.js';
 import { LoroLoader } from './loro-loader.js';
 import { Resource } from './resource.js';
+import { undoSpan, type Span } from './undo-span.js';
 import type { ClientDbShellRun } from './shell-signer.js';
 import type { Store } from './store.js';
 
@@ -37,8 +38,9 @@ export interface RunShellOptions {
   write?: boolean;
   /**
    * Called for every resource that existed before the script and that it
-   * changed, with a copy as it was. The change is saved; `undo` takes it
-   * back with a new change (the assistant's edit review).
+   * changed, with a copy as it was. The change is saved; `undo` takes back
+   * what this script changed, with new changes, and leaves what was changed
+   * after it (the assistant's edit review).
    */
   onEdit?: (before: Resource, undo: () => Promise<void>) => void;
 }
@@ -145,8 +147,8 @@ async function adopt(
   onEdit: RunShellOptions['onEdit'],
 ): Promise<string[]> {
   const created = new Set<string>();
-  /** Per edited resource: its first edit, and where the open copy was saved to. */
-  const edited = new Map<string, { update: Uint8Array; saved?: string }>();
+  /** Per edited resource: the script's edits, and where the open copy was saved to. */
+  const edited = new Map<string, { updates: Uint8Array[]; saved?: string }>();
 
   for (const commit of commits) {
     const subject = commit.subject;
@@ -166,9 +168,11 @@ async function adopt(
       });
       created.add(subject);
       if (!unhosted) store.outbox.setGenesisCommit(subject, commit);
-    } else if (!edited.has(subject)) {
+    } else if (edited.has(subject)) {
+      edited.get(subject)!.updates.push(commit.loroUpdate);
+    } else {
       edited.set(subject, {
-        update: commit.loroUpdate,
+        updates: [commit.loroUpdate],
         saved: store.resources.get(subject)?.getEncodedSaveCursor(),
       });
     }
@@ -176,7 +180,7 @@ async function adopt(
 
   await store.mergeFromLocalDatabase([...edited.keys()]);
 
-  for (const [subject, { update, saved }] of edited) {
+  for (const [subject, { updates, saved }] of edited) {
     if (!store.isUnhostedSubject(subject)) {
       store.outbox.markDirty(subject);
 
@@ -192,16 +196,16 @@ async function adopt(
     if (!onEdit || created.has(subject)) continue;
 
     const doc = (await store.getResource(subject)).getLoroDoc();
-    const frontiers = doc && versionBefore(doc, update);
+    const span = doc && scriptSpan(doc, updates);
     const before = new Resource(subject);
 
     if (
-      frontiers &&
+      span &&
       before.importLoroUpdate(
-        doc.forkAt(frontiers).export({ mode: 'snapshot' }),
+        doc.forkAt(span.before).export({ mode: 'snapshot' }),
       ).complete
     ) {
-      onEdit(before, () => revertTo(store, subject, frontiers));
+      onEdit(before, () => undoSpan(store, subject, span));
     }
   }
 
@@ -217,41 +221,41 @@ async function adopt(
   return [...new Set([...created, ...edited.keys()])];
 }
 
-/** The version `update` was made on: what its newest change builds on. */
-function versionBefore(
+/**
+ * The span of a script's commits to one resource. They follow each other in
+ * the database, so it runs from what the first one builds on to the last
+ * one's newest change.
+ */
+function scriptSpan(doc: LoroDoc, updates: Uint8Array[]): Span | undefined {
+  const first = newestPeer(doc, updates[0]);
+  const last = newestPeer(doc, updates[updates.length - 1]);
+
+  if (!first || !last) return undefined;
+
+  return {
+    before: doc.getChangeAt({ peer: first.peer, counter: first.start }).deps,
+    after: [{ peer: last.peer, counter: last.end - 1 }],
+  };
+}
+
+/** The peer whose change is the newest in `update`, with its counters there. */
+function newestPeer(
   doc: LoroDoc,
   update: Uint8Array,
-): Frontiers | undefined {
+): { peer: PeerID; start: number; end: number } | undefined {
   const meta = LoroLoader.Loro.decodeImportBlobMeta(update, false);
   const start = meta.partialStartVersionVector.toJSON();
-  let first: Change | undefined;
+  let found: { peer: PeerID; start: number; end: number } | undefined;
   let newest = -1;
 
   for (const [peer, end] of meta.partialEndVersionVector.toJSON()) {
-    const last = doc.getChangeAt({ peer, counter: end - 1 });
+    const lamport = doc.getChangeAt({ peer, counter: end - 1 }).lamport;
 
-    if (last.lamport > newest) {
-      newest = last.lamport;
-      first = doc.getChangeAt({ peer, counter: start.get(peer) ?? 0 });
+    if (lamport > newest) {
+      newest = lamport;
+      found = { peer, start: start.get(peer) ?? 0, end };
     }
   }
 
-  return first?.deps;
-}
-
-/** New changes that make a resource what it was at `frontiers`, saved like any edit. */
-async function revertTo(
-  store: Store,
-  subject: string,
-  frontiers: Frontiers,
-): Promise<void> {
-  const resource = await store.getResource(subject);
-  const doc = resource.getLoroDoc();
-
-  if (!doc) throw new Error('Loro is not available.');
-
-  resource.sealPendingEdits();
-  resource.markDirty();
-  doc.revertTo(frontiers);
-  await resource.save();
+  return found;
 }

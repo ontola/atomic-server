@@ -363,23 +363,63 @@ access" (`verbs::changes_sharing`, the tool descriptions and the refusal).
 **Review is an undo after saving.** An edit of an existing resource by a
 script is saved like a create. `runShell` calls `onEdit(before, undo)` once
 per such resource: `before` is the resource as it was (a fork of the
-document at what the script's first change builds on) and `undo` writes new
-changes that make it that state again (Loro `revertTo`), saved like any
-edit. The assistant's review takes both (`AIChangesRuntime`): the floating
-"Review N edits" button and the dialog are the same, the row says "Saved"
-and its buttons are Undo and Keep; on the resource's page the bar shows
-Saved, Undo, Keep where a held edit shows Revert, Accept Changes. Keep only
-ends the review. A saved edit stays in the review until one of the two is
-pressed.
+document at what the script's first change builds on) and `undo` takes back
+what the script changed, saved like any edit. The assistant's review takes
+both (`AIChangesRuntime`): the floating "Review N edits" button and the
+dialog are the same, the row says "Saved" and its buttons are Undo and Keep;
+on the resource's page the bar shows Saved, Undo, Keep where a held edit
+shows Revert, Accept Changes. Keep only ends the review. A saved edit stays
+in the review until one of the two is pressed. A second script that edits
+the same resource adds its own undo; the button runs them newest first.
+
+**Undo takes back the script's changes only** (`undo-span.ts`, the review's
+must-fix: `revertTo` went back to the state before the script and took a
+later edit of the person or of another device with it). The script's
+commits to a resource are a span of the document's history, from what its
+first change builds on to its last change. `undoSpanIn` writes the inverse
+of that span (`diff(after, before)`), in two ways, because one way is not
+right for every kind of value:
+
+- Maps (the properties, a node's attributes): the earlier value is written
+  as a change of now. A key whose value is no longer what the script left
+  (set again later, or the list or text in it changed inside) is left out,
+  so the later value stays. A property and its datatype tag go together.
+  Written through a fork these changes would carry the script's place in
+  time and lose against any later write of the key, also one that an
+  earlier Undo made.
+- Lists and text (an array property changed in place, a document's
+  paragraphs and their text): the inverse is applied to a fork of the
+  document at the script's last change, where its positions are right, and
+  the fork's new changes are merged in like a collaborator's. Loro then
+  places them among the later ones: what the script added goes, what it
+  removed comes back where it was. An item the script added to a list stays
+  when it was changed inside later (a paragraph the assistant added and the
+  person typed in).
+
+Loro's own tools did not fit: `revertTo` is the whole-document version of
+this, `applyDiff` of the inverse on the current document uses positions
+that later typing has moved, and the `UndoManager` only undoes changes made
+through this document by this peer, while a script's arrive as an import
+from the database. The History page and the `revert` verb go to a version,
+which is what they are for.
+
+Where it is not exact, all of it on the side of keeping:
+
+- Characters typed later inside text the script added stay, without the
+  script's text around them.
+- "Changed later" compares values. A change of formatting alone does not
+  keep a text or list that the script replaced as a whole, and a property
+  set later to exactly what the script left is taken back with it.
+- A change made on another device that this tab has not received when Undo
+  is pressed merges as two concurrent changes do (for one property: one of
+  the two wins, by Loro's order).
+- Tree, counter and movable-list containers are not used by resources; the
+  inverse for them goes through the fork unfiltered.
 
 `edit_document_resource` (the rich-text editor's document) is unchanged: its
 edit is still held before saving (`aiReviewPersistHold`). A resource with a
 held edit stays held when a script edits it too: the script's part is in
 the database and not queued until the held edit is decided.
-
-What Undo does not do: it brings back the state before the assistant's
-first edit of that resource, so an edit a person made to the same resource
-after it is undone with it (as a new version; History has both).
 
 The tool is always offered. On a page without a local database (the
 Developer setting "Local database" off, which is the default of a self-built

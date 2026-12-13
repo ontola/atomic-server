@@ -213,6 +213,87 @@ echo "$id"`,
     ).toBe('Budget\n');
   }, 60_000);
 
+  /** A folder on the server whose name a script changed, with the review's undo. */
+  async function renamedByScript(name: string) {
+    const folder = await savedFolder(name);
+    const subject = folder.subject;
+    const read = async (property: string) =>
+      (await onServer(subject)).get(property);
+    await until('the folder is on the server', async () => {
+      return (await read(core.properties.name)) === name;
+    });
+    const { edits } = await edit(`set ${subject} name="${name} by script"`);
+    await until('the edit is on the server', async () => {
+      return (await read(core.properties.name)) === `${name} by script`;
+    });
+
+    return { folder, subject, read, undo: edits[0].undo };
+  }
+
+  it('Undo leaves what the person changed after the script: another property', async () => {
+    const { folder, read, undo } = await renamedByScript('Travel');
+
+    await folder.set(core.properties.description, 'typed by the person');
+    await folder.save();
+    await undo();
+
+    expect(folder.get(core.properties.name)).toBe('Travel');
+    expect(folder.get(core.properties.description)).toBe(
+      'typed by the person',
+    );
+    await until('the undo is on the server', async () => {
+      return (await read(core.properties.name)) === 'Travel';
+    });
+    expect(await read(core.properties.description)).toBe('typed by the person');
+  }, 60_000);
+
+  it('Undo leaves what the person changed after the script: the same property keeps the later value', async () => {
+    const { folder, subject, read, undo } = await renamedByScript('Garden');
+
+    await folder.set(core.properties.name, 'Garden by the person');
+    await folder.save();
+    await until('the person\u2019s name is on the server', async () => {
+      return (await read(core.properties.name)) === 'Garden by the person';
+    });
+    await undo();
+
+    expect(folder.get(core.properties.name)).toBe('Garden by the person');
+    await store.syncDirtyResources();
+    expect(store.outbox.getEntry(subject)).toBeUndefined();
+    expect(await read(core.properties.name)).toBe('Garden by the person');
+  }, 60_000);
+
+  it('Undo leaves a change that arrived from another client after the script', async () => {
+    const { folder, subject, read, undo } = await renamedByScript('Recipes');
+
+    const theirs = await other.getResource(subject);
+    await theirs.set(core.properties.description, 'from the other device');
+    await theirs.save();
+    await until('the other client\u2019s change is on the server', async () => {
+      return (
+        (await read(core.properties.description)) === 'from the other device'
+      );
+    });
+    // It reaches this store from the server, as its changes do on a sync.
+    await store.fetchResourceFromServer(subject);
+    expect(store.resources.get(subject)).toBe(folder);
+    expect(folder.get(core.properties.description)).toBe(
+      'from the other device',
+    );
+    await undo();
+
+    expect(folder.get(core.properties.name)).toBe('Recipes');
+    expect(folder.get(core.properties.description)).toBe(
+      'from the other device',
+    );
+    await until('the undo is on the server', async () => {
+      return (await read(core.properties.name)) === 'Recipes';
+    });
+    expect(await read(core.properties.description)).toBe(
+      'from the other device',
+    );
+  }, 60_000);
+
   it('an edit that is undone before it was sent leaves the server as it was', async () => {
     const folder = await savedFolder('Roadmap');
     const subject = folder.subject;
