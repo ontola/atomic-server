@@ -544,13 +544,19 @@ dashboard, website and app tools, plugins, integrations and skills: they
 build several resources with a layout the UI expects, or open something.
 
 The count, against `origin/develop`, for `browser packages flutter`: not a
-net removal: +1990 / -827, of which tests, translation catalogs, the
+net removal: +3193 / -1236, of which tests, translation catalogs, the
 generated bridge code and its lock file are the larger part (without them
-`browser` is +595 / -470, `packages` and `flutter` +160 / -106). The six tools and `updateTableRows.ts` took about
-600 lines out of `browser/`; the shell's own TypeScript (`shell.ts`, the
-signer, their tests, the review's saved state and the catalog entries) and
-the bridge (generated code and the lock file for the `jaq` crates) add more
-than that. What could still go, each of which needs a decision
++1176 / -877: `browser` +948 / -757, `packages` and `flutter` +228 / -120).
+The six tools and `updateTableRows.ts` took about 600 lines out of
+`browser/`; the shell's own TypeScript (`shell.ts`, the signer, their tests,
+the review's saved state and the catalog entries) and the bridge (generated
+code and the lock file for the `jaq` crates) add more than that. Of the
+later steps, the undo of only the script's changes added about 250 lines net
+(`undo-span.ts`), saving document edits at once removed 170 net (the held
+review), and the three `describe_*` tools removed 23 net (their recipes
+take most of what the tools took).
+
+What could still go, each of which needs a decision
 because it changes what the assistant can do: `find_schema`
 (`query --class class`), `add_table_columns`, and the `@tomic/lib` helpers
 `readResourceCompact`, `queryResources`, `createResourceFromCompact` and
