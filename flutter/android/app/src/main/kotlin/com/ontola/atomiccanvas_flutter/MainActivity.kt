@@ -30,12 +30,14 @@ class MainActivity: FlutterActivity() {
         styleNavigationBar()
     }
 
-    override fun onConfigurationChanged(newConfig: Configuration) {
-        super.onConfigurationChanged(newConfig)
-        styleNavigationBar()
-    }
-
-    /** Black bar with light buttons in dark mode, white with dark ones in light mode. */
+    /**
+     * The bar until Flutter's first frame: black with light buttons in dark
+     * mode, white with dark ones in light mode. From then on Flutter owns it
+     * (main.dart), following the app's own theme, which can differ from the
+     * system's. Do not restyle it here on a configuration change: that set
+     * light buttons on the light bar whenever the phone was dark and the app
+     * light, and Flutter never sent its style again.
+     */
     private fun styleNavigationBar() {
         val dark = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
             Configuration.UI_MODE_NIGHT_YES

@@ -199,6 +199,13 @@ class _AtomicAppState extends State<AtomicApp> with WidgetsBindingObserver {
     super.dispose();
   }
 
+  /// The system switched between light and dark: with the theme on "auto"
+  /// the bar colours above follow it.
+  @override
+  void didChangePlatformBrightness() {
+    if (mounted) setState(() {});
+  }
+
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     // In the background Android may kill the app without warning: make the
@@ -446,23 +453,33 @@ class _AtomicAppState extends State<AtomicApp> with WidgetsBindingObserver {
         View.of(context).platformDispatcher.platformBrightness ==
             Brightness.dark,
     };
-    SystemChrome.setSystemUIOverlayStyle(SystemUiOverlayStyle(
+    // Applied as a region around the whole app, not with one
+    // SystemChrome call: Flutter re-sends a region's style after every frame
+    // and on resume, so a bar style changed behind Flutter's back (by the
+    // OS or the activity) cannot stick. A top bar's own region still sets
+    // the status bar; this one supplies the navigation bar.
+    final overlayStyle = SystemUiOverlayStyle(
       // The bottom bar's own surface behind the OS buttons, so they form one
       // block; Android must not tint it back to a scrim.
       systemNavigationBarColor:
           (isDark ? AppColors.dark : AppColors.light).barSurface,
       systemNavigationBarDividerColor: Colors.transparent,
       systemNavigationBarContrastEnforced: false,
+      // Dark buttons on the light bar, light ones on the dark bar.
       systemNavigationBarIconBrightness:
           isDark ? Brightness.light : Brightness.dark,
       statusBarColor: Colors.transparent,
       statusBarIconBrightness: isDark ? Brightness.light : Brightness.dark,
-    ));
+      statusBarBrightness: isDark ? Brightness.dark : Brightness.light,
+    );
     return MaterialApp(
       scrollBehavior: const AppScrollBehavior(),
       navigatorKey: _navKey,
-      builder: (context, child) =>
-          ToastHost(controller: _toasts, child: child ?? const SizedBox()),
+      builder: (context, child) => AnnotatedRegion<SystemUiOverlayStyle>(
+        value: overlayStyle,
+        child:
+            ToastHost(controller: _toasts, child: child ?? const SizedBox()),
+      ),
       title: 'atomic.place',
       debugShowCheckedModeBanner: false,
       themeMode: themeMode,
