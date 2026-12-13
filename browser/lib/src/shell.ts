@@ -183,14 +183,10 @@ async function adopt(
   for (const [subject, { updates, saved }] of edited) {
     if (!store.isUnhostedSubject(subject)) {
       store.outbox.markDirty(subject);
-
-      // Not queued while the app holds this resource back (an edit in review).
-      if (store.outbox.getEntry(subject)) {
-        store.outbox.setBaseVersion(
-          subject,
-          saved ?? encodeB64(new LoroLoader.Loro.VersionVector(null).encode()),
-        );
-      }
+      store.outbox.setBaseVersion(
+        subject,
+        saved ?? encodeB64(new LoroLoader.Loro.VersionVector(null).encode()),
+      );
     }
 
     if (!onEdit || created.has(subject)) continue;

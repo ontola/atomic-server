@@ -2164,14 +2164,6 @@ msgstr "Vorwärts"
 msgid "Search ({0})"
 msgstr "Suchen ({0})"
 
-#: ../data-browser/src/components/NavBar.tsx
-msgid "Revert"
-msgstr "Zurücksetzen"
-
-#: ../data-browser/src/components/NavBar.tsx
-msgid "Accept Changes"
-msgstr "Änderungen annehmen"
-
 #: ../data-browser/src/actions/resourceActions.tsx
 #: ../data-browser/src/components/MetaSetter.tsx
 #: ../data-browser/src/components/NavBar.tsx
@@ -3175,7 +3167,6 @@ msgid "No results found"
 msgstr "Keine Ergebnisse gefunden"
 
 #: ../data-browser/src/components/AI/AIChanges/AIChangesRuntime.tsx
-#: ../data-browser/src/components/AI/AIChanges/AIChangesRuntime.tsx
 msgid "Failed to save changes"
 msgstr "Änderungen konnten nicht gespeichert werden"
 
@@ -3193,14 +3184,6 @@ msgstr[1] "Änderungen"
 #: ../data-browser/src/components/AI/AIChanges/AIChangesRuntime.tsx
 msgid "Review {0} {1}"
 msgstr "{0} {1} prüfen"
-
-#: ../data-browser/src/components/AI/AIChanges/AIChangesRuntime.tsx
-msgid "Revert Changes"
-msgstr "Änderungen zurücksetzen"
-
-#: ../data-browser/src/components/AI/AIChanges/AIChangesRuntime.tsx
-msgid "Confirm Changes"
-msgstr "Änderungen bestätigen"
 
 #: src/chunks/RTE/SlashMenu/CommandsExtension.ts
 msgid "Quote"

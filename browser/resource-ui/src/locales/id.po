@@ -2164,14 +2164,6 @@ msgstr "Maju"
 msgid "Search ({0})"
 msgstr "Cari ({0})"
 
-#: ../data-browser/src/components/NavBar.tsx
-msgid "Revert"
-msgstr "Kembalikan"
-
-#: ../data-browser/src/components/NavBar.tsx
-msgid "Accept Changes"
-msgstr "Terima perubahan"
-
 #: ../data-browser/src/actions/resourceActions.tsx
 #: ../data-browser/src/components/MetaSetter.tsx
 #: ../data-browser/src/components/NavBar.tsx
@@ -3174,7 +3166,6 @@ msgid "No results found"
 msgstr "Tidak ada hasil yang ditemukan"
 
 #: ../data-browser/src/components/AI/AIChanges/AIChangesRuntime.tsx
-#: ../data-browser/src/components/AI/AIChanges/AIChangesRuntime.tsx
 msgid "Failed to save changes"
 msgstr "Gagal menyimpan perubahan"
 
@@ -3191,14 +3182,6 @@ msgstr[0] "suntingan"
 #: ../data-browser/src/components/AI/AIChanges/AIChangesRuntime.tsx
 msgid "Review {0} {1}"
 msgstr "Tinjau {0} {1}"
-
-#: ../data-browser/src/components/AI/AIChanges/AIChangesRuntime.tsx
-msgid "Revert Changes"
-msgstr "Kembalikan perubahan"
-
-#: ../data-browser/src/components/AI/AIChanges/AIChangesRuntime.tsx
-msgid "Confirm Changes"
-msgstr "Konfirmasi perubahan"
 
 #: src/chunks/RTE/SlashMenu/CommandsExtension.ts
 msgid "Quote"

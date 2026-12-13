@@ -359,6 +359,8 @@ export async function setupScriptedToolCallMocks(
   page: Page,
   script: ScriptedToolCall[],
   finalText = 'Done.',
+  /** What the model that applies `edit_document_resource` answers: a JSON Patch. */
+  documentPatch?: object[],
 ): Promise<{ toolResults: string[]; requestBodies: string[] }> {
   const state = { toolResults: [] as string[], requestBodies: [] as string[] };
   let streamingCallCount = 0;
@@ -397,10 +399,15 @@ export async function setupScriptedToolCallMocks(
     const body = route.request().postDataJSON() as Record<string, unknown>;
 
     if (body?.stream !== true) {
+      const compilesPatch =
+        documentPatch && extractRequestText(body).includes('JSON Patch');
+
       await route.fulfill({
         status: 200,
         contentType: 'application/json',
-        body: buildJSONCompletionBody(),
+        body: compilesPatch
+          ? buildSummaryCompletionBody(JSON.stringify({ patch: documentPatch }))
+          : buildJSONCompletionBody(),
       });
 
       return;

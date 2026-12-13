@@ -465,9 +465,9 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
 
   bool _ownBridgeOpenUntilDone = false;
 
-  /// The model's edits held for the person to keep or undo (see
-  /// [ReviewableBridge]). The page holding them lives only as long as this
-  /// screen, so leaving with some pending asks first ([_confirmLeave]);
+  /// The model's edits, saved already, for the person to keep or undo (see
+  /// [ReviewableBridge]). The page that can undo them lives only as long as
+  /// this screen, so leaving with some in review asks first ([_confirmLeave]);
   /// the app going to the background changes nothing: the screen and the
   /// page stay, and the bar is still there when the app is back.
   final _pending = ValueNotifier<List<PendingChange>>(const []);
@@ -504,15 +504,15 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     }
   }
 
-  /// Back with changes pending: they are lost with the page, so ask.
+  /// Back with changes in review: their undo is lost with the page, so ask.
   Future<void> _confirmLeave() async {
     final choice = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
         title: Text(_pendingTitle(_pending.value.length)),
         content: const Text(
-            'Keep them to save them, or undo them. They cannot wait until '
-            'you come back.'),
+            'They are saved. Undo them now if you do not want them: that '
+            'is no longer offered when you come back.'),
         actions: [
           TextButton(
               onPressed: () => Navigator.pop(context),
@@ -2794,7 +2794,7 @@ class _ReviewBar extends StatelessWidget {
   }
 }
 
-/// The changes held for review: each resource with Keep and Undo, and Keep
+/// The changes in review: each resource with Keep and Undo, and Keep
 /// all / Undo all. Closes when none are left.
 class _ReviewSheet extends StatelessWidget {
   final ValueListenable<List<PendingChange>> pending;

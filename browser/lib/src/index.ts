@@ -137,6 +137,7 @@ export * from './standard-class-alias.js';
 export * from './class-schema.js';
 export * from './assistant-tools.js';
 export * from './shell.js';
+export { spanSince, undoSpan, type Span } from './undo-span.js';
 export * from './CryptoProvider.js';
 export {
   ClientDbWorker,

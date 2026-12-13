@@ -93,9 +93,9 @@ use, matching the web app's chat (`browser/data-browser/src/chunks/AI/`).
   parts (and to bill them). Until then photos are off for it.
 - [ ] PDFs and other binary files: no text extraction yet.
 - [x] Write tools: the web's tools come through WebToolBridge (embed `?ai=1`,
-  `embed/aiTools.ts` denylist). AI edits are held for review like the web
+  `embed/aiTools.ts` denylist). AI edits are saved and reviewed like the web
   (`embed/aiReview.ts` over `AIChangesRuntime`; "N changes by AI" bar, Keep /
-  Undo, asked before leaving). `edit_document_resource` allowed.
+  Undo, asked before leaving because the undo goes with the page). `edit_document_resource` allowed.
 - [x] Message menu (long press): Copy, Regenerate (last reply), Hide (only
   hides: the chat log is append-only; real delete needs a bridge call).
   Readable errors with Try again; out of credits shows the web's text and a

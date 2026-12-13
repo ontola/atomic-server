@@ -367,8 +367,8 @@ document at what the script's first change builds on) and `undo` takes back
 what the script changed, saved like any edit. The assistant's review takes
 both (`AIChangesRuntime`): the floating "Review N edits" button and the
 dialog are the same, the row says "Saved" and its buttons are Undo and Keep;
-on the resource's page the bar shows Saved, Undo, Keep where a held edit
-shows Revert, Accept Changes. Keep only ends the review. A saved edit stays
+on the resource's page the bar shows Saved, Undo, Keep. Keep only ends the
+review. A saved edit stays
 in the review until one of the two is pressed. A second script that edits
 the same resource adds its own undo; the button runs them newest first.
 
@@ -416,10 +416,31 @@ Where it is not exact, all of it on the side of keeping:
 - Tree, counter and movable-list containers are not used by resources; the
   inverse for them goes through the fork unfiltered.
 
-`edit_document_resource` (the rich-text editor's document) is unchanged: its
-edit is still held before saving (`aiReviewPersistHold`). A resource with a
-held edit stays held when a script edits it too: the script's part is in
-the database and not queued until the held edit is decided.
+**`edit_document_resource` is saved the same way** (the recommended answer
+to the open question; in commits of its own, so it can be reverted alone).
+`runDocumentEdit` applies the edit through the editor as before, saves it,
+and reports the resource as it was with an undo for the span of what it
+wrote (`spanSince`, then the same `undoSpan`). The review is the one above:
+Saved, Undo, Keep, with the changed text marked in the open document.
+Collaborators and the person's other devices get the assistant's edit at
+once, where before they got it when the person accepted it. While an edit
+is in review the person can type on in the document and that is saved too
+(typing during a held review was not saved until the decision).
+
+What went with it: `aiReviewPersistHold.ts` (the patch on
+`outbox.markDirty`), the listeners and the accept path for a held edit in
+`AIChangesRuntime`, the check in `useLoroSync` that kept a held document's
+typing from being sent, `savedChanges` in `AIChangesContext` (every edit in
+review is saved now), `EditorEvents`' `disable`, and the strings Revert,
+Accept Changes, Revert Changes and Confirm Changes. Nothing else used the
+hold. The case the review asked a test for, a held document edit plus a
+script's edit on the same resource, no longer exists: there is one review
+model.
+
+In the Flutter app the embedded page's document edit is saved at once as
+well; its "N changes by AI" bar keeps Keep and Undo (`embed/aiReview.ts`
+forwards to the same runtime) and the question on leaving the chat now says
+the changes are saved and the undo goes with the page.
 
 The tool is always offered. On a page without a local database (the
 Developer setting "Local database" off, which is the default of a self-built
@@ -545,7 +566,8 @@ tools in the app. The bench (`sh` variant) is the evidence so far.
   tab. Not tested, and neither is Tauri/WKWebView.
 
 Closed: a held edit that was already in the database (review is now an undo
-after saving); unhosted drives (tested).
+after saving, for document edits too); Undo taking later edits with it;
+unhosted drives (tested).
 
 ## The shell in Flutter
 
@@ -567,8 +589,8 @@ and takes tools from two places:
   (`atomic-agent.md`, filled in) and each tool run; the page's store reads
   and writes this device's store through `AssistantApi.embedCall`
   (`NativeClientDb`, the bridge's `embed_call`), and signs through it. Edits
-  are held in the page for review (`embed/aiReview.ts`, the "N changes by AI"
-  bar). `EMBED_TOOL_DENYLIST` drops the tools that need the web app's own
+  were held in the page for review (`embed/aiReview.ts`, the "N changes by
+  AI" bar); now they are saved and the bar offers the undo. `EMBED_TOOL_DENYLIST` drops the tools that need the web app's own
   screen.
 - `_mergeTools` puts the page's tools first and adds a Dart tool only when
   the page has none of that name. So on a phone the two Dart tools were the
@@ -603,12 +625,12 @@ and takes tools from two places:
   now the one tool `sh` (`ai_tools.dart`). `_mergeTools` adds it next to the
   page's tools.
 - As in the web app, an edit by a script is saved at once. The app has no
-  Undo button for it yet (the review bar lists the embedded page's held
-  edits); `log` and `revert` undo one.
+  Undo button for it yet (the review bar lists the edits the embedded page
+  made); `log` and `revert` undo one.
 - The embedded page has `sh` on its deny list, so the model gets the native
   one. Not tested on a device: whether the page's store, which caches what it
-  read through `embedCall`, shows a script's write without a reload, and that
-  a held edit of the page is not yet visible to a script.
+  read through `embedCall`, shows a script's write without a reload, and a
+  document edit of the page saved at once and undone from the app's bar.
 
 Tests: `atomic_lib::host::shell::tests` (writes as the agent, change event,
 outbox, pusher; write rights; delete, sharing and read-only refused; script

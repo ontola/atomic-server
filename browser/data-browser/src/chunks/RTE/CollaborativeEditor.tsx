@@ -451,10 +451,7 @@ export default function CollaborativeEditor({
               Type &apos;/&apos; for options or &apos;@&apos; for resources
             </FloatingHint>
             <FullBubbleMenu />
-            <EditorEvents
-              onChange={save}
-              disable={hasAIChanges(resource.subject)}
-            />
+            <EditorEvents onChange={save} />
           </EditorContent>
           <ClickUnderHandler onClick={() => editor?.commands.focus('end')} />
         </StyledEditorWrapper>

@@ -2,7 +2,15 @@
 import { generateText, type LanguageModel } from 'ai';
 import { applyPatch } from 'fast-json-patch';
 import type { Operation } from 'fast-json-patch';
-import { dataBrowser, getClassNames, useStore, type Store } from '@tomic/react';
+import {
+  dataBrowser,
+  getClassNames,
+  spanSince,
+  undoSpan,
+  useStore,
+  type Resource,
+  type Store,
+} from '@tomic/react';
 import type { JSONContent } from '@tiptap/core';
 import { z } from 'zod';
 import { useGetModel } from './useModel';
@@ -234,7 +242,8 @@ export async function runDocumentEdit(
   subject: string,
   instruction: string,
   edit: string,
-  beforeApply: () => void,
+  /** The edit is saved; `undo` takes it back and leaves later changes. */
+  onEdited: (before: Resource, undo: () => Promise<void>) => void,
 ): Promise<string> {
   const resource = await store.getResource(subject);
 
@@ -348,11 +357,12 @@ export async function runDocumentEdit(
     return `Error: Document edit failed after ${MAX_PATCH_ATTEMPTS} attempts.`;
   }
 
-  try {
-    flushSync(() => {
-      beforeApply();
-    });
+  const before = resource.clone();
+  // What the person typed so far is theirs, not part of this edit.
+  resource.sealPendingEdits();
+  const versionBefore = loroDoc.oplogVersion();
 
+  try {
     const freshRead = readDocumentV2TiptapJson(resource, store);
 
     if (!freshRead.ok) {
@@ -387,7 +397,24 @@ export async function runDocumentEdit(
     return `Error writing Tiptap content to Loro: ${e}`;
   }
 
-  // Intentionally no resource.save(): keep edits local until the user confirms in the UI.
+  resource.sealPendingEdits();
+  const span = spanSince(loroDoc, versionBefore);
+
+  if (!span)
+    return `The document ${subject} already reads like that: nothing was changed.`;
+
+  // Saved like anything typed, so collaborators see it at once. The review
+  // offers the undo.
+  try {
+    resource.markDirty();
+    await resource.save();
+  } catch (e) {
+    return `Error: The edit was made but could not be saved: ${e}`;
+  }
+
+  flushSync(() => {
+    onEdited(before, () => undoSpan(store, subject, span));
+  });
 
   return `Document edit successful for ${subject}`;
 }
@@ -403,7 +430,7 @@ export function useDocumentEditAgent(
     subject: string,
     instruction: string,
     edit: string,
-    beforeApply: () => void,
+    onEdited: (before: Resource, undo: () => Promise<void>) => void,
   ) =>
     runDocumentEdit(
       store,
@@ -412,6 +439,6 @@ export function useDocumentEditAgent(
       subject,
       instruction,
       edit,
-      beforeApply,
+      onEdited,
     );
 }

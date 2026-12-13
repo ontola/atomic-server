@@ -1,6 +1,13 @@
 import { isAtomicIdentifier } from '@tomic/lib';
 import { test, expect } from './fixtures';
-import { before, waitForSynced, reloadReconnected } from './test-utils';
+import {
+  before,
+  editTitle,
+  getCurrentSubject,
+  newResource,
+  waitForSynced,
+  reloadReconnected,
+} from './test-utils';
 import {
   AFTER_COMPACT_USER,
   AFTER_UNCOMPACT_USER,
@@ -447,6 +454,105 @@ ls | jq -r .name | grep -c "Shell Plans"`;
       error: undefined,
       description: 'Made by a script',
     });
+  });
+});
+
+test.describe('AI document edit', () => {
+  const document = { subject: '' };
+
+  test.beforeEach(async ({ page }) => {
+    await setupScriptedToolCallMocks(
+      page,
+      [
+        {
+          tool: 'edit_document_resource',
+          args: () => ({
+            subject: document.subject,
+            instruction: 'I rewrite the first paragraph.',
+            edit: '<edit type="block">First paragraph, by the assistant.</edit>',
+          }),
+        },
+      ],
+      'I rewrote the first paragraph.',
+      [
+        {
+          op: 'replace',
+          path: '/content/0/content/0/text',
+          value: 'First paragraph, by the assistant.',
+        },
+      ],
+    );
+    await enableAIForTesting(page);
+    await before({ page });
+  });
+
+  test('an edit to a document is saved at once; Undo takes it back and keeps what was typed after it', async ({
+    page,
+  }) => {
+    await newResource('document', page);
+    await editTitle('Plan for the assistant', page);
+    const editor = page.getByLabel('Rich Text Editor');
+    await expect(editor.locator('p').first()).toBeVisible({ timeout: 30_000 });
+    await editor.focus();
+    await page.keyboard.type('First paragraph.');
+    await page.keyboard.press('Enter');
+    await page.keyboard.type('Second paragraph.');
+    await waitForSynced(page);
+    document.subject = await getCurrentSubject(page);
+
+    /** The document's text, in this page or as the server has it. */
+    const body = (fromServer: boolean) =>
+      page.evaluate(
+        async ([subject, remote]) => {
+          const resource = remote
+            ? await window.store.fetchResourceFromServer(subject as string, {
+                noWebSocket: true,
+              })
+            : await window.store.getResource(subject as string);
+
+          return JSON.stringify(resource.getLoroDoc()?.getMap('doc').toJSON());
+        },
+        [document.subject, fromServer] as const,
+      );
+
+    await sendChatMessage(page, 'Rewrite the first paragraph');
+    await expect(
+      page
+        .getByTestId('ai-sidebar')
+        .getByText('I rewrote the first paragraph.'),
+    ).toBeVisible({ timeout: 30_000 });
+
+    // Saved without anyone accepting it: the server has the edit.
+    await expect.poll(() => body(false)).toContain('by the assistant');
+    await waitForSynced(page);
+    expect(await body(true)).toContain('by the assistant');
+
+    // The page's bar offers to undo it or keep it.
+    const bar = page.locator('nav', {
+      has: page.getByTestId('navbar-search'),
+    });
+    await expect(bar.getByText('Saved', { exact: true })).toBeVisible();
+    await expect(bar.getByRole('button', { name: 'Keep' })).toBeVisible();
+
+    // The person types on, in another paragraph, and that is saved too.
+    await editor.locator('p').last().click();
+    await page.keyboard.press('End');
+    await page.keyboard.type(' Typed later.');
+    await expect.poll(() => body(false)).toContain('Typed later.');
+    await waitForSynced(page);
+    expect(await body(true)).toContain('Typed later.');
+
+    await bar.getByRole('button', { name: 'Undo' }).click();
+    await expect(bar.getByRole('button', { name: 'Keep' })).not.toBeVisible();
+    await expect(editor.locator('p').first()).toHaveText('First paragraph.');
+    await expect(editor.locator('p').last()).toHaveText(
+      'Second paragraph. Typed later.',
+    );
+    await waitForSynced(page);
+    const onServer = await body(true);
+    expect(onServer).not.toContain('by the assistant');
+    expect(onServer).toContain('First paragraph.');
+    expect(onServer).toContain('Typed later.');
   });
 });
 

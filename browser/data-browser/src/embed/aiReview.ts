@@ -1,8 +1,8 @@
 // @wc-ignore-file
 /**
- * The edits the model made in the app's AI chat, held for the person to keep
- * or undo. The holding and the undoing are the web chat's own (`AIChangesRuntime`
- * and `aiReviewPersistHold`); this only lists the held edits for the app and
+ * The edits the model made in the app's AI chat, for the person to keep or
+ * undo. Each is saved already; the undo is the web chat's own
+ * (`AIChangesRuntime`). This only lists the edits in review for the app and
  * forwards its choices.
  */
 import type { Resource, Store } from '@tomic/react';
@@ -16,9 +16,9 @@ export interface AiReviewItem {
 }
 
 export interface AiReview {
-  /** The edits held now, in the order the model made them. */
+  /** The edits in review now, in the order the model made them. */
   list(): Promise<AiReviewItem[]>;
-  /** Saves the edits of [subject], or all of them. */
+  /** Keeps the edits of [subject], or all of them: ends their review. */
   accept(subject?: string): Promise<void>;
   /** Undoes the edits of [subject], or all of them. */
   revert(subject?: string): Promise<void>;

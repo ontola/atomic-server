@@ -460,11 +460,11 @@ const viewConfigShape = {
 };
 
 interface UseAtomicMCPToolsProps {
-  /** An edit that waits for the person: `undo` is absent. An edit a script
-   *  made is saved already and comes with the `undo` that takes it back. */
+  /** An edit to an existing resource, which is saved already: the resource
+   *  as it was, and the `undo` that takes the edit back. */
   onResourceEdited?: (
     originalResource: Resource,
-    undo?: () => Promise<void>,
+    undo: () => Promise<void>,
   ) => void;
   editModel: AIModelIdentifier;
   hosted?: boolean;
@@ -823,22 +823,13 @@ NEVER omit spans of pre-existing text without using the \`<unchanged-text>\` ele
             return `Error editing document ${subjectOrRef}: ${error}`;
           }
 
-          const resource = await store.getResource(subject);
-          const originalResource = resource.clone();
-
           try {
-            const result = await runDocumentEdit(
+            return await runDocumentEdit(
               subject,
               instruction,
               edit,
-              () => onResourceEdited?.(originalResource),
+              (before, undo) => onResourceEdited?.(before, undo),
             );
-
-            if (result.startsWith('Error:')) {
-              return result;
-            }
-
-            return result;
           } catch (error) {
             return `Error editing document ${subject}: ${error}`;
           }
