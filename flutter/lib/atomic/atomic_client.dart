@@ -28,19 +28,25 @@ import 'package:atomic_sync_flutter/atomic_sync_flutter.dart'
 import 'package:atomic_sync_flutter/bridge/api/assistant.dart' as assistant;
 import 'package:atomic_sync_flutter/bridge/api/context.dart' as context;
 import 'package:atomic_sync_flutter/bridge/api/embed.dart' as embed;
+import 'package:atomic_sync_ui/atomic_sync_ui.dart'
+    show shouldAdoptHostedServer;
+import 'account_store.dart';
 import 'session.dart';
 import '../screens/store_recovery_screen.dart' show StoreRecoveryNotice;
 import 'package:atomic_sync_flutter/bridge/api/simple/agent.dart' as ffi;
 import 'package:atomic_sync_flutter/bridge/api/simple/drive.dart' as ffi;
 import 'package:atomic_sync_flutter/bridge/api/simple/files.dart' as ffi;
 import 'package:atomic_sync_flutter/bridge/api/simple/peers.dart' as ffi;
-import 'package:atomic_sync_flutter/bridge/api/simple/presence.dart' as presence_ffi;
+import 'package:atomic_sync_flutter/bridge/api/simple/presence.dart'
+    as presence_ffi;
 import 'package:atomic_sync_flutter/bridge/api/simple/resource.dart' as ffi;
 import 'package:atomic_sync_flutter/bridge/api/simple/store.dart' as ffi;
 import 'package:atomic_sync_flutter/bridge/api/simple/sync.dart' as ffi;
-import 'package:atomic_sync_flutter/bridge/api/simple/types.dart' show AgentInfo, VersionMetadata;
+import 'package:atomic_sync_flutter/bridge/api/simple/types.dart'
+    show AgentInfo, VersionMetadata;
 
-export 'package:atomic_sync_flutter/bridge/api/simple/types.dart' show AgentInfo, VersionMetadata;
+export 'package:atomic_sync_flutter/bridge/api/simple/types.dart'
+    show AgentInfo, VersionMetadata;
 
 /// Atomic Data SDK — local-first with optional sync.
 ///
@@ -746,9 +752,60 @@ class AtomicClient {
       connect: connect,
     );
     if (origin != null) {
-      await (setActiveServer ?? AtomicSession.setActiveServer)(origin);
+      await (setActiveServer ??
+          (o) => AtomicSession.setActiveServer(o, chosen: false))(origin);
     }
     return origin;
+  }
+
+  /// Moves the session to the server the person's atomic.place account says
+  /// hosts [drive] (its Cloud Server enrollment, `hostedDriveOrigin`), unless
+  /// the person picked the server in use themselves: a hand-picked server
+  /// always wins, a server the app found by itself (pkarr's first answer, an
+  /// older build's guess) gives way. The account is asked before pkarr: pkarr
+  /// names every server that announced the drive, and the first to answer is
+  /// not the one that holds the person's other drives.
+  ///
+  /// Connecting checks that the server sends [drive]; only then is it saved,
+  /// as found rather than chosen. On a failed connect the previous server is
+  /// opened again. Returns the server moved to, or null. Bounded: the account
+  /// lookup by [AccountStore.hostedServer]'s timeout, the connect by the
+  /// bridge's `HOME_SERVER_CONNECT_TIMEOUT`.
+  static Future<String?> adoptAccountServer(
+    String? drive, {
+    Future<String?> Function(String? drive)? hostedServer,
+    Future<String?> Function()? activeServer,
+    Future<bool> Function()? serverChosen,
+    Future<void> Function(String origin)? connect,
+    Future<void> Function(String origin)? reconnect,
+    Future<void> Function(String origin)? remember,
+  }) async {
+    // Not under a known-server lookup that is opening its own session.
+    final running = _knownServerLookup;
+    if (running != null) await running.catchError((Object _) => null);
+    final chosen = await (serverChosen ?? AtomicSession.serverChosen)();
+    if (chosen) return null;
+    final current = await (activeServer ?? AtomicSession.activeServer)();
+    final hosted = await (hostedServer ?? AccountStore.hostedServer)(drive);
+    if (!shouldAdoptHostedServer(
+        current: current, chosen: chosen, hosted: hosted)) {
+      return null;
+    }
+    try {
+      await (connect ?? _connect)(hosted!);
+    } catch (e) {
+      debugPrint('[home] the account\'s server $hosted: $e');
+      if (current != null) {
+        await (reconnect ?? openWsSync)(current).catchError((Object e) {
+          debugPrint('[home] reconnecting to $current failed: $e');
+        });
+      }
+      return null;
+    }
+    await (remember ??
+        (o) => AtomicSession.setActiveServer(o, chosen: false))(hosted);
+    notifyStoreChanged();
+    return hosted;
   }
 
   /// Block until a DB event (changed / destroyed / query membership). Null on timeout.

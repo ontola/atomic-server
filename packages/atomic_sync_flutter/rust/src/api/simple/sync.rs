@@ -536,10 +536,52 @@ pub(crate) fn live_and_paired_ids(store: &Db) -> Vec<String> {
 pub(crate) static OTHER_DRIVES_RUNNING: std::sync::atomic::AtomicBool =
     std::sync::atomic::AtomicBool::new(false);
 
-/// The drives the personal drive lists that this device does not hold yet:
-/// fetched from the server the session is on, or else from a live paired
-/// device. Each drive is tried once per run and a drive nobody here has is
-/// skipped, not an error. One run at a time, in the background.
+/// The drives of the person that this device does not hold yet, in the order
+/// to fetch them: the personal (private) drive first, because it is the list
+/// of all the others, then the drives the lists name. Without the personal
+/// drive here `list_drives` names only the drive in use, so a sign-in that
+/// opened another drive (the account's handback names the one the browser
+/// had open) showed that one drive and nothing else. `home` (the drive in
+/// use) and legacy `https://` drives are left out.
+pub(crate) async fn drives_to_fetch(store: &Db, home: &str) -> Result<Vec<String>, String> {
+    let drives = store.list_drives().await.map_err(err)?;
+    let mut seen = std::collections::HashSet::new();
+    seen.insert(drive_key(home));
+    let mut wanted = Vec::new();
+    if let Ok(personal) = store.private_drive_subject() {
+        if seen.insert(drive_key(&personal)) && !store.has_resource_locally(&personal) {
+            wanted.push(personal);
+        }
+    }
+    wanted.extend(
+        drives
+            .into_iter()
+            // A legacy `https://` drive lives on its own server, which neither
+            // the connected node nor a peer serves: asking each of them for
+            // every such drive was hundreds of dials at start-up, all refused.
+            .filter(|d| !d.subject.starts_with("http://") && !d.subject.starts_with("https://"))
+            .filter(|d| seen.insert(drive_key(&d.subject)) && !store.has_resource_locally(&d.subject))
+            .map(|d| d.subject),
+    );
+    Ok(wanted)
+}
+
+/// A drive subject without its scheme and query: one key for both spellings.
+fn drive_key(s: &str) -> String {
+    s.trim_start_matches("did:ad:")
+        .trim_start_matches("atomic:")
+        .split('?')
+        .next()
+        .unwrap_or("")
+        .to_string()
+}
+
+/// The drives of the person that this device does not hold yet
+/// ([`drives_to_fetch`]): fetched from the server the session is on, or else
+/// from a live paired device or pkarr's nodes. The personal drive goes first
+/// and alone, since what it lists is only known once it is here. Each drive
+/// is tried once per run and a drive nobody here has is skipped, not an
+/// error. One run at a time, in the background.
 pub(crate) async fn follow_listed_drives(home: String) {
     use std::sync::atomic::Ordering;
     if OTHER_DRIVES_RUNNING.swap(true, Ordering::SeqCst) {
@@ -550,7 +592,7 @@ pub(crate) async fn follow_listed_drives(home: String) {
         OTHER_DRIVES_RUNNING.store(false, Ordering::SeqCst);
         return;
     };
-    let drives = match store.list_drives().await {
+    let mut wanted = match drives_to_fetch(store.as_ref(), &home).await {
         Ok(drives) => drives,
         Err(e) => {
             tracing::warn!("[home] cannot list drives: {e}");
@@ -558,27 +600,23 @@ pub(crate) async fn follow_listed_drives(home: String) {
             return;
         }
     };
-    let key = |s: &str| {
-        s.trim_start_matches("did:ad:")
-            .trim_start_matches("atomic:")
-            .split('?')
-            .next()
-            .unwrap_or("")
-            .to_string()
-    };
-    let mut seen = std::collections::HashSet::new();
-    seen.insert(key(&home));
-    let wanted: Vec<String> = drives
-        .into_iter()
-        // A legacy `https://` drive lives on its own server, which neither
-        // the connected node nor a peer serves: asking each of them for every
-        // such drive was hundreds of dials at start-up, all refused.
-        .filter(|d| !d.subject.starts_with("http://") && !d.subject.starts_with("https://"))
-        .filter(|d| seen.insert(key(&d.subject)) && !store.has_resource_locally(&d.subject))
-        .map(|d| d.subject)
-        .collect();
-    tracing::info!("[home] fetching {} other drives", wanted.len());
     let dead_peers = std::sync::Arc::new(std::sync::Mutex::new(std::collections::HashSet::new()));
+    let personal = store.private_drive_subject().ok();
+    if let Some(personal) = personal.filter(|p| wanted.first() == Some(p)) {
+        let got = fetch_other_drive(personal.clone(), dead_peers.clone()).await;
+        tracing::info!(
+            "[home] personal drive {}",
+            if got { "fetched" } else { "not available here" }
+        );
+        // What the personal drive lists is known now.
+        wanted = drives_to_fetch(store.as_ref(), &home)
+            .await
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|d| !same_drive(d, &personal))
+            .collect();
+    }
+    tracing::info!("[home] fetching {} other drives", wanted.len());
     let mut followed = 0;
     // A few at a time: each one is a round trip or a dial.
     for chunk in wanted.chunks(OTHER_DRIVES_PARALLEL) {
@@ -638,15 +676,7 @@ pub(crate) async fn catch_up_listed_drives(home: &str) {
 }
 
 pub(crate) fn same_drive(a: &str, b: &str) -> bool {
-    let key = |s: &str| {
-        s.trim_start_matches("did:ad:")
-            .trim_start_matches("atomic:")
-            .split('?')
-            .next()
-            .unwrap_or("")
-            .to_string()
-    };
-    key(a) == key(b)
+    drive_key(a) == drive_key(b)
 }
 
 pub(crate) const OTHER_DRIVES_PARALLEL: usize = 4;
