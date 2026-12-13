@@ -1880,9 +1880,13 @@ export class ClientDbWorker {
    * nothing answers it is a ghost (frozen or discarded tab holding the lock),
    * so take the lock. Taking it replays the calls that are safe to repeat and
    * fails the rest with a retryable error, through `resumeAfterLeaderChange`.
+   *
+   * A `followerOnly` instance never takes the lock. It fails its waiting
+   * calls at once instead, so callers fall back to the server within about
+   * two seconds rather than after the full deadline (the desktop launcher,
+   * whose leader is a main window the OS may have suspended).
    */
   private async reclaimFromSilentLeader(): Promise<void> {
-    if (this.opts.followerOnly) return;
     if (this.probingLeader || this.role !== 'follower' || !this.bc) return;
 
     this.probingLeader = true;
@@ -1900,12 +1904,32 @@ export class ClientDbWorker {
         return;
       }
 
+      if (this.opts.followerOnly) {
+        this.failLeaderRequests(
+          new Error(
+            'ClientDb leader tab is not answering; callers fall back to the server.',
+          ),
+        );
+
+        return;
+      }
+
       console.warn(
         '[ClientDb] the leader tab stopped answering; taking over the local database',
       );
       this.requestLeaderLock(this.baseUrl, true);
     } finally {
       this.probingLeader = false;
+    }
+  }
+
+  /** Rejects every call still waiting on the leader tab. */
+  private failLeaderRequests(error: Error): void {
+    for (const [id, pending] of [...this.pending.entries()]) {
+      if (!pending.onLeaderChanged) continue;
+
+      this.pending.delete(id);
+      pending.reject(error);
     }
   }
 

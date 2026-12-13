@@ -12,6 +12,13 @@
 //! front (even a full-screen one) stays in front and the launcher floats over
 //! it on every Space. A plain window cannot do that: macOS hands focus straight
 //! back to the previous app and the blur handler would hide it again.
+//!
+//! The launcher reads the local database through the main window, which leads
+//! it (the launcher's ClientDb is `followerOnly`). When the launcher opens,
+//! the main window is usually behind another app or minimized, and WebKit
+//! suspends a webview that is not visible by default (macOS 14+), so it would
+//! answer nothing. That is why the main window sets `backgroundThrottling:
+//! "disabled"` in `tauri.conf.json`.
 use tauri::{AppHandle, LogicalPosition, LogicalSize, Manager, WebviewWindow};
 #[cfg(not(target_os = "macos"))]
 use tauri::{WebviewUrl, WebviewWindowBuilder, WindowEvent};
