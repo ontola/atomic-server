@@ -4,40 +4,33 @@ import toast from 'react-hot-toast';
 import { constructOpenURL } from '../helpers/navigation';
 import { useNavigate } from '@tanstack/react-router';
 
+interface SaveAndNavigateOptions {
+  /** Query parameters for the resource / endpoint. */
+  extraParams?: Record<string, string>;
+  onCreated?: (resource: Resource) => Promise<void> | void;
+  skipNavigation?: boolean;
+  /** Let a form retain its draft and display a failed save inline. */
+  throwOnSaveError?: boolean;
+}
+
 export type CreateAndNavigate = (
   isA: string,
   propVals: Record<string, JSONValue>,
-  options: {
+  options: SaveAndNavigateOptions & {
     parent?: string;
     noParent?: boolean;
-    extraParams?: Record<string, string>;
-    /** Query parameters for the resource / endpoint */
-    onCreated?: (resource: Resource) => Promise<void> | void;
-    /** Only pass subject if you really need a custom subject. Random ULID are prefered in most cases. */
     subject?: string;
-    /** If true, skip navigation after resource creation */
-    skipNavigation?: boolean;
-    /** If true, skip notifying the store after resource creation */
     skipNotify?: boolean;
   },
 ) => Promise<Resource>;
 
-/**
- * Hook that builds a function that will create a new resource with the given
- * properties and then navigate to it.
- *
- * @returns A {@link CreateAndNavigate} function.
- */
+/** Create a resource, save it and open it. */
 export function useCreateAndNavigate(): CreateAndNavigate {
   const store = useStore();
-  const navigate = useNavigate();
+  const saveAndNavigate = useSaveAndNavigate();
 
-  const createAndNavigate: CreateAndNavigate = useCallback(
-    async (
-      isA,
-      propVals,
-      { parent, extraParams, onCreated, subject, noParent, skipNavigation },
-    ): Promise<Resource> => {
+  return useCallback<CreateAndNavigate>(
+    async (isA, propVals, { parent, noParent, subject, ...options }) => {
       const resource = await store.newResource({
         subject,
         isA,
@@ -46,18 +39,42 @@ export function useCreateAndNavigate(): CreateAndNavigate {
         noParent,
       });
 
-      try {
-        try {
-          await resource.save();
-        } catch (e) {
-          // The resource exists on this device; only the server has not
-          // acknowledged it (offline, or a node that does not host the drive
-          // and is being moved to browser-only by the app). That is a normal
-          // queued state, so the person still lands on it. Real failures
-          // (Unauthorized, ...) still end up in the catch below.
-          if (!(e instanceof SaveQueuedError)) throw e;
-        }
+      return saveAndNavigate(resource, options);
+    },
+    [store, saveAndNavigate],
+  );
+}
 
+/** Save a prepared resource, so a form can retry the same draft. */
+export function useSaveAndNavigate() {
+  const store = useStore();
+  const navigate = useNavigate();
+
+  return useCallback(
+    async (
+      resource: Resource,
+      {
+        extraParams,
+        onCreated,
+        skipNavigation,
+        throwOnSaveError,
+      }: SaveAndNavigateOptions,
+    ): Promise<Resource> => {
+      try {
+        await resource.save();
+      } catch (e) {
+        // A queued resource already exists on this device. Continue opening it.
+        if (!(e instanceof SaveQueuedError)) {
+          store.notifyError(e);
+          if (throwOnSaveError) throw e;
+
+          toast.error('Failed to save new resource');
+
+          return resource;
+        }
+      }
+
+      try {
         if (onCreated) {
           await onCreated(resource);
         }
@@ -79,6 +96,7 @@ export function useCreateAndNavigate(): CreateAndNavigate {
         }
       } catch (e) {
         store.notifyError(e);
+        // The resource already exists, so the create form must not offer to save again.
         toast.error('Failed to save new resource');
       }
 
@@ -86,6 +104,4 @@ export function useCreateAndNavigate(): CreateAndNavigate {
     },
     [store, navigate],
   );
-
-  return createAndNavigate;
 }

@@ -13,11 +13,14 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 - When you change local databases, the browser checks empty tables against the server until the new database has synced. A failed local write or a pending upload no longer appears as a completed drive sync.
 - When the local database's WASM crashes (a Rust panic or abort in the worker), the tab starts a fresh database worker instead of leaving every later read to time out with "ClientDb worker did not answer ... within 10s". The requests the crashed worker held fail at once; after three crashes the tab stops using the local database and reads from the server.
 - When the page's Loro engine crashes (`RuntimeError: unreachable` in loro-wasm), the tab now says so once and offers to reload, instead of failing every later edit and incoming update. It stops applying incoming state and draining the outbox until the reload (queued writes stay in the local database), and reports the crash to Sentry once instead of on every later Loro call. Loro (`loro-crdt`) is upgraded from 1.12.1 to 1.18.0 in the web app, which fixes a set of panics that left the engine unusable, among them lock-order checks that ran in release builds; the Rust `loro` crate stays at 1.12 (same binary formats).
+- Replacing or deleting a property clears its obsolete Loro datatype tag. Reusing the property for plain text now preserves the new type when the resource is saved and reloaded.
+
 - Cloud Vault: whether a deleted resource stays deleted no longer depends on the order of the device ids. A deletion wins over edits made without knowing of it, and a resource re-created after the deletion survives. This also holds when the deletion reached the vault in a checkpoint. Packs gain optional `recreated_after` and `deleted_at` fields that older clients ignore.
 - Cloud Vault: a tab that still has a deleted resource open no longer puts the deleted content back into a resource another device re-created under the same address. The pull hands the re-created resource to the tab in place of its copy.
 - Cloud Vault says when a backup is too large to store (64 MiB per object) instead of failing silently: the drive is no longer shown as backed up and the vault panel gives the reason.
 - Cloud Vault backs up a drive or a change larger than 64 MiB: it is stored in parts of 32 MiB, once the control plane says it accepts parts. The browser writes up to 256 MiB in one backup (8 parts) and reads up to 512 MiB in one object; a native client writes up to 1 GiB (32 parts). Smaller backups are stored exactly as before. Clients of 0.41.3 cannot read a backup in parts and report it as partial; they never import it. In the browser the too-large line now only appears beyond 256 MiB. The desktop app does not write parts yet.
 - A manual Cloud Vault restore, also from a file, now updates the resources the tab has open, so a later save no longer writes the older copy back.
+- Switching accounts while a page loads no longer leaves individual items stuck loading. The browser ignores late results from the previous database.
 - Cloud Vault retries incomplete sync pulls and shows changes already applied when a later download fails.
 
 - Tasks: the Project tasks and Issue Tracker templates have an Assignees column that picks people or agents (you and the drive's members first). My tasks, next to the Notifications bell, lists the open rows assigned to you in every drive on this device, grouped by due date, and ticks them Done. New task (Cmd+K) adds a task assigned to you in the drive's task table, creating one from the Project tasks template when there is none.
@@ -53,6 +56,8 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 - Adding a select column (a table template such as Expenses, or a new column) or a choice question in the form builder no longer waits on atomicdata.dev. The browser bundles the `allowsOnly` Property; it used to fetch it from the public host first, and stalled for 30 seconds where that host was unreachable.
 - Table formulas can read a column of a linked row (`project.rate`, up to three links deep) and use another computed column of the same view, in cells, filters and totals alike. The formula dialog links to the new Formulas section of the tables docs. #1992
+
+- If saving a new blank table fails, the dialog keeps the draft open. Retrying reuses the table and its row class.
 
 - Sandboxed collection views can read declared relations. The Issues list shows comment counts and unread indicators through the same scoped API.
 
