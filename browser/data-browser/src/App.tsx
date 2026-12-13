@@ -95,13 +95,13 @@ const storedIsValid =
  * launch, ignoring the node running in the same process, showing "Could not
  * reach the server" for drives sitting on disk.
  *
- * So on Tauri the bar is an explicit choice (see `wasExplicitlyChosen`).
+ * So on Tauri the bar is an explicit choice (see `chosenOverEmbeddedNode`).
  * Anything else loses to the embedded node, including a value stored before
  * this distinction existed — those get one reset, back to the node that was
  * always the right answer.
  */
 const embeddedNodeWins =
-  isRunningInTauri() && !serverURLStorage.wasExplicitlyChosen();
+  isRunningInTauri() && !serverURLStorage.chosenOverEmbeddedNode();
 
 const serverUrl =
   storedIsValid && !embeddedNodeWins ? storedServerUrl! : defaultServerUrl;
