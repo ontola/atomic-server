@@ -23,7 +23,14 @@ import {
   type JSONValue,
   type Resource,
 } from '@tomic/react';
-import { findSchema, pluginSchema } from '@tomic/lib';
+import {
+  canRunShell,
+  findSchema,
+  pluginSchema,
+  runShell,
+  shellResultText,
+  shellToolDescription,
+} from '@tomic/lib';
 import { discoverIntegrations } from './discoverIntegrations';
 import { createApp, describeApp, updateApp } from '@tomic/lib';
 import { listIntegrationActions, callIntegrationAction } from '@tomic/lib';
@@ -89,6 +96,7 @@ import { useSavedDrives } from '../../hooks/useSavedDrives';
 import { guardStoreForTools } from './toolSubjectPolicy';
 
 export const TOOL_NAMES = {
+  SH: 'sh',
   SEMANTIC_SEARCH: 'semantic_search',
   QUERY: 'query',
   GET_ATOMIC_RESOURCE: 'get_atomic_resource',
@@ -555,8 +563,43 @@ export function useAtomicMCPTools({
   };
 
   const { describe_website, ...websiteWriteTools } = websiteTools(store, drive);
+
+  // The agent shell of `atomic_lib`, where the local database can run it
+  // (not in the Flutter app's page, which has no database of its own). It
+  // reads only that database, as the signed-in agent, so it needs no guard
+  // on the subjects a model passes. An edit is held for review like the
+  // other tools' edits.
+  const shellTool = (write: boolean) =>
+    tool({
+      description: shellToolDescription(write),
+      inputSchema: z.object({
+        script: z.string().describe('The bash script to run.'),
+        description: z
+          .string()
+          .describe(
+            'One short sentence that tells the person what the script does, for example "Counting open tasks per project".',
+          ),
+      }),
+      execute: async ({ script }) => {
+        try {
+          return shellResultText(
+            await runShell(ownStore, script, {
+              drive,
+              drives: [...new Set([drive, ...savedDrives])],
+              write,
+              holdEdit: write ? onResourceEdited : undefined,
+            }),
+          );
+        } catch (error) {
+          return `Error running the script: ${error}`;
+        }
+      },
+    });
+  const shell = canRunShell(ownStore);
+
   const tools = {
     read: {
+      ...(shell ? { [TOOL_NAMES.SH]: shellTool(false) } : {}),
       ...derivedReadTools,
       describe_website,
       [TOOL_NAMES.SEMANTIC_SEARCH]: tool({
@@ -855,6 +898,8 @@ export function useAtomicMCPTools({
       }),
     },
     write: {
+      // Replaces the read-only one when the agent may also write.
+      ...(shell ? { [TOOL_NAMES.SH]: shellTool(true) } : {}),
       ...derivedWriteTools,
       update_table_rows: tool({
         description:

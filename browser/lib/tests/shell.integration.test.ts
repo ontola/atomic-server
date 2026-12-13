@@ -5,22 +5,22 @@
  * nothing but the secret. An edit to an existing resource can be held for
  * review, and a script without the right to write changes nothing.
  */
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import path from "node:path";
-import { fileURLToPath } from "node:url";
-import { setTimeout as delay } from "node:timers/promises";
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { setTimeout as delay } from 'node:timers/promises';
 
-import { startServer, type ServerHandle } from "./server-fixture.js";
-import { Agent } from "../src/agent.js";
-import { NodeClientDb } from "../src/client-db.node.js";
-import type { ClientDbWorker } from "../src/client-db.js";
-import { core } from "../src/ontologies/core.js";
-import type { Resource } from "../src/resource.js";
-import { canRunShell, runShell } from "../src/shell.js";
-import { Store } from "../src/store.js";
+import { startServer, type ServerHandle } from './server-fixture.js';
+import { Agent } from '../src/agent.js';
+import { NodeClientDb } from '../src/client-db.node.js';
+import type { ClientDbWorker } from '../src/client-db.js';
+import { core } from '../src/ontologies/core.js';
+import type { Resource } from '../src/resource.js';
+import { canRunShell, runShell, SHELL_COMMANDS } from '../src/shell.js';
+import { Store } from '../src/store.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const wasmPath = path.resolve(here, "../../../wasm/pkg/atomic_wasm_bg.wasm");
+const wasmPath = path.resolve(here, '../../../wasm/pkg/atomic_wasm_bg.wasm');
 
 async function until(
   what: string,
@@ -37,7 +37,7 @@ async function until(
   throw new Error(`Timed out after ${wallMs} ms waiting for: ${what}`);
 }
 
-describe("agent shell in the local database", () => {
+describe('agent shell in the local database', () => {
   let server: ServerHandle;
   let store: Store;
   let other: Store;
@@ -76,7 +76,7 @@ describe("agent shell in the local database", () => {
     await server?.stop();
   });
 
-  it("a script creates and edits a resource; the store and a second client see it", async () => {
+  it('a script creates and edits a resource; the store and a second client see it', async () => {
     expect(canRunShell(store)).toBe(true);
 
     const ran = await runShell(
@@ -88,46 +88,54 @@ echo "$id"`,
       { drive, write: true },
     );
 
-    expect(ran.stderr).toBe("");
+    expect(ran.stderr).toBe('');
     expect(ran.exitCode).toBe(0);
     expect(ran.unsaved).toEqual([]);
 
-    const [line, subject] = ran.stdout.trim().split("\n");
-    expect(line).toBe("Plans: first quarter");
+    const [line, subject] = ran.stdout.trim().split('\n');
+    expect(line).toBe('Plans: first quarter');
     expect(ran.changed).toEqual([subject]);
 
     // In this store without a fetch, as an edit made in the app would be.
     const mine = store.resources.get(subject);
-    expect(mine?.get(core.properties.name)).toBe("Plans");
-    expect(mine?.get(core.properties.description)).toBe("first quarter");
+    expect(mine?.get(core.properties.name)).toBe('Plans');
+    expect(mine?.get(core.properties.description)).toBe('first quarter');
     expect(mine?.get(core.properties.parent)).toBe(drive);
 
     // On the server, for another client of the same person.
-    await until("the second client reads the folder", async () => {
+    await until('the second client reads the folder', async () => {
       const theirs = await onServer(subject);
 
       return (
         !theirs.error &&
-        theirs.get(core.properties.description) === "first quarter"
+        theirs.get(core.properties.description) === 'first quarter'
       );
     });
-    expect((await onServer(subject)).get(core.properties.name)).toBe("Plans");
+    expect((await onServer(subject)).get(core.properties.name)).toBe('Plans');
     expect(store.outbox.getEntry(subject)).toBeUndefined();
 
     // An edit made in the app is what the next script reads.
-    await mine!.set(core.properties.name, "Plans 2027");
+    await mine!.set(core.properties.name, 'Plans 2027');
     await mine!.save();
     const read = await runShell(store, `cat ${subject} | jq -r .name`, {
       drive,
     });
-    expect(read.stdout).toBe("Plans 2027\n");
+    expect(read.stdout).toBe('Plans 2027\n');
   }, 60_000);
 
-  it("an edit to an existing resource can be held for review", async () => {
+  it('the commands a model is told about are the shell\u2019s own', async () => {
+    const help = (await runShell(store, 'help', { drive })).stdout;
+
+    for (const line of SHELL_COMMANDS.split('\n')) {
+      expect(help).toContain(line);
+    }
+  });
+
+  it('an edit to an existing resource can be held for review', async () => {
     const folder = await store.newResource({
       parent: drive,
-      isA: "https://atomicdata.dev/classes/Folder",
-      propVals: { [core.properties.name]: "Budget" },
+      isA: 'https://atomicdata.dev/classes/Folder',
+      propVals: { [core.properties.name]: 'Budget' },
     });
     await folder.save();
     const subject = folder.subject;
@@ -136,34 +144,33 @@ echo "$id"`,
     const ran = await runShell(store, `set ${subject} name="Budget 2027"`, {
       drive,
       write: true,
-      holdEdit: (original) => originals.push(original),
+      holdEdit: original => originals.push(original),
     });
 
     expect(ran.exitCode).toBe(0);
     expect(ran.changed).toEqual([subject]);
+    expect(ran.held).toEqual([subject]);
     // Shown in the app, with the state before it for the review.
-    expect(originals.map((o) => o.get(core.properties.name))).toEqual([
-      "Budget",
-    ]);
-    expect(folder.get(core.properties.name)).toBe("Budget 2027");
+    expect(originals.map(o => o.get(core.properties.name))).toEqual(['Budget']);
+    expect(folder.get(core.properties.name)).toBe('Budget 2027');
     expect(folder.hasUnsavedChanges()).toBe(true);
     // Not sent until the person accepts.
     await delay(1000);
-    expect((await onServer(subject)).get(core.properties.name)).toBe("Budget");
+    expect((await onServer(subject)).get(core.properties.name)).toBe('Budget');
 
     await folder.save();
-    await until("the accepted edit is on the server", async () => {
+    await until('the accepted edit is on the server', async () => {
       return (
-        (await onServer(subject)).get(core.properties.name) === "Budget 2027"
+        (await onServer(subject)).get(core.properties.name) === 'Budget 2027'
       );
     });
   }, 60_000);
 
-  it("a script that may not write changes nothing, and deleting and sharing are refused", async () => {
-    const before = await runShell(store, "ls | jq -r .name | sort", { drive });
+  it('a script that may not write changes nothing, and deleting and sharing are refused', async () => {
+    const before = await runShell(store, 'ls | jq -r .name | sort', { drive });
     expect(before.exitCode).toBe(0);
 
-    const readOnly = await runShell(store, "create --class folder name=Nope", {
+    const readOnly = await runShell(store, 'create --class folder name=Nope', {
       drive,
     });
     expect(readOnly.exitCode).not.toBe(0);
@@ -177,7 +184,7 @@ echo "$id"`,
       write: true,
     });
     expect(destroy.exitCode).not.toBe(0);
-    expect(destroy.stderr).toContain("cannot delete");
+    expect(destroy.stderr).toContain('cannot delete');
 
     const share = await runShell(
       store,
@@ -185,9 +192,9 @@ echo "$id"`,
       { drive, write: true },
     );
     expect(share.exitCode).not.toBe(0);
-    expect(share.stderr).toContain("cannot change who has access");
+    expect(share.stderr).toContain('cannot change who has access');
 
-    const after = await runShell(store, "ls | jq -r .name | sort", { drive });
+    const after = await runShell(store, 'ls | jq -r .name | sort', { drive });
     expect(after.stdout).toBe(before.stdout);
   }, 60_000);
 });

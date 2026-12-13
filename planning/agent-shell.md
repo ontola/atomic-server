@@ -43,9 +43,12 @@ fewer tokens, on two models.
       what it changed (see "History tasks" below).
 - [ ] Run `sh` against a real model (workflow, `variants: all`) and read the
       transcripts for commands the shell lacks.
-- [ ] The shell in the browser (WASM export, the assistant's tool) and in
-      Flutter (bridge call). The lib side builds for wasm32; nothing calls it
-      there yet.
+- [x] The shell in the browser: `ClientDb.sh` in the WASM crate, `runShell`
+      in `@tomic/lib`, and a tool `sh` for the in-app assistant, next to the
+      typed tools (see "The shell in the browser").
+- [ ] Remove the assistant's typed data tools. Not done with the step above:
+      see "Why the typed tools are still there".
+- [ ] The shell in Flutter (bridge call).
 - [ ] Move the remaining CLI-only commands onto the verbs or drop them
       (`get`, `new`, `edit`, `schema`), and make the typed MCP tools thin
       wrappers or retire them once `sh` has won on two models.
@@ -266,6 +269,94 @@ most. One deadline of 10 s covers the whole call, jq included. Scratch
 files are kept per connection (512 KiB, 32 files, 30 minutes, 128
 connections); since only one script of a connection runs, two never write
 the same files.
+
+## The shell in the browser
+
+`ClientDb.sh(script, agent, sign, drive, drives)` (`wasm/src/shell.rs`) runs a
+script on the browser's database, in the worker that owns it, so the page
+stays responsive. Limits as the MCP tool: 10 s, a 64 KiB script, 512 KiB and
+32 scratch files (kept per agent for the life of the worker). There is no
+memory limit there (no counting allocator). `runShell(store, script, opts)`
+in `browser/lib/src/shell.ts` is the call for apps; the assistant's tool `sh`
+in `useAtomicTools.ts` uses it.
+
+**Backend: `DbBackend` on the WASM `Db`, as a replica, and the store adopts
+what it wrote.** What we found first:
+
+- The JS store is the master. It signs at drain: the outbox holds dirty
+  subjects and signs a commit when it sends it. Only a genesis and a destroy
+  are kept signed. `ClientDb` is the store's cache.
+- The web app's key is a non-extractable WebCrypto key
+  (`SubtleCryptoProvider`), so the worker cannot be given the private key.
+
+A Backend whose verbs call back into the JS store would have meant a second
+implementation of every verb's reads (queries, search, history, rights) in
+TypeScript, which is what this work is to remove. So the verbs run on the
+`Db`, with three changes:
+
+1. Signing. `agents::sign_as` signs with the private key when the agent has
+   one. On wasm32 without one it asks a `KeyHolder` installed for the length
+   of the call (`HeldKey::install`), and verifies the signature against the
+   agent's public key. The holder is a JS function; the tab passes the
+   `CryptoKey` to the worker (structured clone, still not extractable) and
+   the worker calls `crypto.subtle.sign`.
+2. Replica mode (`DbBackend::as_replica`). The browser's database holds
+   classes and properties without their parents, so the rights check on a
+   term fails there; terms are read without it. A commit is applied without
+   the hub's ownership and causality checks, as the store's own writes to
+   the cache are. Rights on the data are still checked for every read and
+   write, as the signed-in agent.
+3. The applied commits go back to the tab, and `adopt` gives them to the
+   store: a genesis goes in through `applyIncoming` and is queued verbatim
+   (`outbox.setGenesisCommit`, or `publishPeerCommit` on an unhosted drive);
+   an edit is imported as a local edit (`Resource.importAsLocalEdit`, the ops
+   after the save cursor) and saved with `resource.save()`, so the store
+   signs it again at drain and it follows the normal path. The worker's
+   signature on an edit is thrown away.
+
+Evidence: `browser/lib/tests/shell.integration.test.ts` (real WASM, real
+server): a script creates and edits a resource, the store has it at once and
+a second client reads it from the server; an edit made in the app is read by
+the next script. `browser/e2e/tests/ai.spec.ts` shows the same in the page.
+
+What a script may not do in the browser, refused in the Gate with a line that
+names the tool to use: `destroy` (the assistant's `delete_resource` asks the
+person first) and any change to who has access (`open_share_settings`).
+`call` is not offered. With `write: false` every write is refused.
+
+An edit of an existing resource by the assistant is held for review like the
+typed tools' edits (`holdEdit` → the AI changes panel); a create is saved at
+once, as `create_resource` does.
+
+### Why the typed tools are still there
+
+The step was meant to remove the TypeScript data tools. We kept them, as the
+MCP server did, for these reasons, each of which needs a decision:
+
+- The Flutter app's AI chat runs the same TypeScript tools in an embedded
+  page (`embed/AiToolsHost.tsx`, `NativeClientDb`), with no WASM database and
+  no key in that page. Flutter packages name these tools. Removing them breaks
+  Flutter until it has the shell.
+- Pages without a local database (`canRunShell` false) have no `sh`.
+- The typed tools take tag names, compact JSON-AD, `_documentContent` and
+  `_view`, and do semantic search; the verbs do not.
+- Deleting and sharing are refused in scripts, so those tools stay anyway.
+
+So this step adds code in `browser/` instead of removing it. The removal
+follows when Flutter has the shell and a bench run shows the assistant does
+as well with `sh` alone.
+
+### Open ends in the browser
+
+- A script reads the local database: an edit in the app that is not yet
+  written to it is not seen. The assistant's tool does not flush first.
+- The worker is busy for the length of a script (10 s at most); other reads
+  wait.
+- A held edit is already in the local database. If the person reloads before
+  accepting or rejecting it, the store may load it as saved state without a
+  commit for it. Not tested.
+- Follower tabs send the `CryptoKey` over the BroadcastChannel to the leader
+  tab. Not tested, and neither are unhosted drives and Tauri/WKWebView.
 
 ## History tasks
 

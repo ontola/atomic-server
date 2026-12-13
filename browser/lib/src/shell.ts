@@ -24,6 +24,8 @@ export interface ShellResult {
   truncated: boolean;
   /** The resources the script created or changed. */
   changed: string[];
+  /** Of those, the edits held for review (`holdEdit`), not saved yet. */
+  held: string[];
   /** Changes the script made that could not be saved, one line each. */
   unsaved: string[];
 }
@@ -41,6 +43,57 @@ export interface RunShellOptions {
    * script is not saved: the caller decides (the assistant's edit review).
    */
   holdEdit?: (original: Resource) => void;
+}
+
+/**
+ * The data commands, as a model reads them in the tool's description
+ * (`shellToolDescription`). The Rust side has the same lines as
+ * `verbs::HELP`; `destroy` and `share` are left out because a script in the
+ * app may not delete or change who has access.
+ */
+export const SHELL_COMMANDS = `  ls [SUBJECT]                            what is in the drive or a folder
+  search WORDS [--parent SUBJECT]         full-text search in names, descriptions and document text
+  query --class CLASS [--where prop=value] [--sort prop] [--limit N]   resources of a class
+  cat SUBJECT...                          whole resources; cat --text SUBJECT prints a document's body
+  set SUBJECT prop=value...               change properties (remove SUBJECT prop... drops them)
+  create --class CLASS [--parent SUBJECT] prop=value...   new resources (--json - reads NDJSON)
+  log SUBJECT                             versions, newest first, each with what it changed ({from, to} per property)
+  cat --at VERSION SUBJECT                the resource at a version; revert SUBJECT VERSION makes it current again`;
+
+/** What a model is told about the shell tool. `write`: whether scripts may change data. */
+export function shellToolDescription(write: boolean): string {
+  const rights = write
+    ? 'Changes are made as the person. An edit to an existing resource is shown to the person to keep or undo; a new resource is saved at once. A script cannot delete or change who has access: use the tools for that.'
+    : 'Scripts here only read: the commands that change data are refused.';
+
+  return `Runs a bash script against the person's data and returns what it printed, with the exit code when it is not 0. ${rights}
+Bash grammar with built-in commands only: no file system, no network, no other programs. Data commands print one JSON object per line, keyed by property shortname, with the subject as @id; pipe them into jq. Prefer one script that reads, filters and counts over many separate tool calls.
+${SHELL_COMMANDS}
+Text: jq grep sed head tail wc sort uniq cut tr echo printf cat test xargs date base64 tee. Shell: pipes, ; && ||, variables, $(...), $((...)), for, while read, if, case, functions, > >> < <<EOF. Files written with > are kept in a scratch space between calls. COMMAND --help has the options; help lists everything.
+$DRIVE is the drive commands work in unless you pass --drive or a subject, $DRIVES every drive of the person, $AGENT who they are. Scripts see what is saved on this device.
+Example: query --class document --limit 5 | jq -r '.name'`;
+}
+
+/** A script's result as a model reads it: the output as a terminal shows it. */
+export function shellResultText(ran: ShellResult): string {
+  let text = ran.output;
+
+  const line = (extra: string) => {
+    if (text && !text.endsWith('\n')) text += '\n';
+    text += extra;
+  };
+
+  if (ran.exitCode !== 0) line(`[exit code: ${ran.exitCode}]`);
+
+  if (ran.held.length > 0) {
+    line(
+      `[shown to the person to keep or undo, not saved yet: ${ran.held.join(' ')}]`,
+    );
+  }
+
+  for (const failure of ran.unsaved) line(`[not saved: ${failure}]`);
+
+  return text || '(no output)';
 }
 
 type ShellDb = { sh(run: ClientDbShellRun): Promise<string> };
@@ -78,7 +131,9 @@ export async function runShell(
       drive: opts.drive,
       drives: opts.drives?.join(' '),
     }),
-  ) as Omit<ShellResult, 'changed' | 'unsaved'> & { commits: string[] };
+  ) as Omit<ShellResult, 'changed' | 'held' | 'unsaved'> & {
+    commits: string[];
+  };
 
   return {
     ...ran,
@@ -91,7 +146,7 @@ async function adopt(
   store: Store,
   commits: Commit[],
   holdEdit: RunShellOptions['holdEdit'],
-): Promise<Pick<ShellResult, 'changed' | 'unsaved'>> {
+): Promise<Pick<ShellResult, 'changed' | 'held' | 'unsaved'>> {
   const created = new Set<string>();
   const toSave = new Map<string, Resource>();
   const held = new Set<string>();
@@ -150,6 +205,7 @@ async function adopt(
 
   return {
     changed: [...new Set([...created, ...toSave.keys(), ...held])],
+    held: [...held],
     unsaved,
   };
 }

@@ -11,6 +11,7 @@ import {
   setupAICompactMocks,
   setupAIRouteMocks,
   setupAIToolCallMocks,
+  setupScriptedToolCallMocks,
 } from './ai-mock';
 
 const MOCK_RESPONSE = 'This is a mock AI response.';
@@ -382,6 +383,70 @@ test.describe('AI Chat', () => {
       .getByRole('button', { name: 'New Chat' })
       .click();
     await expect(page.getByText(MOCK_RESPONSE)).not.toBeVisible();
+  });
+});
+
+test.describe('AI shell tool', () => {
+  const TITLE = 'Making a folder for the plans';
+  const SCRIPT = `id=$(create --class folder name="Shell Plans" | jq -r '.["@id"]')
+set "$id" description="Made by a script" > /dev/null
+ls | jq -r .name | grep -c "Shell Plans"`;
+
+  test.beforeEach(async ({ page }) => {
+    await setupScriptedToolCallMocks(
+      page,
+      [{ tool: 'sh', args: { script: SCRIPT, description: TITLE } }],
+      'I made the folder.',
+    );
+    await enableAIForTesting(page);
+    await before({ page });
+  });
+
+  test('a script the assistant runs changes the drive, and the page and the server have it', async ({
+    page,
+  }) => {
+    await sendChatMessage(page, 'Make a folder for the plans');
+
+    const chat = page.getByTestId('ai-sidebar');
+    await expect(chat.getByText(TITLE).first()).toBeVisible({
+      timeout: 15_000,
+    });
+    await expect(chat.getByText('I made the folder.')).toBeVisible({
+      timeout: 30_000,
+    });
+
+    // The folder the script made is in the open page, without a reload.
+    await expect(
+      page.getByTestId('sidebar').getByText('Shell Plans'),
+    ).toBeVisible();
+
+    // The call shows the script and what it printed.
+    await chat.getByText(TITLE).first().click();
+    await expect(chat.getByText('create --class folder')).toBeVisible();
+    await expect(chat.locator('pre').nth(1)).toHaveText('1');
+
+    // Signed and sent like any other edit: the server has both commits.
+    await waitForSynced(page);
+    const onServer = await page.evaluate(async () => {
+      const folder = [...window.store.resources.values()].find(
+        r => r.get('https://atomicdata.dev/properties/name') === 'Shell Plans',
+      )!;
+      const fetched = await window.store.fetchResourceFromServer(
+        folder.subject,
+        { noWebSocket: true },
+      );
+
+      return {
+        error: fetched.error?.message,
+        description: fetched.get(
+          'https://atomicdata.dev/properties/description',
+        ),
+      };
+    });
+    expect(onServer).toEqual({
+      error: undefined,
+      description: 'Made by a script',
+    });
   });
 });
 

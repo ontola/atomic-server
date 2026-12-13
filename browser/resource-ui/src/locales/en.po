@@ -1655,6 +1655,7 @@ msgid "Resource"
 msgstr "Resource"
 
 #: ../data-browser/src/hooks/useCreateAndNavigate.ts
+#: ../data-browser/src/hooks/useCreateAndNavigate.ts
 msgid "Failed to save new resource"
 msgstr "Failed to save new resource"
 
@@ -2003,7 +2004,7 @@ msgstr "Ok"
 msgid "Table"
 msgstr "Table"
 
-#. 0: opts.tableName
+#. 0: tableName
 #: ../table-page/src/TablePage/createTableFromSpec.ts
 msgid "Represents a row in the {0} table"
 msgstr "Represents a row in the {0} table"
@@ -14614,6 +14615,7 @@ msgstr "A readable copy of this drive is hosted on atomic.place, so it stays onl
 #: ../data-browser/src/helpers/managed/driveHostingState.ts
 msgid "The cloud server for this drive on atomic.place reports a state this app does not know."
 msgstr "The cloud server for this drive on atomic.place reports a state this app does not know."
+
 #: ../data-browser/src/helpers/loroCrash.tsx
 msgid "This tab ran into an error and can no longer save changes. Reload the page to continue."
 msgstr "This tab ran into an error and can no longer save changes. Reload the page to continue."
@@ -14631,3 +14633,7 @@ msgstr "The server at {0} answered, but not with a list of Ollama models. Check 
 #: ../data-browser/src/chunks/AI/ModelSelect/OllamaModelSelector.tsx
 msgid "Could not reach Ollama at {0}. Check that it is running and accepts requests from this app. Set this in the environment of Ollama and restart it:{1} <0/>"
 msgstr "Could not reach Ollama at {0}. Check that it is running and accepts requests from this app. Set this in the environment of Ollama and restart it:{1} <0/>"
+
+#: ../data-browser/src/chunks/AI/AIChatMessageParts/MessageToolPart.tsx
+msgid "Running a script"
+msgstr "Running a script"

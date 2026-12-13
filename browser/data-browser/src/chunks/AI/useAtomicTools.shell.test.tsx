@@ -1,0 +1,164 @@
+// @vitest-environment jsdom
+// @wc-ignore-file
+import React from 'react';
+import { renderHook } from '@testing-library/react';
+import { expect, it, vi } from 'vitest';
+import { Agent, JSCryptoProvider, Store, StoreContext } from '@tomic/react';
+
+vi.mock('../../components/AppSetup/AppSetupProvider', () => ({
+  useAppSetup: () => vi.fn(),
+}));
+vi.mock('@hooks/useNavigateWithTransition', () => ({
+  useNavigateWithTransition: () => vi.fn(),
+}));
+vi.mock('@hooks/useAddToOntology', () => ({ useAddToOntology: () => vi.fn() }));
+vi.mock('@helpers/AppSettings', () => ({
+  useSettings: () => ({ drive: 'did:ad:drive' }),
+}));
+vi.mock('./documentEditAgent', () => ({
+  useDocumentEditAgent: () => vi.fn(),
+}));
+vi.mock('../../hooks/useFavorites', () => ({
+  useFavorites: () => [[], vi.fn(), vi.fn()],
+}));
+vi.mock('../../helpers/useCurrentSubject', () => ({
+  useCurrentSubject: () => [undefined],
+}));
+vi.mock('../../hooks/useSavedDrives', () => ({
+  useSavedDrives: () => [[]],
+}));
+vi.mock('@chunks/AppPage/AppVerifierContext', () => ({
+  useAppVerifier: () => ({ verifyApp: vi.fn() }),
+}));
+
+const { useAtomicMCPTools, TOOL_NAMES } = await import('./useAtomicTools');
+
+type Sh = {
+  description: string;
+  execute: (input: unknown, options: unknown) => Promise<unknown>;
+};
+
+/** What the local database answers for one script. */
+function ran(over: Record<string, unknown> = {}): string {
+  return JSON.stringify({
+    stdout: '',
+    stderr: '',
+    output: '',
+    exitCode: 0,
+    truncated: false,
+    commits: [],
+    ...over,
+  });
+}
+
+async function signedIn(): Promise<Store> {
+  const keys = await Agent.generateKeyPair();
+  const store = new Store({
+    serverUrl: 'https://home.example',
+    connect: false,
+  });
+  store.setAgent(
+    new Agent(
+      new JSCryptoProvider(keys.privateKey),
+      `did:ad:agent:${keys.publicKey}`,
+    ),
+  );
+
+  return store;
+}
+
+function tools(store: Store) {
+  const { result } = renderHook(
+    () => useAtomicMCPTools({ editModel: { id: 'm', provider: 'p' } as never }),
+    {
+      wrapper: ({ children }: React.PropsWithChildren) => (
+        <StoreContext.Provider value={store}>{children}</StoreContext.Provider>
+      ),
+    },
+  );
+
+  return result.current.tools as unknown as {
+    read: Record<string, Sh>;
+    write: Record<string, Sh>;
+  };
+}
+
+const call = { toolCallId: 't', messages: [] };
+
+it('offers no sh where there is no local database to run it', async () => {
+  const { read, write } = tools(await signedIn());
+
+  expect(read[TOOL_NAMES.SH]).toBeUndefined();
+  expect(write[TOOL_NAMES.SH]).toBeUndefined();
+  // The typed tools are what such a page (the Flutter app's) works with.
+  expect(read[TOOL_NAMES.GET_ATOMIC_RESOURCE]).toBeDefined();
+  expect(write[TOOL_NAMES.EDIT_ATOMIC_RESOURCE]).toBeDefined();
+});
+
+it('runs a script in the local database, read-only unless the agent may write', async () => {
+  const store = await signedIn();
+  const sh = vi.fn(async (_run: Record<string, unknown>) =>
+    ran({ output: 'Plans\n' }),
+  );
+  vi.spyOn(store, 'getClientDb').mockReturnValue({ sh } as never);
+  const { read, write } = tools(store);
+
+  expect(
+    await read[TOOL_NAMES.SH].execute(
+      { script: 'ls | jq -r .name', description: 'Listing' },
+      call,
+    ),
+  ).toBe('Plans\n');
+  expect(sh.mock.calls[0][0]).toMatchObject({
+    script: 'ls | jq -r .name',
+    agent: store.getAgent()!.subject,
+    drive: 'did:ad:drive',
+    drives: 'did:ad:drive',
+  });
+  // No key: the shell refuses every write.
+  expect(sh.mock.calls[0][0].signKey).toBeUndefined();
+
+  await write[TOOL_NAMES.SH].execute(
+    { script: 'set x name=y', description: 'Renaming' },
+    call,
+  );
+  // A key that signs and cannot be read out.
+  const key = sh.mock.calls[1][0].signKey as CryptoKey;
+  expect(key.extractable).toBe(false);
+  expect(key.usages).toEqual(['sign']);
+});
+
+it('answers as a terminal shows it, with the exit code of a failed script', async () => {
+  const store = await signedIn();
+  const sh = vi
+    .fn<() => Promise<string>>()
+    .mockResolvedValueOnce(
+      ran({ output: 'cat: x was not found.', stderr: 'x', exitCode: 1 }),
+    )
+    .mockResolvedValueOnce(ran())
+    .mockRejectedValueOnce(new Error('worker gone'));
+  vi.spyOn(store, 'getClientDb').mockReturnValue({ sh } as never);
+  const tool = tools(store).read[TOOL_NAMES.SH];
+  const run = () => tool.execute({ script: 'cat x', description: '' }, call);
+
+  expect(await run()).toBe('cat: x was not found.\n[exit code: 1]');
+  expect(await run()).toBe('(no output)');
+  expect(await run()).toBe('Error running the script: Error: worker gone');
+});
+
+it('describes the commands, and says what a script may not do', async () => {
+  const store = await signedIn();
+  vi.spyOn(store, 'getClientDb').mockReturnValue({ sh: vi.fn() } as never);
+  const { read, write } = tools(store);
+
+  for (const tool of [read[TOOL_NAMES.SH], write[TOOL_NAMES.SH]]) {
+    expect(tool.description).toContain('query --class CLASS');
+    expect(tool.description).toContain('pipe them into jq');
+    expect(tool.description).not.toMatch(/^ *(destroy|share) /m);
+  }
+
+  expect(read[TOOL_NAMES.SH].description).toContain('only read');
+  expect(write[TOOL_NAMES.SH].description).toContain(
+    'cannot delete or change who has access',
+  );
+});
