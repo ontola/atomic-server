@@ -34,7 +34,9 @@
 //! no commit and is told by the node that took the commit. A drive's events
 //! are logged from the commit that shares it (`drive_events`), so the first
 //! round on it still sees an assignment or mention made right after an
-//! invite; for follows, that backlog is old.
+//! invite; for follows, that backlog is old. What the log holds from before
+//! the drive was shared (an installation may have enabled it earlier) is old
+//! for every kind.
 //!
 //! **`mention`**: when a chat or comment entry (a `ChatLog` page's
 //! `entries`, see `chat_log`) gains an `[@ id="<agent>" label="..."]` mention,
@@ -570,8 +572,11 @@ impl Notifier {
             // The first round for a drive: what happened before is old for
             // follows. A mention or an assignment since the drive was shared
             // (its events are logged from then, see `drive_events`) still
-            // counts.
+            // counts; anything before that is old for every kind, since a
+            // drive may have been logged long before (an installation).
             let old_until = if self.store.event_checkpoint(drive, CONSUMER) == 0 {
+                self.store
+                    .ack_events(drive, CONSUMER, self.shared_since(drive) - 1)?;
                 self.store.last_event_seq(drive)
             } else {
                 0
@@ -739,6 +744,29 @@ impl Notifier {
                 agent,
             )))
             .to_string()
+    }
+
+    /// The `seq` of the last commit in `drive`'s log that changed its rights
+    /// (the one that shared it), or one past the log when none did: the drive
+    /// was shared before its log reaches back.
+    fn shared_since(&self, drive: &str) -> u64 {
+        let mut since = None;
+        let mut after = 0;
+        loop {
+            let batch = self.store.drive_events(drive, after, 1000);
+            let Some(last) = batch.last().map(|e| e.seq) else {
+                break;
+            };
+            for e in &batch {
+                if pure(&e.subject) == pure(drive)
+                    && (e.props.contains(urls::READ) || e.props.contains(urls::WRITE))
+                {
+                    since = Some(e.seq);
+                }
+            }
+            after = last;
+        }
+        since.unwrap_or(after + 1)
     }
 
     /// Drives shared by more than one agent: someone there can give another a

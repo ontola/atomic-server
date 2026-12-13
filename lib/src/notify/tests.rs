@@ -1087,3 +1087,66 @@ async fn a_mention_right_after_sharing_the_drive_is_not_lost() {
     assert_eq!(d.len(), 1, "{d:?}");
     assert_eq!(d[0].kind, "mention");
 }
+
+#[tokio::test]
+async fn a_logged_drive_that_gets_shared_does_not_replay_its_past() {
+    let w = World::new().await;
+    // Dirk has a private drive but no Inbox: telling him would make one.
+    let dirk = Agent::new(Some("Dirk")).unwrap();
+    w.store
+        .add_resource(&dirk.to_resource().unwrap())
+        .await
+        .unwrap();
+    let own = |a: &Agent| vec![(urls::WRITE, agents(&[a])), (urls::READ, agents(&[a]))];
+    let private = create_as(&w.store, &dirk, urls::DRIVE, None, "Dirk", own(&dirk)).await;
+    edit_as(
+        &w.store,
+        &dirk,
+        &dirk.subject.to_string(),
+        urls::PRIVATE_DRIVE,
+        Value::AtomicUrl(private.clone().into()),
+    )
+    .await;
+    // Bert's own drive is logged already (an app reads it), and he assigns
+    // and mentions people there before he shares it.
+    let solo = create_as(&w.store, &w.bert, urls::DRIVE, None, "Solo", own(&w.bert)).await;
+    w.store.enable_drive_events(&solo).unwrap();
+    create_as(
+        &w.store,
+        &w.bert,
+        TASK,
+        Some(&solo),
+        "Old task",
+        vec![(ASSIGNEES, agents(&[&w.anna, &dirk]))],
+    )
+    .await;
+    let (page, page_doc) = comment_page(&w, &w.bert, &solo, &solo).await;
+    let old = format!("{} {}", mention(&w.anna, "Anna"), mention(&dirk, "Dirk"));
+    put_comment(&w, &w.bert, &page, &page_doc, "k1", &old).await;
+
+    edit_as(
+        &w.store,
+        &w.bert,
+        &solo,
+        urls::READ,
+        agents(&[&w.anna, &w.bert, &dirk]),
+    )
+    .await;
+    put_comment(
+        &w,
+        &w.bert,
+        &page,
+        &page_doc,
+        "k2",
+        &mention(&w.anna, "Anna"),
+    )
+    .await;
+
+    let d = w.notifier().tick(later()).await.unwrap();
+    assert_eq!(d.len(), 1, "{d:?}");
+    assert_eq!(d[0].agent, w.anna.subject.to_string());
+    assert_eq!(d[0].kind, "mention");
+    assert_eq!(d[0].body, "Bert: @Anna");
+    let drive = w.store.get_resource(&Subject::from(private)).await.unwrap();
+    assert!(subjects(&drive, INBOX).is_empty(), "no Inbox for Dirk");
+}
