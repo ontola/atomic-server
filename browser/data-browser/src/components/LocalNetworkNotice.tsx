@@ -46,6 +46,7 @@ export function HeldLocalNetworkNotice(): JSX.Element | null {
   const held = useSyncExternalStore(
     onLocalNetworkChange,
     heldLocalNetworkOrigins,
+    heldLocalNetworkOrigins,
   );
   const [dismissed, setDismissed] = useState(false);
   const origins = held.filter(requiresLocalNetworkPermission);

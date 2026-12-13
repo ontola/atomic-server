@@ -33,7 +33,11 @@ export function requiresLocalNetworkPermission(url: string): boolean {
 
 /** Re-renders when an origin is allowed or a new one is held. */
 export function useAllowedLocalNetworkOrigins(): readonly string[] {
-  return useSyncExternalStore(onLocalNetworkChange, allowedLocalNetworkOrigins);
+  return useSyncExternalStore(
+    onLocalNetworkChange,
+    allowedLocalNetworkOrigins,
+    allowedLocalNetworkOrigins,
+  );
 }
 
 /** Lets requests to the origins of these URLs go out, and only those. */
