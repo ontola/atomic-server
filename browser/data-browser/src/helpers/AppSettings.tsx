@@ -227,18 +227,16 @@ export const AppSettingsContextProvider = (
       //
       // Same rule as boot: a server the person actually chose outranks the
       // node running beside them — but it does NOT mean "stay wherever the
-      // last drive put you". Gating the whole restore on `wasExplicitlyChosen`
+      // last drive put you". Gating the whole restore on an explicit choice
       // left anyone who had ever picked a server stranded on the origin of the
       // https drive they just came from, which is the bug this branch is
       // supposed to fix, merely harder to reach.
       //
       // So come home either way; only the destination differs.
       if (isRunningInTauri()) {
-        const chosen = serverURLStorage.wasExplicitlyChosen()
-          ? serverURLStorage.get()
-          : undefined;
-
-        setBaseURL(chosen ?? getLocalServerOrigin());
+        setBaseURL(
+          serverURLStorage.chosenOverEmbeddedNode() ?? getLocalServerOrigin(),
+        );
       }
     },
     [innerSetDrive, setBaseURL],
