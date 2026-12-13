@@ -67,6 +67,9 @@ pub async fn single_page(
         // This prevents the browser from displaying the JSON response upon re-opening a closed tab
         // https://github.com/atomicdata-dev/atomic-server/issues/137
         .insert_header(("Cache-Control", crate::helpers::NO_STORE))
+        // Keep document paths and query strings out of same-origin requests too.
+        .insert_header(("Referrer-Policy", "strict-origin"))
+        .insert_header(("X-Content-Type-Options", "nosniff"))
         .insert_header((
             "Content-Security-Policy",
             spa_csp(

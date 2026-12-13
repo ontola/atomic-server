@@ -93,10 +93,17 @@ async fn server_tests() {
     let req =
         build_request_authenticated("/", &appstate).insert_header(("Accept", "application/html"));
     let resp = test::call_service(&app, req.to_request()).await;
-    let is_success = resp.status().is_success();
+    assert!(resp.status().is_success());
+    assert_eq!(
+        resp.headers().get("Referrer-Policy").unwrap(),
+        "strict-origin"
+    );
+    assert_eq!(
+        resp.headers().get("X-Content-Type-Options").unwrap(),
+        "nosniff"
+    );
+    assert_cache_control_no_store(&resp, "app document");
     let body = get_body(resp);
-    // println!("{:?}", body);
-    assert!(is_success);
     assert!(body.as_str().contains("html"));
 
     // Should 404
