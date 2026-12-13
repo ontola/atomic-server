@@ -506,7 +506,10 @@ async fn serve_drive_plugin(
         return Ok(HttpResponse::Ok()
             .content_type("application/javascript")
             .insert_header((header::ACCESS_CONTROL_ALLOW_ORIGIN, "*"))
-            .body(include_str!(concat!(env!("ATOMIC_ASSETS_DIR"), "/view-client.js"))));
+            .body(include_str!(concat!(
+                env!("ATOMIC_ASSETS_DIR"),
+                "/view-client.js"
+            ))));
     }
 
     if format != "js" {
