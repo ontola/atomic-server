@@ -1141,7 +1141,15 @@ export function watchForVaultBackups(
             !enrolled.has(drive) &&
             !isEmbeddedVaultDrive(store),
         );
-        const existing = remote.length ? await deps.listVaultDrives() : [];
+        // Discovery is only needed for drives whose enrollment is unknown.
+        // Keep those queued on failure and let independent backups proceed.
+        const existing = remote.length
+          ? await deps.listVaultDrives().catch(() => {
+              remote.forEach(retry);
+
+              return [];
+            })
+          : [];
 
         for (const drive of drives) {
           if (

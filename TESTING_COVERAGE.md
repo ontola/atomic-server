@@ -1727,7 +1727,8 @@ repeated check. The hook is opt-in personal config, so no agent config is tested
 
 Automatic Vault scheduling (`vaultAutoBackup.test.ts`) covers sustained-edit
 maximum delay, queued edits across drive switches, late account availability,
-connectivity recovery, enrollment rediscovery after reload, account expiry during
+connectivity recovery, enrollment rediscovery after reload, backing up a local
+drive while another drive awaits a discovery retry, account expiry during
 encryption and in-flight requests, and distinguishing
 Tauri embedded nodes from remote servers. Native background execution after OS
 suspension remains outside this scheduler's guarantees.

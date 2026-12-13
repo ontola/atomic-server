@@ -7,6 +7,7 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+- Cloud Vault keeps backing up local and already enrolled drives when it cannot check another drive’s enrollment. It retries the check automatically.
 - The web app sends only the origin in referrers, keeping page paths and query strings out of same-origin requests. App HTML also sets `X-Content-Type-Options: nosniff`.
 - Android: debug and local builds of the Flutter app are now `io.ontola.atomic.dev`, so they no longer block installing the Play version.
 - Ollama: an answer without a model list (an error, another server) no longer crashes the model picker with "Error loading resource". It shows what went wrong, and when Ollama cannot be reached it names the `OLLAMA_ORIGINS` value this app needs (`tauri://localhost` in the macOS desktop app). An error status from Ollama counts as an error, and a URL with a trailing slash works.
