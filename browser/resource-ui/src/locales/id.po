@@ -14635,7 +14635,7 @@ msgstr "Izinkan akses"
 msgid "Allow access to your local network?"
 msgstr "Izinkan akses ke jaringan lokal Anda?"
 
-#. 0: host
+#. 0: hosts
 #: ../data-browser/src/components/LocalNetworkNotice.tsx
-msgid "Something here lives on a server on your own computer or home network ({0}). To show it, your browser will ask whether this site may access other apps and services on this device. Only that address is contacted; nothing else on your network is scanned."
-msgstr "Sesuatu di sini berada di server pada komputer Anda sendiri atau jaringan rumah Anda ({0}). Untuk menampilkannya, browser Anda akan bertanya apakah situs ini boleh mengakses aplikasi dan layanan lain di perangkat ini. Hanya alamat itu yang dihubungi; tidak ada hal lain di jaringan Anda yang dipindai."
+msgid "Something here lives on a server on your own computer or home network. To show it, your browser will ask whether this site may access other apps and services on this device. Only {0} will be contacted; nothing else on your network is scanned."
+msgstr "Sesuatu di sini berada di server pada komputer Anda sendiri atau jaringan rumah Anda. Untuk menampilkannya, browser Anda akan bertanya apakah situs ini boleh mengakses aplikasi dan layanan lain di perangkat ini. Hanya {0} yang akan dihubungi; tidak ada hal lain di jaringan Anda yang dipindai."

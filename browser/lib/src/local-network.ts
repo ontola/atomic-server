@@ -1,5 +1,4 @@
 import { AtomicError, ErrorType } from './error.js';
-import { isLoopbackHost } from './urls.js';
 import { blobSubjectFromDownloadUrl } from './subject.js';
 
 /**
@@ -17,18 +16,36 @@ import { blobSubjectFromDownloadUrl } from './subject.js';
  * never need any of this: the browser does not ask them.
  */
 
-/** Same key the app's settings hook reads, so the AI path shares the answer. */
-export const LOCAL_NETWORK_CONSENT_KEY = 'atomic.localNetwork.explained';
+/**
+ * The origins the person allowed, as a JSON array. Consent is per origin: the
+ * notice names the addresses it asks about, and only those go out after.
+ */
+export const LOCAL_NETWORK_CONSENT_KEY = 'atomic.localNetwork.allowedOrigins';
 
-const PRIVATE_IPV4 =
-  /^(127\.|10\.|192\.168\.|169\.254\.|172\.(1[6-9]|2\d|3[01])\.)\d{1,3}(\.\d{1,3}){0,2}$/;
+/**
+ * Loopback, private-range, link-local and unspecified IPv4 (127/8, 10/8,
+ * 172.16/12, 192.168/16, 169.254/16, 0.0.0.0), as Chrome counts them.
+ */
+const LOCAL_IPV4 =
+  /^((127|10)\.\d{1,3}|192\.168|169\.254|172\.(1[6-9]|2\d|3[01]))(\.\d{1,3}){2}$|^0\.0\.0\.0$/;
 
-/** `hostname` as `URL.hostname` gives it, so IPv6 keeps its brackets. */
+/** IPv6 loopback and unspecified, unique-local `fc00::/7`, link-local `fe80::/10`. */
+const LOCAL_IPV6 = /^(::1?|f[cd][0-9a-f]{2}:.*|fe[89ab][0-9a-f]:.*)$/;
+
+/**
+ * `hostname` as `URL.hostname` gives it, so IPv6 keeps its brackets. Keep in
+ * step with `is_local_host` in `lib/src/client/helpers.rs`.
+ */
 export function isLocalNetworkHost(hostname: string): boolean {
   const host = hostname.toLowerCase();
 
+  if (host.startsWith('[')) return LOCAL_IPV6.test(host.slice(1, -1));
+
   return (
-    isLoopbackHost(host) || host.endsWith('.local') || PRIVATE_IPV4.test(host)
+    host === 'localhost' ||
+    host.endsWith('.localhost') ||
+    host.endsWith('.local') ||
+    LOCAL_IPV4.test(host)
   );
 }
 
@@ -57,19 +74,40 @@ export function requiresLocalNetworkPermission(url: string): boolean {
   return isLocalNetworkUrl(url);
 }
 
-/** Set when storage refused to keep the answer: it then lasts for this page. */
-let consentWithoutStorage = false;
+/** The allowed origins; read from storage once, then kept here. */
+let allowed: readonly string[] | undefined;
 
-export function hasLocalNetworkConsent(): boolean {
-  if (consentWithoutStorage) return true;
-
+function originOf(url: string): string | undefined {
   try {
-    return (
-      globalThis.localStorage?.getItem(LOCAL_NETWORK_CONSENT_KEY) === 'true'
-    );
+    return new URL(url).origin;
   } catch {
-    return false;
+    return undefined;
   }
+}
+
+/** The origins the person allowed. Stable until the next grant. */
+export function allowedLocalNetworkOrigins(): readonly string[] {
+  if (!allowed) {
+    try {
+      const stored = JSON.parse(
+        globalThis.localStorage?.getItem(LOCAL_NETWORK_CONSENT_KEY) ?? '[]',
+      );
+      allowed = Array.isArray(stored)
+        ? stored.filter((o): o is string => typeof o === 'string')
+        : [];
+    } catch {
+      allowed = [];
+    }
+  }
+
+  return allowed;
+}
+
+/** True when the person allowed requests to the origin of `url`. */
+export function hasLocalNetworkConsent(url: string): boolean {
+  const origin = originOf(url);
+
+  return !!origin && allowedLocalNetworkOrigins().includes(origin);
 }
 
 const held = new Set<string>();
@@ -104,14 +142,15 @@ export function isLocalNetworkBlocked(
   return (
     !sameHost(url, serverUrl) &&
     requiresLocalNetworkPermission(url) &&
-    !hasLocalNetworkConsent()
+    !hasLocalNetworkConsent(url)
   );
 }
 
 /**
  * Call right before a request that data (not the person) caused. Returns true
  * when the request must not be made yet, and records its origin so the app can
- * explain. Callers retry after {@link onLocalNetworkChange} reports consent.
+ * explain. Callers retry after {@link onLocalNetworkChange} reports consent
+ * for that origin.
  */
 export function holdLocalNetworkRequest(
   url: string,
@@ -134,15 +173,24 @@ export function heldLocalNetworkOrigins(): readonly string[] {
   return snapshot;
 }
 
-/** The person agreed: let held requests through from now on. */
-export function grantLocalNetworkConsent(): void {
+/**
+ * The person agreed for these origins (or the origins of these URLs): requests
+ * to them go through from now on. Other origins stay held.
+ */
+export function grantLocalNetworkConsent(urls: readonly string[]): void {
+  const origins = urls.map(originOf).filter((o): o is string => !!o);
+  allowed = [...new Set([...allowedLocalNetworkOrigins(), ...origins])];
+
   try {
-    globalThis.localStorage?.setItem(LOCAL_NETWORK_CONSENT_KEY, 'true');
+    globalThis.localStorage?.setItem(
+      LOCAL_NETWORK_CONSENT_KEY,
+      JSON.stringify(allowed),
+    );
   } catch {
-    consentWithoutStorage = true;
+    // Storage refused: the answer then lasts for this page.
   }
 
-  held.clear();
+  for (const origin of origins) held.delete(origin);
   changed();
 }
 
@@ -153,10 +201,10 @@ export function onLocalNetworkChange(listener: () => void): () => void {
   return () => listeners.delete(listener);
 }
 
-/** For tests: forget held origins and consent given without storage. */
+/** For tests: forget held origins, and read consent from storage again. */
 export function resetLocalNetworkState(): void {
   held.clear();
-  consentWithoutStorage = false;
+  allowed = undefined;
   changed();
 }
 

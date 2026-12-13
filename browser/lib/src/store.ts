@@ -5104,19 +5104,26 @@ export class Store {
     );
   }
 
-  private unsubLocalNetwork?: () => void;
+  private localNetworkListener?: () => void;
 
-  /** Once the person agrees, fetch what {@link holdLocalNetworkRequest} held. */
+  /**
+   * Once the person agrees for an origin, fetch what
+   * {@link holdLocalNetworkRequest} held there. Subjects on other origins stay
+   * held. One subscription per store, kept: a held subject may get its error
+   * only after the first change fires.
+   */
   private refetchAfterLocalNetworkConsent(): void {
-    if (this.unsubLocalNetwork) return;
+    if (this.localNetworkListener) return;
 
-    this.unsubLocalNetwork = onLocalNetworkChange(() => {
-      if (!hasLocalNetworkConsent()) return;
-      this.unsubLocalNetwork?.();
-      this.unsubLocalNetwork = undefined;
-
+    this.localNetworkListener = onLocalNetworkChange(() => {
       for (const [subject, resource] of this.resources.entries()) {
-        if (!isLocalNetworkHeldError(resource.error)) continue;
+        if (
+          !isLocalNetworkHeldError(resource.error) ||
+          !hasLocalNetworkConsent(subject)
+        ) {
+          continue;
+        }
+
         resource.error = undefined;
         resource.loading = true;
         this.notify(resource);

@@ -4,7 +4,11 @@ import type { ClientDbWorker } from './client-db.js';
 import type { Store } from './store.js';
 import { createAuthentication } from './authentication.js';
 import { isLoopbackHost } from './urls.js';
-import { holdLocalNetworkRequest } from './local-network.js';
+import {
+  hasLocalNetworkConsent,
+  holdLocalNetworkRequest,
+  onLocalNetworkChange,
+} from './local-network.js';
 import { WebRtcPeer } from './webrtc-peer.js';
 import { Tag, decodeCommit, encodeAuth, encodeSync } from './ws-v2.js';
 import type { WebRtcTransport } from './webrtc-transport.js';
@@ -82,6 +86,7 @@ export class BrowserPeerSync {
   private readonly retryDelays = new Map<string, number>();
   private readonly readyAt = new Map<string, number>();
   private reconnect?: ReturnType<typeof setTimeout>;
+  private unsubLocalNetwork?: () => void;
   private stopped = false;
   private lastError = '';
   private iceServers: RTCIceServer[] = [];
@@ -114,6 +119,8 @@ export class BrowserPeerSync {
   close(): void {
     this.stopped = true;
     clearTimeout(this.reconnect);
+    this.unsubLocalNetwork?.();
+    this.unsubLocalNetwork = undefined;
     for (const timer of this.retries.values()) clearTimeout(timer);
     this.retries.clear();
     this.retryDelays.clear();
@@ -167,8 +174,8 @@ export class BrowserPeerSync {
       return;
     }
 
-    // A signalling service on the home network waits for the person to agree
-    // to the browser's local network prompt. Check again in a moment.
+    // A signalling service on the home network waits until the person agreed
+    // to reach its origin; connect when they do.
     if (
       holdLocalNetworkRequest(
         this.options.signalingUrl,
@@ -178,7 +185,12 @@ export class BrowserPeerSync {
       this.options.onStatus?.(
         'Waiting for permission to reach the local network',
       );
-      this.reconnect = setTimeout(() => this.connect(), 3000);
+      this.unsubLocalNetwork ??= onLocalNetworkChange(() => {
+        if (!hasLocalNetworkConsent(this.options.signalingUrl)) return;
+        this.unsubLocalNetwork?.();
+        this.unsubLocalNetwork = undefined;
+        this.connect();
+      });
 
       return;
     }

@@ -3,8 +3,10 @@ import {
   Store,
   core,
   grantLocalNetworkConsent,
+  hasLocalNetworkConsent,
   heldLocalNetworkOrigins,
   isLocalNetworkHeldError,
+  isLocalNetworkUrl,
   LOCAL_NETWORK_CONSENT_KEY,
   localNetworkSafeUrl,
   resetLocalNetworkState,
@@ -78,11 +80,58 @@ describe('Local network requests from a hosted page', () => {
     );
     expect(fetch).not.toHaveBeenCalled();
 
-    grantLocalNetworkConsent();
+    grantLocalNetworkConsent(['http://192.168.1.20:9883']);
 
-    expect(localStorage.getItem(LOCAL_NETWORK_CONSENT_KEY)).toBe('true');
+    expect(
+      JSON.parse(localStorage.getItem(LOCAL_NETWORK_CONSENT_KEY)!),
+    ).toEqual(['http://192.168.1.20:9883']);
     await vi.waitFor(() => expect(fetch).toHaveBeenCalled());
     expect(String(fetch.mock.calls[0][0])).toContain('192.168.1.20');
+  });
+
+  it('granting one origin does not release another', async ({ expect }) => {
+    const store = new Store({
+      serverUrl: 'https://app.atomic.place',
+      connect: false,
+    });
+    const other = 'http://10.0.0.7:9883/01XYZ';
+    const fetch = vi.fn(async () => new Response('{}', { status: 404 }));
+    store.injectFetch(fetch);
+
+    store.getResourceLoading(SUBJECT);
+    store.getResourceLoading(other);
+    await vi.waitFor(() =>
+      expect(heldLocalNetworkOrigins()).toEqual([
+        'http://192.168.1.20:9883',
+        'http://10.0.0.7:9883',
+      ]),
+    );
+    await vi.waitFor(() =>
+      expect(
+        isLocalNetworkHeldError(store.getResourceLoading(other).error),
+      ).toBe(true),
+    );
+
+    grantLocalNetworkConsent([SUBJECT]);
+
+    await vi.waitFor(() => expect(fetch).toHaveBeenCalled());
+    expect(
+      fetch.mock.calls.some(([url]) => String(url).includes('10.0.0.7')),
+    ).toBe(false);
+    expect(heldLocalNetworkOrigins()).toEqual(['http://10.0.0.7:9883']);
+    expect(hasLocalNetworkConsent(other)).toBe(false);
+    expect(isLocalNetworkHeldError(store.getResourceLoading(other).error)).toBe(
+      true,
+    );
+  });
+
+  it('keeps consent per origin across a reload', ({ expect }) => {
+    grantLocalNetworkConsent(['http://localhost:11434/api/tags']);
+    resetLocalNetworkState();
+
+    expect(hasLocalNetworkConsent('http://localhost:11434/v1')).toBe(true);
+    expect(hasLocalNetworkConsent('http://localhost:9883')).toBe(false);
+    expect(hasLocalNetworkConsent('https://localhost:11434')).toBe(false);
   });
 
   it('never holds the connected server, even when it is local', async ({
@@ -118,7 +167,7 @@ describe('Local network requests from a hosted page', () => {
     );
     expect(heldLocalNetworkOrigins()).toEqual(['http://nas.local']);
 
-    grantLocalNetworkConsent();
+    grantLocalNetworkConsent(['http://nas.local']);
 
     expect(localNetworkSafeUrl('http://nas.local/cat.png', server)).toBe(
       'http://nas.local/cat.png',
@@ -132,5 +181,45 @@ describe('Local network requests from a hosted page', () => {
       'http://nas.local/cat.png',
     );
     expect(heldLocalNetworkOrigins()).toEqual([]);
+  });
+});
+
+describe('isLocalNetworkUrl', () => {
+  it.for([
+    'http://localhost:11434',
+    'http://foo.localhost',
+    'http://127.0.0.1:11434',
+    'http://127.5.5.5',
+    'http://[::1]:11434',
+    'http://[::]:9883',
+    'http://0.0.0.0:9883',
+    'http://10.0.0.5',
+    'http://172.16.0.1',
+    'http://172.31.255.1',
+    'http://192.168.1.20:11434',
+    'http://169.254.1.1',
+    'http://[fc00::1]',
+    'http://[fd12:3456::1]:9883',
+    'http://[fe80::1]',
+    'http://[febf::1]',
+    'http://mac.local:11434',
+  ])('%s is local', (url, { expect }) => {
+    expect(isLocalNetworkUrl(url)).toBe(true);
+  });
+
+  it.for([
+    'https://example.com',
+    'http://172.32.0.1',
+    'http://172.15.0.1',
+    'http://11.0.0.1',
+    'http://0.0.0.1',
+    'http://192.169.0.1',
+    'http://[2001:db8::1]',
+    'http://[fec0::1]',
+    'http://[fc::1]',
+    'https://localhost.example.com',
+    'not a url',
+  ])('%s is not local', (url, { expect }) => {
+    expect(isLocalNetworkUrl(url)).toBe(false);
   });
 });

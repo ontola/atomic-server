@@ -14646,7 +14646,7 @@ msgstr "Toegang geven"
 msgid "Allow access to your local network?"
 msgstr "Toegang geven tot je lokale netwerk?"
 
-#. 0: host
+#. 0: hosts
 #: ../data-browser/src/components/LocalNetworkNotice.tsx
-msgid "Something here lives on a server on your own computer or home network ({0}). To show it, your browser will ask whether this site may access other apps and services on this device. Only that address is contacted; nothing else on your network is scanned."
-msgstr "Iets hier staat op een server op je eigen computer of thuisnetwerk ({0}). Om het te tonen, vraagt je browser of deze site toegang mag krijgen tot andere apps en diensten op dit apparaat. Alleen dat adres wordt benaderd; verder wordt niets op je netwerk gescand."
+msgid "Something here lives on a server on your own computer or home network. To show it, your browser will ask whether this site may access other apps and services on this device. Only {0} will be contacted; nothing else on your network is scanned."
+msgstr "Iets hier staat op een server op je eigen computer of thuisnetwerk. Om het te tonen, vraagt je browser of deze site toegang mag krijgen tot andere apps en diensten op dit apparaat. Alleen {0} wordt benaderd; verder wordt niets op je netwerk gescand."

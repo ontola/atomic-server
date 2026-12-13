@@ -14640,7 +14640,7 @@ msgstr "Permitir acceso"
 msgid "Allow access to your local network?"
 msgstr "¿Permitir acceso a tu red local?"
 
-#. 0: host
+#. 0: hosts
 #: ../data-browser/src/components/LocalNetworkNotice.tsx
-msgid "Something here lives on a server on your own computer or home network ({0}). To show it, your browser will ask whether this site may access other apps and services on this device. Only that address is contacted; nothing else on your network is scanned."
-msgstr "Algo de aquí está en un servidor de tu propio ordenador o de tu red doméstica ({0}). Para mostrarlo, tu navegador preguntará si este sitio puede acceder a otras aplicaciones y servicios de este dispositivo. Solo se contacta esa dirección; no se explora nada más de tu red."
+msgid "Something here lives on a server on your own computer or home network. To show it, your browser will ask whether this site may access other apps and services on this device. Only {0} will be contacted; nothing else on your network is scanned."
+msgstr "Algo de aquí está en un servidor de tu propio ordenador o de tu red doméstica. Para mostrarlo, tu navegador preguntará si este sitio puede acceder a otras aplicaciones y servicios de este dispositivo. Solo se contactará con {0}; no se explora nada más de tu red."

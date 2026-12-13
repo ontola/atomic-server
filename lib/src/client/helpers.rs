@@ -549,6 +549,73 @@ async fn fetch_body_guarded(
     }
 }
 
+/// True for a host the browser counts as local (Chrome's local network
+/// access): loopback, private and link-local IPv4, `0.0.0.0`, IPv6 loopback,
+/// unspecified, unique-local `fc00::/7` and link-local `fe80::/10`,
+/// `localhost` and `.local`. `host` as `URL.hostname` gives it (IPv6 in
+/// brackets). Keep in step with `isLocalNetworkHost` in
+/// `browser/lib/src/local-network.ts`.
+#[cfg(any(target_arch = "wasm32", test))]
+fn is_local_host(host: &str) -> bool {
+    let host = host.to_ascii_lowercase();
+    let bare = host.trim_start_matches('[').trim_end_matches(']');
+    if let Ok(v4) = bare.parse::<std::net::Ipv4Addr>() {
+        return v4.is_loopback() || v4.is_private() || v4.is_link_local() || v4.is_unspecified();
+    }
+    if let Ok(v6) = bare.parse::<std::net::Ipv6Addr>() {
+        let first = v6.segments()[0];
+        return v6.is_loopback()
+            || v6.is_unspecified()
+            || first & 0xfe00 == 0xfc00
+            || first & 0xffc0 == 0xfe80;
+    }
+    host == "localhost" || host.ends_with(".localhost") || host.ends_with(".local")
+}
+
+#[cfg(test)]
+mod is_local_host_tests {
+    use super::is_local_host;
+
+    #[test]
+    fn counts_the_hosts_chrome_counts_as_local() {
+        for host in [
+            "localhost",
+            "foo.localhost",
+            "mac.local",
+            "127.0.0.1",
+            "127.5.5.5",
+            "10.0.0.5",
+            "172.16.0.1",
+            "172.31.255.1",
+            "192.168.1.20",
+            "169.254.1.1",
+            "0.0.0.0",
+            "[::1]",
+            "[::]",
+            "[fc00::1]",
+            "[fd12:3456::1]",
+            "[fe80::1]",
+            "[febf::1]",
+        ] {
+            assert!(is_local_host(host), "{host} is local");
+        }
+        for host in [
+            "example.com",
+            "localhost.example.com",
+            "172.32.0.1",
+            "172.15.0.1",
+            "11.0.0.1",
+            "0.0.0.1",
+            "192.169.0.1",
+            "[2001:db8::1]",
+            "[fec0::1]",
+            "[fc::1]",
+        ] {
+            assert!(!is_local_host(host), "{host} is not local");
+        }
+    }
+}
+
 /// In the browser, a request from a public page to a loopback, private or
 /// `.local` address makes Chrome ask "wants to access other apps and services
 /// on this device". The local database must never cause that on its own: a
@@ -558,18 +625,7 @@ async fn fetch_body_guarded(
 /// `@tomic/lib`), then stores the result here.
 #[cfg(target_arch = "wasm32")]
 mod browser_local_network {
-    /// `host` as `URL.hostname` gives it (IPv6 in brackets).
-    fn is_local_host(host: &str) -> bool {
-        let host = host.to_ascii_lowercase();
-        let bare = host.trim_start_matches('[').trim_end_matches(']');
-        if let Ok(v4) = bare.parse::<std::net::Ipv4Addr>() {
-            return v4.is_loopback() || v4.is_private() || v4.is_link_local();
-        }
-        if let Ok(v6) = bare.parse::<std::net::Ipv6Addr>() {
-            return v6.is_loopback();
-        }
-        host == "localhost" || host.ends_with(".localhost") || host.ends_with(".local")
-    }
+    use super::is_local_host;
 
     fn page_hostname() -> Option<String> {
         let location = js_sys::Reflect::get(&js_sys::global(), &"location".into()).ok()?;

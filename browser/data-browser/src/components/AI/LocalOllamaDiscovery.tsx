@@ -3,8 +3,8 @@ import { Button } from '@tomic/ui/components/Button';
 import { Column } from '@tomic/ui/components/Row';
 import { useAISettings } from './AISettingsContext';
 import {
-  requiresLocalNetworkPermission,
-  useLocalNetworkExplained,
+  allowLocalNetwork,
+  useLocalNetworkBlocked,
 } from '@helpers/localNetworkAccess';
 import { LocalNetworkNotice } from '@components/LocalNetworkNotice';
 
@@ -13,9 +13,7 @@ const LOCAL_OLLAMA_URL = 'http://localhost:11434';
 /** Only mount inside an open provider setup, never in the app-wide provider. */
 export function LocalOllamaDiscovery() {
   const { setOllamaUrl } = useAISettings();
-  const { explained, markExplained } = useLocalNetworkExplained();
-  const waiting =
-    requiresLocalNetworkPermission(LOCAL_OLLAMA_URL) && !explained;
+  const waiting = useLocalNetworkBlocked(LOCAL_OLLAMA_URL);
   const [status, setStatus] = useState<'checking' | 'found' | 'unavailable'>(
     'checking',
   );
@@ -64,7 +62,7 @@ export function LocalOllamaDiscovery() {
       <Button
         subtle
         onClick={() => {
-          markExplained();
+          allowLocalNetwork(LOCAL_OLLAMA_URL);
           setOllamaUrl(LOCAL_OLLAMA_URL);
         }}
       >

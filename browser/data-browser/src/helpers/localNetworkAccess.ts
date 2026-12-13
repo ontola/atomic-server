@@ -1,9 +1,11 @@
-import { useLocalStorage } from '@tomic/resource-ui/hooks/useLocalStorage';
+import { useSyncExternalStore } from 'react';
 import { isRunningInTauri } from './tauri';
 import {
+  allowedLocalNetworkOrigins,
   grantLocalNetworkConsent,
+  hasLocalNetworkConsent,
   isLocalNetworkUrl,
-  LOCAL_NETWORK_CONSENT_KEY,
+  onLocalNetworkChange,
   requiresLocalNetworkPermission as pageRequiresPermission,
 } from '@tomic/lib';
 
@@ -11,8 +13,9 @@ import {
  * Chrome asks "wants to access other apps and services on this device" the
  * first time a public page fetches a loopback or private address. These helpers
  * let callers hold such a fetch back until the user has been told why. The
- * rules and the stored answer live in `@tomic/lib` (`local-network.ts`), which
- * holds back what data asks for; this is the app's side of the same answer.
+ * rules and the stored answer (a list of allowed origins) live in `@tomic/lib`
+ * (`local-network.ts`), which holds back what data asks for; this is the app's
+ * side of the same answer.
  */
 
 export { isLocalNetworkUrl };
@@ -28,25 +31,23 @@ export function requiresLocalNetworkPermission(url: string): boolean {
   return pageRequiresPermission(url);
 }
 
-export function useLocalNetworkExplained() {
-  const [explained, markExplained] = useLocalStorage<boolean>(
-    LOCAL_NETWORK_CONSENT_KEY,
-    false,
-  );
-
-  return {
-    explained,
-    markExplained: () => {
-      markExplained(true);
-      // Lets everything the library held back go out now.
-      grantLocalNetworkConsent();
-    },
-  };
+/** Re-renders when an origin is allowed or a new one is held. */
+export function useAllowedLocalNetworkOrigins(): readonly string[] {
+  return useSyncExternalStore(onLocalNetworkChange, allowedLocalNetworkOrigins);
 }
 
-/** True while `url` would trigger the browser prompt before the user was told. */
-export function useLocalNetworkBlocked(url: string | undefined): boolean {
-  const { explained } = useLocalNetworkExplained();
+/** Lets requests to the origins of these URLs go out, and only those. */
+export function allowLocalNetwork(...urls: string[]): void {
+  grantLocalNetworkConsent(urls);
+}
 
-  return Boolean(url) && !explained && requiresLocalNetworkPermission(url!);
+/** True while `url` would trigger the browser prompt before the user agreed. */
+export function useLocalNetworkBlocked(url: string | undefined): boolean {
+  useAllowedLocalNetworkOrigins();
+
+  return (
+    Boolean(url) &&
+    requiresLocalNetworkPermission(url!) &&
+    !hasLocalNetworkConsent(url!)
+  );
 }

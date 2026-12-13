@@ -2,7 +2,7 @@ import {
   hexToBytes,
   isBlobSubject,
   blobHashHex,
-  hasLocalNetworkConsent,
+  allowedLocalNetworkOrigins,
   localNetworkSafeUrl,
   onLocalNetworkChange,
   server,
@@ -112,8 +112,8 @@ export function useBlobObjectUrl(
 ): string | undefined {
   const store = useStore();
   // Data names this URL, nobody chose it: never let it set off the browser's
-  // local network prompt. Re-renders once the person agrees.
-  useSyncExternalStore(onLocalNetworkChange, hasLocalNetworkConsent);
+  // local network prompt. Re-renders once the person allows an origin.
+  useSyncExternalStore(onLocalNetworkChange, allowedLocalNetworkOrigins);
   const fallbackUrl = localNetworkSafeUrl(networkUrl, store.getServerUrl?.());
   const clientDb = store.getClientDb?.();
   // The same bytes with a different type are a different object URL.
