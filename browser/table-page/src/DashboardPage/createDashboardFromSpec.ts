@@ -14,8 +14,7 @@ import {
 
 /**
  * One block, in the vocabulary an assistant writes: columns and views named
- * rather than subject-referenced, since it has just read them back as names from
- * `describe_table`.
+ * rather than subject-referenced, since names are what it reads of a table.
  */
 export interface DashboardBlockSpec {
   kind: BlockKind;

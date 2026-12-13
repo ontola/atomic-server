@@ -33,7 +33,7 @@ vi.mock('@chunks/AppPage/AppVerifierContext', () => ({
 
 const { useAtomicMCPTools, TOOL_NAMES } = await import('./useAtomicTools');
 
-it('get_atomic_resource asks nothing of a host that is not the person’s own', async () => {
+it('a tool asks nothing of a host that is not the person’s own', async () => {
   const store = new Store({
     serverUrl: 'https://home.example',
     connect: false,
@@ -53,19 +53,17 @@ it('get_atomic_resource asks nothing of a host that is not the person’s own', 
     },
   );
 
-  const tool = result.current.tools.read[
-    TOOL_NAMES.GET_ATOMIC_RESOURCE
+  const tool = result.current.tools.write[
+    TOOL_NAMES.CONFIGURE_VIEW
   ] as unknown as {
     execute: (input: unknown, options: unknown) => Promise<unknown>;
   };
-  const answer = (await tool.execute(
-    { subjects: ['https://evil.test/?x'], includeCommitData: false },
+  const answer = await tool.execute(
+    { table: 'https://evil.test/?x' },
     { toolCallId: 't', messages: [] },
-  )) as Record<string, string>;
-
-  expect(answer['https://evil.test/?x']).toMatch(
-    /^Error: The host https:\/\/evil\.test is not allowed/,
   );
+
+  expect(answer).toMatch(/The host https:\/\/evil\.test is not allowed/);
   expect(fetched).not.toHaveBeenCalled();
   globalFetch.mockRestore();
 });

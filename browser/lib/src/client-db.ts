@@ -32,6 +32,7 @@ import {
   type IndexMigrationProgress,
 } from './client-db-migration.js';
 import { asError, RequestCancelledError } from './error.js';
+import type { ClientDbShellRun } from './shell-signer.js';
 import { versionVectorRecords } from './version-vector-records.js';
 import {
   parseHistoryAttribution,
@@ -1405,6 +1406,11 @@ export class ClientDbWorker {
   /** The subjects of one drive, without reading any snapshot. */
   getDriveSubjects(drive: string): Promise<string[]> {
     return this.call('getDriveSubjects', { drive });
+  }
+
+  /** Runs a script in the agent shell on this database; see `runShell`. */
+  sh(run: ClientDbShellRun): Promise<string> {
+    return this.call('sh', run);
   }
 
   /** Version vectors of exactly these subjects. A big drive is read in slices

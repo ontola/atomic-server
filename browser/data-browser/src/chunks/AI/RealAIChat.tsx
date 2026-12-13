@@ -32,7 +32,7 @@ import { Button } from '@tomic/ui/components/Button';
 import { ButtonLink } from '@tomic/resource-ui/components/ButtonLink';
 import { FaXmark, FaPaperclip, FaFile, FaSliders } from 'react-icons/fa6';
 import { ChatMessagesContainer } from '@components/ChatMessagesContainer';
-import { useStore, type Resource } from '@tomic/react';
+import { useStore } from '@tomic/react';
 import { AIProvider } from '@components/AI/aiContstants';
 import {
   AIAgent,
@@ -434,9 +434,7 @@ const RealAIChatInner: React.FC<React.PropsWithChildren<RealAIChatProps>> = ({
   const { tools: atomicTools } = useAtomicMCPTools({
     editModel: activeModel,
     hosted: liveActive && !openRouterApiKey,
-    onResourceEdited: (originalResource: Resource) => {
-      reportAIEdit(originalResource);
-    },
+    onResourceEdited: reportAIEdit,
   });
 
   const transport = useClientOnlyTransport({

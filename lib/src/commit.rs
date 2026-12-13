@@ -376,7 +376,6 @@ impl Commit {
         // identity verifiable offline, with no commit fetch. The cert — NOT the
         // commit — is what the DID is derived from. See
         // `planning/genesis-self-verifying.md`.
-        let private_key = agent.private_key.clone().ok_or("No private key in agent")?;
         let signer_pubkey: [u8; 32] = crate::agents::decode_base64(&agent.public_key)?
             .try_into()
             .map_err(|_| "Agent public key must be 32 bytes for the genesis certificate")?;
@@ -409,7 +408,7 @@ impl Commit {
             }
         };
         let cert_b64 = crate::agents::encode_base64(&cert.encode());
-        let genesis_signature = cert.sign(&private_key)?;
+        let genesis_signature = crate::agents::sign_as(agent, &cert.encode()).await?;
         let did = crate::genesis::GenesisCert::subject_for_signature(&genesis_signature);
 
         // Build the loro snapshot WITH the `genesis` propval — whether or not a
@@ -454,8 +453,9 @@ impl Commit {
             .await
             .map_err(|e| format!("Failed serializing commit: {}", e))?;
 
-        let signature =
-            sign_message(&stringified, &private_key, &agent.public_key).map_err(|e| {
+        let signature = crate::agents::sign_as(agent, stringified.as_bytes())
+            .await
+            .map_err(|e| {
                 format!(
                     "Failed to sign message for new did:ad commit with agent {}: {}",
                     agent.subject, e
@@ -2156,13 +2156,14 @@ async fn sign_at(
         .serialize_deterministically_json_ad(store)
         .await
         .map_err(|e| format!("Failed serializing commit: {}", e))?;
-    let private_key = agent.private_key.clone().ok_or("No private key in agent")?;
-    let signature = sign_message(&stringified, &private_key, &agent.public_key).map_err(|e| {
-        format!(
-            "Failed to sign message for resource {} with agent {}: {}",
-            commit.subject, agent.subject, e
-        )
-    })?;
+    let signature = crate::agents::sign_as(agent, stringified.as_bytes())
+        .await
+        .map_err(|e| {
+            format!(
+                "Failed to sign message for resource {} with agent {}: {}",
+                commit.subject, agent.subject, e
+            )
+        })?;
     commit.signature = Some(signature);
     Ok(commit)
 }
