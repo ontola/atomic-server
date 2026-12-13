@@ -1,4 +1,4 @@
-//! The launcher: Option+A (Alt+A elsewhere) from any app opens a small frameless
+//! Search from the tray or Option+A (Alt+A elsewhere) opens a small frameless
 //! window showing the app's Cmd+K search palette (`/app/launcher`). Picking a
 //! result hands it to the main window and hides the launcher again.
 //!
@@ -22,39 +22,36 @@
 use tauri::{AppHandle, LogicalPosition, LogicalSize, Manager, WebviewWindow};
 #[cfg(not(target_os = "macos"))]
 use tauri::{WebviewUrl, WebviewWindowBuilder, WindowEvent};
-use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
+use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 
 pub const LABEL: &str = "launcher";
 const WIDTH: f64 = 680.0;
 const HEIGHT: f64 = 460.0;
 
-/// Option+A on macOS, Alt+A on Windows and Linux.
-fn shortcut() -> Shortcut {
-  Shortcut::new(Some(Modifiers::ALT), Code::KeyA)
-}
+const SHORTCUT: &str = "Alt+A";
 
-/// Registers the shortcut. The window is created on the first press. Never
-/// fails startup: a shortcut another app already owns is only logged.
-pub fn setup(app: &AppHandle) {
+/// Only advertise the shortcut in the tray if the OS granted it. The menu
+/// can always open search, even if another app owns the shortcut.
+pub fn setup(app: &AppHandle) -> Option<&'static str> {
   let plugin = tauri_plugin_global_shortcut::Builder::new()
     .with_handler(|app, _shortcut, event| {
       if event.state == ShortcutState::Pressed {
-        // AppKit windows are only touched on the main thread.
-        let app = app.clone();
-        let handle = app.clone();
-        let _ = handle.run_on_main_thread(move || toggle(&app));
+        request(app, Request::Toggle);
       }
     })
     .build();
 
   if let Err(e) = app.plugin(plugin) {
     eprintln!("[launcher] global shortcut plugin failed: {e}");
-    return;
+    return None;
   }
 
-  if let Err(e) = app.global_shortcut().register(shortcut()) {
+  if let Err(e) = app.global_shortcut().register(SHORTCUT) {
     eprintln!("[launcher] could not register Option/Alt+A (already taken?): {e}");
+    return None;
   }
+
+  Some(SHORTCUT)
 }
 
 #[cfg(target_os = "macos")]
@@ -196,6 +193,8 @@ fn create_window(app: &AppHandle) -> tauri::Result<WebviewWindow> {
     .visible(false)
     .focused(false)
     .build()?;
+  // The main window's app-wide menu would take space inside the palette.
+  window.hide_menu()?;
 
   let handle = window.clone();
   window.on_window_event(move |event| {
@@ -228,7 +227,22 @@ fn place(app: &AppHandle, window: &WebviewWindow) {
   let _ = window.set_position(LogicalPosition::new(x, y));
 }
 
-fn toggle(app: &AppHandle) {
+pub enum Request {
+  Show,
+  Toggle,
+}
+
+pub fn request(app: &AppHandle, request: Request) {
+  let handle = app.clone();
+  // AppKit needs the main thread. WebView2, conversely, can deadlock
+  // creating a window inside a synchronous menu or shortcut handler.
+  #[cfg(not(windows))]
+  let _ = app.run_on_main_thread(move || present(&handle, request));
+  #[cfg(windows)]
+  std::thread::spawn(move || present(&handle, request));
+}
+
+fn present(app: &AppHandle, request: Request) {
   let window = match app.get_webview_window(LABEL) {
     Some(window) => window,
     None => match create_window(app) {
@@ -241,7 +255,10 @@ fn toggle(app: &AppHandle) {
   };
 
   if window.is_visible().unwrap_or(false) {
-    dismiss(app, &window);
+    match request {
+      Request::Toggle => dismiss(app, &window),
+      Request::Show => show(app, &window),
+    }
     return;
   }
 
@@ -309,20 +326,20 @@ fn focus_main(app: AppHandle, event: &'static str, detail: String) {
       hide(&app, window);
     }
 
-    let Some(main) = app.get_webview_window("main") else {
+    if app.get_webview_window("main").is_none() {
       #[cfg(target_os = "macos")]
       if let Some(window) = &launcher {
         hide(&app, window);
       }
       return;
-    };
+    }
 
     // set_focus is a no-op for an inactive app, so activate first.
     #[cfg(target_os = "macos")]
     panel::activate_self();
-    let _ = main.show();
-    let _ = main.unminimize();
-    let _ = main.set_focus();
+    let Some(main) = crate::show_main_window(&app) else {
+      return;
+    };
     // Hide the panel last: hiding it first can leave no key window, and
     // macOS then hands activation back to the previous app.
     #[cfg(target_os = "macos")]

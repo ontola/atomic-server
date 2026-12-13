@@ -7,6 +7,8 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+- The desktop tray now opens Search directly and shows its global shortcut when available (Option+A on macOS, Alt+A on Windows and Linux). Open the app, create a resource or go to Settings from the same menu. Browser and configuration shortcuts are under Local Server.
+- Desktop (macOS, Linux): while the virtual drive is on, the tray menu has Open Virtual Drive, which opens `~/AtomicDrive` in the file manager. The item goes away when the drive is turned off.
 - Desktop: picking a result in the Option+A launcher brings the main window to the front.
 - Desktop: the Option+A launcher finds results in all your drives and no longer shows "ClientDb sendToLeader timed out". macOS suspended the main window while it was behind other apps, and the launcher reads the local database through it; the main window now keeps running in the background. When the main window does not answer, the launcher reads from the server after about two seconds instead of waiting, without an error message.
 - Documents: Backspace on an empty bullet between two others removes it instead of splitting the list with a blank line, and Backspace at the start of a paragraph between two lists joins them again. Copied text has one line per list item (`- `, `1. `, `- [ ] `) and no runs of blank lines, and copied HTML no longer ends in an empty paragraph. Lists are indented less (1.25em instead of 3rem), nested lists no longer leave a gap below them, and two bullet lists right after each other read as one.

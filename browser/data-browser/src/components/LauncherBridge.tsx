@@ -1,13 +1,13 @@
-import { useEffect, useRef, type JSX } from 'react';
+import { useEffect, useEffectEvent, type JSX } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { useNavigateWithTransition } from '../hooks/useNavigateWithTransition';
 import { isRunningInTauri } from '../helpers/tauri';
-import { useAppMenuItems } from '../actions/appMenuItems';
+import { usePaletteItems } from '../actions/appMenuItems';
 import { useStore } from '@tomic/react';
 import { get } from 'idb-keyval';
 import { AGENT_FALLBACK_KEY, AGENT_IDB_KEY } from '../helpers/agentStorage';
 import { serverURLStorage } from '../helpers/serverURLStorage';
-import { isItem } from '@tomic/resource-ui/components/Dropdown/index';
+import { closeOverlay } from './overlayState';
 
 // The desktop launcher (Option/Alt+A from any app, `desktop/src/launcher.rs`)
 // is a second window running this same app at `/app/launcher`. The shell tells
@@ -69,6 +69,7 @@ export function LauncherOpenListener(): JSX.Element | null {
       // Only in-app paths: this event is dispatched by the shell, but a path is
       // still a navigation target.
       if (typeof path === 'string' && path.startsWith('/app')) {
+        closeOverlay();
         navigate(path);
       }
     };
@@ -81,23 +82,20 @@ export function LauncherOpenListener(): JSX.Element | null {
   return null;
 }
 
-/** Main window: runs the app-menu item the launcher picked, by id. */
+/** Run tray and launcher actions against the main window's current drive. */
 export function LauncherRunListener(): JSX.Element | null {
-  const { create, find } = useAppMenuItems();
-  const itemsRef = useRef([...create, ...find]);
-  itemsRef.current = [...create, ...find];
+  const items = usePaletteItems();
+  const run = useEffectEvent((id: string) => {
+    const item = items.find(candidate => candidate.id === id);
+
+    if (item) {
+      closeOverlay();
+      item.onClick();
+    }
+  });
 
   useEffect(() => {
-    const handle = (event: Event) => {
-      const id = (event as CustomEvent).detail;
-      const item = itemsRef.current.find(
-        candidate => isItem(candidate) && candidate.id === id,
-      );
-
-      if (item && isItem(item)) {
-        item.onClick();
-      }
-    };
+    const handle = (event: Event) => run((event as CustomEvent<string>).detail);
 
     window.addEventListener(LAUNCHER_RUN_EVENT, handle);
 

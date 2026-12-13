@@ -19,7 +19,11 @@ import { paths } from '../routes/paths';
 import { useAISidebar } from '../components/AI/AISidebarContext';
 import { useAISettings } from '../components/AI/AISettingsContext';
 import { AIIcon } from '@tomic/resource-ui/components/AI/AIIcon';
-import type { DropdownItem } from '@tomic/resource-ui/components/Dropdown/index';
+import {
+  isItem,
+  type DropdownItem,
+  type MenuItemMinimial,
+} from '@tomic/resource-ui/components/Dropdown/index';
 
 /** Opens the sidebar's feedback dialog (the sidebar's AccountMenu listens). */
 export const OPEN_FEEDBACK_EVENT = 'atomic-open-feedback';
@@ -195,4 +199,14 @@ export function useAppMenuItems(): {
   ];
 
   return { create, find, maintenance };
+}
+
+/** The palette and the main window agree on which app actions can run. */
+export function usePaletteItems(): MenuItemMinimial[] {
+  const { create, find } = useAppMenuItems();
+
+  return [...create, ...find].filter(
+    (item): item is MenuItemMinimial =>
+      isItem(item) && !item.header && !item.disabled,
+  );
 }
