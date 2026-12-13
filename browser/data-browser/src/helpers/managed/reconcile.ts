@@ -1,6 +1,7 @@
 import { core, isNotFound } from '@tomic/react';
 import { canonicalizeScheme } from '@tomic/lib';
 import { withDeadline } from '../withDeadline';
+import { isRunningInTauri } from '../tauri';
 import { PRODUCT_NAME } from './product';
 import {
   clearManagedAccountBinding,
@@ -159,10 +160,16 @@ export type ServerReconcileResult =
  * device (no stored value yet) or a drive migration (stored value goes
  * stale). `enrollment.http_origin` is the source of truth for "where does
  * this drive actually live right now."
+ *
+ * Never on the desktop app: it reads every drive through its own node, which
+ * syncs with the cloud node itself. Pointing the app at the cloud node made
+ * every other drive, held only by this device's node, read as "not found".
  */
 async function resolveHostedDriveOrigin(
   currentDriveSubject: string | undefined,
 ): Promise<string | undefined> {
+  if (isRunningInTauri()) return undefined;
+
   const managedAccount = await getManagedAccount().catch(() => null);
 
   if (!managedAccount) {
