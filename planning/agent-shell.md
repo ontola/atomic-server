@@ -44,10 +44,12 @@ fewer tokens, on two models.
 - [ ] Run `sh` against a real model (workflow, `variants: all`) and read the
       transcripts for commands the shell lacks.
 - [x] The shell in the browser: `ClientDb.sh` in the WASM crate, `runShell`
-      in `@tomic/lib`, and a tool `sh` for the in-app assistant, next to the
-      typed tools (see "The shell in the browser").
-- [ ] Remove the assistant's typed data tools. Not done with the step above:
-      see "Why the typed tools are still there".
+      in `@tomic/lib`, and a tool `sh` for the in-app assistant (see "The
+      shell in the browser").
+- [x] Remove the assistant's typed data tools the shell covers: six in
+      TypeScript, two in Dart (see "Which typed tools went, and which stayed").
+- [ ] `browser/` plus the Dart packages are not yet smaller than before the
+      shell (see the count in that section). Next candidates are listed there.
 - [x] The shell in Flutter: `atomic_lib::host::shell`, bridge call
       `run_shell`, and the app's assistant has `sh` instead of its two
       Dart tools (see "The shell in Flutter").
@@ -326,27 +328,93 @@ names the tool to use: `destroy` (the assistant's `delete_resource` asks the
 person first) and any change to who has access (`open_share_settings`).
 `call` is not offered. With `write: false` every write is refused.
 
-An edit of an existing resource by the assistant is held for review like the
-typed tools' edits (`holdEdit` → the AI changes panel); a create is saved at
-once, as `create_resource` does.
+An edit of an existing resource by the assistant is held for review
+(`holdEdit` → the AI changes panel); a create is saved at once.
 
-### Why the typed tools are still there
+The tool is always offered. On a page without a local database (the
+Developer setting "Local database" off, which is the default of a self-built
+desktop app; `isClientDbEnabled`) it waits for the database and then answers
+with the reason and where the setting is, instead of a second set of tools
+for that case. On such a page the assistant can still search
+(`semantic_search`) and use the table, form and document tools, but not read
+or change single resources. If that case matters, the fix is a Backend for
+`runShell` over the server (the MCP tool `sh` already is one), not the typed
+tools again.
 
-The step was meant to remove the TypeScript data tools. We kept them, as the
-MCP server did, for these reasons, each of which needs a decision:
+A script may use the short refs the assistant is given for resources
+(`#` and the first eight or more characters of the subject). In bash that is
+a comment, so `verbs::expand_refs` writes out the refs that name a stored
+subject before the shell reads the script (browser and Flutter).
 
-- The Flutter app's AI chat runs the same TypeScript tools in an embedded
-  page (`embed/AiToolsHost.tsx`, `NativeClientDb`), with no WASM database and
-  no key in that page. Flutter packages name these tools. Removing them breaks
-  Flutter until it has the shell.
-- Pages without a local database (`canRunShell` false) have no `sh`.
-- The typed tools take tag names, compact JSON-AD, `_documentContent` and
-  `_view`, and do semantic search; the verbs do not.
-- Deleting and sharing are refused in scripts, so those tools stay anyway.
+### Which typed tools went, and which stayed
 
-So this step adds code in `browser/` instead of removing it. The removal
-follows when Flutter has the shell and a bench run shows the assistant does
-as well with `sh` alone.
+Removed, with what a script writes instead:
+
+| tool | in a script |
+| --- | --- |
+| `query` | `query --class … --where … --sort … --limit …`, `ls`, `search` |
+| `get_atomic_resource` | `cat`, `cat --text` for a document as Markdown |
+| `get_schema` | `cat <class>`, `query --class property --where …` |
+| `edit_atomic_resource` | `set`, `remove` |
+| `create_resource` | `create --class … --parent … key=value`, `create --json -` |
+| `update_table_rows` | `create --json -` for many rows, `set` in a loop |
+| Dart `semantic_search`, `get_atomic_resource` | the native `sh` |
+
+The four reasons the tools were kept before, checked one by one:
+
+1. *Flutter runs the TypeScript tools in an embedded page.* Solved for the
+   data tools: the app runs `sh` natively and the page leaves the name to it
+   (`EMBED_TOOL_DENYLIST`). The page (`AiToolsHost`, `WebToolBridge`) stays:
+   it still gives the app the table, form, dashboard, document and web search
+   tools and the system prompt. `tool_step.dart` keeps the labels of the
+   removed tools for chats from before.
+2. *Pages without a local database.* The case is real (see above). Decided:
+   no fallback tools; `sh` says why it cannot run.
+3. *What the typed tools took that the verbs did not.*
+   - Tag names: taught to the verbs. `set`, `create --json` and
+     `query --where` take a tag's name where the property allows only
+     certain resources (`verbs/write.rs` `by_name`); an unknown name is an
+     error that lists the allowed ones. Output still shows the subject.
+   - Compact JSON-AD: not needed. The verbs read and write shortnames
+     already (`cat`, `create --json -`).
+   - `_documentContent`: `cat --text` gives a document as Markdown. The
+     context attached to a question is unchanged.
+   - `_view`: nothing taught. `describe_table` (kept) and `ls` /
+     `query --parent` cover it.
+   - Semantic search: not covered. It is the server's vector index;
+     `search` is full text. `semantic_search` stays.
+   - Short refs: taught (`expand_refs`).
+4. *Delete and sharing are refused in scripts.* `delete_resource` and
+   `open_share_settings` stay; both ask the person.
+
+Kept, and why: `semantic_search` (vector index); `find_schema` and
+`ensure_ontology` (the first searches atomicdata.dev and the drive for
+classes, the second makes classes and properties from a JSON Schema); `read_file_resource` (file contents, which the verbs do not read);
+`edit_document_resource` (the rich-text editor's Loro document);
+`delete_resource`, `open_share_settings`, `favorite_resource`,
+`show_history`, `navigate_to_resource`, `change_theme` (the UI); the table
+tools (`create_table`, `describe_table`, `add_table_columns`,
+`configure_view`, the templates, `import_csv_to_table`), the form,
+dashboard, website and app tools, plugins, integrations and skills: they
+build several resources with a layout the UI expects, or open something.
+
+The count, against `origin/develop`, for `browser packages flutter`: not a
+net removal. The six tools and `updateTableRows.ts` took about 600 lines out
+of `browser/`; the shell's own TypeScript (`shell.ts`, the signer, the
+store's adopt path, their tests) and the bridge (generated code and the
+lock file for the `jaq` crates) add more than that. What could still go,
+each of which needs a decision because it changes what the assistant can
+do: the read-only `describe_*` tools (a script can `cat` the same
+resources), `find_schema` (`query --class class`), `add_table_columns`, and
+the `@tomic/lib` helpers `readResourceCompact`, `queryResources`,
+`createResourceFromCompact` and `setResourceProperty`
+(`assistant-tools.ts`), which are public exports and used by
+`docs/skills/atomic-drive`. The TypeScript `shellToolDescription` repeats
+what `verbs::tool_description` says in Rust; it could be read from the
+database instead.
+
+Not shown yet: that a real model does as well with `sh` as with the typed
+tools in the app. The bench (`sh` variant) is the evidence so far.
 
 ### Open ends in the browser
 
@@ -417,6 +485,10 @@ and takes tools from two places:
   page's tools.
 - Not as in the web app: an edit by a script is saved at once, not held for
   review (the review lives in the page's store). `log` and `revert` undo one.
+- The embedded page has `sh` on its deny list, so the model gets the native
+  one. Not tested on a device: whether the page's store, which caches what it
+  read through `embedCall`, shows a script's write without a reload, and that
+  a held edit of the page is not yet visible to a script.
 
 Tests: `atomic_lib::host::shell::tests` (writes as the agent, change event,
 outbox, pusher; write rights; delete, sharing and read-only refused; script
