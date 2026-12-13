@@ -1,15 +1,19 @@
 import type { Agent } from '@tomic/lib';
 import { signAgentChallenge } from './agentProof';
 import {
+  engageAccountService,
   getManagedApiBase,
   getManagedDeviceToken,
   hasManagedApi,
   managedFetch,
+  setManagedDeviceToken,
 } from './api';
 import { readManagedAccountBinding } from './binding';
+import { getAccountServiceUrl } from './cloudSync';
 import { canHoldProviderCookie } from './deviceLink';
 import { readCachedBackups, sameAgent } from './recovery';
 import { getManagedAccount, noteManagedSessionChanged } from './session';
+import { isRunningInTauri } from '../tauri';
 
 /**
  * One sign-in for the app and the account: the identity this device has
@@ -19,9 +23,11 @@ import { getManagedAccount, noteManagedSessionChanged } from './session';
  * agent, the key signs it the way `@tomic/lib` signs any request, and the
  * account linked to that agent gets the shared session cookie.
  *
- * The cookie is the only session this can make, so a device that holds a
- * bearer token instead (the desktop and Android apps) is left to device
- * linking. A self-hosted node has no account to sign in to.
+ * A browser on the account's own site gets the cookie. The desktop and
+ * Android apps cannot hold it, so they ask for the session in the answer
+ * (`bearer=true`) and keep it as a device link's token. Any other origin (a
+ * self-hosted browser app) links its device instead. A self-hosted node has no
+ * account to sign in to.
  */
 
 /** Agents already tried on this page load, so a refusal is not repeated. */
@@ -67,8 +73,15 @@ export async function signInAccountWithAgent(
 ): Promise<boolean> {
   const subject = agent?.subject;
   if (!agent || !subject) return false;
-  if (!hasManagedApi() || getManagedDeviceToken()) return false;
-  if (!canHoldProviderCookie(portalOrigin())) return false;
+  // Signing in is a flow that needs the account service.
+  if (proven) engageAccountService(getAccountServiceUrl());
+  if (!hasManagedApi()) return false;
+  const cookie = canHoldProviderCookie(portalOrigin());
+  // The apps keep the session as a token. A token that no longer works is
+  // replaced; a working one is found by the account check below.
+  const bearer = !cookie && isRunningInTauri();
+  if (!cookie && !bearer) return false;
+  if (cookie && getManagedDeviceToken()) return false;
   // A pasted secret is an explicit try, so it may be repeated.
   if (retry) attempted.delete(subject);
   if (attempted.has(subject)) return false;
@@ -81,14 +94,26 @@ export async function signInAccountWithAgent(
 
     const proof = await signAgentChallenge(agent, subject);
     if (!proof) return false;
-    const signedIn = await managedFetch('/auth/agent?if_linked=true', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(proof),
-    });
-    // Only 204 establishes a session. A verified identity without an account
-    // returns 200 with signed_in:false; no follow-up account read is needed.
-    if (signedIn.status !== 204) return false;
+    const signedIn = await managedFetch(
+      `/auth/agent?if_linked=true${bearer ? '&bearer=true' : ''}`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(proof),
+      },
+    );
+
+    // A cookie session answers 204, an app's 200 with its token. A verified
+    // identity without an account answers 200 with signed_in:false; no
+    // follow-up account read is needed.
+    if (bearer) {
+      if (!signedIn.ok) return false;
+      const { token } = (await signedIn.json()) as { token?: unknown };
+      if (typeof token !== 'string' || !token) return false;
+      setManagedDeviceToken(token, getManagedApiBase().replace(/\/api$/, ''));
+    } else if (signedIn.status !== 204) {
+      return false;
+    }
 
     noteManagedSessionChanged();
 

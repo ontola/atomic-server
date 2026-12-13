@@ -4,13 +4,20 @@
  * each other. `SaveWorkDialogHost` is the one listener, mounted in the chrome.
  */
 
-const listeners = new Set<() => void>();
+/** Why it opens: to save a guest's work, or to sign in to the account. */
+export type SaveWorkIntent = 'save' | 'sign-in';
 
-export function openSaveWorkDialog(): void {
-  listeners.forEach(listener => listener());
+const listeners = new Set<(intent: SaveWorkIntent) => void>();
+
+export function openSaveWorkDialog(intent?: SaveWorkIntent): void {
+  // Also passed straight as a click handler, which hands it the event.
+  const why = intent === 'sign-in' ? 'sign-in' : 'save';
+  listeners.forEach(listener => listener(why));
 }
 
-export function subscribeSaveWorkDialog(listener: () => void): () => void {
+export function subscribeSaveWorkDialog(
+  listener: (intent: SaveWorkIntent) => void,
+): () => void {
   listeners.add(listener);
 
   return () => {

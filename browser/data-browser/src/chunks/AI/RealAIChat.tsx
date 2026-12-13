@@ -1059,7 +1059,9 @@ const RealAIChatInner: React.FC<React.PropsWithChildren<RealAIChatProps>> = ({
                 )}
                 {accountServiceHost &&
                   activeModel.provider === AIProvider.OpenRouter && (
-                    <Button onClick={openSaveWorkDialog}>Sign in</Button>
+                    <Button onClick={() => openSaveWorkDialog()}>
+                      Sign in
+                    </Button>
                   )}
                 <Button onClick={openAISettings}>
                   {hostedAI?.enabled

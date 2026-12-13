@@ -5368,7 +5368,6 @@ msgid "{0} failed: {1}"
 msgstr "{0} fehlgeschlagen: {1}"
 
 #: ../data-browser/src/components/Cloud/SyncProviderAccount.tsx
-#: ../data-browser/src/components/Cloud/SyncProviderAccount.tsx
 msgid "Sign in →"
 msgstr "Anmelden →"
 
@@ -5646,8 +5645,10 @@ msgstr "Deine Sicherung wird in deinem {0}-Konto aufbewahrt. Melde dich dort an,
 msgid "Signing in restores who you are. Your workspace still lives on the device you made it with."
 msgstr "Die Anmeldung stellt deine Identität wieder her. Dein Arbeitsbereich liegt weiterhin auf dem Gerät, auf dem du ihn erstellt hast."
 
+#. 0: PRODUCT_NAME
 #. 0: phase.link.deviceName
 #. 0: PRODUCT_NAME
+#: ../data-browser/src/components/SaveWork/SaveWorkDialog.tsx
 #: ../data-browser/src/routes/SendIdentityRoute.tsx
 #: ../data-browser/src/views/getting-started/ConnectDeviceStep.tsx
 msgid "Sign in to {0}"
@@ -14633,3 +14634,8 @@ msgstr "Behalten"
 #: ../data-browser/src/components/NavBar.tsx
 msgid "Saved"
 msgstr "Gespeichert"
+
+#. 0: email
+#: ../data-browser/src/components/SaveWork/SaveWorkContent.tsx
+msgid "Signed in as {0}"
+msgstr "Angemeldet als {0}"

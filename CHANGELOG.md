@@ -7,6 +7,7 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+- Desktop and Android apps: signing in with your secret also signs you in to the atomic.place account that identity is linked to, as it already did in the browser (needs the matching atomic.place update). The Sign in button on the account row in Settings, Sync & devices opens the regular sign-in dialog, with Sign in with secret, instead of a form inside the card.
 - Documents: Backspace on an empty bullet between two others removes it instead of splitting the list with a blank line, and Backspace at the start of a paragraph between two lists joins them again. Copied text has one line per list item (`- `, `1. `, `- [ ] `) and no runs of blank lines, and copied HTML no longer ends in an empty paragraph. Lists are indented less (1.25em instead of 3rem), nested lists no longer leave a gap below them, and two bullet lists right after each other read as one.
 - Android app: the navigation bar buttons are dark again on the light bar in light mode. They turned white (and unreadable) after a configuration change when the phone was in dark mode and the app in light mode, and the bar now also follows a switch between light and dark while the app is open.
 - AI assistant: the tools `describe_table`, `describe_dashboard` and `describe_app` are gone; the assistant reads a table, a dashboard or an app with `cat` in `sh`. Chats from before still show their calls. `create_dashboard` and `configure_block` take a table by its short ref.

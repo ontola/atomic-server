@@ -98,6 +98,7 @@ import { SyncProviderAccount } from '../../components/Cloud/SyncProviderAccount'
 import {
   accountAddress,
   getManagedAccount,
+  onManagedSessionChanged,
   type ManagedAccount,
 } from '../../helpers/managed/session';
 import { hasManagedApi, managedFetch } from '../../helpers/managed/api';
@@ -985,10 +986,13 @@ export function SyncSettings({ requestedDrive }: { requestedDrive?: string }) {
     void refreshAccount();
     window.addEventListener('focus', onFocus);
     const unsubscribe = store.on(StoreEvents.AgentChanged, onFocus);
+    // Signing in from the account row's dialog lands here without a reload.
+    const unsubscribeSession = onManagedSessionChanged(onFocus);
 
     return () => {
       cancelled = true;
       unsubscribe();
+      unsubscribeSession();
       window.removeEventListener('focus', onFocus);
     };
   }, [status.drive, store]);
@@ -2045,7 +2049,6 @@ export function SyncSettings({ requestedDrive }: { requestedDrive?: string }) {
         portalUrl={accountPortalUrl}
         email={managedAccount ? (accountAddressLabel ?? 'Your account') : null}
         emailRecoveryOn={recoveryBackup === 'stored'}
-        onLinked={() => window.location.reload()}
       />
 
       {/* Only when it needs you: signed out, or no backup that gets you

@@ -10,7 +10,11 @@ import {
 import { Button } from '../Button';
 import { Spinner } from '../Spinner';
 import { getAccountServiceUrl } from '../../helpers/managed/cloudSync';
-import { subscribeSaveWorkDialog } from './saveWorkDialogState';
+import { PRODUCT_NAME } from '../../helpers/managed/product';
+import {
+  subscribeSaveWorkDialog,
+  type SaveWorkIntent,
+} from './saveWorkDialogState';
 
 // The account sign-in and device-pairing forms are only needed once the dialog
 // opens, so they stay out of the first-load bundle.
@@ -24,10 +28,12 @@ export function SaveWorkDialogHost(): JSX.Element {
   const { pathname } = useLocation();
   const [dialogProps, show, close, visible] = useDialog();
   const [openedOn, setOpenedOn] = useState<string>();
+  const [intent, setIntent] = useState<SaveWorkIntent>('save');
 
   useEffect(
     () =>
-      subscribeSaveWorkDialog(() => {
+      subscribeSaveWorkDialog(why => {
+        setIntent(why);
         setOpenedOn(pathname);
         show();
       }),
@@ -46,7 +52,11 @@ export function SaveWorkDialogHost(): JSX.Element {
     <Dialog {...dialogProps}>
       <DialogTitle>
         <h1>
-          {getAccountServiceUrl() ? 'Register with email' : 'Connect a device'}
+          {!getAccountServiceUrl()
+            ? 'Connect a device'
+            : intent === 'sign-in'
+              ? `Sign in to ${PRODUCT_NAME}`
+              : 'Register with email'}
         </h1>
       </DialogTitle>
       <DialogContent>
@@ -54,7 +64,11 @@ export function SaveWorkDialogHost(): JSX.Element {
             second Connect a device form would share the Sync page's ids. */}
         {visible && (
           <Suspense fallback={<Spinner />}>
-            <SaveWorkContent portalUrl={portalUrl} onDone={() => close(true)} />
+            <SaveWorkContent
+              portalUrl={portalUrl}
+              intent={intent}
+              onDone={() => close(true)}
+            />
           </Suspense>
         )}
       </DialogContent>

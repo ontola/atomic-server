@@ -34,7 +34,7 @@ const gotoAccount = gotoSync;
 test.describe('sync page devices', () => {
   test.beforeEach(before);
 
-  test('an off-site account signs in through one local linking form', async ({
+  test('an off-site account signs in through the regular sign-in dialog', async ({
     page,
     browserDiagnostics,
   }, testInfo) => {
@@ -115,46 +115,35 @@ test.describe('sync page devices', () => {
     await provider
       .getByRole('button', { name: 'Sign in →', exact: true })
       .click();
-    await expect(page.getByTestId('link-provider-panel')).toHaveCount(1);
-    await expect(provider.getByTestId('link-provider-panel')).toBeVisible();
+    // The regular sign-in dialog, not a form inside the card.
+    await expect(provider.getByTestId('link-provider-panel')).toHaveCount(0);
+    const dialog = page.getByRole('dialog');
     await expect(
-      provider.getByRole('button', { name: 'Google', exact: true }),
+      dialog.getByRole('heading', { name: 'Sign in to atomic.place' }),
     ).toBeVisible();
-    await provider
-      .getByRole('button', {
-        name: 'Signed in on another device? Use a code',
-        exact: true,
-      })
-      .click();
-    await expect(provider.getByTestId('link-user-code')).toHaveText(
+    await expect(dialog.locator('[data-test="secret-sign-in"]')).toBeVisible();
+    const browserTab = page.context().waitForEvent('page');
+    await dialog.getByRole('button', { name: 'Google', exact: true }).click();
+    await (await browserTab).close();
+    await expect(dialog.getByTestId('link-user-code')).toContainText(
       'ABCD-EFGH',
     );
     expect(linkRequests).toBe(1);
-    await expect(
-      provider.getByRole('link', {
-        name: 'sync-provider.example/link',
-        exact: true,
-      }),
-    ).toHaveAttribute('href', `${portal}/link?code=ABCD-EFGH`);
     await testInfo.attach('sync-account-desktop', {
       body: await page.screenshot({ fullPage: true }),
       contentType: 'image/png',
     });
     await page.setViewportSize({ width: 390, height: 844 });
-    await page.getByRole('button', { name: 'Show / hide sidebar' }).click();
-    await expect
-      .poll(async () => (await provider.boundingBox())?.width ?? 0)
-      .toBeGreaterThan(300);
-    await expect(provider.getByTestId('link-user-code')).toBeVisible();
+    await expect(dialog.getByTestId('link-user-code')).toBeVisible();
     await testInfo.attach('sync-account-mobile', {
       body: await page.screenshot({ fullPage: true }),
       contentType: 'image/png',
     });
     approved = true;
+    await expect(dialog).toBeHidden();
     await expect(provider.getByTestId('provider-account')).toContainText(
       'linked@example.com',
     );
-    await expect(provider.getByTestId('link-provider-panel')).not.toBeVisible();
     await expect(provider.getByTestId('provider-portal-link')).toHaveAttribute(
       'href',
       `${portal}/dashboard`,

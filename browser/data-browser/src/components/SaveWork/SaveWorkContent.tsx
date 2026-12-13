@@ -14,6 +14,7 @@ import { noteManagedSessionChanged } from '../../helpers/managed/session';
 import { useIsLinkedToAccount } from '../../hooks/useIsLinkedToAccount';
 import { useConnectDeviceProps } from '../../hooks/useConnectDeviceProps';
 import { ConnectDevice } from '../ConnectDevice';
+import type { SaveWorkIntent } from './saveWorkDialogState';
 
 /** How long to wait for the account to adopt this identity after sign-in. */
 export const SAVE_ADOPT_TIMEOUT_MS = 20_000;
@@ -30,9 +31,12 @@ function Disclosure({ portalUrl }: { portalUrl: string }): JSX.Element {
 
 export function SaveWorkContent({
   portalUrl,
+  intent = 'save',
   onDone,
 }: {
   portalUrl: string | null;
+  /** Opened to sign in to the account rather than to save a guest's work. */
+  intent?: SaveWorkIntent;
   onDone: () => void;
 }): JSX.Element {
   const store = useStore();
@@ -58,9 +62,11 @@ export function SaveWorkContent({
 
     const email = readManagedAccountBinding()?.owner_email ?? 'your account';
 
-    toast.success(`Saved as ${email}`);
+    toast.success(
+      intent === 'sign-in' ? `Signed in as ${email}` : `Saved as ${email}`,
+    );
     onDone();
-  }, [signedIn, linked, onDone]);
+  }, [signedIn, linked, onDone, intent]);
 
   // Never wait silently: adoption runs in the identity gate against the
   // account server, so say so when it does not finish.
@@ -78,11 +84,13 @@ export function SaveWorkContent({
 
   return (
     <Column gap='1rem'>
-      <p>
-        {isRunningInTauri()
-          ? "Only this device can open your work. Sign in or register with your email, or connect another device, so you can open it elsewhere and don't lose access."
-          : "Only this browser can open your work. Sign in or register with your email, or connect another device, so you can open it elsewhere and don't lose access."}
-      </p>
+      {intent === 'save' && (
+        <p>
+          {isRunningInTauri()
+            ? "Only this device can open your work. Sign in or register with your email, or connect another device, so you can open it elsewhere and don't lose access."
+            : "Only this browser can open your work. Sign in or register with your email, or connect another device, so you can open it elsewhere and don't lose access."}
+        </p>
+      )}
       {portalUrl &&
         (signedIn && timedOut ? (
           <Column gap='0.75rem'>
@@ -117,6 +125,7 @@ export function SaveWorkContent({
             <AccountSignInViaBrowser
               portalUrl={portalUrl}
               onSignedIn={() => setSignedIn(true)}
+              offerSecret
             />
             <Disclosure portalUrl={portalUrl} />
           </>
