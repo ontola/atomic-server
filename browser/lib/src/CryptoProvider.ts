@@ -22,6 +22,12 @@ export interface CryptoProvider {
    * the key. Returns the signature as base64url-no-pad. */
   signBytes(data: Uint8Array): Promise<string>;
   getPublicKey(): Promise<string>;
+  /**
+   * The key as a non-extractable WebCrypto key that can only sign, to hand to
+   * the local database's worker (see `runShell`). Undefined where the key is
+   * held elsewhere (a native host) or WebCrypto is missing.
+   */
+  signingKey?(): Promise<CryptoKey | undefined>;
 }
 
 interface DecodedSecret {
@@ -63,6 +69,14 @@ export class JSCryptoProvider implements CryptoProvider {
 
   async signBytes(data: Uint8Array): Promise<string> {
     return encodeB64Url(await sign(data, this.#privateKey));
+  }
+
+  async signingKey(): Promise<CryptoKey | undefined> {
+    if (typeof globalThis.crypto?.subtle?.importKey !== 'function') {
+      return undefined;
+    }
+
+    return SubtleCryptoProvider.importPrivateKey(this.#privateKey);
   }
 
   async getPublicKey(): Promise<string> {
@@ -134,7 +148,7 @@ export class SubtleCryptoProvider implements CryptoProvider {
     };
   }
 
-  private static async importPrivateKey(
+  static async importPrivateKey(
     privateKey: Uint8Array<ArrayBufferLike>,
   ): Promise<CryptoKey> {
     // Not all browsers support importing raw private keys so we convert it to PKCS#8 instead
@@ -184,6 +198,10 @@ export class SubtleCryptoProvider implements CryptoProvider {
     );
 
     return encodeB64Url(new Uint8Array(signature));
+  }
+
+  public async signingKey(): Promise<CryptoKey> {
+    return this.#privateKey;
   }
 
   public async getPublicKey(): Promise<string> {

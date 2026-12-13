@@ -25,12 +25,14 @@ mod read;
 mod write;
 
 pub use args::{help, run, HELP, VERBS};
+/// For a host that implements [`CommitGate`] or [`Exports`].
+pub use async_trait::async_trait;
 pub use call::{build_args, call, call_body, list_exports};
 #[cfg(feature = "db")]
-pub use db::{CommitGate, DbBackend, Exports, LocalStore};
+pub use db::{changes_sharing, expand_refs, CommitGate, DbBackend, Exports, LocalStore};
 pub use history::{iso_time, log, parse_version, revert, versions, Version};
 #[cfg(feature = "shell")]
-pub use host::ShellHost;
+pub use host::{tool_description, ShellHost};
 pub use read::{
     cat, class_label, class_names, collection_members, display_name, ls, parse_condition, query,
     resolve_class, resolve_property, search, CatOpts, QueryOpts, SearchArgs,

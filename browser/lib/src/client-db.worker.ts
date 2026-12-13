@@ -7,6 +7,7 @@
 
 import { openClientDb, isStorageBlockedDbError } from './client-db-open.js';
 import { wasmBinaryUrl } from './wasm-url.js';
+import { shellSigner, type ClientDbShellRun } from './shell-signer.js';
 import type {
   ClientDbOutboxWrite,
   ClientDbQueryOpts,
@@ -194,6 +195,7 @@ export interface ClientDbRpc {
   getAllVersionVectors: [object, unknown];
   getVersionVectorsForDrive: [{ drive: string }, unknown];
   getDriveSubjects: [{ drive: string }, string[]];
+  sh: [ClientDbShellRun, string];
   applyStateUpdates: [{ subjects: string[]; states: Uint8Array[] }, number];
   getVersionVectorsForSubjects: [{ subjects: string[] }, unknown];
   indexPendingSearch: [{ limit: number }, number];
@@ -594,6 +596,20 @@ const handlers: Handlers = {
     return done;
   },
   getDriveSubjects: m => db!.getDriveSubjects(m.drive),
+  sh: async m => {
+    const out = (await db!.sh(
+      m.script,
+      m.agent,
+      shellSigner(m.signKey),
+      m.drive,
+      m.drives,
+    )) as string;
+
+    // A script may have written; the commits it made are flushed by the call.
+    dirty = true;
+
+    return out;
+  },
   getVersionVectorsForSubjects: m =>
     db!.getVersionVectorsForSubjects(m.subjects),
 };

@@ -68,7 +68,7 @@ describe('guardStoreForTools', () => {
   it('reads nothing from a host that is not allowed', async () => {
     const { guarded, fetchSpy, globalFetch } = setup();
 
-    // What `get_atomic_resource` calls for each subject.
+    // What a tool that reads a resource calls for its subject.
     await expect(
       readResourceCompact(guarded, 'https://evil.test/?x'),
     ).rejects.toThrow(/host https:\/\/evil\.test is not allowed/);

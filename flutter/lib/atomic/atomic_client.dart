@@ -335,6 +335,28 @@ class AtomicClient {
   static Future<String> resourceText(String subject, {int maxChars = 4000}) =>
       context.readResourceText(subject: subject, maxChars: maxChars);
 
+  /// What a model is told about the assistant's `sh` tool; null when the
+  /// store is not open.
+  static String? shellToolDescription() {
+    try {
+      return assistant.shellToolDescription(write: true);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// One script of the assistant in the agent shell, as this device's agent
+  /// (`run_shell` in the bridge): what it printed. It runs on a thread of the
+  /// bridge, not on the UI isolate.
+  static Future<String> runShell(String script,
+      {String? drive, List<String> drives = const []}) async {
+    final ran = jsonDecode(await assistant.runShell(
+        script: script, drive: drive, drives: drives, write: true)) as Map;
+    // A resource the script made: the lists read the store again now.
+    if ((ran['changed'] as List? ?? const []).isNotEmpty) notifyStoreChanged();
+    return ran['text'] as String;
+  }
+
   static Future<List<ChatMessage>> readChat(String subject) async =>
       AssistantJson.parseChatMessages(
           await assistant.readChat(subject: subject));

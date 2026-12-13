@@ -10,9 +10,11 @@ import {
   FaMagnifyingGlass,
   FaPencil,
   FaPlus,
+  FaTerminal,
   FaWrench,
 } from 'react-icons/fa6';
 import { Details } from '@tomic/ui/components/Details';
+import { CodeBlock } from '@tomic/resource-ui/components/CodeBlock';
 import { Shimmer } from '@components/Shimmer';
 import { PartSummary } from './PartSummary';
 import { SearchToolMessageContent } from './SearchToolMessageContent';
@@ -81,7 +83,12 @@ export const MessageToolPart: React.FC<ToolMessageProps> = ({ part }) => {
           </PartSummary>
         }
       >
-        {toolName === TOOL_NAMES.SEMANTIC_SEARCH ? (
+        {toolName === TOOL_NAMES.SH && isShellArgs(part.input) ? (
+          <ShellRun>
+            <CodeBlock content={part.input.script} />
+            <CodeBlock content={String(part.output)} />
+          </ShellRun>
+        ) : toolName === TOOL_NAMES.SEMANTIC_SEARCH ? (
           <SearchToolMessageContent
             output={part.output}
             query={
@@ -104,6 +111,8 @@ const getIcon = (toolName: string) => {
       return FaGlobe;
     case TOOL_NAMES.SEMANTIC_SEARCH:
       return FaMagnifyingGlass;
+    case TOOL_NAMES.SH:
+      return FaTerminal;
     case TOOL_NAMES.QUERY:
       return FaDatabase;
     case TOOL_NAMES.GET_ATOMIC_RESOURCE:
@@ -160,6 +169,14 @@ const ToolTitle = ({
     isEditDocumentArgs(args)
   ) {
     return <EditDocumentTitle subject={args.subject} />;
+  }
+
+  if (toolName === TOOL_NAMES.SH) {
+    return isShellArgs(args) && args.description ? (
+      <span>{args.description}</span>
+    ) : (
+      <span>Running a script</span>
+    );
   }
 
   if (toolName === TOOL_NAMES.QUERY && isQueryArgs(args)) {
@@ -344,6 +361,16 @@ function isVectorSearchArgs(
   );
 }
 
+function isShellArgs(
+  args: unknown,
+): args is { script: string; description?: string } {
+  return (
+    typeof args === 'object' &&
+    args !== null &&
+    typeof (args as { script?: unknown }).script === 'string'
+  );
+}
+
 function isQueryArgs(args: unknown): args is {
   description: string;
   filters: Record<string, unknown>;
@@ -431,6 +458,21 @@ const StyledPre = styled.pre`
   overflow-x: auto;
   code {
     font-family: Monaco, monospace;
+    font-size: 0.8em;
+  }
+`;
+
+/** A script and what it printed, each in a block that scrolls sideways. */
+const ShellRun = styled.div`
+  display: flex;
+  flex-direction: column;
+  gap: ${p => p.theme.size(2)};
+  min-width: 0;
+
+  pre {
+    margin: 0;
+    max-height: 20rem;
+    overflow: auto;
     font-size: 0.8em;
   }
 `;

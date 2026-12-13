@@ -1,6 +1,6 @@
 // @wc-ignore-file
 import { describe, expect, it, vi } from 'vitest';
-import type { Resource } from '@tomic/react';
+import { commits, server, type Resource } from '@tomic/react';
 import { createAiReview, summarise } from './aiReview';
 
 const res = (props: Record<string, unknown>, title = 'T') =>
@@ -22,6 +22,17 @@ describe('summarise', () => {
     );
   });
 
+  it('leaves out what the server adds with a save', () => {
+    const after = res({
+      'x/name': 'b',
+      [commits.properties.createdAt]: 1,
+      [server.properties.createdBy]: 'did:ad:agent:a',
+      [commits.properties.lastCommit]: 'did:ad:commit:c',
+    });
+
+    expect(summarise(res({ 'x/name': 'a' }), after)).toBe('Changed name');
+  });
+
   it('cuts a long list', () => {
     const after = res({ 'x/a': 1, 'x/b': 1, 'x/c': 1, 'x/d': 1, 'x/e': 1 });
 
@@ -34,7 +45,7 @@ describe('createAiReview', () => {
     getResource: async (s: string) => res({ 'x/name': s }, `Title ${s}`),
   };
 
-  it('lists the held edits with titles and summaries', async () => {
+  it('lists the edits in review with titles and summaries', async () => {
     const review = createAiReview(store as never, {
       changes: ['a'],
       oldResources: { a: res({ 'x/name': 'old' }) },

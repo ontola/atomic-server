@@ -1655,6 +1655,7 @@ msgid "Resource"
 msgstr "Ressource"
 
 #: ../data-browser/src/hooks/useCreateAndNavigate.ts
+#: ../data-browser/src/hooks/useCreateAndNavigate.ts
 msgid "Failed to save new resource"
 msgstr "Neue Ressource konnte nicht gespeichert werden"
 
@@ -2003,7 +2004,7 @@ msgstr "OK"
 msgid "Table"
 msgstr "Tabelle"
 
-#. 0: opts.tableName
+#. 0: tableName
 #: ../table-page/src/TablePage/createTableFromSpec.ts
 msgid "Represents a row in the {0} table"
 msgstr "Stellt eine Zeile in der Tabelle {0} dar"
@@ -2162,14 +2163,6 @@ msgstr "Vorwärts"
 #: ../data-browser/src/components/NavBar.tsx
 msgid "Search ({0})"
 msgstr "Suchen ({0})"
-
-#: ../data-browser/src/components/NavBar.tsx
-msgid "Revert"
-msgstr "Zurücksetzen"
-
-#: ../data-browser/src/components/NavBar.tsx
-msgid "Accept Changes"
-msgstr "Änderungen annehmen"
 
 #: ../data-browser/src/actions/resourceActions.tsx
 #: ../data-browser/src/components/MetaSetter.tsx
@@ -3191,14 +3184,6 @@ msgstr[1] "Änderungen"
 #: ../data-browser/src/components/AI/AIChanges/AIChangesRuntime.tsx
 msgid "Review {0} {1}"
 msgstr "{0} {1} prüfen"
-
-#: ../data-browser/src/components/AI/AIChanges/AIChangesRuntime.tsx
-msgid "Revert Changes"
-msgstr "Änderungen zurücksetzen"
-
-#: ../data-browser/src/components/AI/AIChanges/AIChangesRuntime.tsx
-msgid "Confirm Changes"
-msgstr "Änderungen bestätigen"
 
 #: src/chunks/RTE/SlashMenu/CommandsExtension.ts
 msgid "Quote"
@@ -14611,6 +14596,7 @@ msgstr "Eine lesbare Kopie dieses Laufwerks wird auf atomic.place gehostet, dami
 #: ../data-browser/src/helpers/managed/driveHostingState.ts
 msgid "The cloud server for this drive on atomic.place reports a state this app does not know."
 msgstr "Der Cloud-Server für dieses Laufwerk auf atomic.place meldet einen Status, den diese App nicht kennt."
+
 #: ../data-browser/src/helpers/loroCrash.tsx
 msgid "This tab ran into an error and can no longer save changes. Reload the page to continue."
 msgstr "In diesem Tab ist ein Fehler aufgetreten, und Änderungen können nicht mehr gespeichert werden. Lade die Seite neu, um fortzufahren."
@@ -14628,3 +14614,22 @@ msgstr "Der Server unter {0} hat geantwortet, aber nicht mit einer Liste von Oll
 #: ../data-browser/src/chunks/AI/ModelSelect/OllamaModelSelector.tsx
 msgid "Could not reach Ollama at {0}. Check that it is running and accepts requests from this app. Set this in the environment of Ollama and restart it:{1} <0/>"
 msgstr "Ollama unter {0} ist nicht erreichbar. Prüfe, ob Ollama läuft und Anfragen von dieser App annimmt. Setze dies in der Umgebung von Ollama und starte es neu:{1} <0/>"
+
+#: ../data-browser/src/chunks/AI/AIChatMessageParts/MessageToolPart.tsx
+msgid "Running a script"
+msgstr "Skript wird ausgeführt"
+
+#: ../data-browser/src/components/AI/AIChanges/AIChangesRuntime.tsx
+#: ../data-browser/src/components/NavBar.tsx
+msgid "Undo"
+msgstr "Rückgängig"
+
+#: ../data-browser/src/components/AI/AIChanges/AIChangesRuntime.tsx
+#: ../data-browser/src/components/NavBar.tsx
+msgid "Keep"
+msgstr "Behalten"
+
+#: ../data-browser/src/components/AI/AIChanges/AIChangesRuntime.tsx
+#: ../data-browser/src/components/NavBar.tsx
+msgid "Saved"
+msgstr "Gespeichert"

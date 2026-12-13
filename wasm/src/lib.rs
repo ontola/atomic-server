@@ -26,6 +26,8 @@ use atomic_lib::{
 };
 use wasm_bindgen::prelude::*;
 
+mod shell;
+
 /// Initialize panic hook for better error messages in the browser console.
 #[wasm_bindgen(start)]
 pub fn init() {

@@ -16,14 +16,17 @@ String? _str(Object? input, String key) {
   return v is String && v.trim().isNotEmpty ? v.trim() : null;
 }
 
-/// What a tool call does, in words, as the web app says it: `semantic_search`
-/// with the model's own description of the search, `get_atomic_resource`
-/// with the titles of what it reads (from [titles], subject to title, when
-/// known), and so on. Any other tool: its name.
+/// What a tool call does, in words, as the web app says it: `sh` with the
+/// model's own description of the script, and the tools of chats from before
+/// the shell (`semantic_search`, `get_atomic_resource` with the titles of what
+/// it reads, from [titles], when known). Any other tool: its name.
 String toolLabel(ToolPart p, {Map<String, String> titles = const {}}) {
   final input = p.input;
   final running = p.state.running;
   switch (p.toolName) {
+    case 'sh':
+      return _str(input, 'description') ??
+          (running ? 'Running a script' : 'Ran a script');
     case 'semantic_search':
       final description = _str(input, 'description');
       if (description != null) return description;
@@ -104,6 +107,7 @@ String? _createdName(Object? input) {
 
 IconData _toolIcon(String name) => switch (name) {
       'semantic_search' || 'find_schema' => Icons.search,
+      'sh' => Icons.terminal,
       'query' => Icons.storage_outlined,
       'get_atomic_resource' ||
       'read_file_resource' =>

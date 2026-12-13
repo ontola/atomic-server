@@ -40,7 +40,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueMoi,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.12.0";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -1482333255;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -2051376710;
 
 // Section: executor
 
@@ -7525,6 +7525,48 @@ fn wire__crate__api__simple__sync__resume_app_session_impl(
         },
     )
 }
+fn wire__crate__api__assistant__run_shell_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_async::<flutter_rust_bridge::for_generated::SseCodec, _, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "run_shell",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_script = <String>::sse_decode(&mut deserializer);
+            let api_drive = <Option<String>>::sse_decode(&mut deserializer);
+            let api_drives = <Vec<String>>::sse_decode(&mut deserializer);
+            let api_write = <bool>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| async move {
+                transform_result_sse::<_, String>(
+                    (move || async move {
+                        let output_ok = crate::api::assistant::run_shell(
+                            api_script, api_drive, api_drives, api_write,
+                        )
+                        .await?;
+                        Ok(output_ok)
+                    })()
+                    .await,
+                )
+            }
+        },
+    )
+}
 fn wire__crate__api__resources__save_resource_changes_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
@@ -8061,6 +8103,37 @@ fn wire__crate__api__simple__agent__setup_impl(
                     .await,
                 )
             }
+        },
+    )
+}
+fn wire__crate__api__assistant__shell_tool_description_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "shell_tool_description",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_write = <bool>::sse_decode(&mut deserializer);
+            deserializer.end();
+            transform_result_sse::<_, ()>((move || {
+                let output_ok =
+                    Result::<_, ()>::Ok(crate::api::assistant::shell_tool_description(api_write))?;
+                Ok(output_ok)
+            })())
         },
     )
 }
@@ -9927,111 +10000,112 @@ fn pde_ffi_dispatcher_primary_impl(
             rust_vec_len,
             data_len,
         ),
-        162 => wire__crate__api__resources__save_resource_changes_impl(
+        162 => wire__crate__api__assistant__run_shell_impl(port, ptr, rust_vec_len, data_len),
+        163 => wire__crate__api__resources__save_resource_changes_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        163 => wire__crate__api__assistant__search_impl(port, ptr, rust_vec_len, data_len),
-        164 => {
+        164 => wire__crate__api__assistant__search_impl(port, ptr, rust_vec_len, data_len),
+        165 => {
             wire__crate__api__resources__search_resources_impl(port, ptr, rust_vec_len, data_len)
         }
-        165 => wire__crate__api__assistant__send_chat_room_message_impl(
+        166 => wire__crate__api__assistant__send_chat_room_message_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        166 => wire__crate__api__assistant__send_conversation_message_impl(
+        167 => wire__crate__api__assistant__send_conversation_message_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        167 => wire__crate__api__simple__ws_sync__server_origin_to_ws_url_impl(
+        168 => wire__crate__api__simple__ws_sync__server_origin_to_ws_url_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        168 => wire__crate__api__simple__drive__set_active_drive_impl(
+        169 => wire__crate__api__simple__drive__set_active_drive_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        169 => wire__crate__api__simple__agent__set_agent_profile_impl(
+        170 => wire__crate__api__simple__agent__set_agent_profile_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        173 => {
+        174 => {
             wire__crate__api__simple__presence__set_presence_impl(port, ptr, rust_vec_len, data_len)
         }
-        174 => {
+        175 => {
             wire__crate__api__simple__resource__set_property_impl(port, ptr, rust_vec_len, data_len)
         }
-        175 => wire__crate__api__simple__agent__setup_impl(port, ptr, rust_vec_len, data_len),
-        176 => wire__crate__api__simple__peers__start_peer_impl(port, ptr, rust_vec_len, data_len),
-        178 => wire__crate__api__simple__store__store_stats_impl(port, ptr, rust_vec_len, data_len),
-        179 => wire__crate__api__simple__sync__sync_connectivity_now_impl(
+        176 => wire__crate__api__simple__agent__setup_impl(port, ptr, rust_vec_len, data_len),
+        178 => wire__crate__api__simple__peers__start_peer_impl(port, ptr, rust_vec_len, data_len),
+        180 => wire__crate__api__simple__store__store_stats_impl(port, ptr, rust_vec_len, data_len),
+        181 => wire__crate__api__simple__sync__sync_connectivity_now_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        180 => wire__crate__api__simple__sync__sync_drive_to_server_impl(
+        182 => wire__crate__api__simple__sync__sync_drive_to_server_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        181 => wire__crate__api__simple__agent__upload_agent_picture_impl(
+        183 => wire__crate__api__simple__agent__upload_agent_picture_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        182 => wire__crate__api__simple__peers__wait_for_peer_count_change_impl(
+        184 => wire__crate__api__simple__peers__wait_for_peer_count_change_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        183 => wire__crate__api__resources__wait_for_resource_event_impl(
+        185 => wire__crate__api__resources__wait_for_resource_event_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        184 => wire__crate__api__resources__wait_for_store_event_impl(
+        186 => wire__crate__api__resources__wait_for_store_event_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        185 => wire__crate__api__simple__sync__wait_for_sync_event_impl(
+        187 => wire__crate__api__simple__sync__wait_for_sync_event_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        186 => wire__crate__api__simple__resource__warm_resource_history_impl(
+        188 => wire__crate__api__simple__resource__warm_resource_history_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        187 => wire__crate__api__assistant__warm_search_impl(port, ptr, rust_vec_len, data_len),
-        188 => wire__crate__api__simple__resource__watch_children_impl(
+        189 => wire__crate__api__assistant__warm_search_impl(port, ptr, rust_vec_len, data_len),
+        190 => wire__crate__api__simple__resource__watch_children_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        189 => wire__crate__api__simple__resource__watch_resource_impl(
+        191 => wire__crate__api__simple__resource__watch_resource_impl(
             port,
             ptr,
             rust_vec_len,
@@ -10148,12 +10222,15 @@ fn pde_ffi_dispatcher_sync_impl(
         }
         157 => wire__crate__api__simple__peers__remove_known_peer_impl(ptr, rust_vec_len, data_len),
         160 => wire__crate__api__assistant__resource_web_url_impl(ptr, rust_vec_len, data_len),
-        170 => {
+        171 => {
             wire__crate__api__simple__peers__set_app_foreground_impl(ptr, rust_vec_len, data_len)
         }
-        171 => wire__crate__api__simple__agent__set_device_name_impl(ptr, rust_vec_len, data_len),
-        172 => wire__crate__api__simple__drive__set_drive_impl(ptr, rust_vec_len, data_len),
-        177 => wire__crate__api__simple__store__store_recovery_impl(ptr, rust_vec_len, data_len),
+        172 => wire__crate__api__simple__agent__set_device_name_impl(ptr, rust_vec_len, data_len),
+        173 => wire__crate__api__simple__drive__set_drive_impl(ptr, rust_vec_len, data_len),
+        177 => {
+            wire__crate__api__assistant__shell_tool_description_impl(ptr, rust_vec_len, data_len)
+        }
+        179 => wire__crate__api__simple__store__store_recovery_impl(ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }
