@@ -23,6 +23,7 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 - Cloud Vault backs up a drive or a change larger than 64 MiB: it is stored in parts of 32 MiB, once the control plane says it accepts parts. The browser writes up to 256 MiB in one backup (8 parts) and reads up to 512 MiB in one object; a native client writes up to 1 GiB (32 parts). Smaller backups are stored exactly as before. Clients of 0.41.3 cannot read a backup in parts and report it as partial; they never import it. In the browser the too-large line now only appears beyond 256 MiB. The desktop app does not write parts yet.
 - A manual Cloud Vault restore, also from a file, now updates the resources the tab has open, so a later save no longer writes the older copy back.
 - The Cloud Vault WASM tests (`wasm/tests/vault.rs`) run in CI.
+- Switching accounts while a page loads no longer leaves individual items stuck loading. The browser ignores late results from the previous database.
 - Cloud Vault retries incomplete sync pulls and shows changes already applied when a later download fails.
 
 - Docs: the "Potential use cases" pages from the RDF era are now "What you can build", at the top of "Build with Atomic Sync". Personal data apps, education (learning trees), AI agents in your drive and websites are rewritten around what Atomic does today; e-commerce, surveys, verifiable credentials, data catalog and food labels are removed and redirect to the index, Forms or Commits.
@@ -72,6 +73,8 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 - `nix run github:ontola/atomic-server` builds again: the flake no longer trips over cargo-auditable and includes the file `build.rs` embeds.
 - The Flutter / Dart packages are on pub.dev as Atomic Sync: `flutter pub add atomic_sync_flutter atomic_sync`. They were renamed (`atomic_store` is now `atomic_sync`, `atomic_store_flutter` is `atomic_sync_flutter`, and `atomic_flutter` is `atomic_sync_ui`), the published bridge takes `atomic_lib` from crates.io, and each release attaches signed precompiled native libraries for Android, iOS, macOS and Linux, so an app needs no checkout of this repository and, without rustup, no Rust. Apps that pin these packages by git ref must change their imports and dependency names; on iOS and macOS run `pod install` again. The release workflow publishes them (`tools/prepare-dart-publish.mjs`, docs: Flutter, 'Releasing the packages').
 
+- If saving a new blank table fails, the dialog keeps the draft open. Retrying reuses the table and its row class.
+
 - Sandboxed collection views can read declared relations. The Issues list shows comment counts and unread indicators through the same scoped API.
 
 - The sandboxed Timer uses the same table grid and timer controls as the built-in view, with totals aligned under their columns.
@@ -93,6 +96,7 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 - Leaving a conversation while its change is still being sent no longer shows a 'Save is still queued' error.
 - Search finds resources named through an ontology made from JSON Schema (`ensure_ontology`, the MCP tool): such an ontology gives `name` (and `title`, `description`) a Property of its own, which the search index did not read, so a person or project created that way had no searchable text. A server rebuilds its search index once to pick up existing ones. MCP `search` without `parents` now searches the drives shared with the connection, and names such resources in its hits; before, it ranked every drive on the server and dropped the matches it could not read afterwards, so a common word ("Finance") often returned nothing.
 - `atomic-cli search` works again: it failed on every query with "Requested subject not found in returned resources", because the Rust client compared the search endpoint's subject without its query string. It now searches the configured drive (`--drive` for another, `--parent` for a folder) and prints one line per hit like `ls` (`@id`, `name`, `class`; NDJSON in a pipe, `--as json|pretty`, `--limit`). `ls` and `search` show the name of a resource whose class comes from a JSON Schema ontology, instead of `null`.
+- Replacing or deleting a Loro property clears its obsolete datatype tag. When only the tag changes, the index removes the old typed value and adds the new one.
 
 ## [v0.41.3] - 2026-12-07
 

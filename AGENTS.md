@@ -300,19 +300,16 @@ The LoroDoc has two sibling root maps:
 
 - **`properties`** — `property URL → value`. Loro primitives stored directly
   (strings, numbers, booleans); arrays as native `LoroList`s; objects as JSON strings.
-- **`datatypes`** — sparse `property URL → tag`, recording the datatype only
-  where a bare primitive is ambiguous in a load-bearing way. Tags: `atomicUrl`,
-  `resourceArray`, `json`, `resource`. Scalars and plain/cosmetic
-  strings carry no entry. Written by `set_property` (Rust) and
-  `Resource.writeDatatypeTags` at sign time (TS).
+- **`datatypes`** — sparse `property URL → tag`. Rust's `datatype_tag`
+  and TypeScript's `datatypeTag` mark ambiguous values, including references,
+  URL-shaped plain strings, Markdown and timestamps. On a typed write,
+  replace or clear the previous tag to match the new value. Delete the tag
+  when removing the property. When a browser lacks the property's schema,
+  preserve the existing tag on a live value.
 
-Materialization prefers the tag: `loro_value_to_atomic_value_tagged()` recovers
-the exact `Value` variant from it. Untagged values fall back to the
-`loro_value_to_atomic_value()` heuristic (URL-shaped strings → `AtomicUrl`,
-`{...}` → `NestedResource`), kept for legacy / not-yet-tagged docs. Cosmetic
-datatypes (`markdown`/`slug`/`date`/`uri`, `timestamp`) are deliberately not
-tagged — they collapse to `string`/`integer`; the Property's `datatype` stays
-authoritative. See `planning/loro-source-of-truth.md`.
+`loro_value_to_atomic_value_tagged()` uses the tag when its primitive shape
+matches. For legacy untagged values and unrecognized tags it falls back to
+`loro_value_to_atomic_value()`. See `planning/loro-source-of-truth.md`.
 
 ### Critical: always build on existing state
 

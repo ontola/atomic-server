@@ -81,13 +81,15 @@ export async function addToOntology(
   }
 
   if (resource.hasClasses(core.classes.class)) {
-    await ontology.set(
-      core.properties.classes,
-      await sortSubjectList(store, [
-        ...(ontology.props.classes ?? []),
-        resource.subject,
-      ]),
-    );
+    const classes = ontology.props.classes ?? [];
+
+    // A retry can find the membership from a previous failed save.
+    if (!classes.includes(resource.subject)) {
+      await ontology.set(
+        core.properties.classes,
+        await sortSubjectList(store, [...classes, resource.subject]),
+      );
+    }
   } else if (resource.hasClasses(core.classes.property)) {
     await ontology.set(
       core.properties.properties,

@@ -3,6 +3,7 @@ import type {
   LoroDoc,
   LoroEventBatch,
   LoroList,
+  LoroMap,
   UndoManager as LoroUndoManager,
   VersionVector,
 } from 'loro-crdt';
@@ -39,7 +40,12 @@ import {
 } from './subject.js';
 import { checkResourceConstraints } from './class-constraints.js';
 import { perfSpan } from './perf-trace.js';
-import { validateDatatype, datatypeTag, Datatype } from './datatypes.js';
+import {
+  validateDatatype,
+  datatypeTag,
+  Datatype,
+  datatypeFromUrl,
+} from './datatypes.js';
 import { isUnauthorized, RequestCancelledError } from './error.js';
 import { commits } from './ontologies/commits.js';
 import { core } from './ontologies/core.js';
@@ -1057,6 +1063,32 @@ export class Resource<C extends OptionalClass = any> {
     return datatype === undefined ? undefined : datatypeTag(datatype, value);
   }
 
+  /** Update a tag only when this client knows how to encode the Property. */
+  private syncDatatypeTag(
+    tags: LoroMap,
+    prop: string,
+    datatype: string,
+    value: unknown,
+  ): boolean {
+    if (datatypeFromUrl(datatype) === Datatype.UNKNOWN) return false;
+
+    const tag = datatypeTag(datatype, value);
+    const previous = tags.get(prop);
+
+    if (tag === previous) return false;
+
+    // Rust can explicitly tag a nested resource where JS normally relies on
+    // the untagged object heuristic. Both representations carry the same type.
+    if (!tag && datatype === Datatype.ATOMIC_URL && previous === 'resource') {
+      return false;
+    }
+
+    if (tag === undefined) tags.delete(prop);
+    else tags.set(prop, tag);
+
+    return true;
+  }
+
   /**
    * Populate the sibling `datatypes` Loro map
    * so the server recovers reference / array `Value` variants exactly instead
@@ -1068,8 +1100,7 @@ export class Resource<C extends OptionalClass = any> {
    * sign, once more up front by `signChanges` (see the commit note below).
    *
    * Cache-only — never triggers a fetch. A property whose definition is not
-   * already cached is left untagged; the server then falls back to its
-   * materialization heuristic, exactly as before this map existed. Properties
+   * already cached keeps its existing tag, if any. Properties
    * edited via `set()` with validation are always cached by the time we sign.
    */
   private writeDatatypeTags(
@@ -1088,6 +1119,14 @@ export class Resource<C extends OptionalClass = any> {
 
     let wroteAnything = false;
 
+    // Older writers could remove the value while leaving its tag behind.
+    for (const prop of datatypesMap.keys()) {
+      if (!Object.hasOwn(props, prop)) {
+        datatypesMap.delete(prop);
+        wroteAnything = true;
+      }
+    }
+
     for (const [prop, loroValue] of Object.entries(props)) {
       // Keys are canonical on write (`canonicalPropKey`); lookup also canonicalizes legacy docs.
       const datatype = this.store?.resources
@@ -1104,10 +1143,7 @@ export class Resource<C extends OptionalClass = any> {
         continue;
       }
 
-      const tag = datatypeTag(datatype, loroValue);
-
-      if (tag !== undefined && datatypesMap.get(prop) !== tag) {
-        datatypesMap.set(prop, tag);
+      if (this.syncDatatypeTag(datatypesMap, prop, datatype, loroValue)) {
         wroteAnything = true;
       }
     }
@@ -1174,7 +1210,7 @@ export class Resource<C extends OptionalClass = any> {
     }
 
     if (value === undefined || value === null) {
-      map.delete(prop);
+      this.loroDeleteProperty(prop);
 
       return;
     }
@@ -1286,6 +1322,8 @@ export class Resource<C extends OptionalClass = any> {
     }
 
     map.delete(prop);
+    const tags = this._loroDoc!.getMap('datatypes');
+    if (tags.get(prop) !== undefined) tags.delete(prop);
   }
 
   /**
@@ -4549,11 +4587,14 @@ export class Resource<C extends OptionalClass = any> {
     // Write to Loro only — cache is rebuilt lazily on next get()
     this.loroSetProperty(prop, value as JSONValue);
 
-    if (tagDatatype) {
+    tagDatatype ??= this._store?.resources
+      .get(prop)
+      ?.get(core.properties.datatype)
+      ?.toString();
+
+    if (tagDatatype && value !== null) {
       const tags = this.getLoroDoc()?.getMap('datatypes');
-      const tag = datatypeTag(tagDatatype, value);
-      if (tag && tags?.get(prop) !== tag) tags?.set(prop, tag);
-      else if (!tag && tags?.get(prop) !== undefined) tags?.delete(prop);
+      if (tags) this.syncDatatypeTag(tags, prop, tagDatatype, value);
     }
 
     this.#cacheDirty = true;
