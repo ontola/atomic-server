@@ -24,7 +24,7 @@ import {
   shellToolDescription,
 } from '@tomic/lib';
 import { discoverIntegrations } from './discoverIntegrations';
-import { createApp, describeApp, updateApp } from '@tomic/lib';
+import { createApp, updateApp } from '@tomic/lib';
 import { listIntegrationActions, callIntegrationAction } from '@tomic/lib';
 import { useAppVerifier } from '@chunks/AppPage/AppVerifierContext';
 import { appCheckReport } from '@chunks/AppPage/appCheckReport';
@@ -102,7 +102,6 @@ export const TOOL_NAMES = {
   CONFIGURE_FORM: 'configure_form',
   CONFIGURE_FORM_PAGE: 'configure_form_page',
   CONFIGURE_FORM_FIELD: 'configure_form_field',
-  DESCRIBE_TABLE: 'describe_table',
   LIST_TABLE_TEMPLATES: 'list_table_templates',
   CREATE_TABLE_FROM_TEMPLATE: 'create_table_from_template',
   CONFIGURE_VIEW: 'configure_view',
@@ -111,7 +110,6 @@ export const TOOL_NAMES = {
   READ_SKILL_REFERENCE: 'read_skill_reference',
   CREATE_SKILL: 'create_skill',
   CREATE_DASHBOARD: 'create_dashboard',
-  DESCRIBE_DASHBOARD: 'describe_dashboard',
   CONFIGURE_BLOCK: 'configure_block',
   // Derived from `resourceActions` (`asTool`). Keep names in sync with
   // `toolName` on those definitions.
@@ -131,7 +129,6 @@ export const TOOL_NAMES = {
   DESCRIBE_WEBSITE: 'describe_website',
   UPDATE_WEBSITE: 'update_website',
   CREATE_APP: 'create_app',
-  DESCRIBE_APP: 'describe_app',
   UPDATE_APP: 'update_app',
   // No longer tools: `sh` took their place. Chats from before still hold
   // their calls, which the chat keeps titling.
@@ -140,6 +137,10 @@ export const TOOL_NAMES = {
   GET_SCHEMA: 'get_schema',
   EDIT_ATOMIC_RESOURCE: 'edit_atomic_resource',
   CREATE_RESOURCE: 'create_resource',
+  // Read with `cat` in `sh` now (the recipes are in the system prompt).
+  DESCRIBE_TABLE: 'describe_table',
+  DESCRIBE_DASHBOARD: 'describe_dashboard',
+  DESCRIBE_APP: 'describe_app',
 } as const;
 
 /**
@@ -690,44 +691,6 @@ export function useAtomicMCPTools({
         },
         strict: true,
       }),
-      [TOOL_NAMES.DESCRIBE_TABLE]: tool({
-        description:
-          "Read a table's full configuration: its row class, every column (with datatype and select options) and every view's settings — kind, sort, filters, visible columns, computed columns, totals and breakdown. Use this before changing a view with configure_view, instead of guessing.",
-        inputSchema: z.object({
-          table: z.string().describe('Subject (or #ref) of the table.'),
-        }),
-        execute: async ({ table: reference }) => {
-          try {
-            const { table } = await resolveTable(reference);
-
-            return shortenRefsDeep(await describeTable(store, table));
-          } catch (err) {
-            return `Error describing table: ${err}`;
-          }
-        },
-        strict: true,
-      }),
-      [TOOL_NAMES.DESCRIBE_DASHBOARD]: tool({
-        description:
-          "Read a dashboard's blocks and their configuration: each block's kind, title, source table, which view scopes it, what it measures and how it is bucketed. Use this before configure_block instead of guessing.",
-        inputSchema: z.object({
-          dashboard: z.string().describe('Subject (or #ref) of the dashboard.'),
-        }),
-        execute: async ({ dashboard: reference }) => {
-          try {
-            const dashboard = await store.getResource(expandSubject(reference));
-
-            if (dashboard.error) {
-              return `Error describing dashboard: Error: ${String(dashboard.error)}`;
-            }
-
-            return shortenRefsDeep(await describeDashboard(store, dashboard));
-          } catch (err) {
-            return `Error describing dashboard: ${err}`;
-          }
-        },
-        strict: true,
-      }),
       [TOOL_NAMES.LIST_TABLE_TEMPLATES]: tool({
         description:
           'List the ready-made table templates. This is the FIRST thing to try when someone asks for a screen backed by their data — an issue tracker, a CRM, project tasks, expenses, a reading list and a dozen others already exist, complete with their kanban and calendar views, computed columns and totals. Start from one when it fits and adapt it with add_table_columns and configure_view, rather than deriving the same schema from scratch or, worse, writing it by hand as an app.',
@@ -838,7 +801,7 @@ NEVER omit spans of pre-existing text without using the \`<unchanged-text>\` ele
       }),
       [TOOL_NAMES.CONFIGURE_VIEW]: tool({
         description:
-          'Change an existing view in place: its kind, sort, filters, which columns it shows and in what order, its computed columns, its totals and their breakdown. Only the fields you pass are touched — everything else the view already has keeps working, so this is safe to call repeatedly while building something up. Read the current state with describe_table first.',
+          "Change an existing view in place: its kind, sort, filters, which columns it shows and in what order, its computed columns, its totals and their breakdown. Only the fields you pass are touched — everything else the view already has keeps working, so this is safe to call repeatedly while building something up. Read the current state first in `sh`: `cat TABLE` lists its views in `table-views`, and `cat VIEW` shows that view's `view-*` settings.",
         inputSchema: z.object({
           table: z.string().describe('Subject (or #ref) of the table.'),
           view: z
@@ -996,7 +959,7 @@ NEVER omit spans of pre-existing text without using the \`<unchanged-text>\` ele
       }),
       [TOOL_NAMES.CREATE_DASHBOARD]: tool({
         description:
-          'Create a dashboard over existing tables in ONE call: its blocks and their layout. A dashboard is the overview a table cannot give — a few numbers, a chart, and the list itself. Blocks come in four kinds: "stat" (one number), "chart" (a number per bucket, drawn as bars), "view" (an embedded, editable table/board/calendar) and "text" (a heading or note). A stat or chart block borrows a view\'s filters, so "open issues" is a stat block pointing at the view that filters to open — call describe_table first to see which views exist. Blocks are laid out left to right in twelfths automatically.',
+          'Create a dashboard over existing tables in ONE call: its blocks and their layout. A dashboard is the overview a table cannot give — a few numbers, a chart, and the list itself. Blocks come in four kinds: "stat" (one number), "chart" (a number per bucket, drawn as bars), "view" (an embedded, editable table/board/calendar) and "text" (a heading or note). A stat or chart block borrows a view\'s filters, so "open issues" is a stat block pointing at the view that filters to open — read the table\'s views first (`cat` the subjects in its `table-views`, in `sh`) to see which exist. Blocks are laid out left to right in twelfths automatically.',
         inputSchema: z.object({
           name: z.string().describe('The display name of the dashboard.'),
           parent: z
@@ -1011,7 +974,15 @@ NEVER omit spans of pre-existing text without using the \`<unchanged-text>\` ele
           try {
             const result = await buildDashboardFromSpec(
               store,
-              { name, blocks: blocks as DashboardBlockSpec[] },
+              {
+                name,
+                // A table is named as the model was given it: often a #ref.
+                blocks: blocks.map(block =>
+                  block.table
+                    ? { ...block, table: expandSubject(block.table) }
+                    : block,
+                ) as DashboardBlockSpec[],
+              },
               { parent: parent ? expandSubject(parent) : drive },
             );
 
@@ -1030,7 +1001,7 @@ NEVER omit spans of pre-existing text without using the \`<unchanged-text>\` ele
       }),
       [TOOL_NAMES.CONFIGURE_BLOCK]: tool({
         description:
-          'Change one block of a dashboard in place. Only the fields you pass are touched, so setting a width cannot drop what the block measures — with one exception: pointing a block at a different `table` also clears its view, measure and chart column, because those named columns of the old table. Pass replacements in the same call. Read the current state with describe_dashboard first.',
+          "Change one block of a dashboard in place. Only the fields you pass are touched, so setting a width cannot drop what the block measures — with one exception: pointing a block at a different `table` also clears its view, measure and chart column, because those named columns of the old table. Pass replacements in the same call. Read the current state first in `sh`: `cat DASHBOARD` lists its blocks in `dashboard-blocks`, and `cat BLOCK` shows that block's `block-*` settings.",
         inputSchema: z.object({
           dashboard: z.string().describe('Subject (or #ref) of the dashboard.'),
           block: z
@@ -1071,7 +1042,10 @@ NEVER omit spans of pre-existing text without using the \`<unchanged-text>\` ele
             }
 
             const block = await resolveBlock(store, dashboard, blockRef);
-            await configureBlock(store, dashboard, block, patch);
+            await configureBlock(store, dashboard, block, {
+              ...patch,
+              ...(patch.table ? { table: expandSubject(patch.table) } : {}),
+            });
 
             return shortenRefsDeep(
               (await describeDashboard(store, dashboard)).blocks.find(
@@ -1173,31 +1147,10 @@ NEVER omit spans of pre-existing text without using the \`<unchanged-text>\` ele
           }
         },
       }),
-      [TOOL_NAMES.DESCRIBE_APP]: tool({
-        description:
-          'Read an app back: its name, emoji, its full source, and the table and row class its data lives in. Call this BEFORE update_app whenever you did not write the source yourself in this conversation — fixing a bug means editing the code that is actually running, not the code you would have written.',
-        inputSchema: z.object({
-          app: z.string().describe('Subject (or #ref) of the app.'),
-        }),
-        execute: async ({ app: reference }) => {
-          try {
-            const described = await describeApp(
-              store,
-              drive,
-              expandSubject(reference),
-            );
-
-            return shortenRefsDeep(described);
-          } catch (e) {
-            return { error: (e as Error).message };
-          }
-        },
-        strict: true,
-      }),
       [TOOL_NAMES.UPDATE_APP]: tool({
         description:
           'Change an existing app: its source, its name, its emoji, or any combination. Use this to fix a bug, add a feature, or rename — never create_app a second time, which would leave the user with two apps and strand the rows in the first.\n\n' +
-          '`source` REPLACES the whole module, so pass the complete file, not a fragment or a diff. Call describe_app first if you do not already have the current source in front of you.\n\n' +
+          '`source` REPLACES the whole module, so pass the complete file, not a fragment or a diff. Read the current source first if you do not already have it in front of you: in `sh`, `cat "$(cat APP | jq -r .entrypoint)" | jq -r \'.["plugin-source"]\'`.\n\n' +
           "The app's table, row class, schema, identity and rights all survive this — only the code changes. So the user's existing rows are still there after a fix, and your new source has to keep reading them the same way.\n\n" +
           'If the fix needs a field the rows do not have yet, add it with add_table_columns first, then write source that uses it.\n\n' +
           "The app is run before this tool returns, and the result comes back as `ran`. A fix that does not make `ran` say 'ok' is not a fix — keep going.",

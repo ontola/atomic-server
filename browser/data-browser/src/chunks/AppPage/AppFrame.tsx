@@ -503,8 +503,8 @@ function AppFrameSession({
     // Written as what the user would say, because it becomes the first
     // message of the chat and they have to be able to read it back.
     const prompt = /* @wc-ignore */ [
-      'The app I have open just hit an error. Read its source with',
-      'describe_app, work out what went wrong, and fix it with update_app.',
+      'The app I have open just hit an error. Read its source,',
+      'work out what went wrong, and fix it with update_app.',
       '',
       `Error (${appError.phase === 'load' ? 'while opening the app' : 'while using it'}): ${appError.message}`,
       ...(appError.stack ? ['', 'Stack:', appError.stack] : []),

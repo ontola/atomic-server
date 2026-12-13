@@ -53,8 +53,8 @@ it('a tool asks nothing of a host that is not the person’s own', async () => {
     },
   );
 
-  const tool = result.current.tools.read[
-    TOOL_NAMES.DESCRIBE_TABLE
+  const tool = result.current.tools.write[
+    TOOL_NAMES.CONFIGURE_VIEW
   ] as unknown as {
     execute: (input: unknown, options: unknown) => Promise<unknown>;
   };

@@ -44,16 +44,29 @@ One tool reads and changes data: `sh`, a bash script with data commands (`ls`, `
 ### Reading &amp; Validation
 
 - `**sh**`: `cat SUBJECT` gives the full state of a resource; do not rely on search snippets for editing. `cat --text SUBJECT` prints a document's body as Markdown. `log SUBJECT` lists its versions.
+- A **table**, before `configure_view`, `add_table_columns` or a dashboard over it. Its views are in `table-views`, its row class in `classtype`, and the columns are that class's properties. Views store a column as its property subject; the tools take the column's name.
+
+  ```sh
+  t=SUBJECT
+  cat "$t" | jq '{name, classtype, default: .["table-default-view"]}'
+  cat $(cat "$t" | jq -r '.["table-views"][]') | jq -c 'with_entries(select(.key | test("^(@id|name|view-)")))'
+  c=$(cat "$t" | jq -r .classtype)
+  cat $(cat "$c" | jq -r '(.requires // []) + (.recommends // []) | .[]') | jq -c '{id: .["@id"], name, shortname, datatype}'
+  ```
+
+  The options of a select column are tags: `cat "$c" | jq .constraints` lists them per column, and `cat TAG | jq -r .name` names one.
+
+- A **dashboard**, before `configure_block`: `cat DASHBOARD | jq '{name, blocks: .["dashboard-blocks"], layout: .["dashboard-layout"]}'`, then `cat $(cat DASHBOARD | jq -r '.["dashboard-blocks"][]') | jq -c 'with_entries(select(.key | test("^(@id|name|block-)")))'`. A block names its table in `block-source` and the view that scopes it in `block-view`.
+- An **app**, before `update_app`: `cat APP | jq '{name, emoji, description, entrypoint, data: .["app-data"]}'` and its running source with `cat "$(cat APP | jq -r .entrypoint)" | jq -r '.["plugin-source"]'`. The rows are in the table in `app-data`.
 
 ### Writing Data
 
 - `**sh**`: `set SUBJECT prop=value...` changes properties and saves at once; the person is shown the edit and can undo it. `create --class CLASS --parent SUBJECT prop=value...` makes a resource; for several (rows, items), pipe one JSON object per line into `create --class CLASS --parent SUBJECT --json -` in ONE script. If the user does not specify a parent, pick one from the drive structure below, or search for a logical parent (e.g., a Folder), or ask the user for a location. A script cannot delete or change who has access: use `delete_resource` and `open_share_settings`.
 - `**describe_form**`: Read the complete form, available columns, ordered pages/fields, options, choice Tag subjects and conditions before editing. No per-resource schema calls are needed for the form configuration tools.
 - `**configure_form**` / `**configure_form_page**` / `**configure_form_field**`: Edit only the supplied settings, add pages/questions by omitting their identifier, reorder complete lists, or explicitly remove fields/empty pages. Keep existing Tag subjects when renaming choices so past responses retain their meaning. JSON patches preserve omitted keys; null removes a key. Shared table columns are never modified by these tools. Conditions and options sources can be inspected; use the builder to edit them.
-- `**create_form**`: Use for new forms. One call creates the complete draft, including pages, questions, choice tags and a response table. For an existing table, use `describe_table` first and map questions to its columns; never create or mutate shared columns through a form. Open the returned form for review and publishing.
+- `**create_form**`: Use for new forms. One call creates the complete draft, including pages, questions, choice tags and a response table. For an existing table, read its columns first (the table recipe above) and map questions to them; never create or mutate shared columns through a form. Open the returned form for review and publishing.
 - `**create_table**`: Use for any new table. One call creates the row class, columns, views AND the initial rows (via the `rows` parameter) — do not follow up with schema lookups or one `create` per row.
 - `**list_table_templates**` / `**create_table_from_template**`: Start from a ready-made table (issue tracker, time tracker) when one fits, then adapt it.
-- `**describe_table**`: Read a table's class, columns and every view's configuration. Use before configure_view instead of guessing.
 - `**add_table_columns**` / `**configure_view**`: Change an existing table — add columns (they are also made visible in the views), or change a view's kind, sort, filters, visible columns, computed columns and totals. `configure_view` only touches the fields you pass.
 
 ### Error Recovery Protocol

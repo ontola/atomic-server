@@ -482,6 +482,28 @@ Removed, with what a script writes instead:
 | `create_resource` | `create --class … --parent … key=value`, `create --json -` |
 | `update_table_rows` | `create --json -` for many rows, `set` in a loop |
 | Dart `semantic_search`, `get_atomic_resource` | the native `sh` |
+| `describe_table` | `cat TABLE`, `cat` of its `table-views`, `cat` of the class's `requires` and `recommends` |
+| `describe_dashboard` | `cat DASHBOARD`, `cat` of its `dashboard-blocks` |
+| `describe_app` | `cat APP`, and `plugin-source` of its `entrypoint` |
+
+The three `describe_*` tools went later, as the recommended answer to an open
+question, in a commit of their own. The recipes are in the system prompt
+(`atomic-agent.md`, Reading), the tables skill and the descriptions of the
+tools that said "describe first" (`configure_view`, `create_dashboard`,
+`configure_block`, `update_app`). Each recipe is run in a test against real
+data. What a model loses: `describe_table` and `describe_dashboard` named
+columns and views where the stored view or block holds the property's
+subject, so the model matches ids to names itself from the column list
+(`configure_view` and `configure_block` still answer with names).
+`describeTable`, `describeDashboard` and `describeApp` stay: the first two
+are what those tools answer with, the third is used by `catalog-app.ts`.
+
+`describe_form` stays. It is not a read: it works out which question types
+fit a column, which options a type takes, the choices from the class's
+constraints, whether a question is required by the class, and the form's
+JSON Schema, and the form docs name it as the contract for that
+(`FormBuilder/AGENTS.md`, `planning/class-constraints-and-forms.md`). A
+`cat` of the form, its pages and fields gives none of these.
 
 The four reasons the tools were kept before, checked one by one:
 
@@ -502,7 +524,7 @@ The four reasons the tools were kept before, checked one by one:
      already (`cat`, `create --json -`).
    - `_documentContent`: `cat --text` gives a document as Markdown. The
      context attached to a question is unchanged.
-   - `_view`: nothing taught. `describe_table` (kept) and `ls` /
+   - `_view`: nothing taught. `cat` of the table's views and `ls` /
      `query --parent` cover it.
    - Semantic search: not covered. It is the server's vector index;
      `search` is full text. `semantic_search` stays.
@@ -516,7 +538,7 @@ classes, the second makes classes and properties from a JSON Schema); `read_file
 `edit_document_resource` (the rich-text editor's Loro document);
 `delete_resource`, `open_share_settings`, `favorite_resource`,
 `show_history`, `navigate_to_resource`, `change_theme` (the UI); the table
-tools (`create_table`, `describe_table`, `add_table_columns`,
+tools (`create_table`, `add_table_columns`,
 `configure_view`, the templates, `import_csv_to_table`), the form,
 dashboard, website and app tools, plugins, integrations and skills: they
 build several resources with a layout the UI expects, or open something.
@@ -528,9 +550,8 @@ generated bridge code and its lock file are the larger part (without them
 600 lines out of `browser/`; the shell's own TypeScript (`shell.ts`, the
 signer, their tests, the review's saved state and the catalog entries) and
 the bridge (generated code and the lock file for the `jaq` crates) add more
-than that. What could still go, each of which needs a decision because it
-changes what the assistant can do: the read-only `describe_*` tools (a
-script can `cat` the same resources), `find_schema`
+than that. What could still go, each of which needs a decision
+because it changes what the assistant can do: `find_schema`
 (`query --class class`), `add_table_columns`, and the `@tomic/lib` helpers
 `readResourceCompact`, `queryResources`, `createResourceFromCompact` and
 `setResourceProperty` (`assistant-tools.ts`), which are public exports and

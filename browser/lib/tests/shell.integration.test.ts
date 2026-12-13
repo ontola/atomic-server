@@ -15,6 +15,7 @@ import { Agent } from '../src/agent.js';
 import { NodeClientDb } from '../src/client-db.node.js';
 import type { ClientDbWorker } from '../src/client-db.js';
 import { core } from '../src/ontologies/core.js';
+import { createApp } from '../src/plugin-app.js';
 import type { Resource } from '../src/resource.js';
 import { canRunShell, runShell, SHELL_COMMANDS } from '../src/shell.js';
 import { Store } from '../src/store.js';
@@ -395,6 +396,56 @@ echo "$id"`,
       return (await stored()) === 'Notes\n';
     });
     expect((await onServer(subject)).error).toBeDefined();
+  }, 60_000);
+
+  it('an app is read with cat: its fields, its source and the table its rows are in', async () => {
+    const source = 'export function view() {\n  return "Hello";\n}\n';
+    const created = await createApp(store, {
+      drive,
+      name: 'Feeding log',
+      emoji: '\u{1F37C}',
+      source,
+      rowName: { singular: 'Feeding', plural: 'Feedings' },
+    });
+    await until('the app is in the database', async () => {
+      const stored = await runShell(
+        store,
+        `cat ${created.entrypoint} | jq -r '.["plugin-source"] | length'`,
+        { drive },
+      );
+
+      return stored.stdout.trim() === String(source.length);
+    });
+
+    // The recipes the assistant is given in place of describe_app.
+    const fields = await runShell(
+      store,
+      `cat ${created.app} | jq -c '{name, emoji, description, entrypoint, data: .["app-data"]}'`,
+      { drive },
+    );
+    expect(fields.stderr).toBe('');
+    expect(JSON.parse(fields.stdout)).toEqual({
+      name: 'Feeding log',
+      emoji: '\u{1F37C}',
+      description: null,
+      entrypoint: created.entrypoint,
+      data: created.data,
+    });
+
+    const read = await runShell(
+      store,
+      `cat "$(cat ${created.app} | jq -r .entrypoint)" | jq -r '.["plugin-source"]'`,
+      { drive },
+    );
+    expect(read.stderr).toBe('');
+    expect(read.stdout).toBe(`${source}\n`);
+
+    const rows = await runShell(
+      store,
+      `cat "$(cat "$(cat ${created.app} | jq -r '.["app-data"]')" | jq -r .classtype)" | jq -r .name`,
+      { drive },
+    );
+    expect(rows.stdout).toBe('Feeding\n');
   }, 60_000);
 
   it('a script that may not write changes nothing; deleting and granting are refused, moving is not', async () => {

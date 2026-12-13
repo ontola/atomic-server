@@ -129,11 +129,22 @@ recipe read `/creating-tables`.
 
 ## Changing an existing table
 
-Before creating a new row class for a table, call `find_schema`: a class for these rows may already exist and should be reused. Three tools, and none of them need ontology knowledge:
+Before creating a new row class for a table, call `find_schema`: a class for these rows may already exist and should be reused. Read the table first, in `sh`, _before_ changing a view. Its views are in
+`table-views`, its row class in `classtype`:
 
-- **`describe_table`** — read back the row class, every column (datatype +
-  select options) and every view's settings. Do this _before_ changing a view;
-  `cat` of the class covers the class but not the views.
+```sh
+t=SUBJECT
+cat "$t" | jq '{name, classtype, default: .["table-default-view"]}'
+# every view's settings (kind, sort, filters, columns, computed columns, totals)
+cat $(cat "$t" | jq -r '.["table-views"][]') | jq -c 'with_entries(select(.key | test("^(@id|name|view-)")))'
+# every column: a view names a column by this id, the tools below by its name
+c=$(cat "$t" | jq -r .classtype)
+cat $(cat "$c" | jq -r '(.requires // []) + (.recommends // []) | .[]') | jq -c '{id: .["@id"], name, shortname, datatype}'
+```
+
+`cat "$c" | jq .constraints` lists the tags a select column allows. Then two
+tools, and neither needs ontology knowledge:
+
 - **`add_table_columns`** — add columns to the row class. It also appends them to
   the views that keep an explicit column list, which is required: a column
   missing from that list is hidden.
