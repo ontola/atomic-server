@@ -85,14 +85,14 @@ function tools(store: Store) {
 
 const call = { toolCallId: 't', messages: [] };
 
-it('offers no sh where there is no local database to run it', async () => {
+it('says so where there is no local database to run a script in', async () => {
   const { read, write } = tools(await signedIn());
 
-  expect(read[TOOL_NAMES.SH]).toBeUndefined();
-  expect(write[TOOL_NAMES.SH]).toBeUndefined();
-  // The typed tools are what such a page (the Flutter app's) works with.
-  expect(read[TOOL_NAMES.GET_ATOMIC_RESOURCE]).toBeDefined();
-  expect(write[TOOL_NAMES.EDIT_ATOMIC_RESOURCE]).toBeDefined();
+  for (const tool of [read[TOOL_NAMES.SH], write[TOOL_NAMES.SH]]) {
+    expect(
+      await tool.execute({ script: 'ls', description: 'Listing' }, call),
+    ).toMatch(/^Error running the script: .*local database.*turned off/);
+  }
 });
 
 it('runs a script in the local database, read-only unless the agent may write', async () => {

@@ -121,6 +121,11 @@ echo "$id"`,
       drive,
     });
     expect(read.stdout).toBe('Plans 2027\n');
+
+    // The short ref the assistant is given for a resource names it too.
+    const ref = `#${subject.replace(/^(atomic:|did:ad:)/, '').slice(0, 10)}`;
+    const byRef = await runShell(store, `cat ${ref} | jq -r .name`, { drive });
+    expect(byRef.stdout).toBe('Plans 2027\n');
   }, 60_000);
 
   it('the commands a model is told about are the shell\u2019s own', async () => {

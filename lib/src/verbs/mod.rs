@@ -29,7 +29,7 @@ pub use args::{help, run, HELP, VERBS};
 pub use async_trait::async_trait;
 pub use call::{build_args, call, call_body, list_exports};
 #[cfg(feature = "db")]
-pub use db::{changes_sharing, CommitGate, DbBackend, Exports, LocalStore};
+pub use db::{changes_sharing, expand_refs, CommitGate, DbBackend, Exports, LocalStore};
 pub use history::{iso_time, log, parse_version, revert, versions, Version};
 #[cfg(feature = "shell")]
 pub use host::{tool_description, ShellHost};

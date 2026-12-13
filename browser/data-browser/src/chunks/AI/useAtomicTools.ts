@@ -1,5 +1,4 @@
 import { ensureOntologyFromJsonSchema, findSchemas } from './schemaTools';
-import { updateTableRows } from './updateTableRows';
 // @wc-ignore-file
 import { websiteTools } from '@chunks/Website/websiteTools';
 import { useAppSetup } from '../../components/AppSetup/AppSetupProvider';
@@ -7,20 +6,13 @@ import { listAppSetups } from '../../components/AppSetup/registry';
 import { previewEventSchema, previewTrigger } from './previewTrigger';
 import {
   core,
-  dataBrowser,
-  createResourceFromCompact,
   expandSubject,
   getClassesOnDrive,
-  queryResources,
-  readResourceCompact,
   semanticSearch,
   server,
-  setResourceProperty,
   shortenRefsDeep,
   shortenSubject,
-  toClassObject,
   useStore,
-  type JSONValue,
   type Resource,
 } from '@tomic/react';
 import {
@@ -76,7 +68,6 @@ import {
 } from '@tomic/table-page/TablePage/tableOps';
 import { TABLE_TEMPLATES } from '@tomic/table-page/TablePage/tableTemplates';
 import { useDocumentEditAgent } from './documentEditAgent';
-import { getClassContextForAgent } from './resourceContextProviders';
 import type { AIModelIdentifier } from './types';
 import {
   buildDashboardFromSpec,
@@ -98,17 +89,12 @@ import { guardStoreForTools } from './toolSubjectPolicy';
 export const TOOL_NAMES = {
   SH: 'sh',
   SEMANTIC_SEARCH: 'semantic_search',
-  QUERY: 'query',
-  GET_ATOMIC_RESOURCE: 'get_atomic_resource',
   READ_FILE_RESOURCE: 'read_file_resource',
-  GET_SCHEMA: 'get_schema',
   FIND_SCHEMA: 'find_schema',
   ENSURE_ONTOLOGY: 'ensure_ontology',
-  EDIT_ATOMIC_RESOURCE: 'edit_atomic_resource',
   EDIT_DOCUMENT_RESOURCE: 'edit_document_resource',
   CHANGE_THEME: 'change_theme',
   NAVIGATE_TO_RESOURCE: 'navigate_to_resource',
-  CREATE_RESOURCE: 'create_resource',
   CREATE_TABLE: 'create_table',
   IMPORT_CSV_TO_TABLE: 'import_csv_to_table',
   CREATE_FORM: 'create_form',
@@ -147,6 +133,13 @@ export const TOOL_NAMES = {
   CREATE_APP: 'create_app',
   DESCRIBE_APP: 'describe_app',
   UPDATE_APP: 'update_app',
+  // No longer tools: `sh` took their place. Chats from before still hold
+  // their calls, which the chat keeps titling.
+  QUERY: 'query',
+  GET_ATOMIC_RESOURCE: 'get_atomic_resource',
+  GET_SCHEMA: 'get_schema',
+  EDIT_ATOMIC_RESOURCE: 'edit_atomic_resource',
+  CREATE_RESOURCE: 'create_resource',
 } as const;
 
 /**
@@ -564,11 +557,10 @@ export function useAtomicMCPTools({
 
   const { describe_website, ...websiteWriteTools } = websiteTools(store, drive);
 
-  // The agent shell of `atomic_lib`, where the local database can run it
-  // (not in the Flutter app's page, which has no database of its own). It
-  // reads only that database, as the signed-in agent, so it needs no guard
-  // on the subjects a model passes. An edit is held for review like the
-  // other tools' edits.
+  // The agent shell of `atomic_lib`: the one tool that reads and changes
+  // data. It runs in the local database as the signed-in agent, so it needs
+  // no guard on the subjects a model passes. An edit is held for review like
+  // the other tools' edits.
   const shellTool = (write: boolean) =>
     tool({
       description: shellToolDescription(write),
@@ -582,6 +574,9 @@ export function useAtomicMCPTools({
       }),
       execute: async ({ script }) => {
         try {
+          // The database opens after sign-in; a first question can be early.
+          if (!canRunShell(ownStore)) await ownStore.waitForClientDb();
+
           return shellResultText(
             await runShell(ownStore, script, {
               drive,
@@ -595,11 +590,10 @@ export function useAtomicMCPTools({
         }
       },
     });
-  const shell = canRunShell(ownStore);
 
   const tools = {
     read: {
-      ...(shell ? { [TOOL_NAMES.SH]: shellTool(false) } : {}),
+      [TOOL_NAMES.SH]: shellTool(false),
       ...derivedReadTools,
       describe_website,
       [TOOL_NAMES.SEMANTIC_SEARCH]: tool({
@@ -639,135 +633,9 @@ export function useAtomicMCPTools({
           ),
         strict: true,
       }),
-      [TOOL_NAMES.QUERY]: tool({
-        description:
-          'Perform a query based on one or more properties. Use this to find resources with specific values for properties. When you pass `class`, the where/select entries accept compact property shortnames and tag names (e.g. class: "deal", where: [{property: "status", value: "Lead"}]) and an isA filter is added automatically. Without `class`, properties must be full URLs. **NOTE**: The results are not sorted!',
-        inputSchema: z.object({
-          description: z
-            .string()
-            .describe(
-              'A short one sentence description of the query to tell the user what you are doing. For example: "Looking for todo\'s" or "Searching for data about x',
-            ),
-          class: z
-            .string()
-            .optional()
-            .describe(
-              'Class to query instances of, as a shortname (e.g. "deal") or full URL. Scopes shortname resolution for where/select and adds the isA filter.',
-            ),
-          select: z
-            .array(z.string())
-            .describe(
-              'A list of properties to include in the result. Kind of like a SELECT statement in a SQL query. By default only the subject and title are included. Shortnames allowed when `class` is set.',
-            )
-            .optional(),
-          where: z
-            .array(z.object({ property: z.string(), value: z.any() }))
-            .describe(
-              'A list of query filters. With `class` set, use shortnames and tag names: [{property: "status", value: "Lead"}]. Otherwise use full property URLs: [{property: "https://atomicdata.dev/properties/name", value: "John Doe"}]',
-            ),
-          limit: z
-            .number()
-            .describe('The max number of results to return. Default is 30.')
-            .default(30),
-        }),
-        execute: async ({ select, where, limit, class: classRef }) => {
-          try {
-            return shortenRefsDeep(
-              await queryResources(store, drive, {
-                class: classRef,
-                where: where as { property: string; value: JSONValue }[],
-                select,
-                limit,
-              }),
-            );
-          } catch (error) {
-            return `Error running query: ${error}`;
-          }
-        },
-      }),
-      [TOOL_NAMES.GET_ATOMIC_RESOURCE]: tool({
-        description:
-          'Retrieve specific resources from the Atomic Data Database by their subjects. Returns compact JSON-AD: shortname keys, tag values by name, plus a one-line `_schema` signature per class — the same compact form the write tools accept.',
-        inputSchema: z.object({
-          subjects: z
-            .array(z.string())
-            .describe('List of subjects (URL) of the resources to retrieve'),
-          includeCommitData: z
-            .boolean()
-            .describe(
-              'Whether to include commit subject in the result. a commit includes the author, and timestamp.',
-            ),
-        }),
-        execute: async ({
-          subjects,
-          includeCommitData,
-        }: {
-          subjects: string[];
-          includeCommitData: boolean;
-        }) => {
-          try {
-            const result: Record<string, unknown> = {};
-
-            for (const subjectOrRef of subjects) {
-              const subject = expandSubject(subjectOrRef);
-              let entry: Record<string, unknown>;
-
-              try {
-                entry = await readResourceCompact(store, subject, {
-                  includeCommitData,
-                });
-              } catch (error) {
-                result[subject] = `Error: ${(error as Error).message}`;
-                continue;
-              }
-
-              const res = await store.getResource(subject);
-
-              // Class-specific view context: documents get _documentContent,
-              // tables/chatrooms/folders/ontologies get a _view block — the
-              // same expansion attached-resource context uses.
-              const classContext = await getClassContextForAgent(
-                store,
-                res,
-                entry,
-              );
-
-              if (classContext) {
-                entry._view = classContext;
-              }
-
-              result[subject] = entry;
-            }
-
-            return shortenRefsDeep(result);
-          } catch (error) {
-            return `Error getting atomic resource: ${error}`;
-          }
-        },
-        strict: true,
-      }),
-      [TOOL_NAMES.GET_SCHEMA]: tool({
-        description:
-          'Get the schema of a specific class on this AtomicServer, including its properties. Useful when creating or editting resources and you need to know what properties to use.',
-        inputSchema: z.object({
-          subject: z
-            .string()
-            .describe('The subject of the class to get the schema for.'),
-        }),
-        execute: async ({ subject }) => {
-          try {
-            return shortenRefsDeep(
-              await toClassObject(expandSubject(subject), store),
-            );
-          } catch (error) {
-            return `Error getting schema: ${error}`;
-          }
-        },
-        strict: true,
-      }),
       [TOOL_NAMES.FIND_SCHEMA]: tool({
         description:
-          'Search the classes (schemas) on the current drive, including its default ontology, by words. Returns for each match the class subject, its ontology and the class as a JSON Schema (properties, required, constraints like enum and minimum). ALWAYS call this before making a new schema and reuse a class that fits instead of creating a duplicate. An empty query lists every class. Use `get_schema` for the full property details of one class.',
+          'Search the classes (schemas) on the current drive, including its default ontology, by words. Returns for each match the class subject, its ontology and the class as a JSON Schema (properties, required, constraints like enum and minimum). ALWAYS call this before making a new schema and reuse a class that fits instead of creating a duplicate. An empty query lists every class.',
         inputSchema: z.object({
           query: z
             .string()
@@ -819,7 +687,7 @@ export function useAtomicMCPTools({
       }),
       [TOOL_NAMES.DESCRIBE_TABLE]: tool({
         description:
-          "Read a table's full configuration: its row class, every column (with datatype and select options) and every view's settings — kind, sort, filters, visible columns, computed columns, totals and breakdown. Use this before changing a view with configure_view, instead of guessing. get_schema covers the class but not the views.",
+          "Read a table's full configuration: its row class, every column (with datatype and select options) and every view's settings — kind, sort, filters, visible columns, computed columns, totals and breakdown. Use this before changing a view with configure_view, instead of guessing.",
         inputSchema: z.object({
           table: z.string().describe('Subject (or #ref) of the table.'),
         }),
@@ -899,86 +767,12 @@ export function useAtomicMCPTools({
     },
     write: {
       // Replaces the read-only one when the agent may also write.
-      ...(shell ? { [TOOL_NAMES.SH]: shellTool(true) } : {}),
+      [TOOL_NAMES.SH]: shellTool(true),
       ...derivedWriteTools,
-      update_table_rows: tool({
-        description:
-          'Patch multiple existing rows of one table in one call. Each row has subject and values (property shortnames or full property subjects, with normal compact values including File refs). Use add_table_columns once first if needed. Does not publish websites. Rows are saved individually; completed rows are reported if a later row fails, so retry only the remaining rows.',
-        inputSchema: z.object({
-          table: z.string(),
-          rows: z
-            .array(
-              z.object({
-                subject: z.string(),
-                values: z.record(
-                  z.string(),
-                  z.union([
-                    z.string(),
-                    z.number(),
-                    z.boolean(),
-                    z.array(z.string()),
-                  ]),
-                ),
-              }),
-            )
-            .min(1)
-            .max(200),
-        }),
-        execute: ({ table, rows }) =>
-          updateTableRows(store, table, rows, onResourceEdited),
-      }),
-      [TOOL_NAMES.EDIT_ATOMIC_RESOURCE]: tool({
-        description:
-          'Change a property on a resource. The property accepts a compact shortname (resolved against the resource\'s class, e.g. "status") or a full property URL. Select/tag values accept tag names.',
-        inputSchema: z.object({
-          subject: z.string().describe('The subject of the resource to edit'),
-          property: z
-            .string()
-            .describe(
-              'The property to change: a shortname from the resource schema, or a full property URL',
-            ),
-          value: z
-            .union([z.string(), z.number(), z.boolean(), z.array(z.string())])
-            .describe('The new value of the property'),
-        }),
-        execute: async ({ subject: subjectOrRef, property, value }) => {
-          let subject = subjectOrRef;
-
-          try {
-            subject = expandSubject(subjectOrRef);
-          } catch (error) {
-            return `Error changing property ${property} on resource ${subjectOrRef}: ${error}`;
-          }
-
-          const resource = await store.getResource(subject);
-          const originalResource = resource.clone();
-
-          try {
-            const { property: resolvedProperty, value: coerced } =
-              await setResourceProperty(store, subject, property, value, {
-                // The person reviews assistant edits before they are saved.
-                save: false,
-              });
-
-            // Notify parent component about the edited resource
-            onResourceEdited?.(originalResource);
-
-            const propertyEcho =
-              resolvedProperty === property
-                ? property
-                : `${property} (${resolvedProperty})`;
-
-            return `Changed property ${propertyEcho} on resource ${subject} to ${JSON.stringify(coerced)}`;
-          } catch (error) {
-            return `Error changing property ${property} on resource ${subject}: ${error}`;
-          }
-        },
-        strict: true,
-      }),
       [TOOL_NAMES.EDIT_DOCUMENT_RESOURCE]: tool({
-        description: `Use this tool to edit the rich-text body of a resource: a document-v2, or a meeting (its agenda, notes or minutes). Any resource that shows a \`_documentContent\` field can be edited with it.
+        description: `Use this tool to edit the rich-text body of a resource: a document-v2, or a meeting (its agenda, notes or minutes). Any resource that has a body (\`cat --text\` prints one, or it shows a \`_documentContent\` field) can be edited with it.
 
-The current body is available from \`get_atomic_resource\` (or the attached resource) as \`_documentContent\` (TipTap XML). Use that as the source of truth for existing text and structure.
+Read the current body first: \`cat --text SUBJECT\` in \`sh\` prints it as Markdown, and an attached resource shows it as \`_documentContent\` (TipTap XML). Use that as the source of truth for existing text and structure.
 
 A simple model will use it to apply the edit to the document. You should make it clear what the edit is but still make sure not to write too much unchanged text.
 The edit should be specified using an XML like syntax: include context in a \`<unchanged-text>\` tag, and the change in an \`<edit>\` tag.
@@ -1046,71 +840,6 @@ NEVER omit spans of pre-existing text without using the \`<unchanged-text>\` ele
         },
         strict: true,
       }),
-      [TOOL_NAMES.CREATE_RESOURCE]: tool({
-        description: `Create one or more new resources from compact JSON-AD. Give "@class" as the class URL. To create a document use "@class": "${dataBrowser.classes.documentV2}" (a document-v2, the only kind edit_document_resource can fill; ${dataBrowser.classes.document} is an old kind without an editable body). Provide one object, or an ARRAY of objects to create many resources (e.g. table rows) in a single call — always prefer one batched call over multiple calls. Each object needs "@class" (the class URL) and "@parent" (subject), plus property shortnames as keys, e.g. {"@class": "<class URL>", "@parent": "did:ad:…", "name": "Acme", "status": "Lead"}. Full property URLs also work as keys. DO NOT include an @id, it is auto generated.`,
-        inputSchema: z.object({
-          jsonAD: z
-            .string()
-            .describe(
-              'A compact JSON-AD object, or an array of them to create multiple resources at once. Each must include "@class" and "@parent". DO NOT include an @id as this is auto generated.',
-            ),
-        }),
-        execute: async ({ jsonAD }) => {
-          const createOne = (data: Record<string, JSONValue>) =>
-            createResourceFromCompact(store, drive, data);
-
-          let data: unknown;
-
-          try {
-            data = JSON.parse(jsonAD);
-          } catch (err) {
-            return `Error creating resource: ${err}`;
-          }
-
-          if (!Array.isArray(data)) {
-            try {
-              const { subject, resolved, classes } = await createOne(
-                data as Record<string, JSONValue>,
-              );
-
-              // The echoed resolution map makes silent misresolution visible.
-              // The subject stays at the very end of the message; callers
-              // parse it from there.
-              const resolvedLine =
-                Object.keys(resolved).length > 0
-                  ? `Resolved properties: ${JSON.stringify(resolved)}\n`
-                  : '';
-
-              // The class it really got: a document that came out as another
-              // class cannot be edited, and the model should see that here.
-              return `${resolvedLine}Class: ${classes.join(', ')}\nCreated new resource with subject ${shortenSubject(subject)}`;
-            } catch (err) {
-              return `Error creating resource: ${err}`;
-            }
-          }
-
-          const created: string[] = [];
-          const errors: string[] = [];
-          const resolved: Record<string, string> = {};
-
-          for (const [index, item] of data.entries()) {
-            try {
-              const result = await createOne(item as Record<string, JSONValue>);
-              created.push(shortenSubject(result.subject));
-              Object.assign(resolved, result.resolved);
-            } catch (err) {
-              errors.push(`Item ${index}: ${err}`);
-            }
-          }
-
-          return {
-            created,
-            ...(Object.keys(resolved).length > 0 ? { resolved } : {}),
-            ...(errors.length > 0 ? { errors } : {}),
-          };
-        },
-        strict: true,
-      }),
       [TOOL_NAMES.CONFIGURE_VIEW]: tool({
         description:
           'Change an existing view in place: its kind, sort, filters, which columns it shows and in what order, its computed columns, its totals and their breakdown. Only the fields you pass are touched — everything else the view already has keeps working, so this is safe to call repeatedly while building something up. Read the current state with describe_table first.',
@@ -1151,7 +880,7 @@ NEVER omit spans of pre-existing text without using the \`<unchanged-text>\` ele
       }),
       [TOOL_NAMES.ADD_TABLE_COLUMNS]: tool({
         description:
-          "Add columns to an existing table. Creates the properties on the row class AND makes them visible in the views that keep an explicit column list — a column missing from that list is hidden, so adding a property alone is not enough. Returns each new column's property subject (and tag subjects for select columns), so no get_schema call is needed afterwards.",
+          "Add columns to an existing table. Creates the properties on the row class AND makes them visible in the views that keep an explicit column list — a column missing from that list is hidden, so adding a property alone is not enough. Returns each new column's property subject (and tag subjects for select columns), so no schema lookup is needed afterwards.",
         inputSchema: z.object({
           table: z.string().describe('Subject (or #ref) of the table.'),
           columns: z
@@ -2016,7 +1745,7 @@ NEVER omit spans of pre-existing text without using the \`<unchanged-text>\` ele
       }),
       [TOOL_NAMES.CREATE_TABLE]: tool({
         description:
-          'Check list_table_templates FIRST — a template that fits brings tested columns and views with it, and adapting one is both less work and a better result than deriving the same thing from scratch. Use this when none fits. Create a fully-configured table in ONE call: its row Class, all columns, any saved views (table, kanban, calendar or timer) including their computed columns, and optionally its initial rows. Prefer this over creating the class, properties, table and rows separately with create_resource. The response contains everything needed for follow-up work — the table subject, and per column its property subject plus (for select columns) each tag option subject — so you never need get_schema afterwards.',
+          'Check list_table_templates FIRST — a template that fits brings tested columns and views with it, and adapting one is both less work and a better result than deriving the same thing from scratch. Use this when none fits. Create a fully-configured table in ONE call: its row Class, all columns, any saved views (table, kanban, calendar or timer) including their computed columns, and optionally its initial rows. Prefer this over creating the class, properties, table and rows separately. The response contains everything needed for follow-up work — the table subject, and per column its property subject plus (for select columns) each tag option subject — so you never need to look the schema up afterwards.',
         inputSchema: z.object({
           name: z.string().describe('The display name of the table.'),
           parent: z
@@ -2049,7 +1778,7 @@ NEVER omit spans of pre-existing text without using the \`<unchanged-text>\` ele
             .array(z.record(z.string(), z.any()))
             .optional()
             .describe(
-              'Optional initial rows to insert, created in this same call. Each row is an object mapping column name → value, plus \'name\' for the row title. For \'select\' columns use the tag option name, e.g. { "name": "Acme Corp", "Status": "Lead" }. Prefer this over separate create_resource calls.',
+              'Optional initial rows to insert, created in this same call. Each row is an object mapping column name → value, plus \'name\' for the row title. For \'select\' columns use the tag option name, e.g. { "name": "Acme Corp", "Status": "Lead" }. Prefer this over creating the rows one by one.',
             ),
         }),
         execute: async ({ name, parent, columns, views, rows }) => {
@@ -2091,9 +1820,6 @@ NEVER omit spans of pre-existing text without using the \`<unchanged-text>\` ele
               };
             }
 
-            const tableRef = shortenSubject(result.tableSubject);
-            const classRef = shortenSubject(result.classSubject);
-
             return shortenRefsDeep({
               table: result.tableSubject,
               class: result.classSubject,
@@ -2101,7 +1827,7 @@ NEVER omit spans of pre-existing text without using the \`<unchanged-text>\` ele
               ...(result.rowSubjects.length > 0
                 ? { rows: result.rowSubjects }
                 : {}),
-              addingMoreRows: `Call create_resource with an ARRAY of compact objects (one call for all rows), each with "@parent": "${tableRef}", "@class": "${classRef}", the column names as keys, tag names for select columns, and "name" for the title. createdAt is added automatically. No get_schema needed.`,
+              addingMoreRows: `In sh, pipe one JSON object per row into: create --class ${result.classSubject} --parent ${result.tableSubject} --json -   Keys are the column shortnames (and "name" for the title); a select column takes the tag's name. createdAt is added automatically.`,
             });
           } catch (err) {
             return `Error creating table: ${err}`;

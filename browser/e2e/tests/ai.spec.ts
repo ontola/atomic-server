@@ -472,18 +472,16 @@ test.describe('AI Tools', () => {
       'Create a resource, edit it, then read it back',
     );
 
-    // Each tool call renders a message bubble in the chat as it executes.
-    // The create_resource title is parsed from the jsonAD name property.
+    // Each script renders a message bubble in the chat as it executes, titled
+    // with the model's own description of it.
     await expect(
       page.getByText('Creating AI Test Bookmark').first(),
     ).toBeVisible({ timeout: 15_000 });
 
-    // edit_atomic_resource shows the property title and resource name.
     await expect(
       page.getByText(/Editing.*AI Test Bookmark/).first(),
     ).toBeVisible({ timeout: 10_000 });
 
-    // get_atomic_resource shows "Reading <resource title>".
     await expect(
       page.getByText(/Reading.*AI Test Bookmark/).first(),
     ).toBeVisible({ timeout: 10_000 });
@@ -493,7 +491,7 @@ test.describe('AI Tools', () => {
       page.getByText('Done! I created, edited, and read back the resource.'),
     ).toBeVisible({ timeout: 30_000 });
 
-    // edit_atomic_resource calls onResourceEdited → reportAIEdit → floating button.
+    // The script's edit is held: onResourceEdited → reportAIEdit → floating button.
     const reviewButton = page.getByRole('button', { name: /Review \d+ edit/ });
     await expect(reviewButton).toBeVisible({ timeout: 10_000 });
 

@@ -36,7 +36,10 @@ use crate::{
     hierarchy::check_write,
     runtime::AtomicNode,
     shell::{Files, Limits, Shell},
-    verbs::{changes_sharing, tool_description, CommitGate, DbBackend, LocalStore, ShellHost},
+    verbs::{
+        changes_sharing, expand_refs, tool_description, CommitGate, DbBackend, LocalStore,
+        ShellHost,
+    },
     Commit, Db, Resource, Storelike,
 };
 
@@ -273,7 +276,7 @@ async fn run_script(
         .with_variable("DRIVE", call.drive.as_deref().unwrap_or_default())
         .with_variable("DRIVES", &call.drives.join(" "))
         .with_variable("AGENT", &agent);
-    let result = shell.run(&call.script).await;
+    let result = shell.run(&expand_refs(db, &call.script)).await;
     let files = shell.into_files();
     *SCRATCH.lock().unwrap_or_else(|e| e.into_inner()) = Some((agent, files));
 
@@ -368,6 +371,8 @@ mod tests {
         let subject = Subject::from(created.as_str());
         let resource = device.store.get_resource(&subject).await.unwrap();
         assert_eq!(resource.get(urls::NAME).unwrap().to_string(), "Fennecs");
+        // Stamped as a new resource is everywhere (a table lists its rows by it).
+        assert!(resource.get(urls::CREATED_AT).is_ok());
         assert_eq!(
             resource.get(urls::PARENT).unwrap().to_string(),
             device.drive

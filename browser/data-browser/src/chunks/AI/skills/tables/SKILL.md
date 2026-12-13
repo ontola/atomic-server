@@ -5,8 +5,8 @@
 If the table is already attached to this chat (an `<atomic-context>` block
 with `Row schema:`, `Row class:` and a row sample), you have EVERYTHING needed
 to add or edit rows. Do NOT read the table, its class, its properties, its
-tags, or its rows again — go straight to ONE `create_resource` /
-`update_table_rows` call (or `edit_atomic_resource` for a single cell) using the refs and shortnames from that block.
+tags, or its rows again — go straight to ONE `sh` script (`create` for new
+rows, `set` for cells) using the refs and shortnames from that block.
 
 ## Architecture Overview
 
@@ -16,8 +16,7 @@ A Table resource: The entry point for the user.
 A Class resource: Defines the "schema" or columns of the table. Linked to the table via the table's `classtype` property.
 The Properties: Individual fields used by the Class. These represent the columns of the table.
 
-Reading a table with `get_atomic_resource` returns it in compact form; its
-`classtype` is the row class. Reading is only needed when the table is NOT
+`cat TABLE` in `sh` prints the table; its `classtype` is the row class. Reading is only needed when the table is NOT
 already attached as context.
 
 ## Creating Tables
@@ -124,7 +123,7 @@ on a view:
   or an inventory its total value (a `sum` of a `quantity * price` column). The column has
   to exist on the same view; `configure_view` can name one the view already has.
 
-Only fall back to building a table by hand (multiple `create_resource` calls)
+Only fall back to building a table by hand (`create` in `sh`, one resource at a time)
 when you need something `create_table` can't express. For that lower-level
 recipe read `/creating-tables`.
 
@@ -134,7 +133,7 @@ Before creating a new row class for a table, call `find_schema`: a class for the
 
 - **`describe_table`** — read back the row class, every column (datatype +
   select options) and every view's settings. Do this _before_ changing a view;
-  `get_schema` covers the class but not the views.
+  `cat` of the class covers the class but not the views.
 - **`add_table_columns`** — add columns to the row class. It also appends them to
   the views that keep an explicit column list, which is required: a column
   missing from that list is hidden.
@@ -147,46 +146,34 @@ Before creating a new row class for a table, call `find_schema`: a class for the
   building something up.
 
 Real app-building is iterative: create (or instantiate a template), then add
-columns and configure views. Only drop to `create_resource` for structure these
+columns and configure views. Only drop to `create` in `sh` for structure these
 tools can't express, and read `/creating-tables` first if you do.
 
 ## Adding and modifying rows
 
 Rows are children of the table, instances of the table's `classtype`. Add
-rows with ONE batched `create_resource` call — an array of compact objects:
+rows with ONE `sh` script: one JSON object per line into `create`.
 
-```json
-[
-  {
-    "@class": "<row class ref>",
-    "@parent": "<table ref>",
-    "name": "Acme Corp",
-    "status": "Lead",
-    "value": 50000
-  },
-  {
-    "@class": "<row class ref>",
-    "@parent": "<table ref>",
-    "name": "TechNova",
-    "status": "Qualified"
-  }
-]
+```bash
+create --class <row class> --parent <table> --json - <<'EOF'
+{"name": "Acme Corp", "status": "Lead", "value": 50000}
+{"name": "TechNova", "status": "Qualified"}
+EOF
 ```
 
 - Keys are the row-class shortnames from the schema line; select values are
-  tag names. Never call `create_resource` once per row.
-- `createdAt` is added automatically when the parent is a table (rows only
-  appear in the table once it is set; it drives the default sort order).
-- Edit a single cell with `edit_atomic_resource` (shortname + tag name work).
-- For several existing rows, use `update_table_rows` once with `table` and
-  `rows: [{subject, values: {shortname: value}}]`. File subjects/refs work as
-  values for File columns. If a column is missing, call `add_table_columns`
-  once before the batch. The result lists completed rows; saves are per row,
-  so inspect a failing row and do not repeat already completed edits.
+  tag names. Never run one script per row.
+- `createdAt` is added automatically (rows only appear in the table once it
+  is set; it drives the default sort order).
+- Edit a cell with `set ROW status=Done` (shortname + tag name work). For
+  several rows, loop in one script:
+  `query --class <row class> --parent <table> --where status=Lead | jq -r '.["@id"]' | while read row; do set "$row" status=Qualified; done`.
+  If a column is missing, call `add_table_columns` once before the script.
+  The person is shown each edit to keep or undo.
 
-To list rows use `query` with the row class:
-`{"class": "<row class ref or shortname>", "where": [...]}` — filters accept
-shortnames and tag names (e.g. `{"property": "status", "value": "Done"}`).
+To list rows use `query --class <row class> --parent <table>`, with
+`--where status=Done` to filter (shortnames and tag names work) and
+`| jq` to pick fields or count.
 Keep in mind that a table might have a huge amount of rows, so it might not
 always be preferable to load them all if you're looking for something.
 

@@ -12,8 +12,8 @@ import { isCsvFile } from './csvImport';
 
 /**
  * Processes atomic resources from context. Each attached resource is rendered
- * in compact JSON-AD with its `_schema` lines (mirroring get_atomic_resource
- * results), and tables additionally expand into their row-class schema, row
+ * in compact JSON-AD with its `_schema` lines (as the typed tools answer
+ * too), and tables additionally expand into their row-class schema, row
  * count, and a compact row sample — so the model can act on "this table"
  * without discovery tool calls.
  */

@@ -63,7 +63,7 @@ export const SHELL_COMMANDS = `  ls [SUBJECT]                            what is
 /** What a model is told about the shell tool. `write`: whether scripts may change data. */
 export function shellToolDescription(write: boolean): string {
   const rights = write
-    ? 'Changes are made as the person. An edit to an existing resource is shown to the person to keep or undo; a new resource is saved at once. A script cannot delete or change who has access: use the tools for that.'
+    ? 'Changes are made as the person. An edit to an existing resource is shown to the person to keep or undo; a new resource is saved at once. A script cannot delete or change who has access: use the tools for that. A select column takes a tag by its name (status=Lead). A short ref like #QyJIHE1k works wherever a subject does.'
     : 'Scripts here only read: the commands that change data are refused.';
 
   return `Runs a bash script against the person's data and returns what it printed, with the exit code when it is not 0. ${rights}
@@ -118,7 +118,9 @@ export async function runShell(
   const agent = store.getAgent();
 
   if (!db) {
-    throw new Error('Scripts need the local database, which is not open here.');
+    throw new Error(
+      'Scripts need the local database, which is turned off or not open in this app (Settings, Sync, Developer, Local database).',
+    );
   }
 
   if (!agent?.subject) throw new Error('Sign in to run a script.');

@@ -706,3 +706,22 @@ async fn a_tag_is_set_and_queried_by_its_name() {
         refused.output
     );
 }
+
+/// The assistant is given short refs for subjects; a script may use them.
+#[tokio::test]
+async fn a_short_ref_in_a_script_is_the_subject_it_stands_for() {
+    let world = world("verbs_refs").await;
+    let drive = &world.drive;
+    let body = drive.split(':').next_back().unwrap();
+    let short = &body[..8];
+    let script = format!("cat #{short} | jq -r .name # the drive, #nosuchref1\necho a#{short}");
+    let expanded = super::expand_refs(&world.db, &script);
+    assert_eq!(
+        expanded,
+        format!("cat {drive} | jq -r .name # the drive, #nosuchref1\necho a#{short}")
+    );
+    assert_eq!(
+        ok(&world, &world.owner, &expanded).await,
+        format!("Work\na#{short}\n")
+    );
+}

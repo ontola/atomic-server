@@ -45,6 +45,7 @@ export interface AiToolDescription {
  * is dropped from the list and refused when called.
  */
 export const EMBED_TOOL_DENYLIST: Record<string, string> = {
+  sh: 'The app runs scripts itself, on its own store (the bridge’s run_shell); the page has no database to run them on.',
   navigate_to_resource:
     'Navigates the web app to a page; the app has no such page to move.',
   open_share_settings:

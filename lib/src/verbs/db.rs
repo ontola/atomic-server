@@ -219,6 +219,45 @@ pub async fn changes_sharing(db: &Db, commit: &Commit) -> AtomicResult<bool> {
     Ok(is_drive && [urls::PARENT, urls::DRIVE_PROP].into_iter().any(changes))
 }
 
+/// A script with the short refs an assistant is given (`#<start of a
+/// subject>`, see `browser/lib/src/subject-refs.ts`) written out as the
+/// subjects this store holds. In bash a word that starts with `#` is a
+/// comment, so a ref has to be gone before the shell reads the script. Only
+/// a `#` at the start of a word, followed by eight or more characters of a
+/// subject that is stored here, is replaced; a comment stays a comment.
+pub fn expand_refs(db: &Db, script: &str) -> String {
+    let is_ref = |c: char| c.is_ascii_alphanumeric() || c == '_' || c == '-';
+    let mut out = String::with_capacity(script.len());
+    let mut rest = script;
+    let mut before = ' ';
+    while let Some(at) = rest.find('#') {
+        let (head, tail) = rest.split_at(at);
+        out.push_str(head);
+        before = head.chars().next_back().unwrap_or(before);
+        let body: String = tail[1..].chars().take_while(|c| is_ref(*c)).collect();
+        let subject = (body.len() >= 8 && (before.is_whitespace() || "=('\"".contains(before)))
+            .then(|| {
+                ["atomic:", "did:ad:"]
+                    .iter()
+                    .find_map(|scheme| db.subject_with_prefix(&format!("{scheme}{body}")))
+            })
+            .flatten();
+        match subject {
+            Some(subject) => {
+                out.push_str(&subject);
+                rest = &tail[1 + body.len()..];
+            }
+            None => {
+                out.push('#');
+                rest = &tail[1..];
+            }
+        }
+        before = '#';
+    }
+    out.push_str(rest);
+    out
+}
+
 /// The verbs against a [`Db`], as one agent.
 pub struct DbBackend<'a> {
     store: LocalStore<'a>,

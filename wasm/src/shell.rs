@@ -17,7 +17,7 @@ use atomic_lib::{
     agents::{Agent, HeldKey, KeyHolder},
     errors::AtomicResult,
     shell::{Files, Limits, Shell},
-    verbs::{changes_sharing, CommitGate, DbBackend, ShellHost},
+    verbs::{changes_sharing, expand_refs, CommitGate, DbBackend, ShellHost},
     Commit, Db, Storelike,
 };
 use wasm_bindgen::prelude::*;
@@ -168,7 +168,7 @@ impl ClientDb {
             .with_variable("DRIVE", drive.as_deref().unwrap_or_default())
             .with_variable("DRIVES", drives.as_deref().unwrap_or_default())
             .with_variable("AGENT", agent);
-        let result = shell.run(script).await;
+        let result = shell.run(&expand_refs(db, script)).await;
         let files = shell.into_files();
         SCRATCH.with(|kept| *kept.borrow_mut() = Some((agent.to_string(), files)));
 

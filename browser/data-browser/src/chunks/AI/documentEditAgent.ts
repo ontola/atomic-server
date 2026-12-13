@@ -241,7 +241,7 @@ export async function runDocumentEdit(
   if (!hasDocumentContent(resource)) {
     const classes = await getClassNames(resource, store);
 
-    return `Error: Resource ${subject} has no editable document content: it is ${classes ? `a ${classes}` : 'not a known class'}, and only a document-v2 or a meeting has a body. To write a document, create one with create_resource using "@class": "${dataBrowser.classes.documentV2}" and edit that.`;
+    return `Error: Resource ${subject} has no editable document content: it is ${classes ? `a ${classes}` : 'not a known class'}, and only a document-v2 or a meeting has a body. To write a document, create one in sh (create --class ${dataBrowser.classes.documentV2} --parent SUBJECT name=TITLE) and edit that.`;
   }
 
   const model = getModel(editModel);
