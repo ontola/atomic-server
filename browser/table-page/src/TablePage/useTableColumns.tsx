@@ -64,6 +64,8 @@ type UseTableColumnsReturnType = {
   columns: TableColumn[];
   /** Every property of the table's class (for the column-visibility menu). */
   allColumns: Property[];
+  /** The class's current property list has not been resolved into columns yet. */
+  columnsLoading: boolean;
   reorderColumns: (
     sourceIndex: number,
     destinationIndex: number,
@@ -110,8 +112,10 @@ export function useTableColumns(
   const [classConstraints] = useValue(tableClass, core.properties.constraints);
   const constraintsKey = JSON.stringify(classConstraints ?? null);
 
+  const propsKey = [...requiredProps, ...recommendedProps].join('\n');
   const [loaded, setLoaded] = useState<{
     subject: string;
+    propsKey: string;
     properties: Property[];
   }>();
   const allColumns =
@@ -150,6 +154,7 @@ export function useTableColumns(
 
         setLoaded({
           subject: tableClass.subject,
+          propsKey: props.join('\n'),
           properties: results
             .filter(result => result.status === 'fulfilled')
             .map(result =>
@@ -263,5 +268,13 @@ export function useTableColumns(
     [visibleSubjects, setViewColumns],
   );
 
-  return { columns, allColumns, reorderColumns, hideColumn, showColumn };
+  return {
+    columns,
+    allColumns,
+    columnsLoading:
+      loaded?.subject !== tableClass.subject || loaded.propsKey !== propsKey,
+    reorderColumns,
+    hideColumn,
+    showColumn,
+  };
 }

@@ -101,7 +101,10 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-async function setup(activeView?: string) {
+async function setup(
+  activeView?: string,
+  initial: Partial<ReturnType<typeof useTableData>> = {},
+) {
   const { store, posted } = await testStore({ connect: false });
   stores.push(store);
   const tableClass = await store.newResource({
@@ -211,6 +214,9 @@ async function setup(activeView?: string) {
     reorderColumns: async () => undefined,
     hideColumn: noop,
     showColumn: noop,
+    columnsLoading: false,
+    schemaLoading: false,
+    ...initial,
   };
   const ui = () => (
     <StoreContext value={store}>
@@ -220,9 +226,11 @@ async function setup(activeView?: string) {
     </StoreContext>
   );
   const { rerender } = render(ui());
-  await screen.findByTestId('row-subject-0');
-  const subject = screen.getByTestId('row-subject-0').textContent!;
-  const row = store.getResourceLoading(subject);
+  const loading = query.current.schemaLoading || !query.current.ready;
+  const subject = loading
+    ? undefined
+    : (await screen.findByTestId('row-subject-0')).textContent!;
+  const row = store.getResourceLoading(subject ?? table.subject);
 
   return {
     store,
@@ -339,3 +347,24 @@ it.each(['filter', 'sort'])(
     expect((cell(2).querySelector('input') as HTMLInputElement).value).toBe('');
   },
 );
+
+it('shows one loader until the schema and the first rows land, then keeps the grid', async () => {
+  // It used to draw the grid with no columns, an empty entry row and a
+  // "Loading" row, under view tabs named "...".
+  const { change } = await setup(undefined, {
+    schemaLoading: true,
+    ready: false,
+  });
+  expect(screen.queryByRole('grid')).toBeNull();
+  expect(screen.getByRole('status')).toBeTruthy();
+
+  change({ schemaLoading: false });
+  expect(screen.queryByRole('grid')).toBeNull();
+
+  change({ ready: true });
+  expect(await screen.findByRole('grid')).toBeTruthy();
+
+  // A later re-query or a new column loading keeps the grid on screen.
+  change({ ready: false, schemaLoading: true });
+  expect(screen.getByRole('grid')).toBeTruthy();
+});
