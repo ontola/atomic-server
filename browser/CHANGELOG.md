@@ -9,6 +9,7 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 - Opening a drive before it becomes active now lists its children and counts its standard folders in the displayed drive.
 
 - The class picker (for example "Resource type" of a new Relation column) also searches your other drives, so a table's row class is found when it lives in another drive than the one selected in the sidebar. Your own classes are listed before the built-in atomicdata.dev classes, and with nothing typed they come first in the order of your drives.
+- Comments and chat: the `@` picker lists the drive's people first, as soon as they are found locally, with a person icon; documents from the search are added below when the server answers. The highlighted entry stays the same when they arrive, so Enter picks what is highlighted. A mention that was picked, deleted and picked again stores the last pick. Mentions of `atomic:` subjects link to the resource and show its current name. The first comment in a thread shows right after sending instead of after the server answered. A `mention` notification reads "... mentioned you in ..." and opens the comments panel when it was a comment.
 ## [v0.41.5] - 2026-12-14
 
 - Property names in the row dialog and on a resource page are muted links to the property, without the extra open-in-new-tab icon after each name.

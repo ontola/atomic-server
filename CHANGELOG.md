@@ -12,6 +12,7 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 - Opening a drive before it becomes active now lists its children and counts its standard folders in the displayed drive.
 
 - The class picker (for example "Resource type" of a new Relation column) also searches your other drives, so a table's row class is found when it lives in another drive than the one selected in the sidebar. Your own classes are listed before the built-in atomicdata.dev classes, and with nothing typed they come first in the order of your drives.
+- Comments and chat: mentioning someone with `@` now tells them. The server writes a `mention` Notification into the mentioned person's Inbox ("Mentioned in ...", Dutch "Genoemd in ...", with the message as text) when they can read the message and what it is about, whether or not their app is open; an edit only tells someone it newly names, and `mention` in `mutedNotificationKinds` turns it off. Someone who has no Inbox yet gets one in their private drive, when this server holds it. A drive's events are logged from the commit that shares it, so a mention or an assignment right after an invite is no longer missed before the notifier's next round, and the notifier watches every drive with more than one member.
 ## [v0.41.5] - 2026-12-14
 
 - Removed an unused duplicate lockfile for the desktop app.
