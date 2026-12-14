@@ -7,6 +7,8 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+## [v0.41.5] - 2026-12-14
+
 - Property names in the row dialog and on a resource page are muted links to the property, without the extra open-in-new-tab icon after each name.
 - Right-click on a Kanban card opens the resource menu again. The board on the web is now a sandboxed catalog view, which had no way to ask for the menu; collection views get `collection.openMenu(subject, at)`, and a right-click on a row marked `data-atomic-subject` opens it.
 - A table row's dialog has an Open as page button and a More menu (the resource menu, which now shows above dialogs), an editable title, and the same property list as the resource's page: labels by property name, no border, and two columns whenever the dialog has room, also on a laptop.
@@ -26,6 +28,17 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 - AI assistant: a new tool `sh` runs a small shell script on the data in the browser (`ls`, `cat`, `query`, `search`, `create`, `set`, `remove`, `log`, `revert`, with pipes, `jq` and text commands), so one call can do what took many. Scripts act as the signed-in user and cannot delete, change grants or move a drive. What a script writes is saved at once; an edit to an existing resource is shown in the review as saved, with an Undo that takes back only that edit, as a new version: what you or someone else changed in the resource after it stays. `ClientDb.sh` in the WASM bindings and `runShell` in `@tomic/lib` expose it. The tools it covers are gone from the assistant (`query`, `get_atomic_resource`, `get_schema`, `edit_atomic_resource`, `create_resource`, `update_table_rows`); chats from before still show their calls. A script can name a tag by its name and a resource by the short ref the assistant is given. Without a local database (Settings, Sync, Developer) `sh` says so and the assistant cannot read or change single resources.
 - Flutter app: signing in with an atomic.place account connects to the server where the account's Cloud Server hosts your drives (its enrollments), instead of the first server the device directory (pkarr) named for the drive you had open, which could be `atomicdata.dev`. A server found this way is saved as found, not chosen: on the next start the app asks the account again and moves there, so installs that had picked a server by themselves heal; a server you picked in the server settings is never replaced. The personal drive is now fetched (first, from the connected server, then your devices and pkarr) when you signed in on another drive, so the drive switcher lists all your drives instead of only the one you had open.
 - Flutter app: the assistant has the same `sh`, run on the device's own store through the Rust bridge (`run_shell`), in place of its two built-in read tools. A script's changes are saved at once, show in the open screens and sync like any other edit; it cannot delete or change sharing.
+
+Merged pull requests:
+
+- Tasks: assign anything, done marker, Assigned to me; Kanban #2870
+- Save local edits and their outbox records in one durable write #2929
+- Ship the atomic-server frontend as an xz archive so the crate fits on crates.io #2921
+- Ask before reaching the local network from a hosted page #2918
+- Flutter: connect to the account's Cloud Server after sign-in and show all drives #2924
+- Desktop: stay on the embedded node after sign-in (drives read as not found in 0.41.4) #2920
+- Fix bullet gaps, copied text and list indent in documents; dark Android nav buttons #2917
+- The agent shell for the in-app assistant, in the browser and Flutter #2915
 
 ## [v0.41.4] - 2026-12-13
 

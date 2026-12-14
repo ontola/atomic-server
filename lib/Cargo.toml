@@ -8,7 +8,7 @@ license = "MIT"
 name = "atomic_lib"
 readme = "README.md"
 repository = "https://github.com/ontola/atomic-server"
-version = "0.41.4"
+version = "0.41.5"
 
 
 [dependencies]
