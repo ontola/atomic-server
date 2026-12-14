@@ -6,6 +6,7 @@ import {
   Resource,
   useCollection,
   UseCollectionResult,
+  useCurrentAgent,
   useResource,
   useStore,
   useSubject,
@@ -18,6 +19,7 @@ import { useTableView, UseTableViewResult } from './useTableView.js';
 import { toAggregation } from './tableAggregates.js';
 import { getTableDrive } from './tableDrive.js';
 import { compileViewPredicates } from './viewQuery.js';
+import { quantizedNow } from './tableFiltering.js';
 
 const PAGE_SIZE = 30;
 
@@ -85,7 +87,14 @@ export function useTableData(
       viewEndProp,
     ],
   );
-  const predicates = compileViewPredicates(classSubject, filters, derivedSpecs);
+  const [agent] = useCurrentAgent();
+  const predicates = compileViewPredicates(
+    classSubject,
+    filters,
+    derivedSpecs,
+    quantizedNow(),
+    agent?.subject,
+  );
   const queryValue =
     predicates.classReady && !predicates.hasUnresolved ? resource.subject : '';
   const aggregation = toAggregation(

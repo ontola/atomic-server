@@ -80,4 +80,51 @@ describe('viewClient host transport', () => {
 
     expect(messageListeners(win)).toHaveLength(2);
   });
+
+  it('opens the host resource menu on a right-click on a row', async () => {
+    const win = fakeWindow();
+    const sent = [];
+    const port = {
+      addEventListener() {},
+      start() {},
+      postMessage(message) {
+        sent.push(message);
+      },
+    };
+    vi.stubGlobal('window', win);
+    vi.stubGlobal('__atomicCollectionPort', port);
+    vi.stubGlobal('__atomicHostPort', undefined);
+
+    await import('./viewClient.js');
+    const onContextMenu = win.listeners.find(
+      l => l.type === 'contextmenu',
+    ).listener;
+    const card = { dataset: { kanbanCardSubject: 'urn:row' } };
+    const event = (target, defaultPrevented = false) => ({
+      target,
+      clientX: 12,
+      clientY: 34,
+      defaultPrevented,
+      preventDefault: vi.fn(),
+    });
+    const inCard = {
+      closest: selector => (selector.includes('kanban') ? card : null),
+    };
+    const inTextField = { closest: selector => (selector ? card : null) };
+
+    const right = event(inCard);
+    onContextMenu(right);
+    expect(right.preventDefault).toHaveBeenCalled();
+    expect(sent).toEqual([
+      expect.objectContaining({
+        op: 'collection',
+        args: { action: 'menu', subject: 'urn:row', x: 12, y: 34 },
+      }),
+    ]);
+
+    // A text field keeps the browser's menu; a handled event stays handled.
+    onContextMenu(event(inTextField));
+    onContextMenu(event(inCard, true));
+    expect(sent).toHaveLength(1);
+  });
 });
