@@ -108,18 +108,19 @@ async fn a_resource_round_trips_with_a_real_server_over_iroh_and_websocket() {
         std::process::id()
     )))
     .unwrap();
-    let server = ServerProcess(
-        std::process::Command::new(bin)
+    let start_server = || ServerProcess(
+        std::process::Command::new(&bin)
             .args(["--initialize", "--ip", "127.0.0.1", "--port", &port.to_string()])
             .arg("--data-dir")
             .arg(dir.join("db"))
             .arg("--config-dir")
             .arg(dir.join("config"))
             .stdout(log.try_clone().unwrap())
-            .stderr(log)
+            .stderr(log.try_clone().unwrap())
             .spawn()
             .expect("spawn atomic-server"),
     );
+    let server = start_server();
 
     // The device's agent owns the server's drive, so the Iroh peer serves it
     // everything and the WebSocket accepts its commits.
@@ -228,7 +229,28 @@ async fn a_resource_round_trips_with_a_real_server_over_iroh_and_websocket() {
     assert!(eventually(5, || async { !handle.is_syncing() }).await);
     assert!(!handle.push_pending().await);
     assert_eq!(handle.connected_server().as_deref(), Some(base_url.as_str()));
-    let _ = close_ws_sync().await;
-    set_active_drive(drive_before.to_string()).await.unwrap();
     assert!(arrived, "the bridge's edit never reached the server");
+
+    // No Dart resume or second open: a restarted server must see the edit
+    // made while it was down, and the handle must receive live updates again.
+    set_property(
+        subject.clone(),
+        atomic_lib::urls::DESCRIPTION.into(),
+        "while offline".into(),
+    )
+    .await
+    .unwrap();
+    let _server = start_server();
+    assert!(eventually(45, || async {
+        handle.is_syncing() && server_description(port, &subject).await.as_deref() == Some("while offline")
+    }).await, "the session did not reconnect and drain");
+    let mut second = client.new_resource(&drive).unwrap();
+    second.set_name("After reconnect").unwrap();
+    let second = second.save_remote(client.store()).await.unwrap().to_string();
+    assert!(eventually(15, || async {
+        get_property(second.clone(), atomic_lib::urls::NAME.into()).await.is_ok_and(|v| v.contains("After reconnect"))
+    }).await, "subscription was not restored");
+    close_ws_sync().await.unwrap();
+    assert!(!handle.is_syncing());
+    set_active_drive(drive_before.to_string()).await.unwrap();
 }
