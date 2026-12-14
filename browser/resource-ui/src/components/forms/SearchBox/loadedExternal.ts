@@ -3,6 +3,11 @@ import { core, type Resource } from '@tomic/react';
 /** Built-in ontology origins. The server search already covers these. */
 const BUILT_IN_ORIGINS = ['https://atomicdata.dev'];
 
+/** A class or property of the built-in ontologies, such as `atomicdata.dev/classes/Agent`. */
+export function isBuiltIn(subject: string): boolean {
+  return BUILT_IN_ORIGINS.some(origin => subject.startsWith(`${origin}/`));
+}
+
 function originOf(subject: string): string | undefined {
   try {
     return new URL(subject).origin;

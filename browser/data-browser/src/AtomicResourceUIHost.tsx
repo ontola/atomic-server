@@ -8,6 +8,7 @@ import {
 } from '@tomic/resource-ui/ResourceUIHost';
 import type { AppFrameHostProps } from '@tomic/resource-ui/collectionView';
 import { useSettings } from './helpers/AppSettings';
+import { useAllDrives } from './hooks/useAllDrives';
 import { useViewCatalogUrl } from './helpers/viewCatalogUrl';
 import { useNavigateWithTransition } from './hooks/useNavigateWithTransition';
 import { constructOpenURL, pathToURL } from './helpers/navigation';
@@ -92,7 +93,15 @@ function ErrorFallback({
 
 /** The Atomic shell supplies navigation and integrations; the packages own the complete page and record UI. */
 export function AtomicResourceUIHost({ children }: PropsWithChildren) {
-  const settings = useSettings();
+  const appSettings = useSettings();
+  // Class pickers also search the user's other drives.
+  const allDrives = useAllDrives();
+  const drivesKey = allDrives.join('\n');
+  const settings = useMemo(
+    () => ({ ...appSettings, drives: allDrives }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [appSettings, drivesKey],
+  );
   const viewCatalogUrl = useViewCatalogUrl();
   const navigate = useNavigate();
   const navigateWithTransition = useNavigateWithTransition();

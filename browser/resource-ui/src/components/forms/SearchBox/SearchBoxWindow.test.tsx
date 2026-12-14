@@ -28,7 +28,10 @@ const TIME_ENTRY = `${PAGES}/classes/time-entry`;
 const INVOICE = `${PAGES}/classes/invoice`;
 const LOCAL_CLASS = 'did:ad:local-class';
 
-const fixture = vi.hoisted(() => ({ serverResults: [] as string[] }));
+const fixture = vi.hoisted(() => ({
+  serverResults: [] as string[],
+  searchOpts: undefined as { parents?: string[] } | undefined,
+}));
 
 /**
  * No socket, and no reads. The picker resolves `atomicdata.dev/classes/Class`
@@ -52,7 +55,11 @@ const newStore = () => {
 
 vi.mock('@tomic/react', async importOriginal => ({
   ...(await importOriginal<typeof import('@tomic/react')>()),
-  useServerSearch: () => ({ results: fixture.serverResults }),
+  useServerSearch: (_query: string, opts: { parents?: string[] }) => {
+    fixture.searchOpts = opts;
+
+    return { results: fixture.serverResults };
+  },
 }));
 vi.mock('../hooks/useAvailableSpace', () => ({
   useAvailableSpace: () => ({ above: 1000, below: 1000 }),
@@ -95,14 +102,14 @@ function storeWithFetchedClasses(): Store {
   return store;
 }
 
-function show(store: Store, props: { searchValue: string }) {
+function show(store: Store, props: { searchValue: string; drives?: string[] }) {
   const onSelect = vi.fn();
   const onChange = vi.fn();
   const ui = (searchValue: string) => (
     <StoreContext.Provider value={store}>
       <ThemeProvider
         theme={buildTheme(false, '#1b50d8')}
-        settings={{ drive: DRIVE }}
+        settings={{ drive: DRIVE, drives: props.drives }}
       >
         <SearchBoxWindow
           searchValue={searchValue}
@@ -239,5 +246,49 @@ describe('class picker', () => {
     fireEvent.keyDown(input, { key: 'Enter' });
 
     expect(onSelect).not.toHaveBeenCalled();
+  });
+
+  // A table's row class lives in the drive of that table, which need not be
+  // the drive selected in the sidebar. Searching only the selected drive
+  // found nothing for "medew" while "Medewerker" existed in another drive.
+  it("searches the user's other drives too, before atomicdata.dev", () => {
+    show(newStore(), {
+      searchValue: 'medew',
+      drives: ['did:ad:other', DRIVE],
+    });
+
+    expect(fixture.searchOpts?.parents).toEqual([
+      DRIVE,
+      'did:ad:other',
+      'https://atomicdata.dev',
+    ]);
+  });
+
+  it("lists the built-in classes after the user's own", () => {
+    const subjects = {
+      agent: 'https://atomicdata.dev/classes/Agent',
+      medewerker: LOCAL_CLASS,
+      drive: 'https://atomicdata.dev/classes/Drive',
+      project: 'did:ad:another-class',
+    };
+    const store = newStore();
+
+    for (const [shortname, subject] of Object.entries(subjects)) {
+      for (const resource of new JSONADParser().parse(
+        classJson(subject, shortname, ''),
+        subject,
+      )) {
+        store.addResource(resource);
+      }
+    }
+
+    fixture.serverResults = Object.values(subjects);
+    show(store, { searchValue: '' });
+
+    const order = within(screen.getByTestId('searchbox-results'))
+      .getAllByRole('listitem')
+      .map(li => li.textContent);
+
+    expect(order).toEqual(['medewerker', 'project', 'agent', 'drive']);
   });
 });

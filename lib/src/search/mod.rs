@@ -766,18 +766,40 @@ fn filter_only_hits(
     limit: usize,
     include_trashed: bool,
 ) -> AtomicResult<Vec<SearchHit>> {
-    let mut hits = Vec::new();
     let mut doc_cache: HashMap<DocId, SearchDoc> = HashMap::new();
     let scope_ids: HashSet<DocId> = parents.iter().map(|p| doc_id(p)).collect();
     let mut trash = (!include_trashed).then(|| TrashScreen::new(store, parents));
     let mut subjects: Vec<String> = allowed.into_iter().collect();
     subjects.sort();
+    // With several parents, hits come in the order of `parents`: the class
+    // picker asks for `[drive, other drives…, atomicdata.dev]` and lists the
+    // user's own classes first. That needs every subject's rank, so only a
+    // single scope can stop at `limit`.
+    let ranked = parents.len() > 1;
+    let mut found: Vec<(usize, String)> = Vec::new();
     for subject in subjects {
-        if !parents.is_empty()
-            && !subject_in_parents(store, &subject, parents, &scope_ids, &mut doc_cache)?
-        {
-            continue;
-        }
+        let rank = if ranked {
+            let mut rank = None;
+            for (i, parent) in parents.iter().enumerate() {
+                let one = std::slice::from_ref(parent);
+                let ids = HashSet::from([doc_id(parent)]);
+                if subject_in_parents(store, &subject, one, &ids, &mut doc_cache)? {
+                    rank = Some(i);
+                    break;
+                }
+            }
+            match rank {
+                Some(rank) => rank,
+                None => continue,
+            }
+        } else {
+            if !parents.is_empty()
+                && !subject_in_parents(store, &subject, parents, &scope_ids, &mut doc_cache)?
+            {
+                continue;
+            }
+            0
+        };
         if let Some(trash) = &mut trash {
             // A subject without a search row (no searchable text) is judged
             // from its resource instead.
@@ -791,15 +813,21 @@ fn filter_only_hits(
                 continue;
             }
         }
-        hits.push(SearchHit {
-            subject: Subject::from(subject),
-            score: 1.0,
-        });
-        if hits.len() >= limit {
+        found.push((rank, subject));
+        if !ranked && found.len() >= limit {
             break;
         }
     }
-    Ok(hits)
+    // Stable: alphabetical within each parent.
+    found.sort_by_key(|(rank, _)| *rank);
+    Ok(found
+        .into_iter()
+        .take(limit)
+        .map(|(_, subject)| SearchHit {
+            subject: Subject::from(subject),
+            score: 1.0,
+        })
+        .collect())
 }
 
 fn subject_in_parents(
