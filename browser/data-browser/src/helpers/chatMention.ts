@@ -61,9 +61,7 @@ export const insertMention = (
 /**
  * Turns the recorded `@Label` mentions in `text` into stored markup. An `@`
  * must start the text or follow whitespace and the label must end at the end,
- * whitespace or punctuation. Each recording is used once, the newest first: a
- * mention that was picked, deleted and picked again (perhaps someone else with
- * the same name) is the last pick, not the deleted one. Mentions the user
+ * whitespace or punctuation. Each recording is used once; mentions the user
  * edited or deleted stay plain text.
  */
 export const serializeMentions = (
@@ -75,7 +73,7 @@ export const serializeMentions = (
   for (const m of mentions) {
     const label = plainLabel(m.label);
 
-    if (label) queues.set(label, [m, ...(queues.get(label) ?? [])]);
+    if (label) queues.set(label, [...(queues.get(label) ?? []), m]);
   }
 
   if (queues.size === 0) return text;

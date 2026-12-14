@@ -204,9 +204,6 @@ export interface SendLogMessage {
   /** Pages of this chat the client already knows. */
   pages: string[];
   scope: string;
-  /** Called with a page this send creates, before it is saved, so the chat
-   *  can list it (and the message) without waiting for the server. */
-  onNewPage?: (page: string) => void;
 }
 
 const queues = new WeakMap<Store, Map<string, Promise<unknown>>>();
@@ -234,16 +231,7 @@ export function appendToChatLog(
 
 async function append(
   store: Store,
-  {
-    parent,
-    about,
-    text,
-    replyTo,
-    kind,
-    pages,
-    scope,
-    onNewPage,
-  }: SendLogMessage,
+  { parent, about, text, replyTo, kind, pages, scope }: SendLogMessage,
 ): Promise<string> {
   const candidates = mergePages(store, scope, pages);
   const infos: PageInfo[] = [];
@@ -287,7 +275,6 @@ async function append(
   const key = page.addChatLogEntry(entry);
 
   if (!key) throw new Error('Could not add the message to the chat');
-  onNewPage?.(page.subject);
   await page.save();
   store.notifyResourceManuallyCreated(page);
 

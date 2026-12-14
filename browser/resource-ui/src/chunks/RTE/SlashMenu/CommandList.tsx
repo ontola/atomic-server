@@ -10,6 +10,7 @@ import {
 import { styled } from 'styled-components';
 import { ScrollArea } from '@tomic/ui/components/ScrollArea';
 import type { SuggestionItem } from '../types.js';
+import { useOnValueChange } from '@tomic/ui/helpers/useOnValueChange';
 import { Column } from '@tomic/ui/components/Row';
 import { Spinner } from '@tomic/resource-ui/components/Spinner';
 
@@ -41,17 +42,7 @@ export const CommandList = forwardRef<CommandListRefType, CommandListProps>(
   ({ items, loading = false, command, ownerDocument = document }, ref) => {
     const compId = useId();
 
-    // The selection follows the item, not its position: results that arrive
-    // later (search hits after people) must not move the highlight, or Enter
-    // would pick something else than what is highlighted. When the item is
-    // gone, the first one is selected.
-    const [selectedId, setSelectedId] = useState<string>();
-    const found = items.findIndex(item => item.id === selectedId);
-    const selectedIndex = found === -1 ? 0 : found;
-    const setSelectedIndex = useCallback(
-      (index: number) => setSelectedId(items[index]?.id),
-      [items],
-    );
+    const [selectedIndex, setSelectedIndex] = useState(0);
 
     const selectItem = useCallback(
       (index: number) => {
@@ -63,6 +54,8 @@ export const CommandList = forwardRef<CommandListRefType, CommandListProps>(
       },
       [command, items],
     );
+
+    useOnValueChange(() => setSelectedIndex(0), [items]);
 
     useImperativeHandle(
       ref,
@@ -95,14 +88,7 @@ export const CommandList = forwardRef<CommandListRefType, CommandListProps>(
           return false;
         },
       }),
-      [
-        selectedIndex,
-        setSelectedIndex,
-        items,
-        compId,
-        selectItem,
-        ownerDocument,
-      ],
+      [selectedIndex, items, compId, selectItem, ownerDocument],
     );
 
     return (

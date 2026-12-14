@@ -12,7 +12,6 @@ import {
   isUnread,
   markRead,
   occurredAt,
-  opensComments,
   type NotificationGroup,
 } from '../../helpers/notifications/inbox';
 import { actorName } from '../../helpers/notifications/actorName';
@@ -44,9 +43,9 @@ export function NotificationList(): React.JSX.Element {
     if (!group.about) return;
     navigate(constructOpenURL(group.about));
 
-    void opensComments(store, group.items[0]).then(comments => {
-      if (comments) setPanelOpen('comments', true);
-    });
+    if (group.kind === 'comment') {
+      setPanelOpen('comments', true);
+    }
   };
 
   const markAllRead = () =>
@@ -163,12 +162,6 @@ function Headline({ group }: { group: NotificationGroup }): React.JSX.Element {
       );
     case 'assigned':
       return <>{`${who} assigned ${on} to you`}</>;
-    case 'mention':
-      return count === 1 ? (
-        <>{`${who} mentioned you in ${on}`}</>
-      ) : (
-        <>{`${who}: ${count} mentions of you in ${on}`}</>
-      );
     default:
       return <>{stored}</>;
   }

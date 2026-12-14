@@ -1,11 +1,4 @@
-import {
-  core,
-  useCurrentAgent,
-  useResources,
-  useStore,
-  type Resource,
-} from '@tomic/react';
-import { useDriveMembers } from '@tomic/resource-ui/hooks/useAgentOptions';
+import { useStore } from '@tomic/react';
 import { useEffect, useImperativeHandle, useRef, useState } from 'react';
 import { FaUser } from 'react-icons/fa6';
 import { styled } from 'styled-components';
@@ -16,7 +9,10 @@ import {
 import type { SuggestionItem } from '../../chunks/RTE/types';
 import type { MentionTrigger } from '../../helpers/chatMention';
 import { getIconForClass } from '../../helpers/iconMap';
-import { findMentionSubjects, rankMentions } from '../../helpers/mentionSearch';
+import {
+  findMemberSubjects,
+  findMentionSubjects,
+} from '../../helpers/mentionSearch';
 import { useSettings } from '../../helpers/AppSettings';
 
 export interface ChatMentionPickerHandle {
@@ -32,14 +28,9 @@ interface ChatMentionPickerProps {
 
 const noop = () => undefined;
 
-interface Found {
-  query: string;
-  resources: Resource[];
-}
-
 /**
  * The `@` suggestion list of the chat composer. Same search and list UI as the
- * `@` menu in documents, anchored above the composer. People come first.
+ * `@` menu in documents, anchored above the composer.
  */
 export const ChatMentionPicker = ({
   trigger,
@@ -49,31 +40,42 @@ export const ChatMentionPicker = ({
   const store = useStore();
   const { drive } = useSettings();
   const listRef = useRef<CommandListRefType>(null);
+  const [results, setResults] = useState<{
+    query: string;
+    items: SuggestionItem[];
+  }>();
   const { query } = trigger;
-  // People are the drive's members, read from the store as they load (a
-  // member who just joined appears once their name is in), so they show at
-  // once. The full-text search can take a while; its hits are added below.
-  const [agent] = useCurrentAgent();
-  const memberSubjects = useDriveMembers(
-    drive,
-    core.classes.agent,
-    query,
-  ).filter(subject => query.trim() && subject !== agent?.subject);
-  const memberResources = useResources(memberSubjects);
-  const [found, setFound] = useState<Found>();
 
   useEffect(() => {
     let cancelled = false;
 
-    findMentionSubjects(store, drive, query)
-      .then(subjects => Promise.all(subjects.map(s => store.getResource(s))))
+    Promise.all([
+      findMemberSubjects(store, drive, query).catch(() => [] as string[]),
+      findMentionSubjects(store, drive, query),
+    ])
+      .then(([members, found]) =>
+        Promise.all(
+          [...new Set([...members, ...found])].map(async subject => ({
+            isMember: members.includes(subject),
+            resource: await store.getResource(subject),
+          })),
+        ),
+      )
+      .then(entries => {
+        if (cancelled) return;
+        setResults({
+          query,
+          items: entries.map(({ isMember, resource: r }) => ({
+            id: r.subject,
+            title: r.title,
+            icon: isMember ? FaUser : getIconForClass(r.getClasses()[0]),
+            command: noop,
+          })),
+        });
+      })
       .catch(e => {
         console.error('Mention search failed', e);
-
-        return [];
-      })
-      .then(resources => {
-        if (!cancelled) setFound({ query, resources });
+        if (!cancelled) setResults({ query, items: [] });
       });
 
     return () => {
@@ -81,20 +83,9 @@ export const ChatMentionPicker = ({
     };
   }, [store, drive, query]);
 
-  // Search results for an earlier query are not shown for this one.
-  const loading = found?.query !== query;
-  const members = memberSubjects
-    .map(subject => memberResources.get(subject))
-    .filter((r): r is Resource => !!r);
-  const items: SuggestionItem[] = rankMentions(
-    members,
-    loading ? [] : (found?.resources ?? []),
-  ).map(({ resource: r, isPerson }) => ({
-    id: r.subject,
-    title: r.title,
-    icon: isPerson ? FaUser : getIconForClass(r.getClasses()[0]),
-    command: noop,
-  }));
+  // Results for an earlier query are not shown for this one.
+  const loading = results?.query !== query;
+  const items = loading ? [] : (results?.items ?? []);
 
   useImperativeHandle(handleRef, () => ({
     onKeyDown: key => {
