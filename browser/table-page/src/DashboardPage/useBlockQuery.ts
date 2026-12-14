@@ -2,6 +2,7 @@ import {
   core,
   dataBrowser,
   unknownSubject,
+  useCurrentAgent,
   useResource,
   useString,
   useStore,
@@ -77,6 +78,8 @@ export function useBlockQuery(
   }, [derivedKey, timer, columns, start, end]);
 
   const now = quantizedNow();
+  const [agent] = useCurrentAgent();
+  const me = agent?.subject;
   const predicates = useMemo(
     () =>
       compileViewPredicates(
@@ -87,8 +90,9 @@ export function useBlockQuery(
         ],
         derivedColumns,
         now,
+        me,
       ),
-    [classSubject, viewFiltersKey, blockFiltersKey, derivedColumns, now],
+    [classSubject, viewFiltersKey, blockFiltersKey, derivedColumns, now, me],
   );
   const viewReady = !viewSubject || (view.isReady() && owner === sourceSubject);
   const unavailable =

@@ -39,6 +39,8 @@ interface SearchBoxProps {
   value: string | undefined;
   isA?: string;
   scopes?: string[];
+  /** The drive whose people and resources to search. The open drive by default. */
+  drive?: string;
   allowsOnly?: string[];
   placeholder?: string;
   disabled?: boolean;
@@ -59,6 +61,7 @@ export function SearchBox({
   value,
   isA,
   scopes,
+  drive,
   placeholder,
   disabled,
   className,
@@ -246,6 +249,7 @@ export function SearchBox({
               searchValue={inputValue}
               onChange={setInputValue}
               scopes={scopes}
+              drive={drive}
               isA={isA}
               placeholder={placeholderText}
               triggerRef={triggerRef}

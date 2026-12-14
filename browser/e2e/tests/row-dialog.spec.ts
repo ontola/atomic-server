@@ -1,12 +1,16 @@
 import AxeBuilder from '@axe-core/playwright';
 import { before } from './session-fixtures';
 import { test, expect } from './session-fixtures';
-import { createTableFromDialog, waitForGridInteractive } from './test-utils';
+import {
+  createTableFromDialog,
+  editableTitle,
+  waitForGridInteractive,
+} from './test-utils';
 
 /**
  * The row dialog is where a table row is read and edited as a form (#1796).
- * Its labels are the property names a person gave the columns, clicking one
- * keeps them on the table, and every input is named by its label.
+ * Its labels are the property names a person gave the columns, each a link
+ * to its property, and every input is named by its label.
  *
  * The "Each child in a list should have a unique key" warning that editing a
  * value used to log is caught by the browser-diagnostics fixture: it only
@@ -51,18 +55,19 @@ test.describe('row dialog', () => {
       dialog.locator('label', { hasText: 'Quantity' }),
     ).toBeVisible();
 
-    // A label is not a way off the table.
-    const url = page.url();
-    await dialog.locator('label', { hasText: 'Price' }).click();
-    expect(page.url()).toBe(url);
-    await expect(dialog).toBeVisible();
+    // The name is a link to the property, with no separate icon after it.
+    const boughtLink = bought.getByRole('link', {
+      name: 'Bought',
+      exact: true,
+    });
+    await expect(boughtLink).toHaveAttribute('href', /.+/);
     await expect(
-      dialog.getByRole('link', { name: 'Open Bought in a new tab' }),
-    ).toHaveAttribute('target', '_blank');
+      dialog.getByRole('link', { name: /in a new tab/ }),
+    ).toHaveCount(0);
 
     // Editing the Bought value shows a checkbox named after its label.
     await bought
-      .locator('xpath=ancestor::*[2]')
+      .locator('xpath=ancestor::*[1]')
       .getByTitle('Click to add a value')
       .click();
     await expect(
@@ -78,5 +83,14 @@ test.describe('row dialog', () => {
       body: await page.screenshot(),
       contentType: 'image/png',
     });
+
+    // Following the name opens the property.
+    const url = page.url();
+    await dialog
+      .locator('label', { hasText: 'Price' })
+      .getByRole('link', { name: 'Price', exact: true })
+      .click();
+    await expect.poll(() => page.url()).not.toBe(url);
+    await expect(editableTitle(page)).toHaveText(/^price$/i);
   });
 });

@@ -33,6 +33,10 @@ interface IssueRowProps {
   /** The toggle's words. A task list says "Done" where an issue list says
    *  "Close". */
   closeLabel?: string;
+  /** For a row without a name, such as a message: what to call it. */
+  title?: string;
+  /** Where the title links to, when not the row itself (a message's chat). */
+  linkTo?: string;
 }
 
 /**
@@ -49,9 +53,12 @@ export function IssueRow({
   onToggleClosed,
   meta,
   closeLabel,
+  title: givenTitle,
+  linkTo,
 }: IssueRowProps): JSX.Element {
   const resource = useResource(subject);
-  const [title] = useTitle(resource);
+  const [ownTitle] = useTitle(resource);
+  const title = givenTitle ?? ownTitle;
   // `useResource` re-renders on any change to the row, so plain reads are
   // live: a status flipped from the issue page or by a sync shows up here.
   const status = resource.get(model.property);
@@ -80,7 +87,7 @@ export function IssueRow({
       </StateIcon>
       <Body>
         <TitleLine>
-          <TitleLink subject={subject}>{title}</TitleLink>
+          <TitleLink subject={linkTo ?? subject}>{title}</TitleLink>
           {pills.map(tag => (
             <Tag key={tag} subject={tag} />
           ))}

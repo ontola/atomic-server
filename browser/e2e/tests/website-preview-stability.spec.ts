@@ -35,8 +35,8 @@ test('opening Edit with AI preserves the preview document', async ({
   // straight after the click caught whichever half had rendered. Wait for
   // both ends to be present before reading the order.
   // The website actions sit behind the Advanced toggle, between the always
-  // visible primary actions (Edit, History, Share, Move, Comment, Favorite,
-  // Restore) on top and the trash action at the bottom.
+  // visible primary actions (Edit, History, Share, Assign, Move, Comment,
+  // Favorite, Restore) on top and the trash action at the bottom.
   await expandAdvancedMenu(page);
   await expect(page.getByTestId('menu-item-website-download')).toBeVisible();
   await expect(page.getByTestId('menu-item-trash')).toBeVisible();
@@ -47,6 +47,8 @@ test('opening Edit with AI preserves the preview document', async ({
     'edit',
     'history',
     'share',
+    'assign',
+    'assignMe',
     'copyLink',
     'move',
     'comment',
