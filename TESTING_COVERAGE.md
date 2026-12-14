@@ -434,6 +434,16 @@ wrong-key cache recovery, and propagation of blocked/corrupt-storage errors.
 The save-state and crash-durability browser tests exercise the generated WASM
 factory through the real worker and OPFS; the async constructor is no longer used.
 
+`browser/lib/src/client-db-progress.test.ts` models a serialized worker with
+three six-second writes ahead of a point read. Both owning and follower tabs
+must return the persisted state after the queue drains, without a false
+ten-second timeout. They also wait through a slow worker restart and keep
+receiving queue progress afterward. The watchdog rejects a read after ten seconds with
+no earlier-request progress. Later replies, unknown request IDs and progress
+from an old leader cannot keep a lost read alive. These deterministic adapter
+tests reproduce a queueing defect consistent with the catalog-create timeout;
+they do not establish its sole historical cause or replace live-worker E2E.
+
 ## E2E isolation and performance harness (#1461)
 
 `search.test.ts` verifies search-cache invalidation only evicts memory entries,
@@ -2920,6 +2930,12 @@ The aggregate held-memory regression serializes its JSON seed once, then retains
 distinct copies with index suffixes. This keeps JSON formatting speed from
 deciding whether the memory guard or the separate time guard fires first.
 
+The MCP tool's memory-cap regression checks the actual 256 MiB refusal and
+then runs another script on the same connection to prove its turn was released.
+It does not benchmark the whole tool call against ten seconds: that interval
+also includes queueing and backend preparation under CI load. The separate
+deadline regression continues to check the real execution-time limit.
+
 `lib/src/shell/tests.rs` covers the grammar and the text commands with a fake host; `lib/src/verbs/tests.rs` runs the data commands through the shell against a `Db` with three agents (owner, reader, stranger), and checks that a data command stops at the script's deadline before the next row and gives 2,000 rows at most. `lib/src/shell/hardening.rs` holds what a hostile script tries, one test per way in: every recursive shape (commands, `${...}`, `[[ ]]`, `test`, arithmetic, jq) at the depth limit and 20,000 deep on a 2 MiB stack, numbers at the edges (printf width and precision, brace ranges, sed occurrence, dates), expansion past the buffer, some fifty scripts whose time goes into one command or one expansion (each has to end within the deadline plus 1 s in release, 3 s in debug), a file named 30,000 times, jq numbers and pieces, and scripts that keep thousands of values that are each within their limit (stopped at 256 MiB, measured by `shell::Counted`). `lib/tests/shell_property.rs` generates scripts from a seed under a counting allocator and a 300 ms deadline and starts with the scripts found by hand; `SHELL_PROPERTY_CASES` and `SHELL_PROPERTY_SEED` run more. `server/src/mcp/sh.rs` tests the tool: rights, read-only connections, one script per connection with a clear refusal, the 10 s deadline, the memory limit, scratch files per connection. Run the lib ones in debug and with `--release` (release has no overflow checks). Not covered: the time of one store query behind a data command on a large drive, `call` into an app export under the script's deadline, and four heavy scripts at once on a real node.
 
 `helpers/managed/vaultAutoBackup.test.ts` verifies successful vault restoration preserves known node absence as unhosted routing, while transport failures and failed restores do not disable node sync. Paired SaaS second-browser coverage verifies the original profile and vault-only canary after restore, with bounded pre-restore refusal diagnostics.
@@ -3063,6 +3079,10 @@ subject-only) and direct reads, while the authorized agent can still read it.
 `client::helpers` origin tests reject lookalike hosts, userinfo-host confusion,
 changed ports/schemes, malformed URLs and non-HTTP URLs; normalized same-origin
 and localhost requests remain eligible for DID-agent authentication.
+
+## Drive root queries
+
+`useHiddenDriveSubjects.test.tsx` checks the drive page's child and folder-count queries when the selected drive differs from the displayed one. `browser/react/src/useChildren.test.tsx` checks that switching the drive scope clears a cached list for the same parent.
 
 ## Drive root file drops
 
@@ -3763,3 +3783,19 @@ The paired Loro-only genesis regressions in `lib/src/db/test.rs` construct redb 
 The chat-log browser test dismisses a destructive confirmation and reads the original message from the server. The sign-out test checks all three guest-warning actions at 390 × 844, then cancels and verifies the user remains signed in. Existing table/form specs pair suggested names with focus checks. These are behavior and viewport checks, not a full native Flutter or cross-theme visual audit.
 
 Remaining UI checks from the save audit include aligning the two pending-change discard prompts and checking consequences, Escape cancellation and focus return. Account sign-in and completed backup are separate events: hold account linking past its timeout, retry by keyboard, and verify that success waits for the new attempt. For process and transport claims, preserve a second observer: an orderly close or mocked transport cannot substitute for an abrupt-exit/reopen test or a separate peer reading the result.
+
+### Save receipts and Article creation recovery
+
+`NewArticleDialog.test.tsx` exercises held and rejected saves, repeated submission, preservation of the title, and retry. Identifier-based parents use an SDK-minted child identifier and retain the prepared resource across title edits. For an HTTP parent, changing the title to a different slug creates a draft at the new child subject; an unchanged slug reuses the draft. The shared creation helper retains its queued-save handling.
+
+`browser/e2e/tests/article-creation.spec.ts` creates a child of an identifier-based article, then independently reads its name and parent through signed HTTP. A save receipt, an offline checkpoint, and a server read establish different boundaries; none alone proves replication or process-crash durability.
+
+Cross-client save coverage still has these distinct limits:
+
+| Entry point | Established boundary and remaining check |
+| --- | --- |
+| Browser SDK and storage worker | `Resource.saveWithReceipt()` distinguishes host/server acceptance, local writes, offline checkpoints and memory. Queued and no-op results carry no persistence acknowledgement. Receipt and offline-persistence tests cover those paths. Fault injection between snapshot/outbox writes and worker flush, followed by reopening both records, remains a separate check. |
+| Flutter bridge | The bridge waits for a node save; the push helper can defer delivery. Existing real-server tests independently read the changed description. Offline restart followed by reconnect must be tested separately; the durable native node/outbox changes are reviewed in #2819. |
+| HTTP and WebSocket | Both use the server commit handler. An ACK means the commit was applied; ordinary database writes may wait for a later durability flush. Lost-reply replay on both transports followed by an independent read remains a distinct check. |
+
+The audit behind this coverage was performed on `b9e16447a`; it is coverage history, not a claim that every remaining scenario has now run.
