@@ -118,6 +118,7 @@ msgstr "AI-agenten"
 #: ../data-browser/src/chunks/Plugins/InstallationReviewDialog.tsx
 #: ../data-browser/src/chunks/Website/WebsitePage.tsx
 #: ../data-browser/src/chunks/Website/WebsitePage.tsx
+#: ../data-browser/src/components/Assign/AssignDialogHost.tsx
 #: ../data-browser/src/components/Cloud/DriveAddress.tsx
 #: ../data-browser/src/components/ConnectAppForm.tsx
 #: ../data-browser/src/components/HostUI/hostUIDialogs.tsx
@@ -1935,6 +1936,7 @@ msgstr "map"
 msgid "Pick a resource"
 msgstr "Kies een resource"
 
+#: ../data-browser/src/components/Assign/AssignDialogHost.tsx
 #: ../data-browser/src/views/Installation/AssignRights.tsx
 msgid "Assign"
 msgstr "Toewijzen"
@@ -2588,6 +2590,7 @@ msgstr "Link naar klembord gekopieerd"
 
 #: ../data-browser/src/components/Drives/DriveRow.tsx
 #: ../data-browser/src/components/ResourceContextMenu/ParentContextMenuTrigger.tsx
+#: ../table-page/src/TablePage/ExpandedRowDialog.tsx
 msgid "More"
 msgstr "Meer"
 
@@ -8502,6 +8505,7 @@ msgid_plural "# comments"
 msgstr[0] "# opmerking"
 msgstr[1] "# opmerkingen"
 
+#: ../data-browser/src/actions/resourceActions.tsx
 #: ../table-page/src/TablePage/Issues/IssueRow.tsx
 msgid "Reopen"
 msgstr "Heropenen"
@@ -8613,13 +8617,6 @@ msgstr "{0} · Verplaatst van {1}"
 #: ../table-page/src/TablePage/Calendar/CalendarDay.tsx
 msgid "Moved from {0}"
 msgstr "Verplaatst van {0}"
-
-#. 0: label
-#. 0: label
-#: src/components/PropVal.tsx
-#: src/components/PropVal.tsx
-msgid "Open {0} in a new tab"
-msgstr "{0} openen in een nieuw tabblad"
 
 #: ../data-browser/src/views/ErrorPage.tsx
 msgid "This page no longer exists"
@@ -14410,18 +14407,6 @@ msgstr "Later"
 msgid "No date"
 msgstr "Geen datum"
 
-#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
-msgid "Rows assigned to you in the drives stored on this device."
-msgstr "Rijen die aan jou zijn toegewezen in de drives op dit apparaat."
-
-#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
-msgid "Rows assigned to you in this drive."
-msgstr "Rijen die aan jou zijn toegewezen in deze drive."
-
-#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
-msgid "Nothing assigned to you. Add yourself to the Assignees of a row in a task table, and it shows up here."
-msgstr "Niets aan jou toegewezen. Zet jezelf bij de Assignees van een rij in een takentabel, dan verschijnt die hier."
-
 #. 0: formatDue(due)
 #: ../data-browser/src/components/MyTasks/MyTasksList.tsx
 msgid "Due {0}"
@@ -14650,3 +14635,75 @@ msgstr "Toegang geven tot je lokale netwerk?"
 #: ../data-browser/src/components/LocalNetworkNotice.tsx
 msgid "Something here lives on a server on your own computer or home network. To show it, your browser will ask whether this site may access other apps and services on this device. Only {0} will be contacted; nothing else on your network is scanned."
 msgstr "Iets hier staat op een server op je eigen computer of thuisnetwerk. Om het te tonen, vraagt je browser of deze site toegang mag krijgen tot andere apps en diensten op dit apparaat. Alleen {0} wordt benaderd; verder wordt niets op je netwerk gescand."
+
+#: ../data-browser/src/actions/resourceActions.tsx
+msgid "Assign…"
+msgstr "Toewijzen…"
+
+#: ../data-browser/src/actions/resourceActions.tsx
+msgid "Make someone responsible for this. It shows up in their My tasks."
+msgstr "Maak iemand hiervoor verantwoordelijk. Het verschijnt bij diegene in Mijn taken."
+
+#: ../data-browser/src/actions/resourceActions.tsx
+msgid "Assign to me"
+msgstr "Aan mij toewijzen"
+
+#: ../data-browser/src/actions/resourceActions.tsx
+msgid "Add yourself to the assignees. It shows up in My tasks."
+msgstr "Zet jezelf bij de toegewezen personen. Het verschijnt in Mijn taken."
+
+#: ../data-browser/src/actions/resourceActions.tsx
+msgid "Mark done"
+msgstr "Markeer als afgerond"
+
+#: ../data-browser/src/actions/resourceActions.tsx
+msgid "Mark this as not done, so it is open again in My tasks."
+msgstr "Markeer dit als niet afgerond, zodat het weer openstaat in Mijn taken."
+
+#: ../data-browser/src/actions/resourceActions.tsx
+msgid "Mark this as done. It leaves My tasks."
+msgstr "Markeer dit als afgerond. Het verdwijnt uit Mijn taken."
+
+#: ../table-page/src/TablePage/ExpandedRowDialog.tsx
+msgid "Open as page"
+msgstr "Openen als pagina"
+
+#: ../table-page/src/TablePage/TableFilterChip.tsx
+msgid "me"
+msgstr "mij"
+
+#: ../table-page/src/TablePage/TableFilterValueInput.tsx
+msgid "Me (whoever is viewing)"
+msgstr "Mij (wie er ook kijkt)"
+
+#: ../table-page/src/TablePage/TableFilterValueInput.tsx
+msgid "A specific person"
+msgstr "Een bepaalde persoon"
+
+#: ../table-page/src/TablePage/TableFilterValueInput.tsx
+msgid "Match"
+msgstr "Overeenkomst"
+
+#: ../data-browser/src/components/Assign/AssignDialogHost.tsx
+msgid "Assigned"
+msgstr "Toegewezen"
+
+#: ../data-browser/src/components/Assign/AssignDialogHost.tsx
+msgid "Search people"
+msgstr "Zoek personen"
+
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+msgid "Everything assigned to you in the drives stored on this device."
+msgstr "Alles wat aan jou is toegewezen in de drives op dit apparaat."
+
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+msgid "Everything assigned to you in this drive."
+msgstr "Alles wat aan jou is toegewezen in deze drive."
+
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+msgid "Nothing assigned to you. Assign yourself to a row, a document or a message (Assign in its menu), and it shows up here."
+msgstr "Niets aan jou toegewezen. Wijs jezelf toe aan een rij, een document of een bericht (Toewijzen in het menu), dan verschijnt het hier."
+
+#: src/components/forms/ValueForm/AssignMeButton.tsx
+msgid "<0/> Assign me"
+msgstr "<0/> Wijs mij toe"
