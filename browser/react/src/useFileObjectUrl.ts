@@ -2,10 +2,13 @@ import {
   hexToBytes,
   isBlobSubject,
   blobHashHex,
+  allowedLocalNetworkOrigins,
+  localNetworkSafeUrl,
+  onLocalNetworkChange,
   server,
   type Resource,
 } from '@tomic/lib';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 import { useStore } from './hooks.js';
 
 const BLOB = 'https://atomicdata.dev/properties/blob';
@@ -104,10 +107,18 @@ export function useFileObjectUrl(
  */
 export function useBlobObjectUrl(
   blobDid: string | undefined,
-  fallbackUrl?: string,
+  networkUrl?: string,
   mimetype?: string,
 ): string | undefined {
   const store = useStore();
+  // Data names this URL, nobody chose it: never let it set off the browser's
+  // local network prompt. Re-renders once the person allows an origin.
+  useSyncExternalStore(
+    onLocalNetworkChange,
+    allowedLocalNetworkOrigins,
+    allowedLocalNetworkOrigins,
+  );
+  const fallbackUrl = localNetworkSafeUrl(networkUrl, store.getServerUrl?.());
   const clientDb = store.getClientDb?.();
   // The same bytes with a different type are a different object URL.
   const cacheKey = blobDid ? `${blobDid}|${mimetype ?? ''}` : undefined;

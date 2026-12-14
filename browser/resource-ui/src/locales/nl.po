@@ -316,7 +316,7 @@ msgid "Ollama"
 msgstr "Ollama"
 
 #: ../data-browser/src/chunks/AI/AISetupPanel.tsx
-#: ../data-browser/src/components/AI/LocalNetworkNotice.tsx
+#: ../data-browser/src/components/LocalNetworkNotice.tsx
 #: ../data-browser/src/components/UnlockBackupForm.tsx
 msgid "Continue"
 msgstr "Doorgaan"
@@ -9858,6 +9858,7 @@ msgid "You missed {0} messages while you were away"
 msgstr "Je hebt {0} berichten gemist terwijl je weg was"
 
 #: ../data-browser/src/components/CloudVaultWatcher.tsx
+#: ../data-browser/src/components/LocalNetworkNotice.tsx
 #: ../data-browser/src/components/Notifications/MessageNotifier.tsx
 #: ../data-browser/src/components/SaveWork/SaveWorkDialog.tsx
 msgid "Not now"
@@ -12477,7 +12478,7 @@ msgstr "Deze schijf staat op Cloud Server (beheerd door {0}). Alleen dat account
 msgid "This drive is on Cloud Server (managed by another account). Only that account can change the plan or the web address."
 msgstr "Deze schijf staat op Cloud Server (beheerd door een ander account). Alleen dat account kan het abonnement of het webadres wijzigen."
 
-#: ../data-browser/src/components/AI/LocalNetworkNotice.tsx
+#: ../data-browser/src/components/LocalNetworkNotice.tsx
 msgid "Ollama runs on your own computer. Your browser will ask whether this site may access other apps and services on this device. That is only used to talk to Ollama; nothing else on your network is scanned."
 msgstr "Ollama draait op je eigen computer. Je browser vraagt of deze site toegang mag krijgen tot andere apps en diensten op dit apparaat. Dat wordt alleen gebruikt om met Ollama te communiceren; verder wordt niets op je netwerk gescand."
 
@@ -14648,3 +14649,16 @@ msgstr "{0} heeft je genoemd in {1}"
 #: ../data-browser/src/components/Notifications/NotificationList.tsx
 msgid "{0}: {1} mentions of you in {2}"
 msgstr "{0}: {1} keer genoemd in {2}"
+
+#: ../data-browser/src/components/LocalNetworkNotice.tsx
+msgid "Allow access"
+msgstr "Toegang geven"
+
+#: ../data-browser/src/components/LocalNetworkNotice.tsx
+msgid "Allow access to your local network?"
+msgstr "Toegang geven tot je lokale netwerk?"
+
+#. 0: hosts
+#: ../data-browser/src/components/LocalNetworkNotice.tsx
+msgid "Something here lives on a server on your own computer or home network. To show it, your browser will ask whether this site may access other apps and services on this device. Only {0} will be contacted; nothing else on your network is scanned."
+msgstr "Iets hier staat op een server op je eigen computer of thuisnetwerk. Om het te tonen, vraagt je browser of deze site toegang mag krijgen tot andere apps en diensten op dit apparaat. Alleen {0} wordt benaderd; verder wordt niets op je netwerk gescand."

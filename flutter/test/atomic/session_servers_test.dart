@@ -28,7 +28,8 @@ void main() {
       expect(await AtomicSession.knownServers(), ['http://localhost:9883']);
     });
 
-    test('remembers in the order they were added — a list must not shuffle', () async {
+    test('remembers in the order they were added — a list must not shuffle',
+        () async {
       await AtomicSession.addKnownServer('localhost:9883');
       await AtomicSession.addKnownServer('my.server.com');
       await AtomicSession.addKnownServer('other.server.com');
@@ -54,15 +55,16 @@ void main() {
     });
 
     test('switching normalizes and remembers', () async {
-      await AtomicSession.setActiveServer('localhost:9883');
+      await AtomicSession.setActiveServer('localhost:9883', chosen: true);
 
       expect(await AtomicSession.activeServer(), 'http://localhost:9883');
-      expect(await AtomicSession.knownServers(), contains('http://localhost:9883'));
+      expect(await AtomicSession.knownServers(),
+          contains('http://localhost:9883'));
     });
 
     test('switching between known servers keeps them both', () async {
-      await AtomicSession.setActiveServer('localhost:9883');
-      await AtomicSession.setActiveServer('my.server.com');
+      await AtomicSession.setActiveServer('localhost:9883', chosen: true);
+      await AtomicSession.setActiveServer('my.server.com', chosen: true);
 
       expect(await AtomicSession.activeServer(), 'https://my.server.com');
       expect(await AtomicSession.knownServers(), hasLength(2));
@@ -75,9 +77,46 @@ void main() {
     });
   });
 
+  group('chosen or found', () {
+    test('an install from before the flag counts as found, so it can heal',
+        () async {
+      SharedPreferences.setMockInitialValues(
+          {'atomic_server_url': 'https://atomicdata.dev'});
+      expect(await AtomicSession.activeServer(), 'https://atomicdata.dev');
+      expect(await AtomicSession.serverChosen(), isFalse);
+    });
+
+    test('a server picked in the settings is chosen, a found one is not',
+        () async {
+      await AtomicSession.setActiveServer('my.server.com', chosen: true);
+      expect(await AtomicSession.serverChosen(), isTrue);
+      await AtomicSession.setActiveServer('node1.atomic.place', chosen: false);
+      expect(await AtomicSession.serverChosen(), isFalse);
+    });
+
+    test('signing in saves whether the server was chosen', () async {
+      await AtomicSession.save(
+          serverUrl: 'https://node1.atomic.place', secret: 'abc');
+      expect(await AtomicSession.serverChosen(), isFalse);
+      await AtomicSession.save(
+          serverUrl: 'https://my.server.com',
+          secret: 'abc',
+          serverChosen: true);
+      expect(await AtomicSession.serverChosen(), isTrue);
+    });
+
+    test('disconnecting from the server in use is a choice: no server',
+        () async {
+      await AtomicSession.setActiveServer('node1.atomic.place', chosen: false);
+      await AtomicSession.removeKnownServer('node1.atomic.place');
+      expect(await AtomicSession.activeServer(), isNull);
+      expect(await AtomicSession.serverChosen(), isTrue);
+    });
+  });
+
   group('removing', () {
     test('forgets the server', () async {
-      await AtomicSession.setActiveServer('localhost:9883');
+      await AtomicSession.setActiveServer('localhost:9883', chosen: true);
       await AtomicSession.addKnownServer('my.server.com');
 
       await AtomicSession.removeKnownServer('https://my.server.com');
@@ -85,8 +124,9 @@ void main() {
       expect(await AtomicSession.knownServers(), ['http://localhost:9883']);
     });
 
-    test('removing the active one leaves no server, not a dangling one', () async {
-      await AtomicSession.setActiveServer('localhost:9883');
+    test('removing the active one leaves no server, not a dangling one',
+        () async {
+      await AtomicSession.setActiveServer('localhost:9883', chosen: true);
 
       await AtomicSession.removeKnownServer('localhost:9883');
 
@@ -95,7 +135,7 @@ void main() {
     });
 
     test('removing an inactive one leaves the active one alone', () async {
-      await AtomicSession.setActiveServer('localhost:9883');
+      await AtomicSession.setActiveServer('localhost:9883', chosen: true);
       await AtomicSession.addKnownServer('my.server.com');
 
       await AtomicSession.removeKnownServer('my.server.com');
