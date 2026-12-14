@@ -297,6 +297,15 @@ async fn resolve(store: &Db, subject: &str, state_bytes: &[u8]) -> Resolution {
     let snapshot_key =
         crate::Subject::from_raw(subject, store.get_base_domain().as_deref()).pure_id();
     let mut pending = None;
+    // The delta added no ops to a snapshot we already hold: it is something we
+    // have. Persisting it anyway rewrote the resource and fired a change event,
+    // and the live push loop then relays that event to every other peer. Echo
+    // suppression only skips the peer it came from, so with three or more live
+    // nodes holding the same resource (one agent's phone, watch and server)
+    // the identical snapshot went round the ring forever: ~1.5 relays a
+    // second per resource, each a durable write and a client re-read. Measured
+    // on Android: 12 GB written and a quarter of the battery per day.
+    let mut known = false;
     let doc = if let Ok(Some(existing)) = store.kv.get(
         crate::db::trees::Tree::LoroSnapshots,
         snapshot_key.as_bytes(),
@@ -311,7 +320,7 @@ async fn resolve(store: &Db, subject: &str, state_bytes: &[u8]) -> Resolution {
                     Ok(imported) if imported.pending => {
                         pending = Some((snapshot_key.clone(), state_bytes.to_vec()));
                     }
-                    Ok(_) => {}
+                    Ok(imported) => known = !imported.changed,
                     Err(e) => tracing::warn!(
                         "[ws_apply] import_update failed for {}: {e}",
                         &subject[..subject.len().min(20)]
@@ -343,6 +352,11 @@ async fn resolve(store: &Db, subject: &str, state_bytes: &[u8]) -> Resolution {
 
     let subj = crate::Subject::from_raw(subject, store.get_base_domain().as_deref());
     let existing = store.get_resource(&subj).await.ok();
+    // Only when the resource itself is stored too: a snapshot without its
+    // resource still needs this write to restore it.
+    if known && existing.is_some() {
+        return Resolution::Nothing;
+    }
 
     // The authoritative drive_subject MUST NOT be read from the resource
     // after merging the incoming delta — `DRIVE_PROP` is an ordinary,
@@ -846,6 +860,39 @@ mod pending_deps_tests {
             .get(prop)
             .ok()
             .map(|v| v.to_string())
+    }
+
+    /// An update this store already holds every op of is not an update: it
+    /// must not be written again or announced, or the live push loop relays
+    /// it on and three nodes pass the same snapshot round forever.
+    #[tokio::test]
+    async fn an_update_we_already_hold_does_not_resolve() {
+        let (db, subject, base, _orphan) = fixture("ws_apply_known_update").await;
+        apply_state_update(&db, &subject, &base).await.unwrap();
+        let key = crate::Subject::from_raw(&subject, db.get_base_domain().as_deref()).pure_id();
+        let stored_snapshot = db
+            .kv
+            .get(crate::db::trees::Tree::LoroSnapshots, key.as_bytes())
+            .unwrap()
+            .unwrap();
+        let mut events = db.subscribe_events();
+        for bytes in [&base, &stored_snapshot] {
+            assert!(
+                resolve_update(&db, &subject, bytes).await.is_none(),
+                "a delta that adds no ops must not resolve as an update"
+            );
+            apply_state_update(&db, &subject, bytes).await.unwrap();
+        }
+        assert!(
+            events.try_recv().is_err(),
+            "re-applying what we hold must not fire a change event"
+        );
+        assert_eq!(
+            stored(&db, &subject, crate::urls::DESCRIPTION)
+                .await
+                .as_deref(),
+            Some("the edit that never arrived")
+        );
     }
 
     /// A delta whose ops all park as pending does not resolve as an update.
