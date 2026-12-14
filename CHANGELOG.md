@@ -7,6 +7,11 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+- Flutter restores subscriptions and sends offline edits when a previously connected server comes back. Disconnecting or signing out cancels pending connections and retries.
+- Flutter starts listening before subscribing. Saving an edit leaves peer discovery and reconnects to the background peer task.
+- Cloud Vault keeps backing up local and already enrolled drives when it cannot check another drive’s enrollment. It retries the check automatically.
+- Tables: while a table loads, the page shows one loader instead of an empty grid with no columns, an empty row, a "Loading" row and view tabs named "...". The table appears once its columns and view names are known (at most after 3 seconds), and stays up when a column, view or filter changes later.
+
 ## [v0.41.5] - 2026-12-14
 
 - Property names in the row dialog and on a resource page are muted links to the property, without the extra open-in-new-tab icon after each name.

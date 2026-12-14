@@ -25,8 +25,6 @@ pub async fn setup(name: String) -> Result<SetupResult, String> {
 /// Returns "needs_sync" if the drive doesn't exist locally (needs QR pairing).
 /// Returns the agent subject if everything is available.
 pub async fn load_agent(secret: String) -> Result<String, String> {
-    // A new sign-in: drives a server refused before are asked again.
-    state::default_store()?.sync.clear_denied();
     let loaded = state::default_store()?
         .load_agent(secret)
         .await
@@ -57,8 +55,9 @@ pub async fn get_active_agent() -> Result<Option<AgentInfo>, String> {
 
 /// Clear the active agent.
 pub fn clear_agent() -> Result<(), String> {
-    if let Ok(store) = db() {
-        store.clear_default_agent();
+    if let Ok(store) = state::default_store() {
+        store.sync.close();
+        store.db.clear_default_agent();
     }
     Ok(())
 }
@@ -67,8 +66,9 @@ pub fn clear_agent() -> Result<(), String> {
 pub fn create_agent(name: String) -> Result<AgentInfo, String> {
     let agent = atomic_lib::agents::Agent::new(Some(&name)).map_err(err)?;
     let secret = agent.build_secret().map_err(err)?;
-    if let Ok(store) = db() {
-        store.set_default_agent(agent.clone());
+    if let Ok(store) = state::default_store() {
+        store.sync.close();
+        store.db.set_default_agent(agent.clone());
     }
     Ok(AgentInfo {
         secret,

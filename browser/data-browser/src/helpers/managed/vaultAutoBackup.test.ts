@@ -1245,6 +1245,38 @@ describe('watchForVaultBackups', () => {
     stop();
   });
 
+  it('keeps backing up local drives while remote enrollment discovery retries', async () => {
+    vi.useFakeTimers();
+    const store = await signedInStore();
+    const local = 'did:ad:drive:local';
+    store.registerUnhostedDrive(local);
+    store.setDrive(DRIVE);
+    const deps = fakeDeps();
+    vi.mocked(deps.listVaultDrives).mockRejectedValueOnce(new Error('offline'));
+    const stop = watchForVaultBackups(store, deps, {
+      idleMs: 10,
+      retryMs: 1000,
+      window: null,
+    });
+
+    try {
+      store.notifyResourceSaved(store.getResourceLoading(`${DRIVE}/doc`));
+      store.setDrive(local);
+      store.notifyResourceSaved(store.getResourceLoading(`${local}/doc`));
+      const saved = () =>
+        vi
+          .mocked(deps.runVaultBackup)
+          .mock.calls.map(([args]) => args.driveSubject);
+
+      await vi.advanceTimersByTimeAsync(50);
+      expect(saved()).toEqual([local]);
+      await vi.advanceTimersByTimeAsync(1100);
+      expect(saved()).toContain(DRIVE);
+    } finally {
+      stop();
+    }
+  });
+
   it('retries when the account becomes available without another edit', async () => {
     vi.useFakeTimers();
     const store = await signedInStore();

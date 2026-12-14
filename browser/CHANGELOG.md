@@ -4,6 +4,9 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 ## UNRELEASED
 
+- Cloud Vault keeps backing up local and already enrolled drives when it cannot check another drive’s enrollment. It retries the check automatically.
+- `@tomic/table-page`: `TableResource` shows a single centered `Spinner` until the row class, its columns and the view resources have loaded (capped at 3 s), instead of the grid with no columns and tabs named "...". `useTableColumns` returns `columnsLoading` and `useTableData` returns `schemaLoading`.
+
 ## [v0.41.5] - 2026-12-14
 
 - Property names in the row dialog and on a resource page are muted links to the property, without the extra open-in-new-tab icon after each name.
