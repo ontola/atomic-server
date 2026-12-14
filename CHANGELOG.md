@@ -8,6 +8,7 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 ## UNRELEASED
 
 - Local database reads no longer report an unresponsive worker while earlier queued writes are still completing; stalled reads retain their ten-second watchdog.
+- New Article preserves failed drafts, creates valid children of identifier-based parents, and uses the corrected slug when an HTTP-parent draft is renamed before retry.
 
 ## [v0.41.5] - 2026-12-14
 

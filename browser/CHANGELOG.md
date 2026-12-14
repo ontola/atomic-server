@@ -5,6 +5,7 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 ## UNRELEASED
 
 - Local database reads no longer report an unresponsive worker while earlier queued writes are still completing; stalled reads retain their ten-second watchdog.
+- New Article preserves failed drafts and retries renamed HTTP children at the corrected subject.
 
 ## [v0.41.5] - 2026-12-14
 
