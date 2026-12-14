@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   derivedFilterKey,
   filterKey,
+  ME_VALUE,
   parseFilterKey,
   splitFilters,
   type TableFilter,
@@ -65,6 +66,50 @@ describe('filter keys', () => {
 });
 
 describe('splitFilters', () => {
+  it('reads "me" as whoever is looking, and matches no one when signed out', () => {
+    const assignees = 'https://atomicdata.dev/task/v1/assignees';
+    const filters: TableFilter[] = [
+      { property: assignees, operator: 'eq', value: ME_VALUE },
+    ];
+
+    expect(splitFilters(filters, [], NOW, 'did:ad:agent:a').propVals).toEqual([
+      { property: assignees, operator: 'eq', value: 'did:ad:agent:a' },
+    ]);
+    expect(splitFilters(filters, [], NOW, 'did:ad:agent:b').propVals).toEqual([
+      { property: assignees, operator: 'eq', value: 'did:ad:agent:b' },
+    ]);
+
+    const signedOut = splitFilters(filters, [], NOW);
+    expect(signedOut.propVals).toEqual([
+      { property: assignees, operator: 'eq', value: ME_VALUE },
+    ]);
+    expect(signedOut.hasUnresolved).toBe(false);
+  });
+
+  it('keeps a text filter on "me" literal', () => {
+    const name = 'https://example.com/name';
+    const filters: TableFilter[] = [
+      { property: name, operator: 'contains', value: 'me' },
+      { property: name, operator: 'eq', value: 'me' },
+    ];
+
+    expect(splitFilters(filters, [], NOW, 'did:ad:agent:a').propVals).toEqual([
+      { property: name, operator: 'contains', value: 'me' },
+      { property: name, operator: 'eq', value: 'me' },
+    ]);
+  });
+
+  it('still reads a bare "me" stored on task assignees as the viewer', () => {
+    const assignees = 'https://atomicdata.dev/task/v1/assignees';
+    const filters: TableFilter[] = [
+      { property: assignees, operator: 'eq', value: 'me' },
+    ];
+
+    expect(splitFilters(filters, [], NOW, 'did:ad:agent:a').propVals).toEqual([
+      { property: assignees, operator: 'eq', value: 'did:ad:agent:a' },
+    ]);
+  });
+
   it('keeps stored constraints on the indexed side', () => {
     const filters: TableFilter[] = [
       { property: START, operator: 'gt', value: '5' },

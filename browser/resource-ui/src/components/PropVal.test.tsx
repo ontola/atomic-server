@@ -75,8 +75,8 @@ describe('a value in the row dialog', () => {
   it("is labelled with the property's name, with the shortname as tooltip", async () => {
     await setup(true);
 
-    const label = screen.getByText('Bought');
-    expect(label.tagName).toBe('LABEL');
+    const label = screen.getByText('Bought').closest('label')!;
+    expect(label).toBeTruthy();
     expect(label.getAttribute('title')).toBe('bought: About bought');
     expect(screen.queryByText('bought')).toBeNull();
   });
@@ -84,16 +84,16 @@ describe('a value in the row dialog', () => {
   it('falls back to a readable shortname when the property has no name', async () => {
     await setup(true, DUE);
 
-    expect(screen.getByText('Due date').tagName).toBe('LABEL');
+    expect(screen.getByText('Due date').closest('label')).toBeTruthy();
   });
 
-  it('does not navigate away: the label is no link, the property opens in a new tab', async () => {
+  it('links the name to the property, without a separate icon', async () => {
     await setup(true);
 
-    expect(screen.getByText('Bought').closest('a')).toBeNull();
-    const open = screen.getByRole('link', { name: 'Open Bought in a new tab' });
-    expect(open.getAttribute('target')).toBe('_blank');
-    expect(open.getAttribute('href')).toContain(encodeURIComponent(BOUGHT));
+    expect(screen.getByText('Bought').closest('a')?.getAttribute('href')).toBe(
+      BOUGHT,
+    );
+    expect(screen.queryByRole('link', { name: /new tab/ })).toBeNull();
   });
 
   it('names the checkbox after its label once it is being edited', async () => {
