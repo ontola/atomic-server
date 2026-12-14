@@ -39,7 +39,7 @@ Chat log entries (2026-10-09, `planning/chat-log.md`): `lib/tests/chat_log.rs` a
 
 When a chat reloads, `snapshot-replace.test.ts` checks that fresh HTTP and WebSocket query snapshots replace earlier member lists. The chatroom and chat-log Playwright tests read the messages with a separate authenticated client before checking the reopened thread. The table creation hook test checks that adding a class preserves existing ontology members when its first view was incomplete.
 
-Tab writes to the local database as Loro bytes only (2026-11-17): `lib/src/db/test.rs` `loro_only_put_matches_json_ad_plus_snapshot_put` checks `persist_replicated_loro_snapshot` stores the row, the snapshot and the name/parent/resource-array query results of the JSON-AD + snapshot put for strings, an integer, a resource array, nested JSON and an atomicUrl, and `loro_only_put_rejects_a_snapshot_that_does_not_import` that a bad snapshot is an error. `browser/lib/src/persist-state.test.ts`, `client-db-durable-put.test.ts` (worker `putLoroSnapshot`: outbox rows and one flush) and `client-db.native.test.ts` cover the tab side. Not covered: the WASM binding `putLoroSnapshot(s)` itself (the wasm crate is wasm32-only; no Playwright run of a reload against it yet), and rows from old builds read back after a new-path write over them.
+Tab writes to the local database as Loro bytes only (2026-11-17): `lib/src/db/test.rs` `loro_only_put_matches_json_ad_plus_snapshot_put` checks `persist_replicated_loro_snapshot` stores the row, the snapshot and the name/parent/resource-array query results of the JSON-AD + snapshot put for strings, an integer, a resource array, nested JSON and an atomicUrl, and `loro_only_put_rejects_a_snapshot_that_does_not_import` that a bad snapshot is an error. `browser/lib/src/persist-state.test.ts`, `client-db-durable-put.test.ts` (worker `putLoroSnapshot` and `putLoroSnapshots`, outbox rows and one flush) and `client-db.native.test.ts` cover the tab side. Not covered: the WASM binding `putLoroSnapshot(s)` itself (the wasm crate is wasm32-only; no Playwright run of a reload against it yet), and rows from old builds read back after a new-path write over them.
 
 AI chat in the log (`planning/chat-log.md`, "Step 3: AI chat"): `lib/src/db/ai_chat_migration_test.rs` checks the order coming from the `messages` list and not `createdAt`, parts (reasoning, text, tool calls with input and output) inlined, authors, the old messages and every part resource gone and `messages` cleared, a re-run being a no-op, a run that stopped before the removal resuming without duplicates, a cache of a hosted drive writing nothing, and the bytes before and after for a 20-message chat with tool calls. `client-db.worker.migration.test.ts` covers the AI step after the message step. `chunks/AI/aiChatLog.test.ts` covers message <-> entry (parts, tool calls, context, errors, summary), a re-save keeping key and time, draft chats not saving, the page rollover at 256, removing one and all-following, entries sorted by `c`, and old messages merged in front and hidden once their entry exists. Playwright: `ai-chat-log-migration.spec.ts` (old chat shows once with and without entries; a new chat stores one page and no message resources) next to `ai.spec.ts`, `ai-chat-discovery.spec.ts`, `ai-sidebar-navigation.spec.ts` and `ai-mobile.spec.ts`. Not covered: the browser worker migrating an unhosted AI chat end to end, tool outputs large enough to matter for a page's size, and a chat past 256 messages in the browser.
 
@@ -555,6 +555,8 @@ Local validation (2026-09-11): all 840 data-browser unit tests and all five
 new-resource Chromium E2Es pass, including nested website import. E2Es used
 the existing local backend and WASM assets, not a fresh Rust build.
 
+[Blank-table retry](browser/e2e/tests/blank-table-retry.spec.ts) rejects the first table save after its row class has been saved. It queries the server over signed HTTP after each attempt, checks that the original class is reused, and reads the saved table’s class reference. The [dialog test](browser/data-browser/src/components/forms/NewForm/CustomCreateActions/CustomForms/NewTableDialog.test.tsx) exercises the retry with the real SDK store.
+
 New Table's "Use existing class" picker (`SearchBoxWindow.test.tsx`, vitest):
 an external class the store already fetched is found by a partial shortname,
 name or description, marked with its origin and not listed twice next to the
@@ -950,12 +952,14 @@ Two things worth knowing about the runners:
 | A hosted invite goes only to its verified issuer, and a refusal is final | `packages/atomic_sync_flutter/rust/src/api/node.rs` (`the_issuing_servers_refusal_is_final`), `packages/atomic_sync_flutter/test/node_parts_test.dart` (issuing host passed to signer) |
 | A peer cannot forge a third agent's resource | `iroh_e2e.rs` |
 | Relayed write accepted only for a drive we own and dialled | `peer.rs` |
-| Iroh accept side refuses any frame before `AUTH` (ERROR + closed stream), binds `AUTH.requestedSubject` to the handshake drive | `peer.rs` (`accept_gate_tests`, raw QUIC stream) |
+| Iroh accept side refuses any frame before `AUTH` (ERROR + closed stream), binds `AUTH.requestedSubject` to the drive in both `SYNC` and `SYNC_PUSH` | `peer.rs` (`accept_gate_tests`, raw QUIC stream) |
+| Truncated requests retain their frame-specific error response across the seven binary decoders | `engine.rs` (`truncated_requests_keep_their_frame_specific_errors`) |
 | Rejected `SYNC_PUSH` answers `ERROR SYNC_REJECTED`, never `SYNC_OK` | `peer.rs` (`accept_gate_tests`), `server/tests/it/ws_auth_gate.rs` |
 | WS: writes and identity-bearing subscriptions need `AUTH`; anonymous `SUB` on a public drive still works; unreadable subscriptions answer `ERROR UNAUTHORIZED_READ` | `server/tests/it/ws_auth_gate.rs` |
 | Write-load signal (2026-10): `pace_ms` rides on `COMMIT_OK` only for a client listing `commit-ok-slim` + `commit-pace` (legacy and slim forms stay byte-identical), `BUSY (12)` above the hard limit before any work, HTTP `503` + `Retry-After` and `X-Atomic-Pace-Ms`, the WS rate limit answers `BUSY` not `UNKNOWN`, `--commit-hard-limit 0` switches it off; the TS outbox paces a subject to `max(debounce, pace_ms)`, waits out `BUSY`/429/503 without counting a failure or falling back to HTTP, and never drops an edit. Not covered: the real browser under load (no e2e), pace decay over a long quiet period in a live app, and `atomic-loadtest commit --edit-rate` is a manual measurement, not a test | `write_load.rs` (unit: pace formula, retry-after, guard), `lib/src/sync/protocol.rs` (`wire_vectors`), `server/tests/it/commit_pacing.rs`, `browser/lib/src/local-outbox.test.ts`, `store-commit-fallback.test.ts`, `client-commit-pace.test.ts`, `websockets.test.ts`, `ws-v2.test.ts` |
 | Rejected cross-drive sync entry leaves no snapshot; later valid import cannot inherit rejected properties | `engine.rs` (`rejected_sync_entry_does_not_persist_snapshot`) |
 | Legacy `set`/`push`/`remove` commit rejection is on the parsed commit's properties: a signed commit carrying `set` is refused under hub and peer policy, a value quoting the deprecated URLs applies, a commit *on* the `set` Property reaches the ownership gate | `lib/src/sync/tests.rs` (`ingest_commit_rejects_legacy_field_commits`, `ingest_commit_accepts_values_that_mention_legacy_fields`) |
+| The app HTML response limits referrers to the origin and carries `nosniff` and `no-store` | `server/src/tests.rs` (`server_tests`) |
 | A fresh server store gets the core models without `--initialize` (`Db` open seeds them) | `server/src/tests.rs` (`fresh_store_gets_core_models_without_initialize`) |
 | Missing-drive bootstrap (OQ5): `Public` never creates a drive, Owner mode enrolls only the owner, open node admits an authenticated first-sync | `lib/src/sync/engine.rs` (`bootstrap_and_sub_tests`), `peer.rs` (`live_write_admission_tests`) |
 | Engine-owned `SUB`/`UNSUB`: granted `SUB` is a session command, unreadable `SUB` answers `ERROR UNAUTHORIZED_READ` | `lib/src/sync/engine.rs` (`bootstrap_and_sub_tests`) |
@@ -970,6 +974,10 @@ Two things worth knowing about the runners:
 | An `UPDATE` that arrives before its base is parked and lands once the base arrives; on Iroh's live link an all-pending one is parked only after `admitted_for_drive` on the stored resource's drive, and dropped with no stored resource | `lib/src/sync/ws_apply.rs` (`pending_deps_tests`), `peer.rs` (`parked_live_update_is_admitted_before_it_is_kept`). Not covered: the same over two real Iroh nodes |
 | `DbEvent::Destroyed` for a removed resource and its cascade-deleted children arrives only after the removal is applied (the store no longer holds them when a listener hears), each subject announced exactly once | `lib/src/db/test.rs` (`destroyed_events_follow_the_applied_removal`) |
 | Pairing envelope encode/decode | `browser/lib/src/pairing.test.ts` |
+| A batch state apply (`ws_apply::apply_state_updates`, WS catch-up, wasm, Flutter) racing local commits on the same subject keeps both (E1) | `lib/tests/concurrent_commit_and_peer_apply.rs` (`a_local_edit_racing_a_batch_state_apply_keeps_both`) |
+| A node that does not hold a drive answers a full `SYNC` with no entries `ERROR UNAUTHORIZED_READ` ("drive not held here"), never `SYNC_OK`, and the probe enrolls nothing; a held drive with matching state still gets `SYNC_OK` (E4) | `lib/src/sync/engine.rs` (`a_drive_not_held_here_is_never_answered_in_sync`, `a_held_drive_with_matching_state_is_in_sync`) |
+| Iroh dialer against a scripted accept side: a stream ending mid-push is an error, a refused push (`SYNC_REJECTED` after the link went live) fails the sync and stamps nothing, an unanswered push is reported not confirmed (E2/E3) | `lib/src/sync/peer.rs` (`dialer_verdict_tests`) |
+| A Loro import failure in `Resource.merge` keeps a document with unsent edits; a clean document is still replaced (F2) | `browser/lib/src/resource.test.ts` (`keeps unsent local edits when the incoming state fails to import`) |
 
 ### Migrated pre-local-first (0.40) stores
 
@@ -1061,7 +1069,7 @@ Not covered: table `contains`; Playwright search overlay on the KV path and asse
 | Offline edits persist and sync on reconnect | `sync.spec.ts` |
 | Second device cold-loads a drive from the server | `second-device-load.spec.ts` |
 | Property reads stay pending through loading-placeholder notifications until hydration completes | `browser/lib/src/store.test.ts` |
-| Cold-load local hydration: all `useResource` misses of one tick share one worker round trip, a duplicate subject is asked once, a miss during a flush lands in the next batch, a failed bulk read is a per-subject miss, batches chunk at 200 | `browser/lib/src/store.read-policy.test.ts` |
+| Single and list reads share the same local lookup across DID spellings. Worker and socket batches split at 200 in order. A busy batch accepts no new misses after dispatch, a failed local read is a miss, and a database switch cancels a stale list read. On an account switch while offline, a render sharing that lookup retries on the replacement database. A render sharing that batch follows successive database switches and resolves from the replacement database or the server, even if the old worker fails. A missing or unauthorized GET affects only its own list entry. Cancellation interrupts the list and settles a render waiting for the same request. | `browser/lib/src/store.read-policy.test.ts` |
 
 ---
 
@@ -1152,8 +1160,12 @@ is URI-shaped reaches the flow and gets a message.
 
 ### 6. Ephemeral / presence over Iroh
 
-No producer or consumer exists (`EPHEMERAL` 0x40 is WS-only), so there is
-nothing to test yet. Listed so it is not mistaken for covered.
+`lib/src/sync/iroh_e2e.rs` checks that presence crosses the peer link without
+being persisted. On WebSocket, `server/tests/it/loro_ephemeral_sync.rs` checks
+that both readers and writers can share cursors, only writers can relay edits,
+and neither receives its own updates. `server/tests/it/drive_presence.rs`
+injects a peer event into the server store, checks delivery to both sockets
+and verifies that only local presence is replayed to a new subscriber.
 
 ### 7. Flutter integration_test is effectively dead
 
@@ -1523,6 +1535,14 @@ classifies both the structured code and the older server message as blocking,
 not terminal; the outbox's existing tests cover bounded retries and keeping
 blocked edits pending. `lib/src/sync/outbox.rs` checks the same verdict for
 native clients.
+
+### Datatype tags across property edits
+
+`lib/src/loro.rs` checks snapshot reload after replacement and deletion, and
+the dropped and added atoms when the primitive stays the same and only its tag
+changes. `browser/lib/src/resource.test.ts` checks removal before signing,
+repair of stale tags on export, and preservation of tags for live properties
+whose schema is unavailable.
 
 ### Save durability and identity lifecycle regressions
 
@@ -2423,7 +2443,7 @@ Paired SaaS `portal/e2e/recovery-passkey.spec.ts` uses Chromium virtual PRF auth
 
 ## WebSocket disconnect cancellation
 
-`websockets.test.ts` covers closing during authentication and range reconciliation, and index-status subscription cancellation. `file-upload-offline.spec.ts`, `offline-chatroom.spec.ts` and `offline-create-then-online.spec.ts` verify disconnect, local writes, reload and reconnect without unexpected browser diagnostics.
+`websockets.test.ts` covers closing during authentication and range reconciliation, and index-status subscription cancellation. It also checks cleanup of concurrent GET, GET_MANY and COMMIT requests, synchronous send errors and late batch replies after a timeout. `file-upload-offline.spec.ts`, `offline-chatroom.spec.ts` and `offline-create-then-online.spec.ts` verify disconnect, local writes, reload and reconnect without unexpected browser diagnostics.
 
 `browser/data-browser/src/hooks/useFile.test.tsx` checks that the first preview
 render waits for a local blob lookup instead of issuing a premature server
@@ -2601,6 +2621,9 @@ co-location and removal of another owner's references do not change attribution.
 The durable snapshot worker regression (`client-db-durable-put.test.ts`) checks
 that JSON and Loro writes finish before the flush acknowledgement, flush errors
 reject, failed flushes retry, and successful writes avoid a redundant flush.
+Both batch formats write the outbox before the single flush. The tab handoff
+tests check mixed write order, a subsequent read and rejection of the whole
+batch when the worker fails.
 `store.test.ts` holds that acknowledgement pending to verify an online save
 cannot resolve early and needs no second RPC during identity handoff.
 
@@ -2874,13 +2897,21 @@ Not covered: `ad-generate ontologies` end-to-end against a live server (no CLI t
 
 `cli/tests/shell.rs` starts a real server in the test process, makes a drive with a folder, a `task` class, three tasks and a document, writes a config to a temporary `$HOME`, and runs the binary: `ls` (drive and folder, sorted, class shortnames), `cat` (shortname keys, `--full-urls`, several subjects, `--text` on a document), `query` (class shortname and URL, `--where`, `--sort`/`--desc`, `--limit`, `--parent`), `--as json` and `pretty`, error exits (a misspelled class or property gets a suggestion, another agent's drive names the agent, a missing config points at `connect`), `log` and `revert` (a revert is a new version and keeps the current rights), and `call` (signed, an unknown export is a 404 that points at `call --list`). Writes: `set` with a drive class's shortnames for each datatype (boolean, integer, float, date, string, subject, JSON array of subjects), several pairs as one version, the result read back through the server; wrong values, unknown names and a removed required property exit 1 and change nothing; `remove`, `create` (arguments, `--json`, NDJSON on stdin in order, a missing required property on any line creates nothing, a misspelled class), `destroy` of several subjects, and `share` (`--read`, `--write`, `--public`, `--revoke`) checked by a second agent's reads and writes, whose refused `set`, `destroy`, `create` and `share` name it. `tools/agent-bench/test/server.test.mjs` runs the release binary through the benchmark's bash variant for a bulk edit, a CSV import and two rights tasks. Not covered: `call` running a real export from the CLI (installing an app needs a published release; the server side is covered in `host_call_test.rs`), and a revert racing a concurrent edit.
 
+## Agent shell in the browser (WASM, `@tomic/lib`, assistant)
+
+`wasm/tests/shell.rs` (`cd wasm && wasm-pack test --node --test shell`) runs scripts through `ClientDb.sh`: a jq pipeline, nesting at the wasm32 limit (40 passes, 41 is refused), create, edit and read with the two commits returned, rights (another agent's data, a forged key, `destroy` and `share` refused), scratch files per agent, and a runaway loop ending with exit 124. `browser/lib/tests/shell.integration.test.ts` runs `runShell` on the real WASM against a real server: a created and edited resource is in the store at once and a second client reads it from the server, an edit made in the app is read by the next script; an edit to an existing resource is on the server without anyone accepting it, a second store on the same database (a reload) reads what the server has and has nothing queued, `undo` brings the earlier state back on the server, and a drive reconcile afterwards leaves it there; Undo after the person changed another property (it stays, here and on the server), after the person changed the same property (the later value stays and nothing is sent), and after a change by a second client came in from the server (it stays); the same when the server cannot be reached until after the undo (the queue then empties and the server ends as it was); for a resource the app had not opened; on a drive no server hosts (the undo is in the database, nothing reaches the server); read-only, `destroy` and `share` are refused and a move to another folder is not; and the commands in the tool description are those of the shell's `help`. The same test reads a resource by the short ref (`#…`) the assistant is given. `browser/lib/src/undo-span.test.ts` covers the undo itself on Loro documents, per kind of value: properties (another one set later, the same one set later with its datatype tag, a change from another device, nothing written when all of it was changed again, two edits undone newest first around an edit between them), lists (an item added in place, a list replaced as a whole and then left alone or changed), and a rich-text document (typing in another paragraph, in the edited paragraph, in a paragraph the edit added, and from another device). `useAtomicTools.shell.test.tsx` covers the assistant's tool wiring (always offered, and without a local database the answer says so; read-only unless the agent may write; the answer a model reads with the exit code; the description). `ai.spec.ts` "AI Tools" drives a create, an edit and a read through `sh` with a mocked model, including the review of the edit: shown as saved, and Undo takes it out of the store. `lib/src/verbs/tests.rs` covers a tag set and queried by its name and the short refs. `ai.spec.ts` "a script the assistant runs changes the drive, and the page and the server have it" is the one Playwright test. The recipes that replaced `describe_table`, `describe_dashboard` and `describe_app` are each run on real data: `table-tools.spec.ts` reads a table's views and columns after `configure_view` and a dashboard's blocks after `create_dashboard` (given the table as a `#ref`), and `shell.integration.test.ts` reads an app's fields, its source and its row class after `createApp`. `documentEditAgent.test.ts` runs `edit_document_resource` with a mocked edit model on a real document through the editor's own write path: the edit is saved, the review gets the state before, and after the person typed in another paragraph and added one, Undo restores the edited paragraph, removes the added one and keeps the person's. `ai.spec.ts` "AI document edit" does the same in the page with the document open: the server has the edit without anyone accepting it, the bar shows Saved, Undo, Keep, typing during the review is saved, and after Undo the server has the first paragraph as it was and the later typing. Not covered: a change that reaches the tab over the WebSocket between a script's edit and Undo (the test brings it in with a fetch), the Flutter app's bar undoing a saved document edit on a device, follower tabs (the key crossing the BroadcastChannel), Tauri/WKWebView, a tab closed between a script's flush and its outbox row (the reconcile is then what sends the edit), a real page reload after a script (the store-on-the-same-database test stands in for it), memory use (no limit in the browser), and a real model using `sh`.
+
+## Agent shell in the Flutter app
+
+`lib/src/host/shell.rs` tests (`cargo test -p atomic_lib --features db-redb,shell --lib -- host::shell`) run scripts on a device's node: a create and an edit are signed by the node's agent, raise the store's change event, are pending in the outbox and go to the write pusher; a write where the data gives the agent no right is refused before it is applied; `destroy`, sharing and every write of a read-only call are refused; the script size, the output cap and one script at a time. The bridge's `a_script_of_the_assistant_writes_as_the_agent_and_is_queued_for_sync` (`cargo test --manifest-path packages/atomic_sync_flutter/rust/Cargo.toml`) does the same through `run_shell`. `packages/atomic_chat/test/tool_use_test.dart` runs the chat's tool loop with `sh` against a fake API. Not covered: a script on a real device with the embedded page open (does the page's store show the write), the 10 s deadline through the bridge, and a real model.
+
 ## Agent shell and the `sh` MCP tool (Rust)
 
 The aggregate held-memory regression serializes its JSON seed once, then retains
 distinct copies with index suffixes. This keeps JSON formatting speed from
 deciding whether the memory guard or the separate time guard fires first.
 
-`lib/src/shell/tests.rs` covers the grammar and the text commands with a fake host; `lib/src/verbs/tests.rs` runs the data commands through the shell against a `Db` with three agents (owner, reader, stranger), and checks that a data command stops at the script's deadline before the next row and gives 2,000 rows at most. `lib/src/shell/hardening.rs` holds what a hostile script tries, one test per way in: every recursive shape (commands, `${...}`, `[[ ]]`, `test`, arithmetic, jq) at the depth limit and 20,000 deep on a 2 MiB stack, numbers at the edges (printf width and precision, brace ranges, sed occurrence, dates), expansion past the buffer, some fifty scripts whose time goes into one command or one expansion (each has to end within the deadline plus 1 s in release, 3 s in debug), a file named 30,000 times, jq numbers and pieces, and scripts that keep thousands of values that are each within their limit (stopped at 256 MiB, measured by `shell::Counted`). `lib/tests/shell_property.rs` generates scripts from a seed under a counting allocator and a 300 ms deadline and starts with the scripts found by hand; `SHELL_PROPERTY_CASES` and `SHELL_PROPERTY_SEED` run more. `server/src/mcp/sh.rs` tests the tool: rights, read-only connections, one script per connection with a clear refusal, the 10 s deadline, the memory limit, scratch files per connection. Run the lib ones in debug and with `--release` (release has no overflow checks). Not covered: the shell on wasm32 beyond a type check (depth limit 40 there, no big stack, no memory measurement), the time of one store query behind a data command on a large drive, `call` into an app export under the script's deadline, and four heavy scripts at once on a real node.
+`lib/src/shell/tests.rs` covers the grammar and the text commands with a fake host; `lib/src/verbs/tests.rs` runs the data commands through the shell against a `Db` with three agents (owner, reader, stranger), and checks that a data command stops at the script's deadline before the next row and gives 2,000 rows at most. `lib/src/shell/hardening.rs` holds what a hostile script tries, one test per way in: every recursive shape (commands, `${...}`, `[[ ]]`, `test`, arithmetic, jq) at the depth limit and 20,000 deep on a 2 MiB stack, numbers at the edges (printf width and precision, brace ranges, sed occurrence, dates), expansion past the buffer, some fifty scripts whose time goes into one command or one expansion (each has to end within the deadline plus 1 s in release, 3 s in debug), a file named 30,000 times, jq numbers and pieces, and scripts that keep thousands of values that are each within their limit (stopped at 256 MiB, measured by `shell::Counted`). `lib/tests/shell_property.rs` generates scripts from a seed under a counting allocator and a 300 ms deadline and starts with the scripts found by hand; `SHELL_PROPERTY_CASES` and `SHELL_PROPERTY_SEED` run more. `server/src/mcp/sh.rs` tests the tool: rights, read-only connections, one script per connection with a clear refusal, the 10 s deadline, the memory limit, scratch files per connection. Run the lib ones in debug and with `--release` (release has no overflow checks). Not covered: the time of one store query behind a data command on a large drive, `call` into an app export under the script's deadline, and four heavy scripts at once on a real node.
 
 `helpers/managed/vaultAutoBackup.test.ts` verifies successful vault restoration preserves known node absence as unhosted routing, while transport failures and failed restores do not disable node sync. Paired SaaS second-browser coverage verifies the original profile and vault-only canary after restore, with bounded pre-restore refusal diagnostics.
 
@@ -3581,7 +3612,7 @@ checks for code moves, not new schema-validation or persistence semantics.
 
 Rust and browser tests cover issuer-signed invitation origins (including `atomic.localhost`), peer refusal for limited tokens, and the server's acceptance ledger. The Iroh invite integration test completes a device challenge before a peer receives the invitation.
 
-Rust and TypeScript protocol tests cover the 100-entry SYNC_PUSH boundary and incomplete frames. Sync engine tests cover reversed parent chains and repeated subject deltas. Plugin archive tests check expanded sizes and ordinary package reads. Flutter sign-in link tests cover accepting the verified account, declining it, and a concurrent local account change.
+Rust and TypeScript protocol tests cover the 100-entry SYNC_PUSH boundary and incomplete frames. Rust tests reject every truncated prefix of an enveloped SYNC_PUSH and a GET_MANY_RESULT. Sync engine tests cover reversed parent chains and repeated subject deltas. Plugin archive tests check expanded sizes and ordinary package reads. Flutter sign-in link tests cover accepting the verified account, declining it, and a concurrent local account change.
 
 Notification tests in `lib/src/notify/tests.rs` cover direct and inherited grants, changes after queueing, independently shared unread items, and the delivery channels. The native client helper tests cover the exact private push origin, including port matching. Server-side push requests use the filtered DNS resolver and disable redirects and proxies.
 
@@ -3711,3 +3742,15 @@ spec-specific AI setup callbacks only run in top-level HTTP(S) documents.
 Test-specific Local DB, pairing, invitation, view-transition, and cloned-device
 initializers follow the same host-only boundary; cloned sessions retain their
 existing exact-origin restrictions.
+
+### Browser workspace import boundaries
+
+`browser/resource-ui/scripts/check-boundaries.mjs` follows literal production JavaScript/TypeScript imports under browser workspace package source directories, including undeclared package imports. Its fixture introduces a cycle between the UI and table packages and requires a diagnostic naming the import sites. Framework templates and computed import paths require separate checks. This source-graph check is independent of save behavior.
+
+### Independent storage and UI observers
+
+The paired Loro-only genesis regressions in `lib/src/db/test.rs` construct redb and sled explicitly, retrieve the saved resource by subject, and independently query its name index. A backend label does not prove which constructor was used. Run `cargo test --locked -p atomic_lib --features db-redb,db-sled --lib did_loro_only_commit_`; the workspace server dependency features enable both backends.
+
+The chat-log browser test dismisses a destructive confirmation and reads the original message from the server. The sign-out test checks all three guest-warning actions at 390 × 844, then cancels and verifies the user remains signed in. Existing table/form specs pair suggested names with focus checks. These are behavior and viewport checks, not a full native Flutter or cross-theme visual audit.
+
+Remaining UI checks from the save audit include aligning the two pending-change discard prompts and checking consequences, Escape cancellation and focus return. Account sign-in and completed backup are separate events: hold account linking past its timeout, retry by keyboard, and verify that success waits for the new attempt. For process and transport claims, preserve a second observer: an orderly close or mocked transport cannot substitute for an abrupt-exit/reopen test or a separate peer reading the result.

@@ -94,17 +94,37 @@ export const EditorWrapperBase = styled.div<{ hideEditor: boolean }>`
       padding-inline-start: 1rem;
     }
 
-    /* List styles */
+    /* List styles. The app's global \`ul li\` rule (a 2rem margin on top of
+     * the list's padding, and a gap below every item) is for app chrome; a
+     * document's lists sit closer to the text. The marker hangs in the
+     * padding, so 1.25em puts the item text just past the bullet. */
     ul,
     ol {
-      padding: 0 1rem;
+      margin-top: 0;
+      padding: 0;
+      padding-inline-start: 1.25em;
       li {
+        margin-left: 0;
         margin-bottom: 0;
       }
       li p {
         margin-top: 0.25em;
         margin-bottom: 0.25em;
       }
+      /* A nested list ends with its parent item, not with a paragraph gap. */
+      ul,
+      ol {
+        margin-bottom: 0;
+      }
+    }
+    /* Room for two-digit numbers. */
+    ol {
+      padding-inline-start: 1.6em;
+    }
+    /* Two bullet lists right after each other read as one list. Editing no
+     * longer makes these, but older documents can have them. */
+    ul:not([data-type='taskList']):has(+ ul:not([data-type='taskList'])) {
+      margin-bottom: 0;
     }
     /* Task list specific styles */
     ul[data-type='taskList'] {

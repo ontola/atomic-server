@@ -437,3 +437,46 @@ The card says "Data size unknown" instead of guessing.
 - A session that came from a device link may not look up or approve a code. The page then says so and links to the account service's own `/link?code=…`, to be opened in a browser that is signed in there.
 - When the account's sign-in is too old to open the backup (`fresh_sign_in_required`), the page asks for a new sign-in instead of trying the same session again. After a mailed link, `AccountSignInPanel` waits until `/api/me` reports `fresh_sign_in: true` (services that do not report it behave as before).
 - The Flutter twin of this screen does not have these changes yet.
+
+### Flutter email sign-in
+
+On a fresh install, Sign in lets the person request an email directly from
+the portal. Android opens the HTTPS sign-in link in the app. If the browser
+gets it first, the portal offers Open Android app before using the link.
+After account confirmation Flutter recovers the identity and opens its drive.
+An account without assisted recovery still needs its secret. Browser pairing
+remains available as a separate sign-in method.
+
+### Flutter: the account says where the drives are (2026-12-13)
+
+An account sign-in on Android (Play internal testing) showed one drive and
+was connected to `atomicdata.dev`. The handback names the drive the browser
+had open, not the personal drive; the session had no server, so the
+needs-sync screen asked pkarr, took the first server that verified that
+drive's genesis (`HomeServerDiscovery.discover`), and saved it as the active
+server. The personal drive, the list of all the others, was never fetched,
+so `list_drives` named only the open drive.
+
+- **The account first, then pkarr.** `hostedDriveOrigin`
+  (`packages/atomic_sync_ui/lib/src/account/hosted_drive.dart`) is the twin
+  of `resolveHostedDriveOrigin` in `reconcile.ts`: an enrollment that is
+  `Active` or `Error` and holds data, matched by drive (either scheme). With
+  no match, it answers only when all the account's hosted drives are on one
+  node. The account sign-in (`_signInWithAccount`), the needs-sync screen and
+  every cold start ask it (5 s bound, never throws), before pkarr.
+- **Found or chosen.** `AtomicSession` keeps `atomic_server_chosen`. A server
+  picked in the server settings, or removing the one in use, is chosen; a
+  server the account, pkarr or a known-server lookup found is not. Only a
+  found server gives way to the account's answer
+  (`shouldAdoptHostedServer`, `AtomicClient.adoptAccountServer`); a missing
+  flag (installs from before) counts as found, which is how they heal. The
+  move is saved only after the new server sent the drive in use
+  (`connect_home_server`); otherwise the previous server is opened again.
+- **The personal drive comes first.** `follow_listed_drives` fetches the
+  personal drive before the others when it is missing (`drives_to_fetch`),
+  from the connected server, then paired devices and pkarr, and lists again
+  once it is here. The drive from the handback stays the one in use: it is
+  where the person was working, and the switcher now has the rest.
+- Same principle as the desktop fix (PR #2920): automatic repoints are
+  stored as inferred, a hand-picked server wins.
+

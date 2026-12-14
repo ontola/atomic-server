@@ -165,7 +165,7 @@ const addContextToMessage = async (
     ]);
 
     // Add atomic context if we have any atomic resources. Schemas are inline
-    // (`_schema` per resource), same shape as get_atomic_resource results.
+    // (`_schema` per resource), the shape the typed tools answer in.
     if (atomicData.resourcesContent) {
       messageWithContext += `\n<atomic-context provided-by="user">\n<resources>\n${atomicData.resourcesContent}\n</resources>\n</atomic-context>`;
     }

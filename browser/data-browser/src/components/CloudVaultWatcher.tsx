@@ -60,9 +60,9 @@ export function CloudVaultWatcher() {
                 onClick={() => {
                   toast.dismiss(t.id);
                   // The vault panel, which gives the sizes, is under
-                  // "Account & security".
+                  // Sync & devices too.
                   void navigate(
-                    `${reason === 'too-large' ? paths.accountSettings : paths.sync}&${new URLSearchParams({ drive })}`,
+                    `${paths.sync}&${new URLSearchParams({ drive })}`,
                   );
                 }}
               >

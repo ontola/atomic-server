@@ -300,19 +300,16 @@ The LoroDoc has two sibling root maps:
 
 - **`properties`** — `property URL → value`. Loro primitives stored directly
   (strings, numbers, booleans); arrays as native `LoroList`s; objects as JSON strings.
-- **`datatypes`** — sparse `property URL → tag`, recording the datatype only
-  where a bare primitive is ambiguous in a load-bearing way. Tags: `atomicUrl`,
-  `resourceArray`, `json`, `resource`. Scalars and plain/cosmetic
-  strings carry no entry. Written by `set_property` (Rust) and
-  `Resource.writeDatatypeTags` at sign time (TS).
+- **`datatypes`** — sparse `property URL → tag`. Rust's `datatype_tag`
+  and TypeScript's `datatypeTag` mark ambiguous values, including references,
+  URL-shaped plain strings, Markdown and timestamps. On a typed write,
+  replace or clear the previous tag to match the new value. Delete the tag
+  when removing the property. When a browser lacks the property's schema,
+  preserve the existing tag on a live value.
 
-Materialization prefers the tag: `loro_value_to_atomic_value_tagged()` recovers
-the exact `Value` variant from it. Untagged values fall back to the
-`loro_value_to_atomic_value()` heuristic (URL-shaped strings → `AtomicUrl`,
-`{...}` → `NestedResource`), kept for legacy / not-yet-tagged docs. Cosmetic
-datatypes (`markdown`/`slug`/`date`/`uri`, `timestamp`) are deliberately not
-tagged — they collapse to `string`/`integer`; the Property's `datatype` stays
-authoritative. See `planning/loro-source-of-truth.md`.
+`loro_value_to_atomic_value_tagged()` uses the tag when its primitive shape
+matches. For legacy untagged values and unrecognized tags it falls back to
+`loro_value_to_atomic_value()`. See `planning/loro-source-of-truth.md`.
 
 ### Critical: always build on existing state
 
@@ -412,7 +409,7 @@ Devices sync via [Iroh](https://iroh.computer) QUIC connections. The transport i
 ### Key details
 
 - The `Router` must be kept alive globally (`ROUTER` static) — dropping it stops incoming connections.
-- After sending the final SYNC_PUSH, call `send.finish()` + short delay so the server processes it before the connection drops.
+- After its final SYNC_PUSH the dialer keeps the stream for live mode and waits there for the responder's per-chunk `SYNC_OK` / `ERROR` before reporting the sync; a stream that ends before the exchange's last frame is an incomplete sync, not a success.
 - Loro snapshots are stored in `Tree::LoroSnapshots` keyed by `Subject::pure_id()` (strips query params/drive hints).
 - `collect_drive_subjects()` and `build_drive_vvs()` must use `pure_id()` consistently to match snapshot keys.
 
@@ -443,7 +440,7 @@ cargo test -p atomic_lib --features "iroh,db-redb" --lib -- sync::iroh_e2e -- --
 cargo test -p atomic_lib --features db-redb,iroh --test identity_durability  # identity/peers survive an unclean kill
 cargo test -p atomic_lib --features db-redb,iroh --test cross_process_sync   # two OS processes reconcile over Iroh
 cargo test -p atomic-server --test it iroh_pairing  # two servers pair via POST /iroh-sync
-cd wasm && wasm-pack test --node --test vault   # Cloud Vault through the WASM bindings (Dagger: `wasmTest`)
+cd wasm && wasm-pack test --node --test vault --test shell   # Cloud Vault and the agent shell through the WASM bindings (Dagger: `wasmTest`)
 cargo test --manifest-path packages/atomic_sync_flutter/rust/Cargo.toml  # Flutter bridge (workspace-excluded, needs --manifest-path)
 node tools/flutter-i18n.mjs --check            # Flutter package translations (locales/*.po + translations.g.dart); without --check it updates them
 cd browser/lib && pnpm test                      # JS unit tests

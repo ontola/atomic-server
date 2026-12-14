@@ -753,8 +753,8 @@ async fn pushing_a_workspace_to_an_empty_device_is_not_a_failure() {
         .await
         .expect("pushing a workspace up must not be reported as a failure");
 
-    // The dialer writes its push and returns; the far side imports after that,
-    // so wait for the write to land rather than for the call to come back.
+    // The dialer returns once the far side acknowledged its push, but the
+    // storage of what it imported can trail that; wait for it to land.
     let landed = wait_until(std::time::Duration::from_secs(10), || async {
         db_server.has_resource_locally(&drive)
     })

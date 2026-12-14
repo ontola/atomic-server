@@ -2,7 +2,7 @@ import { driveDisplayMetadata } from './driveDisplayMetadata';
 import { useCallback, useEffect, useState } from 'react';
 import { useStore } from '@tomic/react';
 import {
-  deviceHasDriveData,
+  embeddedNodeHasDrive,
   keepUnhostedRestoreLocal,
   reopenRestoredDrive,
 } from '../driveData';
@@ -68,7 +68,7 @@ export function useDriveVault(driveSubject: string | null): UseVaultBackup {
   );
 
   const checkDriveReadable = useCallback(
-    (drive: string) => deviceHasDriveData(store, drive, { refresh: true }),
+    (drive: string) => embeddedNodeHasDrive(store, drive),
     [store],
   );
 
@@ -88,8 +88,9 @@ export function useDriveVault(driveSubject: string | null): UseVaultBackup {
     signer: agent ?? null,
     proofMessage,
     devicePubkey: laneId,
-    // The node's db cannot read a resource back, so the restore asks the store
-    // whether the drive loads (it reloads it from the node first).
+    // The node's db cannot read a resource back, so the restore asks the node
+    // over HTTP whether the drive loads. `reopenRestoredDrive` below then
+    // reloads the store's copy.
     driveReadable: isRunningInTauri() ? checkDriveReadable : undefined,
   });
 

@@ -316,7 +316,7 @@ msgid "Ollama"
 msgstr "Ollama"
 
 #: ../data-browser/src/chunks/AI/AISetupPanel.tsx
-#: ../data-browser/src/components/AI/LocalNetworkNotice.tsx
+#: ../data-browser/src/components/LocalNetworkNotice.tsx
 #: ../data-browser/src/components/UnlockBackupForm.tsx
 msgid "Continue"
 msgstr "Lanjutkan"
@@ -617,10 +617,6 @@ msgstr "Berpikir..."
 #: ../data-browser/src/chunks/AI/AIChatMessageParts/ReasoningMessage.tsx
 msgid "Thinking"
 msgstr "Berpikir"
-
-#: ../data-browser/src/chunks/AI/ModelSelect/OllamaModelSelector.tsx
-msgid "Unable to connect to Ollama server. Check if the server is running and you configured the correct url in the settings"
-msgstr "Tidak dapat terhubung ke server Ollama. Pastikan server berjalan dan URL yang Anda konfigurasi di pengaturan sudah benar"
 
 #: ../data-browser/src/chunks/AI/ModelSelect/OllamaModelSelector.tsx
 #: ../data-browser/src/views/File/FilePreview.tsx
@@ -1568,6 +1564,7 @@ msgstr "Baca"
 msgid "Write"
 msgstr "Tulis"
 
+#: ../data-browser/src/components/Drives/DriveRow.tsx
 #: ../data-browser/src/routes/UnavailableLazyRoute.tsx
 msgid "Unavailable"
 msgstr "Tidak tersedia"
@@ -1657,6 +1654,7 @@ msgstr "Tetap muat ({0})"
 msgid "Resource"
 msgstr "Sumber daya"
 
+#: ../data-browser/src/hooks/useCreateAndNavigate.ts
 #: ../data-browser/src/hooks/useCreateAndNavigate.ts
 msgid "Failed to save new resource"
 msgstr "Gagal menyimpan sumber daya baru"
@@ -2006,7 +2004,7 @@ msgstr "Oke"
 msgid "Table"
 msgstr "Tabel"
 
-#. 0: opts.tableName
+#. 0: tableName
 #: ../table-page/src/TablePage/createTableFromSpec.ts
 msgid "Represents a row in the {0} table"
 msgstr "Mewakili baris dalam tabel {0}"
@@ -2034,7 +2032,6 @@ msgstr "Beri nama koleksi Anda"
 msgid "Set a value filter (optional)"
 msgstr "Atur filter nilai (opsional)"
 
-#: ../data-browser/src/components/Drives/DrivesCard.tsx
 #: ../data-browser/src/components/SideBar/DriveSwitcher.tsx
 msgid "New Drive"
 msgstr "Drive baru"
@@ -2062,9 +2059,7 @@ msgstr "Tag baru"
 msgid "Add tag"
 msgstr "Tambahkan tag"
 
-#. 0: label
-#. 0: label
-#: ../data-browser/src/components/SideBar/DriveSwitcher.tsx
+#. 0: entry.label
 #: ../data-browser/src/components/SideBar/DriveSwitcher.tsx
 msgid "Switch to {0}"
 msgstr "Beralih ke {0}"
@@ -2169,14 +2164,6 @@ msgstr "Maju"
 msgid "Search ({0})"
 msgstr "Cari ({0})"
 
-#: ../data-browser/src/components/NavBar.tsx
-msgid "Revert"
-msgstr "Kembalikan"
-
-#: ../data-browser/src/components/NavBar.tsx
-msgid "Accept Changes"
-msgstr "Terima perubahan"
-
 #: ../data-browser/src/actions/resourceActions.tsx
 #: ../data-browser/src/components/MetaSetter.tsx
 #: ../data-browser/src/components/NavBar.tsx
@@ -2269,10 +2256,6 @@ msgstr "Tambahkan properti lain..."
 #: src/components/forms/ResourceForm.tsx
 msgid "In Atomic Data, any Resource could have any single Property. Use this field to add new property-value combinations to your resource."
 msgstr "Dalam Atomic Data, sumber daya apa pun dapat memiliki properti apa pun. Gunakan kolom ini untuk menambahkan kombinasi properti dan nilai baru ke sumber daya Anda."
-
-#: ../data-browser/src/components/Drives/DrivesCard.tsx
-msgid "Nothing to show"
-msgstr "Tidak ada yang ditampilkan"
 
 #: ../data-browser/src/routes/Share/AgentRights.tsx
 msgid "Read access. Toggle to remove access."
@@ -2602,6 +2585,7 @@ msgstr "Buka halaman tag"
 msgid "Link copied to clipboard"
 msgstr "Tautan disalin ke papan klip"
 
+#: ../data-browser/src/components/Drives/DriveRow.tsx
 #: ../data-browser/src/components/ResourceContextMenu/ParentContextMenuTrigger.tsx
 msgid "More"
 msgstr "Lainnya"
@@ -2649,10 +2633,6 @@ msgstr "{0} baru"
 #: src/components/forms/NewForm/NewFormTitle.tsx
 msgid "Toggle show Class details"
 msgstr "Alihkan tampilan detail kelas"
-
-#: ../data-browser/src/components/Drives/DriveRow.tsx
-msgid "Remove drive from list"
-msgstr "Hapus drive dari daftar"
 
 #: ../table-page/src/TablePage/NewColumnButton.tsx
 #: ../data-browser/src/components/ParentPicker/ParentPickerDialog.tsx
@@ -3202,14 +3182,6 @@ msgstr[0] "suntingan"
 #: ../data-browser/src/components/AI/AIChanges/AIChangesRuntime.tsx
 msgid "Review {0} {1}"
 msgstr "Tinjau {0} {1}"
-
-#: ../data-browser/src/components/AI/AIChanges/AIChangesRuntime.tsx
-msgid "Revert Changes"
-msgstr "Kembalikan perubahan"
-
-#: ../data-browser/src/components/AI/AIChanges/AIChangesRuntime.tsx
-msgid "Confirm Changes"
-msgstr "Konfirmasi perubahan"
 
 #: src/chunks/RTE/SlashMenu/CommandsExtension.ts
 msgid "Quote"
@@ -3869,20 +3841,12 @@ msgid "<0/> and{0} <1/> are typing"
 msgstr "<0/> dan{0} <1/> sedang mengetik"
 
 #: ../data-browser/src/components/SideBar/DriveSwitcher.tsx
-msgid "Private drive"
-msgstr "Drive pribadi"
-
-#: ../data-browser/src/components/SideBar/DriveSwitcher.tsx
 msgid "View and organize all your drives."
 msgstr "Lihat dan atur semua drive Anda."
 
 #: ../data-browser/src/components/Settings/DriveSettings.tsx
 msgid "My drives"
 msgstr "Drive saya"
-
-#: ../data-browser/src/components/Settings/DriveSettings.tsx
-msgid "Recently visited"
-msgstr "Baru dikunjungi"
 
 #. 0: status.lastDriveSync.count.toLocaleString()
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
@@ -5515,7 +5479,7 @@ msgid "Could not update your list: no private drive is set up for this account y
 msgstr "Tidak dapat memperbarui daftar Anda: drive pribadi belum disiapkan untuk akun ini."
 
 #: ../data-browser/src/actions/appActions.ts
-#: ../data-browser/src/components/Drives/DrivesCard.tsx
+#: ../data-browser/src/components/Settings/DriveSettings.tsx
 #: ../data-browser/src/components/Settings/DriveSettings.tsx
 msgid "Drives"
 msgstr "Drive"
@@ -5744,10 +5708,6 @@ msgstr "Gunakan Cloud Server"
 msgid "See plans"
 msgstr "Lihat paket"
 
-#: ../data-browser/src/components/SideBar/DriveSwitcher.tsx
-msgid "Switch to your personal drive."
-msgstr "Beralih ke drive pribadi Anda."
-
 #: ../data-browser/src/hooks/useDriveHostingStates.ts
 msgid "Cloud unknown"
 msgstr "Status cloud tidak diketahui"
@@ -5756,27 +5716,9 @@ msgstr "Status cloud tidak diketahui"
 msgid "Checking cloud…"
 msgstr "Memeriksa cloud…"
 
-#: ../data-browser/src/helpers/managed/driveHostingState.ts
 #: ../data-browser/src/views/DriveUnavailable.tsx
 msgid "Server"
 msgstr "Server"
-
-#: ../data-browser/src/helpers/managed/driveHostingState.ts
-#: ../data-browser/src/helpers/managed/driveHostingState.ts
-msgid "Server setup"
-msgstr "Penyiapan server"
-
-#: ../data-browser/src/helpers/managed/driveHostingState.ts
-msgid "Server paused"
-msgstr "Server dijeda"
-
-#: ../data-browser/src/helpers/managed/driveHostingState.ts
-msgid "Server error"
-msgstr "Kesalahan server"
-
-#: ../data-browser/src/helpers/managed/driveHostingState.ts
-msgid "Server unknown"
-msgstr "Status server tidak diketahui"
 
 #: ../data-browser/src/helpers/managed/driveHostingState.ts
 msgid "Local"
@@ -5801,10 +5743,6 @@ msgstr "Vault dijeda"
 #: ../data-browser/src/components/SideBar/DriveSwitcher.tsx
 msgid "Storage and hosting"
 msgstr "Penyimpanan dan hosting"
-
-#: ../data-browser/src/components/SideBar/DriveSwitcher.tsx
-msgid "Local stays on your devices. Vault is encrypted backup. Server hosts a readable copy. Remote is another connected server."
-msgstr "Lokal tetap berada di perangkat Anda. Vault adalah cadangan terenkripsi. Server menghosting salinan yang dapat dibaca. Jarak jauh adalah server lain yang terhubung."
 
 #: ../data-browser/src/components/SideBar/AccountMenu.tsx
 #: ../data-browser/src/components/SideBar/FeedbackButton.tsx
@@ -9791,7 +9729,6 @@ msgstr "{0} lainnya, buka untuk melihat semua"
 msgid "Show older messages ({0})"
 msgstr "Tampilkan pesan sebelumnya ({0})"
 
-#: ../data-browser/src/components/Settings/AccountSettings.tsx
 #: ../data-browser/src/components/SideBar/AccountMenu.tsx
 msgid "Profile"
 msgstr "Profil"
@@ -9918,6 +9855,7 @@ msgid "You missed {0} messages while you were away"
 msgstr "Anda melewatkan {0} pesan saat tidak di sini"
 
 #: ../data-browser/src/components/CloudVaultWatcher.tsx
+#: ../data-browser/src/components/LocalNetworkNotice.tsx
 #: ../data-browser/src/components/Notifications/MessageNotifier.tsx
 #: ../data-browser/src/components/SaveWork/SaveWorkDialog.tsx
 msgid "Not now"
@@ -12537,7 +12475,7 @@ msgstr "Drive ini berada di Cloud Server (dikelola oleh {0}). Hanya akun tersebu
 msgid "This drive is on Cloud Server (managed by another account). Only that account can change the plan or the web address."
 msgstr "Drive ini berada di Cloud Server (dikelola oleh akun lain). Hanya akun tersebut yang dapat mengubah paket atau alamat web."
 
-#: ../data-browser/src/components/AI/LocalNetworkNotice.tsx
+#: ../data-browser/src/components/LocalNetworkNotice.tsx
 msgid "Ollama runs on your own computer. Your browser will ask whether this site may access other apps and services on this device. That is only used to talk to Ollama; nothing else on your network is scanned."
 msgstr "Ollama berjalan di komputer Anda sendiri. Browser akan menanyakan apakah situs ini boleh mengakses aplikasi dan layanan lain di perangkat ini. Akses itu hanya digunakan untuk berkomunikasi dengan Ollama; tidak ada hal lain di jaringan Anda yang dipindai."
 
@@ -13175,35 +13113,9 @@ msgid "This secret belongs to a different agent. Paste the secret you just saved
 msgstr "Secret ini milik agen lain. Tempel secret yang baru saja kamu simpan untuk akun ini."
 
 #: ../data-browser/src/actions/appActions.ts
-msgid "Profile settings"
-msgstr "Pengaturan profil"
-
-#: ../data-browser/src/actions/appActions.ts
-msgid "Your name, avatar and signing out."
-msgstr "Nama, avatar, dan keluar."
-
-#: ../data-browser/src/actions/appActions.ts
-#: ../data-browser/src/components/Settings/AccountSettings.tsx
-#: ../data-browser/src/components/Settings/AccountSettings.tsx
-msgid "Account & security"
-msgstr "Akun dan keamanan"
-
-#: ../data-browser/src/actions/appActions.ts
-msgid "Sign in, recovery, your plan and this device."
-msgstr "Masuk, pemulihan, paket Anda, dan perangkat ini."
-
-#: ../data-browser/src/actions/appActions.ts
-msgid "Your drives and recently visited ones."
-msgstr "Drive Anda dan yang baru dikunjungi."
-
-#: ../data-browser/src/actions/appActions.ts
 #: ../data-browser/src/routes/AppSettings.tsx
 msgid "Sync & devices"
 msgstr "Sinkronisasi dan perangkat"
-
-#: ../data-browser/src/actions/appActions.ts
-msgid "Where this drive syncs, and connecting a device."
-msgstr "Tempat drive ini disinkronkan, dan menghubungkan perangkat."
 
 #: ../data-browser/src/actions/appActions.ts
 msgid "Appearance settings"
@@ -14533,6 +14445,151 @@ msgstr "Drive ini tidak dicadangkan. Drive ini memerlukan {0}, dan Cloud Vault m
 msgid "New changes are not being backed up. They need {0}, and Cloud Vault stores at most {1} in one backup."
 msgstr "Perubahan baru tidak dicadangkan. Perubahan ini memerlukan {0}, dan Cloud Vault menyimpan paling banyak {1} dalam satu cadangan."
 
+#: ../data-browser/src/actions/appActions.ts
+#: ../data-browser/src/components/Settings/AccountSettings.tsx
+#: ../data-browser/src/components/Settings/AccountSettings.tsx
+msgid "Profile & account"
+msgstr "Profil dan akun"
+
+#: ../data-browser/src/actions/appActions.ts
+msgid "Your name, avatar, signing in and out."
+msgstr "Nama, avatar, masuk dan keluar."
+
+#: ../data-browser/src/actions/appActions.ts
+msgid "Security settings"
+msgstr "Pengaturan keamanan"
+
+#: ../data-browser/src/actions/appActions.ts
+msgid "Recovery, connected apps and this device."
+msgstr "Pemulihan, aplikasi terhubung, dan perangkat ini."
+
+#: ../data-browser/src/actions/appActions.ts
+msgid "All your drives, and removing them."
+msgstr "Semua drive Anda, dan menghapusnya."
+
+#: ../data-browser/src/actions/appActions.ts
+msgid "Cloud Vault, Cloud Server, your plan and connecting a device."
+msgstr "Cloud Vault, Cloud Server, paket Anda, dan menghubungkan perangkat."
+
+#: ../data-browser/src/components/Drives/DriveRow.tsx
+msgid "Current drive"
+msgstr "Drive saat ini"
+
+#. 0: entry.label; 1: (e as Error).message
+#: ../data-browser/src/components/Drives/DriveMenu.tsx
+msgid "Could not delete {0}: {1}"
+msgstr "Tidak dapat menghapus {0}: {1}"
+
+#: ../data-browser/src/components/Drives/DriveMenu.tsx
+msgid "Your private drive cannot be removed"
+msgstr "Drive pribadi Anda tidak dapat dihapus"
+
+#: ../data-browser/src/components/Drives/DriveMenu.tsx
+#: ../data-browser/src/components/Drives/DriveMenu.tsx
+msgid "Delete drive"
+msgstr "Hapus drive"
+
+#: ../data-browser/src/components/Drives/DriveMenu.tsx
+msgid "Remove from my list"
+msgstr "Hapus dari daftar saya"
+
+#: ../data-browser/src/components/Drives/DriveMenu.tsx
+msgid "The drive itself stays as it is."
+msgstr "Drive itu sendiri tetap seperti adanya."
+
+#: ../data-browser/src/components/Drives/DriveMenu.tsx
+msgid "This drive exists only on this device. Deleting it removes its data for good: there is no other copy."
+msgstr "Drive ini hanya ada di perangkat ini. Menghapusnya akan menghilangkan datanya selamanya: tidak ada salinan lain."
+
+#. 0: deleting.label
+#: ../data-browser/src/components/Drives/DriveMenu.tsx
+msgid "Delete {0}?"
+msgstr "Hapus {0}?"
+
+#: ../data-browser/src/components/Settings/AccountSettings.tsx
+msgid "Security"
+msgstr "Keamanan"
+
+#: ../data-browser/src/components/SideBar/DriveSwitcher.tsx
+msgid "Local stays on your devices. Vault is encrypted backup. Cloud server hosts a readable copy. Remote is another connected server."
+msgstr "Lokal tetap di perangkat Anda. Vault adalah cadangan terenkripsi. Server cloud menyimpan salinan yang dapat dibaca. Jarak jauh adalah server lain yang terhubung."
+
+#: ../data-browser/src/helpers/managed/driveHostingState.ts
+msgid "Cloud server"
+msgstr "Server cloud"
+
+#: ../data-browser/src/helpers/managed/driveHostingState.ts
+msgid "Cloud server setup"
+msgstr "Menyiapkan server cloud"
+
+#: ../data-browser/src/helpers/managed/driveHostingState.ts
+msgid "Cloud server paused"
+msgstr "Server cloud dijeda"
+
+#: ../data-browser/src/helpers/managed/driveHostingState.ts
+msgid "Cloud server error"
+msgstr "Kesalahan server cloud"
+
+#: ../data-browser/src/helpers/managed/driveHostingState.ts
+msgid "Cloud server unknown"
+msgstr "Status server cloud tidak diketahui"
+
+#: ../data-browser/src/components/Drives/DriveMenu.tsx
+msgid "Deleting this drive cannot be undone. Paired devices and its Cloud Vault backup lose it too."
+msgstr "Menghapus drive ini tidak dapat dibatalkan. Perangkat yang dipasangkan dan cadangan Cloud Vault-nya juga kehilangan drive ini."
+
+#: ../data-browser/src/hooks/useDriveHostingStates.ts
+msgid "Could not reach atomic.place to check for a cloud server or backup."
+msgstr "Tidak dapat menghubungi atomic.place untuk memeriksa server cloud atau cadangan."
+
+#: ../data-browser/src/hooks/useDriveHostingStates.ts
+msgid "Checking atomic.place for a cloud server or backup."
+msgstr "Memeriksa atomic.place untuk server cloud atau cadangan."
+
+#: ../data-browser/src/components/Drives/DriveRow.tsx
+msgid "This drive could not be loaded."
+msgstr "Drive ini tidak dapat dimuat."
+
+#: ../data-browser/src/helpers/managed/driveHostingState.ts
+msgid "A cloud server on atomic.place is being set up for this drive. It counts as hosted once the first data has arrived."
+msgstr "Server cloud di atomic.place sedang disiapkan untuk drive ini. Drive dianggap di-host setelah data pertama tiba."
+
+#: ../data-browser/src/helpers/managed/driveHostingState.ts
+msgid "The cloud server for this drive on atomic.place is paused and does not take new changes."
+msgstr "Server cloud untuk drive ini di atomic.place dijeda dan tidak menerima perubahan baru."
+
+#: ../data-browser/src/helpers/managed/driveHostingState.ts
+msgid "The cloud server for this drive on atomic.place reports an error."
+msgstr "Server cloud untuk drive ini di atomic.place melaporkan kesalahan."
+
+#: ../data-browser/src/helpers/managed/driveHostingState.ts
+msgid "No server hosts this drive. It stays on your devices, and syncs between the ones you pair."
+msgstr "Tidak ada server yang meng-host drive ini. Drive tetap di perangkat Anda, dan disinkronkan antar perangkat yang Anda pasangkan."
+
+#: ../data-browser/src/helpers/managed/driveHostingState.ts
+msgid "Another server hosts this drive, and this app connects to it."
+msgstr "Server lain meng-host drive ini, dan aplikasi ini terhubung ke sana."
+
+#: ../data-browser/src/helpers/managed/driveHostingState.ts
+msgid "Cloud Vault keeps an encrypted backup of this drive on atomic.place."
+msgstr "Cloud Vault menyimpan cadangan terenkripsi dari drive ini di atomic.place."
+
+#: ../data-browser/src/helpers/managed/driveHostingState.ts
+msgid "Cloud Vault is on for this drive, but has not made its first backup yet."
+msgstr "Cloud Vault aktif untuk drive ini, tetapi belum membuat cadangan pertamanya."
+
+#: ../data-browser/src/helpers/managed/driveHostingState.ts
+msgid "Cloud Vault backups of this drive are paused."
+msgstr "Cadangan Cloud Vault untuk drive ini dijeda."
+
+#: ../data-browser/src/helpers/managed/driveHostingState.ts
+msgid "A readable copy of this drive is hosted on atomic.place, so it stays online when your devices are not. It includes an encrypted backup."
+msgstr "Salinan drive ini yang dapat dibaca di-host di atomic.place, sehingga tetap online saat perangkat Anda tidak. Termasuk cadangan terenkripsi."
+
+#: ../data-browser/src/helpers/managed/driveHostingState.ts
+msgid "The cloud server for this drive on atomic.place reports a state this app does not know."
+msgstr "Server cloud untuk drive ini di atomic.place melaporkan status yang tidak dikenal aplikasi ini."
+
 #: ../data-browser/src/helpers/loroCrash.tsx
 msgid "This tab ran into an error and can no longer save changes. Reload the page to continue."
 msgstr "Tab ini mengalami kesalahan dan tidak dapat lagi menyimpan perubahan. Muat ulang halaman untuk melanjutkan."
@@ -14540,3 +14597,45 @@ msgstr "Tab ini mengalami kesalahan dan tidak dapat lagi menyimpan perubahan. Mu
 #: ../data-browser/src/helpers/loroCrash.tsx
 msgid "Reload"
 msgstr "Muat ulang"
+
+#. 0: ollamaEndpoint
+#: ../data-browser/src/chunks/AI/ModelSelect/OllamaModelSelector.tsx
+msgid "The server at {0} answered, but not with a list of Ollama models. Check the Ollama URL in the settings."
+msgstr "Server di {0} menjawab, tetapi bukan dengan daftar model Ollama. Periksa URL Ollama di pengaturan."
+
+#. 0: ollamaEndpoint; 1: ' '
+#: ../data-browser/src/chunks/AI/ModelSelect/OllamaModelSelector.tsx
+msgid "Could not reach Ollama at {0}. Check that it is running and accepts requests from this app. Set this in the environment of Ollama and restart it:{1} <0/>"
+msgstr "Tidak dapat menjangkau Ollama di {0}. Pastikan Ollama berjalan dan menerima permintaan dari aplikasi ini. Atur ini di lingkungan Ollama lalu mulai ulang:{1} <0/>"
+
+#: ../data-browser/src/chunks/AI/AIChatMessageParts/MessageToolPart.tsx
+msgid "Running a script"
+msgstr "Menjalankan skrip"
+
+#: ../data-browser/src/components/AI/AIChanges/AIChangesRuntime.tsx
+#: ../data-browser/src/components/NavBar.tsx
+msgid "Undo"
+msgstr "Urungkan"
+
+#: ../data-browser/src/components/AI/AIChanges/AIChangesRuntime.tsx
+#: ../data-browser/src/components/NavBar.tsx
+msgid "Keep"
+msgstr "Pertahankan"
+
+#: ../data-browser/src/components/AI/AIChanges/AIChangesRuntime.tsx
+#: ../data-browser/src/components/NavBar.tsx
+msgid "Saved"
+msgstr "Tersimpan"
+
+#: ../data-browser/src/components/LocalNetworkNotice.tsx
+msgid "Allow access"
+msgstr "Izinkan akses"
+
+#: ../data-browser/src/components/LocalNetworkNotice.tsx
+msgid "Allow access to your local network?"
+msgstr "Izinkan akses ke jaringan lokal Anda?"
+
+#. 0: hosts
+#: ../data-browser/src/components/LocalNetworkNotice.tsx
+msgid "Something here lives on a server on your own computer or home network. To show it, your browser will ask whether this site may access other apps and services on this device. Only {0} will be contacted; nothing else on your network is scanned."
+msgstr "Sesuatu di sini berada di server pada komputer Anda sendiri atau jaringan rumah Anda. Untuk menampilkannya, browser Anda akan bertanya apakah situs ini boleh mengakses aplikasi dan layanan lain di perangkat ini. Hanya {0} yang akan dihubungi; tidak ada hal lain di jaringan Anda yang dipindai."

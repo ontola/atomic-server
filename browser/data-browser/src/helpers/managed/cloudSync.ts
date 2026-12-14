@@ -81,6 +81,20 @@ export function getAccountServiceUrl(info?: ManagedInfo | null): string | null {
   return safePortalUrl(fromEnv || 'https://atomic.place') ?? null;
 }
 
+/** Whether `url` is a node under the account service's domain (`node1.atomic.place`). */
+export function isAccountServiceNode(url: string): boolean {
+  const service = getAccountServiceUrl();
+
+  try {
+    return (
+      !!service &&
+      new URL(url).hostname.endsWith(`.${new URL(service).hostname}`)
+    );
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Whether `drive` already has a live enrollment on the control plane. Returns
  * throws when the account or enrollment lookup is unavailable. Callers must

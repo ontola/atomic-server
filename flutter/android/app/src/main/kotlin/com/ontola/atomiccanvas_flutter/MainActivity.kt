@@ -18,6 +18,7 @@ import io.flutter.plugin.common.MethodChannel
 class MainActivity: FlutterActivity() {
     private val CHANNEL = "app.atomicdata.app/deeplink"
     private val NETWORK_CHANNEL = "app.atomicdata.app/network"
+    private var dartListening = false
     private var initialLink: String? = null
     private var channel: MethodChannel? = null
     private var networkChannel: MethodChannel? = null
@@ -29,12 +30,14 @@ class MainActivity: FlutterActivity() {
         styleNavigationBar()
     }
 
-    override fun onConfigurationChanged(newConfig: Configuration) {
-        super.onConfigurationChanged(newConfig)
-        styleNavigationBar()
-    }
-
-    /** Black bar with light buttons in dark mode, white with dark ones in light mode. */
+    /**
+     * The bar until Flutter's first frame: black with light buttons in dark
+     * mode, white with dark ones in light mode. From then on Flutter owns it
+     * (main.dart), following the app's own theme, which can differ from the
+     * system's. Do not restyle it here on a configuration change: that set
+     * light buttons on the light bar whenever the phone was dark and the app
+     * light, and Flutter never sent its style again.
+     */
     private fun styleNavigationBar() {
         val dark = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
             Configuration.UI_MODE_NIGHT_YES
@@ -47,10 +50,12 @@ class MainActivity: FlutterActivity() {
         super.configureFlutterEngine(flutterEngine)
         holdBackTts(flutterEngine)
         networkChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, NETWORK_CHANNEL)
+        dartListening = false
         channel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL)
         channel?.setMethodCallHandler { call, result ->
             when (call.method) {
                 "getInitialLink" -> {
+                    dartListening = true
                     result.success(initialLink)
                     initialLink = null
                 }
@@ -148,7 +153,7 @@ class MainActivity: FlutterActivity() {
                     // The mailed sign-in App Link; Dart checks the host again.
                     uri.startsWith("https://atomic.place/signin")
                 )) {
-                if (channel != null) {
+                if (dartListening) {
                     channel?.invokeMethod("onNewLink", uri)
                 } else {
                     initialLink = uri

@@ -108,6 +108,7 @@ export * from './lens-ensure.js';
 export * from './subject.js';
 export * from './value.js';
 export * from './urls.js';
+export * from './local-network.js';
 export * from './truncate.js';
 export * from './collection.js';
 export * from './collectionBuilder.js';
@@ -136,6 +137,8 @@ export * from './subject-refs.js';
 export * from './standard-class-alias.js';
 export * from './class-schema.js';
 export * from './assistant-tools.js';
+export * from './shell.js';
+export { spanSince, undoSpan, type Span } from './undo-span.js';
 export * from './CryptoProvider.js';
 export {
   ClientDbWorker,

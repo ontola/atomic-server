@@ -30,7 +30,7 @@ use atomic_lib::{
     agents::ForAgent,
     errors::AtomicResult,
     shell::{Files, Limits, Shell},
-    verbs::{CommitGate, DbBackend, ShellHost, HELP},
+    verbs::{tool_description, CommitGate, DbBackend, ShellHost},
     Subject,
 };
 use serde_json::{json, Value};
@@ -151,16 +151,11 @@ pub fn spec(write: bool) -> Value {
     } else {
         "This connection is read-only: the commands that change data are refused."
     };
-    let description = format!(
-        "Runs a bash script against Atomic Data and returns what it printed, with the exit code when it is not 0. {rights}\n\
-         Bash grammar with built-in commands only: no file system, no network, no other programs. \
-         Data commands print one JSON object per line, keyed by property shortname, with the subject as @id; pipe them into jq.\n\
-         {HELP}\n\
-         Text: jq grep sed head tail wc sort uniq cut tr echo printf cat test xargs date base64 tee. \
-         Shell: pipes, ; && ||, variables, $(...), $((...)), for, while read, if, case, functions, > >> < <<EOF. \
-         Files written with > are kept in a scratch space of this connection between calls; one script runs at a time. COMMAND --help has the options; help lists everything.\n\
-         $DRIVE is the drive commands work in unless you pass --drive or a subject, $DRIVES every drive shared with this connection, $AGENT who you are. \
-         Example: query --class document --limit 5 | jq -r '.name'"
+    let description = tool_description(
+        "Atomic Data",
+        rights,
+        "$DRIVES every drive shared with this connection, $AGENT who you are.",
+        true,
     );
     json!({
         "name": NAME,
@@ -232,7 +227,7 @@ impl CommitGate for Gate {
             .map_err(Into::into)
     }
 
-    fn applied(&self) {
+    fn applied(&self, _response: &atomic_lib::commit::CommitResponse) {
         crate::metrics::commit_applied();
     }
 }

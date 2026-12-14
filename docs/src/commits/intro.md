@@ -33,6 +33,12 @@ See [concepts](concepts.md) for the field list.
 3. It signs a commit containing `subject`, `signer`, `createdAt`, `loroUpdate`, and a signature.
 4. The server verifies the signature and the signer's rights, imports the Loro bytes, and materializes properties. Ordinary content commits are not stored as resources; genesis and rights/parent/destroy are.
 
+Some Atomic datatypes share a Loro representation. For example, Markdown and
+plain text are both strings. A typed write updates the property's datatype
+tag together with the value and removes the tag when the new value no longer
+needs one. Deleting the property removes its tag too. A browser that lacks
+the property's schema preserves the stored tag on a value that is still present.
+
 HTTP `POST /commit` remains the fallback. The WebSocket `COMMIT` frame is the live path, and a paired peer accepts the same frame over Iroh. How commits travel between devices, and what happens to edits made offline, is the subject of [Atomic Sync](../sync.md).
 
 ## Motivation

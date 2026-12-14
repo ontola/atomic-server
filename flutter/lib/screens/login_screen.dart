@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:atomic_sync_ui/atomic_sync_ui.dart'
     show Perf, normalizeServerUrl;
 import 'package:flutter/material.dart';
@@ -59,6 +61,11 @@ class LoginScreen extends StatefulWidget {
   final Future<bool> Function(String serverUrl, String secret, String? drive)?
       activate;
 
+  /// Test seam: where the signed-in account's Cloud Server hosts a drive
+  /// (by default [AccountStore.hostedServer]).
+  @visibleForTesting
+  final Future<String?> Function(String? drive)? hostedServer;
+
   const LoginScreen(
       {super.key,
       required this.onLoggedIn,
@@ -70,10 +77,11 @@ class LoginScreen extends StatefulWidget {
       this.openBrowser,
       this.switchAccount = false,
       this.switchAccountFn,
-      this.activate});
+      this.activate,
+      this.hostedServer});
 
   @override
-  State<LoginScreen> createState() => _LoginScreenState();
+  State<LoginScreen> createState() => LoginScreenState();
 }
 
 enum _Step {
@@ -91,8 +99,11 @@ enum _Step {
   needsSync,
 }
 
-class _LoginScreenState extends State<LoginScreen> {
+class LoginScreenState extends State<LoginScreen> {
   _Step _step = _Step.loading;
+  Future<void>? _restoring;
+  final _email = TextEditingController();
+  String? _sentTo;
   final _secretController = TextEditingController();
   final _accountNameController = TextEditingController(text: 'atomic.place');
   // A secret is hidden by default — it is a password. A reveal toggle lets
@@ -116,7 +127,7 @@ class _LoginScreenState extends State<LoginScreen> {
     if (widget.switchAccount) {
       _step = _Step.signInOptions;
     } else {
-      _tryAutoLogin();
+      _restoring = _tryAutoLogin();
     }
   }
 
@@ -138,6 +149,7 @@ class _LoginScreenState extends State<LoginScreen> {
 
   @override
   void dispose() {
+    _email.dispose();
     _secretController.dispose();
     _accountNameController.dispose();
     _serverController.dispose();
@@ -185,6 +197,14 @@ class _LoginScreenState extends State<LoginScreen> {
       }
 
       if (status == 'ok' && await _driveReady()) {
+        // The server in use may be one the app guessed (pkarr's first answer)
+        // rather than where the account hosts the person's drives: ask the
+        // account, in the background, and move there unless the person picked
+        // the server themselves.
+        unawaited(AtomicClient.adoptAccountServer(drive).catchError((Object e) {
+          debugPrint('Account server lookup failed: $e');
+          return null;
+        }));
         _done();
         return;
       }
@@ -217,7 +237,20 @@ class _LoginScreenState extends State<LoginScreen> {
       final wanted = AtomicClient.getActiveDrive();
       if (wanted != null && !await _driveReady()) {
         setState(() => _status = 'Looking for the server your drive lives on…');
+        // The account knows where it hosts the drives; pkarr only names
+        // servers that announced this one drive, so it is asked second.
         String? found;
+        try {
+          found = await AtomicClient.adoptAccountServer(wanted);
+        } catch (e) {
+          debugPrint('Account server lookup failed: $e');
+        }
+        if (found != null && await _driveReady()) {
+          await AtomicSession.saveDrive(wanted);
+          _done();
+          return;
+        }
+        found = null;
         try {
           found = await AtomicClient.discoverHomeServer(wanted);
         } catch (e) {
@@ -227,8 +260,9 @@ class _LoginScreenState extends State<LoginScreen> {
         // to "why is nothing here".
         _lookup = AtomicClient.discoveryLog.join('\n');
         if (found != null) {
-          // Remember where it lives, so the next start reconnects there.
-          await AtomicSession.setActiveServer(found);
+          // Remember where it lives, so the next start reconnects there. Found,
+          // not chosen: the account's answer replaces it on a later start.
+          await AtomicSession.setActiveServer(found, chosen: false);
           await AtomicSession.saveDrive(wanted);
           if (await _driveReady()) {
             _done();
@@ -349,17 +383,68 @@ class _LoginScreenState extends State<LoginScreen> {
     await _signInWithSecret(secret);
   }
 
+  Future<void> _sendEmail() async {
+    final address = _email.text.trim();
+    if (_busy) return;
+    if (address.isEmpty) {
+      setState(() => _error = 'Enter your email address.');
+      return;
+    }
+    setState(() {
+      _busy = true;
+      _error = null;
+      _sentTo = null;
+    });
+    final client = widget.accountClient?.call() ??
+        shared.AtomicAccountClient(AccountStore.defaultPortal);
+    try {
+      await client.requestEmailSignIn(address);
+      if (mounted) setState(() => _sentTo = address);
+    } catch (e) {
+      if (mounted) {
+        setState(() => _error = e is StateError
+            ? e.message
+            : 'Could not send the email. Try again.');
+      }
+    } finally {
+      client.close();
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  /// A confirmed email link gives us a portal session. A fresh install
+  /// still needs the identity and drive before it can enter the app.
+  Future<void> finishEmailSignIn() async {
+    // A cold launch can also be restoring a local identity. Never replace
+    // a drive that is still syncing with an email link's identity.
+    await _restoring;
+    if (!mounted || _step == _Step.needsSync || _step == _Step.starting) return;
+    final client = widget.accountClient?.call() ??
+        shared.AtomicAccountClient(AccountStore.defaultPortal);
+    try {
+      final saved = await AccountStore.read();
+      if (!mounted || saved == null) return;
+      client.restoreSession(saved);
+      await _signInWithAccount(recover: client.recoverIdentity);
+    } finally {
+      client.close();
+    }
+  }
+
   /// "Sign in with atomic.place": the account sign-in (a code approved on a
   /// device or in the browser), then the identity its backup holds, which
   /// signs the app in exactly like a pasted secret.
-  Future<void> _signInWithAccount() async {
+  Future<void> _signInWithAccount(
+      {Future<shared.AtomicRecoveredIdentity> Function()? recover}) async {
     setState(() {
       _busy = true;
       _error = null;
     });
     shared.AtomicRecoveredIdentity? identity;
     try {
-      identity = await (widget.accountSignIn ?? _defaultAccountSignIn)(context);
+      identity = recover != null
+          ? await recover()
+          : await (widget.accountSignIn ?? _defaultAccountSignIn)(context);
     } catch (e) {
       if (mounted) {
         setState(() {
@@ -376,7 +461,13 @@ class _LoginScreenState extends State<LoginScreen> {
       if (mounted) setState(() => _busy = false);
       return;
     }
-    await _signInWithSecret(identity.secret, drive: identity.drive);
+    // Where the account hosts the drives (its Cloud Server), so the sign-in
+    // connects there at once instead of leaving the server to pkarr's guess.
+    // Bounded, and no answer just means signing in without a server.
+    final hosted = await (widget.hostedServer ??
+        AccountStore.hostedServer)(identity.drive);
+    await _signInWithSecret(identity.secret,
+        drive: identity.drive, hostedServer: hosted);
   }
 
   Future<shared.AtomicRecoveredIdentity?> _defaultAccountSignIn(
@@ -407,7 +498,10 @@ class _LoginScreenState extends State<LoginScreen> {
     return status == 'ok' && await _driveReady();
   }
 
-  Future<void> _signInWithSecret(String secret, {String? drive}) async {
+  /// [hostedServer] is where the account hosts the drives, used when no server
+  /// was typed in, and saved as found rather than chosen.
+  Future<void> _signInWithSecret(String secret,
+      {String? drive, String? hostedServer}) async {
     setState(() {
       _busy = true;
       _error = null;
@@ -427,10 +521,20 @@ class _LoginScreenState extends State<LoginScreen> {
         }
         _broughtAlong = switched.broughtAlong;
       }
+      // The saved session's server (none on a fresh install) stays, unless
+      // the account hosts the drives elsewhere and the person did not pick
+      // it: the same rule as at start (`AtomicClient.adoptAccountServer`).
+      final previous = _serverOrigin;
+      final chosen = await AtomicSession.serverChosen();
+      final serverUrl = shared.shouldAdoptHostedServer(
+              current: previous, chosen: chosen, hosted: hostedServer)
+          ? hostedServer!
+          : previous;
       final stored = await AtomicSession.save(
-        serverUrl: _serverOrigin,
+        serverUrl: serverUrl,
         secret: secret,
         drive: drive,
+        serverChosen: chosen,
       );
       if (!stored && mounted) {
         ScaffoldMessenger.maybeOf(context)?.showSnackBar(
@@ -442,7 +546,7 @@ class _LoginScreenState extends State<LoginScreen> {
       }
 
       final ready =
-          await (widget.activate ?? _activate)(_serverOrigin, secret, drive);
+          await (widget.activate ?? _activate)(serverUrl, secret, drive);
 
       // The secret was accepted: let the password manager offer to save it.
       TextInput.finishAutofillContext();
@@ -628,9 +732,32 @@ class _LoginScreenState extends State<LoginScreen> {
           ],
         ),
         const SizedBox(height: 24),
+        if (!widget.switchAccount) ...[
+          TextField(
+            controller: _email,
+            enabled: !_busy,
+            keyboardType: TextInputType.emailAddress,
+            autofillHints: const [AutofillHints.email],
+            decoration: const InputDecoration(labelText: 'Email address'),
+            onSubmitted: (_) => _sendEmail(),
+            onChanged: (_) {
+              if (_sentTo != null) setState(() => _sentTo = null);
+            },
+          ),
+          const SizedBox(height: 12),
+          FilledButton(
+            onPressed: _busy ? null : _sendEmail,
+            child:
+                Text(_sentTo == null ? 'Sign in with email' : 'Resend email'),
+          ),
+          if (_sentTo != null)
+            Text(
+                'Open the link sent to $_sentTo on this device. On Android, choose Open Android app if the browser opens.'),
+          const SizedBox(height: 12),
+        ],
         ElevatedButton(
           key: const ValueKey('sign-in-with-account'),
-          onPressed: _busy ? null : _signInWithAccount,
+          onPressed: _busy ? null : () => _signInWithAccount(),
           style: ElevatedButton.styleFrom(
               padding: const EdgeInsets.symmetric(vertical: 14)),
           child: const Text('Sign in with atomic.place'),

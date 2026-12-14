@@ -7,6 +7,8 @@ import { EditableTitle } from '@tomic/resource-ui/components/EditableTitle';
 import { useVisibleDriveChildren } from '@hooks/useVisibleDriveChildren';
 import { useIsPrivateDrive } from '@hooks/useIsPrivateDrive';
 import { PrivateDriveBadge } from '@components/Drives/PrivateDriveBadge';
+import { HostingTag } from '@components/Drives/HostingTag';
+import { useDriveHostingStates } from '@hooks/useDriveHostingStates';
 import {
   IconPickerDialog,
   ResourceCoverImage,
@@ -58,9 +60,10 @@ function DrivePage({ resource }: ResourcePageProps<Server.Drive>): JSX.Element {
   const [isSaved] = useSavedDriveToggle(resource.subject);
   const [, addToHistory] = useDriveHistory();
   const canSave = !!privateDrive && !isPrivateDrive;
+  const hosting = useDriveHostingStates().state(resource.subject);
 
-  // A drive opened by link shows up under Recently visited, where it can be
-  // starred later, unless it is already one of My drives.
+  // A drive opened by link joins the history, so it shows in the drive list
+  // and can be starred later, unless it is already one of My drives.
   useEffect(() => {
     if (canSave && !isSaved) {
       addToHistory(resource.subject);
@@ -98,6 +101,7 @@ function DrivePage({ resource }: ResourcePageProps<Server.Drive>): JSX.Element {
                   }
                 />
                 {isPrivateDrive && <PrivateDriveBadge />}
+                <HostingTag hosting={hosting} />
                 {vectorIndexing && <VectorIndexingIndicator />}
               </TitleArea>
               <Actions>

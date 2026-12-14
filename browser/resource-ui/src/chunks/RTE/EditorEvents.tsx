@@ -3,20 +3,15 @@ import { useTipTapEditor } from './TiptapContext.js';
 
 interface EditorEventsProps {
   onChange?: () => void;
-  disable?: boolean;
 }
 
-export function EditorEvents({ onChange, disable }: EditorEventsProps): null {
+export function EditorEvents({ onChange }: EditorEventsProps): null {
   const editor = useTipTapEditor();
 
   useEffect(() => {
     if (!editor) return;
 
-    const callback = () => {
-      if (!disable) {
-        onChange?.();
-      }
-    };
+    const callback = () => onChange?.();
 
     editor.on('update', callback);
 
@@ -25,7 +20,7 @@ export function EditorEvents({ onChange, disable }: EditorEventsProps): null {
         editor.off('update', callback);
       }
     };
-  }, [editor, onChange, disable]);
+  }, [editor, onChange]);
 
   return null;
 }

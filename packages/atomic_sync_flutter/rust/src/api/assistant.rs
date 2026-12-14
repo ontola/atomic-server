@@ -14,7 +14,7 @@ use super::error::AtomicError;
 use super::resources::AtomicStore;
 use super::simple::state::default_store;
 use super::simple::ws_sync::SyncSession;
-use atomic_lib::host::{chats, lists, notifications};
+use atomic_lib::host::{chats, lists, notifications, shell};
 use flutter_rust_bridge::frb;
 use std::sync::Arc;
 
@@ -926,4 +926,40 @@ pub async fn import_ai_chat(name: String, entries_json: String) -> Result<String
         .import_ai_chat(name, entries_json)
         .await
         .map_err(msg)
+}
+
+/// One script of the assistant in the agent shell (`atomic_lib::host::shell`),
+/// as this device's agent, on the default store. `drive` is `$DRIVE`, where
+/// commands work unless told otherwise; `drives` is `$DRIVES`. Without
+/// `write` every change is refused. Answers `{text, exitCode, changed}`:
+/// `text` is what the model reads. It runs on a thread of its own, within
+/// the shell's limits (10 s, a 64 KiB script, capped output); what it wrote
+/// is queued and pushed like any other local write.
+pub async fn run_shell(
+    script: String,
+    drive: Option<String>,
+    drives: Vec<String>,
+    write: bool,
+) -> Result<String, String> {
+    let store = store()?;
+    let node = atomic_lib::runtime::AtomicNode::from_db((*store.db).clone());
+    let call = shell::Script {
+        script,
+        drive: drive.filter(|d| !d.is_empty()),
+        drives,
+        write,
+    };
+    let ran = shell::run(&node, store.pusher(), call).await?;
+    Ok(serde_json::json!({
+        "text": ran.text(),
+        "exitCode": ran.exit_code,
+        "changed": ran.changed,
+    })
+    .to_string())
+}
+
+/// What the model is told about the tool that calls [`run_shell`].
+#[frb(sync)]
+pub fn shell_tool_description(write: bool) -> String {
+    shell::description(write)
 }

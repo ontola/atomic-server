@@ -12,8 +12,8 @@ use, matching the web app's chat (`browser/data-browser/src/chunks/AI/`).
   and `tool` messages, and streams the SSE chunks as they are.
 - **It does not run tools.** The web app runs its own tool loop in the
   browser (AI SDK `streamText`, at most 8 steps for hosted) with its own tools
-  (`useAtomicTools.ts`: `semantic_search`, `get_atomic_resource`, `query`,
-  write tools, …).
+  (`useAtomicTools.ts`: `sh` for reading and changing data, `semantic_search`,
+  and the tools for tables, forms, documents and the UI).
 - **It refuses images and files**: message content must be a string or text
   parts only ("Included AI supports text and tools…"). The web composer
   still offers images for hosted (a bug on the web side); here, photos are
@@ -35,9 +35,10 @@ use, matching the web app's chat (`browser/data-browser/src/chunks/AI/`).
   writes all parts through the existing `read_chat` / `append_chat_entry`
   bridge calls (no Rust change).
 - [x] Tool use: `HostedAi.run` streams `AiEvent`s and runs a client-side tool
-  loop (8 rounds) like the web. Tools given: read-only `semantic_search`
-  (local search, `{subject,title,chunk}` results like the web) and
-  `get_atomic_resource` (`resourceText`). Each call shows as a `ToolStepRow`
+  loop (8 rounds) like the web. The built-in tool is `sh`, the agent shell run
+  natively through the bridge (`planning/agent-shell.md`, "The shell in
+  Flutter"); it replaced the Dart `semantic_search` and `get_atomic_resource`
+  tools. Each call shows as a `ToolStepRow`
   (web labels, spinner, ✓/✗, tap for arguments and a result summary) live and
   from history.
 - [x] Attachments: attach button and sheet (Photo library, Camera, File, From
@@ -92,9 +93,9 @@ use, matching the web app's chat (`browser/data-browser/src/chunks/AI/`).
   parts (and to bill them). Until then photos are off for it.
 - [ ] PDFs and other binary files: no text extraction yet.
 - [x] Write tools: the web's tools come through WebToolBridge (embed `?ai=1`,
-  `embed/aiTools.ts` denylist). AI edits are held for review like the web
+  `embed/aiTools.ts` denylist). AI edits are saved and reviewed like the web
   (`embed/aiReview.ts` over `AIChangesRuntime`; "N changes by AI" bar, Keep /
-  Undo, asked before leaving). `edit_document_resource` allowed.
+  Undo, asked before leaving because the undo goes with the page). `edit_document_resource` allowed.
 - [x] Message menu (long press): Copy, Regenerate (last reply), Hide (only
   hides: the chat log is append-only; real delete needs a bridge call).
   Readable errors with Try again; out of credits shows the web's text and a

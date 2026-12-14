@@ -49,7 +49,7 @@ test.describe('settings', () => {
     const main = page.getByRole('main');
     await expect(main.locator('[data-test="sign-out"]')).toBeVisible();
     await expect(
-      main.getByText('Account & security', { exact: true }),
+      main.getByText('Profile & account', { exact: true }),
     ).toBeVisible();
   });
 

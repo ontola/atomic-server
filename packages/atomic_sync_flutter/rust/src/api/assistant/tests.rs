@@ -529,3 +529,57 @@ fn the_conversations_endpoint_answer_is_read_as_links_or_nested_resources() {
     assert!(super::conversations_in_json_ad("not json").is_empty());
     assert!(super::conversations_in_json_ad("{}").is_empty());
 }
+
+/// The assistant's script through the bridge: it writes as this device's
+/// agent, the store tells the open screens, and the write is queued for sync.
+/// The rights, the refusals and the limits are tested in
+/// `atomic_lib::host::shell`.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_script_of_the_assistant_writes_as_the_agent_and_is_queued_for_sync() {
+    let drive = shared_drive().await;
+    let mut events = db().unwrap().subscribe_events();
+    let script = "id=$(create --class folder name=Shellfolder | jq -r '.\"@id\"')\n\
+                  set $id name=Shellfolders >/dev/null\n\
+                  query --class folder --where name=Shellfolders | jq -r .name\n\
+                  echo $AGENT";
+    let ran: Json = serde_json::from_str(
+        &run_shell(script.into(), Some(drive.into()), vec![drive.into()], true)
+            .await
+            .unwrap(),
+    )
+    .unwrap();
+    let agent = db().unwrap().get_default_agent().unwrap().subject;
+    assert_eq!(ran["exitCode"], 0, "{ran}");
+    assert_eq!(ran["text"], format!("Shellfolders\n{agent}\n"));
+    let created = Subject::from(ran["changed"][0].as_str().unwrap());
+
+    let resource = db().unwrap().get_resource(&created).await.unwrap();
+    assert_eq!(resource.get(urls::PARENT).unwrap().to_string(), drive);
+    let mut heard = false;
+    loop {
+        match events.try_recv() {
+            Ok(atomic_lib::db::DbEvent::Changed { subject, .. }) => {
+                heard |= subject.pure_id() == created.pure_id()
+            }
+            Ok(_) | Err(tokio::sync::broadcast::error::TryRecvError::Lagged(_)) => continue,
+            Err(_) => break,
+        }
+    }
+    assert!(heard, "the store told its listeners of the new resource");
+    assert!(node().unwrap().outbox().has_pending(&created.pure_id()));
+
+    // Read only: nothing is written.
+    let refused: Json = serde_json::from_str(
+        &run_shell(
+            format!("set {created} name=No"),
+            Some(drive.into()),
+            Vec::new(),
+            false,
+        )
+        .await
+        .unwrap(),
+    )
+    .unwrap();
+    assert_ne!(refused["exitCode"], 0, "{refused}");
+    assert!(shell_tool_description(true).contains("create --class"));
+}

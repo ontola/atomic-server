@@ -1,6 +1,13 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it } from 'vitest';
 import {
+  heldLocalNetworkOrigins,
+  holdLocalNetworkRequest,
+  localNetworkSafeUrl,
+  resetLocalNetworkState,
+} from '@tomic/lib';
+import {
+  allowLocalNetwork,
   isLocalNetworkUrl,
   requiresLocalNetworkPermission,
 } from './localNetworkAccess';
@@ -17,6 +24,9 @@ describe('isLocalNetworkUrl', () => {
     'http://172.31.255.1',
     'http://192.168.1.20:11434',
     'http://169.254.1.1',
+    'http://0.0.0.0:11434',
+    'http://[fd00::5]',
+    'http://[fe80::1]:11434',
     'http://mac.local:11434',
   ])('%s is local', url => {
     expect(isLocalNetworkUrl(url)).toBe(true);
@@ -28,6 +38,7 @@ describe('isLocalNetworkUrl', () => {
     'http://172.15.0.1',
     'http://11.0.0.1',
     'http://192.169.0.1',
+    'http://[2001:db8::1]',
     'https://localhost.example.com',
     'not a url',
   ])('%s is not local', url => {
@@ -65,6 +76,52 @@ describe('requiresLocalNetworkPermission', () => {
     setHost('[::1]');
     expect(requiresLocalNetworkPermission('http://localhost:11434')).toBe(
       false,
+    );
+  });
+});
+
+describe('consent per origin', () => {
+  const original = window.location;
+
+  afterEach(() => {
+    Object.defineProperty(window, 'location', {
+      value: original,
+      configurable: true,
+    });
+    localStorage.clear();
+    resetLocalNetworkState();
+  });
+
+  it('allowing Ollama does not release a LAN host that data names', () => {
+    Object.defineProperty(window, 'location', {
+      value: { ...original, hostname: 'app.atomic.place' },
+      configurable: true,
+    });
+    localStorage.clear();
+    resetLocalNetworkState();
+    const server = 'https://app.atomic.place';
+
+    allowLocalNetwork('http://localhost:11434');
+
+    expect(holdLocalNetworkRequest('http://localhost:11434/api/tags')).toBe(
+      false,
+    );
+    expect(holdLocalNetworkRequest('http://192.168.1.20:9883/x', server)).toBe(
+      true,
+    );
+    expect(localNetworkSafeUrl('http://nas.local/cat.png', server)).toBe(
+      undefined,
+    );
+    expect(heldLocalNetworkOrigins()).toEqual([
+      'http://192.168.1.20:9883',
+      'http://nas.local',
+    ]);
+
+    allowLocalNetwork('http://nas.local');
+
+    expect(heldLocalNetworkOrigins()).toEqual(['http://192.168.1.20:9883']);
+    expect(localNetworkSafeUrl('http://nas.local/cat.png', server)).toBe(
+      'http://nas.local/cat.png',
     );
   });
 });

@@ -5,15 +5,15 @@
 //! makes them.
 
 use super::{
+    create,
     lists::private_drive_list,
-    own_commit_opts,
     profiles::AgentProfiles,
     rows::{agent_picture, name_of, row_resource, with_icon},
     LocalWritePusher,
 };
 use crate::{
-    agents::Agent, commit::CommitBuilder, conversation::ConversationKey, errors::AtomicResult,
-    runtime::AtomicNode, storelike::Query, urls, Commit, Db, Resource, Storelike, Subject, Value,
+    agents::Agent, conversation::ConversationKey, errors::AtomicResult, runtime::AtomicNode,
+    storelike::Query, urls, Db, Resource, Storelike, Subject, Value,
 };
 use serde_json::{json, Value as Json};
 use std::collections::HashMap;
@@ -480,22 +480,13 @@ pub async fn send_message(
         json!({ "text": text }).to_string().as_bytes(),
     )?;
 
-    let mut builder = CommitBuilder::new("placeholder".into());
-    builder.set(
-        urls::IS_A.into(),
-        Value::ResourceArray(vec![urls::SEALED_MESSAGE.into()]),
-    );
-    builder.set(urls::PARENT.into(), Value::AtomicUrl(subject.into()));
+    let mut builder = create::child_builder(subject, urls::SEALED_MESSAGE);
     builder.set(urls::SEALED.into(), Value::String(sealed));
     builder.set(
         urls::WRITE.into(),
         Value::ResourceArray(vec![me.as_str().into()]),
     );
-    let commit = Commit::create_did(builder, &agent, store).await?;
-    let message = commit.subject.to_string();
-    let response = node.apply_local_commit(commit, &own_commit_opts()).await?;
-    pusher.push(&response).await;
-    Ok(message)
+    create::create_and_push(node, pusher, &agent, builder).await
 }
 
 /// The conversations this device holds that `me` is a member of, in no
@@ -657,7 +648,8 @@ mod tests {
     use crate::conversation::{
         encryption_public_key, open_message as open_sealed, seal_message, Keyring, Member,
     };
-    use crate::host::{test_support::Device, NoPush};
+    use crate::host::{own_commit_opts, test_support::Device, NoPush};
+    use crate::{commit::CommitBuilder, Commit};
     use std::{sync::Arc, time::Duration};
 
     fn conversations() -> Conversations {
@@ -834,10 +826,7 @@ mod tests {
             urls::CONVERSATION_KEYS.into(),
             Value::String(keyring.to_json().unwrap()),
         );
-        let commit = Commit::create_did(builder, &me, &d.store).await.unwrap();
-        let conversation = commit.subject.to_string();
-        d.node
-            .apply_local_commit(commit, &own_commit_opts())
+        let conversation = create::create_and_push(&d.node, &NoPush, &me, builder)
             .await
             .unwrap();
         Talk {
@@ -1157,10 +1146,7 @@ mod tests {
             urls::CONVERSATION_KEYS.into(),
             Value::String(keyring.to_json().unwrap()),
         );
-        let commit = Commit::create_did(builder, &me, &a.store).await.unwrap();
-        let conversation = commit.subject.to_string();
-        a.node
-            .apply_local_commit(commit, &own_commit_opts())
+        let conversation = create::create_and_push(&a.node, &NoPush, &me, builder)
             .await
             .unwrap();
         ship(a, b, &conversation).await;

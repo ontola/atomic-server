@@ -333,7 +333,7 @@ export interface ViewDescription {
 
 /**
  * Reads a table's whole configuration back: its class, its columns (with select
- * options) and every view's settings. `get_schema` covers the class but not the
+ * options) and every view's settings. The class alone does not cover the
  * views, so without this the only way to change a view is to guess.
  */
 export async function describeTable(

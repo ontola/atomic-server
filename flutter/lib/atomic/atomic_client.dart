@@ -28,19 +28,25 @@ import 'package:atomic_sync_flutter/atomic_sync_flutter.dart'
 import 'package:atomic_sync_flutter/bridge/api/assistant.dart' as assistant;
 import 'package:atomic_sync_flutter/bridge/api/context.dart' as context;
 import 'package:atomic_sync_flutter/bridge/api/embed.dart' as embed;
+import 'package:atomic_sync_ui/atomic_sync_ui.dart'
+    show shouldAdoptHostedServer;
+import 'account_store.dart';
 import 'session.dart';
 import '../screens/store_recovery_screen.dart' show StoreRecoveryNotice;
 import 'package:atomic_sync_flutter/bridge/api/simple/agent.dart' as ffi;
 import 'package:atomic_sync_flutter/bridge/api/simple/drive.dart' as ffi;
 import 'package:atomic_sync_flutter/bridge/api/simple/files.dart' as ffi;
 import 'package:atomic_sync_flutter/bridge/api/simple/peers.dart' as ffi;
-import 'package:atomic_sync_flutter/bridge/api/simple/presence.dart' as presence_ffi;
+import 'package:atomic_sync_flutter/bridge/api/simple/presence.dart'
+    as presence_ffi;
 import 'package:atomic_sync_flutter/bridge/api/simple/resource.dart' as ffi;
 import 'package:atomic_sync_flutter/bridge/api/simple/store.dart' as ffi;
 import 'package:atomic_sync_flutter/bridge/api/simple/sync.dart' as ffi;
-import 'package:atomic_sync_flutter/bridge/api/simple/types.dart' show AgentInfo, VersionMetadata;
+import 'package:atomic_sync_flutter/bridge/api/simple/types.dart'
+    show AgentInfo, VersionMetadata;
 
-export 'package:atomic_sync_flutter/bridge/api/simple/types.dart' show AgentInfo, VersionMetadata;
+export 'package:atomic_sync_flutter/bridge/api/simple/types.dart'
+    show AgentInfo, VersionMetadata;
 
 /// Atomic Data SDK — local-first with optional sync.
 ///
@@ -50,7 +56,7 @@ export 'package:atomic_sync_flutter/bridge/api/simple/types.dart' show AgentInfo
 ///   3. Drive     — createDrive(), listDrives(), getActiveDrive(), setActiveDrive()
 ///   4. Resource  — getProperty(), setProperty()
 ///   6. History   — warmResourceHistory(), getResourceHistory()
-///   7. Peer      — startPeer(), getPeerId(), peerAnnounce(), peerSync(), peerDiscoverSync()
+///   7. Peer      — startPeer(), getPeerId(), peerSync()
 ///
 /// Networking (group 7) is explicit. Nothing in groups 1-6 touches the network.
 class AtomicClient {
@@ -335,6 +341,28 @@ class AtomicClient {
   static Future<String> resourceText(String subject, {int maxChars = 4000}) =>
       context.readResourceText(subject: subject, maxChars: maxChars);
 
+  /// What a model is told about the assistant's `sh` tool; null when the
+  /// store is not open.
+  static String? shellToolDescription() {
+    try {
+      return assistant.shellToolDescription(write: true);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// One script of the assistant in the agent shell, as this device's agent
+  /// (`run_shell` in the bridge): what it printed. It runs on a thread of the
+  /// bridge, not on the UI isolate.
+  static Future<String> runShell(String script,
+      {String? drive, List<String> drives = const []}) async {
+    final ran = jsonDecode(await assistant.runShell(
+        script: script, drive: drive, drives: drives, write: true)) as Map;
+    // A resource the script made: the lists read the store again now.
+    if ((ran['changed'] as List? ?? const []).isNotEmpty) notifyStoreChanged();
+    return ran['text'] as String;
+  }
+
   static Future<List<ChatMessage>> readChat(String subject) async =>
       AssistantJson.parseChatMessages(
           await assistant.readChat(subject: subject));
@@ -435,19 +463,11 @@ class AtomicClient {
   /// Get this device's NodeID, or null if peer not started.
   static Future<String?> getPeerId() async => ffi.getPeerId();
 
-  /// Announce a drive on DHT so other devices can find us.
-  static Future<void> peerAnnounce(String driveSubject) =>
-      ffi.peerAnnounce(driveSubject: driveSubject);
-
   /// Sync the active drive with a peer by NodeID.
   static Future<PeerSyncResult> peerSync(String nodeId) async =>
       PeerSyncResult.fromJson(
         jsonDecode(await ffi.peerSync(nodeId: nodeId)) as Map<String, dynamic>,
       );
-
-  /// Discover a peer via DHT and sync. Combines lookup + sync.
-  static Future<int> peerDiscoverSync(String driveSubject) =>
-      ffi.peerDiscoverSync(driveSubject: driveSubject);
 
   /// What the search for this account's other devices is doing: the bridge's
   /// `peer_search_status` JSON (state, message, detail, retry_in_secs).
@@ -732,9 +752,60 @@ class AtomicClient {
       connect: connect,
     );
     if (origin != null) {
-      await (setActiveServer ?? AtomicSession.setActiveServer)(origin);
+      await (setActiveServer ??
+          (o) => AtomicSession.setActiveServer(o, chosen: false))(origin);
     }
     return origin;
+  }
+
+  /// Moves the session to the server the person's atomic.place account says
+  /// hosts [drive] (its Cloud Server enrollment, `hostedDriveOrigin`), unless
+  /// the person picked the server in use themselves: a hand-picked server
+  /// always wins, a server the app found by itself (pkarr's first answer, an
+  /// older build's guess) gives way. The account is asked before pkarr: pkarr
+  /// names every server that announced the drive, and the first to answer is
+  /// not the one that holds the person's other drives.
+  ///
+  /// Connecting checks that the server sends [drive]; only then is it saved,
+  /// as found rather than chosen. On a failed connect the previous server is
+  /// opened again. Returns the server moved to, or null. Bounded: the account
+  /// lookup by [AccountStore.hostedServer]'s timeout, the connect by the
+  /// bridge's `HOME_SERVER_CONNECT_TIMEOUT`.
+  static Future<String?> adoptAccountServer(
+    String? drive, {
+    Future<String?> Function(String? drive)? hostedServer,
+    Future<String?> Function()? activeServer,
+    Future<bool> Function()? serverChosen,
+    Future<void> Function(String origin)? connect,
+    Future<void> Function(String origin)? reconnect,
+    Future<void> Function(String origin)? remember,
+  }) async {
+    // Not under a known-server lookup that is opening its own session.
+    final running = _knownServerLookup;
+    if (running != null) await running.catchError((Object _) => null);
+    final chosen = await (serverChosen ?? AtomicSession.serverChosen)();
+    if (chosen) return null;
+    final current = await (activeServer ?? AtomicSession.activeServer)();
+    final hosted = await (hostedServer ?? AccountStore.hostedServer)(drive);
+    if (!shouldAdoptHostedServer(
+        current: current, chosen: chosen, hosted: hosted)) {
+      return null;
+    }
+    try {
+      await (connect ?? _connect)(hosted!);
+    } catch (e) {
+      debugPrint('[home] the account\'s server $hosted: $e');
+      if (current != null) {
+        await (reconnect ?? openWsSync)(current).catchError((Object e) {
+          debugPrint('[home] reconnecting to $current failed: $e');
+        });
+      }
+      return null;
+    }
+    await (remember ??
+        (o) => AtomicSession.setActiveServer(o, chosen: false))(hosted);
+    notifyStoreChanged();
+    return hosted;
   }
 
   /// Block until a DB event (changed / destroyed / query membership). Null on timeout.
@@ -758,14 +829,8 @@ class AtomicClient {
   static Future<void> setDeviceName(String name) async =>
       ffi.setDeviceName(name: name);
 
-  /// Get the number of currently connected live peers.
-  static Future<int> livePeerCount() async => ffi.livePeerCount();
-
   /// Get the node IDs of currently connected live peers.
   static Set<String> livePeerIds() => ffi.livePeerIds().toSet();
-
-  /// Fired when Iroh live-peer count changes (`connected` / `disconnected` events).
-  static final ValueNotifier<int> livePeersRevision = ValueNotifier(0);
 
   /// Bumped when data may have arrived from elsewhere (a background sync
   /// finished): lists and open conversations read the store again.
@@ -803,70 +868,6 @@ class AtomicClient {
   static void notifyResourcesChanged(List<String> subjects) {
     resourceChanges.add(subjects);
     notifyStoreChanged();
-  }
-
-  static void notifyLivePeersChanged() {
-    livePeersRevision.value++;
-  }
-
-  /// Canonical 64-char hex NodeID (matches Rust `normalize_node_id`).
-  static String normalizeNodeId(String id) {
-    var s = id.trim();
-    for (final prefix in ['atomic:node:', 'did:ad:node:']) {
-      if (s.startsWith(prefix)) {
-        s = s.substring(prefix.length);
-        if (s.length > 64 && s[64] == ':') {
-          s = s.substring(0, 64);
-        }
-        break;
-      }
-    }
-    if (s.startsWith('iroh:')) s = s.substring(5);
-    return s.toLowerCase();
-  }
-
-  static bool isLivePeer(String knownNodeId, Set<String> liveIds) {
-    final n = normalizeNodeId(knownNodeId);
-    return liveIds.any((l) => normalizeNodeId(l) == n);
-  }
-
-  /// Block until the next sync event arrives. Reactive — no polling.
-  static Future<Map<String, dynamic>?> waitForSyncEvent() async {
-    final json = await ffi.waitForSyncEvent();
-    if (json == 'null') return null;
-    try {
-      return Map<String, dynamic>.from(jsonDecode(json));
-    } catch (_) {
-      return null;
-    }
-  }
-
-  /// Block until the live peer count changes from [current]. Reactive.
-  static Future<int> waitForPeerCountChange(int current) =>
-      ffi.waitForPeerCountChange(current: current);
-
-  /// Block until a specific resource changes. Returns the subject or "timeout".
-  static Future<String> watchResource(String subject) =>
-      ffi.watchResource(subject: subject);
-
-  /// Block until a child of [parent] changes. Returns the changed subject.
-  /// Times out after 60s and returns "timeout".
-  static Future<String> watchChildren(String parent) =>
-      ffi.watchChildren(parent: parent);
-
-  // ── 9. Sync events ─────────────────────────────────────────────────────
-
-  /// Poll for incoming sync events (peer connected and synced).
-  /// Returns a list of {remoteNodeId, resourcesImported, timestamp}.
-  static Future<List<Map<String, dynamic>>> pollSyncEvents() async {
-    final json = await ffi.pollSyncEvents();
-    try {
-      return List<Map<String, dynamic>>.from(
-        (jsonDecode(json) as List).map((e) => Map<String, dynamic>.from(e)),
-      );
-    } catch (_) {
-      return [];
-    }
   }
 }
 

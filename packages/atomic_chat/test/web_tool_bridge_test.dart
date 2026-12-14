@@ -58,7 +58,7 @@ class _Bridge implements WebToolBridge {
   _Bridge({
     this.tools = const [
       ToolDef(
-        name: 'create_resource',
+        name: 'create_table',
         description: 'Creates a resource.',
         parameters: {
           'type': 'object',
@@ -129,7 +129,7 @@ void main() {
         () => Stream.fromIterable([
               _call(0,
                   id: 'c1',
-                  name: 'create_resource',
+                  name: 'create_table',
                   args: '{"jsonAD":"{\\"name\\":\\"N\\"}"}'),
             ]),
         () => Stream.fromIterable([_text('Done.')]),
@@ -140,7 +140,7 @@ void main() {
         {
           'type': 'function',
           'function': {
-            'name': 'create_resource',
+            'name': 'create_table',
             'description': 'Creates a resource.',
             'parameters': bridge.tools.first.parameters,
           },
@@ -154,7 +154,7 @@ void main() {
           },
         },
       ]);
-      expect(bridge.ran.map((r) => r.$1), ['create_resource']);
+      expect(bridge.ran.map((r) => r.$1), ['create_table']);
       expect(bridge.ran.single.$2, {'jsonAD': '{"name":"N"}'});
       final finished = events.whereType<AiToolFinished>().single.part;
       expect(finished.state, ToolState.outputAvailable);
@@ -223,7 +223,7 @@ void main() {
           bridge: _Bridge(),
           tools: [_local('semantic_search', log), _local('extra', log)]);
       expect([for (final t in fake.toolLists.first!) t['function']['name']],
-          ['create_resource', 'semantic_search', 'extra']);
+          ['create_table', 'semantic_search', 'extra']);
       expect(fake.toolLists.first![1]['function']['description'],
           'The web search.');
     });
@@ -246,9 +246,9 @@ void main() {
       });
       final fake = _Fake([
         () => Stream.fromIterable([
-              _call(0, id: 'a', name: 'create_resource', args: '{"n":1}'),
-              _call(1, id: 'b', name: 'create_resource', args: '{"n":2}'),
-              _call(2, id: 'c', name: 'create_resource', args: '{"n":3}'),
+              _call(0, id: 'a', name: 'create_table', args: '{"n":1}'),
+              _call(1, id: 'b', name: 'create_table', args: '{"n":2}'),
+              _call(2, id: 'c', name: 'create_table', args: '{"n":3}'),
             ]),
         () => Stream.fromIterable([_text('Sorry.')]),
       ]);
@@ -274,7 +274,7 @@ void main() {
       final bridge = _Bridge();
       final fake = _Fake([
         () => Stream.fromIterable([
-              _call(0, id: 'a', name: 'create_resource', args: '{"jsonAD": '),
+              _call(0, id: 'a', name: 'create_table', args: '{"jsonAD": '),
             ]),
         () => Stream.fromIterable([_text('Again.')]),
       ]);
@@ -290,10 +290,10 @@ void main() {
         () async {
       final scripts = <String>[];
       final channel = AiCallChannel(runScript: (js) async => scripts.add(js));
-      final answer = channel.call('run', ['get_schema', '{"a":1}']);
+      final answer = channel.call('run', ['find_schema', '{"a":1}']);
       await pumpEventQueue();
       expect(scripts,
-          ['window.atomicEmbed.aiCall(1,"run",["get_schema","{\\"a\\":1}"])']);
+          ['window.atomicEmbed.aiCall(1,"run",["find_schema","{\\"a\\":1}"])']);
       expect(
           channel.handleMessage(jsonEncode(
               {'method': 'aiResult', 'callId': 1, 'ok': true, 'payload': 'P'})),
@@ -357,7 +357,7 @@ void main() {
           'ok': true,
           'payload': jsonEncode([
             {
-              'name': 'get_schema',
+              'name': 'find_schema',
               'description': 'Reads a schema.',
               'parameters': {'type': 'object', 'properties': {}},
             },
@@ -368,7 +368,7 @@ void main() {
       });
       final bridge = ChannelToolBridge(channel);
       final tools = await bridge.listTools();
-      expect(tools.map((t) => t.name), ['get_schema']);
+      expect(tools.map((t) => t.name), ['find_schema']);
       expect(tools.single.description, 'Reads a schema.');
       await bridge.listTools();
       expect(asked, 1);
@@ -427,7 +427,7 @@ void main() {
       expect(prompt, 'prompt of the page');
       expect(loaded!.queryParameters, {'ai': '1', 'drive': 'did:ad:drive'});
       // The page reads the store while it runs a tool: answered by the API.
-      final result = await bridge.run('get_atomic_resource', {'a': 1});
+      final result = await bridge.run('describe_table', {'a': 1});
       expect(result, '{"got":{"a":1}}');
       expect(api.calls, [('getResource', '["did:ad:x"]')]);
       expect(page.replies,
