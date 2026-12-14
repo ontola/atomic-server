@@ -1,4 +1,5 @@
 // @wc-ignore-file
+import type { OpenApiDocument } from 'syncables/browser';
 import { parseDocument } from 'yaml';
 import { isHttpsOrLoopback } from '@helpers/runtimeSetting';
 import { readLimitedResponseText } from '@helpers/proxyConnections';
@@ -34,8 +35,11 @@ export async function fetchSyncableDocument(
         'Integration catalog read failed (HTTP ' + response.status + ')',
       );
     const text = await readLimitedResponseText(response, 'Integration catalog');
-    if (text.length > 1_048_576)
-      throw new Error('Integration catalog exceeds 1 MB');
+    // The full Asana OpenAPI catalog is about 3 MB. Keep the smaller
+    // bound for query selections and the streaming transport cap for both.
+    const limit = path.endsWith('.yaml') ? 4 : 1;
+    if (text.length > limit * 1_048_576)
+      throw new Error(`Integration catalog exceeds ${limit} MB`);
 
     return text;
   };
@@ -70,6 +74,30 @@ export async function fetchSyncableDocument(
     selection === undefined ? undefined : JSON.parse(selection);
   if (querySelection !== undefined && !object(querySelection))
     throw new Error('Invalid integration catalog selection');
+
+  // An enumerable resource may describe its fields only on the item GET
+  // (Google Drive). Use that schema for both the reader and the vocabulary.
+  const declarations =
+    object(document.components) && document.components.crudResources;
+
+  if (object(declarations)) {
+    for (const resource of Object.values(declarations)) {
+      if (
+        !object(resource) ||
+        resource.schema ||
+        !object(resource.collections) ||
+        !Object.keys(resource.collections).length ||
+        !object(resource.identity)
+      )
+        continue;
+      const path = resource.identity.urlTemplate;
+      if (typeof path !== 'string') continue;
+      const item = (document.paths as OpenApiDocument['paths'])[path];
+      const schema =
+        item?.get?.responses?.['200']?.content?.['application/json']?.schema;
+      if (schema) resource.schema = schema;
+    }
+  }
 
   return { document, ...(querySelection ? { querySelection } : {}) };
 }

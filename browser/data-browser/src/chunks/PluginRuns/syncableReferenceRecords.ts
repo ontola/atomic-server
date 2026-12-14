@@ -43,6 +43,7 @@ import {
   classifySyncableResourceDrive,
   queueSyncableProvisioning,
 } from './syncablePlatform';
+import type { SyncableApiSchema } from './syncableApiSchema';
 import { isSyncablePrincipalApp } from './syncablePrincipalApp';
 import {
   validateSyncableReferenceEvidence,
@@ -64,13 +65,7 @@ export interface ReferenceMaterializationContext {
     classes: Record<string, string>;
     properties: Record<string, string>;
   };
-  apiSchema: {
-    classes: Record<string, string>;
-    properties: Record<string, string>;
-    resourceProperties?: Record<string, Record<string, string>>;
-    requiredProperties?: Record<string, string[]>;
-    requiredFields?: Record<string, string[]>;
-  };
+  apiSchema: SyncableApiSchema;
 }
 export interface MaterializedReferenceField {
   sourceEntityKey: string;
@@ -913,9 +908,16 @@ export async function materializeSyncableReferences(
         context.apiSchema.classes[ontologyShortname(target.resource)];
       const requiredProperties =
         context.apiSchema.requiredProperties?.[target.resource];
-      const actualClass = await load(fullClass);
-      watch(actualClass, [core.properties.requires]);
-      const actualRequired = actualClass.get(core.properties.requires);
+      // A pinned public Class has already been checked against the bundled
+      // schema. Only local Classes can carry extra drive-specific requirements.
+      let actualRequired: unknown = requiredProperties;
+
+      if (!context.apiSchema.published) {
+        const actualClass = await load(fullClass);
+        watch(actualClass, [core.properties.requires]);
+        actualRequired = actualClass.get(core.properties.requires);
+      }
+
       if (
         !Array.isArray(actualRequired) ||
         actualRequired.some(property => typeof property !== 'string')

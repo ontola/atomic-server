@@ -79,6 +79,46 @@ it('permits missing optional selections, while reporting real catalog failures',
     ),
   ).rejects.toThrow('HTTP 503');
 });
+it('uses the item GET schema for enumerable resources missing an inline schema', async () => {
+  const schema = { $ref: '#/components/schemas/File' };
+  const path = '/files/{fileId}';
+  fixture(
+    JSON.stringify({
+      ...document,
+      info: { description: 'x'.repeat(1_048_577) },
+      paths: {
+        [path]: {
+          get: {
+            responses: {
+              '200': { content: { 'application/json': { schema } } },
+            },
+          },
+        },
+      },
+      components: {
+        crudResources: {
+          driveFile: {
+            identity: { urlTemplate: path },
+            collections: { files: {} },
+          },
+          address: { identity: { urlTemplate: path } },
+        },
+      },
+    }),
+  );
+  const result = await fetchSyncableDocument(
+    origin,
+    new AbortController().signal,
+    'google-drive',
+  );
+  expect(result.document).toMatchObject({
+    components: { crudResources: { driveFile: { schema } } },
+  });
+  expect(result.document).not.toHaveProperty(
+    'components.crudResources.address.schema',
+  );
+});
+
 it('rejects malformed, oversized and unsafe API documents', async () => {
   const fetch = fixture();
 
@@ -89,7 +129,7 @@ it('rejects malformed, oversized and unsafe API documents', async () => {
       servers: [{ url: 'http://public.example' }],
     }),
     JSON.stringify({ paths: {}, servers: [] }),
-    'x'.repeat(1_048_577),
+    'x'.repeat(4_194_305),
   ]) {
     fetch.mockImplementation(async url =>
       String(url).endsWith('.yaml') ? new Response(source) : Response.json({}),

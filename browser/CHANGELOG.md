@@ -5,6 +5,7 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 ## UNRELEASED
 
 - Restore experimental integration apps, including provider discovery, account connections, and Syncables views. A drive opened from Cloud Vault shows its children before it is selected as the current drive.
+- New integrations use shared, versioned Classes and Properties for each supported provider resource. Existing installations keep their saved fields and views.
 - After recovering from an interrupted app-script download, the browser can recover from a later interrupted reload without getting stuck on the loading screen. Consecutive failed boots still stop after one automatic retry.
 - The experimental Apps catalog can add integrations from the configured proxy and connect them to a provider account.
 

@@ -9,6 +9,7 @@ import {
   type EnsuredSchema,
   type SchemaSpec,
   type SchemaStore,
+  type Store,
   type JSONValue,
   core,
 } from '@tomic/lib';
@@ -19,12 +20,15 @@ import {
   prepareDocument,
   type ResourceFieldDescription,
 } from 'syncables/browser';
+import { publishedSyncableSchema } from './publishedSyncableSchema';
 import {
   platformLocalId,
   assertSyncableResourceActive,
 } from './syncablePlatform';
 
 export interface SyncableApiSchema {
+  /** Requirements were verified against bundled, immutable public Classes. */
+  published?: true;
   classes: Record<string, string>;
   properties: Record<string, string>;
   /** A field name can be a link for one resource and ordinary JSON for another. */
@@ -171,7 +175,7 @@ export function syncableApiSchemaSpec(
 
 /** Schema installation is a native setup action, outside every iframe grant. */
 export async function syncableApiSchema(
-  store: SchemaStore,
+  store: SchemaStore & Partial<Pick<Store, 'addResource'>>,
   drive: string,
   app: string,
   proxyOrigin: string,
@@ -294,14 +298,33 @@ export async function syncableApiSchema(
   };
   assertCurrent();
 
-  if (initialize) {
-    const existing = await findOntologyTerms(
-      guardedStore,
-      app,
-      input,
-      ontologyOptions,
+  // The installation's own ontology (or pre-App default ontology terms)
+  // pins its table, row and view IDs, including on background worker reads.
+  const existing = await findOntologyTerms(
+    guardedStore,
+    app,
+    input,
+    ontologyOptions,
+  );
+  assertCurrent();
+
+  if (
+    !existing.ontology &&
+    !Object.keys(existing.classes ?? {}).length &&
+    !Object.keys(existing.properties ?? {}).length
+  ) {
+    const published = await publishedSyncableSchema(
+      store,
+      platform,
+      document,
+      requiredFieldNames,
+      assertCurrent,
     );
     assertCurrent();
+    if (published) return published;
+  }
+
+  if (initialize) {
     Object.values(existing.properties ?? {}).forEach(subject =>
       managedProperties.add(subject),
     );
@@ -312,7 +335,7 @@ export async function syncableApiSchema(
 
   const resolved: Partial<EnsuredSchema> = initialize
     ? await ensureOntology(guardedStore, app, input, ontologyOptions)
-    : await findOntologyTerms(guardedStore, app, input, ontologyOptions);
+    : existing;
   assertCurrent();
   const pick = (
     keys: Record<string, string>,

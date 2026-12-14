@@ -67,6 +67,19 @@ Nested source keys hash the logical parent identity to stay within existing
 bridge limits. The host verifies that digest against the complete saved parent
 binding before allowing navigation reads.
 
+New installations use the [versioned Syncables vocabulary](https://ontola.github.io/atomic-plugins/ontology/syncables/v1/index.json)
+for supported resources. Each resource has its own Ontology and Class. For
+example, GitHub issue and user IDs have distinct hash-identified Properties.
+The app loads the provider's bundled JSON-AD definitions on demand. A catalog
+that disagrees with the published field types or requirements stops setup.
+Existing installations retain their local bindings so saved rows, custom
+requirements and column choices keep working. Providers outside the published
+catalog still use an app-local Ontology.
+
+To refresh the bundles, run `node scripts/import-syncable-schemas.mjs /path/to/atomic-plugins`
+from `browser/data-browser` with a reviewed atomic-plugins checkout. Update the
+source revision in the script and review the generated changes together.
+
 **Syncable Collection** is a generic native table view, installed with **+**.
 During explicit discovery, the Sync app saves a versioned collection descriptor
 with its real row-class subject, column property bindings, labels, value formats

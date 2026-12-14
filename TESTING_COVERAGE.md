@@ -2042,6 +2042,11 @@ This does not yet prove restoration of the user's private staging workspace.
   current parent/Drive checks and bounded pagination metadata. Truncated pages,
   duplicate IDs, changed totals, scope changes and cancellation fail closed.
   Complete identity scans and retained Trash matches keep their existing path.
+- `publishedSyncableSchema.test.ts` checks GitHub issue and user bindings,
+  linked fields, cold worker setup, retained local terms and incompatible
+  catalogs. `syncableDocument.test.ts` covers item GET schemas. The importer
+  and reference tests exercise shared record metadata and public Classes
+  without foreign reads from the frame.
 - `syncableApiSchema.test.ts` and `syncableApiSchemaViews.test.ts` cover resource-
   specific link datatypes, retained immutable JSON properties, optional unresolved
   links, custom class requirements, and positional column/order migration without

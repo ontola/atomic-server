@@ -795,6 +795,27 @@ describe('native direct reference records', () => {
     ).toEqual([id]);
   });
 
+  it('reads requirements from the pinned public schema without fetching a foreign row', async () => {
+    const f = await fixture();
+    const schema = f.context.apiSchema;
+    const klass =
+      'https://ontola.github.io/atomic-plugins/ontology/syncables/v1/invented/classes/person';
+    schema.published = true;
+    schema.classes.person = klass;
+    schema.resourceProperties = {
+      ...schema.resourceProperties,
+      person: { ...schema.properties },
+    };
+    schema.properties = {};
+    const id = f.owner(
+      await f.run({ owner: person({ email: 'person@example.test' }) }),
+    );
+    const row = f.resources.get(id)!;
+    expect(row[core.properties.isA]).toContain(klass);
+    expect(row[schema.resourceProperties.person.name]).toBe('API Person');
+    expect(f.resources.has(klass)).toBe(false);
+  });
+
   it('fills absent embedded fields while retaining richer evidence and user edits', async () => {
     const f = await fixture(),
       id = f.owner(await f.run({ owner: person() }));

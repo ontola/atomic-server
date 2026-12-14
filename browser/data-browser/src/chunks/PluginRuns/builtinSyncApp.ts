@@ -1471,8 +1471,14 @@ export function createSyncApp(
     const resource = context.resource;
     if (!resource) throw new Error('Choose an entity collection first');
     const fullClass = rowClass(entityType(resource));
-    const required =
-      stored<string[]>(await store.getResource(fullClass), core.requires) ?? [];
+    // Public Classes are outside the frame's drive grant. The host already
+    // checked their requirements against the pinned definitions.
+    const required = context.apiSchema?.published
+      ? context.apiSchema.requiredProperties?.[resource]
+      : (stored<string[]>(await store.getResource(fullClass), core.requires) ??
+        []);
+    if (!required)
+      throw new Error('The required integration properties are unavailable');
 
     for (const [key, reduced] of Object.entries(state)) {
       await assertRun();

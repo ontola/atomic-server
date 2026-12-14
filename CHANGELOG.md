@@ -8,6 +8,7 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 ## UNRELEASED
 
 - Restore experimental integration apps and their catalog for connected drives.
+- New integrations use shared, versioned Classes and Properties for each supported provider resource. Existing installations keep their saved fields and views.
 - After recovering from an interrupted app-script download, the browser can recover from a later interrupted reload without getting stuck on the loading screen. Consecutive failed boots still stop after one automatic retry.
 - The experimental Apps catalog can add integrations from the configured proxy and connect them to a provider account.
 

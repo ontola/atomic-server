@@ -729,6 +729,27 @@ describe('catalog-driven Sync through the shared app bridge', () => {
     expect(row['atomic:custom-notes']).toBe('Keep this');
   });
 
+  it('writes resource-specific public properties and shared metadata without a foreign Class read', async () => {
+    const set = setup();
+    const schema = set.context.apiSchema;
+    const klass =
+      'https://ontola.github.io/atomic-plugins/ontology/syncables/v1/example-service/classes/team';
+    const name = 'atomic:prop:' + 'a'.repeat(64);
+    schema.classes.team = klass;
+    Object.assign(schema, {
+      published: true,
+      resourceProperties: { team: { ...schema.properties, name } },
+      requiredProperties: { team: [name] },
+      properties: {},
+    });
+    await set.app.refresh();
+    const [, row] = nodes(set.data, 'record')[0];
+    expect(row[P + 'isA']).toEqual([klass, classes['syncable-record']]);
+    expect(row[name]).toBe(team.name);
+    expect(row[prop('source-key')]).toBeTruthy();
+    expect(set.store.getResource).not.toHaveBeenCalledWith(klass);
+  });
+
   it('keeps supplied rows partial until custom Atomic class requirements can be satisfied', async () => {
     const set = setup();
     set.data.set(set.context.apiSchema.classes.team, {
