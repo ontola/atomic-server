@@ -20,7 +20,7 @@ import { OutlinedSection } from '@tomic/ui/components/OutlinedSection';
 import { useIsOllamaUrlValid } from '@components/AI/useIsOllamaUrlValid';
 import { ProviderStatus } from '@components/AI/ProviderStatus';
 import { Button } from '@tomic/ui/components/Button';
-import { LocalNetworkNotice } from '@components/AI/LocalNetworkNotice';
+import { LocalNetworkNotice } from '@components/LocalNetworkNotice';
 import { effectFetch } from '@helpers/effectFetch';
 import {
   ollamaModels,

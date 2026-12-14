@@ -1,5 +1,6 @@
 import { HostingHint } from '../../components/HostingHint';
 import { Spinner } from '../../components/Spinner';
+import { serverURLStorage } from '../../helpers/serverURLStorage';
 import { resumeInviteUrl } from '../../helpers/inviteSignup';
 import { signInAccountWithAgent } from '../../helpers/managed/agentSession';
 import { endAccountSession } from '../../helpers/managed/signOut';
@@ -166,7 +167,7 @@ export function GettingStartedFlow({
   useWelcomeLayoutEffect();
   const store = useStore();
   const navigate = useNavigateWithTransition();
-  const { setAgent, setDrive, setServer, setBaseURL, baseURL } = useSettings();
+  const { setAgent, setDrive, setBaseURL, baseURL } = useSettings();
   // When the connected node is "managed" (reports a dashboard/portal URL via
   // /node-info), account creation goes through the portal (email
   // verification). Self-hosted / FOSS nodes report nothing here, so we keep the
@@ -705,7 +706,9 @@ export function GettingStartedFlow({
 
       // Resolve hosting before a failed read sends this device to Cloud Vault.
       const hostedByAccount = target
-        ? await connectHostedDrive(store, target, setServer)
+        ? await connectHostedDrive(store, target, origin =>
+            serverURLStorage.set(origin),
+          )
         : false;
 
       // No account to ask (or it does not know this drive): the secret alone
