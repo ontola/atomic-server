@@ -81,7 +81,11 @@ async function acrossHttp(route: Route, test: () => Promise<void>) {
 }
 
 /** A vault holding `keys`, served the way the control plane serves one. */
-function vaultRoutes(keys: string[], lanes: Record<string, number>): Route {
+function vaultRoutes(
+  keys: string[],
+  lanes: Record<string, number>,
+  extraState: Record<string, unknown> = {},
+): Route {
   return (req, _body, origin) => {
     const url = req.url ?? '';
 
@@ -101,6 +105,7 @@ function vaultRoutes(keys: string[], lanes: Record<string, number>): Route {
             })),
           pending_uploads: 0,
           confirmed_objects: keys.length,
+          ...extraState,
         },
       ];
     }
@@ -297,6 +302,74 @@ describe('pullDrive', () => {
     expect(outcome?.status).toBe('pulled');
     expect(outcome?.objects).toBe(2);
     expect(outcome?.changedSubjects).toHaveLength(2);
+  });
+
+  it('hands the older checkpoints the control plane keeps to the plan', async () => {
+    // A catch-up: nothing moved, and `plan_pull` picks checkpoint 3, which
+    // this device does not hold, because the state says it is kept.
+    const keys = [checkpointKey(3), checkpointKey(4)];
+    const asked: (number[] | undefined)[] = [];
+    const imported: string[][] = [];
+    let held = false;
+    const db = {
+      vaultExport: vi.fn(async () => null),
+      vaultCommitSegment: vi.fn(),
+      vaultPullPlan: vi.fn(
+        async (
+          _p: string,
+          _d: string,
+          _heads: Record<string, number>,
+          _listed: string[] = [],
+          _published?: number,
+          unsuperseded?: number[],
+        ) => {
+          asked.push(unsuperseded);
+          const catchUp =
+            !held && unsuperseded?.includes(3) ? checkpointKey(3) : undefined;
+
+          return {
+            behind: !!catchUp,
+            objects: catchUp ? [catchUp] : [],
+            anchor: catchUp ?? null,
+          };
+        },
+      ),
+      vaultImport: vi.fn(
+        async (
+          _k: Uint8Array,
+          _e: number,
+          _p: string,
+          _d: string,
+          objects: { objectKey: string }[],
+        ) => {
+          imported.push(objects.map(o => o.objectKey));
+          held = true;
+
+          return {
+            packsRead: 1,
+            resourcesRestored: 1,
+            tombstonesApplied: 0,
+            objectsSkipped: 0,
+            objectsUnreadable: 0,
+            changedSubjects: [],
+            removedSubjects: [],
+          };
+        },
+      ),
+    } satisfies VaultCapableDb;
+    let outcome: Awaited<ReturnType<typeof pullDrive>> | undefined;
+
+    await acrossHttp(
+      vaultRoutes(keys, {}, { unsuperseded_checkpoints: [3] }),
+      async () => {
+        outcome = await pullDrive({ ...pullArgs, db });
+      },
+    );
+
+    expect(asked[0]).toEqual([3]);
+    expect(asked[1]).toEqual([3]);
+    expect(imported).toEqual([[checkpointKey(3)]]);
+    expect(outcome?.status).toBe('pulled');
   });
 
   it('fetches a checkpoint another device published, once, though no lane moved', async () => {

@@ -1526,6 +1526,10 @@ export class ClientDbWorker {
    * reports: with an empty listing, a number above the newest checkpoint this
    * device holds also means `behind`, because a checkpoint pass writes no
    * segment and may carry edits that are nowhere else.
+   * `unsupersededCheckpoints` are the older checkpoints the control plane
+   * keeps because nothing contains them: with nothing else to fetch, the plan
+   * is one of those this device does not hold, so its next checkpoint
+   * contains it.
    */
   vaultPullPlan(
     drivePseudonym: string,
@@ -1533,6 +1537,7 @@ export class ClientDbWorker {
     laneHeads: Record<string, number>,
     objectKeys: string[] = [],
     publishedCheckpoint = 0,
+    unsupersededCheckpoints: number[] = [],
   ): Promise<VaultPullPlan> {
     return this.call('vaultPullPlan', {
       drivePseudonym,
@@ -1540,6 +1545,7 @@ export class ClientDbWorker {
       laneHeads,
       objectKeys,
       publishedCheckpoint,
+      unsupersededCheckpoints,
     });
   }
 

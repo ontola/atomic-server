@@ -461,6 +461,8 @@ export type VaultCapableDb = Partial<VaultBlobDb> & {
     objectKeys?: string[],
     /** The highest `checkpoint_n` in `GET /state`; read while nothing is listed. */
     publishedCheckpoint?: number,
+    /** `GET /state`'s `unsuperseded_checkpoints`: older ones to catch up on. */
+    unsupersededCheckpoints?: number[],
   ): Promise<{ behind: boolean; objects: string[]; anchor?: string | null }>;
   /** Marks a sealed segment as durably stored. See `backupDrive`. */
   vaultCommitSegment(
@@ -1035,6 +1037,13 @@ export type VaultDriveState = {
    * plane that takes no parts: then nothing is written in parts.
    */
   max_object_parts?: number;
+  /**
+   * Older checkpoints the control plane keeps because the newest neither
+   * contains nor covers them. A pull with nothing else to fetch applies one
+   * this device does not hold, so its next checkpoint contains it and the
+   * control plane can remove it. Absent on a control plane that predates it.
+   */
+  unsuperseded_checkpoints?: number[];
 };
 
 /**
@@ -2899,12 +2908,14 @@ async function pullDriveLocked({
   signal?.throwIfAborted();
 
   const published = nextCheckpointFor(state) - 1;
+  const unsuperseded = state.unsuperseded_checkpoints ?? [];
   const idle = await db.vaultPullPlan(
     drivePseudonym,
     devicePubkey,
     state.lanes,
     [],
     published,
+    unsuperseded,
   );
 
   const pullId = JSON.stringify([drivePseudonym, devicePubkey]);
@@ -3042,6 +3053,7 @@ async function pullDriveLocked({
       state.lanes,
       keys,
       published,
+      unsuperseded,
     );
     const wanted = plan.objects.join('\n');
 

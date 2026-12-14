@@ -155,6 +155,26 @@ impl LaneState {
             .collect()
     }
 
+    /// The checkpoint a pull applies late to catch up, of `numbers` (the
+    /// older checkpoints the control plane keeps because nothing contains
+    /// them): the oldest that is older than the newest this device holds and
+    /// that it does not hold. None once it holds them all. Below the oldest
+    /// held one, when [`Self::held_checkpoints`] is full, nothing is: holding
+    /// it would push it straight out again.
+    fn catch_up_checkpoint(&self, numbers: impl IntoIterator<Item = u64>) -> Option<u64> {
+        let full = self.held_checkpoints.len() >= MAX_CONTAINED_CHECKPOINTS;
+        let oldest_held = self.held_checkpoints.first().copied().unwrap_or(0);
+        numbers
+            .into_iter()
+            .filter(|&n| {
+                n > 0
+                    && n < self.applied_checkpoint
+                    && !self.held_checkpoints.contains(&n)
+                    && !(full && n < oldest_held)
+            })
+            .min()
+    }
+
     /// Read what a pre-Phase-2 build wrote, or a fresh state.
     ///
     /// Phase 1 stored a bare `Vec<String>` of the subjects the last pack held.
@@ -1623,6 +1643,10 @@ struct Origin {
     observed: BTreeMap<String, u32>,
     /// The pack's [`Pack::deleted_at`]; only a checkpoint has one.
     deleted_at: BTreeMap<String, Deletions>,
+    /// A checkpoint older than the newest one this device holds, applied late
+    /// to catch up ([`plan_pull`]). It takes the place [`plan_restore`] would
+    /// give it, before everything this device holds: see [`admit`].
+    late: bool,
 }
 
 impl Origin {
@@ -1706,6 +1730,24 @@ impl DeletionLedger {
 fn admit(store: &Db, ledger: &DeletionLedger, subject: &str, origin: &Origin) -> Admit {
     let known = ledger.deleted_at.get(subject);
     let tombstoned = crate::sync::tombstones::is_tombstoned(store, subject);
+
+    if origin.late {
+        // An older checkpoint applied after everything this device holds goes
+        // where a restore puts it: before all of it. So every deletion known
+        // here is newer than it and wins, unless its writer had applied that
+        // deletion (then the entry is a re-creation's). It never replaces
+        // what is stored, which is newer than it.
+        let saw_all = known.is_none_or(|deletions| {
+            deletions
+                .iter()
+                .all(|(lane, at)| origin.saw(subject, lane, *at))
+        });
+        return if tombstoned || !saw_all {
+            Admit::Drop
+        } else {
+            Admit::Merge
+        };
+    }
 
     if origin.seat.is_none() {
         if !tombstoned {
@@ -1809,18 +1851,25 @@ async fn write_admitted(
         return Ok(None);
     }
     // The stored resource now comes after every deletion the entry
-    // names. A checkpoint states it outright.
+    // names. A checkpoint states it outright. A late one comes before what
+    // is stored, so it says nothing about where that stands.
     let deletions = if origin.seat.is_some() {
-        ledger.joined(&key, origin)
+        Some(ledger.joined(&key, origin))
+    } else if origin.late {
+        None
     } else {
-        origin
-            .recreated_after
-            .get(&key)
-            .cloned()
-            .unwrap_or_default()
+        Some(
+            origin
+                .recreated_after
+                .get(&key)
+                .cloned()
+                .unwrap_or_default(),
+        )
     };
-    if ledger.deleted_at.get(&key).unwrap_or(&Deletions::new()) != &deletions {
-        ledger.set(&key, deletions);
+    if let Some(deletions) = deletions {
+        if ledger.deleted_at.get(&key).unwrap_or(&Deletions::new()) != &deletions {
+            ledger.set(&key, deletions);
+        }
     }
     // A tombstoned subject that is stored again was re-created after
     // its deletion, by another device or earlier in this import.
@@ -1883,10 +1932,23 @@ pub async fn import_vault_objects_into(
         .collect();
     let keys = keys.as_slice();
 
+    let lane_state = drive_pseudonym
+        .map(|(pseudonym, device)| read_lane_state(store, pseudonym, device))
+        .unwrap_or_default();
+    // A checkpoint older than the newest one this device holds is a catch-up
+    // ([`plan_pull`]), not an anchor: what is stored here is newer than it,
+    // so it applies late, as if before everything else ([`Origin::late`]).
+    let newest = newest_checkpoint(keys);
+    let late = drive_pseudonym.is_some()
+        && newest
+            .as_deref()
+            .and_then(parse_checkpoint_key)
+            .is_some_and(|n| n < lane_state.applied_checkpoint);
+
     // Read the anchor first — not to apply it first, but because its own
     // coverage and observed maps are what decide the order everything else is
     // applied in. It is the one object whose contents the plan depends on.
-    let mut anchor = newest_checkpoint(keys).and_then(|candidate| {
+    let mut anchor = newest.filter(|_| !late).and_then(|candidate| {
         match read_history_pack(key, vault, &candidate) {
             Ok(HistoryRead::Pack(pack)) => Some((candidate, pack)),
             Ok(HistoryRead::Skip) => None,
@@ -1913,9 +1975,6 @@ pub async fn import_vault_objects_into(
     };
     summary.objects_skipped = plan.skipped.len();
     let mut progress = ImportProgress::default();
-    let lane_state = drive_pseudonym
-        .map(|(pseudonym, device)| read_lane_state(store, pseudonym, device))
-        .unwrap_or_default();
     let mut ledger = DeletionLedger {
         deleted_at: lane_state.deleted_at,
         touched: BTreeSet::new(),
@@ -1975,6 +2034,7 @@ pub async fn import_vault_objects_into(
             recreated_after: pack.recreated_after,
             observed: pack.observed,
             deleted_at: pack.deleted_at,
+            late: late && parse_checkpoint_key(object_key).is_some(),
         });
 
         // The drive's scope first, then the deletion rule: an entry outside
@@ -2015,6 +2075,22 @@ pub async fn import_vault_objects_into(
             // delete must actually delete. `remove_resource` recurses into
             // children and records tombstones for everything it removes.
             let subject = Subject::from_raw(&subject_str, None);
+            if origins[object].late {
+                // Before everything stored here: a resource stored here is
+                // newer than this deletion (its re-creation, as a restore
+                // would apply it), so nothing is removed. One that is absent
+                // is recorded as deleted, so the deletion goes on in this
+                // device's next checkpoint once this one is pruned.
+                let pure = subject.pure_id();
+                if store.get_resource(&subject).await.is_err()
+                    && !crate::sync::tombstones::is_tombstoned(store, &pure)
+                {
+                    crate::sync::tombstones::record_tombstone(store, &subject_str);
+                    ledger.in_vault.insert(pure.clone());
+                    progress.tombstones.insert(pure);
+                }
+                continue;
+            }
             // A deletion only removes what this store holds in the drive.
             if let (Some(scope), Ok(existing)) = (&scope, store.get_resource(&subject).await) {
                 if !scope.holds_stored(store, &existing).await || subject.is_agent_did() {
@@ -2297,12 +2373,27 @@ pub struct PullPlan {
 /// reports (0 when unknown). It is read only while `keys` is empty, which is
 /// the cheap first question "is there anything to list at all"; with a listing
 /// the listing decides, because a published checkpoint may no longer be stored.
+///
+/// **Catch-up.** `unsuperseded` are the older checkpoints the control plane
+/// keeps because the newest neither contains nor covers them (its
+/// `unsuperseded_checkpoints`): written before checkpoints declared what they
+/// contain, a vault can hold dozens. When nothing else is to be fetched, a
+/// pull takes one of those this device does not hold
+/// ([`LaneState::catch_up_checkpoint`]), as `anchor`, alone. The import
+/// applies it late ([`Origin::late`]) and records it as held, so this
+/// device's next checkpoint contains it and the control plane prunes it. One
+/// per pass bounds the cost: a checkpoint is as large as the drive, and a
+/// browser holds one at a time. Oldest first: the oldest are the first
+/// checkpoints of their devices, published with empty coverage, which nothing
+/// but `contains` ever supersedes, and the ones most likely to hold what no
+/// later object does.
 pub fn plan_pull(
     state: &LaneState,
     device_pubkey: &str,
     lane_heads: &BTreeMap<String, u32>,
     keys: &[String],
     published_checkpoint: u64,
+    unsuperseded: &[u64],
 ) -> PullPlan {
     // Lane → segment → the key it is listed under. The listed key is what gets
     // downloaded, so a pull asks for exactly what the control plane named.
@@ -2350,6 +2441,24 @@ pub fn plan_pull(
     plan.behind |= plan.anchor.is_some()
         || (keys.is_empty() && published_checkpoint > state.applied_checkpoint);
     plan.objects.extend(plan.anchor.clone());
+    if !plan.behind {
+        let unsuperseded = unsuperseded.iter().copied();
+        if keys.is_empty() {
+            plan.behind = state.catch_up_checkpoint(unsuperseded).is_some();
+        } else {
+            let listed: BTreeMap<u64, &String> = keys
+                .iter()
+                .filter_map(|key| parse_checkpoint_key(key).map(|n| (n, key)))
+                .collect();
+            let candidate =
+                state.catch_up_checkpoint(unsuperseded.filter(|n| listed.contains_key(n)));
+            if let Some(key) = candidate.and_then(|n| listed.get(&n)) {
+                plan.behind = true;
+                plan.anchor = Some((*key).clone());
+                plan.objects.push((*key).clone());
+            }
+        }
+    }
     let with_parts: Vec<String> = plan
         .objects
         .iter()
@@ -4648,7 +4757,7 @@ mod tests {
         let keys = vault.list(&drive_prefix(PSEUDONYM)).unwrap();
         let heads = BTreeMap::from([(DEVICE.to_string(), 2)]);
         let state = read_lane_state(&target, PSEUDONYM, OTHER);
-        let plan = plan_pull(&state, OTHER, &heads, &keys, 0);
+        let plan = plan_pull(&state, OTHER, &heads, &keys, 0, &[]);
         assert_eq!(plan.objects, vec![segment_key(PSEUDONYM, DEVICE, 2)]);
 
         let summary = pull(plan.objects).await;
@@ -4659,7 +4768,7 @@ mod tests {
 
         let state = read_lane_state(&target, PSEUDONYM, OTHER);
         assert_eq!(state.imported_lanes.get(DEVICE), Some(&2));
-        assert!(!plan_pull(&state, OTHER, &heads, &keys, 0).behind);
+        assert!(!plan_pull(&state, OTHER, &heads, &keys, 0, &[]).behind);
 
         // A resource whose parent is not known yet is left out, and its
         // segment is not counted as held: the next pull fetches it again.
@@ -4680,7 +4789,7 @@ mod tests {
         );
         let keys = vault.list(&drive_prefix(PSEUDONYM)).unwrap();
         let heads = BTreeMap::from([(DEVICE.to_string(), 4)]);
-        let plan = plan_pull(&state, OTHER, &heads, &keys, 0);
+        let plan = plan_pull(&state, OTHER, &heads, &keys, 0, &[]);
         assert_eq!(
             plan.objects,
             vec![

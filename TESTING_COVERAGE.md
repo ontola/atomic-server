@@ -1802,9 +1802,18 @@ it backs up itself (`planning/encrypted-vault-format.md`, "Pull").
   `sync.rs` `a_restore_skips_the_checkpoints_the_anchor_contains`). The control
   plane's side (supersession by `contains`, the one safety copy) is in saas
   `vault.rs` (`a_checkpoint_that_contains_older_ones_supersedes_them`,
-  `the_safety_copy_is_a_week_older_than_the_anchor_or_the_oldest`). Not
-  covered: a vault of checkpoints written before `contains`, which only the
-  coverage rule or a device that applies them (a full restore) can clear.
+  `the_safety_copy_is_a_week_older_than_the_anchor_and_a_candidate_grows_into_it`).
+  Checkpoints written before `contains` are caught up one per pull, applied
+  late (before everything the device holds: no locally deleted resource comes
+  back, no newer value is overwritten), and the next checkpoint contains them
+  all (`old_checkpoints_without_contains_are_caught_up_one_per_pull`; the
+  control plane's list in saas
+  `the_state_names_the_older_checkpoints_the_anchor_does_not_supersede`, the
+  hand-off in `vaultPull.test.ts`). Not covered: a late checkpoint's
+  deletion of a resource this device still holds is not applied (the
+  device's newer state wins, as in a restore), and an old checkpoint whose
+  entry belongs to an incarnation deleted before the deletion ledger existed
+  merges into the re-created resource.
   A crash between import and cursor write repeats work and loses nothing
   (`a_crash_before_the_cursors_are_recorded_only_repeats_work`). A restored
   device uploads nothing, also from a current-state checkpoint. A delta built

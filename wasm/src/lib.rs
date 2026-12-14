@@ -2070,6 +2070,11 @@ impl ClientDb {
     /// published is fetched once, because a checkpoint pass writes no segment
     /// and may carry edits that are nowhere else. The decision lives in
     /// `plan_pull` (`lib/src/vault/sync.rs`).
+    ///
+    /// `unsuperseded_checkpoints` is that answer's list of the older
+    /// checkpoints the control plane keeps because nothing contains them.
+    /// When there is nothing else to fetch, the plan is one of those this
+    /// device does not hold, as `anchor`, so the next checkpoint contains it.
     #[wasm_bindgen(js_name = "vaultPullPlan")]
     pub fn vault_pull_plan(
         &self,
@@ -2078,6 +2083,7 @@ impl ClientDb {
         lane_heads: JsValue,
         object_keys: Vec<String>,
         published_checkpoint: Option<f64>,
+        unsuperseded_checkpoints: Option<Vec<f64>>,
     ) -> Result<JsValue, JsError> {
         let heads: std::collections::BTreeMap<String, u32> =
             if lane_heads.is_undefined() || lane_heads.is_null() {
@@ -2088,7 +2094,19 @@ impl ClientDb {
         let state = read_lane_state(self.db(), drive_pseudonym, device_pubkey);
         // A float-to-int cast saturates, and NaN becomes 0 ("unknown").
         let published = published_checkpoint.unwrap_or(0.0) as u64;
-        let plan = plan_pull(&state, device_pubkey, &heads, &object_keys, published);
+        let unsuperseded: Vec<u64> = unsuperseded_checkpoints
+            .unwrap_or_default()
+            .into_iter()
+            .map(|n| n as u64)
+            .collect();
+        let plan = plan_pull(
+            &state,
+            device_pubkey,
+            &heads,
+            &object_keys,
+            published,
+            &unsuperseded,
+        );
 
         serde_wasm_bindgen::to_value(&VaultPullPlan {
             behind: plan.behind,
