@@ -2,22 +2,29 @@
 // @wc-ignore-file
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
-import { core, server } from '@tomic/react';
+import { core, Resource, server, type AtomicValue } from '@tomic/react';
 import { platformLocalId } from './syncablePlatform';
-import { useSyncableSetupSubjects } from './useSyncableSetupSubjects';
+import { useSyncableSetupSubjects } from '@hooks/useSyncableSetupSubjects';
 
 const state = vi.hoisted(() => ({
-  rows: new Map<string, Record<string, unknown>>(),
+  rows: new Map<string, Resource>(),
   listeners: new Set<() => void>(),
   revision: 0,
   lookup: vi.fn(),
 }));
 vi.mock('@tomic/react', async original => {
   const React = await import('react');
-  const row = (subject: string) => ({
-    subject,
-    get: (property: string) => state.rows.get(subject)?.[property],
-  });
+
+  const row = (subject: string) => {
+    let resource = state.rows.get(subject);
+
+    if (!resource) {
+      resource = new Resource(subject);
+      state.rows.set(subject, resource);
+    }
+
+    return resource;
+  };
 
   const subscribe = (listener: () => void) => {
     state.listeners.add(listener);
@@ -31,6 +38,17 @@ vi.mock('@tomic/react', async original => {
     ...(await original<typeof import('@tomic/react')>()),
     useStore: () => store,
     useResource: row,
+    useResourceSnapshot: (subject: string) => {
+      const revision = React.useSyncExternalStore(
+        subscribe,
+        () => state.revision,
+      );
+
+      return React.useMemo(
+        () => ({ resource: row(subject) }),
+        [subject, revision],
+      );
+    },
     useValue: (resource: ReturnType<typeof row>, property: string) => [
       React.useSyncExternalStore(
         subscribe,
@@ -52,8 +70,10 @@ vi.mock('@tomic/react', async original => {
     },
   };
 });
-vi.mock('./syncableSetupVisibility', async original => ({
-  ...(await original<typeof import('./syncableSetupVisibility')>()),
+vi.mock('@helpers/syncableMetadata/setupVisibility', async original => ({
+  ...(await original<
+    typeof import('@helpers/syncableMetadata/setupVisibility')
+  >()),
   syncableSetupVisibilityTerms: (...args: unknown[]) => state.lookup(...args),
 }));
 const store = { getServerUrl: () => 'https://atomic.example' };
@@ -103,22 +123,31 @@ it('discovers metadata installed after drive entry and reacts when a resource be
     'property:platform': 'calendar-service',
     'property:proxy': 'https://proxy.example',
   };
-  state.rows.set('drive', root);
-  state.rows.set('ontology', ontology);
-  state.rows.set(setup, app);
+
+  const hydrate = (subject: string, values: Record<string, unknown>) => {
+    const resource = state.rows.get(subject) ?? new Resource(subject);
+    resource.applyHydratedValues(
+      Object.entries(values) as [string, AtomicValue][],
+    );
+    state.rows.set(subject, resource);
+  };
+
+  hydrate('drive', root);
+  hydrate('ontology', ontology);
+  hydrate(setup, app);
   state.lookup.mockResolvedValue({ properties: {} });
   const { result } = renderHook(() => useSyncableSetupSubjects('drive'));
-  await waitFor(() => expect(state.lookup).toHaveBeenCalledTimes(1));
+  expect(state.lookup).not.toHaveBeenCalled();
   expect(result.current.size).toBe(0);
   state.lookup.mockResolvedValue(terms);
   await act(async () => {
-    root[index] = { [localId]: setup };
-    ontology[core.properties.properties] = [index];
+    hydrate('drive', { [index]: { [localId]: setup } });
+    hydrate('ontology', { [core.properties.properties]: [index] });
     notify();
   });
   await waitFor(() => expect(result.current.has(setup)).toBe(true));
   await act(async () => {
-    app[role] = false;
+    hydrate(setup, { [role]: false });
     notify();
   });
   expect(result.current.size).toBe(0);

@@ -5,6 +5,7 @@ import {
   core,
   dataBrowser,
   isAtomicIdentifier,
+  isPlainObject,
   subjectsReferToSameResource,
   type Resource,
   type Store,
@@ -35,8 +36,6 @@ export interface SyncableCollectionDescriptor {
   }[];
 }
 
-const record = (value: unknown): value is Record<string, unknown> =>
-  value !== null && typeof value === 'object' && !Array.isArray(value);
 const text = (value: unknown): value is string =>
   typeof value === 'string' && value.length > 0 && value.length <= 200;
 
@@ -63,7 +62,7 @@ export function parseSyncableCollectionView(
   rowClass: unknown,
 ): SyncableCollectionDescriptor | undefined {
   if (
-    !record(value) ||
+    !isPlainObject(value) ||
     value.version !== 1 ||
     !subject(value.rowClass) ||
     typeof rowClass !== 'string' ||
@@ -81,14 +80,14 @@ export function parseSyncableCollectionView(
 
   for (const column of value.columns) {
     if (
-      !record(column) ||
+      !isPlainObject(column) ||
       !subject(column.property) ||
       properties.has(column.property) ||
       !text(column.label) ||
       (column.format !== undefined &&
         !['value', 'count', 'enum'].includes(String(column.format))) ||
       (column.labels !== undefined &&
-        (!record(column.labels) ||
+        (!isPlainObject(column.labels) ||
           Object.keys(column.labels).length > 100 ||
           !Object.values(column.labels).every(text)))
     )
@@ -114,10 +113,10 @@ export function parseSyncableCollectionView(
 
     for (const relationship of value.relationships) {
       if (
-        !record(relationship) ||
+        !isPlainObject(relationship) ||
         !text(relationship.resource) ||
         !text(relationship.title) ||
-        !record(relationship.via) ||
+        !isPlainObject(relationship.via) ||
         !text(relationship.via.collection) ||
         !['identity', 'responseLink'].includes(String(relationship.via.kind)) ||
         (relationship.via.reference !== undefined &&

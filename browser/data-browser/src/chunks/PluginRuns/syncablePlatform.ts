@@ -1,4 +1,36 @@
+import {
+  assertSyncableLocalSubject,
+  assertSyncableResourceActive,
+  isSyncableResourceInDrive,
+  loadSyncableResource,
+  type PlatformProvisioner,
+  type SchemaResource,
+} from '@helpers/syncableMetadata/resourceAccess';
+import {
+  ACCOUNTS_LOCAL_ID,
+  classesOf,
+  validLegacyAccounts,
+} from '@helpers/syncableMetadata/legacyAccounts';
+
+export {
+  assertSyncableLocalSubject,
+  assertSyncableResourceActive,
+  isSyncableResourceInDrive,
+  loadSyncableResource,
+  classifySyncableResourceDrive,
+  type PlatformProvisioner,
+} from '@helpers/syncableMetadata/resourceAccess';
+export { findSyncableLegacyAccounts } from '@helpers/syncableMetadata/legacyAccounts';
 import { resolveSyncableSchema } from './syncableSchema';
+import {
+  platformLocalId,
+  syncablePlatformSchema,
+} from './syncablePlatformSchema';
+
+export {
+  platformLocalId,
+  syncablePlatformSchema,
+} from './syncablePlatformSchema';
 /**
  * Provision the provider connection manager reached through Apps. Principal
  * resources are promoted separately into the drive's user-facing Apps.
@@ -6,165 +38,18 @@ import { resolveSyncableSchema } from './syncableSchema';
  */
 import { syncableHierarchySchema } from './syncableHierarchy';
 import {
-  AtomicError,
   core,
   dataBrowser,
-  Datatype,
   promoteApp,
   readSchema,
-  ErrorType,
   findSchema,
   pluginSchema,
   subjectsReferToSameResource,
-  isAtomicIdentifier,
   readConnectionSubjects,
-  server,
   type Store,
-  type PropertySpec,
-  type SchemaSpec,
   type SchemaStore,
 } from '@tomic/lib';
 
-type SchemaResource = Awaited<ReturnType<SchemaStore['getResource']>>;
-
-export const syncableNameProperty: PropertySpec = {
-  subject: core.properties.name,
-  shortname: 'name',
-  name: 'Name',
-  description: 'The name of a thing or person.',
-  datatype: Datatype.STRING,
-};
-
-/** Stored on the installation, so its identity survives renaming and moving. */
-export const syncablePlatformSchema = (): SchemaSpec => ({
-  properties: [
-    syncableNameProperty,
-    {
-      shortname: 'builtin-app',
-      name: 'Built-in app',
-      description: 'A registered app delivered by this Atomic Server release.',
-      datatype: Datatype.STRING,
-    },
-    {
-      shortname: 'syncable-legacy-accounts',
-      name: 'Legacy Accounts container',
-      description:
-        'Installation-owned compatibility data retained after moving source roots directly under the App.',
-      datatype: Datatype.ATOMIC_URL,
-    },
-    {
-      shortname: 'syncable-api-document',
-      name: 'Integration API description',
-      description:
-        'Public composed OpenAPI metadata saved from the configured integration catalog.',
-      datatype: Datatype.JSON,
-    },
-    {
-      shortname: 'syncable-api-selection',
-      name: 'Integration API selection',
-      description:
-        'Public catalog consumer selections for the saved API description.',
-      datatype: Datatype.JSON,
-    },
-    {
-      shortname: 'syncable-platform-setup',
-      name: 'Integration connection manager',
-      description:
-        'A native provider setup resource accessed from Apps rather than the drive tree.',
-      datatype: Datatype.BOOLEAN,
-    },
-    {
-      shortname: 'syncable-principal-app-index',
-      name: 'Principal App index',
-      description:
-        'Native lookup hint for validated principal Apps; registrations remain authoritative.',
-      datatype: Datatype.JSON,
-    },
-    {
-      shortname: 'syncable-principal-app-key',
-      name: 'Principal App registration key',
-      description:
-        'Native-only typed principal installation identity; independent of physical location.',
-      datatype: Datatype.STRING,
-    },
-    {
-      shortname: 'syncable-principal-app-ready',
-      name: 'Principal App registration complete',
-      description:
-        'Native recovery marker written after promotion reaches its drive destination.',
-      datatype: Datatype.BOOLEAN,
-    },
-    {
-      shortname: 'syncable-principal-app-target',
-      name: 'Registered principal App',
-      description:
-        'Native-only registration target retained across same-drive moves.',
-      datatype: Datatype.ATOMIC_URL,
-    },
-    {
-      shortname: 'syncable-platform-index',
-      name: 'Connected platform tables',
-      description:
-        'Drive-owned lookup of platform identity to Atomic table, independent of parent path.',
-      datatype: Datatype.JSON,
-    },
-    {
-      shortname: 'syncable-platform-id',
-      name: 'Syncable platform ID',
-      description:
-        'Platform identifier in the selected integration proxy catalog.',
-      datatype: Datatype.STRING,
-    },
-    {
-      shortname: 'syncable-proxy-origin',
-      name: 'Integration proxy origin',
-      description: 'The HTTPS origin of the proxy describing this platform.',
-      datatype: Datatype.STRING,
-    },
-  ],
-  classes: [
-    {
-      shortname: 'syncable-principal-app-registration',
-      name: 'Principal App registration',
-      description:
-        'Native uniqueness registration outside any integration iframe write root.',
-      recommends: [
-        'syncable-principal-app-key',
-        'syncable-principal-app-target',
-      ],
-    },
-    {
-      shortname: 'syncable-account',
-      name: 'Syncable account',
-      description:
-        'A connected account through which remote collection instances can be discovered.',
-      recommends: ['name'],
-    },
-  ],
-});
-
-/**
- * Stable *installation* identity, independent of the display name.
- *
- * The drive is part of the lookup scope, not the key, and one provider from
- * two separately configured proxies must not silently share credentials.
- */
-export function platformLocalId(proxyOrigin: string, platform: string): string {
-  const origin = new URL(proxyOrigin);
-  if (origin.origin !== proxyOrigin)
-    throw new Error('The integration proxy must be an origin');
-  if (!/^[a-z0-9-]{1,80}$/.test(platform))
-    throw new Error('Invalid integration platform ID');
-
-  return `syncables:platform:${encodeURIComponent(proxyOrigin)}:${platform}`;
-}
-
-export interface PlatformProvisioner extends SchemaStore {
-  getServerUrl?: Store['getServerUrl'];
-  fetchResourceFromServer?: Store['fetchResourceFromServer'];
-}
-
-const DRIVE_PROPERTY = 'https://atomicdata.dev/properties/drive';
 const provisioning = new WeakMap<SchemaStore, Map<string, Promise<unknown>>>();
 
 /** A host store serializes updates to its drive-owned indexes and schemas. */
@@ -189,192 +74,6 @@ export async function queueSyncableProvisioning<T>(
   } finally {
     if (writes.get(drive) === pending) writes.delete(drive);
   }
-}
-
-/** Reject external navigation/index subjects before the store can fetch them. */
-export function assertSyncableLocalSubject(
-  store: SchemaStore,
-  subject: unknown,
-): asserts subject is string {
-  if (typeof subject !== 'string' || !subject || subject.includes('#'))
-    throw new Error('The integration resource belongs to another server');
-  if (isAtomicIdentifier(subject)) return;
-  const getServerUrl = (store as PlatformProvisioner).getServerUrl;
-
-  if (!getServerUrl) {
-    // Embedded SchemaStores have opaque local keys and no HTTP transport.
-    if (subject.includes('://') || subject.startsWith('//'))
-      throw new Error('The integration resource belongs to another server');
-
-    return;
-  }
-
-  let url: URL;
-
-  try {
-    url = new URL(subject);
-  } catch {
-    throw new Error('Invalid integration resource subject');
-  }
-
-  if (
-    url.origin !== new URL(getServerUrl.call(store)).origin ||
-    url.username ||
-    url.password ||
-    url.hash
-  )
-    throw new Error('The integration resource belongs to another server');
-}
-
-export async function loadSyncableResource(
-  store: SchemaStore,
-  subject: string,
-  required = false,
-): Promise<SchemaResource | undefined> {
-  try {
-    assertSyncableLocalSubject(store, subject);
-    const resource = await store.getResource(subject);
-    assertSyncableLocalSubject(store, resource.subject);
-    if ('error' in resource && resource.error) throw resource.error;
-
-    return resource;
-  } catch (error) {
-    if (
-      !required &&
-      error instanceof AtomicError &&
-      (error.type === ErrorType.NotFound ||
-        error.type === ErrorType.Unauthorized)
-    ) {
-      return undefined;
-    }
-
-    throw error;
-  }
-}
-
-/** Verify ancestry too: moving an ancestor may leave an old drive stamp. */
-export function isSyncableResourceInDrive(
-  store: SchemaStore,
-  drive: string,
-  subject: string,
-): Promise<boolean> {
-  return resourceDriveMembership(store, drive, subject, false);
-}
-
-/** Strict query filtering may omit only a resource proven to belong to another
- * Drive. Missing or inconsistent ancestry is an error, never an empty result. */
-export function classifySyncableResourceDrive(
-  store: SchemaStore,
-  drive: string,
-  subject: string,
-): Promise<boolean> {
-  assertSyncableLocalSubject(store, drive);
-
-  return resourceDriveMembership(store, drive, subject, true);
-}
-
-// @wc-ignore
-/** A retained identity in Trash must be restored, never silently reinstalled. */
-export async function assertSyncableResourceActive(
-  store: SchemaStore,
-  drive: string,
-  subject: string,
-): Promise<void> {
-  const root = await loadSyncableResource(store, drive, true);
-  if (!root) throw new Error('The selected Drive could not be loaded');
-  const trash = root.get(dataBrowser.properties.trashFolder);
-  if (trash !== undefined) assertSyncableLocalSubject(store, trash);
-  if (
-    !(await resourceDriveMembership(
-      store,
-      drive,
-      subject,
-      true,
-      trash as string | undefined,
-    ))
-  )
-    throw new Error('The integration resource is outside the selected Drive');
-}
-
-async function resourceDriveMembership(
-  store: SchemaStore,
-  drive: string,
-  subject: string,
-  strict: boolean,
-  blockedAncestor?: string,
-): Promise<boolean> {
-  const seen = new Set<string>();
-  const stamps: string[] = [];
-  let current = subject;
-
-  const verifyStamps = (root: string) => {
-    if (stamps.some(stamp => !subjectsReferToSameResource(stamp, root)))
-      throw new Error('The resource Drive stamp conflicts with its ancestry');
-  };
-
-  while (!seen.has(current) && seen.size < 64) {
-    if (
-      blockedAncestor &&
-      subjectsReferToSameResource(blockedAncestor, current)
-    )
-      throw new Error(
-        'This integration is in Trash. Restore it before connecting or syncing.',
-      );
-
-    if (subjectsReferToSameResource(drive, current)) {
-      if (strict) verifyStamps(drive);
-
-      return true;
-    }
-
-    seen.add(current);
-    const resource = await loadSyncableResource(store, current, strict);
-    if (!resource) return false;
-    const assignedDrive = resource.get(DRIVE_PROPERTY);
-
-    if (strict) {
-      if (assignedDrive !== undefined) {
-        assertSyncableLocalSubject(store, assignedDrive);
-        stamps.push(assignedDrive);
-      }
-
-      const classes = resource.get(core.properties.isA);
-      if (
-        classes !== undefined &&
-        (!Array.isArray(classes) ||
-          classes.some(type => typeof type !== 'string'))
-      )
-        throw new Error('The resource has malformed Drive ancestry');
-
-      if (Array.isArray(classes) && classes.includes(server.classes.drive)) {
-        verifyStamps(resource.subject);
-
-        return false;
-      }
-    } else if (
-      assignedDrive !== undefined &&
-      (typeof assignedDrive !== 'string' ||
-        !subjectsReferToSameResource(drive, assignedDrive))
-    ) {
-      return false;
-    }
-
-    const parent = resource.get(core.properties.parent);
-
-    if (typeof parent !== 'string' || !parent) {
-      if (strict)
-        throw new Error('The resource Drive ancestry could not be proven');
-
-      return false;
-    }
-
-    current = parent;
-  }
-
-  if (strict)
-    throw new Error('The resource Drive ancestry is cyclic or too deep');
-
-  return false;
 }
 
 /** Read-only lookup, including an installed App moved elsewhere in the drive. */
@@ -522,100 +221,9 @@ interface PlatformInstall {
   name: string;
 }
 
-const ACCOUNTS_LOCAL_ID = 'syncables:accounts';
-
 type ParentResource = SchemaResource & {
   getChildrenCollection?: () => Promise<{ getAllMembers(): Promise<string[]> }>;
 };
-
-function classesOf(resource: SchemaResource): string[] {
-  const value = resource.get(core.properties.isA);
-
-  return Array.isArray(value)
-    ? value.filter((entry): entry is string => typeof entry === 'string')
-    : [];
-}
-
-async function validLegacyAccounts(
-  store: PlatformProvisioner,
-  drive: string,
-  root: SchemaResource,
-  accounts: SchemaResource,
-  platformProperty: string,
-  proxyProperty: string,
-): Promise<boolean> {
-  const parent = accounts.get(core.properties.parent);
-
-  return (
-    typeof parent === 'string' &&
-    subjectsReferToSameResource(parent, root.subject) &&
-    accounts.get(core.properties.localId) === ACCOUNTS_LOCAL_ID &&
-    classesOf(accounts).includes(dataBrowser.classes.table) &&
-    accounts.get(platformProperty) === root.get(platformProperty) &&
-    accounts.get(proxyProperty) === root.get(proxyProperty) &&
-    (await isSyncableResourceInDrive(store, drive, accounts.subject))
-  );
-}
-
-/** Read-only, validated compatibility reference; a local ID alone hides nothing. */
-export async function findSyncableLegacyAccounts(
-  store: PlatformProvisioner,
-  drive: string,
-  subject: string,
-): Promise<string | undefined> {
-  const terms = await resolveSyncableSchema(
-    store,
-    drive,
-    syncablePlatformSchema(),
-  );
-  const app = await findSchema(store, drive, pluginSchema());
-  const marker = terms.properties?.['builtin-app'];
-  const platform = terms.properties?.['syncable-platform-id'];
-  const proxy = terms.properties?.['syncable-proxy-origin'];
-  const data = app.properties?.['app-data'];
-  if (!marker || !platform || !proxy || !data || !app.classes?.app)
-    return undefined;
-  const root = await loadSyncableResource(store, subject);
-  if (
-    !root ||
-    root.get(marker) !== 'syncables' ||
-    !classesOf(root).includes(app.classes.app) ||
-    typeof root.get(platform) !== 'string' ||
-    typeof root.get(proxy) !== 'string' ||
-    !(await isSyncableResourceInDrive(store, drive, subject))
-  )
-    return undefined;
-
-  try {
-    platformLocalId(root.get(proxy) as string, root.get(platform) as string);
-  } catch {
-    return undefined;
-  }
-
-  const pointer = terms.properties?.['syncable-legacy-accounts'];
-  const saved = pointer && root.get(pointer);
-  const binding = root.get(data);
-  if (binding !== undefined && typeof binding !== 'string') return undefined;
-  const legacyBinding =
-    typeof binding === 'string' &&
-    !subjectsReferToSameResource(binding, subject)
-      ? binding
-      : undefined;
-  if (
-    saved !== undefined &&
-    (typeof saved !== 'string' ||
-      (legacyBinding && !subjectsReferToSameResource(saved, legacyBinding)))
-  )
-    return undefined;
-  const target = typeof saved === 'string' ? saved : legacyBinding;
-  if (!target) return undefined;
-  const accounts = await loadSyncableResource(store, target);
-
-  return accounts &&
-    (await validLegacyAccounts(store, drive, root, accounts, platform, proxy))
-    ? accounts.subject
-    : undefined;
-}
 
 /** Explicit installation/Open migration only; source and descendant identities stay put. */
 async function migratePlatformRows(

@@ -1,5 +1,5 @@
 // @wc-ignore-file
-import { resolveSyncableSchema } from './syncableSchema';
+import { resolveSyncableSchema } from '@chunks/PluginRuns/syncableSchema';
 import {
   canonicalizeScheme,
   core,
@@ -11,7 +11,10 @@ import {
   type SchemaStore,
   type Store,
 } from '@tomic/lib';
-import { platformLocalId, syncablePlatformSchema } from './syncablePlatform';
+import {
+  platformLocalId,
+  syncablePlatformSchema,
+} from '@chunks/PluginRuns/syncablePlatformSchema';
 
 export interface SetupVisibilityTerms {
   appClass?: string;
